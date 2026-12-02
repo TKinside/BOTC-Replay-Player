@@ -113,6 +113,7 @@ export function ExportPanel({ match, busy, onExportPng }: ExportPanelProps) {
                 <div className="rounded-full drop-shadow-[0_4px_8px_rgba(0,0,0,0.5)]">
                   <RoleIcon
                     role={seat.role}
+                    badgeRole={seat.overrideRole}
                     size={discSize}
                     seatLabel={seat.role ? undefined : seat.seatIndex + 1}
                   />

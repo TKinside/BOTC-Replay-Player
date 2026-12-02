@@ -1,8 +1,10 @@
 import type { GroupEntityId } from './groupRecordActions'
 import type {
   AlignmentChangeOptionId,
+  ChooseOptionId,
   DeathReviveCategoryId,
   DeathReviveOptionId,
+  LearnOptionId,
   MadnessOptionId,
   NominateExecuteOptionId,
   PlayerRecordActionId,
@@ -42,6 +44,23 @@ export type RecordPicker =
   | 'mad-role'
   | 'mad-target'
   | 'mad-custom'
+  | 'choose'
+  | 'choose-players'
+  | 'choose-role'
+  | 'choose-player-role-target'
+  | 'choose-player-role-role'
+  | 'choose-custom'
+  | 'learn'
+  | 'learn-number'
+  | 'learn-yes-no'
+  | 'learn-player-is-role-target'
+  | 'learn-player-is-role-role'
+  | 'learn-two-players-targets'
+  | 'learn-two-players-role'
+  | 'learn-players'
+  | 'learn-roles'
+  | 'learn-alignment'
+  | 'learn-custom'
 
 export interface RecordStepPendingState {
   pendingPlayerId: string | null
@@ -54,6 +73,8 @@ export interface RecordStepPendingState {
   pendingNominateOptionId: NominateExecuteOptionId | null
   pendingNominateTargetId: string | null
   nominateVoteCount: string
+  recordNominateVoters: boolean
+  nominateVoterIds: string[]
   pendingStatusOptionId: StatusAnomalyOptionId | null
   customStatusText: string
   pendingDeathReviveCategoryId: DeathReviveCategoryId | null
@@ -67,6 +88,19 @@ export interface RecordStepPendingState {
   customAbilityText: string
   pendingMadOptionId: MadnessOptionId | null
   customMadText: string
+  pendingChooseOptionId: ChooseOptionId | null
+  choosePlayerIds: string[]
+  chooseNoteText: string
+  customChooseText: string
+  pendingLearnOptionId: LearnOptionId | null
+  learnNumberValue: string
+  learnNumberSuffix: string
+  learnYesNoNote: string
+  learnPlayerIds: string[]
+  learnRoleIds: string[]
+  learnNoteText: string
+  learnAlignmentTargetId: string
+  customLearnText: string
 }
 
 export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
@@ -80,6 +114,8 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   pendingNominateOptionId: null,
   pendingNominateTargetId: null,
   nominateVoteCount: '0',
+  recordNominateVoters: false,
+  nominateVoterIds: [],
   pendingStatusOptionId: null,
   customStatusText: '',
   pendingDeathReviveCategoryId: null,
@@ -93,6 +129,19 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   customAbilityText: '',
   pendingMadOptionId: null,
   customMadText: '',
+  pendingChooseOptionId: null,
+  choosePlayerIds: [],
+  chooseNoteText: '',
+  customChooseText: '',
+  pendingLearnOptionId: null,
+  learnNumberValue: '0',
+  learnNumberSuffix: '',
+  learnYesNoNote: '',
+  learnPlayerIds: [],
+  learnRoleIds: [],
+  learnNoteText: '',
+  learnAlignmentTargetId: '',
+  customLearnText: '',
 }
 
 export interface RecordFlowSnapshot {
@@ -117,6 +166,10 @@ function clonePendingState(
   return {
     ...pending,
     pendingGroupRoleIds: [...pending.pendingGroupRoleIds],
+    nominateVoterIds: [...pending.nominateVoterIds],
+    choosePlayerIds: [...pending.choosePlayerIds],
+    learnPlayerIds: [...pending.learnPlayerIds],
+    learnRoleIds: [...pending.learnRoleIds],
   }
 }
 

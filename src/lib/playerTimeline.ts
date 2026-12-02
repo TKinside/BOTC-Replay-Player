@@ -288,6 +288,7 @@ export function applyPlayerStateChanges(
 
     if (change.roleId !== undefined) {
       target.roleId = change.roleId
+      target.cognitiveOverrideRoleId = undefined
       if (change.alignment !== undefined) {
         applyAlignment(target, change.alignment)
       } else if (target.alignment === undefined) {
@@ -318,10 +319,14 @@ export function derivePlayerTimeline(match: Match): PlayerTimeline {
   const customAlignmentColors = new Map<string, string>()
 
   const initialPlayers: EffectivePlayer[] = match.players.map((p) => {
+    const overrideRole = p.cognitiveOverrideRoleId
+      ? roleById.get(p.cognitiveOverrideRoleId)
+      : undefined
     const role = p.roleId ? roleById.get(p.roleId) : undefined
+    const trueRole = overrideRole ?? role
     return {
       ...p,
-      alignment: defaultAlignmentForFaction(role?.faction),
+      alignment: defaultAlignmentForFaction(trueRole?.faction),
     }
   })
 

@@ -60,7 +60,12 @@ export function addPlayers(match: Match, names: readonly string[]): Match {
 export function updatePlayer(
   match: Match,
   playerId: string,
-  patch: Partial<Pick<Player, 'name' | 'alias' | 'roleId' | 'tags'>>,
+  patch: Partial<
+    Pick<
+      Player,
+      'name' | 'alias' | 'roleId' | 'cognitiveOverrideRoleId' | 'tags'
+    >
+  >,
 ): Match {
   return touchMatch({
     ...match,
@@ -83,6 +88,14 @@ export function assignRole(
   roleId: string | undefined,
 ): Match {
   return updatePlayer(match, playerId, { roleId })
+}
+
+export function assignCognitiveOverrideRole(
+  match: Match,
+  playerId: string,
+  cognitiveOverrideRoleId: string | undefined,
+): Match {
+  return updatePlayer(match, playerId, { cognitiveOverrideRoleId })
 }
 
 export function formatPhaseLabel(kind: PhaseKind, index: number): string {

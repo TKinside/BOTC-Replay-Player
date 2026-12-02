@@ -63,9 +63,12 @@ import {
 import {
   ALIGNMENT_CHANGE_OPTIONS,
   appendRecordSnippet,
+  CHOOSE_OPTIONS,
+  composeChooseSnippet,
   composeClaimRoleSnippet,
   composeDeathReviveSnippet,
   composeGainAbilitySnippet,
+  composeLearnSnippet,
   composeMadnessSnippet,
   composeNominateExecuteSnippet,
   composeRoleChangeSnippet,
@@ -74,6 +77,8 @@ import {
   DEATH_REVIVE_OPTIONS,
   formatRecordFinalText,
   isPlayerRecordActionId,
+  LEARN_NUMBER_SUFFIX_PRESETS,
+  LEARN_OPTIONS,
   MADNESS_OPTIONS,
   mergeRecordIcons,
   NOMINATE_EXECUTE_OPTIONS,
@@ -83,10 +88,14 @@ import {
   STATUS_ANOMALY_OPTIONS,
   type AlignmentChangeOption,
   type AlignmentChangeOptionId,
+  type ChooseOption,
+  type ChooseOptionId,
   type DeathReviveCategory,
   type DeathReviveCategoryId,
   type DeathReviveOption,
   type DeathReviveOptionId,
+  type LearnOption,
+  type LearnOptionId,
   type MadnessOption,
   type MadnessOptionId,
   type NominateExecuteOption,
@@ -274,6 +283,23 @@ export function EventLogPanel({
     string | null
   >(null)
   const [nominateVoteCount, setNominateVoteCount] = useState('0')
+  const [recordNominateVoters, setRecordNominateVoters] = useState(false)
+  const [nominateVoterIds, setNominateVoterIds] = useState<string[]>([])
+  const [pendingChooseOptionId, setPendingChooseOptionId] =
+    useState<ChooseOptionId | null>(null)
+  const [choosePlayerIds, setChoosePlayerIds] = useState<string[]>([])
+  const [chooseNoteText, setChooseNoteText] = useState('')
+  const [customChooseText, setCustomChooseText] = useState('')
+  const [pendingLearnOptionId, setPendingLearnOptionId] =
+    useState<LearnOptionId | null>(null)
+  const [learnNumberValue, setLearnNumberValue] = useState('0')
+  const [learnNumberSuffix, setLearnNumberSuffix] = useState('')
+  const [learnYesNoNote, setLearnYesNoNote] = useState('')
+  const [learnPlayerIds, setLearnPlayerIds] = useState<string[]>([])
+  const [learnRoleIds, setLearnRoleIds] = useState<string[]>([])
+  const [learnNoteText, setLearnNoteText] = useState('')
+  const [learnAlignmentTargetId, setLearnAlignmentTargetId] = useState('')
+  const [customLearnText, setCustomLearnText] = useState('')
   const [pendingStatusOptionId, setPendingStatusOptionId] =
     useState<StatusAnomalyOptionId | null>(null)
   const [customStatusText, setCustomStatusText] = useState('')
@@ -443,6 +469,11 @@ export function EventLogPanel({
     })
   }, [composer?.mode, customActorMention, actionId, targetIds, text])
 
+  const finalCustomPreview = useMemo(
+    () => formatRecordFinalText(composedCustomPreview, endWithPeriod),
+    [composedCustomPreview, endWithPeriod],
+  )
+
   useEffect(() => {
     if (!composer && !pendingDeleteEventId && !lightboxImage) return
     const onKey = (e: KeyboardEvent) => {
@@ -472,6 +503,21 @@ export function EventLogPanel({
     setPendingNominateOptionId(null)
     setPendingNominateTargetId(null)
     setNominateVoteCount('0')
+    setRecordNominateVoters(false)
+    setNominateVoterIds([])
+    setPendingChooseOptionId(null)
+    setChoosePlayerIds([])
+    setChooseNoteText('')
+    setCustomChooseText('')
+    setPendingLearnOptionId(null)
+    setLearnNumberValue('0')
+    setLearnNumberSuffix('')
+    setLearnYesNoNote('')
+    setLearnPlayerIds([])
+    setLearnRoleIds([])
+    setLearnNoteText('')
+    setLearnAlignmentTargetId('')
+    setCustomLearnText('')
     setPendingStatusOptionId(null)
     setCustomStatusText('')
     setPendingDeathReviveCategoryId(null)
@@ -499,6 +545,21 @@ export function EventLogPanel({
       pendingNominateOptionId,
       pendingNominateTargetId,
       nominateVoteCount,
+      recordNominateVoters,
+      nominateVoterIds: [...nominateVoterIds],
+      pendingChooseOptionId,
+      choosePlayerIds: [...choosePlayerIds],
+      chooseNoteText,
+      customChooseText,
+      pendingLearnOptionId,
+      learnNumberValue,
+      learnNumberSuffix,
+      learnYesNoNote,
+      learnPlayerIds: [...learnPlayerIds],
+      learnRoleIds: [...learnRoleIds],
+      learnNoteText,
+      learnAlignmentTargetId,
+      customLearnText,
       pendingStatusOptionId,
       customStatusText,
       pendingDeathReviveCategoryId,
@@ -526,6 +587,21 @@ export function EventLogPanel({
     setPendingNominateOptionId(pending.pendingNominateOptionId)
     setPendingNominateTargetId(pending.pendingNominateTargetId)
     setNominateVoteCount(pending.nominateVoteCount)
+    setRecordNominateVoters(pending.recordNominateVoters)
+    setNominateVoterIds([...pending.nominateVoterIds])
+    setPendingChooseOptionId(pending.pendingChooseOptionId)
+    setChoosePlayerIds([...pending.choosePlayerIds])
+    setChooseNoteText(pending.chooseNoteText)
+    setCustomChooseText(pending.customChooseText)
+    setPendingLearnOptionId(pending.pendingLearnOptionId)
+    setLearnNumberValue(pending.learnNumberValue)
+    setLearnNumberSuffix(pending.learnNumberSuffix)
+    setLearnYesNoNote(pending.learnYesNoNote)
+    setLearnPlayerIds([...pending.learnPlayerIds])
+    setLearnRoleIds([...pending.learnRoleIds])
+    setLearnNoteText(pending.learnNoteText)
+    setLearnAlignmentTargetId(pending.learnAlignmentTargetId)
+    setCustomLearnText(pending.customLearnText)
     setPendingStatusOptionId(pending.pendingStatusOptionId)
     setCustomStatusText(pending.customStatusText)
     setPendingDeathReviveCategoryId(pending.pendingDeathReviveCategoryId)
@@ -964,10 +1040,35 @@ export function EventLogPanel({
     // Prefer @#playerId so draft/log preview can render icon + name(role)
     // even when nicknames are short digits like「1」/「222」.
     const who = playerMentionToken(player.id)
+    if (opt.id === 'choose') {
+      setPendingChooseOptionId(null)
+      setChoosePlayerIds([])
+      setChooseNoteText('')
+      setCustomChooseText('')
+      setRoleChangeQuery('')
+      setRecordPicker('choose')
+      return
+    }
+    if (opt.id === 'learn') {
+      setPendingLearnOptionId(null)
+      setLearnNumberValue('0')
+      setLearnNumberSuffix('')
+      setLearnYesNoNote('')
+      setLearnPlayerIds([])
+      setLearnRoleIds([])
+      setLearnNoteText('')
+      setLearnAlignmentTargetId('')
+      setCustomLearnText('')
+      setRoleChangeQuery('')
+      setRecordPicker('learn')
+      return
+    }
     if (opt.id === 'nominate-execute') {
       setPendingNominateOptionId(null)
       setPendingNominateTargetId(null)
       setNominateVoteCount('0')
+      setRecordNominateVoters(false)
+      setNominateVoterIds([])
       setRecordPicker('nominate-execute')
       return
     }
@@ -1031,6 +1132,403 @@ export function EventLogPanel({
       return
     }
     finishRecordAction(`${who}${opt.label}`, opt.id, false)
+  }
+
+  function pickChooseOption(opt: ChooseOption) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    setPendingChooseOptionId(opt.id)
+    setChoosePlayerIds([])
+    setChooseNoteText('')
+    setCustomChooseText('')
+    setRoleChangeQuery('')
+    if (opt.id === 'choose-no-one') {
+      finishRecordAction(
+        composeChooseSnippet({
+          actorName: playerMentionToken(actor.id),
+          optionId: 'choose-no-one',
+        }),
+        'choose',
+      )
+      return
+    }
+    if (opt.id === 'choose-players') {
+      setRecordPicker('choose-players')
+      return
+    }
+    if (opt.id === 'choose-role') {
+      setRecordPicker('choose-role')
+      return
+    }
+    if (opt.id === 'choose-player-and-role') {
+      setRecordPicker('choose-player-role-target')
+      return
+    }
+    setRecordPicker('choose-custom')
+  }
+
+  function toggleChoosePlayer(playerId: string) {
+    setChoosePlayerIds((prev) =>
+      prev.includes(playerId)
+        ? prev.filter((id) => id !== playerId)
+        : [...prev, playerId],
+    )
+  }
+
+  function confirmChoosePlayers(commitDirectly = true) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || choosePlayerIds.length === 0) return
+    const snippet = composeChooseSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: 'choose-players',
+      targetNames: choosePlayerIds.map(playerMentionToken),
+      note: chooseNoteText.trim() || undefined,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'choose'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'choose')
+  }
+
+  function pickChoosePlayerRoleTarget(target: Player) {
+    setChoosePlayerIds([target.id])
+    setRoleChangeQuery('')
+    setRecordPicker('choose-player-role-role')
+  }
+
+  function pickChooseRole(role: RoleDef) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    if (pendingChooseOptionId === 'choose-player-and-role') {
+      const targetId = choosePlayerIds[0]
+      if (!targetId) {
+        setRecordPicker('choose-player-role-target')
+        return
+      }
+      finishRecordAction(
+        composeChooseSnippet({
+          actorName: playerMentionToken(actor.id),
+          optionId: 'choose-player-and-role',
+          targetNames: [playerMentionToken(targetId)],
+          roleName: `@${role.name}`,
+        }),
+        'choose',
+      )
+      return
+    }
+    finishRecordAction(
+      composeChooseSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: 'choose-role',
+        roleName: `@${role.name}`,
+      }),
+      'choose',
+    )
+  }
+
+  function confirmCustomChoose(commitDirectly = true) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    const trimmed = customChooseText.trim()
+    if (!trimmed) return
+    const snippet = composeChooseSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: 'choose-custom',
+      customText: trimmed,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'choose'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'choose')
+  }
+
+  function pickLearnOption(opt: LearnOption) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    setPendingLearnOptionId(opt.id)
+    setLearnNumberValue('0')
+    setLearnNumberSuffix('')
+    setLearnYesNoNote('')
+    setLearnPlayerIds([])
+    setLearnRoleIds([])
+    setLearnNoteText('')
+    setLearnAlignmentTargetId('')
+    setCustomLearnText('')
+    setRoleChangeQuery('')
+    switch (opt.id) {
+      case 'learn-number':
+        setRecordPicker('learn-number')
+        return
+      case 'learn-yes-no':
+        setRecordPicker('learn-yes-no')
+        return
+      case 'learn-player-is-role':
+        setRecordPicker('learn-player-is-role-target')
+        return
+      case 'learn-two-players-role':
+        setRecordPicker('learn-two-players-targets')
+        return
+      case 'learn-players':
+        setRecordPicker('learn-players')
+        return
+      case 'learn-roles':
+        setRecordPicker('learn-roles')
+        return
+      case 'learn-alignment':
+        setRecordPicker('learn-alignment')
+        return
+      case 'learn-custom':
+        setRecordPicker('learn-custom')
+        return
+    }
+  }
+
+  function confirmLearnNumber(commitDirectly = true) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || !learnNumberValue.trim()) return
+    const snippet = composeLearnSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: 'learn-number',
+      numberValue: learnNumberValue.trim(),
+      numberSuffix: learnNumberSuffix.trim() || undefined,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'learn'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'learn')
+  }
+
+  function pickLearnYesNo(yesNo: 'yes' | 'no') {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    finishRecordAction(
+      composeLearnSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: 'learn-yes-no',
+        yesNo,
+        note: learnYesNoNote.trim() || undefined,
+      }),
+      'learn',
+    )
+  }
+
+  function pickLearnPlayerIsRoleTarget(target: Player) {
+    setLearnPlayerIds([target.id])
+    setRoleChangeQuery('')
+    setRecordPicker('learn-player-is-role-role')
+  }
+
+  function pickLearnPlayerIsRoleRole(role: RoleDef) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    const targetId = learnPlayerIds[0]
+    if (!actor || !targetId) {
+      setRecordPicker('learn-player-is-role-target')
+      return
+    }
+    finishRecordAction(
+      composeLearnSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: 'learn-player-is-role',
+        targetNames: [playerMentionToken(targetId)],
+        roleNames: [`@${role.name}`],
+      }),
+      'learn',
+    )
+  }
+
+  function toggleLearnTwoPlayersTarget(playerId: string) {
+    setLearnPlayerIds((prev) => {
+      if (prev.includes(playerId)) {
+        return prev.filter((id) => id !== playerId)
+      }
+      if (prev.length >= 2) {
+        return [prev[1], playerId]
+      }
+      const next = [...prev, playerId]
+      if (next.length === 2) {
+        setRoleChangeQuery('')
+        setRecordPicker('learn-two-players-role')
+      }
+      return next
+    })
+  }
+
+  function pickLearnTwoPlayersRole(role: RoleDef) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || learnPlayerIds.length < 2) {
+      setRecordPicker('learn-two-players-targets')
+      return
+    }
+    finishRecordAction(
+      composeLearnSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: 'learn-two-players-role',
+        targetNames: learnPlayerIds.slice(0, 2).map(playerMentionToken),
+        roleNames: [`@${role.name}`],
+      }),
+      'learn',
+    )
+  }
+
+  function toggleLearnPlayer(playerId: string) {
+    setLearnPlayerIds((prev) =>
+      prev.includes(playerId)
+        ? prev.filter((id) => id !== playerId)
+        : [...prev, playerId],
+    )
+  }
+
+  function confirmLearnPlayers(commitDirectly = true) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || learnPlayerIds.length === 0) return
+    const snippet = composeLearnSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: 'learn-players',
+      targetNames: learnPlayerIds.map(playerMentionToken),
+      note: learnNoteText.trim() || undefined,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'learn'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'learn')
+  }
+
+  function toggleLearnRole(roleId: string) {
+    setLearnRoleIds((prev) =>
+      prev.includes(roleId)
+        ? prev.filter((id) => id !== roleId)
+        : [...prev, roleId],
+    )
+  }
+
+  function confirmLearnRoles(commitDirectly = true) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || learnRoleIds.length === 0) return
+    const roleMentions = learnRoleIds
+      .map((id) => match.script.roles.find((r) => r.id === id))
+      .filter((r): r is RoleDef => Boolean(r))
+      .map((r) => `@${r.name}`)
+    if (roleMentions.length === 0) return
+    const snippet = composeLearnSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: 'learn-roles',
+      roleNames: roleMentions,
+      note: learnNoteText.trim() || undefined,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'learn'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'learn')
+  }
+
+  function pickLearnAlignment(alignment: 'good' | 'evil') {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    finishRecordAction(
+      composeLearnSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: 'learn-alignment',
+        targetNames: learnAlignmentTargetId
+          ? [playerMentionToken(learnAlignmentTargetId)]
+          : undefined,
+        alignment,
+      }),
+      'learn',
+    )
+  }
+
+  function confirmCustomLearn(commitDirectly = true) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    const trimmed = customLearnText.trim()
+    if (!trimmed) return
+    const snippet = composeLearnSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: 'learn-custom',
+      customText: trimmed,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'learn'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'learn')
   }
 
   function pickClaimRole(role: RoleDef) {
@@ -1426,6 +1924,18 @@ export function EventLogPanel({
     finishRecordAction(snippet, 'poison-drunk')
   }
 
+  function toggleNominateVoter(playerId: string) {
+    setNominateVoterIds((prev) => {
+      const next = prev.includes(playerId)
+        ? prev.filter((id) => id !== playerId)
+        : [...prev, playerId]
+      if (nominateVoteCount === String(prev.length)) {
+        setNominateVoteCount(String(next.length))
+      }
+      return next
+    })
+  }
+
   function pickNominateExecuteOption(opt: NominateExecuteOption) {
     const actor = pendingPlayerId
       ? match.players.find((p) => p.id === pendingPlayerId)
@@ -1439,6 +1949,8 @@ export function EventLogPanel({
       setPendingNominateOptionId(opt.id)
       setPendingNominateTargetId(null)
       setNominateVoteCount('0')
+      setRecordNominateVoters(false)
+      setNominateVoterIds([])
       setRecordPicker('nominate-target')
       return
     }
@@ -1446,6 +1958,8 @@ export function EventLogPanel({
       setPendingNominateOptionId(opt.id)
       setPendingNominateTargetId(null)
       setNominateVoteCount('0')
+      setRecordNominateVoters(false)
+      setNominateVoterIds([])
       setRecordPicker('nominate-votes')
       return
     }
@@ -1472,6 +1986,8 @@ export function EventLogPanel({
     if (opt.needsVoteCount) {
       setPendingNominateTargetId(target.id)
       setNominateVoteCount('0')
+      setRecordNominateVoters(false)
+      setNominateVoterIds([])
       setRecordPicker('nominate-votes')
       return
     }
@@ -1504,11 +2020,15 @@ export function EventLogPanel({
       return
     }
     const votes = Number.parseInt(nominateVoteCount, 10)
+    const voterNames = recordNominateVoters
+      ? nominateVoterIds.map(playerMentionToken)
+      : undefined
     const snippet = composeNominateExecuteSnippet({
       actorName: playerMentionToken(actor.id),
       optionId: pendingNominateOptionId,
       targetName: target ? playerMentionToken(target.id) : undefined,
       votes: Number.isFinite(votes) ? votes : 0,
+      voterNames,
     })
     if (commitDirectly) {
       commitRecordEvent(
@@ -1525,7 +2045,7 @@ export function EventLogPanel({
 
     if (composer.mode === 'image') {
       if (draftImages.length === 0) return
-      const caption = text.trim()
+      const caption = formatRecordFinalText(text, endWithPeriod)
       onRecordEvent({
         phaseId: composer.phaseId,
         typeId: 'custom',
@@ -1538,12 +2058,13 @@ export function EventLogPanel({
     }
 
     if (composer.mode === 'custom') {
-      const finalText = composeCustomTextLog({
+      const rawText = composeCustomTextLog({
         actorName: customActorMention,
         actionId,
         targetNames: targetIds.map(resolveActorOrTargetMention),
         text,
       })
+      const finalText = formatRecordFinalText(rawText, endWithPeriod)
       if (!finalText && draftImages.length === 0) return
       const filledTargetPlayerIds = targetIds.filter(isPlayerActorOrTargetId)
       onRecordEvent({
@@ -1666,9 +2187,82 @@ export function EventLogPanel({
               ? playerMentionToken(pendingNominateTargetId)
               : undefined,
             votes: Number.isFinite(votes) ? votes : 0,
+            voterNames: recordNominateVoters
+              ? nominateVoterIds.map(playerMentionToken)
+              : undefined,
           }),
           icon: 'nominate-execute',
         }
+      }
+    }
+    if (recordPicker === 'choose-players' && choosePlayerIds.length > 0) {
+      return {
+        snippet: composeChooseSnippet({
+          actorName: actorToken,
+          optionId: 'choose-players',
+          targetNames: choosePlayerIds.map(playerMentionToken),
+          note: chooseNoteText.trim() || undefined,
+        }),
+        icon: 'choose',
+      }
+    }
+    if (recordPicker === 'choose-custom' && customChooseText.trim()) {
+      return {
+        snippet: composeChooseSnippet({
+          actorName: actorToken,
+          optionId: 'choose-custom',
+          customText: customChooseText.trim(),
+        }),
+        icon: 'choose',
+      }
+    }
+    if (recordPicker === 'learn-number' && learnNumberValue.trim()) {
+      return {
+        snippet: composeLearnSnippet({
+          actorName: actorToken,
+          optionId: 'learn-number',
+          numberValue: learnNumberValue.trim(),
+          numberSuffix: learnNumberSuffix.trim() || undefined,
+        }),
+        icon: 'learn',
+      }
+    }
+    if (recordPicker === 'learn-players' && learnPlayerIds.length > 0) {
+      return {
+        snippet: composeLearnSnippet({
+          actorName: actorToken,
+          optionId: 'learn-players',
+          targetNames: learnPlayerIds.map(playerMentionToken),
+          note: learnNoteText.trim() || undefined,
+        }),
+        icon: 'learn',
+      }
+    }
+    if (recordPicker === 'learn-roles' && learnRoleIds.length > 0) {
+      const mentions = learnRoleIds
+        .map((id) => match.script.roles.find((r) => r.id === id))
+        .filter((r): r is RoleDef => Boolean(r))
+        .map((r) => `@${r.name}`)
+      if (mentions.length > 0) {
+        return {
+          snippet: composeLearnSnippet({
+            actorName: actorToken,
+            optionId: 'learn-roles',
+            roleNames: mentions,
+            note: learnNoteText.trim() || undefined,
+          }),
+          icon: 'learn',
+        }
+      }
+    }
+    if (recordPicker === 'learn-custom' && customLearnText.trim()) {
+      return {
+        snippet: composeLearnSnippet({
+          actorName: actorToken,
+          optionId: 'learn-custom',
+          customText: customLearnText.trim(),
+        }),
+        icon: 'learn',
       }
     }
     if (
@@ -1745,6 +2339,17 @@ export function EventLogPanel({
     pendingNominateOptionId,
     pendingNominateTargetId,
     nominateVoteCount,
+    recordNominateVoters,
+    nominateVoterIds,
+    choosePlayerIds,
+    chooseNoteText,
+    customChooseText,
+    learnNumberValue,
+    learnNumberSuffix,
+    learnPlayerIds,
+    learnRoleIds,
+    learnNoteText,
+    customLearnText,
     pendingStatusOptionId,
     customStatusText,
     pendingRoleChangeOptionId,
@@ -2162,7 +2767,74 @@ export function EventLogPanel({
                                           pendingPlayer
                                         ? `${playerLogLabel(match, pendingPlayer)}提名谁？ — 点选被提名玩家`
                                         : recordPicker === 'nominate-votes'
-                                          ? '选择本次提名票数后可直接写入记录'
+                                          ? '选择本次提名票数（可选记录投票玩家）后可直接写入记录'
+                                          : recordPicker === 'choose' &&
+                                              pendingPlayer
+                                            ? `${playerLogLabel(match, pendingPlayer)} · 选择 — 点选常用的能力选择格式`
+                                            : recordPicker ===
+                                                  'choose-players' &&
+                                                pendingPlayer
+                                              ? `${playerLogLabel(match, pendingPlayer)}选择了哪些玩家？ — 可多选，支持附加简短说明`
+                                              : recordPicker ===
+                                                    'choose-role' &&
+                                                  pendingPlayer
+                                                ? `${playerLogLabel(match, pendingPlayer)}选择了哪个角色？ — 点选剧本角色`
+                                                : recordPicker ===
+                                                      'choose-player-role-target' &&
+                                                    pendingPlayer
+                                                  ? `${playerLogLabel(match, pendingPlayer)} · 第 1 步：点选目标玩家`
+                                                  : recordPicker ===
+                                                        'choose-player-role-role' &&
+                                                      pendingPlayer
+                                                    ? `${playerLogLabel(match, pendingPlayer)} · 第 2 步：点选角色`
+                                                    : recordPicker ===
+                                                          'choose-custom' &&
+                                                        pendingPlayer
+                                                      ? `${playerLogLabel(match, pendingPlayer)} · 填写选择内容后可直接写入记录`
+                                                      : recordPicker ===
+                                                            'learn' &&
+                                                          pendingPlayer
+                                                        ? `${playerLogLabel(match, pendingPlayer)} · 得知 — 点选常用的信息得知格式`
+                                                        : recordPicker ===
+                                                              'learn-number' &&
+                                                            pendingPlayer
+                                                          ? `${playerLogLabel(match, pendingPlayer)}得知了什么数字？ — 可选附加单位说明`
+                                                          : recordPicker ===
+                                                                'learn-yes-no' &&
+                                                              pendingPlayer
+                                                            ? `${playerLogLabel(match, pendingPlayer)}得知了「是」还是「否」？`
+                                                            : recordPicker ===
+                                                                  'learn-player-is-role-target' &&
+                                                                pendingPlayer
+                                                              ? `${playerLogLabel(match, pendingPlayer)} · 第 1 步：点选得知的玩家`
+                                                              : recordPicker ===
+                                                                    'learn-player-is-role-role' &&
+                                                                  pendingPlayer
+                                                                ? `${playerLogLabel(match, pendingPlayer)} · 第 2 步：点选该玩家对应的角色`
+                                                                : recordPicker ===
+                                                                      'learn-two-players-targets' &&
+                                                                    pendingPlayer
+                                                                  ? `${playerLogLabel(match, pendingPlayer)} · 第 1 步：点选两名玩家（已选 ${learnPlayerIds.length}/2）`
+                                                                  : recordPicker ===
+                                                                        'learn-two-players-role' &&
+                                                                      pendingPlayer
+                                                                    ? `${playerLogLabel(match, pendingPlayer)} · 第 2 步：点选得知的角色`
+                                                                    : recordPicker ===
+                                                                          'learn-players' &&
+                                                                        pendingPlayer
+                                                                      ? `${playerLogLabel(match, pendingPlayer)}得知了哪些玩家？ — 可多选`
+                                                                      : recordPicker ===
+                                                                            'learn-roles' &&
+                                                                          pendingPlayer
+                                                                        ? `${playerLogLabel(match, pendingPlayer)}得知了哪些角色？ — 可多选`
+                                                                        : recordPicker ===
+                                                                              'learn-alignment' &&
+                                                                            pendingPlayer
+                                                                          ? `${playerLogLabel(match, pendingPlayer)}得知了阵营 — 可先选对应玩家或直接点阵营`
+                                                                          : recordPicker ===
+                                                                                'learn-custom' &&
+                                                                              pendingPlayer
+                                                                            ? `${playerLogLabel(match, pendingPlayer)} · 填写得知内容后可直接写入记录`
                                           : recordPicker === 'status-anomaly' &&
                                               pendingPlayer
                                             ? `${playerLogLabel(match, pendingPlayer)} · 状态异常 — 点一项继续`
@@ -2787,6 +3459,111 @@ export function EventLogPanel({
                         </button>
                       ))}
                     </div>
+
+                    <div className="mt-3 rounded-md border border-[var(--line)] bg-[var(--bg-panel)]/70 p-2.5">
+                      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--ink)] select-none">
+                        <input
+                          type="checkbox"
+                          checked={recordNominateVoters}
+                          onChange={(e) => {
+                            const checked = e.target.checked
+                            setRecordNominateVoters(checked)
+                            if (!checked) {
+                              setNominateVoterIds([])
+                            }
+                          }}
+                          className="size-4 accent-[var(--accent)]"
+                        />
+                        <span>记录投票玩家</span>
+                        <span className="font-normal text-[var(--ink-muted)]">
+                          （可选，同步展示在记录中）
+                        </span>
+                      </label>
+
+                      {recordNominateVoters && (
+                        <div className="mt-2.5 border-t border-[var(--line)] pt-2.5">
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
+                            <span>已勾选 {nominateVoterIds.length} 人</span>
+                            <div className="flex items-center gap-2">
+                              {nominateVoteCount !==
+                                String(nominateVoterIds.length) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setNominateVoteCount(
+                                      String(nominateVoterIds.length),
+                                    )
+                                  }
+                                  className="text-[var(--accent-soft)] underline-offset-2 hover:underline touch-manipulation"
+                                >
+                                  同步票数为 {nominateVoterIds.length}
+                                </button>
+                              )}
+                              {nominateVoterIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (
+                                      nominateVoteCount ===
+                                      String(nominateVoterIds.length)
+                                    ) {
+                                      setNominateVoteCount('0')
+                                    }
+                                    setNominateVoterIds([])
+                                  }}
+                                  className="text-[var(--ink-muted)] hover:text-[var(--ink)] touch-manipulation"
+                                >
+                                  清空
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          {sortedPlayers.length > 0 ? (
+                            <div className="grid max-h-48 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+                              {sortedPlayers.map((p) => {
+                                const checked = nominateVoterIds.includes(p.id)
+                                const role = match.script.roles.find(
+                                  (r) => r.id === p.roleId,
+                                )
+                                const color = resolvePlayerMentionColor(
+                                  role,
+                                  p.alignment,
+                                  p.alignmentColor,
+                                )
+                                return (
+                                  <label
+                                    key={p.id}
+                                    className={`flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-xs select-none transition ${
+                                      checked
+                                        ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)]'
+                                        : 'border-[var(--line)] bg-[var(--bg-deep)]/50'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleNominateVoter(p.id)}
+                                      className="size-3.5 shrink-0 accent-[var(--accent)]"
+                                    />
+                                    <span
+                                      className="truncate"
+                                      style={color ? { color } : undefined}
+                                    >
+                                      {playerOptionLabel(match, p)}
+                                    </span>
+                                  </label>
+                                )
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-[var(--ink-muted)]">
+                              当前圆桌尚无玩家
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => confirmNominateVotes(true)}
@@ -2806,6 +3583,8 @@ export function EventLogPanel({
                         type="button"
                         onClick={() => {
                           setNominateVoteCount('0')
+                          setRecordNominateVoters(false)
+                          setNominateVoterIds([])
                           if (
                             pendingNominateOptionId === 'nominate-storyteller'
                           ) {
@@ -2820,6 +3599,881 @@ export function EventLogPanel({
                         {pendingNominateOptionId === 'nominate-storyteller'
                           ? '返回提名/处决'
                           : '返回玩家列表'}
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'choose' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {CHOOSE_OPTIONS.map((opt, i) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => pickChooseOption(opt)}
+                        className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block">{opt.label}</span>
+                          {opt.hint && (
+                            <span className="block text-[11px] text-[var(--ink-muted)]">
+                              {opt.hint}
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          aria-hidden
+                          className="shrink-0 text-xs text-[var(--ink-muted)]"
+                        >
+                          ›
+                        </span>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingChooseOptionId(null)
+                        setRecordPicker('player')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回动作选择
+                    </button>
+                  </div>
+                ) : recordPicker === 'choose-players' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+                      <span>已选 {choosePlayerIds.length} 名玩家</span>
+                      {choosePlayerIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setChoosePlayerIds([])}
+                          className="text-[var(--accent-soft)] touch-manipulation"
+                        >
+                          清空已选
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+                      {sortedPlayers.map((p) => {
+                        const selected = choosePlayerIds.includes(p.id)
+                        const role = match.script.roles.find(
+                          (r) => r.id === p.roleId,
+                        )
+                        const color = resolvePlayerMentionColor(
+                          role,
+                          p.alignment,
+                          p.alignmentColor,
+                        )
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => toggleChoosePlayer(p.id)}
+                            className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation transition ${
+                              selected
+                                ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium'
+                                : 'border-[var(--line)] bg-[var(--bg-panel)]'
+                            }`}
+                          >
+                            <span
+                              className="truncate"
+                              style={color ? { color } : undefined}
+                            >
+                              {playerOptionLabel(match, p)}
+                            </span>
+                            {selected && (
+                              <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
+                                #{choosePlayerIds.indexOf(p.id) + 1}
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <label className="mt-3 block text-xs text-[var(--ink-muted)]">
+                      补充说明（可选，如「保护」「毒害」「查验」）
+                      <input
+                        type="text"
+                        className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                        placeholder="留空则直接记为「选择了…」"
+                        value={chooseNoteText}
+                        onChange={(e) => setChooseNoteText(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={choosePlayerIds.length === 0}
+                      onClick={() => confirmChoosePlayers(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={choosePlayerIds.length === 0}
+                        onClick={() => confirmChoosePlayers(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChoosePlayerIds([])
+                          setChooseNoteText('')
+                          setRecordPicker('choose')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回选择
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'choose-player-role-target' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {sortedPlayers.map((p, i) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => pickChoosePlayerRoleTarget(p)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        {playerOptionLabel(match, p)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChoosePlayerIds([])
+                        setRecordPicker('choose')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回选择
+                    </button>
+                  </div>
+                ) : recordPicker === 'choose-role' ||
+                  recordPicker === 'choose-player-role-role' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+                    <div className="p-3">
+                      {match.script.roles.length > 0 ? (
+                        <>
+                          <label className="mb-2.5 block text-xs">
+                            <span className="sr-only">搜索剧本角色</span>
+                            <input
+                              type="search"
+                              enterKeyHint="search"
+                              autoComplete="off"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              placeholder="搜索角色名…"
+                              value={roleChangeQuery}
+                              onChange={(e) =>
+                                setRoleChangeQuery(e.target.value)
+                              }
+                              className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                            />
+                          </label>
+                          <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                            {groupedScriptRoles.map(([faction, list]) => (
+                              <div key={faction}>
+                                <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                                  {FACTION_LABEL[
+                                    faction as RoleDef['faction']
+                                  ] ?? faction}
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {list.map((role) => (
+                                    <button
+                                      key={role.id}
+                                      type="button"
+                                      onClick={() => pickChooseRole(role)}
+                                      className="min-h-9 rounded-md touch-manipulation"
+                                    >
+                                      <RoleChip role={role} />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                            {groupedScriptRoles.length === 0 && (
+                              <p className="text-xs text-[var(--ink-muted)]">
+                                没有匹配「{roleChangeQuery.trim()}」的角色
+                              </p>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleChangeQuery('')
+                        if (recordPicker === 'choose-player-role-role') {
+                          setRecordPicker('choose-player-role-target')
+                        } else {
+                          setRecordPicker('choose')
+                        }
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      {recordPicker === 'choose-player-role-role'
+                        ? '返回玩家列表'
+                        : '返回选择'}
+                    </button>
+                  </div>
+                ) : recordPicker === 'choose-custom' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <label className="block text-xs text-[var(--ink-muted)]">
+                      选择内容（自动拼接在「选择了」后，支持 @角色、&amp;玩家）
+                      <RoleMentionInput
+                        className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+                        rows={2}
+                        value={customChooseText}
+                        onChange={setCustomChooseText}
+                        roles={match.script.roles}
+                        players={activePhasePlayers}
+                        placeholder="例如：发动自身能力并指定…"
+                        aria-label="自定义选择内容"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!customChooseText.trim()}
+                      onClick={() => confirmCustomChoose(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!customChooseText.trim()}
+                        onClick={() => confirmCustomChoose(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomChooseText('')
+                          setRecordPicker('choose')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回选择
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'learn' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {LEARN_OPTIONS.map((opt, i) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => pickLearnOption(opt)}
+                        className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block">{opt.label}</span>
+                          {opt.hint && (
+                            <span className="block text-[11px] text-[var(--ink-muted)]">
+                              {opt.hint}
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          aria-hidden
+                          className="shrink-0 text-xs text-[var(--ink-muted)]"
+                        >
+                          ›
+                        </span>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingLearnOptionId(null)
+                        setRecordPicker('player')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回动作选择
+                    </button>
+                  </div>
+                ) : recordPicker === 'learn-number' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <label className="block text-xs text-[var(--ink-muted)]">
+                      数字
+                      <input
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+                        value={learnNumberValue}
+                        onChange={(e) => setLearnNumberValue(e.target.value)}
+                      />
+                    </label>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {[0, 1, 2, 3, 4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setLearnNumberValue(String(n))}
+                          className={`min-h-9 min-w-9 rounded-md border px-2 text-sm touch-manipulation ${
+                            learnNumberValue === String(n)
+                              ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
+                              : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)]'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                    <label className="mt-3 block text-xs text-[var(--ink-muted)]">
+                      单位 / 说明（可选）
+                      <input
+                        type="text"
+                        className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                        placeholder="留空则直接记为「得知了 1」"
+                        value={learnNumberSuffix}
+                        onChange={(e) => setLearnNumberSuffix(e.target.value)}
+                      />
+                    </label>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {LEARN_NUMBER_SUFFIX_PRESETS.filter(Boolean).map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            setLearnNumberSuffix((cur) =>
+                              cur === preset ? '' : preset,
+                            )
+                          }
+                          className={`min-h-8 rounded-md border px-2 text-xs touch-manipulation ${
+                            learnNumberSuffix === preset
+                              ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
+                              : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!learnNumberValue.trim()}
+                      onClick={() => confirmLearnNumber(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!learnNumberValue.trim()}
+                        onClick={() => confirmLearnNumber(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLearnNumberValue('0')
+                          setLearnNumberSuffix('')
+                          setRecordPicker('learn')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回得知
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'learn-yes-no' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <label className="block text-xs text-[var(--ink-muted)]">
+                      补充说明（可选，如「其中有恶魔」「今天有玩家死亡」）
+                      <input
+                        type="text"
+                        className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                        placeholder="留空则直接记为「得知了「是」/「否」」"
+                        value={learnYesNoNote}
+                        onChange={(e) => setLearnYesNoNote(e.target.value)}
+                      />
+                    </label>
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => pickLearnYesNo('yes')}
+                        className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--good)] touch-manipulation"
+                      >
+                        得知了「是」
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => pickLearnYesNo('no')}
+                        className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--evil)] touch-manipulation"
+                      >
+                        得知了「否」
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLearnYesNoNote('')
+                        setRecordPicker('learn')
+                      }}
+                      className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回得知
+                    </button>
+                  </div>
+                ) : recordPicker === 'learn-player-is-role-target' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {sortedPlayers.map((p, i) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => pickLearnPlayerIsRoleTarget(p)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        {playerOptionLabel(match, p)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLearnPlayerIds([])
+                        setRecordPicker('learn')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回得知
+                    </button>
+                  </div>
+                ) : recordPicker === 'learn-two-players-targets' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+                      <span>点选两名玩家（{learnPlayerIds.length} / 2）</span>
+                      {learnPlayerIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setLearnPlayerIds([])}
+                          className="text-[var(--accent-soft)] touch-manipulation"
+                        >
+                          清空已选
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+                      {sortedPlayers.map((p) => {
+                        const selected = learnPlayerIds.includes(p.id)
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => toggleLearnTwoPlayersTarget(p.id)}
+                            className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation ${
+                              selected
+                                ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                                : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)]'
+                            }`}
+                          >
+                            <span className="truncate">
+                              {playerOptionLabel(match, p)}
+                            </span>
+                            {selected && (
+                              <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
+                                已选
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLearnPlayerIds([])
+                        setRecordPicker('learn')
+                      }}
+                      className="mt-2.5 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回得知
+                    </button>
+                  </div>
+                ) : recordPicker === 'learn-player-is-role-role' ||
+                  recordPicker === 'learn-two-players-role' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+                    <div className="p-3">
+                      {match.script.roles.length > 0 ? (
+                        <>
+                          <label className="mb-2.5 block text-xs">
+                            <span className="sr-only">搜索剧本角色</span>
+                            <input
+                              type="search"
+                              enterKeyHint="search"
+                              autoComplete="off"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              placeholder="搜索角色名…"
+                              value={roleChangeQuery}
+                              onChange={(e) =>
+                                setRoleChangeQuery(e.target.value)
+                              }
+                              className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                            />
+                          </label>
+                          <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                            {groupedScriptRoles.map(([faction, list]) => (
+                              <div key={faction}>
+                                <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                                  {FACTION_LABEL[
+                                    faction as RoleDef['faction']
+                                  ] ?? faction}
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {list.map((role) => (
+                                    <button
+                                      key={role.id}
+                                      type="button"
+                                      onClick={() =>
+                                        recordPicker ===
+                                        'learn-two-players-role'
+                                          ? pickLearnTwoPlayersRole(role)
+                                          : pickLearnPlayerIsRoleRole(role)
+                                      }
+                                      className="min-h-9 rounded-md touch-manipulation"
+                                    >
+                                      <RoleChip role={role} />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                            {groupedScriptRoles.length === 0 && (
+                              <p className="text-xs text-[var(--ink-muted)]">
+                                没有匹配「{roleChangeQuery.trim()}」的角色
+                              </p>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleChangeQuery('')
+                        if (recordPicker === 'learn-two-players-role') {
+                          setLearnPlayerIds([])
+                          setRecordPicker('learn-two-players-targets')
+                        } else {
+                          setRecordPicker('learn-player-is-role-target')
+                        }
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回玩家列表
+                    </button>
+                  </div>
+                ) : recordPicker === 'learn-players' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+                      <span>已选 {learnPlayerIds.length} 名玩家</span>
+                      {learnPlayerIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setLearnPlayerIds([])}
+                          className="text-[var(--accent-soft)] touch-manipulation"
+                        >
+                          清空已选
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+                      {sortedPlayers.map((p) => {
+                        const selected = learnPlayerIds.includes(p.id)
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => toggleLearnPlayer(p.id)}
+                            className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation ${
+                              selected
+                                ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                                : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)]'
+                            }`}
+                          >
+                            <span className="truncate">
+                              {playerOptionLabel(match, p)}
+                            </span>
+                            {selected && (
+                              <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
+                                已选
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <label className="mt-3 block text-xs text-[var(--ink-muted)]">
+                      补充说明（可选，如「在场」「为红罗刹」）
+                      <input
+                        type="text"
+                        className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                        placeholder="留空则直接记为「得知了…」"
+                        value={learnNoteText}
+                        onChange={(e) => setLearnNoteText(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={learnPlayerIds.length === 0}
+                      onClick={() => confirmLearnPlayers(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={learnPlayerIds.length === 0}
+                        onClick={() => confirmLearnPlayers(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLearnPlayerIds([])
+                          setLearnNoteText('')
+                          setRecordPicker('learn')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回得知
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'learn-roles' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    {match.script.roles.length > 0 ? (
+                      <>
+                        <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+                          <span>已选 {learnRoleIds.length} 个角色</span>
+                          {learnRoleIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setLearnRoleIds([])}
+                              className="text-[var(--accent-soft)] touch-manipulation"
+                            >
+                              清空已选
+                            </button>
+                          )}
+                        </div>
+                        <label className="mb-2.5 block text-xs">
+                          <span className="sr-only">搜索剧本角色</span>
+                          <input
+                            type="search"
+                            enterKeyHint="search"
+                            autoComplete="off"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            placeholder="搜索角色名…"
+                            value={roleChangeQuery}
+                            onChange={(e) => setRoleChangeQuery(e.target.value)}
+                            className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                          />
+                        </label>
+                        <div className="flex max-h-48 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                          {groupedScriptRoles.map(([faction, list]) => (
+                            <div key={faction}>
+                              <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                                {FACTION_LABEL[
+                                  faction as RoleDef['faction']
+                                ] ?? faction}
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {list.map((role) => {
+                                  const selected = learnRoleIds.includes(
+                                    role.id,
+                                  )
+                                  return (
+                                    <button
+                                      key={role.id}
+                                      type="button"
+                                      aria-pressed={selected}
+                                      onClick={() => toggleLearnRole(role.id)}
+                                      className={`min-h-9 rounded-md border px-0.5 py-0.5 touch-manipulation ${
+                                        selected
+                                          ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)]'
+                                          : 'border-transparent'
+                                      }`}
+                                    >
+                                      <RoleChip role={role} />
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-xs text-[var(--ink-muted)]">
+                        当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+                      </p>
+                    )}
+                    <label className="mt-3 block text-xs text-[var(--ink-muted)]">
+                      补充说明（可选，如「不在场」「为恶魔伪装」）
+                      <input
+                        type="text"
+                        className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                        placeholder="留空则直接记为「得知了…」"
+                        value={learnNoteText}
+                        onChange={(e) => setLearnNoteText(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={learnRoleIds.length === 0}
+                      onClick={() => confirmLearnRoles(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={learnRoleIds.length === 0}
+                        onClick={() => confirmLearnRoles(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLearnRoleIds([])
+                          setLearnNoteText('')
+                          setRoleChangeQuery('')
+                          setRecordPicker('learn')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回得知
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'learn-alignment' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <label className="block text-xs text-[var(--ink-muted)]">
+                      对应玩家（可选，留空则记为「得知了善良/邪恶阵营」）
+                      <select
+                        className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                        value={learnAlignmentTargetId}
+                        onChange={(e) =>
+                          setLearnAlignmentTargetId(e.target.value)
+                        }
+                      >
+                        <option value="">（不指定玩家）</option>
+                        {sortedPlayers.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {playerOptionLabel(match, p)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => pickLearnAlignment('good')}
+                        className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--good)] touch-manipulation"
+                      >
+                        善良阵营
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => pickLearnAlignment('evil')}
+                        className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--evil)] touch-manipulation"
+                      >
+                        邪恶阵营
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLearnAlignmentTargetId('')
+                        setRecordPicker('learn')
+                      }}
+                      className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回得知
+                    </button>
+                  </div>
+                ) : recordPicker === 'learn-custom' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <label className="block text-xs text-[var(--ink-muted)]">
+                      得知内容（自动拼接在「得知了」后，支持 @角色、&amp;玩家）
+                      <RoleMentionInput
+                        className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+                        rows={2}
+                        value={customLearnText}
+                        onChange={setCustomLearnText}
+                        roles={match.script.roles}
+                        players={activePhasePlayers}
+                        placeholder="例如：场上没有外来者…"
+                        aria-label="自定义得知内容"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!customLearnText.trim()}
+                      onClick={() => confirmCustomLearn(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!customLearnText.trim()}
+                        onClick={() => confirmCustomLearn(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomLearnText('')
+                          setRecordPicker('learn')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回得知
                       </button>
                     </div>
                   </div>
@@ -3869,13 +5523,23 @@ export function EventLogPanel({
                   />
                 </label>
 
+                <label className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={endWithPeriod}
+                    onChange={(e) => setEndWithPeriod(e.target.checked)}
+                    className="size-4 accent-[var(--accent)]"
+                  />
+                  句号结尾
+                </label>
+
                 {text.trim() ? (
                   <p className="rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]">
                     <span className="mr-2 text-xs text-[var(--ink-muted)]">
                       预览
                     </span>
                     <EventLogText
-                      text={text.trim()}
+                      text={formatRecordFinalText(text, endWithPeriod)}
                       roles={match.script.roles}
                       players={activePhasePlayers}
                     />
@@ -4159,13 +5823,23 @@ export function EventLogPanel({
                   />
                 </label>
 
-                {composedCustomPreview ? (
+                <label className="mt-2 flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={endWithPeriod}
+                    onChange={(e) => setEndWithPeriod(e.target.checked)}
+                    className="size-4 accent-[var(--accent)]"
+                  />
+                  句号结尾
+                </label>
+
+                {finalCustomPreview ? (
                   <p className="mt-2 rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]">
                     <span className="mr-2 text-xs text-[var(--ink-muted)]">
                       预览
                     </span>
                     <EventLogText
-                      text={composedCustomPreview}
+                      text={finalCustomPreview}
                       roles={match.script.roles}
                       players={activePhasePlayers}
                     />
@@ -4186,7 +5860,7 @@ export function EventLogPanel({
                 <button
                   type="button"
                   disabled={
-                    (!composedCustomPreview && draftImages.length === 0) ||
+                    (!finalCustomPreview && draftImages.length === 0) ||
                     uploadingImages
                   }
                   className="mt-4 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"

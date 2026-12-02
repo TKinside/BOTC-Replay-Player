@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   ALIGNMENT_CHANGE_OPTIONS,
   appendRecordSnippet,
+  CHOOSE_OPTIONS,
+  composeChooseSnippet,
   composeClaimRoleSnippet,
   composeDeathReviveSnippet,
   composeGainAbilitySnippet,
+  composeLearnSnippet,
   composeMadnessSnippet,
   composeNominateExecuteSnippet,
   composeRoleChangeSnippet,
@@ -12,6 +15,7 @@ import {
   DEATH_REVIVE_CATEGORIES,
   DEATH_REVIVE_OPTIONS,
   formatRecordFinalText,
+  LEARN_OPTIONS,
   MADNESS_OPTIONS,
   mergeRecordIcons,
   PLAYER_RECORD_ACTIONS,
@@ -67,6 +71,27 @@ describe('composeNominateExecuteSnippet', () => {
         optionId: 'executed-simple',
       }),
     ).toBe('满城雪被处决')
+  })
+
+  it('includes voter list when voterNames are supplied for player and storyteller nominations', () => {
+    expect(
+      composeNominateExecuteSnippet({
+        actorName: '@#p1',
+        optionId: 'nominate-player-with-votes',
+        targetName: '@#p2',
+        votes: 3,
+        voterNames: ['@#p1', '@#p3', '@#p4'],
+      }),
+    ).toBe('@#p1提名了@#p2（3票，投票：@#p1、@#p3、@#p4）')
+
+    expect(
+      composeNominateExecuteSnippet({
+        actorName: '@#p1',
+        optionId: 'nominate-storyteller',
+        votes: 2,
+        voterNames: ['@#p2', '@#p3'],
+      }),
+    ).toBe('@#p1提名了说书人（2票，投票：@#p2、@#p3）')
   })
 })
 
@@ -569,5 +594,163 @@ describe('MADNESS_OPTIONS and composeMadnessSnippet', () => {
         customText: '自己是外来者',
       }),
     ).toBe('@#p1疯狂自己是外来者')
+  })
+})
+
+describe('CHOOSE_OPTIONS and composeChooseSnippet', () => {
+  it('registers 选择 as a top-level player record action', () => {
+    expect(PLAYER_RECORD_ACTIONS.find((a) => a.id === 'choose')?.label).toBe(
+      '选择',
+    )
+    expect(CHOOSE_OPTIONS.map((o) => o.id)).toEqual([
+      'choose-players',
+      'choose-role',
+      'choose-player-and-role',
+      'choose-no-one',
+      'choose-custom',
+    ])
+  })
+
+  it('composes choose snippets for players, roles, combined, none, and custom', () => {
+    expect(
+      composeChooseSnippet({
+        actorName: '@#p1',
+        optionId: 'choose-players',
+        targetNames: ['@#p2', '@#p3'],
+      }),
+    ).toBe('@#p1选择了@#p2、@#p3')
+    expect(
+      composeChooseSnippet({
+        actorName: '@#p1',
+        optionId: 'choose-players',
+        targetNames: ['@#p2'],
+        note: '施加保护',
+      }),
+    ).toBe('@#p1选择了@#p2，施加保护')
+    expect(
+      composeChooseSnippet({
+        actorName: '@#p1',
+        optionId: 'choose-role',
+        roleName: '@占卜师',
+      }),
+    ).toBe('@#p1选择了@占卜师')
+    expect(
+      composeChooseSnippet({
+        actorName: '@#p1',
+        optionId: 'choose-player-and-role',
+        targetNames: ['@#p2'],
+        roleName: '@小恶魔',
+      }),
+    ).toBe('@#p1选择了@#p2和@小恶魔')
+    expect(
+      composeChooseSnippet({
+        actorName: '@#p1',
+        optionId: 'choose-no-one',
+      }),
+    ).toBe('@#p1没有选择任何玩家')
+    expect(
+      composeChooseSnippet({
+        actorName: '@#p1',
+        optionId: 'choose-custom',
+        customText: '在今夜不使用能力',
+      }),
+    ).toBe('@#p1选择了在今夜不使用能力')
+  })
+})
+
+describe('LEARN_OPTIONS and composeLearnSnippet', () => {
+  it('registers 得知 as a top-level player record action', () => {
+    expect(PLAYER_RECORD_ACTIONS.find((a) => a.id === 'learn')?.label).toBe(
+      '得知',
+    )
+    expect(LEARN_OPTIONS.map((o) => o.id)).toEqual([
+      'learn-number',
+      'learn-yes-no',
+      'learn-player-is-role',
+      'learn-two-players-role',
+      'learn-players',
+      'learn-roles',
+      'learn-alignment',
+      'learn-custom',
+    ])
+  })
+
+  it('composes learn snippets for number, yes/no, player-role, two-players-role, players, roles, alignment, custom', () => {
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-number',
+        numberValue: 2,
+      }),
+    ).toBe('@#p1得知了2')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-number',
+        numberValue: 1,
+        numberSuffix: '名邪恶玩家',
+      }),
+    ).toBe('@#p1得知了1名邪恶玩家')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-yes-no',
+        yesNo: 'yes',
+      }),
+    ).toBe('@#p1得知了「是」')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-yes-no',
+        yesNo: 'no',
+        note: '查验无恶魔',
+      }),
+    ).toBe('@#p1得知了「否」（查验无恶魔）')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-player-is-role',
+        targetNames: ['@#p2'],
+        roleNames: ['@小恶魔'],
+      }),
+    ).toBe('@#p1得知了@#p2是@小恶魔')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-two-players-role',
+        targetNames: ['@#p2', '@#p3'],
+        roleNames: ['@图书管理员'],
+      }),
+    ).toBe('@#p1得知了@#p2和@#p3之一是@图书管理员')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-players',
+        targetNames: ['@#p2', '@#p3', '@#p4'],
+        note: '其中含一名邪恶玩家',
+      }),
+    ).toBe('@#p1得知了@#p2、@#p3、@#p4（其中含一名邪恶玩家）')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-roles',
+        roleNames: ['@洗衣妇', '@投毒者'],
+      }),
+    ).toBe('@#p1得知了@洗衣妇、@投毒者')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-alignment',
+        targetNames: ['@#p2'],
+        alignment: 'evil',
+      }),
+    ).toBe('@#p1得知了@#p2是邪恶阵营')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-custom',
+        customText: '恶魔不在场',
+      }),
+    ).toBe('@#p1得知了恶魔不在场')
   })
 })

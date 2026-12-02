@@ -1,34 +1,92 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Match, Player, RoleDef } from '@/domain'
+import {
+  listCognitiveOverrideRoles,
+  resolveSeatRoles,
+} from '@/lib/cognitiveOverride'
+import {
+  cycleMatchIndex,
+  filterRolesByQuery,
+  flattenGroupedRoles,
+  groupRolesByFaction,
+  shouldAutoCloseAfterRoleAssign,
+} from '@/lib/roleAssignFlow'
 import { FACTION_LABEL } from '../lib/factionColor'
 import { RoleChip } from './RoleChip'
+import { RoleIcon } from './RoleIcon'
 
 interface PlayerEditorProps {
   match: Match
   player: Player
+  /** True when opened via 「批量指派角色」 to auto-advance through unassigned seats. */
+  batchMode?: boolean
+  /** Remaining unassigned seat count (including current seat) when batchMode is active. */
+  batchRemainingCount?: number
   onClose: () => void
+  /** Called right after a complete role assignment (triggers auto-close or next seat in batch mode). */
+  onCompleteAssign?: (playerId: string) => void
+  /** Skip the current seat without assigning in batch mode. */
+  onSkipSeat?: (playerId: string) => void
   onRename: (playerId: string, name: string) => void
   onAssignRole: (playerId: string, roleId: string | undefined) => void
+  onAssignCognitiveOverride: (
+    playerId: string,
+    cognitiveOverrideRoleId: string | undefined,
+  ) => void
+  onClearRoles: (playerId: string) => void
   onRemove: (playerId: string) => void
 }
 
-/** Modal editor opened by tapping a seat on the 圆桌. */
+/** Modal editor opened by tapping a seat on the 圆桌 or via 「批量指派角色」. */
 export function PlayerEditor({
   match,
   player,
+  batchMode = false,
+  batchRemainingCount,
   onClose,
+  onCompleteAssign,
+  onSkipSeat,
   onRename,
   onAssignRole,
+  onAssignCognitiveOverride,
+  onClearRoles,
   onRemove,
 }: PlayerEditorProps) {
   const titleId = useId()
+  const overrideCheckboxId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const roleButtonRefs = useRef(new Map<string, HTMLButtonElement | null>())
   const [roleQuery, setRoleQuery] = useState('')
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0)
+  const [isCognitiveOverride, setIsCognitiveOverride] = useState(
+    Boolean(player.cognitiveOverrideRoleId),
+  )
+
+  const cognitiveOverrideRoles = useMemo(
+    () => listCognitiveOverrideRoles(match.script.roles),
+    [match.script.roles],
+  )
+  const { mainRole, overrideRole } = useMemo(
+    () => resolveSeatRoles(player, match.script.roles),
+    [player, match.script.roles],
+  )
   const roles = useMemo(
-    () => groupRoles(filterRolesByName(match.script.roles, roleQuery)),
+    () =>
+      groupRolesByFaction(filterRolesByQuery(match.script.roles, roleQuery)),
     [match.script.roles, roleQuery],
   )
+  const flatMatchedRoles = useMemo(() => flattenGroupedRoles(roles), [roles])
+  const safeActiveIndex =
+    flatMatchedRoles.length > 0
+      ? Math.min(activeMatchIndex, flatMatchedRoles.length - 1)
+      : -1
+  const activeMatchedRole =
+    safeActiveIndex >= 0 ? flatMatchedRoles[safeActiveIndex] : undefined
+
   const hasAnyRoles = match.script.roles.length > 0
+  const overrideChecked =
+    isCognitiveOverride || Boolean(player.cognitiveOverrideRoleId)
 
   useEffect(() => {
     const prev = document.body.style.overflow
@@ -37,12 +95,90 @@ export function PlayerEditor({
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKey)
-    panelRef.current?.focus()
+    if (searchInputRef.current) {
+      searchInputRef.current.focus()
+    } else {
+      panelRef.current?.focus()
+    }
     return () => {
       document.body.style.overflow = prev
       window.removeEventListener('keydown', onKey)
     }
   }, [onClose])
+
+  function handleRoleQueryChange(nextQuery: string) {
+    setRoleQuery(nextQuery)
+    setActiveMatchIndex(0)
+  }
+
+  function handleAssignMainRole(roleId: string) {
+    onAssignRole(player.id, roleId)
+    if (
+      shouldAutoCloseAfterRoleAssign({
+        isCognitiveOverride: overrideChecked,
+        nextRoleId: roleId,
+        nextOverrideRoleId: player.cognitiveOverrideRoleId,
+      })
+    ) {
+      onCompleteAssign?.(player.id)
+    }
+  }
+
+  function handleSelectOverrideRole(roleId: string) {
+    const nextOverrideId =
+      player.cognitiveOverrideRoleId === roleId ? undefined : roleId
+    setIsCognitiveOverride(true)
+    onAssignCognitiveOverride(player.id, nextOverrideId)
+    if (
+      shouldAutoCloseAfterRoleAssign({
+        isCognitiveOverride: true,
+        nextRoleId: player.roleId,
+        nextOverrideRoleId: nextOverrideId,
+      })
+    ) {
+      onCompleteAssign?.(player.id)
+    } else {
+      searchInputRef.current?.focus()
+    }
+  }
+
+  function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+
+    if (e.key === 'Tab' && flatMatchedRoles.length > 1) {
+      e.preventDefault()
+      const nextIndex = cycleMatchIndex(
+        safeActiveIndex,
+        flatMatchedRoles.length,
+        e.shiftKey ? 'prev' : 'next',
+      )
+      setActiveMatchIndex(nextIndex)
+      const nextRole = flatMatchedRoles[nextIndex]
+      if (nextRole) {
+        roleButtonRefs.current
+          .get(nextRole.id)
+          ?.scrollIntoView({ block: 'nearest' })
+      }
+      return
+    }
+
+    if (e.key === 'Enter' && activeMatchedRole) {
+      e.preventDefault()
+      handleAssignMainRole(activeMatchedRole.id)
+    }
+  }
+
+  function handleToggleCognitiveOverride(checked: boolean) {
+    setIsCognitiveOverride(checked)
+    if (!checked && player.cognitiveOverrideRoleId) {
+      onAssignCognitiveOverride(player.id, undefined)
+    }
+  }
+
+  function handleClearAllRoles() {
+    setIsCognitiveOverride(false)
+    onClearRoles(player.id)
+  }
 
   return (
     <div
@@ -62,24 +198,38 @@ export function PlayerEditor({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative z-10 flex max-h-[min(88dvh,40rem)] w-full max-w-lg flex-col rounded-t-2xl border border-[var(--line)] bg-[var(--bg-panel)] shadow-xl outline-none sm:mx-4 sm:rounded-2xl"
+        className="relative z-10 flex max-h-[min(88dvh,42rem)] w-full max-w-lg flex-col rounded-t-2xl border border-[var(--line)] bg-[var(--bg-panel)] shadow-xl outline-none sm:mx-4 sm:rounded-2xl"
       >
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
           <div className="min-w-0">
             <h3 id={titleId} className="truncate text-base font-medium">
-              座位 {player.seatIndex + 1}
+              座位 {player.seatIndex + 1} · {player.name}
+              {batchMode ? '（批量指派）' : ''}
             </h3>
             <p className="truncate text-xs text-[var(--ink-muted)]">
-              改名 · 指派角色 · 移除
+              {batchMode
+                ? `剩余 ${batchRemainingCount ?? 1} 名未指派玩家 · 指派后自动进入下一位`
+                : '改名 · 指派角色 · 移除'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-10 shrink-0 rounded-md px-3 text-sm text-[var(--ink-muted)] touch-manipulation"
-          >
-            关闭
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {batchMode && onSkipSeat && (
+              <button
+                type="button"
+                onClick={() => onSkipSeat(player.id)}
+                className="min-h-10 shrink-0 rounded-md border border-[var(--line)] px-2.5 text-xs text-[var(--ink-muted)] touch-manipulation hover:text-[var(--ink)]"
+              >
+                跳过此座
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-10 shrink-0 rounded-md px-3 text-sm text-[var(--ink-muted)] touch-manipulation"
+            >
+              关闭
+            </button>
+          </div>
         </header>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-3">
@@ -99,28 +249,155 @@ export function PlayerEditor({
               <button
                 type="button"
                 className="min-h-10 text-sm text-[var(--accent-soft)] touch-manipulation"
-                onClick={() => onAssignRole(player.id, undefined)}
+                onClick={handleClearAllRoles}
               >
                 清除角色
               </button>
             </div>
-            {hasAnyRoles && (
-              <label className="mb-3 block text-sm">
-                <span className="sr-only">按角色名搜索</span>
+
+            {/* Cognitive-override toggle & auto-detected「你以为」role selector */}
+            <div className="mb-3 rounded-lg border border-[var(--line)] bg-[var(--bg-deep)]/80 px-3 py-2.5">
+              <label
+                htmlFor={overrideCheckboxId}
+                className="flex cursor-pointer items-center gap-2.5 select-none"
+              >
                 <input
-                  type="search"
-                  enterKeyHint="search"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder="搜索角色名…"
-                  value={roleQuery}
-                  onChange={(e) => setRoleQuery(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base sm:text-sm"
+                  id={overrideCheckboxId}
+                  type="checkbox"
+                  checked={overrideChecked}
+                  onChange={(e) =>
+                    handleToggleCognitiveOverride(e.target.checked)
+                  }
+                  className="size-4 shrink-0 accent-[#6d3b9e]"
                 />
+                <span className="text-sm font-medium text-[var(--ink)]">
+                  是认知覆盖
+                </span>
+                <span className="text-xs text-[var(--ink-muted)]">
+                  自动匹配含「你以为」的角色
+                </span>
               </label>
+
+              {overrideChecked && (
+                <div className="mt-3 flex flex-col gap-3 border-t border-[var(--line)] pt-3">
+                  {/* Combined dual-disc live preview */}
+                  <div className="flex items-center gap-3 rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2">
+                    <div className="shrink-0 pr-1 pb-0.5">
+                      <RoleIcon
+                        role={mainRole}
+                        badgeRole={overrideRole}
+                        size={48}
+                        seatLabel={mainRole ? undefined : player.seatIndex + 1}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 text-xs leading-relaxed">
+                      <div className="truncate text-[var(--ink)]">
+                        <span className="text-[var(--ink-muted)]">
+                          认知角色（主底盘）：
+                        </span>
+                        <span className="font-medium">
+                          {mainRole?.name ?? '请在下方选择'}
+                        </span>
+                      </div>
+                      <div className="truncate text-[var(--ink)]">
+                        <span className="text-[var(--ink-muted)]">
+                          认知覆盖（右下角标）：
+                        </span>
+                        <span className="font-semibold text-[var(--ink)]">
+                          {overrideRole?.name ?? '请在下方选择'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Auto-detected cognitive-override roles from current script JSON */}
+                  <section aria-label="认知覆盖类角色">
+                    <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
+                      选择认知覆盖类角色（共 {cognitiveOverrideRoles.length} 个）
+                    </p>
+                    {cognitiveOverrideRoles.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {cognitiveOverrideRoles.map((role) => {
+                          const active =
+                            player.cognitiveOverrideRoleId === role.id
+                          return (
+                            <button
+                              key={role.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => handleSelectOverrideRole(role.id)}
+                              className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border px-2 py-1 text-xs touch-manipulation transition ${
+                                active
+                                  ? 'border-[#9e72cf] bg-[#3b2056]/25 font-medium text-[var(--ink)]'
+                                  : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)] hover:border-[#8459b4]/60'
+                              }`}
+                            >
+                              <RoleIcon
+                                role={role}
+                                discVariant="override"
+                                size={24}
+                              />
+                              <span>{role.name}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[var(--ink-muted)]">
+                        当前脚本 JSON 中未检测到能力包含「你以为」的认知覆盖类角色
+                      </p>
+                    )}
+                  </section>
+                </div>
+              )}
+            </div>
+
+            {overrideChecked && (
+              <p className="mb-2 text-xs font-medium text-[var(--ink-muted)]">
+                选择认知角色（底盘主图标）
+              </p>
             )}
-            <div className="flex flex-col gap-3">
+
+            {hasAnyRoles && (
+              <div className="mb-3">
+                <label className="block text-sm">
+                  <span className="sr-only">按角色名搜索</span>
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    enterKeyHint="done"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder={
+                      overrideChecked ? '搜索认知角色名…' : '搜索角色名…'
+                    }
+                    value={roleQuery}
+                    onChange={(e) => handleRoleQueryChange(e.target.value)}
+                    onKeyDown={handleSearchKeyDown}
+                    className="min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base sm:text-sm"
+                  />
+                </label>
+                {activeMatchedRole && (
+                  <p className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
+                    <span>
+                      回车指派「
+                      <strong className="font-medium text-[var(--ink)]">
+                        {activeMatchedRole.name}
+                      </strong>
+                      」
+                      {flatMatchedRoles.length > 1
+                        ? ` · Tab 切换（${safeActiveIndex + 1}/${flatMatchedRoles.length}）`
+                        : ''}
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
+            <section
+              aria-label={overrideChecked ? '认知角色列表' : '指派角色列表'}
+              className="flex flex-col gap-3"
+            >
               {roles.map(([faction, list]) => {
                 const defaultAlign =
                   faction === 'townsfolk' || faction === 'outsider'
@@ -142,20 +419,34 @@ export function PlayerEditor({
                       )}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
-                    {list.map((role) => (
-                      <button
-                        key={role.id}
-                        type="button"
-                        onClick={() => onAssignRole(player.id, role.id)}
-                        className={`min-h-10 rounded-md border px-0.5 py-0.5 touch-manipulation ${
-                          player.roleId === role.id
-                            ? 'border-[var(--accent-soft)]'
-                            : 'border-transparent'
-                        }`}
-                      >
-                        <RoleChip role={role} />
-                      </button>
-                    ))}
+                      {list.map((role) => {
+                        const isAssigned = player.roleId === role.id
+                        const isKeyboardActive =
+                          activeMatchedRole?.id === role.id
+                        return (
+                          <button
+                            key={role.id}
+                            ref={(el) => {
+                              roleButtonRefs.current.set(role.id, el)
+                            }}
+                            type="button"
+                            aria-pressed={isAssigned}
+                            data-active-match={
+                              isKeyboardActive ? 'true' : undefined
+                            }
+                            onClick={() => handleAssignMainRole(role.id)}
+                            className={`min-h-10 rounded-md border px-0.5 py-0.5 touch-manipulation transition ${
+                              isKeyboardActive
+                                ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] ring-2 ring-[var(--accent-soft)]/50'
+                                : isAssigned
+                                  ? 'border-[var(--accent-soft)]'
+                                  : 'border-transparent hover:border-[var(--line)]'
+                            }`}
+                          >
+                            <RoleChip role={role} />
+                          </button>
+                        )
+                      })}
                     </div>
                   </div>
                 )
@@ -170,7 +461,7 @@ export function PlayerEditor({
                   没有匹配「{roleQuery.trim()}」的角色
                 </p>
               )}
-            </div>
+            </section>
           </div>
         </div>
 
@@ -186,41 +477,4 @@ export function PlayerEditor({
       </div>
     </div>
   )
-}
-
-function normalizeRoleQuery(q: string): string {
-  return q.trim().toLowerCase()
-}
-
-/** Match display name (and id as a fallback for English lookups). */
-function filterRolesByName(roles: RoleDef[], query: string): RoleDef[] {
-  const q = normalizeRoleQuery(query)
-  if (!q) return roles
-  return roles.filter((role) => {
-    const name = role.name.toLowerCase()
-    const id = role.id.toLowerCase()
-    return name.includes(q) || id.includes(q)
-  })
-}
-
-function groupRoles(roles: RoleDef[]): [string, RoleDef[]][] {
-  const order = [
-    'townsfolk',
-    'outsider',
-    'minion',
-    'demon',
-    'traveler',
-    'fabled',
-    'loric',
-    'unknown',
-  ]
-  const map = new Map<string, RoleDef[]>()
-  for (const role of roles) {
-    const list = map.get(role.faction) ?? []
-    list.push(role)
-    map.set(role.faction, list)
-  }
-  return order
-    .filter((f) => map.has(f))
-    .map((f) => [f, map.get(f)!] as [string, RoleDef[]])
 }

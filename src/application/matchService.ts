@@ -3,6 +3,7 @@ import {
   addPlayers as domainAddPlayers,
   advancePhase as domainAdvancePhase,
   appendEvent,
+  assignCognitiveOverrideRole as domainAssignCognitiveOverrideRole,
   assignRole as domainAssignRole,
   moveEvent as domainMoveEvent,
   removeEvent as domainRemoveEvent,
@@ -121,6 +122,20 @@ export class MatchService {
     roleId: string | undefined,
   ): Promise<Match> {
     return this.save(domainAssignRole(match, playerId, roleId))
+  }
+
+  async assignCognitiveOverrideRole(
+    match: Match,
+    playerId: string,
+    cognitiveOverrideRoleId: string | undefined,
+  ): Promise<Match> {
+    return this.save(
+      domainAssignCognitiveOverrideRole(
+        match,
+        playerId,
+        cognitiveOverrideRoleId,
+      ),
+    )
   }
 
   async advancePhase(match: Match): Promise<Match> {

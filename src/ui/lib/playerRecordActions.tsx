@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import { normalizeCustomAlignmentLabel } from '@/lib/customTextCompose'
 
 export type PlayerRecordActionId =
+  | 'choose'
+  | 'learn'
   | 'nominate-execute'
   | 'poison-drunk'
   | 'death-revive'
@@ -19,6 +21,8 @@ export type PlayerRecordAction = {
 
 /** Mini-program player-action rows shown after tapping a seat in 添加记录. */
 export const PLAYER_RECORD_ACTIONS: PlayerRecordAction[] = [
+  { id: 'choose', label: '选择', tag: '能力' },
+  { id: 'learn', label: '得知', tag: '能力' },
   { id: 'nominate-execute', label: '提名/处决', tag: '通用' },
   {
     id: 'poison-drunk',
@@ -53,6 +57,24 @@ export function PlayerActionIcon({
   }
 
   switch (id) {
+    case 'choose':
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="8" />
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v3" />
+          <path d="M12 19v3" />
+          <path d="M2 12h3" />
+          <path d="M19 12h3" />
+        </svg>
+      )
+    case 'learn':
+      return (
+        <svg {...common}>
+          <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      )
     case 'nominate-execute':
       return (
         <svg {...common}>
@@ -190,8 +212,15 @@ export function composeNominateExecuteSnippet(input: {
   optionId: NominateExecuteOptionId
   targetName?: string
   votes?: number
+  voterNames?: readonly string[]
 }): string {
   const actor = input.actorName.trim()
+  const voters = (input.voterNames ?? [])
+    .map((v) => v.trim())
+    .filter((v) => v.length > 0)
+  const voterSuffix =
+    voters.length > 0 ? `，投票：${voters.join('、')}` : ''
+
   switch (input.optionId) {
     case 'nominate-player-with-votes': {
       const target = input.targetName?.trim() || '?'
@@ -199,7 +228,7 @@ export function composeNominateExecuteSnippet(input: {
         typeof input.votes === 'number' && Number.isFinite(input.votes)
           ? Math.max(0, Math.floor(input.votes))
           : 0
-      return `${actor}提名了${target}（${votes}票）`
+      return `${actor}提名了${target}（${votes}票${voterSuffix}）`
     }
     case 'nominate-player-no-votes': {
       const target = input.targetName?.trim() || '?'
@@ -210,7 +239,7 @@ export function composeNominateExecuteSnippet(input: {
         typeof input.votes === 'number' && Number.isFinite(input.votes)
           ? Math.max(0, Math.floor(input.votes))
           : 0
-      return `${actor}提名了说书人（${votes}票）`
+      return `${actor}提名了说书人（${votes}票${voterSuffix}）`
     }
     case 'voted':
       return `${actor}投了票`
@@ -621,6 +650,232 @@ export function composeMadnessSnippet(input: {
     case 'mad-custom': {
       const custom = input.customText?.trim() || ''
       return custom ? `${actor}疯狂${custom}` : `${actor}疯狂了`
+    }
+  }
+}
+
+/** Sub-options after tapping「选择」in player record actions. */
+export type ChooseOptionId =
+  | 'choose-players'
+  | 'choose-role'
+  | 'choose-player-and-role'
+  | 'choose-no-one'
+  | 'choose-custom'
+
+export type ChooseOption = {
+  id: ChooseOptionId
+  label: string
+  hint: string
+}
+
+/** Central list for the「选择」ability action menu. */
+export const CHOOSE_OPTIONS: ChooseOption[] = [
+  {
+    id: 'choose-players',
+    label: '选择了玩家（可多选）',
+    hint: '如投毒者、僧侣、占卜师、小恶魔、侍女等点选目标',
+  },
+  {
+    id: 'choose-role',
+    label: '选择了角色',
+    hint: '如哲学家、侍臣、工程师、驱魔人等指定角色',
+  },
+  {
+    id: 'choose-player-and-role',
+    label: '选择了玩家和角色',
+    hint: '如麻脸巫婆、洗脑师、赌徒等同时指定玩家与角色',
+  },
+  {
+    id: 'choose-no-one',
+    label: '没有选择任何玩家',
+    hint: '未发动能力或放弃选择目标',
+  },
+  {
+    id: 'choose-custom',
+    label: '自定义选择内容',
+    hint: '自由输入选择对象，支持 @角色 / &玩家',
+  },
+]
+
+/** Build the draft snippet for a「选择」sub-option. */
+export function composeChooseSnippet(input: {
+  actorName: string
+  optionId: ChooseOptionId
+  targetNames?: readonly string[]
+  roleName?: string
+  note?: string
+  customText?: string
+}): string {
+  const actor = input.actorName.trim()
+  const targets = (input.targetNames ?? [])
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0)
+  const note = input.note?.trim() ?? ''
+
+  switch (input.optionId) {
+    case 'choose-players': {
+      const targetStr = targets.length > 0 ? targets.join('、') : '?'
+      return note
+        ? `${actor}选择了${targetStr}，${note}`
+        : `${actor}选择了${targetStr}`
+    }
+    case 'choose-role': {
+      const role = input.roleName?.trim() || '?'
+      return `${actor}选择了${role}`
+    }
+    case 'choose-player-and-role': {
+      const target = targets[0] || '?'
+      const role = input.roleName?.trim() || '?'
+      return `${actor}选择了${target}和${role}`
+    }
+    case 'choose-no-one':
+      return `${actor}没有选择任何玩家`
+    case 'choose-custom': {
+      const custom = input.customText?.trim() || ''
+      return custom ? `${actor}选择了${custom}` : `${actor}进行了选择`
+    }
+  }
+}
+
+/** Sub-options after tapping「得知」in player record actions. */
+export type LearnOptionId =
+  | 'learn-number'
+  | 'learn-yes-no'
+  | 'learn-player-is-role'
+  | 'learn-two-players-role'
+  | 'learn-players'
+  | 'learn-roles'
+  | 'learn-alignment'
+  | 'learn-custom'
+
+export type LearnOption = {
+  id: LearnOptionId
+  label: string
+  hint: string
+}
+
+/** Central list for the「得知」ability action menu. */
+export const LEARN_OPTIONS: LearnOption[] = [
+  {
+    id: 'learn-number',
+    label: '得知了数字（0 / 1 / 2…）',
+    hint: '如共情者、厨师、钟表匠、数学家、侍女等数字信息',
+  },
+  {
+    id: 'learn-yes-no',
+    label: '得知了「是」或「否」',
+    hint: '如占卜师、卖花女孩、城镇公告员、艺术家等是非信息',
+  },
+  {
+    id: 'learn-player-is-role',
+    label: '得知了某名玩家是某个角色',
+    hint: '如送葬者、守鸦人、祖母等得知单名玩家角色',
+  },
+  {
+    id: 'learn-two-players-role',
+    label: '得知了两名玩家之一是某个角色',
+    hint: '如洗衣妇、图书管理员、调查员等首夜二选一信息',
+  },
+  {
+    id: 'learn-players',
+    label: '得知了玩家（可多选）',
+    hint: '如贵族、赏金猎人、气球驾驶员等得知玩家名单',
+  },
+  {
+    id: 'learn-roles',
+    label: '得知了角色（可多选）',
+    hint: '如筑梦师、国王、失忆者等得知一个或多个角色',
+  },
+  {
+    id: 'learn-alignment',
+    label: '得知了阵营（善良 / 邪恶）',
+    hint: '查验或得知某名玩家或对象的阵营',
+  },
+  {
+    id: 'learn-custom',
+    label: '自定义得知内容',
+    hint: '自由输入信息内容，支持 @角色 / &玩家',
+  },
+]
+
+export const LEARN_NUMBER_SUFFIX_PRESETS: readonly string[] = [
+  '',
+  '名邪恶玩家',
+  '对相邻邪恶玩家',
+  '名玩家能力运作异常',
+]
+
+/** Build the draft snippet for a「得知」sub-option. */
+export function composeLearnSnippet(input: {
+  actorName: string
+  optionId: LearnOptionId
+  numberValue?: number | string
+  numberSuffix?: string
+  yesNo?: 'yes' | 'no'
+  targetNames?: readonly string[]
+  roleNames?: readonly string[]
+  alignment?: 'good' | 'evil'
+  note?: string
+  customText?: string
+}): string {
+  const actor = input.actorName.trim()
+  const targets = (input.targetNames ?? [])
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0)
+  const roles = (input.roleNames ?? [])
+    .map((r) => r.trim())
+    .filter((r) => r.length > 0)
+  const note = input.note?.trim() ?? ''
+
+  switch (input.optionId) {
+    case 'learn-number': {
+      const raw =
+        typeof input.numberValue === 'number'
+          ? String(Math.max(0, Math.floor(input.numberValue)))
+          : (input.numberValue?.trim() ?? '0')
+      const numStr = raw.length > 0 ? raw : '0'
+      const suffix = input.numberSuffix?.trim() ?? ''
+      return `${actor}得知了${numStr}${suffix}`
+    }
+    case 'learn-yes-no': {
+      const word = input.yesNo === 'no' ? '否' : '是'
+      return note
+        ? `${actor}得知了「${word}」（${note}）`
+        : `${actor}得知了「${word}」`
+    }
+    case 'learn-player-is-role': {
+      const target = targets[0] || '?'
+      const role = roles[0] || '?'
+      return `${actor}得知了${target}是${role}`
+    }
+    case 'learn-two-players-role': {
+      const p1 = targets[0] || '?'
+      const p2 = targets[1] || '?'
+      const role = roles[0] || '?'
+      return `${actor}得知了${p1}和${p2}之一是${role}`
+    }
+    case 'learn-players': {
+      const targetStr = targets.length > 0 ? targets.join('、') : '?'
+      return note
+        ? `${actor}得知了${targetStr}（${note}）`
+        : `${actor}得知了${targetStr}`
+    }
+    case 'learn-roles': {
+      const roleStr = roles.length > 0 ? roles.join('、') : '?'
+      return note
+        ? `${actor}得知了${roleStr}（${note}）`
+        : `${actor}得知了${roleStr}`
+    }
+    case 'learn-alignment': {
+      const alignLabel = input.alignment === 'evil' ? '邪恶阵营' : '善良阵营'
+      const target = targets[0]
+      return target
+        ? `${actor}得知了${target}是${alignLabel}`
+        : `${actor}得知了${alignLabel}`
+    }
+    case 'learn-custom': {
+      const custom = input.customText?.trim() || ''
+      return custom ? `${actor}得知了${custom}` : `${actor}得知了信息`
     }
   }
 }

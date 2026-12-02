@@ -38,6 +38,7 @@ export {
   updatePlayer,
   removePlayer,
   assignRole,
+  assignCognitiveOverrideRole,
   advancePhase,
   removePhase,
   setScript,

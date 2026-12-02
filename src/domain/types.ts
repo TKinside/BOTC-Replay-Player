@@ -53,6 +53,8 @@ export interface Player {
   name: string
   alias?: string
   roleId?: string
+  /** Optional cognitive-override actual role (e.g. 酒鬼/疯子/提线木偶); rendered as corner badge while roleId is the main perceived role. */
+  cognitiveOverrideRoleId?: string
   tags?: string[]
 }
 

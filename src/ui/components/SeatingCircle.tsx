@@ -10,6 +10,7 @@ import {
   defaultAlignmentForFaction,
   resolvePlayerMentionColor,
 } from '@/lib/customTextCompose'
+import { resolveSeatRoles } from '@/lib/cognitiveOverride'
 import { StatusEffectRegistry } from '@/registries'
 import { RoleIcon } from './RoleIcon'
 
@@ -78,12 +79,16 @@ export function SeatingCircle({
         const angle = (Math.PI * 2 * i) / n - Math.PI / 2
         const x = 50 + radius * Math.cos(angle)
         const y = 50 + radius * Math.sin(angle)
-        const role = match.script.roles.find((r) => r.id === player.roleId)
+        const { mainRole, overrideRole, trueRole, seatRoleLabel } =
+          resolveSeatRoles(player, match.script.roles)
         return (
           <SeatToken
             key={player.id}
             player={player}
-            role={role}
+            role={mainRole}
+            overrideRole={overrideRole}
+            trueRole={trueRole}
+            roleLabel={seatRoleLabel}
             statuses={statusByPlayer.get(player.id) ?? []}
             selected={player.id === selectedPlayerId}
             showSeat={match.settings.showSeatNumbers}
@@ -106,6 +111,9 @@ export function SeatingCircle({
 function SeatToken({
   player,
   role,
+  overrideRole,
+  trueRole,
+  roleLabel,
   statuses,
   selected,
   showSeat,
@@ -116,6 +124,9 @@ function SeatToken({
 }: {
   player: Player
   role?: RoleDef
+  overrideRole?: RoleDef
+  trueRole?: RoleDef
+  roleLabel: string
   statuses: string[]
   selected: boolean
   showSeat: boolean
@@ -126,8 +137,8 @@ function SeatToken({
 }) {
   const dead = statuses.includes('dead')
   const alignmentColor = resolvePlayerMentionColor(
-    role,
-    defaultAlignmentForFaction(role?.faction),
+    trueRole,
+    defaultAlignmentForFaction(trueRole?.faction),
   )
   const statusLabels = statuses
     .map((id) => StatusEffectRegistry.get(id)?.label)
@@ -138,6 +149,7 @@ function SeatToken({
       type="button"
       onClick={onClick}
       aria-pressed={selected}
+      title={`${player.name} · ${roleLabel}`}
       // Selection = border only. Do not recolor the role icon disc.
       className={`absolute z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5 rounded-xl border bg-transparent px-1 py-1.5 text-center transition active:scale-95 ${
         selected
@@ -148,7 +160,9 @@ function SeatToken({
     >
       <RoleIcon
         role={role}
+        badgeRole={overrideRole}
         size={iconSize}
+        className={overrideRole ? 'mb-0.5' : undefined}
         seatLabel={showSeat ? player.seatIndex + 1 : undefined}
       />
       <span
@@ -161,7 +175,7 @@ function SeatToken({
         className="w-full truncate text-[10px] leading-tight text-[var(--ink-muted)]"
         style={alignmentColor ? { color: alignmentColor } : undefined}
       >
-        {role?.name ?? '未指派'}
+        {roleLabel}
       </span>
       {statusLabels.length > 0 && (
         <span className="w-full truncate text-[9px] leading-tight text-[var(--accent-soft)]">

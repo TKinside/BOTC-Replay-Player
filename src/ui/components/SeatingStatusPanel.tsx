@@ -8,6 +8,7 @@ import {
   derivePlayerTimeline,
   type EffectivePlayer,
 } from '@/lib/playerTimeline'
+import { resolveSeatRoles } from '@/lib/cognitiveOverride'
 import { StatusEffectRegistry } from '@/registries'
 import { RoleIcon } from './RoleIcon'
 
@@ -96,8 +97,10 @@ export function SeatingStatusPanel({
         match={match}
         title="圆桌状态（开局）"
         ariaLabel="开局圆桌状态"
-        caption={`${initialSorted.length} 人 · 开局原始指派`}
+        caption={`${initialSorted.length} 人 · 开局指派 · ${pickFieldLabel}`}
         players={initialSorted}
+        selectedPlayerId={selectedPlayerId}
+        onSelectPlayer={onSelectPlayer}
         mobileMode={mobileMode}
         onChangeMobileMode={setMobileMode}
         className={mobileMode === 'initial' ? 'block' : 'hidden lg:block'}
@@ -207,9 +210,12 @@ function SeatStatusChip({
   selected: boolean
   onSelect?: () => void
 }) {
-  const role = match.script.roles.find((r) => r.id === player.roleId)
+  const { mainRole, overrideRole, trueRole, seatRoleLabel } = resolveSeatRoles(
+    player,
+    match.script.roles,
+  )
   const alignmentColor = resolvePlayerMentionColor(
-    role,
+    trueRole,
     player.alignment,
     player.alignmentColor,
   )
@@ -222,8 +228,10 @@ function SeatStatusChip({
   const content = (
     <>
       <RoleIcon
-        role={role}
+        role={mainRole}
+        badgeRole={overrideRole}
         size={32}
+        className={overrideRole ? 'mr-0.5' : undefined}
         seatLabel={
           match.settings.showSeatNumbers ? player.seatIndex + 1 : undefined
         }
@@ -239,7 +247,7 @@ function SeatStatusChip({
         </span>
         <span className="block truncate text-[10px] leading-tight text-[var(--ink-muted)]">
           <span style={alignmentColor ? { color: alignmentColor } : undefined}>
-            {role?.name ?? '未指派'}
+            {seatRoleLabel}
             {customAlignLabel ? ` · ${customAlignLabel}` : ''}
           </span>
           {statusLabels.length > 0 ? ` · ${statusLabels.join('·')}` : ''}

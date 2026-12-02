@@ -12,6 +12,7 @@ import {
 import { resolveScriptLogoUrl } from '@/adapters/script/townsquareJson'
 import {
   expandLogTextPlain,
+  formatPlayerPlain,
   logMentionColor,
   parseLogText,
   resolvePlayerMentionColor,
@@ -62,6 +63,8 @@ export interface ExportRoundTableSeat {
   seatIndex: number
   name: string
   role?: RoleDef
+  /** Cognitive-override actual role rendered as the bottom-right corner badge. */
+  overrideRole?: RoleDef
   /** Angle in radians starting at 12 o'clock (-π/2) going clockwise. */
   angle: number
 }
@@ -240,8 +243,10 @@ export function buildEventRichRuns(
       continue
     }
     // player mention
+    const displayRole = seg.role ?? seg.overrideRole
+    const trueRole = seg.overrideRole ?? seg.role
     const resolved = resolvePlayerMentionColor(
-      seg.role,
+      trueRole,
       seg.player.alignment,
       seg.player.alignmentColor,
     )
@@ -249,10 +254,8 @@ export function buildEventRichRuns(
     runs.push({
       kind: 'player',
       player: seg.player,
-      role: seg.role,
-      label: seg.role
-        ? `${seg.player.name}(${seg.role.name})`
-        : seg.player.name,
+      role: displayRole,
+      label: formatPlayerPlain(seg.player, seg.role, seg.overrideRole),
       color,
     })
   }
@@ -274,6 +277,9 @@ export function buildExportDocument(match: Match): ExportDocument {
     name: player.name,
     role: player.roleId
       ? match.script.roles.find((r) => r.id === player.roleId)
+      : undefined,
+    overrideRole: player.cognitiveOverrideRoleId
+      ? match.script.roles.find((r) => r.id === player.cognitiveOverrideRoleId)
       : undefined,
     angle: (Math.PI * 2 * i) / seatCount - Math.PI / 2,
   }))

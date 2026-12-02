@@ -81,6 +81,35 @@ describe('recordFlowHistory stack', () => {
       'poisoner',
     ])
   })
+
+  it('clones nomination voter and choose/learn multi-select arrays defensively', () => {
+    const voters = ['p1', 'p2']
+    const choosePlayers = ['p2']
+    const learnPlayers = ['p1', 'p3']
+    const learnRoles = ['imp']
+    const stack = pushRecordFlowSnapshot([], {
+      prevText: '',
+      prevDraftIcons: [],
+      picker: 'nominate-votes',
+      pending: {
+        ...EMPTY_RECORD_STEP_PENDING,
+        recordNominateVoters: true,
+        nominateVoterIds: voters,
+        choosePlayerIds: choosePlayers,
+        learnPlayerIds: learnPlayers,
+        learnRoleIds: learnRoles,
+      },
+    })
+    voters.push('p3')
+    choosePlayers.push('p4')
+    learnPlayers.pop()
+    learnRoles.push('drunk')
+    const popped = popRecordFlowSnapshot(stack)
+    expect(popped?.snapshot.pending.nominateVoterIds).toEqual(['p1', 'p2'])
+    expect(popped?.snapshot.pending.choosePlayerIds).toEqual(['p2'])
+    expect(popped?.snapshot.pending.learnPlayerIds).toEqual(['p1', 'p3'])
+    expect(popped?.snapshot.pending.learnRoleIds).toEqual(['imp'])
+  })
 })
 
 describe('resolveRecordHomeTarget', () => {

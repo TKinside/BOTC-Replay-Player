@@ -40,6 +40,11 @@ const ROLE_DISC_CANDIDATES = [
   `${import.meta.env.BASE_URL}icons/role-disc-bg.webp?v=edged`,
 ]
 
+const OVERRIDE_DISC_CANDIDATES = [
+  `${import.meta.env.BASE_URL}icons/override-disc-bg.png?v=v1`,
+  `${import.meta.env.BASE_URL}icons/override-disc-bg.webp?v=v1`,
+]
+
 type DrawLine = {
   text: string
   size: number
@@ -50,6 +55,7 @@ type DrawLine = {
 
 type LoadedAssets = {
   discBg: HTMLImageElement | null
+  overrideDiscBg: HTMLImageElement | null
   logoImg: HTMLImageElement | null
   roleIcons: Map<string, HTMLImageElement | null>
   eventImages: Map<string, HTMLImageElement | null>
@@ -419,6 +425,9 @@ async function preloadExportAssets(doc: ExportDocument): Promise<LoadedAssets> {
   const uniqueRoles = new Map<string, RoleDef>()
   for (const seat of doc.seats) {
     if (seat.role) uniqueRoles.set(seat.role.id, seat.role)
+    if (seat.overrideRole) {
+      uniqueRoles.set(seat.overrideRole.id, seat.overrideRole)
+    }
   }
   for (const phase of doc.phases) {
     for (const event of phase.events) {
@@ -438,32 +447,35 @@ async function preloadExportAssets(doc: ExportDocument): Promise<LoadedAssets> {
     }
   }
 
-  const [discBg, logoImg, roleEntries, eventImageEntries] = await Promise.all([
-    loadFirstAvailableImage(ROLE_DISC_CANDIDATES, objectUrls),
-    doc.logoUrl
-      ? loadCanvasSafeImage(doc.logoUrl, objectUrls)
-      : Promise.resolve(null),
-    mapWithConcurrency(
-      [...uniqueRoles.values()],
-      ASSET_FETCH_CONCURRENCY,
-      async (role) => {
-        const candidates = collectRoleImageCandidates(role)
-        const img = await loadFirstAvailableImage(candidates, objectUrls)
-        return [role.id, img] as const
-      },
-    ),
-    mapWithConcurrency(
-      allAttachments,
-      ASSET_FETCH_CONCURRENCY,
-      async (att) => {
-        const img = await loadCanvasSafeImage(att.dataUrl, objectUrls)
-        return [att.id, img] as const
-      },
-    ),
-  ])
+  const [discBg, overrideDiscBg, logoImg, roleEntries, eventImageEntries] =
+    await Promise.all([
+      loadFirstAvailableImage(ROLE_DISC_CANDIDATES, objectUrls),
+      loadFirstAvailableImage(OVERRIDE_DISC_CANDIDATES, objectUrls),
+      doc.logoUrl
+        ? loadCanvasSafeImage(doc.logoUrl, objectUrls)
+        : Promise.resolve(null),
+      mapWithConcurrency(
+        [...uniqueRoles.values()],
+        ASSET_FETCH_CONCURRENCY,
+        async (role) => {
+          const candidates = collectRoleImageCandidates(role)
+          const img = await loadFirstAvailableImage(candidates, objectUrls)
+          return [role.id, img] as const
+        },
+      ),
+      mapWithConcurrency(
+        allAttachments,
+        ASSET_FETCH_CONCURRENCY,
+        async (att) => {
+          const img = await loadCanvasSafeImage(att.dataUrl, objectUrls)
+          return [att.id, img] as const
+        },
+      ),
+    ])
 
   return {
     discBg,
+    overrideDiscBg,
     logoImg,
     roleIcons: new Map(roleEntries),
     eventImages: new Map(eventImageEntries),
@@ -842,6 +854,89 @@ function drawRoundTableHeader(
       ctx.fillText(label, sx, sy + 1)
     }
     ctx.restore()
+
+    // Optional bottom-right cognitive-override corner medallion badge
+    if (seat.overrideRole) {
+      const badgeDiameter = Math.max(26, Math.round(discDiameter * 0.55))
+      const badgeRadius = badgeDiameter / 2
+      const bx = sx + discRadius * 0.6
+      const by = sy + discRadius * 0.55
+
+      ctx.save()
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.65)'
+      ctx.shadowBlur = 7
+      ctx.shadowOffsetY = 2
+      ctx.beginPath()
+      ctx.arc(bx, by, badgeRadius, 0, Math.PI * 2)
+      ctx.fillStyle = '#261438'
+      ctx.fill()
+      ctx.restore()
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(bx, by, badgeRadius, 0, Math.PI * 2)
+      ctx.clip()
+
+      if (assets.overrideDiscBg) {
+        drawTokenDiscBg(
+          ctx,
+          assets.overrideDiscBg,
+          bx - badgeRadius,
+          by - badgeRadius,
+          badgeDiameter,
+        )
+      } else {
+        const grad = ctx.createRadialGradient(
+          bx - badgeRadius * 0.2,
+          by - badgeRadius * 0.2,
+          badgeRadius * 0.1,
+          bx,
+          by,
+          badgeRadius,
+        )
+        grad.addColorStop(0, '#442462')
+        grad.addColorStop(1, '#201030')
+        ctx.fillStyle = grad
+        ctx.fillRect(
+          bx - badgeRadius,
+          by - badgeRadius,
+          badgeDiameter,
+          badgeDiameter,
+        )
+      }
+
+      const overrideImg = assets.roleIcons.get(seat.overrideRole.id)
+      if (overrideImg) {
+        const box = badgeDiameter * 0.92
+        const s = Math.min(
+          box / overrideImg.naturalWidth,
+          box / overrideImg.naturalHeight,
+        )
+        const w = overrideImg.naturalWidth * s
+        const h = overrideImg.naturalHeight * s
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(bx, by, badgeRadius * 0.88, 0, Math.PI * 2)
+        ctx.clip()
+        ctx.drawImage(overrideImg, bx - w / 2, by - h / 2, w, h)
+        ctx.restore()
+      } else {
+        ctx.font = `600 ${Math.round(badgeDiameter * 0.42)}px ${FONT_STACK}`
+        ctx.fillStyle = '#efe4fb'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(seat.overrideRole.name.slice(0, 1) || '?', bx, by + 0.5)
+      }
+      ctx.restore()
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(bx, by, badgeRadius, 0, Math.PI * 2)
+      ctx.strokeStyle = 'rgba(22, 11, 36, 0.9)'
+      ctx.lineWidth = 1.25
+      ctx.stroke()
+      ctx.restore()
+    }
 
     // Player nickname in crisp white below the disc
     ctx.save()

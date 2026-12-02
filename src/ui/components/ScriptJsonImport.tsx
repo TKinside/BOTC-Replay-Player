@@ -12,6 +12,8 @@ export type ScriptImportFeedback = {
 type Props = {
   disabled?: boolean
   onImportJson: (text: string) => Promise<ScriptImportFeedback>
+  /** Optional extra toolbar controls shown beside 「导入」. */
+  headerActions?: ReactNode
   /** Seating circle (or other table content) below the import control. */
   children: ReactNode
 }
@@ -23,6 +25,7 @@ type Props = {
 export function ScriptJsonImport({
   disabled,
   onImportJson,
+  headerActions,
   children,
 }: Props) {
   const [feedback, setFeedback] = useState<ScriptImportFeedback | null>(null)
@@ -62,52 +65,60 @@ export function ScriptJsonImport({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          disabled={disabled || busy}
-          aria-label="导入脚本 JSON 文件"
-          title="选择 .json 脚本文件"
-          onClick={() => {
-            setFeedback(null)
-            setDetailOpen(false)
-            fileRef.current?.click()
-          }}
-          className="min-h-8 rounded border border-[var(--accent)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] leading-none text-[var(--accent-soft)] shadow-sm touch-manipulation disabled:opacity-60"
-        >
-          {busy ? '…' : '导入'}
-        </button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            if (!file) return
-            void importFile(file)
-          }}
-        />
-
-        {showTip && (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setDetailOpen(true)}
-            className={`min-h-7 shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-none shadow-sm touch-manipulation ${
-              feedback?.failed
-                ? 'border-red-400/70 bg-[var(--bg-elevated)] text-[var(--danger)]'
-                : 'border-[var(--accent)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
-            }`}
-            aria-label={
-              feedback?.failed
-                ? '查看导入错误'
-                : `查看导入提示（${warningCount} 条）`
-            }
-            title={feedback?.summary}
+            disabled={disabled || busy}
+            aria-label="导入脚本 JSON 文件"
+            title="选择 .json 脚本文件"
+            onClick={() => {
+              setFeedback(null)
+              setDetailOpen(false)
+              fileRef.current?.click()
+            }}
+            className="min-h-8 rounded border border-[var(--accent)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] leading-none text-[var(--accent-soft)] shadow-sm touch-manipulation disabled:opacity-60"
           >
-            {feedback?.failed ? `失败·${warningCount || '看'}` : `提示·${warningCount}`}
+            {busy ? '…' : '导入'}
           </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (!file) return
+              void importFile(file)
+            }}
+          />
+
+          {showTip && (
+            <button
+              type="button"
+              onClick={() => setDetailOpen(true)}
+              className={`min-h-7 shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-none shadow-sm touch-manipulation ${
+                feedback?.failed
+                  ? 'border-red-400/70 bg-[var(--bg-elevated)] text-[var(--danger)]'
+                  : 'border-[var(--accent)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
+              }`}
+              aria-label={
+                feedback?.failed
+                  ? '查看导入错误'
+                  : `查看导入提示（${warningCount} 条）`
+              }
+              title={feedback?.summary}
+            >
+              {feedback?.failed ? `失败·${warningCount || '看'}` : `提示·${warningCount}`}
+            </button>
+          )}
+        </div>
+
+        {headerActions && (
+          <div className="flex flex-wrap items-center gap-2">
+            {headerActions}
+          </div>
         )}
       </div>
 

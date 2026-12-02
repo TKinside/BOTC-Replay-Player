@@ -77,7 +77,13 @@ export function customAlignmentName(
 export type LogTextSegment =
   | { kind: 'text'; value: string }
   | { kind: 'role'; role: RoleDef; raw: string }
-  | { kind: 'player'; player: PlayerWithAlignment; role?: RoleDef; raw: string }
+  | {
+      kind: 'player'
+      player: PlayerWithAlignment
+      role?: RoleDef
+      overrideRole?: RoleDef
+      raw: string
+    }
 
 /** @deprecated use parseLogText; kept for existing tests calling parseRoleMentions. */
 export function parseRoleMentions(
@@ -89,7 +95,10 @@ export function parseRoleMentions(
   return parseLogText(text, { roles, players: [] }).map((seg) => {
     if (seg.kind === 'role') return { kind: 'mention', role: seg.role, raw: seg.raw }
     if (seg.kind === 'player') {
-      return { kind: 'text', value: formatPlayerPlain(seg.player, seg.role) }
+      return {
+        kind: 'text',
+        value: formatPlayerPlain(seg.player, seg.role, seg.overrideRole),
+      }
     }
     return seg
   })
@@ -131,10 +140,14 @@ export function parseLogText(
       const hit = playersByIdLen.find((p) => rest.startsWith(p.id))
       if (hit) {
         const role = hit.roleId ? roleById.get(hit.roleId) : undefined
+        const overrideRole = hit.cognitiveOverrideRoleId
+          ? roleById.get(hit.cognitiveOverrideRoleId)
+          : undefined
         tokenSegments.push({
           kind: 'player',
           player: hit,
           role,
+          overrideRole,
           raw: playerMentionToken(hit.id),
         })
         i += PLAYER_MENTION_PREFIX.length + hit.id.length
@@ -158,10 +171,14 @@ export function parseLogText(
       const hit = playersByNameLen.find((p) => rest.startsWith(p.name))
       if (hit) {
         const role = hit.roleId ? roleById.get(hit.roleId) : undefined
+        const overrideRole = hit.cognitiveOverrideRoleId
+          ? roleById.get(hit.cognitiveOverrideRoleId)
+          : undefined
         tokenSegments.push({
           kind: 'player',
           player: hit,
           role,
+          overrideRole,
           raw: `&${hit.name}`,
         })
         i += 1 + hit.name.length
@@ -221,10 +238,14 @@ function splitBarePlayerNames(
     const hit = matchable.find((p) => rest.startsWith(p.name))
     if (hit) {
       const role = hit.roleId ? roleById.get(hit.roleId) : undefined
+      const overrideRole = hit.cognitiveOverrideRoleId
+        ? roleById.get(hit.cognitiveOverrideRoleId)
+        : undefined
       out.push({
         kind: 'player',
         player: hit,
         role,
+        overrideRole,
         raw: hit.name,
       })
       i += hit.name.length
@@ -257,10 +278,18 @@ function mergeAdjacentText(segments: LogTextSegment[]): LogTextSegment[] {
   return out
 }
 
-/** Plain export form: `name` or `name(role)` — no icon tokens. */
-export function formatPlayerPlain(player: Player, role?: RoleDef): string {
-  if (!role) return player.name
-  return `${player.name}(${role.name})`
+/** Plain export form: `name`, `name(role)`, or `name(perceived/override)` — no icon tokens. */
+export function formatPlayerPlain(
+  player: Player,
+  role?: RoleDef,
+  overrideRole?: RoleDef,
+): string {
+  if (role && overrideRole && role.id !== overrideRole.id) {
+    return `${player.name}(${role.name}/${overrideRole.name})`
+  }
+  const effective = role ?? overrideRole
+  if (!effective) return player.name
+  return `${player.name}(${effective.name})`
 }
 
 /** Expand stored log text (tokens + @roles) to plain Chinese for PNG export. */
@@ -272,7 +301,7 @@ export function expandLogTextPlain(
     .map((seg) => {
       if (seg.kind === 'text') return seg.value
       if (seg.kind === 'role') return seg.role.name
-      return formatPlayerPlain(seg.player, seg.role)
+      return formatPlayerPlain(seg.player, seg.role, seg.overrideRole)
     })
     .join('')
 }
@@ -359,10 +388,19 @@ export function filterPlayersForMention<T extends Player>(
     const roleName = p.roleId
       ? (roleById.get(p.roleId)?.name.toLowerCase() ?? '')
       : ''
+    const overrideRoleName = p.cognitiveOverrideRoleId
+      ? (roleById.get(p.cognitiveOverrideRoleId)?.name.toLowerCase() ?? '')
+      : ''
     if (name.startsWith(q)) return 0
     if (seat === q || seatLabel === q) return 1
     if (name.includes(q)) return 2
-    if (roleName.includes(q) || seatLabel.includes(q)) return 3
+    if (
+      roleName.includes(q) ||
+      overrideRoleName.includes(q) ||
+      seatLabel.includes(q)
+    ) {
+      return 3
+    }
     return -1
   }
   return list

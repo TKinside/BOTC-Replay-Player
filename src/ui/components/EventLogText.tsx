@@ -1,5 +1,6 @@
 import type { RoleDef } from '@/domain'
 import {
+  formatPlayerPlain,
   logMentionColor,
   parseLogText,
   resolvePlayerMentionColor,
@@ -46,12 +47,14 @@ export function EventLogText({
           )
         }
         // player
+        const displayRole = seg.role ?? seg.overrideRole
+        const trueRole = seg.overrideRole ?? seg.role
         const color = resolvePlayerMentionColor(
-          seg.role,
+          trueRole,
           seg.player.alignment,
           seg.player.alignmentColor,
         )
-        if (!seg.role) {
+        if (!displayRole) {
           return (
             <span
               key={`p-${i}-${seg.player.id}`}
@@ -61,17 +64,16 @@ export function EventLogText({
             </span>
           )
         }
+        const label = formatPlayerPlain(seg.player, seg.role, seg.overrideRole)
         return (
           <span
             key={`p-${i}-${seg.player.id}`}
             className="inline-flex items-center gap-0.5 align-middle"
             style={color ? { color } : undefined}
-            title={`${seg.player.name}(${seg.role.name})`}
+            title={label}
           >
-            <RoleIcon role={seg.role} size={iconSize} className="mx-px" />
-            <span>
-              {seg.player.name}({seg.role.name})
-            </span>
+            <RoleIcon role={displayRole} size={iconSize} className="mx-px" />
+            <span>{label}</span>
           </span>
         )
       })}
