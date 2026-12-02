@@ -1,11 +1,44 @@
-import type { Match } from '@/domain'
+import type { EventImageAttachment, Match, RoleDef } from '@/domain'
 import type { LongImageExporter } from '@/ports'
-import { expandLogTextPlain } from '@/lib/customTextCompose'
+import { compositeIconResolver } from '@/adapters/icons'
+import {
+  buildExportDocument,
+  EXPORT_PALETTE,
+  type ExportDocument,
+  type ExportEventItem,
+  type ExportInlineRun,
+  type ExportPhaseSection,
+} from '@/lib/exportLayout'
 
 const WIDTH = 720
-const PAD = 32
+const PAD_X = 24
+const CONTENT_WIDTH = WIDTH - PAD_X * 2
+const PHASE_PAD_TOP = 24
+const PHASE_PAD_BOTTOM = 26
+const PHASE_TITLE_SIZE = 25
+const PHASE_SUBTITLE_SIZE = 14
+const PHASE_HEADER_GAP = 16
+const BODY_FONT_SIZE = 16
+const BODY_LINE_HEIGHT = 28
+const INLINE_ICON_SIZE = 20
+const INLINE_ICON_GAP = 3
+const EVENT_GAP = 14
+const IMAGE_TOP_GAP = 8
+const IMAGE_GRID_GAP = 10
+const IMAGE_SINGLE_MAX_H = 520
+const IMAGE_GRID_MAX_H = 280
+const IMAGE_RADIUS = 8
+const MAX_CANVAS_PIXELS = 28000
+const ASSET_FETCH_TIMEOUT_MS = 18000
+const ASSET_FETCH_CONCURRENCY = 4
+
 const FONT_STACK =
-  '"Segoe UI","PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif'
+  '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC","Segoe UI",sans-serif'
+
+const ROLE_DISC_CANDIDATES = [
+  `${import.meta.env.BASE_URL}icons/role-disc-bg.png?v=edged`,
+  `${import.meta.env.BASE_URL}icons/role-disc-bg.webp?v=edged`,
+]
 
 type DrawLine = {
   text: string
@@ -15,219 +48,1040 @@ type DrawLine = {
   gapAfter: number
 }
 
+type LoadedAssets = {
+  discBg: HTMLImageElement | null
+  logoImg: HTMLImageElement | null
+  roleIcons: Map<string, HTMLImageElement | null>
+  eventImages: Map<string, HTMLImageElement | null>
+  objectUrls: string[]
+}
+
+type InlinePiece =
+  | { kind: 'icon'; role: RoleDef; width: number }
+  | { kind: 'text'; text: string; color: string; width: number }
+
+type WrappedInlineLine = {
+  pieces: InlinePiece[]
+}
+
+type ImageBox = {
+  attachment: EventImageAttachment
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+type MeasuredEvent = {
+  event: ExportEventItem
+  lines: WrappedInlineLine[]
+  imageBoxes: ImageBox[]
+  imagesHeight: number
+  totalHeight: number
+}
+
+type MeasuredPhase = {
+  phase: ExportPhaseSection
+  measuredEvents: MeasuredEvent[]
+  height: number
+}
+
 /**
- * Long-image export via Canvas 2D text (no SVG foreignObject).
- * Nicknames are exported as-is (no anonymize / mask).
- *
- * Note: drawing SVG+foreignObject into a canvas taints it in Chromium,
- * so `toBlob` fails with "Tainted canvases may not be exported."
+ * Refactored Long-Image Exporter via Canvas 2D:
+ * - Dark grimoire round table at top with circular parchment tokens + script logo (or script name fallback)
+ * - Alternating white (Setup/Day) & soft gray (#f2f2f2 Night) phase bands matching reference screenshot
+ * - Inline role icons + dynamic alignment colors + keyword highlighting
+ * - Synced rendering of event-attached images
+ * - CORS-safe image preloading so Canvas `toBlob` is never tainted
  */
 export class HtmlLongImageExporter implements LongImageExporter {
   async exportMatch(match: Match): Promise<Blob> {
     if (typeof document === 'undefined') {
+      const doc = buildExportDocument(match)
       return new Blob(
-        [`《血染钟楼复盘器》\n${match.script.name}\n${playerLines(match)}`],
+        [
+          `${doc.scriptName}\n${doc.seats.map((s) => `${s.seatIndex + 1}. ${s.name}`).join('\n')}`,
+        ],
         { type: 'text/plain;charset=utf-8' },
       )
     }
 
-    const lines = buildExportLines(match)
-    const canvas = renderLinesToCanvas(lines)
-    return canvasToPngBlob(canvas)
+    const doc = buildExportDocument(match)
+    const assets = await preloadExportAssets(doc)
+    try {
+      const canvas = renderExportDocumentToCanvas(doc, assets)
+      return await canvasToPngBlob(canvas)
+    } finally {
+      for (const objectUrl of assets.objectUrls) {
+        URL.revokeObjectURL(objectUrl)
+      }
+    }
   }
 }
 
+/**
+ * Plain structured line summary kept for unit tests and lightweight inspection.
+ */
 export function buildExportLines(match: Match): DrawLine[] {
+  const doc = buildExportDocument(match)
   const lines: DrawLine[] = [
     {
-      text: 'BOTC REPLAY',
-      size: 12,
-      color: '#9aabbc',
-      gapAfter: 8,
-    },
-    {
-      text: '《血染钟楼复盘器》',
-      size: 28,
+      text: doc.scriptName,
+      size: 24,
       weight: 600,
-      color: '#e8eef4',
-      gapAfter: 8,
-    },
-    {
-      text: match.title
-        ? `${match.script.name} · ${match.title}`
-        : match.script.name,
-      size: 16,
-      color: '#e8eef4',
-      gapAfter: 6,
-    },
-    {
-      text: `${match.updatedAt} · ${match.players.length} 人`,
-      size: 12,
-      color: '#9aabbc',
-      gapAfter: 20,
-    },
-    {
-      text: '座位与昵称',
-      size: 18,
-      weight: 600,
-      color: '#e8eef4',
+      color: EXPORT_PALETTE.phaseTitle,
       gapAfter: 10,
     },
   ]
 
-  const players = match.players.slice().sort((a, b) => a.seatIndex - b.seatIndex)
-  if (players.length === 0) {
+  for (const seat of doc.seats) {
     lines.push({
-      text: '暂无玩家',
-      size: 14,
-      color: '#9aabbc',
-      gapAfter: 8,
+      text: `${seat.seatIndex + 1}. ${seat.name}${seat.role ? ` · ${seat.role.name}` : ''}`,
+      size: 15,
+      color: EXPORT_PALETTE.bodyText,
+      gapAfter: 6,
     })
-  } else {
-    for (const p of players) {
-      const role = match.script.roles.find((r) => r.id === p.roleId)
-      lines.push({
-        text: `${p.seatIndex + 1}. ${p.name}${role ? ` · ${role.name}` : ''}`,
-        size: 15,
-        color: '#e8eef4',
-        gapAfter: 6,
-      })
-    }
   }
 
-  lines.push({ text: '', size: 8, color: '#e8eef4', gapAfter: 12 })
-
-  for (const phase of match.phases) {
-    const events = match.events.filter((e) => e.phaseId === phase.id)
-    if (events.length === 0 && phase.kind === 'setup') continue
-
+  for (const phase of doc.phases) {
     lines.push({
-      text: phase.label || phase.kind,
-      size: 16,
-      weight: 600,
-      color: '#9aabbc',
+      text: `${phase.zhLabel} ${phase.enLabel}`,
+      size: 20,
+      weight: 500,
+      color: EXPORT_PALETTE.phaseTitle,
       gapAfter: 8,
     })
-
-    if (events.length === 0) {
-      lines.push({
-        text: '（无事件）',
-        size: 13,
-        color: '#9aabbc',
-        gapAfter: 10,
-      })
-    } else {
-      for (const event of events) {
-        const raw = event.text || event.typeId
+    for (const event of phase.events) {
+      if (event.plainText) {
         lines.push({
-          text: expandLogTextPlain(raw, {
-            roles: match.script.roles,
-            players: match.players,
-          }),
-          size: 14,
-          color: '#e8eef4',
+          text: event.plainText,
+          size: 16,
+          color: event.mutedBase
+            ? EXPORT_PALETTE.mutedText
+            : EXPORT_PALETTE.bodyText,
           gapAfter: 8,
         })
       }
-      lines.push({ text: '', size: 4, color: '#e8eef4', gapAfter: 8 })
+      if (event.images.length > 0) {
+        lines.push({
+          text: `[图片 ×${event.images.length}]`,
+          size: 13,
+          color: EXPORT_PALETTE.mutedText,
+          gapAfter: 8,
+        })
+      }
     }
   }
-
-  lines.push({
-    text: '昵称原样导出 · 无打码',
-    size: 12,
-    color: '#9aabbc',
-    gapAfter: 0,
-  })
 
   return lines
 }
 
-function playerLines(match: Match): string {
-  return match.players
-    .map((p) => {
-      const role = match.script.roles.find((r) => r.id === p.roleId)
-      return `${p.seatIndex + 1}. ${p.name}${role ? ` · ${role.name}` : ''}`
-    })
-    .join('\n')
+/** Normalize protocol-relative URLs (`//cdn.example.com/a.png`) to `https://...`. */
+export function normalizeExportImageUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('//')) {
+    const protocol =
+      typeof window !== 'undefined' && window.location?.protocol === 'http:'
+        ? 'http:'
+        : 'https:'
+    return `${protocol}${trimmed}`
+  }
+  return trimmed
 }
 
-function renderLinesToCanvas(lines: DrawLine[]): HTMLCanvasElement {
-  const scale = Math.min(2, window.devicePixelRatio || 1)
-  const contentWidth = WIDTH - PAD * 2
+/** Detect same-origin, relative, `data:`, or `blob:` URLs (never misclassifying `//external`). */
+export function isSameOriginOrData(rawUrl: string): boolean {
+  const url = rawUrl.trim()
+  if (!url) return false
+  if (url.startsWith('data:') || url.startsWith('blob:')) return true
+  if (url.startsWith('//')) return false
+  if (url.startsWith('/') || url.startsWith('./') || url.startsWith('../')) {
+    return true
+  }
+  try {
+    if (typeof window !== 'undefined') {
+      const parsed = new URL(url, window.location.href)
+      return parsed.origin === window.location.origin
+    }
+  } catch {
+    return false
+  }
+  return false
+}
 
-  // Measure height with an offscreen context first.
-  const measure = document.createElement('canvas').getContext('2d')
-  if (!measure) throw new Error('Canvas 不可用')
+/** Extract ordered image candidates for a role, including any legacy `raw.image` array entries. */
+export function collectRoleImageCandidates(role: RoleDef): string[] {
+  const urls: string[] = []
+  const pushUrl = (value: unknown) => {
+    if (typeof value === 'string') {
+      const normalized = normalizeExportImageUrl(value)
+      if (normalized) urls.push(normalized)
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item === 'string') {
+          const normalized = normalizeExportImageUrl(item)
+          if (normalized) urls.push(normalized)
+        }
+      }
+    }
+  }
 
-  let height = PAD
-  for (const line of lines) {
-    if (!line.text) {
-      height += line.gapAfter
+  pushUrl(role.imageUrl)
+  if (role.raw && typeof role.raw === 'object') {
+    pushUrl((role.raw as Record<string, unknown>).image)
+  }
+  for (const candidate of compositeIconResolver.candidates(
+    role.id,
+    role.imageUrl,
+  )) {
+    pushUrl(candidate)
+  }
+  return [...new Set(urls)]
+}
+
+function loadHtmlImage(
+  src: string,
+  options: {
+    timeoutMs?: number
+    crossOrigin?: 'anonymous'
+    referrerPolicy?: ReferrerPolicy
+  } = {},
+): Promise<HTMLImageElement | null> {
+  const timeoutMs = options.timeoutMs ?? ASSET_FETCH_TIMEOUT_MS
+  return new Promise((resolve) => {
+    const img = new Image()
+    if (options.crossOrigin) img.crossOrigin = options.crossOrigin
+    if (options.referrerPolicy) img.referrerPolicy = options.referrerPolicy
+
+    let settled = false
+    const done = (result: HTMLImageElement | null) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(result)
+    }
+    const timer = setTimeout(() => done(null), timeoutMs)
+
+    img.onload = () => {
+      const finish = () => {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) done(img)
+        else done(null)
+      }
+      if (typeof img.decode === 'function') {
+        img.decode().then(finish, finish)
+      } else {
+        finish()
+      }
+    }
+    img.onerror = () => done(null)
+    img.src = src
+  })
+}
+
+async function fetchBlobAsHtmlImage(
+  fetchUrl: string,
+  init: RequestInit,
+  objectUrls: string[],
+  timeoutMs = ASSET_FETCH_TIMEOUT_MS,
+): Promise<HTMLImageElement | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(fetchUrl, {
+      ...init,
+      signal: controller.signal,
+    })
+    if (!response.ok) return null
+    const contentType = (response.headers.get('content-type') ?? '')
+      .split(';')[0]
+      ?.trim()
+      .toLowerCase()
+    if (
+      contentType &&
+      !contentType.startsWith('image/') &&
+      contentType !== 'application/octet-stream' &&
+      contentType !== 'binary/octet-stream'
+    ) {
+      return null
+    }
+    const blob = await response.blob()
+    if (blob.size === 0) return null
+    const objectUrl = URL.createObjectURL(blob)
+    const img = await loadHtmlImage(objectUrl, { timeoutMs })
+    if (img) {
+      // Keep the blob URL alive until Canvas rendering & PNG encoding finish.
+      objectUrls.push(objectUrl)
+      return img
+    }
+    URL.revokeObjectURL(objectUrl)
+    return null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function buildImageProxyUrl(externalUrl: string): string {
+  const base = import.meta.env.BASE_URL || '/'
+  const prefix = base.endsWith('/') ? base : `${base}/`
+  return `${prefix}api/image-proxy?url=${encodeURIComponent(externalUrl)}`
+}
+
+async function loadCanvasSafeImage(
+  rawUrl: string,
+  objectUrls: string[],
+  timeoutMs = ASSET_FETCH_TIMEOUT_MS,
+): Promise<HTMLImageElement | null> {
+  const url = normalizeExportImageUrl(rawUrl)
+  if (!url) return null
+
+  // 1. Same-origin / data: / blob: images never taint Canvas 2D.
+  if (isSameOriginOrData(url)) {
+    return loadHtmlImage(url, { timeoutMs })
+  }
+
+  // 2. External http(s) URL: prefer our same-origin /api/image-proxy first so
+  //    CDNs lacking Access-Control-Allow-Origin headers (and WAF/hotlink rules)
+  //    load cleanly with zero browser CORS errors.
+  if (/^https?:\/\//i.test(url)) {
+    const proxiedImg = await fetchBlobAsHtmlImage(
+      buildImageProxyUrl(url),
+      {
+        credentials: 'same-origin',
+        cache: 'default',
+      },
+      objectUrls,
+      timeoutMs,
+    )
+    if (proxiedImg) return proxiedImg
+  }
+
+  // 3. Fallback: direct CORS fetch with cache:'no-store' to bypass Chrome's
+  //    non-CORS <img> disk cache when the server proxy cannot reach the host.
+  const directCorsImg = await fetchBlobAsHtmlImage(
+    url,
+    {
+      mode: 'cors',
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+    },
+    objectUrls,
+    timeoutMs,
+  )
+  if (directCorsImg) return directCorsImg
+
+  // 4. Final fallback: CORS-enabled <img> element (some CDNs accept image
+  //    navigation headers that differ from Fetch API requests).
+  return loadHtmlImage(url, {
+    timeoutMs: Math.min(timeoutMs, 10000),
+    crossOrigin: 'anonymous',
+    referrerPolicy: 'no-referrer',
+  })
+}
+
+async function loadFirstAvailableImage(
+  urls: readonly string[],
+  objectUrls: string[],
+): Promise<HTMLImageElement | null> {
+  for (const url of urls) {
+    if (!url) continue
+    const loaded = await loadCanvasSafeImage(url, objectUrls)
+    if (loaded) return loaded
+  }
+  return null
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+  const workers = Array.from(
+    { length: Math.min(limit, items.length) },
+    async () => {
+      while (nextIndex < items.length) {
+        const idx = nextIndex++
+        results[idx] = await worker(items[idx]!)
+      }
+    },
+  )
+  await Promise.all(workers)
+  return results
+}
+
+async function preloadExportAssets(doc: ExportDocument): Promise<LoadedAssets> {
+  const objectUrls: string[] = []
+  const uniqueRoles = new Map<string, RoleDef>()
+  for (const seat of doc.seats) {
+    if (seat.role) uniqueRoles.set(seat.role.id, seat.role)
+  }
+  for (const phase of doc.phases) {
+    for (const event of phase.events) {
+      for (const run of event.runs) {
+        if (run.kind === 'role') uniqueRoles.set(run.role.id, run.role)
+        else if (run.kind === 'player' && run.role) {
+          uniqueRoles.set(run.role.id, run.role)
+        }
+      }
+    }
+  }
+
+  const allAttachments: EventImageAttachment[] = []
+  for (const phase of doc.phases) {
+    for (const event of phase.events) {
+      allAttachments.push(...event.images)
+    }
+  }
+
+  const [discBg, logoImg, roleEntries, eventImageEntries] = await Promise.all([
+    loadFirstAvailableImage(ROLE_DISC_CANDIDATES, objectUrls),
+    doc.logoUrl
+      ? loadCanvasSafeImage(doc.logoUrl, objectUrls)
+      : Promise.resolve(null),
+    mapWithConcurrency(
+      [...uniqueRoles.values()],
+      ASSET_FETCH_CONCURRENCY,
+      async (role) => {
+        const candidates = collectRoleImageCandidates(role)
+        const img = await loadFirstAvailableImage(candidates, objectUrls)
+        return [role.id, img] as const
+      },
+    ),
+    mapWithConcurrency(
+      allAttachments,
+      ASSET_FETCH_CONCURRENCY,
+      async (att) => {
+        const img = await loadCanvasSafeImage(att.dataUrl, objectUrls)
+        return [att.id, img] as const
+      },
+    ),
+  ])
+
+  return {
+    discBg,
+    logoImg,
+    roleIcons: new Map(roleEntries),
+    eventImages: new Map(eventImageEntries),
+    objectUrls,
+  }
+}
+
+function roundTableHeightForSeats(seatCount: number): number {
+  if (seatCount === 0) return 240
+  if (seatCount <= 12) return 540
+  if (seatCount <= 15) return 580
+  return 620
+}
+
+function layoutEventImages(
+  images: readonly EventImageAttachment[],
+  loadedMap: Map<string, HTMLImageElement | null>,
+): { boxes: ImageBox[]; totalHeight: number } {
+  if (images.length === 0) return { boxes: [], totalHeight: 0 }
+
+  if (images.length === 1) {
+    const att = images[0]!
+    const loaded = loadedMap.get(att.id)
+    const natW = loaded?.naturalWidth || att.width || 640
+    const natH = loaded?.naturalHeight || att.height || 400
+    const scale = Math.min(1, CONTENT_WIDTH / natW, IMAGE_SINGLE_MAX_H / natH)
+    const w = Math.max(48, Math.round(natW * scale))
+    const h = Math.max(48, Math.round(natH * scale))
+    return {
+      boxes: [{ attachment: att, x: 0, y: 0, width: w, height: h }],
+      totalHeight: h,
+    }
+  }
+
+  const colWidth = Math.floor((CONTENT_WIDTH - IMAGE_GRID_GAP) / 2)
+  const boxes: ImageBox[] = []
+  let y = 0
+  for (let i = 0; i < images.length; i += 2) {
+    const row = images.slice(i, i + 2)
+    let rowHeight = 0
+    const rowSizes = row.map((att) => {
+      const loaded = loadedMap.get(att.id)
+      const natW = loaded?.naturalWidth || att.width || 400
+      const natH = loaded?.naturalHeight || att.height || 300
+      const scale = Math.min(1, colWidth / natW, IMAGE_GRID_MAX_H / natH)
+      const w = Math.max(48, Math.round(natW * scale))
+      const h = Math.max(48, Math.round(natH * scale))
+      if (h > rowHeight) rowHeight = h
+      return { att, w, h }
+    })
+
+    rowSizes.forEach(({ att, w, h }, colIdx) => {
+      boxes.push({
+        attachment: att,
+        x: colIdx * (colWidth + IMAGE_GRID_GAP),
+        y,
+        width: w,
+        height: h,
+      })
+    })
+    y += rowHeight + (i + 2 < images.length ? IMAGE_GRID_GAP : 0)
+  }
+
+  return { boxes, totalHeight: y }
+}
+
+function wrapRichRuns(
+  ctx: CanvasRenderingContext2D,
+  runs: readonly ExportInlineRun[],
+  maxWidth: number,
+): WrappedInlineLine[] {
+  if (runs.length === 0) return []
+  ctx.font = `400 ${BODY_FONT_SIZE}px ${FONT_STACK}`
+
+  const lines: WrappedInlineLine[] = []
+  let currentPieces: InlinePiece[] = []
+  let currentWidth = 0
+
+  const flushLine = () => {
+    lines.push({ pieces: mergeTextPieces(currentPieces) })
+    currentPieces = []
+    currentWidth = 0
+  }
+
+  const pushTextChunk = (text: string, color: string) => {
+    for (const ch of text) {
+      if (ch === '\n') {
+        flushLine()
+        continue
+      }
+      const w = ctx.measureText(ch).width
+      if (currentPieces.length > 0 && currentWidth + w > maxWidth) {
+        flushLine()
+      }
+      currentPieces.push({ kind: 'text', text: ch, color, width: w })
+      currentWidth += w
+    }
+  }
+
+  for (const run of runs) {
+    if (run.kind === 'text') {
+      pushTextChunk(run.text, run.color)
       continue
     }
-    measure.font = fontFor(line)
-    const wrapped = wrapText(measure, line.text, contentWidth)
-    height += wrapped.length * lineHeight(line.size) + line.gapAfter
+
+    const role = run.kind === 'role' ? run.role : run.role
+    const chars = [...run.label]
+    if (role) {
+      const iconW = INLINE_ICON_SIZE + INLINE_ICON_GAP
+      const firstChar = chars[0] ?? ''
+      const firstW = firstChar ? ctx.measureText(firstChar).width : 0
+      // Keep the role icon glued to the first character of the name.
+      if (currentPieces.length > 0 && currentWidth + iconW + firstW > maxWidth) {
+        flushLine()
+      }
+      currentPieces.push({ kind: 'icon', role, width: iconW })
+      currentWidth += iconW
+      if (firstChar) {
+        currentPieces.push({
+          kind: 'text',
+          text: firstChar,
+          color: run.color,
+          width: firstW,
+        })
+        currentWidth += firstW
+      }
+      if (chars.length > 1) {
+        pushTextChunk(chars.slice(1).join(''), run.color)
+      }
+    } else {
+      pushTextChunk(run.label, run.color)
+    }
   }
-  height += PAD
+
+  if (currentPieces.length > 0 || lines.length === 0) {
+    lines.push({ pieces: mergeTextPieces(currentPieces) })
+  }
+
+  return lines
+}
+
+function mergeTextPieces(pieces: InlinePiece[]): InlinePiece[] {
+  const out: InlinePiece[] = []
+  for (const piece of pieces) {
+    const prev = out[out.length - 1]
+    if (
+      piece.kind === 'text' &&
+      prev?.kind === 'text' &&
+      prev.color === piece.color
+    ) {
+      prev.text += piece.text
+      prev.width += piece.width
+    } else {
+      out.push({ ...piece })
+    }
+  }
+  return out
+}
+
+function measurePhases(
+  ctx: CanvasRenderingContext2D,
+  doc: ExportDocument,
+  assets: LoadedAssets,
+): MeasuredPhase[] {
+  return doc.phases.map((phase) => {
+    const measuredEvents: MeasuredEvent[] = phase.events.map((event) => {
+      const lines =
+        event.runs.length > 0
+          ? wrapRichRuns(ctx, event.runs, CONTENT_WIDTH)
+          : []
+      const textHeight = lines.length * BODY_LINE_HEIGHT
+      const { boxes, totalHeight: imagesHeight } = layoutEventImages(
+        event.images,
+        assets.eventImages,
+      )
+      const gapBeforeImages =
+        textHeight > 0 && imagesHeight > 0 ? IMAGE_TOP_GAP : 0
+      const totalHeight = textHeight + gapBeforeImages + imagesHeight
+      return {
+        event,
+        lines,
+        imageBoxes: boxes,
+        imagesHeight,
+        totalHeight,
+      }
+    })
+
+    const headerHeight = PHASE_TITLE_SIZE + PHASE_HEADER_GAP
+    let bodyHeight = 0
+    if (measuredEvents.length === 0) {
+      bodyHeight = BODY_LINE_HEIGHT
+    } else {
+      measuredEvents.forEach((me, idx) => {
+        bodyHeight += me.totalHeight
+        if (idx < measuredEvents.length - 1) bodyHeight += EVENT_GAP
+      })
+    }
+
+    const height = PHASE_PAD_TOP + headerHeight + bodyHeight + PHASE_PAD_BOTTOM
+    return { phase, measuredEvents, height }
+  })
+}
+
+function renderExportDocumentToCanvas(
+  doc: ExportDocument,
+  assets: LoadedAssets,
+): HTMLCanvasElement {
+  const measureCanvas = document.createElement('canvas')
+  const measureCtx = measureCanvas.getContext('2d')
+  if (!measureCtx) throw new Error('Canvas 不可用')
+
+  const tableHeight = roundTableHeightForSeats(doc.seats.length)
+  const measuredPhases = measurePhases(measureCtx, doc, assets)
+  const phasesHeight = measuredPhases.reduce((sum, p) => sum + p.height, 0)
+  const totalHeight = Math.max(tableHeight + phasesHeight, tableHeight + 80)
+
+  const desiredScale = 2
+  const scale =
+    totalHeight * desiredScale > MAX_CANVAS_PIXELS
+      ? Math.max(1, MAX_CANVAS_PIXELS / totalHeight)
+      : desiredScale
 
   const canvas = document.createElement('canvas')
   canvas.width = Math.ceil(WIDTH * scale)
-  canvas.height = Math.ceil(height * scale)
+  canvas.height = Math.ceil(totalHeight * scale)
+
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas 不可用')
   ctx.scale(scale, scale)
-  ctx.fillStyle = '#0f1419'
-  ctx.fillRect(0, 0, WIDTH, height)
-  ctx.textBaseline = 'top'
 
-  let y = PAD
-  for (const line of lines) {
-    if (!line.text) {
-      y += line.gapAfter
-      continue
-    }
-    ctx.font = fontFor(line)
-    ctx.fillStyle = line.color
-    const wrapped = wrapText(ctx, line.text, contentWidth)
-    const lh = lineHeight(line.size)
-    for (const row of wrapped) {
-      ctx.fillText(row, PAD, y)
-      y += lh
-    }
-    y += line.gapAfter
+  // Fill entire background white first
+  ctx.fillStyle = EXPORT_PALETTE.phaseWhite
+  ctx.fillRect(0, 0, WIDTH, totalHeight)
+
+  // 1. Round-table grimoire header
+  drawRoundTableHeader(ctx, doc, assets, tableHeight)
+
+  // 2. Alternating phase bands
+  let y = tableHeight
+  for (const mp of measuredPhases) {
+    drawPhaseBand(ctx, mp, assets, y)
+    y += mp.height
   }
 
   return canvas
 }
 
-function fontFor(line: DrawLine): string {
-  const weight = line.weight ?? 400
-  return `${weight} ${line.size}px ${FONT_STACK}`
+function drawRoundTableHeader(
+  ctx: CanvasRenderingContext2D,
+  doc: ExportDocument,
+  assets: LoadedAssets,
+  height: number,
+) {
+  const cx = WIDTH / 2
+  const cy = doc.seats.length === 0 ? height / 2 : height / 2 - 10
+
+  // Subtle dark slate radial vignette matching the reference screenshot
+  const bgGrad = ctx.createRadialGradient(
+    cx,
+    cy,
+    30,
+    cx,
+    cy,
+    Math.max(WIDTH, height) * 0.7,
+  )
+  bgGrad.addColorStop(0, EXPORT_PALETTE.tableBgInner)
+  bgGrad.addColorStop(1, EXPORT_PALETTE.tableBgOuter)
+  ctx.fillStyle = bgGrad
+  ctx.fillRect(0, 0, WIDTH, height)
+
+  // Draw center script logo OR script name fallback
+  if (assets.logoImg) {
+    const maxW = doc.seats.length <= 6 ? 210 : 225
+    const maxH = doc.seats.length <= 6 ? 130 : 145
+    const scale = Math.min(
+      maxW / assets.logoImg.naturalWidth,
+      maxH / assets.logoImg.naturalHeight,
+      1,
+    )
+    const drawW = assets.logoImg.naturalWidth * scale
+    const drawH = assets.logoImg.naturalHeight * scale
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)'
+    ctx.shadowBlur = 12
+    ctx.shadowOffsetY = 3
+    ctx.drawImage(
+      assets.logoImg,
+      cx - drawW / 2,
+      cy - drawH / 2,
+      drawW,
+      drawH,
+    )
+    ctx.restore()
+  } else {
+    drawCenterScriptTitleFallback(ctx, doc.scriptName, cx, cy, 220)
+  }
+
+  // Draw seats clockwise from 12 o'clock
+  const n = doc.seats.length
+  if (n === 0) return
+
+  const radius = n <= 6 ? 172 : n <= 12 ? 202 : 224
+  const discDiameter = n <= 12 ? 70 : n <= 15 ? 58 : 50
+  const discRadius = discDiameter / 2
+  const nameFontSize = n <= 12 ? 15 : 13
+
+  for (const seat of doc.seats) {
+    const sx = cx + radius * Math.cos(seat.angle)
+    const sy = cy + radius * Math.sin(seat.angle)
+
+    // Soft drop shadow cast by the circular ornate parchment disc
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)'
+    ctx.shadowBlur = 10
+    ctx.shadowOffsetY = 4
+    ctx.beginPath()
+    ctx.arc(sx, sy, discRadius - 1, 0, Math.PI * 2)
+    ctx.fillStyle = '#d8c4a0'
+    ctx.fill()
+    ctx.restore()
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(sx, sy, discRadius, 0, Math.PI * 2)
+    ctx.clip()
+
+    if (assets.discBg) {
+      drawTokenDiscBg(
+        ctx,
+        assets.discBg,
+        sx - discRadius,
+        sy - discRadius,
+        discDiameter,
+      )
+    } else {
+      const discGrad = ctx.createRadialGradient(
+        sx - discRadius * 0.2,
+        sy - discRadius * 0.2,
+        discRadius * 0.1,
+        sx,
+        sy,
+        discRadius,
+      )
+      discGrad.addColorStop(0, '#f4ebd7')
+      discGrad.addColorStop(1, '#cfbc97')
+      ctx.fillStyle = discGrad
+      ctx.fillRect(
+        sx - discRadius,
+        sy - discRadius,
+        discDiameter,
+        discDiameter,
+      )
+    }
+
+    const roleImg = seat.role ? assets.roleIcons.get(seat.role.id) : null
+    if (roleImg) {
+      const box = discDiameter * 0.98
+      const s = Math.min(
+        box / roleImg.naturalWidth,
+        box / roleImg.naturalHeight,
+      )
+      const w = roleImg.naturalWidth * s
+      const h = roleImg.naturalHeight * s
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(sx, sy, discRadius * 0.92, 0, Math.PI * 2)
+      ctx.clip()
+      ctx.drawImage(roleImg, sx - w / 2, sy - h / 2, w, h)
+      ctx.restore()
+    } else {
+      const label = seat.role?.name?.slice(0, 1) ?? String(seat.seatIndex + 1)
+      ctx.font = `600 ${Math.round(discDiameter * 0.36)}px ${FONT_STACK}`
+      ctx.fillStyle = '#3a2f28'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(label, sx, sy + 1)
+    }
+    ctx.restore()
+
+    // Player nickname in crisp white below the disc
+    ctx.save()
+    ctx.font = `500 ${nameFontSize}px ${FONT_STACK}`
+    ctx.fillStyle = EXPORT_PALETTE.tableNameText
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.7)'
+    ctx.shadowBlur = 4
+    ctx.shadowOffsetY = 1
+    const displayName = truncateToWidth(ctx, seat.name, 108)
+    ctx.fillText(displayName, sx, sy + discRadius + 7)
+    ctx.restore()
+  }
 }
 
-function lineHeight(size: number): number {
-  return Math.ceil(size * 1.35)
+function drawCenterScriptTitleFallback(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  cx: number,
+  cy: number,
+  maxWidth: number,
+) {
+  const cleanTitle = title.trim() || '未命名脚本'
+  const fontSize = cleanTitle.length <= 6 ? 32 : cleanTitle.length <= 10 ? 26 : 22
+  ctx.save()
+  ctx.font = `700 ${fontSize}px ${FONT_STACK}`
+  ctx.fillStyle = EXPORT_PALETTE.tableLogoFallback
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)'
+  ctx.shadowBlur = 10
+  ctx.shadowOffsetY = 2
+
+  const rows = wrapSimpleText(ctx, cleanTitle, maxWidth).slice(0, 3)
+  const lh = Math.round(fontSize * 1.32)
+  const startY = cy - ((rows.length - 1) * lh) / 2
+  rows.forEach((row, idx) => {
+    ctx.fillText(row, cx, startY + idx * lh)
+  })
+  ctx.restore()
 }
 
-function wrapText(
+function drawPhaseBand(
+  ctx: CanvasRenderingContext2D,
+  mp: MeasuredPhase,
+  assets: LoadedAssets,
+  startY: number,
+) {
+  ctx.fillStyle = mp.phase.background
+  ctx.fillRect(0, startY, WIDTH, mp.height)
+
+  // Phase header: Chinese title + muted English subtitle
+  const headerY = startY + PHASE_PAD_TOP
+  ctx.save()
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  const baselineY = headerY + PHASE_TITLE_SIZE - 2
+
+  ctx.font = `400 ${PHASE_TITLE_SIZE}px ${FONT_STACK}`
+  ctx.fillStyle = EXPORT_PALETTE.phaseTitle
+  ctx.fillText(mp.phase.zhLabel, PAD_X, baselineY)
+  const zhWidth = ctx.measureText(mp.phase.zhLabel).width
+
+  ctx.font = `400 ${PHASE_SUBTITLE_SIZE}px ${FONT_STACK}`
+  ctx.fillStyle = EXPORT_PALETTE.phaseSubtitle
+  ctx.fillText(mp.phase.enLabel, PAD_X + zhWidth + 14, baselineY - 1)
+  ctx.restore()
+
+  let cursorY = headerY + PHASE_TITLE_SIZE + PHASE_HEADER_GAP
+
+  if (mp.measuredEvents.length === 0) {
+    ctx.save()
+    ctx.font = `400 ${BODY_FONT_SIZE}px ${FONT_STACK}`
+    ctx.fillStyle = EXPORT_PALETTE.mutedText
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('本阶段暂无记录。', PAD_X, cursorY + BODY_LINE_HEIGHT / 2)
+    ctx.restore()
+    return
+  }
+
+  for (const me of mp.measuredEvents) {
+    // Draw rich wrapped text lines
+    for (const line of me.lines) {
+      let x = PAD_X
+      const midY = cursorY + BODY_LINE_HEIGHT / 2
+
+      for (const piece of line.pieces) {
+        if (piece.kind === 'icon') {
+          drawInlineRoleIcon(ctx, piece.role, assets, x, midY)
+          x += piece.width
+        } else {
+          ctx.save()
+          ctx.font = `400 ${BODY_FONT_SIZE}px ${FONT_STACK}`
+          ctx.fillStyle = piece.color
+          ctx.textAlign = 'left'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(piece.text, x, midY)
+          ctx.restore()
+          x += piece.width
+        }
+      }
+      cursorY += BODY_LINE_HEIGHT
+    }
+
+    // Draw attached images synced below the text
+    if (me.imageBoxes.length > 0) {
+      if (me.lines.length > 0) cursorY += IMAGE_TOP_GAP
+      for (const box of me.imageBoxes) {
+        const img = assets.eventImages.get(box.attachment.id)
+        const bx = PAD_X + box.x
+        const by = cursorY + box.y
+        ctx.save()
+        roundedRectPath(ctx, bx, by, box.width, box.height, IMAGE_RADIUS)
+        ctx.clip()
+        if (img) {
+          ctx.drawImage(img, bx, by, box.width, box.height)
+        } else {
+          ctx.fillStyle = '#e5e7eb'
+          ctx.fillRect(bx, by, box.width, box.height)
+        }
+        ctx.restore()
+
+        ctx.save()
+        roundedRectPath(ctx, bx, by, box.width, box.height, IMAGE_RADIUS)
+        ctx.strokeStyle = EXPORT_PALETTE.imageBorder
+        ctx.lineWidth = 1
+        ctx.stroke()
+        ctx.restore()
+      }
+      cursorY += me.imagesHeight
+    }
+
+    cursorY += EVENT_GAP
+  }
+}
+
+function drawInlineRoleIcon(
+  ctx: CanvasRenderingContext2D,
+  role: RoleDef,
+  assets: LoadedAssets,
+  x: number,
+  midY: number,
+) {
+  const size = INLINE_ICON_SIZE
+  const topY = midY - size / 2
+  const roleImg = assets.roleIcons.get(role.id)
+
+  if (roleImg) {
+    const s = Math.min(size / roleImg.naturalWidth, size / roleImg.naturalHeight)
+    const w = roleImg.naturalWidth * s
+    const h = roleImg.naturalHeight * s
+    ctx.drawImage(roleImg, x + (size - w) / 2, topY + (size - h) / 2, w, h)
+    return
+  }
+
+  // Fallback mini parchment disc with role monogram
+  const r = size / 2
+  const cx = x + r
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(cx, midY, r, 0, Math.PI * 2)
+  ctx.clip()
+  if (assets.discBg) {
+    drawTokenDiscBg(ctx, assets.discBg, x, topY, size)
+  } else {
+    ctx.fillStyle = '#e8dcc4'
+    ctx.fillRect(x, topY, size, size)
+  }
+  ctx.font = `600 10px ${FONT_STACK}`
+  ctx.fillStyle = '#3a2f28'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(role.name.slice(0, 1) || '?', cx, midY + 0.5)
+  ctx.restore()
+}
+
+/**
+ * Draw the Townsquare token disc full-bleed inside the circular clip.
+ */
+function drawTokenDiscBg(
+  ctx: CanvasRenderingContext2D,
+  discImg: HTMLImageElement,
+  dx: number,
+  dy: number,
+  diameter: number,
+) {
+  ctx.drawImage(discImg, dx, dy, diameter, diameter)
+}
+
+function roundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const radius = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + radius, y)
+  ctx.arcTo(x + w, y, x + w, y + h, radius)
+  ctx.arcTo(x + w, y + h, x, y + h, radius)
+  ctx.arcTo(x, y + h, x, y, radius)
+  ctx.arcTo(x, y, x + w, y, radius)
+  ctx.closePath()
+}
+
+function truncateToWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string {
+  if (ctx.measureText(text).width <= maxWidth) return text
+  const chars = [...text]
+  let acc = ''
+  for (const ch of chars) {
+    if (ctx.measureText(`${acc}${ch}…`).width > maxWidth) {
+      return `${acc}…`
+    }
+    acc += ch
+  }
+  return text
+}
+
+function wrapSimpleText(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,
 ): string[] {
   if (ctx.measureText(text).width <= maxWidth) return [text]
-
-  const chars = [...text]
   const rows: string[] = []
   let current = ''
-  for (const ch of chars) {
-    const next = current + ch
-    if (current && ctx.measureText(next).width > maxWidth) {
+  for (const ch of text) {
+    if (current && ctx.measureText(current + ch).width > maxWidth) {
       rows.push(current)
       current = ch
     } else {
-      current = next
+      current += ch
     }
   }
   if (current) rows.push(current)

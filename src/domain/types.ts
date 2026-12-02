@@ -35,6 +35,8 @@ export interface ScriptSnapshot {
   id: string
   name: string
   author?: string
+  /** Optional title/logo image URL parsed from Script JSON `_meta`. */
+  logoUrl?: string
   roles: RoleDef[]
   meta?: Record<string, unknown>
 }
@@ -69,6 +71,15 @@ export interface StatusPatch {
   sourceEventId?: string
 }
 
+export interface EventImageAttachment {
+  id: string
+  /** Offline-safe compressed data URL stored in IndexedDB. */
+  dataUrl: string
+  width: number
+  height: number
+  caption?: string
+}
+
 export interface GameEvent {
   id: string
   typeId: string
@@ -78,6 +89,7 @@ export interface GameEvent {
   targetPlayerIds?: string[]
   payload: Record<string, unknown>
   text?: string
+  images?: EventImageAttachment[]
   statusApply?: StatusPatch[]
 }
 

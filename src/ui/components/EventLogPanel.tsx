@@ -1,5 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { Match, MoveEventDirection, Phase, Player } from '@/domain'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type {
+  EventImageAttachment,
+  Match,
+  MoveEventDirection,
+  Phase,
+  Player,
+  RoleDef,
+} from '@/domain'
 import {
   canMoveEvent,
   formatPhaseEnLabel,
@@ -11,32 +18,100 @@ import {
 } from '@/registries'
 import {
   composeCustomTextLog,
+  filterRolesForMention,
+  normalizeCustomAlignmentLabel,
   playerMentionToken,
+  resolvePlayerMentionColor,
 } from '@/lib/customTextCompose'
 import {
-  allPlayerRefs,
-  buildFieldStatsReport,
-  evilCampRefs,
-  goodCampRefs,
+  compressImageFileToAttachment,
+  MAX_EVENT_IMAGES,
+  readEventImages,
+} from '@/lib/imageAttachments'
+import {
+  derivePlayerTimeline,
+  previewCustomAlignmentColor,
+} from '@/lib/playerTimeline'
+import { FACTION_LABEL } from '../lib/factionColor'
+import {
+  composeFieldStatsReportOption,
+  demonRefs,
+  FIELD_STATS_REPORT_OPTIONS,
   minionRefs,
+  outsiderRefs,
   townsfolkRefs,
+  type FieldStatsReportOptionId,
 } from '../lib/fieldStatsReport'
 import {
+  ANNOUNCE_WINNER_OPTIONS,
+  composeAnnounceWinnerSnippet,
+  composeGroupSubActionSnippet,
+  formatGroupActorLabel,
+  getGroupEntity,
+  GLOBAL_RECORD_ACTIONS,
+  GROUP_ENTITY_OPTIONS,
+  GROUP_SUB_ACTIONS,
+  groupEntitySelectValue,
+  isFactionGroupId,
+  isPlayerActorOrTargetId,
+  resolveActorOrTargetMention,
+  type AnnounceWinnerOption,
+  type GlobalRecordActionDef,
+  type GroupEntityId,
+  type GroupSubAction,
+} from '../lib/groupRecordActions'
+import {
+  ALIGNMENT_CHANGE_OPTIONS,
+  appendRecordSnippet,
+  composeClaimRoleSnippet,
+  composeDeathReviveSnippet,
+  composeGainAbilitySnippet,
+  composeMadnessSnippet,
   composeNominateExecuteSnippet,
+  composeRoleChangeSnippet,
   composeStatusAnomalySnippet,
+  DEATH_REVIVE_CATEGORIES,
+  DEATH_REVIVE_OPTIONS,
+  formatRecordFinalText,
   isPlayerRecordActionId,
+  MADNESS_OPTIONS,
+  mergeRecordIcons,
   NOMINATE_EXECUTE_OPTIONS,
   PLAYER_RECORD_ACTIONS,
   PlayerActionIcon,
+  ROLE_CHANGE_OPTIONS,
   STATUS_ANOMALY_OPTIONS,
+  type AlignmentChangeOption,
+  type AlignmentChangeOptionId,
+  type DeathReviveCategory,
+  type DeathReviveCategoryId,
+  type DeathReviveOption,
+  type DeathReviveOptionId,
+  type MadnessOption,
+  type MadnessOptionId,
   type NominateExecuteOption,
   type NominateExecuteOptionId,
   type PlayerRecordAction,
   type PlayerRecordActionId,
+  type RoleChangeOption,
+  type RoleChangeOptionId,
   type StatusAnomalyOption,
   type StatusAnomalyOptionId,
 } from '../lib/playerRecordActions'
+import {
+  popRecordFlowSnapshot,
+  pushRecordFlowSnapshot,
+  resolveEntryPlayerOnSeatClick,
+  resolveRecordHomeTarget,
+  resolveSelectedPhaseId,
+  syncSelectedPhaseAfterListChange,
+  type RecordFlowSnapshot,
+  type RecordPicker,
+  type RecordStepPendingState,
+} from '../lib/recordFlowHistory'
 import { EventLogText } from './EventLogText'
+import { ImageAttachmentPicker } from './ImageAttachmentPicker'
+import { RoleChip } from './RoleChip'
 import { RoleMentionInput } from './RoleMentionInput'
 import { SeatingStatusPanel } from './SeatingStatusPanel'
 
@@ -55,53 +130,60 @@ interface EventLogPanelProps {
     actorPlayerIds?: string[]
     targetPlayerIds?: string[]
     payload?: Record<string, unknown>
+    images?: EventImageAttachment[]
   }) => void
 }
 
-type ComposerMode = 'record' | 'custom'
+type ComposerMode = 'record' | 'custom' | 'image'
 
-type RecordQuickId =
-  | 'storyteller'
-  | 'all-players'
-  | 'townsfolk'
-  | 'minions'
-  | 'good'
-  | 'evil'
+type ComposerState = {
+  phaseId: string
+  mode: ComposerMode
+  /**
+   * When opened by clicking a specific player seat on the round table, anchors
+   * single-player record mode so 「清空重选」 and 「继续追加」 stay on that player.
+   */
+  entryPlayerId?: string
+  /** When set, locks 行动者 in custom mode to a fixed group/storyteller entity. */
+  lockedActorGroupId?: GroupEntityId
+  /** When set, locks 行动者 in custom mode to a fixed player seat. */
+  lockedActorPlayerId?: string
+  /** Return path when custom mode was opened from a group sub-menu. */
+  returnToGroup?: {
+    groupId: GroupEntityId
+    parentActionId?: string
+  }
+  /** Return path when custom mode was opened from a single player's record menu. */
+  returnToPlayerId?: string
+  /** Preserves an in-progress record draft when jumping into custom mode and back. */
+  returnRecordDraft?: {
+    text: string
+    draftIcons: PlayerRecordActionId[]
+  }
+}
 
-const RECORD_QUICK: {
-  id: RecordQuickId
-  label: string
-  tone: 'neutral' | 'good' | 'evil'
-}[] = [
-  { id: 'storyteller', label: '说书人', tone: 'neutral' },
-  { id: 'all-players', label: '全体玩家', tone: 'neutral' },
-  { id: 'townsfolk', label: '镇民们', tone: 'good' },
-  { id: 'minions', label: '爪牙们', tone: 'evil' },
-  { id: 'good', label: '善良阵营', tone: 'good' },
-  { id: 'evil', label: '邪恶阵营', tone: 'evil' },
-]
+const ROLE_FACTION_ORDER = [
+  'townsfolk',
+  'outsider',
+  'minion',
+  'demon',
+  'traveler',
+  'fabled',
+  'loric',
+  'unknown',
+] as const
 
-/** Second-level picks after tapping「说书人」(mini-program parity). */
-const STORYTELLER_OPTIONS: { id: string; label: string }[] = [
-  { id: 'three-out', label: '告知玩家：3个不在场角色' },
-  { id: 'which-minions', label: '告知玩家：哪些玩家是爪牙' },
-  { id: 'player-is-role', label: '告知玩家：某个玩家是某个角色' },
-  { id: 'role-in-play', label: '告知玩家：某个角色在场' },
-  { id: 'added-role', label: '加入了角色' },
-  { id: 'pretend-role', label: '假装某个角色在场' },
-  { id: 'pick-one', label: '选择1名玩家' },
-  { id: 'custom', label: '自定义' },
-]
-
-type RecordPicker =
-  | 'root'
-  | 'storyteller'
-  | 'player'
-  | 'nominate-execute'
-  | 'nominate-target'
-  | 'nominate-votes'
-  | 'status-anomaly'
-  | 'status-anomaly-custom'
+function groupScriptRoles(roles: readonly RoleDef[]): [string, RoleDef[]][] {
+  const map = new Map<string, RoleDef[]>()
+  for (const role of roles) {
+    const list = map.get(role.faction) ?? []
+    list.push(role)
+    map.set(role.faction, list)
+  }
+  return ROLE_FACTION_ORDER.filter((f) => map.has(f)).map(
+    (f) => [f, map.get(f)!] as [string, RoleDef[]],
+  )
+}
 
 function playerLogLabel(match: Match, player: Player): string {
   const role = match.script.roles.find((r) => r.id === player.roleId)
@@ -118,13 +200,6 @@ function toneClass(tone: 'neutral' | 'good' | 'evil'): string {
   if (tone === 'good') return 'text-[var(--good)]'
   if (tone === 'evil') return 'text-[var(--evil)]'
   return 'text-[var(--ink)]'
-}
-
-function appendSnippet(current: string, snippet: string): string {
-  const trimmed = current.trim()
-  if (!trimmed) return `${snippet}`
-  if (/[。.!！？?、，,\s]$/.test(trimmed)) return `${trimmed}${snippet}`
-  return `${trimmed}${snippet}`
 }
 
 function playerOptionLabel(match: Match, player: Player): string {
@@ -157,41 +232,6 @@ function PhaseIcon({ kind }: { kind: Phase['kind'] }) {
   )
 }
 
-function resolveQuickSnippet(
-  match: Match,
-  id: Exclude<RecordQuickId, 'storyteller'>,
-): string {
-  switch (id) {
-    case 'all-players': {
-      const refs = allPlayerRefs(match)
-      return refs.length > 0 ? `全体玩家（${refs.join('、')}）` : '全体玩家'
-    }
-    case 'townsfolk': {
-      const refs = townsfolkRefs(match)
-      return refs.length > 0 ? `镇民们（${refs.join('、')}）` : '镇民们'
-    }
-    case 'minions': {
-      const refs = minionRefs(match)
-      return refs.length > 0 ? `爪牙们（${refs.join('、')}）` : '爪牙们'
-    }
-    case 'good': {
-      const refs = goodCampRefs(match)
-      return refs.length > 0 ? `善良阵营（${refs.join('、')}）` : '善良阵营'
-    }
-    case 'evil': {
-      const refs = evilCampRefs(match)
-      return refs.length > 0 ? `邪恶阵营（${refs.join('、')}）` : '邪恶阵营'
-    }
-  }
-}
-
-function ensureStorytellerPrefix(current: string): string {
-  const trimmed = current.trim()
-  if (!trimmed) return '说书人'
-  if (trimmed.includes('说书人')) return trimmed
-  return appendSnippet(trimmed, '说书人')
-}
-
 export function EventLogPanel({
   match,
   onAdvancePhase,
@@ -200,13 +240,13 @@ export function EventLogPanel({
   onMoveEvent,
   onRecordEvent,
 }: EventLogPanelProps) {
-  const [composer, setComposer] = useState<{
-    phaseId: string
-    mode: ComposerMode
-  } | null>(null)
+  const [composer, setComposer] = useState<ComposerState | null>(null)
+  const [pendingDeleteEventId, setPendingDeleteEventId] = useState<
+    string | null
+  >(null)
   const [actorId, setActorId] = useState('')
   const [actionId, setActionId] = useState('')
-  /** Target player id slots; default one empty「（无）」slot when opening custom. */
+  /** Target actor/player/group slots; default one empty「（无）」slot when opening custom. */
   const [targetIds, setTargetIds] = useState<string[]>([''])
   const [targetSlotIndex, setTargetSlotIndex] = useState(0)
   const [text, setText] = useState('')
@@ -214,6 +254,20 @@ export function EventLogPanel({
   const [endWithPeriod, setEndWithPeriod] = useState(true)
   const [recordPicker, setRecordPicker] = useState<RecordPicker>('root')
   const [pendingPlayerId, setPendingPlayerId] = useState<string | null>(null)
+  const [pendingGroupId, setPendingGroupId] = useState<GroupEntityId | null>(
+    null,
+  )
+  const [pendingGroupParentActionId, setPendingGroupParentActionId] = useState<
+    string | null
+  >(null)
+  const [pendingGroupActionId, setPendingGroupActionId] = useState<
+    string | null
+  >(null)
+  const [pendingGroupTargetPlayerId, setPendingGroupTargetPlayerId] = useState<
+    string | null
+  >(null)
+  const [pendingGroupRoleIds, setPendingGroupRoleIds] = useState<string[]>([])
+  const [customWinnerText, setCustomWinnerText] = useState('')
   const [pendingNominateOptionId, setPendingNominateOptionId] =
     useState<NominateExecuteOptionId | null>(null)
   const [pendingNominateTargetId, setPendingNominateTargetId] = useState<
@@ -223,7 +277,34 @@ export function EventLogPanel({
   const [pendingStatusOptionId, setPendingStatusOptionId] =
     useState<StatusAnomalyOptionId | null>(null)
   const [customStatusText, setCustomStatusText] = useState('')
+  const [pendingDeathReviveCategoryId, setPendingDeathReviveCategoryId] =
+    useState<DeathReviveCategoryId | null>(null)
+  const [pendingDeathReviveOptionId, setPendingDeathReviveOptionId] =
+    useState<DeathReviveOptionId | null>(null)
+  const [pendingRoleChangeOptionId, setPendingRoleChangeOptionId] =
+    useState<RoleChangeOptionId | null>(null)
+  const [pendingRoleChangeRoleId, setPendingRoleChangeRoleId] = useState<
+    string | null
+  >(null)
+  const [roleChangeQuery, setRoleChangeQuery] = useState('')
+  const [pendingAlignmentOptionId, setPendingAlignmentOptionId] =
+    useState<AlignmentChangeOptionId | null>(null)
+  const [customAlignmentText, setCustomAlignmentText] = useState('')
+  const [customClaimText, setCustomClaimText] = useState('')
+  const [customAbilityText, setCustomAbilityText] = useState('')
+  const [pendingMadOptionId, setPendingMadOptionId] =
+    useState<MadnessOptionId | null>(null)
+  const [customMadText, setCustomMadText] = useState('')
+  const [editingRawText, setEditingRawText] = useState(false)
   const [draftIcons, setDraftIcons] = useState<PlayerRecordActionId[]>([])
+  const [recordStepHistory, setRecordStepHistory] = useState<
+    RecordFlowSnapshot[]
+  >([])
+  const [draftImages, setDraftImages] = useState<EventImageAttachment[]>([])
+  const [uploadingImages, setUploadingImages] = useState(false)
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null)
+  const [lightboxImage, setLightboxImage] =
+    useState<EventImageAttachment | null>(null)
 
   const eventsByPhase = useMemo(() => {
     return match.phases.map((phase) => ({
@@ -243,23 +324,80 @@ export function EventLogPanel({
     return flags
   }, [match])
 
+  const [selectedPhaseId, setSelectedPhaseId] = useState<string | null>(
+    () => match.phases[match.phases.length - 1]?.id ?? null,
+  )
+  const prevPhaseIdsRef = useRef<string[]>(match.phases.map((p) => p.id))
+
+  useEffect(() => {
+    const nextIds = match.phases.map((p) => p.id)
+    const prevIds = prevPhaseIdsRef.current
+    prevPhaseIdsRef.current = nextIds
+    setSelectedPhaseId((cur) =>
+      syncSelectedPhaseAfterListChange({
+        currentSelectedPhaseId: cur,
+        prevPhaseIds: prevIds,
+        nextPhaseIds: nextIds,
+      }),
+    )
+  }, [match.phases])
+
   const lastPhaseId = match.phases[match.phases.length - 1]?.id
   const canDeleteLast = match.phases.length > 1
+
+  const effectiveSelectedPhaseId = resolveSelectedPhaseId(
+    selectedPhaseId,
+    match.phases,
+  )
+  const selectedPhase = effectiveSelectedPhaseId
+    ? match.phases.find((p) => p.id === effectiveSelectedPhaseId)
+    : undefined
 
   const activePhase = composer
     ? match.phases.find((p) => p.id === composer.phaseId)
     : undefined
+
+  const isActorLocked = Boolean(
+    composer?.lockedActorGroupId || composer?.lockedActorPlayerId,
+  )
 
   const selectedTargetId =
     targetIds[targetSlotIndex] !== undefined
       ? targetIds[targetSlotIndex]
       : ''
   const selectedPlayerId =
-    pickField === 'actor' ? actorId : selectedTargetId || undefined
+    pickField === 'actor' && !isActorLocked
+      ? isPlayerActorOrTargetId(actorId)
+        ? actorId
+        : undefined
+      : isPlayerActorOrTargetId(selectedTargetId)
+        ? selectedTargetId
+        : undefined
+
+  const pendingDeleteEvent = pendingDeleteEventId
+    ? match.events.find((e) => e.id === pendingDeleteEventId)
+    : undefined
+
+  const timeline = useMemo(() => derivePlayerTimeline(match), [match])
+
+  const activePhasePlayers = useMemo(() => {
+    if (!composer) return timeline.latestPlayers
+    return (
+      timeline.playersAfterPhase.get(composer.phaseId) ?? timeline.latestPlayers
+    )
+  }, [composer, timeline])
 
   const sortedPlayers = useMemo(
-    () => match.players.slice().sort((a, b) => a.seatIndex - b.seatIndex),
-    [match.players],
+    () => activePhasePlayers.slice().sort((a, b) => a.seatIndex - b.seatIndex),
+    [activePhasePlayers],
+  )
+
+  const groupedScriptRoles = useMemo(
+    () =>
+      groupScriptRoles(
+        filterRolesForMention(match.script.roles, roleChangeQuery),
+      ),
+    [match.script.roles, roleChangeQuery],
   )
 
   const customTextActions = useMemo(
@@ -267,43 +405,251 @@ export function EventLogPanel({
     [],
   )
 
+  const memberTokensForGroup = useCallback(
+    (groupId: GroupEntityId): string[] => {
+      switch (groupId) {
+        case 'townsfolk':
+          return townsfolkRefs(match, activePhasePlayers)
+        case 'minions':
+          return minionRefs(match, activePhasePlayers)
+        case 'outsiders':
+          return outsiderRefs(match, activePhasePlayers)
+        case 'demons':
+          return demonRefs(match, activePhasePlayers)
+        default:
+          return []
+      }
+    },
+    [match, activePhasePlayers],
+  )
+
+  const customActorMention = useMemo(() => {
+    if (composer?.lockedActorGroupId) {
+      return formatGroupActorLabel(
+        composer.lockedActorGroupId,
+        memberTokensForGroup(composer.lockedActorGroupId),
+      )
+    }
+    return resolveActorOrTargetMention(actorId)
+  }, [composer, actorId, memberTokensForGroup])
+
   const composedCustomPreview = useMemo(() => {
     if (composer?.mode !== 'custom') return ''
-    const refOf = (id: string) => (id ? playerMentionToken(id) : '')
     return composeCustomTextLog({
-      actorName: refOf(actorId),
+      actorName: customActorMention,
       actionId,
-      targetNames: targetIds.map(refOf),
+      targetNames: targetIds.map(resolveActorOrTargetMention),
       text,
     })
-  }, [composer?.mode, actorId, actionId, targetIds, text])
+  }, [composer?.mode, customActorMention, actionId, targetIds, text])
 
   useEffect(() => {
-    if (!composer) return
+    if (!composer && !pendingDeleteEventId && !lightboxImage) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setComposer(null)
+      if (e.key !== 'Escape') return
+      if (lightboxImage) {
+        setLightboxImage(null)
+        return
+      }
+      if (pendingDeleteEventId) {
+        setPendingDeleteEventId(null)
+        return
+      }
+      setComposer(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [composer])
+  }, [composer, pendingDeleteEventId, lightboxImage])
 
-  function openComposer(phaseId: string, mode: ComposerMode) {
-    setComposer({ phaseId, mode })
-    setActorId('')
-    setActionId('')
-    setTargetIds([''])
-    setTargetSlotIndex(0)
-    setText('')
-    setPickField(mode === 'custom' ? 'actor' : 'target')
-    setEndWithPeriod(true)
-    setRecordPicker('root')
+  function clearPendingSteps() {
     setPendingPlayerId(null)
+    setPendingGroupId(null)
+    setPendingGroupParentActionId(null)
+    setPendingGroupActionId(null)
+    setPendingGroupTargetPlayerId(null)
+    setPendingGroupRoleIds([])
+    setCustomWinnerText('')
     setPendingNominateOptionId(null)
     setPendingNominateTargetId(null)
     setNominateVoteCount('0')
     setPendingStatusOptionId(null)
     setCustomStatusText('')
+    setPendingDeathReviveCategoryId(null)
+    setPendingDeathReviveOptionId(null)
+    setPendingRoleChangeOptionId(null)
+    setPendingRoleChangeRoleId(null)
+    setRoleChangeQuery('')
+    setPendingAlignmentOptionId(null)
+    setCustomAlignmentText('')
+    setCustomClaimText('')
+    setCustomAbilityText('')
+    setPendingMadOptionId(null)
+    setCustomMadText('')
+  }
+
+  function capturePendingState(): RecordStepPendingState {
+    return {
+      pendingPlayerId,
+      pendingGroupId,
+      pendingGroupParentActionId,
+      pendingGroupActionId,
+      pendingGroupTargetPlayerId,
+      pendingGroupRoleIds: [...pendingGroupRoleIds],
+      customWinnerText,
+      pendingNominateOptionId,
+      pendingNominateTargetId,
+      nominateVoteCount,
+      pendingStatusOptionId,
+      customStatusText,
+      pendingDeathReviveCategoryId,
+      pendingDeathReviveOptionId,
+      pendingRoleChangeOptionId,
+      pendingRoleChangeRoleId,
+      roleChangeQuery,
+      pendingAlignmentOptionId,
+      customAlignmentText,
+      customClaimText,
+      customAbilityText,
+      pendingMadOptionId,
+      customMadText,
+    }
+  }
+
+  function restorePendingState(pending: RecordStepPendingState) {
+    setPendingPlayerId(pending.pendingPlayerId)
+    setPendingGroupId(pending.pendingGroupId)
+    setPendingGroupParentActionId(pending.pendingGroupParentActionId)
+    setPendingGroupActionId(pending.pendingGroupActionId)
+    setPendingGroupTargetPlayerId(pending.pendingGroupTargetPlayerId)
+    setPendingGroupRoleIds([...pending.pendingGroupRoleIds])
+    setCustomWinnerText(pending.customWinnerText)
+    setPendingNominateOptionId(pending.pendingNominateOptionId)
+    setPendingNominateTargetId(pending.pendingNominateTargetId)
+    setNominateVoteCount(pending.nominateVoteCount)
+    setPendingStatusOptionId(pending.pendingStatusOptionId)
+    setCustomStatusText(pending.customStatusText)
+    setPendingDeathReviveCategoryId(pending.pendingDeathReviveCategoryId)
+    setPendingDeathReviveOptionId(pending.pendingDeathReviveOptionId)
+    setPendingRoleChangeOptionId(pending.pendingRoleChangeOptionId)
+    setPendingRoleChangeRoleId(pending.pendingRoleChangeRoleId)
+    setRoleChangeQuery(pending.roleChangeQuery)
+    setPendingAlignmentOptionId(pending.pendingAlignmentOptionId)
+    setCustomAlignmentText(pending.customAlignmentText)
+    setCustomClaimText(pending.customClaimText)
+    setCustomAbilityText(pending.customAbilityText)
+    setPendingMadOptionId(pending.pendingMadOptionId)
+    setCustomMadText(pending.customMadText)
+  }
+
+  function pushCurrentStepToHistory() {
+    setRecordStepHistory((prev) =>
+      pushRecordFlowSnapshot(prev, {
+        prevText: text,
+        prevDraftIcons: draftIcons,
+        picker: recordPicker,
+        pending: capturePendingState(),
+      }),
+    )
+  }
+
+  function undoLastRecordStep() {
+    const popped = popRecordFlowSnapshot(recordStepHistory)
+    if (!popped) return
+    setRecordStepHistory(popped.rest)
+    setText(popped.snapshot.prevText)
+    setDraftIcons(popped.snapshot.prevDraftIcons)
+    setEditingRawText(false)
+    restorePendingState(popped.snapshot.pending)
+    if (popped.snapshot.pending.pendingPlayerId) {
+      setTargetIds([popped.snapshot.pending.pendingPlayerId])
+      setTargetSlotIndex(0)
+    }
+    setRecordPicker(popped.snapshot.picker)
+  }
+
+  function goToRecordHome(clearDraft: boolean) {
+    if (clearDraft) {
+      setText('')
+      setDraftIcons([])
+      setDraftImages([])
+      setImageUploadError(null)
+      setUploadingImages(false)
+      setRecordStepHistory([])
+    }
+    setEditingRawText(false)
+    clearPendingSteps()
+    const target = resolveRecordHomeTarget(
+      composer?.entryPlayerId,
+      activePhasePlayers.map((p) => p.id),
+    )
+    if (target.picker === 'player' && target.playerId) {
+      setPendingPlayerId(target.playerId)
+      setTargetIds([target.playerId])
+      setTargetSlotIndex(0)
+      setRecordPicker('player')
+      return
+    }
+    setRecordPicker('root')
+  }
+
+  function resetRecordComposer() {
+    setText('')
     setDraftIcons([])
+    setDraftImages([])
+    setImageUploadError(null)
+    setUploadingImages(false)
+    setEditingRawText(false)
+    setRecordStepHistory([])
+    clearPendingSteps()
+    setRecordPicker('root')
+  }
+
+  function openComposer(phaseId: string, mode: ComposerMode) {
+    setSelectedPhaseId(phaseId)
+    setComposer({ phaseId, mode })
+    setActorId('')
+    setActionId('')
+    setTargetIds([''])
+    setTargetSlotIndex(0)
+    setPickField(mode === 'custom' ? 'actor' : 'target')
+    setEndWithPeriod(true)
+    resetRecordComposer()
+  }
+
+  async function handleSelectDraftImages(files: FileList | null) {
+    if (!files || files.length === 0) return
+    const remaining = Math.max(0, MAX_EVENT_IMAGES - draftImages.length)
+    if (remaining <= 0) {
+      setImageUploadError(`单条记录最多可附 ${MAX_EVENT_IMAGES} 张图片`)
+      return
+    }
+    const picked = Array.from(files).slice(0, remaining)
+    const truncated = files.length > remaining
+    setUploadingImages(true)
+    setImageUploadError(null)
+    const added: EventImageAttachment[] = []
+    const errors: string[] = []
+    for (const file of picked) {
+      try {
+        added.push(await compressImageFileToAttachment(file))
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : '图片读取失败')
+      }
+    }
+    if (added.length > 0) {
+      setDraftImages((prev) => [...prev, ...added].slice(0, MAX_EVENT_IMAGES))
+    }
+    if (errors.length > 0) {
+      setImageUploadError(errors[0])
+    } else if (truncated) {
+      setImageUploadError(`超出上限，已保留前 ${MAX_EVENT_IMAGES} 张图片`)
+    }
+    setUploadingImages(false)
+  }
+
+  function removeDraftImage(id: string) {
+    setDraftImages((prev) => prev.filter((img) => img.id !== id))
+    setImageUploadError(null)
   }
 
   function setTargetAt(index: number, playerId: string) {
@@ -341,66 +687,269 @@ export function EventLogPanel({
   }
 
   function insertIntoDraft(snippet: string) {
-    setText((prev) => appendSnippet(prev, snippet))
+    setText((prev) => appendRecordSnippet(prev, snippet))
   }
 
-  function openStorytellerPicker() {
-    setText((prev) => ensureStorytellerPrefix(prev))
-    setPendingPlayerId(null)
-    setRecordPicker('storyteller')
+  function enterReadyState(openEditor = false) {
+    clearPendingSteps()
+    setEditingRawText(openEditor)
+    setRecordPicker('ready')
+  }
+
+  function commitRecordEvent(
+    draftText: string,
+    icons: readonly PlayerRecordActionId[],
+  ) {
+    if (!composer) return
+    const finalText = formatRecordFinalText(draftText, endWithPeriod)
+    if (!finalText && draftImages.length === 0) return
+    const filledTargets = targetIds.filter((id) => id.length > 0)
+    onRecordEvent({
+      phaseId: composer.phaseId,
+      typeId: 'announce',
+      text: finalText,
+      actorPlayerIds: actorId ? [actorId] : undefined,
+      targetPlayerIds: filledTargets.length > 0 ? filledTargets : undefined,
+      payload: icons.length > 0 ? { logIcons: [...icons] } : undefined,
+      images: draftImages.length > 0 ? draftImages : undefined,
+    })
+    resetRecordComposer()
+    setComposer(null)
+  }
+
+  function openGroupPicker(groupId: GroupEntityId) {
+    clearPendingSteps()
+    setPendingGroupId(groupId)
+    setEditingRawText(false)
+    setRecordPicker('group-menu')
   }
 
   function openPlayerActionPicker(player: Player) {
+    clearPendingSteps()
     setPendingPlayerId(player.id)
     setTargetIds([player.id])
     setTargetSlotIndex(0)
+    setEditingRawText(false)
     setRecordPicker('player')
   }
 
-  function pickStorytellerOption(opt: (typeof STORYTELLER_OPTIONS)[number]) {
-    if (opt.id === 'custom') {
-      setText((prev) => ensureStorytellerPrefix(prev))
+  function pickGroupSubAction(action: GroupSubAction) {
+    if (!pendingGroupId || !composer) {
       setRecordPicker('root')
       return
     }
-    setText((prev) => {
-      const withSt = ensureStorytellerPrefix(prev)
-      // Prefer「说书人」+ option as one phrase when draft is only the prefix.
-      if (withSt === '说书人') return `说书人${opt.label}`
-      return appendSnippet(withSt, opt.label)
+    switch (action.kind) {
+      case 'sub-menu':
+        setPendingGroupParentActionId(action.id)
+        setPendingGroupActionId(null)
+        setRecordPicker('group-submenu')
+        return
+      case 'instant':
+        finishRecordAction(
+          composeGroupSubActionSnippet({
+            groupId: pendingGroupId,
+            actionId: action.id,
+            actorMemberTokens: memberTokensForGroup(pendingGroupId),
+          }),
+        )
+        return
+      case 'instant-minions':
+        finishRecordAction(
+          composeGroupSubActionSnippet({
+            groupId: pendingGroupId,
+            actionId: action.id,
+            minionTokens: minionRefs(match, activePhasePlayers),
+            actorMemberTokens: memberTokensForGroup(pendingGroupId),
+          }),
+        )
+        return
+      case 'pick-player':
+      case 'pick-player-then-role':
+        setPendingGroupActionId(action.id)
+        setPendingGroupTargetPlayerId(null)
+        setRecordPicker('group-player-target')
+        return
+      case 'pick-role':
+        setPendingGroupActionId(action.id)
+        setRoleChangeQuery('')
+        setRecordPicker('group-role-picker')
+        return
+      case 'pick-multi-roles':
+        setPendingGroupActionId(action.id)
+        setPendingGroupRoleIds([])
+        setRoleChangeQuery('')
+        setRecordPicker('group-multi-role-picker')
+        return
+      case 'custom-composer': {
+        const groupId = pendingGroupId
+        const parentActionId = pendingGroupParentActionId ?? undefined
+        const savedDraft = { text, draftIcons: [...draftIcons] }
+        setActorId(groupEntitySelectValue(groupId))
+        setActionId(action.defaultActionId ?? '')
+        setTargetIds([''])
+        setTargetSlotIndex(0)
+        setPickField('target')
+        setText('')
+        setComposer({
+          phaseId: composer.phaseId,
+          mode: 'custom',
+          entryPlayerId: composer.entryPlayerId,
+          lockedActorGroupId: groupId,
+          returnToGroup: { groupId, parentActionId },
+          returnRecordDraft: savedDraft,
+        })
+        return
+      }
+    }
+  }
+
+  function findActiveGroupSubAction(): GroupSubAction | undefined {
+    if (!pendingGroupId || !pendingGroupActionId) return undefined
+    const list = GROUP_SUB_ACTIONS[pendingGroupId] ?? []
+    for (const item of list) {
+      if (item.id === pendingGroupActionId) return item
+      const child = item.children?.find((c) => c.id === pendingGroupActionId)
+      if (child) return child
+    }
+    return undefined
+  }
+
+  function pickGroupTargetPlayer(player: Player) {
+    const action = findActiveGroupSubAction()
+    if (!pendingGroupId || !action) {
+      setRecordPicker('group-menu')
+      return
+    }
+    if (action.kind === 'pick-player-then-role') {
+      setPendingGroupTargetPlayerId(player.id)
+      setRoleChangeQuery('')
+      setRecordPicker('group-role-picker')
+      return
+    }
+    finishRecordAction(
+      composeGroupSubActionSnippet({
+        groupId: pendingGroupId,
+        actionId: action.id,
+        playerToken: playerMentionToken(player.id),
+        actorMemberTokens: memberTokensForGroup(pendingGroupId),
+      }),
+    )
+  }
+
+  function pickGroupRole(role: RoleDef) {
+    const action = findActiveGroupSubAction()
+    if (!pendingGroupId || !action) {
+      setRecordPicker('group-menu')
+      return
+    }
+    finishRecordAction(
+      composeGroupSubActionSnippet({
+        groupId: pendingGroupId,
+        actionId: action.id,
+        playerToken: pendingGroupTargetPlayerId
+          ? playerMentionToken(pendingGroupTargetPlayerId)
+          : undefined,
+        roleMention: `@${role.name}`,
+        actorMemberTokens: memberTokensForGroup(pendingGroupId),
+      }),
+    )
+  }
+
+  function toggleGroupMultiRole(roleId: string, maxRoles: number) {
+    setPendingGroupRoleIds((prev) => {
+      if (prev.includes(roleId)) {
+        return prev.filter((id) => id !== roleId)
+      }
+      if (prev.length >= maxRoles) return prev
+      return [...prev, roleId]
     })
-    setRecordPicker('root')
   }
 
-  function markNominateIcon() {
-    setDraftIcons((prev) =>
-      prev.includes('nominate-execute') ? prev : [...prev, 'nominate-execute'],
+  function confirmGroupMultiRoles(commitDirectly = true) {
+    const action = findActiveGroupSubAction()
+    if (!pendingGroupId || !action || pendingGroupRoleIds.length === 0) return
+    const mentions = pendingGroupRoleIds
+      .map((id) => match.script.roles.find((r) => r.id === id))
+      .filter((r): r is RoleDef => Boolean(r))
+      .map((r) => `@${r.name}`)
+    const snippet = composeGroupSubActionSnippet({
+      groupId: pendingGroupId,
+      actionId: action.id,
+      roleMentions: mentions,
+      actorMemberTokens: memberTokensForGroup(pendingGroupId),
+    })
+    if (commitDirectly) {
+      commitRecordEvent(appendRecordSnippet(text, snippet), draftIcons)
+      return
+    }
+    finishRecordAction(snippet)
+  }
+
+  function pickGlobalAction(action: GlobalRecordActionDef) {
+    switch (action.id) {
+      case 'announce-winner':
+        clearPendingSteps()
+        setRecordPicker('global-announce-winner')
+        return
+      case 'field-stats-report':
+        clearPendingSteps()
+        setRecordPicker('global-field-stats')
+        return
+      case 'global-announcement':
+        pushCurrentStepToHistory()
+        enterReadyState(true)
+        return
+    }
+  }
+
+  function pickFieldStatsReportOption(optionId: FieldStatsReportOptionId) {
+    if (!composer) return
+    finishRecordAction(
+      composeFieldStatsReportOption(
+        optionId,
+        match,
+        composer.phaseId,
+        activePhasePlayers,
+      ),
+      undefined,
+      false,
     )
   }
 
-  function markStatusAnomalyIcon() {
-    setDraftIcons((prev) =>
-      prev.includes('poison-drunk') ? prev : [...prev, 'poison-drunk'],
-    )
+  function pickAnnounceWinnerOption(opt: AnnounceWinnerOption) {
+    if (opt.needsCustomText) {
+      setCustomWinnerText('')
+      setRecordPicker('global-announce-winner-custom')
+      return
+    }
+    finishRecordAction(composeAnnounceWinnerSnippet({ optionId: opt.id }))
   }
 
-  function finishNominateSnippet(snippet: string) {
-    insertIntoDraft(snippet)
-    markNominateIcon()
-    setRecordPicker('root')
-    setPendingPlayerId(null)
-    setPendingNominateOptionId(null)
-    setPendingNominateTargetId(null)
-    setNominateVoteCount('0')
+  function confirmCustomWinner(commitDirectly = true) {
+    const trimmed = customWinnerText.trim()
+    if (!trimmed) return
+    const snippet = composeAnnounceWinnerSnippet({
+      optionId: 'custom-wins',
+      customAlignment: trimmed,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(appendRecordSnippet(text, snippet), draftIcons)
+      return
+    }
+    finishRecordAction(snippet)
   }
 
-  function finishStatusAnomalySnippet(snippet: string) {
+  function finishRecordAction(
+    snippet: string,
+    icon?: PlayerRecordActionId,
+    openEditor = false,
+  ) {
+    pushCurrentStepToHistory()
     insertIntoDraft(snippet)
-    markStatusAnomalyIcon()
-    setRecordPicker('root')
-    setPendingPlayerId(null)
-    setPendingStatusOptionId(null)
-    setCustomStatusText('')
+    if (icon) {
+      setDraftIcons((prev) => mergeRecordIcons(prev, icon))
+    }
+    enterReadyState(openEditor)
   }
 
   function pickPlayerAction(opt: PlayerRecordAction) {
@@ -428,21 +977,404 @@ export function EventLogPanel({
       setRecordPicker('status-anomaly')
       return
     }
+    if (opt.id === 'death-revive') {
+      setPendingDeathReviveCategoryId(null)
+      setPendingDeathReviveOptionId(null)
+      setRecordPicker('death-revive')
+      return
+    }
+    if (opt.id === 'role-change') {
+      setPendingRoleChangeOptionId(null)
+      setPendingRoleChangeRoleId(null)
+      setRoleChangeQuery('')
+      setPendingAlignmentOptionId(null)
+      setCustomAlignmentText('')
+      setRecordPicker('role-change')
+      return
+    }
+    if (opt.id === 'claim-role') {
+      setRoleChangeQuery('')
+      setCustomClaimText('')
+      setRecordPicker('claim-role-picker')
+      return
+    }
+    if (opt.id === 'gain-ability') {
+      setRoleChangeQuery('')
+      setCustomAbilityText('')
+      setRecordPicker('gain-ability-picker')
+      return
+    }
+    if (opt.id === 'mad') {
+      setPendingMadOptionId(null)
+      setRoleChangeQuery('')
+      setCustomMadText('')
+      setRecordPicker('mad')
+      return
+    }
     if (opt.id === 'custom') {
-      insertIntoDraft(who)
-      setDraftIcons((prev) =>
-        prev.includes('custom') ? prev : [...prev, 'custom'],
-      )
+      if (!composer) return
+      const savedDraft = { text, draftIcons: [...draftIcons] }
+      setActorId(player.id)
+      setActionId('')
+      setTargetIds([''])
+      setTargetSlotIndex(0)
+      setPickField('target')
+      setText('')
+      setComposer({
+        phaseId: composer.phaseId,
+        mode: 'custom',
+        entryPlayerId: composer.entryPlayerId,
+        lockedActorPlayerId: player.id,
+        returnToPlayerId: player.id,
+        returnRecordDraft: savedDraft,
+      })
+      return
+    }
+    finishRecordAction(`${who}${opt.label}`, opt.id, false)
+  }
+
+  function pickClaimRole(role: RoleDef) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
       setRecordPicker('root')
       setPendingPlayerId(null)
       return
     }
-    insertIntoDraft(`${who}${opt.label}`)
-    setDraftIcons((prev) =>
-      prev.includes(opt.id) ? prev : [...prev, opt.id],
+    finishRecordAction(
+      composeClaimRoleSnippet({
+        actorName: playerMentionToken(actor.id),
+        roleName: `@${role.name}`,
+      }),
+      'claim-role',
     )
-    setRecordPicker('root')
-    setPendingPlayerId(null)
+  }
+
+  function confirmCustomClaim(commitDirectly = true) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    const trimmed = customClaimText.trim()
+    if (!trimmed) return
+    const snippet = composeClaimRoleSnippet({
+      actorName: playerMentionToken(actor.id),
+      customClaim: trimmed,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'claim-role'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'claim-role')
+  }
+
+  function pickGainAbilityRole(role: RoleDef) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    finishRecordAction(
+      composeGainAbilitySnippet({
+        actorName: playerMentionToken(actor.id),
+        roleName: `@${role.name}`,
+      }),
+      'gain-ability',
+    )
+  }
+
+  function confirmCustomAbility(commitDirectly = true) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    const trimmed = customAbilityText.trim()
+    if (!trimmed) return
+    const snippet = composeGainAbilitySnippet({
+      actorName: playerMentionToken(actor.id),
+      customAbility: trimmed,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'gain-ability'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'gain-ability')
+  }
+
+  function pickMadnessOption(opt: MadnessOption) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    if (opt.needsRole) {
+      setPendingMadOptionId(opt.id)
+      setRoleChangeQuery('')
+      setRecordPicker('mad-role')
+      return
+    }
+    if (opt.needsTargetPlayer) {
+      setPendingMadOptionId(opt.id)
+      setRecordPicker('mad-target')
+      return
+    }
+    if (opt.needsCustomText) {
+      setPendingMadOptionId(opt.id)
+      setCustomMadText('')
+      setRecordPicker('mad-custom')
+      return
+    }
+    finishRecordAction(
+      composeMadnessSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: opt.id,
+      }),
+      'mad',
+    )
+  }
+
+  function pickMadnessRole(role: RoleDef) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    finishRecordAction(
+      composeMadnessSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: pendingMadOptionId ?? 'mad-about-role',
+        roleName: `@${role.name}`,
+      }),
+      'mad',
+    )
+  }
+
+  function pickMadnessTarget(target: Player) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    finishRecordAction(
+      composeMadnessSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: pendingMadOptionId ?? 'mad-player-evil',
+        targetName: playerMentionToken(target.id),
+      }),
+      'mad',
+    )
+  }
+
+  function confirmCustomMad(commitDirectly = true) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    const trimmed = customMadText.trim()
+    if (!trimmed) return
+    const snippet = composeMadnessSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: 'mad-custom',
+      customText: trimmed,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'mad'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'mad')
+  }
+
+  function pickRoleChangeOption(opt: RoleChangeOption) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    setPendingRoleChangeOptionId(opt.id)
+    setPendingRoleChangeRoleId(null)
+    setRoleChangeQuery('')
+    setPendingAlignmentOptionId(null)
+    setCustomAlignmentText('')
+    if (opt.needsRole) {
+      setRecordPicker('role-change-role')
+      return
+    }
+    setRecordPicker('role-change-alignment')
+  }
+
+  function pickRoleChangeRole(role: RoleDef) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || !pendingRoleChangeOptionId) {
+      setRecordPicker('role-change')
+      return
+    }
+    if (pendingRoleChangeOptionId === 'role-and-alignment') {
+      setPendingRoleChangeRoleId(role.id)
+      setPendingAlignmentOptionId(null)
+      setCustomAlignmentText('')
+      setRecordPicker('role-change-alignment')
+      return
+    }
+    finishRecordAction(
+      composeRoleChangeSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: pendingRoleChangeOptionId,
+        roleName: `@${role.name}`,
+      }),
+      'role-change',
+    )
+  }
+
+  function pickAlignmentOption(opt: AlignmentChangeOption) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || !pendingRoleChangeOptionId) {
+      setRecordPicker('role-change')
+      return
+    }
+    if (opt.needsCustomText) {
+      setPendingAlignmentOptionId(opt.id)
+      setCustomAlignmentText('')
+      setRecordPicker('role-change-alignment-custom')
+      return
+    }
+    const selectedRole = pendingRoleChangeRoleId
+      ? match.script.roles.find((r) => r.id === pendingRoleChangeRoleId)
+      : undefined
+    finishRecordAction(
+      composeRoleChangeSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: pendingRoleChangeOptionId,
+        roleName: selectedRole ? `@${selectedRole.name}` : undefined,
+        alignmentId: opt.id,
+      }),
+      'role-change',
+    )
+  }
+
+  function confirmCustomAlignment(commitDirectly = true) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || !pendingRoleChangeOptionId || !pendingAlignmentOptionId) {
+      setRecordPicker('role-change-alignment')
+      return
+    }
+    const custom = customAlignmentText.trim()
+    if (!custom) return
+    const selectedRole = pendingRoleChangeRoleId
+      ? match.script.roles.find((r) => r.id === pendingRoleChangeRoleId)
+      : undefined
+    const snippet = composeRoleChangeSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: pendingRoleChangeOptionId,
+      roleName: selectedRole ? `@${selectedRole.name}` : undefined,
+      alignmentId: pendingAlignmentOptionId,
+      customAlignment: custom,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'role-change'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'role-change')
+  }
+
+  function pickDeathReviveCategory(category: DeathReviveCategory) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    setPendingDeathReviveCategoryId(category.id)
+    setPendingDeathReviveOptionId(null)
+    setRecordPicker('death-revive-option')
+  }
+
+  function pickDeathReviveOption(opt: DeathReviveOption) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    if (opt.needsTargetPlayer) {
+      setPendingDeathReviveOptionId(opt.id)
+      setRecordPicker('death-revive-target')
+      return
+    }
+    finishRecordAction(
+      composeDeathReviveSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: opt.id,
+      }),
+      'death-revive',
+    )
+  }
+
+  function pickDeathReviveTarget(target: Player) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || !pendingDeathReviveOptionId) {
+      setRecordPicker('death-revive-option')
+      return
+    }
+    finishRecordAction(
+      composeDeathReviveSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: pendingDeathReviveOptionId,
+        targetName: playerMentionToken(target.id),
+      }),
+      'death-revive',
+    )
   }
 
   function pickStatusAnomalyOption(opt: StatusAnomalyOption) {
@@ -460,15 +1392,16 @@ export function EventLogPanel({
       setRecordPicker('status-anomaly-custom')
       return
     }
-    finishStatusAnomalySnippet(
+    finishRecordAction(
       composeStatusAnomalySnippet({
         actorName: playerMentionToken(actor.id),
         optionId: opt.id,
       }),
+      'poison-drunk',
     )
   }
 
-  function confirmCustomStatus() {
+  function confirmCustomStatus(commitDirectly = true) {
     const actor = pendingPlayerId
       ? match.players.find((p) => p.id === pendingPlayerId)
       : undefined
@@ -478,13 +1411,19 @@ export function EventLogPanel({
     }
     const custom = customStatusText.trim()
     if (!custom) return
-    finishStatusAnomalySnippet(
-      composeStatusAnomalySnippet({
-        actorName: playerMentionToken(actor.id),
-        optionId: pendingStatusOptionId,
-        customText: custom,
-      }),
-    )
+    const snippet = composeStatusAnomalySnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: pendingStatusOptionId,
+      customText: custom,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'poison-drunk'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'poison-drunk')
   }
 
   function pickNominateExecuteOption(opt: NominateExecuteOption) {
@@ -503,11 +1442,19 @@ export function EventLogPanel({
       setRecordPicker('nominate-target')
       return
     }
-    finishNominateSnippet(
+    if (opt.needsVoteCount) {
+      setPendingNominateOptionId(opt.id)
+      setPendingNominateTargetId(null)
+      setNominateVoteCount('0')
+      setRecordPicker('nominate-votes')
+      return
+    }
+    finishRecordAction(
       composeNominateExecuteSnippet({
         actorName: playerMentionToken(actor.id),
         optionId: opt.id,
       }),
+      'nominate-execute',
     )
   }
 
@@ -528,130 +1475,358 @@ export function EventLogPanel({
       setRecordPicker('nominate-votes')
       return
     }
-    finishNominateSnippet(
+    finishRecordAction(
       composeNominateExecuteSnippet({
         actorName: playerMentionToken(actor.id),
         optionId: pendingNominateOptionId,
         targetName: playerMentionToken(target.id),
       }),
+      'nominate-execute',
     )
   }
 
-  function confirmNominateVotes() {
+  function confirmNominateVotes(commitDirectly = true) {
     const actor = pendingPlayerId
       ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    const opt = pendingNominateOptionId
+      ? NOMINATE_EXECUTE_OPTIONS.find((o) => o.id === pendingNominateOptionId)
       : undefined
     const target = pendingNominateTargetId
       ? match.players.find((p) => p.id === pendingNominateTargetId)
       : undefined
-    if (!actor || !target || !pendingNominateOptionId) {
+    if (!actor || !opt || !pendingNominateOptionId) {
+      setRecordPicker('nominate-execute')
+      return
+    }
+    if (opt.needsTargetPlayer && !target) {
       setRecordPicker('nominate-target')
       return
     }
     const votes = Number.parseInt(nominateVoteCount, 10)
-    finishNominateSnippet(
-      composeNominateExecuteSnippet({
-        actorName: playerMentionToken(actor.id),
-        optionId: pendingNominateOptionId,
-        targetName: playerMentionToken(target.id),
-        votes: Number.isFinite(votes) ? votes : 0,
-      }),
-    )
+    const snippet = composeNominateExecuteSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: pendingNominateOptionId,
+      targetName: target ? playerMentionToken(target.id) : undefined,
+      votes: Number.isFinite(votes) ? votes : 0,
+    })
+    if (commitDirectly) {
+      commitRecordEvent(
+        appendRecordSnippet(text, snippet),
+        mergeRecordIcons(draftIcons, 'nominate-execute'),
+      )
+      return
+    }
+    finishRecordAction(snippet, 'nominate-execute')
   }
 
   function submitComposer() {
     if (!composer) return
 
+    if (composer.mode === 'image') {
+      if (draftImages.length === 0) return
+      const caption = text.trim()
+      onRecordEvent({
+        phaseId: composer.phaseId,
+        typeId: 'custom',
+        text: caption,
+        images: draftImages,
+      })
+      resetRecordComposer()
+      setComposer(null)
+      return
+    }
+
     if (composer.mode === 'custom') {
-      const refOf = (id: string) => (id ? playerMentionToken(id) : '')
       const finalText = composeCustomTextLog({
-        actorName: refOf(actorId),
+        actorName: customActorMention,
         actionId,
-        targetNames: targetIds.map(refOf),
+        targetNames: targetIds.map(resolveActorOrTargetMention),
         text,
       })
-      if (!finalText) return
-      const filledTargets = targetIds.filter((id) => id.length > 0)
+      if (!finalText && draftImages.length === 0) return
+      const filledTargetPlayerIds = targetIds.filter(isPlayerActorOrTargetId)
       onRecordEvent({
         phaseId: composer.phaseId,
         typeId: 'custom',
         text: finalText,
-        actorPlayerIds: actorId ? [actorId] : undefined,
-        targetPlayerIds: filledTargets.length > 0 ? filledTargets : undefined,
+        actorPlayerIds: isPlayerActorOrTargetId(actorId)
+          ? [actorId]
+          : undefined,
+        targetPlayerIds:
+          filledTargetPlayerIds.length > 0 ? filledTargetPlayerIds : undefined,
         payload: {
           ...(actionId ? { actionId } : {}),
+          ...(composer.lockedActorPlayerId ? { logIcons: ['custom'] } : {}),
         },
+        images: draftImages.length > 0 ? draftImages : undefined,
       })
       setComposer(null)
       setText('')
+      setActorId('')
       setActionId('')
       setTargetIds([''])
       setTargetSlotIndex(0)
       setDraftIcons([])
-      setPendingPlayerId(null)
+      setDraftImages([])
+      setImageUploadError(null)
+      setRecordStepHistory([])
+      clearPendingSteps()
       setRecordPicker('root')
       return
     }
 
-    const raw = text.trim()
-    if (!raw) return
-    const finalText =
-      endWithPeriod && !/[。.!！？?]$/.test(raw) ? `${raw}。` : raw
-    const filledTargets = targetIds.filter((id) => id.length > 0)
-    onRecordEvent({
-      phaseId: composer.phaseId,
-      typeId: 'announce',
-      text: finalText,
-      actorPlayerIds: actorId ? [actorId] : undefined,
-      targetPlayerIds: filledTargets.length > 0 ? filledTargets : undefined,
-      payload: draftIcons.length > 0 ? { logIcons: draftIcons } : undefined,
-    })
-    setComposer(null)
-    setText('')
-    setDraftIcons([])
-    setPendingPlayerId(null)
-    setRecordPicker('root')
+    commitRecordEvent(text, draftIcons)
   }
 
-  const pendingPlayer = pendingPlayerId
-    ? match.players.find((p) => p.id === pendingPlayerId)
+  const entryPlayer = composer?.entryPlayerId
+    ? activePhasePlayers.find((p) => p.id === composer.entryPlayerId)
     : undefined
+  const pendingPlayer = pendingPlayerId
+    ? activePhasePlayers.find((p) => p.id === pendingPlayerId)
+    : undefined
+  const pendingDeathReviveCategory = pendingDeathReviveCategoryId
+    ? DEATH_REVIVE_CATEGORIES.find((c) => c.id === pendingDeathReviveCategoryId)
+    : undefined
+  const pendingDeathReviveOption = pendingDeathReviveOptionId
+    ? DEATH_REVIVE_OPTIONS.find((o) => o.id === pendingDeathReviveOptionId)
+    : undefined
+  const pendingRoleChangeRole = pendingRoleChangeRoleId
+    ? match.script.roles.find((r) => r.id === pendingRoleChangeRoleId)
+    : undefined
+
+  const pendingGroup = pendingGroupId ? getGroupEntity(pendingGroupId) : undefined
+  const pendingGroupParentAction =
+    pendingGroupId && pendingGroupParentActionId
+      ? GROUP_SUB_ACTIONS[pendingGroupId]?.find(
+          (a) => a.id === pendingGroupParentActionId,
+        )
+      : undefined
+  const pendingGroupAction = findActiveGroupSubAction()
+  const pendingGroupTargetPlayer = pendingGroupTargetPlayerId
+    ? activePhasePlayers.find((p) => p.id === pendingGroupTargetPlayerId)
+    : undefined
+
+  const lockedActorPlayer = composer?.lockedActorPlayerId
+    ? activePhasePlayers.find((p) => p.id === composer.lockedActorPlayerId)
+    : undefined
+
+  const liveStepPreview = useMemo<{
+    snippet: string
+    icon?: PlayerRecordActionId
+  } | null>(() => {
+    if (
+      recordPicker === 'group-multi-role-picker' &&
+      pendingGroupId &&
+      pendingGroupActionId &&
+      pendingGroupRoleIds.length > 0
+    ) {
+      const mentions = pendingGroupRoleIds
+        .map((id) => match.script.roles.find((r) => r.id === id))
+        .filter((r): r is RoleDef => Boolean(r))
+        .map((r) => `@${r.name}`)
+      if (mentions.length > 0) {
+        return {
+          snippet: composeGroupSubActionSnippet({
+            groupId: pendingGroupId,
+            actionId: pendingGroupActionId,
+            roleMentions: mentions,
+            actorMemberTokens: memberTokensForGroup(pendingGroupId),
+          }),
+        }
+      }
+    }
+    if (
+      recordPicker === 'global-announce-winner-custom' &&
+      customWinnerText.trim()
+    ) {
+      return {
+        snippet: composeAnnounceWinnerSnippet({
+          optionId: 'custom-wins',
+          customAlignment: customWinnerText.trim(),
+        }),
+      }
+    }
+    if (!pendingPlayer) return null
+    const actorToken = playerMentionToken(pendingPlayer.id)
+    if (recordPicker === 'nominate-votes' && pendingNominateOptionId) {
+      const nominateOpt = NOMINATE_EXECUTE_OPTIONS.find(
+        (o) => o.id === pendingNominateOptionId,
+      )
+      if (
+        nominateOpt &&
+        (!nominateOpt.needsTargetPlayer || pendingNominateTargetId)
+      ) {
+        const votes = Number.parseInt(nominateVoteCount, 10)
+        return {
+          snippet: composeNominateExecuteSnippet({
+            actorName: actorToken,
+            optionId: pendingNominateOptionId,
+            targetName: pendingNominateTargetId
+              ? playerMentionToken(pendingNominateTargetId)
+              : undefined,
+            votes: Number.isFinite(votes) ? votes : 0,
+          }),
+          icon: 'nominate-execute',
+        }
+      }
+    }
+    if (
+      recordPicker === 'status-anomaly-custom' &&
+      pendingStatusOptionId &&
+      customStatusText.trim()
+    ) {
+      return {
+        snippet: composeStatusAnomalySnippet({
+          actorName: actorToken,
+          optionId: pendingStatusOptionId,
+          customText: customStatusText.trim(),
+        }),
+        icon: 'poison-drunk',
+      }
+    }
+    if (
+      recordPicker === 'role-change-alignment-custom' &&
+      pendingRoleChangeOptionId &&
+      pendingAlignmentOptionId &&
+      customAlignmentText.trim()
+    ) {
+      return {
+        snippet: composeRoleChangeSnippet({
+          actorName: actorToken,
+          optionId: pendingRoleChangeOptionId,
+          roleName: pendingRoleChangeRole
+            ? `@${pendingRoleChangeRole.name}`
+            : undefined,
+          alignmentId: pendingAlignmentOptionId,
+          customAlignment: customAlignmentText.trim(),
+        }),
+        icon: 'role-change',
+      }
+    }
+    if (recordPicker === 'claim-role-custom' && customClaimText.trim()) {
+      return {
+        snippet: composeClaimRoleSnippet({
+          actorName: actorToken,
+          customClaim: customClaimText.trim(),
+        }),
+        icon: 'claim-role',
+      }
+    }
+    if (recordPicker === 'gain-ability-custom' && customAbilityText.trim()) {
+      return {
+        snippet: composeGainAbilitySnippet({
+          actorName: actorToken,
+          customAbility: customAbilityText.trim(),
+        }),
+        icon: 'gain-ability',
+      }
+    }
+    if (recordPicker === 'mad-custom' && customMadText.trim()) {
+      return {
+        snippet: composeMadnessSnippet({
+          actorName: actorToken,
+          optionId: 'mad-custom',
+          customText: customMadText.trim(),
+        }),
+        icon: 'mad',
+      }
+    }
+    return null
+  }, [
+    match.script.roles,
+    memberTokensForGroup,
+    pendingGroupId,
+    pendingGroupActionId,
+    pendingGroupRoleIds,
+    customWinnerText,
+    pendingPlayer,
+    recordPicker,
+    pendingNominateOptionId,
+    pendingNominateTargetId,
+    nominateVoteCount,
+    pendingStatusOptionId,
+    customStatusText,
+    pendingRoleChangeOptionId,
+    pendingAlignmentOptionId,
+    customAlignmentText,
+    pendingRoleChangeRole,
+    customClaimText,
+    customAbilityText,
+    customMadText,
+  ])
+
+  const previewText = liveStepPreview
+    ? appendRecordSnippet(text, liveStepPreview.snippet)
+    : text
+  const previewIcons = liveStepPreview
+    ? mergeRecordIcons(draftIcons, liveStepPreview.icon)
+    : draftIcons
 
   return (
     <div className="flex flex-col gap-0 lg:grid lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)] lg:items-start lg:gap-5 xl:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
-      <div className="mb-3 lg:mb-0">
+      <div className="sticky top-11 z-10 mb-3 lg:top-14 lg:mb-0 lg:self-start">
         <SeatingStatusPanel
           match={match}
+          effectivePlayers={timeline.latestPlayers}
+          initialPlayers={timeline.initialPlayers}
           selectedPlayerId={selectedPlayerId || undefined}
           pickFieldLabel={
-            composer?.mode === 'record'
-              ? '选择玩家动作'
-              : pickField === 'actor'
-                ? '行动者'
-                : targetIds.length === 0
-                  ? '目标（先点 + 添加）'
-                  : `目标 ${targetSlotIndex + 1}`
+            !composer
+              ? selectedPhase
+                ? `点选记录至「${formatPhaseLabel(selectedPhase.kind, selectedPhase.index)}」`
+                : '点选记录玩家动作'
+              : composer.mode === 'record'
+                ? '点选选择玩家动作'
+                : composer.mode === 'image'
+                  ? '正在添加图片'
+                  : pickField === 'actor' && !isActorLocked
+                    ? '点选填入行动者'
+                    : targetIds.length === 0
+                      ? '点选填入目标（先点 + 添加）'
+                      : `点选填入目标 ${targetSlotIndex + 1}`
           }
           onSelectPlayer={(playerId) => {
             const player = match.players.find((p) => p.id === playerId)
             if (!composer) {
-              const phaseId = lastPhaseId ?? match.phases[0]?.id
+              const phaseId = effectiveSelectedPhaseId
               if (!phaseId || !player) return
-              setComposer({ phaseId, mode: 'record' })
+              setComposer({
+                phaseId,
+                mode: 'record',
+                entryPlayerId: player.id,
+              })
               setActorId('')
               setActionId('')
               setPickField('target')
               setEndWithPeriod(true)
               setDraftIcons([])
+              setDraftImages([])
+              setImageUploadError(null)
+              setUploadingImages(false)
+              setRecordStepHistory([])
               setText('')
               openPlayerActionPicker(player)
               return
             }
             if (composer.mode === 'record') {
-              if (player) openPlayerActionPicker(player)
+              if (!player) return
+              const nextEntryPlayerId = resolveEntryPlayerOnSeatClick({
+                currentEntryPlayerId: composer.entryPlayerId,
+                draftText: text,
+                historyLength: recordStepHistory.length,
+                clickedPlayerId: player.id,
+              })
+              if (nextEntryPlayerId !== composer.entryPlayerId) {
+                setComposer({ ...composer, entryPlayerId: nextEntryPlayerId })
+              }
+              openPlayerActionPicker(player)
               return
             }
-            if (pickField === 'actor') {
+            if (composer.mode === 'image') {
+              return
+            }
+            if (pickField === 'actor' && !isActorLocked) {
               setActorId(playerId)
               return
             }
@@ -669,6 +1844,7 @@ export function EventLogPanel({
         <div className="overflow-hidden rounded-lg border border-[var(--line)]">
           {eventsByPhase.map(({ phase, events }, index) => {
             const isLast = phase.id === lastPhaseId
+            const isSelected = phase.id === effectiveSelectedPhaseId
             const zh = formatPhaseLabel(phase.kind, phase.index)
             const en = formatPhaseEnLabel(phase.kind, phase.index)
             const striped = index % 2 === 1
@@ -676,50 +1852,111 @@ export function EventLogPanel({
             return (
               <section
                 key={phase.id}
-                className={`border-b border-[var(--line)] px-3 py-4 last:border-b-0 ${
-                  striped ? 'bg-[var(--bg-elevated)]' : 'bg-[var(--bg-panel)]'
+                aria-label={zh}
+                data-selected={isSelected ? 'true' : 'false'}
+                className={`border-b border-l-[3px] border-b-[var(--line)] px-3 py-4 transition-colors last:border-b-0 ${
+                  isSelected
+                    ? 'border-l-[var(--accent)] bg-[var(--accent)]/[0.06]'
+                    : `border-l-transparent ${
+                        striped
+                          ? 'bg-[var(--bg-elevated)]'
+                          : 'bg-[var(--bg-panel)]'
+                      }`
                 }`}
               >
-                <div className="mb-3 flex items-center gap-2">
-                  <PhaseIcon kind={phase.kind} />
-                  <h3 className="text-lg font-medium leading-tight text-[var(--ink)]">
-                    {zh}{' '}
-                    <span className="text-sm font-normal text-[var(--ink-muted)]">
-                      {en}
+                <div className="mb-3">
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedPhaseId(phase.id)}
+                    className="group flex min-h-10 w-full items-center justify-between gap-2 rounded-md px-1 py-1 text-left touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-soft)]"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <PhaseIcon kind={phase.kind} />
+                      <span className="text-lg font-medium leading-tight text-[var(--ink)]">
+                        {zh}{' '}
+                        <span className="text-sm font-normal text-[var(--ink-muted)]">
+                          {en}
+                        </span>
+                      </span>
                     </span>
-                  </h3>
+                    <span
+                      className={`shrink-0 rounded-md border px-2 py-0.5 text-xs transition ${
+                        isSelected
+                          ? 'border-[var(--accent)]/60 bg-[var(--accent)]/15 font-medium text-[var(--accent-soft)]'
+                          : 'border-[var(--line)] text-[var(--ink-muted)] group-hover:border-[var(--accent-soft)]/50 group-hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {isSelected ? '当前选中' : '选中此阶段'}
+                    </span>
+                  </button>
                 </div>
 
                 {events.length > 0 && (
                   <ul className="mb-3 flex flex-col gap-1.5">
                     {events.map((event) => {
                       const icons = readLogIcons(event.payload)
+                      const eventImages = readEventImages(event)
                       const moveUp = moveFlags.get(event.id)?.up ?? false
                       const moveDown = moveFlags.get(event.id)?.down ?? false
+                      const badgeLabel =
+                        !event.text && eventImages.length > 0
+                          ? '图片'
+                          : (EventTypeRegistry.get(event.typeId)?.label ??
+                            event.typeId)
                       return (
                         <li
                           key={event.id}
                           className="flex items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 px-3 py-2.5 text-sm leading-snug"
                         >
                           <div className="min-w-0 flex-1">
-                            <span className="mr-2 inline-flex items-center gap-1 align-middle text-xs text-[var(--accent-soft)]">
-                              {icons.map((iconId) => (
-                                <PlayerActionIcon
-                                  key={`${event.id}-${iconId}`}
-                                  id={iconId}
-                                  className="size-3.5 text-[var(--accent-soft)]"
+                            <div>
+                              <span className="mr-2 inline-flex items-center gap-1 align-middle text-xs text-[var(--accent-soft)]">
+                                {icons.map((iconId) => (
+                                  <PlayerActionIcon
+                                    key={`${event.id}-${iconId}`}
+                                    id={iconId}
+                                    className="size-3.5 text-[var(--accent-soft)]"
+                                  />
+                                ))}
+                                {badgeLabel}
+                              </span>
+                              {event.text ? (
+                                <EventLogText
+                                  text={event.text}
+                                  roles={match.script.roles}
+                                  players={
+                                    timeline.playersBeforeEvent.get(event.id) ??
+                                    timeline.initialPlayers
+                                  }
                                 />
-                              ))}
-                              {EventTypeRegistry.get(event.typeId)?.label ??
-                                event.typeId}
-                            </span>
-                            {event.text ? (
-                              <EventLogText
-                                text={event.text}
-                                roles={match.script.roles}
-                                players={match.players}
-                              />
-                            ) : null}
+                              ) : null}
+                            </div>
+                            {eventImages.length > 0 && (
+                              <div
+                                className={`mt-2 grid gap-2 ${
+                                  eventImages.length === 1
+                                    ? 'max-w-xs grid-cols-1'
+                                    : 'max-w-md grid-cols-2'
+                                }`}
+                              >
+                                {eventImages.map((img, imgIdx) => (
+                                  <button
+                                    key={img.id}
+                                    type="button"
+                                    onClick={() => setLightboxImage(img)}
+                                    className="group relative overflow-hidden rounded-md border border-[var(--line)] bg-black/5 text-left transition-opacity hover:opacity-95 touch-manipulation"
+                                    aria-label={`查看大图 ${imgIdx + 1}`}
+                                  >
+                                    <img
+                                      src={img.dataUrl}
+                                      alt={img.caption ?? `日志附图 ${imgIdx + 1}`}
+                                      className="max-h-44 w-full object-contain"
+                                    />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                           <div className="flex shrink-0 items-center gap-0.5">
                             <button
@@ -744,16 +1981,7 @@ export function EventLogPanel({
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                if (
-                                  !confirm(
-                                    '删除这条记录？相关状态会按剩余事件重新计算。',
-                                  )
-                                ) {
-                                  return
-                                }
-                                onRemoveEvent(event.id)
-                              }}
+                              onClick={() => setPendingDeleteEventId(event.id)}
                               className="min-h-9 shrink-0 rounded-md px-2 text-xs text-[var(--danger)] touch-manipulation"
                               aria-label="删除这条记录"
                             >
@@ -780,6 +2008,13 @@ export function EventLogPanel({
                     className="min-h-10 rounded-md border border-[var(--line)] bg-transparent px-3 py-2 text-sm text-[var(--ink)] touch-manipulation"
                   >
                     添加自定义文本
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openComposer(phase.id, 'image')}
+                    className="min-h-10 rounded-md border border-[var(--line)] bg-transparent px-3 py-2 text-sm text-[var(--ink)] touch-manipulation"
+                  >
+                    添加图片
                   </button>
                   {isLast && canDeleteLast && (
                     <button
@@ -825,11 +2060,18 @@ export function EventLogPanel({
                   id="phase-composer-title"
                   className="text-base font-medium text-[var(--ink)]"
                 >
-                  {composer.mode === 'custom' ? '添加自定义文本' : '添加记录'}
+                  {composer.mode === 'image'
+                    ? '添加图片'
+                    : composer.mode === 'custom'
+                      ? '添加自定义文本'
+                      : '添加记录'}
                 </h3>
                 <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
                   {formatPhaseLabel(activePhase.kind, activePhase.index)} ·{' '}
                   {formatPhaseEnLabel(activePhase.kind, activePhase.index)}
+                  {composer.mode === 'record' && entryPlayer
+                    ? ` · ${playerLogLabel(match, entryPlayer)}`
+                    : ''}
                 </p>
               </div>
               <button
@@ -847,12 +2089,12 @@ export function EventLogPanel({
                 <div className="block text-xs text-[var(--ink-muted)]">
                   记录内容
                   <div
-                    className="mt-1 min-h-[4.5rem] w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base leading-snug text-[var(--ink)] sm:text-sm"
+                    className="mt-1 min-h-[4.5rem] w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base leading-snug text-[var(--ink)] sm:text-sm"
                     aria-live="polite"
                   >
-                    {text.trim() ? (
+                    {previewText.trim() ? (
                       <span className="inline-flex flex-wrap items-center gap-1">
-                        {draftIcons.map((iconId) => (
+                        {previewIcons.map((iconId) => (
                           <PlayerActionIcon
                             key={iconId}
                             id={iconId}
@@ -860,34 +2102,18 @@ export function EventLogPanel({
                           />
                         ))}
                         <EventLogText
-                          text={
-                            endWithPeriod &&
-                            text.trim() &&
-                            !/[。.!！？?]$/.test(text.trim())
-                              ? `${text.trim()}。`
-                              : text
-                          }
+                          text={formatRecordFinalText(
+                            previewText,
+                            endWithPeriod,
+                          )}
                           roles={match.script.roles}
-                          players={match.players}
+                          players={activePhasePlayers}
                         />
                       </span>
                     ) : (
                       <span className="text-[var(--ink-muted)]">待选择。</span>
                     )}
                   </div>
-                  <details className="mt-1">
-                    <summary className="cursor-pointer select-none text-[11px] text-[var(--ink-muted)] touch-manipulation">
-                      编辑原文
-                    </summary>
-                    <textarea
-                      className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-                      rows={3}
-                      value={text}
-                      onChange={(e) => setText(e.target.value)}
-                      placeholder="待选择。"
-                      aria-label="记录原文"
-                    />
-                  </details>
                 </div>
                 <label className="mt-2 flex items-center gap-2 text-xs text-[var(--ink-muted)]">
                   <input
@@ -900,45 +2126,567 @@ export function EventLogPanel({
                 </label>
 
                 <p className="mt-3 mb-2 text-xs text-[var(--ink-muted)]">
-                  {recordPicker === 'storyteller'
-                    ? '说书人待选择 — 点一项继续，或返回改选其他对象'
-                    : recordPicker === 'nominate-execute' && pendingPlayer
-                      ? `${playerLogLabel(match, pendingPlayer)} · 提名/处决 — 点一项继续`
-                      : recordPicker === 'nominate-target' && pendingPlayer
-                        ? `${playerLogLabel(match, pendingPlayer)}提名谁？ — 点选被提名玩家`
-                        : recordPicker === 'nominate-votes'
-                          ? '填写本次提名票数后确认写入'
-                          : recordPicker === 'status-anomaly' && pendingPlayer
-                            ? `${playerLogLabel(match, pendingPlayer)} · 状态异常 — 点一项继续`
-                            : recordPicker === 'status-anomaly-custom' &&
-                                pendingPlayer
-                              ? `${playerLogLabel(match, pendingPlayer)} · 填写自定义状态后确认写入`
-                              : recordPicker === 'player' && pendingPlayer
-                                ? `${playerLogLabel(match, pendingPlayer)}待选择 — 点一项写入记录（含图标）`
-                                : '点选上方圆桌座位，为该玩家选择动作'}
+                  {recordPicker === 'ready'
+                    ? '确认上方预览内容无误后直接写入，也可返回上一级修改、编辑原文或继续追加'
+                    : recordPicker === 'group-menu' && pendingGroup
+                      ? `${pendingGroup.label} — 点一项继续，或返回改选其他对象`
+                      : recordPicker === 'group-submenu' &&
+                          pendingGroup &&
+                          pendingGroupParentAction
+                        ? `${pendingGroup.label} · ${pendingGroupParentAction.label} — 点一项继续`
+                        : recordPicker === 'group-player-target' &&
+                            pendingGroup &&
+                            pendingGroupAction
+                          ? `${pendingGroup.label} · ${pendingGroupAction.playerPrompt ?? '点选相关玩家'}`
+                          : recordPicker === 'group-role-picker' &&
+                              pendingGroup &&
+                              pendingGroupAction
+                            ? pendingGroupTargetPlayer
+                              ? `${pendingGroup.label} · 已选「${playerLogLabel(match, pendingGroupTargetPlayer)}」— ${pendingGroupAction.rolePrompt ?? '点选剧本角色'}`
+                              : `${pendingGroup.label} · ${pendingGroupAction.rolePrompt ?? '点选剧本角色'}`
+                            : recordPicker === 'group-multi-role-picker' &&
+                                pendingGroup &&
+                                pendingGroupAction
+                              ? `${pendingGroup.label} · ${pendingGroupAction.rolePrompt ?? '点选剧本角色'}`
+                              : recordPicker === 'global-announce-winner'
+                                ? '宣布胜负 — 选择获胜阵营或平局'
+                                : recordPicker ===
+                                    'global-announce-winner-custom'
+                                  ? '宣布胜负 · 填写自定义获胜阵营后可直接写入记录'
+                                  : recordPicker === 'global-field-stats'
+                                    ? '插入场上信息统计报告 — 选择要生成的统计内容'
+                                    : recordPicker === 'nominate-execute' &&
+                                        pendingPlayer
+                                      ? `${playerLogLabel(match, pendingPlayer)} · 提名/处决 — 点一项继续`
+                                      : recordPicker === 'nominate-target' &&
+                                          pendingPlayer
+                                        ? `${playerLogLabel(match, pendingPlayer)}提名谁？ — 点选被提名玩家`
+                                        : recordPicker === 'nominate-votes'
+                                          ? '选择本次提名票数后可直接写入记录'
+                                          : recordPicker === 'status-anomaly' &&
+                                              pendingPlayer
+                                            ? `${playerLogLabel(match, pendingPlayer)} · 状态异常 — 点一项继续`
+                                            : recordPicker ===
+                                                  'status-anomaly-custom' &&
+                                                pendingPlayer
+                                              ? `${playerLogLabel(match, pendingPlayer)} · 填写自定义状态后可直接写入记录`
+                                              : recordPicker ===
+                                                    'death-revive' &&
+                                                  pendingPlayer
+                                                ? `${playerLogLabel(match, pendingPlayer)} · 死亡/不会死亡/复活 — 点一项继续`
+                                                : recordPicker ===
+                                                      'death-revive-option' &&
+                                                    pendingPlayer &&
+                                                    pendingDeathReviveCategory
+                                                  ? `${playerLogLabel(match, pendingPlayer)} · ${pendingDeathReviveCategory.label} — 点一项继续`
+                                                  : recordPicker ===
+                                                        'death-revive-target' &&
+                                                      pendingPlayer &&
+                                                      pendingDeathReviveOption
+                                                    ? `${playerLogLabel(match, pendingPlayer)}${pendingDeathReviveOption.targetPrompt ?? ' — 点选相关玩家'}`
+                                                    : recordPicker ===
+                                                          'role-change' &&
+                                                        pendingPlayer
+                                                      ? `${playerLogLabel(match, pendingPlayer)}现在是待选择 — 点一项继续`
+                                                      : recordPicker ===
+                                                            'role-change-role' &&
+                                                          pendingPlayer
+                                                        ? `${playerLogLabel(match, pendingPlayer)} · 选择剧本角色`
+                                                        : recordPicker ===
+                                                              'role-change-alignment' &&
+                                                            pendingPlayer
+                                                          ? pendingRoleChangeRole
+                                                            ? `${playerLogLabel(match, pendingPlayer)} · 已选「${pendingRoleChangeRole.name}」— 选择阵营`
+                                                            : `${playerLogLabel(match, pendingPlayer)} · 选择阵营`
+                                                          : recordPicker ===
+                                                                'role-change-alignment-custom' &&
+                                                              pendingPlayer
+                                                            ? `${playerLogLabel(match, pendingPlayer)} · 填写自定义阵营后可直接写入记录`
+                                                            : recordPicker ===
+                                                                  'claim-role-picker' &&
+                                                                pendingPlayer
+                                                              ? `${playerLogLabel(match, pendingPlayer)}声称自己是 — 点选剧本角色或自定义`
+                                                              : recordPicker ===
+                                                                    'claim-role-custom' &&
+                                                                  pendingPlayer
+                                                                ? `${playerLogLabel(match, pendingPlayer)} · 填写自定义声称内容后可直接写入记录`
+                                                                : recordPicker ===
+                                                                      'gain-ability-picker' &&
+                                                                    pendingPlayer
+                                                                  ? `${playerLogLabel(match, pendingPlayer)}获得了能力 — 点选角色能力或自定义`
+                                                                  : recordPicker ===
+                                                                        'gain-ability-custom' &&
+                                                                      pendingPlayer
+                                                                    ? `${playerLogLabel(match, pendingPlayer)} · 填写获得的能力名称后可直接写入记录`
+                                                                    : recordPicker ===
+                                                                          'mad' &&
+                                                                        pendingPlayer
+                                                                      ? `${playerLogLabel(match, pendingPlayer)} · 疯狂 — 点一项继续`
+                                                                      : recordPicker ===
+                                                                            'mad-role' &&
+                                                                          pendingPlayer
+                                                                        ? `${playerLogLabel(match, pendingPlayer)}疯狂自己是 — 点选剧本角色`
+                                                                        : recordPicker ===
+                                                                              'mad-target' &&
+                                                                            pendingPlayer
+                                                                          ? `${playerLogLabel(match, pendingPlayer)}疯狂哪名玩家是邪恶的？ — 点选玩家`
+                                                                          : recordPicker ===
+                                                                                'mad-custom' &&
+                                                                              pendingPlayer
+                                                                            ? `${playerLogLabel(match, pendingPlayer)} · 填写疯狂内容后可直接写入记录`
+                                                                    : recordPicker ===
+                                                                          'player' &&
+                                                                        pendingPlayer
+                                                                      ? `${playerLogLabel(match, pendingPlayer)}待选择 — 点一项继续`
+                                                                      : text.trim()
+                                                                        ? '选择要追加的群体记录或全局功能'
+                                                                        : '选择说书人/群体记录或全局功能（单人记录可直接点选左侧圆桌座位）'}
                 </p>
 
-                {recordPicker === 'storyteller' ? (
+                {recordPicker === 'group-menu' && pendingGroup ? (
                   <div className="overflow-hidden rounded-md border border-[var(--line)]">
-                    {STORYTELLER_OPTIONS.map((opt, i) => (
+                    {isFactionGroupId(pendingGroup.id) && (
+                      <div className="border-b border-[var(--line)] bg-[var(--bg-elevated)]/60 px-3 py-2 text-xs text-[var(--ink-muted)]">
+                        <span>包含玩家：</span>
+                        {(() => {
+                          const tokens = memberTokensForGroup(pendingGroup.id)
+                          if (tokens.length === 0) {
+                            return <span>暂无已指派玩家</span>
+                          }
+                          return (
+                            <EventLogText
+                              text={tokens.join('、')}
+                              roles={match.script.roles}
+                              players={activePhasePlayers}
+                            />
+                          )
+                        })()}
+                      </div>
+                    )}
+                    {(GROUP_SUB_ACTIONS[pendingGroup.id] ?? []).map(
+                      (opt, i) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => pickGroupSubAction(opt)}
+                          className={`flex min-h-12 w-full items-center justify-between px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                            i > 0 ? 'border-t border-[var(--line)]' : ''
+                          } bg-[var(--bg-deep)]/40`}
+                        >
+                          <span>{opt.label}</span>
+                          {opt.kind === 'sub-menu' && (
+                            <span
+                              aria-hidden
+                              className="text-xs text-[var(--ink-muted)]"
+                            >
+                              ›
+                            </span>
+                          )}
+                        </button>
+                      ),
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearPendingSteps()
+                        setRecordPicker('root')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回对象选择
+                    </button>
+                  </div>
+                ) : recordPicker === 'group-submenu' &&
+                  pendingGroup &&
+                  pendingGroupParentAction?.children ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {pendingGroupParentAction.children.map((opt, i) => (
                       <button
                         key={opt.id}
                         type="button"
-                        onClick={() => pickStorytellerOption(opt)}
+                        onClick={() => pickGroupSubAction(opt)}
                         className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
                           i > 0 ? 'border-t border-[var(--line)]' : ''
-                        } ${
-                          opt.id === 'custom'
-                            ? 'bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
-                            : 'bg-[var(--bg-deep)]/40'
-                        }`}
+                        } bg-[var(--bg-deep)]/40`}
                       >
                         {opt.label}
                       </button>
                     ))}
                     <button
                       type="button"
-                      onClick={() => setRecordPicker('root')}
+                      onClick={() => {
+                        setPendingGroupParentActionId(null)
+                        setPendingGroupActionId(null)
+                        setRecordPicker('group-menu')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回{pendingGroup.label}
+                    </button>
+                  </div>
+                ) : recordPicker === 'group-player-target' && pendingGroup ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {sortedPlayers.length > 0 ? (
+                      sortedPlayers.map((p, i) => {
+                        const role = match.script.roles.find(
+                          (r) => r.id === p.roleId,
+                        )
+                        const color = resolvePlayerMentionColor(
+                          role,
+                          p.alignment,
+                          p.alignmentColor,
+                        )
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => pickGroupTargetPlayer(p)}
+                            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                              i > 0 ? 'border-t border-[var(--line)]' : ''
+                            } bg-[var(--bg-deep)]/40`}
+                            style={color ? { color } : undefined}
+                          >
+                            {playerOptionLabel(match, p)}
+                          </button>
+                        )
+                      })
+                    ) : (
+                      <p className="bg-[var(--bg-deep)]/40 px-3 py-3 text-xs text-[var(--ink-muted)]">
+                        当前圆桌尚无玩家，请先在「圆桌」添加玩家
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingGroupActionId(null)
+                        setPendingGroupTargetPlayerId(null)
+                        setRecordPicker(
+                          pendingGroupParentActionId
+                            ? 'group-submenu'
+                            : 'group-menu',
+                        )
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回{pendingGroupParentAction?.label ?? pendingGroup.label}
+                    </button>
+                  </div>
+                ) : recordPicker === 'group-role-picker' && pendingGroup ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+                    <div className="p-3">
+                      {match.script.roles.length > 0 ? (
+                        <>
+                          <label className="mb-2.5 block text-xs">
+                            <span className="sr-only">搜索剧本角色</span>
+                            <input
+                              type="search"
+                              enterKeyHint="search"
+                              autoComplete="off"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              placeholder="搜索角色名…"
+                              value={roleChangeQuery}
+                              onChange={(e) =>
+                                setRoleChangeQuery(e.target.value)
+                              }
+                              className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                            />
+                          </label>
+                          <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                            {groupedScriptRoles.map(([faction, list]) => (
+                              <div key={faction}>
+                                <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                                  {FACTION_LABEL[
+                                    faction as RoleDef['faction']
+                                  ] ?? faction}
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {list.map((role) => (
+                                    <button
+                                      key={role.id}
+                                      type="button"
+                                      onClick={() => pickGroupRole(role)}
+                                      className="min-h-9 rounded-md touch-manipulation"
+                                    >
+                                      <RoleChip role={role} />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                            {groupedScriptRoles.length === 0 && (
+                              <p className="text-xs text-[var(--ink-muted)]">
+                                没有匹配「{roleChangeQuery.trim()}」的角色
+                              </p>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleChangeQuery('')
+                        if (pendingGroupAction?.kind === 'pick-player-then-role') {
+                          setPendingGroupTargetPlayerId(null)
+                          setRecordPicker('group-player-target')
+                        } else {
+                          setPendingGroupActionId(null)
+                          setRecordPicker(
+                            pendingGroupParentActionId
+                              ? 'group-submenu'
+                              : 'group-menu',
+                          )
+                        }
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      {pendingGroupAction?.kind === 'pick-player-then-role'
+                        ? '返回玩家列表'
+                        : `返回${pendingGroupParentAction?.label ?? pendingGroup.label}`}
+                    </button>
+                  </div>
+                ) : recordPicker === 'group-multi-role-picker' &&
+                  pendingGroup &&
+                  pendingGroupAction ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+                    <div className="p-3">
+                      {match.script.roles.length > 0 ? (
+                        <>
+                          <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+                            <span>
+                              已选 {pendingGroupRoleIds.length} /{' '}
+                              {pendingGroupAction.maxRoles ?? 3} 个角色
+                            </span>
+                            {pendingGroupRoleIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setPendingGroupRoleIds([])}
+                                className="text-[var(--accent-soft)] touch-manipulation"
+                              >
+                                清空已选
+                              </button>
+                            )}
+                          </div>
+                          <label className="mb-2.5 block text-xs">
+                            <span className="sr-only">搜索剧本角色</span>
+                            <input
+                              type="search"
+                              enterKeyHint="search"
+                              autoComplete="off"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              placeholder="搜索角色名…"
+                              value={roleChangeQuery}
+                              onChange={(e) =>
+                                setRoleChangeQuery(e.target.value)
+                              }
+                              className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                            />
+                          </label>
+                          <div className="flex max-h-52 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                            {groupedScriptRoles.map(([faction, list]) => (
+                              <div key={faction}>
+                                <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                                  {FACTION_LABEL[
+                                    faction as RoleDef['faction']
+                                  ] ?? faction}
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {list.map((role) => {
+                                    const selected =
+                                      pendingGroupRoleIds.includes(role.id)
+                                    const limitReached =
+                                      !selected &&
+                                      pendingGroupRoleIds.length >=
+                                        (pendingGroupAction.maxRoles ?? 3)
+                                    return (
+                                      <button
+                                        key={role.id}
+                                        type="button"
+                                        disabled={limitReached}
+                                        aria-pressed={selected}
+                                        onClick={() =>
+                                          toggleGroupMultiRole(
+                                            role.id,
+                                            pendingGroupAction.maxRoles ?? 3,
+                                          )
+                                        }
+                                        className={`min-h-9 rounded-md border px-0.5 py-0.5 touch-manipulation disabled:opacity-45 ${
+                                          selected
+                                            ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)]'
+                                            : 'border-transparent'
+                                        }`}
+                                      >
+                                        <RoleChip role={role} />
+                                      </button>
+                                    )
+                                  })}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        disabled={pendingGroupRoleIds.length === 0}
+                        onClick={() => confirmGroupMultiRoles(true)}
+                        className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                      >
+                        写入记录
+                      </button>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={pendingGroupRoleIds.length === 0}
+                          onClick={() => confirmGroupMultiRoles(false)}
+                          className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                        >
+                          加入草稿继续编辑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPendingGroupRoleIds([])
+                            setPendingGroupActionId(null)
+                            setRoleChangeQuery('')
+                            setRecordPicker('group-menu')
+                          }}
+                          className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                        >
+                          返回{pendingGroup.label}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : recordPicker === 'global-announce-winner' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {ANNOUNCE_WINNER_OPTIONS.map((opt, i) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => pickAnnounceWinnerOption(opt)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40 ${toneClass(opt.tone)}`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearPendingSteps()
+                        setRecordPicker('root')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回对象选择
+                    </button>
+                  </div>
+                ) : recordPicker === 'global-announce-winner-custom' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <label className="block text-xs text-[var(--ink-muted)]">
+                      自定义获胜阵营（末尾自动补全「阵营」）
+                      <input
+                        type="text"
+                        autoFocus
+                        className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+                        placeholder="例如：中立（自动记为中立阵营获胜）"
+                        value={customWinnerText}
+                        onChange={(e) => setCustomWinnerText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            confirmCustomWinner(true)
+                          }
+                        }}
+                      />
+                    </label>
+                    {customWinnerText.trim() && (
+                      <p className="mt-2 flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+                        <span>将记为</span>
+                        <span
+                          className="inline-flex items-center gap-1 font-medium"
+                          style={{
+                            color: previewCustomAlignmentColor(
+                              customWinnerText,
+                              timeline.customAlignmentColors,
+                            ),
+                          }}
+                        >
+                          <span
+                            aria-hidden
+                            className="inline-block size-2.5 rounded-full"
+                            style={{
+                              backgroundColor: previewCustomAlignmentColor(
+                                customWinnerText,
+                                timeline.customAlignmentColors,
+                              ),
+                            }}
+                          />
+                          {normalizeCustomAlignmentLabel(customWinnerText)}获胜
+                        </span>
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!customWinnerText.trim()}
+                      onClick={() => confirmCustomWinner(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!customWinnerText.trim()}
+                        onClick={() => confirmCustomWinner(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomWinnerText('')
+                          setRecordPicker('global-announce-winner')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回宣布胜负
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'global-field-stats' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {FIELD_STATS_REPORT_OPTIONS.map((opt, i) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => pickFieldStatsReportOption(opt.id)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearPendingSteps()
+                        setRecordPicker('root')
+                      }}
                       className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
                     >
                       返回对象选择
@@ -1001,16 +2749,16 @@ export function EventLogPanel({
                         ? playerLogLabel(match, pendingPlayer)
                         : '行动者'}
                       提名了
-                      {pendingNominateTargetId
-                        ? (() => {
-                            const t = match.players.find(
-                              (p) => p.id === pendingNominateTargetId,
-                            )
-                            return t
-                              ? playerLogLabel(match, t)
-                              : '玩家'
-                          })()
-                        : '玩家'}
+                      {pendingNominateOptionId === 'nominate-storyteller'
+                        ? '说书人'
+                        : pendingNominateTargetId
+                          ? (() => {
+                              const t = activePhasePlayers.find(
+                                (p) => p.id === pendingNominateTargetId,
+                              )
+                              return t ? playerLogLabel(match, t) : '玩家'
+                            })()
+                          : '玩家'}
                     </p>
                     <label className="block text-xs text-[var(--ink-muted)]">
                       票数
@@ -1041,21 +2789,39 @@ export function EventLogPanel({
                     </div>
                     <button
                       type="button"
-                      onClick={confirmNominateVotes}
+                      onClick={() => confirmNominateVotes(true)}
                       className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation"
                     >
-                      确认写入提名
+                      写入记录
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNominateVoteCount('0')
-                        setRecordPicker('nominate-target')
-                      }}
-                      className="mt-2 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
-                    >
-                      返回玩家列表
-                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => confirmNominateVotes(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNominateVoteCount('0')
+                          if (
+                            pendingNominateOptionId === 'nominate-storyteller'
+                          ) {
+                            setPendingNominateOptionId(null)
+                            setRecordPicker('nominate-execute')
+                          } else {
+                            setRecordPicker('nominate-target')
+                          }
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        {pendingNominateOptionId === 'nominate-storyteller'
+                          ? '返回提名/处决'
+                          : '返回玩家列表'}
+                      </button>
+                    </div>
                   </div>
                 ) : recordPicker === 'status-anomaly' ? (
                   <div className="overflow-hidden rounded-md border border-[var(--line)]">
@@ -1103,7 +2869,7 @@ export function EventLogPanel({
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault()
-                            confirmCustomStatus()
+                            confirmCustomStatus(true)
                           }
                         }}
                       />
@@ -1111,156 +2877,1162 @@ export function EventLogPanel({
                     <button
                       type="button"
                       disabled={!customStatusText.trim()}
-                      onClick={confirmCustomStatus}
+                      onClick={() => confirmCustomStatus(true)}
                       className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
                     >
-                      确认写入状态
+                      写入记录
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomStatusText('')
-                        setPendingStatusOptionId(null)
-                        setRecordPicker('status-anomaly')
-                      }}
-                      className="mt-2 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
-                    >
-                      返回状态异常
-                    </button>
-                  </div>
-                ) : recordPicker === 'player' ? (
-                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
-                    {PLAYER_RECORD_ACTIONS.map((opt, i) => (
+                    <div className="mt-2 grid grid-cols-2 gap-2">
                       <button
-                        key={opt.id}
                         type="button"
-                        onClick={() => pickPlayerAction(opt)}
-                        className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                        disabled={!customStatusText.trim()}
+                        onClick={() => confirmCustomStatus(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomStatusText('')
+                          setPendingStatusOptionId(null)
+                          setRecordPicker('status-anomaly')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回状态异常
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'death-revive' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {DEATH_REVIVE_CATEGORIES.map((category, i) => (
+                      <button
+                        key={category.id}
+                        type="button"
+                        onClick={() => pickDeathReviveCategory(category)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
                           i > 0 ? 'border-t border-[var(--line)]' : ''
                         } bg-[var(--bg-deep)]/40`}
                       >
-                        <PlayerActionIcon
-                          id={opt.id}
-                          className="size-4 shrink-0 text-[var(--ink-muted)]"
-                        />
-                        <span className="min-w-0 flex-1">{opt.label}</span>
-                        <span className="shrink-0 text-xs text-[var(--ink-muted)]">
-                          {opt.tag}
-                        </span>
+                        {category.label}
                       </button>
                     ))}
                     <button
                       type="button"
                       onClick={() => {
-                        setRecordPicker('root')
-                        setPendingPlayerId(null)
+                        setPendingDeathReviveCategoryId(null)
+                        setPendingDeathReviveOptionId(null)
+                        setRecordPicker('player')
                       }}
                       className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
                     >
-                      返回对象选择
+                      返回动作选择
                     </button>
                   </div>
-                ) : (
-                  <>
-                    <div className="grid grid-cols-2 gap-2">
-                      {RECORD_QUICK.map((opt) => (
+                ) : recordPicker === 'death-revive-option' &&
+                  pendingDeathReviveCategory ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {pendingDeathReviveCategory.options.map((opt, i) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => pickDeathReviveOption(opt)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingDeathReviveCategoryId(null)
+                        setPendingDeathReviveOptionId(null)
+                        setRecordPicker('death-revive')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回死亡/不会死亡/复活
+                    </button>
+                  </div>
+                ) : recordPicker === 'death-revive-target' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {sortedPlayers.map((p, i) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => pickDeathReviveTarget(p)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        {playerOptionLabel(match, p)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingDeathReviveOptionId(null)
+                        setRecordPicker('death-revive-option')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      {pendingDeathReviveCategory
+                        ? `返回${pendingDeathReviveCategory.label}`
+                        : '返回上一级'}
+                    </button>
+                  </div>
+                ) : recordPicker === 'role-change' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {ROLE_CHANGE_OPTIONS.map((opt, i) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => pickRoleChangeOption(opt)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingRoleChangeOptionId(null)
+                        setPendingRoleChangeRoleId(null)
+                        setRoleChangeQuery('')
+                        setPendingAlignmentOptionId(null)
+                        setCustomAlignmentText('')
+                        setRecordPicker('player')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回动作选择
+                    </button>
+                  </div>
+                ) : recordPicker === 'role-change-role' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+                    <div className="p-3">
+                      {match.script.roles.length > 0 ? (
+                        <>
+                          <label className="mb-2.5 block text-xs">
+                            <span className="sr-only">搜索剧本角色</span>
+                            <input
+                              type="search"
+                              enterKeyHint="search"
+                              autoComplete="off"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              placeholder="搜索角色名…"
+                              value={roleChangeQuery}
+                              onChange={(e) =>
+                                setRoleChangeQuery(e.target.value)
+                              }
+                              className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                            />
+                          </label>
+                          <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                            {groupedScriptRoles.map(([faction, list]) => (
+                              <div key={faction}>
+                                <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                                  {FACTION_LABEL[
+                                    faction as RoleDef['faction']
+                                  ] ?? faction}
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {list.map((role) => (
+                                    <button
+                                      key={role.id}
+                                      type="button"
+                                      onClick={() => pickRoleChangeRole(role)}
+                                      className="min-h-9 rounded-md touch-manipulation"
+                                    >
+                                      <RoleChip role={role} />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                            {groupedScriptRoles.length === 0 && (
+                              <p className="text-xs text-[var(--ink-muted)]">
+                                没有匹配「{roleChangeQuery.trim()}」的角色
+                              </p>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingRoleChangeRoleId(null)
+                        setRoleChangeQuery('')
+                        setRecordPicker('role-change')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回角色/阵营发生变化
+                    </button>
+                  </div>
+                ) : recordPicker === 'role-change-alignment' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {ALIGNMENT_CHANGE_OPTIONS.map((opt, i) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => pickAlignmentOption(opt)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingAlignmentOptionId(null)
+                        setCustomAlignmentText('')
+                        if (
+                          pendingRoleChangeOptionId === 'role-and-alignment'
+                        ) {
+                          setRecordPicker('role-change-role')
+                        } else {
+                          setPendingRoleChangeOptionId(null)
+                          setRecordPicker('role-change')
+                        }
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      {pendingRoleChangeOptionId === 'role-and-alignment'
+                        ? '返回角色列表'
+                        : '返回角色/阵营发生变化'}
+                    </button>
+                  </div>
+                ) : recordPicker === 'role-change-alignment-custom' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <p className="mb-2 text-sm text-[var(--ink)]">
+                      {pendingPlayer
+                        ? playerLogLabel(match, pendingPlayer)
+                        : '玩家'}
+                      现在是
+                      {pendingRoleChangeRole
+                        ? `…的${pendingRoleChangeRole.name}`
+                        : '…'}
+                    </p>
+                    <label className="block text-xs text-[var(--ink-muted)]">
+                      自定义阵营（末尾自动补全「阵营」）
+                      <input
+                        type="text"
+                        autoFocus
+                        className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+                        placeholder="例如：中立（自动记为中立阵营）"
+                        value={customAlignmentText}
+                        onChange={(e) => setCustomAlignmentText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            confirmCustomAlignment(true)
+                          }
+                        }}
+                      />
+                    </label>
+                    {customAlignmentText.trim() && (
+                      <p className="mt-2 flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+                        <span>将记为</span>
+                        <span
+                          className="inline-flex items-center gap-1 font-medium"
+                          style={{
+                            color: previewCustomAlignmentColor(
+                              customAlignmentText,
+                              timeline.customAlignmentColors,
+                            ),
+                          }}
+                        >
+                          <span
+                            aria-hidden
+                            className="inline-block size-2.5 rounded-full"
+                            style={{
+                              backgroundColor: previewCustomAlignmentColor(
+                                customAlignmentText,
+                                timeline.customAlignmentColors,
+                              ),
+                            }}
+                          />
+                          {normalizeCustomAlignmentLabel(customAlignmentText)}
+                        </span>
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!customAlignmentText.trim()}
+                      onClick={() => confirmCustomAlignment(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!customAlignmentText.trim()}
+                        onClick={() => confirmCustomAlignment(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomAlignmentText('')
+                          setPendingAlignmentOptionId(null)
+                          setRecordPicker('role-change-alignment')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回阵营选择
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'claim-role-picker' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+                    <div className="p-3">
+                      {match.script.roles.length > 0 ? (
+                        <>
+                          <label className="mb-2.5 block text-xs">
+                            <span className="sr-only">搜索剧本角色</span>
+                            <input
+                              type="search"
+                              enterKeyHint="search"
+                              autoComplete="off"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              placeholder="搜索角色名…"
+                              value={roleChangeQuery}
+                              onChange={(e) =>
+                                setRoleChangeQuery(e.target.value)
+                              }
+                              className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                            />
+                          </label>
+                          <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                            {groupedScriptRoles.map(([faction, list]) => (
+                              <div key={faction}>
+                                <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                                  {FACTION_LABEL[
+                                    faction as RoleDef['faction']
+                                  ] ?? faction}
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {list.map((role) => (
+                                    <button
+                                      key={role.id}
+                                      type="button"
+                                      onClick={() => pickClaimRole(role)}
+                                      className="min-h-9 rounded-md touch-manipulation"
+                                    >
+                                      <RoleChip role={role} />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                            {groupedScriptRoles.length === 0 && (
+                              <p className="text-xs text-[var(--ink-muted)]">
+                                没有匹配「{roleChangeQuery.trim()}」的角色
+                              </p>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          当前脚本没有角色 — 可在「圆桌」导入脚本 JSON，或点下方自定义声称内容
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomClaimText('')
+                        setRecordPicker('claim-role-custom')
+                      }}
+                      className="flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation border-t border-[var(--line)] bg-[var(--bg-deep)]/40"
+                    >
+                      自定义声称内容…
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleChangeQuery('')
+                        setCustomClaimText('')
+                        setRecordPicker('player')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回动作选择
+                    </button>
+                  </div>
+                ) : recordPicker === 'claim-role-custom' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <p className="mb-2 text-sm text-[var(--ink)]">
+                      {pendingPlayer
+                        ? playerLogLabel(match, pendingPlayer)
+                        : '玩家'}
+                      声称自己是…
+                    </p>
+                    <label className="block text-xs text-[var(--ink-muted)]">
+                      自定义声称内容
+                      <input
+                        type="text"
+                        autoFocus
+                        className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+                        placeholder="例如：外来者、双身份（洗衣妇/共情者）"
+                        value={customClaimText}
+                        onChange={(e) => setCustomClaimText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            confirmCustomClaim(true)
+                          }
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!customClaimText.trim()}
+                      onClick={() => confirmCustomClaim(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!customClaimText.trim()}
+                        onClick={() => confirmCustomClaim(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomClaimText('')
+                          setRecordPicker('claim-role-picker')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回角色列表
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'gain-ability-picker' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+                    <div className="p-3">
+                      {match.script.roles.length > 0 ? (
+                        <>
+                          <label className="mb-2.5 block text-xs">
+                            <span className="sr-only">搜索剧本角色</span>
+                            <input
+                              type="search"
+                              enterKeyHint="search"
+                              autoComplete="off"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              placeholder="搜索角色名…"
+                              value={roleChangeQuery}
+                              onChange={(e) =>
+                                setRoleChangeQuery(e.target.value)
+                              }
+                              className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                            />
+                          </label>
+                          <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                            {groupedScriptRoles.map(([faction, list]) => (
+                              <div key={faction}>
+                                <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                                  {FACTION_LABEL[
+                                    faction as RoleDef['faction']
+                                  ] ?? faction}
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {list.map((role) => (
+                                    <button
+                                      key={role.id}
+                                      type="button"
+                                      onClick={() => pickGainAbilityRole(role)}
+                                      className="min-h-9 rounded-md touch-manipulation"
+                                    >
+                                      <RoleChip role={role} />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                            {groupedScriptRoles.length === 0 && (
+                              <p className="text-xs text-[var(--ink-muted)]">
+                                没有匹配「{roleChangeQuery.trim()}」的角色
+                              </p>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          当前脚本没有角色 — 可在「圆桌」导入脚本 JSON，或点下方自定义能力
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomAbilityText('')
+                        setRecordPicker('gain-ability-custom')
+                      }}
+                      className="flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation border-t border-[var(--line)] bg-[var(--bg-deep)]/40"
+                    >
+                      自定义能力…
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleChangeQuery('')
+                        setCustomAbilityText('')
+                        setRecordPicker('player')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回动作选择
+                    </button>
+                  </div>
+                ) : recordPicker === 'gain-ability-custom' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <p className="mb-2 text-sm text-[var(--ink)]">
+                      {pendingPlayer
+                        ? playerLogLabel(match, pendingPlayer)
+                        : '玩家'}
+                      获得了…
+                    </p>
+                    <label className="block text-xs text-[var(--ink-muted)]">
+                      获得的能力（未写「能力」时自动补全「的能力」）
+                      <input
+                        type="text"
+                        autoFocus
+                        className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+                        placeholder="例如：杀手（自动记为获得了杀手的能力）"
+                        value={customAbilityText}
+                        onChange={(e) => setCustomAbilityText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            confirmCustomAbility(true)
+                          }
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!customAbilityText.trim()}
+                      onClick={() => confirmCustomAbility(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!customAbilityText.trim()}
+                        onClick={() => confirmCustomAbility(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomAbilityText('')
+                          setRecordPicker('gain-ability-picker')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回角色列表
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'mad' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {MADNESS_OPTIONS.map((opt, i) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => pickMadnessOption(opt)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingMadOptionId(null)
+                        setCustomMadText('')
+                        setRecordPicker('player')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回动作选择
+                    </button>
+                  </div>
+                ) : recordPicker === 'mad-role' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+                    <div className="p-3">
+                      {match.script.roles.length > 0 ? (
+                        <>
+                          <label className="mb-2.5 block text-xs">
+                            <span className="sr-only">搜索剧本角色</span>
+                            <input
+                              type="search"
+                              enterKeyHint="search"
+                              autoComplete="off"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              placeholder="搜索角色名…"
+                              value={roleChangeQuery}
+                              onChange={(e) =>
+                                setRoleChangeQuery(e.target.value)
+                              }
+                              className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                            />
+                          </label>
+                          <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                            {groupedScriptRoles.map(([faction, list]) => (
+                              <div key={faction}>
+                                <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                                  {FACTION_LABEL[
+                                    faction as RoleDef['faction']
+                                  ] ?? faction}
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {list.map((role) => (
+                                    <button
+                                      key={role.id}
+                                      type="button"
+                                      onClick={() => pickMadnessRole(role)}
+                                      className="min-h-9 rounded-md touch-manipulation"
+                                    >
+                                      <RoleChip role={role} />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                            {groupedScriptRoles.length === 0 && (
+                              <p className="text-xs text-[var(--ink-muted)]">
+                                没有匹配「{roleChangeQuery.trim()}」的角色
+                              </p>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          当前脚本没有角色 — 可在「圆桌」导入脚本 JSON，或返回选择自定义疯狂内容
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleChangeQuery('')
+                        setRecordPicker('mad')
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回疯狂选项
+                    </button>
+                  </div>
+                ) : recordPicker === 'mad-target' ? (
+                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                    {sortedPlayers.map((p, i) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => pickMadnessTarget(p)}
+                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                          i > 0 ? 'border-t border-[var(--line)]' : ''
+                        } bg-[var(--bg-deep)]/40`}
+                      >
+                        {playerOptionLabel(match, p)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setRecordPicker('mad')}
+                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                    >
+                      返回疯狂选项
+                    </button>
+                  </div>
+                ) : recordPicker === 'mad-custom' ? (
+                  <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+                    <p className="mb-2 text-sm text-[var(--ink)]">
+                      {pendingPlayer
+                        ? playerLogLabel(match, pendingPlayer)
+                        : '玩家'}
+                      疯狂…
+                    </p>
+                    <label className="block text-xs text-[var(--ink-muted)]">
+                      自定义疯狂内容
+                      <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+                        （输入 @ 引用角色，输入 &amp; 引用玩家）
+                      </span>
+                      <RoleMentionInput
+                        className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+                        rows={2}
+                        value={customMadText}
+                        onChange={setCustomMadText}
+                        roles={match.script.roles}
+                        players={activePhasePlayers}
+                        placeholder="例如：自己是@洗衣妇、或 &某玩家 是邪恶的"
+                        aria-label="自定义疯狂内容"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!customMadText.trim()}
+                      onClick={() => confirmCustomMad(true)}
+                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!customMadText.trim()}
+                        onClick={() => confirmCustomMad(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                      >
+                        加入草稿继续编辑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomMadText('')
+                          setPendingMadOptionId(null)
+                          setRecordPicker('mad')
+                        }}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回疯狂选项
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'ready' ? (
+                  <div className="flex flex-col gap-2.5">
+                    {editingRawText && (
+                      <label className="block text-xs text-[var(--ink-muted)]">
+                        补充或修改记录原文
+                        <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+                          （输入 @ 引用角色，输入 &amp; 引用玩家）
+                        </span>
+                        <RoleMentionInput
+                          autoFocus
+                          className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+                          rows={3}
+                          value={text}
+                          onChange={setText}
+                          roles={match.script.roles}
+                          players={activePhasePlayers}
+                          placeholder="输入或修改记录内容… 可用 @角色、&玩家"
+                          aria-label="记录原文"
+                        />
+                      </label>
+                    )}
+                    <ImageAttachmentPicker
+                      compact
+                      images={draftImages}
+                      uploading={uploadingImages}
+                      error={imageUploadError}
+                      onSelectFiles={(files) => void handleSelectDraftImages(files)}
+                      onRemove={removeDraftImage}
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        (!text.trim() && draftImages.length === 0) ||
+                        uploadingImages
+                      }
+                      onClick={() => commitRecordEvent(text, draftIcons)}
+                      className="min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                    >
+                      写入记录
+                    </button>
+                    <div
+                      className={`grid gap-2 ${
+                        recordStepHistory.length > 0
+                          ? 'grid-cols-2'
+                          : 'grid-cols-3'
+                      }`}
+                    >
+                      {recordStepHistory.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={undoLastRecordStep}
+                          className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs font-medium text-[var(--ink)] touch-manipulation"
+                        >
+                          返回上一级
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setEditingRawText((v) => !v)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--ink)] touch-manipulation"
+                      >
+                        {editingRawText ? '收起编辑' : '编辑原文'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => goToRecordHome(false)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--ink)] touch-manipulation"
+                      >
+                        继续追加
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => goToRecordHome(true)}
+                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        清空重选
+                      </button>
+                    </div>
+                  </div>
+                ) : recordPicker === 'player' ? (
+                  <div className="flex flex-col gap-2.5">
+                    <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                      {PLAYER_RECORD_ACTIONS.map((opt, i) => (
                         <button
                           key={opt.id}
                           type="button"
-                          onClick={() => {
-                            if (opt.id === 'storyteller') {
-                              openStorytellerPicker()
-                              return
-                            }
-                            insertIntoDraft(
-                              resolveQuickSnippet(match, opt.id),
-                            )
-                          }}
-                          className={`min-h-11 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-sm touch-manipulation ${toneClass(opt.tone)}`}
+                          onClick={() => pickPlayerAction(opt)}
+                          className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                            i > 0 ? 'border-t border-[var(--line)]' : ''
+                          } bg-[var(--bg-deep)]/40`}
                         >
-                          {opt.label}
-                          {opt.id === 'minions' && (
-                            <span className="mt-0.5 block text-[10px] font-normal text-[var(--ink-muted)]">
-                              小怪宝等行为
-                            </span>
-                          )}
+                          <PlayerActionIcon
+                            id={opt.id}
+                            className="size-4 shrink-0 text-[var(--ink-muted)]"
+                          />
+                          <span className="min-w-0 flex-1">{opt.label}</span>
+                          <span className="shrink-0 text-xs text-[var(--ink-muted)]">
+                            {opt.tag}
+                          </span>
                         </button>
                       ))}
+                      {composer.entryPlayerId ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setComposer({
+                              phaseId: composer.phaseId,
+                              mode: 'record',
+                            })
+                            clearPendingSteps()
+                            setRecordPicker('root')
+                          }}
+                          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                        >
+                          切换为群体 / 全局记录
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearPendingSteps()
+                            setRecordPicker('root')
+                          }}
+                          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                        >
+                          返回对象选择
+                        </button>
+                      )}
+                    </div>
+                    {text.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => enterReadyState(false)}
+                        className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回当前草稿
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3.5">
+                    <div>
+                      <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
+                        说书人 / 群体记录
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {GROUP_ENTITY_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => openGroupPicker(opt.id)}
+                            className={`min-h-11 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-sm touch-manipulation ${toneClass(opt.tone)}`}
+                          >
+                            {opt.label}
+                            {opt.hint && (
+                              <span className="mt-0.5 block text-[10px] font-normal text-[var(--ink-muted)]">
+                                {opt.hint}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        insertIntoDraft(buildFieldStatsReport(match))
-                      }
-                      className="mt-2 min-h-11 w-full rounded-md border border-dashed border-[var(--line)] bg-transparent px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
-                    >
-                      插入场上信息统计报告
-                    </button>
-                  </>
+                    <div>
+                      <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
+                        全局功能
+                      </p>
+                      <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                        {GLOBAL_RECORD_ACTIONS.map((action, i) => (
+                          <button
+                            key={action.id}
+                            type="button"
+                            onClick={() => pickGlobalAction(action)}
+                            className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2 text-left touch-manipulation ${
+                              i > 0 ? 'border-t border-[var(--line)]' : ''
+                            } bg-[var(--bg-deep)]/40`}
+                          >
+                            <span className="min-w-0">
+                              <span className="block text-sm text-[var(--ink)]">
+                                {action.label}
+                              </span>
+                              <span className="block text-[11px] text-[var(--ink-muted)]">
+                                {action.hint}
+                              </span>
+                            </span>
+                            <span
+                              aria-hidden
+                              className="shrink-0 text-xs text-[var(--ink-muted)]"
+                            >
+                              ›
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {text.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => enterReadyState(false)}
+                        className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                      >
+                        返回当前草稿
+                      </button>
+                    )}
+                  </div>
                 )}
+              </>
+            ) : composer.mode === 'image' ? (
+              <div className="flex flex-col gap-3">
+                <ImageAttachmentPicker
+                  images={draftImages}
+                  uploading={uploadingImages}
+                  error={imageUploadError}
+                  onSelectFiles={(files) => void handleSelectDraftImages(files)}
+                  onRemove={removeDraftImage}
+                />
+
+                <label className="block text-xs text-[var(--ink-muted)]">
+                  图片说明（可选）
+                  <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+                    （输入 @ 引用角色，输入 &amp; 引用玩家）
+                  </span>
+                  <RoleMentionInput
+                    className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+                    rows={2}
+                    value={text}
+                    onChange={setText}
+                    roles={match.script.roles}
+                    players={activePhasePlayers}
+                    placeholder="可补充一句说明，留空则仅插入图片… 可用 @角色、&玩家"
+                    aria-label="图片说明"
+                  />
+                </label>
+
+                {text.trim() ? (
+                  <p className="rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]">
+                    <span className="mr-2 text-xs text-[var(--ink-muted)]">
+                      预览
+                    </span>
+                    <EventLogText
+                      text={text.trim()}
+                      roles={match.script.roles}
+                      players={activePhasePlayers}
+                    />
+                  </p>
+                ) : null}
 
                 <button
                   type="button"
-                  disabled={!text.trim()}
-                  className="mt-4 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                  disabled={draftImages.length === 0 || uploadingImages}
+                  className="mt-1 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
                   onClick={submitComposer}
                 >
-                  写入记录
+                  写入图片记录
                 </button>
-              </>
+              </div>
             ) : (
               <>
                 <p className="mb-2 text-xs text-[var(--ink-muted)]">
-                  点选上方圆桌座位可填
-                  <button
-                    type="button"
-                    className={`mx-1 underline-offset-2 touch-manipulation ${
-                      pickField === 'actor'
-                        ? 'text-[var(--accent-soft)] underline'
-                        : 'text-[var(--ink-muted)]'
-                    }`}
-                    onClick={() => setPickField('actor')}
-                  >
-                    行动者
-                  </button>
-                  /
-                  <button
-                    type="button"
-                    className={`mx-1 underline-offset-2 touch-manipulation ${
-                      pickField === 'target'
-                        ? 'text-[var(--accent-soft)] underline'
-                        : 'text-[var(--ink-muted)]'
-                    }`}
-                    onClick={() => {
-                      if (targetIds.length === 0) addTargetSlot()
-                      else setPickField('target')
-                    }}
-                  >
-                    目标
-                    {targetIds.length > 0 ? ` ${targetSlotIndex + 1}` : ''}
-                  </button>
+                  {composer.lockedActorGroupId ? (
+                    <>
+                      行动者已固定为「{getGroupEntity(composer.lockedActorGroupId).label}」，点选左侧圆桌座位可填
+                      <button
+                        type="button"
+                        className="mx-1 text-[var(--accent-soft)] underline underline-offset-2 touch-manipulation"
+                        onClick={() => {
+                          if (targetIds.length === 0) addTargetSlot()
+                          else setPickField('target')
+                        }}
+                      >
+                        目标
+                        {targetIds.length > 0 ? ` ${targetSlotIndex + 1}` : ''}
+                      </button>
+                    </>
+                  ) : lockedActorPlayer ? (
+                    <>
+                      行动者已固定为「{playerLogLabel(match, lockedActorPlayer)}」，点选左侧圆桌座位可填
+                      <button
+                        type="button"
+                        className="mx-1 text-[var(--accent-soft)] underline underline-offset-2 touch-manipulation"
+                        onClick={() => {
+                          if (targetIds.length === 0) addTargetSlot()
+                          else setPickField('target')
+                        }}
+                      >
+                        目标
+                        {targetIds.length > 0 ? ` ${targetSlotIndex + 1}` : ''}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      点选左侧圆桌座位可填
+                      <button
+                        type="button"
+                        className={`mx-1 underline-offset-2 touch-manipulation ${
+                          pickField === 'actor'
+                            ? 'text-[var(--accent-soft)] underline'
+                            : 'text-[var(--ink-muted)]'
+                        }`}
+                        onClick={() => setPickField('actor')}
+                      >
+                        行动者
+                      </button>
+                      /
+                      <button
+                        type="button"
+                        className={`mx-1 underline-offset-2 touch-manipulation ${
+                          pickField === 'target'
+                            ? 'text-[var(--accent-soft)] underline'
+                            : 'text-[var(--ink-muted)]'
+                        }`}
+                        onClick={() => {
+                          if (targetIds.length === 0) addTargetSlot()
+                          else setPickField('target')
+                        }}
+                      >
+                        目标
+                        {targetIds.length > 0 ? ` ${targetSlotIndex + 1}` : ''}
+                      </button>
+                    </>
+                  )}
                 </p>
 
                 <div className="flex flex-col gap-2">
                   <label className="text-xs text-[var(--ink-muted)]">
                     行动者
-                    <select
-                      className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-                      value={actorId}
-                      onFocus={() => setPickField('actor')}
-                      onChange={(e) => {
-                        setActorId(e.target.value)
-                        setPickField('actor')
-                      }}
-                    >
-                      <option value="">（无）</option>
-                      {sortedPlayers.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {playerOptionLabel(match, p)}
-                        </option>
-                      ))}
-                    </select>
+                    {composer.lockedActorGroupId ? (
+                      <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
+                        <span
+                          className={`min-w-0 font-medium ${toneClass(
+                            getGroupEntity(composer.lockedActorGroupId).tone,
+                          )}`}
+                        >
+                          <EventLogText
+                            text={formatGroupActorLabel(
+                              composer.lockedActorGroupId,
+                              memberTokensForGroup(composer.lockedActorGroupId),
+                            )}
+                            roles={match.script.roles}
+                            players={activePhasePlayers}
+                          />
+                        </span>
+                        <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
+                          已固定
+                        </span>
+                      </div>
+                    ) : lockedActorPlayer ? (
+                      <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
+                        <span
+                          className="min-w-0 font-medium"
+                          style={(() => {
+                            const role = match.script.roles.find(
+                              (r) => r.id === lockedActorPlayer.roleId,
+                            )
+                            const color = resolvePlayerMentionColor(
+                              role,
+                              lockedActorPlayer.alignment,
+                              lockedActorPlayer.alignmentColor,
+                            )
+                            return color ? { color } : undefined
+                          })()}
+                        >
+                          {playerOptionLabel(match, lockedActorPlayer)}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
+                          已固定
+                        </span>
+                      </div>
+                    ) : (
+                      <select
+                        className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+                        value={actorId}
+                        onFocus={() => setPickField('actor')}
+                        onChange={(e) => {
+                          setActorId(e.target.value)
+                          setPickField('actor')
+                        }}
+                      >
+                        <option value="">（无）</option>
+                        <optgroup label="群体 / 说书人">
+                          {GROUP_ENTITY_OPTIONS.map((g) => (
+                            <option
+                              key={g.id}
+                              value={groupEntitySelectValue(g.id)}
+                            >
+                              {g.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="玩家座位">
+                          {sortedPlayers.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {playerOptionLabel(match, p)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+                    )}
                   </label>
 
                   <label className="text-xs text-[var(--ink-muted)]">
@@ -1337,11 +4109,23 @@ export function EventLogPanel({
                               aria-label={`目标 ${index + 1}`}
                             >
                               <option value="">（无）</option>
-                              {sortedPlayers.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {playerOptionLabel(match, p)}
-                                </option>
-                              ))}
+                              <optgroup label="群体 / 说书人">
+                                {GROUP_ENTITY_OPTIONS.map((g) => (
+                                  <option
+                                    key={g.id}
+                                    value={groupEntitySelectValue(g.id)}
+                                  >
+                                    {g.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                              <optgroup label="玩家座位">
+                                {sortedPlayers.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {playerOptionLabel(match, p)}
+                                  </option>
+                                ))}
+                              </optgroup>
                             </select>
                             <button
                               type="button"
@@ -1361,7 +4145,7 @@ export function EventLogPanel({
                 <label className="mt-2 block text-xs text-[var(--ink-muted)]">
                   文本
                   <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-                    （输入 @ 可引用剧本角色）
+                    （输入 @ 引用角色，输入 &amp; 引用玩家）
                   </span>
                   <RoleMentionInput
                     className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
@@ -1369,7 +4153,8 @@ export function EventLogPanel({
                     value={text}
                     onChange={setText}
                     roles={match.script.roles}
-                    placeholder="写下本阶段备注… 可用 @角色"
+                    players={activePhasePlayers}
+                    placeholder="写下本阶段备注… 可用 @角色、&玩家"
                     aria-label="自定义文本"
                   />
                 </label>
@@ -1382,21 +4167,188 @@ export function EventLogPanel({
                     <EventLogText
                       text={composedCustomPreview}
                       roles={match.script.roles}
-                      players={match.players}
+                      players={activePhasePlayers}
                     />
                   </p>
                 ) : null}
 
+                <div className="mt-3">
+                  <ImageAttachmentPicker
+                    compact
+                    images={draftImages}
+                    uploading={uploadingImages}
+                    error={imageUploadError}
+                    onSelectFiles={(files) => void handleSelectDraftImages(files)}
+                    onRemove={removeDraftImage}
+                  />
+                </div>
+
                 <button
                   type="button"
-                  disabled={!composedCustomPreview}
+                  disabled={
+                    (!composedCustomPreview && draftImages.length === 0) ||
+                    uploadingImages
+                  }
                   className="mt-4 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
                   onClick={submitComposer}
                 >
                   写入文本
                 </button>
+
+                {composer.returnToGroup && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const back = composer.returnToGroup!
+                      const saved = composer.returnRecordDraft
+                      setComposer({
+                        phaseId: composer.phaseId,
+                        mode: 'record',
+                        entryPlayerId: composer.entryPlayerId,
+                      })
+                      setActorId('')
+                      setActionId('')
+                      setTargetIds([''])
+                      setTargetSlotIndex(0)
+                      setText(saved?.text ?? '')
+                      setDraftIcons(saved?.draftIcons ?? [])
+                      setPendingGroupId(back.groupId)
+                      setPendingGroupParentActionId(back.parentActionId ?? null)
+                      setPendingGroupActionId(null)
+                      setRecordPicker(
+                        back.parentActionId ? 'group-submenu' : 'group-menu',
+                      )
+                    }}
+                    className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                  >
+                    返回上一级
+                  </button>
+                )}
+
+                {composer.returnToPlayerId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const backPlayerId = composer.returnToPlayerId!
+                      const saved = composer.returnRecordDraft
+                      setComposer({
+                        phaseId: composer.phaseId,
+                        mode: 'record',
+                        entryPlayerId: composer.entryPlayerId,
+                      })
+                      setActorId('')
+                      setActionId('')
+                      setTargetIds([backPlayerId])
+                      setTargetSlotIndex(0)
+                      setText(saved?.text ?? '')
+                      setDraftIcons(saved?.draftIcons ?? [])
+                      setPendingPlayerId(backPlayerId)
+                      setRecordPicker('player')
+                    }}
+                    className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                  >
+                    返回动作选择
+                  </button>
+                )}
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {pendingDeleteEvent && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center p-3 sm:items-center"
+          style={{ background: 'var(--overlay)' }}
+          role="presentation"
+          onClick={() => setPendingDeleteEventId(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-event-dialog-title"
+            className="w-full max-w-sm rounded-xl border border-[var(--line)] bg-[var(--bg-panel)] p-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3
+              id="delete-event-dialog-title"
+              className="text-base font-medium text-[var(--ink)]"
+            >
+              确认删除这条记录？
+            </h3>
+            {(pendingDeleteEvent.text ||
+              readEventImages(pendingDeleteEvent).length > 0) && (
+              <div className="mt-2.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/60 px-3 py-2 text-sm leading-snug text-[var(--ink)]">
+                {pendingDeleteEvent.text ? (
+                  <EventLogText
+                    text={pendingDeleteEvent.text}
+                    roles={match.script.roles}
+                    players={
+                      timeline.playersBeforeEvent.get(pendingDeleteEvent.id) ??
+                      timeline.initialPlayers
+                    }
+                  />
+                ) : null}
+                {readEventImages(pendingDeleteEvent).length > 0 && (
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    含 {readEventImages(pendingDeleteEvent).length} 张附图
+                  </p>
+                )}
+              </div>
+            )}
+            <p className="mt-2.5 text-xs leading-relaxed text-[var(--ink-muted)]">
+              删除后无法撤销，相关玩家的角色与阵营状态会按剩余记录重新计算。
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteEventId(null)}
+                className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink)] touch-manipulation"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = pendingDeleteEvent.id
+                  setPendingDeleteEventId(null)
+                  onRemoveEvent(id)
+                }}
+                className="min-h-10 rounded-md bg-[var(--danger)] px-3 py-2 text-sm font-medium text-white touch-manipulation"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(15, 17, 21, 0.82)' }}
+          role="presentation"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="图片预览"
+            className="relative flex max-h-[90dvh] max-w-[92vw] flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={lightboxImage.dataUrl}
+              alt={lightboxImage.caption ?? '日志附图大图'}
+              className="max-h-[80dvh] max-w-full rounded-lg bg-black/20 object-contain shadow-2xl"
+            />
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              className="min-h-10 rounded-md border border-white/20 bg-black/60 px-4 py-1.5 text-sm text-white touch-manipulation hover:bg-black/80"
+            >
+              关闭预览
+            </button>
           </div>
         </div>
       )}

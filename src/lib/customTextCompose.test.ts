@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { RoleDef } from '@/domain'
 import type { Player } from '@/domain'
+import { CUSTOM_TEXT_ACTIONS } from '@/registries'
 import {
+  activeComposerMentionAt,
   activeMentionAt,
+  activePlayerMentionAt,
   canBareMatchPlayerName,
   composeCustomTextLog,
   expandLogTextPlain,
+  filterPlayersForMention,
   filterRolesForMention,
   insertMention,
+  insertPlayerMention,
   parseLogText,
   parseRoleMentions,
   playerMentionToken,
@@ -247,5 +252,162 @@ describe('parseLogText numeric nicknames', () => {
       players: digitPlayers,
     })
     expect(segs).toEqual([{ kind: 'text', value: '提名了某人（5票）' }])
+  })
+})
+
+describe('CUSTOM_TEXT_ACTIONS registry', () => {
+  it('exposes the exact updated action list', () => {
+    expect(CUSTOM_TEXT_ACTIONS.map((a) => a.label)).toEqual([
+      '得知',
+      '选择',
+      '中毒',
+      '醉酒',
+      '疯狂',
+      '查看',
+      '猜测',
+      '拜访说书人',
+    ])
+  })
+
+  it('composes 拜访说书人, 中毒, and 疯狂 cleanly', () => {
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'visit-storyteller',
+        targetNames: [],
+        text: '询问技能',
+      }),
+    ).toBe(`${playerMentionToken('player-a')}拜访说书人询问技能`)
+
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'poison',
+        targetNames: [],
+        text: '',
+      }),
+    ).toBe(`${playerMentionToken('player-a')}中毒`)
+
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'mad',
+        targetNames: [],
+        text: '自己是@洗衣妇',
+      }),
+    ).toBe(`${playerMentionToken('player-a')}疯狂自己是@洗衣妇`)
+  })
+})
+
+describe('& player mentions', () => {
+  const shortAndOverlapPlayers: Player[] = [
+    { id: 'p-a', seatIndex: 0, name: 'A', roleId: 'washerwoman' },
+    { id: 'p-1', seatIndex: 1, name: '1', roleId: 'widow' },
+    { id: 'p-12', seatIndex: 2, name: '12', roleId: 'washerwoman_alt' },
+    { id: 'p-unassigned', seatIndex: 3, name: 'B' },
+    { id: 'p-cn', seatIndex: 4, name: '爱丽丝', roleId: 'washerwoman' },
+  ]
+
+  it('parses &player mentions for Chinese, single-letter, numeric, and unassigned names', () => {
+    const segs = parseLogText('&A告知&12和&B：&爱丽丝是@寡妇', {
+      roles,
+      players: shortAndOverlapPlayers,
+    })
+    expect(segs).toEqual([
+      {
+        kind: 'player',
+        player: shortAndOverlapPlayers[0],
+        role: roles[1],
+        raw: '&A',
+      },
+      { kind: 'text', value: '告知' },
+      {
+        kind: 'player',
+        player: shortAndOverlapPlayers[2],
+        role: roles[2],
+        raw: '&12',
+      },
+      { kind: 'text', value: '和' },
+      {
+        kind: 'player',
+        player: shortAndOverlapPlayers[3],
+        role: undefined,
+        raw: '&B',
+      },
+      { kind: 'text', value: '：' },
+      {
+        kind: 'player',
+        player: shortAndOverlapPlayers[4],
+        role: roles[1],
+        raw: '&爱丽丝',
+      },
+      { kind: 'text', value: '是' },
+      { kind: 'role', role: roles[0], raw: '@寡妇' },
+    ])
+    expect(
+      expandLogTextPlain('&A告知&12和&B：&爱丽丝是@寡妇', {
+        roles,
+        players: shortAndOverlapPlayers,
+      }),
+    ).toBe('A(洗衣妇)告知12(洗衣)和B：爱丽丝(洗衣妇)是寡妇')
+  })
+
+  it('leaves unmatched & as plain text', () => {
+    expect(
+      parseLogText('提及&不存在的玩家与&', {
+        roles,
+        players: shortAndOverlapPlayers,
+      }),
+    ).toEqual([{ kind: 'text', value: '提及&不存在的玩家与&' }])
+  })
+
+  it('detects active & and @ mentions and inserts &playerName cleanly', () => {
+    expect(activePlayerMentionAt('得知&爱', 4)).toEqual({
+      start: 2,
+      query: '爱',
+    })
+    expect(activeComposerMentionAt('得知&爱', 4)).toEqual({
+      kind: 'player',
+      start: 2,
+      query: '爱',
+    })
+    expect(activeComposerMentionAt('&A得知@寡', 6)).toEqual({
+      kind: 'role',
+      start: 4,
+      query: '寡',
+    })
+    expect(activeMentionAt('@寡&A', 4)).toBeNull()
+    expect(activeComposerMentionAt('@寡&A', 4)).toEqual({
+      kind: 'player',
+      start: 2,
+      query: 'A',
+    })
+    expect(insertPlayerMention('得知&爱', 4, '爱丽丝')).toEqual({
+      value: '得知&爱丽丝',
+      cursor: 6,
+    })
+  })
+
+  it('filters players by name, seat number, or role name', () => {
+    expect(
+      filterPlayersForMention(shortAndOverlapPlayers, '', roles).map(
+        (p) => p.id,
+      ),
+    ).toEqual(['p-a', 'p-1', 'p-12', 'p-unassigned', 'p-cn'])
+    expect(
+      filterPlayersForMention(shortAndOverlapPlayers, '寡妇', roles).map(
+        (p) => p.id,
+      ),
+    ).toEqual(['p-1'])
+    expect(
+      filterPlayersForMention(shortAndOverlapPlayers, '4号', roles).map(
+        (p) => p.id,
+      ),
+    ).toEqual(['p-unassigned'])
+    expect(
+      filterPlayersForMention(shortAndOverlapPlayers, 'a', roles).map(
+        (p) => p.id,
+      ),
+    ).toEqual(['p-a'])
   })
 })

@@ -4,6 +4,7 @@ import {
   mapTeamToFaction,
   parseTownsquareScript,
   parseTownsquareScriptText,
+  resolveScriptLogoUrl,
 } from './townsquareJson'
 import type { RoleDef } from '@/domain'
 
@@ -114,6 +115,46 @@ describe('TownsquareScriptAdapter', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.snapshot.roles[0]?.faction).toBe('traveler')
+  })
+
+  it('extracts script logoUrl from _meta.logo or _meta.image and supports array role image', () => {
+    const withLogo = parseTownsquareScript(
+      [
+        {
+          id: '_meta',
+          name: '暗流涌动',
+          logo: 'https://example.com/tb-title.png',
+        },
+        {
+          id: 'custom_hero',
+          name: '测试角色',
+          team: 'townsfolk',
+          image: [
+            'https://example.com/hero-good.png',
+            'https://example.com/hero-evil.png',
+          ],
+        },
+      ],
+      { resolveOfficial },
+    )
+    expect(withLogo.ok).toBe(true)
+    if (!withLogo.ok) return
+    expect(withLogo.snapshot.logoUrl).toBe('https://example.com/tb-title.png')
+    expect(resolveScriptLogoUrl(withLogo.snapshot)).toBe(
+      'https://example.com/tb-title.png',
+    )
+    expect(withLogo.snapshot.roles[0]?.imageUrl).toBe(
+      'https://example.com/hero-good.png',
+    )
+
+    const withMetaFallback = {
+      ...withLogo.snapshot,
+      logoUrl: undefined,
+      meta: { image: 'https://example.com/fallback-cover.webp' },
+    }
+    expect(resolveScriptLogoUrl(withMetaFallback)).toBe(
+      'https://example.com/fallback-cover.webp',
+    )
   })
 
   it('parseText handles invalid JSON', () => {

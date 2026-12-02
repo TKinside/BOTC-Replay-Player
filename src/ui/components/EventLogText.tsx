@@ -1,7 +1,9 @@
-import type { Player, RoleDef } from '@/domain'
+import type { RoleDef } from '@/domain'
 import {
   logMentionColor,
   parseLogText,
+  resolvePlayerMentionColor,
+  type PlayerWithAlignment,
 } from '@/lib/customTextCompose'
 import { RoleIcon } from './RoleIcon'
 
@@ -9,7 +11,7 @@ import { RoleIcon } from './RoleIcon'
  * Renders event log text:
  * - `@角色名` → role icon + role name (faction-colored)
  * - `@#playerId` / bare player name → role icon + `name(role)` when assigned;
- *   plain name only when unassigned
+ *   plain name only when unassigned (still tinted if alignment is known)
  */
 export function EventLogText({
   text,
@@ -19,7 +21,7 @@ export function EventLogText({
 }: {
   text: string
   roles: readonly RoleDef[]
-  players: readonly Player[]
+  players: readonly PlayerWithAlignment[]
   iconSize?: number
 }) {
   const segments = parseLogText(text, { roles, players })
@@ -44,12 +46,21 @@ export function EventLogText({
           )
         }
         // player
+        const color = resolvePlayerMentionColor(
+          seg.role,
+          seg.player.alignment,
+          seg.player.alignmentColor,
+        )
         if (!seg.role) {
           return (
-            <span key={`p-${i}-${seg.player.id}`}>{seg.player.name}</span>
+            <span
+              key={`p-${i}-${seg.player.id}`}
+              style={color ? { color } : undefined}
+            >
+              {seg.player.name}
+            </span>
           )
         }
-        const color = logMentionColor(seg.role.faction)
         return (
           <span
             key={`p-${i}-${seg.player.id}`}

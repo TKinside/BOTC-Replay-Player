@@ -3,7 +3,7 @@ import type { FactionId, RoleDef } from '@/domain'
 import { compositeIconResolver } from '@/adapters/icons'
 
 /** Parchment circular disc behind every role token (public/icons/). */
-const ROLE_DISC_BG = `${import.meta.env.BASE_URL}icons/role-disc-bg.webp`
+const ROLE_DISC_BG = `${import.meta.env.BASE_URL}icons/role-disc-bg.webp?v=edged`
 
 interface RoleIconProps {
   role?: Pick<RoleDef, 'id' | 'name' | 'faction' | 'imageUrl'> | null
@@ -43,7 +43,7 @@ function discStyle(size: number): CSSProperties {
     width: size,
     height: size,
     backgroundImage: `url(${ROLE_DISC_BG})`,
-    backgroundSize: 'cover',
+    backgroundSize: '100% 100%',
     backgroundPosition: 'center',
     backgroundRepeat: 'no-repeat',
   }
@@ -70,15 +70,17 @@ function RoleIconInner({
         className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full ${className}`}
         style={discStyle(size)}
       >
-        <img
-          src={src}
-          alt={role?.name ?? id}
-          width={size}
-          height={size}
-          className="size-full rounded-full object-contain"
-          referrerPolicy="no-referrer"
-          onError={() => setSrcIndex((i) => i + 1)}
-        />
+        <span className="flex size-[92%] items-center justify-center overflow-hidden rounded-full">
+          <img
+            src={src}
+            alt={role?.name ?? id}
+            width={size}
+            height={size}
+            className="size-full scale-[1.18] object-contain"
+            referrerPolicy="no-referrer"
+            onError={() => setSrcIndex((i) => i + 1)}
+          />
+        </span>
       </span>
     )
   }

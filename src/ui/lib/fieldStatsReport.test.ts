@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { Match } from '@/domain'
 import {
+  buildAliveCountReport,
+  buildAlivePlayersListReport,
   buildFieldStatsReport,
+  buildLastNightDeathReviveReport,
+  composeFieldStatsReportOption,
+  demonRefs,
+  deriveAlivePlayerIds,
+  extractLifeStateChanges,
+  FIELD_STATS_REPORT_OPTIONS,
   goodCampNames,
+  minionRefs,
+  outsiderRefs,
   townsfolkNames,
+  townsfolkRefs,
 } from './fieldStatsReport'
 
 function sampleMatch(): Match {
@@ -18,6 +29,7 @@ function sampleMatch(): Match {
       name: '暗流涌动',
       roles: [
         { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'official' },
+        { id: 'drunk', name: '酒鬼', faction: 'outsider', source: 'official' },
         { id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' },
         { id: 'poisoner', name: '投毒者', faction: 'minion', source: 'official' },
       ],
@@ -31,27 +43,175 @@ function sampleMatch(): Match {
       { id: 'p1', seatIndex: 0, name: '阿徒', roleId: 'washerwoman' },
       { id: 'p2', seatIndex: 1, name: '小果', roleId: 'imp' },
       { id: 'p3', seatIndex: 2, name: '夜枭', roleId: 'poisoner' },
-      { id: 'p4', seatIndex: 3, name: '未定' },
+      { id: 'p4', seatIndex: 3, name: '未定', roleId: 'drunk' },
     ],
-    phases: [{ id: 'n1', kind: 'night', index: 1, label: '第 1 夜' }],
+    phases: [
+      { id: 'setup', kind: 'setup', index: 0, label: '准备阶段' },
+      { id: 'n1', kind: 'night', index: 1, label: '第 1 夜' },
+      { id: 'd1', kind: 'day', index: 1, label: '第 1 天' },
+      { id: 'n2', kind: 'night', index: 2, label: '第 2 夜' },
+      { id: 'd2', kind: 'day', index: 2, label: '第 2 天' },
+    ],
     events: [],
     perspective: 'storyteller-omniscient',
   }
 }
 
 describe('fieldStatsReport', () => {
-  it('lists townsfolk / good camp by assigned roles', () => {
+  it('lists townsfolk, outsiders, minions, demons, and good camp by assigned roles', () => {
     const match = sampleMatch()
     expect(townsfolkNames(match)).toEqual(['阿徒'])
-    expect(goodCampNames(match)).toEqual(['阿徒'])
+    expect(goodCampNames(match)).toEqual(['阿徒', '未定'])
+    expect(townsfolkRefs(match)).toEqual(['@#p1'])
+    expect(outsiderRefs(match)).toEqual(['@#p4'])
+    expect(minionRefs(match)).toEqual(['@#p3'])
+    expect(demonRefs(match)).toEqual(['@#p2'])
   })
 
   it('buildFieldStatsReport summarizes seats and factions with player tokens', () => {
     const report = buildFieldStatsReport(sampleMatch())
     expect(report).toContain('场上 4 人')
-    expect(report).toContain('已指派 3')
+    expect(report).toContain('已指派 4')
     expect(report).toContain('镇民（1）：@#p1')
+    expect(report).toContain('外来者（1）：@#p4')
     expect(report).toContain('爪牙（1）：@#p3')
     expect(report).toContain('恶魔（1）：@#p2')
+  })
+
+  it('reflects dynamic role and alignment changes from event logs', () => {
+    const match = sampleMatch()
+    match.events = [
+      {
+        id: 'e1',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p2现在是善良阵营。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e2',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p3现在是@洗衣妇。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+    ]
+    expect(goodCampNames(match)).toEqual(['阿徒', '小果', '未定'])
+    expect(townsfolkNames(match)).toEqual(['阿徒', '夜枭'])
+  })
+
+  it('exposes the 3 screenshot options plus faction summary', () => {
+    expect(FIELD_STATS_REPORT_OPTIONS.map((o) => o.label)).toEqual([
+      '汇报上个夜晚的死亡/复活情况',
+      '汇报当前场上存活玩家的数量',
+      '列出当前场上的存活玩家',
+      '汇总当前座位与阵营人数',
+    ])
+  })
+
+  it('parses deaths and revivals while ignoring non-death execution records', () => {
+    const match = sampleMatch()
+    const cases: Array<[string, Array<{ playerId: string; alive: boolean }>]> = [
+      ['@#p1死亡了。', [{ playerId: 'p1', alive: false }]],
+      ['@#p1死于处决。', [{ playerId: 'p1', alive: false }]],
+      ['@#p1被处决。', [{ playerId: 'p1', alive: false }]],
+      ['@#p1因@#p2的能力而死亡。', [{ playerId: 'p1', alive: false }]],
+      ['@#p1代替@#p2死亡。', [{ playerId: 'p1', alive: false }]],
+      ['@#p1因@#p2而不会死亡。', []],
+      ['@#p1被处决，但不会死亡。', []],
+      ['@#p1被处决，但因@#p2的能力不会死亡。', []],
+      ['@#p1复活了。', [{ playerId: 'p1', alive: true }]],
+      ['@#p1因@#p2的能力而复活。', [{ playerId: 'p1', alive: true }]],
+    ]
+    for (const [text, expected] of cases) {
+      expect(
+        extractLifeStateChanges(
+          {
+            typeId: 'announce',
+            text,
+          },
+          { roles: match.script.roles, players: match.players },
+        ),
+      ).toEqual(expected)
+    }
+  })
+
+  it('builds last-night death/revive, alive-count, and alive-players reports accurately', () => {
+    const match = sampleMatch()
+
+    // Before any night phase
+    expect(buildLastNightDeathReviveReport(match, 'setup')).toBe(
+      '尚未经历夜晚阶段，暂无昨夜死亡/复活情况',
+    )
+
+    // Peaceful night
+    expect(buildLastNightDeathReviveReport(match, 'd1')).toBe(
+      '昨晚平安夜，无人死亡',
+    )
+
+    // Night 1: p1 dies, p4 is executed but does not die
+    match.events = [
+      {
+        id: 'e1',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p1死亡了。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e2',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p4被处决，但不会死亡。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      // Night 2: p1 revives, p3 dies by ability
+      {
+        id: 'e3',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p1因@#p4的能力而复活。',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e4',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p3因@#p2的能力而死亡。',
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+    ]
+
+    // At Day 1
+    expect(deriveAlivePlayerIds(match, 'd1')).toEqual(
+      new Set(['p2', 'p3', 'p4']),
+    )
+    expect(buildLastNightDeathReviveReport(match, 'd1')).toBe('昨晚@#p1死亡')
+    expect(buildAliveCountReport(match, 'd1')).toBe(
+      '当前场上共有 3 名玩家存活（共 4 人，1 人已死亡）',
+    )
+    expect(buildAlivePlayersListReport(match, 'd1')).toBe(
+      '当前场上存活玩家（3人）：@#p2、@#p3、@#p4',
+    )
+
+    // At Day 2 (both death & revival in Night 2)
+    expect(deriveAlivePlayerIds(match, 'd2')).toEqual(
+      new Set(['p1', 'p2', 'p4']),
+    )
+    expect(
+      composeFieldStatsReportOption('last-night-death-revive', match, 'd2'),
+    ).toBe('昨晚@#p3死亡，@#p1复活')
+    expect(
+      composeFieldStatsReportOption('alive-count', match, 'd2'),
+    ).toBe('当前场上共有 3 名玩家存活（共 4 人，1 人已死亡）')
+    expect(
+      composeFieldStatsReportOption('alive-players', match, 'd2'),
+    ).toBe('当前场上存活玩家（3人）：@#p1、@#p2、@#p4')
   })
 })

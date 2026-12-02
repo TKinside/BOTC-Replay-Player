@@ -11,14 +11,12 @@ export interface CustomTextActionDef {
 export const CUSTOM_TEXT_ACTIONS: CustomTextActionDef[] = [
   { id: 'learn', label: '得知' },
   { id: 'choose', label: '选择' },
-  { id: 'kill', label: '杀死' },
-  { id: 'poison', label: '下毒' },
+  { id: 'poison', label: '中毒' },
   { id: 'drunk', label: '醉酒' },
-  { id: 'protect', label: '保护' },
+  { id: 'mad', label: '疯狂' },
   { id: 'check', label: '查看' },
   { id: 'guess', label: '猜测' },
-  { id: 'wake', label: '唤醒' },
-  { id: 'show', label: '展示' },
+  { id: 'visit-storyteller', label: '拜访说书人' },
 ]
 
 export const CustomTextActionRegistry = {

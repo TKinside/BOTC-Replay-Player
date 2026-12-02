@@ -1,10 +1,15 @@
-import { useMemo, type CSSProperties } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import {
   reducePlayerStatuses,
   type Match,
   type Player,
   type RoleDef,
 } from '@/domain'
+import { resolveScriptLogoUrl } from '@/adapters/script/townsquareJson'
+import {
+  defaultAlignmentForFaction,
+  resolvePlayerMentionColor,
+} from '@/lib/customTextCompose'
 import { StatusEffectRegistry } from '@/registries'
 import { RoleIcon } from './RoleIcon'
 
@@ -37,6 +42,12 @@ export function SeatingCircle({
     return map
   }, [match.events])
 
+  const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
+  const scriptLogoUrl = resolveScriptLogoUrl(match.script)
+  const showLogoImage = Boolean(
+    scriptLogoUrl && logoFailedUrl !== scriptLogoUrl,
+  )
+
   return (
     <div
       className={`relative mx-auto aspect-square w-full touch-manipulation ${
@@ -46,10 +57,20 @@ export function SeatingCircle({
     >
       <div className="absolute inset-[16%] rounded-full border border-dashed border-[var(--line)] bg-[var(--bg-panel)]/60" />
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <div className="max-w-[40%] text-center text-xs text-[var(--ink-muted)]">
-          <div className="truncate text-sm text-[var(--ink)]">
-            {match.script.name}
-          </div>
+        <div className="flex max-w-[40%] flex-col items-center text-center text-xs text-[var(--ink-muted)]">
+          {showLogoImage && scriptLogoUrl ? (
+            <img
+              src={scriptLogoUrl}
+              alt={match.script.name}
+              referrerPolicy="no-referrer"
+              onError={() => setLogoFailedUrl(scriptLogoUrl)}
+              className="mb-1 max-h-16 max-w-full object-contain"
+            />
+          ) : (
+            <div className="truncate text-sm text-[var(--ink)]">
+              {match.script.name}
+            </div>
+          )}
           <div>{players.length} 人</div>
         </div>
       </div>
@@ -104,6 +125,10 @@ function SeatToken({
   onClick: () => void
 }) {
   const dead = statuses.includes('dead')
+  const alignmentColor = resolvePlayerMentionColor(
+    role,
+    defaultAlignmentForFaction(role?.faction),
+  )
   const statusLabels = statuses
     .map((id) => StatusEffectRegistry.get(id)?.label)
     .filter((label): label is string => Boolean(label))
@@ -126,10 +151,16 @@ function SeatToken({
         size={iconSize}
         seatLabel={showSeat ? player.seatIndex + 1 : undefined}
       />
-      <span className="w-full truncate text-[11px] font-medium leading-tight">
+      <span
+        className="w-full truncate text-[11px] font-medium leading-tight"
+        style={alignmentColor ? { color: alignmentColor } : undefined}
+      >
         {player.name}
       </span>
-      <span className="w-full truncate text-[10px] leading-tight text-[var(--ink-muted)]">
+      <span
+        className="w-full truncate text-[10px] leading-tight text-[var(--ink-muted)]"
+        style={alignmentColor ? { color: alignmentColor } : undefined}
+      >
         {role?.name ?? '未指派'}
       </span>
       {statusLabels.length > 0 && (

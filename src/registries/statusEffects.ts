@@ -6,6 +6,7 @@ import type { StatusDef } from './types'
 const STATUSES: StatusDef[] = [
   { id: 'poisoned', label: '中毒', colorToken: 'poison' },
   { id: 'drunk', label: '醉酒', colorToken: 'drunk' },
+  { id: 'mad', label: '疯狂', colorToken: 'mad' },
   { id: 'dead', label: '死亡', colorToken: 'dead' },
   { id: 'alive', label: '存活', colorToken: 'alive' },
 ]

@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ALIGNMENT_CHANGE_OPTIONS,
+  appendRecordSnippet,
+  composeClaimRoleSnippet,
+  composeDeathReviveSnippet,
+  composeGainAbilitySnippet,
+  composeMadnessSnippet,
   composeNominateExecuteSnippet,
+  composeRoleChangeSnippet,
   composeStatusAnomalySnippet,
+  DEATH_REVIVE_CATEGORIES,
+  DEATH_REVIVE_OPTIONS,
+  formatRecordFinalText,
+  MADNESS_OPTIONS,
+  mergeRecordIcons,
   PLAYER_RECORD_ACTIONS,
+  ROLE_CHANGE_OPTIONS,
   STATUS_ANOMALY_OPTIONS,
 } from './playerRecordActions'
 
@@ -28,13 +41,20 @@ describe('composeNominateExecuteSnippet', () => {
     ).toBe('兼葭提名了凉下')
   })
 
-  it('handles storyteller / voted / executed', () => {
+  it('handles storyteller (with votes) / voted / executed', () => {
+    expect(
+      composeNominateExecuteSnippet({
+        actorName: '兼葭',
+        optionId: 'nominate-storyteller',
+        votes: 5,
+      }),
+    ).toBe('兼葭提名了说书人（5票）')
     expect(
       composeNominateExecuteSnippet({
         actorName: '兼葭',
         optionId: 'nominate-storyteller',
       }),
-    ).toBe('兼葭提名了说书人')
+    ).toBe('兼葭提名了说书人（0票）')
     expect(
       composeNominateExecuteSnippet({
         actorName: '小黑',
@@ -61,8 +81,10 @@ describe('STATUS_ANOMALY_OPTIONS', () => {
     expect(STATUS_ANOMALY_OPTIONS.map((o) => o.id)).toEqual([
       'poisoned',
       'drunk',
+      'mad',
       'recover-poison',
       'recover-drunk',
+      'recover-mad',
       'custom-status',
     ])
     expect(
@@ -89,6 +111,12 @@ describe('composeStatusAnomalySnippet', () => {
     expect(
       composeStatusAnomalySnippet({
         actorName: '小黑',
+        optionId: 'mad',
+      }),
+    ).toBe('小黑疯狂了')
+    expect(
+      composeStatusAnomalySnippet({
+        actorName: '小黑',
         optionId: 'recover-poison',
       }),
     ).toBe('小黑恢复健康了(不再中毒)')
@@ -98,6 +126,12 @@ describe('composeStatusAnomalySnippet', () => {
         optionId: 'recover-drunk',
       }),
     ).toBe('小黑恢复清醒了(不再醉酒)')
+    expect(
+      composeStatusAnomalySnippet({
+        actorName: '小黑',
+        optionId: 'recover-mad',
+      }),
+    ).toBe('小黑恢复正常了(不再疯狂)')
   })
 
   it('appends free-text custom status', () => {
@@ -108,5 +142,432 @@ describe('composeStatusAnomalySnippet', () => {
         customText: '被迷住了',
       }),
     ).toBe('满城雪被迷住了')
+  })
+})
+
+describe('DEATH_REVIVE_CATEGORIES and DEATH_REVIVE_OPTIONS', () => {
+  it('keeps the main menu entry as 死亡/不会死亡/复活', () => {
+    expect(
+      PLAYER_RECORD_ACTIONS.find((a) => a.id === 'death-revive')?.label,
+    ).toBe('死亡/不会死亡/复活')
+  })
+
+  it('lists the 3 second-level categories in screenshot order', () => {
+    expect(
+      DEATH_REVIVE_CATEGORIES.map((c) => ({ id: c.id, label: c.label })),
+    ).toEqual([
+      { id: 'death', label: '死亡' },
+      { id: 'no-death', label: '不会死亡/被处决但不死亡' },
+      { id: 'revive', label: '复活' },
+    ])
+  })
+
+  it('lists third-level options under each category with target flags', () => {
+    const byCat = Object.fromEntries(
+      DEATH_REVIVE_CATEGORIES.map((c) => [
+        c.id,
+        c.options.map((o) => ({
+          id: o.id,
+          label: o.label,
+          needsTargetPlayer: o.needsTargetPlayer,
+        })),
+      ]),
+    )
+
+    expect(byCat.death).toEqual([
+      { id: 'died', label: '死亡了', needsTargetPlayer: false },
+      { id: 'died-by-execution', label: '死于处决', needsTargetPlayer: false },
+      {
+        id: 'died-by-player-ability',
+        label: '因某个玩家的能力而死亡',
+        needsTargetPlayer: true,
+      },
+      {
+        id: 'died-for-player',
+        label: '代替某个玩家死亡',
+        needsTargetPlayer: true,
+      },
+    ])
+
+    expect(byCat['no-death']).toEqual([
+      {
+        id: 'no-death-by-player',
+        label: '因某个玩家而不会死亡',
+        needsTargetPlayer: true,
+      },
+      {
+        id: 'executed-no-death-simple',
+        label: '被处决，但不会死亡(简单记录)',
+        needsTargetPlayer: false,
+      },
+      {
+        id: 'executed-no-death-by-player',
+        label: '被处决，但不会死亡(因玩家的能力)',
+        needsTargetPlayer: true,
+      },
+    ])
+
+    expect(byCat.revive).toEqual([
+      { id: 'revived', label: '复活了', needsTargetPlayer: false },
+      {
+        id: 'revived-by-player-ability',
+        label: '因某个玩家的能力而复活',
+        needsTargetPlayer: true,
+      },
+    ])
+
+    expect(DEATH_REVIVE_OPTIONS).toHaveLength(9)
+  })
+})
+
+describe('composeDeathReviveSnippet', () => {
+  it('writes fixed death, no-death, and revive phrases', () => {
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'died',
+      }),
+    ).toBe('@#p1死亡了')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'died-by-execution',
+      }),
+    ).toBe('@#p1死于处决')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'executed-no-death-simple',
+      }),
+    ).toBe('@#p1被处决，但不会死亡')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'revived',
+      }),
+    ).toBe('@#p1复活了')
+  })
+
+  it('writes target-player death, no-death, and revive phrases', () => {
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'died-by-player-ability',
+        targetName: '@#p2',
+      }),
+    ).toBe('@#p1因@#p2的能力而死亡')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'died-for-player',
+        targetName: '@#p2',
+      }),
+    ).toBe('@#p1代替@#p2死亡')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'no-death-by-player',
+        targetName: '@#p2',
+      }),
+    ).toBe('@#p1因@#p2而不会死亡')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'executed-no-death-by-player',
+        targetName: '@#p2',
+      }),
+    ).toBe('@#p1被处决，但因@#p2的能力不会死亡')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'revived-by-player-ability',
+        targetName: '@#p2',
+      }),
+    ).toBe('@#p1因@#p2的能力而复活')
+  })
+
+  it('falls back to ? when target player is missing', () => {
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '小黑',
+        optionId: 'died-by-player-ability',
+      }),
+    ).toBe('小黑因?的能力而死亡')
+  })
+})
+
+describe('ROLE_CHANGE_OPTIONS and ALIGNMENT_CHANGE_OPTIONS', () => {
+  it('keeps the main menu entry as 角色/阵营发生变化', () => {
+    expect(
+      PLAYER_RECORD_ACTIONS.find((a) => a.id === 'role-change')?.label,
+    ).toBe('角色/阵营发生变化')
+  })
+
+  it('lists the 3 role/alignment options in screenshot order', () => {
+    expect(ROLE_CHANGE_OPTIONS).toEqual([
+      {
+        id: 'role-only',
+        label: '(角色变化)',
+        needsRole: true,
+        needsAlignment: false,
+      },
+      {
+        id: 'alignment-only',
+        label: '(阵营变化)',
+        needsRole: false,
+        needsAlignment: true,
+      },
+      {
+        id: 'role-and-alignment',
+        label: '(角色和阵营都变化)',
+        needsRole: true,
+        needsAlignment: true,
+      },
+    ])
+  })
+
+  it('lists good, evil, and custom alignment options', () => {
+    expect(ALIGNMENT_CHANGE_OPTIONS).toEqual([
+      { id: 'good', label: '善良阵营' },
+      { id: 'evil', label: '邪恶阵营' },
+      { id: 'custom', label: '自定义阵营', needsCustomText: true },
+    ])
+  })
+})
+
+describe('composeRoleChangeSnippet', () => {
+  it('writes role-only change', () => {
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '@#p1',
+        optionId: 'role-only',
+        roleName: '@小恶魔',
+      }),
+    ).toBe('@#p1现在是@小恶魔')
+  })
+
+  it('writes alignment-only changes including custom alignment', () => {
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '@#p1',
+        optionId: 'alignment-only',
+        alignmentId: 'good',
+      }),
+    ).toBe('@#p1现在是善良阵营')
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '@#p1',
+        optionId: 'alignment-only',
+        alignmentId: 'evil',
+      }),
+    ).toBe('@#p1现在是邪恶阵营')
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '@#p1',
+        optionId: 'alignment-only',
+        alignmentId: 'custom',
+        customAlignment: '中立',
+      }),
+    ).toBe('@#p1现在是中立阵营')
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '@#p1',
+        optionId: 'alignment-only',
+        alignmentId: 'custom',
+        customAlignment: '中立阵营',
+      }),
+    ).toBe('@#p1现在是中立阵营')
+  })
+
+  it('writes combined role and alignment changes', () => {
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '@#p1',
+        optionId: 'role-and-alignment',
+        roleName: '@红唇女郎',
+        alignmentId: 'good',
+      }),
+    ).toBe('@#p1现在是善良阵营的@红唇女郎')
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '@#p1',
+        optionId: 'role-and-alignment',
+        roleName: '@士兵',
+        alignmentId: 'evil',
+      }),
+    ).toBe('@#p1现在是邪恶阵营的@士兵')
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '@#p1',
+        optionId: 'role-and-alignment',
+        roleName: '@酒鬼',
+        alignmentId: 'custom',
+        customAlignment: '中立',
+      }),
+    ).toBe('@#p1现在是中立阵营的@酒鬼')
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '@#p1',
+        optionId: 'role-and-alignment',
+        roleName: '@酒鬼',
+        alignmentId: 'custom',
+        customAlignment: '中立阵营',
+      }),
+    ).toBe('@#p1现在是中立阵营的@酒鬼')
+  })
+
+  it('falls back to ? when role or custom alignment is missing', () => {
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '小黑',
+        optionId: 'role-only',
+      }),
+    ).toBe('小黑现在是?')
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '小黑',
+        optionId: 'alignment-only',
+        alignmentId: 'custom',
+      }),
+    ).toBe('小黑现在是?')
+  })
+})
+
+describe('record draft helpers', () => {
+  it('appends snippets cleanly', () => {
+    expect(appendRecordSnippet('', '@#p1死亡了')).toBe('@#p1死亡了')
+    expect(appendRecordSnippet('  ', '@#p1死亡了')).toBe('@#p1死亡了')
+    expect(appendRecordSnippet('@#p1提名了@#p2（2票）', '，未处决')).toBe(
+      '@#p1提名了@#p2（2票），未处决',
+    )
+  })
+
+  it('formats final text with optional period without duplicating punctuation', () => {
+    expect(formatRecordFinalText('  ', true)).toBe('')
+    expect(formatRecordFinalText('A提名了A（2票）', true)).toBe(
+      'A提名了A（2票）。',
+    )
+    expect(formatRecordFinalText('A提名了A（2票）', false)).toBe(
+      'A提名了A（2票）',
+    )
+    expect(formatRecordFinalText('A提名了A（2票）。', true)).toBe(
+      'A提名了A（2票）。',
+    )
+    expect(formatRecordFinalText('A提名了谁？', true)).toBe('A提名了谁？')
+  })
+
+  it('deduplicates record icons while preserving order', () => {
+    expect(mergeRecordIcons([], 'nominate-execute')).toEqual([
+      'nominate-execute',
+    ])
+    expect(mergeRecordIcons(['nominate-execute'], 'nominate-execute')).toEqual([
+      'nominate-execute',
+    ])
+    expect(mergeRecordIcons(['nominate-execute'], 'death-revive')).toEqual([
+      'nominate-execute',
+      'death-revive',
+    ])
+    expect(mergeRecordIcons(['nominate-execute'], undefined)).toEqual([
+      'nominate-execute',
+    ])
+  })
+})
+
+describe('composeClaimRoleSnippet and composeGainAbilitySnippet', () => {
+  it('composes role claims with script role or custom text', () => {
+    expect(
+      composeClaimRoleSnippet({
+        actorName: '@#p1',
+        roleName: '@洗衣妇',
+      }),
+    ).toBe('@#p1声称自己是@洗衣妇')
+    expect(
+      composeClaimRoleSnippet({
+        actorName: '@#p1',
+        customClaim: '外来者',
+      }),
+    ).toBe('@#p1声称自己是外来者')
+    expect(
+      composeClaimRoleSnippet({
+        actorName: '@#p1',
+      }),
+    ).toBe('@#p1声称自己的角色')
+  })
+
+  it('composes gained abilities with script role or custom text (auto-appending 的能力)', () => {
+    expect(
+      composeGainAbilitySnippet({
+        actorName: '@#p1',
+        roleName: '@共情者',
+      }),
+    ).toBe('@#p1获得了@共情者的能力')
+    expect(
+      composeGainAbilitySnippet({
+        actorName: '@#p1',
+        customAbility: '杀手',
+      }),
+    ).toBe('@#p1获得了杀手的能力')
+    expect(
+      composeGainAbilitySnippet({
+        actorName: '@#p1',
+        customAbility: '一次额外投票能力',
+      }),
+    ).toBe('@#p1获得了一次额外投票能力')
+    expect(
+      composeGainAbilitySnippet({
+        actorName: '@#p1',
+      }),
+    ).toBe('@#p1获得了能力')
+  })
+})
+
+describe('MADNESS_OPTIONS and composeMadnessSnippet', () => {
+  it('registers 疯狂 as a top-level player record action with structured options', () => {
+    expect(
+      PLAYER_RECORD_ACTIONS.find((a) => a.id === 'mad')?.label,
+    ).toBe('疯狂')
+    expect(MADNESS_OPTIONS.map((o) => o.id)).toEqual([
+      'mad-simple',
+      'mad-about-role',
+      'mad-player-evil',
+      'recover-mad',
+      'mad-custom',
+    ])
+  })
+
+  it('composes madness snippets across all options', () => {
+    expect(
+      composeMadnessSnippet({
+        actorName: '@#p1',
+        optionId: 'mad-simple',
+      }),
+    ).toBe('@#p1疯狂了')
+    expect(
+      composeMadnessSnippet({
+        actorName: '@#p1',
+        optionId: 'mad-about-role',
+        roleName: '@洗衣妇',
+      }),
+    ).toBe('@#p1疯狂自己是@洗衣妇')
+    expect(
+      composeMadnessSnippet({
+        actorName: '@#p1',
+        optionId: 'mad-player-evil',
+        targetName: '@#p2',
+      }),
+    ).toBe('@#p1疯狂@#p2是邪恶的')
+    expect(
+      composeMadnessSnippet({
+        actorName: '@#p1',
+        optionId: 'recover-mad',
+      }),
+    ).toBe('@#p1恢复正常了(不再疯狂)')
+    expect(
+      composeMadnessSnippet({
+        actorName: '@#p1',
+        optionId: 'mad-custom',
+        customText: '自己是外来者',
+      }),
+    ).toBe('@#p1疯狂自己是外来者')
   })
 })

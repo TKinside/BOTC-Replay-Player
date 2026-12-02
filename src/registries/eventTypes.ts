@@ -15,6 +15,7 @@ const EVENT_TYPES: EventTypeDef[] = [
   { id: 'death', label: '死亡', template: '{target} 死亡' },
   { id: 'poison', label: '中毒', template: '{target} 中毒' },
   { id: 'drunk', label: '醉酒', template: '{target} 醉酒' },
+  { id: 'mad', label: '疯狂', template: '{target} 疯狂' },
   { id: 'revive', label: '复活', template: '{target} 复活' },
   { id: 'announce', label: '宣告' },
   { id: 'ability', label: '能力' },

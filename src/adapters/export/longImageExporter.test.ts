@@ -1,17 +1,34 @@
 import { describe, expect, it } from 'vitest'
-import { buildExportLines } from './longImageExporter'
+import {
+  buildExportLines,
+  collectRoleImageCandidates,
+  isSameOriginOrData,
+  normalizeExportImageUrl,
+} from './longImageExporter'
+import {
+  buildEventRichRuns,
+  buildExportDocument,
+  EXPORT_PALETTE,
+  isMutedReportLine,
+  type ExportInlineRun,
+} from '@/lib/exportLayout'
 import type { Match } from '@/domain'
 
-function sampleMatch(): Match {
+function runText(run: ExportInlineRun): string {
+  return run.kind === 'text' ? run.text : run.label
+}
+
+function sampleMatch(overrides?: Partial<Match>): Match {
   return {
     schemaVersion: 1,
     id: 'match-export',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T01:00:00.000Z',
     script: {
-      origin: { kind: 'official-library', editionId: 'tb' },
+      origin: { kind: 'townsquare-json' },
       id: 'tb',
       name: '暗流涌动',
+      logoUrl: 'https://example.com/tb-logo.png',
       roles: [
         {
           id: 'washerwoman',
@@ -19,44 +36,216 @@ function sampleMatch(): Match {
           faction: 'townsfolk',
           source: 'official',
         },
+        {
+          id: 'imp',
+          name: '小恶魔',
+          faction: 'demon',
+          source: 'official',
+        },
       ],
     },
     settings: {
-      showPrepPhase: false,
+      showPrepPhase: true,
       showSeatNumbers: true,
       allowAliases: false,
     },
     players: [
       { id: 'p1', seatIndex: 0, name: '阿徒', roleId: 'washerwoman' },
-      { id: 'p2', seatIndex: 1, name: '小果' },
+      { id: 'p2', seatIndex: 1, name: '小果', roleId: 'imp' },
     ],
     phases: [
       { id: 'setup', kind: 'setup', index: 0, label: '准备' },
       { id: 'night-1', kind: 'night', index: 1, label: '第一夜' },
+      { id: 'day-1', kind: 'day', index: 1, label: '第一天' },
     ],
     events: [
       {
         id: 'e1',
-        typeId: 'death',
+        typeId: 'announce',
         phaseId: 'setup',
+        at: '2026-01-01T00:10:00.000Z',
+        payload: {},
+        text: '说书人告知 @#p2：@洗衣妇 不在场。',
+      },
+      {
+        id: 'e2',
+        typeId: 'announce',
+        phaseId: 'night-1',
+        at: '2026-01-01T00:20:00.000Z',
+        payload: { logIcons: ['death-revive'] },
+        text: '@#p1死亡了。',
+        images: [
+          {
+            id: 'img-1',
+            dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+            width: 640,
+            height: 360,
+          },
+        ],
+      },
+      {
+        id: 'e3',
+        typeId: 'announce',
+        phaseId: 'day-1',
         at: '2026-01-01T00:30:00.000Z',
         payload: {},
-        text: '阿徒 死亡',
+        text: '昨晚夜里，死亡的玩家是 @#p1。',
       },
     ],
     perspective: 'storyteller-omniscient',
+    ...overrides,
   }
 }
 
-describe('buildExportLines', () => {
-  it('includes brand, real nicknames, roles, and event text (no mask)', () => {
+describe('buildExportDocument & buildExportLines', () => {
+  it('captures script logoUrl and falls back cleanly when absent', () => {
+    const withLogo = buildExportDocument(sampleMatch())
+    expect(withLogo.scriptName).toBe('暗流涌动')
+    expect(withLogo.logoUrl).toBe('https://example.com/tb-logo.png')
+
+    const noLogoMatch = sampleMatch()
+    noLogoMatch.script = { ...noLogoMatch.script, logoUrl: undefined }
+    const withoutLogo = buildExportDocument(noLogoMatch)
+    expect(withoutLogo.logoUrl).toBeUndefined()
+    expect(withoutLogo.scriptName).toBe('暗流涌动')
+  })
+
+  it('alternates white (setup/day) and soft gray (night) backgrounds', () => {
+    const doc = buildExportDocument(sampleMatch())
+    expect(doc.phases).toHaveLength(3)
+    expect(doc.phases[0]).toMatchObject({
+      zhLabel: '准备阶段',
+      enLabel: 'Setup',
+      background: EXPORT_PALETTE.phaseWhite,
+    })
+    expect(doc.phases[1]).toMatchObject({
+      zhLabel: '第 1 夜',
+      enLabel: 'Night 1',
+      background: EXPORT_PALETTE.phaseNightGray,
+    })
+    expect(doc.phases[2]).toMatchObject({
+      zhLabel: '第 1 天',
+      enLabel: 'Day 1',
+      background: EXPORT_PALETTE.phaseWhite,
+    })
+  })
+
+  it('resolves player/role runs, keyword highlights, muted report lines, and attached images', () => {
+    const doc = buildExportDocument(sampleMatch())
+    const setupEvent = doc.phases[0].events[0]
+    expect(
+      setupEvent.runs.some(
+        (r) => runText(r) === '说书人' && r.color === EXPORT_PALETTE.goodBlue,
+      ),
+    ).toBe(true)
+    expect(
+      setupEvent.runs.some(
+        (r) =>
+          runText(r) === '小果(小恶魔)' && r.color === EXPORT_PALETTE.evilRed,
+      ),
+    ).toBe(true)
+    expect(
+      setupEvent.runs.some(
+        (r) => runText(r) === '洗衣妇' && r.color === EXPORT_PALETTE.goodBlue,
+      ),
+    ).toBe(true)
+
+    const nightEvent = doc.phases[1].events[0]
+    expect(nightEvent.images).toHaveLength(1)
+    expect(nightEvent.images[0].id).toBe('img-1')
+    expect(nightEvent.mutedBase).toBe(false)
+
+    const dayReport = doc.phases[2].events[0]
+    expect(dayReport.mutedBase).toBe(true)
+  })
+
+  it('detects muted summary report lines and preserves dynamic alignment colors', () => {
+    expect(isMutedReportLine('昨晚夜里，无人死亡。')).toBe(true)
+    expect(isMutedReportLine('当前场上共有 8 名存活玩家。')).toBe(true)
+    expect(isMutedReportLine('当前场上存活玩家有：阿徒。')).toBe(true)
+    expect(isMutedReportLine('阿徒死亡了。')).toBe(false)
+
+    const runs = buildEventRichRuns('说书人宣布善良阵营获胜，而非邪恶阵营。', {
+      roles: [],
+      players: [],
+    })
+    expect(runs.find((r) => runText(r) === '善良阵营')?.color).toBe(
+      EXPORT_PALETTE.goodBlue,
+    )
+    expect(runs.find((r) => runText(r) === '邪恶阵营')?.color).toBe(
+      EXPORT_PALETTE.evilRed,
+    )
+  })
+
+  it('resolves custom alignment CSS vars to concrete hex colors so Canvas never drops them', () => {
+    const m = sampleMatch({
+      events: [
+        {
+          id: 'e-custom-1',
+          typeId: 'announce',
+          phaseId: 'setup',
+          at: '2026-01-01T00:10:00.000Z',
+          payload: {},
+          text: '@#p1现在是中立阵营。',
+        },
+        {
+          id: 'e-custom-2',
+          typeId: 'announce',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:20:00.000Z',
+          payload: {},
+          text: '@#p1提名了@#p2。',
+        },
+      ],
+    })
+    const doc = buildExportDocument(m)
+    const firstEventRuns = doc.phases[0].events[0].runs
+    const neutralRun = firstEventRuns.find((r) => runText(r) === '中立阵营')
+    expect(neutralRun?.color).toMatch(/^#[0-9a-f]{6}$/i)
+    expect(neutralRun?.color.startsWith('var(')).toBe(false)
+
+    const secondEventRuns = doc.phases[1].events[0].runs
+    const playerRun = secondEventRuns.find((r) => runText(r) === '阿徒(洗衣妇)')
+    expect(playerRun?.color).toBe(neutralRun?.color)
+    expect(playerRun?.color.startsWith('var(')).toBe(false)
+  })
+
+  it('buildExportLines includes script name, seats, phases, and real nicknames without masking', () => {
     const lines = buildExportLines(sampleMatch()).map((l) => l.text)
-    expect(lines).toContain('《血染钟楼复盘器》')
     expect(lines).toContain('暗流涌动')
     expect(lines).toContain('1. 阿徒 · 洗衣妇')
-    expect(lines).toContain('2. 小果')
-    expect(lines).toContain('阿徒(洗衣妇) 死亡')
-    expect(lines).toContain('昵称原样导出 · 无打码')
+    expect(lines).toContain('2. 小果 · 小恶魔')
+    expect(lines).toContain('准备阶段 Setup')
+    expect(lines.some((t) => t.includes('阿徒(洗衣妇)死亡了。'))).toBe(true)
     expect(lines.some((t) => t.includes('匿名'))).toBe(false)
+  })
+
+  it('never misclassifies protocol-relative URLs as same-origin and normalizes them to https', () => {
+    expect(isSameOriginOrData('//clocktower-wiki.gstonegames.com/a.png')).toBe(
+      false,
+    )
+    expect(isSameOriginOrData('/icons/role-disc-bg.png')).toBe(true)
+    expect(isSameOriginOrData('data:image/png;base64,abc')).toBe(true)
+    expect(
+      normalizeExportImageUrl('//clocktower-wiki.gstonegames.com/a.png'),
+    ).toBe('https://clocktower-wiki.gstonegames.com/a.png')
+  })
+
+  it('collectRoleImageCandidates extracts imageUrl, legacy raw.image array, and local pack fallbacks', () => {
+    const candidates = collectRoleImageCandidates({
+      id: 'speculator',
+      name: '投机者',
+      faction: 'minion',
+      source: 'script-json',
+      raw: {
+        id: 'speculator',
+        image: ['//cdn.example.com/speculator.png', 'https://cdn.example.com/speculator-alt.webp'],
+      },
+    })
+    expect(candidates[0]).toBe('https://cdn.example.com/speculator.png')
+    expect(candidates[1]).toBe('https://cdn.example.com/speculator-alt.webp')
+    expect(candidates.some((u) => u.includes('/icons/roles/speculator.'))).toBe(
+      true,
+    )
   })
 })

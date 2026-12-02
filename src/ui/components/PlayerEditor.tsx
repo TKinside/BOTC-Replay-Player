@@ -121,12 +121,27 @@ export function PlayerEditor({
               </label>
             )}
             <div className="flex flex-col gap-3">
-              {roles.map(([faction, list]) => (
-                <div key={faction}>
-                  <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                    {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
+              {roles.map(([faction, list]) => {
+                const defaultAlign =
+                  faction === 'townsfolk' || faction === 'outsider'
+                    ? { label: '默认善良阵营', color: 'var(--good)' }
+                    : faction === 'minion' || faction === 'demon'
+                      ? { label: '默认邪恶阵营', color: 'var(--evil)' }
+                      : null
+                return (
+                  <div key={faction}>
+                    <p className="mb-1 flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+                      <span>
+                        {FACTION_LABEL[faction as RoleDef['faction']] ??
+                          faction}
+                      </span>
+                      {defaultAlign && (
+                        <span style={{ color: defaultAlign.color }}>
+                          · {defaultAlign.label}
+                        </span>
+                      )}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
                     {list.map((role) => (
                       <button
                         key={role.id}
@@ -141,9 +156,10 @@ export function PlayerEditor({
                         <RoleChip role={role} />
                       </button>
                     ))}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
               {!hasAnyRoles && (
                 <p className="text-xs text-[var(--ink-muted)]">
                   当前脚本没有角色 — 请先导入 Script JSON

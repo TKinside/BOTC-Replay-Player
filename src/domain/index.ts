@@ -9,6 +9,7 @@ export type {
   Player,
   Phase,
   StatusPatch,
+  EventImageAttachment,
   GameEvent,
   Match,
   MatchView,

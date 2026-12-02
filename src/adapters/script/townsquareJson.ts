@@ -28,6 +28,39 @@ export interface ParseTownsquareOptions {
 
 export { cleanRoleId, mapTeamToFaction }
 
+function extractImageUrlField(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    return trimmed.length > 0 ? trimmed : undefined
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (typeof item === 'string' && item.trim().length > 0) {
+        return item.trim()
+      }
+    }
+  }
+  return undefined
+}
+
+/**
+ * Resolve the script's title/logo image URL from `logoUrl` or raw `_meta` fields
+ * (`logo`, `image`, `titleImage`, `cover`, `icon`).
+ */
+export function resolveScriptLogoUrl(
+  script: Pick<ScriptSnapshot, 'logoUrl' | 'meta'>,
+): string | undefined {
+  const direct = extractImageUrlField(script.logoUrl)
+  if (direct) return direct
+  const meta = script.meta
+  if (!meta) return undefined
+  for (const key of ['logo', 'image', 'titleImage', 'cover', 'icon']) {
+    const hit = extractImageUrlField(meta[key])
+    if (hit) return hit
+  }
+  return undefined
+}
+
 function mergeRole(
   id: string,
   partial: Partial<RoleDef> & { raw?: Record<string, unknown> },
@@ -146,7 +179,7 @@ export function parseTownsquareScript(
             name: typeof obj.name === 'string' ? obj.name : undefined,
             ability: typeof obj.ability === 'string' ? obj.ability : undefined,
             faction: mapTeamToFaction(obj.team),
-            imageUrl: typeof obj.image === 'string' ? obj.image : undefined,
+            imageUrl: extractImageUrlField(obj.image),
             reminders: Array.isArray(obj.reminders)
               ? obj.reminders.filter((r): r is string => typeof r === 'string')
               : undefined,
@@ -170,11 +203,13 @@ export function parseTownsquareScript(
     return { ok: false, errors }
   }
 
+  const logoUrl = resolveScriptLogoUrl({ meta })
   const snapshot: ScriptSnapshot = {
     origin: { kind: 'townsquare-json' },
     id: cleanRoleId(name) || 'custom',
     name,
     author,
+    logoUrl,
     roles,
     meta,
   }

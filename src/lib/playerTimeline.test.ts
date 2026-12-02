@@ -1,0 +1,361 @@
+import { describe, expect, it } from 'vitest'
+import type { Match } from '@/domain'
+import {
+  defaultAlignmentForFaction,
+  normalizeCustomAlignmentLabel,
+  playerMentionToken,
+  resolvePlayerMentionColor,
+} from './customTextCompose'
+import {
+  CUSTOM_ALIGNMENT_COLOR_VARS,
+  derivePlayerTimeline,
+  extractPlayerStateChanges,
+  previewCustomAlignmentColor,
+} from './playerTimeline'
+
+function makeMatch(events: Match['events'] = []): Match {
+  return {
+    schemaVersion: 1,
+    id: 'm-timeline',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    script: {
+      origin: { kind: 'official-library', editionId: 'tb' },
+      id: 'tb',
+      name: '暗流涌动',
+      roles: [
+        { id: 'dockworker', name: '码头工人', faction: 'townsfolk', source: 'user' },
+        { id: 'meditator', name: '沉思者', faction: 'townsfolk', source: 'user' },
+        { id: 'recluse', name: '陌客', faction: 'outsider', source: 'official' },
+        { id: 'profiteer', name: '投机者', faction: 'minion', source: 'user' },
+        { id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' },
+        { id: 'scapegoat', name: '替罪羊', faction: 'traveler', source: 'official' },
+      ],
+    },
+    settings: {
+      showPrepPhase: true,
+      showSeatNumbers: true,
+      allowAliases: false,
+    },
+    players: [
+      { id: 'p-a', seatIndex: 0, name: 'A', roleId: 'profiteer' },
+      { id: 'p-b', seatIndex: 1, name: 'B', roleId: 'recluse' },
+      { id: 'p-c', seatIndex: 2, name: 'C', roleId: 'dockworker' },
+      { id: 'p-d', seatIndex: 3, name: 'D' },
+      { id: 'p-e', seatIndex: 4, name: 'E', roleId: 'imp' },
+      { id: 'p-f', seatIndex: 5, name: 'F', roleId: 'scapegoat' },
+    ],
+    phases: [
+      { id: 'setup', kind: 'setup', index: 0, label: '准备阶段' },
+      { id: 'n1', kind: 'night', index: 1, label: '第 1 夜' },
+      { id: 'd1', kind: 'day', index: 1, label: '第 1 天' },
+    ],
+    events,
+    perspective: 'storyteller-omniscient',
+  }
+}
+
+describe('defaultAlignmentForFaction & resolvePlayerMentionColor', () => {
+  it('defaults townsfolk and outsider to good (blue), minion and demon to evil (red)', () => {
+    expect(defaultAlignmentForFaction('townsfolk')).toBe('good')
+    expect(defaultAlignmentForFaction('outsider')).toBe('good')
+    expect(defaultAlignmentForFaction('minion')).toBe('evil')
+    expect(defaultAlignmentForFaction('demon')).toBe('evil')
+    expect(defaultAlignmentForFaction('traveler')).toBeUndefined()
+    expect(defaultAlignmentForFaction(undefined)).toBeUndefined()
+  })
+
+  it('prefers explicit alignment color over base role faction color', () => {
+    const minionRole = {
+      id: 'profiteer',
+      name: '投机者',
+      faction: 'minion' as const,
+      source: 'user' as const,
+    }
+    const townsfolkRole = {
+      id: 'dockworker',
+      name: '码头工人',
+      faction: 'townsfolk' as const,
+      source: 'user' as const,
+    }
+
+    expect(resolvePlayerMentionColor(minionRole, 'evil')).toBe('var(--evil)')
+    expect(resolvePlayerMentionColor(minionRole, 'good')).toBe('var(--good)')
+    expect(resolvePlayerMentionColor(townsfolkRole, 'evil')).toBe('var(--evil)')
+    expect(
+      resolvePlayerMentionColor(
+        townsfolkRole,
+        'custom:中立阵营',
+        'var(--align-custom-1)',
+      ),
+    ).toBe('var(--align-custom-1)')
+    expect(resolvePlayerMentionColor(undefined, 'good')).toBe('var(--good)')
+    expect(resolvePlayerMentionColor(undefined, 'evil')).toBe('var(--evil)')
+    expect(normalizeCustomAlignmentLabel('中立')).toBe('中立阵营')
+    expect(normalizeCustomAlignmentLabel('中立阵营')).toBe('中立阵营')
+    expect(normalizeCustomAlignmentLabel('  ')).toBe('')
+  })
+})
+
+describe('derivePlayerTimeline', () => {
+  it('initializes default alignments from round-table role assignments', () => {
+    const timeline = derivePlayerTimeline(makeMatch())
+    const byId = new Map(timeline.initialPlayers.map((p) => [p.id, p]))
+
+    expect(byId.get('p-a')?.alignment).toBe('evil') // minion
+    expect(byId.get('p-b')?.alignment).toBe('good') // outsider
+    expect(byId.get('p-c')?.alignment).toBe('good') // townsfolk
+    expect(byId.get('p-d')?.alignment).toBeUndefined() // unassigned
+    expect(byId.get('p-e')?.alignment).toBe('evil') // demon
+    expect(byId.get('p-f')?.alignment).toBeUndefined() // traveler
+  })
+
+  it('updates role dynamically for subsequent events after role change while keeping prior role on the change event itself', () => {
+    const match = makeMatch([
+      {
+        id: 'e1',
+        phaseId: 'setup',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-c')}现在是@沉思者。`,
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e2',
+        phaseId: 'setup',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-c')}提名了${playerMentionToken('p-c')}（2票）。`,
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const timeline = derivePlayerTimeline(match)
+
+    const beforeE1 = timeline.playersBeforeEvent
+      .get('e1')!
+      .find((p) => p.id === 'p-c')
+    expect(beforeE1?.roleId).toBe('dockworker')
+    expect(beforeE1?.alignment).toBe('good')
+
+    const beforeE2 = timeline.playersBeforeEvent
+      .get('e2')!
+      .find((p) => p.id === 'p-c')
+    expect(beforeE2?.roleId).toBe('meditator')
+    expect(beforeE2?.alignment).toBe('good')
+
+    const latestC = timeline.latestPlayers.find((p) => p.id === 'p-c')
+    expect(latestC?.roleId).toBe('meditator')
+    expect(latestC?.alignment).toBe('good')
+  })
+
+  it('updates alignment dynamically for subsequent events while preserving role', () => {
+    const match = makeMatch([
+      {
+        id: 'e1',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-a')}现在是善良阵营。`,
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e2',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-a')}提名了说书人。`,
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const timeline = derivePlayerTimeline(match)
+
+    const beforeE1 = timeline.playersBeforeEvent
+      .get('e1')!
+      .find((p) => p.id === 'p-a')
+    expect(beforeE1?.roleId).toBe('profiteer')
+    expect(beforeE1?.alignment).toBe('evil')
+
+    const beforeE2 = timeline.playersBeforeEvent
+      .get('e2')!
+      .find((p) => p.id === 'p-a')
+    expect(beforeE2?.roleId).toBe('profiteer')
+    expect(beforeE2?.alignment).toBe('good')
+  })
+
+  it('handles combined role + alignment changes, role-only keeping alignment, and unassigned gaining a role', () => {
+    const match = makeMatch([
+      {
+        id: 'e1',
+        phaseId: 'n1',
+        typeId: 'announce',
+        // C (good dockworker) becomes evil Imp
+        text: `${playerMentionToken('p-c')}现在是邪恶阵营的@小恶魔。`,
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e2',
+        phaseId: 'n1',
+        typeId: 'announce',
+        // A (evil profiteer) changes role ONLY to meditator -> stays evil!
+        text: `${playerMentionToken('p-a')}现在是@沉思者。`,
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e3',
+        phaseId: 'n1',
+        typeId: 'announce',
+        // D (unassigned) becomes imp -> adopts demon default alignment (evil)
+        text: `${playerMentionToken('p-d')}现在是@小恶魔。`,
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e4',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-c')}提名了${playerMentionToken('p-a')}。`,
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const timeline = derivePlayerTimeline(match)
+    const beforeE4 = new Map(
+      timeline.playersBeforeEvent.get('e4')!.map((p) => [p.id, p]),
+    )
+
+    expect(beforeE4.get('p-c')).toMatchObject({
+      roleId: 'imp',
+      alignment: 'evil',
+    })
+    expect(beforeE4.get('p-a')).toMatchObject({
+      roleId: 'meditator',
+      alignment: 'evil',
+    })
+    expect(beforeE4.get('p-d')).toMatchObject({
+      roleId: 'imp',
+      alignment: 'evil',
+    })
+  })
+
+  it('recalculates downstream states cleanly when events are ordered across phases', () => {
+    const match = makeMatch([
+      // Stored later in array, but belongs to earlier phase (setup)
+      {
+        id: 'e-later-phase',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-c')}提名了说书人。`,
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-earlier-phase',
+        phaseId: 'setup',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-c')}现在是@沉思者。`,
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const timeline = derivePlayerTimeline(match)
+    const beforeDay1 = timeline.playersBeforeEvent
+      .get('e-later-phase')!
+      .find((p) => p.id === 'p-c')
+    expect(beforeDay1?.roleId).toBe('meditator')
+
+    const afterSetup = timeline.playersAfterPhase
+      .get('setup')!
+      .find((p) => p.id === 'p-c')
+    expect(afterSetup?.roleId).toBe('meditator')
+  })
+
+  it('extracts multiple chained changes and custom alignments from one event', () => {
+    const match = makeMatch()
+    const changes = extractPlayerStateChanges(
+      `${playerMentionToken('p-c')}现在是@沉思者 ${playerMentionToken('p-a')}现在是中立阵营的@陌客。`,
+      { roles: match.script.roles, players: match.players },
+    )
+    expect(changes).toEqual([
+      { playerId: 'p-c', roleId: 'meditator' },
+      { playerId: 'p-a', roleId: 'recluse', alignment: 'custom:中立阵营' },
+    ])
+  })
+
+  it('assigns a unique unused color per custom alignment and reuses it for players in the same custom alignment', () => {
+    const match = makeMatch([
+      {
+        id: 'e1',
+        phaseId: 'n1',
+        typeId: 'announce',
+        // A (minion, initially evil red) -> 中立阵营
+        text: `${playerMentionToken('p-a')}现在是中立阵营。`,
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e2',
+        phaseId: 'n1',
+        typeId: 'announce',
+        // B (outsider, initially good blue) -> 第三阵营 (distinct unused color)
+        text: `${playerMentionToken('p-b')}现在是第三阵营。`,
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e3',
+        phaseId: 'd1',
+        typeId: 'announce',
+        // C -> 中立阵营 (reuses A's 中立阵营 color)
+        text: `${playerMentionToken('p-c')}现在是中立阵营。`,
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e4',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-a')}提名了说书人（3票）。`,
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const timeline = derivePlayerTimeline(match)
+    const beforeE1A = timeline.playersBeforeEvent
+      .get('e1')!
+      .find((p) => p.id === 'p-a')
+    expect(beforeE1A?.alignment).toBe('evil')
+
+    const beforeE4 = new Map(
+      timeline.playersBeforeEvent.get('e4')!.map((p) => [p.id, p]),
+    )
+    const a = beforeE4.get('p-a')!
+    const b = beforeE4.get('p-b')!
+    const c = beforeE4.get('p-c')!
+
+    expect(a.alignment).toBe('custom:中立阵营')
+    expect(a.alignmentColor).toBe(CUSTOM_ALIGNMENT_COLOR_VARS[0])
+    expect(b.alignment).toBe('custom:第三阵营')
+    expect(b.alignmentColor).toBe(CUSTOM_ALIGNMENT_COLOR_VARS[1])
+    expect(c.alignment).toBe('custom:中立阵营')
+    expect(c.alignmentColor).toBe(a.alignmentColor)
+    expect(a.alignmentColor).not.toBe(b.alignmentColor)
+    expect(a.alignmentColor).not.toBe('var(--good)')
+    expect(a.alignmentColor).not.toBe('var(--evil)')
+
+    // Previewing next new custom alignment returns the next unused slot
+    expect(
+      previewCustomAlignmentColor('恋人', timeline.customAlignmentColors),
+    ).toBe(CUSTOM_ALIGNMENT_COLOR_VARS[2])
+    // Previewing an existing custom alignment returns its existing color
+    expect(
+      previewCustomAlignmentColor('中立', timeline.customAlignmentColors),
+    ).toBe(CUSTOM_ALIGNMENT_COLOR_VARS[0])
+  })
+})

@@ -15,7 +15,7 @@ export type CustomTextComposeInput = {
   actionId?: string
   /** Target display strings (prefer player mention tokens). */
   targetNames?: readonly (string | undefined)[]
-  /** Free text (may contain `@角色名` mentions). */
+  /** Free text (may contain `@角色名` or `&玩家名` mentions). */
   text?: string
 }
 
@@ -51,10 +51,33 @@ export function composeCustomTextLog(input: CustomTextComposeInput): string {
   return result
 }
 
+export type PlayerAlignment = 'good' | 'evil' | `custom:${string}`
+
+export type PlayerWithAlignment = Player & {
+  alignment?: PlayerAlignment
+  /** Assigned display color for custom alignments. */
+  alignmentColor?: string
+}
+
+/** Normalize custom alignment input by automatically appending「阵营」if absent. */
+export function normalizeCustomAlignmentLabel(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  return trimmed.endsWith('阵营') ? trimmed : `${trimmed}阵营`
+}
+
+/** Extract the display label from a `custom:<label>` alignment value. */
+export function customAlignmentName(
+  alignment?: PlayerAlignment,
+): string | undefined {
+  if (!alignment || !alignment.startsWith('custom:')) return undefined
+  return alignment.slice('custom:'.length)
+}
+
 export type LogTextSegment =
   | { kind: 'text'; value: string }
   | { kind: 'role'; role: RoleDef; raw: string }
-  | { kind: 'player'; player: Player; role?: RoleDef; raw: string }
+  | { kind: 'player'; player: PlayerWithAlignment; role?: RoleDef; raw: string }
 
 /** @deprecated use parseLogText; kept for existing tests calling parseRoleMentions. */
 export function parseRoleMentions(
@@ -74,12 +97,12 @@ export function parseRoleMentions(
 
 export type ParseLogTextContext = {
   roles: readonly RoleDef[]
-  players: readonly Player[]
+  players: readonly PlayerWithAlignment[]
 }
 
 /**
- * Split log text into plain runs, `@角色名` role mentions, `@#playerId` player
- * mentions, and bare player-name matches (longest name wins).
+ * Split log text into plain runs, `@角色名` role mentions, `@#playerId` / `&玩家名`
+ * player mentions, and bare player-name matches (longest name wins).
  */
 export function parseLogText(
   text: string,
@@ -96,7 +119,7 @@ export function parseLogText(
   const playersByNameLen = ctx.players
     .filter((p) => p.name.trim().length > 0)
     .slice()
-    .sort((a, b) => b.name.length - a.name.length)
+    .sort((a, b) => b.name.length - a.name.length || a.seatIndex - b.seatIndex)
 
   const roleById = new Map(ctx.roles.map((r) => [r.id, r]))
 
@@ -130,8 +153,29 @@ export function parseLogText(
       i += 1
       continue
     }
+    if (text[i] === '&') {
+      const rest = text.slice(i + 1)
+      const hit = playersByNameLen.find((p) => rest.startsWith(p.name))
+      if (hit) {
+        const role = hit.roleId ? roleById.get(hit.roleId) : undefined
+        tokenSegments.push({
+          kind: 'player',
+          player: hit,
+          role,
+          raw: `&${hit.name}`,
+        })
+        i += 1 + hit.name.length
+        continue
+      }
+      tokenSegments.push({ kind: 'text', value: '&' })
+      i += 1
+      continue
+    }
     const nextAt = text.indexOf('@', i + 1)
-    const end = nextAt === -1 ? text.length : nextAt
+    const nextAmp = text.indexOf('&', i + 1)
+    let end = text.length
+    if (nextAt !== -1 && nextAt < end) end = nextAt
+    if (nextAmp !== -1 && nextAmp < end) end = nextAmp
     tokenSegments.push({ kind: 'text', value: text.slice(i, end) })
     i = end
   }
@@ -161,7 +205,7 @@ export function canBareMatchPlayerName(name: string): boolean {
 
 function splitBarePlayerNames(
   text: string,
-  playersByNameLen: readonly Player[],
+  playersByNameLen: readonly PlayerWithAlignment[],
   roleById: Map<string, RoleDef>,
 ): LogTextSegment[] {
   const matchable = playersByNameLen.filter((p) =>
@@ -233,6 +277,18 @@ export function expandLogTextPlain(
     .join('')
 }
 
+/**
+ * Default alignment derived from a role's faction on round-table assignment:
+ * townsfolk & outsider -> good (blue); minion & demon -> evil (red).
+ */
+export function defaultAlignmentForFaction(
+  faction?: FactionId,
+): 'good' | 'evil' | undefined {
+  if (faction === 'townsfolk' || faction === 'outsider') return 'good'
+  if (faction === 'minion' || faction === 'demon') return 'evil'
+  return undefined
+}
+
 /** Chip color for a player/role mention — good blue / evil red like the mini-program log. */
 export function logMentionColor(faction?: FactionId): string | undefined {
   if (!faction || faction === 'unknown') return undefined
@@ -243,6 +299,22 @@ export function logMentionColor(faction?: FactionId): string | undefined {
   if (faction === 'fabled') return '#eab308'
   if (faction === 'loric') return '#14b8a6'
   return undefined
+}
+
+/**
+ * Resolve the display color for a player mention, preferring dynamic alignment
+ * (good -> blue, evil -> red, custom -> assigned unused color) over the role's
+ * base faction color.
+ */
+export function resolvePlayerMentionColor(
+  role?: RoleDef,
+  alignment?: PlayerAlignment,
+  alignmentColor?: string,
+): string | undefined {
+  if (alignment === 'good') return 'var(--good)'
+  if (alignment === 'evil') return 'var(--evil)'
+  if (alignment?.startsWith('custom:')) return alignmentColor
+  return logMentionColor(role?.faction)
 }
 
 /** Roles whose name starts with / contains the query after `@`. */
@@ -267,6 +339,42 @@ export function filterRolesForMention(
     })
 }
 
+/** Players filtered by name, seat number, or assigned role name after `&`. */
+export function filterPlayersForMention<T extends Player>(
+  players: readonly T[],
+  query: string,
+  roles: readonly RoleDef[] = [],
+): T[] {
+  const q = query.trim().toLowerCase()
+  const list = players
+    .filter((p) => p.name.trim().length > 0)
+    .slice()
+    .sort((a, b) => a.seatIndex - b.seatIndex)
+  if (!q) return list
+  const roleById = new Map(roles.map((r) => [r.id, r]))
+  const rankOf = (p: T): number => {
+    const name = p.name.toLowerCase()
+    const seat = String(p.seatIndex + 1)
+    const seatLabel = `${seat}号`
+    const roleName = p.roleId
+      ? (roleById.get(p.roleId)?.name.toLowerCase() ?? '')
+      : ''
+    if (name.startsWith(q)) return 0
+    if (seat === q || seatLabel === q) return 1
+    if (name.includes(q)) return 2
+    if (roleName.includes(q) || seatLabel.includes(q)) return 3
+    return -1
+  }
+  return list
+    .map((player) => ({ player, rank: rankOf(player) }))
+    .filter((entry) => entry.rank >= 0)
+    .sort(
+      (a, b) =>
+        a.rank - b.rank || a.player.seatIndex - b.player.seatIndex,
+    )
+    .map((entry) => entry.player)
+}
+
 /**
  * Find an active `@query` immediately before `cursor` in `value`.
  * Returns null when not in a mention context (or when typing a `@#` player token).
@@ -280,9 +388,50 @@ export function activeMentionAt(
   if (at < 0) return null
   if (before[at + 1] === '#') return null
   const query = before.slice(at + 1)
-  // Mention query cannot contain whitespace or another @.
-  if (/[\s@]/.test(query)) return null
+  // Mention query cannot contain whitespace or another mention sigil.
+  if (/[\s@&]/.test(query)) return null
   return { start: at, query }
+}
+
+/**
+ * Find an active `&query` immediately before `cursor` in `value`.
+ * Returns null when not in a player mention context.
+ */
+export function activePlayerMentionAt(
+  value: string,
+  cursor: number,
+): { start: number; query: string } | null {
+  const before = value.slice(0, cursor)
+  const amp = before.lastIndexOf('&')
+  if (amp < 0) return null
+  const query = before.slice(amp + 1)
+  if (/[\s@&]/.test(query)) return null
+  return { start: amp, query }
+}
+
+export type ActiveComposerMention = {
+  kind: 'role' | 'player'
+  start: number
+  query: string
+}
+
+/**
+ * Find whichever mention trigger (`@` role or `&` player) is active at `cursor`.
+ */
+export function activeComposerMentionAt(
+  value: string,
+  cursor: number,
+): ActiveComposerMention | null {
+  const roleHit = activeMentionAt(value, cursor)
+  const playerHit = activePlayerMentionAt(value, cursor)
+  if (roleHit && playerHit) {
+    return roleHit.start >= playerHit.start
+      ? { kind: 'role', ...roleHit }
+      : { kind: 'player', ...playerHit }
+  }
+  if (roleHit) return { kind: 'role', ...roleHit }
+  if (playerHit) return { kind: 'player', ...playerHit }
+  return null
 }
 
 export function insertMention(
@@ -299,6 +448,26 @@ export function insertMention(
   const before = value.slice(0, active.start)
   const after = value.slice(cursor)
   const inserted = `@${roleName}`
+  return {
+    value: before + inserted + after,
+    cursor: before.length + inserted.length,
+  }
+}
+
+export function insertPlayerMention(
+  value: string,
+  cursor: number,
+  playerName: string,
+): { value: string; cursor: number } {
+  const active = activePlayerMentionAt(value, cursor)
+  if (!active) {
+    const inserted = `&${playerName}`
+    const next = value.slice(0, cursor) + inserted + value.slice(cursor)
+    return { value: next, cursor: cursor + inserted.length }
+  }
+  const before = value.slice(0, active.start)
+  const after = value.slice(cursor)
+  const inserted = `&${playerName}`
   return {
     value: before + inserted + after,
     cursor: before.length + inserted.length,

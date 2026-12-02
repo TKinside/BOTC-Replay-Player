@@ -12,6 +12,7 @@ import {
   setScript,
   touchMatch,
   updatePlayer as domainUpdatePlayer,
+  type EventImageAttachment,
   type GameEvent,
   type Match,
   type ScriptSnapshot,
@@ -153,6 +154,7 @@ export class MatchService {
       actorPlayerIds?: string[]
       targetPlayerIds?: string[]
       payload?: Record<string, unknown>
+      images?: EventImageAttachment[]
     },
   ): Promise<Match> {
     const phase = input.phaseId
@@ -162,6 +164,9 @@ export class MatchService {
 
     const typeDef = EventTypeRegistry.get(input.typeId)
     const statusApply = buildStatusPatches(input.typeId, input.targetPlayerIds)
+    const images =
+      input.images && input.images.length > 0 ? input.images : undefined
+    const trimmedText = input.text?.trim()
 
     const event: GameEvent = {
       id: newId('evt'),
@@ -171,11 +176,13 @@ export class MatchService {
       actorPlayerIds: input.actorPlayerIds,
       targetPlayerIds: input.targetPlayerIds,
       payload: input.payload ?? {},
-      text:
-        input.text?.trim() ||
-        renderTemplate(typeDef?.template, match, input) ||
-        typeDef?.label ||
-        input.typeId,
+      text: images
+        ? trimmedText || ''
+        : trimmedText ||
+          renderTemplate(typeDef?.template, match, input) ||
+          typeDef?.label ||
+          input.typeId,
+      images,
       statusApply,
     }
 
@@ -211,6 +218,7 @@ function buildStatusPatches(
   const map: Record<string, string> = {
     poison: 'poisoned',
     drunk: 'drunk',
+    mad: 'mad',
     death: 'dead',
     revive: 'alive',
   }

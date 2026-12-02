@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { normalizeCustomAlignmentLabel } from '@/lib/customTextCompose'
 
 export type PlayerRecordActionId =
   | 'nominate-execute'
@@ -7,6 +8,7 @@ export type PlayerRecordActionId =
   | 'role-change'
   | 'claim-role'
   | 'gain-ability'
+  | 'mad'
   | 'custom'
 
 export type PlayerRecordAction = {
@@ -27,6 +29,7 @@ export const PLAYER_RECORD_ACTIONS: PlayerRecordAction[] = [
   { id: 'role-change', label: '角色/阵营发生变化', tag: '通用' },
   { id: 'claim-role', label: '声称自己的角色', tag: '通用' },
   { id: 'gain-ability', label: '获得了能力', tag: '通用' },
+  { id: 'mad', label: '疯狂', tag: '通用' },
   { id: 'custom', label: '自定义', tag: '通用' },
 ]
 
@@ -100,6 +103,15 @@ export function PlayerActionIcon({
           <path d="M8 12h8" />
         </svg>
       )
+    case 'mad':
+      return (
+        <svg {...common}>
+          <path d="M12 12a1.5 1.5 0 1 0 1.5 1.5" />
+          <path d="M12 12a3.5 3.5 0 1 1 3.5-3.5" />
+          <path d="M15.5 8.5a6 6 0 1 1-9.5 4.9" />
+          <path d="M6 13.4A8.5 8.5 0 1 1 19 6.5" />
+        </svg>
+      )
     case 'custom':
       return (
         <svg {...common}>
@@ -162,6 +174,7 @@ export const NOMINATE_EXECUTE_OPTIONS: NominateExecuteOption[] = [
     id: 'nominate-storyteller',
     label: '提名说书人(仅用于无神论者在场)',
     needsTargetPlayer: false,
+    needsVoteCount: true,
   },
   { id: 'voted', label: '投了票', needsTargetPlayer: false },
   {
@@ -192,8 +205,13 @@ export function composeNominateExecuteSnippet(input: {
       const target = input.targetName?.trim() || '?'
       return `${actor}提名了${target}`
     }
-    case 'nominate-storyteller':
-      return `${actor}提名了说书人`
+    case 'nominate-storyteller': {
+      const votes =
+        typeof input.votes === 'number' && Number.isFinite(input.votes)
+          ? Math.max(0, Math.floor(input.votes))
+          : 0
+      return `${actor}提名了说书人（${votes}票）`
+    }
     case 'voted':
       return `${actor}投了票`
     case 'executed-simple':
@@ -205,8 +223,10 @@ export function composeNominateExecuteSnippet(input: {
 export type StatusAnomalyOptionId =
   | 'poisoned'
   | 'drunk'
+  | 'mad'
   | 'recover-poison'
   | 'recover-drunk'
+  | 'recover-mad'
   | 'custom-status'
 
 export type StatusAnomalyOption = {
@@ -218,13 +238,15 @@ export type StatusAnomalyOption = {
 
 /**
  * Central list for the 状态异常 post-menu — add rows here, not in the modal.
- * Fixed labels match the WeChat mini-program; 自定义状态 is a desktop extension.
+ * Fixed labels match the WeChat mini-program; 疯狂 & 自定义状态 are extensions.
  */
 export const STATUS_ANOMALY_OPTIONS: StatusAnomalyOption[] = [
   { id: 'poisoned', label: '中毒了' },
   { id: 'drunk', label: '醉酒了' },
+  { id: 'mad', label: '疯狂了' },
   { id: 'recover-poison', label: '恢复健康了(不再中毒)' },
   { id: 'recover-drunk', label: '恢复清醒了(不再醉酒)' },
+  { id: 'recover-mad', label: '恢复正常了(不再疯狂)' },
   { id: 'custom-status', label: '自定义状态', needsCustomText: true },
 ]
 
@@ -240,13 +262,394 @@ export function composeStatusAnomalySnippet(input: {
       return `${actor}中毒了`
     case 'drunk':
       return `${actor}醉酒了`
+    case 'mad':
+      return `${actor}疯狂了`
     case 'recover-poison':
       return `${actor}恢复健康了(不再中毒)`
     case 'recover-drunk':
       return `${actor}恢复清醒了(不再醉酒)`
+    case 'recover-mad':
+      return `${actor}恢复正常了(不再疯狂)`
     case 'custom-status': {
       const custom = input.customText?.trim() || ''
       return `${actor}${custom}`
     }
   }
+}
+
+/** Second-level categories after tapping「死亡/不会死亡/复活」(mini-program post-menu). */
+export type DeathReviveCategoryId = 'death' | 'no-death' | 'revive'
+
+/** Third-level options under each「死亡/不会死亡/复活」category. */
+export type DeathReviveOptionId =
+  | 'died'
+  | 'died-by-execution'
+  | 'died-by-player-ability'
+  | 'died-for-player'
+  | 'no-death-by-player'
+  | 'executed-no-death-simple'
+  | 'executed-no-death-by-player'
+  | 'revived'
+  | 'revived-by-player-ability'
+
+export type DeathReviveOption = {
+  id: DeathReviveOptionId
+  categoryId: DeathReviveCategoryId
+  label: string
+  /** Pick a second player (whose ability caused the effect or who was substituted). */
+  needsTargetPlayer: boolean
+  /** Prompt shown in the target-player picker header when needsTargetPlayer is true. */
+  targetPrompt?: string
+}
+
+export type DeathReviveCategory = {
+  id: DeathReviveCategoryId
+  label: string
+  options: DeathReviveOption[]
+}
+
+/**
+ * Central list for the 死亡/不会死亡/复活 post-menu — add rows here, not in the modal.
+ * Category and sub-option labels match the WeChat mini-program reference screenshots.
+ */
+export const DEATH_REVIVE_OPTIONS: DeathReviveOption[] = [
+  {
+    id: 'died',
+    categoryId: 'death',
+    label: '死亡了',
+    needsTargetPlayer: false,
+  },
+  {
+    id: 'died-by-execution',
+    categoryId: 'death',
+    label: '死于处决',
+    needsTargetPlayer: false,
+  },
+  {
+    id: 'died-by-player-ability',
+    categoryId: 'death',
+    label: '因某个玩家的能力而死亡',
+    needsTargetPlayer: true,
+    targetPrompt: '因谁的能力而死亡？ — 点选相关玩家',
+  },
+  {
+    id: 'died-for-player',
+    categoryId: 'death',
+    label: '代替某个玩家死亡',
+    needsTargetPlayer: true,
+    targetPrompt: '代替谁死亡？ — 点选相关玩家',
+  },
+  {
+    id: 'no-death-by-player',
+    categoryId: 'no-death',
+    label: '因某个玩家而不会死亡',
+    needsTargetPlayer: true,
+    targetPrompt: '因谁而不会死亡？ — 点选相关玩家',
+  },
+  {
+    id: 'executed-no-death-simple',
+    categoryId: 'no-death',
+    label: '被处决，但不会死亡(简单记录)',
+    needsTargetPlayer: false,
+  },
+  {
+    id: 'executed-no-death-by-player',
+    categoryId: 'no-death',
+    label: '被处决，但不会死亡(因玩家的能力)',
+    needsTargetPlayer: true,
+    targetPrompt: '被处决，但因谁的能力不会死亡？ — 点选相关玩家',
+  },
+  {
+    id: 'revived',
+    categoryId: 'revive',
+    label: '复活了',
+    needsTargetPlayer: false,
+  },
+  {
+    id: 'revived-by-player-ability',
+    categoryId: 'revive',
+    label: '因某个玩家的能力而复活',
+    needsTargetPlayer: true,
+    targetPrompt: '因谁的能力而复活？ — 点选相关玩家',
+  },
+]
+
+export const DEATH_REVIVE_CATEGORIES: DeathReviveCategory[] = [
+  {
+    id: 'death',
+    label: '死亡',
+    options: DEATH_REVIVE_OPTIONS.filter((o) => o.categoryId === 'death'),
+  },
+  {
+    id: 'no-death',
+    label: '不会死亡/被处决但不死亡',
+    options: DEATH_REVIVE_OPTIONS.filter((o) => o.categoryId === 'no-death'),
+  },
+  {
+    id: 'revive',
+    label: '复活',
+    options: DEATH_REVIVE_OPTIONS.filter((o) => o.categoryId === 'revive'),
+  },
+]
+
+/** Build the draft snippet for a 死亡/不会死亡/复活 sub-option. */
+export function composeDeathReviveSnippet(input: {
+  actorName: string
+  optionId: DeathReviveOptionId
+  targetName?: string
+}): string {
+  const actor = input.actorName.trim()
+  switch (input.optionId) {
+    case 'died':
+      return `${actor}死亡了`
+    case 'died-by-execution':
+      return `${actor}死于处决`
+    case 'died-by-player-ability': {
+      const target = input.targetName?.trim() || '?'
+      return `${actor}因${target}的能力而死亡`
+    }
+    case 'died-for-player': {
+      const target = input.targetName?.trim() || '?'
+      return `${actor}代替${target}死亡`
+    }
+    case 'no-death-by-player': {
+      const target = input.targetName?.trim() || '?'
+      return `${actor}因${target}而不会死亡`
+    }
+    case 'executed-no-death-simple':
+      return `${actor}被处决，但不会死亡`
+    case 'executed-no-death-by-player': {
+      const target = input.targetName?.trim() || '?'
+      return `${actor}被处决，但因${target}的能力不会死亡`
+    }
+    case 'revived':
+      return `${actor}复活了`
+    case 'revived-by-player-ability': {
+      const target = input.targetName?.trim() || '?'
+      return `${actor}因${target}的能力而复活`
+    }
+  }
+}
+
+/** Sub-options after tapping「角色/阵营发生变化」(mini-program post-menu). */
+export type RoleChangeOptionId =
+  | 'role-only'
+  | 'alignment-only'
+  | 'role-and-alignment'
+
+export type RoleChangeOption = {
+  id: RoleChangeOptionId
+  label: string
+  /** Pick a role from the current script JSON role list. */
+  needsRole: boolean
+  /** Pick an alignment (善良阵营 / 邪恶阵营 / 自定义阵营). */
+  needsAlignment: boolean
+}
+
+/**
+ * Central list for the 角色/阵营发生变化 post-menu — add rows here, not in the modal.
+ * Labels match the WeChat mini-program reference screenshot.
+ */
+export const ROLE_CHANGE_OPTIONS: RoleChangeOption[] = [
+  {
+    id: 'role-only',
+    label: '(角色变化)',
+    needsRole: true,
+    needsAlignment: false,
+  },
+  {
+    id: 'alignment-only',
+    label: '(阵营变化)',
+    needsRole: false,
+    needsAlignment: true,
+  },
+  {
+    id: 'role-and-alignment',
+    label: '(角色和阵营都变化)',
+    needsRole: true,
+    needsAlignment: true,
+  },
+]
+
+/** Alignment choices for「(阵营变化)」and「(角色和阵营都变化)」. */
+export type AlignmentChangeOptionId = 'good' | 'evil' | 'custom'
+
+export type AlignmentChangeOption = {
+  id: AlignmentChangeOptionId
+  label: string
+  /** Collect free-text alignment after picking this row. */
+  needsCustomText?: boolean
+}
+
+export const ALIGNMENT_CHANGE_OPTIONS: AlignmentChangeOption[] = [
+  { id: 'good', label: '善良阵营' },
+  { id: 'evil', label: '邪恶阵营' },
+  { id: 'custom', label: '自定义阵营', needsCustomText: true },
+]
+
+function resolveAlignmentLabel(
+  alignmentId?: AlignmentChangeOptionId,
+  customAlignment?: string,
+): string {
+  switch (alignmentId) {
+    case 'good':
+      return '善良阵营'
+    case 'evil':
+      return '邪恶阵营'
+    case 'custom':
+      return normalizeCustomAlignmentLabel(customAlignment ?? '') || '?'
+    default:
+      return '?'
+  }
+}
+
+/** Build the draft snippet for a 角色/阵营发生变化 sub-option. */
+export function composeRoleChangeSnippet(input: {
+  actorName: string
+  optionId: RoleChangeOptionId
+  roleName?: string
+  alignmentId?: AlignmentChangeOptionId
+  customAlignment?: string
+}): string {
+  const actor = input.actorName.trim()
+  switch (input.optionId) {
+    case 'role-only': {
+      const role = input.roleName?.trim() || '?'
+      return `${actor}现在是${role}`
+    }
+    case 'alignment-only': {
+      const alignment = resolveAlignmentLabel(
+        input.alignmentId,
+        input.customAlignment,
+      )
+      return `${actor}现在是${alignment}`
+    }
+    case 'role-and-alignment': {
+      const role = input.roleName?.trim() || '?'
+      const alignment = resolveAlignmentLabel(
+        input.alignmentId,
+        input.customAlignment,
+      )
+      return `${actor}现在是${alignment}的${role}`
+    }
+  }
+}
+
+/** Build the draft snippet for「声称自己的角色」. */
+export function composeClaimRoleSnippet(input: {
+  actorName: string
+  roleName?: string
+  customClaim?: string
+}): string {
+  const actor = input.actorName.trim()
+  const role = input.roleName?.trim()
+  if (role) return `${actor}声称自己是${role}`
+  const custom = input.customClaim?.trim()
+  if (custom) return `${actor}声称自己是${custom}`
+  return `${actor}声称自己的角色`
+}
+
+/** Build the draft snippet for「获得了能力」. */
+export function composeGainAbilitySnippet(input: {
+  actorName: string
+  roleName?: string
+  customAbility?: string
+}): string {
+  const actor = input.actorName.trim()
+  const role = input.roleName?.trim()
+  if (role) return `${actor}获得了${role}的能力`
+  const custom = input.customAbility?.trim()
+  if (custom) {
+    return custom.endsWith('能力')
+      ? `${actor}获得了${custom}`
+      : `${actor}获得了${custom}的能力`
+  }
+  return `${actor}获得了能力`
+}
+
+/** Sub-options after tapping「疯狂」in player record actions. */
+export type MadnessOptionId =
+  | 'mad-simple'
+  | 'mad-about-role'
+  | 'mad-player-evil'
+  | 'recover-mad'
+  | 'mad-custom'
+
+export type MadnessOption = {
+  id: MadnessOptionId
+  label: string
+  needsRole?: boolean
+  needsTargetPlayer?: boolean
+  needsCustomText?: boolean
+}
+
+/** Central list for the 疯狂 post-menu — add rows here, not in the modal. */
+export const MADNESS_OPTIONS: MadnessOption[] = [
+  { id: 'mad-simple', label: '疯狂了' },
+  { id: 'mad-about-role', label: '疯狂自己是某个角色', needsRole: true },
+  {
+    id: 'mad-player-evil',
+    label: '疯狂某名玩家是邪恶的',
+    needsTargetPlayer: true,
+  },
+  { id: 'recover-mad', label: '恢复正常了(不再疯狂)' },
+  { id: 'mad-custom', label: '自定义疯狂内容', needsCustomText: true },
+]
+
+/** Build the draft snippet for a 疯狂 sub-option. */
+export function composeMadnessSnippet(input: {
+  actorName: string
+  optionId: MadnessOptionId
+  roleName?: string
+  targetName?: string
+  customText?: string
+}): string {
+  const actor = input.actorName.trim()
+  switch (input.optionId) {
+    case 'mad-simple':
+      return `${actor}疯狂了`
+    case 'mad-about-role': {
+      const role = input.roleName?.trim() || '?'
+      return `${actor}疯狂自己是${role}`
+    }
+    case 'mad-player-evil': {
+      const target = input.targetName?.trim() || '?'
+      return `${actor}疯狂${target}是邪恶的`
+    }
+    case 'recover-mad':
+      return `${actor}恢复正常了(不再疯狂)`
+    case 'mad-custom': {
+      const custom = input.customText?.trim() || ''
+      return custom ? `${actor}疯狂${custom}` : `${actor}疯狂了`
+    }
+  }
+}
+
+/** Append a snippet onto an existing record draft without double whitespace. */
+export function appendRecordSnippet(current: string, snippet: string): string {
+  const trimmed = current.trim()
+  if (!trimmed) return snippet
+  return `${trimmed}${snippet}`
+}
+
+/** Finalize a record draft with optional Chinese period terminator. */
+export function formatRecordFinalText(
+  raw: string,
+  endWithPeriod: boolean,
+): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  if (endWithPeriod && !/[。.!！？?]$/.test(trimmed)) {
+    return `${trimmed}。`
+  }
+  return trimmed
+}
+
+/** Deduplicate log icon ids while preserving insertion order. */
+export function mergeRecordIcons(
+  existing: readonly PlayerRecordActionId[],
+  next?: PlayerRecordActionId,
+): PlayerRecordActionId[] {
+  if (!next || existing.includes(next)) return [...existing]
+  return [...existing, next]
 }
