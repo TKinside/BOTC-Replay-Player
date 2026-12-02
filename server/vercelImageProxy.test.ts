@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GET } from '../api/image-proxy'
 
@@ -37,5 +39,29 @@ describe('Vercel /api/image-proxy handler', () => {
       ),
     )
     expect(res.status).toBe(400)
+  })
+
+  it('keeps vercel.json SPA rewrite excluding /api/* routes', () => {
+    const vercelConfig = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'vercel.json'), 'utf8'),
+    ) as { rewrites?: Array<{ source: string; destination: string }> }
+    const spaRewrite = vercelConfig.rewrites?.find(
+      (r) => r.destination === '/index.html',
+    )
+    expect(spaRewrite).toBeDefined()
+    const re = new RegExp(`^${spaRewrite!.source}$`)
+    expect(re.test('/api/image-proxy')).toBe(false)
+    expect(re.test('/api/image-proxy?url=https://example.com/a.png')).toBe(false)
+    expect(re.test('/match/abc123')).toBe(true)
+    expect(re.test('/')).toBe(true)
+  })
+
+  it('uses explicit .js ESM import inside api/_lib so Vercel Node ESM never throws ERR_MODULE_NOT_FOUND', () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), 'api/image-proxy.ts'),
+      'utf8',
+    )
+    expect(source).toContain("from './_lib/imageProxy.js'")
+    expect(source).not.toContain("from '../server/imageProxy'")
   })
 })

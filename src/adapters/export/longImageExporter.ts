@@ -285,12 +285,17 @@ function loadHtmlImage(
   })
 }
 
+type FetchImageOutcome =
+  | { kind: 'ok'; img: HTMLImageElement }
+  | { kind: 'retryable' }
+  | { kind: 'fatal' }
+
 async function fetchBlobAsHtmlImage(
   fetchUrl: string,
   init: RequestInit,
   objectUrls: string[],
   timeoutMs = ASSET_FETCH_TIMEOUT_MS,
-): Promise<HTMLImageElement | null> {
+): Promise<FetchImageOutcome> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
@@ -298,7 +303,14 @@ async function fetchBlobAsHtmlImage(
       ...init,
       signal: controller.signal,
     })
-    if (!response.ok) return null
+    if (!response.ok) {
+      const retryable =
+        response.status === 429 ||
+        response.status === 502 ||
+        response.status === 503 ||
+        response.status === 504
+      return { kind: retryable ? 'retryable' : 'fatal' }
+    }
     const contentType = (response.headers.get('content-type') ?? '')
       .split(';')[0]
       ?.trim()
@@ -309,24 +321,28 @@ async function fetchBlobAsHtmlImage(
       contentType !== 'application/octet-stream' &&
       contentType !== 'binary/octet-stream'
     ) {
-      return null
+      return { kind: 'fatal' }
     }
     const blob = await response.blob()
-    if (blob.size === 0) return null
+    if (blob.size === 0) return { kind: 'fatal' }
     const objectUrl = URL.createObjectURL(blob)
     const img = await loadHtmlImage(objectUrl, { timeoutMs })
     if (img) {
       // Keep the blob URL alive until Canvas rendering & PNG encoding finish.
       objectUrls.push(objectUrl)
-      return img
+      return { kind: 'ok', img }
     }
     URL.revokeObjectURL(objectUrl)
-    return null
+    return { kind: 'fatal' }
   } catch {
-    return null
+    return { kind: 'retryable' }
   } finally {
     clearTimeout(timer)
   }
+}
+
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 function buildImageProxyUrl(externalUrl: string): string {
@@ -350,23 +366,28 @@ async function loadCanvasSafeImage(
 
   // 2. External http(s) URL: prefer our same-origin /api/image-proxy first so
   //    CDNs lacking Access-Control-Allow-Origin headers (and WAF/hotlink rules)
-  //    load cleanly with zero browser CORS errors.
+  //    load cleanly with zero browser CORS errors. Retry once on transient 5xx/cold-start.
   if (/^https?:\/\//i.test(url)) {
-    const proxiedImg = await fetchBlobAsHtmlImage(
-      buildImageProxyUrl(url),
-      {
-        credentials: 'same-origin',
-        cache: 'default',
-      },
-      objectUrls,
-      timeoutMs,
-    )
-    if (proxiedImg) return proxiedImg
+    const proxyUrl = buildImageProxyUrl(url)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const outcome = await fetchBlobAsHtmlImage(
+        proxyUrl,
+        {
+          credentials: 'same-origin',
+          cache: 'default',
+        },
+        objectUrls,
+        timeoutMs,
+      )
+      if (outcome.kind === 'ok') return outcome.img
+      if (outcome.kind === 'fatal' || attempt === 1) break
+      await delayMs(350)
+    }
   }
 
-  // 3. Fallback: direct CORS fetch with cache:'no-store' to bypass Chrome's
+  // 3. Fallback: direct CORS fetch with cache:'no-store' to bypass Chromium/Edge's
   //    non-CORS <img> disk cache when the server proxy cannot reach the host.
-  const directCorsImg = await fetchBlobAsHtmlImage(
+  const directCorsOutcome = await fetchBlobAsHtmlImage(
     url,
     {
       mode: 'cors',
@@ -377,7 +398,7 @@ async function loadCanvasSafeImage(
     objectUrls,
     timeoutMs,
   )
-  if (directCorsImg) return directCorsImg
+  if (directCorsOutcome.kind === 'ok') return directCorsOutcome.img
 
   // 4. Final fallback: CORS-enabled <img> element (some CDNs accept image
   //    navigation headers that differ from Fetch API requests).

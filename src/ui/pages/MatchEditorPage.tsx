@@ -179,7 +179,7 @@ export function MatchEditorPage() {
       a.href = url
       a.download = `${current.script.name}-${current.id}.png`
       a.click()
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
       setStatus('长图已导出（昵称原样保留）')
     } catch (e) {
       const message = e instanceof Error ? e.message : '导出失败'

@@ -1,4 +1,4 @@
-import { fetchProxiedImage, ProxyError } from '../server/imageProxy'
+import { fetchProxiedImage, ProxyError } from './_lib/imageProxy.js'
 
 export async function GET(request: Request): Promise<Response> {
   const requestUrl = new URL(request.url)
