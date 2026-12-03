@@ -70,11 +70,11 @@ export function MatchListPage() {
         <div className="relative flex flex-col justify-between gap-4 overflow-hidden pt-1 sm:flex-row sm:items-end">
           <ClocktowerArcWatermark className="pointer-events-none absolute -top-3 right-6 hidden size-36 sm:block" />
           <div className="relative z-10 min-w-0">
-            <p className="font-manuscript text-[11px] tracking-[0.18em] text-[var(--brass)] uppercase">
-              Archival Ledger · 共 {matches.length} 份卷宗
+            <p className="font-manuscript text-xs tracking-[0.08em] text-[var(--brass)]">
+              共 {matches.length} 份记录
             </p>
             <h2 className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)]">
-              对局卷宗列表
+              对局列表
             </h2>
             <p className="mt-1 text-sm text-[var(--ink-muted)]">
               保存在浏览器 IndexedDB，刷新不丢。进入对局后可在「圆桌」左上角导入剧本 JSON。
@@ -87,7 +87,7 @@ export function MatchListPage() {
             onClick={() => void createMatch()}
             className="relative z-10 inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded border border-[#6e2925] bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[#fbf8f0] shadow-xs transition hover:bg-[var(--accent-hover)] touch-manipulation disabled:opacity-60 sm:w-auto"
           >
-            {creating ? '创建中…' : '+ 创建新对局卷宗'}
+            {creating ? '创建中…' : '+ 新建对局'}
           </button>
         </div>
 
@@ -101,16 +101,16 @@ export function MatchListPage() {
 
         {loading ? (
           <p className="py-8 text-center text-sm text-[var(--ink-muted)]">
-            正在开启卷宗库…
+            正在加载对局…
           </p>
         ) : matches.length === 0 ? (
           <div className="grimoire-card relative overflow-hidden px-6 py-12 text-center">
             <TarotCornerBrackets />
             <p className="font-manuscript relative z-10 text-base text-[var(--ink)]">
-              卷宗库尚空
+              暂无对局记录
             </p>
             <p className="relative z-10 mt-1 text-sm text-[var(--ink-muted)]">
-              点击右上方「+ 创建新对局卷宗」启封第一局记录，再在圆桌左上角导入剧本 JSON。
+              点击右上方「+ 新建对局」创建第一局记录，进入后可在圆桌左上角导入剧本 JSON。
             </p>
           </div>
         ) : (
@@ -171,12 +171,12 @@ export function MatchListPage() {
                 对局统计
               </h2>
               <p className="text-xs text-[var(--ink-muted)]">
-                统计档案与胜率总览将在后续版本开放。
+                对局统计与胜率总览将在后续版本开放。
               </p>
             </div>
           </div>
-          <span className="font-manuscript text-[11px] tracking-[0.2em] text-[var(--ink-muted)]/75 uppercase">
-            Archive Reserved
+          <span className="font-manuscript text-xs tracking-[0.12em] text-[var(--ink-muted)]/75">
+            敬请期待
           </span>
         </div>
       </section>
@@ -212,7 +212,7 @@ function resolveStatusBadge(match: Match): {
   }
   if (match.players.length === 0) {
     return {
-      label: '筹备中',
+      label: '未添加玩家',
       className:
         'border-[var(--line)] bg-[var(--bg-deep)]/80 text-[var(--ink-muted)]',
     }

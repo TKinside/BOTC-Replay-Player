@@ -54,7 +54,7 @@ export function AddPlayersPanel({ busy, onAddOne, onAddBatch }: Props) {
 
       <div className="flex flex-col gap-2">
         <label className="text-xs text-[var(--ink-muted)]" htmlFor="batch-names">
-          批量加人（每行一个昵称，也可用顿号、逗号或空格分隔）
+          批量加入（每行一个昵称，也可用顿号、逗号或空格分隔）
         </label>
         <textarea
           id="batch-names"
@@ -62,7 +62,7 @@ export function AddPlayersPanel({ busy, onAddOne, onAddBatch }: Props) {
           onChange={(e) => setBatchText(e.target.value)}
           rows={4}
           disabled={busy}
-          placeholder={'例如：\n林川\n苏晚\n顾明'}
+          placeholder={'例如：\n甘竹\n豆豉\n鲮鱼'}
           className="min-h-24 w-full resize-y rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 px-3 py-2 text-sm leading-relaxed text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
         />
         <div className="flex items-center justify-between gap-2">
@@ -81,7 +81,7 @@ export function AddPlayersPanel({ busy, onAddOne, onAddBatch }: Props) {
             }}
             className="min-h-9 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--brass)] hover:bg-[var(--bg-rail)] touch-manipulation disabled:opacity-50"
           >
-            批量入座
+            批量加入
           </button>
         </div>
       </div>

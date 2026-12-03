@@ -25,12 +25,12 @@ export function AppShell() {
           </Link>
 
           <span className="font-manuscript hidden text-sm font-medium tracking-[0.16em] text-[var(--accent)] md:inline">
-            卷宗复盘
+            对局复盘
           </span>
 
           <div className="text-right text-xs text-[var(--ink-muted)]">
-            <span className="hidden sm:inline">本地卷宗库 · IndexedDB 离线保存</span>
-            <span className="sm:hidden">离线卷宗库</span>
+            <span className="hidden sm:inline">本地存储 · IndexedDB 离线保存</span>
+            <span className="sm:hidden">本地保存</span>
           </div>
         </div>
       </header>
@@ -41,8 +41,8 @@ export function AppShell() {
 
       <footer className="relative z-10 border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70">
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 py-3 text-xs text-[var(--ink-muted)] sm:px-6">
-          <span className="font-manuscript">《血染钟楼复盘器》 · 说书人古卷手稿</span>
-          <span className="hidden sm:inline">本地卷宗库 · IndexedDB 离线保存</span>
+          <span className="font-manuscript">《血染钟楼复盘器》 · 说书人复盘工具</span>
+          <span className="hidden sm:inline">本地存储 · IndexedDB 离线保存</span>
         </div>
       </footer>
     </div>

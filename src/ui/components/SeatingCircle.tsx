@@ -12,11 +12,9 @@ import {
 } from '@/lib/customTextCompose'
 import { resolveSeatRoles } from '@/lib/cognitiveOverride'
 import { StatusEffectRegistry } from '@/registries'
+import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.jpg'
 import { toParchmentMentionInk } from '../lib/factionColor'
-import {
-  DefaultScriptEmblem,
-  TarotCornerBrackets,
-} from './GrimoireOrnaments'
+import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { RoleIcon } from './RoleIcon'
 
 interface SeatingCircleProps {
@@ -73,7 +71,7 @@ export function SeatingCircle({
       >
         <AstrolabeBackdrop />
 
-        <CrystalBallCenterpiece
+        <RoundTableCenterpiece
           scriptName={match.script.name}
           playerCount={players.length}
           logoUrl={showLogoImage ? scriptLogoUrl : undefined}
@@ -110,7 +108,7 @@ export function SeatingCircle({
 
         {players.length === 0 && (
           <p className="font-manuscript absolute inset-x-0 bottom-5 text-center text-xs text-[var(--ink-muted)]">
-            请在右侧增补玩家，座位将按顺时针排列于星盘之上
+            请在右侧添加玩家，座位将按顺时针排列在圆桌上
           </p>
         )}
       </div>
@@ -222,7 +220,7 @@ function AstrolabeBackdrop() {
   )
 }
 
-function CrystalBallCenterpiece({
+function RoundTableCenterpiece({
   scriptName,
   playerCount,
   logoUrl,
@@ -236,79 +234,54 @@ function CrystalBallCenterpiece({
   compact: boolean
 }) {
   const outerSizeClass = compact
-    ? 'size-[36%] min-w-[7.25rem] min-h-[7.25rem]'
-    : 'size-[35%] min-w-[9.5rem] min-h-[9.5rem]'
+    ? 'size-[37%] min-w-[7.5rem] min-h-[7.5rem]'
+    : 'size-[37%] min-w-[10rem] min-h-[10rem]'
+
+  if (logoUrl) {
+    return (
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div
+          className={`flex flex-col items-center justify-center text-center ${outerSizeClass}`}
+          data-testid="round-table-center-logo"
+        >
+          <img
+            src={logoUrl}
+            alt={scriptName}
+            referrerPolicy="no-referrer"
+            onError={onLogoError}
+            className="max-h-[74%] max-w-[92%] object-contain drop-shadow-[0_2px_6px_rgb(43_36_29_/_0.14)]"
+          />
+          <span className="mt-1.5 text-xs font-medium text-[var(--ink-muted)] tabular-nums drop-shadow-[0_1px_1px_rgb(251_248_240_/_0.92)]">
+            {playerCount} 位玩家
+          </span>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
       <div
-        className={`relative flex items-center justify-center rounded-full p-[3px] shadow-[0_8px_22px_rgb(43_36_29_/_0.14)] ${outerSizeClass}`}
-        style={{
-          background:
-            'linear-gradient(135deg, #c9a96e 0%, #9c7a3c 50%, #7a5c28 100%)',
-        }}
+        className={`relative flex flex-col items-center justify-center overflow-hidden rounded-full text-center ring-1 ring-[#6b543b]/45 shadow-[0_6px_18px_rgb(43_36_29_/_0.15)] ${outerSizeClass}`}
+        data-testid="round-table-center-disc"
       >
-        {/* Cardinal brass bezel ticks */}
-        <span
+        <img
+          src={tableCenterDiscUrl}
+          alt=""
           aria-hidden="true"
-          className="absolute top-0 left-1/2 h-1.5 w-px -translate-x-1/2 bg-[#5c4319]/75"
+          className="pointer-events-none absolute inset-0 size-full scale-[1.01] object-cover select-none"
         />
-        <span
-          aria-hidden="true"
-          className="absolute bottom-0 left-1/2 h-1.5 w-px -translate-x-1/2 bg-[#5c4319]/75"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute top-1/2 left-0 h-px w-1.5 -translate-y-1/2 bg-[#5c4319]/75"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute top-1/2 right-0 h-px w-1.5 -translate-y-1/2 bg-[#5c4319]/75"
-        />
-
-        <div className="grimoire-crystal-orb relative flex size-full flex-col items-center justify-center overflow-hidden rounded-full border border-[#fbf8f0]/60 px-3 text-center">
-          {/* Upper-left soft quartz specular highlight */}
+        <div className="relative z-10 flex w-full flex-col items-center justify-center px-[18%]">
+          <div className="font-manuscript line-clamp-2 max-w-full break-words text-sm leading-snug font-semibold text-[var(--ink)] sm:text-base">
+            {scriptName}
+          </div>
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-2 left-4 h-[26%] w-[48%] -rotate-[22deg] rounded-full opacity-60"
-            style={{
-              background:
-                'linear-gradient(160deg, rgb(255 255 255 / 0.88) 0%, rgb(255 255 255 / 0) 78%)',
-            }}
+            className="my-1.5 h-px w-8 bg-[var(--brass)]/60"
           />
-
-          {logoUrl ? (
-            <>
-              <img
-                src={logoUrl}
-                alt={scriptName}
-                referrerPolicy="no-referrer"
-                onError={onLogoError}
-                className="relative z-10 mb-1 max-h-[52%] max-w-[82%] object-contain drop-shadow-[0_1px_2px_rgb(255_255_255_/_0.7)]"
-              />
-              <span className="relative z-10 text-[11px] font-medium text-[var(--ink-muted)] tabular-nums">
-                {playerCount} 位玩家
-              </span>
-            </>
-          ) : (
-            <>
-              <DefaultScriptEmblem
-                className={`relative z-10 mb-1 text-[var(--crystal)]/85 ${
-                  compact ? 'size-6' : 'size-8'
-                }`}
-              />
-              <div className="font-manuscript relative z-10 max-w-full truncate text-sm font-semibold text-[var(--ink)] sm:text-base">
-                {scriptName}
-              </div>
-              <span
-                aria-hidden="true"
-                className="relative z-10 my-1 h-px w-8 bg-[var(--brass)]/55"
-              />
-              <div className="relative z-10 text-[11px] font-medium text-[var(--ink-muted)] tabular-nums">
-                {playerCount} 位玩家
-              </div>
-            </>
-          )}
+          <div className="text-[11px] font-medium text-[var(--ink-muted)] tabular-nums">
+            {playerCount} 位玩家
+          </div>
         </div>
       </div>
     </div>

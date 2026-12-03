@@ -204,7 +204,7 @@ export function MatchEditorPage() {
               to="/"
               className="text-xs font-medium text-[var(--accent-soft)] underline-offset-2 hover:underline"
             >
-              ← 返回卷宗列表
+              ← 返回对局列表
             </Link>
             <span aria-hidden="true" className="text-[var(--line)]">
               |
@@ -223,8 +223,8 @@ export function MatchEditorPage() {
           >
             {(
               [
-                ['table', '圆桌魔典'],
-                ['log', '编年史日志'],
+                ['table', '圆桌'],
+                ['log', '编写日志'],
                 ['export', '长图导出'],
               ] as const
             ).map(([id, label]) => (
@@ -337,7 +337,7 @@ export function MatchEditorPage() {
               <div className="relative z-10">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-manuscript text-base font-semibold text-[var(--ink)]">
-                    增补座位
+                    添加玩家
                   </h3>
                   <span className="text-xs text-[var(--ink-muted)] tabular-nums">
                     当前 {match.players.length} 人
@@ -374,10 +374,10 @@ export function MatchEditorPage() {
                 </div>
                 <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
                   {match.players.length === 0
-                    ? '当前尚未入座玩家。在上方单行或批量加入昵称后，可直接在圆桌上点选座位指派角色。'
+                    ? '当前还没有玩家。在上方单个或批量加入昵称后，可直接在圆桌上点击座位指派角色。'
                     : unassignedCount > 0
-                      ? `尚有 ${unassignedCount} 位玩家未指派角色，可点击下方按钮顺次连续指派。`
-                      : '全部在场玩家均已指派角色，点击任意座位可修改昵称或设置认知覆盖角色。'}
+                      ? `还有 ${unassignedCount} 位玩家未指派角色，可点击下方按钮依次指派。`
+                      : '所有玩家均已指派角色，点击任意座位可修改昵称或设置认知覆盖角色。'}
                 </p>
                 {match.players.length > 0 && (
                   <button
