@@ -30,8 +30,8 @@ export function AddPlayersPanel({ busy, onAddOne, onAddBatch }: Props) {
             onAddOne(name)
             setSingleName('')
           }}
-          className="min-h-11 min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base sm:text-sm"
-          placeholder="新玩家昵称"
+          className="min-h-10 min-w-0 flex-1 rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 px-3 py-1.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
+          placeholder="输入玩家昵称…"
           autoComplete="off"
           enterKeyHint="done"
           disabled={busy}
@@ -46,14 +46,14 @@ export function AddPlayersPanel({ busy, onAddOne, onAddBatch }: Props) {
             onAddOne(name)
             setSingleName('')
           }}
-          className="min-h-11 rounded-md bg-[var(--accent)] px-3 py-2 text-sm text-white touch-manipulation disabled:opacity-60"
+          className="min-h-10 shrink-0 rounded border border-[#6e2925] bg-[var(--accent)] px-3.5 py-1.5 text-sm font-medium text-[#fbf8f0] shadow-xs transition hover:bg-[var(--accent-hover)] touch-manipulation disabled:opacity-55"
         >
-          加人
+          + 加入
         </button>
       </div>
 
       <div className="flex flex-col gap-2">
-        <label className="text-sm text-[var(--ink-muted)]" htmlFor="batch-names">
+        <label className="text-xs text-[var(--ink-muted)]" htmlFor="batch-names">
           批量加人（每行一个昵称，也可用顿号、逗号或空格分隔）
         </label>
         <textarea
@@ -62,26 +62,28 @@ export function AddPlayersPanel({ busy, onAddOne, onAddBatch }: Props) {
           onChange={(e) => setBatchText(e.target.value)}
           rows={4}
           disabled={busy}
-          placeholder={'例如：\n阿徒\n小果\n夜枭'}
-          className="min-h-24 w-full resize-y rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base leading-relaxed sm:text-sm"
+          placeholder={'例如：\n林川\n苏晚\n顾明'}
+          className="min-h-24 w-full resize-y rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 px-3 py-2 text-sm leading-relaxed text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
         />
-        <p className="text-xs text-[var(--ink-muted)]" aria-live="polite">
-          {previewNames.length > 0
-            ? `将加入 ${previewNames.length} 人`
-            : '粘贴或输入后可预览人数'}
-        </p>
-        <button
-          type="button"
-          disabled={busy || previewNames.length === 0}
-          onClick={() => {
-            if (previewNames.length === 0) return
-            onAddBatch(previewNames)
-            setBatchText('')
-          }}
-          className="min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm text-white touch-manipulation disabled:opacity-60"
-        >
-          批量加入
-        </button>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-[var(--ink-muted)]" aria-live="polite">
+            {previewNames.length > 0
+              ? `预览：将加入 ${previewNames.length} 人`
+              : '粘贴或输入名单后可预览人数'}
+          </p>
+          <button
+            type="button"
+            disabled={busy || previewNames.length === 0}
+            onClick={() => {
+              if (previewNames.length === 0) return
+              onAddBatch(previewNames)
+              setBatchText('')
+            }}
+            className="min-h-9 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--brass)] hover:bg-[var(--bg-rail)] touch-manipulation disabled:opacity-50"
+          >
+            批量入座
+          </button>
+        </div>
       </div>
     </div>
   )

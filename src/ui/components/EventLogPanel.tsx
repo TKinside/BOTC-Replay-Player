@@ -130,6 +130,7 @@ import {
 } from '../lib/recordFlowHistory'
 import { EditEventModal } from './EditEventModal'
 import { EventLogText } from './EventLogText'
+import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { ImageAttachmentPicker } from './ImageAttachmentPicker'
 import { RoleChip } from './RoleChip'
 import { RoleIcon } from './RoleIcon'
@@ -3111,7 +3112,8 @@ export function EventLogPanel({
       </div>
 
       <div className="min-w-0">
-        <div className="overflow-hidden rounded-lg border border-[var(--line)]">
+        <div className="grimoire-card relative overflow-hidden">
+          <TarotCornerBrackets className="z-10" />
           {eventsByPhase.map(({ phase, events }, index) => {
             const isLast = phase.id === lastPhaseId
             const isSelected = phase.id === effectiveSelectedPhaseId
@@ -3154,7 +3156,7 @@ export function EventLogPanel({
                   setDropTarget(null)
                   onReorderEvent(id, phase.id, targetIdx)
                 }}
-                className={`border-b border-l-[3px] border-b-[var(--line)] px-3 py-4 transition-colors last:border-b-0 ${
+                className={`border-b border-l-[3px] border-b-[var(--line)] px-4 py-4 transition-colors last:border-b-0 ${
                   isSelected
                     ? 'border-l-[var(--accent)] bg-[var(--accent)]/[0.06]'
                     : `border-l-transparent ${
@@ -3177,18 +3179,18 @@ export function EventLogPanel({
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <PhaseIcon kind={phase.kind} />
-                      <span className="text-lg font-medium leading-tight text-[var(--ink)]">
+                      <span className="font-manuscript text-lg font-semibold leading-tight text-[var(--ink)]">
                         {zh}{' '}
-                        <span className="text-sm font-normal text-[var(--ink-muted)]">
+                        <span className="font-sans text-sm font-normal text-[var(--ink-muted)]">
                           {en}
                         </span>
                       </span>
                     </span>
                     <span
-                      className={`shrink-0 rounded-md border px-2 py-0.5 text-xs transition ${
+                      className={`shrink-0 rounded border px-2 py-0.5 text-xs transition ${
                         isSelected
-                          ? 'border-[var(--accent)]/60 bg-[var(--accent)]/15 font-medium text-[var(--accent-soft)]'
-                          : 'border-[var(--line)] text-[var(--ink-muted)] group-hover:border-[var(--accent-soft)]/50 group-hover:text-[var(--ink)]'
+                          ? 'border-[var(--brass)]/75 bg-[var(--brass)]/12 font-medium text-[var(--accent-soft)]'
+                          : 'border-[var(--line)] text-[var(--ink-muted)] group-hover:border-[var(--brass)]/50 group-hover:text-[var(--ink)]'
                       }`}
                     >
                       {isSelected ? '当前选中' : '选中此阶段'}
@@ -3402,7 +3404,7 @@ export function EventLogPanel({
                     <button
                       type="button"
                       onClick={() => onRemovePhase(phase.id)}
-                      className="min-h-10 rounded-md border border-[var(--line)] bg-transparent px-3 py-2 text-sm text-red-400 touch-manipulation"
+                      className="min-h-10 rounded-md border border-[var(--line)] bg-transparent px-3 py-2 text-sm text-[var(--danger)] transition hover:border-[var(--danger)]/60 touch-manipulation"
                     >
                       删除本阶段
                     </button>
@@ -5755,8 +5757,8 @@ export function EventLogPanel({
                                             }
                                             className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2 py-1 text-xs touch-manipulation transition ${
                                               active
-                                                ? 'border-[#9e72cf] bg-[#3b2056]/25 font-medium text-[var(--ink)]'
-                                                : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink)] hover:border-[#8459b4]/60'
+                                                ? 'border-[#6D3F8C]/70 bg-[#6D3F8C]/10 font-medium text-[var(--ink)]'
+                                                : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink)] hover:border-[#6D3F8C]/50'
                                             }`}
                                           >
                                             <RoleIcon

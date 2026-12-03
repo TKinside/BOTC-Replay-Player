@@ -11,13 +11,29 @@ export const FACTION_LABEL: Record<FactionId, string> = {
   unknown: '未知',
 }
 
+/** Deep mineral manuscript inks calibrated for crisp legibility on pale vellum. */
 export const FACTION_COLOR: Record<FactionId, string> = {
-  townsfolk: '#5b9bd5',
-  outsider: '#38bdf8',
-  minion: '#f97316',
-  demon: '#ef4444',
-  traveler: '#c084fc',
-  fabled: '#eab308',
-  loric: '#14b8a6',
-  unknown: '#64748b',
+  townsfolk: '#255387',
+  outsider: '#1F6E8C',
+  minion: '#B45318',
+  demon: '#9E2A2B',
+  traveler: '#6D3F8C',
+  fabled: '#8C6214',
+  loric: '#1B6B63',
+  unknown: '#5C5349',
+}
+
+const LEGACY_LIGHT_HEX_REMAP: Record<string, string> = {
+  '#c084fc': FACTION_COLOR.traveler,
+  '#eab308': FACTION_COLOR.fabled,
+  '#14b8a6': FACTION_COLOR.loric,
+}
+
+/**
+ * Remap legacy dark-background special faction hexes returned by pure lib helpers
+ * into high-contrast parchment mineral inks without touching domain/export libs.
+ */
+export function toParchmentMentionInk(color?: string): string | undefined {
+  if (!color) return undefined
+  return LEGACY_LIGHT_HEX_REMAP[color.toLowerCase()] ?? color
 }

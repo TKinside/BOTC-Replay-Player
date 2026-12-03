@@ -114,11 +114,11 @@ export function EditEventModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--bg-panel)] p-4 shadow-xl"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 id={titleId} className="text-base font-medium text-[var(--ink)]">
+        <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-2">
+          <h3 id={titleId} className="font-manuscript text-base font-semibold text-[var(--ink)]">
             编辑记录
           </h3>
           <button

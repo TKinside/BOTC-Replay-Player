@@ -1,22 +1,50 @@
 import { Link, Outlet } from 'react-router-dom'
+import { WideMarginConstellations } from '../components/GrimoireOrnaments'
 
-/** Desktop-first shell: wide content up to ~1280px; phones just get full width + padding. */
+/**
+ * Single-theme Storyteller's Vellum Grimoire shell:
+ * Top Tarot frieze + clean parchment masthead + centered 1280px manuscript folio
+ * flanked by subtle wide-screen celestial constellation wings.
+ */
 export function AppShell() {
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
-      <header className="mb-5 border-b border-[var(--line)] pb-4">
-        <Link to="/" className="block touch-manipulation">
-          <p className="text-xs tracking-widest text-[var(--ink-muted)]">
-            BOTC Replay Player
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[var(--ink)] sm:text-3xl">
-            《血染钟楼复盘器》
-          </h1>
-        </Link>
+    <div className="relative flex min-h-dvh flex-col overflow-x-clip">
+      <WideMarginConstellations />
+
+      <div className="grimoire-frieze relative z-10 h-3.5 w-full shrink-0" aria-hidden="true" />
+
+      <header className="relative z-10 border-b border-[var(--line)] bg-[var(--bg-elevated)]/92 backdrop-blur-xs">
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <Link to="/" className="group flex flex-col touch-manipulation">
+            <span className="font-manuscript text-[11px] tracking-[0.22em] text-[var(--ink-muted)] uppercase">
+              BOTC Replay Player
+            </span>
+            <h1 className="font-manuscript text-xl font-semibold tracking-tight text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:text-2xl">
+              《血染钟楼复盘器》
+            </h1>
+          </Link>
+
+          <span className="font-manuscript hidden text-sm font-medium tracking-[0.16em] text-[var(--accent)] md:inline">
+            卷宗复盘
+          </span>
+
+          <div className="text-right text-xs text-[var(--ink-muted)]">
+            <span className="hidden sm:inline">本地卷宗库 · IndexedDB 离线保存</span>
+            <span className="sm:hidden">离线卷宗库</span>
+          </div>
+        </div>
       </header>
-      <main className="flex-1">
+
+      <main className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35">
         <Outlet />
       </main>
+
+      <footer className="relative z-10 border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70">
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 py-3 text-xs text-[var(--ink-muted)] sm:px-6">
+          <span className="font-manuscript">《血染钟楼复盘器》 · 说书人古卷手稿</span>
+          <span className="hidden sm:inline">本地卷宗库 · IndexedDB 离线保存</span>
+        </div>
+      </footer>
     </div>
   )
 }

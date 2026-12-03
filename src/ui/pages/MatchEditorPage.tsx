@@ -7,6 +7,11 @@ import {
   findNextUnassignedPlayer,
 } from '@/lib/roleAssignFlow'
 import { useMatch } from '../hooks/useMatch'
+import {
+  ClocktowerArcWatermark,
+  StarDiamondDivider,
+  TarotCornerBrackets,
+} from '../components/GrimoireOrnaments'
 import { SeatingCircle } from '../components/SeatingCircle'
 import { ScriptJsonImport } from '../components/ScriptJsonImport'
 import { AddPlayersPanel } from '../components/AddPlayersPanel'
@@ -191,128 +196,204 @@ export function MatchEditorPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          to="/"
-          className="text-sm text-[var(--accent-soft)] underline-offset-2 hover:underline"
-        >
-          ← 返回列表
-        </Link>
-        <span className="truncate text-xs text-[var(--ink-muted)]">
-          已自动保存 · {new Date(match.updatedAt).toLocaleTimeString()}
-        </span>
-      </div>
+    <div className="flex flex-col gap-5">
+      <div className="grimoire-card sticky top-0 z-20 px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <Link
+              to="/"
+              className="text-xs font-medium text-[var(--accent-soft)] underline-offset-2 hover:underline"
+            >
+              ← 返回卷宗列表
+            </Link>
+            <span aria-hidden="true" className="text-[var(--line)]">
+              |
+            </span>
+            <h2 className="font-manuscript max-w-[18rem] truncate text-base font-semibold text-[var(--ink)] sm:max-w-[24rem]">
+              {match.title || match.script.name}
+            </h2>
+            <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)]/70 px-2 py-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
+              {match.script.name} · {match.players.length} 人
+            </span>
+          </div>
 
-      <header>
-        <h2 className="text-lg font-medium">{match.script.name}</h2>
-        <p className="text-sm text-[var(--ink-muted)]">
-          {match.players.length} 人 · {match.events.length} 条事件 · 说书人视角
-        </p>
-      </header>
-
-      <nav className="sticky top-0 z-20 -mx-1 flex gap-1 overflow-x-auto border-b border-[var(--line)] bg-[var(--bg-deep)]/95 px-1 pb-px backdrop-blur-sm">
-        {(
-          [
-            ['table', '圆桌'],
-            ['log', '日志'],
-            ['export', '导出'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => {
-              setTab(id)
-              setBatchAssignMode(false)
-              setSelectedPlayerId(undefined)
-              setStatus(null)
-            }}
-            className={`min-h-11 shrink-0 px-3 py-2 text-sm touch-manipulation ${
-              tab === id
-                ? 'border-b-2 border-[var(--accent)] text-[var(--ink)]'
-                : 'text-[var(--ink-muted)]'
-            }`}
+          <nav
+            aria-label="对局工作台切换"
+            className="flex items-center gap-1 overflow-x-auto"
           >
-            {label}
-          </button>
-        ))}
-      </nav>
+            {(
+              [
+                ['table', '圆桌魔典'],
+                ['log', '编年史日志'],
+                ['export', '长图导出'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setTab(id)
+                  setBatchAssignMode(false)
+                  setSelectedPlayerId(undefined)
+                  setStatus(null)
+                }}
+                className={`min-h-9 shrink-0 px-3 py-1.5 text-sm transition touch-manipulation ${
+                  tab === id
+                    ? 'border-b-2 border-[var(--brass)] font-semibold text-[var(--ink)]'
+                    : 'border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          <span className="hidden truncate text-[11px] text-[var(--ink-muted)] tabular-nums xl:inline">
+            已自动保存 · {new Date(match.updatedAt).toLocaleTimeString()} ·{' '}
+            {match.events.length} 条记录
+          </span>
+        </div>
+      </div>
 
       {status && (
         <p
           role="alert"
-          className="text-sm text-[var(--accent-soft)] whitespace-pre-wrap"
+          className="rounded border border-[var(--brass)]/45 bg-[var(--bg-elevated)] px-3 py-2 text-sm whitespace-pre-wrap text-[var(--accent-soft)]"
         >
           {status}
         </p>
       )}
 
       {tab === 'table' && (
-        <div className="flex flex-col gap-4">
-          <ScriptJsonImport
-            disabled={busy}
-            headerActions={
-              <button
-                type="button"
-                disabled={busy}
-                onClick={startBatchRoleAssign}
-                className="min-h-8 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] leading-none text-[var(--ink)] shadow-sm touch-manipulation transition hover:border-[var(--accent)] disabled:opacity-60"
-              >
-                {match.players.length > 0 && unassignedCount > 0
-                  ? `批量指派角色（余 ${unassignedCount}）`
-                  : '批量指派角色'}
-              </button>
-            }
-            onImportJson={async (text) => {
-              const current = matchRef.current
-              if (!current) {
-                return { summary: '对局未加载', failed: true }
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.62fr)_minmax(19rem,1fr)] lg:items-start">
+          <div className="flex min-w-0 flex-col gap-3">
+            <ScriptJsonImport
+              disabled={busy}
+              headerActions={
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={startBatchRoleAssign}
+                  className="min-h-9 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium leading-none text-[var(--ink)] shadow-xs transition hover:border-[var(--brass)] touch-manipulation disabled:opacity-60"
+                >
+                  {match.players.length > 0 && unassignedCount > 0
+                    ? `批量指派角色（余 ${unassignedCount}）`
+                    : '批量指派角色'}
+                </button>
               }
-              const { match: next, parse } =
-                await service.importScriptIntoMatch(current, text)
-              if (!parse.ok) {
-                return {
-                  summary: '脚本 JSON 无法解析',
-                  warnings: parse.errors,
-                  failed: true,
+              onImportJson={async (text) => {
+                const current = matchRef.current
+                if (!current) {
+                  return { summary: '对局未加载', failed: true }
                 }
-              }
-              if (next) {
-                matchRef.current = next
-                update(next)
-              }
-              return {
-                summary: `已导入「${parse.snapshot.name}」（${parse.snapshot.roles.length} 角色）`,
-                warnings:
-                  parse.warnings.length > 0 ? parse.warnings : undefined,
-              }
-            }}
-          >
-            <SeatingCircle
-              match={match}
-              selectedPlayerId={selectedPlayerId}
-              onSelectPlayer={(id) => {
-                setBatchAssignMode(false)
-                setSelectedPlayerId((cur) => (cur === id ? undefined : id))
+                const { match: next, parse } =
+                  await service.importScriptIntoMatch(current, text)
+                if (!parse.ok) {
+                  return {
+                    summary: '脚本 JSON 无法解析',
+                    warnings: parse.errors,
+                    failed: true,
+                  }
+                }
+                if (next) {
+                  matchRef.current = next
+                  update(next)
+                }
+                return {
+                  summary: `已导入「${parse.snapshot.name}」（${parse.snapshot.roles.length} 角色）`,
+                  warnings:
+                    parse.warnings.length > 0 ? parse.warnings : undefined,
+                }
               }}
-            />
-          </ScriptJsonImport>
+            >
+              <SeatingCircle
+                match={match}
+                selectedPlayerId={selectedPlayerId}
+                onSelectPlayer={(id) => {
+                  setBatchAssignMode(false)
+                  setSelectedPlayerId((cur) => (cur === id ? undefined : id))
+                }}
+              />
+            </ScriptJsonImport>
 
-          <AddPlayersPanel
-            busy={busy}
-            onAddOne={(name) => {
-              // Add only — do not auto-open the seat edit / role modal.
-              void run((current) => service.addPlayer(current, name))
-            }}
-            onAddBatch={(names) => {
-              void run(async (current) => {
-                const next = await service.addPlayers(current, names)
-                setStatus(`已加入 ${names.length} 名玩家`)
-                return next
-              })
-            }}
-          />
+            <div className="grimoire-card flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[var(--ink-muted)]">
+              <span>
+                点击圆桌任意座位编辑昵称或指派角色 · 支持 Tab 连续指派下一空位
+              </span>
+              <span className="tabular-nums">
+                {match.players.length} 位玩家 ·{' '}
+                {unassignedCount > 0 ? `待指派 ${unassignedCount}` : '已全部指派'}
+              </span>
+            </div>
+          </div>
+
+          <aside className="flex flex-col gap-4 lg:sticky lg:top-16">
+            <section className="grimoire-card relative overflow-hidden p-5">
+              <TarotCornerBrackets />
+              <ClocktowerArcWatermark
+                compact
+                className="absolute -right-5 -bottom-5 size-28"
+              />
+              <div className="relative z-10">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-manuscript text-base font-semibold text-[var(--ink)]">
+                    增补座位
+                  </h3>
+                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                    当前 {match.players.length} 人
+                  </span>
+                </div>
+                <StarDiamondDivider className="my-3" />
+                <AddPlayersPanel
+                  busy={busy}
+                  onAddOne={(name) => {
+                    // Add only — do not auto-open the seat edit / role modal.
+                    void run((current) => service.addPlayer(current, name))
+                  }}
+                  onAddBatch={(names) => {
+                    void run(async (current) => {
+                      const next = await service.addPlayers(current, names)
+                      setStatus(`已加入 ${names.length} 名玩家`)
+                      return next
+                    })
+                  }}
+                />
+              </div>
+            </section>
+
+            <section className="grimoire-card relative overflow-hidden p-4">
+              <TarotCornerBrackets />
+              <div className="relative z-10 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-manuscript text-sm font-semibold text-[var(--ink)]">
+                    圆桌概览
+                  </h3>
+                  <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                    角色库 {match.script.roles.length} 项
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+                  {match.players.length === 0
+                    ? '当前尚未入座玩家。在上方单行或批量加入昵称后，可直接在圆桌上点选座位指派角色。'
+                    : unassignedCount > 0
+                      ? `尚有 ${unassignedCount} 位玩家未指派角色，可点击下方按钮顺次连续指派。`
+                      : '全部在场玩家均已指派角色，点击任意座位可修改昵称或设置认知覆盖角色。'}
+                </p>
+                {match.players.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={startBatchRoleAssign}
+                    className="mt-1 min-h-9 w-full rounded border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--brass)] hover:bg-[var(--bg-rail)] touch-manipulation disabled:opacity-55"
+                  >
+                    {unassignedCount > 0
+                      ? `连续指派剩余 ${unassignedCount} 位角色`
+                      : '检查或批量指派角色'}
+                  </button>
+                )}
+              </div>
+            </section>
+          </aside>
 
           {selectedPlayer && (
             <PlayerEditor

@@ -77,9 +77,9 @@ export function ScriptJsonImport({
               setDetailOpen(false)
               fileRef.current?.click()
             }}
-            className="min-h-8 rounded border border-[var(--accent)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] leading-none text-[var(--accent-soft)] shadow-sm touch-manipulation disabled:opacity-60"
+            className="min-h-9 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium leading-none text-[var(--ink)] shadow-xs transition hover:border-[var(--brass)] touch-manipulation disabled:opacity-60"
           >
-            {busy ? '…' : '导入'}
+            {busy ? '导入中…' : '导入剧本 JSON'}
           </button>
           <input
             ref={fileRef}
@@ -98,10 +98,10 @@ export function ScriptJsonImport({
             <button
               type="button"
               onClick={() => setDetailOpen(true)}
-              className={`min-h-7 shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-none shadow-sm touch-manipulation ${
+              className={`min-h-8 shrink-0 rounded border px-2 py-1 text-[11px] leading-none shadow-xs touch-manipulation ${
                 feedback?.failed
-                  ? 'border-red-400/70 bg-[var(--bg-elevated)] text-[var(--danger)]'
-                  : 'border-[var(--accent)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
+                  ? 'border-[var(--danger)]/70 bg-[var(--bg-elevated)] text-[var(--danger)]'
+                  : 'border-[var(--brass)]/70 bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
               }`}
               aria-label={
                 feedback?.failed

@@ -14,6 +14,11 @@ import {
   getOrderedNightActors,
 } from '@/lib/nightOrder'
 import { StatusEffectRegistry } from '@/registries'
+import { toParchmentMentionInk } from '../lib/factionColor'
+import {
+  StarDiamondDivider,
+  TarotCornerBrackets,
+} from './GrimoireOrnaments'
 import { NightOrderBadge, NightOrderCrestIcon } from './NightOrderBadge'
 import { RoleIcon } from './RoleIcon'
 
@@ -98,6 +103,8 @@ export function SeatingStatusPanel({
         onChangeMobileMode={setMobileMode}
         className={mobileMode === 'realtime' ? 'block' : 'hidden lg:block'}
       />
+
+      <StarDiamondDivider className="hidden lg:flex" />
 
       <StatusPanelCard
         match={match}
@@ -184,11 +191,12 @@ function StatusPanelCard({
   return (
     <section
       aria-label={ariaLabel}
-      className={`shrink-0 border-b border-[var(--line)] bg-[var(--bg-deep)]/95 px-1 pb-2 pt-1 backdrop-blur-sm lg:rounded-lg lg:border lg:border-[var(--line)] lg:bg-[var(--bg-panel)] lg:px-3 lg:py-3 lg:backdrop-blur-none ${className ?? ''}`}
+      className={`grimoire-card relative shrink-0 overflow-hidden px-2.5 py-2.5 lg:px-3.5 lg:py-3 ${className ?? ''}`}
     >
-      <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
+      <TarotCornerBrackets />
+      <div className="relative z-10 mb-2 flex items-center justify-between gap-2 px-0.5">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="truncate text-sm font-medium text-[var(--ink)]">
+          <h3 className="font-manuscript truncate text-sm font-semibold text-[var(--ink)]">
             {title}
           </h3>
           <div
@@ -227,11 +235,11 @@ function StatusPanelCard({
 
       {hasAnyNightOrder && (
         <div className="mb-2 space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-1.5 px-0.5">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5 px-0.5">
             <div
               role="group"
               aria-label="筛选夜晚行动顺位"
-              className="inline-flex items-center gap-0.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/60 p-0.5 text-[11px]"
+              className="inline-flex items-center gap-0.5 rounded border border-[var(--line)] bg-[var(--bg-deep)]/85 p-0.5 text-[11px]"
             >
               <button
                 type="button"
@@ -254,7 +262,7 @@ function StatusPanelCard({
                   aria-pressed={effectiveNightFocus === 'first'}
                   className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-2 py-0.5 transition-colors touch-manipulation ${
                     effectiveNightFocus === 'first'
-                      ? 'bg-rose-600/90 font-medium text-white shadow-xs [[data-theme="light"]_&]:bg-rose-500 [[data-theme="light"]_&]:text-white'
+                      ? 'bg-[var(--accent)] font-medium text-[#fbf8f0] shadow-xs'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                   }`}
                 >
@@ -274,7 +282,7 @@ function StatusPanelCard({
                   aria-pressed={effectiveNightFocus === 'other'}
                   className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-2 py-0.5 transition-colors touch-manipulation ${
                     effectiveNightFocus === 'other'
-                      ? 'bg-emerald-600/90 font-medium text-white shadow-xs [[data-theme="light"]_&]:bg-emerald-600 [[data-theme="light"]_&]:text-white'
+                      ? 'bg-[var(--crystal)] font-medium text-[#fbf8f0] shadow-xs'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                   }`}
                 >
@@ -296,10 +304,10 @@ function StatusPanelCard({
           {effectiveNightFocus !== 'all' && focusedActors.length > 0 && (
             <div
               data-testid="night-order-sequence-strip"
-              className={`flex flex-wrap items-center gap-1 rounded-md border px-2 py-1.5 ${
+              className={`relative z-10 flex flex-wrap items-center gap-1 rounded border px-2 py-1.5 ${
                 effectiveNightFocus === 'first'
-                  ? 'border-rose-400/40 bg-rose-500/12 [[data-theme="light"]_&]:border-rose-400/45 [[data-theme="light"]_&]:bg-rose-50'
-                  : 'border-emerald-400/40 bg-emerald-500/12 [[data-theme="light"]_&]:border-emerald-400/45 [[data-theme="light"]_&]:bg-emerald-50'
+                  ? 'border-[var(--accent)]/35 bg-[var(--accent)]/[0.06]'
+                  : 'border-[var(--crystal)]/35 bg-[var(--crystal)]/[0.06]'
               }`}
             >
               {focusedActors.map(({ player, rank }, idx) => {
@@ -347,7 +355,7 @@ function StatusPanelCard({
         </div>
       )}
 
-      <ul className="grid max-h-[min(42vh,20rem)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain pr-0.5 lg:max-h-none lg:grid-cols-1 xl:grid-cols-2">
+      <ul className="relative z-10 grid max-h-[min(42vh,20rem)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain pr-0.5 lg:max-h-none lg:grid-cols-1 xl:grid-cols-2">
         {players.map((player) => {
           const rank = nightOrder.byPlayerId.get(player.id)
           const actsInFocusedNight =
@@ -411,10 +419,12 @@ function SeatStatusChip({
     player,
     match.script.roles,
   )
-  const alignmentColor = resolvePlayerMentionColor(
-    trueRole,
-    player.alignment,
-    player.alignmentColor,
+  const alignmentColor = toParchmentMentionInk(
+    resolvePlayerMentionColor(
+      trueRole,
+      player.alignment,
+      player.alignmentColor,
+    ),
   )
   const customAlignLabel = customAlignmentName(player.alignment)
   const dead = statuses.includes('dead')
@@ -426,9 +436,9 @@ function SeatStatusChip({
 
   const focusHighlightClass =
     nightFocus === 'first' && firstNightRank !== undefined
-      ? 'border-rose-400/50 bg-rose-500/10 [[data-theme="light"]_&]:border-rose-400/55 [[data-theme="light"]_&]:bg-rose-50/70'
+      ? 'border-[var(--accent)]/45 bg-[var(--accent)]/[0.07]'
       : nightFocus === 'other' && otherNightRank !== undefined
-        ? 'border-emerald-400/50 bg-emerald-500/10 [[data-theme="light"]_&]:border-emerald-400/55 [[data-theme="light"]_&]:bg-emerald-50/70'
+        ? 'border-[var(--crystal)]/45 bg-[var(--crystal)]/[0.07]'
         : ''
 
   const content = (

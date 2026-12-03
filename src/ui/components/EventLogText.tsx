@@ -6,11 +6,12 @@ import {
   resolvePlayerMentionColor,
   type PlayerWithAlignment,
 } from '@/lib/customTextCompose'
+import { toParchmentMentionInk } from '../lib/factionColor'
 import { RoleIcon } from './RoleIcon'
 
 /**
  * Renders event log text:
- * - `@角色名` → role icon + role name (faction-colored)
+ * - `@角色名` → role icon + role name (mineral-ink faction-colored)
  * - `@#playerId` / bare player name → role icon + `name(role)` when assigned;
  *   plain name only when unassigned (still tinted if alignment is known)
  */
@@ -33,11 +34,11 @@ export function EventLogText({
           return <span key={`t-${i}`}>{seg.value}</span>
         }
         if (seg.kind === 'role') {
-          const color = logMentionColor(seg.role.faction)
+          const color = toParchmentMentionInk(logMentionColor(seg.role.faction))
           return (
             <span
               key={`r-${i}-${seg.role.id}`}
-              className="inline-flex items-center gap-0.5 align-middle"
+              className="inline-flex items-center gap-0.5 align-middle font-medium"
               style={color ? { color } : undefined}
               title={seg.role.name}
             >
@@ -49,15 +50,18 @@ export function EventLogText({
         // player
         const displayRole = seg.role ?? seg.overrideRole
         const trueRole = seg.overrideRole ?? seg.role
-        const color = resolvePlayerMentionColor(
-          trueRole,
-          seg.player.alignment,
-          seg.player.alignmentColor,
+        const color = toParchmentMentionInk(
+          resolvePlayerMentionColor(
+            trueRole,
+            seg.player.alignment,
+            seg.player.alignmentColor,
+          ),
         )
         if (!displayRole) {
           return (
             <span
               key={`p-${i}-${seg.player.id}`}
+              className="font-medium"
               style={color ? { color } : undefined}
             >
               {seg.player.name}
@@ -68,7 +72,7 @@ export function EventLogText({
         return (
           <span
             key={`p-${i}-${seg.player.id}`}
-            className="inline-flex items-center gap-0.5 align-middle"
+            className="inline-flex items-center gap-0.5 align-middle font-medium"
             style={color ? { color } : undefined}
             title={label}
           >

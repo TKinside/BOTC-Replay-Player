@@ -198,11 +198,11 @@ export function PlayerEditor({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative z-10 flex max-h-[min(88dvh,42rem)] w-full max-w-lg flex-col rounded-t-2xl border border-[var(--line)] bg-[var(--bg-panel)] shadow-xl outline-none sm:mx-4 sm:rounded-2xl"
+        className="relative z-10 flex max-h-[min(88dvh,42rem)] w-full max-w-lg flex-col rounded-t-xl border border-[var(--line)] bg-[var(--bg-elevated)] shadow-xl outline-none sm:mx-4 sm:rounded-lg"
       >
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-rail)]/55 px-4 py-3">
           <div className="min-w-0">
-            <h3 id={titleId} className="truncate text-base font-medium">
+            <h3 id={titleId} className="font-manuscript truncate text-base font-semibold text-[var(--ink)]">
               座位 {player.seatIndex + 1} · {player.name}
               {batchMode ? '（批量指派）' : ''}
             </h3>
@@ -328,8 +328,8 @@ export function PlayerEditor({
                               onClick={() => handleSelectOverrideRole(role.id)}
                               className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border px-2 py-1 text-xs touch-manipulation transition ${
                                 active
-                                  ? 'border-[#9e72cf] bg-[#3b2056]/25 font-medium text-[var(--ink)]'
-                                  : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)] hover:border-[#8459b4]/60'
+                                  ? 'border-[#6D3F8C]/70 bg-[#6D3F8C]/10 font-medium text-[var(--ink)]'
+                                  : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)] hover:border-[#6D3F8C]/50'
                               }`}
                             >
                               <RoleIcon
@@ -468,7 +468,7 @@ export function PlayerEditor({
         <footer className="shrink-0 border-t border-[var(--line)] px-4 py-3">
           <button
             type="button"
-            className="min-h-11 w-full rounded-md border border-red-400/40 px-3 py-2 text-sm text-[var(--danger)] touch-manipulation"
+            className="min-h-11 w-full rounded-md border border-[var(--danger)]/45 px-3 py-2 text-sm text-[var(--danger)] transition hover:bg-[var(--danger)]/8 touch-manipulation"
             onClick={() => onRemove(player.id)}
           >
             移除此座位
