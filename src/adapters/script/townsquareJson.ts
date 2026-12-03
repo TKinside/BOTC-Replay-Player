@@ -89,6 +89,11 @@ function mergeRole(
       ? partial.faction
       : (official?.faction ?? 'unknown')
 
+  const hasExplicitFirstNight =
+    partial.raw !== undefined && 'firstNight' in partial.raw
+  const hasExplicitOtherNight =
+    partial.raw !== undefined && 'otherNight' in partial.raw
+
   return {
     id,
     name: partial.name?.trim() || official?.name || id,
@@ -96,6 +101,12 @@ function mergeRole(
     ability: partial.ability ?? official?.ability,
     iconKey: partial.iconKey ?? official?.iconKey ?? id,
     imageUrl: partial.imageUrl,
+    firstNight:
+      partial.firstNight ??
+      (!hasExplicitFirstNight ? official?.firstNight : undefined),
+    otherNight:
+      partial.otherNight ??
+      (!hasExplicitOtherNight ? official?.otherNight : undefined),
     reminders: partial.reminders ?? official?.reminders,
     source: official
       ? partial.name || partial.ability
@@ -172,6 +183,15 @@ export function parseTownsquareScript(
       }
       seen.add(id)
 
+      const parseNightNum = (v: unknown): number | undefined => {
+        if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? v : undefined
+        if (typeof v === 'string' && v.trim()) {
+          const n = Number(v.trim())
+          return Number.isFinite(n) && n > 0 ? n : undefined
+        }
+        return undefined
+      }
+
       roles.push(
         mergeRole(
           id,
@@ -180,6 +200,8 @@ export function parseTownsquareScript(
             ability: typeof obj.ability === 'string' ? obj.ability : undefined,
             faction: mapTeamToFaction(obj.team),
             imageUrl: extractImageUrlField(obj.image),
+            firstNight: parseNightNum(obj.firstNight),
+            otherNight: parseNightNum(obj.otherNight),
             reminders: Array.isArray(obj.reminders)
               ? obj.reminders.filter((r): r is string => typeof r === 'string')
               : undefined,
@@ -193,6 +215,34 @@ export function parseTownsquareScript(
     }
 
     warnings.push(`跳过无法识别的数组元素: ${typeof entry}`)
+  }
+
+  // Apply `_meta.firstNight` / `_meta.otherNight` role-id order arrays when role-level numbers are absent.
+  if (meta) {
+    const applyMetaOrder = (
+      list: unknown,
+      field: 'firstNight' | 'otherNight',
+    ) => {
+      if (!Array.isArray(list)) return
+      const indexById = new Map<string, number>()
+      let pos = 1
+      for (const item of list) {
+        if (typeof item === 'string') {
+          const id = cleanRoleId(item)
+          if (id && !indexById.has(id)) indexById.set(id, pos)
+        }
+        pos += 1
+      }
+      if (indexById.size === 0) return
+      for (const role of roles) {
+        if (role[field] === undefined) {
+          const hit = indexById.get(role.id)
+          if (hit !== undefined) role[field] = hit
+        }
+      }
+    }
+    applyMetaOrder(meta.firstNight, 'firstNight')
+    applyMetaOrder(meta.otherNight, 'otherNight')
   }
 
   if (roles.length === 0) {

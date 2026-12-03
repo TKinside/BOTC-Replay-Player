@@ -19,12 +19,33 @@ export type CustomTextComposeInput = {
   text?: string
 }
 
+const LEADING_CLAUSE_PUNCT_RE = /^[，,。；;：:！!？?（(「『]/
+const LEADING_COLON_RE = /^[：:]\s*/
+const DIRECT_OBJECT_CONTINUATION_RE =
+  /^[，,。；;：:！!？?（(「『的作为并和与及来去进行]/
+
+function stripLeadingColon(text: string): string {
+  return text.replace(LEADING_COLON_RE, '')
+}
+
+function joinClause(body: string): string {
+  if (!body) return ''
+  return LEADING_CLAUSE_PUNCT_RE.test(body) ? body : `，${body}`
+}
+
+function joinAfterTarget(targetPart: string, body: string): string {
+  if (!body) return targetPart
+  return DIRECT_OBJECT_CONTINUATION_RE.test(body)
+    ? `${targetPart}${body}`
+    : `${targetPart}，${body}`
+}
+
 /**
- * Compose the final custom-log string.
+ * Compose the final custom-log string with natural Chinese phrasing.
  *
- * - Both actor and targets「无」→ only free text.
- * - Valid actor → Actor + Action + targets + free text (text appended last).
- * - Targets join with顿号 when more than one (matches other Chinese log joins).
+ * Dropdown labels stay concise (e.g.「得知」「死亡」「中毒」), while preview
+ * and committed output automatically append「了」, colons, and connectors so
+ * logs read smoothly to humans.
  */
 export function composeCustomTextLog(input: CustomTextComposeInput): string {
   const actor = input.actorName?.trim() ?? ''
@@ -32,10 +53,8 @@ export function composeCustomTextLog(input: CustomTextComposeInput): string {
     .map((n) => n?.trim() ?? '')
     .filter((n) => n.length > 0)
   const body = input.text?.trim() ?? ''
-  const action =
-    input.actionId && input.actionId.length > 0
-      ? (CustomTextActionRegistry.get(input.actionId)?.label ?? '')
-      : ''
+  const actionId = input.actionId?.trim() ?? ''
+  const actionDef = actionId ? CustomTextActionRegistry.get(actionId) : undefined
 
   const hasActor = actor.length > 0
   const hasTargets = targets.length > 0
@@ -43,12 +62,81 @@ export function composeCustomTextLog(input: CustomTextComposeInput): string {
   if (!hasActor && !hasTargets) return body
 
   const targetPart = targets.join('、')
-  let result = ''
-  if (hasActor) result += actor
-  result += action
-  result += targetPart
-  if (body) result += body
-  return result
+
+  if (!actionDef) {
+    let result = ''
+    if (hasActor) result += actor
+    result += targetPart
+    if (body) result += body
+    return result
+  }
+
+  switch (actionDef.id) {
+    case 'learn': {
+      const content = hasTargets
+        ? `${targetPart}${body}`
+        : stripLeadingColon(body)
+      const prefix = hasActor ? `${actor}得知了` : '得知了'
+      return content ? `${prefix}：${content}` : prefix
+    }
+    case 'choose': {
+      const prefix = hasActor ? `${actor}选择了` : '选择了'
+      if (hasTargets) return `${prefix}${joinAfterTarget(targetPart, body)}`
+      return `${prefix}${body}`
+    }
+    case 'death':
+    case 'revive':
+    case 'poison':
+    case 'drunk': {
+      const stateVerb = `${actionDef.label}了`
+      if (hasActor && hasTargets) {
+        return `${actor}使${targetPart}${stateVerb}${joinClause(body)}`
+      }
+      const subject = hasActor ? actor : targetPart
+      return `${subject}${stateVerb}${joinClause(body)}`
+    }
+    case 'mad': {
+      const cleanBody = stripLeadingColon(body)
+      const suffix = cleanBody ? `：${cleanBody}` : ''
+      if (hasActor && hasTargets) {
+        return `${actor}使${targetPart}疯狂了${suffix}`
+      }
+      const subject = hasActor ? actor : targetPart
+      return `${subject}疯狂了${suffix}`
+    }
+    case 'check': {
+      const prefix = hasActor ? `${actor}查看了` : '查看了'
+      if (hasTargets) return `${prefix}${joinAfterTarget(targetPart, body)}`
+      return `${prefix}${body}`
+    }
+    case 'guess': {
+      const prefix = hasActor ? `${actor}猜测了` : '猜测了'
+      if (hasTargets && body) return `${prefix}：${targetPart}${body}`
+      if (hasTargets) return `${prefix}${targetPart}`
+      const cleanBody = stripLeadingColon(body)
+      return cleanBody ? `${prefix}：${cleanBody}` : prefix
+    }
+    case 'visit-storyteller': {
+      const subject =
+        hasActor && hasTargets
+          ? `${actor}与${targetPart}`
+          : hasActor
+            ? actor
+            : targetPart
+      return `${subject}拜访了说书人${joinClause(body)}`
+    }
+    default: {
+      const verb = actionDef.label.endsWith('了')
+        ? actionDef.label
+        : `${actionDef.label}了`
+      let result = ''
+      if (hasActor) result += actor
+      result += verb
+      result += targetPart
+      if (body) result += body
+      return result
+    }
+  }
 }
 
 export type PlayerAlignment = 'good' | 'evil' | `custom:${string}`

@@ -6,9 +6,12 @@ import {
   assignCognitiveOverrideRole as domainAssignCognitiveOverrideRole,
   assignRole as domainAssignRole,
   moveEvent as domainMoveEvent,
+  reorderEvent as domainReorderEvent,
+  updateEvent as domainUpdateEvent,
   removeEvent as domainRemoveEvent,
   removePhase as domainRemovePhase,
   type MoveEventDirection,
+  type UpdateEventPatch,
   removePlayer as domainRemovePlayer,
   setScript,
   touchMatch,
@@ -156,6 +159,27 @@ export class MatchService {
     direction: MoveEventDirection,
   ): Promise<Match> {
     const next = domainMoveEvent(match, eventId, direction)
+    if (next === match) return match
+    return this.save(next)
+  }
+
+  async reorderEvent(
+    match: Match,
+    eventId: string,
+    targetPhaseId: string,
+    targetIndex: number,
+  ): Promise<Match> {
+    const next = domainReorderEvent(match, eventId, targetPhaseId, targetIndex)
+    if (next === match) return match
+    return this.save(next)
+  }
+
+  async updateEvent(
+    match: Match,
+    eventId: string,
+    patch: UpdateEventPatch,
+  ): Promise<Match> {
+    const next = domainUpdateEvent(match, eventId, patch)
     if (next === match) return match
     return this.save(next)
   }

@@ -157,6 +157,65 @@ describe('TownsquareScriptAdapter', () => {
     )
   })
 
+  it('parses firstNight and otherNight from role objects, _meta arrays, and official fallback', () => {
+    const officialWithOrder: RoleDef[] = [
+      {
+        id: 'washerwoman',
+        name: '洗衣妇',
+        faction: 'townsfolk',
+        firstNight: 32,
+        source: 'official',
+      },
+      {
+        id: 'imp',
+        name: '小恶魔',
+        faction: 'demon',
+        otherNight: 24,
+        source: 'official',
+      },
+    ]
+    const result = parseTownsquareScript(
+      [
+        {
+          id: '_meta',
+          name: '夜序本',
+          firstNight: ['custom_meta', 'washerwoman'],
+          otherNight: ['custom_meta'],
+        },
+        'washerwoman',
+        {
+          id: 'imp',
+          name: '静音恶魔',
+          team: 'demon',
+          otherNight: 0,
+        },
+        {
+          id: 'custom_num',
+          name: '数字夜序',
+          team: 'minion',
+          firstNight: 11,
+          otherNight: '15',
+        },
+        {
+          id: 'custom_meta',
+          name: 'Meta夜序',
+          team: 'townsfolk',
+        },
+      ],
+      { resolveOfficial: (id) => officialWithOrder.find((r) => r.id === id) },
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+
+    const byId = new Map(result.snapshot.roles.map((r) => [r.id, r]))
+    expect(byId.get('washerwoman')?.firstNight).toBe(32)
+    expect(byId.get('imp')?.otherNight).toBeUndefined()
+    expect(byId.get('customnum')?.firstNight).toBe(11)
+    expect(byId.get('customnum')?.otherNight).toBe(15)
+    expect(byId.get('custommeta')?.firstNight).toBe(1)
+    expect(byId.get('custommeta')?.otherNight).toBe(1)
+  })
+
   it('parseText handles invalid JSON', () => {
     const result = parseTownsquareScriptText('{nope')
     expect(result.ok).toBe(false)

@@ -6,6 +6,8 @@ import {
   reduceMatch,
   reducePlayerStatuses,
   removeEvent,
+  reorderEvent,
+  updateEvent,
 } from './reduce'
 import {
   addPlayer,
@@ -149,6 +151,137 @@ describe('domain/reduceMatch', () => {
     expect(
       match.events.filter((e) => e.phaseId === 'day-1').map((e) => e.id),
     ).toEqual(['e1', 'e3'])
+  })
+
+  it('reorderEvent supports drag-and-drop within a phase, across phases, and into empty phases', () => {
+    let match = emptyMatch()
+    match = {
+      ...match,
+      phases: [
+        { id: 'setup', kind: 'setup', index: 0, label: '准备阶段' },
+        { id: 'night-1', kind: 'night', index: 1, label: '第 1 夜' },
+        { id: 'day-1', kind: 'day', index: 1, label: '第 1 天' },
+      ],
+      events: [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'night-1',
+          at: '2026-01-01T01:00:00.000Z',
+          payload: {},
+          text: '夜一',
+        },
+        {
+          id: 'e2',
+          typeId: 'custom',
+          phaseId: 'night-1',
+          at: '2026-01-01T01:01:00.000Z',
+          payload: {},
+          text: '夜二',
+        },
+        {
+          id: 'e3',
+          typeId: 'custom',
+          phaseId: 'night-1',
+          at: '2026-01-01T01:02:00.000Z',
+          payload: {},
+          text: '夜三',
+        },
+        {
+          id: 'e4',
+          typeId: 'custom',
+          phaseId: 'day-1',
+          at: '2026-01-01T02:00:00.000Z',
+          payload: {},
+          text: '昼一',
+        },
+      ],
+    }
+
+    // No-op for unknown event or phase or same position
+    expect(reorderEvent(match, 'missing', 'night-1', 0)).toBe(match)
+    expect(reorderEvent(match, 'e1', 'missing-phase', 0)).toBe(match)
+    expect(reorderEvent(match, 'e1', 'night-1', 0)).toBe(match)
+
+    // Move e3 to top of night-1
+    match = reorderEvent(match, 'e3', 'night-1', 0)
+    expect(
+      match.events.filter((e) => e.phaseId === 'night-1').map((e) => e.id),
+    ).toEqual(['e3', 'e1', 'e2'])
+
+    // Move e3 to bottom of night-1 (index 3 means after last item)
+    match = reorderEvent(match, 'e3', 'night-1', 3)
+    expect(
+      match.events.filter((e) => e.phaseId === 'night-1').map((e) => e.id),
+    ).toEqual(['e1', 'e2', 'e3'])
+
+    // Move e2 across into day-1 at index 1 (after e4)
+    match = reorderEvent(match, 'e2', 'day-1', 1)
+    expect(match.events.find((e) => e.id === 'e2')?.phaseId).toBe('day-1')
+    expect(
+      match.events.filter((e) => e.phaseId === 'day-1').map((e) => e.id),
+    ).toEqual(['e4', 'e2'])
+
+    // Move e1 into empty setup phase
+    match = reorderEvent(match, 'e1', 'setup', 0)
+    expect(match.events.find((e) => e.id === 'e1')?.phaseId).toBe('setup')
+    expect(
+      match.events.filter((e) => e.phaseId === 'setup').map((e) => e.id),
+    ).toEqual(['e1'])
+  })
+
+  it('updateEvent edits text, phaseId, and images while leaving other fields intact', () => {
+    let match = emptyMatch()
+    match = {
+      ...match,
+      phases: [
+        { id: 'night-1', kind: 'night', index: 1, label: '第 1 夜' },
+        { id: 'day-1', kind: 'day', index: 1, label: '第 1 天' },
+      ],
+      events: [
+        {
+          id: 'e1',
+          typeId: 'announce',
+          phaseId: 'night-1',
+          at: '2026-01-01T01:00:00.000Z',
+          payload: { icons: ['death-revive'] },
+          text: '原始记录。',
+        },
+      ],
+    }
+
+    expect(updateEvent(match, 'missing', { text: 'x' })).toBe(match)
+
+    const updated = updateEvent(match, 'e1', {
+      text: '已修改的记录。',
+      phaseId: 'day-1',
+      images: [
+        {
+          id: 'img-1',
+          dataUrl: 'data:image/png;base64,AA==',
+          width: 100,
+          height: 100,
+        },
+      ],
+    })
+    expect(updated.events[0]).toMatchObject({
+      id: 'e1',
+      phaseId: 'day-1',
+      text: '已修改的记录。',
+      payload: { icons: ['death-revive'] },
+      images: [
+        {
+          id: 'img-1',
+          dataUrl: 'data:image/png;base64,AA==',
+          width: 100,
+          height: 100,
+        },
+      ],
+    })
+
+    // Clearing images removes property cleanly
+    const cleared = updateEvent(updated, 'e1', { images: [] })
+    expect(cleared.events[0]?.images).toBeUndefined()
   })
 
   it('reducePlayerStatuses applies poison/death patches', () => {

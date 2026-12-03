@@ -32,7 +32,7 @@ export const PLAYER_RECORD_ACTIONS: PlayerRecordAction[] = [
   { id: 'death-revive', label: '死亡/不会死亡/复活', tag: '通用' },
   { id: 'role-change', label: '角色/阵营发生变化', tag: '通用' },
   { id: 'claim-role', label: '声称自己的角色', tag: '通用' },
-  { id: 'gain-ability', label: '获得了能力', tag: '通用' },
+  { id: 'gain-ability', label: '获得能力', tag: '通用' },
   { id: 'mad', label: '疯狂', tag: '通用' },
   { id: 'custom', label: '自定义', tag: '通用' },
 ]
@@ -183,25 +183,25 @@ export type NominateExecuteOption = {
 export const NOMINATE_EXECUTE_OPTIONS: NominateExecuteOption[] = [
   {
     id: 'nominate-player-with-votes',
-    label: '提名玩家(记录票数)',
+    label: '提名玩家（记录票数）',
     needsTargetPlayer: true,
     needsVoteCount: true,
   },
   {
     id: 'nominate-player-no-votes',
-    label: '提名玩家(不记录票数)',
+    label: '提名玩家（不记录票数）',
     needsTargetPlayer: true,
   },
   {
     id: 'nominate-storyteller',
-    label: '提名说书人(仅用于无神论者在场)',
+    label: '提名说书人（仅用于无神论者在场）',
     needsTargetPlayer: false,
     needsVoteCount: true,
   },
-  { id: 'voted', label: '投了票', needsTargetPlayer: false },
+  { id: 'voted', label: '投票', needsTargetPlayer: false },
   {
     id: 'executed-simple',
-    label: '被处决(简单记录)',
+    label: '被处决（简单记录）',
     needsTargetPlayer: false,
   },
 ]
@@ -244,7 +244,7 @@ export function composeNominateExecuteSnippet(input: {
     case 'voted':
       return `${actor}投了票`
     case 'executed-simple':
-      return `${actor}被处决`
+      return `${actor}被处决了`
   }
 }
 
@@ -270,12 +270,12 @@ export type StatusAnomalyOption = {
  * Fixed labels match the WeChat mini-program; 疯狂 & 自定义状态 are extensions.
  */
 export const STATUS_ANOMALY_OPTIONS: StatusAnomalyOption[] = [
-  { id: 'poisoned', label: '中毒了' },
-  { id: 'drunk', label: '醉酒了' },
-  { id: 'mad', label: '疯狂了' },
-  { id: 'recover-poison', label: '恢复健康了(不再中毒)' },
-  { id: 'recover-drunk', label: '恢复清醒了(不再醉酒)' },
-  { id: 'recover-mad', label: '恢复正常了(不再疯狂)' },
+  { id: 'poisoned', label: '中毒' },
+  { id: 'drunk', label: '醉酒' },
+  { id: 'mad', label: '疯狂' },
+  { id: 'recover-poison', label: '恢复健康（不再中毒）' },
+  { id: 'recover-drunk', label: '恢复清醒（不再醉酒）' },
+  { id: 'recover-mad', label: '恢复正常（不再疯狂）' },
   { id: 'custom-status', label: '自定义状态', needsCustomText: true },
 ]
 
@@ -294,11 +294,11 @@ export function composeStatusAnomalySnippet(input: {
     case 'mad':
       return `${actor}疯狂了`
     case 'recover-poison':
-      return `${actor}恢复健康了(不再中毒)`
+      return `${actor}恢复健康了（不再中毒）`
     case 'recover-drunk':
-      return `${actor}恢复清醒了(不再醉酒)`
+      return `${actor}恢复清醒了（不再醉酒）`
     case 'recover-mad':
-      return `${actor}恢复正常了(不再疯狂)`
+      return `${actor}恢复正常了（不再疯狂）`
     case 'custom-status': {
       const custom = input.customText?.trim() || ''
       return `${actor}${custom}`
@@ -345,7 +345,7 @@ export const DEATH_REVIVE_OPTIONS: DeathReviveOption[] = [
   {
     id: 'died',
     categoryId: 'death',
-    label: '死亡了',
+    label: '死亡',
     needsTargetPlayer: false,
   },
   {
@@ -378,20 +378,20 @@ export const DEATH_REVIVE_OPTIONS: DeathReviveOption[] = [
   {
     id: 'executed-no-death-simple',
     categoryId: 'no-death',
-    label: '被处决，但不会死亡(简单记录)',
+    label: '被处决，但不会死亡（简单记录）',
     needsTargetPlayer: false,
   },
   {
     id: 'executed-no-death-by-player',
     categoryId: 'no-death',
-    label: '被处决，但不会死亡(因玩家的能力)',
+    label: '被处决，但不会死亡（因玩家的能力）',
     needsTargetPlayer: true,
     targetPrompt: '被处决，但因谁的能力不会死亡？ — 点选相关玩家',
   },
   {
     id: 'revived',
     categoryId: 'revive',
-    label: '复活了',
+    label: '复活',
     needsTargetPlayer: false,
   },
   {
@@ -435,11 +435,11 @@ export function composeDeathReviveSnippet(input: {
       return `${actor}死于处决`
     case 'died-by-player-ability': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}因${target}的能力而死亡`
+      return `${actor}因${target}的能力而死亡了`
     }
     case 'died-for-player': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}代替${target}死亡`
+      return `${actor}代替${target}死亡了`
     }
     case 'no-death-by-player': {
       const target = input.targetName?.trim() || '?'
@@ -455,7 +455,7 @@ export function composeDeathReviveSnippet(input: {
       return `${actor}复活了`
     case 'revived-by-player-ability': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}因${target}的能力而复活`
+      return `${actor}因${target}的能力而复活了`
     }
   }
 }
@@ -482,19 +482,19 @@ export type RoleChangeOption = {
 export const ROLE_CHANGE_OPTIONS: RoleChangeOption[] = [
   {
     id: 'role-only',
-    label: '(角色变化)',
+    label: '角色变化',
     needsRole: true,
     needsAlignment: false,
   },
   {
     id: 'alignment-only',
-    label: '(阵营变化)',
+    label: '阵营变化',
     needsRole: false,
     needsAlignment: true,
   },
   {
     id: 'role-and-alignment',
-    label: '(角色和阵营都变化)',
+    label: '角色和阵营都变化',
     needsRole: true,
     needsAlignment: true,
   },
@@ -537,14 +537,24 @@ export function composeRoleChangeSnippet(input: {
   actorName: string
   optionId: RoleChangeOptionId
   roleName?: string
+  /** Optional cognitive-override actual role (e.g. `@酒鬼`); roleName is the perceived role. */
+  overrideRoleName?: string
   alignmentId?: AlignmentChangeOptionId
   customAlignment?: string
 }): string {
   const actor = input.actorName.trim()
+  const formatRolePart = () => {
+    const role = input.roleName?.trim() || '?'
+    const override = input.overrideRoleName?.trim()
+    if (override && override !== role) {
+      return `${override}（以为自己是${role}）`
+    }
+    return role
+  }
+
   switch (input.optionId) {
     case 'role-only': {
-      const role = input.roleName?.trim() || '?'
-      return `${actor}现在是${role}`
+      return `${actor}现在是${formatRolePart()}`
     }
     case 'alignment-only': {
       const alignment = resolveAlignmentLabel(
@@ -554,12 +564,11 @@ export function composeRoleChangeSnippet(input: {
       return `${actor}现在是${alignment}`
     }
     case 'role-and-alignment': {
-      const role = input.roleName?.trim() || '?'
       const alignment = resolveAlignmentLabel(
         input.alignmentId,
         input.customAlignment,
       )
-      return `${actor}现在是${alignment}的${role}`
+      return `${actor}现在是${alignment}的${formatRolePart()}`
     }
   }
 }
@@ -573,9 +582,9 @@ export function composeClaimRoleSnippet(input: {
   const actor = input.actorName.trim()
   const role = input.roleName?.trim()
   if (role) return `${actor}声称自己是${role}`
-  const custom = input.customClaim?.trim()
+  const custom = (input.customClaim?.trim() ?? '').replace(/^自己是/, '')
   if (custom) return `${actor}声称自己是${custom}`
-  return `${actor}声称自己的角色`
+  return `${actor}声称了自己的角色`
 }
 
 /** Build the draft snippet for「获得了能力」. */
@@ -614,16 +623,20 @@ export type MadnessOption = {
 
 /** Central list for the 疯狂 post-menu — add rows here, not in the modal. */
 export const MADNESS_OPTIONS: MadnessOption[] = [
-  { id: 'mad-simple', label: '疯狂了' },
+  { id: 'mad-simple', label: '疯狂' },
   { id: 'mad-about-role', label: '疯狂自己是某个角色', needsRole: true },
   {
     id: 'mad-player-evil',
     label: '疯狂某名玩家是邪恶的',
     needsTargetPlayer: true,
   },
-  { id: 'recover-mad', label: '恢复正常了(不再疯狂)' },
+  { id: 'recover-mad', label: '恢复正常（不再疯狂）' },
   { id: 'mad-custom', label: '自定义疯狂内容', needsCustomText: true },
 ]
+
+function stripLeadingColon(text: string): string {
+  return text.replace(/^[：:]\s*/, '')
+}
 
 /** Build the draft snippet for a 疯狂 sub-option. */
 export function composeMadnessSnippet(input: {
@@ -639,17 +652,17 @@ export function composeMadnessSnippet(input: {
       return `${actor}疯狂了`
     case 'mad-about-role': {
       const role = input.roleName?.trim() || '?'
-      return `${actor}疯狂自己是${role}`
+      return `${actor}疯狂了：自己是${role}`
     }
     case 'mad-player-evil': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}疯狂${target}是邪恶的`
+      return `${actor}疯狂了：${target}是邪恶的`
     }
     case 'recover-mad':
-      return `${actor}恢复正常了(不再疯狂)`
+      return `${actor}恢复正常了（不再疯狂）`
     case 'mad-custom': {
-      const custom = input.customText?.trim() || ''
-      return custom ? `${actor}疯狂${custom}` : `${actor}疯狂了`
+      const custom = stripLeadingColon(input.customText?.trim() || '')
+      return custom ? `${actor}疯狂了：${custom}` : `${actor}疯狂了`
     }
   }
 }
@@ -672,17 +685,17 @@ export type ChooseOption = {
 export const CHOOSE_OPTIONS: ChooseOption[] = [
   {
     id: 'choose-players',
-    label: '选择了玩家（可多选）',
+    label: '选择玩家（可多选）',
     hint: '如投毒者、僧侣、占卜师、小恶魔、侍女等点选目标',
   },
   {
     id: 'choose-role',
-    label: '选择了角色',
+    label: '选择角色',
     hint: '如哲学家、侍臣、工程师、驱魔人等指定角色',
   },
   {
     id: 'choose-player-and-role',
-    label: '选择了玩家和角色',
+    label: '选择玩家和角色',
     hint: '如麻脸巫婆、洗脑师、赌徒等同时指定玩家与角色',
   },
   {
@@ -715,9 +728,10 @@ export function composeChooseSnippet(input: {
   switch (input.optionId) {
     case 'choose-players': {
       const targetStr = targets.length > 0 ? targets.join('、') : '?'
-      return note
-        ? `${actor}选择了${targetStr}，${note}`
-        : `${actor}选择了${targetStr}`
+      if (!note) return `${actor}选择了${targetStr}`
+      return /^[，,。；;：:（(]/.test(note)
+        ? `${actor}选择了${targetStr}${note}`
+        : `${actor}选择了${targetStr}，${note}`
     }
     case 'choose-role': {
       const role = input.roleName?.trim() || '?'
@@ -758,37 +772,37 @@ export type LearnOption = {
 export const LEARN_OPTIONS: LearnOption[] = [
   {
     id: 'learn-number',
-    label: '得知了数字（0 / 1 / 2…）',
+    label: '得知数字（0 / 1 / 2…）',
     hint: '如共情者、厨师、钟表匠、数学家、侍女等数字信息',
   },
   {
     id: 'learn-yes-no',
-    label: '得知了「是」或「否」',
+    label: '得知「是」或「否」',
     hint: '如占卜师、卖花女孩、城镇公告员、艺术家等是非信息',
   },
   {
     id: 'learn-player-is-role',
-    label: '得知了某名玩家是某个角色',
+    label: '得知某名玩家是某个角色',
     hint: '如送葬者、守鸦人、祖母等得知单名玩家角色',
   },
   {
     id: 'learn-two-players-role',
-    label: '得知了两名玩家之一是某个角色',
+    label: '得知两名玩家之一是某个角色',
     hint: '如洗衣妇、图书管理员、调查员等首夜二选一信息',
   },
   {
     id: 'learn-players',
-    label: '得知了玩家（可多选）',
+    label: '得知玩家（可多选）',
     hint: '如贵族、赏金猎人、气球驾驶员等得知玩家名单',
   },
   {
     id: 'learn-roles',
-    label: '得知了角色（可多选）',
+    label: '得知角色（可多选）',
     hint: '如筑梦师、国王、失忆者等得知一个或多个角色',
   },
   {
     id: 'learn-alignment',
-    label: '得知了阵营（善良 / 邪恶）',
+    label: '得知阵营（善良 / 邪恶）',
     hint: '查验或得知某名玩家或对象的阵营',
   },
   {
@@ -835,56 +849,69 @@ export function composeLearnSnippet(input: {
           : (input.numberValue?.trim() ?? '0')
       const numStr = raw.length > 0 ? raw : '0'
       const suffix = input.numberSuffix?.trim() ?? ''
-      return `${actor}得知了${numStr}${suffix}`
+      if (!suffix) return `${actor}得知了一个数字：${numStr}`
+      return `${actor}得知了：${numStr}${suffix}`
     }
     case 'learn-yes-no': {
       const word = input.yesNo === 'no' ? '否' : '是'
       return note
-        ? `${actor}得知了「${word}」（${note}）`
-        : `${actor}得知了「${word}」`
+        ? `${actor}得知了：「${word}」（${note}）`
+        : `${actor}得知了：「${word}」`
     }
     case 'learn-player-is-role': {
       const target = targets[0] || '?'
       const role = roles[0] || '?'
-      return `${actor}得知了${target}是${role}`
+      return `${actor}得知了：${target}是${role}`
     }
     case 'learn-two-players-role': {
       const p1 = targets[0] || '?'
       const p2 = targets[1] || '?'
       const role = roles[0] || '?'
-      return `${actor}得知了${p1}和${p2}之一是${role}`
+      return `${actor}得知了：${p1}和${p2}之一是${role}`
     }
     case 'learn-players': {
       const targetStr = targets.length > 0 ? targets.join('、') : '?'
       return note
-        ? `${actor}得知了${targetStr}（${note}）`
-        : `${actor}得知了${targetStr}`
+        ? `${actor}得知了：${targetStr}（${note}）`
+        : `${actor}得知了：${targetStr}`
     }
     case 'learn-roles': {
       const roleStr = roles.length > 0 ? roles.join('、') : '?'
       return note
-        ? `${actor}得知了${roleStr}（${note}）`
-        : `${actor}得知了${roleStr}`
+        ? `${actor}得知了：${roleStr}（${note}）`
+        : `${actor}得知了：${roleStr}`
     }
     case 'learn-alignment': {
       const alignLabel = input.alignment === 'evil' ? '邪恶阵营' : '善良阵营'
       const target = targets[0]
       return target
-        ? `${actor}得知了${target}是${alignLabel}`
-        : `${actor}得知了${alignLabel}`
+        ? `${actor}得知了：${target}是${alignLabel}`
+        : `${actor}得知了：${alignLabel}`
     }
     case 'learn-custom': {
-      const custom = input.customText?.trim() || ''
-      return custom ? `${actor}得知了${custom}` : `${actor}得知了信息`
+      const custom = stripLeadingColon(input.customText?.trim() || '')
+      return custom ? `${actor}得知了：${custom}` : `${actor}得知了信息`
     }
   }
 }
 
-/** Append a snippet onto an existing record draft without double whitespace. */
+/**
+ * Append a snippet onto an existing record draft, automatically inserting a
+ * Chinese comma「，」between two independent clauses when neither side already
+ * has boundary punctuation.
+ */
 export function appendRecordSnippet(current: string, snippet: string): string {
   const trimmed = current.trim()
-  if (!trimmed) return snippet
-  return `${trimmed}${snippet}`
+  const next = snippet.trim()
+  if (!trimmed) return next
+  if (!next) return trimmed
+  if (
+    /[，,。；;：:！!？?、\s]$/.test(trimmed) ||
+    /^[，,。；;：:！!？?、）)]/.test(next)
+  ) {
+    return `${trimmed}${next}`
+  }
+  return `${trimmed}，${next}`
 }
 
 /** Finalize a record draft with optional Chinese period terminator. */
@@ -894,7 +921,7 @@ export function formatRecordFinalText(
 ): string {
   const trimmed = raw.trim()
   if (!trimmed) return ''
-  if (endWithPeriod && !/[。.!！？?]$/.test(trimmed)) {
+  if (endWithPeriod && !/[。.!！？?…]$/.test(trimmed)) {
     return `${trimmed}。`
   }
   return trimmed

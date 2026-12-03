@@ -40,7 +40,7 @@ const roles: RoleDef[] = [
 ]
 
 describe('composeCustomTextLog', () => {
-  it('builds actor + action + target with empty free text', () => {
+  it('builds actor + action + target with automatic 了', () => {
     expect(
       composeCustomTextLog({
         actorName: 'A',
@@ -48,10 +48,10 @@ describe('composeCustomTextLog', () => {
         targetNames: ['B'],
         text: '',
       }),
-    ).toBe('A选择B')
+    ).toBe('A选择了B')
   })
 
-  it('appends free text after actor + action when target is none', () => {
+  it('appends free text with automatic 了 and colon for 得知', () => {
     expect(
       composeCustomTextLog({
         actorName: 'A',
@@ -59,7 +59,16 @@ describe('composeCustomTextLog', () => {
         targetNames: [''],
         text: '寡妇在场',
       }),
-    ).toBe('A得知寡妇在场')
+    ).toBe('A得知了：寡妇在场')
+
+    expect(
+      composeCustomTextLog({
+        actorName: 'A',
+        actionId: 'learn',
+        targetNames: [],
+        text: '：寡妇在场',
+      }),
+    ).toBe('A得知了：寡妇在场')
   })
 
   it('uses only free text when actor and targets are none', () => {
@@ -73,7 +82,7 @@ describe('composeCustomTextLog', () => {
     ).toBe('仅备注')
   })
 
-  it('joins multiple targets with顿号', () => {
+  it('joins multiple targets with顿号 and adds natural comma for trailing clause', () => {
     expect(
       composeCustomTextLog({
         actorName: 'A',
@@ -81,7 +90,54 @@ describe('composeCustomTextLog', () => {
         targetNames: ['B', 'C'],
         text: '',
       }),
-    ).toBe('A选择B、C')
+    ).toBe('A选择了B、C')
+
+    expect(
+      composeCustomTextLog({
+        actorName: 'A',
+        actionId: 'choose',
+        targetNames: ['B'],
+        text: '施加保护',
+      }),
+    ).toBe('A选择了B，施加保护')
+  })
+
+  it('handles 死亡 / 复活 / 中毒 / 醉酒 / 疯狂 with automatic 了 for both self and target', () => {
+    expect(
+      composeCustomTextLog({
+        actorName: 'A',
+        actionId: 'death',
+        targetNames: [],
+        text: '',
+      }),
+    ).toBe('A死亡了')
+
+    expect(
+      composeCustomTextLog({
+        actorName: 'A',
+        actionId: 'death',
+        targetNames: ['B'],
+        text: '',
+      }),
+    ).toBe('A使B死亡了')
+
+    expect(
+      composeCustomTextLog({
+        actorName: '',
+        actionId: 'death',
+        targetNames: ['B'],
+        text: '',
+      }),
+    ).toBe('B死亡了')
+
+    expect(
+      composeCustomTextLog({
+        actorName: 'A',
+        actionId: 'revive',
+        targetNames: [],
+        text: '因教授能力',
+      }),
+    ).toBe('A复活了，因教授能力')
   })
 
   it('ignores empty action id', () => {
@@ -211,7 +267,7 @@ describe('compose with player tokens', () => {
         text: '',
       }),
     ).toBe(
-      `${playerMentionToken('player-a')}选择${playerMentionToken('player-b')}`,
+      `${playerMentionToken('player-a')}选择了${playerMentionToken('player-b')}`,
     )
   })
 })
@@ -256,10 +312,12 @@ describe('parseLogText numeric nicknames', () => {
 })
 
 describe('CUSTOM_TEXT_ACTIONS registry', () => {
-  it('exposes the exact updated action list', () => {
+  it('exposes concise action verbs (without 了) in the dropdown', () => {
     expect(CUSTOM_TEXT_ACTIONS.map((a) => a.label)).toEqual([
       '得知',
       '选择',
+      '死亡',
+      '复活',
       '中毒',
       '醉酒',
       '疯狂',
@@ -269,7 +327,7 @@ describe('CUSTOM_TEXT_ACTIONS registry', () => {
     ])
   })
 
-  it('composes 拜访说书人, 中毒, and 疯狂 cleanly', () => {
+  it('composes 拜访说书人, 中毒, 死亡, and 疯狂 with natural 了 and punctuation', () => {
     expect(
       composeCustomTextLog({
         actorName: playerMentionToken('player-a'),
@@ -277,7 +335,7 @@ describe('CUSTOM_TEXT_ACTIONS registry', () => {
         targetNames: [],
         text: '询问技能',
       }),
-    ).toBe(`${playerMentionToken('player-a')}拜访说书人询问技能`)
+    ).toBe(`${playerMentionToken('player-a')}拜访了说书人，询问技能`)
 
     expect(
       composeCustomTextLog({
@@ -286,7 +344,7 @@ describe('CUSTOM_TEXT_ACTIONS registry', () => {
         targetNames: [],
         text: '',
       }),
-    ).toBe(`${playerMentionToken('player-a')}中毒`)
+    ).toBe(`${playerMentionToken('player-a')}中毒了`)
 
     expect(
       composeCustomTextLog({
@@ -295,7 +353,18 @@ describe('CUSTOM_TEXT_ACTIONS registry', () => {
         targetNames: [],
         text: '自己是@洗衣妇',
       }),
-    ).toBe(`${playerMentionToken('player-a')}疯狂自己是@洗衣妇`)
+    ).toBe(`${playerMentionToken('player-a')}疯狂了：自己是@洗衣妇`)
+
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'guess',
+        targetNames: [playerMentionToken('player-b')],
+        text: '是@寡妇',
+      }),
+    ).toBe(
+      `${playerMentionToken('player-a')}猜测了：${playerMentionToken('player-b')}是@寡妇`,
+    )
   })
 })
 

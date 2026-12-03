@@ -23,9 +23,12 @@ export {
   appendEvent,
   removeEvent,
   moveEvent,
+  reorderEvent,
+  updateEvent,
   canMoveEvent,
   touchMatch,
   type MoveEventDirection,
+  type UpdateEventPatch,
   type PlayerStatusView,
   type RichMatchView,
 } from './reduce'

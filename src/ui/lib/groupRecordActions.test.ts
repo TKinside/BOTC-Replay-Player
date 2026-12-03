@@ -53,7 +53,7 @@ describe('GROUP_ENTITY_OPTIONS & select value helpers', () => {
         ],
         text: '是@小恶魔',
       }),
-    ).toBe('爪牙们得知恶魔们是@小恶魔')
+    ).toBe('爪牙们得知了：恶魔们是@小恶魔')
 
     expect(
       composeCustomTextLog({
@@ -62,7 +62,7 @@ describe('GROUP_ENTITY_OPTIONS & select value helpers', () => {
         targetNames: [],
         text: '询问规则',
       }),
-    ).toBe('@#p1拜访说书人询问规则')
+    ).toBe('@#p1拜访了说书人，询问规则')
   })
 })
 
@@ -99,7 +99,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         actionId: 'minions-babysit',
         playerToken: '@#p1',
       }),
-    ).toBe('爪牙们一起决定由@#p1照顾小怪宝')
+    ).toBe('爪牙们一起决定了由@#p1照顾小怪宝')
 
     expect(
       composeGroupSubActionSnippet({
@@ -107,7 +107,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         actionId: 'minions-learn-role-in-play',
         roleMention: '@洗衣妇',
       }),
-    ).toBe('爪牙们一起得知@洗衣妇在场')
+    ).toBe('爪牙们一起得知了：@洗衣妇在场')
   })
 
   it('composes 全体玩家 and other group sub-action snippets', () => {
@@ -118,7 +118,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         playerToken: '@#p2',
         roleMention: '@共情者',
       }),
-    ).toBe('全体玩家得知@#p2是@共情者')
+    ).toBe('全体玩家得知了：@#p2是@共情者')
 
     expect(
       composeGroupSubActionSnippet({
@@ -126,7 +126,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         actionId: 'demons-three-bluffs',
         roleMentions: ['@洗衣妇', '@共情者', '@僧侣'],
       }),
-    ).toBe('恶魔们得知3个不在场角色：@洗衣妇、@共情者、@僧侣')
+    ).toBe('恶魔们得知了3个不在场角色：@洗衣妇、@共情者、@僧侣')
 
     expect(
       composeGroupSubActionSnippet({
@@ -134,7 +134,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         actionId: 'demons-which-minions',
         minionTokens: ['@#p1', '@#p4'],
       }),
-    ).toBe('恶魔们得知爪牙是@#p1、@#p4')
+    ).toBe('恶魔们得知了爪牙是：@#p1、@#p4')
 
     expect(
       composeGroupSubActionSnippet({
@@ -150,7 +150,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         playerToken: '@#p3',
         roleMention: '@投毒者',
       }),
-    ).toBe('说书人告知玩家：@#p3是@投毒者')
+    ).toBe('说书人告知了玩家：@#p3是@投毒者')
 
     expect(
       composeGroupSubActionSnippet({
@@ -158,7 +158,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         actionId: 'st-make-mad',
         playerToken: '@#p3',
       }),
-    ).toBe('说书人使@#p3疯狂')
+    ).toBe('说书人使@#p3疯狂了')
   })
 
   it('lists included member players for 镇民们, 爪牙们, 外来者们, and 恶魔们', () => {
@@ -182,7 +182,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         playerToken: '@#p1',
         actorMemberTokens: ['@#p1', '@#p3'],
       }),
-    ).toBe('爪牙们（@#p1、@#p3）一起决定由@#p1照顾小怪宝')
+    ).toBe('爪牙们（@#p1、@#p3）一起决定了由@#p1照顾小怪宝')
 
     expect(
       composeGroupSubActionSnippet({
@@ -191,7 +191,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         roleMention: '@酒鬼',
         actorMemberTokens: ['@#p2'],
       }),
-    ).toBe('镇民们（@#p2）得知@酒鬼在场')
+    ).toBe('镇民们（@#p2）得知了：@酒鬼在场')
 
     expect(
       composeGroupSubActionSnippet({
@@ -200,7 +200,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         roleMention: '@投毒者',
         actorMemberTokens: ['@#p4'],
       }),
-    ).toBe('外来者们（@#p4）得知@投毒者在场')
+    ).toBe('外来者们（@#p4）得知了：@投毒者在场')
 
     expect(
       composeGroupSubActionSnippet({
@@ -209,7 +209,7 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         roleMentions: ['@洗衣妇', '@共情者'],
         actorMemberTokens: ['@#p5'],
       }),
-    ).toBe('恶魔们（@#p5）得知3个不在场角色：@洗衣妇、@共情者')
+    ).toBe('恶魔们（@#p5）得知了3个不在场角色：@洗衣妇、@共情者')
   })
 })
 

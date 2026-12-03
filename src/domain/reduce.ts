@@ -183,6 +183,119 @@ export function canMoveEvent(
   return eventIdx < phaseLen - 1 || phaseIdx < match.phases.length - 1
 }
 
+/**
+ * Drag-and-drop reorder: move an event to an explicit phase and 0-based index
+ * within that phase. Supports both same-phase and cross-phase drops.
+ */
+export function reorderEvent(
+  match: Match,
+  eventId: string,
+  targetPhaseId: string,
+  targetIndex: number,
+): Match {
+  if (!match.phases.some((p) => p.id === targetPhaseId)) return match
+
+  const buckets = match.phases.map((phase) => ({
+    phaseId: phase.id,
+    events: match.events.filter((e) => e.phaseId === phase.id),
+  }))
+
+  let fromPhaseIdx = -1
+  let fromEventIdx = -1
+  for (let i = 0; i < buckets.length; i += 1) {
+    const j = buckets[i]!.events.findIndex((e) => e.id === eventId)
+    if (j >= 0) {
+      fromPhaseIdx = i
+      fromEventIdx = j
+      break
+    }
+  }
+  if (fromPhaseIdx < 0 || fromEventIdx < 0) return match
+
+  const toPhaseIdx = buckets.findIndex((b) => b.phaseId === targetPhaseId)
+  if (toPhaseIdx < 0) return match
+
+  const sourceBucket = buckets[fromPhaseIdx]!
+  const targetBucket = buckets[toPhaseIdx]!
+  const clampedRaw = Math.max(0, Math.floor(targetIndex))
+
+  // Compute the effective insertion index after removal when moving within the same phase.
+  if (fromPhaseIdx === toPhaseIdx) {
+    const adjusted = clampedRaw > fromEventIdx ? clampedRaw - 1 : clampedRaw
+    const clampedTarget = Math.min(adjusted, sourceBucket.events.length - 1)
+    if (clampedTarget === fromEventIdx) return match
+    const [moved] = sourceBucket.events.splice(fromEventIdx, 1)
+    sourceBucket.events.splice(clampedTarget, 0, moved!)
+  } else {
+    const [moved] = sourceBucket.events.splice(fromEventIdx, 1)
+    const clampedTarget = Math.min(clampedRaw, targetBucket.events.length)
+    targetBucket.events.splice(clampedTarget, 0, {
+      ...moved!,
+      phaseId: targetPhaseId,
+    })
+  }
+
+  const known = new Set<string>()
+  const events: GameEvent[] = []
+  for (const b of buckets) {
+    for (const e of b.events) {
+      events.push(e)
+      known.add(e.id)
+    }
+  }
+  for (const e of match.events) {
+    if (!known.has(e.id)) events.push(e)
+  }
+
+  return touchMatch({ ...match, events })
+}
+
+export interface UpdateEventPatch {
+  text?: string
+  phaseId?: string
+  images?: GameEvent['images']
+}
+
+/** Update an existing event's text, images, or phase without changing its identity. */
+export function updateEvent(
+  match: Match,
+  eventId: string,
+  patch: UpdateEventPatch,
+): Match {
+  const existing = match.events.find((e) => e.id === eventId)
+  if (!existing) return match
+  if (
+    patch.phaseId !== undefined &&
+    !match.phases.some((p) => p.id === patch.phaseId)
+  ) {
+    return match
+  }
+
+  const nextText =
+    patch.text !== undefined ? patch.text.trim() : existing.text
+  const nextImages =
+    patch.images !== undefined
+      ? patch.images.length > 0
+        ? patch.images
+        : undefined
+      : existing.images
+  const nextPhaseId = patch.phaseId ?? existing.phaseId
+
+  return touchMatch({
+    ...match,
+    events: match.events.map((e) =>
+      e.id === eventId
+        ? {
+            ...e,
+            text: nextText,
+            phaseId: nextPhaseId,
+            images: nextImages,
+          }
+        : e,
+    ),
+  })
+}
+
 export function touchMatch(match: Match, at = new Date().toISOString()): Match {
   return { ...match, updatedAt: at }
 }

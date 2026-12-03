@@ -358,4 +358,90 @@ describe('derivePlayerTimeline', () => {
       previewCustomAlignmentColor('中立', timeline.customAlignmentColors),
     ).toBe(CUSTOM_ALIGNMENT_COLOR_VARS[0])
   })
+
+  it('tracks cognitive-override role changes and clears override on subsequent normal role change', () => {
+    const base = makeMatch()
+    const match: Match = {
+      ...base,
+      script: {
+        ...base.script,
+        roles: [
+          ...base.script.roles,
+          {
+            id: 'drunk',
+            name: '酒鬼',
+            faction: 'outsider',
+            ability: '你不知道你是酒鬼。你以为你是一个镇民角色，但其实你不是。',
+            source: 'official',
+          },
+          {
+            id: 'librarian',
+            name: '图书管理员',
+            faction: 'townsfolk',
+            source: 'official',
+          },
+        ],
+      },
+      events: [
+        {
+          id: 'e1',
+          phaseId: 'n1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-c')}现在是@酒鬼（以为自己是@图书管理员）。`,
+          at: '2026-01-01T00:01:00.000Z',
+          payload: {},
+        },
+        {
+          id: 'e2',
+          phaseId: 'd1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-a')}现在是善良阵营的@酒鬼（以为自己是@沉思者）。`,
+          at: '2026-01-01T00:02:00.000Z',
+          payload: {},
+        },
+        {
+          id: 'e3',
+          phaseId: 'd1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-c')}现在是@小恶魔。`,
+          at: '2026-01-01T00:03:00.000Z',
+          payload: {},
+        },
+      ],
+    }
+
+    const parsed = extractPlayerStateChanges(
+      `${playerMentionToken('p-c')}现在是@酒鬼（以为自己是@图书管理员）。`,
+      { roles: match.script.roles, players: match.players },
+    )
+    expect(parsed).toEqual([
+      {
+        playerId: 'p-c',
+        roleId: 'librarian',
+        cognitiveOverrideRoleId: 'drunk',
+      },
+    ])
+
+    const timeline = derivePlayerTimeline(match)
+    // Before e2 (after e1): p-c is perceived as librarian, actually drunk
+    const beforeE2C = timeline.playersBeforeEvent
+      .get('e2')!
+      .find((p) => p.id === 'p-c')
+    expect(beforeE2C?.roleId).toBe('librarian')
+    expect(beforeE2C?.cognitiveOverrideRoleId).toBe('drunk')
+
+    // After e2 (before e3): p-a became good drunk believing meditator
+    const beforeE3A = timeline.playersBeforeEvent
+      .get('e3')!
+      .find((p) => p.id === 'p-a')
+    expect(beforeE3A?.roleId).toBe('meditator')
+    expect(beforeE3A?.cognitiveOverrideRoleId).toBe('drunk')
+    expect(beforeE3A?.alignment).toBe('good')
+
+    // After e3 (latest): p-c changed to normal imp, clearing cognitive override
+    const latestC = timeline.latestPlayers.find((p) => p.id === 'p-c')
+    expect(latestC?.roleId).toBe('imp')
+    expect(latestC?.cognitiveOverrideRoleId).toBeUndefined()
+  })
 })
+

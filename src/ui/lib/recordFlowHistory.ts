@@ -81,6 +81,8 @@ export interface RecordStepPendingState {
   pendingDeathReviveOptionId: DeathReviveOptionId | null
   pendingRoleChangeOptionId: RoleChangeOptionId | null
   pendingRoleChangeRoleId: string | null
+  pendingRoleChangeOverrideEnabled: boolean
+  pendingRoleChangeOverrideRoleId: string | null
   roleChangeQuery: string
   pendingAlignmentOptionId: AlignmentChangeOptionId | null
   customAlignmentText: string
@@ -122,6 +124,8 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   pendingDeathReviveOptionId: null,
   pendingRoleChangeOptionId: null,
   pendingRoleChangeRoleId: null,
+  pendingRoleChangeOverrideEnabled: false,
+  pendingRoleChangeOverrideRoleId: null,
   roleChangeQuery: '',
   pendingAlignmentOptionId: null,
   customAlignmentText: '',

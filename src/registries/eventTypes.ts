@@ -10,13 +10,13 @@ export interface EventTypeDef {
  * New types = schema + copy template + optional form (later).
  */
 const EVENT_TYPES: EventTypeDef[] = [
-  { id: 'nomination', label: '提名', template: '{actor} 提名了 {target}' },
-  { id: 'execution', label: '处决', template: '{target} 被处决' },
-  { id: 'death', label: '死亡', template: '{target} 死亡' },
-  { id: 'poison', label: '中毒', template: '{target} 中毒' },
-  { id: 'drunk', label: '醉酒', template: '{target} 醉酒' },
-  { id: 'mad', label: '疯狂', template: '{target} 疯狂' },
-  { id: 'revive', label: '复活', template: '{target} 复活' },
+  { id: 'nomination', label: '提名', template: '{actor}提名了{target}' },
+  { id: 'execution', label: '处决', template: '{target}被处决了' },
+  { id: 'death', label: '死亡', template: '{target}死亡了' },
+  { id: 'poison', label: '中毒', template: '{target}中毒了' },
+  { id: 'drunk', label: '醉酒', template: '{target}醉酒了' },
+  { id: 'mad', label: '疯狂', template: '{target}疯狂了' },
+  { id: 'revive', label: '复活', template: '{target}复活了' },
   { id: 'announce', label: '宣告' },
   { id: 'ability', label: '能力' },
   { id: 'custom', label: '自定义' },

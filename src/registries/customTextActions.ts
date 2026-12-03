@@ -4,13 +4,15 @@
  */
 export interface CustomTextActionDef {
   id: string
-  /** Chinese verb shown in the dropdown and composed into the log string. */
+  /** Concise Chinese verb shown in the dropdown while composing; output conjugation adds「了」/ punctuation automatically. */
   label: string
 }
 
 export const CUSTOM_TEXT_ACTIONS: CustomTextActionDef[] = [
   { id: 'learn', label: '得知' },
   { id: 'choose', label: '选择' },
+  { id: 'death', label: '死亡' },
+  { id: 'revive', label: '复活' },
   { id: 'poison', label: '中毒' },
   { id: 'drunk', label: '醉酒' },
   { id: 'mad', label: '疯狂' },

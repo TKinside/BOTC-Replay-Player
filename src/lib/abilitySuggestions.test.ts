@@ -1,0 +1,815 @@
+import { describe, expect, it } from 'vitest'
+import type { Match, RoleDef } from '@/domain'
+import { TROUBLE_BREWING_ROLES } from '@/adapters/script/officialRoles/troubleBrewing'
+import {
+  evaluateAbilityCondition,
+  findRecentExecutedPlayerId,
+  inferAbilitySuggestionReport,
+  inferAbilitySuggestions,
+} from './abilitySuggestions'
+import { lookupWikiRole, WIKI_ROLE_INDEX } from './wikiRoleIndex'
+
+function getTbRole(name: string): RoleDef {
+  const found = TROUBLE_BREWING_ROLES.find((r) => r.name === name)
+  if (!found) throw new Error(`Missing TB role: ${name}`)
+  return found
+}
+
+function makeCustomRole(
+  id: string,
+  name: string,
+  ability: string,
+  useRaw = false,
+): RoleDef {
+  return useRaw
+    ? { id, name, faction: 'townsfolk', source: 'script-json', raw: { ability } }
+    : { id, name, faction: 'townsfolk', source: 'script-json', ability }
+}
+
+describe('WIKI_ROLE_INDEX — official Clocktower Wiki database', () => {
+  it('bundles 200+ official/Huadeng/Shanyu roles with 31 wiki ability categories', () => {
+    expect(WIKI_ROLE_INDEX.roleCount).toBeGreaterThanOrEqual(200)
+    expect(WIKI_ROLE_INDEX.categories.length).toBeGreaterThanOrEqual(30)
+  })
+
+  it('resolves roles by canonical Chinese name, alias, or English ID', () => {
+    expect(lookupWikiRole({ id: 'assassin', name: '刺客' })?.categories).toContain(
+      '额外死亡',
+    )
+    expect(lookupWikiRole({ id: 'assassin', name: '刺客' })?.categories).not.toContain(
+      '保护',
+    )
+    expect(lookupWikiRole({ id: 'undertaker', name: '殡仪员' })?.name).toBe(
+      '送葬者',
+    )
+    expect(lookupWikiRole({ id: 'slayer', name: '杀手' })?.name).toBe('猎手')
+    expect(lookupWikiRole({ id: 'pit_hag', name: 'Pit-Hag' })?.name).toBe(
+      '麻脸巫婆',
+    )
+  })
+})
+
+describe('inferAbilitySuggestions — Trouble Brewing coverage', () => {
+  it('洗衣妇 / 调查员 recommend learn-two-players-role', () => {
+    for (const name of ['洗衣妇', '调查员']) {
+      const list = inferAbilitySuggestions(getTbRole(name))
+      expect(list.length).toBeGreaterThan(0)
+      expect(list[0]?.action.kind).toBe('learn-two-players-role')
+    }
+  })
+
+  it('图书管理员 recommends learn-two-players-role and instant no-outsiders snippet', () => {
+    const list = inferAbilitySuggestions(getTbRole('图书管理员'))
+    expect(list.map((s) => s.id)).toEqual([
+      'learn-two-players-role',
+      'instant-no-outsiders',
+    ])
+    const instant = list[1]!
+    expect(instant.action.kind).toBe('instant-snippet')
+    if (instant.action.kind === 'instant-snippet') {
+      expect(instant.action.buildSnippet('@#p1')).toBe(
+        '@#p1得知了：场上没有外来者',
+      )
+    }
+  })
+
+  it('厨师 / 共情者 recommend learn-number with suggestedSuffix', () => {
+    const chef = inferAbilitySuggestions(getTbRole('厨师'))
+    expect(chef[0]?.action).toEqual({
+      kind: 'learn-number',
+      suggestedSuffix: '对相邻邪恶玩家',
+    })
+
+    const empath = inferAbilitySuggestions(getTbRole('共情者'))
+    expect(empath[0]?.action).toEqual({
+      kind: 'learn-number',
+      suggestedSuffix: '名邪恶玩家',
+    })
+  })
+
+  it('占卜师 recommends only choose 2 players -> learn-yes-no chain', () => {
+    const list = inferAbilitySuggestions(getTbRole('占卜师'))
+    expect(list.map((s) => s.id)).toEqual(['choose-then-yes-no'])
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 2,
+      followUp: { kind: 'learn-yes-no' },
+    })
+  })
+
+  it('殡仪员 recommends learn-player-is-role and auto-links recent executed player', () => {
+    const noCtx = inferAbilitySuggestions(getTbRole('殡仪员'))
+    expect(noCtx[0]?.action).toEqual({
+      kind: 'learn-player-is-role',
+      prefillTargetPlayerId: undefined,
+    })
+    expect(noCtx[0]?.badge).toBe('直达')
+
+    const withCtx = inferAbilitySuggestions(getTbRole('殡仪员'), {
+      recentExecutedPlayerId: 'p4',
+      recentExecutedPlayerName: '老白',
+    })
+    expect(withCtx[0]?.action).toEqual({
+      kind: 'learn-player-is-role',
+      prefillTargetPlayerId: 'p4',
+    })
+    expect(withCtx[0]?.badge).toBe('自动关联')
+    expect(withCtx[0]?.hint).toContain('老白')
+  })
+
+  it('僧侣 recommends choose 1 player with prefilled protect note', () => {
+    const list = inferAbilitySuggestions(getTbRole('僧侣'))
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      defaultNote: '施加保护',
+    })
+  })
+
+  it('守鸦人 recommends choose 1 player -> learn-role-of-chosen chain', () => {
+    const list = inferAbilitySuggestions(getTbRole('守鸦人'))
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: { kind: 'learn-role-of-chosen' },
+    })
+  })
+
+  it('杀手 recommends conditional target-died (恶魔), while 小恶魔 recommends unconditional target-died', () => {
+    const slayer = inferAbilitySuggestions(getTbRole('杀手'))
+    expect(slayer[0]?.badge).toBe('条件生效')
+    expect(slayer[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: {
+        kind: 'target-died',
+        condition: {
+          kind: 'target-faction',
+          faction: 'demon',
+          label: '所选玩家是恶魔',
+        },
+      },
+    })
+
+    const imp = inferAbilitySuggestions(getTbRole('小恶魔'))
+    expect(imp[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: { kind: 'target-died' },
+    })
+  })
+
+  it('管家 recommends choose 1 player with 作为主人 note', () => {
+    const list = inferAbilitySuggestions(getTbRole('管家'))
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      defaultNote: '作为主人',
+    })
+  })
+
+  it('投毒者 recommends choose 1 player with sync target-poisoned', () => {
+    const list = inferAbilitySuggestions(getTbRole('投毒者'))
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: { kind: 'target-poisoned' },
+    })
+  })
+
+  it('间谍 recommends instant 查看了魔典', () => {
+    const list = inferAbilitySuggestions(getTbRole('间谍'))
+    expect(list[0]?.id).toBe('instant-view-grimoire')
+    if (list[0]?.action.kind === 'instant-snippet') {
+      expect(list[0].action.buildSnippet('@#p3')).toBe('@#p3查看了魔典')
+    }
+  })
+
+  it('红唇女郎 recommends role-change', () => {
+    const list = inferAbilitySuggestions(getTbRole('红唇女郎'))
+    expect(list[0]?.action.kind).toBe('role-change')
+  })
+
+  it('passive roles with no active record pattern return empty list', () => {
+    expect(inferAbilitySuggestions(getTbRole('士兵'))).toEqual([])
+    expect(inferAbilitySuggestions(getTbRole('男爵'))).toEqual([])
+    expect(inferAbilitySuggestions(getTbRole('隐士'))).toEqual([])
+    expect(inferAbilitySuggestions(undefined)).toEqual([])
+  })
+})
+
+describe('inferAbilitySuggestions — Wiki index precision (BMR / SnV / Experimental / Huadeng)', () => {
+  it('刺客 (Assassin) recommends target-died, NEVER 施加保护 despite 即使…不会死亡', () => {
+    const report = inferAbilitySuggestionReport({
+      id: 'assassin',
+      name: '刺客',
+      ability:
+        '每局游戏限一次，在夜晚时*，你可以选择一名玩家：他死亡，即使因为任何原因让他不会死亡。',
+    })
+    expect(report.source).toBe('wiki-index')
+    expect(report.suggestions.map((s) => s.id)).toEqual(['choose-then-death'])
+    expect(report.suggestions[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: { kind: 'target-died' },
+    })
+  })
+
+  it('custom unindexed role with 即使…不会死亡 also recommends target-died, not protection', () => {
+    const report = inferAbilitySuggestionReport(
+      makeCustomRole(
+        'custom_piercer',
+        '破甲刺客',
+        '每局游戏限一次，你可以选择一名玩家：他死亡，即使因为任何原因让他不会死亡。',
+      ),
+    )
+    expect(report.source).toBe('keyword-fallback')
+    expect(report.suggestions[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: { kind: 'target-died' },
+    })
+  })
+
+  it('minimal script JSON role without ability text still resolves via wiki index', () => {
+    const report = inferAbilitySuggestionReport({
+      id: 'assassin',
+      name: '刺客',
+    })
+    expect(report.source).toBe('wiki-index')
+    expect(report.abilityText).toContain('选择一名玩家')
+    expect(report.suggestions[0]?.id).toBe('choose-then-death')
+  })
+
+  it('教授 -> choose 1 player with conditional target-revived (镇民)', () => {
+    const list = inferAbilitySuggestions({ id: 'professor', name: '教授' })
+    expect(list[0]?.badge).toBe('条件生效')
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: {
+        kind: 'target-revived',
+        condition: {
+          kind: 'target-faction',
+          faction: 'townsfolk',
+          label: '所选玩家是镇民',
+        },
+      },
+    })
+  })
+
+  it('魔鬼代言人 -> choose 1 player (保护其免于被处决)', () => {
+    const list = inferAbilitySuggestions({
+      id: 'devilsadvocate',
+      name: '魔鬼代言人',
+    })
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      defaultNote: '保护其免于被处决',
+    })
+  })
+
+  it('旅店老板 -> choose 2 players (施加保护), not mass-drunk', () => {
+    const list = inferAbilitySuggestions({ id: 'innkeeper', name: '旅店老板' })
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 2,
+      defaultNote: '施加保护',
+    })
+  })
+
+  it('痢蛭 -> emits BOTH target-died AND target-poisoned from its two sentences', () => {
+    const list = inferAbilitySuggestions({ id: 'lleech', name: '痢蛭' })
+    expect(list.map((s) => s.id)).toContain('choose-then-death')
+    expect(list.map((s) => s.id)).toContain('choose-then-poison')
+  })
+
+  it('僵怖 / 沙巴洛斯 / 精神病患者 -> target-died (never confused with 免死 protection)', () => {
+    for (const [id, name] of [
+      ['zombuul', '僵怖'],
+      ['shabaloth', '沙巴洛斯'],
+      ['psychopath', '精神病患者'],
+    ] as const) {
+      const list = inferAbilitySuggestions({ id, name })
+      expect(list[0]?.id).toBe('choose-then-death')
+    }
+  })
+
+  it('博学者 / 渔夫 -> instant 拜访了说书人', () => {
+    for (const [id, name] of [
+      ['savant', '博学者'],
+      ['fisherman', '渔夫'],
+    ] as const) {
+      const list = inferAbilitySuggestions({ id, name })
+      expect(list.some((s) => s.id === 'instant-visit-storyteller')).toBe(true)
+    }
+  })
+
+  it('侍女 -> choose 2 players then learn-number', () => {
+    const list = inferAbilitySuggestions({ id: 'chambermaid', name: '侍女' })
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 2,
+      followUp: { kind: 'learn-number', suggestedSuffix: undefined },
+    })
+  })
+
+  it('筑梦师 -> choose 1 player then learn-roles', () => {
+    const list = inferAbilitySuggestions({ id: 'dreamer', name: '筑梦师' })
+    expect(list[0]?.action.kind).toBe('choose-players')
+    if (list[0]?.action.kind === 'choose-players') {
+      expect(list[0].action.expectedCount).toBe(1)
+      expect(list[0].action.followUp?.kind).toBe('learn-roles')
+    }
+  })
+
+  it('麻脸巫婆 -> choose-player-and-role with conditional target-role-change (不在场)', () => {
+    const list = inferAbilitySuggestions({ id: 'pithag', name: '麻脸巫婆' })
+    expect(list[0]?.badge).toBe('条件生效')
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-player-and-role',
+      followUp: 'target-role-change',
+      condition: { kind: 'role-not-in-play', label: '所选角色不在场' },
+    })
+  })
+
+  it('洗脑师 -> choose-player-and-role with target-mad-about-role', () => {
+    const list = inferAbilitySuggestions({ id: 'cerenovus', name: '洗脑师' })
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-player-and-role',
+      followUp: 'target-mad-about-role',
+    })
+  })
+
+  it('哲学家 -> choose-role with gainAbilityAfter and conditional inPlayFollowUp holder-drunk', () => {
+    const list = inferAbilitySuggestions({ id: 'philosopher', name: '哲学家' })
+    expect(list[0]?.badge).toBe('条件生效')
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-role',
+      gainAbilityAfter: true,
+      inPlayFollowUp: 'holder-drunk',
+      condition: { kind: 'role-in-play', label: '所选角色在场' },
+    })
+  })
+
+  it('水手 -> choose 1 player with target-drunk (self 免死 does not override)', () => {
+    const list = inferAbilitySuggestions({ id: 'sailor', name: '水手' })
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: { kind: 'target-drunk' },
+    })
+  })
+
+  it('卖花女孩 / 女裁缝 -> yes-no flows', () => {
+    expect(
+      inferAbilitySuggestions({ id: 'flowergirl', name: '卖花女孩' })[0]?.action,
+    ).toEqual({ kind: 'learn-yes-no' })
+    expect(
+      inferAbilitySuggestions({ id: 'seamstress', name: '女裁缝' })[0]?.action,
+    ).toEqual({
+      kind: 'choose-players',
+      expectedCount: 2,
+      followUp: { kind: 'learn-yes-no' },
+    })
+  })
+
+  it('贵族 -> learn-players with count 3', () => {
+    const list = inferAbilitySuggestions({ id: 'noble', name: '贵族' })
+    expect(list[0]?.action).toEqual({
+      kind: 'learn-players',
+      expectedCount: 3,
+    })
+  })
+
+  it('变异人 -> mad, and reads raw.ability fallback for custom JSON scripts', () => {
+    const role = makeCustomRole(
+      'custom_mutant',
+      '自定义变异人',
+      '如果你“疯狂”地证明自己是外来者，你可能被处决。',
+      true,
+    )
+    const list = inferAbilitySuggestions(role)
+    expect(list[0]?.action).toEqual({ kind: 'mad' })
+  })
+})
+
+describe('Conditional abilities (如果 / 若) — inference & live evaluation', () => {
+  const sampleRoles: RoleDef[] = [
+    { id: 'exorcist', name: '驱魔人', faction: 'townsfolk', source: 'script-json' },
+    { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'script-json' },
+    { id: 'damsel', name: '落难少女', faction: 'outsider', source: 'script-json' },
+    { id: 'poisoner', name: '投毒者', faction: 'minion', source: 'script-json' },
+    { id: 'imp', name: '小恶魔', faction: 'demon', source: 'script-json' },
+    { id: 'fortuneteller', name: '占卜师', faction: 'townsfolk', source: 'script-json' },
+  ]
+  const samplePlayers = [
+    { id: 'p1', name: '猪H', seatIndex: 0, roleId: 'exorcist', alignment: 'good' as const },
+    { id: 'p2', name: '小明', seatIndex: 1, roleId: 'washerwoman', alignment: 'good' as const },
+    { id: 'p3', name: '小红', seatIndex: 2, roleId: 'damsel', alignment: 'good' as const },
+    { id: 'p4', name: '老黑', seatIndex: 3, roleId: 'poisoner', alignment: 'evil' as const },
+    { id: 'p5', name: '阿徒', seatIndex: 4, roleId: 'imp', alignment: 'evil' as const },
+    { id: 'p6', name: '未知', seatIndex: 5 },
+  ]
+
+  it('驱魔人 (Exorcist) detects demon-only conditional follow-up and evaluates live', () => {
+    const list = inferAbilitySuggestions({ id: 'exorcist', name: '驱魔人' })
+    expect(list[0]?.badge).toBe('条件生效')
+    expect(list[0]?.action.kind).toBe('choose-players')
+    if (
+      list[0]?.action.kind === 'choose-players' &&
+      list[0].action.followUp?.kind === 'custom-effect'
+    ) {
+      const { followUp } = list[0].action
+      expect(followUp.condition).toEqual({
+        kind: 'target-faction',
+        faction: 'demon',
+        label: '所选玩家是恶魔',
+      })
+      expect(
+        followUp.buildEffectSnippet({
+          actorToken: '@#p1',
+          targetTokens: ['@#p5'],
+        }),
+      ).toBe('@#p5得知了被@#p1选中且当晚不会被唤醒')
+
+      // Selecting Townsfolk -> unmet
+      expect(
+        evaluateAbilityCondition(followUp.condition!, {
+          selectedPlayers: [samplePlayers[1]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('unmet')
+
+      // Selecting Demon -> met
+      expect(
+        evaluateAbilityCondition(followUp.condition!, {
+          selectedPlayers: [samplePlayers[4]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('met')
+
+      // Selecting unassigned player -> unknown
+      expect(
+        evaluateAbilityCondition(followUp.condition!, {
+          selectedPlayers: [samplePlayers[5]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('unknown')
+    } else {
+      throw new Error('Expected custom-effect followUp for Exorcist')
+    }
+  })
+
+  it('传教士 (Preacher) detects minion-only conditional follow-up', () => {
+    const list = inferAbilitySuggestions({ id: 'preacher', name: '传教士' })
+    expect(list[0]?.badge).toBe('条件生效')
+    if (
+      list[0]?.action.kind === 'choose-players' &&
+      list[0].action.followUp?.kind === 'custom-effect'
+    ) {
+      expect(list[0].action.followUp.condition?.kind).toBe('target-faction')
+      expect(
+        evaluateAbilityCondition(list[0].action.followUp.condition!, {
+          selectedPlayers: [samplePlayers[3]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('met')
+      expect(
+        evaluateAbilityCondition(list[0].action.followUp.condition!, {
+          selectedPlayers: [samplePlayers[1]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('unmet')
+    } else {
+      throw new Error('Expected custom-effect followUp for Preacher')
+    }
+  })
+
+  it('舞蛇人 (Snake Charmer) & 道士 (Daoshi) only trigger when selecting Demon', () => {
+    const sc = inferAbilitySuggestions({ id: 'snakecharmer', name: '舞蛇人' })
+    expect(sc[0]?.badge).toBe('条件生效')
+    expect(sc[0]?.id).toBe('choose-conditional-swap')
+    if (sc[0]?.action.kind === 'choose-players') {
+      expect(sc[0].action.followUp?.kind).toBe('custom-effect')
+      expect(sc[0].action.followUp?.condition).toEqual({
+        kind: 'target-faction',
+        faction: 'demon',
+        label: '所选玩家是恶魔',
+      })
+    }
+
+    const daoshi = inferAbilitySuggestions({ id: 'daoshi', name: '道士' })
+    expect(daoshi[0]?.badge).toBe('条件生效')
+    expect(daoshi[0]?.id).toBe('choose-conditional-self-die-target-drunk')
+  })
+
+  it('杂技演员 (Acrobat) recommends conditional actor-died, NEVER target-poisoned', () => {
+    const list = inferAbilitySuggestions({ id: 'acrobat', name: '杂技演员' })
+    expect(list[0]?.badge).toBe('条件生效')
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: {
+        kind: 'actor-died',
+        condition: { kind: 'manual', label: '当晚他醉酒或中毒' },
+      },
+    })
+  })
+
+  it('女巫 (Witch) & 月之子 (Moonchild) recognize deferred conditions and do NOT immediately kill', () => {
+    const witch = inferAbilitySuggestions({ id: 'witch', name: '女巫' })
+    expect(witch[0]?.badge).toBe('条件延后')
+    expect(witch[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      defaultNote: '施加诅咒',
+    })
+
+    const moonchild = inferAbilitySuggestions({ id: 'moonchild', name: '月之子' })
+    expect(moonchild[0]?.badge).toBe('条件延后')
+    expect(moonchild[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+    })
+  })
+
+  it('半兽人 (Lycanthrope) evaluates good-alignment condition', () => {
+    const list = inferAbilitySuggestions({ id: 'lycanthrope', name: '半兽人' })
+    expect(list[0]?.badge).toBe('条件生效')
+    if (list[0]?.action.kind === 'choose-players' && list[0].action.followUp?.condition) {
+      expect(list[0].action.followUp.kind).toBe('target-died')
+      expect(
+        evaluateAbilityCondition(list[0].action.followUp.condition, {
+          selectedPlayers: [samplePlayers[1]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('met')
+      expect(
+        evaluateAbilityCondition(list[0].action.followUp.condition, {
+          selectedPlayers: [samplePlayers[3]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('unmet')
+    } else {
+      throw new Error('Expected conditional target-died for Lycanthrope')
+    }
+  })
+
+  it('巡山人 (Huntsman) evaluates target-specific-role (落难少女)', () => {
+    const list = inferAbilitySuggestions({ id: 'huntsman', name: '巡山人' })
+    expect(list[0]?.badge).toBe('条件生效')
+    if (list[0]?.action.kind === 'choose-players' && list[0].action.followUp?.condition) {
+      expect(
+        evaluateAbilityCondition(list[0].action.followUp.condition, {
+          selectedPlayers: [samplePlayers[2]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('met')
+      expect(
+        evaluateAbilityCondition(list[0].action.followUp.condition, {
+          selectedPlayers: [samplePlayers[1]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('unmet')
+    } else {
+      throw new Error('Expected specific-role condition for Huntsman')
+    }
+  })
+
+  it('饕餮 (Taotie) evaluates distinct-factions & 掮客 (Qianke) evaluates same-alignment', () => {
+    const taotie = inferAbilitySuggestions({ id: 'taotie', name: '饕餮' })
+    if (taotie[0]?.action.kind === 'choose-players' && taotie[0].action.followUp?.condition) {
+      // Townsfolk + Outsider + Minion -> all distinct -> met
+      expect(
+        evaluateAbilityCondition(taotie[0].action.followUp.condition, {
+          selectedPlayers: [samplePlayers[1]!, samplePlayers[2]!, samplePlayers[3]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('met')
+      // Two Townsfolk -> duplicate -> unmet
+      expect(
+        evaluateAbilityCondition(taotie[0].action.followUp.condition, {
+          selectedPlayers: [samplePlayers[0]!, samplePlayers[1]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('unmet')
+    } else {
+      throw new Error('Expected conditional target-died for Taotie')
+    }
+
+    const qianke = inferAbilitySuggestions({ id: 'qianke', name: '掮客' })
+    if (qianke[0]?.action.kind === 'choose-players' && qianke[0].action.followUp?.condition) {
+      // Good + Good -> met
+      expect(
+        evaluateAbilityCondition(qianke[0].action.followUp.condition, {
+          selectedPlayers: [samplePlayers[1]!, samplePlayers[2]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('met')
+      // Good + Evil -> unmet
+      expect(
+        evaluateAbilityCondition(qianke[0].action.followUp.condition, {
+          selectedPlayers: [samplePlayers[1]!, samplePlayers[3]!],
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('unmet')
+    } else {
+      throw new Error('Expected conditional followUp for Qianke')
+    }
+  })
+
+  it('赌徒 (Gambler) evaluates guess-wrong against target actual role', () => {
+    const gambler = inferAbilitySuggestions({ id: 'gambler', name: '赌徒' })
+    expect(gambler[0]?.badge).toBe('条件生效')
+    expect(gambler[0]?.action).toEqual({
+      kind: 'choose-player-and-role',
+      followUp: 'actor-died-on-wrong-guess',
+      condition: { kind: 'guess-wrong', label: '猜测错误' },
+    })
+    if (gambler[0]?.action.kind === 'choose-player-and-role' && gambler[0].action.condition) {
+      // Target is Washerwoman; guessing Fortune Teller -> met (wrong guess -> dies)
+      expect(
+        evaluateAbilityCondition(gambler[0].action.condition, {
+          selectedPlayers: [samplePlayers[1]!],
+          selectedRole: sampleRoles[5]!,
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('met')
+      // Guessing Washerwoman -> unmet (right guess -> lives)
+      expect(
+        evaluateAbilityCondition(gambler[0].action.condition, {
+          selectedPlayers: [samplePlayers[1]!],
+          selectedRole: sampleRoles[1]!,
+          allPlayers: samplePlayers,
+          roles: sampleRoles,
+        }).status,
+      ).toBe('unmet')
+    }
+  })
+
+  it('侍臣 (Courtier) / 鸩 (Zhen) / 麻脸巫婆 (Pit-Hag) evaluate role-in-play and role-not-in-play', () => {
+    const courtier = inferAbilitySuggestions({ id: 'courtier', name: '侍臣' })
+    expect(courtier[0]?.action).toEqual({
+      kind: 'choose-role',
+      gainAbilityAfter: false,
+      inPlayFollowUp: 'holder-drunk',
+      condition: { kind: 'role-in-play', label: '所选角色在场' },
+    })
+    if (courtier[0]?.action.kind === 'choose-role' && courtier[0].action.condition) {
+      // Washerwoman IS in play (p2)
+      const inPlayRes = evaluateAbilityCondition(courtier[0].action.condition, {
+        selectedRole: sampleRoles[1]!,
+        allPlayers: samplePlayers,
+        roles: sampleRoles,
+      })
+      expect(inPlayRes.status).toBe('met')
+      expect(inPlayRes.matchedPlayerIds).toEqual(['p2'])
+
+      // Fortune Teller is NOT in play
+      const outPlayRes = evaluateAbilityCondition(courtier[0].action.condition, {
+        selectedRole: sampleRoles[5]!,
+        allPlayers: samplePlayers,
+        roles: sampleRoles,
+      })
+      expect(outPlayRes.status).toBe('unmet')
+    }
+
+    const zhen = inferAbilitySuggestions({ id: 'zhen', name: '鸩' })
+    expect(zhen[0]?.action).toEqual({
+      kind: 'choose-role',
+      gainAbilityAfter: false,
+      inPlayFollowUp: 'holder-poison-and-death',
+      condition: { kind: 'role-in-play', label: '所选角色在场' },
+    })
+
+    // Pit-Hag role-not-in-play evaluation
+    const pitCond = { kind: 'role-not-in-play' as const, label: '所选角色不在场' }
+    expect(
+      evaluateAbilityCondition(pitCond, {
+        selectedRole: sampleRoles[5]!, // Fortune Teller not in play
+        allPlayers: samplePlayers,
+        roles: sampleRoles,
+      }).status,
+    ).toBe('met')
+    expect(
+      evaluateAbilityCondition(pitCond, {
+        selectedRole: sampleRoles[1]!, // Washerwoman already in play
+        allPlayers: samplePlayers,
+        roles: sampleRoles,
+      }).status,
+    ).toBe('unmet')
+  })
+
+  it('流莺 (Harlot) attaches manual condition to learn-role-of-chosen so it does not auto-skip', () => {
+    const harlot = inferAbilitySuggestions({ id: 'harlot', name: '流莺' })
+    expect(harlot[0]?.badge).toBe('条件生效')
+    expect(harlot[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: {
+        kind: 'learn-role-of-chosen',
+        condition: { kind: 'manual', label: '他同意' },
+      },
+    })
+  })
+
+  it('custom unindexed script role with 如果… parses condition cleanly', () => {
+    const custom = makeCustomRole(
+      'custom_inquisitor',
+      '自定义审判官',
+      '每个夜晚，你要选择一名玩家：如果他是爪牙，他中毒。',
+    )
+    const list = inferAbilitySuggestions(custom)
+    expect(list[0]?.badge).toBe('条件生效')
+    expect(list[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: {
+        kind: 'target-poisoned',
+        condition: {
+          kind: 'target-faction',
+          faction: 'minion',
+          label: '所选玩家是爪牙',
+        },
+      },
+    })
+  })
+})
+
+describe('findRecentExecutedPlayerId', () => {
+  const baseMatch: Match = {
+    schemaVersion: 1,
+    id: 'm1',
+    title: '测试对局',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    perspective: 'storyteller-omniscient',
+    settings: {
+      showPrepPhase: false,
+      showSeatNumbers: true,
+      allowAliases: false,
+    },
+    script: {
+      origin: { kind: 'official-library', editionId: 'tb' },
+      id: 'tb',
+      name: '暗流涌动',
+      roles: TROUBLE_BREWING_ROLES,
+    },
+    players: [
+      { id: 'p1', name: '阿徒', seatIndex: 0, roleId: 'undertaker' },
+      { id: 'p2', name: '小果', seatIndex: 1, roleId: 'washerwoman' },
+      { id: 'p3', name: '夜枭', seatIndex: 2, roleId: 'imp' },
+    ],
+    phases: [
+      { id: 'n1', kind: 'night', index: 1, label: '第 1 夜' },
+      { id: 'd1', kind: 'day', index: 1, label: '第 1 天' },
+      { id: 'n2', kind: 'night', index: 2, label: '第 2 夜' },
+    ],
+    events: [
+      {
+        id: 'e1',
+        phaseId: 'd1',
+        typeId: 'custom',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+        text: '@#p2被处决，但不会死亡。',
+      },
+      {
+        id: 'e2',
+        phaseId: 'd1',
+        typeId: 'custom',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+        text: '@#p3死于处决。',
+      },
+    ],
+  }
+
+  it('finds the most recent killed execution from the preceding day when in night phase', () => {
+    expect(findRecentExecutedPlayerId(baseMatch, 'n2')).toBe('p3')
+  })
+
+  it('ignores non-lethal executions like 被处决，但不会死亡', () => {
+    const matchOnlySurvive: Match = {
+      ...baseMatch,
+      events: [baseMatch.events[0]!],
+    }
+    expect(findRecentExecutedPlayerId(matchOnlySurvive, 'n2')).toBeUndefined()
+  })
+})

@@ -25,6 +25,10 @@ export interface RoleDef {
   ability?: string
   iconKey?: string
   imageUrl?: string
+  /** Positive numeric order for First Night (smaller acts earlier). */
+  firstNight?: number
+  /** Positive numeric order for Other Nights (smaller acts earlier). */
+  otherNight?: number
   reminders?: string[]
   source: 'official' | 'script-json' | 'user'
   raw?: Record<string, unknown>

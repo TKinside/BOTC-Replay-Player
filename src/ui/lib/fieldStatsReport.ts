@@ -93,7 +93,7 @@ export function buildFieldStatsReport(
 
   const assigned = effective.filter((p) => p.roleId).length
   const lines: string[] = [
-    `场上 ${total} 人，已指派 ${assigned}，未指派 ${total - assigned}。`,
+    `场上 ${total} 人，已指派 ${assigned} 人，未指派 ${total - assigned} 人。`,
   ]
 
   for (const faction of [
@@ -105,13 +105,13 @@ export function buildFieldStatsReport(
     const refs = refsForFactions(match, [faction], effective)
     if (refs.length === 0) continue
     lines.push(
-      `${FACTION_LABEL[faction]}（${refs.length}）：${refs.join('、')}。`,
+      `${FACTION_LABEL[faction]}（${refs.length}人）：${refs.join('、')}。`,
     )
   }
 
   const travelers = refsForFactions(match, ['traveler'], effective)
   if (travelers.length > 0) {
-    lines.push(`旅人（${travelers.length}）：${travelers.join('、')}。`)
+    lines.push(`旅人（${travelers.length}人）：${travelers.join('、')}。`)
   }
 
   return lines.join('')
@@ -220,7 +220,7 @@ export function extractLifeStateChanges(
 ): LifeStateChange[] {
   const changes: LifeStateChange[] = []
 
-  if (event.text) {
+  if (event.text && !event.text.trim().startsWith('昨晚')) {
     const segments = parseLogText(event.text, ctx)
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i]
@@ -248,7 +248,7 @@ export function extractLifeStateChanges(
         continue
       }
 
-      // Target-bearing templates: `@#p1因@#p2的能力而死亡`, `@#p1代替@#p2死亡`, `@#p1因@#p2的能力而复活`
+      // Target-bearing templates: `@#p1因@#p2的能力而死亡(了)`, `@#p1代替@#p2死亡(了)`, `@#p1因@#p2的能力而复活(了)`
       const afterPlayer = segments[i + 2]
       const afterText = segments[i + 3]
       if (afterPlayer?.kind === 'player' && afterText?.kind === 'text') {
@@ -256,15 +256,18 @@ export function extractLifeStateChanges(
         if (trimmed === '因') {
           if (tail.startsWith('的能力而死亡')) {
             changes.push({ playerId: seg.player.id, alive: false })
+            i += 3
             continue
           }
           if (tail.startsWith('的能力而复活')) {
             changes.push({ playerId: seg.player.id, alive: true })
+            i += 3
             continue
           }
         }
         if (trimmed === '代替' && tail.startsWith('死亡')) {
           changes.push({ playerId: seg.player.id, alive: false })
+          i += 3
           continue
         }
       }
@@ -408,12 +411,12 @@ export function buildLastNightDeathReviveReport(
     return '昨晚平安夜，无人死亡'
   }
   if (diedRefs.length > 0 && revivedRefs.length === 0) {
-    return `昨晚${diedRefs.join('、')}死亡`
+    return `昨晚${diedRefs.join('、')}死亡了`
   }
   if (diedRefs.length === 0 && revivedRefs.length > 0) {
-    return `昨晚无人死亡，${revivedRefs.join('、')}复活`
+    return `昨晚无人死亡，${revivedRefs.join('、')}复活了`
   }
-  return `昨晚${diedRefs.join('、')}死亡，${revivedRefs.join('、')}复活`
+  return `昨晚${diedRefs.join('、')}死亡了，${revivedRefs.join('、')}复活了`
 }
 
 /** Report the number of currently alive players as of `currentPhaseId`. */

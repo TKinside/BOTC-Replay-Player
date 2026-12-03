@@ -391,10 +391,13 @@ export function MatchEditorPage() {
           onRemoveEvent={(eventId) =>
             void run((current) => service.removeEvent(current, eventId))
           }
-          onMoveEvent={(eventId, direction) =>
+          onReorderEvent={(eventId, targetPhaseId, targetIndex) =>
             void run((current) =>
-              service.moveEvent(current, eventId, direction),
+              service.reorderEvent(current, eventId, targetPhaseId, targetIndex),
             )
+          }
+          onUpdateEvent={(eventId, patch) =>
+            void run((current) => service.updateEvent(current, eventId, patch))
           }
           onRecordEvent={(input) =>
             void run((current) => service.recordEvent(current, input))

@@ -1,0 +1,243 @@
+import { describe, expect, it } from 'vitest'
+import type { Player, RoleDef } from '@/domain'
+import {
+  computeTableNightOrderRanks,
+  getOrderedNightActors,
+  parseNightOrderNumber,
+  resolveRoleNightOrder,
+} from './nightOrder'
+
+describe('parseNightOrderNumber', () => {
+  it('accepts positive finite numbers and numeric strings, rejects 0/negative/blank', () => {
+    expect(parseNightOrderNumber(17)).toBe(17)
+    expect(parseNightOrderNumber('32.5')).toBe(32.5)
+    expect(parseNightOrderNumber(0)).toBeUndefined()
+    expect(parseNightOrderNumber('0')).toBeUndefined()
+    expect(parseNightOrderNumber(-3)).toBeUndefined()
+    expect(parseNightOrderNumber('')).toBeUndefined()
+    expect(parseNightOrderNumber('abc')).toBeUndefined()
+    expect(parseNightOrderNumber(null)).toBeUndefined()
+  })
+})
+
+describe('resolveRoleNightOrder', () => {
+  it('reads direct RoleDef values, raw JSON fallback, _meta index, and official fallback', () => {
+    expect(
+      resolveRoleNightOrder({
+        id: 'custom_a',
+        firstNight: 12,
+        otherNight: 25,
+      }),
+    ).toEqual({ firstNight: 12, otherNight: 25 })
+
+    // Previously saved match where night order only exists on `raw`
+    expect(
+      resolveRoleNightOrder({
+        id: 'custom_saved',
+        raw: { id: 'custom_saved', firstNight: 8, otherNight: '19' },
+      }),
+    ).toEqual({ firstNight: 8, otherNight: 19 })
+
+    // _meta order arrays (keys are normalized with cleanRoleId)
+    const metaFirst = new Map([['custommeta', 3]])
+    const metaOther = new Map([['custommeta', 5]])
+    expect(
+      resolveRoleNightOrder(
+        { id: 'custom_meta' },
+        metaFirst,
+        metaOther,
+      ),
+    ).toEqual({ firstNight: 3, otherNight: 5 })
+
+    // Official Trouble Brewing fallback when raw does not explicitly override with 0
+    expect(resolveRoleNightOrder({ id: 'poisoner' })).toEqual({
+      firstNight: 17,
+      otherNight: 8,
+    })
+
+    // Explicit raw 0 suppresses official fallback
+    expect(
+      resolveRoleNightOrder({
+        id: 'poisoner',
+        raw: { id: 'poisoner', firstNight: 0, otherNight: 0 },
+      }),
+    ).toEqual({ firstNight: undefined, otherNight: undefined })
+  })
+})
+
+describe('computeTableNightOrderRanks', () => {
+  const roles: RoleDef[] = [
+    {
+      id: 'poisoner',
+      name: '投毒者',
+      faction: 'minion',
+      firstNight: 17,
+      otherNight: 8,
+      source: 'official',
+    },
+    {
+      id: 'washerwoman',
+      name: '洗衣妇',
+      faction: 'townsfolk',
+      firstNight: 32,
+      source: 'official',
+    },
+    {
+      id: 'librarian',
+      name: '图书管理员',
+      faction: 'townsfolk',
+      firstNight: 33,
+      source: 'official',
+    },
+    {
+      id: 'fortuneteller',
+      name: '占卜师',
+      faction: 'townsfolk',
+      firstNight: 37,
+      otherNight: 54,
+      source: 'official',
+    },
+    {
+      id: 'imp',
+      name: '小恶魔',
+      faction: 'demon',
+      otherNight: 24,
+      source: 'official',
+    },
+    {
+      id: 'drunk',
+      name: '酒鬼',
+      faction: 'outsider',
+      ability: '你不知道你是酒鬼。你以为你是一个镇民角色，但其实你不是。',
+      source: 'official',
+    },
+    {
+      id: 'lunatic',
+      name: '疯子',
+      faction: 'outsider',
+      ability: '你以为你是一个恶魔，但其实你不是。',
+      firstNight: 7,
+      otherNight: 21,
+      source: 'script-json',
+    },
+    {
+      id: 'soldier',
+      name: '士兵',
+      faction: 'townsfolk',
+      source: 'official',
+    },
+  ]
+
+  it('computes 1-based dense rankings where smaller numbers act earlier', () => {
+    const players: Player[] = [
+      { id: 'p1', seatIndex: 0, name: '甲', roleId: 'fortuneteller' },
+      { id: 'p2', seatIndex: 1, name: '乙', roleId: 'poisoner' },
+      { id: 'p3', seatIndex: 2, name: '丙', roleId: 'washerwoman' },
+      { id: 'p4', seatIndex: 3, name: '丁', roleId: 'imp' },
+      { id: 'p5', seatIndex: 4, name: '戊', roleId: 'soldier' },
+    ]
+
+    const result = computeTableNightOrderRanks(players, roles)
+    expect(result.hasAnyFirstNight).toBe(true)
+    expect(result.hasAnyOtherNight).toBe(true)
+
+    // First night raw: poisoner(17) < washerwoman(32) < fortuneteller(37)
+    expect(result.byPlayerId.get('p2')?.firstNightRank).toBe(1)
+    expect(result.byPlayerId.get('p3')?.firstNightRank).toBe(2)
+    expect(result.byPlayerId.get('p1')?.firstNightRank).toBe(3)
+    expect(result.byPlayerId.get('p4')?.firstNightRank).toBeUndefined()
+    expect(result.byPlayerId.get('p5')?.firstNightRank).toBeUndefined()
+
+    // Other night raw: poisoner(8) < imp(24) < fortuneteller(54)
+    expect(result.byPlayerId.get('p2')?.otherNightRank).toBe(1)
+    expect(result.byPlayerId.get('p4')?.otherNightRank).toBe(2)
+    expect(result.byPlayerId.get('p1')?.otherNightRank).toBe(3)
+    expect(result.byPlayerId.get('p3')?.otherNightRank).toBeUndefined()
+    expect(result.byPlayerId.get('p5')?.otherNightRank).toBeUndefined()
+  })
+
+  it('gives identical raw night values the same dense rank', () => {
+    const tieRoles: RoleDef[] = [
+      { id: 'a', name: 'A', faction: 'townsfolk', firstNight: 10, source: 'user' },
+      { id: 'b', name: 'B', faction: 'townsfolk', firstNight: 10, source: 'user' },
+      { id: 'c', name: 'C', faction: 'townsfolk', firstNight: 20, source: 'user' },
+    ]
+    const players: Player[] = [
+      { id: 'p1', seatIndex: 0, name: '甲', roleId: 'a' },
+      { id: 'p2', seatIndex: 1, name: '乙', roleId: 'b' },
+      { id: 'p3', seatIndex: 2, name: '丙', roleId: 'c' },
+    ]
+    const result = computeTableNightOrderRanks(players, tieRoles)
+    expect(result.byPlayerId.get('p1')?.firstNightRank).toBe(1)
+    expect(result.byPlayerId.get('p2')?.firstNightRank).toBe(1)
+    expect(result.byPlayerId.get('p3')?.firstNightRank).toBe(2)
+  })
+
+  it('uses cognitive-override role night order when present, else perceived role night order', () => {
+    const players: Player[] = [
+      // 酒鬼以为自己是图书管理员 -> 酒鬼无夜序，沿用图书管理员首夜 33
+      {
+        id: 'p1',
+        seatIndex: 0,
+        name: '甲',
+        roleId: 'librarian',
+        cognitiveOverrideRoleId: 'drunk',
+      },
+      // 疯子以为自己是小恶魔 -> 疯子自身有首夜 7、次夜 21，优先用疯子夜序
+      {
+        id: 'p2',
+        seatIndex: 1,
+        name: '乙',
+        roleId: 'imp',
+        cognitiveOverrideRoleId: 'lunatic',
+      },
+      // 洗衣妇首夜 32
+      {
+        id: 'p3',
+        seatIndex: 2,
+        name: '丙',
+        roleId: 'washerwoman',
+      },
+    ]
+
+    const result = computeTableNightOrderRanks(players, roles)
+    // First night: lunatic(7) < washerwoman(32) < librarian(33)
+    expect(result.byPlayerId.get('p2')?.firstNightRank).toBe(1)
+    expect(result.byPlayerId.get('p3')?.firstNightRank).toBe(2)
+    expect(result.byPlayerId.get('p1')?.firstNightRank).toBe(3)
+    // Other night: only lunatic(21)
+    expect(result.byPlayerId.get('p2')?.otherNightRank).toBe(1)
+    expect(result.byPlayerId.get('p1')?.otherNightRank).toBeUndefined()
+  })
+
+  it('supports _meta.firstNight and _meta.otherNight arrays', () => {
+    const metaRoles: RoleDef[] = [
+      { id: 'alpha', name: '甲角', faction: 'townsfolk', source: 'script-json' },
+      { id: 'beta', name: '乙角', faction: 'minion', source: 'script-json' },
+    ]
+    const players: Player[] = [
+      { id: 'p1', seatIndex: 0, name: '一', roleId: 'alpha' },
+      { id: 'p2', seatIndex: 1, name: '二', roleId: 'beta' },
+    ]
+    const result = computeTableNightOrderRanks(players, metaRoles, {
+      firstNight: ['beta', 'alpha'],
+      otherNight: ['alpha'],
+    })
+    expect(result.byPlayerId.get('p2')?.firstNightRank).toBe(1)
+    expect(result.byPlayerId.get('p1')?.firstNightRank).toBe(2)
+    expect(result.byPlayerId.get('p1')?.otherNightRank).toBe(1)
+    expect(result.byPlayerId.get('p2')?.otherNightRank).toBeUndefined()
+
+    const firstActors = getOrderedNightActors(players, result, 'first')
+    expect(firstActors.map((a) => ({ id: a.player.id, rank: a.rank }))).toEqual(
+      [
+        { id: 'p2', rank: 1 },
+        { id: 'p1', rank: 2 },
+      ],
+    )
+    const otherActors = getOrderedNightActors(players, result, 'other')
+    expect(otherActors.map((a) => ({ id: a.player.id, rank: a.rank }))).toEqual(
+      [{ id: 'p1', rank: 1 }],
+    )
+  })
+})

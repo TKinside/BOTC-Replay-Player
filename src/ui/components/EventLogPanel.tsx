@@ -2,16 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   EventImageAttachment,
   Match,
-  MoveEventDirection,
   Phase,
   Player,
   RoleDef,
+  UpdateEventPatch,
 } from '@/domain'
-import {
-  canMoveEvent,
-  formatPhaseEnLabel,
-  formatPhaseLabel,
-} from '@/domain'
+import { formatPhaseEnLabel, formatPhaseLabel } from '@/domain'
 import {
   CustomTextActionRegistry,
   EventTypeRegistry,
@@ -32,6 +28,20 @@ import {
   derivePlayerTimeline,
   previewCustomAlignmentColor,
 } from '@/lib/playerTimeline'
+import {
+  listCognitiveOverrideRoles,
+  resolveSeatRoles,
+} from '@/lib/cognitiveOverride'
+import {
+  evaluateAbilityCondition,
+  findRecentExecutedPlayerId,
+  inferAbilitySuggestionReport,
+  type AbilityCondition,
+  type AbilitySuggestion,
+  type ChoosePlayerAndRoleFollowUp,
+  type ChoosePlayersFollowUp,
+  type ChooseRoleInPlayFollowUp,
+} from '@/lib/abilitySuggestions'
 import { FACTION_LABEL } from '../lib/factionColor'
 import {
   composeFieldStatsReportOption,
@@ -118,20 +128,32 @@ import {
   type RecordPicker,
   type RecordStepPendingState,
 } from '../lib/recordFlowHistory'
+import { EditEventModal } from './EditEventModal'
 import { EventLogText } from './EventLogText'
 import { ImageAttachmentPicker } from './ImageAttachmentPicker'
 import { RoleChip } from './RoleChip'
+import { RoleIcon } from './RoleIcon'
 import { RoleMentionInput } from './RoleMentionInput'
 import { SeatingStatusPanel } from './SeatingStatusPanel'
 
 type PickField = 'actor' | 'target'
+
+type DragDropTarget = {
+  phaseId: string
+  index: number
+}
 
 interface EventLogPanelProps {
   match: Match
   onAdvancePhase: () => void
   onRemovePhase: (phaseId: string) => void
   onRemoveEvent: (eventId: string) => void
-  onMoveEvent: (eventId: string, direction: MoveEventDirection) => void
+  onReorderEvent: (
+    eventId: string,
+    targetPhaseId: string,
+    targetIndex: number,
+  ) => void
+  onUpdateEvent: (eventId: string, patch: UpdateEventPatch) => void
   onRecordEvent: (input: {
     typeId: string
     text?: string
@@ -246,10 +268,14 @@ export function EventLogPanel({
   onAdvancePhase,
   onRemovePhase,
   onRemoveEvent,
-  onMoveEvent,
+  onReorderEvent,
+  onUpdateEvent,
   onRecordEvent,
 }: EventLogPanelProps) {
   const [composer, setComposer] = useState<ComposerState | null>(null)
+  const [editingEventId, setEditingEventId] = useState<string | null>(null)
+  const [draggingEventId, setDraggingEventId] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<DragDropTarget | null>(null)
   const [pendingDeleteEventId, setPendingDeleteEventId] = useState<
     string | null
   >(null)
@@ -290,6 +316,30 @@ export function EventLogPanel({
   const [choosePlayerIds, setChoosePlayerIds] = useState<string[]>([])
   const [chooseNoteText, setChooseNoteText] = useState('')
   const [customChooseText, setCustomChooseText] = useState('')
+  const [chooseExpectedCount, setChooseExpectedCount] = useState<number | null>(
+    null,
+  )
+  const [chooseFollowUp, setChooseFollowUp] =
+    useState<ChoosePlayersFollowUp | null>(null)
+  const [chooseSyncTargetEffect, setChooseSyncTargetEffect] = useState(true)
+  const [chooseRoleGainAbility, setChooseRoleGainAbility] = useState(false)
+  const [chooseRoleInPlayFollowUp, setChooseRoleInPlayFollowUp] =
+    useState<ChooseRoleInPlayFollowUp | null>(null)
+  const [chooseRoleCondition, setChooseRoleCondition] =
+    useState<AbilityCondition | null>(null)
+  const [choosePlayerRoleFollowUp, setChoosePlayerRoleFollowUp] =
+    useState<ChoosePlayerAndRoleFollowUp | null>(null)
+  const [choosePlayerRoleCondition, setChoosePlayerRoleCondition] =
+    useState<AbilityCondition | null>(null)
+  const [chooseRoleAutoCondition, setChooseRoleAutoCondition] = useState(true)
+  const [chainOmitActor, setChainOmitActor] = useState(false)
+  const [suggestedNumberSuffix, setSuggestedNumberSuffix] = useState<
+    string | null
+  >(null)
+  const lastWizardFollowUpRef = useRef<{
+    followUp: ChoosePlayersFollowUp
+    expectedCount: number | null
+  } | null>(null)
   const [pendingLearnOptionId, setPendingLearnOptionId] =
     useState<LearnOptionId | null>(null)
   const [learnNumberValue, setLearnNumberValue] = useState('0')
@@ -312,6 +362,10 @@ export function EventLogPanel({
   const [pendingRoleChangeRoleId, setPendingRoleChangeRoleId] = useState<
     string | null
   >(null)
+  const [pendingRoleChangeOverrideEnabled, setPendingRoleChangeOverrideEnabled] =
+    useState(false)
+  const [pendingRoleChangeOverrideRoleId, setPendingRoleChangeOverrideRoleId] =
+    useState<string | null>(null)
   const [roleChangeQuery, setRoleChangeQuery] = useState('')
   const [pendingAlignmentOptionId, setPendingAlignmentOptionId] =
     useState<AlignmentChangeOptionId | null>(null)
@@ -337,17 +391,6 @@ export function EventLogPanel({
       phase,
       events: match.events.filter((e) => e.phaseId === phase.id),
     }))
-  }, [match])
-
-  const moveFlags = useMemo(() => {
-    const flags = new Map<string, { up: boolean; down: boolean }>()
-    for (const event of match.events) {
-      flags.set(event.id, {
-        up: canMoveEvent(match, event.id, 'up'),
-        down: canMoveEvent(match, event.id, 'down'),
-      })
-    }
-    return flags
   }, [match])
 
   const [selectedPhaseId, setSelectedPhaseId] = useState<string | null>(
@@ -404,6 +447,10 @@ export function EventLogPanel({
     ? match.events.find((e) => e.id === pendingDeleteEventId)
     : undefined
 
+  const editingEvent = editingEventId
+    ? match.events.find((e) => e.id === editingEventId)
+    : undefined
+
   const timeline = useMemo(() => derivePlayerTimeline(match), [match])
 
   const activePhasePlayers = useMemo(() => {
@@ -416,6 +463,11 @@ export function EventLogPanel({
   const sortedPlayers = useMemo(
     () => activePhasePlayers.slice().sort((a, b) => a.seatIndex - b.seatIndex),
     [activePhasePlayers],
+  )
+
+  const cognitiveOverrideRoles = useMemo(
+    () => listCognitiveOverrideRoles(match.script.roles),
+    [match.script.roles],
   )
 
   const groupedScriptRoles = useMemo(
@@ -492,7 +544,23 @@ export function EventLogPanel({
     return () => window.removeEventListener('keydown', onKey)
   }, [composer, pendingDeleteEventId, lightboxImage])
 
+  function clearAbilitySuggestionChain() {
+    setChooseExpectedCount(null)
+    setChooseFollowUp(null)
+    setChooseSyncTargetEffect(true)
+    setChooseRoleGainAbility(false)
+    setChooseRoleInPlayFollowUp(null)
+    setChooseRoleCondition(null)
+    setChoosePlayerRoleFollowUp(null)
+    setChoosePlayerRoleCondition(null)
+    setChooseRoleAutoCondition(true)
+    setChainOmitActor(false)
+    setSuggestedNumberSuffix(null)
+    lastWizardFollowUpRef.current = null
+  }
+
   function clearPendingSteps() {
+    clearAbilitySuggestionChain()
     setPendingPlayerId(null)
     setPendingGroupId(null)
     setPendingGroupParentActionId(null)
@@ -524,6 +592,8 @@ export function EventLogPanel({
     setPendingDeathReviveOptionId(null)
     setPendingRoleChangeOptionId(null)
     setPendingRoleChangeRoleId(null)
+    setPendingRoleChangeOverrideEnabled(false)
+    setPendingRoleChangeOverrideRoleId(null)
     setRoleChangeQuery('')
     setPendingAlignmentOptionId(null)
     setCustomAlignmentText('')
@@ -566,6 +636,8 @@ export function EventLogPanel({
       pendingDeathReviveOptionId,
       pendingRoleChangeOptionId,
       pendingRoleChangeRoleId,
+      pendingRoleChangeOverrideEnabled,
+      pendingRoleChangeOverrideRoleId,
       roleChangeQuery,
       pendingAlignmentOptionId,
       customAlignmentText,
@@ -608,6 +680,8 @@ export function EventLogPanel({
     setPendingDeathReviveOptionId(pending.pendingDeathReviveOptionId)
     setPendingRoleChangeOptionId(pending.pendingRoleChangeOptionId)
     setPendingRoleChangeRoleId(pending.pendingRoleChangeRoleId)
+    setPendingRoleChangeOverrideEnabled(pending.pendingRoleChangeOverrideEnabled)
+    setPendingRoleChangeOverrideRoleId(pending.pendingRoleChangeOverrideRoleId)
     setRoleChangeQuery(pending.roleChangeQuery)
     setPendingAlignmentOptionId(pending.pendingAlignmentOptionId)
     setCustomAlignmentText(pending.customAlignmentText)
@@ -631,6 +705,15 @@ export function EventLogPanel({
   function undoLastRecordStep() {
     const popped = popRecordFlowSnapshot(recordStepHistory)
     if (!popped) return
+    const savedWizard =
+      popped.snapshot.picker === 'choose-players'
+        ? lastWizardFollowUpRef.current
+        : null
+    clearAbilitySuggestionChain()
+    if (savedWizard) {
+      setChooseFollowUp(savedWizard.followUp)
+      setChooseExpectedCount(savedWizard.expectedCount)
+    }
     setRecordStepHistory(popped.rest)
     setText(popped.snapshot.prevText)
     setDraftIcons(popped.snapshot.prevDraftIcons)
@@ -1017,18 +1100,128 @@ export function EventLogPanel({
 
   function finishRecordAction(
     snippet: string,
-    icon?: PlayerRecordActionId,
+    icon?: PlayerRecordActionId | readonly PlayerRecordActionId[],
     openEditor = false,
   ) {
     pushCurrentStepToHistory()
     insertIntoDraft(snippet)
     if (icon) {
-      setDraftIcons((prev) => mergeRecordIcons(prev, icon))
+      const iconList = Array.isArray(icon) ? icon : [icon]
+      setDraftIcons((prev) => iconList.reduce(mergeRecordIcons, prev))
     }
+    clearAbilitySuggestionChain()
     enterReadyState(openEditor)
   }
 
+  function applyAbilitySuggestion(suggestion: AbilitySuggestion) {
+    const player = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!player) {
+      setRecordPicker('root')
+      setPendingPlayerId(null)
+      return
+    }
+    clearAbilitySuggestionChain()
+    setRoleChangeQuery('')
+    const actorToken = playerMentionToken(player.id)
+    const { action } = suggestion
+    switch (action.kind) {
+      case 'instant-snippet':
+        finishRecordAction(action.buildSnippet(actorToken), suggestion.icon)
+        return
+      case 'choose-players':
+        setPendingChooseOptionId('choose-players')
+        setChoosePlayerIds([])
+        setChooseNoteText(action.defaultNote ?? '')
+        setChooseExpectedCount(action.expectedCount ?? null)
+        setChooseFollowUp(action.followUp ?? null)
+        setChooseSyncTargetEffect(!action.followUp?.condition)
+        setRecordPicker('choose-players')
+        return
+      case 'choose-role':
+        setPendingChooseOptionId('choose-role')
+        setChooseRoleGainAbility(Boolean(action.gainAbilityAfter))
+        setChooseRoleInPlayFollowUp(action.inPlayFollowUp ?? null)
+        setChooseRoleCondition(action.condition ?? null)
+        setChooseRoleAutoCondition(true)
+        setRecordPicker('choose-role')
+        return
+      case 'choose-player-and-role':
+        setPendingChooseOptionId('choose-player-and-role')
+        setChoosePlayerIds([])
+        setChoosePlayerRoleFollowUp(action.followUp ?? null)
+        setChoosePlayerRoleCondition(action.condition ?? null)
+        setChooseRoleAutoCondition(true)
+        setRecordPicker('choose-player-role-target')
+        return
+      case 'learn-number':
+        setPendingLearnOptionId('learn-number')
+        setLearnNumberValue('0')
+        setLearnNumberSuffix('')
+        setSuggestedNumberSuffix(action.suggestedSuffix ?? null)
+        setRecordPicker('learn-number')
+        return
+      case 'learn-yes-no':
+        setPendingLearnOptionId('learn-yes-no')
+        setLearnYesNoNote(action.defaultNote ?? '')
+        setRecordPicker('learn-yes-no')
+        return
+      case 'learn-two-players-role':
+        setPendingLearnOptionId('learn-two-players-role')
+        setLearnPlayerIds([])
+        setRecordPicker('learn-two-players-targets')
+        return
+      case 'learn-player-is-role':
+        setPendingLearnOptionId('learn-player-is-role')
+        if (action.prefillTargetPlayerId) {
+          setLearnPlayerIds([action.prefillTargetPlayerId])
+          setRecordPicker('learn-player-is-role-role')
+        } else {
+          setLearnPlayerIds([])
+          setRecordPicker('learn-player-is-role-target')
+        }
+        return
+      case 'learn-players':
+        setPendingLearnOptionId('learn-players')
+        setLearnPlayerIds([])
+        setLearnNoteText(action.defaultNote ?? '')
+        setRecordPicker('learn-players')
+        return
+      case 'learn-roles':
+        setPendingLearnOptionId('learn-roles')
+        setLearnRoleIds([])
+        setLearnNoteText(action.defaultNote ?? '')
+        setRecordPicker('learn-roles')
+        return
+      case 'learn-alignment':
+        setPendingLearnOptionId('learn-alignment')
+        setLearnAlignmentTargetId('')
+        setRecordPicker('learn-alignment')
+        return
+      case 'mad':
+        setPendingMadOptionId(null)
+        setCustomMadText('')
+        setRecordPicker('mad')
+        return
+      case 'role-change':
+        setPendingRoleChangeOptionId(null)
+        setPendingRoleChangeRoleId(null)
+        setPendingRoleChangeOverrideEnabled(false)
+        setPendingRoleChangeOverrideRoleId(null)
+        setPendingAlignmentOptionId(null)
+        setCustomAlignmentText('')
+        setRecordPicker('role-change')
+        return
+      case 'gain-ability':
+        setCustomAbilityText('')
+        setRecordPicker('gain-ability-picker')
+        return
+    }
+  }
+
   function pickPlayerAction(opt: PlayerRecordAction) {
+    clearAbilitySuggestionChain()
     const player = pendingPlayerId
       ? match.players.find((p) => p.id === pendingPlayerId)
       : undefined
@@ -1087,6 +1280,8 @@ export function EventLogPanel({
     if (opt.id === 'role-change') {
       setPendingRoleChangeOptionId(null)
       setPendingRoleChangeRoleId(null)
+      setPendingRoleChangeOverrideEnabled(false)
+      setPendingRoleChangeOverrideRoleId(null)
       setRoleChangeQuery('')
       setPendingAlignmentOptionId(null)
       setCustomAlignmentText('')
@@ -1135,6 +1330,7 @@ export function EventLogPanel({
   }
 
   function pickChooseOption(opt: ChooseOption) {
+    clearAbilitySuggestionChain()
     const actor = pendingPlayerId
       ? match.players.find((p) => p.id === pendingPlayerId)
       : undefined
@@ -1173,12 +1369,234 @@ export function EventLogPanel({
     setRecordPicker('choose-custom')
   }
 
-  function toggleChoosePlayer(playerId: string) {
-    setChoosePlayerIds((prev) =>
-      prev.includes(playerId)
-        ? prev.filter((id) => id !== playerId)
-        : [...prev, playerId],
+  function isChooseWizardFollowUp(
+    followUp: ChoosePlayersFollowUp | null,
+  ): followUp is Extract<
+    ChoosePlayersFollowUp,
+    { kind: 'learn-yes-no' | 'learn-number' | 'learn-role-of-chosen' | 'learn-roles' }
+  > {
+    return (
+      followUp !== null &&
+      (followUp.kind === 'learn-yes-no' ||
+        followUp.kind === 'learn-number' ||
+        followUp.kind === 'learn-role-of-chosen' ||
+        followUp.kind === 'learn-roles')
     )
+  }
+
+  function isChooseTargetEffectFollowUp(
+    followUp: ChoosePlayersFollowUp | null,
+  ): followUp is Extract<
+    ChoosePlayersFollowUp,
+    {
+      kind:
+        | 'target-poisoned'
+        | 'target-drunk'
+        | 'target-died'
+        | 'target-revived'
+        | 'actor-died'
+        | 'custom-effect'
+    }
+  > {
+    return (
+      followUp !== null &&
+      (followUp.kind === 'target-poisoned' ||
+        followUp.kind === 'target-drunk' ||
+        followUp.kind === 'target-died' ||
+        followUp.kind === 'target-revived' ||
+        followUp.kind === 'actor-died' ||
+        followUp.kind === 'custom-effect')
+    )
+  }
+
+  function buildChoosePlayersSnippet(input: {
+    actorToken: string
+    targetIds: readonly string[]
+    note?: string
+    followUp: ChoosePlayersFollowUp | null
+    syncTargetEffect: boolean
+  }): { snippet: string; icons: PlayerRecordActionId[] } {
+    let snippet = composeChooseSnippet({
+      actorName: input.actorToken,
+      optionId: 'choose-players',
+      targetNames: input.targetIds.map(playerMentionToken),
+      note: input.note,
+    })
+    const icons: PlayerRecordActionId[] = ['choose']
+    if (input.syncTargetEffect && input.followUp) {
+      if (input.followUp.kind === 'target-poisoned') {
+        for (const tid of input.targetIds) {
+          snippet = appendRecordSnippet(
+            snippet,
+            composeStatusAnomalySnippet({
+              actorName: playerMentionToken(tid),
+              optionId: 'poisoned',
+            }),
+          )
+        }
+        icons.push('poison-drunk')
+      } else if (input.followUp.kind === 'target-drunk') {
+        for (const tid of input.targetIds) {
+          snippet = appendRecordSnippet(
+            snippet,
+            composeStatusAnomalySnippet({
+              actorName: playerMentionToken(tid),
+              optionId: 'drunk',
+            }),
+          )
+        }
+        icons.push('poison-drunk')
+      } else if (input.followUp.kind === 'target-died') {
+        for (const tid of input.targetIds) {
+          snippet = appendRecordSnippet(
+            snippet,
+            composeDeathReviveSnippet({
+              actorName: playerMentionToken(tid),
+              optionId: 'died',
+            }),
+          )
+        }
+        icons.push('death-revive')
+      } else if (input.followUp.kind === 'target-revived') {
+        for (const tid of input.targetIds) {
+          snippet = appendRecordSnippet(
+            snippet,
+            composeDeathReviveSnippet({
+              actorName: playerMentionToken(tid),
+              optionId: 'revived',
+            }),
+          )
+        }
+        icons.push('death-revive')
+      } else if (input.followUp.kind === 'actor-died') {
+        snippet = appendRecordSnippet(
+          snippet,
+          composeDeathReviveSnippet({
+            actorName: input.actorToken,
+            optionId: 'died',
+          }),
+        )
+        icons.push('death-revive')
+      } else if (input.followUp.kind === 'custom-effect') {
+        const effectText = input.followUp.buildEffectSnippet({
+          actorToken: input.actorToken,
+          targetTokens: input.targetIds.map(playerMentionToken),
+        })
+        if (effectText) {
+          snippet = appendRecordSnippet(snippet, effectText)
+        }
+        icons.push(input.followUp.effectIcon)
+        if (input.followUp.extraIcons) {
+          icons.push(...input.followUp.extraIcons)
+        }
+      }
+    }
+    return { snippet, icons }
+  }
+
+  function advanceChoosePlayersFollowUp(selectedTargetIds: readonly string[]) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (
+      !actor ||
+      selectedTargetIds.length === 0 ||
+      !isChooseWizardFollowUp(chooseFollowUp)
+    ) {
+      return
+    }
+    const followUp = chooseFollowUp
+    lastWizardFollowUpRef.current = {
+      followUp,
+      expectedCount: chooseExpectedCount,
+    }
+    const snippet = composeChooseSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: 'choose-players',
+      targetNames: selectedTargetIds.map(playerMentionToken),
+      note: chooseNoteText.trim() || undefined,
+    })
+    pushCurrentStepToHistory()
+    insertIntoDraft(snippet)
+    setDraftIcons((prev) => mergeRecordIcons(prev, 'choose'))
+    setChooseFollowUp(null)
+    setChooseExpectedCount(null)
+    setChainOmitActor(true)
+    setRoleChangeQuery('')
+
+    if (followUp.kind === 'learn-yes-no') {
+      setPendingLearnOptionId('learn-yes-no')
+      setLearnYesNoNote('')
+      setRecordPicker('learn-yes-no')
+      return
+    }
+    if (followUp.kind === 'learn-number') {
+      setPendingLearnOptionId('learn-number')
+      setLearnNumberValue('0')
+      setLearnNumberSuffix('')
+      setSuggestedNumberSuffix(followUp.suggestedSuffix ?? null)
+      setRecordPicker('learn-number')
+      return
+    }
+    if (followUp.kind === 'learn-role-of-chosen') {
+      setPendingLearnOptionId('learn-player-is-role')
+      setLearnPlayerIds([selectedTargetIds[0]!])
+      setRecordPicker('learn-player-is-role-role')
+      return
+    }
+    if (followUp.kind === 'learn-roles') {
+      setPendingLearnOptionId('learn-roles')
+      setLearnRoleIds([])
+      setLearnNoteText(followUp.note ?? '')
+      setRecordPicker('learn-roles')
+    }
+  }
+
+  const chooseConditionEval = useMemo(() => {
+    if (!chooseFollowUp?.condition) return null
+    const selectedPlayers = choosePlayerIds
+      .map((id) => sortedPlayers.find((p) => p.id === id))
+      .filter((p): p is (typeof sortedPlayers)[number] => Boolean(p))
+    return evaluateAbilityCondition(chooseFollowUp.condition, {
+      selectedPlayers,
+      allPlayers: sortedPlayers,
+      roles: match.script.roles,
+    })
+  }, [chooseFollowUp, choosePlayerIds, sortedPlayers, match.script.roles])
+
+  const inPlayRoleIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const p of sortedPlayers) {
+      if (p.roleId) ids.add(p.roleId)
+    }
+    return ids
+  }, [sortedPlayers])
+
+  function toggleChoosePlayer(playerId: string) {
+    const next = choosePlayerIds.includes(playerId)
+      ? choosePlayerIds.filter((id) => id !== playerId)
+      : [...choosePlayerIds, playerId]
+    setChoosePlayerIds(next)
+    if (chooseFollowUp?.condition) {
+      const nextPlayers = next
+        .map((id) => sortedPlayers.find((p) => p.id === id))
+        .filter((p): p is (typeof sortedPlayers)[number] => Boolean(p))
+      const evalResult = evaluateAbilityCondition(chooseFollowUp.condition, {
+        selectedPlayers: nextPlayers,
+        allPlayers: sortedPlayers,
+        roles: match.script.roles,
+      })
+      setChooseSyncTargetEffect(evalResult.status === 'met')
+    }
+    if (
+      isChooseWizardFollowUp(chooseFollowUp) &&
+      !chooseFollowUp.condition &&
+      chooseExpectedCount !== null &&
+      next.length === chooseExpectedCount &&
+      !chooseNoteText.trim()
+    ) {
+      advanceChoosePlayersFollowUp(next)
+    }
   }
 
   function confirmChoosePlayers(commitDirectly = true) {
@@ -1186,20 +1604,21 @@ export function EventLogPanel({
       ? match.players.find((p) => p.id === pendingPlayerId)
       : undefined
     if (!actor || choosePlayerIds.length === 0) return
-    const snippet = composeChooseSnippet({
-      actorName: playerMentionToken(actor.id),
-      optionId: 'choose-players',
-      targetNames: choosePlayerIds.map(playerMentionToken),
+    const { snippet, icons } = buildChoosePlayersSnippet({
+      actorToken: playerMentionToken(actor.id),
+      targetIds: choosePlayerIds,
       note: chooseNoteText.trim() || undefined,
+      followUp: chooseFollowUp,
+      syncTargetEffect: chooseSyncTargetEffect,
     })
     if (commitDirectly) {
       commitRecordEvent(
         appendRecordSnippet(text, snippet),
-        mergeRecordIcons(draftIcons, 'choose'),
+        icons.reduce(mergeRecordIcons, draftIcons),
       )
       return
     }
-    finishRecordAction(snippet, 'choose')
+    finishRecordAction(snippet, icons)
   }
 
   function pickChoosePlayerRoleTarget(target: Player) {
@@ -1223,25 +1642,131 @@ export function EventLogPanel({
         setRecordPicker('choose-player-role-target')
         return
       }
-      finishRecordAction(
-        composeChooseSnippet({
-          actorName: playerMentionToken(actor.id),
-          optionId: 'choose-player-and-role',
-          targetNames: [playerMentionToken(targetId)],
-          roleName: `@${role.name}`,
-        }),
-        'choose',
-      )
+      const targetToken = playerMentionToken(targetId)
+      const targetEffective = sortedPlayers.find((p) => p.id === targetId)
+      let snippet = composeChooseSnippet({
+        actorName: playerMentionToken(actor.id),
+        optionId: 'choose-player-and-role',
+        targetNames: [targetToken],
+        roleName: `@${role.name}`,
+      })
+      const icons: PlayerRecordActionId[] = ['choose']
+      const condEval = choosePlayerRoleCondition
+        ? evaluateAbilityCondition(choosePlayerRoleCondition, {
+            selectedPlayers: targetEffective ? [targetEffective] : [],
+            selectedRole: role,
+            allPlayers: sortedPlayers,
+            roles: match.script.roles,
+          })
+        : null
+      const shouldApplyFollowUp = choosePlayerRoleCondition
+        ? chooseRoleAutoCondition && condEval?.status === 'met'
+        : true
+
+      if (
+        choosePlayerRoleFollowUp === 'target-role-change' &&
+        shouldApplyFollowUp
+      ) {
+        snippet = appendRecordSnippet(
+          snippet,
+          composeRoleChangeSnippet({
+            actorName: targetToken,
+            optionId: 'role-only',
+            roleName: `@${role.name}`,
+          }),
+        )
+        icons.push('role-change')
+      } else if (
+        choosePlayerRoleFollowUp === 'target-mad-about-role' &&
+        shouldApplyFollowUp
+      ) {
+        snippet = appendRecordSnippet(
+          snippet,
+          composeMadnessSnippet({
+            actorName: targetToken,
+            optionId: 'mad-about-role',
+            roleName: `@${role.name}`,
+          }),
+        )
+        icons.push('mad')
+      } else if (
+        choosePlayerRoleFollowUp === 'actor-died-on-wrong-guess' &&
+        shouldApplyFollowUp
+      ) {
+        snippet = appendRecordSnippet(
+          snippet,
+          composeDeathReviveSnippet({
+            actorName: playerMentionToken(actor.id),
+            optionId: 'died',
+          }),
+        )
+        icons.push('death-revive')
+      }
+      finishRecordAction(snippet, icons)
       return
     }
-    finishRecordAction(
-      composeChooseSnippet({
-        actorName: playerMentionToken(actor.id),
-        optionId: 'choose-role',
-        roleName: `@${role.name}`,
-      }),
-      'choose',
-    )
+    let snippet = composeChooseSnippet({
+      actorName: playerMentionToken(actor.id),
+      optionId: 'choose-role',
+      roleName: `@${role.name}`,
+    })
+    const icons: PlayerRecordActionId[] = ['choose']
+    if (chooseRoleGainAbility) {
+      snippet = appendRecordSnippet(
+        snippet,
+        composeGainAbilitySnippet({
+          actorName: '',
+          roleName: `@${role.name}`,
+        }),
+      )
+      icons.push('gain-ability')
+    }
+    if (chooseRoleInPlayFollowUp && chooseRoleAutoCondition) {
+      const condEval = evaluateAbilityCondition(
+        chooseRoleCondition ?? { kind: 'role-in-play', label: '所选角色在场' },
+        {
+          selectedRole: role,
+          allPlayers: sortedPlayers,
+          roles: match.script.roles,
+        },
+      )
+      if (
+        condEval.status === 'met' &&
+        condEval.matchedPlayerIds &&
+        condEval.matchedPlayerIds.length > 0
+      ) {
+        for (const holderId of condEval.matchedPlayerIds) {
+          const holderToken = playerMentionToken(holderId)
+          if (chooseRoleInPlayFollowUp === 'holder-drunk') {
+            snippet = appendRecordSnippet(
+              snippet,
+              composeStatusAnomalySnippet({
+                actorName: holderToken,
+                optionId: 'drunk',
+              }),
+            )
+            icons.push('poison-drunk')
+          } else if (chooseRoleInPlayFollowUp === 'holder-poison-and-death') {
+            snippet = appendRecordSnippet(
+              snippet,
+              composeStatusAnomalySnippet({
+                actorName: holderToken,
+                optionId: 'poisoned',
+              }),
+            )
+            snippet = appendRecordSnippet(
+              snippet,
+              composeDeathReviveSnippet({
+                actorName: holderToken,
+                optionId: 'died',
+              }),
+            )
+            icons.push('poison-drunk', 'death-revive')
+          }
+        }
+      }
+    }
+    finishRecordAction(snippet, icons)
   }
 
   function confirmCustomChoose(commitDirectly = true) {
@@ -1271,6 +1796,7 @@ export function EventLogPanel({
   }
 
   function pickLearnOption(opt: LearnOption) {
+    clearAbilitySuggestionChain()
     const actor = pendingPlayerId
       ? match.players.find((p) => p.id === pendingPlayerId)
       : undefined
@@ -1323,7 +1849,7 @@ export function EventLogPanel({
       : undefined
     if (!actor || !learnNumberValue.trim()) return
     const snippet = composeLearnSnippet({
-      actorName: playerMentionToken(actor.id),
+      actorName: chainOmitActor ? '' : playerMentionToken(actor.id),
       optionId: 'learn-number',
       numberValue: learnNumberValue.trim(),
       numberSuffix: learnNumberSuffix.trim() || undefined,
@@ -1349,7 +1875,7 @@ export function EventLogPanel({
     }
     finishRecordAction(
       composeLearnSnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: chainOmitActor ? '' : playerMentionToken(actor.id),
         optionId: 'learn-yes-no',
         yesNo,
         note: learnYesNoNote.trim() || undefined,
@@ -1375,7 +1901,7 @@ export function EventLogPanel({
     }
     finishRecordAction(
       composeLearnSnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: chainOmitActor ? '' : playerMentionToken(actor.id),
         optionId: 'learn-player-is-role',
         targetNames: [playerMentionToken(targetId)],
         roleNames: [`@${role.name}`],
@@ -1468,7 +1994,7 @@ export function EventLogPanel({
       .map((r) => `@${r.name}`)
     if (roleMentions.length === 0) return
     const snippet = composeLearnSnippet({
-      actorName: playerMentionToken(actor.id),
+      actorName: chainOmitActor ? '' : playerMentionToken(actor.id),
       optionId: 'learn-roles',
       roleNames: roleMentions,
       note: learnNoteText.trim() || undefined,
@@ -1727,6 +2253,8 @@ export function EventLogPanel({
     }
     setPendingRoleChangeOptionId(opt.id)
     setPendingRoleChangeRoleId(null)
+    setPendingRoleChangeOverrideEnabled(false)
+    setPendingRoleChangeOverrideRoleId(null)
     setRoleChangeQuery('')
     setPendingAlignmentOptionId(null)
     setCustomAlignmentText('')
@@ -1737,16 +2265,18 @@ export function EventLogPanel({
     setRecordPicker('role-change-alignment')
   }
 
-  function pickRoleChangeRole(role: RoleDef) {
-    const actor = pendingPlayerId
-      ? match.players.find((p) => p.id === pendingPlayerId)
-      : undefined
-    if (!actor || !pendingRoleChangeOptionId) {
+  function advanceAfterRoleChangeRolePicked(
+    actor: Player,
+    perceivedRole: RoleDef,
+    overrideRole?: RoleDef,
+  ) {
+    if (!pendingRoleChangeOptionId) {
       setRecordPicker('role-change')
       return
     }
     if (pendingRoleChangeOptionId === 'role-and-alignment') {
-      setPendingRoleChangeRoleId(role.id)
+      setPendingRoleChangeRoleId(perceivedRole.id)
+      setPendingRoleChangeOverrideRoleId(overrideRole?.id ?? null)
       setPendingAlignmentOptionId(null)
       setCustomAlignmentText('')
       setRecordPicker('role-change-alignment')
@@ -1756,10 +2286,59 @@ export function EventLogPanel({
       composeRoleChangeSnippet({
         actorName: playerMentionToken(actor.id),
         optionId: pendingRoleChangeOptionId,
-        roleName: `@${role.name}`,
+        roleName: `@${perceivedRole.name}`,
+        overrideRoleName: overrideRole ? `@${overrideRole.name}` : undefined,
       }),
       'role-change',
     )
+  }
+
+  function pickRoleChangeRole(role: RoleDef) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || !pendingRoleChangeOptionId) {
+      setRecordPicker('role-change')
+      return
+    }
+    if (pendingRoleChangeOverrideEnabled) {
+      const overrideRole = pendingRoleChangeOverrideRoleId
+        ? match.script.roles.find((r) => r.id === pendingRoleChangeOverrideRoleId)
+        : undefined
+      if (!overrideRole) {
+        // Hold the chosen perceived role until the user selects the cognitive-override role above.
+        setPendingRoleChangeRoleId(role.id)
+        return
+      }
+      advanceAfterRoleChangeRolePicked(actor, role, overrideRole)
+      return
+    }
+    advanceAfterRoleChangeRolePicked(actor, role, undefined)
+  }
+
+  function pickRoleChangeOverrideRole(overrideRole: RoleDef) {
+    const actor = pendingPlayerId
+      ? match.players.find((p) => p.id === pendingPlayerId)
+      : undefined
+    if (!actor || !pendingRoleChangeOptionId) {
+      setRecordPicker('role-change')
+      return
+    }
+    const nextOverrideId =
+      pendingRoleChangeOverrideRoleId === overrideRole.id
+        ? null
+        : overrideRole.id
+    setPendingRoleChangeOverrideEnabled(true)
+    setPendingRoleChangeOverrideRoleId(nextOverrideId)
+
+    if (nextOverrideId && pendingRoleChangeRoleId) {
+      const perceivedRole = match.script.roles.find(
+        (r) => r.id === pendingRoleChangeRoleId,
+      )
+      if (perceivedRole) {
+        advanceAfterRoleChangeRolePicked(actor, perceivedRole, overrideRole)
+      }
+    }
   }
 
   function pickAlignmentOption(opt: AlignmentChangeOption) {
@@ -1779,11 +2358,20 @@ export function EventLogPanel({
     const selectedRole = pendingRoleChangeRoleId
       ? match.script.roles.find((r) => r.id === pendingRoleChangeRoleId)
       : undefined
+    const selectedOverrideRole =
+      pendingRoleChangeOverrideEnabled && pendingRoleChangeOverrideRoleId
+        ? match.script.roles.find(
+            (r) => r.id === pendingRoleChangeOverrideRoleId,
+          )
+        : undefined
     finishRecordAction(
       composeRoleChangeSnippet({
         actorName: playerMentionToken(actor.id),
         optionId: pendingRoleChangeOptionId,
         roleName: selectedRole ? `@${selectedRole.name}` : undefined,
+        overrideRoleName: selectedOverrideRole
+          ? `@${selectedOverrideRole.name}`
+          : undefined,
         alignmentId: opt.id,
       }),
       'role-change',
@@ -1803,10 +2391,19 @@ export function EventLogPanel({
     const selectedRole = pendingRoleChangeRoleId
       ? match.script.roles.find((r) => r.id === pendingRoleChangeRoleId)
       : undefined
+    const selectedOverrideRole =
+      pendingRoleChangeOverrideEnabled && pendingRoleChangeOverrideRoleId
+        ? match.script.roles.find(
+            (r) => r.id === pendingRoleChangeOverrideRoleId,
+          )
+        : undefined
     const snippet = composeRoleChangeSnippet({
       actorName: playerMentionToken(actor.id),
       optionId: pendingRoleChangeOptionId,
       roleName: selectedRole ? `@${selectedRole.name}` : undefined,
+      overrideRoleName: selectedOverrideRole
+        ? `@${selectedOverrideRole.name}`
+        : undefined,
       alignmentId: pendingAlignmentOptionId,
       customAlignment: custom,
     })
@@ -2115,6 +2712,10 @@ export function EventLogPanel({
   const pendingRoleChangeRole = pendingRoleChangeRoleId
     ? match.script.roles.find((r) => r.id === pendingRoleChangeRoleId)
     : undefined
+  const pendingRoleChangeOverrideRole =
+    pendingRoleChangeOverrideEnabled && pendingRoleChangeOverrideRoleId
+      ? match.script.roles.find((r) => r.id === pendingRoleChangeOverrideRoleId)
+      : undefined
 
   const pendingGroup = pendingGroupId ? getGroupEntity(pendingGroupId) : undefined
   const pendingGroupParentAction =
@@ -2131,6 +2732,53 @@ export function EventLogPanel({
   const lockedActorPlayer = composer?.lockedActorPlayerId
     ? activePhasePlayers.find((p) => p.id === composer.lockedActorPlayerId)
     : undefined
+
+  const pendingPlayerResolved = useMemo(() => {
+    if (!pendingPlayer) return undefined
+    return resolveSeatRoles(pendingPlayer, match.script.roles)
+  }, [pendingPlayer, match.script.roles])
+
+  const pendingPlayerEffectiveRole =
+    pendingPlayerResolved?.mainRole ?? pendingPlayerResolved?.overrideRole
+
+  const pendingAbilityReport = useMemo(() => {
+    if (!pendingPlayerEffectiveRole || !composer) {
+      return {
+        suggestions: [] as AbilitySuggestion[],
+        abilityText: '',
+        source: 'none' as const,
+      }
+    }
+    const recentExecutedPlayerId = findRecentExecutedPlayerId(
+      match,
+      composer.phaseId,
+      activePhasePlayers,
+    )
+    const recentExecutedPlayer = recentExecutedPlayerId
+      ? activePhasePlayers.find((p) => p.id === recentExecutedPlayerId)
+      : undefined
+    return inferAbilitySuggestionReport(pendingPlayerEffectiveRole, {
+      recentExecutedPlayerId,
+      recentExecutedPlayerName: recentExecutedPlayer?.name,
+    })
+  }, [pendingPlayerEffectiveRole, match, composer, activePhasePlayers])
+
+  const pendingAbilitySuggestions = pendingAbilityReport.suggestions
+  const pendingPlayerAbilityText = pendingAbilityReport.abilityText
+
+  const learnNumberSuffixChips = useMemo(() => {
+    const base = LEARN_NUMBER_SUFFIX_PRESETS.filter(Boolean)
+    if (suggestedNumberSuffix && !base.includes(suggestedNumberSuffix)) {
+      return [suggestedNumberSuffix, ...base]
+    }
+    if (suggestedNumberSuffix) {
+      return [
+        suggestedNumberSuffix,
+        ...base.filter((item) => item !== suggestedNumberSuffix),
+      ]
+    }
+    return base
+  }, [suggestedNumberSuffix])
 
   const liveStepPreview = useMemo<{
     snippet: string
@@ -2196,13 +2844,15 @@ export function EventLogPanel({
       }
     }
     if (recordPicker === 'choose-players' && choosePlayerIds.length > 0) {
+      const { snippet } = buildChoosePlayersSnippet({
+        actorToken,
+        targetIds: choosePlayerIds,
+        note: chooseNoteText.trim() || undefined,
+        followUp: chooseFollowUp,
+        syncTargetEffect: chooseSyncTargetEffect,
+      })
       return {
-        snippet: composeChooseSnippet({
-          actorName: actorToken,
-          optionId: 'choose-players',
-          targetNames: choosePlayerIds.map(playerMentionToken),
-          note: chooseNoteText.trim() || undefined,
-        }),
+        snippet,
         icon: 'choose',
       }
     }
@@ -2219,7 +2869,7 @@ export function EventLogPanel({
     if (recordPicker === 'learn-number' && learnNumberValue.trim()) {
       return {
         snippet: composeLearnSnippet({
-          actorName: actorToken,
+          actorName: chainOmitActor ? '' : actorToken,
           optionId: 'learn-number',
           numberValue: learnNumberValue.trim(),
           numberSuffix: learnNumberSuffix.trim() || undefined,
@@ -2246,7 +2896,7 @@ export function EventLogPanel({
       if (mentions.length > 0) {
         return {
           snippet: composeLearnSnippet({
-            actorName: actorToken,
+            actorName: chainOmitActor ? '' : actorToken,
             optionId: 'learn-roles',
             roleNames: mentions,
             note: learnNoteText.trim() || undefined,
@@ -2291,6 +2941,9 @@ export function EventLogPanel({
           optionId: pendingRoleChangeOptionId,
           roleName: pendingRoleChangeRole
             ? `@${pendingRoleChangeRole.name}`
+            : undefined,
+          overrideRoleName: pendingRoleChangeOverrideRole
+            ? `@${pendingRoleChangeOverrideRole.name}`
             : undefined,
           alignmentId: pendingAlignmentOptionId,
           customAlignment: customAlignmentText.trim(),
@@ -2343,6 +2996,9 @@ export function EventLogPanel({
     nominateVoterIds,
     choosePlayerIds,
     chooseNoteText,
+    chooseFollowUp,
+    chooseSyncTargetEffect,
+    chainOmitActor,
     customChooseText,
     learnNumberValue,
     learnNumberSuffix,
@@ -2356,6 +3012,7 @@ export function EventLogPanel({
     pendingAlignmentOptionId,
     customAlignmentText,
     pendingRoleChangeRole,
+    pendingRoleChangeOverrideRole,
     customClaimText,
     customAbilityText,
     customMadText,
@@ -2368,8 +3025,16 @@ export function EventLogPanel({
     ? mergeRecordIcons(draftIcons, liveStepPreview.icon)
     : draftIcons
 
+  function handleCommitDrop(targetPhaseId: string, targetIndex: number) {
+    const draggedId = draggingEventId
+    setDraggingEventId(null)
+    setDropTarget(null)
+    if (!draggedId) return
+    onReorderEvent(draggedId, targetPhaseId, targetIndex)
+  }
+
   return (
-    <div className="flex flex-col gap-0 lg:grid lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)] lg:items-start lg:gap-5 xl:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
+    <div className="flex flex-col gap-0 lg:grid lg:grid-cols-[minmax(17.5rem,22rem)_minmax(0,1fr)] lg:items-start lg:gap-5 xl:grid-cols-[minmax(20.5rem,27.5rem)_minmax(0,1fr)]">
       <div className="sticky top-11 z-10 mb-3 lg:top-14 lg:mb-0 lg:self-start">
         <SeatingStatusPanel
           match={match}
@@ -2454,11 +3119,41 @@ export function EventLogPanel({
             const en = formatPhaseEnLabel(phase.kind, phase.index)
             const striped = index % 2 === 1
 
+            const isPhaseDropEnd =
+              draggingEventId !== null &&
+              dropTarget?.phaseId === phase.id &&
+              dropTarget.index === events.length
+
             return (
               <section
                 key={phase.id}
                 aria-label={zh}
                 data-selected={isSelected ? 'true' : 'false'}
+                onDragOver={(e) => {
+                  if (!draggingEventId) return
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'move'
+                  if (events.length === 0) {
+                    setDropTarget((cur) =>
+                      cur?.phaseId === phase.id && cur.index === 0
+                        ? cur
+                        : { phaseId: phase.id, index: 0 },
+                    )
+                  }
+                }}
+                onDrop={(e) => {
+                  const id =
+                    draggingEventId || e.dataTransfer.getData('text/plain')
+                  if (!id) return
+                  e.preventDefault()
+                  const targetIdx =
+                    dropTarget && dropTarget.phaseId === phase.id
+                      ? dropTarget.index
+                      : events.length
+                  setDraggingEventId(null)
+                  setDropTarget(null)
+                  onReorderEvent(id, phase.id, targetIdx)
+                }}
                 className={`border-b border-l-[3px] border-b-[var(--line)] px-3 py-4 transition-colors last:border-b-0 ${
                   isSelected
                     ? 'border-l-[var(--accent)] bg-[var(--accent)]/[0.06]'
@@ -2467,6 +3162,10 @@ export function EventLogPanel({
                           ? 'bg-[var(--bg-elevated)]'
                           : 'bg-[var(--bg-panel)]'
                       }`
+                } ${
+                  isPhaseDropEnd && events.length === 0
+                    ? 'ring-2 ring-inset ring-[var(--accent)]/60'
+                    : ''
                 }`}
               >
                 <div className="mb-3">
@@ -2499,11 +3198,21 @@ export function EventLogPanel({
 
                 {events.length > 0 && (
                   <ul className="mb-3 flex flex-col gap-1.5">
-                    {events.map((event) => {
+                    {events.map((event, eventIdx) => {
                       const icons = readLogIcons(event.payload)
                       const eventImages = readEventImages(event)
-                      const moveUp = moveFlags.get(event.id)?.up ?? false
-                      const moveDown = moveFlags.get(event.id)?.down ?? false
+                      const isDragging = draggingEventId === event.id
+                      const showDropBefore =
+                        draggingEventId !== null &&
+                        draggingEventId !== event.id &&
+                        dropTarget?.phaseId === phase.id &&
+                        dropTarget.index === eventIdx
+                      const showDropAfter =
+                        draggingEventId !== null &&
+                        draggingEventId !== event.id &&
+                        eventIdx === events.length - 1 &&
+                        dropTarget?.phaseId === phase.id &&
+                        dropTarget.index === events.length
                       const badgeLabel =
                         !event.text && eventImages.length > 0
                           ? '图片'
@@ -2512,8 +3221,83 @@ export function EventLogPanel({
                       return (
                         <li
                           key={event.id}
-                          className="flex items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 px-3 py-2.5 text-sm leading-snug"
+                          data-testid="event-log-item"
+                          data-event-id={event.id}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = 'move'
+                            e.dataTransfer.setData('text/plain', event.id)
+                            setDraggingEventId(event.id)
+                          }}
+                          onDragEnd={() => {
+                            setDraggingEventId(null)
+                            setDropTarget(null)
+                          }}
+                          onDragOver={(e) => {
+                            if (!draggingEventId || draggingEventId === event.id) {
+                              return
+                            }
+                            e.preventDefault()
+                            e.stopPropagation()
+                            e.dataTransfer.dropEffect = 'move'
+                            const rect = e.currentTarget.getBoundingClientRect()
+                            const insertAfter =
+                              e.clientY >= rect.top + rect.height / 2
+                            const nextIdx = insertAfter
+                              ? eventIdx + 1
+                              : eventIdx
+                            setDropTarget((cur) =>
+                              cur?.phaseId === phase.id && cur.index === nextIdx
+                                ? cur
+                                : { phaseId: phase.id, index: nextIdx },
+                            )
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            const id =
+                              draggingEventId ||
+                              e.dataTransfer.getData('text/plain')
+                            if (!id) return
+                            const rect = e.currentTarget.getBoundingClientRect()
+                            const insertAfter =
+                              e.clientY >= rect.top + rect.height / 2
+                            const nextIdx = insertAfter
+                              ? eventIdx + 1
+                              : eventIdx
+                            if (draggingEventId) {
+                              handleCommitDrop(phase.id, nextIdx)
+                            } else {
+                              setDraggingEventId(null)
+                              setDropTarget(null)
+                              onReorderEvent(id, phase.id, nextIdx)
+                            }
+                          }}
+                          className={`relative flex cursor-grab items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2.5 text-sm leading-snug transition active:cursor-grabbing ${
+                            isDragging
+                              ? 'opacity-45 ring-1 ring-dashed ring-[var(--accent)]'
+                              : ''
+                          }`}
                         >
+                          {showDropBefore && (
+                            <span
+                              aria-hidden
+                              className="pointer-events-none absolute -top-1 left-1 right-1 h-0.5 rounded-full bg-[var(--accent)]"
+                            />
+                          )}
+                          {showDropAfter && (
+                            <span
+                              aria-hidden
+                              className="pointer-events-none absolute -bottom-1 left-1 right-1 h-0.5 rounded-full bg-[var(--accent)]"
+                            />
+                          )}
+                          <span
+                            aria-hidden
+                            title="按住拖动调整顺序"
+                            className="mt-0.5 shrink-0 select-none text-xs leading-none tracking-tighter text-[var(--ink-muted)]/60"
+                          >
+                            ⋮⋮
+                          </span>
                           <div className="min-w-0 flex-1">
                             <div>
                               <span className="mr-2 inline-flex items-center gap-1 align-middle text-xs text-[var(--accent-soft)]">
@@ -2566,28 +3350,16 @@ export function EventLogPanel({
                           <div className="flex shrink-0 items-center gap-0.5">
                             <button
                               type="button"
-                              disabled={!moveUp}
-                              onClick={() => onMoveEvent(event.id, 'up')}
-                              className="min-h-9 min-w-9 rounded-md px-1.5 text-sm text-[var(--ink-muted)] touch-manipulation disabled:opacity-30"
-                              aria-label="上移这条记录"
-                              title="上移"
+                              onClick={() => setEditingEventId(event.id)}
+                              className="min-h-9 shrink-0 rounded-md px-2 text-xs text-[var(--accent-soft)] touch-manipulation hover:bg-[var(--bg-elevated)]"
+                              aria-label="编辑这条记录"
                             >
-                              ↑
-                            </button>
-                            <button
-                              type="button"
-                              disabled={!moveDown}
-                              onClick={() => onMoveEvent(event.id, 'down')}
-                              className="min-h-9 min-w-9 rounded-md px-1.5 text-sm text-[var(--ink-muted)] touch-manipulation disabled:opacity-30"
-                              aria-label="下移这条记录"
-                              title="下移"
-                            >
-                              ↓
+                              编辑
                             </button>
                             <button
                               type="button"
                               onClick={() => setPendingDeleteEventId(event.id)}
-                              className="min-h-9 shrink-0 rounded-md px-2 text-xs text-[var(--danger)] touch-manipulation"
+                              className="min-h-9 shrink-0 rounded-md px-2 text-xs text-[var(--danger)] touch-manipulation hover:bg-[var(--bg-elevated)]"
                               aria-label="删除这条记录"
                             >
                               删除
@@ -2597,6 +3369,11 @@ export function EventLogPanel({
                       )
                     })}
                   </ul>
+                )}
+                {draggingEventId && events.length === 0 && (
+                  <p className="mb-3 rounded-md border border-dashed border-[var(--accent)]/50 bg-[var(--accent)]/5 px-3 py-2 text-center text-xs text-[var(--accent-soft)]">
+                    松手可将记录移至「{zh}」
+                  </p>
                 )}
 
                 <div className="flex flex-wrap gap-2">
@@ -2716,7 +3493,9 @@ export function EventLogPanel({
                         />
                       </span>
                     ) : (
-                      <span className="text-[var(--ink-muted)]">待选择。</span>
+                      <span className="text-[var(--ink-muted)]">
+                        请选择或输入记录内容…
+                      </span>
                     )}
                   </div>
                 </div>
@@ -2859,7 +3638,7 @@ export function EventLogPanel({
                                                     : recordPicker ===
                                                           'role-change' &&
                                                         pendingPlayer
-                                                      ? `${playerLogLabel(match, pendingPlayer)}现在是待选择 — 点一项继续`
+                                                      ? `${playerLogLabel(match, pendingPlayer)} · 角色/阵营变化 — 点一项继续`
                                                       : recordPicker ===
                                                             'role-change-role' &&
                                                           pendingPlayer
@@ -2868,7 +3647,9 @@ export function EventLogPanel({
                                                               'role-change-alignment' &&
                                                             pendingPlayer
                                                           ? pendingRoleChangeRole
-                                                            ? `${playerLogLabel(match, pendingPlayer)} · 已选「${pendingRoleChangeRole.name}」— 选择阵营`
+                                                            ? pendingRoleChangeOverrideRole
+                                                              ? `${playerLogLabel(match, pendingPlayer)} · 已选「${pendingRoleChangeOverrideRole.name}（以为自己是${pendingRoleChangeRole.name}）」— 选择阵营`
+                                                              : `${playerLogLabel(match, pendingPlayer)} · 已选「${pendingRoleChangeRole.name}」— 选择阵营`
                                                             : `${playerLogLabel(match, pendingPlayer)} · 选择阵营`
                                                           : recordPicker ===
                                                                 'role-change-alignment-custom' &&
@@ -2877,7 +3658,7 @@ export function EventLogPanel({
                                                             : recordPicker ===
                                                                   'claim-role-picker' &&
                                                                 pendingPlayer
-                                                              ? `${playerLogLabel(match, pendingPlayer)}声称自己是 — 点选剧本角色或自定义`
+                                                              ? `${playerLogLabel(match, pendingPlayer)} · 声称自己是哪个角色？ — 点选剧本角色或自定义`
                                                               : recordPicker ===
                                                                     'claim-role-custom' &&
                                                                   pendingPlayer
@@ -2885,7 +3666,7 @@ export function EventLogPanel({
                                                                 : recordPicker ===
                                                                       'gain-ability-picker' &&
                                                                     pendingPlayer
-                                                                  ? `${playerLogLabel(match, pendingPlayer)}获得了能力 — 点选角色能力或自定义`
+                                                                  ? `${playerLogLabel(match, pendingPlayer)} · 获得能力 — 点选角色能力或自定义`
                                                                   : recordPicker ===
                                                                         'gain-ability-custom' &&
                                                                       pendingPlayer
@@ -2897,11 +3678,11 @@ export function EventLogPanel({
                                                                       : recordPicker ===
                                                                             'mad-role' &&
                                                                           pendingPlayer
-                                                                        ? `${playerLogLabel(match, pendingPlayer)}疯狂自己是 — 点选剧本角色`
+                                                                        ? `${playerLogLabel(match, pendingPlayer)} · 疯狂自己是哪个角色？ — 点选剧本角色`
                                                                         : recordPicker ===
                                                                               'mad-target' &&
                                                                             pendingPlayer
-                                                                          ? `${playerLogLabel(match, pendingPlayer)}疯狂哪名玩家是邪恶的？ — 点选玩家`
+                                                                          ? `${playerLogLabel(match, pendingPlayer)} · 疯狂哪名玩家是邪恶的？ — 点选玩家`
                                                                           : recordPicker ===
                                                                                 'mad-custom' &&
                                                                               pendingPlayer
@@ -2909,7 +3690,7 @@ export function EventLogPanel({
                                                                     : recordPicker ===
                                                                           'player' &&
                                                                         pendingPlayer
-                                                                      ? `${playerLogLabel(match, pendingPlayer)}待选择 — 点一项继续`
+                                                                      ? `${playerLogLabel(match, pendingPlayer)} · 选择记录动作 — 点一项继续`
                                                                       : text.trim()
                                                                         ? '选择要追加的群体记录或全局功能'
                                                                         : '选择说书人/群体记录或全局功能（单人记录可直接点选左侧圆桌座位）'}
@@ -3643,11 +4424,30 @@ export function EventLogPanel({
                 ) : recordPicker === 'choose-players' ? (
                   <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
                     <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-                      <span>已选 {choosePlayerIds.length} 名玩家</span>
+                      <span>
+                        已选 {choosePlayerIds.length}
+                        {chooseExpectedCount !== null
+                          ? ` / ${chooseExpectedCount}`
+                          : ''}{' '}
+                        名玩家
+                        {isChooseWizardFollowUp(chooseFollowUp) &&
+                          !chooseFollowUp.condition &&
+                          chooseExpectedCount !== null &&
+                          !chooseNoteText.trim() && (
+                            <span className="ml-1.5 text-[11px] text-[var(--accent-soft)]">
+                              （选满后自动进入下一步）
+                            </span>
+                          )}
+                      </span>
                       {choosePlayerIds.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => setChoosePlayerIds([])}
+                          onClick={() => {
+                            setChoosePlayerIds([])
+                            if (chooseFollowUp?.condition) {
+                              setChooseSyncTargetEffect(false)
+                            }
+                          }}
                           className="text-[var(--accent-soft)] touch-manipulation"
                         >
                           清空已选
@@ -3692,6 +4492,65 @@ export function EventLogPanel({
                         )
                       })}
                     </div>
+                    {isChooseWizardFollowUp(chooseFollowUp) &&
+                      chooseFollowUp.condition && (
+                        <div className="mt-3 rounded-md border border-[var(--accent-soft)]/35 bg-[var(--bg-elevated)]/70 px-2.5 py-2 text-xs text-[var(--ink-muted)]">
+                          <span className="font-medium text-[var(--accent-soft)]">
+                            条件生效 · {chooseFollowUp.condition.label}
+                          </span>
+                          <p className="mt-0.5 text-[11px] leading-relaxed">
+                            满足条件时点下方「下一步」补记得知结果，未满足时点「仅写入选择」即可。
+                          </p>
+                        </div>
+                      )}
+                    {isChooseTargetEffectFollowUp(chooseFollowUp) && (
+                      <div
+                        className={`mt-3 rounded-md border px-2.5 py-2 transition ${
+                          chooseConditionEval?.status === 'met'
+                            ? 'border-[var(--good)]/55 bg-[var(--good)]/10'
+                            : 'border-[var(--accent-soft)]/35 bg-[var(--bg-elevated)]/70'
+                        }`}
+                      >
+                        <label className="flex min-h-8 cursor-pointer items-center gap-2 text-xs text-[var(--ink)]">
+                          <input
+                            type="checkbox"
+                            checked={chooseSyncTargetEffect}
+                            onChange={(e) =>
+                              setChooseSyncTargetEffect(e.target.checked)
+                            }
+                            className="size-4 shrink-0 accent-[var(--accent)]"
+                          />
+                          <span>
+                            {chooseFollowUp.kind === 'custom-effect'
+                              ? chooseFollowUp.checkboxLabel
+                              : chooseFollowUp.kind === 'actor-died'
+                                ? '同步追加「自己死亡了」（触发条件时勾选）'
+                                : chooseFollowUp.kind === 'target-poisoned'
+                                  ? '同步追加「所选玩家中毒了」'
+                                  : chooseFollowUp.kind === 'target-drunk'
+                                    ? '同步追加「所选玩家醉酒了」'
+                                    : chooseFollowUp.kind === 'target-revived'
+                                      ? '同步追加「所选玩家复活了」（未复活时可取消）'
+                                      : '同步追加「所选玩家死亡了」（未击杀时可取消）'}
+                          </span>
+                        </label>
+                        {chooseConditionEval && (
+                          <p
+                            className={`mt-1 pl-6 text-[11px] leading-snug ${
+                              chooseConditionEval.status === 'met'
+                                ? 'font-medium text-[var(--good)]'
+                                : 'text-[var(--ink-muted)]'
+                            }`}
+                          >
+                            {chooseConditionEval.status === 'met'
+                              ? `已命中条件 · ${chooseConditionEval.reason}`
+                              : chooseConditionEval.status === 'unmet'
+                                ? `未满足条件 · ${chooseConditionEval.reason}`
+                                : `条件判定 · ${chooseConditionEval.reason}`}
+                          </p>
+                        )}
+                      </div>
+                    )}
                     <label className="mt-3 block text-xs text-[var(--ink-muted)]">
                       补充说明（可选，如「保护」「毒害」「查验」）
                       <input
@@ -3702,35 +4561,81 @@ export function EventLogPanel({
                         onChange={(e) => setChooseNoteText(e.target.value)}
                       />
                     </label>
-                    <button
-                      type="button"
-                      disabled={choosePlayerIds.length === 0}
-                      onClick={() => confirmChoosePlayers(true)}
-                      className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
-                    >
-                      写入记录
-                    </button>
-                    <div className="mt-2 grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={choosePlayerIds.length === 0}
-                        onClick={() => confirmChoosePlayers(false)}
-                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
-                      >
-                        加入草稿继续编辑
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setChoosePlayerIds([])
-                          setChooseNoteText('')
-                          setRecordPicker('choose')
-                        }}
-                        className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
-                      >
-                        返回选择
-                      </button>
-                    </div>
+                    {isChooseWizardFollowUp(chooseFollowUp) ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={choosePlayerIds.length === 0}
+                          onClick={() =>
+                            advanceChoosePlayersFollowUp(choosePlayerIds)
+                          }
+                          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                        >
+                          {chooseFollowUp.kind === 'learn-yes-no'
+                            ? '下一步：得知「是/否」'
+                            : chooseFollowUp.kind === 'learn-number'
+                              ? '下一步：得知数字'
+                              : chooseFollowUp.kind === 'learn-role-of-chosen'
+                                ? '下一步：选择得知的角色'
+                                : '下一步：选择得知的角色（可多选）'}
+                        </button>
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={choosePlayerIds.length === 0}
+                            onClick={() => confirmChoosePlayers(true)}
+                            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                          >
+                            仅写入选择
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearAbilitySuggestionChain()
+                              setChoosePlayerIds([])
+                              setChooseNoteText('')
+                              setRecordPicker('player')
+                            }}
+                            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                          >
+                            返回动作选择
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={choosePlayerIds.length === 0}
+                          onClick={() => confirmChoosePlayers(true)}
+                          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                        >
+                          写入记录
+                        </button>
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={choosePlayerIds.length === 0}
+                            onClick={() => confirmChoosePlayers(false)}
+                            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                          >
+                            加入草稿继续编辑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearAbilitySuggestionChain()
+                              setChoosePlayerIds([])
+                              setChooseNoteText('')
+                              setRecordPicker('choose')
+                            }}
+                            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                          >
+                            返回选择
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 ) : recordPicker === 'choose-player-role-target' ? (
                   <div className="overflow-hidden rounded-md border border-[var(--line)]">
@@ -3761,6 +4666,53 @@ export function EventLogPanel({
                   recordPicker === 'choose-player-role-role' ? (
                   <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
                     <div className="p-3">
+                      {((recordPicker === 'choose-role' &&
+                        (chooseRoleGainAbility || chooseRoleInPlayFollowUp)) ||
+                        (recordPicker === 'choose-player-role-role' &&
+                          choosePlayerRoleFollowUp)) && (
+                        <div className="mb-2.5 rounded-md border border-[var(--accent-soft)]/35 bg-[var(--bg-elevated)]/70 px-2.5 py-2 text-xs text-[var(--accent-soft)]">
+                          <p>
+                            {recordPicker === 'choose-role'
+                              ? chooseRoleGainAbility &&
+                                chooseRoleInPlayFollowUp === 'holder-drunk'
+                                ? '点选角色后将自动追加获得能力；若该角色当前在场，同步追加对应玩家醉酒'
+                                : chooseRoleGainAbility
+                                  ? '点选角色后，将自动追加「获得了该角色的能力」'
+                                  : chooseRoleInPlayFollowUp ===
+                                      'holder-poison-and-death'
+                                    ? '条件生效：仅当所选角色在场时，自动追加对应玩家中毒并死亡'
+                                    : '条件生效：仅当所选角色在场时，自动追加对应玩家醉酒'
+                              : choosePlayerRoleFollowUp ===
+                                  'actor-died-on-wrong-guess'
+                                ? '条件生效：若所选角色与目标当前角色不一致，将自动追加自己死亡'
+                                : choosePlayerRoleFollowUp ===
+                                    'target-role-change'
+                                  ? choosePlayerRoleCondition?.kind ===
+                                    'role-not-in-play'
+                                    ? '条件生效：仅当所选角色「不在场」时，自动追加角色变化并同步圆桌'
+                                    : '点选角色后，将自动追加「所选玩家现在是该角色」并同步圆桌'
+                                  : '点选角色后，将自动追加「所选玩家疯狂了：自己是该角色」'}
+                          </p>
+                          {((recordPicker === 'choose-role' &&
+                            chooseRoleCondition) ||
+                            (recordPicker === 'choose-player-role-role' &&
+                              choosePlayerRoleCondition)) && (
+                            <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--ink)]">
+                              <input
+                                type="checkbox"
+                                checked={chooseRoleAutoCondition}
+                                onChange={(e) =>
+                                  setChooseRoleAutoCondition(e.target.checked)
+                                }
+                                className="size-3.5 accent-[var(--accent)]"
+                              />
+                              <span>
+                                按圆桌状态自动判定条件并追加效果（受干扰时可取消勾选）
+                              </span>
+                            </label>
+                          )}
+                        </div>
+                      )}
                       {match.script.roles.length > 0 ? (
                         <>
                           <label className="mb-2.5 block text-xs">
@@ -3780,27 +4732,60 @@ export function EventLogPanel({
                             />
                           </label>
                           <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
-                            {groupedScriptRoles.map(([faction, list]) => (
-                              <div key={faction}>
-                                <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                                  {FACTION_LABEL[
-                                    faction as RoleDef['faction']
-                                  ] ?? faction}
-                                </p>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {list.map((role) => (
-                                    <button
-                                      key={role.id}
-                                      type="button"
-                                      onClick={() => pickChooseRole(role)}
-                                      className="min-h-9 rounded-md touch-manipulation"
-                                    >
-                                      <RoleChip role={role} />
-                                    </button>
-                                  ))}
+                            {groupedScriptRoles.map(([faction, list]) => {
+                              const showInPlayTag =
+                                (recordPicker === 'choose-role' &&
+                                  chooseRoleCondition?.kind === 'role-in-play') ||
+                                (recordPicker === 'choose-player-role-role' &&
+                                  choosePlayerRoleCondition?.kind ===
+                                    'role-not-in-play')
+                              const targetRoleIdForGuess =
+                                recordPicker === 'choose-player-role-role' &&
+                                choosePlayerRoleCondition?.kind === 'guess-wrong'
+                                  ? sortedPlayers.find(
+                                      (p) => p.id === choosePlayerIds[0],
+                                    )?.roleId
+                                  : undefined
+                              return (
+                                <div key={faction}>
+                                  <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                                    {FACTION_LABEL[
+                                      faction as RoleDef['faction']
+                                    ] ?? faction}
+                                  </p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {list.map((role) => {
+                                      const isInPlay =
+                                        showInPlayTag &&
+                                        inPlayRoleIds.has(role.id)
+                                      const isTargetActual =
+                                        Boolean(targetRoleIdForGuess) &&
+                                        targetRoleIdForGuess === role.id
+                                      return (
+                                        <button
+                                          key={role.id}
+                                          type="button"
+                                          onClick={() => pickChooseRole(role)}
+                                          className="inline-flex min-h-9 items-center gap-1 rounded-md touch-manipulation"
+                                        >
+                                          <RoleChip role={role} />
+                                          {isInPlay && (
+                                            <span className="rounded bg-[var(--bg-elevated)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] ring-1 ring-[var(--line)]">
+                                              在场
+                                            </span>
+                                          )}
+                                          {isTargetActual && (
+                                            <span className="rounded bg-[var(--good)]/15 px-1 py-0.5 text-[10px] leading-none text-[var(--good)] ring-1 ring-[var(--good)]/45">
+                                              当前
+                                            </span>
+                                          )}
+                                        </button>
+                                      )
+                                    })}
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
+                              )
+                            })}
                             {groupedScriptRoles.length === 0 && (
                               <p className="text-xs text-[var(--ink-muted)]">
                                 没有匹配「{roleChangeQuery.trim()}」的角色
@@ -3947,30 +4932,35 @@ export function EventLogPanel({
                       <input
                         type="text"
                         className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-                        placeholder="留空则直接记为「得知了 1」"
+                        placeholder="留空则直接记为「得知了一个数字：0」"
                         value={learnNumberSuffix}
                         onChange={(e) => setLearnNumberSuffix(e.target.value)}
                       />
                     </label>
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {LEARN_NUMBER_SUFFIX_PRESETS.filter(Boolean).map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() =>
-                            setLearnNumberSuffix((cur) =>
-                              cur === preset ? '' : preset,
-                            )
-                          }
-                          className={`min-h-8 rounded-md border px-2 text-xs touch-manipulation ${
-                            learnNumberSuffix === preset
-                              ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
-                              : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
-                          }`}
-                        >
-                          {preset}
-                        </button>
-                      ))}
+                      {learnNumberSuffixChips.map((preset) => {
+                        const isSuggested = preset === suggestedNumberSuffix
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              setLearnNumberSuffix((cur) =>
+                                cur === preset ? '' : preset,
+                              )
+                            }
+                            className={`min-h-8 rounded-md border px-2 text-xs touch-manipulation ${
+                              learnNumberSuffix === preset
+                                ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
+                                : isSuggested
+                                  ? 'border-[var(--accent-soft)]/50 bg-[var(--bg-elevated)]/60 text-[var(--ink)]'
+                                  : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        )
+                      })}
                     </div>
                     <button
                       type="button"
@@ -3992,13 +4982,18 @@ export function EventLogPanel({
                       <button
                         type="button"
                         onClick={() => {
+                          if (chainOmitActor) {
+                            undoLastRecordStep()
+                            return
+                          }
+                          setSuggestedNumberSuffix(null)
                           setLearnNumberValue('0')
                           setLearnNumberSuffix('')
                           setRecordPicker('learn')
                         }}
                         className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
                       >
-                        返回得知
+                        {chainOmitActor ? '返回上一步' : '返回得知'}
                       </button>
                     </div>
                   </div>
@@ -4009,7 +5004,7 @@ export function EventLogPanel({
                       <input
                         type="text"
                         className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-                        placeholder="留空则直接记为「得知了「是」/「否」」"
+                        placeholder="留空则直接记为「得知了：「是」/「否」」"
                         value={learnYesNoNote}
                         onChange={(e) => setLearnYesNoNote(e.target.value)}
                       />
@@ -4020,25 +5015,29 @@ export function EventLogPanel({
                         onClick={() => pickLearnYesNo('yes')}
                         className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--good)] touch-manipulation"
                       >
-                        得知了「是」
+                        得知「是」
                       </button>
                       <button
                         type="button"
                         onClick={() => pickLearnYesNo('no')}
                         className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--evil)] touch-manipulation"
                       >
-                        得知了「否」
+                        得知「否」
                       </button>
                     </div>
                     <button
                       type="button"
                       onClick={() => {
+                        if (chainOmitActor) {
+                          undoLastRecordStep()
+                          return
+                        }
                         setLearnYesNoNote('')
                         setRecordPicker('learn')
                       }}
                       className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
                     >
-                      返回得知
+                      {chainOmitActor ? '返回上一步' : '返回得知'}
                     </button>
                   </div>
                 ) : recordPicker === 'learn-player-is-role-target' ? (
@@ -4184,6 +5183,10 @@ export function EventLogPanel({
                       type="button"
                       onClick={() => {
                         setRoleChangeQuery('')
+                        if (chainOmitActor) {
+                          undoLastRecordStep()
+                          return
+                        }
                         if (recordPicker === 'learn-two-players-role') {
                           setLearnPlayerIds([])
                           setRecordPicker('learn-two-players-targets')
@@ -4193,7 +5196,7 @@ export function EventLogPanel({
                       }}
                       className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
                     >
-                      返回玩家列表
+                      {chainOmitActor ? '返回上一步' : '返回玩家列表'}
                     </button>
                   </div>
                 ) : recordPicker === 'learn-players' ? (
@@ -4242,7 +5245,7 @@ export function EventLogPanel({
                       <input
                         type="text"
                         className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-                        placeholder="留空则直接记为「得知了…」"
+                        placeholder="留空则直接记为「得知了：…」"
                         value={learnNoteText}
                         onChange={(e) => setLearnNoteText(e.target.value)}
                       />
@@ -4351,7 +5354,7 @@ export function EventLogPanel({
                       <input
                         type="text"
                         className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-                        placeholder="留空则直接记为「得知了…」"
+                        placeholder="留空则直接记为「得知了：…」"
                         value={learnNoteText}
                         onChange={(e) => setLearnNoteText(e.target.value)}
                       />
@@ -4376,6 +5379,10 @@ export function EventLogPanel({
                       <button
                         type="button"
                         onClick={() => {
+                          if (chainOmitActor) {
+                            undoLastRecordStep()
+                            return
+                          }
                           setLearnRoleIds([])
                           setLearnNoteText('')
                           setRoleChangeQuery('')
@@ -4383,14 +5390,14 @@ export function EventLogPanel({
                         }}
                         className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
                       >
-                        返回得知
+                        {chainOmitActor ? '返回上一步' : '返回得知'}
                       </button>
                     </div>
                   </div>
                 ) : recordPicker === 'learn-alignment' ? (
                   <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
                     <label className="block text-xs text-[var(--ink-muted)]">
-                      对应玩家（可选，留空则记为「得知了善良/邪恶阵营」）
+                      对应玩家（可选，留空则记为「得知了：善良/邪恶阵营」）
                       <select
                         className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1.5 text-base text-[var(--ink)] sm:text-sm"
                         value={learnAlignmentTargetId}
@@ -4436,7 +5443,7 @@ export function EventLogPanel({
                 ) : recordPicker === 'learn-custom' ? (
                   <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
                     <label className="block text-xs text-[var(--ink-muted)]">
-                      得知内容（自动拼接在「得知了」后，支持 @角色、&amp;玩家）
+                      得知内容（自动拼接在「得知了：」后，支持 @角色、&amp;玩家）
                       <RoleMentionInput
                         className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
                         rows={2}
@@ -4672,6 +5679,112 @@ export function EventLogPanel({
                     <div className="p-3">
                       {match.script.roles.length > 0 ? (
                         <>
+                          {/* Cognitive-override toggle & auto-detected「你以为」role selector */}
+                          <div className="mb-3 rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2">
+                            <label className="flex cursor-pointer items-center gap-2 select-none">
+                              <input
+                                type="checkbox"
+                                checked={pendingRoleChangeOverrideEnabled}
+                                onChange={(e) => {
+                                  const checked = e.target.checked
+                                  setPendingRoleChangeOverrideEnabled(checked)
+                                  if (!checked) {
+                                    setPendingRoleChangeOverrideRoleId(null)
+                                  }
+                                }}
+                                className="size-4 shrink-0 accent-[#6d3b9e]"
+                              />
+                              <span className="text-xs font-medium text-[var(--ink)]">
+                                是认知覆盖
+                              </span>
+                              <span className="text-[11px] text-[var(--ink-muted)]">
+                                自动匹配含「你以为」的角色
+                              </span>
+                            </label>
+
+                            {pendingRoleChangeOverrideEnabled && (
+                              <div className="mt-2.5 flex flex-col gap-2.5 border-t border-[var(--line)] pt-2.5">
+                                <div className="flex items-center gap-2.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/60 px-2.5 py-1.5">
+                                  <div className="shrink-0 pr-0.5 pb-0.5">
+                                    <RoleIcon
+                                      role={pendingRoleChangeRole}
+                                      badgeRole={pendingRoleChangeOverrideRole}
+                                      size={38}
+                                    />
+                                  </div>
+                                  <div className="min-w-0 flex-1 text-[11px] leading-relaxed">
+                                    <div className="truncate text-[var(--ink)]">
+                                      <span className="text-[var(--ink-muted)]">
+                                        认知覆盖（实际角色）：
+                                      </span>
+                                      <span className="font-semibold">
+                                        {pendingRoleChangeOverrideRole?.name ??
+                                          '请在下方选择'}
+                                      </span>
+                                    </div>
+                                    <div className="truncate text-[var(--ink)]">
+                                      <span className="text-[var(--ink-muted)]">
+                                        认知角色（以为自己是）：
+                                      </span>
+                                      <span className="font-medium">
+                                        {pendingRoleChangeRole?.name ??
+                                          '请在下方列表选择'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <section aria-label="日志角色变化认知覆盖角色">
+                                  <p className="mb-1 text-[11px] text-[var(--ink-muted)]">
+                                    选择认知覆盖类角色（共{' '}
+                                    {cognitiveOverrideRoles.length} 个）
+                                  </p>
+                                  {cognitiveOverrideRoles.length > 0 ? (
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {cognitiveOverrideRoles.map((role) => {
+                                        const active =
+                                          pendingRoleChangeOverrideRoleId ===
+                                          role.id
+                                        return (
+                                          <button
+                                            key={role.id}
+                                            type="button"
+                                            aria-pressed={active}
+                                            onClick={() =>
+                                              pickRoleChangeOverrideRole(role)
+                                            }
+                                            className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2 py-1 text-xs touch-manipulation transition ${
+                                              active
+                                                ? 'border-[#9e72cf] bg-[#3b2056]/25 font-medium text-[var(--ink)]'
+                                                : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink)] hover:border-[#8459b4]/60'
+                                            }`}
+                                          >
+                                            <RoleIcon
+                                              role={role}
+                                              discVariant="override"
+                                              size={20}
+                                            />
+                                            <span>{role.name}</span>
+                                          </button>
+                                        )
+                                      })}
+                                    </div>
+                                  ) : (
+                                    <p className="text-[11px] text-[var(--ink-muted)]">
+                                      当前脚本 JSON 中未检测到能力包含「你以为」的角色
+                                    </p>
+                                  )}
+                                </section>
+                              </div>
+                            )}
+                          </div>
+
+                          {pendingRoleChangeOverrideEnabled && (
+                            <p className="mb-1.5 text-xs font-medium text-[var(--ink-muted)]">
+                              选择认知角色（以为自己是）
+                            </p>
+                          )}
+
                           <label className="mb-2.5 block text-xs">
                             <span className="sr-only">搜索剧本角色</span>
                             <input
@@ -4702,7 +5815,12 @@ export function EventLogPanel({
                                       key={role.id}
                                       type="button"
                                       onClick={() => pickRoleChangeRole(role)}
-                                      className="min-h-9 rounded-md touch-manipulation"
+                                      className={`min-h-9 rounded-md touch-manipulation ${
+                                        pendingRoleChangeOverrideEnabled &&
+                                        pendingRoleChangeRoleId === role.id
+                                          ? 'ring-2 ring-[var(--accent)]'
+                                          : ''
+                                      }`}
                                     >
                                       <RoleChip role={role} />
                                     </button>
@@ -4727,6 +5845,8 @@ export function EventLogPanel({
                       type="button"
                       onClick={() => {
                         setPendingRoleChangeRoleId(null)
+                        setPendingRoleChangeOverrideEnabled(false)
+                        setPendingRoleChangeOverrideRoleId(null)
                         setRoleChangeQuery('')
                         setRecordPicker('role-change')
                       }}
@@ -4778,7 +5898,9 @@ export function EventLogPanel({
                         : '玩家'}
                       现在是
                       {pendingRoleChangeRole
-                        ? `…的${pendingRoleChangeRole.name}`
+                        ? pendingRoleChangeOverrideRole
+                          ? `…的${pendingRoleChangeOverrideRole.name}（以为自己是${pendingRoleChangeRole.name}）`
+                          : `…的${pendingRoleChangeRole.name}`
                         : '…'}
                     </p>
                     <label className="block text-xs text-[var(--ink-muted)]">
@@ -5239,7 +6361,7 @@ export function EventLogPanel({
                       {pendingPlayer
                         ? playerLogLabel(match, pendingPlayer)
                         : '玩家'}
-                      疯狂…
+                      疯狂了：…
                     </p>
                     <label className="block text-xs text-[var(--ink-muted)]">
                       自定义疯狂内容
@@ -5368,6 +6490,73 @@ export function EventLogPanel({
                   </div>
                 ) : recordPicker === 'player' ? (
                   <div className="flex flex-col gap-2.5">
+                    {pendingAbilitySuggestions.length > 0 && (
+                      <section
+                        aria-label="能力快捷推荐"
+                        className="overflow-hidden rounded-md border border-[var(--accent-soft)]/40 bg-[var(--bg-elevated)]/70"
+                      >
+                        <div className="border-b border-[var(--line)]/80 px-3 py-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-[var(--accent-soft)]">
+                              能力快捷推荐
+                              {pendingPlayerEffectiveRole?.name
+                                ? ` · ${pendingPlayerEffectiveRole.name}`
+                                : ''}
+                            </span>
+                            <span className="truncate text-[11px] text-[var(--ink-muted)]">
+                              {pendingAbilityReport.wikiEntry &&
+                              pendingAbilityReport.wikiEntry.categories.length >
+                                0
+                                ? `百科词条 · ${pendingAbilityReport.wikiEntry.categories.slice(0, 3).join(' / ')}`
+                                : '自动匹配能力关键词'}
+                            </span>
+                          </div>
+                          {pendingPlayerAbilityText && (
+                            <p
+                              className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--ink-muted)]"
+                              title={pendingPlayerAbilityText}
+                            >
+                              {pendingPlayerAbilityText}
+                            </p>
+                          )}
+                        </div>
+                        <div>
+                          {pendingAbilitySuggestions.map((s, idx) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => applyAbilitySuggestion(s)}
+                              className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2 text-left touch-manipulation transition hover:bg-[var(--bg-panel)]/70 ${
+                                idx > 0 ? 'border-t border-[var(--line)]/70' : ''
+                              }`}
+                            >
+                              <PlayerActionIcon
+                                id={s.icon}
+                                className="size-4 shrink-0 text-[var(--accent-soft)]"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-medium text-[var(--ink)]">
+                                  {s.label}
+                                </span>
+                                <span className="block text-[11px] text-[var(--ink-muted)]">
+                                  {s.hint}
+                                </span>
+                              </span>
+                              {s.badge && (
+                                <span className="shrink-0 rounded border border-[var(--accent-soft)]/40 bg-[var(--bg-deep)]/60 px-1.5 py-0.5 text-[10px] text-[var(--accent-soft)]">
+                                  {s.badge}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                    {pendingAbilitySuggestions.length > 0 && (
+                      <p className="px-0.5 text-[11px] text-[var(--ink-muted)]">
+                        全部动作
+                      </p>
+                    )}
                     <div className="overflow-hidden rounded-md border border-[var(--line)]">
                       {PLAYER_RECORD_ACTIONS.map((opt, i) => (
                         <button
@@ -5701,6 +6890,9 @@ export function EventLogPanel({
 
                   <label className="text-xs text-[var(--ink-muted)]">
                     行动
+                    <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+                      （预览与写入时自动补全「了」与标点）
+                    </span>
                     <select
                       className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
                       value={actionId}
@@ -5928,6 +7120,23 @@ export function EventLogPanel({
             )}
           </div>
         </div>
+      )}
+
+      {editingEvent && (
+        <EditEventModal
+          key={editingEvent.id}
+          match={match}
+          event={editingEvent}
+          playersBeforeEvent={
+            timeline.playersBeforeEvent.get(editingEvent.id) ??
+            timeline.initialPlayers
+          }
+          onClose={() => setEditingEventId(null)}
+          onSave={(eventId, patch) => {
+            onUpdateEvent(eventId, patch)
+            setEditingEventId(null)
+          }}
+        />
       )}
 
       {pendingDeleteEvent && (

@@ -70,12 +70,11 @@ describe('fieldStatsReport', () => {
 
   it('buildFieldStatsReport summarizes seats and factions with player tokens', () => {
     const report = buildFieldStatsReport(sampleMatch())
-    expect(report).toContain('场上 4 人')
-    expect(report).toContain('已指派 4')
-    expect(report).toContain('镇民（1）：@#p1')
-    expect(report).toContain('外来者（1）：@#p4')
-    expect(report).toContain('爪牙（1）：@#p3')
-    expect(report).toContain('恶魔（1）：@#p2')
+    expect(report).toContain('场上 4 人，已指派 4 人，未指派 0 人。')
+    expect(report).toContain('镇民（1人）：@#p1')
+    expect(report).toContain('外来者（1人）：@#p4')
+    expect(report).toContain('爪牙（1人）：@#p3')
+    expect(report).toContain('恶魔（1人）：@#p2')
   })
 
   it('reflects dynamic role and alignment changes from event logs', () => {
@@ -117,13 +116,20 @@ describe('fieldStatsReport', () => {
       ['@#p1死亡了。', [{ playerId: 'p1', alive: false }]],
       ['@#p1死于处决。', [{ playerId: 'p1', alive: false }]],
       ['@#p1被处决。', [{ playerId: 'p1', alive: false }]],
+      ['@#p1被处决了。', [{ playerId: 'p1', alive: false }]],
       ['@#p1因@#p2的能力而死亡。', [{ playerId: 'p1', alive: false }]],
+      ['@#p1因@#p2的能力而死亡了。', [{ playerId: 'p1', alive: false }]],
       ['@#p1代替@#p2死亡。', [{ playerId: 'p1', alive: false }]],
+      ['@#p1代替@#p2死亡了。', [{ playerId: 'p1', alive: false }]],
+      ['@#p2使@#p1死亡了。', [{ playerId: 'p1', alive: false }]],
       ['@#p1因@#p2而不会死亡。', []],
       ['@#p1被处决，但不会死亡。', []],
       ['@#p1被处决，但因@#p2的能力不会死亡。', []],
+      ['昨晚@#p1死亡了。', []],
       ['@#p1复活了。', [{ playerId: 'p1', alive: true }]],
       ['@#p1因@#p2的能力而复活。', [{ playerId: 'p1', alive: true }]],
+      ['@#p1因@#p2的能力而复活了。', [{ playerId: 'p1', alive: true }]],
+      ['@#p2使@#p1复活了。', [{ playerId: 'p1', alive: true }]],
     ]
     for (const [text, expected] of cases) {
       expect(
@@ -192,7 +198,7 @@ describe('fieldStatsReport', () => {
     expect(deriveAlivePlayerIds(match, 'd1')).toEqual(
       new Set(['p2', 'p3', 'p4']),
     )
-    expect(buildLastNightDeathReviveReport(match, 'd1')).toBe('昨晚@#p1死亡')
+    expect(buildLastNightDeathReviveReport(match, 'd1')).toBe('昨晚@#p1死亡了')
     expect(buildAliveCountReport(match, 'd1')).toBe(
       '当前场上共有 3 名玩家存活（共 4 人，1 人已死亡）',
     )
@@ -206,7 +212,7 @@ describe('fieldStatsReport', () => {
     )
     expect(
       composeFieldStatsReportOption('last-night-death-revive', match, 'd2'),
-    ).toBe('昨晚@#p3死亡，@#p1复活')
+    ).toBe('昨晚@#p3死亡了，@#p1复活了')
     expect(
       composeFieldStatsReportOption('alive-count', match, 'd2'),
     ).toBe('当前场上共有 3 名玩家存活（共 4 人，1 人已死亡）')

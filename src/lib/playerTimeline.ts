@@ -13,6 +13,7 @@ export type EffectivePlayer = PlayerWithAlignment
 export type PlayerStateChange = {
   playerId: string
   roleId?: string
+  cognitiveOverrideRoleId?: string
   alignment?: PlayerAlignment
 }
 
@@ -126,16 +127,25 @@ function matchLeadingRole(
   return rolesByNameLen.find((r) => trimmed.startsWith(r.name))
 }
 
+type ParsedRoleChangeResult = Omit<PlayerStateChange, 'playerId'> & {
+  /** Whether the parsed role came from the immediately following `role` segment (vs plain text). */
+  usedNextRoleSegment?: boolean
+  /** Trailing text inside the same text segment right after a plain-text role match. */
+  remainingText?: string
+}
+
+const PERCEIVED_CLAUSE_RE = /^[（(]\s*以为自己是\s*/
+
 function parseChangeAfterPrefix(
   afterRaw: string,
   nextSegmentRole: RoleDef | undefined,
   rolesByNameLen: readonly RoleDef[],
-): Omit<PlayerStateChange, 'playerId'> | null {
+): ParsedRoleChangeResult | null {
   const after = afterRaw.replace(/^\s+/, '')
 
   // Case 1: `@#p1现在是@沉思者。` (role segment immediately follows `现在是`)
   if (after.length === 0 && nextSegmentRole) {
-    return { roleId: nextSegmentRole.id }
+    return { roleId: nextSegmentRole.id, usedNextRoleSegment: true }
   }
 
   // Case 2: `现在是善良阵营的@角色` / `现在是邪恶阵营的@角色` (or plain role name)
@@ -145,11 +155,16 @@ function parseChangeAfterPrefix(
       : 'evil'
     const rest = after.slice('善良阵营的'.length)
     if (rest.trim().length === 0 && nextSegmentRole) {
-      return { roleId: nextSegmentRole.id, alignment }
+      return { roleId: nextSegmentRole.id, alignment, usedNextRoleSegment: true }
     }
     const plainRole = matchLeadingRole(rest, rolesByNameLen)
     if (plainRole) {
-      return { roleId: plainRole.id, alignment }
+      const restTrimmed = rest.replace(/^\s+/, '')
+      return {
+        roleId: plainRole.id,
+        alignment,
+        remainingText: restTrimmed.slice(plainRole.name.length),
+      }
     }
     return { alignment }
   }
@@ -167,14 +182,17 @@ function parseChangeAfterPrefix(
     const prefix = after.slice(0, -1).trim()
     if (prefix.length > 0 && !SENTENCE_BREAK_RE.test(prefix)) {
       const alignment = alignmentFromCustomLabel(prefix)
-      return { roleId: nextSegmentRole.id, alignment }
+      return { roleId: nextSegmentRole.id, alignment, usedNextRoleSegment: true }
     }
   }
 
   // Case 5: Plain role name without `@` (e.g. `现在是沉思者。`)
   const directRole = matchLeadingRole(after, rolesByNameLen)
   if (directRole) {
-    return { roleId: directRole.id }
+    return {
+      roleId: directRole.id,
+      remainingText: after.slice(directRole.name.length),
+    }
   }
 
   // Case 6: Custom alignment + plain role name (e.g. `现在是中立阵营的酒鬼。`)
@@ -182,14 +200,14 @@ function parseChangeAfterPrefix(
   if (deIndex > 0) {
     const prefix = after.slice(0, deIndex).trim()
     if (prefix.length > 0 && !SENTENCE_BREAK_RE.test(prefix)) {
-      const roleAfterDe = matchLeadingRole(
-        after.slice(deIndex + 1),
-        rolesByNameLen,
-      )
+      const restAfterDe = after.slice(deIndex + 1)
+      const roleAfterDe = matchLeadingRole(restAfterDe, rolesByNameLen)
       if (roleAfterDe) {
+        const restTrimmed = restAfterDe.replace(/^\s+/, '')
         return {
           roleId: roleAfterDe.id,
           alignment: alignmentFromCustomLabel(prefix),
+          remainingText: restTrimmed.slice(roleAfterDe.name.length),
         }
       }
     }
@@ -206,9 +224,29 @@ function parseChangeAfterPrefix(
 }
 
 /**
+ * Resolve an optional trailing `（以为自己是@认知角色）` cognitive-override clause.
+ * When present, the already-parsed role becomes `cognitiveOverrideRoleId` and
+ * the perceived role becomes `roleId` (main disc).
+ */
+function resolvePerceivedRoleFromFollowing(
+  trailingText: string,
+  followingSegment: ReturnType<typeof parseLogText>[number] | undefined,
+  rolesByNameLen: readonly RoleDef[],
+): RoleDef | undefined {
+  const match = trailingText.match(PERCEIVED_CLAUSE_RE)
+  if (!match) return undefined
+  const afterLead = trailingText.slice(match[0].length)
+  if (afterLead.trim().length === 0 && followingSegment?.kind === 'role') {
+    return followingSegment.role
+  }
+  return matchLeadingRole(afterLead, rolesByNameLen)
+}
+
+/**
  * Dynamically detect role / alignment changes from an event's log text.
  * Supports `@#playerId` tokens, bare player names, `@角色名` mentions,
- * plain role names, and multiple changes chained in a single event.
+ * plain role names, cognitive-override clauses (`@酒鬼（以为自己是@图书管理员）`),
+ * and multiple changes chained in a single event.
  */
 export function extractPlayerStateChanges(
   text: string,
@@ -247,9 +285,39 @@ export function extractPlayerStateChanges(
       rolesByNameLen,
     )
     if (parsed) {
+      let roleId = parsed.roleId
+      let cognitiveOverrideRoleId: string | undefined
+
+      if (roleId) {
+        let perceived: RoleDef | undefined
+        if (parsed.usedNextRoleSegment) {
+          const trailingSeg = segments[i + 3]
+          if (trailingSeg?.kind === 'text') {
+            perceived = resolvePerceivedRoleFromFollowing(
+              trailingSeg.value.replace(/^\s+/, ''),
+              segments[i + 4],
+              rolesByNameLen,
+            )
+          }
+        } else if (parsed.remainingText) {
+          perceived = resolvePerceivedRoleFromFollowing(
+            parsed.remainingText.replace(/^\s+/, ''),
+            segments[i + 2],
+            rolesByNameLen,
+          )
+        }
+
+        if (perceived && perceived.id !== roleId) {
+          cognitiveOverrideRoleId = roleId
+          roleId = perceived.id
+        }
+      }
+
       changes.push({
         playerId: seg.player.id,
-        ...parsed,
+        roleId,
+        cognitiveOverrideRoleId,
+        alignment: parsed.alignment,
       })
     }
   }
@@ -288,13 +356,14 @@ export function applyPlayerStateChanges(
 
     if (change.roleId !== undefined) {
       target.roleId = change.roleId
-      target.cognitiveOverrideRoleId = undefined
+      target.cognitiveOverrideRoleId = change.cognitiveOverrideRoleId
       if (change.alignment !== undefined) {
         applyAlignment(target, change.alignment)
       } else if (target.alignment === undefined) {
-        // When an unassigned/neutral player gains a role, adopt that role's default alignment.
+        // When an unassigned/neutral player gains a role, adopt the true role's default alignment.
+        const trueRoleId = change.cognitiveOverrideRoleId ?? change.roleId
         const fallback = defaultAlignmentForFaction(
-          roleById.get(change.roleId)?.faction,
+          roleById.get(trueRoleId)?.faction,
         )
         if (fallback) applyAlignment(target, fallback)
       }

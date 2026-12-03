@@ -273,7 +273,7 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
   'evil-players': [
     {
       id: 'evil-recognize',
-      label: '互相确认了身份',
+      label: '互相确认身份',
       kind: 'instant',
     },
     {
@@ -310,7 +310,7 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     },
     {
       id: 'st-player-is-role',
-      label: '告知玩家：某个玩家是某个角色',
+      label: '告知玩家：某名玩家是某个角色',
       kind: 'pick-player-then-role',
       playerPrompt: '告知哪名玩家？ — 点选玩家',
       rolePrompt: '告知该玩家是什么角色？ — 点选剧本角色',
@@ -323,7 +323,7 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     },
     {
       id: 'st-added-role',
-      label: '加入了角色',
+      label: '加入角色',
       kind: 'pick-role',
       rolePrompt: '加入了哪个角色？ — 点选剧本角色',
     },
@@ -372,31 +372,31 @@ export function composeGroupSubActionSnippet(input: {
 
   switch (input.actionId) {
     case 'minions-babysit':
-      return `${actor}一起决定由${player}照顾小怪宝`
+      return `${actor}一起决定了由${player}照顾小怪宝`
     case 'minions-learn-role-in-play':
-      return `${actor}一起得知${role}在场`
+      return `${actor}一起得知了：${role}在场`
 
     case 'all-player-is-role':
     case 'townsfolk-player-is-role':
     case 'outsiders-player-is-role':
     case 'good-player-is-role':
     case 'evil-player-is-role':
-      return `${actor}得知${player}是${role}`
+      return `${actor}得知了：${player}是${role}`
 
     case 'townsfolk-role-in-play':
     case 'outsiders-role-in-play':
     case 'demons-role-in-play':
     case 'good-role-in-play':
     case 'evil-role-in-play':
-      return `${actor}得知${role}在场`
+      return `${actor}得知了：${role}在场`
 
     case 'demons-three-bluffs':
       return roles.length > 0
-        ? `${actor}得知3个不在场角色：${roles.join('、')}`
-        : `${actor}得知3个不在场角色`
+        ? `${actor}得知了3个不在场角色：${roles.join('、')}`
+        : `${actor}得知了3个不在场角色`
     case 'demons-which-minions':
       return minions.length > 0
-        ? `${actor}得知爪牙是${minions.join('、')}`
+        ? `${actor}得知了爪牙是：${minions.join('、')}`
         : `${actor}得知了哪些玩家是爪牙`
 
     case 'evil-recognize':
@@ -404,16 +404,16 @@ export function composeGroupSubActionSnippet(input: {
 
     case 'st-three-out':
       return roles.length > 0
-        ? `${actor}告知玩家：3个不在场角色为${roles.join('、')}`
-        : `${actor}告知玩家：3个不在场角色`
+        ? `${actor}告知了玩家3个不在场角色：${roles.join('、')}`
+        : `${actor}告知了玩家3个不在场角色`
     case 'st-which-minions':
       return minions.length > 0
-        ? `${actor}告知玩家：爪牙是${minions.join('、')}`
-        : `${actor}告知玩家：哪些玩家是爪牙`
+        ? `${actor}告知了玩家：爪牙是${minions.join('、')}`
+        : `${actor}告知了玩家：哪些玩家是爪牙`
     case 'st-player-is-role':
-      return `${actor}告知玩家：${player}是${role}`
+      return `${actor}告知了玩家：${player}是${role}`
     case 'st-role-in-play':
-      return `${actor}告知玩家：${role}在场`
+      return `${actor}告知了玩家：${role}在场`
     case 'st-added-role':
       return `${actor}加入了${role}`
     case 'st-pretend-role':
@@ -421,7 +421,7 @@ export function composeGroupSubActionSnippet(input: {
     case 'st-pick-one':
       return `${actor}选择了${player}`
     case 'st-make-mad':
-      return `${actor}使${player}疯狂`
+      return `${actor}使${player}疯狂了`
 
     default:
       return actor
