@@ -443,5 +443,17 @@ describe('derivePlayerTimeline', () => {
     expect(latestC?.roleId).toBe('imp')
     expect(latestC?.cognitiveOverrideRoleId).toBeUndefined()
   })
+
+  it('extracts role and alignment changes transparently across inline text color markup', () => {
+    const match = makeMatch()
+    const changes = extractPlayerStateChanges(
+      `[#9E2A2B|${playerMentionToken('p-c')}现在是@沉思者] ${playerMentionToken('p-a')}[#1D56A3|现在是中立阵营]。`,
+      { roles: match.script.roles, players: match.players },
+    )
+    expect(changes).toEqual([
+      { playerId: 'p-c', roleId: 'meditator' },
+      { playerId: 'p-a', alignment: 'custom:中立阵营' },
+    ])
+  })
 })
 

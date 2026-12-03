@@ -64,7 +64,7 @@ type LoadedAssets = {
 
 type InlinePiece =
   | { kind: 'icon'; role: RoleDef; width: number }
-  | { kind: 'text'; text: string; color: string; width: number }
+  | { kind: 'text'; text: string; color: string; bold?: boolean; width: number }
 
 type WrappedInlineLine = {
   pieces: InlinePiece[]
@@ -569,7 +569,15 @@ function wrapRichRuns(
   maxWidth: number,
 ): WrappedInlineLine[] {
   if (runs.length === 0) return []
+  let currentWeight = 400
   ctx.font = `400 ${BODY_FONT_SIZE}px ${FONT_STACK}`
+  const setBodyFont = (bold?: boolean) => {
+    const w = bold ? 500 : 400
+    if (w !== currentWeight) {
+      currentWeight = w
+      ctx.font = `${w} ${BODY_FONT_SIZE}px ${FONT_STACK}`
+    }
+  }
 
   const lines: WrappedInlineLine[] = []
   let currentPieces: InlinePiece[] = []
@@ -581,7 +589,8 @@ function wrapRichRuns(
     currentWidth = 0
   }
 
-  const pushTextChunk = (text: string, color: string) => {
+  const pushTextChunk = (text: string, color: string, bold?: boolean) => {
+    setBodyFont(bold)
     for (const ch of text) {
       if (ch === '\n') {
         flushLine()
@@ -591,17 +600,24 @@ function wrapRichRuns(
       if (currentPieces.length > 0 && currentWidth + w > maxWidth) {
         flushLine()
       }
-      currentPieces.push({ kind: 'text', text: ch, color, width: w })
+      currentPieces.push({
+        kind: 'text',
+        text: ch,
+        color,
+        ...(bold ? { bold: true } : {}),
+        width: w,
+      })
       currentWidth += w
     }
   }
 
   for (const run of runs) {
     if (run.kind === 'text') {
-      pushTextChunk(run.text, run.color)
+      pushTextChunk(run.text, run.color, run.bold)
       continue
     }
 
+    setBodyFont(false)
     const role = run.kind === 'role' ? run.role : run.role
     const chars = [...run.label]
     if (role) {
@@ -645,7 +661,8 @@ function mergeTextPieces(pieces: InlinePiece[]): InlinePiece[] {
     if (
       piece.kind === 'text' &&
       prev?.kind === 'text' &&
-      prev.color === piece.color
+      prev.color === piece.color &&
+      Boolean(prev.bold) === Boolean(piece.bold)
     ) {
       prev.text += piece.text
       prev.width += piece.width
@@ -1052,7 +1069,7 @@ function drawPhaseBand(
           x += piece.width
         } else {
           ctx.save()
-          ctx.font = `400 ${BODY_FONT_SIZE}px ${FONT_STACK}`
+          ctx.font = `${piece.bold ? 500 : 400} ${BODY_FONT_SIZE}px ${FONT_STACK}`
           ctx.fillStyle = piece.color
           ctx.textAlign = 'left'
           ctx.textBaseline = 'middle'

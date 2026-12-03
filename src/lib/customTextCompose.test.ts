@@ -6,16 +6,23 @@ import {
   activeComposerMentionAt,
   activeMentionAt,
   activePlayerMentionAt,
+  activeTextColorInRange,
+  applyTextColorToRange,
   canBareMatchPlayerName,
+  clearTextColorInRange,
   composeCustomTextLog,
   expandLogTextPlain,
   filterPlayersForMention,
   filterRolesForMention,
+  hasTextColorInRange,
   insertMention,
   insertPlayerMention,
+  normalizeTextColorHex,
   parseLogText,
   parseRoleMentions,
   playerMentionToken,
+  stripTextColorMarkup,
+  TEXT_COLOR_PRESETS,
 } from './customTextCompose'
 
 const roles: RoleDef[] = [
@@ -478,5 +485,128 @@ describe('& player mentions', () => {
         (p) => p.id,
       ),
     ).toEqual(['p-a'])
+  })
+})
+
+describe('inline custom text coloring', () => {
+  it('exposes mineral presets and normalizes hex values', () => {
+    expect(TEXT_COLOR_PRESETS.length).toBeGreaterThanOrEqual(6)
+    for (const preset of TEXT_COLOR_PRESETS) {
+      expect(normalizeTextColorHex(preset.hex)).toBe(preset.hex)
+    }
+    expect(normalizeTextColorHex('a46408')).toBe('#A46408')
+    expect(normalizeTextColorHex('bad')).toBeNull()
+  })
+
+  it('parses [#RRGGBB|...] while keeping @role, &player, @#id, and bare names in their own colors', () => {
+    const raw =
+      '这是[#9e2a2b|重点：@#player-a 伪装成 @寡妇 并拉拢 &卡罗 发言]之后的结果。'
+    const segs = parseLogText(raw, { roles, players })
+    expect(segs).toEqual([
+      { kind: 'text', value: '这是' },
+      { kind: 'text', value: '重点：', color: '#9E2A2B' },
+      {
+        kind: 'player',
+        player: players[0],
+        role: roles[1],
+        raw: '@#player-a',
+      },
+      { kind: 'text', value: ' 伪装成 ', color: '#9E2A2B' },
+      { kind: 'role', role: roles[0], raw: '@寡妇' },
+      { kind: 'text', value: ' 并拉拢 ', color: '#9E2A2B' },
+      {
+        kind: 'player',
+        player: players[2],
+        role: undefined,
+        raw: '&卡罗',
+      },
+      { kind: 'text', value: ' 发言', color: '#9E2A2B' },
+      { kind: 'text', value: '之后的结果。' },
+    ])
+    expect(stripTextColorMarkup(raw)).toBe(
+      '这是重点：@#player-a 伪装成 @寡妇 并拉拢 &卡罗 发言之后的结果。',
+    )
+    expect(expandLogTextPlain(raw, { roles, players })).toBe(
+      '这是重点：爱丽丝(洗衣妇) 伪装成 寡妇 并拉拢 卡罗 发言之后的结果。',
+    )
+  })
+
+  it('keeps adjacent colored text merged only when colors match and falls back safely on malformed tags', () => {
+    const segs = parseLogText('[#9E2A2B|红1][#9e2a2b|红2][#1D56A3|蓝][#ZZZ|坏]', {
+      roles,
+      players: [],
+    })
+    expect(segs).toEqual([
+      { kind: 'text', value: '红1红2', color: '#9E2A2B' },
+      { kind: 'text', value: '蓝', color: '#1D56A3' },
+      { kind: 'text', value: '[#ZZZ|坏]' },
+    ])
+  })
+
+  it('applies, replaces in-place, splits sub-ranges, clears colors, and handles brackets cleanly', () => {
+    // Plain wrap keeps selection on inner text
+    const r1 = applyTextColorToRange('他说这是真话', 2, 6, '#9e2a2b')
+    expect(r1).toEqual({ value: '他说[#9E2A2B|这是真话]', start: 11, end: 15 })
+
+    // Re-applying immediately without re-selecting updates color in place
+    const r2 = applyTextColorToRange(r1.value, r1.start, r1.end, '#1D56A3')
+    expect(r2).toEqual({ value: '他说[#1D56A3|这是真话]', start: 11, end: 15 })
+
+    // Sub-range split inside existing span avoids nested markup
+    const r3 = applyTextColorToRange('他说[#1D56A3|ABCDEF]', 13, 15, '#9E2A2B')
+    expect(r3.value).toBe('他说[#1D56A3|AB][#9E2A2B|CD][#1D56A3|EF]')
+    expect(r3.value.slice(r3.start, r3.end)).toBe('CD')
+
+    // Cross-span selection strips interior tags and keeps uncolored outer parts
+    const r4 = applyTextColorToRange(
+      '[#1D56A3|ABCD]中[#9E2A2B|EFGH]',
+      11,
+      26,
+      '#166E4C',
+    )
+    expect(r4.value).toBe('[#1D56A3|AB][#166E4C|CD中EF][#9E2A2B|GH]')
+    expect(r4.value.slice(r4.start, r4.end)).toBe('CD中EF')
+
+    // Partial clear preserves un-selected ends
+    const clearedPartial = clearTextColorInRange(
+      '[#9E2A2B|ABCDEF]',
+      11,
+      13,
+    )
+    expect(clearedPartial.value).toBe('[#9E2A2B|AB]CD[#9E2A2B|EF]')
+    expect(clearedPartial.value.slice(clearedPartial.start, clearedPartial.end)).toBe(
+      'CD',
+    )
+
+    // Caret-based clear unwraps entire containing span
+    expect(clearTextColorInRange('前[#9E2A2B|高亮]后', 11, 11)).toEqual({
+      value: '前高亮后',
+      start: 1,
+      end: 3,
+    })
+
+    // Bracket-safe wrapping preserves literal `]` without breaking tag syntax
+    const bracketRes = applyTextColorToRange('a]b', 0, 3, '#9E2A2B')
+    expect(bracketRes.value).toBe('[#9E2A2B|a]][#9E2A2B|b]')
+    expect(stripTextColorMarkup(bracketRes.value)).toBe('a]b')
+    expect(applyTextColorToRange('a  b', 1, 3, '#9E2A2B')).toEqual({
+      value: 'a  b',
+      start: 1,
+      end: 3,
+    })
+    expect(hasTextColorInRange('前[#9E2A2B|高亮]后', 10, 12)).toBe(true)
+    expect(activeTextColorInRange('前[#9E2A2B|高亮]后', 10, 12)).toBe('#9E2A2B')
+  })
+
+  it('closes @/& mention detection on brackets and avoids duplicate comma after colored punctuation', () => {
+    expect(activeMentionAt('[#9E2A2B|@小恶魔]之后', 18)).toBeNull()
+    expect(activePlayerMentionAt('[#9E2A2B|&爱丽丝]之后', 18)).toBeNull()
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'visit-storyteller',
+        text: '[#9E2A2B|，询问了关键规则]',
+      }),
+    ).toBe(`${playerMentionToken('player-a')}拜访了说书人[#9E2A2B|，询问了关键规则]`)
   })
 })

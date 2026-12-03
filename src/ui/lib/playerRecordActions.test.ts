@@ -797,3 +797,14 @@ describe('LEARN_OPTIONS and composeLearnSnippet', () => {
     ).toBe('@#p1得知了：恶魔不在场')
   })
 })
+
+describe('formatRecordFinalText with inline color markup', () => {
+  it('avoids appending a duplicate period when sentence punctuation sits inside color markup', () => {
+    expect(formatRecordFinalText('他说[#9E2A2B|这是真话。]', true)).toBe(
+      '他说[#9E2A2B|这是真话。]',
+    )
+    expect(formatRecordFinalText('他说[#9E2A2B|这是真话]', true)).toBe(
+      '他说[#9E2A2B|这是真话]。',
+    )
+  })
+})

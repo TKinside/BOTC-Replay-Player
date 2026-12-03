@@ -31,6 +31,17 @@ export function EventLogText({
     <span className="whitespace-pre-wrap break-words">
       {segments.map((seg, i) => {
         if (seg.kind === 'text') {
+          if (seg.color) {
+            return (
+              <span
+                key={`t-${i}`}
+                className="font-medium"
+                style={{ color: seg.color }}
+              >
+                {seg.value}
+              </span>
+            )
+          }
           return <span key={`t-${i}`}>{seg.value}</span>
         }
         if (seg.kind === 'role') {

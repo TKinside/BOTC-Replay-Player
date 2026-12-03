@@ -9,11 +9,18 @@ import {
 import type { RoleDef } from '@/domain'
 import {
   activeComposerMentionAt,
+  activeTextColorInRange,
+  applyTextColorToRange,
+  clearTextColorInRange,
   filterPlayersForMention,
   filterRolesForMention,
+  hasTextColorInRange,
   insertMention,
   insertPlayerMention,
+  normalizeTextColorHex,
   resolvePlayerMentionColor,
+  stripTextColorMarkup,
+  TEXT_COLOR_PRESETS,
   type PlayerWithAlignment,
 } from '@/lib/customTextCompose'
 import { FACTION_LABEL } from '../lib/factionColor'
@@ -35,9 +42,11 @@ type MentionSuggestion =
   | { kind: 'role'; role: RoleDef }
   | { kind: 'player'; player: PlayerWithAlignment; role?: RoleDef }
 
+type SelectionRange = { start: number; end: number }
+
 /**
- * Textarea that offers script-role autocomplete after `@` and player
- * autocomplete after `&`.
+ * Textarea that offers script-role autocomplete after `@`, player
+ * autocomplete after `&`, and a floating swatch bar on non-empty text selection.
  */
 export function RoleMentionInput({
   value,
@@ -52,10 +61,23 @@ export function RoleMentionInput({
 }: Props) {
   const listId = useId()
   const taRef = useRef<HTMLTextAreaElement>(null)
-  const [cursor, setCursor] = useState(0)
+  const colorInputRef = useRef<HTMLInputElement>(null)
+  const [selection, setSelection] = useState<SelectionRange>({
+    start: 0,
+    end: 0,
+  })
+  const [focused, setFocused] = useState(Boolean(autoFocus))
+  const [customPickerActive, setCustomPickerActive] = useState(false)
+  const [customColorHex, setCustomColorHex] = useState(
+    TEXT_COLOR_PRESETS[0]!.hex,
+  )
   const [dismissedKey, setDismissedKey] = useState<string | null>(null)
   const [highlight, setHighlight] = useState(0)
-  const pendingCursor = useRef<number | null>(null)
+  const pendingSelection = useRef<SelectionRange | null>(null)
+  const pendingFocus = useRef(true)
+  const lockedRangeRef = useRef<SelectionRange | null>(null)
+
+  const cursor = selection.start
 
   const roleById = useMemo(
     () => new Map(roles.map((r) => [r.id, r])),
@@ -85,29 +107,51 @@ export function RoleMentionInput({
   const activeHighlight =
     suggestions.length === 0 ? 0 : highlight % suggestions.length
 
+  const mentionDropdownOpen = open && suggestions.length > 0
+  const selectedRaw = value.slice(selection.start, selection.end)
+  const hasNonEmptySelection =
+    selection.end > selection.start &&
+    stripTextColorMarkup(selectedRaw).trim().length > 0
+  const showColorBar =
+    !mentionDropdownOpen &&
+    hasNonEmptySelection &&
+    (focused || customPickerActive)
+  const selectionHasColor =
+    showColorBar &&
+    hasTextColorInRange(value, selection.start, selection.end)
+  const currentSpanColor = showColorBar
+    ? activeTextColorInRange(value, selection.start, selection.end)
+    : undefined
+
   useLayoutEffect(() => {
-    if (pendingCursor.current == null || !taRef.current) return
-    const pos = pendingCursor.current
-    pendingCursor.current = null
-    taRef.current.focus()
-    taRef.current.setSelectionRange(pos, pos)
-    setCursor(pos)
-  }, [value])
+    if (!pendingSelection.current || !taRef.current) return
+    const nextSel = pendingSelection.current
+    const shouldFocus = pendingFocus.current
+    pendingSelection.current = null
+    pendingFocus.current = true
+    if (shouldFocus && !customPickerActive) {
+      taRef.current.focus()
+    }
+    taRef.current.setSelectionRange(nextSel.start, nextSel.end)
+    setSelection(nextSel)
+  }, [value, customPickerActive])
 
   function applySuggestion(item: MentionSuggestion) {
     const next =
       item.kind === 'role'
         ? insertMention(value, cursor, item.role.name)
         : insertPlayerMention(value, cursor, item.player.name)
+    const nextSel = { start: next.cursor, end: next.cursor }
     if (next.value === value) {
-      pendingCursor.current = null
+      pendingSelection.current = null
       if (taRef.current) {
         taRef.current.focus()
-        taRef.current.setSelectionRange(next.cursor, next.cursor)
+        taRef.current.setSelectionRange(nextSel.start, nextSel.end)
       }
-      setCursor(next.cursor)
+      setSelection(nextSel)
     } else {
-      pendingCursor.current = next.cursor
+      pendingSelection.current = nextSel
+      pendingFocus.current = true
       onChange(next.value)
     }
     // Keep the completed `@角色名` or `&玩家名` from re-opening the picker until typed again.
@@ -120,8 +164,53 @@ export function RoleMentionInput({
     setHighlight(0)
   }
 
-  function syncCursorFromEvent(el: HTMLTextAreaElement) {
-    setCursor(el.selectionStart ?? 0)
+  function applyColor(hex: string, keepPickerFocus = false) {
+    const range = keepPickerFocus
+      ? (lockedRangeRef.current ?? selection)
+      : selection
+    const next = applyTextColorToRange(value, range.start, range.end, hex)
+    const nextSel = { start: next.start, end: next.end }
+    if (keepPickerFocus) {
+      lockedRangeRef.current = nextSel
+    }
+    if (next.value === value) {
+      pendingSelection.current = null
+      if (taRef.current) {
+        if (!keepPickerFocus) taRef.current.focus()
+        taRef.current.setSelectionRange(nextSel.start, nextSel.end)
+      }
+      setSelection(nextSel)
+      return
+    }
+    pendingSelection.current = nextSel
+    pendingFocus.current = !keepPickerFocus
+    onChange(next.value)
+  }
+
+  function clearSelectedColor() {
+    const range = lockedRangeRef.current ?? selection
+    const next = clearTextColorInRange(value, range.start, range.end)
+    const nextSel = { start: next.start, end: next.end }
+    if (next.value === value) {
+      pendingSelection.current = null
+      if (taRef.current) {
+        taRef.current.focus()
+        taRef.current.setSelectionRange(nextSel.start, nextSel.end)
+      }
+      setSelection(nextSel)
+      return
+    }
+    pendingSelection.current = nextSel
+    pendingFocus.current = true
+    onChange(next.value)
+  }
+
+  function syncSelectionFromEvent(el: HTMLTextAreaElement) {
+    const start = el.selectionStart ?? 0
+    const end = el.selectionEnd ?? start
+    setSelection((prev) =>
+      prev.start === start && prev.end === end ? prev : { start, end },
+    )
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -160,18 +249,133 @@ export function RoleMentionInput({
         aria-label={ariaLabel}
         aria-autocomplete="list"
         aria-controls={open ? listId : undefined}
-        aria-expanded={open && suggestions.length > 0}
+        aria-expanded={mentionDropdownOpen}
         onChange={(e) => {
-          pendingCursor.current = null
+          pendingSelection.current = null
+          lockedRangeRef.current = null
           onChange(e.target.value)
-          setCursor(e.target.selectionStart ?? e.target.value.length)
+          const start = e.target.selectionStart ?? e.target.value.length
+          const end = e.target.selectionEnd ?? start
+          setSelection({ start, end })
+        }}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false)
         }}
         onKeyDown={onKeyDown}
-        onClick={(e) => syncCursorFromEvent(e.currentTarget)}
-        onKeyUp={(e) => syncCursorFromEvent(e.currentTarget)}
-        onSelect={(e) => syncCursorFromEvent(e.currentTarget)}
+        onClick={(e) => syncSelectionFromEvent(e.currentTarget)}
+        onKeyUp={(e) => syncSelectionFromEvent(e.currentTarget)}
+        onSelect={(e) => syncSelectionFromEvent(e.currentTarget)}
       />
-      {open && suggestions.length > 0 && (
+      {showColorBar && (
+        <div
+          data-testid="text-color-toolbar"
+          role="toolbar"
+          aria-label="文字划选着色"
+          className="absolute bottom-full left-0 z-20 mb-1.5 flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-md"
+          onMouseDown={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span className="text-[11px] text-[var(--ink-muted)] select-none">
+            字体色
+          </span>
+          {TEXT_COLOR_PRESETS.map((preset) => {
+            const isActive = currentSpanColor === preset.hex
+            return (
+              <button
+                key={preset.hex}
+                type="button"
+                data-testid={`text-color-preset-${preset.hex}`}
+                title={`${preset.label} (${preset.hex})`}
+                aria-label={`设为${preset.label}`}
+                aria-pressed={isActive}
+                className={`size-5 shrink-0 rounded-full border transition hover:scale-110 touch-manipulation ${
+                  isActive
+                    ? 'ring-2 ring-[var(--brass)] ring-offset-1 border-[var(--ink)]'
+                    : 'border-black/20'
+                }`}
+                style={{ backgroundColor: preset.hex }}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  applyColor(preset.hex)
+                }}
+              />
+            )
+          })}
+          <span
+            aria-hidden="true"
+            className="mx-0.5 h-3.5 w-px bg-[var(--line)]"
+          />
+          <button
+            type="button"
+            data-testid="text-color-custom-btn"
+            title="自定义颜色"
+            aria-label="自定义颜色"
+            className="inline-flex h-6 items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 text-[11px] font-medium text-[var(--ink)] transition hover:border-[var(--brass)] touch-manipulation"
+            onMouseDown={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              lockedRangeRef.current = selection
+              setCustomPickerActive(true)
+              colorInputRef.current?.click()
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className="size-3 rounded-full border border-black/20"
+              style={{
+                backgroundColor: currentSpanColor ?? customColorHex,
+              }}
+            />
+            <span>自定义</span>
+          </button>
+          <input
+            ref={colorInputRef}
+            data-testid="text-color-custom-input"
+            type="color"
+            tabIndex={-1}
+            aria-label="自定义字体颜色值"
+            value={currentSpanColor ?? customColorHex}
+            className="pointer-events-none absolute h-0 w-0 opacity-0"
+            onFocus={() => {
+              if (!lockedRangeRef.current) {
+                lockedRangeRef.current = selection
+              }
+              setCustomPickerActive(true)
+            }}
+            onChange={(e) => {
+              const hex = normalizeTextColorHex(e.target.value)
+              if (!hex) return
+              setCustomColorHex(hex)
+              applyColor(hex, true)
+            }}
+            onBlur={() => {
+              setCustomPickerActive(false)
+              lockedRangeRef.current = null
+            }}
+          />
+          {selectionHasColor && (
+            <button
+              type="button"
+              data-testid="text-color-clear"
+              title="清除选中文字的颜色"
+              className="inline-flex h-6 items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] touch-manipulation"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                clearSelectedColor()
+              }}
+            >
+              去色
+            </button>
+          )}
+        </div>
+      )}
+      {mentionDropdownOpen && (
         <ul
           id={listId}
           role="listbox"

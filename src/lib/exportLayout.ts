@@ -16,6 +16,7 @@ import {
   logMentionColor,
   parseLogText,
   resolvePlayerMentionColor,
+  stripTextColorMarkup,
   type PlayerWithAlignment,
 } from './customTextCompose'
 import { derivePlayerTimeline } from './playerTimeline'
@@ -43,7 +44,7 @@ export const EXPORT_PALETTE = {
 } as const
 
 export type ExportInlineRun =
-  | { kind: 'text'; text: string; color: string }
+  | { kind: 'text'; text: string; color: string; bold?: boolean }
   | {
       kind: 'role'
       role: RoleDef
@@ -142,7 +143,7 @@ export function exportFactionColor(faction?: FactionId): string {
 
 /** Detect summary/report lines rendered in softer gray text like the reference image. */
 export function isMutedReportLine(text: string): boolean {
-  const trimmed = text.trim()
+  const trimmed = stripTextColorMarkup(text).trim()
   if (!trimmed) return false
   return (
     trimmed.startsWith('昨晚') ||
@@ -220,6 +221,15 @@ export function buildEventRichRuns(
 
   for (const seg of segments) {
     if (seg.kind === 'text') {
+      if (seg.color) {
+        runs.push({
+          kind: 'text',
+          text: seg.value,
+          color: resolveExportColor(seg.color, baseColor),
+          bold: true,
+        })
+        continue
+      }
       runs.push(
         ...splitHighlightedPlainText(
           seg.value,

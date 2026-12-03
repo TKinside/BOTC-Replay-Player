@@ -1,6 +1,6 @@
 import type { Match, RoleDef } from '@/domain'
 import { readRoleAbilityText } from './cognitiveOverride'
-import { parseLogText } from './customTextCompose'
+import { parseLogText, stripTextColorMarkup } from './customTextCompose'
 import type { EffectivePlayer } from './playerTimeline'
 import { lookupWikiRole, type WikiRoleEntry } from './wikiRoleIndex'
 import type { PlayerRecordActionId } from '@/ui/lib/playerRecordActions'
@@ -507,7 +507,7 @@ export function findRecentExecutedPlayerId(
     for (let i = events.length - 1; i >= 0; i--) {
       const ev = events[i]!
       if (!ev.text) continue
-      const segments = parseLogText(ev.text, {
+      const segments = parseLogText(stripTextColorMarkup(ev.text), {
         roles: match.script.roles,
         players,
       })

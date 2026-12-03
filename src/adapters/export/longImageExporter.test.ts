@@ -248,4 +248,38 @@ describe('buildExportDocument & buildExportLines', () => {
       true,
     )
   })
+
+  it('syncs custom inline text colors and bold weight into export runs while keeping mention colors intact', () => {
+    const match = sampleMatch()
+    const runs = buildEventRichRuns(
+      '[#9E2A2B|关键陈述：@#p2 伪装为 @洗衣妇]',
+      {
+        roles: match.script.roles,
+        players: match.players,
+      },
+    )
+    expect(runs[0]).toEqual({
+      kind: 'text',
+      text: '关键陈述：',
+      color: '#9E2A2B',
+      bold: true,
+    })
+    expect(runs[1]).toMatchObject({
+      kind: 'player',
+      label: '小果(小恶魔)',
+      color: EXPORT_PALETTE.evilRed,
+    })
+    expect(runs[2]).toEqual({
+      kind: 'text',
+      text: ' 伪装为 ',
+      color: '#9E2A2B',
+      bold: true,
+    })
+    expect(runs[3]).toMatchObject({
+      kind: 'role',
+      label: '洗衣妇',
+      color: EXPORT_PALETTE.goodBlue,
+    })
+    expect(isMutedReportLine('[#9E2A2B|昨晚无人死亡。]')).toBe(true)
+  })
 })

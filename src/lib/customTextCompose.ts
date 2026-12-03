@@ -23,6 +23,42 @@ const LEADING_CLAUSE_PUNCT_RE = /^[，,。；;：:！!？?（(「『]/
 const LEADING_COLON_RE = /^[：:]\s*/
 const DIRECT_OBJECT_CONTINUATION_RE =
   /^[，,。；;：:！!？?（(「『的作为并和与及来去进行]/
+const TEXT_COLOR_TAG_RE = /\[#([0-9a-fA-F]{6})\|([^\]]+)\]/g
+const HEX_COLOR_RE = /^#?[0-9a-fA-F]{6}$/
+
+export interface TextColorPreset {
+  label: string
+  hex: string
+}
+
+/** Curated bright colors legible on parchment and light export bands. */
+export const TEXT_COLOR_PRESETS: readonly TextColorPreset[] = [
+  { label: '亮红', hex: '#DC2626' },
+  { label: '亮橙', hex: '#EA580C' },
+  { label: '琥珀金', hex: '#D97706' },
+  { label: '翠绿', hex: '#16A34A' },
+  { label: '湖青', hex: '#0891B2' },
+  { label: '亮蓝', hex: '#2563EB' },
+  { label: '亮紫', hex: '#9333EA' },
+  { label: '玫红', hex: '#DB2777' },
+]
+
+/** Normalize `#RRGGBB` or `RRGGBB` to uppercase `#RRGGBB`, or return null when invalid. */
+export function normalizeTextColorHex(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!HEX_COLOR_RE.test(trimmed)) return null
+  const hex = trimmed.startsWith('#') ? trimmed : `#${trimmed}`
+  return hex.toUpperCase()
+}
+
+/** Remove valid `[#RRGGBB|...]` color wrappers while keeping inner text and mention tokens intact. */
+export function stripTextColorMarkup(text: string): string {
+  if (!text || !text.includes('[#')) return text
+  return text.replace(
+    new RegExp(TEXT_COLOR_TAG_RE.source, 'g'),
+    (_m, _hex: string, body: string) => body,
+  )
+}
 
 function stripLeadingColon(text: string): string {
   return text.replace(LEADING_COLON_RE, '')
@@ -30,12 +66,14 @@ function stripLeadingColon(text: string): string {
 
 function joinClause(body: string): string {
   if (!body) return ''
-  return LEADING_CLAUSE_PUNCT_RE.test(body) ? body : `，${body}`
+  return LEADING_CLAUSE_PUNCT_RE.test(stripTextColorMarkup(body))
+    ? body
+    : `，${body}`
 }
 
 function joinAfterTarget(targetPart: string, body: string): string {
   if (!body) return targetPart
-  return DIRECT_OBJECT_CONTINUATION_RE.test(body)
+  return DIRECT_OBJECT_CONTINUATION_RE.test(stripTextColorMarkup(body))
     ? `${targetPart}${body}`
     : `${targetPart}，${body}`
 }
@@ -163,7 +201,7 @@ export function customAlignmentName(
 }
 
 export type LogTextSegment =
-  | { kind: 'text'; value: string }
+  | { kind: 'text'; value: string; color?: string }
   | { kind: 'role'; role: RoleDef; raw: string }
   | {
       kind: 'player'
@@ -188,7 +226,7 @@ export function parseRoleMentions(
         value: formatPlayerPlain(seg.player, seg.role, seg.overrideRole),
       }
     }
-    return seg
+    return { kind: 'text', value: seg.value }
   })
 }
 
@@ -197,29 +235,19 @@ export type ParseLogTextContext = {
   players: readonly PlayerWithAlignment[]
 }
 
-/**
- * Split log text into plain runs, `@角色名` role mentions, `@#playerId` / `&玩家名`
- * player mentions, and bare player-name matches (longest name wins).
- */
-export function parseLogText(
+function makeTextSegment(value: string, color?: string): LogTextSegment {
+  return color ? { kind: 'text', value, color } : { kind: 'text', value }
+}
+
+function parseInlineTokens(
   text: string,
-  ctx: ParseLogTextContext,
+  color: string | undefined,
+  roles: readonly RoleDef[],
+  playersByIdLen: readonly PlayerWithAlignment[],
+  playersByNameLen: readonly PlayerWithAlignment[],
+  roleById: Map<string, RoleDef>,
 ): LogTextSegment[] {
   if (!text) return []
-  const roles = ctx.roles
-    .filter((r) => r.name.trim().length > 0)
-    .slice()
-    .sort((a, b) => b.name.length - a.name.length)
-  const playersByIdLen = ctx.players
-    .slice()
-    .sort((a, b) => b.id.length - a.id.length)
-  const playersByNameLen = ctx.players
-    .filter((p) => p.name.trim().length > 0)
-    .slice()
-    .sort((a, b) => b.name.length - a.name.length || a.seatIndex - b.seatIndex)
-
-  const roleById = new Map(ctx.roles.map((r) => [r.id, r]))
-
   const tokenSegments: LogTextSegment[] = []
   let i = 0
   while (i < text.length) {
@@ -250,7 +278,7 @@ export function parseLogText(
         i += 1 + hit.name.length
         continue
       }
-      tokenSegments.push({ kind: 'text', value: '@' })
+      tokenSegments.push(makeTextSegment('@', color))
       i += 1
       continue
     }
@@ -272,7 +300,7 @@ export function parseLogText(
         i += 1 + hit.name.length
         continue
       }
-      tokenSegments.push({ kind: 'text', value: '&' })
+      tokenSegments.push(makeTextSegment('&', color))
       i += 1
       continue
     }
@@ -281,7 +309,7 @@ export function parseLogText(
     let end = text.length
     if (nextAt !== -1 && nextAt < end) end = nextAt
     if (nextAmp !== -1 && nextAmp < end) end = nextAmp
-    tokenSegments.push({ kind: 'text', value: text.slice(i, end) })
+    tokenSegments.push(makeTextSegment(text.slice(i, end), color))
     i = end
   }
 
@@ -292,10 +320,90 @@ export function parseLogText(
       continue
     }
     withNames.push(
-      ...splitBarePlayerNames(seg.value, playersByNameLen, roleById),
+      ...splitBarePlayerNames(seg.value, seg.color, playersByNameLen, roleById),
     )
   }
   return mergeAdjacentText(withNames)
+}
+
+/**
+ * Split log text into plain/colored runs, `@角色名` role mentions, `@#playerId` / `&玩家名`
+ * player mentions, and bare player-name matches (longest name wins).
+ */
+export function parseLogText(
+  text: string,
+  ctx: ParseLogTextContext,
+): LogTextSegment[] {
+  if (!text) return []
+  const roles = ctx.roles
+    .filter((r) => r.name.trim().length > 0)
+    .slice()
+    .sort((a, b) => b.name.length - a.name.length)
+  const playersByIdLen = ctx.players
+    .slice()
+    .sort((a, b) => b.id.length - a.id.length)
+  const playersByNameLen = ctx.players
+    .filter((p) => p.name.trim().length > 0)
+    .slice()
+    .sort((a, b) => b.name.length - a.name.length || a.seatIndex - b.seatIndex)
+
+  const roleById = new Map(ctx.roles.map((r) => [r.id, r]))
+
+  if (!text.includes('[#')) {
+    return parseInlineTokens(
+      text,
+      undefined,
+      roles,
+      playersByIdLen,
+      playersByNameLen,
+      roleById,
+    )
+  }
+
+  const out: LogTextSegment[] = []
+  const re = new RegExp(TEXT_COLOR_TAG_RE.source, 'g')
+  let lastIndex = 0
+  for (const match of text.matchAll(re)) {
+    const start = match.index ?? 0
+    if (start > lastIndex) {
+      out.push(
+        ...parseInlineTokens(
+          text.slice(lastIndex, start),
+          undefined,
+          roles,
+          playersByIdLen,
+          playersByNameLen,
+          roleById,
+        ),
+      )
+    }
+    const color = `#${match[1]!.toUpperCase()}`
+    const body = match[2]!
+    out.push(
+      ...parseInlineTokens(
+        body,
+        color,
+        roles,
+        playersByIdLen,
+        playersByNameLen,
+        roleById,
+      ),
+    )
+    lastIndex = start + match[0].length
+  }
+  if (lastIndex < text.length) {
+    out.push(
+      ...parseInlineTokens(
+        text.slice(lastIndex),
+        undefined,
+        roles,
+        playersByIdLen,
+        playersByNameLen,
+        roleById,
+      ),
+    )
+  }
+  return mergeAdjacentText(out)
 }
 
 /** Skip bare-name matching for nicknames that collide with digits/short ASCII. */
@@ -310,6 +418,7 @@ export function canBareMatchPlayerName(name: string): boolean {
 
 function splitBarePlayerNames(
   text: string,
+  color: string | undefined,
   playersByNameLen: readonly PlayerWithAlignment[],
   roleById: Map<string, RoleDef>,
 ): LogTextSegment[] {
@@ -317,7 +426,7 @@ function splitBarePlayerNames(
     canBareMatchPlayerName(p.name),
   )
   if (!text || matchable.length === 0) {
-    return text ? [{ kind: 'text', value: text }] : []
+    return text ? [makeTextSegment(text, color)] : []
   }
   const out: LogTextSegment[] = []
   let i = 0
@@ -345,7 +454,7 @@ function splitBarePlayerNames(
       const at = text.indexOf(p.name, i + 1)
       if (at !== -1 && at < next) next = at
     }
-    out.push({ kind: 'text', value: text.slice(i, next) })
+    out.push(makeTextSegment(text.slice(i, next), color))
     i = next
   }
   return out
@@ -355,10 +464,14 @@ function mergeAdjacentText(segments: LogTextSegment[]): LogTextSegment[] {
   const out: LogTextSegment[] = []
   for (const seg of segments) {
     const last = out[out.length - 1]
-    if (seg.kind === 'text' && last?.kind === 'text') {
+    if (
+      seg.kind === 'text' &&
+      last?.kind === 'text' &&
+      last.color === seg.color
+    ) {
       last.value += seg.value
     } else if (seg.kind === 'text') {
-      out.push({ kind: 'text', value: seg.value })
+      out.push(makeTextSegment(seg.value, seg.color))
     } else {
       out.push(seg)
     }
@@ -514,8 +627,8 @@ export function activeMentionAt(
   if (at < 0) return null
   if (before[at + 1] === '#') return null
   const query = before.slice(at + 1)
-  // Mention query cannot contain whitespace or another mention sigil.
-  if (/[\s@&]/.test(query)) return null
+  // Mention query cannot contain whitespace, another sigil, or color-tag brackets.
+  if (/[\s@&[\]]/.test(query)) return null
   return { start: at, query }
 }
 
@@ -531,7 +644,7 @@ export function activePlayerMentionAt(
   const amp = before.lastIndexOf('&')
   if (amp < 0) return null
   const query = before.slice(amp + 1)
-  if (/[\s@&]/.test(query)) return null
+  if (/[\s@&[\]]/.test(query)) return null
   return { start: amp, query }
 }
 
@@ -597,5 +710,262 @@ export function insertPlayerMention(
   return {
     value: before + inserted + after,
     cursor: before.length + inserted.length,
+  }
+}
+
+type ColorSpan = {
+  start: number
+  end: number
+  contentStart: number
+  contentEnd: number
+  color: string
+  content: string
+}
+
+const COLOR_PREFIX_LEN = 9 // `[#RRGGBB|`
+
+function findColorSpans(value: string): ColorSpan[] {
+  if (!value || !value.includes('[#')) return []
+  const spans: ColorSpan[] = []
+  const re = new RegExp(TEXT_COLOR_TAG_RE.source, 'g')
+  for (const match of value.matchAll(re)) {
+    const start = match.index ?? 0
+    const end = start + match[0].length
+    spans.push({
+      start,
+      end,
+      contentStart: start + COLOR_PREFIX_LEN,
+      contentEnd: end - 1,
+      color: `#${match[1]!.toUpperCase()}`,
+      content: match[2]!,
+    })
+  }
+  return spans
+}
+
+function wrapPlainWithColor(plain: string, hex: string): string {
+  if (!plain) return ''
+  if (!plain.includes(']')) return `[${hex}|${plain}]`
+  return plain
+    .split(']')
+    .map((part) => (part ? `[${hex}|${part}]` : ''))
+    .join(']')
+}
+
+function clampSelection(
+  valueLength: number,
+  start: number,
+  end: number,
+): { start: number; end: number } {
+  const s = Math.max(0, Math.min(valueLength, start))
+  const e = Math.max(0, Math.min(valueLength, end))
+  return s <= e ? { start: s, end: e } : { start: e, end: s }
+}
+
+/** Whether `[start, end]` overlaps or sits inside at least one `[#RRGGBB|...]` span. */
+export function hasTextColorInRange(
+  value: string,
+  rawStart: number,
+  rawEnd: number,
+): boolean {
+  const { start, end } = clampSelection(value.length, rawStart, rawEnd)
+  const spans = findColorSpans(value)
+  if (start === end) {
+    return spans.some((sp) => start >= sp.start && start <= sp.end)
+  }
+  return spans.some((sp) => sp.end > start && sp.start < end)
+}
+
+/** Return the active `#RRGGBB` when `[start, end]` sits strictly inside one colored span. */
+export function activeTextColorInRange(
+  value: string,
+  rawStart: number,
+  rawEnd: number,
+): string | undefined {
+  const { start, end } = clampSelection(value.length, rawStart, rawEnd)
+  const spans = findColorSpans(value)
+  const hit = spans.find((sp) => start >= sp.start && end <= sp.end)
+  return hit?.color
+}
+
+/**
+ * Wrap `[rawStart, rawEnd]` with `[#RRGGBB|...]` without creating nested tags.
+ * Recoloring an existing span updates its color in place; sub-range selections
+ * split into flat adjacent spans. Keeps selection inside the colored content
+ * so consecutive color switches work seamlessly.
+ */
+export function applyTextColorToRange(
+  value: string,
+  rawStart: number,
+  rawEnd: number,
+  rawHex: string,
+): { value: string; start: number; end: number } {
+  const { start, end } = clampSelection(value.length, rawStart, rawEnd)
+  const hex = normalizeTextColorHex(rawHex)
+  if (!hex || start >= end) {
+    return { value, start, end }
+  }
+  const selectedRaw = value.slice(start, end)
+  if (!stripTextColorMarkup(selectedRaw).trim()) {
+    return { value, start, end }
+  }
+
+  const spans = findColorSpans(value)
+  const containing = spans.find((sp) => start >= sp.start && end <= sp.end)
+  if (containing) {
+    const innerStart = Math.max(start, containing.contentStart)
+    const innerEnd = Math.min(end, containing.contentEnd)
+    if (innerEnd <= innerStart) {
+      return { value, start, end }
+    }
+    const coversWholeContent =
+      innerStart <= containing.contentStart && innerEnd >= containing.contentEnd
+    if (coversWholeContent) {
+      const replacement = `[${hex}|${containing.content}]`
+      const nextValue =
+        value.slice(0, containing.start) +
+        replacement +
+        value.slice(containing.end)
+      return {
+        value: nextValue,
+        start: containing.start + COLOR_PREFIX_LEN,
+        end: containing.start + COLOR_PREFIX_LEN + containing.content.length,
+      }
+    }
+
+    const leftPart = value.slice(containing.contentStart, innerStart)
+    const midPart = value.slice(innerStart, innerEnd)
+    const rightPart = value.slice(innerEnd, containing.contentEnd)
+    const prefix = leftPart ? `[${containing.color}|${leftPart}]` : ''
+    const midWrapped = wrapPlainWithColor(midPart, hex)
+    const suffix = rightPart ? `[${containing.color}|${rightPart}]` : ''
+    const nextValue =
+      value.slice(0, containing.start) +
+      prefix +
+      midWrapped +
+      suffix +
+      value.slice(containing.end)
+    const nextStart =
+      containing.start + prefix.length + (midWrapped.startsWith(`[${hex}|`) ? COLOR_PREFIX_LEN : 0)
+    const nextEnd =
+      containing.start + prefix.length + midWrapped.length - (midWrapped.endsWith(']') ? 1 : 0)
+    return {
+      value: nextValue,
+      start: nextStart,
+      end: Math.max(nextStart, nextEnd),
+    }
+  }
+
+  const overlapping = spans.filter((sp) => sp.end > start && sp.start < end)
+  if (overlapping.length === 0) {
+    const wrapped = wrapPlainWithColor(selectedRaw, hex)
+    const nextValue = value.slice(0, start) + wrapped + value.slice(end)
+    const innerStart =
+      start + (wrapped.startsWith(`[${hex}|`) ? COLOR_PREFIX_LEN : 0)
+    const innerEnd =
+      start + wrapped.length - (wrapped.endsWith(']') ? 1 : 0)
+    return {
+      value: nextValue,
+      start: innerStart,
+      end: Math.max(innerStart, innerEnd),
+    }
+  }
+
+  const first = overlapping[0]!
+  const last = overlapping[overlapping.length - 1]!
+  const cutStart = Math.min(start, first.start)
+  const cutEnd = Math.max(end, last.end)
+
+  const leftKeep =
+    start > first.contentStart
+      ? value.slice(first.contentStart, Math.min(start, first.contentEnd))
+      : ''
+  const rightKeep =
+    end < last.contentEnd
+      ? value.slice(Math.max(end, last.contentStart), last.contentEnd)
+      : ''
+
+  const fullPlain = stripTextColorMarkup(value.slice(cutStart, cutEnd))
+  const midPlain = fullPlain.slice(
+    leftKeep.length,
+    fullPlain.length - rightKeep.length,
+  )
+  const prefix = leftKeep ? `[${first.color}|${leftKeep}]` : ''
+  const midWrapped = wrapPlainWithColor(midPlain, hex)
+  const suffix = rightKeep ? `[${last.color}|${rightKeep}]` : ''
+  const nextValue =
+    value.slice(0, cutStart) + prefix + midWrapped + suffix + value.slice(cutEnd)
+  const innerStart =
+    cutStart + prefix.length + (midWrapped.startsWith(`[${hex}|`) ? COLOR_PREFIX_LEN : 0)
+  const innerEnd =
+    cutStart +
+    prefix.length +
+    midWrapped.length -
+    (midWrapped.endsWith(']') ? 1 : 0)
+  return {
+    value: nextValue,
+    start: innerStart,
+    end: Math.max(innerStart, innerEnd),
+  }
+}
+
+/**
+ * Remove `[#RRGGBB|...]` color wrappers overlapping `[rawStart, rawEnd]`,
+ * preserving outer non-selected portions of partially selected colored spans.
+ */
+export function clearTextColorInRange(
+  value: string,
+  rawStart: number,
+  rawEnd: number,
+): { value: string; start: number; end: number } {
+  const { start, end } = clampSelection(value.length, rawStart, rawEnd)
+  const spans = findColorSpans(value)
+  if (spans.length === 0) return { value, start, end }
+
+  if (start === end) {
+    const caretSpan = spans.find((sp) => start >= sp.start && start <= sp.end)
+    if (!caretSpan) return { value, start, end }
+    const nextValue =
+      value.slice(0, caretSpan.start) +
+      caretSpan.content +
+      value.slice(caretSpan.end)
+    return {
+      value: nextValue,
+      start: caretSpan.start,
+      end: caretSpan.start + caretSpan.content.length,
+    }
+  }
+
+  const overlapping = spans.filter((sp) => sp.end > start && sp.start < end)
+  if (overlapping.length === 0) return { value, start, end }
+
+  const first = overlapping[0]!
+  const last = overlapping[overlapping.length - 1]!
+  const cutStart = Math.min(start, first.start)
+  const cutEnd = Math.max(end, last.end)
+
+  const leftKeep =
+    start > first.contentStart
+      ? value.slice(first.contentStart, Math.min(start, first.contentEnd))
+      : ''
+  const rightKeep =
+    end < last.contentEnd
+      ? value.slice(Math.max(end, last.contentStart), last.contentEnd)
+      : ''
+
+  const fullPlain = stripTextColorMarkup(value.slice(cutStart, cutEnd))
+  const midPlain = fullPlain.slice(
+    leftKeep.length,
+    fullPlain.length - rightKeep.length,
+  )
+  const prefix = leftKeep ? `[${first.color}|${leftKeep}]` : ''
+  const suffix = rightKeep ? `[${last.color}|${rightKeep}]` : ''
+  const nextValue =
+    value.slice(0, cutStart) + prefix + midPlain + suffix + value.slice(cutEnd)
+  const nextStart = cutStart + prefix.length
+  return {
+    value: nextValue,
+    start: nextStart,
+    end: nextStart + midPlain.length,
   }
 }

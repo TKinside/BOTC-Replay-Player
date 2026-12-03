@@ -3,6 +3,7 @@ import {
   defaultAlignmentForFaction,
   parseLogText,
   playerMentionToken,
+  stripTextColorMarkup,
   type PlayerAlignment,
 } from '@/lib/customTextCompose'
 import {
@@ -220,8 +221,9 @@ export function extractLifeStateChanges(
 ): LifeStateChange[] {
   const changes: LifeStateChange[] = []
 
-  if (event.text && !event.text.trim().startsWith('昨晚')) {
-    const segments = parseLogText(event.text, ctx)
+  const plainText = event.text ? stripTextColorMarkup(event.text) : ''
+  if (plainText && !plainText.trim().startsWith('昨晚')) {
+    const segments = parseLogText(plainText, ctx)
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i]
       if (seg.kind !== 'player') continue

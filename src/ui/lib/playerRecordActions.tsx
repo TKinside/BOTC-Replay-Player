@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react'
-import { normalizeCustomAlignmentLabel } from '@/lib/customTextCompose'
+import {
+  normalizeCustomAlignmentLabel,
+  stripTextColorMarkup,
+} from '@/lib/customTextCompose'
 
 export type PlayerRecordActionId =
   | 'choose'
@@ -921,7 +924,10 @@ export function formatRecordFinalText(
 ): string {
   const trimmed = raw.trim()
   if (!trimmed) return ''
-  if (endWithPeriod && !/[。.!！？?…]$/.test(trimmed)) {
+  if (
+    endWithPeriod &&
+    !/[。.!！？?…]$/.test(stripTextColorMarkup(trimmed).trim())
+  ) {
     return `${trimmed}。`
   }
   return trimmed

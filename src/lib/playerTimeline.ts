@@ -4,6 +4,7 @@ import {
   defaultAlignmentForFaction,
   normalizeCustomAlignmentLabel,
   parseLogText,
+  stripTextColorMarkup,
   type PlayerAlignment,
   type PlayerWithAlignment,
 } from './customTextCompose'
@@ -255,14 +256,15 @@ export function extractPlayerStateChanges(
     players: readonly EffectivePlayer[]
   },
 ): PlayerStateChange[] {
-  if (!text || !text.includes(CHANGE_PREFIX)) return []
+  const plainText = stripTextColorMarkup(text)
+  if (!plainText || !plainText.includes(CHANGE_PREFIX)) return []
 
   const rolesByNameLen = ctx.roles
     .filter((r) => r.name.trim().length > 0)
     .slice()
     .sort((a, b) => b.name.length - a.name.length)
 
-  const segments = parseLogText(text, ctx)
+  const segments = parseLogText(plainText, ctx)
   const changes: PlayerStateChange[] = []
 
   for (let i = 0; i < segments.length; i++) {

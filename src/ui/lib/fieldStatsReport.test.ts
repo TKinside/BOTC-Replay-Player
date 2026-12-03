@@ -130,6 +130,9 @@ describe('fieldStatsReport', () => {
       ['@#p1因@#p2的能力而复活。', [{ playerId: 'p1', alive: true }]],
       ['@#p1因@#p2的能力而复活了。', [{ playerId: 'p1', alive: true }]],
       ['@#p2使@#p1复活了。', [{ playerId: 'p1', alive: true }]],
+      ['[#9E2A2B|@#p1被处决]，但[#1D56A3|不会死亡]。', []],
+      ['[#9E2A2B|昨晚@#p1死亡了。]', []],
+      ['@#p1[#9E2A2B|死亡了]。', [{ playerId: 'p1', alive: false }]],
     ]
     for (const [text, expected] of cases) {
       expect(

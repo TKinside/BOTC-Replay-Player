@@ -219,7 +219,11 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
       {runs.map((run, idx) => {
         if (run.kind === 'text') {
           return (
-            <span key={`t-${idx}`} style={{ color: run.color }}>
+            <span
+              key={`t-${idx}`}
+              className={run.bold ? 'font-medium' : undefined}
+              style={{ color: run.color }}
+            >
               {run.text}
             </span>
           )

@@ -4821,7 +4821,7 @@ export function EventLogPanel({
                 ) : recordPicker === 'choose-custom' ? (
                   <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
                     <label className="block text-xs text-[var(--ink-muted)]">
-                      选择内容（自动拼接在「选择了」后，支持 @角色、&amp;玩家）
+                      选择内容（自动拼接在「选择了」后，支持 @角色、&amp;玩家，划选文字可上色）
                       <RoleMentionInput
                         className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
                         rows={2}
@@ -5445,7 +5445,7 @@ export function EventLogPanel({
                 ) : recordPicker === 'learn-custom' ? (
                   <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
                     <label className="block text-xs text-[var(--ink-muted)]">
-                      得知内容（自动拼接在「得知了：」后，支持 @角色、&amp;玩家）
+                      得知内容（自动拼接在「得知了：」后，支持 @角色、&amp;玩家，划选文字可上色）
                       <RoleMentionInput
                         className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
                         rows={2}
@@ -6368,7 +6368,7 @@ export function EventLogPanel({
                     <label className="block text-xs text-[var(--ink-muted)]">
                       自定义疯狂内容
                       <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-                        （输入 @ 引用角色，输入 &amp; 引用玩家）
+                        （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
                       </span>
                       <RoleMentionInput
                         className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
@@ -6417,7 +6417,7 @@ export function EventLogPanel({
                       <label className="block text-xs text-[var(--ink-muted)]">
                         补充或修改记录原文
                         <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-                          （输入 @ 引用角色，输入 &amp; 引用玩家）
+                          （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
                         </span>
                         <RoleMentionInput
                           autoFocus
@@ -6700,7 +6700,7 @@ export function EventLogPanel({
                 <label className="block text-xs text-[var(--ink-muted)]">
                   图片说明（可选）
                   <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-                    （输入 @ 引用角色，输入 &amp; 引用玩家）
+                    （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
                   </span>
                   <RoleMentionInput
                     className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
@@ -7003,7 +7003,7 @@ export function EventLogPanel({
                 <label className="mt-2 block text-xs text-[var(--ink-muted)]">
                   文本
                   <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-                    （输入 @ 引用角色，输入 &amp; 引用玩家）
+                    （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
                   </span>
                   <RoleMentionInput
                     className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"

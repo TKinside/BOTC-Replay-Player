@@ -12,6 +12,7 @@ import {
   readEventImages,
 } from '@/lib/imageAttachments'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { stripTextColorMarkup } from '@/lib/customTextCompose'
 import { formatRecordFinalText } from '../lib/playerRecordActions'
 import { EventLogText } from './EventLogText'
 import { ImageAttachmentPicker } from './ImageAttachmentPicker'
@@ -38,7 +39,7 @@ export function EditEventModal({
   const [draftText, setDraftText] = useState(initialText)
   const [phaseId, setPhaseId] = useState(event.phaseId)
   const [endWithPeriod, setEndWithPeriod] = useState(
-    !initialText || /[。.!！？?]$/.test(initialText.trim()),
+    !initialText || /[。.!！？?]$/.test(stripTextColorMarkup(initialText).trim()),
   )
   const [images, setImages] = useState<EventImageAttachment[]>(() =>
     readEventImages(event),
@@ -148,7 +149,7 @@ export function EditEventModal({
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
           记录内容
           <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-            （输入 @ 引用角色，输入 &amp; 引用玩家）
+            （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
           </span>
           <RoleMentionInput
             autoFocus
