@@ -111,7 +111,7 @@ export function CustomAndImageComposer({
         <button
           type="button"
           disabled={state.draftImages.length === 0 || state.uploadingImages}
-          className="mt-1 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-1 min-h-11 w-full px-3 py-2 text-sm"
           onClick={() => dispatch({ type: 'SUBMIT_COMPOSER' })}
         >
           写入图片记录
@@ -223,7 +223,7 @@ export function CustomAndImageComposer({
             (!finalCustomPreview && state.draftImages.length === 0) ||
             state.uploadingImages
           }
-          className="mt-1 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-1 min-h-11 w-full px-3 py-2 text-sm"
           onClick={() => dispatch({ type: 'SUBMIT_COMPOSER' })}
         >
           写入文本
@@ -233,7 +233,7 @@ export function CustomAndImageComposer({
           <button
             type="button"
             onClick={() => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_PLAYER' })}
-            className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
           >
             返回动作选择
           </button>
@@ -726,7 +726,7 @@ export function CustomAndImageComposer({
           (!finalCustomPreview && state.draftImages.length === 0) ||
           state.uploadingImages
         }
-        className="mt-4 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+        className="btn-primary mt-4 min-h-11 w-full px-3 py-2 text-sm"
         onClick={() => dispatch({ type: 'SUBMIT_COMPOSER' })}
       >
         写入文本
@@ -736,7 +736,7 @@ export function CustomAndImageComposer({
         <button
           type="button"
           onClick={() => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_GROUP' })}
-          className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary mt-2 min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
           返回上一级
         </button>
@@ -746,7 +746,7 @@ export function CustomAndImageComposer({
         <button
           type="button"
           onClick={() => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_PLAYER' })}
-          className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary mt-2 min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
           返回动作选择
         </button>

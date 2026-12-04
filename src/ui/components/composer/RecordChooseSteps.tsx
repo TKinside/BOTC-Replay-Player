@@ -262,7 +262,7 @@ export function RecordChooseSteps({
               type="button"
               disabled={pending.choosePlayerIds.length === 0}
               onClick={() => dispatch({ type: 'ADVANCE_CHOOSE_FOLLOW_UP' })}
-              className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+              className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
             >
               {chooseFollowUp.kind === 'learn-yes-no'
                 ? '下一步：得知「是/否」'
@@ -282,7 +282,7 @@ export function RecordChooseSteps({
                     commitDirectly: true,
                   })
                 }
-                className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                className="btn-secondary min-h-10 px-2 py-2 text-xs"
               >
                 仅写入选择
               </button>
@@ -294,7 +294,7 @@ export function RecordChooseSteps({
                     target: 'choose-from-players',
                   })
                 }
-                className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
               >
                 返回动作选择
               </button>
@@ -311,7 +311,7 @@ export function RecordChooseSteps({
                   commitDirectly: true,
                 })
               }
-              className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+              className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
             >
               写入记录
             </button>
@@ -325,7 +325,7 @@ export function RecordChooseSteps({
                     commitDirectly: false,
                   })
                 }
-                className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+                className="btn-secondary min-h-10 px-2 py-2 text-xs"
               >
                 加入草稿继续编辑
               </button>
@@ -337,7 +337,7 @@ export function RecordChooseSteps({
                     target: 'choose-from-players',
                   })
                 }
-                className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
               >
                 返回选择
               </button>
@@ -575,7 +575,7 @@ export function RecordChooseSteps({
         onClick={() =>
           dispatch({ type: 'CONFIRM_CUSTOM_CHOOSE', commitDirectly: true })
         }
-        className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+        className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
       >
         写入记录
       </button>
@@ -586,7 +586,7 @@ export function RecordChooseSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_CUSTOM_CHOOSE', commitDirectly: false })
           }
-          className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+          className="btn-secondary min-h-10 px-2 py-2 text-xs"
         >
           加入草稿继续编辑
         </button>
@@ -595,7 +595,7 @@ export function RecordChooseSteps({
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'choose-from-custom' })
           }
-          className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
         >
           返回选择
         </button>

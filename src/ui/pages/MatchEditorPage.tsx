@@ -209,7 +209,7 @@ export function MatchEditorPage() {
             <span aria-hidden="true" className="text-[var(--line)]">
               |
             </span>
-            <h2 className="font-manuscript max-w-[18rem] truncate text-base font-semibold text-[var(--ink)] sm:max-w-[24rem]">
+            <h2 className="heading-card max-w-[18rem] truncate sm:max-w-[24rem]">
               {match.title || match.script.name}
             </h2>
             <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)]/70 px-2 py-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
@@ -274,7 +274,7 @@ export function MatchEditorPage() {
                   type="button"
                   disabled={busy}
                   onClick={startBatchRoleAssign}
-                  className="min-h-9 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium leading-none text-[var(--ink)] shadow-xs transition hover:border-[var(--brass)] touch-manipulation disabled:opacity-60"
+                  className="btn-secondary min-h-9 px-3 py-1.5 text-xs font-medium leading-none shadow-xs"
                 >
                   {match.players.length > 0 && unassignedCount > 0
                     ? `批量指派角色（余 ${unassignedCount}）`
@@ -336,7 +336,7 @@ export function MatchEditorPage() {
               />
               <div className="relative z-10">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-manuscript text-base font-semibold text-[var(--ink)]">
+                  <h3 className="heading-section">
                     添加玩家
                   </h3>
                   <span className="text-xs text-[var(--ink-muted)] tabular-nums">
@@ -365,7 +365,7 @@ export function MatchEditorPage() {
               <TarotCornerBrackets />
               <div className="relative z-10 flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-manuscript text-sm font-semibold text-[var(--ink)]">
+                  <h3 className="heading-card">
                     圆桌概览
                   </h3>
                   <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
@@ -384,7 +384,7 @@ export function MatchEditorPage() {
                     type="button"
                     disabled={busy}
                     onClick={startBatchRoleAssign}
-                    className="mt-1 min-h-9 w-full rounded border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--brass)] hover:bg-[var(--bg-rail)] touch-manipulation disabled:opacity-55"
+                    className="btn-secondary mt-1 min-h-9 w-full px-3 py-1.5 text-xs font-medium"
                   >
                     {unassignedCount > 0
                       ? `连续指派剩余 ${unassignedCount} 位角色`

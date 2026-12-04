@@ -202,7 +202,7 @@ export function PlayerEditor({
       >
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-rail)]/55 px-4 py-3">
           <div className="min-w-0">
-            <h3 id={titleId} className="font-manuscript truncate text-base font-semibold text-[var(--ink)]">
+            <h3 id={titleId} className="heading-card truncate">
               座位 {player.seatIndex + 1} · {player.name}
               {batchMode ? '（批量指派）' : ''}
             </h3>
@@ -217,7 +217,7 @@ export function PlayerEditor({
               <button
                 type="button"
                 onClick={() => onSkipSeat(player.id)}
-                className="min-h-10 shrink-0 rounded-md border border-[var(--line)] px-2.5 text-xs text-[var(--ink-muted)] touch-manipulation hover:text-[var(--ink)]"
+                className="btn-secondary min-h-10 shrink-0 px-2.5 text-xs text-[var(--ink-muted)]"
               >
                 跳过此座
               </button>
@@ -225,7 +225,7 @@ export function PlayerEditor({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-10 shrink-0 rounded-md px-3 text-sm text-[var(--ink-muted)] touch-manipulation"
+              className="btn-ghost min-h-10 shrink-0 px-3 text-sm"
             >
               关闭
             </button>
@@ -248,7 +248,7 @@ export function PlayerEditor({
               <p className="text-sm text-[var(--ink-muted)]">指派角色</p>
               <button
                 type="button"
-                className="min-h-10 text-sm text-[var(--accent-soft)] touch-manipulation"
+                className="btn-ghost min-h-10 px-2 text-sm text-[var(--accent-soft)]"
                 onClick={handleClearAllRoles}
               >
                 清除角色
@@ -468,7 +468,7 @@ export function PlayerEditor({
         <footer className="shrink-0 border-t border-[var(--line)] px-4 py-3">
           <button
             type="button"
-            className="min-h-11 w-full rounded-md border border-[var(--danger)]/45 px-3 py-2 text-sm text-[var(--danger)] transition hover:bg-[var(--danger)]/8 touch-manipulation"
+            className="btn-ghost-danger min-h-11 w-full border-[var(--danger)]/45 px-3 py-2 text-sm text-[var(--danger)]"
             onClick={() => onRemove(player.id)}
           >
             移除此座位

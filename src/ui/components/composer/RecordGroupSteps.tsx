@@ -379,7 +379,7 @@ export function RecordGroupSteps({
                 commitDirectly: true,
               })
             }
-            className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+            className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
           >
             写入记录
           </button>
@@ -393,7 +393,7 @@ export function RecordGroupSteps({
                   commitDirectly: false,
                 })
               }
-              className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+              className="btn-secondary min-h-10 px-2 py-2 text-xs"
             >
               加入草稿继续编辑
             </button>
@@ -405,7 +405,7 @@ export function RecordGroupSteps({
                   target: 'group-from-multi-role',
                 })
               }
-              className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+              className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
             >
               返回{pendingGroup.label}
             </button>
@@ -502,7 +502,7 @@ export function RecordGroupSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_CUSTOM_WINNER', commitDirectly: true })
           }
-          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -513,7 +513,7 @@ export function RecordGroupSteps({
             onClick={() =>
               dispatch({ type: 'CONFIRM_CUSTOM_WINNER', commitDirectly: false })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
             加入草稿继续编辑
           </button>
@@ -522,7 +522,7 @@ export function RecordGroupSteps({
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'announce-winner' })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             返回宣布胜负
           </button>

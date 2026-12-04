@@ -337,7 +337,7 @@ export function RecordPlayerSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_NOMINATE_VOTES', commitDirectly: true })
           }
-          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation"
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -359,7 +359,7 @@ export function RecordPlayerSteps({
                 target: 'nominate-votes-back',
               })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             {pending.pendingNominateOptionId === 'nominate-storyteller'
               ? '返回提名/处决'
@@ -482,7 +482,7 @@ export function RecordPlayerSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_CUSTOM_STATUS', commitDirectly: true })
           }
-          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -493,7 +493,7 @@ export function RecordPlayerSteps({
             onClick={() =>
               dispatch({ type: 'CONFIRM_CUSTOM_STATUS', commitDirectly: false })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
             加入草稿继续编辑
           </button>
@@ -502,7 +502,7 @@ export function RecordPlayerSteps({
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'status-from-custom' })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             返回状态异常
           </button>
@@ -940,7 +940,7 @@ export function RecordPlayerSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_CUSTOM_ALIGNMENT', commitDirectly: true })
           }
-          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -954,7 +954,7 @@ export function RecordPlayerSteps({
                 commitDirectly: false,
               })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
             加入草稿继续编辑
           </button>
@@ -966,7 +966,7 @@ export function RecordPlayerSteps({
                 target: 'role-change-alignment-from-custom',
               })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             返回阵营选择
           </button>
@@ -1090,7 +1090,7 @@ export function RecordPlayerSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_CUSTOM_CLAIM', commitDirectly: true })
           }
-          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -1101,7 +1101,7 @@ export function RecordPlayerSteps({
             onClick={() =>
               dispatch({ type: 'CONFIRM_CUSTOM_CLAIM', commitDirectly: false })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
             加入草稿继续编辑
           </button>
@@ -1113,7 +1113,7 @@ export function RecordPlayerSteps({
                 target: 'claim-picker-from-custom',
               })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             返回角色列表
           </button>
@@ -1240,7 +1240,7 @@ export function RecordPlayerSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_CUSTOM_ABILITY', commitDirectly: true })
           }
-          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -1251,7 +1251,7 @@ export function RecordPlayerSteps({
             onClick={() =>
               dispatch({ type: 'CONFIRM_CUSTOM_ABILITY', commitDirectly: false })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
             加入草稿继续编辑
           </button>
@@ -1263,7 +1263,7 @@ export function RecordPlayerSteps({
                 target: 'gain-ability-from-custom',
               })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             返回角色列表
           </button>
@@ -1443,7 +1443,7 @@ export function RecordPlayerSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_CUSTOM_MAD', commitDirectly: true })
           }
-          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -1454,7 +1454,7 @@ export function RecordPlayerSteps({
             onClick={() =>
               dispatch({ type: 'CONFIRM_CUSTOM_MAD', commitDirectly: false })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
             加入草稿继续编辑
           </button>
@@ -1463,7 +1463,7 @@ export function RecordPlayerSteps({
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'mad-from-custom' })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             返回疯狂选项
           </button>
@@ -1509,7 +1509,7 @@ export function RecordPlayerSteps({
             state.uploadingImages
           }
           onClick={() => dispatch({ type: 'COMMIT_RECORD' })}
-          className="min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -1522,7 +1522,7 @@ export function RecordPlayerSteps({
             <button
               type="button"
               onClick={() => dispatch({ type: 'UNDO_STEP' })}
-              className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs font-medium text-[var(--ink)] touch-manipulation"
+              className="btn-secondary min-h-10 px-2 py-1.5 text-xs font-medium"
             >
               返回上一级
             </button>
@@ -1530,21 +1530,21 @@ export function RecordPlayerSteps({
           <button
             type="button"
             onClick={() => dispatch({ type: 'TOGGLE_EDITING_RAW_TEXT' })}
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--ink)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-1.5 text-xs"
           >
             {state.editingRawText ? '收起编辑' : '编辑原文'}
           </button>
           <button
             type="button"
             onClick={() => dispatch({ type: 'GO_TO_HOME', clearDraft: false })}
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--ink)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-1.5 text-xs"
           >
             继续追加
           </button>
           <button
             type="button"
             onClick={() => dispatch({ type: 'GO_TO_HOME', clearDraft: true })}
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-1.5 text-xs text-[var(--ink-muted)]"
           >
             清空重选
           </button>

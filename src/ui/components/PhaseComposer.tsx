@@ -146,7 +146,7 @@ export function PhaseComposer({
         <div className="min-w-0">
           <h3
             id="phase-composer-title"
-            className="text-base font-medium text-[var(--ink)]"
+            className="heading-card"
           >
             {session.mode === 'image'
               ? '添加图片'
@@ -161,7 +161,7 @@ export function PhaseComposer({
         <button
           type="button"
           onClick={onClose}
-          className="min-h-10 shrink-0 rounded-md px-2 text-sm text-[var(--ink-muted)] touch-manipulation hover:text-[var(--ink)]"
+          className="btn-ghost min-h-10 shrink-0 px-2 text-sm"
           aria-label="关闭"
         >
           {isDocked ? '收起' : '关闭'}

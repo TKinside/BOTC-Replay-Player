@@ -314,10 +314,10 @@ export function EventLogPanel({
                         mode,
                       })
                     }}
-                    className={`min-h-9 rounded-md border px-2.5 py-1 text-xs font-medium transition touch-manipulation ${
+                    className={`btn-secondary min-h-9 px-2.5 py-1 text-xs font-medium ${
                       active
-                        ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]'
-                        : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]'
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--accent)]/16'
+                        : ''
                     }`}
                   >
                     {label}
@@ -327,7 +327,7 @@ export function EventLogPanel({
               <button
                 type="button"
                 onClick={onAdvancePhase}
-                className="min-h-9 rounded-md bg-[var(--accent)] px-3 py-1 text-xs font-medium text-[#fbf8f0] touch-manipulation hover:bg-[var(--accent-soft)]"
+                className="btn-primary min-h-9 px-3 py-1 text-xs"
               >
                 下一阶段
               </button>
@@ -450,7 +450,7 @@ export function EventLogPanel({
           >
             <h3
               id="delete-event-dialog-title"
-              className="text-base font-medium text-[var(--ink)]"
+              className="heading-card"
             >
               确认删除这条记录？
             </h3>
@@ -481,7 +481,7 @@ export function EventLogPanel({
               <button
                 type="button"
                 onClick={() => setPendingDeleteEventId(null)}
-                className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink)] touch-manipulation"
+                className="btn-secondary min-h-10 px-3 py-2 text-sm"
               >
                 取消
               </button>
@@ -492,7 +492,7 @@ export function EventLogPanel({
                   setPendingDeleteEventId(null)
                   onRemoveEvent(id)
                 }}
-                className="min-h-10 rounded-md bg-[var(--danger)] px-3 py-2 text-sm font-medium text-white touch-manipulation"
+                className="btn-danger min-h-10 px-3 py-2 text-sm"
               >
                 确认删除
               </button>
@@ -517,7 +517,7 @@ export function EventLogPanel({
           >
             <h3
               id="delete-phase-dialog-title"
-              className="text-base font-medium text-[var(--ink)]"
+              className="heading-card"
             >
               确认删除「{formatPhaseLabel(pendingDeletePhase.kind, pendingDeletePhase.index)}」？
             </h3>
@@ -530,7 +530,7 @@ export function EventLogPanel({
               <button
                 type="button"
                 onClick={() => setPendingDeletePhaseId(null)}
-                className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink)] touch-manipulation"
+                className="btn-secondary min-h-10 px-3 py-2 text-sm"
               >
                 取消
               </button>
@@ -541,7 +541,7 @@ export function EventLogPanel({
                   setPendingDeletePhaseId(null)
                   onRemovePhase(id)
                 }}
-                className="min-h-10 rounded-md bg-[var(--danger)] px-3 py-2 text-sm font-medium text-white touch-manipulation"
+                className="btn-danger min-h-10 px-3 py-2 text-sm"
               >
                 确认删除
               </button>

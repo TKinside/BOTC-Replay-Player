@@ -156,7 +156,7 @@ export function PhaseTimeline({
               {isSelected ? (
                 <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-1">
                   <PhaseIcon kind={phase.kind} />
-                  <span className="font-manuscript text-lg font-semibold leading-tight text-[var(--ink)]">
+                  <span className="heading-section">
                     {zh}{' '}
                     <span className="font-sans text-sm font-normal text-[var(--ink-muted)]">
                       {en}
@@ -177,7 +177,7 @@ export function PhaseTimeline({
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <PhaseIcon kind={phase.kind} />
-                    <span className="font-manuscript truncate text-base font-semibold leading-tight text-[var(--ink)]">
+                    <span className="heading-summary truncate">
                       {zh}{' '}
                       <span className="font-sans text-xs font-normal text-[var(--ink-muted)]">
                         {en}
@@ -205,7 +205,7 @@ export function PhaseTimeline({
                 <button
                   type="button"
                   onClick={() => onRequestDeletePhase(phase.id)}
-                  className="min-h-8 shrink-0 rounded-md px-2 py-1 text-xs text-[var(--danger)] transition hover:bg-[var(--danger)]/10 touch-manipulation"
+                  className="btn-ghost-danger min-h-8 shrink-0 px-2 py-1 text-xs text-[var(--danger)]"
                 >
                   删除本阶段
                 </button>
@@ -374,7 +374,7 @@ export function PhaseTimeline({
                             <button
                               type="button"
                               onClick={() => onEditEvent(event.id)}
-                              className="min-h-8 shrink-0 rounded-md px-2 text-xs text-[var(--accent-soft)] touch-manipulation hover:bg-[var(--bg-elevated)]"
+                              className="btn-ghost min-h-8 shrink-0 px-2 text-xs text-[var(--accent-soft)]"
                               aria-label="编辑这条记录"
                             >
                               编辑
@@ -382,7 +382,7 @@ export function PhaseTimeline({
                             <button
                               type="button"
                               onClick={() => onRequestDeleteEvent(event.id)}
-                              className="min-h-8 shrink-0 rounded-md px-2 text-xs text-[var(--danger)] touch-manipulation hover:bg-[var(--bg-elevated)]"
+                              className="btn-ghost-danger min-h-8 shrink-0 px-2 text-xs text-[var(--danger)]"
                               aria-label="删除这条记录"
                             >
                               删除

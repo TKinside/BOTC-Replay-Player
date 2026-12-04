@@ -73,7 +73,7 @@ export function MatchListPage() {
             <p className="font-manuscript text-xs tracking-[0.08em] text-[var(--brass)]">
               共 {matches.length} 份记录
             </p>
-            <h2 className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)]">
+            <h2 className="heading-page mt-1">
               对局列表
             </h2>
             <p className="mt-1 text-sm text-[var(--ink-muted)]">
@@ -85,7 +85,7 @@ export function MatchListPage() {
             type="button"
             disabled={creating}
             onClick={() => void createMatch()}
-            className="relative z-10 inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded border border-[#6e2925] bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[#fbf8f0] shadow-xs transition hover:bg-[var(--accent-hover)] touch-manipulation disabled:opacity-60 sm:w-auto"
+            className="btn-primary relative z-10 min-h-11 w-full shrink-0 px-5 py-2.5 text-sm shadow-xs sm:w-auto"
           >
             {creating ? '创建中…' : '+ 新建对局'}
           </button>
@@ -167,7 +167,7 @@ export function MatchListPage() {
               </svg>
             </span>
             <div>
-              <h2 className="font-manuscript text-base font-semibold text-[var(--ink)]">
+              <h2 className="heading-section">
                 对局统计
               </h2>
               <p className="text-xs text-[var(--ink-muted)]">
@@ -251,7 +251,7 @@ function MatchCard({
           className="flex flex-1 flex-col gap-2.5 touch-manipulation"
         >
           <div className="flex items-start justify-between gap-2">
-            <h3 className="font-manuscript min-w-0 flex-1 truncate text-lg font-semibold text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]">
+            <h3 className="heading-section min-w-0 flex-1 truncate transition-colors group-hover:text-[var(--accent)]">
               {match.title || match.script.name}
             </h3>
             <span
@@ -295,7 +295,7 @@ function MatchCard({
           <button
             type="button"
             onClick={onDelete}
-            className="min-h-8 rounded px-2 text-xs text-[var(--ink-muted)] transition-colors hover:text-[var(--danger)] touch-manipulation"
+            className="btn-ghost-danger min-h-8 px-2 text-xs"
           >
             删除
           </button>

@@ -155,7 +155,7 @@ export function RecordLearnSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_LEARN_NUMBER', commitDirectly: true })
           }
-          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -166,7 +166,7 @@ export function RecordLearnSteps({
             onClick={() =>
               dispatch({ type: 'CONFIRM_LEARN_NUMBER', commitDirectly: false })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
             加入草稿继续编辑
           </button>
@@ -175,7 +175,7 @@ export function RecordLearnSteps({
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'learn-from-number' })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             {chainOmitActor ? '返回上一步' : '返回得知'}
           </button>
@@ -544,7 +544,7 @@ export function RecordLearnSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_LEARN_PLAYERS', commitDirectly: true })
           }
-          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -555,7 +555,7 @@ export function RecordLearnSteps({
             onClick={() =>
               dispatch({ type: 'CONFIRM_LEARN_PLAYERS', commitDirectly: false })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
             加入草稿继续编辑
           </button>
@@ -564,7 +564,7 @@ export function RecordLearnSteps({
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'learn-from-players' })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             返回得知
           </button>
@@ -664,7 +664,7 @@ export function RecordLearnSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_LEARN_ROLES', commitDirectly: true })
           }
-          className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           写入记录
         </button>
@@ -675,7 +675,7 @@ export function RecordLearnSteps({
             onClick={() =>
               dispatch({ type: 'CONFIRM_LEARN_ROLES', commitDirectly: false })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
             加入草稿继续编辑
           </button>
@@ -684,7 +684,7 @@ export function RecordLearnSteps({
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'learn-from-roles' })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             {chainOmitActor ? '返回上一步' : '返回得知'}
           </button>
@@ -800,7 +800,7 @@ export function RecordLearnSteps({
         onClick={() =>
           dispatch({ type: 'CONFIRM_CUSTOM_LEARN', commitDirectly: true })
         }
-        className="mt-3 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+        className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
       >
         写入记录
       </button>
@@ -811,7 +811,7 @@ export function RecordLearnSteps({
           onClick={() =>
             dispatch({ type: 'CONFIRM_CUSTOM_LEARN', commitDirectly: false })
           }
-          className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation disabled:opacity-50"
+          className="btn-secondary min-h-10 px-2 py-2 text-xs"
         >
           加入草稿继续编辑
         </button>
@@ -820,7 +820,7 @@ export function RecordLearnSteps({
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'learn-from-custom' })
           }
-          className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
         >
           返回得知
         </button>

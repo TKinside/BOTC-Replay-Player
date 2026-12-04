@@ -119,13 +119,13 @@ export function EditEventModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-2">
-          <h3 id={titleId} className="font-manuscript text-base font-semibold text-[var(--ink)]">
+          <h3 id={titleId} className="heading-card">
             编辑记录
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-9 rounded-md px-2.5 text-sm text-[var(--ink-muted)] touch-manipulation hover:text-[var(--ink)]"
+            className="btn-ghost min-h-9 px-2.5 text-sm"
           >
             关闭
           </button>
@@ -207,7 +207,7 @@ export function EditEventModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink)] touch-manipulation"
+            className="btn-secondary min-h-10 px-3 py-2 text-sm"
           >
             取消
           </button>
@@ -215,7 +215,7 @@ export function EditEventModal({
             type="button"
             disabled={!canSave}
             onClick={handleSave}
-            className="min-h-10 rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+            className="btn-primary min-h-10 px-3 py-2 text-sm"
           >
             保存修改
           </button>

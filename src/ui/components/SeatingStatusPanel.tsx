@@ -222,7 +222,7 @@ function StatusPanelCard({
       <TarotCornerBrackets />
       <div className="relative z-10 mb-2 flex shrink-0 items-center justify-between gap-2 px-0.5">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="font-manuscript truncate text-sm font-semibold text-[var(--ink)]">
+          <h3 className="heading-card truncate">
             {title}
           </h3>
           <div
@@ -277,7 +277,7 @@ function StatusPanelCard({
             <button
               type="button"
               onClick={onCancelSeatSelection}
-              className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)] touch-manipulation"
+              className="btn-secondary shrink-0 px-2 py-1 text-[11px] text-[var(--ink-muted)]"
             >
               取消
             </button>
@@ -438,7 +438,7 @@ function StatusPanelCard({
                   setManagingPlayerId(null)
                   setCustomInput('')
                 }}
-                className="rounded px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-[var(--ink)] touch-manipulation"
+                className="btn-ghost px-1.5 py-0.5 text-[10px]"
               >
                 收起
               </button>
@@ -531,7 +531,7 @@ function StatusPanelCard({
               type="submit"
               data-testid="seat-status-custom-add"
               disabled={!customInput.trim()}
-              className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--brass)] touch-manipulation disabled:opacity-45"
+              className="btn-secondary shrink-0 px-2.5 py-1 text-xs font-medium"
             >
               添加
             </button>

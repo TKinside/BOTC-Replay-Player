@@ -77,7 +77,7 @@ export function ScriptJsonImport({
               setDetailOpen(false)
               fileRef.current?.click()
             }}
-            className="min-h-9 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium leading-none text-[var(--ink)] shadow-xs transition hover:border-[var(--brass)] touch-manipulation disabled:opacity-60"
+            className="btn-secondary min-h-9 px-3 py-1.5 text-xs font-medium leading-none shadow-xs"
           >
             {busy ? '导入中…' : '导入剧本 JSON'}
           </button>
@@ -151,7 +151,7 @@ export function ScriptJsonImport({
               <div className="min-w-0">
                 <h3
                   id="import-tip-title"
-                  className="text-base font-medium text-[var(--ink)]"
+                  className="heading-card"
                 >
                   {feedback.failed ? '导入失败' : '导入提示'}
                 </h3>
@@ -162,7 +162,7 @@ export function ScriptJsonImport({
               <button
                 type="button"
                 onClick={() => setDetailOpen(false)}
-                className="min-h-10 shrink-0 rounded-md px-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                className="btn-ghost min-h-10 shrink-0 px-2 text-sm"
                 aria-label="关闭"
               >
                 关闭

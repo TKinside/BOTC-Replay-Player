@@ -46,7 +46,7 @@ export function AddPlayersPanel({ busy, onAddOne, onAddBatch }: Props) {
             onAddOne(name)
             setSingleName('')
           }}
-          className="min-h-10 shrink-0 rounded border border-[#6e2925] bg-[var(--accent)] px-3.5 py-1.5 text-sm font-medium text-[#fbf8f0] shadow-xs transition hover:bg-[var(--accent-hover)] touch-manipulation disabled:opacity-55"
+          className="btn-primary min-h-10 shrink-0 px-3.5 py-1.5 text-sm shadow-xs"
         >
           + 加入
         </button>
@@ -79,7 +79,7 @@ export function AddPlayersPanel({ busy, onAddOne, onAddBatch }: Props) {
               onAddBatch(previewNames)
               setBatchText('')
             }}
-            className="min-h-9 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--brass)] hover:bg-[var(--bg-rail)] touch-manipulation disabled:opacity-50"
+            className="btn-secondary min-h-9 px-3.5 py-1.5 text-xs font-medium"
           >
             批量加入
           </button>
