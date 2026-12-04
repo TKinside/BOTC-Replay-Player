@@ -15,11 +15,13 @@ import {
   DEATH_REVIVE_CATEGORIES,
   DEATH_REVIVE_OPTIONS,
   formatRecordFinalText,
+  isPlayerRecordActionId,
   LEARN_OPTIONS,
   MADNESS_OPTIONS,
   mergeRecordIcons,
   PLAYER_RECORD_ACTIONS,
   ROLE_CHANGE_OPTIONS,
+  STATUS_ANOMALY_GROUPS,
   STATUS_ANOMALY_OPTIONS,
 } from './playerRecordActions'
 
@@ -96,13 +98,15 @@ describe('composeNominateExecuteSnippet', () => {
 })
 
 describe('STATUS_ANOMALY_OPTIONS', () => {
-  it('renames the main menu entry to 状态异常', () => {
+  it('renames the main menu entry to 状态异常（中毒/醉酒/疯狂等） and merges 疯狂 into it', () => {
     expect(
       PLAYER_RECORD_ACTIONS.find((a) => a.id === 'poison-drunk')?.label,
-    ).toBe('状态异常')
+    ).toBe('状态异常（中毒/醉酒/疯狂等）')
+    expect(PLAYER_RECORD_ACTIONS.find((a) => a.id === 'mad')).toBeUndefined()
+    expect(isPlayerRecordActionId('mad')).toBe(true)
   })
 
-  it('lists fixed statuses plus custom', () => {
+  it('lists fixed statuses plus madness sub-menu and custom grouped cleanly', () => {
     expect(STATUS_ANOMALY_OPTIONS.map((o) => o.id)).toEqual([
       'poisoned',
       'drunk',
@@ -113,9 +117,22 @@ describe('STATUS_ANOMALY_OPTIONS', () => {
       'custom-status',
     ])
     expect(
+      STATUS_ANOMALY_OPTIONS.find((o) => o.id === 'mad')?.opensMadnessMenu,
+    ).toBe(true)
+    expect(
       STATUS_ANOMALY_OPTIONS.find((o) => o.id === 'custom-status')
         ?.needsCustomText,
     ).toBe(true)
+    expect(STATUS_ANOMALY_GROUPS.map((g) => g.id)).toEqual([
+      'apply',
+      'recover',
+      'custom',
+    ])
+    expect(
+      STATUS_ANOMALY_GROUPS.find((g) => g.id === 'apply')?.options.map(
+        (o) => o.id,
+      ),
+    ).toEqual(['poisoned', 'drunk', 'mad'])
   })
 })
 
@@ -576,10 +593,10 @@ describe('composeClaimRoleSnippet and composeGainAbilitySnippet', () => {
 })
 
 describe('MADNESS_OPTIONS and composeMadnessSnippet', () => {
-  it('registers 疯狂 as a top-level player record action with structured options', () => {
+  it('exposes structured madness sub-options under 状态异常（中毒/醉酒/疯狂等）', () => {
     expect(
-      PLAYER_RECORD_ACTIONS.find((a) => a.id === 'mad')?.label,
-    ).toBe('疯狂')
+      STATUS_ANOMALY_OPTIONS.find((o) => o.id === 'mad')?.opensMadnessMenu,
+    ).toBe(true)
     expect(MADNESS_OPTIONS.map((o) => o.id)).toEqual([
       'mad-simple',
       'mad-about-role',

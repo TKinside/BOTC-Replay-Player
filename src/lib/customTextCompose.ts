@@ -8,11 +8,23 @@ export function playerMentionToken(playerId: string): string {
   return `${PLAYER_MENTION_PREFIX}${playerId}`
 }
 
+/** Sentinel actionId in「添加自定义文本」for a user-entered custom action. */
+export const CUSTOM_ACTION_OPTION_ID = '__custom__'
+
+/** Default yellow font color for custom actions, legible on both parchment UI and light PNG exports. */
+export const CUSTOM_ACTION_DEFAULT_COLOR = '#CA8A04'
+
 export type CustomTextComposeInput = {
-  /** Actor display string (use `playerMentionToken(id)` so the log can render icons). */
+  /** Single actor display string (use `playerMentionToken(id)` so the log can render icons). */
   actorName?: string
-  /** Action id from CustomTextActionRegistry; empty = no verb. */
+  /** Multiple actor display strings joined with「、」; takes precedence over `actorName` when provided. */
+  actorNames?: readonly (string | undefined)[]
+  /** Action id from CustomTextActionRegistry or `CUSTOM_ACTION_OPTION_ID`; empty = no verb. */
   actionId?: string
+  /** Free-text custom action verb used when `actionId === CUSTOM_ACTION_OPTION_ID`. */
+  customActionText?: string
+  /** Optional color hex for `customActionText` (defaults to yellow `#CA8A04`; pass `''` or `null` for plain text). */
+  customActionColor?: string | null
   /** Target display strings (prefer player mention tokens). */
   targetNames?: readonly (string | undefined)[]
   /** Free text (may contain `@角色名` or `&玩家名` mentions). */
@@ -86,20 +98,53 @@ function joinAfterTarget(targetPart: string, body: string): string {
  * logs read smoothly to humans.
  */
 export function composeCustomTextLog(input: CustomTextComposeInput): string {
-  const actor = input.actorName?.trim() ?? ''
+  const rawActors =
+    input.actorNames !== undefined
+      ? input.actorNames
+      : input.actorName !== undefined
+        ? [input.actorName]
+        : []
+  const actors = rawActors
+    .map((n) => n?.trim() ?? '')
+    .filter((n) => n.length > 0)
+  const actor = actors.join('、')
   const targets = (input.targetNames ?? [])
     .map((n) => n?.trim() ?? '')
     .filter((n) => n.length > 0)
   const body = input.text?.trim() ?? ''
   const actionId = input.actionId?.trim() ?? ''
-  const actionDef = actionId ? CustomTextActionRegistry.get(actionId) : undefined
+  const isCustomAction = actionId === CUSTOM_ACTION_OPTION_ID
+  const customAction = isCustomAction
+    ? (input.customActionText?.trim() ?? '')
+    : ''
+  const actionDef =
+    actionId && !isCustomAction
+      ? CustomTextActionRegistry.get(actionId)
+      : undefined
 
   const hasActor = actor.length > 0
   const hasTargets = targets.length > 0
+  const targetPart = targets.join('、')
+
+  if (isCustomAction && customAction.length > 0) {
+    const colorHex =
+      input.customActionColor === null || input.customActionColor === ''
+        ? null
+        : (normalizeTextColorHex(
+            input.customActionColor ?? CUSTOM_ACTION_DEFAULT_COLOR,
+          ) ?? CUSTOM_ACTION_DEFAULT_COLOR)
+    const styledAction = colorHex
+      ? wrapPlainWithColor(stripTextColorMarkup(customAction), colorHex)
+      : customAction
+    let result = ''
+    if (hasActor) result += actor
+    result += styledAction
+    if (hasTargets) result += targetPart
+    if (body) result += body
+    return result
+  }
 
   if (!hasActor && !hasTargets) return body
-
-  const targetPart = targets.join('、')
 
   if (!actionDef) {
     let result = ''

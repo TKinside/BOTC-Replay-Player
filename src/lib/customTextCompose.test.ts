@@ -11,6 +11,8 @@ import {
   canBareMatchPlayerName,
   clearTextColorInRange,
   composeCustomTextLog,
+  CUSTOM_ACTION_DEFAULT_COLOR,
+  CUSTOM_ACTION_OPTION_ID,
   expandLogTextPlain,
   filterPlayersForMention,
   filterRolesForMention,
@@ -610,3 +612,99 @@ describe('inline custom text coloring', () => {
     ).toBe(`${playerMentionToken('player-a')}拜访了说书人[#9E2A2B|，询问了关键规则]`)
   })
 })
+
+describe('multi-actor and custom action composition', () => {
+  it('joins multiple actors with 顿号 across built-in actions and free text', () => {
+    expect(
+      composeCustomTextLog({
+        actorNames: [playerMentionToken('player-a'), playerMentionToken('player-b')],
+        actionId: 'visit-storyteller',
+        text: '一起核对能力',
+      }),
+    ).toBe(
+      `${playerMentionToken('player-a')}、${playerMentionToken('player-b')}拜访了说书人，一起核对能力`,
+    )
+
+    expect(
+      composeCustomTextLog({
+        actorNames: ['A', '', 'B'],
+        actionId: 'choose',
+        targetNames: ['C', 'D'],
+      }),
+    ).toBe('A、B选择了C、D')
+
+    expect(
+      composeCustomTextLog({
+        actorNames: ['A', 'B'],
+        actionId: '',
+        text: '私下交换了身份',
+      }),
+    ).toBe('A、B私下交换了身份')
+  })
+
+  it('wraps custom action in default yellow font and parses cleanly with @/& mentions', () => {
+    const composed = composeCustomTextLog({
+      actorNames: [playerMentionToken('player-a'), playerMentionToken('player-b')],
+      actionId: CUSTOM_ACTION_OPTION_ID,
+      customActionText: '悄悄告诉',
+      targetNames: [playerMentionToken('player-c')],
+      text: '：@寡妇 在场，注意 &爱丽丝',
+    })
+    expect(composed).toBe(
+      `${playerMentionToken('player-a')}、${playerMentionToken('player-b')}[${CUSTOM_ACTION_DEFAULT_COLOR}|悄悄告诉]${playerMentionToken('player-c')}：@寡妇 在场，注意 &爱丽丝`,
+    )
+
+    const segs = parseLogText(composed, { roles, players })
+    expect(segs.find((s) => s.kind === 'text' && s.value === '悄悄告诉')).toEqual({
+      kind: 'text',
+      value: '悄悄告诉',
+      color: CUSTOM_ACTION_DEFAULT_COLOR,
+    })
+    expect(expandLogTextPlain(composed, { roles, players })).toBe(
+      '爱丽丝(洗衣妇)、鲍勃(寡妇)悄悄告诉卡罗：寡妇 在场，注意 爱丽丝(洗衣妇)',
+    )
+  })
+
+  it('supports custom color override, plain-text clearing, and actorless custom actions', () => {
+    expect(
+      composeCustomTextLog({
+        actorNames: ['A'],
+        actionId: CUSTOM_ACTION_OPTION_ID,
+        customActionText: '发动能力',
+        customActionColor: '#dc2626',
+        targetNames: ['B'],
+      }),
+    ).toBe('A[#DC2626|发动能力]B')
+
+    expect(
+      composeCustomTextLog({
+        actorNames: ['A'],
+        actionId: CUSTOM_ACTION_OPTION_ID,
+        customActionText: '发动能力',
+        customActionColor: '',
+        targetNames: ['B'],
+      }),
+    ).toBe('A发动能力B')
+
+    expect(
+      composeCustomTextLog({
+        actorNames: [],
+        actionId: CUSTOM_ACTION_OPTION_ID,
+        customActionText: '全场提示：',
+        targetNames: [],
+        text: '讨论还剩2分钟',
+      }),
+    ).toBe(`[${CUSTOM_ACTION_DEFAULT_COLOR}|全场提示：]讨论还剩2分钟`)
+
+    // Empty custom action text falls back smoothly without injecting empty tags
+    expect(
+      composeCustomTextLog({
+        actorNames: ['A'],
+        actionId: CUSTOM_ACTION_OPTION_ID,
+        customActionText: '   ',
+        text: '保持沉默',
+      }),
+    ).toBe('A保持沉默')
+  })
+})
+

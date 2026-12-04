@@ -29,14 +29,13 @@ export const PLAYER_RECORD_ACTIONS: PlayerRecordAction[] = [
   { id: 'nominate-execute', label: '提名/处决', tag: '通用' },
   {
     id: 'poison-drunk',
-    label: '状态异常',
+    label: '状态异常（中毒/醉酒/疯狂等）',
     tag: '通用',
   },
   { id: 'death-revive', label: '死亡/不会死亡/复活', tag: '通用' },
   { id: 'role-change', label: '角色/阵营发生变化', tag: '通用' },
   { id: 'claim-role', label: '声称自己的角色', tag: '通用' },
   { id: 'gain-ability', label: '获得能力', tag: '通用' },
-  { id: 'mad', label: '疯狂', tag: '通用' },
   { id: 'custom', label: '自定义', tag: '通用' },
 ]
 
@@ -153,12 +152,16 @@ export function PlayerActionIcon({
   }
 }
 
+const VALID_PLAYER_RECORD_ACTION_IDS: ReadonlySet<string> = new Set([
+  ...PLAYER_RECORD_ACTIONS.map((a) => a.id),
+  'mad',
+])
+
 export function isPlayerRecordActionId(
   value: unknown,
 ): value is PlayerRecordActionId {
   return (
-    typeof value === 'string' &&
-    PLAYER_RECORD_ACTIONS.some((a) => a.id === value)
+    typeof value === 'string' && VALID_PLAYER_RECORD_ACTION_IDS.has(value)
   )
 }
 
@@ -261,25 +264,68 @@ export type StatusAnomalyOptionId =
   | 'recover-mad'
   | 'custom-status'
 
+export type StatusAnomalyGroupId = 'apply' | 'recover' | 'custom'
+
 export type StatusAnomalyOption = {
   id: StatusAnomalyOptionId
   label: string
+  group: StatusAnomalyGroupId
+  /** Optional short hint shown beneath the label. */
+  hint?: string
+  /** Open the nested 疯狂 sub-menu when selected. */
+  opensMadnessMenu?: boolean
   /** Collect free-text status after picking this row. */
   needsCustomText?: boolean
 }
 
+export type StatusAnomalyGroup = {
+  id: StatusAnomalyGroupId
+  label: string
+  options: StatusAnomalyOption[]
+}
+
 /**
- * Central list for the 状态异常 post-menu — add rows here, not in the modal.
- * Fixed labels match the WeChat mini-program; 疯狂 & 自定义状态 are extensions.
+ * Central list for the 状态异常（中毒/醉酒/疯狂等） post-menu — add rows here, not in the modal.
+ * 疯狂 opens the structured MADNESS_OPTIONS sub-menu; recover-mad remains directly accessible for 1-tap recovery.
  */
 export const STATUS_ANOMALY_OPTIONS: StatusAnomalyOption[] = [
-  { id: 'poisoned', label: '中毒' },
-  { id: 'drunk', label: '醉酒' },
-  { id: 'mad', label: '疯狂' },
-  { id: 'recover-poison', label: '恢复健康（不再中毒）' },
-  { id: 'recover-drunk', label: '恢复清醒（不再醉酒）' },
-  { id: 'recover-mad', label: '恢复正常（不再疯狂）' },
-  { id: 'custom-status', label: '自定义状态', needsCustomText: true },
+  { id: 'poisoned', label: '中毒', group: 'apply' },
+  { id: 'drunk', label: '醉酒', group: 'apply' },
+  {
+    id: 'mad',
+    label: '疯狂',
+    group: 'apply',
+    hint: '简单疯狂 / 疯狂自己是某角色 / 某玩家邪恶 / 自定义',
+    opensMadnessMenu: true,
+  },
+  { id: 'recover-poison', label: '恢复健康（不再中毒）', group: 'recover' },
+  { id: 'recover-drunk', label: '恢复清醒（不再醉酒）', group: 'recover' },
+  { id: 'recover-mad', label: '恢复正常（不再疯狂）', group: 'recover' },
+  {
+    id: 'custom-status',
+    label: '自定义状态',
+    group: 'custom',
+    hint: '输入其他异常状态（如被迷住了、受到保护等）',
+    needsCustomText: true,
+  },
+]
+
+export const STATUS_ANOMALY_GROUPS: StatusAnomalyGroup[] = [
+  {
+    id: 'apply',
+    label: '进入异常状态',
+    options: STATUS_ANOMALY_OPTIONS.filter((o) => o.group === 'apply'),
+  },
+  {
+    id: 'recover',
+    label: '恢复正常状态',
+    options: STATUS_ANOMALY_OPTIONS.filter((o) => o.group === 'recover'),
+  },
+  {
+    id: 'custom',
+    label: '其他状态',
+    options: STATUS_ANOMALY_OPTIONS.filter((o) => o.group === 'custom'),
+  },
 ]
 
 /** Build the draft snippet for a 状态异常 sub-option. */

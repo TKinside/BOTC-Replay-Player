@@ -16,10 +16,14 @@ import {
 } from '@/registries'
 import {
   composeCustomTextLog,
+  CUSTOM_ACTION_DEFAULT_COLOR,
+  CUSTOM_ACTION_OPTION_ID,
   filterRolesForMention,
   normalizeCustomAlignmentLabel,
+  normalizeTextColorHex,
   playerMentionToken,
   resolvePlayerMentionColor,
+  TEXT_COLOR_PRESETS,
 } from '@/lib/customTextCompose'
 import {
   compressImageFileToAttachment,
@@ -101,7 +105,7 @@ import {
   PLAYER_RECORD_ACTIONS,
   PlayerActionIcon,
   ROLE_CHANGE_OPTIONS,
-  STATUS_ANOMALY_OPTIONS,
+  STATUS_ANOMALY_GROUPS,
   type AlignmentChangeOption,
   type AlignmentChangeOptionId,
   type ChooseOption,
@@ -289,8 +293,14 @@ export function EventLogPanel({
   const [pendingDeleteEventId, setPendingDeleteEventId] = useState<
     string | null
   >(null)
-  const [actorId, setActorId] = useState('')
+  /** Actor slots in custom text mode; default one empty「（无）」slot when opening custom. */
+  const [actorIds, setActorIds] = useState<string[]>([''])
+  const [actorSlotIndex, setActorSlotIndex] = useState(0)
   const [actionId, setActionId] = useState('')
+  const [customActionText, setCustomActionText] = useState('')
+  const [customActionColor, setCustomActionColor] = useState<string>(
+    CUSTOM_ACTION_DEFAULT_COLOR,
+  )
   /** Target actor/player/group slots; default one empty「（无）」slot when opening custom. */
   const [targetIds, setTargetIds] = useState<string[]>([''])
   const [targetSlotIndex, setTargetSlotIndex] = useState(0)
@@ -443,14 +453,17 @@ export function EventLogPanel({
     composer?.lockedActorGroupId || composer?.lockedActorPlayerId,
   )
 
+  const selectedActorId =
+    actorIds[actorSlotIndex] !== undefined ? actorIds[actorSlotIndex] : ''
   const selectedTargetId =
     targetIds[targetSlotIndex] !== undefined
       ? targetIds[targetSlotIndex]
       : ''
-  const selectedPlayerId =
-    pickField === 'actor' && !isActorLocked
-      ? isPlayerActorOrTargetId(actorId)
-        ? actorId
+  const selectedPlayerId = composer?.lockedActorPlayerId
+    ? composer.lockedActorPlayerId
+    : pickField === 'actor' && !isActorLocked
+      ? isPlayerActorOrTargetId(selectedActorId)
+        ? selectedActorId
         : undefined
       : isPlayerActorOrTargetId(selectedTargetId)
         ? selectedTargetId
@@ -518,25 +531,55 @@ export function EventLogPanel({
     [match, activePhasePlayers],
   )
 
-  const customActorMention = useMemo(() => {
+  const isPlayerLockedCustom = Boolean(
+    composer?.mode === 'custom' && composer.lockedActorPlayerId,
+  )
+
+  const customActorMentions = useMemo(() => {
     if (composer?.lockedActorGroupId) {
-      return formatGroupActorLabel(
-        composer.lockedActorGroupId,
-        memberTokensForGroup(composer.lockedActorGroupId),
-      )
+      return [
+        formatGroupActorLabel(
+          composer.lockedActorGroupId,
+          memberTokensForGroup(composer.lockedActorGroupId),
+        ),
+      ]
     }
-    return resolveActorOrTargetMention(actorId)
-  }, [composer, actorId, memberTokensForGroup])
+    if (composer?.lockedActorPlayerId) {
+      return [playerMentionToken(composer.lockedActorPlayerId)]
+    }
+    return actorIds.map(resolveActorOrTargetMention)
+  }, [composer, actorIds, memberTokensForGroup])
 
   const composedCustomPreview = useMemo(() => {
     if (composer?.mode !== 'custom') return ''
+    if (composer.lockedActorPlayerId) {
+      const trimmedBody = text.trim()
+      if (!trimmedBody) return ''
+      const snippet = composeCustomTextLog({
+        actorNames: [playerMentionToken(composer.lockedActorPlayerId)],
+        text: trimmedBody,
+      })
+      return composer.returnRecordDraft?.text.trim()
+        ? appendRecordSnippet(composer.returnRecordDraft.text, snippet)
+        : snippet
+    }
     return composeCustomTextLog({
-      actorName: customActorMention,
+      actorNames: customActorMentions,
       actionId,
+      customActionText,
+      customActionColor,
       targetNames: targetIds.map(resolveActorOrTargetMention),
       text,
     })
-  }, [composer?.mode, customActorMention, actionId, targetIds, text])
+  }, [
+    composer,
+    customActorMentions,
+    actionId,
+    customActionText,
+    customActionColor,
+    targetIds,
+    text,
+  ])
 
   const finalCustomPreview = useMemo(
     () => formatRecordFinalText(composedCustomPreview, endWithPeriod),
@@ -784,8 +827,11 @@ export function EventLogPanel({
   function openComposer(phaseId: string, mode: ComposerMode) {
     setSelectedPhaseId(phaseId)
     setComposer({ phaseId, mode })
-    setActorId('')
+    setActorIds([''])
+    setActorSlotIndex(0)
     setActionId('')
+    setCustomActionText('')
+    setCustomActionColor(CUSTOM_ACTION_DEFAULT_COLOR)
     setTargetIds([''])
     setTargetSlotIndex(0)
     setPickField(mode === 'custom' ? 'actor' : 'target')
@@ -827,6 +873,40 @@ export function EventLogPanel({
   function removeDraftImage(id: string) {
     setDraftImages((prev) => prev.filter((img) => img.id !== id))
     setImageUploadError(null)
+  }
+
+  function setActorAt(index: number, nextActorId: string) {
+    setActorIds((prev) => {
+      const next = prev.slice()
+      if (index < 0 || index >= next.length) return prev
+      next[index] = nextActorId
+      return next
+    })
+    setActorSlotIndex(index)
+    setPickField('actor')
+  }
+
+  function addActorSlot() {
+    setActorIds((prev) => {
+      const next = [...prev, '']
+      setActorSlotIndex(next.length - 1)
+      return next
+    })
+    setPickField('actor')
+  }
+
+  function removeActorSlot(index: number) {
+    setActorIds((prev) => {
+      if (prev.length === 0) return prev
+      const next = prev.filter((_, i) => i !== index)
+      setActorSlotIndex((cur) => {
+        if (next.length === 0) return 0
+        if (cur > index) return Math.min(cur - 1, next.length - 1)
+        if (cur >= next.length) return next.length - 1
+        return cur
+      })
+      return next
+    })
   }
 
   function setTargetAt(index: number, playerId: string) {
@@ -881,6 +961,7 @@ export function EventLogPanel({
     if (!composer) return
     const finalText = formatRecordFinalText(draftText, endWithPeriod)
     if (!finalText && draftImages.length === 0) return
+    const filledActors = actorIds.filter(isPlayerActorOrTargetId)
     const filledTargets = targetIds.filter((id) => id.length > 0)
     const statusApply = [
       ...draftStatusPatches,
@@ -890,7 +971,7 @@ export function EventLogPanel({
       phaseId: composer.phaseId,
       typeId: 'announce',
       text: finalText,
-      actorPlayerIds: actorId ? [actorId] : undefined,
+      actorPlayerIds: filledActors.length > 0 ? filledActors : undefined,
       targetPlayerIds: filledTargets.length > 0 ? filledTargets : undefined,
       payload: icons.length > 0 ? { logIcons: [...icons] } : undefined,
       images: draftImages.length > 0 ? draftImages : undefined,
@@ -967,8 +1048,11 @@ export function EventLogPanel({
         const groupId = pendingGroupId
         const parentActionId = pendingGroupParentActionId ?? undefined
         const savedDraft = { text, draftIcons: [...draftIcons] }
-        setActorId(groupEntitySelectValue(groupId))
+        setActorIds([groupEntitySelectValue(groupId)])
+        setActorSlotIndex(0)
         setActionId(action.defaultActionId ?? '')
+        setCustomActionText('')
+        setCustomActionColor(CUSTOM_ACTION_DEFAULT_COLOR)
         setTargetIds([''])
         setTargetSlotIndex(0)
         setPickField('target')
@@ -1328,21 +1412,17 @@ export function EventLogPanel({
       setRecordPicker('gain-ability-picker')
       return
     }
-    if (opt.id === 'mad') {
-      setPendingMadOptionId(null)
-      setRoleChangeQuery('')
-      setCustomMadText('')
-      setRecordPicker('mad')
-      return
-    }
     if (opt.id === 'custom') {
       if (!composer) return
       const savedDraft = { text, draftIcons: [...draftIcons] }
-      setActorId(player.id)
+      setActorIds([player.id])
+      setActorSlotIndex(0)
       setActionId('')
-      setTargetIds([''])
+      setCustomActionText('')
+      setCustomActionColor(CUSTOM_ACTION_DEFAULT_COLOR)
+      setTargetIds([])
       setTargetSlotIndex(0)
-      setPickField('target')
+      setPickField('actor')
       setText('')
       setComposer({
         phaseId: composer.phaseId,
@@ -2509,6 +2589,13 @@ export function EventLogPanel({
       setPendingPlayerId(null)
       return
     }
+    if (opt.opensMadnessMenu) {
+      setPendingMadOptionId(null)
+      setRoleChangeQuery('')
+      setCustomMadText('')
+      setRecordPicker('mad')
+      return
+    }
     if (opt.needsCustomText) {
       setPendingStatusOptionId(opt.id)
       setCustomStatusText('')
@@ -2693,34 +2780,70 @@ export function EventLogPanel({
     }
 
     if (composer.mode === 'custom') {
-      const rawText = composeCustomTextLog({
-        actorName: customActorMention,
-        actionId,
-        targetNames: targetIds.map(resolveActorOrTargetMention),
-        text,
-      })
-      const finalText = formatRecordFinalText(rawText, endWithPeriod)
-      if (!finalText && draftImages.length === 0) return
-      const filledTargetPlayerIds = targetIds.filter(isPlayerActorOrTargetId)
-      onRecordEvent({
-        phaseId: composer.phaseId,
-        typeId: 'custom',
-        text: finalText,
-        actorPlayerIds: isPlayerActorOrTargetId(actorId)
-          ? [actorId]
-          : undefined,
-        targetPlayerIds:
-          filledTargetPlayerIds.length > 0 ? filledTargetPlayerIds : undefined,
-        payload: {
-          ...(actionId ? { actionId } : {}),
-          ...(composer.lockedActorPlayerId ? { logIcons: ['custom'] } : {}),
-        },
-        images: draftImages.length > 0 ? draftImages : undefined,
-      })
+      if (composer.lockedActorPlayerId) {
+        const trimmedBody = text.trim()
+        const rawSnippet = trimmedBody
+          ? composeCustomTextLog({
+              actorNames: [playerMentionToken(composer.lockedActorPlayerId)],
+              text: trimmedBody,
+            })
+          : ''
+        const mergedDraft = composer.returnRecordDraft?.text.trim()
+          ? appendRecordSnippet(composer.returnRecordDraft.text, rawSnippet)
+          : rawSnippet
+        const finalText = formatRecordFinalText(mergedDraft, endWithPeriod)
+        if (!finalText && draftImages.length === 0) return
+        const mergedIcons = mergeRecordIcons(
+          composer.returnRecordDraft?.draftIcons ?? [],
+          'custom',
+        )
+        onRecordEvent({
+          phaseId: composer.phaseId,
+          typeId: 'custom',
+          text: finalText,
+          actorPlayerIds: [composer.lockedActorPlayerId],
+          payload: {
+            logIcons: mergedIcons,
+          },
+          images: draftImages.length > 0 ? draftImages : undefined,
+        })
+      } else {
+        const rawText = composeCustomTextLog({
+          actorNames: customActorMentions,
+          actionId,
+          customActionText,
+          customActionColor,
+          targetNames: targetIds.map(resolveActorOrTargetMention),
+          text,
+        })
+        const finalText = formatRecordFinalText(rawText, endWithPeriod)
+        if (!finalText && draftImages.length === 0) return
+        const filledActorPlayerIds = actorIds.filter(isPlayerActorOrTargetId)
+        const filledTargetPlayerIds = targetIds.filter(isPlayerActorOrTargetId)
+        onRecordEvent({
+          phaseId: composer.phaseId,
+          typeId: 'custom',
+          text: finalText,
+          actorPlayerIds:
+            filledActorPlayerIds.length > 0 ? filledActorPlayerIds : undefined,
+          targetPlayerIds:
+            filledTargetPlayerIds.length > 0 ? filledTargetPlayerIds : undefined,
+          payload: {
+            ...(actionId ? { actionId } : {}),
+            ...(actionId === CUSTOM_ACTION_OPTION_ID && customActionText.trim()
+              ? { customActionText: customActionText.trim() }
+              : {}),
+          },
+          images: draftImages.length > 0 ? draftImages : undefined,
+        })
+      }
       setComposer(null)
       setText('')
-      setActorId('')
+      setActorIds([''])
+      setActorSlotIndex(0)
       setActionId('')
+      setCustomActionText('')
+      setCustomActionColor(CUSTOM_ACTION_DEFAULT_COLOR)
       setTargetIds([''])
       setTargetSlotIndex(0)
       setDraftIcons([])
@@ -3089,11 +3212,15 @@ export function EventLogPanel({
                 ? '点选选择玩家动作'
                 : composer.mode === 'image'
                   ? '正在添加图片'
-                  : pickField === 'actor' && !isActorLocked
-                    ? '点选填入行动者'
-                    : targetIds.length === 0
-                      ? '点选填入目标（先点 + 添加）'
-                      : `点选填入目标 ${targetSlotIndex + 1}`
+                  : isPlayerLockedCustom
+                    ? '点选插入 &玩家引用'
+                    : pickField === 'actor' && !isActorLocked
+                      ? actorIds.length === 0
+                        ? '点选填入行动者（先点 + 添加）'
+                        : `点选填入行动者 ${actorSlotIndex + 1}`
+                      : targetIds.length === 0
+                        ? '点选填入目标（先点 + 添加）'
+                        : `点选填入目标 ${targetSlotIndex + 1}`
           }
           onSelectPlayer={(playerId) => {
             const player = match.players.find((p) => p.id === playerId)
@@ -3105,8 +3232,11 @@ export function EventLogPanel({
                 mode: 'record',
                 entryPlayerId: player.id,
               })
-              setActorId('')
+              setActorIds([''])
+              setActorSlotIndex(0)
               setActionId('')
+              setCustomActionText('')
+              setCustomActionColor(CUSTOM_ACTION_DEFAULT_COLOR)
               setPickField('target')
               setEndWithPeriod(true)
               setDraftIcons([])
@@ -3135,8 +3265,18 @@ export function EventLogPanel({
             if (composer.mode === 'image') {
               return
             }
+            if (isPlayerLockedCustom) {
+              if (!player) return
+              setText((prev) => `${prev}&${player.name}`)
+              return
+            }
             if (pickField === 'actor' && !isActorLocked) {
-              setActorId(playerId)
+              if (actorIds.length === 0) {
+                setActorIds([playerId])
+                setActorSlotIndex(0)
+                return
+              }
+              setActorAt(actorSlotIndex, playerId)
               return
             }
             if (targetIds.length === 0) {
@@ -3493,7 +3633,9 @@ export function EventLogPanel({
                   {formatPhaseEnLabel(activePhase.kind, activePhase.index)}
                   {composer.mode === 'record' && entryPlayer
                     ? ` · ${playerLogLabel(match, entryPlayer)}`
-                    : ''}
+                    : composer.mode === 'custom' && lockedActorPlayer
+                      ? ` · ${playerLogLabel(match, lockedActorPlayer)}`
+                      : ''}
                 </p>
               </div>
               <button
@@ -3656,7 +3798,7 @@ export function EventLogPanel({
                                                                             ? `${playerLogLabel(match, pendingPlayer)} · 填写得知内容后可直接写入记录`
                                           : recordPicker === 'status-anomaly' &&
                                               pendingPlayer
-                                            ? `${playerLogLabel(match, pendingPlayer)} · 状态异常 — 点一项继续`
+                                            ? `${playerLogLabel(match, pendingPlayer)} · 状态异常（中毒/醉酒/疯狂等） — 点一项继续`
                                             : recordPicker ===
                                                   'status-anomaly-custom' &&
                                                 pendingPlayer
@@ -3714,7 +3856,7 @@ export function EventLogPanel({
                                                                     : recordPicker ===
                                                                           'mad' &&
                                                                         pendingPlayer
-                                                                      ? `${playerLogLabel(match, pendingPlayer)} · 疯狂 — 点一项继续`
+                                                                      ? `${playerLogLabel(match, pendingPlayer)} · 状态异常 › 疯狂 — 点一项继续`
                                                                       : recordPicker ===
                                                                             'mad-role' &&
                                                                           pendingPlayer
@@ -5525,50 +5667,79 @@ export function EventLogPanel({
                     </div>
                   </div>
                 ) : recordPicker === 'status-anomaly' ? (
-                  <div className="overflow-hidden rounded-md border border-[var(--line)]">
-                    {STATUS_ANOMALY_OPTIONS.map((opt, i) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => pickStatusAnomalyOption(opt)}
-                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-                          i > 0 ? 'border-t border-[var(--line)]' : ''
-                        } bg-[var(--bg-deep)]/40`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                    {pendingPlayer &&
-                      (
-                        liveStatusSync.byPlayerId.get(pendingPlayer.id)
-                          ?.customStatuses ?? []
-                      ).map((customLabel) => (
-                        <button
-                          key={`release-${customLabel}`}
-                          type="button"
-                          onClick={() => {
-                            const actor = match.players.find(
-                              (p) => p.id === pendingPlayer.id,
-                            )
-                            if (!actor) return
-                            finishRecordAction(
-                              `${playerMentionToken(actor.id)}解除「${customLabel}」状态`,
-                              'poison-drunk',
-                              false,
-                              [
-                                {
-                                  playerId: actor.id,
-                                  statusId: customStatusKey(customLabel),
-                                  op: 'remove',
-                                },
-                              ],
-                            )
-                          }}
-                          className="flex min-h-12 w-full items-center border-t border-[var(--line)] bg-[var(--crystal)]/[0.08] px-3 py-2.5 text-left text-sm text-[var(--crystal-soft)] touch-manipulation"
-                        >
-                          解除「{customLabel}」状态
-                        </button>
-                      ))}
+                  <div className="flex flex-col gap-2.5">
+                    {STATUS_ANOMALY_GROUPS.map((group) => {
+                      const activeCustomStatuses =
+                        group.id === 'recover' && pendingPlayer
+                          ? (liveStatusSync.byPlayerId.get(pendingPlayer.id)
+                              ?.customStatuses ?? [])
+                          : []
+                      return (
+                        <div key={group.id}>
+                          <p className="mb-1 px-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
+                            {group.label}
+                          </p>
+                          <div className="overflow-hidden rounded-md border border-[var(--line)]">
+                            {group.options.map((opt, i) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => pickStatusAnomalyOption(opt)}
+                                className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                                  i > 0 ? 'border-t border-[var(--line)]' : ''
+                                } bg-[var(--bg-deep)]/40 hover:bg-[var(--bg-elevated)]/70`}
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block">{opt.label}</span>
+                                  {opt.hint && (
+                                    <span className="mt-0.5 block text-[11px] text-[var(--ink-muted)]">
+                                      {opt.hint}
+                                    </span>
+                                  )}
+                                </span>
+                                {(opt.opensMadnessMenu || opt.needsCustomText) && (
+                                  <span
+                                    aria-hidden
+                                    className="shrink-0 text-sm text-[var(--ink-muted)]"
+                                  >
+                                    ›
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                            {activeCustomStatuses.map((customLabel) => (
+                              <button
+                                key={`release-${customLabel}`}
+                                type="button"
+                                onClick={() => {
+                                  const actor = pendingPlayer
+                                    ? match.players.find(
+                                        (p) => p.id === pendingPlayer.id,
+                                      )
+                                    : undefined
+                                  if (!actor) return
+                                  finishRecordAction(
+                                    `${playerMentionToken(actor.id)}解除「${customLabel}」状态`,
+                                    'poison-drunk',
+                                    false,
+                                    [
+                                      {
+                                        playerId: actor.id,
+                                        statusId: customStatusKey(customLabel),
+                                        op: 'remove',
+                                      },
+                                    ],
+                                  )
+                                }}
+                                className="flex min-h-12 w-full items-center border-t border-[var(--line)] bg-[var(--crystal)]/[0.08] px-3 py-2.5 text-left text-sm text-[var(--crystal-soft)] touch-manipulation"
+                              >
+                                解除「{customLabel}」状态
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    })}
                     <button
                       type="button"
                       onClick={() => {
@@ -5576,7 +5747,7 @@ export function EventLogPanel({
                         setCustomStatusText('')
                         setRecordPicker('player')
                       }}
-                      className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                      className="flex min-h-11 w-full items-center justify-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
                     >
                       返回动作选择
                     </button>
@@ -6318,11 +6489,21 @@ export function EventLogPanel({
                         key={opt.id}
                         type="button"
                         onClick={() => pickMadnessOption(opt)}
-                        className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                        className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
                           i > 0 ? 'border-t border-[var(--line)]' : ''
-                        } bg-[var(--bg-deep)]/40`}
+                        } bg-[var(--bg-deep)]/40 hover:bg-[var(--bg-elevated)]/70`}
                       >
-                        {opt.label}
+                        <span>{opt.label}</span>
+                        {(opt.needsRole ||
+                          opt.needsTargetPlayer ||
+                          opt.needsCustomText) && (
+                          <span
+                            aria-hidden
+                            className="shrink-0 text-sm text-[var(--ink-muted)]"
+                          >
+                            ›
+                          </span>
+                        )}
                       </button>
                     ))}
                     <button
@@ -6330,11 +6511,11 @@ export function EventLogPanel({
                       onClick={() => {
                         setPendingMadOptionId(null)
                         setCustomMadText('')
-                        setRecordPicker('player')
+                        setRecordPicker('status-anomaly')
                       }}
                       className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
                     >
-                      返回动作选择
+                      返回状态异常
                     </button>
                   </div>
                 ) : recordPicker === 'mad-role' ? (
@@ -6815,27 +6996,151 @@ export function EventLogPanel({
                   写入图片记录
                 </button>
               </div>
+            ) : isPlayerLockedCustom && lockedActorPlayer ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+                  行动者已固定为「{playerLogLabel(match, lockedActorPlayer)}」，直接填写记录文本即可。
+                </p>
+
+                <div className="text-xs text-[var(--ink-muted)]">
+                  <span>行动者</span>
+                  <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
+                    <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                      {(() => {
+                        const resolved = resolveSeatRoles(
+                          lockedActorPlayer,
+                          match.script.roles,
+                        )
+                        const displayRole =
+                          resolved.mainRole ?? resolved.overrideRole
+                        const trueRole =
+                          resolved.overrideRole ?? resolved.mainRole
+                        const color = resolvePlayerMentionColor(
+                          trueRole,
+                          lockedActorPlayer.alignment,
+                          lockedActorPlayer.alignmentColor,
+                        )
+                        return (
+                          <>
+                            {displayRole && (
+                              <RoleIcon role={displayRole} size={18} />
+                            )}
+                            <span
+                              className="truncate"
+                              style={color ? { color } : undefined}
+                            >
+                              {playerOptionLabel(match, lockedActorPlayer)}
+                            </span>
+                          </>
+                        )
+                      })()}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
+                      已固定
+                    </span>
+                  </div>
+                </div>
+
+                <label className="block text-xs text-[var(--ink-muted)]">
+                  文本
+                  <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+                    （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
+                  </span>
+                  <RoleMentionInput
+                    autoFocus
+                    className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+                    rows={4}
+                    value={text}
+                    onChange={setText}
+                    roles={match.script.roles}
+                    players={activePhasePlayers}
+                    placeholder="直接续写该玩家的记录内容… 例如：与 &某玩家 私聊并声称自己是 @洗衣妇"
+                    aria-label="玩家自定义文本"
+                  />
+                </label>
+
+                <label className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={endWithPeriod}
+                    onChange={(e) => setEndWithPeriod(e.target.checked)}
+                    className="size-4 accent-[var(--accent)]"
+                  />
+                  句号结尾
+                </label>
+
+                {finalCustomPreview ? (
+                  <p
+                    data-testid="custom-text-preview"
+                    className="rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]"
+                  >
+                    <span className="mr-2 text-xs text-[var(--ink-muted)]">
+                      预览
+                    </span>
+                    <EventLogText
+                      text={finalCustomPreview}
+                      roles={match.script.roles}
+                      players={activePhasePlayers}
+                    />
+                  </p>
+                ) : null}
+
+                <ImageAttachmentPicker
+                  compact
+                  images={draftImages}
+                  uploading={uploadingImages}
+                  error={imageUploadError}
+                  onSelectFiles={(files) => void handleSelectDraftImages(files)}
+                  onRemove={removeDraftImage}
+                />
+
+                <button
+                  type="button"
+                  disabled={
+                    (!finalCustomPreview && draftImages.length === 0) ||
+                    uploadingImages
+                  }
+                  className="mt-1 min-h-11 w-full rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-50"
+                  onClick={submitComposer}
+                >
+                  写入文本
+                </button>
+
+                {composer.returnToPlayerId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const backPlayerId = composer.returnToPlayerId!
+                      const saved = composer.returnRecordDraft
+                      setComposer({
+                        phaseId: composer.phaseId,
+                        mode: 'record',
+                        entryPlayerId: composer.entryPlayerId,
+                      })
+                      setActorIds([''])
+                      setActorSlotIndex(0)
+                      setActionId('')
+                      setCustomActionText('')
+                      setCustomActionColor(CUSTOM_ACTION_DEFAULT_COLOR)
+                      setTargetIds([backPlayerId])
+                      setTargetSlotIndex(0)
+                      setText(saved?.text ?? '')
+                      setDraftIcons(saved?.draftIcons ?? [])
+                      setPendingPlayerId(backPlayerId)
+                      setRecordPicker('player')
+                    }}
+                    className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+                  >
+                    返回动作选择
+                  </button>
+                )}
+              </div>
             ) : (
               <>
                 <p className="mb-2 text-xs text-[var(--ink-muted)]">
                   {composer.lockedActorGroupId ? (
                     <>
                       行动者已固定为「{getGroupEntity(composer.lockedActorGroupId).label}」，点选左侧圆桌座位可填
-                      <button
-                        type="button"
-                        className="mx-1 text-[var(--accent-soft)] underline underline-offset-2 touch-manipulation"
-                        onClick={() => {
-                          if (targetIds.length === 0) addTargetSlot()
-                          else setPickField('target')
-                        }}
-                      >
-                        目标
-                        {targetIds.length > 0 ? ` ${targetSlotIndex + 1}` : ''}
-                      </button>
-                    </>
-                  ) : lockedActorPlayer ? (
-                    <>
-                      行动者已固定为「{playerLogLabel(match, lockedActorPlayer)}」，点选左侧圆桌座位可填
                       <button
                         type="button"
                         className="mx-1 text-[var(--accent-soft)] underline underline-offset-2 touch-manipulation"
@@ -6858,9 +7163,13 @@ export function EventLogPanel({
                             ? 'text-[var(--accent-soft)] underline'
                             : 'text-[var(--ink-muted)]'
                         }`}
-                        onClick={() => setPickField('actor')}
+                        onClick={() => {
+                          if (actorIds.length === 0) addActorSlot()
+                          else setPickField('actor')
+                        }}
                       >
                         行动者
+                        {actorIds.length > 0 ? ` ${actorSlotIndex + 1}` : ''}
                       </button>
                       /
                       <button
@@ -6882,101 +7191,250 @@ export function EventLogPanel({
                   )}
                 </p>
 
-                <div className="flex flex-col gap-2">
-                  <label className="text-xs text-[var(--ink-muted)]">
-                    行动者
+                <div className="flex flex-col gap-2.5">
+                  <div className="text-xs text-[var(--ink-muted)]">
                     {composer.lockedActorGroupId ? (
-                      <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
-                        <span
-                          className={`min-w-0 font-medium ${toneClass(
-                            getGroupEntity(composer.lockedActorGroupId).tone,
-                          )}`}
-                        >
-                          <EventLogText
-                            text={formatGroupActorLabel(
-                              composer.lockedActorGroupId,
-                              memberTokensForGroup(composer.lockedActorGroupId),
-                            )}
-                            roles={match.script.roles}
-                            players={activePhasePlayers}
-                          />
-                        </span>
-                        <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
-                          已固定
-                        </span>
-                      </div>
-                    ) : lockedActorPlayer ? (
-                      <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
-                        <span
-                          className="min-w-0 font-medium"
-                          style={(() => {
-                            const role = match.script.roles.find(
-                              (r) => r.id === lockedActorPlayer.roleId,
-                            )
-                            const color = resolvePlayerMentionColor(
-                              role,
-                              lockedActorPlayer.alignment,
-                              lockedActorPlayer.alignmentColor,
-                            )
-                            return color ? { color } : undefined
-                          })()}
-                        >
-                          {playerOptionLabel(match, lockedActorPlayer)}
-                        </span>
-                        <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
-                          已固定
-                        </span>
-                      </div>
+                      <>
+                        <span>行动者</span>
+                        <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
+                          <span
+                            className={`min-w-0 font-medium ${toneClass(
+                              getGroupEntity(composer.lockedActorGroupId).tone,
+                            )}`}
+                          >
+                            <EventLogText
+                              text={formatGroupActorLabel(
+                                composer.lockedActorGroupId,
+                                memberTokensForGroup(
+                                  composer.lockedActorGroupId,
+                                ),
+                              )}
+                              roles={match.script.roles}
+                              players={activePhasePlayers}
+                            />
+                          </span>
+                          <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
+                            已固定
+                          </span>
+                        </div>
+                      </>
                     ) : (
+                      <>
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <span>行动者</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={addActorSlot}
+                              className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation"
+                              aria-label="添加行动者"
+                              title="添加行动者"
+                            >
+                              +
+                            </button>
+                            <button
+                              type="button"
+                              disabled={actorIds.length === 0}
+                              onClick={() =>
+                                removeActorSlot(
+                                  Math.min(
+                                    actorSlotIndex,
+                                    Math.max(0, actorIds.length - 1),
+                                  ),
+                                )
+                              }
+                              className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation disabled:opacity-40"
+                              aria-label="移除当前行动者"
+                              title="移除当前行动者"
+                            >
+                              −
+                            </button>
+                          </div>
+                        </div>
+                        {actorIds.length === 0 ? (
+                          <p className="rounded-md border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-2 py-2 text-[var(--ink-muted)]">
+                            无行动者槽 — 点 + 添加，或仅写文本
+                          </p>
+                        ) : (
+                          <ul className="flex flex-col gap-1.5">
+                            {actorIds.map((aid, index) => (
+                              <li
+                                key={`actor-slot-${index}`}
+                                className="flex gap-1.5"
+                              >
+                                <select
+                                  className={`min-h-11 min-w-0 flex-1 rounded-md border px-2 py-2 text-base text-[var(--ink)] sm:text-sm ${
+                                    pickField === 'actor' &&
+                                    actorSlotIndex === index
+                                      ? 'border-[var(--accent-soft)] bg-[var(--bg-deep)]'
+                                      : 'border-[var(--line)] bg-[var(--bg-deep)]'
+                                  }`}
+                                  value={aid}
+                                  onFocus={() => {
+                                    setPickField('actor')
+                                    setActorSlotIndex(index)
+                                  }}
+                                  onChange={(e) =>
+                                    setActorAt(index, e.target.value)
+                                  }
+                                  aria-label={`行动者 ${index + 1}`}
+                                >
+                                  <option value="">（无）</option>
+                                  <optgroup label="群体 / 说书人">
+                                    {GROUP_ENTITY_OPTIONS.map((g) => (
+                                      <option
+                                        key={g.id}
+                                        value={groupEntitySelectValue(g.id)}
+                                      >
+                                        {g.label}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                  <optgroup label="玩家座位">
+                                    {sortedPlayers.map((p) => (
+                                      <option key={p.id} value={p.id}>
+                                        {playerOptionLabel(match, p)}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => removeActorSlot(index)}
+                                  className="min-h-11 shrink-0 rounded-md border border-[var(--line)] px-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                                  aria-label={`移除行动者 ${index + 1}`}
+                                >
+                                  移除
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <div className="text-xs text-[var(--ink-muted)]">
+                    <label className="block">
+                      行动
+                      <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+                        {actionId === CUSTOM_ACTION_OPTION_ID
+                          ? '（默认黄色字体，按原文拼接）'
+                          : '（预览与写入时自动补全「了」与标点）'}
+                      </span>
                       <select
+                        aria-label="行动"
                         className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-                        value={actorId}
-                        onFocus={() => setPickField('actor')}
+                        value={actionId}
                         onChange={(e) => {
-                          setActorId(e.target.value)
-                          setPickField('actor')
+                          const next = e.target.value
+                          setActionId(next)
+                          if (next === CUSTOM_ACTION_OPTION_ID && !customActionColor) {
+                            setCustomActionColor(CUSTOM_ACTION_DEFAULT_COLOR)
+                          }
                         }}
                       >
                         <option value="">（无）</option>
-                        <optgroup label="群体 / 说书人">
-                          {GROUP_ENTITY_OPTIONS.map((g) => (
-                            <option
-                              key={g.id}
-                              value={groupEntitySelectValue(g.id)}
-                            >
-                              {g.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="玩家座位">
-                          {sortedPlayers.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {playerOptionLabel(match, p)}
-                            </option>
-                          ))}
-                        </optgroup>
-                      </select>
-                    )}
-                  </label>
-
-                  <label className="text-xs text-[var(--ink-muted)]">
-                    行动
-                    <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-                      （预览与写入时自动补全「了」与标点）
-                    </span>
-                    <select
-                      className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-                      value={actionId}
-                      onChange={(e) => setActionId(e.target.value)}
-                    >
-                      <option value="">（无）</option>
-                      {customTextActions.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.label}
+                        {customTextActions.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.label}
+                          </option>
+                        ))}
+                        <option value={CUSTOM_ACTION_OPTION_ID}>
+                          自定义行动…
                         </option>
-                      ))}
-                    </select>
-                  </label>
+                      </select>
+                    </label>
+                    {actionId === CUSTOM_ACTION_OPTION_ID && (
+                      <div className="mt-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/60 p-2">
+                        <input
+                          type="text"
+                          value={customActionText}
+                          onChange={(e) => setCustomActionText(e.target.value)}
+                          placeholder="输入自定义行动，如：私聊了、交换座位、发动技能…"
+                          aria-label="自定义行动内容"
+                          className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base font-medium sm:text-sm"
+                          style={
+                            customActionColor
+                              ? { color: customActionColor }
+                              : undefined
+                          }
+                        />
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                          <span className="mr-0.5 text-[11px] text-[var(--ink-muted)]">
+                            字色
+                          </span>
+                          <button
+                            type="button"
+                            title="默认黄色"
+                            aria-label="默认黄色"
+                            aria-pressed={
+                              customActionColor === CUSTOM_ACTION_DEFAULT_COLOR
+                            }
+                            onClick={() =>
+                              setCustomActionColor(CUSTOM_ACTION_DEFAULT_COLOR)
+                            }
+                            className={`size-4 shrink-0 rounded-full border transition hover:scale-110 touch-manipulation ${
+                              customActionColor === CUSTOM_ACTION_DEFAULT_COLOR
+                                ? 'border-[var(--ink)] ring-2 ring-[var(--brass)] ring-offset-1'
+                                : 'border-black/20'
+                            }`}
+                            style={{
+                              backgroundColor: CUSTOM_ACTION_DEFAULT_COLOR,
+                            }}
+                          />
+                          {TEXT_COLOR_PRESETS.filter(
+                            (p) => p.hex !== CUSTOM_ACTION_DEFAULT_COLOR,
+                          ).map((preset) => {
+                            const active = customActionColor === preset.hex
+                            return (
+                              <button
+                                key={preset.hex}
+                                type="button"
+                                title={preset.label}
+                                aria-label={`行动字色设为${preset.label}`}
+                                aria-pressed={active}
+                                onClick={() => setCustomActionColor(preset.hex)}
+                                className={`size-4 shrink-0 rounded-full border transition hover:scale-110 touch-manipulation ${
+                                  active
+                                    ? 'border-[var(--ink)] ring-2 ring-[var(--brass)] ring-offset-1'
+                                    : 'border-black/20'
+                                }`}
+                                style={{ backgroundColor: preset.hex }}
+                              />
+                            )
+                          })}
+                          <label
+                            className="ml-0.5 inline-flex h-5 cursor-pointer items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 text-[11px] text-[var(--ink)] hover:border-[var(--brass)]"
+                            title="自定义行动字色"
+                          >
+                            <input
+                              type="color"
+                              aria-label="自定义行动字体颜色"
+                              value={
+                                customActionColor || CUSTOM_ACTION_DEFAULT_COLOR
+                              }
+                              onChange={(e) => {
+                                const hex = normalizeTextColorHex(e.target.value)
+                                if (hex) setCustomActionColor(hex)
+                              }}
+                              className="size-3 cursor-pointer border-0 bg-transparent p-0"
+                            />
+                            <span>自选</span>
+                          </label>
+                          {customActionColor && (
+                            <button
+                              type="button"
+                              onClick={() => setCustomActionColor('')}
+                              className="inline-flex h-5 items-center rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)] touch-manipulation"
+                            >
+                              默认黑
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
                   <div className="text-xs text-[var(--ink-muted)]">
                     <div className="mb-1 flex items-center justify-between gap-2">
@@ -7069,7 +7527,7 @@ export function EventLogPanel({
                   </div>
                 </div>
 
-                <label className="mt-2 block text-xs text-[var(--ink-muted)]">
+                <label className="mt-2.5 block text-xs text-[var(--ink-muted)]">
                   文本
                   <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
                     （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
@@ -7097,7 +7555,10 @@ export function EventLogPanel({
                 </label>
 
                 {finalCustomPreview ? (
-                  <p className="mt-2 rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]">
+                  <p
+                    data-testid="custom-text-preview"
+                    className="mt-2 rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]"
+                  >
                     <span className="mr-2 text-xs text-[var(--ink-muted)]">
                       预览
                     </span>
@@ -7143,8 +7604,11 @@ export function EventLogPanel({
                         mode: 'record',
                         entryPlayerId: composer.entryPlayerId,
                       })
-                      setActorId('')
+                      setActorIds([''])
+                      setActorSlotIndex(0)
                       setActionId('')
+                      setCustomActionText('')
+                      setCustomActionColor(CUSTOM_ACTION_DEFAULT_COLOR)
                       setTargetIds([''])
                       setTargetSlotIndex(0)
                       setText(saved?.text ?? '')
@@ -7159,32 +7623,6 @@ export function EventLogPanel({
                     className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
                   >
                     返回上一级
-                  </button>
-                )}
-
-                {composer.returnToPlayerId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const backPlayerId = composer.returnToPlayerId!
-                      const saved = composer.returnRecordDraft
-                      setComposer({
-                        phaseId: composer.phaseId,
-                        mode: 'record',
-                        entryPlayerId: composer.entryPlayerId,
-                      })
-                      setActorId('')
-                      setActionId('')
-                      setTargetIds([backPlayerId])
-                      setTargetSlotIndex(0)
-                      setText(saved?.text ?? '')
-                      setDraftIcons(saved?.draftIcons ?? [])
-                      setPendingPlayerId(backPlayerId)
-                      setRecordPicker('player')
-                    }}
-                    className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
-                  >
-                    返回动作选择
                   </button>
                 )}
               </>
