@@ -4,6 +4,8 @@ import {
   addPlayerCustomStatusOverride,
   customStatusKey,
   deriveLivePlayerStatuses,
+  formatPlayerStatusBracket,
+  formatPlayerStatusLabels,
   removePlayerStatusOverride,
   resetPlayerStatusOverrides,
   togglePlayerStatusOverride,
@@ -253,5 +255,93 @@ describe('deriveLivePlayerStatuses', () => {
       customStatuses: [],
       hasManualOverride: false,
     })
+  })
+
+  it('captures chronological statusBeforeEvent snapshots and formats space-separated status brackets', () => {
+    const match = makeMatch([
+      {
+        id: 'e1-poison',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p1中毒了。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e2-mad',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p1疯狂了：自己是@酒鬼。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e3-death',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p1死亡了。',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e4-dead-trigger',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p1选择了@#p2。',
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e5-revive',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p1复活了。',
+        at: '2026-01-01T00:05:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e6-cure',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p1恢复健康了（不再中毒）。',
+        at: '2026-01-01T00:06:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e7-after',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p1选择了@#p3。',
+        at: '2026-01-01T00:07:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const res = deriveLivePlayerStatuses(match)
+
+    const beforeE1 = res.statusBeforeEvent.get('e1-poison')?.get('p1')
+    expect(beforeE1?.dead).toBe(false)
+    expect(formatPlayerStatusBracket(beforeE1)).toBe('')
+
+    const beforeE2 = res.statusBeforeEvent.get('e2-mad')?.get('p1')
+    expect(beforeE2?.dead).toBe(false)
+    expect(formatPlayerStatusBracket(beforeE2)).toBe('[中毒]')
+
+    const beforeE3 = res.statusBeforeEvent.get('e3-death')?.get('p1')
+    expect(beforeE3?.dead).toBe(false)
+    expect(formatPlayerStatusBracket(beforeE3)).toBe('[中毒 疯狂]')
+
+    const beforeE4 = res.statusBeforeEvent.get('e4-dead-trigger')?.get('p1')
+    expect(beforeE4?.dead).toBe(true)
+    expect(formatPlayerStatusLabels(beforeE4)).toEqual(['中毒', '疯狂'])
+    expect(formatPlayerStatusBracket(beforeE4)).toBe('[中毒 疯狂]')
+
+    const beforeE6 = res.statusBeforeEvent.get('e6-cure')?.get('p1')
+    expect(beforeE6?.dead).toBe(false)
+    expect(formatPlayerStatusBracket(beforeE6)).toBe('[中毒 疯狂]')
+
+    const beforeE7 = res.statusBeforeEvent.get('e7-after')?.get('p1')
+    expect(beforeE7?.dead).toBe(false)
+    expect(formatPlayerStatusBracket(beforeE7)).toBe('[疯狂]')
   })
 })

@@ -397,4 +397,39 @@ describe('domain/matchMutations', () => {
     expect(match.phases.map((p) => p.id)).toEqual(['setup'])
     expect(removePhase(match, 'setup')).toBe(match)
   })
+
+  it('syncs match.outcome automatically across appendEvent, updateEvent, removeEvent, and removePhase', () => {
+    let match = emptyMatch()
+    match = {
+      ...match,
+      phases: [
+        { id: 'setup', kind: 'setup', index: 0, label: '准备阶段' },
+        { id: 'day-1', kind: 'day', index: 1, label: '第 1 天' },
+      ],
+    }
+
+    match = appendEvent(match, {
+      id: 'e-win',
+      typeId: 'announce',
+      phaseId: 'day-1',
+      at: '2026-01-01T02:00:00.000Z',
+      payload: {},
+      text: '游戏结束，善良阵营获胜。',
+    })
+    expect(match.outcome).toEqual({ winner: 'good' })
+    expect(reduceMatch(match).winner).toBe('good')
+
+    match = updateEvent(match, 'e-win', { text: '游戏结束，邪恶阵营获胜。' })
+    expect(match.outcome).toEqual({ winner: 'evil' })
+    expect(reduceMatch(match).winner).toBe('evil')
+
+    const removedByEvent = removeEvent(match, 'e-win')
+    expect(removedByEvent.outcome).toBeUndefined()
+    expect(reduceMatch(removedByEvent).winner).toBeUndefined()
+
+    const removedByPhase = removePhase(match, 'day-1')
+    expect(removedByPhase.outcome).toBeUndefined()
+    expect(reduceMatch(removedByPhase).winner).toBeUndefined()
+  })
 })
+

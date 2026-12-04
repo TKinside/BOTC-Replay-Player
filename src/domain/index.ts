@@ -52,3 +52,12 @@ export {
   formatPhaseLabel,
   formatPhaseEnLabel,
 } from './matchMutations'
+
+export {
+  parseVictoryOutcomeFromText,
+  deriveMatchOutcomeFromEvents,
+  resolveMatchOutcome,
+  syncMatchOutcome,
+  type DerivedMatchOutcome,
+  type MatchOutcomeKind,
+} from './matchOutcome'

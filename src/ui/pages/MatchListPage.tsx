@@ -8,6 +8,7 @@ import {
   TarotCornerBrackets,
 } from '../components/GrimoireOrnaments'
 import { RoleIcon } from '../components/RoleIcon'
+import { resolveMatchStatusBadge } from '../lib/matchStatusBadge'
 
 export function MatchListPage() {
   const navigate = useNavigate()
@@ -184,46 +185,6 @@ export function MatchListPage() {
   )
 }
 
-function resolveStatusBadge(match: Match): {
-  label: string
-  className: string
-} {
-  const winner = match.outcome?.winner
-  if (winner === 'good') {
-    return {
-      label: '善良阵营胜',
-      className:
-        'border-[var(--good)]/35 bg-[var(--good)]/10 text-[var(--good)]',
-    }
-  }
-  if (winner === 'evil') {
-    return {
-      label: '邪恶阵营胜',
-      className:
-        'border-[var(--evil)]/35 bg-[var(--evil)]/10 text-[var(--evil)]',
-    }
-  }
-  if (winner && winner !== 'unset') {
-    return {
-      label: `胜方 ${winner}`,
-      className:
-        'border-[var(--brass)]/45 bg-[var(--brass)]/10 text-[var(--brass)]',
-    }
-  }
-  if (match.players.length === 0) {
-    return {
-      label: '未添加玩家',
-      className:
-        'border-[var(--line)] bg-[var(--bg-deep)]/80 text-[var(--ink-muted)]',
-    }
-  }
-  return {
-    label: '进行中',
-    className:
-      'border-[var(--brass)]/40 bg-[var(--brass)]/10 text-[var(--brass)]',
-  }
-}
-
 function MatchCard({
   match,
   onDelete,
@@ -235,7 +196,7 @@ function MatchCard({
     .map((p) => match.script.roles.find((r) => r.id === p.roleId))
     .filter(Boolean)
     .slice(0, 8)
-  const status = resolveStatusBadge(match)
+  const status = resolveMatchStatusBadge(match)
 
   return (
     <li className="grimoire-card group relative overflow-hidden p-5 transition hover:border-[var(--brass)]/65">

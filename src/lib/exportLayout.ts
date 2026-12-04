@@ -19,6 +19,11 @@ import {
   stripTextColorMarkup,
   type PlayerWithAlignment,
 } from './customTextCompose'
+import {
+  deriveLivePlayerStatuses,
+  formatPlayerStatusLabels,
+  type PlayerLiveStatus,
+} from './playerStatusSync'
 import { derivePlayerTimeline } from './playerTimeline'
 import { readEventImages } from './imageAttachments'
 
@@ -40,6 +45,7 @@ export const EXPORT_PALETTE = {
   travelerPurple: '#9333ea',
   fabledGold: '#d99b00',
   loricTeal: '#0d9488',
+  statusBracket: '#525866',
   imageBorder: '#dfe3e8',
 } as const
 
@@ -57,6 +63,8 @@ export type ExportInlineRun =
       role?: RoleDef
       label: string
       color: string
+      dead?: boolean
+      statusLabels?: string[]
     }
 
 export interface ExportRoundTableSeat {
@@ -210,6 +218,7 @@ export function buildEventRichRuns(
     players: readonly PlayerWithAlignment[]
   },
   customAlignmentColors: ReadonlyMap<string, string> = new Map(),
+  playerStatuses?: ReadonlyMap<string, PlayerLiveStatus>,
 ): ExportInlineRun[] {
   if (!text) return []
   const mutedBase = isMutedReportLine(text)
@@ -261,12 +270,17 @@ export function buildEventRichRuns(
       seg.player.alignmentColor,
     )
     const color = resolveExportColor(resolved, baseColor)
+    const liveStatus = playerStatuses?.get(seg.player.id)
+    const dead = Boolean(liveStatus?.dead)
+    const statusLabels = formatPlayerStatusLabels(liveStatus)
     runs.push({
       kind: 'player',
       player: seg.player,
       role: displayRole,
       label: formatPlayerPlain(seg.player, seg.role, seg.overrideRole),
       color,
+      ...(dead ? { dead: true } : {}),
+      ...(statusLabels.length > 0 ? { statusLabels } : {}),
     })
   }
 
@@ -276,6 +290,7 @@ export function buildEventRichRuns(
 /** Build the complete pure view model for both ExportPanel preview and Canvas PNG export. */
 export function buildExportDocument(match: Match): ExportDocument {
   const timeline = derivePlayerTimeline(match)
+  const statusSync = deriveLivePlayerStatuses(match, timeline)
   const sortedInitial = timeline.initialPlayers
     .slice()
     .sort((a, b) => a.seatIndex - b.seatIndex)
@@ -321,6 +336,7 @@ export function buildExportDocument(match: Match): ExportDocument {
           displayText,
           ctx,
           timeline.customAlignmentColors,
+          statusSync.statusBeforeEvent.get(event.id),
         ),
         images,
         mutedBase: isMutedReportLine(displayText),

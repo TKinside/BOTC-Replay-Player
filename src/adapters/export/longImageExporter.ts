@@ -22,6 +22,9 @@ const BODY_FONT_SIZE = 16
 const BODY_LINE_HEIGHT = 28
 const INLINE_ICON_SIZE = 20
 const INLINE_ICON_GAP = 3
+const INLINE_SHROUD_W = 12
+const INLINE_SHROUD_H = 17
+const INLINE_SHROUD_GAP = 3
 const EVENT_GAP = 14
 const IMAGE_TOP_GAP = 8
 const IMAGE_GRID_GAP = 10
@@ -63,6 +66,7 @@ type LoadedAssets = {
 }
 
 type InlinePiece =
+  | { kind: 'shroud'; width: number }
   | { kind: 'icon'; role: RoleDef; width: number }
   | { kind: 'text'; text: string; color: string; bold?: boolean; width: number }
 
@@ -618,18 +622,29 @@ function wrapRichRuns(
     }
 
     setBodyFont(false)
+    const isDead = run.kind === 'player' && Boolean(run.dead)
     const role = run.kind === 'role' ? run.role : run.role
     const chars = [...run.label]
-    if (role) {
-      const iconW = INLINE_ICON_SIZE + INLINE_ICON_GAP
+    if (isDead || role) {
+      const shroudW = isDead ? INLINE_SHROUD_W + INLINE_SHROUD_GAP : 0
+      const iconW = role ? INLINE_ICON_SIZE + INLINE_ICON_GAP : 0
       const firstChar = chars[0] ?? ''
       const firstW = firstChar ? ctx.measureText(firstChar).width : 0
-      // Keep the role icon glued to the first character of the name.
-      if (currentPieces.length > 0 && currentWidth + iconW + firstW > maxWidth) {
+      // Keep the shroud and role icon glued to the first character of the name.
+      if (
+        currentPieces.length > 0 &&
+        currentWidth + shroudW + iconW + firstW > maxWidth
+      ) {
         flushLine()
       }
-      currentPieces.push({ kind: 'icon', role, width: iconW })
-      currentWidth += iconW
+      if (isDead) {
+        currentPieces.push({ kind: 'shroud', width: shroudW })
+        currentWidth += shroudW
+      }
+      if (role) {
+        currentPieces.push({ kind: 'icon', role, width: iconW })
+        currentWidth += iconW
+      }
       if (firstChar) {
         currentPieces.push({
           kind: 'text',
@@ -644,6 +659,18 @@ function wrapRichRuns(
       }
     } else {
       pushTextChunk(run.label, run.color)
+    }
+
+    if (
+      run.kind === 'player' &&
+      run.statusLabels &&
+      run.statusLabels.length > 0
+    ) {
+      pushTextChunk(
+        `[${run.statusLabels.join(' ')}]`,
+        EXPORT_PALETTE.statusBracket,
+        false,
+      )
     }
   }
 
@@ -1064,7 +1091,10 @@ function drawPhaseBand(
       const midY = cursorY + BODY_LINE_HEIGHT / 2
 
       for (const piece of line.pieces) {
-        if (piece.kind === 'icon') {
+        if (piece.kind === 'shroud') {
+          drawInlineShroud(ctx, x, midY)
+          x += piece.width
+        } else if (piece.kind === 'icon') {
           drawInlineRoleIcon(ctx, piece.role, assets, x, midY)
           x += piece.width
         } else {
@@ -1150,6 +1180,82 @@ function drawInlineRoleIcon(
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(role.name.slice(0, 1) || '?', cx, midY + 0.5)
+  ctx.restore()
+}
+
+/**
+ * Draw the pure-vector Gothic swallowtail death shroud inline before a dead player's
+ * role icon, matching `ShroudBadge.tsx` (`viewBox="0 0 36 52"`).
+ */
+function drawInlineShroud(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  midY: number,
+) {
+  ctx.save()
+  ctx.translate(x, midY - INLINE_SHROUD_H / 2)
+  ctx.scale(INLINE_SHROUD_W / 36, INLINE_SHROUD_H / 52)
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+
+  // Top folded header band
+  ctx.beginPath()
+  ctx.moveTo(3, 1.5)
+  ctx.lineTo(33, 1.5)
+  ctx.lineTo(34, 11)
+  ctx.lineTo(2, 11)
+  ctx.closePath()
+  ctx.fillStyle = '#444246'
+  ctx.fill()
+  ctx.strokeStyle = '#151417'
+  ctx.lineWidth = 1.6
+  ctx.stroke()
+
+  // Top subtle highlight line
+  ctx.beginPath()
+  ctx.moveTo(4.5, 4)
+  ctx.lineTo(31.5, 4)
+  ctx.strokeStyle = 'rgba(109, 105, 111, 0.7)'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+
+  // Draped swallowtail body
+  ctx.beginPath()
+  ctx.moveTo(2.5, 11)
+  ctx.lineTo(33.5, 11)
+  ctx.lineTo(33.5, 49.5)
+  ctx.lineTo(18, 37.8)
+  ctx.lineTo(2.5, 49.5)
+  ctx.closePath()
+  ctx.fillStyle = '#1b191d'
+  ctx.fill()
+  ctx.strokeStyle = '#0e0d10'
+  ctx.lineWidth = 1.6
+  ctx.stroke()
+
+  // Engraved Gothic filigree accents
+  ctx.beginPath()
+  ctx.moveTo(8.5, 16)
+  ctx.quadraticCurveTo(18, 14.5, 27.5, 16.5)
+  ctx.strokeStyle = 'rgba(141, 137, 146, 0.85)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.arc(18, 25.5, 6.2, 0.25 * Math.PI, 1.75 * Math.PI)
+  ctx.strokeStyle = 'rgba(141, 137, 146, 0.8)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.moveTo(8, 32)
+  ctx.lineTo(13, 39)
+  ctx.moveTo(28, 32)
+  ctx.lineTo(23, 39)
+  ctx.strokeStyle = 'rgba(120, 116, 125, 0.7)'
+  ctx.lineWidth = 1.6
+  ctx.stroke()
+
   ctx.restore()
 }
 

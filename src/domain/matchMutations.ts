@@ -7,6 +7,7 @@ import type {
   ScriptSnapshot,
 } from './types'
 import { touchMatch } from './reduce'
+import { syncMatchOutcome } from './matchOutcome'
 
 export const PLAYER_STATUS_OVERRIDES_META_KEY = 'playerStatusOverrides'
 
@@ -161,11 +162,13 @@ export function removePhase(match: Match, phaseId: string): Match {
   if (match.phases.length <= 1) return match
   const last = match.phases[match.phases.length - 1]
   if (!last || last.id !== phaseId) return match
-  return touchMatch({
-    ...match,
-    phases: match.phases.slice(0, -1),
-    events: match.events.filter((e) => e.phaseId !== phaseId),
-  })
+  return touchMatch(
+    syncMatchOutcome({
+      ...match,
+      phases: match.phases.slice(0, -1),
+      events: match.events.filter((e) => e.phaseId !== phaseId),
+    }),
+  )
 }
 
 export function setScript(match: Match, script: ScriptSnapshot): Match {

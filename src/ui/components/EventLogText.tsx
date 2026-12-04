@@ -6,24 +6,31 @@ import {
   resolvePlayerMentionColor,
   type PlayerWithAlignment,
 } from '@/lib/customTextCompose'
+import {
+  formatPlayerStatusBracket,
+  type PlayerLiveStatus,
+} from '@/lib/playerStatusSync'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { RoleIcon } from './RoleIcon'
+import { ShroudBadge } from './ShroudBadge'
 
 /**
  * Renders event log text:
  * - `@角色名` → role icon + role name (mineral-ink faction-colored)
- * - `@#playerId` / bare player name → role icon + `name(role)` when assigned;
- *   plain name only when unassigned (still tinted if alignment is known)
+ * - `@#playerId` / bare player name → optional death shroud (before role icon) +
+ *   role icon + `name(role)` + optional `[状态1 状态2]` anomaly bracket at tail
  */
 export function EventLogText({
   text,
   roles,
   players,
+  playerStatuses,
   iconSize = 16,
 }: {
   text: string
   roles: readonly RoleDef[]
   players: readonly PlayerWithAlignment[]
+  playerStatuses?: ReadonlyMap<string, PlayerLiveStatus>
   iconSize?: number
 }) {
   const segments = parseLogText(text, { roles, players })
@@ -68,27 +75,67 @@ export function EventLogText({
             seg.player.alignmentColor,
           ),
         )
+        const liveStatus = playerStatuses?.get(seg.player.id)
+        const isDead = Boolean(liveStatus?.dead)
+        const statusBracket = formatPlayerStatusBracket(liveStatus)
+
         if (!displayRole) {
+          if (!isDead && !statusBracket) {
+            return (
+              <span
+                key={`p-${i}-${seg.player.id}`}
+                className="font-medium"
+                style={color ? { color } : undefined}
+              >
+                {seg.player.name}
+              </span>
+            )
+          }
+          const plainTitle = `${seg.player.name}${isDead ? ' · 已死亡' : ''}${
+            statusBracket ? ` ${statusBracket}` : ''
+          }`
           return (
             <span
               key={`p-${i}-${seg.player.id}`}
-              className="font-medium"
+              className="inline-flex items-center gap-0.5 align-middle font-medium"
               style={color ? { color } : undefined}
+              title={plainTitle}
             >
-              {seg.player.name}
+              {isDead && <ShroudBadge size="inline" className="shrink-0" />}
+              <span>{seg.player.name}</span>
+              {statusBracket && (
+                <span
+                  data-testid="player-status-bracket"
+                  className="text-[0.88em] font-normal text-[var(--ink-muted)]"
+                >
+                  {statusBracket}
+                </span>
+              )}
             </span>
           )
         }
         const label = formatPlayerPlain(seg.player, seg.role, seg.overrideRole)
+        const fullTitle = `${label}${isDead ? ' · 已死亡' : ''}${
+          statusBracket ? ` ${statusBracket}` : ''
+        }`
         return (
           <span
             key={`p-${i}-${seg.player.id}`}
             className="inline-flex items-center gap-0.5 align-middle font-medium"
             style={color ? { color } : undefined}
-            title={label}
+            title={fullTitle}
           >
+            {isDead && <ShroudBadge size="inline" className="shrink-0" />}
             <RoleIcon role={displayRole} size={iconSize} className="mx-px" />
             <span>{label}</span>
+            {statusBracket && (
+              <span
+                data-testid="player-status-bracket"
+                className="text-[0.88em] font-normal text-[var(--ink-muted)]"
+              >
+                {statusBracket}
+              </span>
+            )}
           </span>
         )
       })}

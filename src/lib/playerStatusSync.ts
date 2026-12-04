@@ -45,10 +45,37 @@ export interface PlayerLiveStatus {
 
 export interface PlayerStatusSyncResult {
   byPlayerId: Map<string, PlayerLiveStatus>
+  /** Chronological player status snapshot immediately before each event runs. */
+  statusBeforeEvent: Map<string, Map<string, PlayerLiveStatus>>
   /** Latest event ID (in phase order) that touched each `(playerId, statusKey)` in log text/statusApply. */
   logLastEventByKey: Map<string, Map<string, string | undefined>>
   /** Derived active state from logs alone before manual overrides. */
   logActiveByKey: Map<string, Map<string, boolean>>
+}
+
+/** Collect active non-death status anomaly labels in display order (builtin then custom). */
+export function formatPlayerStatusLabels(
+  status?: PlayerLiveStatus,
+): string[] {
+  if (!status) return []
+  const labels: string[] = status.conditions.map(
+    (id) => BUILTIN_CONDITION_LABELS[id],
+  )
+  for (const custom of status.customStatuses) {
+    const trimmed = custom.trim()
+    if (trimmed && !labels.includes(trimmed)) {
+      labels.push(trimmed)
+    }
+  }
+  return labels
+}
+
+/** Format active status anomalies as `[状态1 状态2]`, or empty string if none. */
+export function formatPlayerStatusBracket(
+  status?: PlayerLiveStatus,
+): string {
+  const labels = formatPlayerStatusLabels(status)
+  return labels.length > 0 ? `[${labels.join(' ')}]` : ''
 }
 
 const SUMMARY_LINE_PREFIXES = [
@@ -181,6 +208,80 @@ function recordLogStatus(
   eventMap.set(statusKey, eventId)
 }
 
+function buildPlayerStatusSnapshot(
+  match: Match,
+  logActiveByKey: Map<string, Map<string, boolean>>,
+  logLastEventByKey: Map<string, Map<string, string | undefined>>,
+  overrides: ManualPlayerStatusOverrides,
+): Map<string, PlayerLiveStatus> {
+  const snapshot = new Map<string, PlayerLiveStatus>()
+
+  for (const player of match.players) {
+    const pid = player.id
+    const activeMap = logActiveByKey.get(pid) ?? new Map<string, boolean>()
+    const lastEventMap =
+      logLastEventByKey.get(pid) ?? new Map<string, string | undefined>()
+    const manualMap = overrides[pid] ?? {}
+
+    const allKeys = new Set<string>([
+      ...activeMap.keys(),
+      ...Object.keys(manualMap),
+    ])
+
+    let dead = false
+    const conditions: BuiltinConditionId[] = []
+    const customStatuses: string[] = []
+    let hasManualOverride = false
+
+    const orderedKeys: string[] = [
+      DEAD_STATUS_KEY,
+      'poisoned',
+      'drunk',
+      'mad',
+      ...[...allKeys].filter(
+        (k) =>
+          k !== DEAD_STATUS_KEY &&
+          k !== 'poisoned' &&
+          k !== 'drunk' &&
+          k !== 'mad',
+      ),
+    ]
+
+    for (const key of orderedKeys) {
+      const logActive = activeMap.get(key) ?? false
+      const logEventId = lastEventMap.get(key)
+      const manual = manualMap[key]
+
+      let effective = logActive
+      if (manual && manual.overridesLogEventId === logEventId) {
+        effective = manual.active
+        if (manual.active !== logActive) {
+          hasManualOverride = true
+        }
+      }
+
+      if (!effective) continue
+      if (key === DEAD_STATUS_KEY) {
+        dead = true
+      } else if (key === 'poisoned' || key === 'drunk' || key === 'mad') {
+        conditions.push(key)
+      } else {
+        const customLabel = parseCustomStatusKey(key)
+        if (customLabel) customStatuses.push(customLabel)
+      }
+    }
+
+    snapshot.set(pid, {
+      dead,
+      conditions,
+      customStatuses,
+      hasManualOverride,
+    })
+  }
+
+  return snapshot
+}
+
 /**
  * Derive every seated player's real-time status (shroud death state, builtin conditions
  * `中毒`/`醉酒`/`疯狂`, and arbitrary `custom:*` tags) in phase order, merging manual
@@ -199,8 +300,21 @@ export function deriveLivePlayerStatuses(
     logLastEventByKey.set(p.id, new Map())
   }
 
+  const overrides = readManualPlayerStatusOverrides(match)
+  const statusBeforeEvent = new Map<string, Map<string, PlayerLiveStatus>>()
   const orderedEvents = orderEventsByPhases(match)
+
   for (const event of orderedEvents) {
+    statusBeforeEvent.set(
+      event.id,
+      buildPlayerStatusSnapshot(
+        match,
+        logActiveByKey,
+        logLastEventByKey,
+        overrides,
+      ),
+    )
+
     let sawLifeTextChange = false
 
     if (event.statusApply && event.statusApply.length > 0) {
@@ -495,74 +609,16 @@ export function deriveLivePlayerStatuses(
     }
   }
 
-  const overrides = readManualPlayerStatusOverrides(match)
-  const byPlayerId = new Map<string, PlayerLiveStatus>()
-
-  for (const player of match.players) {
-    const pid = player.id
-    const activeMap = logActiveByKey.get(pid) ?? new Map<string, boolean>()
-    const lastEventMap =
-      logLastEventByKey.get(pid) ?? new Map<string, string | undefined>()
-    const manualMap = overrides[pid] ?? {}
-
-    const allKeys = new Set<string>([
-      ...activeMap.keys(),
-      ...Object.keys(manualMap),
-    ])
-
-    let dead = false
-    const conditions: BuiltinConditionId[] = []
-    const customStatuses: string[] = []
-    let hasManualOverride = false
-
-    const orderedKeys: string[] = [
-      DEAD_STATUS_KEY,
-      'poisoned',
-      'drunk',
-      'mad',
-      ...[...allKeys].filter(
-        (k) =>
-          k !== DEAD_STATUS_KEY &&
-          k !== 'poisoned' &&
-          k !== 'drunk' &&
-          k !== 'mad',
-      ),
-    ]
-
-    for (const key of orderedKeys) {
-      const logActive = activeMap.get(key) ?? false
-      const logEventId = lastEventMap.get(key)
-      const manual = manualMap[key]
-
-      let effective = logActive
-      if (manual && manual.overridesLogEventId === logEventId) {
-        effective = manual.active
-        if (manual.active !== logActive) {
-          hasManualOverride = true
-        }
-      }
-
-      if (!effective) continue
-      if (key === DEAD_STATUS_KEY) {
-        dead = true
-      } else if (key === 'poisoned' || key === 'drunk' || key === 'mad') {
-        conditions.push(key)
-      } else {
-        const customLabel = parseCustomStatusKey(key)
-        if (customLabel) customStatuses.push(customLabel)
-      }
-    }
-
-    byPlayerId.set(pid, {
-      dead,
-      conditions,
-      customStatuses,
-      hasManualOverride,
-    })
-  }
+  const byPlayerId = buildPlayerStatusSnapshot(
+    match,
+    logActiveByKey,
+    logLastEventByKey,
+    overrides,
+  )
 
   return {
     byPlayerId,
+    statusBeforeEvent,
     logLastEventByKey,
     logActiveByKey,
   }

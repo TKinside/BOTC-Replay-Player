@@ -7,16 +7,23 @@ export function ShroudBadge({
   className = '',
   title = '已死亡（帷幕标记）',
 }: {
-  size?: 'sm' | 'md' | 'xs'
+  size?: 'inline' | 'sm' | 'md' | 'xs'
   className?: string
   title?: string
 }) {
   const dims =
-    size === 'xs'
-      ? { w: 12, h: 18 }
-      : size === 'md'
-        ? { w: 24, h: 35 }
-        : { w: 18, h: 26 }
+    size === 'inline'
+      ? { w: 11, h: 16 }
+      : size === 'xs'
+        ? { w: 12, h: 18 }
+        : size === 'md'
+          ? { w: 24, h: 35 }
+          : { w: 18, h: 26 }
+
+  const shadowClass =
+    size === 'inline'
+      ? 'drop-shadow-[0_1px_1.5px_rgb(20_16_12_/_0.32)]'
+      : 'drop-shadow-[0_2px_3px_rgb(20_16_12_/_0.42)]'
 
   return (
     <svg
@@ -27,7 +34,7 @@ export function ShroudBadge({
       height={dims.h}
       viewBox="0 0 36 52"
       fill="none"
-      className={`pointer-events-none select-none drop-shadow-[0_2px_3px_rgb(20_16_12_/_0.42)] ${className}`}
+      className={`pointer-events-none select-none ${shadowClass} ${className}`}
     >
       {/* Top folded header band */}
       <path

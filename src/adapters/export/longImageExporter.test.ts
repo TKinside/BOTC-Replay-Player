@@ -282,4 +282,78 @@ describe('buildExportDocument & buildExportLines', () => {
     })
     expect(isMutedReportLine('[#9E2A2B|昨晚无人死亡。]')).toBe(true)
   })
+
+  it('attaches chronological dead shroud and space-separated statusLabels onto player export runs', () => {
+    const m = sampleMatch({
+      events: [
+        {
+          id: 'e1-poison',
+          typeId: 'announce',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:10:00.000Z',
+          payload: {},
+          text: '@#p1中毒了。',
+        },
+        {
+          id: 'e2-mad',
+          typeId: 'announce',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:15:00.000Z',
+          payload: {},
+          text: '@#p1疯狂了：自己是@小恶魔。',
+        },
+        {
+          id: 'e3-die',
+          typeId: 'announce',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:20:00.000Z',
+          payload: {},
+          text: '@#p1死亡了。',
+        },
+        {
+          id: 'e4-trigger',
+          typeId: 'announce',
+          phaseId: 'day-1',
+          at: '2026-01-01T00:30:00.000Z',
+          payload: {},
+          text: '@#p1选择了@#p2。',
+        },
+      ],
+    })
+
+    const doc = buildExportDocument(m)
+    const nightEvents = doc.phases[0].events
+    const dayEvents = doc.phases[1].events
+
+    const p1BeforePoison = nightEvents[0].runs.find(
+      (r) => r.kind === 'player' && r.player.id === 'p1',
+    )
+    expect(p1BeforePoison).toMatchObject({ kind: 'player', label: '阿徒(洗衣妇)' })
+    if (p1BeforePoison?.kind === 'player') {
+      expect(p1BeforePoison.dead).toBeUndefined()
+      expect(p1BeforePoison.statusLabels).toBeUndefined()
+    }
+
+    const p1BeforeDeath = nightEvents[2].runs.find(
+      (r) => r.kind === 'player' && r.player.id === 'p1',
+    )
+    expect(p1BeforeDeath).toMatchObject({
+      kind: 'player',
+      label: '阿徒(洗衣妇)',
+      statusLabels: ['中毒', '疯狂'],
+    })
+    if (p1BeforeDeath?.kind === 'player') {
+      expect(p1BeforeDeath.dead).toBeUndefined()
+    }
+
+    const p1AfterDeath = dayEvents[0].runs.find(
+      (r) => r.kind === 'player' && r.player.id === 'p1',
+    )
+    expect(p1AfterDeath).toMatchObject({
+      kind: 'player',
+      label: '阿徒(洗衣妇)',
+      dead: true,
+      statusLabels: ['中毒', '疯狂'],
+    })
+  })
 })

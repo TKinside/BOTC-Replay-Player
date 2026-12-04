@@ -308,6 +308,7 @@ export function EventLogPanel({
         <PhaseTimeline
           match={match}
           timeline={timeline}
+          liveStatusSync={liveStatusSync}
           eventsByPhase={eventsByPhase}
           effectiveSelectedPhaseId={effectiveSelectedPhaseId}
           lastPhaseId={lastPhaseId}

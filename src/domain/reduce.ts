@@ -1,4 +1,5 @@
 import type { GameEvent, Match, MatchView, StatusPatch } from './types'
+import { resolveMatchOutcome, syncMatchOutcome } from './matchOutcome'
 
 export interface PlayerStatusView {
   playerId: string
@@ -21,7 +22,7 @@ export function reduceMatch(match: Match): MatchView {
     playerCount: match.players.length,
     eventCount: match.events.length,
     currentPhase: lastPhase,
-    winner: match.outcome?.winner,
+    winner: resolveMatchOutcome(match)?.winner ?? match.outcome?.winner,
   }
 }
 
@@ -71,20 +72,22 @@ export function appendEvent(
   match: Match,
   event: Match['events'][number],
 ): Match {
-  return {
+  return syncMatchOutcome({
     ...match,
     updatedAt: event.at,
     events: [...match.events, event],
-  }
+  })
 }
 
 /** Remove one event by id (no-op if missing). Status views re-reduce from the rest. */
 export function removeEvent(match: Match, eventId: string): Match {
   if (!match.events.some((e) => e.id === eventId)) return match
-  return touchMatch({
-    ...match,
-    events: match.events.filter((e) => e.id !== eventId),
-  })
+  return touchMatch(
+    syncMatchOutcome({
+      ...match,
+      events: match.events.filter((e) => e.id !== eventId),
+    }),
+  )
 }
 
 export type MoveEventDirection = 'up' | 'down'
@@ -153,7 +156,7 @@ export function moveEvent(
     if (!known.has(e.id)) events.push(e)
   }
 
-  return touchMatch({ ...match, events })
+  return touchMatch(syncMatchOutcome({ ...match, events }))
 }
 
 /** Whether the event can move up/down in the phase-ordered log. */
@@ -247,7 +250,7 @@ export function reorderEvent(
     if (!known.has(e.id)) events.push(e)
   }
 
-  return touchMatch({ ...match, events })
+  return touchMatch(syncMatchOutcome({ ...match, events }))
 }
 
 export interface UpdateEventPatch {
@@ -281,19 +284,21 @@ export function updateEvent(
       : existing.images
   const nextPhaseId = patch.phaseId ?? existing.phaseId
 
-  return touchMatch({
-    ...match,
-    events: match.events.map((e) =>
-      e.id === eventId
-        ? {
-            ...e,
-            text: nextText,
-            phaseId: nextPhaseId,
-            images: nextImages,
-          }
-        : e,
-    ),
-  })
+  return touchMatch(
+    syncMatchOutcome({
+      ...match,
+      events: match.events.map((e) =>
+        e.id === eventId
+          ? {
+              ...e,
+              text: nextText,
+              phaseId: nextPhaseId,
+              images: nextImages,
+            }
+          : e,
+      ),
+    }),
+  )
 }
 
 export function touchMatch(match: Match, at = new Date().toISOString()): Match {

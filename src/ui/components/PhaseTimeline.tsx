@@ -7,6 +7,7 @@ import type {
 } from '@/domain'
 import { formatPhaseEnLabel, formatPhaseLabel } from '@/domain'
 import { readEventImages } from '@/lib/imageAttachments'
+import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { PlayerTimeline } from '@/lib/playerTimeline'
 import { EventTypeRegistry } from '@/registries'
 import { countPhaseDeaths } from '../lib/fieldStatsReport'
@@ -23,6 +24,7 @@ type DragDropTarget = {
 export interface PhaseTimelineProps {
   match: Match
   timeline: PlayerTimeline
+  liveStatusSync?: PlayerStatusSyncResult
   eventsByPhase: readonly { phase: Phase; events: GameEvent[] }[]
   effectiveSelectedPhaseId: string | undefined
   lastPhaseId: string | undefined
@@ -64,6 +66,7 @@ function PhaseIcon({ kind }: { kind: Phase['kind'] }) {
 export function PhaseTimeline({
   match,
   timeline,
+  liveStatusSync,
   eventsByPhase,
   effectiveSelectedPhaseId,
   lastPhaseId,
@@ -174,7 +177,12 @@ export function PhaseTimeline({
                   type="button"
                   data-testid={`phase-summary-${phase.id}`}
                   aria-expanded={isExpanded}
+                  title="单击展开/收起，双击展开并切换至此阶段"
                   onClick={() => togglePhaseExpand(phase.id)}
+                  onDoubleClick={() => {
+                    setExpandedOverride((cur) => ({ ...cur, [phase.id]: true }))
+                    onSelectPhase(phase.id)
+                  }}
                   className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-1 text-left transition hover:bg-[var(--bg-deep)]/50 touch-manipulation"
                 >
                   <span className="flex min-w-0 items-center gap-2">
@@ -353,6 +361,9 @@ export function PhaseTimeline({
                                     timeline.playersBeforeEvent.get(event.id) ??
                                     timeline.initialPlayers
                                   }
+                                  playerStatuses={liveStatusSync?.statusBeforeEvent.get(
+                                    event.id,
+                                  )}
                                 />
                               ) : null}
                             </div>

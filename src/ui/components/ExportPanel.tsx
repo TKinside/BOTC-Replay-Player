@@ -6,6 +6,7 @@ import {
   type ExportInlineRun,
 } from '@/lib/exportLayout'
 import { RoleIcon } from './RoleIcon'
+import { ShroudBadge } from './ShroudBadge'
 
 interface ExportPanelProps {
   match: Match
@@ -228,15 +229,40 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
             </span>
           )
         }
-        const role = run.kind === 'role' ? run.role : run.role
+        if (run.kind === 'role') {
+          return (
+            <span
+              key={`role-${idx}`}
+              className="inline-flex items-center gap-0.5 align-middle"
+              style={{ color: run.color }}
+            >
+              <RoleIcon role={run.role} size={18} className="mx-px" />
+              <span>{run.label}</span>
+            </span>
+          )
+        }
+        const statusBracket =
+          run.statusLabels && run.statusLabels.length > 0
+            ? `[${run.statusLabels.join(' ')}]`
+            : ''
         return (
           <span
-            key={`${run.kind}-${idx}`}
+            key={`player-${idx}`}
             className="inline-flex items-center gap-0.5 align-middle"
             style={{ color: run.color }}
           >
-            {role && <RoleIcon role={role} size={18} className="mx-px" />}
+            {run.dead && <ShroudBadge size="inline" className="shrink-0" />}
+            {run.role && <RoleIcon role={run.role} size={18} className="mx-px" />}
             <span>{run.label}</span>
+            {statusBracket && (
+              <span
+                data-testid="export-player-status-bracket"
+                className="text-[0.88em] font-normal"
+                style={{ color: EXPORT_PALETTE.statusBracket }}
+              >
+                {statusBracket}
+              </span>
+            )}
           </span>
         )
       })}
