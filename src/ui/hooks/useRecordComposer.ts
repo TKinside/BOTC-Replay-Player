@@ -1,0 +1,310 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { EventImageAttachment, Match } from '@/domain'
+import {
+  evaluateAbilityCondition,
+  findRecentExecutedPlayerId,
+  inferAbilitySuggestionReport,
+  type AbilitySuggestion,
+} from '@/lib/abilitySuggestions'
+import { listCognitiveOverrideRoles, resolveSeatRoles } from '@/lib/cognitiveOverride'
+import {
+  composeCustomTextLog,
+  filterRolesForMention,
+} from '@/lib/customTextCompose'
+import {
+  compressImageFileToAttachment,
+  MAX_EVENT_IMAGES,
+} from '@/lib/imageAttachments'
+import type { PlayerTimeline } from '@/lib/playerTimeline'
+import { CustomTextActionRegistry } from '@/registries'
+import {
+  formatGroupActorLabel,
+  resolveActorOrTargetMention,
+} from '../lib/groupRecordActions'
+import {
+  appendRecordSnippet,
+  formatRecordFinalText,
+  LEARN_NUMBER_SUFFIX_PRESETS,
+  mergeRecordIcons,
+} from '../lib/playerRecordActions'
+import {
+  computeLiveStepPreview,
+  groupScriptRoles,
+  INITIAL_COMPOSER_STATE,
+  memberTokensForGroup,
+  reduceRecordComposer,
+  type RecordComposerAction,
+  type RecordComposerContext,
+  type RecordComposerState,
+  type RecordEventInput,
+} from '../lib/recordComposerMachine'
+
+export interface UseRecordComposerOptions {
+  match: Match
+  timeline: PlayerTimeline
+  defaultPhaseId?: string
+  onRecordEvent: (input: RecordEventInput) => void
+}
+
+export function useRecordComposer({
+  match,
+  timeline,
+  defaultPhaseId,
+  onRecordEvent,
+}: UseRecordComposerOptions) {
+  const [state, setState] = useState<RecordComposerState>(INITIAL_COMPOSER_STATE)
+  const stateRef = useRef<RecordComposerState>(state)
+
+  const activePhasePlayers = useMemo(() => {
+    if (!state.session) return timeline.latestPlayers
+    return (
+      timeline.playersAfterPhase.get(state.session.phaseId) ??
+      timeline.latestPlayers
+    )
+  }, [state.session, timeline])
+
+  const ctxRef = useRef<RecordComposerContext>({ match, activePhasePlayers })
+  const onRecordEventRef = useRef(onRecordEvent)
+
+  useEffect(() => {
+    stateRef.current = state
+    ctxRef.current = { match, activePhasePlayers }
+    onRecordEventRef.current = onRecordEvent
+  }, [state, match, activePhasePlayers, onRecordEvent])
+
+  const dispatch = useCallback((action: RecordComposerAction) => {
+    const res = reduceRecordComposer(stateRef.current, action, ctxRef.current)
+    stateRef.current = res.state
+    setState(res.state)
+    if (res.commitEvent) {
+      onRecordEventRef.current(res.commitEvent)
+    }
+  }, [])
+
+  const handleSeatClick = useCallback(
+    (playerId: string) => {
+      dispatch({ type: 'SELECT_SEAT', playerId, defaultPhaseId })
+    },
+    [dispatch, defaultPhaseId],
+  )
+
+  const handleSelectDraftImages = useCallback(
+    async (files: FileList | null) => {
+      if (!files || files.length === 0) return
+      const curImages = stateRef.current.draftImages
+      const remaining = Math.max(0, MAX_EVENT_IMAGES - curImages.length)
+      if (remaining <= 0) {
+        dispatch({
+          type: 'FINISH_IMAGE_UPLOAD',
+          added: [],
+          error: `单条记录最多可附 ${MAX_EVENT_IMAGES} 张图片`,
+        })
+        return
+      }
+      const picked = Array.from(files).slice(0, remaining)
+      const truncated = files.length > remaining
+      dispatch({ type: 'START_IMAGE_UPLOAD' })
+      const added: EventImageAttachment[] = []
+      const errors: string[] = []
+      for (const file of picked) {
+        try {
+          added.push(await compressImageFileToAttachment(file))
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : '图片读取失败')
+        }
+      }
+      let error: string | null = null
+      if (errors.length > 0) {
+        error = errors[0] ?? null
+      } else if (truncated) {
+        error = `超出上限，已保留前 ${MAX_EVENT_IMAGES} 张图片`
+      }
+      dispatch({ type: 'FINISH_IMAGE_UPLOAD', added, error })
+    },
+    [dispatch],
+  )
+
+  const sortedPlayers = useMemo(
+    () => activePhasePlayers.slice().sort((a, b) => a.seatIndex - b.seatIndex),
+    [activePhasePlayers],
+  )
+
+  const cognitiveOverrideRoles = useMemo(
+    () => listCognitiveOverrideRoles(match.script.roles),
+    [match.script.roles],
+  )
+
+  const groupedScriptRoles = useMemo(
+    () =>
+      groupScriptRoles(
+        filterRolesForMention(match.script.roles, state.pending.roleChangeQuery),
+      ),
+    [match.script.roles, state.pending.roleChangeQuery],
+  )
+
+  const customTextActions = useMemo(() => CustomTextActionRegistry.list(), [])
+
+  const customActorMentions = useMemo(() => {
+    if (state.session?.lockedActorGroupId) {
+      return [
+        formatGroupActorLabel(
+          state.session.lockedActorGroupId,
+          memberTokensForGroup(
+            match,
+            activePhasePlayers,
+            state.session.lockedActorGroupId,
+          ),
+        ),
+      ]
+    }
+    if (state.session?.lockedActorPlayerId) {
+      return [resolveActorOrTargetMention(state.session.lockedActorPlayerId)]
+    }
+    return state.actorIds.map(resolveActorOrTargetMention)
+  }, [state.session, state.actorIds, match, activePhasePlayers])
+
+  const composedCustomPreview = useMemo(() => {
+    if (state.session?.mode !== 'custom') return ''
+    if (state.session.lockedActorPlayerId) {
+      const trimmedBody = state.text.trim()
+      if (!trimmedBody) return ''
+      const snippet = composeCustomTextLog({
+        actorNames: [
+          resolveActorOrTargetMention(state.session.lockedActorPlayerId),
+        ],
+        text: trimmedBody,
+      })
+      const existingDraft = state.session.returnRecordDraft?.text.trim()
+      return existingDraft
+        ? appendRecordSnippet(existingDraft, snippet)
+        : snippet
+    }
+    return composeCustomTextLog({
+      actorNames: customActorMentions,
+      actionId: state.actionId,
+      customActionText: state.customActionText,
+      customActionColor: state.customActionColor,
+      targetNames: state.targetIds.map(resolveActorOrTargetMention),
+      text: state.text,
+    })
+  }, [
+    state.session,
+    customActorMentions,
+    state.actionId,
+    state.customActionText,
+    state.customActionColor,
+    state.targetIds,
+    state.text,
+  ])
+
+  const finalCustomPreview = useMemo(
+    () => formatRecordFinalText(composedCustomPreview, state.endWithPeriod),
+    [composedCustomPreview, state.endWithPeriod],
+  )
+
+  const pendingPlayer = state.pending.pendingPlayerId
+    ? activePhasePlayers.find((p) => p.id === state.pending.pendingPlayerId)
+    : undefined
+
+  const pendingPlayerResolved = useMemo(() => {
+    if (!pendingPlayer) return undefined
+    return resolveSeatRoles(pendingPlayer, match.script.roles)
+  }, [pendingPlayer, match.script.roles])
+
+  const pendingPlayerEffectiveRole =
+    pendingPlayerResolved?.mainRole ?? pendingPlayerResolved?.overrideRole
+
+  const pendingAbilityReport = useMemo(() => {
+    if (!pendingPlayerEffectiveRole || !state.session) {
+      return {
+        suggestions: [] as AbilitySuggestion[],
+        abilityText: '',
+        source: 'none' as const,
+      }
+    }
+    const recentExecutedPlayerId = findRecentExecutedPlayerId(
+      match,
+      state.session.phaseId,
+      activePhasePlayers,
+    )
+    const recentExecutedPlayer = recentExecutedPlayerId
+      ? activePhasePlayers.find((p) => p.id === recentExecutedPlayerId)
+      : undefined
+    return inferAbilitySuggestionReport(pendingPlayerEffectiveRole, {
+      recentExecutedPlayerId,
+      recentExecutedPlayerName: recentExecutedPlayer?.name,
+    })
+  }, [pendingPlayerEffectiveRole, match, state.session, activePhasePlayers])
+
+  const chooseConditionEval = useMemo(() => {
+    if (!state.abilityChain.chooseFollowUp?.condition) return null
+    const selectedPlayers = state.pending.choosePlayerIds
+      .map((id) => sortedPlayers.find((p) => p.id === id))
+      .filter((p): p is (typeof sortedPlayers)[number] => Boolean(p))
+    return evaluateAbilityCondition(state.abilityChain.chooseFollowUp.condition, {
+      selectedPlayers,
+      allPlayers: sortedPlayers,
+      roles: match.script.roles,
+    })
+  }, [
+    state.abilityChain.chooseFollowUp,
+    state.pending.choosePlayerIds,
+    sortedPlayers,
+    match.script.roles,
+  ])
+
+  const inPlayRoleIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const p of sortedPlayers) {
+      if (p.roleId) ids.add(p.roleId)
+    }
+    return ids
+  }, [sortedPlayers])
+
+  const learnNumberSuffixChips = useMemo(() => {
+    const base = LEARN_NUMBER_SUFFIX_PRESETS.filter(Boolean)
+    const suggested = state.abilityChain.suggestedNumberSuffix
+    if (suggested && !base.includes(suggested)) {
+      return [suggested, ...base]
+    }
+    if (suggested) {
+      return [suggested, ...base.filter((item) => item !== suggested)]
+    }
+    return base
+  }, [state.abilityChain.suggestedNumberSuffix])
+
+  const liveStepPreview = useMemo(
+    () => computeLiveStepPreview(state, { match, activePhasePlayers }),
+    [state, match, activePhasePlayers],
+  )
+
+  const previewText = liveStepPreview
+    ? appendRecordSnippet(state.text, liveStepPreview.snippet)
+    : state.text
+  const previewIcons = liveStepPreview
+    ? mergeRecordIcons(state.draftIcons, liveStepPreview.icon)
+    : state.draftIcons
+
+  return {
+    state,
+    dispatch,
+    handleSeatClick,
+    handleSelectDraftImages,
+    activePhasePlayers,
+    sortedPlayers,
+    cognitiveOverrideRoles,
+    groupedScriptRoles,
+    customTextActions,
+    composedCustomPreview,
+    finalCustomPreview,
+    pendingPlayer,
+    pendingPlayerEffectiveRole,
+    pendingAbilityReport,
+    chooseConditionEval,
+    inPlayRoleIds,
+    learnNumberSuffixChips,
+    liveStepPreview,
+    previewText,
+    previewIcons,
+  }
+}
