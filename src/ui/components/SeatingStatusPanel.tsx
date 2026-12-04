@@ -24,6 +24,7 @@ import {
   type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
 import { toParchmentMentionInk } from '../lib/factionColor'
+import type { SeatSelectionMode } from '../lib/recordComposerMachine'
 import {
   BUILTIN_CONDITION_TOGGLES,
   buildStatusPillItems,
@@ -47,6 +48,8 @@ type Props = {
   onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
   /** Which field seat taps currently fill — shown in the sticky caption. */
   pickFieldLabel: string
+  seatSelectionMode?: SeatSelectionMode | null
+  onCancelSeatSelection?: () => void
 }
 
 type StatusPanelMode = 'realtime' | 'initial'
@@ -65,8 +68,13 @@ export function SeatingStatusPanel({
   onSelectPlayer,
   onUpdateStatusOverrides,
   pickFieldLabel,
+  seatSelectionMode,
+  onCancelSeatSelection,
 }: Props) {
   const [mobileMode, setMobileMode] = useState<StatusPanelMode>('realtime')
+  const effectiveMobileMode: StatusPanelMode = seatSelectionMode?.active
+    ? 'realtime'
+    : mobileMode
 
   const fallbackTimeline = useMemo(
     () =>
@@ -111,11 +119,15 @@ export function SeatingStatusPanel({
         players={latestSorted}
         statusSync={statusSync}
         selectedPlayerId={selectedPlayerId}
+        seatSelectionMode={seatSelectionMode}
+        onCancelSeatSelection={onCancelSeatSelection}
         onSelectPlayer={onSelectPlayer}
         onUpdateStatusOverrides={onUpdateStatusOverrides}
-        mobileMode={mobileMode}
+        mobileMode={effectiveMobileMode}
         onChangeMobileMode={setMobileMode}
-        className={mobileMode === 'realtime' ? 'block' : 'hidden lg:block'}
+        className={
+          effectiveMobileMode === 'realtime' ? 'block' : 'hidden lg:block'
+        }
       />
 
       <StarDiamondDivider className="hidden lg:flex" />
@@ -128,9 +140,11 @@ export function SeatingStatusPanel({
         players={initialSorted}
         selectedPlayerId={selectedPlayerId}
         onSelectPlayer={onSelectPlayer}
-        mobileMode={mobileMode}
+        mobileMode={effectiveMobileMode}
         onChangeMobileMode={setMobileMode}
-        className={mobileMode === 'initial' ? 'block' : 'hidden lg:block'}
+        className={
+          effectiveMobileMode === 'initial' ? 'block' : 'hidden lg:block'
+        }
       />
     </div>
   )
@@ -144,6 +158,8 @@ function StatusPanelCard({
   players,
   statusSync,
   selectedPlayerId,
+  seatSelectionMode,
+  onCancelSeatSelection,
   onSelectPlayer,
   onUpdateStatusOverrides,
   mobileMode,
@@ -157,6 +173,8 @@ function StatusPanelCard({
   players: readonly EffectivePlayer[]
   statusSync?: PlayerStatusSyncResult
   selectedPlayerId?: string
+  seatSelectionMode?: SeatSelectionMode | null
+  onCancelSeatSelection?: () => void
   onSelectPlayer?: (playerId: string) => void
   onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
   mobileMode: StatusPanelMode
@@ -166,6 +184,7 @@ function StatusPanelCard({
   const [nightFocus, setNightFocus] = useState<NightFocusMode>('all')
   const [managingPlayerId, setManagingPlayerId] = useState<string | null>(null)
   const [customInput, setCustomInput] = useState('')
+  const selectionActive = Boolean(seatSelectionMode?.active)
 
   const nightOrder = useMemo(
     () =>
@@ -187,8 +206,9 @@ function StatusPanelCard({
 
   const hasAnyNightOrder =
     nightOrder.hasAnyFirstNight || nightOrder.hasAnyOtherNight
-  const effectiveNightFocus: NightFocusMode =
-    nightFocus === 'first' && !nightOrder.hasAnyFirstNight
+  const effectiveNightFocus: NightFocusMode = selectionActive
+    ? 'all'
+    : nightFocus === 'first' && !nightOrder.hasAnyFirstNight
       ? 'all'
       : nightFocus === 'other' && !nightOrder.hasAnyOtherNight
         ? 'all'
@@ -258,6 +278,31 @@ function StatusPanelCard({
         </div>
         <p className="truncate text-xs text-[var(--ink-muted)]">{caption}</p>
       </div>
+
+      {seatSelectionMode?.active && (
+        <div
+          data-testid="seat-selection-banner"
+          className="relative z-10 mb-2 flex items-center justify-between gap-2 rounded-md border border-[var(--crystal)]/45 bg-[var(--crystal)]/10 px-2.5 py-2 text-xs"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="shrink-0 rounded bg-[var(--crystal)] px-1.5 py-0.5 text-[10px] font-medium text-[#fbf8f0]">
+              {seatSelectionMode.modeBadge}
+            </span>
+            <span className="truncate font-medium text-[var(--ink)]">
+              {seatSelectionMode.prompt}
+            </span>
+          </div>
+          {onCancelSeatSelection && (
+            <button
+              type="button"
+              onClick={onCancelSeatSelection}
+              className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)] touch-manipulation"
+            >
+              取消
+            </button>
+          )}
+        </div>
+      )}
 
       {hasAnyNightOrder && (
         <div className="mb-2 space-y-1.5">
@@ -522,6 +567,12 @@ function StatusPanelCard({
               : effectiveNightFocus === 'first'
                 ? rank?.firstNightRank !== undefined
                 : rank?.otherNightRank !== undefined
+          const isCandidate = seatSelectionMode?.candidateIds
+            ? seatSelectionMode.candidateIds.includes(player.id)
+            : true
+          const isSelectionPicked = Boolean(
+            seatSelectionMode?.selectedIds.includes(player.id),
+          )
           const liveStatus = statusSync?.byPlayerId.get(player.id)
           return (
             <SeatStatusChip
@@ -534,9 +585,12 @@ function StatusPanelCard({
               reserveFirstNightSlot={showFirstSlot}
               reserveOtherNightSlot={showOtherSlot}
               nightFocus={effectiveNightFocus}
-              dimmedByNightFilter={!actsInFocusedNight}
+              dimmedByNightFilter={
+                !actsInFocusedNight || (selectionActive && !isCandidate)
+              }
               selected={
-                Boolean(onSelectPlayer) && player.id === selectedPlayerId
+                Boolean(onSelectPlayer) &&
+                (player.id === selectedPlayerId || isSelectionPicked)
               }
               managing={managingPlayer?.id === player.id}
               onSelect={
@@ -698,7 +752,7 @@ function SeatStatusChip({
   )
 
   const layoutClass = hasNightSlots ? 'gap-1.5 px-1.5 py-1.5' : 'gap-2 px-2 py-1.5'
-  const dimClass = dimmedByNightFilter ? 'opacity-40 hover:opacity-85' : ''
+  const dimClass = dimmedByNightFilter ? 'opacity-50 hover:opacity-85' : ''
 
   return (
     <li>
@@ -706,7 +760,7 @@ function SeatStatusChip({
         data-testid={`seat-status-card-${player.id}`}
         className={`flex flex-col rounded-md border transition-opacity ${
           selected
-            ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)]'
+            ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] ring-1 ring-[var(--accent-soft)]/50'
             : managing
               ? 'border-[var(--brass)] bg-[var(--bg-elevated)]'
               : focusHighlightClass ||

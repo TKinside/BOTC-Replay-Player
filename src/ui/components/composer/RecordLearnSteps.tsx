@@ -19,6 +19,7 @@ interface Props {
   sortedPlayers: readonly EffectivePlayer[]
   groupedScriptRoles: [string, RoleDef[]][]
   learnNumberSuffixChips: readonly string[]
+  hideInlinePlayerGrid?: boolean
 }
 
 export function RecordLearnSteps({
@@ -29,6 +30,7 @@ export function RecordLearnSteps({
   sortedPlayers,
   groupedScriptRoles,
   learnNumberSuffixChips,
+  hideInlinePlayerGrid = false,
 }: Props) {
   const { pending, abilityChain, recordPicker } = state
   const { chainOmitActor, suggestedNumberSuffix } = abilityChain
@@ -233,20 +235,26 @@ export function RecordLearnSteps({
   if (recordPicker === 'learn-player-is-role-target') {
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {sortedPlayers.map((p, i) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() =>
-              dispatch({ type: 'PICK_LEARN_PLAYER_IS_ROLE_TARGET', target: p })
-            }
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            {playerOptionLabel(match, p)}
-          </button>
-        ))}
+        {hideInlinePlayerGrid ? (
+          <p className="bg-[var(--bg-deep)]/40 px-3 py-3 text-xs leading-relaxed text-[var(--crystal-soft)]">
+            请在左侧圆桌状态栏直接点选得知其角色的玩家…
+          </p>
+        ) : (
+          sortedPlayers.map((p, i) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() =>
+                dispatch({ type: 'PICK_LEARN_PLAYER_IS_ROLE_TARGET', target: p })
+              }
+              className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                i > 0 ? 'border-t border-[var(--line)]' : ''
+              } bg-[var(--bg-deep)]/40`}
+            >
+              {playerOptionLabel(match, p)}
+            </button>
+          ))
+        )}
         <button
           type="button"
           onClick={() =>
@@ -278,36 +286,71 @@ export function RecordLearnSteps({
             </button>
           )}
         </div>
-        <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
-          {sortedPlayers.map((p) => {
-            const selected = pending.learnPlayerIds.includes(p.id)
-            return (
-              <button
-                key={p.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() =>
-                  dispatch({
-                    type: 'TOGGLE_LEARN_TWO_PLAYERS_TARGET',
-                    playerId: p.id,
-                  })
-                }
-                className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation ${
-                  selected
-                    ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
-                    : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)]'
-                }`}
-              >
-                <span className="truncate">{playerOptionLabel(match, p)}</span>
-                {selected && (
-                  <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
-                    已选
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </div>
+        {hideInlinePlayerGrid ? (
+          <div className="rounded-md border border-dashed border-[var(--line)] bg-[var(--bg-panel)]/70 px-2.5 py-2 text-xs">
+            {pending.learnPlayerIds.length === 0 ? (
+              <span className="text-[var(--crystal-soft)]">
+                请在左侧圆桌点选两名玩家…
+              </span>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {pending.learnPlayerIds.map((pid) => {
+                  const p = sortedPlayers.find((item) => item.id === pid)
+                  if (!p) return null
+                  return (
+                    <button
+                      key={pid}
+                      type="button"
+                      onClick={() =>
+                        dispatch({
+                          type: 'TOGGLE_LEARN_TWO_PLAYERS_TARGET',
+                          playerId: pid,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-[var(--accent-soft)] bg-[var(--bg-elevated)] px-2 py-0.5 text-xs text-[var(--ink)] touch-manipulation"
+                    >
+                      <span>{playerOptionLabel(match, p)}</span>
+                      <span aria-hidden className="text-[var(--ink-muted)]">
+                        ×
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+            {sortedPlayers.map((p) => {
+              const selected = pending.learnPlayerIds.includes(p.id)
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() =>
+                    dispatch({
+                      type: 'TOGGLE_LEARN_TWO_PLAYERS_TARGET',
+                      playerId: p.id,
+                    })
+                  }
+                  className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation ${
+                    selected
+                      ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                      : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)]'
+                  }`}
+                >
+                  <span className="truncate">{playerOptionLabel(match, p)}</span>
+                  {selected && (
+                    <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
+                      已选
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        )}
         <button
           type="button"
           onClick={() =>
@@ -424,33 +467,65 @@ export function RecordLearnSteps({
             </button>
           )}
         </div>
-        <div className="grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
-          {sortedPlayers.map((p) => {
-            const selected = pending.learnPlayerIds.includes(p.id)
-            return (
-              <button
-                key={p.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() =>
-                  dispatch({ type: 'TOGGLE_LEARN_PLAYER', playerId: p.id })
-                }
-                className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation ${
-                  selected
-                    ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
-                    : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)]'
-                }`}
-              >
-                <span className="truncate">{playerOptionLabel(match, p)}</span>
-                {selected && (
-                  <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
-                    已选
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </div>
+        {hideInlinePlayerGrid ? (
+          <div className="rounded-md border border-dashed border-[var(--line)] bg-[var(--bg-panel)]/70 px-2.5 py-2 text-xs">
+            {pending.learnPlayerIds.length === 0 ? (
+              <span className="text-[var(--crystal-soft)]">
+                请在左侧圆桌点选玩家…
+              </span>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {pending.learnPlayerIds.map((pid) => {
+                  const p = sortedPlayers.find((item) => item.id === pid)
+                  if (!p) return null
+                  return (
+                    <button
+                      key={pid}
+                      type="button"
+                      onClick={() =>
+                        dispatch({ type: 'TOGGLE_LEARN_PLAYER', playerId: pid })
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-[var(--accent-soft)] bg-[var(--bg-elevated)] px-2 py-0.5 text-xs text-[var(--ink)] touch-manipulation"
+                    >
+                      <span>{playerOptionLabel(match, p)}</span>
+                      <span aria-hidden className="text-[var(--ink-muted)]">
+                        ×
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+            {sortedPlayers.map((p) => {
+              const selected = pending.learnPlayerIds.includes(p.id)
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() =>
+                    dispatch({ type: 'TOGGLE_LEARN_PLAYER', playerId: p.id })
+                  }
+                  className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation ${
+                    selected
+                      ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                      : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)]'
+                  }`}
+                >
+                  <span className="truncate">{playerOptionLabel(match, p)}</span>
+                  {selected && (
+                    <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
+                      已选
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        )}
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
           补充说明（可选，如「在场」「为红罗刹」）
           <input
@@ -619,28 +694,56 @@ export function RecordLearnSteps({
   }
 
   if (recordPicker === 'learn-alignment') {
+    const selectedAlignPlayer = pending.learnAlignmentTargetId
+      ? sortedPlayers.find((p) => p.id === pending.learnAlignmentTargetId)
+      : undefined
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
-        <label className="block text-xs text-[var(--ink-muted)]">
-          对应玩家（可选，留空则记为「得知了：善良/邪恶阵营」）
-          <select
-            className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-            value={pending.learnAlignmentTargetId}
-            onChange={(e) =>
-              dispatch({
-                type: 'SET_LEARN_ALIGNMENT_TARGET_ID',
-                playerId: e.target.value,
-              })
-            }
-          >
-            <option value="">（不指定玩家）</option>
-            {sortedPlayers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {playerOptionLabel(match, p)}
-              </option>
-            ))}
-          </select>
-        </label>
+        {hideInlinePlayerGrid ? (
+          <div className="text-xs text-[var(--ink-muted)]">
+            <span>对应玩家（可选，可在左侧圆桌点选）：</span>
+            {selectedAlignPlayer ? (
+              <button
+                type="button"
+                onClick={() =>
+                  dispatch({
+                    type: 'SET_LEARN_ALIGNMENT_TARGET_ID',
+                    playerId: '',
+                  })
+                }
+                className="mt-1 inline-flex items-center gap-1 rounded border border-[var(--accent-soft)] bg-[var(--bg-panel)] px-2 py-1 text-xs text-[var(--ink)] touch-manipulation"
+              >
+                <span>{playerOptionLabel(match, selectedAlignPlayer)}</span>
+                <span aria-hidden className="text-[var(--ink-muted)]">
+                  ×
+                </span>
+              </button>
+            ) : (
+              <span className="text-[var(--crystal-soft)]">未指定</span>
+            )}
+          </div>
+        ) : (
+          <label className="block text-xs text-[var(--ink-muted)]">
+            对应玩家（可选，留空则记为「得知了：善良/邪恶阵营」）
+            <select
+              className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+              value={pending.learnAlignmentTargetId}
+              onChange={(e) =>
+                dispatch({
+                  type: 'SET_LEARN_ALIGNMENT_TARGET_ID',
+                  playerId: e.target.value,
+                })
+              }
+            >
+              <option value="">（不指定玩家）</option>
+              {sortedPlayers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {playerOptionLabel(match, p)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"

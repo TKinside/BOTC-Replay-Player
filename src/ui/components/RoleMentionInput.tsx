@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react'
+import { createPortal } from 'react-dom'
 import type { RoleDef } from '@/domain'
 import {
   activeComposerMentionAt,
@@ -62,6 +63,8 @@ export function RoleMentionInput({
   const listId = useId()
   const taRef = useRef<HTMLTextAreaElement>(null)
   const colorInputRef = useRef<HTMLInputElement>(null)
+  const colorBarRef = useRef<HTMLDivElement>(null)
+  const mentionListRef = useRef<HTMLUListElement>(null)
   const [selection, setSelection] = useState<SelectionRange>({
     start: 0,
     end: 0,
@@ -135,6 +138,54 @@ export function RoleMentionInput({
     taRef.current.setSelectionRange(nextSel.start, nextSel.end)
     setSelection(nextSel)
   }, [value, customPickerActive])
+
+  useLayoutEffect(() => {
+    if (!mentionDropdownOpen && !showColorBar) return
+
+    const updatePosition = () => {
+      const ta = taRef.current
+      const pop = mentionDropdownOpen
+        ? mentionListRef.current
+        : showColorBar
+          ? colorBarRef.current
+          : null
+      if (!ta || !pop) return
+
+      const rect = ta.getBoundingClientRect()
+      const gap = 6
+      if (mentionDropdownOpen) {
+        pop.style.width = `${rect.width}px`
+      } else {
+        const clampedMaxLeft = Math.max(8, Math.min(rect.left, window.innerWidth - 208))
+        pop.style.maxWidth = `${Math.max(200, window.innerWidth - clampedMaxLeft - 8)}px`
+      }
+      const popWidth = mentionDropdownOpen
+        ? rect.width
+        : Math.min(pop.offsetWidth || 320, Math.max(200, window.innerWidth - 16))
+      const clampedLeft = Math.max(
+        8,
+        Math.min(rect.left, window.innerWidth - popWidth - 8),
+      )
+      const popHeight = pop.offsetHeight || (mentionDropdownOpen ? 192 : 34)
+      const spaceAbove = rect.top - 8
+      const spaceBelow = window.innerHeight - rect.bottom - 8
+      const placeBelow = spaceAbove < popHeight + gap && spaceBelow > spaceAbove
+      const top = placeBelow
+        ? Math.min(window.innerHeight - popHeight - 8, rect.bottom + gap)
+        : Math.max(8, rect.top - popHeight - gap)
+
+      pop.style.left = `${clampedLeft}px`
+      pop.style.top = `${top}px`
+    }
+
+    updatePosition()
+    window.addEventListener('scroll', updatePosition, true)
+    window.addEventListener('resize', updatePosition)
+    return () => {
+      window.removeEventListener('scroll', updatePosition, true)
+      window.removeEventListener('resize', updatePosition)
+    }
+  }, [mentionDropdownOpen, showColorBar, suggestions.length, selectionHasColor])
 
   function applySuggestion(item: MentionSuggestion) {
     const next =
@@ -237,6 +288,8 @@ export function RoleMentionInput({
     }
   }
 
+  const portalRoot = typeof document !== 'undefined' ? document.body : null
+
   return (
     <div className="relative">
       <textarea
@@ -267,127 +320,171 @@ export function RoleMentionInput({
         onKeyUp={(e) => syncSelectionFromEvent(e.currentTarget)}
         onSelect={(e) => syncSelectionFromEvent(e.currentTarget)}
       />
-      {showColorBar && (
-        <div
-          data-testid="text-color-toolbar"
-          role="toolbar"
-          aria-label="文字划选着色"
-          className="absolute bottom-full left-0 z-20 mb-1.5 flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-md"
-          onMouseDown={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <span className="text-[11px] text-[var(--ink-muted)] select-none">
-            字体色
-          </span>
-          {TEXT_COLOR_PRESETS.map((preset) => {
-            const isActive = currentSpanColor === preset.hex
-            return (
-              <button
-                key={preset.hex}
-                type="button"
-                data-testid={`text-color-preset-${preset.hex}`}
-                title={`${preset.label} (${preset.hex})`}
-                aria-label={`设为${preset.label}`}
-                aria-pressed={isActive}
-                className={`size-5 shrink-0 rounded-full border transition hover:scale-110 touch-manipulation ${
-                  isActive
-                    ? 'ring-2 ring-[var(--brass)] ring-offset-1 border-[var(--ink)]'
-                    : 'border-black/20'
-                }`}
-                style={{ backgroundColor: preset.hex }}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  applyColor(preset.hex)
-                }}
-              />
-            )
-          })}
-          <span
-            aria-hidden="true"
-            className="mx-0.5 h-3.5 w-px bg-[var(--line)]"
-          />
-          <button
-            type="button"
-            data-testid="text-color-custom-btn"
-            title="自定义颜色"
-            aria-label="自定义颜色"
-            className="inline-flex h-6 items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 text-[11px] font-medium text-[var(--ink)] transition hover:border-[var(--brass)] touch-manipulation"
+      {showColorBar &&
+        portalRoot &&
+        createPortal(
+          <div
+            ref={colorBarRef}
+            data-testid="text-color-toolbar"
+            role="toolbar"
+            aria-label="文字划选着色"
+            className="fixed z-[60] flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-md"
             onMouseDown={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              lockedRangeRef.current = selection
-              setCustomPickerActive(true)
-              colorInputRef.current?.click()
             }}
+            onClick={(e) => e.stopPropagation()}
           >
+            <span className="text-[11px] text-[var(--ink-muted)] select-none">
+              字体色
+            </span>
+            {TEXT_COLOR_PRESETS.map((preset) => {
+              const isActive = currentSpanColor === preset.hex
+              return (
+                <button
+                  key={preset.hex}
+                  type="button"
+                  data-testid={`text-color-preset-${preset.hex}`}
+                  title={`${preset.label} (${preset.hex})`}
+                  aria-label={`设为${preset.label}`}
+                  aria-pressed={isActive}
+                  className={`size-5 shrink-0 rounded-full border transition hover:scale-110 touch-manipulation ${
+                    isActive
+                      ? 'ring-2 ring-[var(--brass)] ring-offset-1 border-[var(--ink)]'
+                      : 'border-black/20'
+                  }`}
+                  style={{ backgroundColor: preset.hex }}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    applyColor(preset.hex)
+                  }}
+                />
+              )
+            })}
             <span
               aria-hidden="true"
-              className="size-3 rounded-full border border-black/20"
-              style={{
-                backgroundColor: currentSpanColor ?? customColorHex,
-              }}
+              className="mx-0.5 h-3.5 w-px bg-[var(--line)]"
             />
-            <span>自定义</span>
-          </button>
-          <input
-            ref={colorInputRef}
-            data-testid="text-color-custom-input"
-            type="color"
-            tabIndex={-1}
-            aria-label="自定义字体颜色值"
-            value={currentSpanColor ?? customColorHex}
-            className="pointer-events-none absolute h-0 w-0 opacity-0"
-            onFocus={() => {
-              if (!lockedRangeRef.current) {
-                lockedRangeRef.current = selection
-              }
-              setCustomPickerActive(true)
-            }}
-            onChange={(e) => {
-              const hex = normalizeTextColorHex(e.target.value)
-              if (!hex) return
-              setCustomColorHex(hex)
-              applyColor(hex, true)
-            }}
-            onBlur={() => {
-              setCustomPickerActive(false)
-              lockedRangeRef.current = null
-            }}
-          />
-          {selectionHasColor && (
             <button
               type="button"
-              data-testid="text-color-clear"
-              title="清除选中文字的颜色"
-              className="inline-flex h-6 items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] touch-manipulation"
+              data-testid="text-color-custom-btn"
+              title="自定义颜色"
+              aria-label="自定义颜色"
+              className="inline-flex h-6 items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 text-[11px] font-medium text-[var(--ink)] transition hover:border-[var(--brass)] touch-manipulation"
               onMouseDown={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                clearSelectedColor()
+                lockedRangeRef.current = selection
+                setCustomPickerActive(true)
+                colorInputRef.current?.click()
               }}
             >
-              去色
+              <span
+                aria-hidden="true"
+                className="size-3 rounded-full border border-black/20"
+                style={{
+                  backgroundColor: currentSpanColor ?? customColorHex,
+                }}
+              />
+              <span>自定义</span>
             </button>
-          )}
-        </div>
-      )}
-      {mentionDropdownOpen && (
-        <ul
-          id={listId}
-          role="listbox"
-          aria-label={active?.kind === 'player' ? '引用玩家' : '引用角色'}
-          className="absolute bottom-full left-0 z-10 mb-1 max-h-48 w-full overflow-y-auto rounded-md border border-[var(--line)] bg-[var(--bg-panel)] py-1 shadow-lg"
-        >
-          {suggestions.map((item, i) => {
-            if (item.kind === 'role') {
-              const { role } = item
+            <input
+              ref={colorInputRef}
+              data-testid="text-color-custom-input"
+              type="color"
+              tabIndex={-1}
+              aria-label="自定义字体颜色值"
+              value={currentSpanColor ?? customColorHex}
+              className="pointer-events-none absolute h-0 w-0 opacity-0"
+              onFocus={() => {
+                if (!lockedRangeRef.current) {
+                  lockedRangeRef.current = selection
+                }
+                setCustomPickerActive(true)
+              }}
+              onChange={(e) => {
+                const hex = normalizeTextColorHex(e.target.value)
+                if (!hex) return
+                setCustomColorHex(hex)
+                applyColor(hex, true)
+              }}
+              onBlur={() => {
+                setCustomPickerActive(false)
+                lockedRangeRef.current = null
+              }}
+            />
+            {selectionHasColor && (
+              <button
+                type="button"
+                data-testid="text-color-clear"
+                title="清除选中文字的颜色"
+                className="inline-flex h-6 items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] touch-manipulation"
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  clearSelectedColor()
+                }}
+              >
+                去色
+              </button>
+            )}
+          </div>,
+          portalRoot,
+        )}
+      {mentionDropdownOpen &&
+        portalRoot &&
+        createPortal(
+          <ul
+            ref={mentionListRef}
+            id={listId}
+            role="listbox"
+            aria-label={active?.kind === 'player' ? '引用玩家' : '引用角色'}
+            className="fixed z-[60] max-h-48 overflow-y-auto rounded-md border border-[var(--line)] bg-[var(--bg-panel)] py-1 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {suggestions.map((item, i) => {
+              if (item.kind === 'role') {
+                const { role } = item
+                return (
+                  <li
+                    key={`role-${role.id}`}
+                    role="option"
+                    aria-selected={i === activeHighlight}
+                  >
+                    <button
+                      type="button"
+                      className={`flex min-h-10 w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm touch-manipulation ${
+                        i === activeHighlight
+                          ? 'bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
+                          : 'text-[var(--ink)]'
+                      }`}
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        applySuggestion(item)
+                      }}
+                      onMouseEnter={() => setHighlight(i)}
+                    >
+                      <RoleIcon role={role} size={20} />
+                      <span className="min-w-0 flex-1 truncate">{role.name}</span>
+                      <span className="shrink-0 text-[10px] text-[var(--ink-muted)]">
+                        {FACTION_LABEL[role.faction] ?? role.faction}
+                      </span>
+                    </button>
+                  </li>
+                )
+              }
+
+              const { player, role } = item
+              const playerColor = resolvePlayerMentionColor(
+                role,
+                player.alignment,
+                player.alignmentColor,
+              )
               return (
                 <li
-                  key={`role-${role.id}`}
+                  key={`player-${player.id}`}
                   role="option"
                   aria-selected={i === activeHighlight}
                 >
@@ -400,73 +497,40 @@ export function RoleMentionInput({
                     }`}
                     onMouseDown={(e) => {
                       e.preventDefault()
+                      e.stopPropagation()
                       applySuggestion(item)
                     }}
                     onMouseEnter={() => setHighlight(i)}
                   >
-                    <RoleIcon role={role} size={20} />
-                    <span className="min-w-0 flex-1 truncate">{role.name}</span>
+                    <span className="w-7 shrink-0 text-xs tabular-nums text-[var(--ink-muted)]">
+                      {player.seatIndex + 1}号
+                    </span>
+                    {role ? (
+                      <RoleIcon role={role} size={20} />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--bg-deep)] text-[10px] tabular-nums text-[var(--ink-muted)]"
+                      >
+                        {player.seatIndex + 1}
+                      </span>
+                    )}
+                    <span
+                      className="min-w-0 flex-1 truncate font-medium"
+                      style={playerColor ? { color: playerColor } : undefined}
+                    >
+                      {player.name}
+                    </span>
                     <span className="shrink-0 text-[10px] text-[var(--ink-muted)]">
-                      {FACTION_LABEL[role.faction] ?? role.faction}
+                      {role ? role.name : '未分配'}
                     </span>
                   </button>
                 </li>
               )
-            }
-
-            const { player, role } = item
-            const playerColor = resolvePlayerMentionColor(
-              role,
-              player.alignment,
-              player.alignmentColor,
-            )
-            return (
-              <li
-                key={`player-${player.id}`}
-                role="option"
-                aria-selected={i === activeHighlight}
-              >
-                <button
-                  type="button"
-                  className={`flex min-h-10 w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm touch-manipulation ${
-                    i === activeHighlight
-                      ? 'bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
-                      : 'text-[var(--ink)]'
-                  }`}
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    applySuggestion(item)
-                  }}
-                  onMouseEnter={() => setHighlight(i)}
-                >
-                  <span className="w-7 shrink-0 text-xs tabular-nums text-[var(--ink-muted)]">
-                    {player.seatIndex + 1}号
-                  </span>
-                  {role ? (
-                    <RoleIcon role={role} size={20} />
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--bg-deep)] text-[10px] tabular-nums text-[var(--ink-muted)]"
-                    >
-                      {player.seatIndex + 1}
-                    </span>
-                  )}
-                  <span
-                    className="min-w-0 flex-1 truncate font-medium"
-                    style={playerColor ? { color: playerColor } : undefined}
-                  >
-                    {player.name}
-                  </span>
-                  <span className="shrink-0 text-[10px] text-[var(--ink-muted)]">
-                    {role ? role.name : '未分配'}
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+            })}
+          </ul>,
+          portalRoot,
+        )}
     </div>
   )
 }

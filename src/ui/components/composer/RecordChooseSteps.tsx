@@ -24,6 +24,7 @@ interface Props {
   groupedScriptRoles: [string, RoleDef[]][]
   inPlayRoleIds: ReadonlySet<string>
   chooseConditionEval: ConditionEvaluation | null
+  hideInlinePlayerGrid?: boolean
 }
 
 export function RecordChooseSteps({
@@ -35,6 +36,7 @@ export function RecordChooseSteps({
   groupedScriptRoles,
   inPlayRoleIds,
   chooseConditionEval,
+  hideInlinePlayerGrid = false,
 }: Props) {
   const { pending, abilityChain, recordPicker } = state
 
@@ -108,41 +110,79 @@ export function RecordChooseSteps({
             </button>
           )}
         </div>
-        <div className="grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
-          {sortedPlayers.map((p) => {
-            const selected = pending.choosePlayerIds.includes(p.id)
-            const role = match.script.roles.find((r) => r.id === p.roleId)
-            const color = resolvePlayerMentionColor(
-              role,
-              p.alignment,
-              p.alignmentColor,
-            )
-            return (
-              <button
-                key={p.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() =>
-                  dispatch({ type: 'TOGGLE_CHOOSE_PLAYER', playerId: p.id })
-                }
-                className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation transition ${
-                  selected
-                    ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium'
-                    : 'border-[var(--line)] bg-[var(--bg-panel)]'
-                }`}
-              >
-                <span className="truncate" style={color ? { color } : undefined}>
-                  {playerOptionLabel(match, p)}
-                </span>
-                {selected && (
-                  <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
-                    #{pending.choosePlayerIds.indexOf(p.id) + 1}
+        {hideInlinePlayerGrid ? (
+          <div className="rounded-md border border-dashed border-[var(--line)] bg-[var(--bg-panel)]/70 px-2.5 py-2 text-xs">
+            {pending.choosePlayerIds.length === 0 ? (
+              <span className="text-[var(--crystal-soft)]">
+                请在左侧圆桌点选目标玩家…
+              </span>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {pending.choosePlayerIds.map((pid, idx) => {
+                  const p = sortedPlayers.find((item) => item.id === pid)
+                  if (!p) return null
+                  return (
+                    <button
+                      key={pid}
+                      type="button"
+                      onClick={() =>
+                        dispatch({ type: 'TOGGLE_CHOOSE_PLAYER', playerId: pid })
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-[var(--accent-soft)] bg-[var(--bg-elevated)] px-2 py-0.5 text-xs text-[var(--ink)] touch-manipulation"
+                    >
+                      <span className="text-[10px] text-[var(--accent-soft)]">
+                        #{idx + 1}
+                      </span>
+                      <span>{playerOptionLabel(match, p)}</span>
+                      <span aria-hidden className="text-[var(--ink-muted)]">
+                        ×
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+            {sortedPlayers.map((p) => {
+              const selected = pending.choosePlayerIds.includes(p.id)
+              const role = match.script.roles.find((r) => r.id === p.roleId)
+              const color = resolvePlayerMentionColor(
+                role,
+                p.alignment,
+                p.alignmentColor,
+              )
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() =>
+                    dispatch({ type: 'TOGGLE_CHOOSE_PLAYER', playerId: p.id })
+                  }
+                  className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation transition ${
+                    selected
+                      ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium'
+                      : 'border-[var(--line)] bg-[var(--bg-panel)]'
+                  }`}
+                >
+                  <span
+                    className="truncate"
+                    style={color ? { color } : undefined}
+                  >
+                    {playerOptionLabel(match, p)}
                   </span>
-                )}
-              </button>
-            )
-          })}
-        </div>
+                  {selected && (
+                    <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
+                      #{pending.choosePlayerIds.indexOf(p.id) + 1}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        )}
         {isChooseWizardFollowUp(chooseFollowUp) && chooseFollowUp.condition && (
           <div className="mt-3 rounded-md border border-[var(--accent-soft)]/35 bg-[var(--bg-elevated)]/70 px-2.5 py-2 text-xs text-[var(--ink-muted)]">
             <span className="font-medium text-[var(--accent-soft)]">
@@ -311,20 +351,26 @@ export function RecordChooseSteps({
   if (recordPicker === 'choose-player-role-target') {
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {sortedPlayers.map((p, i) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() =>
-              dispatch({ type: 'PICK_CHOOSE_PLAYER_ROLE_TARGET', target: p })
-            }
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            {playerOptionLabel(match, p)}
-          </button>
-        ))}
+        {hideInlinePlayerGrid ? (
+          <p className="bg-[var(--bg-deep)]/40 px-3 py-3 text-xs leading-relaxed text-[var(--crystal-soft)]">
+            请在左侧圆桌状态栏直接点选目标玩家…
+          </p>
+        ) : (
+          sortedPlayers.map((p, i) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() =>
+                dispatch({ type: 'PICK_CHOOSE_PLAYER_ROLE_TARGET', target: p })
+              }
+              className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                i > 0 ? 'border-t border-[var(--line)]' : ''
+              } bg-[var(--bg-deep)]/40`}
+            >
+              {playerOptionLabel(match, p)}
+            </button>
+          ))
+        )}
         <button
           type="button"
           onClick={() =>

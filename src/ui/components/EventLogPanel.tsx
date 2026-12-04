@@ -12,6 +12,7 @@ import { EventTypeRegistry } from '@/registries'
 import { readEventImages } from '@/lib/imageAttachments'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useRecordComposer } from '../hooks/useRecordComposer'
 import { isPlayerActorOrTargetId } from '../lib/groupRecordActions'
 import { PlayerActionIcon } from '../lib/playerRecordActions'
@@ -155,6 +156,7 @@ export function EventLogPanel({
     chooseConditionEval,
     inPlayRoleIds,
     learnNumberSuffixChips,
+    seatSelectionMode,
     previewText,
     previewIcons,
   } = useRecordComposer({
@@ -163,6 +165,8 @@ export function EventLogPanel({
     defaultPhaseId: effectiveSelectedPhaseId,
     onRecordEvent,
   })
+
+  const isDesktop = useMediaQuery('(min-width: 1024px)')
 
   const composer = composerState.session
   const activePhase = composer
@@ -236,31 +240,151 @@ export function EventLogPanel({
           effectivePlayers={timeline.latestPlayers}
           initialPlayers={timeline.initialPlayers}
           selectedPlayerId={selectedPlayerId || undefined}
+          seatSelectionMode={isDesktop ? seatSelectionMode : null}
+          onCancelSeatSelection={() => dispatch({ type: 'CANCEL_SEAT_SELECTION' })}
           onUpdateStatusOverrides={onUpdateStatusOverrides}
           pickFieldLabel={
-            !composer
-              ? selectedPhase
-                ? `点选记录至「${formatPhaseLabel(selectedPhase.kind, selectedPhase.index)}」`
-                : '点选记录玩家动作'
-              : composer.mode === 'record'
-                ? '点选选择玩家动作'
-                : composer.mode === 'image'
-                  ? '正在添加图片'
-                  : isPlayerLockedCustom
-                    ? '点选插入 &玩家引用'
-                    : composerState.pickField === 'actor' && !isActorLocked
-                      ? composerState.actorIds.length === 0
-                        ? '点选填入行动者（先点 + 添加）'
-                        : `点选填入行动者 ${composerState.actorSlotIndex + 1}`
-                      : composerState.targetIds.length === 0
-                        ? '点选填入目标（先点 + 添加）'
-                        : `点选填入目标 ${composerState.targetSlotIndex + 1}`
+            isDesktop && seatSelectionMode?.active
+              ? seatSelectionMode.prompt
+              : !composer
+                ? selectedPhase
+                  ? `点选记录至「${formatPhaseLabel(selectedPhase.kind, selectedPhase.index)}」`
+                  : '点选记录玩家动作'
+                : composer.mode === 'record'
+                  ? '点选选择玩家动作'
+                  : composer.mode === 'image'
+                    ? '正在添加图片'
+                    : isPlayerLockedCustom
+                      ? '点选插入 &玩家引用'
+                      : composerState.pickField === 'actor' && !isActorLocked
+                        ? composerState.actorIds.length === 0
+                          ? '点选填入行动者（先点 + 添加）'
+                          : `点选填入行动者 ${composerState.actorSlotIndex + 1}`
+                        : composerState.targetIds.length === 0
+                          ? '点选填入目标（先点 + 添加）'
+                          : `点选填入目标 ${composerState.targetSlotIndex + 1}`
           }
-          onSelectPlayer={handleSeatClick}
+          onSelectPlayer={(playerId) => {
+            if (isDesktop && seatSelectionMode?.active) {
+              dispatch({
+                type: 'PICK_SEAT_IN_MODE',
+                playerId,
+                defaultPhaseId: effectiveSelectedPhaseId,
+              })
+              return
+            }
+            handleSeatClick(playerId)
+          }}
         />
       </div>
 
       <div className="min-w-0">
+        <div
+          data-testid="log-composer-toolbar"
+          className="mb-4 flex flex-col gap-3 lg:sticky lg:top-14 lg:z-20"
+        >
+          <div className="grimoire-card flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <label className="flex min-w-0 items-center gap-2 text-xs text-[var(--ink-muted)]">
+                <span className="shrink-0">阶段</span>
+                <select
+                  aria-label="当前录入阶段"
+                  value={effectiveSelectedPhaseId ?? ''}
+                  onChange={(e) => {
+                    const nextId = e.target.value
+                    setSelectedPhaseId(nextId)
+                    if (composer) {
+                      dispatch({ type: 'SET_SESSION_PHASE', phaseId: nextId })
+                    }
+                  }}
+                  className="min-h-9 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
+                >
+                  {match.phases.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {formatPhaseLabel(p.kind, p.index)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ['record', '记录'],
+                  ['custom', '自定义文本'],
+                  ['image', '图片'],
+                ] as const
+              ).map(([mode, label]) => {
+                const active = composer?.mode === mode
+                const targetPhaseId =
+                  effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={!targetPhaseId}
+                    onClick={() => {
+                      if (!targetPhaseId) return
+                      dispatch({
+                        type: 'SWITCH_MODE',
+                        phaseId: targetPhaseId,
+                        mode,
+                      })
+                    }}
+                    className={`min-h-9 rounded-md border px-2.5 py-1 text-xs font-medium transition touch-manipulation ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]'
+                        : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                onClick={onAdvancePhase}
+                className="min-h-9 rounded-md bg-[var(--accent)] px-3 py-1 text-xs font-medium text-[#fbf8f0] touch-manipulation hover:bg-[var(--accent-soft)]"
+              >
+                下一阶段
+              </button>
+            </div>
+          </div>
+
+          {isDesktop && composer && activePhase && (
+            <PhaseComposer
+              variant="docked"
+              hideInlinePlayerGrid
+              match={match}
+              activePhase={activePhase}
+              timeline={timeline}
+              liveStatusSync={liveStatusSync}
+              state={composerState}
+              dispatch={dispatch}
+              activePhasePlayers={activePhasePlayers}
+              sortedPlayers={sortedPlayers}
+              cognitiveOverrideRoles={cognitiveOverrideRoles}
+              groupedScriptRoles={groupedScriptRoles}
+              customTextActions={customTextActions}
+              finalCustomPreview={finalCustomPreview}
+              pendingPlayer={pendingPlayer}
+              pendingPlayerEffectiveRole={pendingPlayerEffectiveRole}
+              pendingAbilityReport={pendingAbilityReport}
+              chooseConditionEval={chooseConditionEval}
+              inPlayRoleIds={inPlayRoleIds}
+              learnNumberSuffixChips={learnNumberSuffixChips}
+              previewText={previewText}
+              previewIcons={previewIcons}
+              onSelectDraftImages={(files) =>
+                void handleSelectDraftImages(files)
+              }
+              onClose={() => dispatch({ type: 'CLOSE_COMPOSER' })}
+            />
+          )}
+        </div>
+
         <div className="grimoire-card relative overflow-hidden">
           <TarotCornerBrackets className="z-10" />
           {eventsByPhase.map(({ phase, events }, index) => {
@@ -578,7 +702,7 @@ export function EventLogPanel({
         </button>
       </div>
 
-      {composer && activePhase && (
+      {!isDesktop && composer && activePhase && (
         <div
           className="fixed inset-0 z-40 flex items-end justify-center p-3 sm:items-center"
           style={{ background: 'var(--overlay)' }}
@@ -586,6 +710,8 @@ export function EventLogPanel({
           onClick={() => dispatch({ type: 'CLOSE_COMPOSER' })}
         >
           <PhaseComposer
+            variant="modal"
+            hideInlinePlayerGrid={false}
             match={match}
             activePhase={activePhase}
             timeline={timeline}

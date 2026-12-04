@@ -52,6 +52,7 @@ interface Props {
   pendingPlayerEffectiveRole: RoleDef | undefined
   pendingAbilityReport: AbilitySuggestionReport
   onSelectDraftImages: (files: FileList | null) => void
+  hideInlinePlayerGrid?: boolean
 }
 
 export function RecordPlayerSteps({
@@ -68,6 +69,7 @@ export function RecordPlayerSteps({
   pendingPlayerEffectiveRole,
   pendingAbilityReport,
   onSelectDraftImages,
+  hideInlinePlayerGrid = false,
 }: Props) {
   const { pending, recordPicker } = state
   const pendingDeathReviveCategory = pending.pendingDeathReviveCategoryId
@@ -119,18 +121,26 @@ export function RecordPlayerSteps({
   if (recordPicker === 'nominate-target') {
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {sortedPlayers.map((p, i) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => dispatch({ type: 'PICK_NOMINATE_TARGET', target: p })}
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            {playerOptionLabel(match, p)}
-          </button>
-        ))}
+        {hideInlinePlayerGrid ? (
+          <p className="bg-[var(--bg-deep)]/40 px-3 py-3 text-xs leading-relaxed text-[var(--crystal-soft)]">
+            请在左侧圆桌状态栏直接点选被提名玩家…
+          </p>
+        ) : (
+          sortedPlayers.map((p, i) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() =>
+                dispatch({ type: 'PICK_NOMINATE_TARGET', target: p })
+              }
+              className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                i > 0 ? 'border-t border-[var(--line)]' : ''
+              } bg-[var(--bg-deep)]/40`}
+            >
+              {playerOptionLabel(match, p)}
+            </button>
+          ))
+        )}
         <button
           type="button"
           onClick={() =>
@@ -240,7 +250,40 @@ export function RecordPlayerSteps({
                   )}
                 </div>
               </div>
-              {sortedPlayers.length > 0 ? (
+              {hideInlinePlayerGrid ? (
+                <div className="rounded-md border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-2.5 py-2 text-xs">
+                  {pending.nominateVoterIds.length === 0 ? (
+                    <span className="text-[var(--crystal-soft)]">
+                      请在左侧圆桌点选投票玩家…
+                    </span>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {pending.nominateVoterIds.map((pid) => {
+                        const p = sortedPlayers.find((item) => item.id === pid)
+                        if (!p) return null
+                        return (
+                          <button
+                            key={pid}
+                            type="button"
+                            onClick={() =>
+                              dispatch({
+                                type: 'TOGGLE_NOMINATE_VOTER',
+                                playerId: pid,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-[var(--accent-soft)] bg-[var(--bg-elevated)] px-2 py-0.5 text-xs text-[var(--ink)] touch-manipulation"
+                          >
+                            <span>{playerOptionLabel(match, p)}</span>
+                            <span aria-hidden className="text-[var(--ink-muted)]">
+                              ×
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : sortedPlayers.length > 0 ? (
                 <div className="grid max-h-48 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
                   {sortedPlayers.map((p) => {
                     const checked = pending.nominateVoterIds.includes(p.id)
@@ -537,20 +580,26 @@ export function RecordPlayerSteps({
   if (recordPicker === 'death-revive-target') {
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {sortedPlayers.map((p, i) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() =>
-              dispatch({ type: 'PICK_DEATH_REVIVE_TARGET', target: p })
-            }
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            {playerOptionLabel(match, p)}
-          </button>
-        ))}
+        {hideInlinePlayerGrid ? (
+          <p className="bg-[var(--bg-deep)]/40 px-3 py-3 text-xs leading-relaxed text-[var(--crystal-soft)]">
+            请在左侧圆桌状态栏直接点选相关玩家…
+          </p>
+        ) : (
+          sortedPlayers.map((p, i) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() =>
+                dispatch({ type: 'PICK_DEATH_REVIVE_TARGET', target: p })
+              }
+              className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                i > 0 ? 'border-t border-[var(--line)]' : ''
+              } bg-[var(--bg-deep)]/40`}
+            >
+              {playerOptionLabel(match, p)}
+            </button>
+          ))
+        )}
         <button
           type="button"
           onClick={() =>
@@ -1332,18 +1381,24 @@ export function RecordPlayerSteps({
   if (recordPicker === 'mad-target') {
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {sortedPlayers.map((p, i) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => dispatch({ type: 'PICK_MADNESS_TARGET', target: p })}
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            {playerOptionLabel(match, p)}
-          </button>
-        ))}
+        {hideInlinePlayerGrid ? (
+          <p className="bg-[var(--bg-deep)]/40 px-3 py-3 text-xs leading-relaxed text-[var(--crystal-soft)]">
+            请在左侧圆桌状态栏直接点选相关玩家…
+          </p>
+        ) : (
+          sortedPlayers.map((p, i) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => dispatch({ type: 'PICK_MADNESS_TARGET', target: p })}
+              className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                i > 0 ? 'border-t border-[var(--line)]' : ''
+              } bg-[var(--bg-deep)]/40`}
+            >
+              {playerOptionLabel(match, p)}
+            </button>
+          ))
+        )}
         <button
           type="button"
           onClick={() =>
