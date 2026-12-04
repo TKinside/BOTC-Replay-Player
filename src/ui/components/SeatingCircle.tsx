@@ -1,21 +1,24 @@
 import { useMemo, useState, type CSSProperties } from 'react'
-import {
-  reducePlayerStatuses,
-  type Match,
-  type Player,
-  type RoleDef,
-} from '@/domain'
+import { type Match, type Player, type RoleDef } from '@/domain'
 import { resolveScriptLogoUrl } from '@/adapters/script/townsquareJson'
 import {
   defaultAlignmentForFaction,
   resolvePlayerMentionColor,
 } from '@/lib/customTextCompose'
 import { resolveSeatRoles } from '@/lib/cognitiveOverride'
-import { StatusEffectRegistry } from '@/registries'
+import {
+  deriveLivePlayerStatuses,
+  type PlayerLiveStatus,
+} from '@/lib/playerStatusSync'
 import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.jpg'
 import { toParchmentMentionInk } from '../lib/factionColor'
+import {
+  buildStatusPillItems,
+  type StatusPillItem,
+} from '../lib/statusBadgeStyle'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { RoleIcon } from './RoleIcon'
+import { ShroudBadge } from './ShroudBadge'
 
 interface SeatingCircleProps {
   match: Match
@@ -39,13 +42,10 @@ export function SeatingCircle({
   const tokenWidth =
     players.length >= 13 ? '4.1rem' : compact ? '4.25rem' : '4.9rem'
 
-  const statusByPlayer = useMemo(() => {
-    const map = new Map<string, string[]>()
-    for (const row of reducePlayerStatuses(match.events)) {
-      map.set(row.playerId, row.statuses)
-    }
-    return map
-  }, [match.events])
+  const statusByPlayer = useMemo(
+    () => deriveLivePlayerStatuses(match).byPlayerId,
+    [match],
+  )
 
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
   const scriptLogoUrl = resolveScriptLogoUrl(match.script)
@@ -95,7 +95,7 @@ export function SeatingCircle({
               overrideRole={overrideRole}
               trueRole={trueRole}
               roleLabel={seatRoleLabel}
-              statuses={statusByPlayer.get(player.id) ?? []}
+              liveStatus={statusByPlayer.get(player.id)}
               selected={player.id === selectedPlayerId}
               showSeat={match.settings.showSeatNumbers}
               tokenWidth={tokenWidth}
@@ -294,7 +294,7 @@ function SeatToken({
   overrideRole,
   trueRole,
   roleLabel,
-  statuses,
+  liveStatus,
   selected,
   showSeat,
   tokenWidth,
@@ -307,7 +307,7 @@ function SeatToken({
   overrideRole?: RoleDef
   trueRole?: RoleDef
   roleLabel: string
-  statuses: string[]
+  liveStatus?: PlayerLiveStatus
   selected: boolean
   showSeat: boolean
   tokenWidth: string
@@ -315,58 +315,90 @@ function SeatToken({
   style: CSSProperties
   onClick: () => void
 }) {
-  const dead = statuses.includes('dead')
+  const dead = Boolean(liveStatus?.dead)
   const alignmentColor = toParchmentMentionInk(
     resolvePlayerMentionColor(
       trueRole,
       defaultAlignmentForFaction(trueRole?.faction),
     ),
   )
-  const statusLabels = statuses
-    .map((id) => StatusEffectRegistry.get(id)?.label)
-    .filter((label): label is string => Boolean(label))
+  const pillItems: StatusPillItem[] = buildStatusPillItems(liveStatus)
+  const visiblePills = pillItems.slice(0, 2)
+  const extraCount = Math.max(0, pillItems.length - visiblePills.length)
+  const statusTitleSuffix =
+    pillItems.length > 0
+      ? ` · 状态：${pillItems.map((p) => p.label).join('、')}`
+      : ''
 
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={selected}
-      title={`${player.name} · ${roleLabel}`}
+      title={`${player.name} · ${roleLabel}${dead ? ' · 已死亡' : ''}${statusTitleSuffix}`}
       // Selection = outer container border only. Keep RoleIcon parchment disc untouched.
       className={`absolute z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5 rounded border bg-[var(--bg-elevated)]/92 px-1.5 py-1.5 text-center shadow-xs transition active:scale-95 ${
         selected
           ? 'border-[var(--brass)] ring-2 ring-[var(--brass)]/35 shadow-sm'
           : 'border-[var(--line)] hover:border-[var(--line-ornament)]'
-      } ${dead ? 'opacity-60' : ''}`}
+      }`}
       style={{ ...style, width: tokenWidth, minHeight: 68 }}
     >
       {showSeat && (
-        <span className="absolute -top-1.5 -left-1.5 inline-flex size-4 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--bg-rail)] text-[9px] font-semibold text-[var(--ink)] tabular-nums">
+        <span className="absolute -top-1.5 -left-1.5 z-20 inline-flex size-4 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--bg-rail)] text-[9px] font-semibold text-[var(--ink)] tabular-nums">
           {player.seatIndex + 1}
         </span>
       )}
-      <RoleIcon
-        role={role}
-        badgeRole={overrideRole}
-        size={iconSize}
-        className={overrideRole ? 'mb-0.5' : undefined}
-        seatLabel={showSeat ? player.seatIndex + 1 : undefined}
-      />
       <span
-        className="w-full truncate text-[11px] font-semibold leading-tight text-[var(--ink)]"
+        className={`relative inline-flex items-center justify-center ${
+          dead ? 'opacity-70 saturate-75' : ''
+        }`}
+      >
+        <RoleIcon
+          role={role}
+          badgeRole={overrideRole}
+          size={iconSize}
+          className={overrideRole ? 'mb-0.5' : undefined}
+          seatLabel={showSeat ? player.seatIndex + 1 : undefined}
+        />
+        {dead && (
+          <ShroudBadge
+            size={iconSize <= 36 ? 'sm' : 'md'}
+            className="absolute -top-1.5 left-1/2 z-10 -translate-x-1/2"
+          />
+        )}
+      </span>
+      <span
+        className={`w-full truncate text-[11px] font-semibold leading-tight text-[var(--ink)] ${
+          dead ? 'opacity-70' : ''
+        }`}
         style={alignmentColor ? { color: alignmentColor } : undefined}
       >
         {player.name}
       </span>
       <span
-        className="w-full truncate text-[10px] leading-tight text-[var(--ink-muted)]"
+        className={`w-full truncate text-[10px] leading-tight text-[var(--ink-muted)] ${
+          dead ? 'opacity-70' : ''
+        }`}
         style={alignmentColor ? { color: alignmentColor } : undefined}
       >
         {roleLabel}
       </span>
-      {statusLabels.length > 0 && (
-        <span className="w-full truncate text-[9px] font-medium leading-tight text-[var(--accent-soft)]">
-          {statusLabels.join('·')}
+      {pillItems.length > 0 && (
+        <span className="mt-0.5 flex max-w-full flex-wrap items-center justify-center gap-0.5">
+          {visiblePills.map((item) => (
+            <span
+              key={item.key}
+              className={`max-w-[3.4rem] truncate rounded border px-1 py-px text-[8px] font-medium leading-none ${item.pillClassName}`}
+            >
+              {item.label}
+            </span>
+          ))}
+          {extraCount > 0 && (
+            <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-px text-[8px] leading-none text-[var(--ink-muted)]">
+              +{extraCount}
+            </span>
+          )}
         </span>
       )}
     </button>

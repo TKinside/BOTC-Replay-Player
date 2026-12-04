@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   EventImageAttachment,
+  ManualPlayerStatusOverrides,
   Match,
   Phase,
   Player,
   RoleDef,
+  StatusPatch,
   UpdateEventPatch,
 } from '@/domain'
 import { formatPhaseEnLabel, formatPhaseLabel } from '@/domain'
@@ -28,6 +30,10 @@ import {
   derivePlayerTimeline,
   previewCustomAlignmentColor,
 } from '@/lib/playerTimeline'
+import {
+  customStatusKey,
+  deriveLivePlayerStatuses,
+} from '@/lib/playerStatusSync'
 import {
   listCognitiveOverrideRoles,
   resolveSeatRoles,
@@ -155,6 +161,7 @@ interface EventLogPanelProps {
     targetIndex: number,
   ) => void
   onUpdateEvent: (eventId: string, patch: UpdateEventPatch) => void
+  onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
   onRecordEvent: (input: {
     typeId: string
     text?: string
@@ -163,6 +170,7 @@ interface EventLogPanelProps {
     targetPlayerIds?: string[]
     payload?: Record<string, unknown>
     images?: EventImageAttachment[]
+    statusApply?: StatusPatch[]
   }) => void
 }
 
@@ -271,6 +279,7 @@ export function EventLogPanel({
   onRemoveEvent,
   onReorderEvent,
   onUpdateEvent,
+  onUpdateStatusOverrides,
   onRecordEvent,
 }: EventLogPanelProps) {
   const [composer, setComposer] = useState<ComposerState | null>(null)
@@ -378,6 +387,9 @@ export function EventLogPanel({
   const [customMadText, setCustomMadText] = useState('')
   const [editingRawText, setEditingRawText] = useState(false)
   const [draftIcons, setDraftIcons] = useState<PlayerRecordActionId[]>([])
+  const [draftStatusPatches, setDraftStatusPatches] = useState<StatusPatch[]>(
+    [],
+  )
   const [recordStepHistory, setRecordStepHistory] = useState<
     RecordFlowSnapshot[]
   >([])
@@ -453,6 +465,10 @@ export function EventLogPanel({
     : undefined
 
   const timeline = useMemo(() => derivePlayerTimeline(match), [match])
+  const liveStatusSync = useMemo(
+    () => deriveLivePlayerStatuses(match, timeline),
+    [match, timeline],
+  )
 
   const activePhasePlayers = useMemo(() => {
     if (!composer) return timeline.latestPlayers
@@ -755,6 +771,7 @@ export function EventLogPanel({
   function resetRecordComposer() {
     setText('')
     setDraftIcons([])
+    setDraftStatusPatches([])
     setDraftImages([])
     setImageUploadError(null)
     setUploadingImages(false)
@@ -859,11 +876,16 @@ export function EventLogPanel({
   function commitRecordEvent(
     draftText: string,
     icons: readonly PlayerRecordActionId[],
+    extraStatusPatches?: readonly StatusPatch[],
   ) {
     if (!composer) return
     const finalText = formatRecordFinalText(draftText, endWithPeriod)
     if (!finalText && draftImages.length === 0) return
     const filledTargets = targetIds.filter((id) => id.length > 0)
+    const statusApply = [
+      ...draftStatusPatches,
+      ...(extraStatusPatches ?? []),
+    ]
     onRecordEvent({
       phaseId: composer.phaseId,
       typeId: 'announce',
@@ -872,6 +894,7 @@ export function EventLogPanel({
       targetPlayerIds: filledTargets.length > 0 ? filledTargets : undefined,
       payload: icons.length > 0 ? { logIcons: [...icons] } : undefined,
       images: draftImages.length > 0 ? draftImages : undefined,
+      statusApply: statusApply.length > 0 ? statusApply : undefined,
     })
     resetRecordComposer()
     setComposer(null)
@@ -1103,12 +1126,16 @@ export function EventLogPanel({
     snippet: string,
     icon?: PlayerRecordActionId | readonly PlayerRecordActionId[],
     openEditor = false,
+    statusPatches?: readonly StatusPatch[],
   ) {
     pushCurrentStepToHistory()
     insertIntoDraft(snippet)
     if (icon) {
       const iconList = Array.isArray(icon) ? icon : [icon]
       setDraftIcons((prev) => iconList.reduce(mergeRecordIcons, prev))
+    }
+    if (statusPatches && statusPatches.length > 0) {
+      setDraftStatusPatches((prev) => [...prev, ...statusPatches])
     }
     clearAbilitySuggestionChain()
     enterReadyState(openEditor)
@@ -2512,14 +2539,24 @@ export function EventLogPanel({
       optionId: pendingStatusOptionId,
       customText: custom,
     })
+    const statusPatch: StatusPatch | undefined =
+      pendingStatusOptionId === 'custom-status'
+        ? { playerId: actor.id, statusId: customStatusKey(custom), op: 'add' }
+        : undefined
     if (commitDirectly) {
       commitRecordEvent(
         appendRecordSnippet(text, snippet),
         mergeRecordIcons(draftIcons, 'poison-drunk'),
+        statusPatch ? [statusPatch] : undefined,
       )
       return
     }
-    finishRecordAction(snippet, 'poison-drunk')
+    finishRecordAction(
+      snippet,
+      'poison-drunk',
+      false,
+      statusPatch ? [statusPatch] : undefined,
+    )
   }
 
   function toggleNominateVoter(playerId: string) {
@@ -3042,6 +3079,7 @@ export function EventLogPanel({
           effectivePlayers={timeline.latestPlayers}
           initialPlayers={timeline.initialPlayers}
           selectedPlayerId={selectedPlayerId || undefined}
+          onUpdateStatusOverrides={onUpdateStatusOverrides}
           pickFieldLabel={
             !composer
               ? selectedPhase
@@ -5500,6 +5538,37 @@ export function EventLogPanel({
                         {opt.label}
                       </button>
                     ))}
+                    {pendingPlayer &&
+                      (
+                        liveStatusSync.byPlayerId.get(pendingPlayer.id)
+                          ?.customStatuses ?? []
+                      ).map((customLabel) => (
+                        <button
+                          key={`release-${customLabel}`}
+                          type="button"
+                          onClick={() => {
+                            const actor = match.players.find(
+                              (p) => p.id === pendingPlayer.id,
+                            )
+                            if (!actor) return
+                            finishRecordAction(
+                              `${playerMentionToken(actor.id)}解除「${customLabel}」状态`,
+                              'poison-drunk',
+                              false,
+                              [
+                                {
+                                  playerId: actor.id,
+                                  statusId: customStatusKey(customLabel),
+                                  op: 'remove',
+                                },
+                              ],
+                            )
+                          }}
+                          className="flex min-h-12 w-full items-center border-t border-[var(--line)] bg-[var(--crystal)]/[0.08] px-3 py-2.5 text-left text-sm text-[var(--crystal-soft)] touch-manipulation"
+                        >
+                          解除「{customLabel}」状态
+                        </button>
+                      ))}
                     <button
                       type="button"
                       onClick={() => {

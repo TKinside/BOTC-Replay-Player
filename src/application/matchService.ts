@@ -16,8 +16,10 @@ import {
   setScript,
   touchMatch,
   updatePlayer as domainUpdatePlayer,
+  updatePlayerStatusOverrides as domainUpdatePlayerStatusOverrides,
   type EventImageAttachment,
   type GameEvent,
+  type ManualPlayerStatusOverrides,
   type Match,
   type ScriptSnapshot,
   type StatusPatch,
@@ -141,6 +143,13 @@ export class MatchService {
     )
   }
 
+  async updatePlayerStatusOverrides(
+    match: Match,
+    overrides: ManualPlayerStatusOverrides,
+  ): Promise<Match> {
+    return this.save(domainUpdatePlayerStatusOverrides(match, overrides))
+  }
+
   async advancePhase(match: Match): Promise<Match> {
     return this.save(domainAdvancePhase(match))
   }
@@ -194,6 +203,7 @@ export class MatchService {
       targetPlayerIds?: string[]
       payload?: Record<string, unknown>
       images?: EventImageAttachment[]
+      statusApply?: StatusPatch[]
     },
   ): Promise<Match> {
     const phase = input.phaseId
@@ -202,7 +212,12 @@ export class MatchService {
     if (!phase) throw new Error(input.phaseId ? '阶段不存在' : '对局没有阶段')
 
     const typeDef = EventTypeRegistry.get(input.typeId)
-    const statusApply = buildStatusPatches(input.typeId, input.targetPlayerIds)
+    const builtPatches = buildStatusPatches(input.typeId, input.targetPlayerIds)
+    const mergedPatches = [
+      ...(builtPatches ?? []),
+      ...(input.statusApply ?? []),
+    ]
+    const statusApply = mergedPatches.length > 0 ? mergedPatches : undefined
     const images =
       input.images && input.images.length > 0 ? input.images : undefined
     const trimmedText = input.text?.trim()

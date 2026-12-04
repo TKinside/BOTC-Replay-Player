@@ -1,5 +1,14 @@
-import type { Match, Phase, PhaseKind, Player, ScriptSnapshot } from './types'
+import type {
+  ManualPlayerStatusOverrides,
+  Match,
+  Phase,
+  PhaseKind,
+  Player,
+  ScriptSnapshot,
+} from './types'
 import { touchMatch } from './reduce'
+
+export const PLAYER_STATUS_OVERRIDES_META_KEY = 'playerStatusOverrides'
 
 function newId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`
@@ -161,4 +170,28 @@ export function removePhase(match: Match, phaseId: string): Match {
 
 export function setScript(match: Match, script: ScriptSnapshot): Match {
   return touchMatch({ ...match, script })
+}
+
+/** Persist pruned manual status overrides into `match.meta.playerStatusOverrides` without altering SchemaVersion. */
+export function updatePlayerStatusOverrides(
+  match: Match,
+  overrides: ManualPlayerStatusOverrides,
+): Match {
+  const cleaned: ManualPlayerStatusOverrides = {}
+  for (const [playerId, entries] of Object.entries(overrides)) {
+    const keys = Object.keys(entries)
+    if (keys.length > 0) {
+      cleaned[playerId] = { ...entries }
+    }
+  }
+  const nextMeta = { ...(match.meta ?? {}) }
+  if (Object.keys(cleaned).length === 0) {
+    delete nextMeta[PLAYER_STATUS_OVERRIDES_META_KEY]
+  } else {
+    nextMeta[PLAYER_STATUS_OVERRIDES_META_KEY] = cleaned
+  }
+  return touchMatch({
+    ...match,
+    meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+  })
 }

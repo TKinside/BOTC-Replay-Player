@@ -480,6 +480,11 @@ export function MatchEditorPage() {
           onUpdateEvent={(eventId, patch) =>
             void run((current) => service.updateEvent(current, eventId, patch))
           }
+          onUpdateStatusOverrides={(overrides) =>
+            void run((current) =>
+              service.updatePlayerStatusOverrides(current, overrides),
+            )
+          }
           onRecordEvent={(input) =>
             void run((current) => service.recordEvent(current, input))
           }

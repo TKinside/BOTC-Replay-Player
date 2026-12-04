@@ -9,6 +9,8 @@ export type {
   Player,
   Phase,
   StatusPatch,
+  ManualStatusOverrideEntry,
+  ManualPlayerStatusOverrides,
   EventImageAttachment,
   GameEvent,
   Match,
@@ -45,6 +47,8 @@ export {
   advancePhase,
   removePhase,
   setScript,
+  PLAYER_STATUS_OVERRIDES_META_KEY,
+  updatePlayerStatusOverrides,
   formatPhaseLabel,
   formatPhaseEnLabel,
 } from './matchMutations'
