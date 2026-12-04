@@ -9,6 +9,7 @@ import {
 import {
   derivePlayerTimeline,
   type EffectivePlayer,
+  type PlayerTimeline,
 } from '@/lib/playerTimeline'
 import { FACTION_LABEL } from './factionColor'
 
@@ -324,6 +325,35 @@ export function deriveAlivePlayerIds(
   }
 
   return alive
+}
+
+/** Count unique net deaths recorded inside a single phase, reusing extractLifeStateChanges. */
+export function countPhaseDeaths(
+  match: Match,
+  phaseId: string,
+  timeline?: PlayerTimeline,
+): number {
+  const resolvedTimeline = timeline ?? derivePlayerTimeline(match)
+  const deadInPhase = new Set<string>()
+
+  for (const event of match.events) {
+    if (event.phaseId !== phaseId) continue
+    const players =
+      resolvedTimeline.playersBeforeEvent.get(event.id) ??
+      resolvedTimeline.initialPlayers
+    for (const change of extractLifeStateChanges(event, {
+      roles: match.script.roles,
+      players,
+    })) {
+      if (change.alive) {
+        deadInPhase.delete(change.playerId)
+      } else {
+        deadInPhase.add(change.playerId)
+      }
+    }
+  }
+
+  return deadInPhase.size
 }
 
 export type FieldStatsReportOptionId =

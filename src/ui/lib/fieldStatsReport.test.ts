@@ -6,6 +6,7 @@ import {
   buildFieldStatsReport,
   buildLastNightDeathReviveReport,
   composeFieldStatsReportOption,
+  countPhaseDeaths,
   demonRefs,
   deriveAlivePlayerIds,
   extractLifeStateChanges,
@@ -222,5 +223,64 @@ describe('fieldStatsReport', () => {
     expect(
       composeFieldStatsReportOption('alive-players', match, 'd2'),
     ).toBe('当前场上存活玩家（3人）：@#p1、@#p2、@#p4')
+  })
+
+  it('countPhaseDeaths counts unique net deaths per phase and ignores negated or summary lines', () => {
+    const match = sampleMatch()
+    match.events = [
+      {
+        id: 'e1',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p1[#9E2A2B|死亡了]。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e2',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p4被处决，但不会死亡。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e3',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '昨晚@#p1死亡了。',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e4',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p2死亡了。',
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e5',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p3因@#p2的能力而死亡。',
+        at: '2026-01-01T00:05:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e6',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p2复活了。',
+        at: '2026-01-01T00:06:00.000Z',
+        payload: {},
+      },
+    ]
+
+    expect(countPhaseDeaths(match, 'setup')).toBe(0)
+    expect(countPhaseDeaths(match, 'n1')).toBe(1)
+    expect(countPhaseDeaths(match, 'd1')).toBe(0)
+    expect(countPhaseDeaths(match, 'n2')).toBe(1)
   })
 })

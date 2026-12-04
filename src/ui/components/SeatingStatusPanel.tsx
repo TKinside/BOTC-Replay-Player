@@ -29,10 +29,7 @@ import {
   BUILTIN_CONDITION_TOGGLES,
   buildStatusPillItems,
 } from '../lib/statusBadgeStyle'
-import {
-  StarDiamondDivider,
-  TarotCornerBrackets,
-} from './GrimoireOrnaments'
+import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { NightOrderBadge, NightOrderCrestIcon } from './NightOrderBadge'
 import { RoleIcon } from './RoleIcon'
 import { ShroudBadge } from './ShroudBadge'
@@ -57,8 +54,7 @@ type NightFocusMode = 'all' | 'first' | 'other'
 
 /**
  * Sticky, scannable 圆桌状态 for the log tab.
- * Desktop (`lg+`) stacks two matching panels: 实时状态 (live) and 开局状态 (initial).
- * Mobile (`<lg`) keeps one compact sticky panel with a quick 实时/开局 switcher.
+ * Renders a single card with a 实时/开局 view toggle and viewport-constrained seat scroll.
  */
 export function SeatingStatusPanel({
   match,
@@ -71,10 +67,10 @@ export function SeatingStatusPanel({
   seatSelectionMode,
   onCancelSeatSelection,
 }: Props) {
-  const [mobileMode, setMobileMode] = useState<StatusPanelMode>('realtime')
-  const effectiveMobileMode: StatusPanelMode = seatSelectionMode?.active
+  const [panelMode, setPanelMode] = useState<StatusPanelMode>('realtime')
+  const effectiveMode: StatusPanelMode = seatSelectionMode?.active
     ? 'realtime'
-    : mobileMode
+    : panelMode
 
   const fallbackTimeline = useMemo(
     () =>
@@ -109,42 +105,28 @@ export function SeatingStatusPanel({
     )
   }
 
+  const isRealtime = effectiveMode === 'realtime'
+
   return (
-    <div className="-mx-1 lg:mx-0 lg:flex lg:max-h-[calc(100dvh-4.5rem)] lg:flex-col lg:gap-3 lg:overflow-y-auto lg:overscroll-contain lg:pr-0.5">
+    <div className="-mx-1 lg:mx-0">
       <StatusPanelCard
         match={match}
-        title="圆桌状态（实时）"
-        ariaLabel="实时圆桌状态"
-        caption={`${latestSorted.length} 人 · ${pickFieldLabel}`}
-        players={latestSorted}
-        statusSync={statusSync}
-        selectedPlayerId={selectedPlayerId}
-        seatSelectionMode={seatSelectionMode}
-        onCancelSeatSelection={onCancelSeatSelection}
-        onSelectPlayer={onSelectPlayer}
-        onUpdateStatusOverrides={onUpdateStatusOverrides}
-        mobileMode={effectiveMobileMode}
-        onChangeMobileMode={setMobileMode}
-        className={
-          effectiveMobileMode === 'realtime' ? 'block' : 'hidden lg:block'
+        title={isRealtime ? '圆桌状态（实时）' : '圆桌状态（开局）'}
+        ariaLabel={isRealtime ? '实时圆桌状态' : '开局圆桌状态'}
+        caption={
+          isRealtime
+            ? `${latestSorted.length} 人 · ${pickFieldLabel}`
+            : `${initialSorted.length} 人 · 开局指派 · ${pickFieldLabel}`
         }
-      />
-
-      <StarDiamondDivider className="hidden lg:flex" />
-
-      <StatusPanelCard
-        match={match}
-        title="圆桌状态（开局）"
-        ariaLabel="开局圆桌状态"
-        caption={`${initialSorted.length} 人 · 开局指派 · ${pickFieldLabel}`}
-        players={initialSorted}
+        players={isRealtime ? latestSorted : initialSorted}
+        statusSync={isRealtime ? statusSync : undefined}
         selectedPlayerId={selectedPlayerId}
+        seatSelectionMode={isRealtime ? seatSelectionMode : null}
+        onCancelSeatSelection={isRealtime ? onCancelSeatSelection : undefined}
         onSelectPlayer={onSelectPlayer}
-        mobileMode={effectiveMobileMode}
-        onChangeMobileMode={setMobileMode}
-        className={
-          effectiveMobileMode === 'initial' ? 'block' : 'hidden lg:block'
-        }
+        onUpdateStatusOverrides={isRealtime ? onUpdateStatusOverrides : undefined}
+        panelMode={effectiveMode}
+        onChangePanelMode={setPanelMode}
       />
     </div>
   )
@@ -162,9 +144,8 @@ function StatusPanelCard({
   onCancelSeatSelection,
   onSelectPlayer,
   onUpdateStatusOverrides,
-  mobileMode,
-  onChangeMobileMode,
-  className,
+  panelMode,
+  onChangePanelMode,
 }: {
   match: Match
   title: string
@@ -177,9 +158,8 @@ function StatusPanelCard({
   onCancelSeatSelection?: () => void
   onSelectPlayer?: (playerId: string) => void
   onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
-  mobileMode: StatusPanelMode
-  onChangeMobileMode: (mode: StatusPanelMode) => void
-  className?: string
+  panelMode: StatusPanelMode
+  onChangePanelMode: (mode: StatusPanelMode) => void
 }) {
   const [nightFocus, setNightFocus] = useState<NightFocusMode>('all')
   const [managingPlayerId, setManagingPlayerId] = useState<string | null>(null)
@@ -237,10 +217,10 @@ function StatusPanelCard({
   return (
     <section
       aria-label={ariaLabel}
-      className={`grimoire-card relative shrink-0 overflow-hidden px-2.5 py-2.5 lg:px-3.5 lg:py-3 ${className ?? ''}`}
+      className="grimoire-card relative shrink-0 overflow-hidden px-2.5 py-2.5 lg:flex lg:max-h-[calc(100dvh-4.5rem)] lg:flex-col lg:px-3.5 lg:py-3"
     >
       <TarotCornerBrackets />
-      <div className="relative z-10 mb-2 flex items-center justify-between gap-2 px-0.5">
+      <div className="relative z-10 mb-2 flex shrink-0 items-center justify-between gap-2 px-0.5">
         <div className="flex min-w-0 items-center gap-2">
           <h3 className="font-manuscript truncate text-sm font-semibold text-[var(--ink)]">
             {title}
@@ -248,14 +228,14 @@ function StatusPanelCard({
           <div
             role="group"
             aria-label="切换圆桌状态视图"
-            className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] text-[11px] lg:hidden"
+            className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] text-[11px]"
           >
             <button
               type="button"
-              onClick={() => onChangeMobileMode('realtime')}
-              aria-pressed={mobileMode === 'realtime'}
+              onClick={() => onChangePanelMode('realtime')}
+              aria-pressed={panelMode === 'realtime'}
               className={`px-1.5 py-0.5 touch-manipulation ${
-                mobileMode === 'realtime'
+                panelMode === 'realtime'
                   ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
                   : 'text-[var(--ink-muted)]'
               }`}
@@ -264,10 +244,11 @@ function StatusPanelCard({
             </button>
             <button
               type="button"
-              onClick={() => onChangeMobileMode('initial')}
-              aria-pressed={mobileMode === 'initial'}
-              className={`border-l border-[var(--line)] px-1.5 py-0.5 touch-manipulation ${
-                mobileMode === 'initial'
+              disabled={selectionActive}
+              onClick={() => onChangePanelMode('initial')}
+              aria-pressed={panelMode === 'initial'}
+              className={`border-l border-[var(--line)] px-1.5 py-0.5 touch-manipulation disabled:cursor-not-allowed disabled:opacity-45 ${
+                panelMode === 'initial'
                   ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
                   : 'text-[var(--ink-muted)]'
               }`}
@@ -558,7 +539,7 @@ function StatusPanelCard({
         </div>
       )}
 
-      <ul className="relative z-10 grid max-h-[min(42vh,20rem)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain pr-0.5 lg:max-h-none lg:grid-cols-1 xl:grid-cols-2">
+      <ul className="relative z-10 grid max-h-[min(42vh,20rem)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain pr-0.5 lg:min-h-0 lg:max-h-none lg:flex-1 lg:grid-cols-1 xl:grid-cols-2">
         {players.map((player) => {
           const rank = nightOrder.byPlayerId.get(player.id)
           const actsInFocusedNight =

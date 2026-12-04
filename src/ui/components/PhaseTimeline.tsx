@@ -1,0 +1,411 @@
+import { useState } from 'react'
+import type {
+  EventImageAttachment,
+  GameEvent,
+  Match,
+  Phase,
+} from '@/domain'
+import { formatPhaseEnLabel, formatPhaseLabel } from '@/domain'
+import { readEventImages } from '@/lib/imageAttachments'
+import type { PlayerTimeline } from '@/lib/playerTimeline'
+import { EventTypeRegistry } from '@/registries'
+import { countPhaseDeaths } from '../lib/fieldStatsReport'
+import { PlayerActionIcon } from '../lib/playerRecordActions'
+import { readLogIcons } from '../lib/recordComposerMachine'
+import { EventLogText } from './EventLogText'
+import { TarotCornerBrackets } from './GrimoireOrnaments'
+
+type DragDropTarget = {
+  phaseId: string
+  index: number
+}
+
+export interface PhaseTimelineProps {
+  match: Match
+  timeline: PlayerTimeline
+  eventsByPhase: readonly { phase: Phase; events: GameEvent[] }[]
+  effectiveSelectedPhaseId: string | undefined
+  lastPhaseId: string | undefined
+  canDeleteLast: boolean
+  onReorderEvent: (
+    eventId: string,
+    targetPhaseId: string,
+    targetIndex: number,
+  ) => void
+  onEditEvent: (eventId: string) => void
+  onRequestDeleteEvent: (eventId: string) => void
+  onRequestDeletePhase: (phaseId: string) => void
+  onOpenLightbox: (image: EventImageAttachment) => void
+}
+
+function PhaseIcon({ kind }: { kind: Phase['kind'] }) {
+  if (kind === 'night') {
+    return (
+      <span aria-hidden className="text-lg leading-none text-[var(--ink-muted)]">
+        ◐
+      </span>
+    )
+  }
+  if (kind === 'day') {
+    return (
+      <span aria-hidden className="text-lg leading-none text-[var(--ink-muted)]">
+        ☀
+      </span>
+    )
+  }
+  return (
+    <span aria-hidden className="text-lg leading-none text-[var(--ink-muted)]">
+      ⇪
+    </span>
+  )
+}
+
+export function PhaseTimeline({
+  match,
+  timeline,
+  eventsByPhase,
+  effectiveSelectedPhaseId,
+  lastPhaseId,
+  canDeleteLast,
+  onReorderEvent,
+  onEditEvent,
+  onRequestDeleteEvent,
+  onRequestDeletePhase,
+  onOpenLightbox,
+}: PhaseTimelineProps) {
+  const [draggingEventId, setDraggingEventId] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<DragDropTarget | null>(null)
+  const [expandedOverride, setExpandedOverride] = useState<
+    Record<string, boolean>
+  >({})
+
+  function handleCommitDrop(targetPhaseId: string, targetIndex: number) {
+    const draggedId = draggingEventId
+    setDraggingEventId(null)
+    setDropTarget(null)
+    if (!draggedId) return
+    onReorderEvent(draggedId, targetPhaseId, targetIndex)
+  }
+
+  function togglePhaseExpand(phaseId: string) {
+    setExpandedOverride((cur) => ({ ...cur, [phaseId]: !cur[phaseId] }))
+  }
+
+  return (
+    <div className="grimoire-card relative overflow-hidden">
+      <TarotCornerBrackets className="z-10" />
+      {eventsByPhase.map(({ phase, events }, index) => {
+        const isLast = phase.id === lastPhaseId
+        const isSelected = phase.id === effectiveSelectedPhaseId
+        const isExpanded = isSelected || Boolean(expandedOverride[phase.id])
+        const zh = formatPhaseLabel(phase.kind, phase.index)
+        const en = formatPhaseEnLabel(phase.kind, phase.index)
+        const striped = index % 2 === 1
+        const deathCount = countPhaseDeaths(match, phase.id, timeline)
+
+        const isPhaseDropEnd =
+          draggingEventId !== null &&
+          dropTarget?.phaseId === phase.id &&
+          dropTarget.index === events.length
+
+        return (
+          <section
+            key={phase.id}
+            aria-label={zh}
+            data-selected={isSelected ? 'true' : 'false'}
+            onDragOver={(e) => {
+              if (!draggingEventId) return
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              if (events.length === 0 || !isExpanded) {
+                setDropTarget((cur) =>
+                  cur?.phaseId === phase.id && cur.index === events.length
+                    ? cur
+                    : { phaseId: phase.id, index: events.length },
+                )
+              }
+            }}
+            onDrop={(e) => {
+              const id =
+                draggingEventId || e.dataTransfer.getData('text/plain')
+              if (!id) return
+              e.preventDefault()
+              const targetIdx =
+                dropTarget && dropTarget.phaseId === phase.id
+                  ? dropTarget.index
+                  : events.length
+              setDraggingEventId(null)
+              setDropTarget(null)
+              onReorderEvent(id, phase.id, targetIdx)
+            }}
+            className={`border-b border-l-[3px] border-b-[var(--line)] transition-colors last:border-b-0 ${
+              isExpanded ? 'px-4 py-4' : 'px-4 py-2.5'
+            } ${
+              isSelected
+                ? 'border-l-[var(--accent)] bg-[var(--accent)]/[0.06]'
+                : `border-l-transparent ${
+                    striped ? 'bg-[var(--bg-elevated)]' : 'bg-[var(--bg-panel)]'
+                  }`
+            } ${
+              isPhaseDropEnd && (events.length === 0 || !isExpanded)
+                ? 'ring-2 ring-inset ring-[var(--accent)]/60'
+                : ''
+            }`}
+          >
+            <div className={isExpanded ? 'mb-3 flex items-center gap-2' : 'flex items-center gap-2'}>
+              {isSelected ? (
+                <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-1">
+                  <PhaseIcon kind={phase.kind} />
+                  <span className="font-manuscript text-lg font-semibold leading-tight text-[var(--ink)]">
+                    {zh}{' '}
+                    <span className="font-sans text-sm font-normal text-[var(--ink-muted)]">
+                      {en}
+                    </span>
+                  </span>
+                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                    {events.length} 条
+                    {deathCount > 0 ? ` · ${deathCount} 死` : ''}
+                  </span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid={`phase-summary-${phase.id}`}
+                  aria-expanded={isExpanded}
+                  onClick={() => togglePhaseExpand(phase.id)}
+                  className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-1 text-left transition hover:bg-[var(--bg-deep)]/50 touch-manipulation"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <PhaseIcon kind={phase.kind} />
+                    <span className="font-manuscript truncate text-base font-semibold leading-tight text-[var(--ink)]">
+                      {zh}{' '}
+                      <span className="font-sans text-xs font-normal text-[var(--ink-muted)]">
+                        {en}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs text-[var(--ink-muted)] tabular-nums">
+                      · {events.length} 条
+                    </span>
+                    {deathCount > 0 && (
+                      <span className="shrink-0 rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)] tabular-nums">
+                        {deathCount} 死
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    aria-hidden
+                    className="shrink-0 text-xs text-[var(--ink-muted)]"
+                  >
+                    {isExpanded ? '收起 ▾' : '展开 ▸'}
+                  </span>
+                </button>
+              )}
+
+              {isLast && canDeleteLast && (
+                <button
+                  type="button"
+                  onClick={() => onRequestDeletePhase(phase.id)}
+                  className="min-h-8 shrink-0 rounded-md px-2 py-1 text-xs text-[var(--danger)] transition hover:bg-[var(--danger)]/10 touch-manipulation"
+                >
+                  删除本阶段
+                </button>
+              )}
+            </div>
+
+            {isExpanded && (
+              <>
+                {events.length > 0 ? (
+                  <ul className="flex flex-col gap-1.5">
+                    {events.map((event, eventIdx) => {
+                      const icons = readLogIcons(event.payload)
+                      const eventImages = readEventImages(event)
+                      const isDragging = draggingEventId === event.id
+                      const showDropBefore =
+                        draggingEventId !== null &&
+                        draggingEventId !== event.id &&
+                        dropTarget?.phaseId === phase.id &&
+                        dropTarget.index === eventIdx
+                      const showDropAfter =
+                        draggingEventId !== null &&
+                        draggingEventId !== event.id &&
+                        eventIdx === events.length - 1 &&
+                        dropTarget?.phaseId === phase.id &&
+                        dropTarget.index === events.length
+                      const badgeLabel =
+                        !event.text && eventImages.length > 0
+                          ? '图片'
+                          : (EventTypeRegistry.get(event.typeId)?.label ??
+                            event.typeId)
+                      return (
+                        <li
+                          key={event.id}
+                          data-testid="event-log-item"
+                          data-event-id={event.id}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = 'move'
+                            e.dataTransfer.setData('text/plain', event.id)
+                            setDraggingEventId(event.id)
+                          }}
+                          onDragEnd={() => {
+                            setDraggingEventId(null)
+                            setDropTarget(null)
+                          }}
+                          onDragOver={(e) => {
+                            if (
+                              !draggingEventId ||
+                              draggingEventId === event.id
+                            ) {
+                              return
+                            }
+                            e.preventDefault()
+                            e.stopPropagation()
+                            e.dataTransfer.dropEffect = 'move'
+                            const rect =
+                              e.currentTarget.getBoundingClientRect()
+                            const insertAfter =
+                              e.clientY >= rect.top + rect.height / 2
+                            const nextIdx = insertAfter
+                              ? eventIdx + 1
+                              : eventIdx
+                            setDropTarget((cur) =>
+                              cur?.phaseId === phase.id && cur.index === nextIdx
+                                ? cur
+                                : { phaseId: phase.id, index: nextIdx },
+                            )
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            const id =
+                              draggingEventId ||
+                              e.dataTransfer.getData('text/plain')
+                            if (!id) return
+                            const rect =
+                              e.currentTarget.getBoundingClientRect()
+                            const insertAfter =
+                              e.clientY >= rect.top + rect.height / 2
+                            const nextIdx = insertAfter
+                              ? eventIdx + 1
+                              : eventIdx
+                            if (draggingEventId) {
+                              handleCommitDrop(phase.id, nextIdx)
+                            } else {
+                              setDraggingEventId(null)
+                              setDropTarget(null)
+                              onReorderEvent(id, phase.id, nextIdx)
+                            }
+                          }}
+                          className={`group relative flex cursor-grab items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2.5 text-sm leading-snug transition active:cursor-grabbing ${
+                            isDragging
+                              ? 'opacity-45 ring-1 ring-dashed ring-[var(--accent)]'
+                              : ''
+                          }`}
+                        >
+                          {showDropBefore && (
+                            <span
+                              aria-hidden
+                              className="pointer-events-none absolute -top-1 left-1 right-1 h-0.5 rounded-full bg-[var(--accent)]"
+                            />
+                          )}
+                          {showDropAfter && (
+                            <span
+                              aria-hidden
+                              className="pointer-events-none absolute -bottom-1 left-1 right-1 h-0.5 rounded-full bg-[var(--accent)]"
+                            />
+                          )}
+                          <span
+                            aria-hidden
+                            title="按住拖动调整顺序"
+                            className="mt-0.5 shrink-0 select-none text-xs leading-none tracking-tighter text-[var(--ink-muted)]/60"
+                          >
+                            ⋮⋮
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div>
+                              <span className="mr-2 inline-flex items-center gap-1 align-middle text-xs text-[var(--accent-soft)]">
+                                {icons.map((iconId) => (
+                                  <PlayerActionIcon
+                                    key={`${event.id}-${iconId}`}
+                                    id={iconId}
+                                    className="size-3.5 text-[var(--accent-soft)]"
+                                  />
+                                ))}
+                                {badgeLabel}
+                              </span>
+                              {event.text ? (
+                                <EventLogText
+                                  text={event.text}
+                                  roles={match.script.roles}
+                                  players={
+                                    timeline.playersBeforeEvent.get(event.id) ??
+                                    timeline.initialPlayers
+                                  }
+                                />
+                              ) : null}
+                            </div>
+                            {eventImages.length > 0 && (
+                              <div
+                                className={`mt-2 grid gap-2 ${
+                                  eventImages.length === 1
+                                    ? 'max-w-xs grid-cols-1'
+                                    : 'max-w-md grid-cols-2'
+                                }`}
+                              >
+                                {eventImages.map((img, imgIdx) => (
+                                  <button
+                                    key={img.id}
+                                    type="button"
+                                    onClick={() => onOpenLightbox(img)}
+                                    className="relative overflow-hidden rounded-md border border-[var(--line)] bg-black/5 text-left transition-opacity hover:opacity-95 touch-manipulation"
+                                    aria-label={`查看大图 ${imgIdx + 1}`}
+                                  >
+                                    <img
+                                      src={img.dataUrl}
+                                      alt={img.caption ?? `日志附图 ${imgIdx + 1}`}
+                                      className="max-h-44 w-full object-contain"
+                                    />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <div className="hover-reveal-actions flex shrink-0 items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => onEditEvent(event.id)}
+                              className="min-h-8 shrink-0 rounded-md px-2 text-xs text-[var(--accent-soft)] touch-manipulation hover:bg-[var(--bg-elevated)]"
+                              aria-label="编辑这条记录"
+                            >
+                              编辑
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRequestDeleteEvent(event.id)}
+                              className="min-h-8 shrink-0 rounded-md px-2 text-xs text-[var(--danger)] touch-manipulation hover:bg-[var(--bg-elevated)]"
+                              aria-label="删除这条记录"
+                            >
+                              删除
+                            </button>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                ) : draggingEventId ? (
+                  <p className="rounded-md border border-dashed border-[var(--accent)]/50 bg-[var(--accent)]/5 px-3 py-2 text-center text-xs text-[var(--accent-soft)]">
+                    松手可将记录移至「{zh}」
+                  </p>
+                ) : (
+                  <p className="px-1 py-1 text-xs text-[var(--ink-muted)]">
+                    本阶段暂无记录 — 点上方工具栏或左侧座位开始录入
+                  </p>
+                )}
+              </>
+            )}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
