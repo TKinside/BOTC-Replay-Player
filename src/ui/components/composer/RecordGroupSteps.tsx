@@ -34,7 +34,6 @@ interface Props {
   activePhasePlayers: readonly EffectivePlayer[]
   sortedPlayers: readonly EffectivePlayer[]
   groupedScriptRoles: [string, RoleDef[]][]
-  hideInlinePlayerGrid?: boolean
 }
 
 export function RecordGroupSteps({
@@ -45,7 +44,6 @@ export function RecordGroupSteps({
   activePhasePlayers,
   sortedPlayers,
   groupedScriptRoles,
-  hideInlinePlayerGrid = false,
 }: Props) {
   const { pending, recordPicker } = state
   const pendingGroup = pending.pendingGroupId
@@ -150,16 +148,7 @@ export function RecordGroupSteps({
   if (recordPicker === 'group-player-target' && pendingGroup) {
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {hideInlinePlayerGrid ? (
-          <div className="bg-[var(--bg-deep)]/40 px-3 py-3 text-xs leading-relaxed text-[var(--crystal-soft)]">
-            请在左侧圆桌状态栏直接点选目标玩家…
-            {sortedPlayers.length === 0 && (
-              <p className="mt-1.5 text-[var(--ink-muted)]">
-                当前圆桌尚无玩家，请先在「圆桌」添加玩家
-              </p>
-            )}
-          </div>
-        ) : sortedPlayers.length > 0 ? (
+        {sortedPlayers.length > 0 ? (
           sortedPlayers.map((p, i) => {
             const role = match.script.roles.find((r) => r.id === p.roleId)
             const color = resolvePlayerMentionColor(

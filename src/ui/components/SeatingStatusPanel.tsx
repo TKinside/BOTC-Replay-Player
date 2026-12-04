@@ -24,7 +24,6 @@ import {
   type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
 import { toParchmentMentionInk } from '../lib/factionColor'
-import type { SeatSelectionMode } from '../lib/recordComposerMachine'
 import {
   BUILTIN_CONDITION_TOGGLES,
   buildStatusPillItems,
@@ -45,8 +44,6 @@ type Props = {
   onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
   /** Which field seat taps currently fill — shown in the sticky caption. */
   pickFieldLabel: string
-  seatSelectionMode?: SeatSelectionMode | null
-  onCancelSeatSelection?: () => void
 }
 
 type StatusPanelMode = 'realtime' | 'initial'
@@ -64,13 +61,8 @@ export function SeatingStatusPanel({
   onSelectPlayer,
   onUpdateStatusOverrides,
   pickFieldLabel,
-  seatSelectionMode,
-  onCancelSeatSelection,
 }: Props) {
   const [panelMode, setPanelMode] = useState<StatusPanelMode>('realtime')
-  const effectiveMode: StatusPanelMode = seatSelectionMode?.active
-    ? 'realtime'
-    : panelMode
 
   const fallbackTimeline = useMemo(
     () =>
@@ -105,7 +97,7 @@ export function SeatingStatusPanel({
     )
   }
 
-  const isRealtime = effectiveMode === 'realtime'
+  const isRealtime = panelMode === 'realtime'
 
   return (
     <div className="-mx-1 lg:mx-0">
@@ -121,11 +113,9 @@ export function SeatingStatusPanel({
         players={isRealtime ? latestSorted : initialSorted}
         statusSync={isRealtime ? statusSync : undefined}
         selectedPlayerId={selectedPlayerId}
-        seatSelectionMode={isRealtime ? seatSelectionMode : null}
-        onCancelSeatSelection={isRealtime ? onCancelSeatSelection : undefined}
         onSelectPlayer={onSelectPlayer}
         onUpdateStatusOverrides={isRealtime ? onUpdateStatusOverrides : undefined}
-        panelMode={effectiveMode}
+        panelMode={panelMode}
         onChangePanelMode={setPanelMode}
       />
     </div>
@@ -140,8 +130,6 @@ function StatusPanelCard({
   players,
   statusSync,
   selectedPlayerId,
-  seatSelectionMode,
-  onCancelSeatSelection,
   onSelectPlayer,
   onUpdateStatusOverrides,
   panelMode,
@@ -154,8 +142,6 @@ function StatusPanelCard({
   players: readonly EffectivePlayer[]
   statusSync?: PlayerStatusSyncResult
   selectedPlayerId?: string
-  seatSelectionMode?: SeatSelectionMode | null
-  onCancelSeatSelection?: () => void
   onSelectPlayer?: (playerId: string) => void
   onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
   panelMode: StatusPanelMode
@@ -164,7 +150,6 @@ function StatusPanelCard({
   const [nightFocus, setNightFocus] = useState<NightFocusMode>('all')
   const [managingPlayerId, setManagingPlayerId] = useState<string | null>(null)
   const [customInput, setCustomInput] = useState('')
-  const selectionActive = Boolean(seatSelectionMode?.active)
 
   const nightOrder = useMemo(
     () =>
@@ -186,9 +171,8 @@ function StatusPanelCard({
 
   const hasAnyNightOrder =
     nightOrder.hasAnyFirstNight || nightOrder.hasAnyOtherNight
-  const effectiveNightFocus: NightFocusMode = selectionActive
-    ? 'all'
-    : nightFocus === 'first' && !nightOrder.hasAnyFirstNight
+  const effectiveNightFocus: NightFocusMode =
+    nightFocus === 'first' && !nightOrder.hasAnyFirstNight
       ? 'all'
       : nightFocus === 'other' && !nightOrder.hasAnyOtherNight
         ? 'all'
@@ -244,10 +228,9 @@ function StatusPanelCard({
             </button>
             <button
               type="button"
-              disabled={selectionActive}
               onClick={() => onChangePanelMode('initial')}
               aria-pressed={panelMode === 'initial'}
-              className={`border-l border-[var(--line)] px-1.5 py-0.5 touch-manipulation disabled:cursor-not-allowed disabled:opacity-45 ${
+              className={`border-l border-[var(--line)] px-1.5 py-0.5 touch-manipulation ${
                 panelMode === 'initial'
                   ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
                   : 'text-[var(--ink-muted)]'
@@ -259,31 +242,6 @@ function StatusPanelCard({
         </div>
         <p className="truncate text-xs text-[var(--ink-muted)]">{caption}</p>
       </div>
-
-      {seatSelectionMode?.active && (
-        <div
-          data-testid="seat-selection-banner"
-          className="relative z-10 mb-2 flex items-center justify-between gap-2 rounded-md border border-[var(--crystal)]/45 bg-[var(--crystal)]/10 px-2.5 py-2 text-xs"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span className="shrink-0 rounded bg-[var(--crystal)] px-1.5 py-0.5 text-[10px] font-medium text-[#fbf8f0]">
-              {seatSelectionMode.modeBadge}
-            </span>
-            <span className="truncate font-medium text-[var(--ink)]">
-              {seatSelectionMode.prompt}
-            </span>
-          </div>
-          {onCancelSeatSelection && (
-            <button
-              type="button"
-              onClick={onCancelSeatSelection}
-              className="btn-secondary shrink-0 px-2 py-1 text-[11px] text-[var(--ink-muted)]"
-            >
-              取消
-            </button>
-          )}
-        </div>
-      )}
 
       {hasAnyNightOrder && (
         <div className="mb-2 space-y-1.5">
@@ -548,12 +506,6 @@ function StatusPanelCard({
               : effectiveNightFocus === 'first'
                 ? rank?.firstNightRank !== undefined
                 : rank?.otherNightRank !== undefined
-          const isCandidate = seatSelectionMode?.candidateIds
-            ? seatSelectionMode.candidateIds.includes(player.id)
-            : true
-          const isSelectionPicked = Boolean(
-            seatSelectionMode?.selectedIds.includes(player.id),
-          )
           const liveStatus = statusSync?.byPlayerId.get(player.id)
           return (
             <SeatStatusChip
@@ -566,13 +518,8 @@ function StatusPanelCard({
               reserveFirstNightSlot={showFirstSlot}
               reserveOtherNightSlot={showOtherSlot}
               nightFocus={effectiveNightFocus}
-              dimmedByNightFilter={
-                !actsInFocusedNight || (selectionActive && !isCandidate)
-              }
-              selected={
-                Boolean(onSelectPlayer) &&
-                (player.id === selectedPlayerId || isSelectionPicked)
-              }
+              dimmedByNightFilter={!actsInFocusedNight}
+              selected={Boolean(onSelectPlayer) && player.id === selectedPlayerId}
               managing={managingPlayer?.id === player.id}
               onSelect={
                 onSelectPlayer ? () => onSelectPlayer(player.id) : undefined

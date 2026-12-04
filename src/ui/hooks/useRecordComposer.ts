@@ -29,7 +29,6 @@ import {
 } from '../lib/playerRecordActions'
 import {
   computeLiveStepPreview,
-  deriveSeatSelectionMode,
   groupScriptRoles,
   INITIAL_COMPOSER_STATE,
   memberTokensForGroup,
@@ -279,11 +278,6 @@ export function useRecordComposer({
     [state, match, activePhasePlayers],
   )
 
-  const seatSelectionMode = useMemo(
-    () => deriveSeatSelectionMode(state, { match, activePhasePlayers }),
-    [state, match, activePhasePlayers],
-  )
-
   const previewText = liveStepPreview
     ? appendRecordSnippet(state.text, liveStepPreview.snippet)
     : state.text
@@ -310,7 +304,6 @@ export function useRecordComposer({
     inPlayRoleIds,
     learnNumberSuffixChips,
     liveStepPreview,
-    seatSelectionMode,
     previewText,
     previewIcons,
   }

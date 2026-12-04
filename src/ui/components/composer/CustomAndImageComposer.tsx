@@ -242,69 +242,8 @@ export function CustomAndImageComposer({
     )
   }
 
-  const handleFocusActor = () => {
-    if (state.actorIds.length === 0) {
-      dispatch({ type: 'ADD_ACTOR_SLOT' })
-    } else {
-      dispatch({ type: 'SET_PICK_FIELD', pickField: 'actor' })
-    }
-  }
-
-  const handleFocusTarget = () => {
-    if (state.targetIds.length === 0) {
-      dispatch({ type: 'ADD_TARGET_SLOT' })
-    } else {
-      dispatch({ type: 'SET_PICK_FIELD', pickField: 'target' })
-    }
-  }
-
   return (
     <>
-      <p className="mb-2 text-xs text-[var(--ink-muted)]">
-        {session.lockedActorGroupId ? (
-          <>
-            行动者已固定为「{getGroupEntity(session.lockedActorGroupId).label}」，点选左侧圆桌座位可填
-            <button
-              type="button"
-              className="mx-1 text-[var(--accent-soft)] underline underline-offset-2 touch-manipulation"
-              onClick={handleFocusTarget}
-            >
-              目标
-              {state.targetIds.length > 0 ? ` ${state.targetSlotIndex + 1}` : ''}
-            </button>
-          </>
-        ) : (
-          <>
-            点选左侧圆桌座位可填
-            <button
-              type="button"
-              className={`mx-1 underline-offset-2 touch-manipulation ${
-                state.pickField === 'actor'
-                  ? 'text-[var(--accent-soft)] underline'
-                  : 'text-[var(--ink-muted)]'
-              }`}
-              onClick={handleFocusActor}
-            >
-              行动者
-              {state.actorIds.length > 0 ? ` ${state.actorSlotIndex + 1}` : ''}
-            </button>
-            /
-            <button
-              type="button"
-              className={`mx-1 underline-offset-2 touch-manipulation ${
-                state.pickField === 'target'
-                  ? 'text-[var(--accent-soft)] underline'
-                  : 'text-[var(--ink-muted)]'
-              }`}
-              onClick={handleFocusTarget}
-            >
-              目标
-              {state.targetIds.length > 0 ? ` ${state.targetSlotIndex + 1}` : ''}
-            </button>
-          </>
-        )}
-      </p>
-
       <div className="flex flex-col gap-2">
         <div className="text-xs text-[var(--ink-muted)]">
           {session.lockedActorGroupId ? (

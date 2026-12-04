@@ -10,7 +10,6 @@ import { formatPhaseLabel } from '@/domain'
 import { readEventImages } from '@/lib/imageAttachments'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
-import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useRecordComposer } from '../hooks/useRecordComposer'
 import { isPlayerActorOrTargetId } from '../lib/groupRecordActions'
 import {
@@ -126,7 +125,6 @@ export function EventLogPanel({
     chooseConditionEval,
     inPlayRoleIds,
     learnNumberSuffixChips,
-    seatSelectionMode,
     previewText,
     previewIcons,
   } = useRecordComposer({
@@ -135,8 +133,6 @@ export function EventLogPanel({
     defaultPhaseId: effectiveSelectedPhaseId,
     onRecordEvent,
   })
-
-  const isDesktop = useMediaQuery('(min-width: 1024px)')
 
   const composer = composerState.session
   const activePhase = composer
@@ -221,41 +217,27 @@ export function EventLogPanel({
           effectivePlayers={timeline.latestPlayers}
           initialPlayers={timeline.initialPlayers}
           selectedPlayerId={selectedPlayerId || undefined}
-          seatSelectionMode={isDesktop ? seatSelectionMode : null}
-          onCancelSeatSelection={() => dispatch({ type: 'CANCEL_SEAT_SELECTION' })}
           onUpdateStatusOverrides={onUpdateStatusOverrides}
           pickFieldLabel={
-            isDesktop && seatSelectionMode?.active
-              ? seatSelectionMode.prompt
-              : !composer
-                ? selectedPhase
-                  ? `点选记录至「${formatPhaseLabel(selectedPhase.kind, selectedPhase.index)}」`
-                  : '点选记录玩家动作'
-                : composer.mode === 'record'
-                  ? '点选选择玩家动作'
-                  : composer.mode === 'image'
-                    ? '正在添加图片'
-                    : isPlayerLockedCustom
-                      ? '点选插入 &玩家引用'
-                      : composerState.pickField === 'actor' && !isActorLocked
-                        ? composerState.actorIds.length === 0
-                          ? '点选填入行动者（先点 + 添加）'
-                          : `点选填入行动者 ${composerState.actorSlotIndex + 1}`
-                        : composerState.targetIds.length === 0
-                          ? '点选填入目标（先点 + 添加）'
-                          : `点选填入目标 ${composerState.targetSlotIndex + 1}`
+            !composer
+              ? selectedPhase
+                ? `点选记录至「${formatPhaseLabel(selectedPhase.kind, selectedPhase.index)}」`
+                : '点选记录玩家动作'
+              : composer.mode === 'record'
+                ? '点选选择玩家动作'
+                : composer.mode === 'image'
+                  ? '正在添加图片'
+                  : isPlayerLockedCustom
+                    ? '点选插入 &玩家引用'
+                    : composerState.pickField === 'actor' && !isActorLocked
+                      ? composerState.actorIds.length === 0
+                        ? '点选填入行动者（先点 + 添加）'
+                        : `点选填入行动者 ${composerState.actorSlotIndex + 1}`
+                      : composerState.targetIds.length === 0
+                        ? '点选填入目标（先点 + 添加）'
+                        : `点选填入目标 ${composerState.targetSlotIndex + 1}`
           }
-          onSelectPlayer={(playerId) => {
-            if (isDesktop && seatSelectionMode?.active) {
-              dispatch({
-                type: 'PICK_SEAT_IN_MODE',
-                playerId,
-                defaultPhaseId: effectiveSelectedPhaseId,
-              })
-              return
-            }
-            handleSeatClick(playerId)
-          }}
+          onSelectPlayer={handleSeatClick}
         />
       </div>
 
@@ -271,13 +253,7 @@ export function EventLogPanel({
                 <select
                   aria-label="当前录入阶段"
                   value={effectiveSelectedPhaseId ?? ''}
-                  onChange={(e) => {
-                    const nextId = e.target.value
-                    setSelectedPhaseId(nextId)
-                    if (composer) {
-                      dispatch({ type: 'SET_SESSION_PHASE', phaseId: nextId })
-                    }
-                  }}
+                  onChange={(e) => setSelectedPhaseId(e.target.value)}
                   className="min-h-9 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
                 >
                   {match.phases.map((p) => (
@@ -297,28 +273,22 @@ export function EventLogPanel({
                   ['image', '图片'],
                 ] as const
               ).map(([mode, label]) => {
-                const active = composer?.mode === mode
                 const targetPhaseId =
                   effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
                 return (
                   <button
                     key={mode}
                     type="button"
-                    aria-pressed={active}
                     disabled={!targetPhaseId}
                     onClick={() => {
                       if (!targetPhaseId) return
                       dispatch({
-                        type: 'SWITCH_MODE',
+                        type: 'OPEN_COMPOSER',
                         phaseId: targetPhaseId,
                         mode,
                       })
                     }}
-                    className={`btn-secondary min-h-9 px-2.5 py-1 text-xs font-medium ${
-                      active
-                        ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--accent)]/16'
-                        : ''
-                    }`}
+                    className="btn-secondary min-h-9 px-2.5 py-1 text-xs font-medium"
                   >
                     {label}
                   </button>
@@ -333,37 +303,6 @@ export function EventLogPanel({
               </button>
             </div>
           </div>
-
-          {isDesktop && composer && activePhase && (
-            <PhaseComposer
-              variant="docked"
-              hideInlinePlayerGrid
-              match={match}
-              activePhase={activePhase}
-              timeline={timeline}
-              liveStatusSync={liveStatusSync}
-              state={composerState}
-              dispatch={dispatch}
-              activePhasePlayers={activePhasePlayers}
-              sortedPlayers={sortedPlayers}
-              cognitiveOverrideRoles={cognitiveOverrideRoles}
-              groupedScriptRoles={groupedScriptRoles}
-              customTextActions={customTextActions}
-              finalCustomPreview={finalCustomPreview}
-              pendingPlayer={pendingPlayer}
-              pendingPlayerEffectiveRole={pendingPlayerEffectiveRole}
-              pendingAbilityReport={pendingAbilityReport}
-              chooseConditionEval={chooseConditionEval}
-              inPlayRoleIds={inPlayRoleIds}
-              learnNumberSuffixChips={learnNumberSuffixChips}
-              previewText={previewText}
-              previewIcons={previewIcons}
-              onSelectDraftImages={(files) =>
-                void handleSelectDraftImages(files)
-              }
-              onClose={() => dispatch({ type: 'CLOSE_COMPOSER' })}
-            />
-          )}
         </div>
 
         <PhaseTimeline
@@ -377,11 +316,12 @@ export function EventLogPanel({
           onEditEvent={setEditingEventId}
           onRequestDeleteEvent={setPendingDeleteEventId}
           onRequestDeletePhase={setPendingDeletePhaseId}
+          onSelectPhase={setSelectedPhaseId}
           onOpenLightbox={setLightboxImage}
         />
       </div>
 
-      {!isDesktop && composer && activePhase && (
+      {composer && activePhase && (
         <div
           className="fixed inset-0 z-40 flex items-end justify-center p-3 sm:items-center"
           style={{ background: 'var(--overlay)' }}
@@ -389,8 +329,6 @@ export function EventLogPanel({
           onClick={() => dispatch({ type: 'CLOSE_COMPOSER' })}
         >
           <PhaseComposer
-            variant="modal"
-            hideInlinePlayerGrid={false}
             match={match}
             activePhase={activePhase}
             timeline={timeline}

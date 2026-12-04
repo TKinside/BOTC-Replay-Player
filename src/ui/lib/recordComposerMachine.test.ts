@@ -16,7 +16,6 @@ import {
 } from './playerRecordActions'
 import {
   computeLiveStepPreview,
-  deriveSeatSelectionMode,
   INITIAL_COMPOSER_STATE,
   reduceRecordComposer,
   type RecordComposerAction,
@@ -665,105 +664,5 @@ describe('recordComposerMachine', () => {
       ctx,
     ).state
     expect(state.recordPicker).toBe('status-anomaly')
-  })
-
-  it('derives seat selection mode, picks candidates or dimmed seats, and cancels/switches mode cleanly', () => {
-    const ctx = makeCtx()
-    expect(deriveSeatSelectionMode(INITIAL_COMPOSER_STATE, ctx)).toBeNull()
-
-    // Image mode disables seat selection
-    const imgOpen = reduceRecordComposer(
-      INITIAL_COMPOSER_STATE,
-      { type: 'OPEN_COMPOSER', phaseId: 'n1', mode: 'image' },
-      ctx,
-    ).state
-    expect(deriveSeatSelectionMode(imgOpen, ctx)).toBeNull()
-
-    // SWITCH_MODE toggles off when clicking active mode & phase, switches cleanly otherwise
-    const switchedToCustom = reduceRecordComposer(
-      imgOpen,
-      { type: 'SWITCH_MODE', phaseId: 'n1', mode: 'custom' },
-      ctx,
-    ).state
-    expect(switchedToCustom.session?.mode).toBe('custom')
-    expect(deriveSeatSelectionMode(switchedToCustom, ctx)?.selectionKind).toBe(
-      'slot',
-    )
-    const toggledClosed = reduceRecordComposer(
-      switchedToCustom,
-      { type: 'SWITCH_MODE', phaseId: 'n1', mode: 'custom' },
-      ctx,
-    ).state
-    expect(toggledClosed.session).toBeNull()
-
-    // Nominate-target excludes actor from candidates but still accepts dimmed seat clicks
-    const nominateAction = PLAYER_RECORD_ACTIONS.find(
-      (a) => a.id === 'nominate-execute',
-    )!
-    const nomWithVotes = NOMINATE_EXECUTE_OPTIONS.find(
-      (o) => o.id === 'nominate-player-with-votes',
-    )!
-    let nomState = runSteps(
-      INITIAL_COMPOSER_STATE,
-      [
-        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'd1' },
-        { type: 'PICK_PLAYER_ACTION', action: nominateAction },
-        { type: 'PICK_NOMINATE_EXECUTE_OPTION', option: nomWithVotes },
-      ],
-      ctx,
-    ).state
-    const nomMode = deriveSeatSelectionMode(nomState, ctx)
-    expect(nomMode?.active).toBe(true)
-    expect(nomMode?.selectionKind).toBe('single')
-    expect(nomMode?.candidateIds).not.toContain('p1')
-    expect(nomMode?.candidateIds).toContain('p2')
-
-    // Cancelling returns to nominate-execute menu
-    const afterCancelNom = reduceRecordComposer(
-      nomState,
-      { type: 'CANCEL_SEAT_SELECTION' },
-      ctx,
-    ).state
-    expect(afterCancelNom.recordPicker).toBe('nominate-execute')
-
-    // Dimmed self-seat is still accepted without restriction
-    nomState = reduceRecordComposer(
-      nomState,
-      { type: 'PICK_SEAT_IN_MODE', playerId: 'p1' },
-      ctx,
-    ).state
-    expect(nomState.recordPicker).toBe('nominate-votes')
-    expect(nomState.pending.pendingNominateTargetId).toBe('p1')
-
-    // Multi-select mode when recordNominateVoters is toggled on
-    nomState = runSteps(
-      nomState,
-      [
-        { type: 'SET_RECORD_NOMINATE_VOTERS', checked: true },
-        { type: 'PICK_SEAT_IN_MODE', playerId: 'p2' },
-        { type: 'PICK_SEAT_IN_MODE', playerId: 'p3' },
-      ],
-      ctx,
-    ).state
-    const voterMode = deriveSeatSelectionMode(nomState, ctx)
-    expect(voterMode?.selectionKind).toBe('multi')
-    expect(voterMode?.selectedIds).toEqual(['p2', 'p3'])
-
-    // Cancel on nominate-votes closes voter checklist without leaving screen
-    nomState = reduceRecordComposer(
-      nomState,
-      { type: 'CANCEL_SEAT_SELECTION' },
-      ctx,
-    ).state
-    expect(nomState.pending.recordNominateVoters).toBe(false)
-    expect(deriveSeatSelectionMode(nomState, ctx)).toBeNull()
-
-    // SET_SESSION_PHASE updates phaseId
-    const phaseChanged = reduceRecordComposer(
-      nomState,
-      { type: 'SET_SESSION_PHASE', phaseId: 'n1' },
-      ctx,
-    ).state
-    expect(phaseChanged.session?.phaseId).toBe('n1')
   })
 })

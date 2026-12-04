@@ -35,6 +35,7 @@ export interface PhaseTimelineProps {
   onEditEvent: (eventId: string) => void
   onRequestDeleteEvent: (eventId: string) => void
   onRequestDeletePhase: (phaseId: string) => void
+  onSelectPhase: (phaseId: string) => void
   onOpenLightbox: (image: EventImageAttachment) => void
 }
 
@@ -71,6 +72,7 @@ export function PhaseTimeline({
   onEditEvent,
   onRequestDeleteEvent,
   onRequestDeletePhase,
+  onSelectPhase,
   onOpenLightbox,
 }: PhaseTimelineProps) {
   const [draggingEventId, setDraggingEventId] = useState<string | null>(null)
@@ -198,6 +200,16 @@ export function PhaseTimeline({
                   >
                     {isExpanded ? '收起 ▾' : '展开 ▸'}
                   </span>
+                </button>
+              )}
+
+              {!isSelected && isExpanded && (
+                <button
+                  type="button"
+                  onClick={() => onSelectPhase(phase.id)}
+                  className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs text-[var(--accent-soft)]"
+                >
+                  切至此阶段录入
                 </button>
               )}
 
