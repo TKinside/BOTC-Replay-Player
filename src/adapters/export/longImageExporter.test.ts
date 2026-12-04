@@ -13,6 +13,8 @@ import {
   type ExportInlineRun,
 } from '@/lib/exportLayout'
 import type { Match } from '@/domain'
+import { customStatusKey } from '@/lib/playerStatusSync'
+import { BUILTIN_STATUS_COLORS } from '@/lib/statusColors'
 
 function runText(run: ExportInlineRun): string {
   return run.kind === 'text' ? run.text : run.label
@@ -309,6 +311,10 @@ describe('buildExportDocument & buildExportLines', () => {
           at: '2026-01-01T00:20:00.000Z',
           payload: {},
           text: '@#p1死亡了。',
+          statusApply: [
+            { playerId: 'p1', statusId: customStatusKey('被保护'), op: 'add' },
+            { playerId: 'p1', statusId: customStatusKey('红罗刹'), op: 'add' },
+          ],
         },
         {
           id: 'e4-trigger',
@@ -344,6 +350,10 @@ describe('buildExportDocument & buildExportLines', () => {
     })
     if (p1BeforeDeath?.kind === 'player') {
       expect(p1BeforeDeath.dead).toBeUndefined()
+      expect(p1BeforeDeath.statusTags).toEqual([
+        { label: '中毒', color: BUILTIN_STATUS_COLORS.poisoned.text },
+        { label: '疯狂', color: BUILTIN_STATUS_COLORS.mad.text },
+      ])
     }
 
     const p1AfterDeath = dayEvents[0].runs.find(
@@ -353,7 +363,14 @@ describe('buildExportDocument & buildExportLines', () => {
       kind: 'player',
       label: '阿徒(洗衣妇)',
       dead: true,
-      statusLabels: ['中毒', '疯狂'],
+      statusLabels: ['中毒', '疯狂', '被保护', '红罗刹'],
     })
+    if (p1AfterDeath?.kind === 'player') {
+      const tagColors = (p1AfterDeath.statusTags ?? []).map((t) => t.color)
+      expect(tagColors).toHaveLength(4)
+      expect(tagColors[0]).toBe(BUILTIN_STATUS_COLORS.poisoned.text)
+      expect(tagColors[1]).toBe(BUILTIN_STATUS_COLORS.mad.text)
+      expect(new Set(tagColors).size).toBe(4)
+    }
   })
 })

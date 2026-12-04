@@ -241,10 +241,13 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
             </span>
           )
         }
-        const statusBracket =
-          run.statusLabels && run.statusLabels.length > 0
-            ? `[${run.statusLabels.join(' ')}]`
-            : ''
+        const statusTags =
+          run.statusTags && run.statusTags.length > 0
+            ? run.statusTags
+            : (run.statusLabels ?? []).map((label) => ({
+                label,
+                color: EXPORT_PALETTE.statusBracket,
+              }))
         return (
           <span
             key={`player-${idx}`}
@@ -254,13 +257,25 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
             {run.dead && <ShroudBadge size="inline" className="shrink-0" />}
             {run.role && <RoleIcon role={run.role} size={18} className="mx-px" />}
             <span>{run.label}</span>
-            {statusBracket && (
+            {statusTags.length > 0 && (
               <span
                 data-testid="export-player-status-bracket"
-                className="text-[0.88em] font-normal"
+                className="text-[0.88em] font-medium"
                 style={{ color: EXPORT_PALETTE.statusBracket }}
               >
-                {statusBracket}
+                [
+                {statusTags.map((tag, tagIdx) => (
+                  <span key={`${tag.label}-${tagIdx}`}>
+                    {tagIdx > 0 ? ' ' : ''}
+                    <span
+                      data-testid={`export-status-tag-${tag.label}`}
+                      style={{ color: tag.color }}
+                    >
+                      {tag.label}
+                    </span>
+                  </span>
+                ))}
+                ]
               </span>
             )}
           </span>

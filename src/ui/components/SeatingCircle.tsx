@@ -10,6 +10,7 @@ import {
   deriveLivePlayerStatuses,
   type PlayerLiveStatus,
 } from '@/lib/playerStatusSync'
+import type { StatusColorSpec } from '@/lib/statusColors'
 import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.jpg'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import {
@@ -42,10 +43,8 @@ export function SeatingCircle({
   const tokenWidth =
     players.length >= 13 ? '4.1rem' : compact ? '4.25rem' : '4.9rem'
 
-  const statusByPlayer = useMemo(
-    () => deriveLivePlayerStatuses(match).byPlayerId,
-    [match],
-  )
+  const statusSync = useMemo(() => deriveLivePlayerStatuses(match), [match])
+  const statusByPlayer = statusSync.byPlayerId
 
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
   const scriptLogoUrl = resolveScriptLogoUrl(match.script)
@@ -96,6 +95,7 @@ export function SeatingCircle({
               trueRole={trueRole}
               roleLabel={seatRoleLabel}
               liveStatus={statusByPlayer.get(player.id)}
+              customStatusColors={statusSync.customStatusColors}
               selected={player.id === selectedPlayerId}
               showSeat={match.settings.showSeatNumbers}
               tokenWidth={tokenWidth}
@@ -295,6 +295,7 @@ function SeatToken({
   trueRole,
   roleLabel,
   liveStatus,
+  customStatusColors,
   selected,
   showSeat,
   tokenWidth,
@@ -308,6 +309,7 @@ function SeatToken({
   trueRole?: RoleDef
   roleLabel: string
   liveStatus?: PlayerLiveStatus
+  customStatusColors?: ReadonlyMap<string, StatusColorSpec>
   selected: boolean
   showSeat: boolean
   tokenWidth: string
@@ -322,7 +324,10 @@ function SeatToken({
       defaultAlignmentForFaction(trueRole?.faction),
     ),
   )
-  const pillItems: StatusPillItem[] = buildStatusPillItems(liveStatus)
+  const pillItems: StatusPillItem[] = buildStatusPillItems(
+    liveStatus,
+    customStatusColors,
+  )
   const visiblePills = pillItems.slice(0, 2)
   const extraCount = Math.max(0, pillItems.length - visiblePills.length)
   const statusTitleSuffix =
@@ -389,7 +394,8 @@ function SeatToken({
           {visiblePills.map((item) => (
             <span
               key={item.key}
-              className={`max-w-[3.4rem] truncate rounded border px-1 py-px text-[8px] font-medium leading-none ${item.pillClassName}`}
+              style={item.pillStyle}
+              className="max-w-[3.4rem] truncate rounded border px-1 py-px text-[8px] font-medium leading-none"
             >
               {item.label}
             </span>

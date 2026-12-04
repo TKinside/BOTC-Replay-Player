@@ -364,6 +364,9 @@ export function PhaseTimeline({
                                   playerStatuses={liveStatusSync?.statusBeforeEvent.get(
                                     event.id,
                                   )}
+                                  customStatusColors={
+                                    liveStatusSync?.customStatusColors
+                                  }
                                 />
                               ) : null}
                             </div>

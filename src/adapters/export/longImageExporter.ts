@@ -661,16 +661,24 @@ function wrapRichRuns(
       pushTextChunk(run.label, run.color)
     }
 
-    if (
-      run.kind === 'player' &&
-      run.statusLabels &&
-      run.statusLabels.length > 0
-    ) {
-      pushTextChunk(
-        `[${run.statusLabels.join(' ')}]`,
-        EXPORT_PALETTE.statusBracket,
-        false,
-      )
+    if (run.kind === 'player') {
+      const tags =
+        run.statusTags && run.statusTags.length > 0
+          ? run.statusTags
+          : (run.statusLabels ?? []).map((label) => ({
+              label,
+              color: EXPORT_PALETTE.statusBracket,
+            }))
+      if (tags.length > 0) {
+        pushTextChunk('[', EXPORT_PALETTE.statusBracket, false)
+        tags.forEach((tag, tagIdx) => {
+          if (tagIdx > 0) {
+            pushTextChunk(' ', EXPORT_PALETTE.statusBracket, false)
+          }
+          pushTextChunk(tag.label, tag.color, true)
+        })
+        pushTextChunk(']', EXPORT_PALETTE.statusBracket, false)
+      }
     }
   }
 

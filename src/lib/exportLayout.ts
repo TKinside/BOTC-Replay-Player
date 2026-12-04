@@ -21,9 +21,10 @@ import {
 } from './customTextCompose'
 import {
   deriveLivePlayerStatuses,
-  formatPlayerStatusLabels,
+  formatPlayerStatusTags,
   type PlayerLiveStatus,
 } from './playerStatusSync'
+import type { StatusColorSpec } from './statusColors'
 import { derivePlayerTimeline } from './playerTimeline'
 import { readEventImages } from './imageAttachments'
 
@@ -65,6 +66,7 @@ export type ExportInlineRun =
       color: string
       dead?: boolean
       statusLabels?: string[]
+      statusTags?: Array<{ label: string; color: string }>
     }
 
 export interface ExportRoundTableSeat {
@@ -219,6 +221,7 @@ export function buildEventRichRuns(
   },
   customAlignmentColors: ReadonlyMap<string, string> = new Map(),
   playerStatuses?: ReadonlyMap<string, PlayerLiveStatus>,
+  customStatusColors?: ReadonlyMap<string, StatusColorSpec>,
 ): ExportInlineRun[] {
   if (!text) return []
   const mutedBase = isMutedReportLine(text)
@@ -272,7 +275,12 @@ export function buildEventRichRuns(
     const color = resolveExportColor(resolved, baseColor)
     const liveStatus = playerStatuses?.get(seg.player.id)
     const dead = Boolean(liveStatus?.dead)
-    const statusLabels = formatPlayerStatusLabels(liveStatus)
+    const coloredTags = formatPlayerStatusTags(liveStatus, customStatusColors)
+    const statusLabels = coloredTags.map((t) => t.label)
+    const statusTags = coloredTags.map((t) => ({
+      label: t.label,
+      color: t.color.text,
+    }))
     runs.push({
       kind: 'player',
       player: seg.player,
@@ -280,7 +288,7 @@ export function buildEventRichRuns(
       label: formatPlayerPlain(seg.player, seg.role, seg.overrideRole),
       color,
       ...(dead ? { dead: true } : {}),
-      ...(statusLabels.length > 0 ? { statusLabels } : {}),
+      ...(statusLabels.length > 0 ? { statusLabels, statusTags } : {}),
     })
   }
 
@@ -337,6 +345,7 @@ export function buildExportDocument(match: Match): ExportDocument {
           ctx,
           timeline.customAlignmentColors,
           statusSync.statusBeforeEvent.get(event.id),
+          statusSync.customStatusColors,
         ),
         images,
         mutedBase: isMutedReportLine(displayText),

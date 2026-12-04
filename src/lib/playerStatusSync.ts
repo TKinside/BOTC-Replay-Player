@@ -13,6 +13,13 @@ import {
   derivePlayerTimeline,
   type PlayerTimeline,
 } from './playerTimeline'
+import {
+  BUILTIN_STATUS_COLORS,
+  buildCustomStatusColorMap,
+  resolveCustomStatusColor,
+  type ColoredStatusTag,
+  type StatusColorSpec,
+} from './statusColors'
 
 export type BuiltinConditionId = 'poisoned' | 'drunk' | 'mad'
 
@@ -47,6 +54,8 @@ export interface PlayerStatusSyncResult {
   byPlayerId: Map<string, PlayerLiveStatus>
   /** Chronological player status snapshot immediately before each event runs. */
   statusBeforeEvent: Map<string, Map<string, PlayerLiveStatus>>
+  /** Match-scoped collision-free color assignment for every custom status label. */
+  customStatusColors: Map<string, StatusColorSpec>
   /** Latest event ID (in phase order) that touched each `(playerId, statusKey)` in log text/statusApply. */
   logLastEventByKey: Map<string, Map<string, string | undefined>>
   /** Derived active state from logs alone before manual overrides. */
@@ -68,6 +77,31 @@ export function formatPlayerStatusLabels(
     }
   }
   return labels
+}
+
+/** Collect active non-death status tags paired with their exact round-table color specs. */
+export function formatPlayerStatusTags(
+  status?: PlayerLiveStatus,
+  customColorMap?: ReadonlyMap<string, StatusColorSpec>,
+): ColoredStatusTag[] {
+  if (!status) return []
+  const tags: ColoredStatusTag[] = status.conditions.map((id) => ({
+    key: id,
+    label: BUILTIN_CONDITION_LABELS[id],
+    color: BUILTIN_STATUS_COLORS[id],
+  }))
+  const seenLabels = new Set(tags.map((t) => t.label))
+  for (const custom of status.customStatuses) {
+    const trimmed = custom.trim()
+    if (!trimmed || seenLabels.has(trimmed)) continue
+    seenLabels.add(trimmed)
+    tags.push({
+      key: customStatusKey(trimmed),
+      label: trimmed,
+      color: resolveCustomStatusColor(trimmed, customColorMap),
+    })
+  }
+  return tags
 }
 
 /** Format active status anomalies as `[状态1 状态2]`, or empty string if none. */
@@ -616,9 +650,29 @@ export function deriveLivePlayerStatuses(
     overrides,
   )
 
+  // Collect every custom status label seen in chronological event order + manual overrides
+  // so each distinct custom status gets its own unique, consistent color across the match.
+  const orderedCustomLabels: string[] = []
+  for (const event of orderedEvents) {
+    if (event.statusApply) {
+      for (const patch of event.statusApply) {
+        const label = parseCustomStatusKey(patch.statusId)
+        if (label) orderedCustomLabels.push(label)
+      }
+    }
+  }
+  for (const playerOverrides of Object.values(overrides)) {
+    for (const key of Object.keys(playerOverrides)) {
+      const label = parseCustomStatusKey(key)
+      if (label) orderedCustomLabels.push(label)
+    }
+  }
+  const customStatusColors = buildCustomStatusColorMap(orderedCustomLabels)
+
   return {
     byPlayerId,
     statusBeforeEvent,
+    customStatusColors,
     logLastEventByKey,
     logActiveByKey,
   }

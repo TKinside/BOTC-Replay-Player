@@ -23,6 +23,7 @@ import {
   type PlayerLiveStatus,
   type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
+import type { StatusColorSpec } from '@/lib/statusColors'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import {
   BUILTIN_CONDITION_TOGGLES,
@@ -448,9 +449,10 @@ function StatusPanelCard({
                       ),
                     )
                   }
+                  style={active ? cond.activeStyle : undefined}
                   className={`rounded border px-2 py-1 text-[11px] transition touch-manipulation ${
                     active
-                      ? cond.activeClassName
+                      ? ''
                       : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink)] hover:border-[var(--ink-muted)]'
                   }`}
                 >
@@ -513,6 +515,7 @@ function StatusPanelCard({
               match={match}
               player={player}
               liveStatus={liveStatus}
+              customStatusColors={statusSync?.customStatusColors}
               firstNightRank={rank?.firstNightRank}
               otherNightRank={rank?.otherNightRank}
               reserveFirstNightSlot={showFirstSlot}
@@ -559,6 +562,7 @@ function SeatStatusChip({
   match,
   player,
   liveStatus,
+  customStatusColors,
   firstNightRank,
   otherNightRank,
   reserveFirstNightSlot,
@@ -574,6 +578,7 @@ function SeatStatusChip({
   match: Match
   player: EffectivePlayer
   liveStatus?: PlayerLiveStatus
+  customStatusColors?: ReadonlyMap<string, StatusColorSpec>
   firstNightRank?: number
   otherNightRank?: number
   reserveFirstNightSlot: boolean
@@ -599,7 +604,7 @@ function SeatStatusChip({
   )
   const customAlignLabel = customAlignmentName(player.alignment)
   const dead = Boolean(liveStatus?.dead)
-  const pillItems = buildStatusPillItems(liveStatus)
+  const pillItems = buildStatusPillItems(liveStatus, customStatusColors)
 
   const hasNightSlots = reserveFirstNightSlot || reserveOtherNightSlot
 
@@ -759,7 +764,8 @@ function SeatStatusChip({
               <span
                 key={item.key}
                 data-testid={`seat-status-pill-${player.id}-${item.label}`}
-                className={`inline-flex max-w-full items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${item.pillClassName}`}
+                style={item.pillStyle}
+                className="inline-flex max-w-full items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none"
               >
                 <span className="truncate">{item.label}</span>
                 {onRemoveStatus && (

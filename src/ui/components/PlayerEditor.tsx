@@ -56,7 +56,9 @@ export function PlayerEditor({
   const overrideCheckboxId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const onCloseRef = useRef(onClose)
   const roleButtonRefs = useRef(new Map<string, HTMLButtonElement | null>())
+  const [nameDraft, setNameDraft] = useState(player.name)
   const [roleQuery, setRoleQuery] = useState('')
   const [activeMatchIndex, setActiveMatchIndex] = useState(0)
   const [isCognitiveOverride, setIsCognitiveOverride] = useState(
@@ -89,10 +91,14 @@ export function PlayerEditor({
     isCognitiveOverride || Boolean(player.cognitiveOverrideRoleId)
 
   useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') onCloseRef.current()
     }
     window.addEventListener('keydown', onKey)
     if (searchInputRef.current) {
@@ -104,7 +110,7 @@ export function PlayerEditor({
       document.body.style.overflow = prev
       window.removeEventListener('keydown', onKey)
     }
-  }, [onClose])
+  }, [])
 
   function handleRoleQueryChange(nextQuery: string) {
     setRoleQuery(nextQuery)
@@ -203,7 +209,7 @@ export function PlayerEditor({
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-rail)]/55 px-4 py-3">
           <div className="min-w-0">
             <h3 id={titleId} className="heading-card truncate">
-              座位 {player.seatIndex + 1} · {player.name}
+              座位 {player.seatIndex + 1} · {nameDraft || player.name}
               {batchMode ? '（批量指派）' : ''}
             </h3>
             <p className="truncate text-xs text-[var(--ink-muted)]">
@@ -237,9 +243,13 @@ export function PlayerEditor({
             <span className="mb-1 block text-[var(--ink-muted)]">昵称</span>
             <input
               className="min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base sm:text-sm"
-              value={player.name}
+              value={nameDraft}
               autoComplete="off"
-              onChange={(e) => onRename(player.id, e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value
+                setNameDraft(next)
+                onRename(player.id, next)
+              }}
             />
           </label>
 

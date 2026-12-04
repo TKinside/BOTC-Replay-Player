@@ -7,30 +7,61 @@ import {
   type PlayerWithAlignment,
 } from '@/lib/customTextCompose'
 import {
-  formatPlayerStatusBracket,
+  formatPlayerStatusTags,
   type PlayerLiveStatus,
 } from '@/lib/playerStatusSync'
+import type { ColoredStatusTag, StatusColorSpec } from '@/lib/statusColors'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { RoleIcon } from './RoleIcon'
 import { ShroudBadge } from './ShroudBadge'
+
+function StatusTagBracket({
+  tags,
+}: {
+  tags: readonly ColoredStatusTag[]
+}) {
+  if (tags.length === 0) return null
+  return (
+    <span
+      data-testid="player-status-bracket"
+      className="text-[0.88em] font-medium text-[var(--ink-muted)]"
+    >
+      [
+      {tags.map((tag, idx) => (
+        <span key={tag.key}>
+          {idx > 0 ? ' ' : ''}
+          <span
+            data-testid={`player-status-tag-${tag.label}`}
+            style={{ color: tag.color.text }}
+          >
+            {tag.label}
+          </span>
+        </span>
+      ))}
+      ]
+    </span>
+  )
+}
 
 /**
  * Renders event log text:
  * - `@角色名` → role icon + role name (mineral-ink faction-colored)
  * - `@#playerId` / bare player name → optional death shroud (before role icon) +
- *   role icon + `name(role)` + optional `[状态1 状态2]` anomaly bracket at tail
+ *   role icon + `name(role)` + optional `[状态1 状态2]` anomaly bracket colored to match the round table
  */
 export function EventLogText({
   text,
   roles,
   players,
   playerStatuses,
+  customStatusColors,
   iconSize = 16,
 }: {
   text: string
   roles: readonly RoleDef[]
   players: readonly PlayerWithAlignment[]
   playerStatuses?: ReadonlyMap<string, PlayerLiveStatus>
+  customStatusColors?: ReadonlyMap<string, StatusColorSpec>
   iconSize?: number
 }) {
   const segments = parseLogText(text, { roles, players })
@@ -77,10 +108,17 @@ export function EventLogText({
         )
         const liveStatus = playerStatuses?.get(seg.player.id)
         const isDead = Boolean(liveStatus?.dead)
-        const statusBracket = formatPlayerStatusBracket(liveStatus)
+        const statusTags = formatPlayerStatusTags(
+          liveStatus,
+          customStatusColors,
+        )
+        const statusSummary =
+          statusTags.length > 0
+            ? `[${statusTags.map((t) => t.label).join(' ')}]`
+            : ''
 
         if (!displayRole) {
-          if (!isDead && !statusBracket) {
+          if (!isDead && statusTags.length === 0) {
             return (
               <span
                 key={`p-${i}-${seg.player.id}`}
@@ -92,7 +130,7 @@ export function EventLogText({
             )
           }
           const plainTitle = `${seg.player.name}${isDead ? ' · 已死亡' : ''}${
-            statusBracket ? ` ${statusBracket}` : ''
+            statusSummary ? ` ${statusSummary}` : ''
           }`
           return (
             <span
@@ -103,20 +141,13 @@ export function EventLogText({
             >
               {isDead && <ShroudBadge size="inline" className="shrink-0" />}
               <span>{seg.player.name}</span>
-              {statusBracket && (
-                <span
-                  data-testid="player-status-bracket"
-                  className="text-[0.88em] font-normal text-[var(--ink-muted)]"
-                >
-                  {statusBracket}
-                </span>
-              )}
+              <StatusTagBracket tags={statusTags} />
             </span>
           )
         }
         const label = formatPlayerPlain(seg.player, seg.role, seg.overrideRole)
         const fullTitle = `${label}${isDead ? ' · 已死亡' : ''}${
-          statusBracket ? ` ${statusBracket}` : ''
+          statusSummary ? ` ${statusSummary}` : ''
         }`
         return (
           <span
@@ -128,14 +159,7 @@ export function EventLogText({
             {isDead && <ShroudBadge size="inline" className="shrink-0" />}
             <RoleIcon role={displayRole} size={iconSize} className="mx-px" />
             <span>{label}</span>
-            {statusBracket && (
-              <span
-                data-testid="player-status-bracket"
-                className="text-[0.88em] font-normal text-[var(--ink-muted)]"
-              >
-                {statusBracket}
-              </span>
-            )}
+            <StatusTagBracket tags={statusTags} />
           </span>
         )
       })}
