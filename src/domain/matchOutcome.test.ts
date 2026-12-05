@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  OUTCOME_SOURCE_META_KEY,
   deriveMatchOutcomeFromEvents,
   parseVictoryOutcomeFromText,
   resolveMatchOutcome,
   syncMatchOutcome,
 } from './matchOutcome'
+import { setMatchOutcome } from './matchMutations'
 import type { Match } from './types'
 
 function makeMatch(overrides: Partial<Match> = {}): Match {
@@ -176,5 +178,42 @@ describe('domain/matchOutcome', () => {
       kind: 'good',
       note: undefined,
     })
+  })
+
+  it('respects manual overrides (including manual ongoing) over logs until cleared', () => {
+    const logged = syncMatchOutcome({
+      ...makeMatch(),
+      events: [
+        {
+          id: 'e1',
+          typeId: 'announce',
+          phaseId: 'day-1',
+          at: '2026-01-01T02:00:00.000Z',
+          payload: {},
+          text: '游戏结束，善良阵营获胜。',
+        },
+      ],
+    })
+    expect(resolveMatchOutcome(logged)?.kind).toBe('good')
+
+    const manualEvil = setMatchOutcome(logged, { winner: 'evil' }, 'manual')
+    expect(manualEvil.meta?.[OUTCOME_SOURCE_META_KEY]).toBe('manual')
+    expect(resolveMatchOutcome(manualEvil)?.kind).toBe('evil')
+
+    // Subsequent log sync preserves manual override
+    const syncedAgain = syncMatchOutcome({
+      ...manualEvil,
+      events: [...manualEvil.events],
+    })
+    expect(resolveMatchOutcome(syncedAgain)?.kind).toBe('evil')
+
+    // Manual unset forces ongoing even with victory event present
+    const manualOngoing = setMatchOutcome(logged, { winner: 'unset' }, 'manual')
+    expect(resolveMatchOutcome(manualOngoing)).toBeNull()
+
+    // Clearing restores log-derived outcome immediately
+    const restored = setMatchOutcome(manualOngoing, undefined)
+    expect(restored.meta?.[OUTCOME_SOURCE_META_KEY]).toBeUndefined()
+    expect(resolveMatchOutcome(restored)?.kind).toBe('good')
   })
 })

@@ -7,7 +7,7 @@ import type {
   ScriptSnapshot,
 } from './types'
 import { touchMatch } from './reduce'
-import { syncMatchOutcome } from './matchOutcome'
+import { OUTCOME_SOURCE_META_KEY, syncMatchOutcome } from './matchOutcome'
 
 export const PLAYER_STATUS_OVERRIDES_META_KEY = 'playerStatusOverrides'
 
@@ -196,5 +196,37 @@ export function updatePlayerStatusOverrides(
   return touchMatch({
     ...match,
     meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+  })
+}
+
+/**
+ * Manually override or clear `match.outcome` while recording `meta.outcomeSource`.
+ * Passing `undefined` clears manual overrides and re-syncs from event logs.
+ */
+export function setMatchOutcome(
+  match: Match,
+  outcome: Match['outcome'] | undefined,
+  source: 'manual' | 'log' = 'manual',
+): Match {
+  const nextMeta = { ...(match.meta ?? {}) }
+  if (outcome === undefined) {
+    delete nextMeta[OUTCOME_SOURCE_META_KEY]
+    const cleared: Match = {
+      ...match,
+      meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+    }
+    delete cleared.outcome
+    return touchMatch(syncMatchOutcome(cleared))
+  }
+
+  nextMeta[OUTCOME_SOURCE_META_KEY] = source
+  const nextOutcome: NonNullable<Match['outcome']> = {
+    winner: outcome.winner,
+    ...(outcome.note ? { note: outcome.note } : {}),
+  }
+  return touchMatch({
+    ...match,
+    outcome: nextOutcome,
+    meta: nextMeta,
   })
 }

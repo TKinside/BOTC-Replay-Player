@@ -49,11 +49,13 @@ export {
   setScript,
   PLAYER_STATUS_OVERRIDES_META_KEY,
   updatePlayerStatusOverrides,
+  setMatchOutcome,
   formatPhaseLabel,
   formatPhaseEnLabel,
 } from './matchMutations'
 
 export {
+  OUTCOME_SOURCE_META_KEY,
   parseVictoryOutcomeFromText,
   deriveMatchOutcomeFromEvents,
   resolveMatchOutcome,

@@ -218,18 +218,14 @@ export function deriveMatchOutcomeFromEvents(
   return latest
 }
 
-/**
- * Resolve the match outcome for UI/read models:
- * prioritizes outcomes derived from the current event log (works for legacy saved matches too),
- * and falls back to an explicitly persisted `match.outcome` when no victory log exists.
- */
-export function resolveMatchOutcome(
-  match: Pick<Match, 'phases' | 'events' | 'outcome'>,
-): DerivedMatchOutcome | null {
-  const fromEvents = deriveMatchOutcomeFromEvents(match)
-  if (fromEvents) return fromEvents
+export const OUTCOME_SOURCE_META_KEY = 'outcomeSource'
 
-  const stored = match.outcome
+/**
+ * Derive a `DerivedMatchOutcome` from a persisted `match.outcome` value.
+ */
+function derivedFromStoredOutcome(
+  stored: Match['outcome'] | undefined,
+): DerivedMatchOutcome | null {
   if (!stored || stored.winner === 'unset') return null
   if (stored.winner === 'good') {
     return { winner: 'good', kind: 'good', note: stored.note }
@@ -248,10 +244,36 @@ export function resolveMatchOutcome(
 }
 
 /**
+ * Resolve the match outcome for UI/read models:
+ * respects explicit manual overrides (`meta.outcomeSource === 'manual'`) first,
+ * then prioritizes outcomes derived from the current event log (works for legacy matches too),
+ * and falls back to persisted `match.outcome` when no victory log exists.
+ */
+export function resolveMatchOutcome(
+  match: Pick<Match, 'phases' | 'events' | 'outcome'> & {
+    meta?: Match['meta']
+  },
+): DerivedMatchOutcome | null {
+  if (match.meta?.[OUTCOME_SOURCE_META_KEY] === 'manual') {
+    return derivedFromStoredOutcome(match.outcome)
+  }
+
+  const fromEvents = deriveMatchOutcomeFromEvents(match)
+  if (fromEvents) return fromEvents
+
+  return derivedFromStoredOutcome(match.outcome)
+}
+
+/**
  * Synchronize `match.outcome` with the current event log.
- * Called by event/phase mutations so persisted Match documents always stay in sync.
+ * Called by event/phase mutations so persisted Match documents always stay in sync
+ * unless explicitly locked by a manual outcome override.
  */
 export function syncMatchOutcome(match: Match): Match {
+  if (match.meta?.[OUTCOME_SOURCE_META_KEY] === 'manual') {
+    return match
+  }
+
   const derived = deriveMatchOutcomeFromEvents(match)
   if (!derived) {
     if (!match.outcome) return match

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Match } from '@/domain'
 import { getMatchService } from '@/application'
+import { computeMatchStats } from '@/lib/matchStats'
+import { loadPlayerAliases } from '../lib/playerAliasStorage'
 import {
   ClocktowerArcWatermark,
   StarDiamondDivider,
@@ -64,6 +66,22 @@ export function MatchListPage() {
     await getMatchService().delete(id)
     await reload()
   }
+
+  const summaryStats = useMemo(
+    () =>
+      computeMatchStats(
+        matches,
+        { timeRange: 'all', minGames: 1 },
+        loadPlayerAliases(),
+      ),
+    [matches],
+  )
+  const goodPct =
+    summaryStats.goodWinRate !== null
+      ? Math.round(summaryStats.goodWinRate * 100)
+      : null
+  const evilPct =
+    summaryStats.evilWinRate !== null ? 100 - (goodPct ?? 0) : null
 
   return (
     <div className="flex flex-col gap-6">
@@ -130,7 +148,7 @@ export function MatchListPage() {
       <StarDiamondDivider />
 
       <section
-        aria-label="统计占位"
+        aria-label="对局统计摘要"
         className="grimoire-card relative overflow-hidden px-5 py-4"
       >
         <TarotCornerBrackets />
@@ -138,7 +156,7 @@ export function MatchListPage() {
           compact
           className="absolute -right-4 -bottom-5 size-28"
         />
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+        <div className="relative z-10 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-[var(--line-ornament)] bg-[var(--bg-deep)] text-[var(--brass)]">
               <svg
@@ -167,18 +185,54 @@ export function MatchListPage() {
                 />
               </svg>
             </span>
-            <div>
+            <div className="min-w-0">
               <h2 className="heading-section">
                 对局统计
               </h2>
-              <p className="text-xs text-[var(--ink-muted)]">
-                对局统计与胜率总览将在后续版本开放。
-              </p>
+              {summaryStats.totalMatches === 0 ? (
+                <p className="text-xs text-[var(--ink-muted)]">
+                  创建并记录对局后，可在此查看善恶胜率、玩家生涯与角色出场统计。
+                </p>
+              ) : (
+                <p className="text-xs text-[var(--ink-muted)] tabular-nums">
+                  {summaryStats.totalMatches} 局（已完结 {summaryStats.finishedMatches}） ·{' '}
+                  {summaryStats.uniquePlayerCount} 位玩家 ·{' '}
+                  {summaryStats.uniqueScriptCount} 个剧本
+                </p>
+              )}
             </div>
           </div>
-          <span className="font-manuscript text-xs tracking-[0.12em] text-[var(--ink-muted)]/75">
-            敬请期待
-          </span>
+
+          <div className="flex flex-wrap items-center gap-4">
+            {goodPct !== null && evilPct !== null && (
+              <div className="flex min-w-44 flex-col gap-1">
+                <div className="flex items-center justify-between gap-3 text-[11px] font-medium tabular-nums">
+                  <span className="text-[var(--good)]">
+                    善 {summaryStats.goodWins} ({goodPct}%)
+                  </span>
+                  <span className="text-[var(--evil)]">
+                    恶 {summaryStats.evilWins} ({evilPct}%)
+                  </span>
+                </div>
+                <div className="flex h-2 w-full overflow-hidden rounded-full border border-[var(--line)] bg-[var(--bg-deep)]">
+                  <div
+                    style={{ width: `${goodPct}%` }}
+                    className="h-full bg-[var(--good)] transition-all"
+                  />
+                  <div
+                    style={{ width: `${evilPct}%` }}
+                    className="h-full bg-[var(--evil)] transition-all"
+                  />
+                </div>
+              </div>
+            )}
+            <Link
+              to="/stats"
+              className="btn-secondary min-h-10 shrink-0 px-3.5 py-2 text-xs"
+            >
+              查看完整统计 →
+            </Link>
+          </div>
         </div>
       </section>
     </div>

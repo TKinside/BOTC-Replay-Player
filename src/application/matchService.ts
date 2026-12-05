@@ -13,6 +13,7 @@ import {
   type MoveEventDirection,
   type UpdateEventPatch,
   removePlayer as domainRemovePlayer,
+  setMatchOutcome,
   setScript,
   touchMatch,
   updatePlayer as domainUpdatePlayer,
@@ -148,6 +149,14 @@ export class MatchService {
     overrides: ManualPlayerStatusOverrides,
   ): Promise<Match> {
     return this.save(domainUpdatePlayerStatusOverrides(match, overrides))
+  }
+
+  async setOutcome(
+    match: Match,
+    outcome: Match['outcome'] | undefined,
+    source: 'manual' | 'log' = 'manual',
+  ): Promise<Match> {
+    return this.save(setMatchOutcome(match, outcome, source))
   }
 
   async advancePhase(match: Match): Promise<Match> {

@@ -1,4 +1,4 @@
-import { Link, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet } from 'react-router-dom'
 import { WideMarginConstellations } from '../components/GrimoireOrnaments'
 
 /**
@@ -24,9 +24,33 @@ export function AppShell() {
             </h1>
           </Link>
 
-          <span className="font-manuscript hidden text-sm font-medium tracking-[0.16em] text-[var(--accent)] md:inline">
-            对局复盘
-          </span>
+          <nav aria-label="主导航" className="flex items-center gap-1 sm:gap-3">
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) =>
+                `font-manuscript min-h-9 px-2.5 py-1.5 text-xs tracking-[0.1em] transition sm:text-sm ${
+                  isActive
+                    ? 'border-b-2 border-[var(--brass)] font-semibold text-[var(--accent)]'
+                    : 'border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`
+              }
+            >
+              对局列表
+            </NavLink>
+            <NavLink
+              to="/stats"
+              className={({ isActive }) =>
+                `font-manuscript min-h-9 px-2.5 py-1.5 text-xs tracking-[0.1em] transition sm:text-sm ${
+                  isActive
+                    ? 'border-b-2 border-[var(--brass)] font-semibold text-[var(--accent)]'
+                    : 'border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`
+              }
+            >
+              对局统计
+            </NavLink>
+          </nav>
 
           <div className="text-right text-xs text-[var(--ink-muted)]">
             <span className="hidden sm:inline">本地存储 · IndexedDB 离线保存</span>

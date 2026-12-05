@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import type { Match } from '@/domain'
+import {
+  OUTCOME_SOURCE_META_KEY,
+  resolveMatchOutcome,
+  type Match,
+} from '@/domain'
 import { getMatchService } from '@/application'
 import {
   countUnassignedPlayers,
@@ -47,6 +51,24 @@ export function MatchEditorPage() {
     () => (match ? countUnassignedPlayers(match.players) : 0),
     [match],
   )
+  const resolvedOutcome = useMemo(
+    () => (match ? resolveMatchOutcome(match) : null),
+    [match],
+  )
+  const outcomeSelectValue = useMemo(() => {
+    if (
+      !match ||
+      !match.outcome ||
+      match.meta?.[OUTCOME_SOURCE_META_KEY] !== 'manual'
+    ) {
+      return 'auto'
+    }
+    if (match.outcome.winner === 'good') return 'good'
+    if (match.outcome.winner === 'evil') return 'evil'
+    if (match.outcome.winner === 'unset') return 'ongoing'
+    const note = match.outcome.note?.trim() ?? ''
+    return !note || note === '平局' || note === 'draw' ? 'draw' : 'custom'
+  }, [match])
 
   if (loading) {
     return <p className="text-sm text-[var(--ink-muted)]">加载对局…</p>
@@ -260,10 +282,78 @@ export function MatchEditorPage() {
             ))}
           </nav>
 
-          <span className="hidden truncate text-[11px] text-[var(--ink-muted)] tabular-nums xl:inline">
-            已自动保存 · {new Date(match.updatedAt).toLocaleTimeString()} ·{' '}
-            {match.events.length} 条记录
-          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+              <span className="shrink-0">胜负</span>
+              <select
+                aria-label="对局胜负"
+                disabled={busy}
+                value={outcomeSelectValue}
+                onChange={(e) => {
+                  const val = e.target.value
+                  if (val === 'custom') return
+                  void run((current) => {
+                    if (val === 'auto') {
+                      return service.setOutcome(current, undefined)
+                    }
+                    if (val === 'good') {
+                      return service.setOutcome(
+                        current,
+                        { winner: 'good' },
+                        'manual',
+                      )
+                    }
+                    if (val === 'evil') {
+                      return service.setOutcome(
+                        current,
+                        { winner: 'evil' },
+                        'manual',
+                      )
+                    }
+                    if (val === 'draw') {
+                      return service.setOutcome(
+                        current,
+                        { winner: 'other', note: '平局' },
+                        'manual',
+                      )
+                    }
+                    return service.setOutcome(
+                      current,
+                      { winner: 'unset' },
+                      'manual',
+                    )
+                  })
+                }}
+                className="min-h-8 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
+              >
+                <option value="auto">
+                  自动（
+                  {resolvedOutcome
+                    ? resolvedOutcome.kind === 'good'
+                      ? '善良阵营胜'
+                      : resolvedOutcome.kind === 'evil'
+                        ? '邪恶阵营胜'
+                        : resolvedOutcome.note || '已结束'
+                    : '未结'}
+                  ）
+                </option>
+                <option value="good">善良阵营胜</option>
+                <option value="evil">邪恶阵营胜</option>
+                <option value="draw">平局</option>
+                <option value="ongoing">进行中（手动）</option>
+                {outcomeSelectValue === 'custom' && resolvedOutcome && (
+                  <option value="custom">
+                    {resolvedOutcome.note || '自定义'}（手动）
+                  </option>
+                )}
+              </select>
+            </label>
+
+            <span className="hidden truncate text-[11px] text-[var(--ink-muted)] tabular-nums xl:inline">
+              已自动保存 · {new Date(match.updatedAt).toLocaleTimeString()} ·{' '}
+              {match.events.length} 条记录
+            </span>
+          </div>
         </div>
       </div>
 

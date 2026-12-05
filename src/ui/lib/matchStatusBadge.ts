@@ -11,7 +11,9 @@ export interface MatchStatusBadge {
  * (with fallback to persisted `match.outcome` when present).
  */
 export function resolveMatchStatusBadge(
-  match: Pick<Match, 'phases' | 'events' | 'outcome' | 'players'>,
+  match: Pick<Match, 'phases' | 'events' | 'outcome' | 'players'> & {
+    meta?: Match['meta']
+  },
 ): MatchStatusBadge {
   const outcome = resolveMatchOutcome(match)
   if (outcome) {
