@@ -21,7 +21,10 @@ import { ScriptJsonImport } from '../components/ScriptJsonImport'
 import { AddPlayersPanel } from '../components/AddPlayersPanel'
 import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
-import { ExportPanel } from '../components/ExportPanel'
+import {
+  ExportPanel,
+  type ExportResultInfo,
+} from '../components/ExportPanel'
 import { resolveMatchStatusBadge } from '../lib/matchStatusBadge'
 
 type Tab = 'table' | 'log' | 'export'
@@ -37,11 +40,27 @@ export function MatchEditorPage() {
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | undefined>()
   const [batchAssignMode, setBatchAssignMode] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportProgress, setExportProgress] = useState<string | null>(null)
+  const [exportError, setExportError] = useState<string | null>(null)
+  const [lastExport, setLastExport] = useState<ExportResultInfo | null>(null)
+  const exportAbortRef = useRef<AbortController | null>(null)
+  const lastExportUrlRef = useRef<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
 
   useEffect(() => {
     matchRef.current = match
   }, [match])
+
+  useEffect(() => {
+    return () => {
+      exportAbortRef.current?.abort()
+      if (lastExportUrlRef.current) {
+        URL.revokeObjectURL(lastExportUrlRef.current)
+        lastExportUrlRef.current = null
+      }
+    }
+  }, [])
 
   const selectedPlayer = useMemo(
     () => match?.players.find((p) => p.id === selectedPlayerId) ?? null,
@@ -195,26 +214,68 @@ export function MatchEditorPage() {
     }
   }
 
+  function cancelExport() {
+    exportAbortRef.current?.abort()
+  }
+
   async function exportImage() {
-    const current = matchRef.current
+    if (exporting) return
+    const current = matchRef.current ?? match
     if (!current) return
-    setBusy(true)
+
+    exportAbortRef.current?.abort()
+    const controller = new AbortController()
+    exportAbortRef.current = controller
+
+    setExporting(true)
+    setExportProgress('正在准备导出…')
+    setExportError(null)
     setStatus(null)
+
+    let timedOut = false
+    const outerTimeout = window.setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, 35_000)
+
     try {
-      const blob = await service.exportLongImage(current)
+      const blob = await service.exportLongImage(current, {
+        signal: controller.signal,
+        onProgress: (p) => setExportProgress(p.label),
+      })
       const url = URL.createObjectURL(blob)
+      if (lastExportUrlRef.current) {
+        URL.revokeObjectURL(lastExportUrlRef.current)
+      }
+      lastExportUrlRef.current = url
+      const filename = `${current.script.name}-${current.id}.png`
+      setLastExport({ url, filename, sizeBytes: blob.size })
+
       const a = document.createElement('a')
       a.href = url
-      a.download = `${current.script.name}-${current.id}.png`
+      a.download = filename
+      a.style.display = 'none'
+      document.body.appendChild(a)
       a.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      a.remove()
+
       setStatus('长图已导出（昵称原样保留）')
     } catch (e) {
-      const message = e instanceof Error ? e.message : '导出失败'
+      const message = timedOut
+        ? '长图导出超时，请稍后重试'
+        : e instanceof Error
+          ? e.message
+          : '导出失败'
       console.error('[MatchEditor] export', message, e)
+      setExportError(message)
       setStatus(message)
     } finally {
-      setBusy(false)
+      window.clearTimeout(outerTimeout)
+      if (exportAbortRef.current === controller) {
+        exportAbortRef.current = null
+      }
+      setExporting(false)
+      setExportProgress(null)
     }
   }
 
@@ -596,8 +657,12 @@ export function MatchEditorPage() {
       {tab === 'export' && (
         <ExportPanel
           match={match}
-          busy={busy}
+          busy={exporting}
+          progressLabel={exportProgress}
+          errorMessage={exportError}
+          lastExport={lastExport}
           onExportPng={() => void exportImage()}
+          onCancelExport={cancelExport}
         />
       )}
     </div>

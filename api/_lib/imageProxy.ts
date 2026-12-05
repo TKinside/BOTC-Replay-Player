@@ -2,8 +2,8 @@ import dns from 'node:dns/promises'
 import net from 'node:net'
 
 export const MAX_PROXY_IMAGE_BYTES = 8 * 1024 * 1024
-/** Keep below Vercel Hobby's default 10s serverless timeout so errors return cleanly. */
-export const PROXY_FETCH_TIMEOUT_MS = 9000
+/** Keep fast so unreachable external CDNs never stall client long-image export. */
+export const PROXY_FETCH_TIMEOUT_MS = 5500
 export const MAX_PROXY_REDIRECTS = 5
 
 const ALLOWED_WEB_PORTS = new Set(['', '80', '443', '8080', '8443'])
@@ -371,6 +371,7 @@ export interface ProxiedImageResult {
 
 async function fetchUpstreamOnce(
   targetUrl: URL,
+  timeoutMs: number,
   referer?: string,
 ): Promise<Response> {
   const headers: Record<string, string> = {
@@ -386,7 +387,7 @@ async function fetchUpstreamOnce(
     redirect: 'manual',
     credentials: 'omit',
     headers,
-    signal: AbortSignal.timeout(PROXY_FETCH_TIMEOUT_MS),
+    signal: AbortSignal.timeout(Math.max(500, timeoutMs)),
   })
 }
 
@@ -407,9 +408,16 @@ export async function fetchProxiedImage(
   const cached = getCachedImage(cacheKey)
   if (cached) return cached
 
+  const deadlineAt = Date.now() + PROXY_FETCH_TIMEOUT_MS
+  const remainingTimeoutMs = () => deadlineAt - Date.now()
+
   let currentUrl = cacheKey
 
   for (let hop = 0; hop <= MAX_PROXY_REDIRECTS; hop++) {
+    if (remainingTimeoutMs() <= 0) {
+      throw new ProxyError(504, 'Upstream image request timed out')
+    }
+
     const validated = parseAndValidateProxyTargetUrl(currentUrl)
     if (!validated.ok) {
       throw new ProxyError(validated.status, validated.reason)
@@ -419,7 +427,11 @@ export async function fetchProxiedImage(
 
     let response: Response
     try {
-      response = await fetchUpstreamOnce(validated.url)
+      const firstBudget = remainingTimeoutMs()
+      if (firstBudget <= 0) {
+        throw new ProxyError(504, 'Upstream image request timed out')
+      }
+      response = await fetchUpstreamOnce(validated.url, firstBudget)
       // Retry once with same-origin Referer for hotlink-protected CDNs that return 401/403 without Referer.
       if (response.status === 401 || response.status === 403) {
         try {
@@ -427,12 +439,17 @@ export async function fetchProxiedImage(
         } catch {
           // ignore body cancel error
         }
-        response = await fetchUpstreamOnce(
-          validated.url,
-          `${validated.url.origin}/`,
-        )
+        const retryBudget = remainingTimeoutMs()
+        if (retryBudget > 600) {
+          response = await fetchUpstreamOnce(
+            validated.url,
+            retryBudget,
+            `${validated.url.origin}/`,
+          )
+        }
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof ProxyError) throw err
       throw new ProxyError(502, 'Failed to fetch upstream image')
     }
 
@@ -498,7 +515,21 @@ export async function fetchProxiedImage(
     let totalBytes = 0
     try {
       while (true) {
-        const { done, value } = await reader.read()
+        const readBudget = remainingTimeoutMs()
+        if (readBudget <= 0) {
+          await reader.cancel().catch(() => undefined)
+          throw new ProxyError(504, 'Upstream image stream timed out')
+        }
+        const readResult = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, reject) => {
+            setTimeout(
+              () => reject(new ProxyError(504, 'Upstream image stream timed out')),
+              readBudget,
+            )
+          }),
+        ])
+        const { done, value } = readResult
         if (done) break
         if (!value) continue
         totalBytes += value.byteLength
@@ -509,7 +540,10 @@ export async function fetchProxiedImage(
         chunks.push(value)
       }
     } catch (err) {
-      if (err instanceof ProxyError) throw err
+      if (err instanceof ProxyError) {
+        await reader.cancel().catch(() => undefined)
+        throw err
+      }
       throw new ProxyError(502, 'Error reading upstream image stream')
     }
 

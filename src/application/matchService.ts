@@ -26,7 +26,10 @@ import {
   type StatusPatch,
 } from '@/domain'
 import type { MatchRepository } from '@/ports'
-import type { LongImageExporter } from '@/ports'
+import type {
+  LongImageExporter,
+  LongImageExportOptions,
+} from '@/ports'
 import {
   officialRoleLibrary,
   parseTownsquareScriptText,
@@ -252,8 +255,11 @@ export class MatchService {
     return this.save(appendEvent(match, event))
   }
 
-  exportLongImage(match: Match): Promise<Blob> {
-    return this.exporter.exportMatch(match)
+  exportLongImage(
+    match: Match,
+    options?: LongImageExportOptions,
+  ): Promise<Blob> {
+    return this.exporter.exportMatch(match, options)
   }
 }
 

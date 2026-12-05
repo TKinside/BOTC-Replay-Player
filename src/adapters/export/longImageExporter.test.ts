@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   buildExportLines,
   collectRoleImageCandidates,
+  computeCanvasScale,
+  extractExternalHost,
+  isHostCircuitOpen,
   isSameOriginOrData,
   normalizeExportImageUrl,
 } from './longImageExporter'
@@ -453,6 +456,32 @@ describe('buildExportDocument & buildExportLines', () => {
       ],
     })
   })
+  it('computeCanvasScale enforces safe cross-browser height and area caps for very tall replays', () => {
+    expect(computeCanvasScale(720, 2400, 2)).toBe(2)
+
+    const tallScale = computeCanvasScale(720, 12000, 2)
+    expect(Math.ceil(12000 * tallScale)).toBeLessThanOrEqual(16000)
+    expect(Math.ceil(720 * tallScale) * Math.ceil(12000 * tallScale)).toBeLessThanOrEqual(
+      22_100_000,
+    )
+
+    const giantScale = computeCanvasScale(720, 24000, 2)
+    expect(giantScale).toBeLessThan(1)
+    expect(Math.ceil(24000 * giantScale)).toBeLessThanOrEqual(16000)
+  })
+
+  it('extractExternalHost and isHostCircuitOpen trip after repeated timeouts on the same host', () => {
+    expect(extractExternalHost('https://CDN.Example.com/icon.png')).toBe(
+      'cdn.example.com',
+    )
+    expect(extractExternalHost('/icons/role-disc-bg.png')).toBeNull()
+    expect(extractExternalHost('data:image/png;base64,abc')).toBeNull()
+
+    const timeouts = new Map<string, number>()
+    expect(isHostCircuitOpen(timeouts, 'cdn.example.com')).toBe(false)
+    timeouts.set('cdn.example.com', 1)
+    expect(isHostCircuitOpen(timeouts, 'cdn.example.com')).toBe(false)
+    timeouts.set('cdn.example.com', 2)
+    expect(isHostCircuitOpen(timeouts, 'cdn.example.com')).toBe(true)
+  })
 })
-
-

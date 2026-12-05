@@ -1,5 +1,9 @@
 import type { EventImageAttachment, Match, RoleDef } from '@/domain'
-import type { LongImageExporter } from '@/ports'
+import type {
+  LongImageExporter,
+  LongImageExportOptions,
+  LongImageExportProgress,
+} from '@/ports'
 import { compositeIconResolver } from '@/adapters/icons'
 import {
   buildExportDocument,
@@ -31,9 +35,16 @@ const IMAGE_GRID_GAP = 10
 const IMAGE_SINGLE_MAX_H = 520
 const IMAGE_GRID_MAX_H = 280
 const IMAGE_RADIUS = 8
-const MAX_CANVAS_PIXELS = 28000
-const ASSET_FETCH_TIMEOUT_MS = 18000
-const ASSET_FETCH_CONCURRENCY = 4
+const MAX_CANVAS_HEIGHT = 16000
+const MAX_CANVAS_AREA = 22_000_000
+const SAME_ORIGIN_TIMEOUT_MS = 2500
+const PROXY_TIMEOUT_MS = 5500
+const DIRECT_CORS_TIMEOUT_MS = 3000
+const IMG_FALLBACK_TIMEOUT_MS = 2500
+const PRELOAD_TOTAL_BUDGET_MS = 12000
+const CANVAS_ENCODE_TIMEOUT_MS = 15000
+const ASSET_FETCH_CONCURRENCY = 8
+const HOST_TIMEOUT_CIRCUIT_THRESHOLD = 2
 
 const FONT_STACK =
   '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC","Segoe UI",sans-serif'
@@ -105,7 +116,13 @@ type MeasuredPhase = {
  * - CORS-safe image preloading so Canvas `toBlob` is never tainted
  */
 export class HtmlLongImageExporter implements LongImageExporter {
-  async exportMatch(match: Match): Promise<Blob> {
+  async exportMatch(
+    match: Match,
+    options?: LongImageExportOptions,
+  ): Promise<Blob> {
+    if (options?.signal?.aborted) {
+      throw new Error('已取消长图导出')
+    }
     if (typeof document === 'undefined') {
       const doc = buildExportDocument(match)
       return new Blob(
@@ -116,17 +133,78 @@ export class HtmlLongImageExporter implements LongImageExporter {
       )
     }
 
+    const report = (progress: LongImageExportProgress) => {
+      try {
+        options?.onProgress?.(progress)
+      } catch {
+        // never let a progress callback break export
+      }
+    }
+
     const doc = buildExportDocument(match)
-    const assets = await preloadExportAssets(doc)
+    const assets = await preloadExportAssets(doc, {
+      onProgress: report,
+      signal: options?.signal,
+    })
     try {
+      if (options?.signal?.aborted) {
+        throw new Error('已取消长图导出')
+      }
+      report({ stage: 'render', label: '正在绘制复盘长图…' })
+      // Yield a frame so the browser can paint the updated progress status before synchronous Canvas draw.
+      await delayMs(0)
       const canvas = renderExportDocumentToCanvas(doc, assets)
-      return await canvasToPngBlob(canvas)
+
+      if (options?.signal?.aborted) {
+        throw new Error('已取消长图导出')
+      }
+      report({ stage: 'encode', label: '正在生成 PNG 图片…' })
+      await delayMs(0)
+      try {
+        return await canvasToPngBlob(canvas, options?.signal)
+      } catch (primaryErr) {
+        if (options?.signal?.aborted) {
+          throw new Error('已取消长图导出')
+        }
+        // Retry once at 1x resolution if high-DPI canvas encoding hit browser memory/GPU limits.
+        const fallbackCanvas = renderExportDocumentToCanvas(doc, assets, 1)
+        if (
+          fallbackCanvas.width < canvas.width ||
+          fallbackCanvas.height < canvas.height
+        ) {
+          report({
+            stage: 'encode',
+            label: '画布较大，正在以标准分辨率重试生成 PNG…',
+          })
+          await delayMs(0)
+          return await canvasToPngBlob(fallbackCanvas, options?.signal)
+        }
+        throw primaryErr
+      }
     } finally {
       for (const objectUrl of assets.objectUrls) {
         URL.revokeObjectURL(objectUrl)
       }
     }
   }
+}
+
+/**
+ * Compute a safe Canvas 2D backing scale that respects cross-browser height
+ * (`<= 16000px`) and pixel-area (`<= 22M px`) limits so `canvas.toBlob` never
+ * silently hangs or returns `null` on long replays.
+ */
+export function computeCanvasScale(
+  width: number,
+  totalHeight: number,
+  desiredScale = 2,
+): number {
+  const safeW = Math.max(1, width)
+  const safeH = Math.max(1, totalHeight)
+  const maxByHeight = MAX_CANVAS_HEIGHT / safeH
+  const maxByArea = Math.sqrt(MAX_CANVAS_AREA / (safeW * safeH))
+  const capped = Math.min(desiredScale, maxByHeight, maxByArea)
+  return Math.max(0.5, capped)
 }
 
 /**
@@ -250,28 +328,70 @@ export function collectRoleImageCandidates(role: RoleDef): string[] {
   return [...new Set(urls)]
 }
 
+export interface AssetLoadContext {
+  objectUrls: string[]
+  deadlineAt: number
+  signal?: AbortSignal
+  urlCache: Map<string, Promise<HTMLImageElement | null>>
+  hostTimeouts: Map<string, number>
+}
+
+export function extractExternalHost(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return parsed.hostname.toLowerCase()
+  } catch {
+    return null
+  }
+}
+
+export function isHostCircuitOpen(
+  hostTimeouts: ReadonlyMap<string, number>,
+  host: string | null,
+): boolean {
+  if (!host) return false
+  return (hostTimeouts.get(host) ?? 0) >= HOST_TIMEOUT_CIRCUIT_THRESHOLD
+}
+
+function recordHostTimeout(ctx: AssetLoadContext, host: string | null): void {
+  if (!host) return
+  ctx.hostTimeouts.set(host, (ctx.hostTimeouts.get(host) ?? 0) + 1)
+}
+
+function remainingBudgetMs(ctx: AssetLoadContext): number {
+  if (ctx.signal?.aborted) return 0
+  return Math.max(0, ctx.deadlineAt - Date.now())
+}
+
 function loadHtmlImage(
   src: string,
   options: {
     timeoutMs?: number
     crossOrigin?: 'anonymous'
     referrerPolicy?: ReferrerPolicy
+    signal?: AbortSignal
   } = {},
 ): Promise<HTMLImageElement | null> {
-  const timeoutMs = options.timeoutMs ?? ASSET_FETCH_TIMEOUT_MS
+  const timeoutMs = Math.max(200, options.timeoutMs ?? SAME_ORIGIN_TIMEOUT_MS)
+  if (options.signal?.aborted) return Promise.resolve(null)
+
   return new Promise((resolve) => {
     const img = new Image()
     if (options.crossOrigin) img.crossOrigin = options.crossOrigin
     if (options.referrerPolicy) img.referrerPolicy = options.referrerPolicy
 
     let settled = false
+    const onAbort = () => done(null)
     const done = (result: HTMLImageElement | null) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      options.signal?.removeEventListener('abort', onAbort)
       resolve(result)
     }
     const timer = setTimeout(() => done(null), timeoutMs)
+    options.signal?.addEventListener('abort', onAbort, { once: true })
 
     img.onload = () => {
       const finish = () => {
@@ -291,29 +411,47 @@ function loadHtmlImage(
 
 type FetchImageOutcome =
   | { kind: 'ok'; img: HTMLImageElement }
-  | { kind: 'retryable' }
-  | { kind: 'fatal' }
+  | { kind: 'retryable'; timedOut?: boolean }
+  | { kind: 'fatal'; skipFallbacks?: boolean }
 
 async function fetchBlobAsHtmlImage(
   fetchUrl: string,
   init: RequestInit,
-  objectUrls: string[],
-  timeoutMs = ASSET_FETCH_TIMEOUT_MS,
+  ctx: AssetLoadContext,
+  timeoutMs: number,
 ): Promise<FetchImageOutcome> {
+  if (ctx.signal?.aborted || timeoutMs <= 150) {
+    return { kind: 'retryable', timedOut: true }
+  }
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let timedOut = false
+  const onParentAbort = () => controller.abort()
+  ctx.signal?.addEventListener('abort', onParentAbort, { once: true })
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+
   try {
     const response = await fetch(fetchUrl, {
       ...init,
       signal: controller.signal,
     })
     if (!response.ok) {
-      const retryable =
-        response.status === 429 ||
-        response.status === 502 ||
-        response.status === 503 ||
-        response.status === 504
-      return { kind: retryable ? 'retryable' : 'fatal' }
+      // 429/503 may recover quickly; 502/504 mean upstream already failed/timed out on server.
+      if (response.status === 429 || response.status === 503) {
+        return { kind: 'retryable' }
+      }
+      if (response.status === 504) {
+        return { kind: 'retryable', timedOut: true }
+      }
+      // 400/403/404/413/415 from our proxy usually mean bad URL or non-image resource.
+      const skipFallbacks =
+        response.status === 400 ||
+        response.status === 404 ||
+        response.status === 413 ||
+        response.status === 415
+      return { kind: 'fatal', skipFallbacks }
     }
     const contentType = (response.headers.get('content-type') ?? '')
       .split(';')[0]
@@ -330,18 +468,23 @@ async function fetchBlobAsHtmlImage(
     const blob = await response.blob()
     if (blob.size === 0) return { kind: 'fatal' }
     const objectUrl = URL.createObjectURL(blob)
-    const img = await loadHtmlImage(objectUrl, { timeoutMs })
+    const decodeTimeout = Math.min(2500, Math.max(500, remainingBudgetMs(ctx)))
+    const img = await loadHtmlImage(objectUrl, {
+      timeoutMs: decodeTimeout,
+      signal: ctx.signal,
+    })
     if (img) {
       // Keep the blob URL alive until Canvas rendering & PNG encoding finish.
-      objectUrls.push(objectUrl)
+      ctx.objectUrls.push(objectUrl)
       return { kind: 'ok', img }
     }
     URL.revokeObjectURL(objectUrl)
     return { kind: 'fatal' }
   } catch {
-    return { kind: 'retryable' }
+    return { kind: 'retryable', timedOut }
   } finally {
     clearTimeout(timer)
+    ctx.signal?.removeEventListener('abort', onParentAbort)
   }
 }
 
@@ -355,38 +498,73 @@ function buildImageProxyUrl(externalUrl: string): string {
   return `${prefix}api/image-proxy?url=${encodeURIComponent(externalUrl)}`
 }
 
-async function loadCanvasSafeImage(
-  rawUrl: string,
-  objectUrls: string[],
-  timeoutMs = ASSET_FETCH_TIMEOUT_MS,
+async function loadCanvasSafeImageUncached(
+  url: string,
+  ctx: AssetLoadContext,
 ): Promise<HTMLImageElement | null> {
-  const url = normalizeExportImageUrl(rawUrl)
-  if (!url) return null
+  const budget = remainingBudgetMs(ctx)
+  if (budget <= 150) return null
 
   // 1. Same-origin / data: / blob: images never taint Canvas 2D.
   if (isSameOriginOrData(url)) {
-    return loadHtmlImage(url, { timeoutMs })
+    return loadHtmlImage(url, {
+      timeoutMs: Math.min(SAME_ORIGIN_TIMEOUT_MS, budget),
+      signal: ctx.signal,
+    })
+  }
+
+  const host = extractExternalHost(url)
+  if (isHostCircuitOpen(ctx.hostTimeouts, host)) {
+    return null
   }
 
   // 2. External http(s) URL: prefer our same-origin /api/image-proxy first so
   //    CDNs lacking Access-Control-Allow-Origin headers (and WAF/hotlink rules)
-  //    load cleanly with zero browser CORS errors. Retry once on transient 5xx/cold-start.
+  //    load cleanly with zero browser CORS errors.
+  let proxyTimedOut = false
   if (/^https?:\/\//i.test(url)) {
     const proxyUrl = buildImageProxyUrl(url)
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const outcome = await fetchBlobAsHtmlImage(
+    const firstBudget = Math.min(PROXY_TIMEOUT_MS, remainingBudgetMs(ctx))
+    const firstOutcome = await fetchBlobAsHtmlImage(
+      proxyUrl,
+      {
+        credentials: 'same-origin',
+        cache: 'default',
+      },
+      ctx,
+      firstBudget,
+    )
+    if (firstOutcome.kind === 'ok') return firstOutcome.img
+    if (firstOutcome.kind === 'fatal' && firstOutcome.skipFallbacks) {
+      return null
+    }
+    if (firstOutcome.kind === 'retryable' && firstOutcome.timedOut) {
+      proxyTimedOut = true
+      recordHostTimeout(ctx, host)
+    } else if (
+      firstOutcome.kind === 'retryable' &&
+      remainingBudgetMs(ctx) > 2500
+    ) {
+      await delayMs(250)
+      const retryOutcome = await fetchBlobAsHtmlImage(
         proxyUrl,
         {
           credentials: 'same-origin',
           cache: 'default',
         },
-        objectUrls,
-        timeoutMs,
+        ctx,
+        Math.min(3500, remainingBudgetMs(ctx)),
       )
-      if (outcome.kind === 'ok') return outcome.img
-      if (outcome.kind === 'fatal' || attempt === 1) break
-      await delayMs(350)
+      if (retryOutcome.kind === 'ok') return retryOutcome.img
+      if (retryOutcome.kind === 'retryable' && retryOutcome.timedOut) {
+        proxyTimedOut = true
+        recordHostTimeout(ctx, host)
+      }
     }
+  }
+
+  if (remainingBudgetMs(ctx) <= 500 || isHostCircuitOpen(ctx.hostTimeouts, host)) {
+    return null
   }
 
   // 3. Fallback: direct CORS fetch with cache:'no-store' to bypass Chromium/Edge's
@@ -399,27 +577,53 @@ async function loadCanvasSafeImage(
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
     },
-    objectUrls,
-    timeoutMs,
+    ctx,
+    Math.min(DIRECT_CORS_TIMEOUT_MS, remainingBudgetMs(ctx)),
   )
   if (directCorsOutcome.kind === 'ok') return directCorsOutcome.img
+  if (directCorsOutcome.kind === 'retryable' && directCorsOutcome.timedOut) {
+    recordHostTimeout(ctx, host)
+    return null
+  }
+
+  if (
+    proxyTimedOut ||
+    remainingBudgetMs(ctx) <= 600 ||
+    isHostCircuitOpen(ctx.hostTimeouts, host)
+  ) {
+    return null
+  }
 
   // 4. Final fallback: CORS-enabled <img> element (some CDNs accept image
   //    navigation headers that differ from Fetch API requests).
   return loadHtmlImage(url, {
-    timeoutMs: Math.min(timeoutMs, 10000),
+    timeoutMs: Math.min(IMG_FALLBACK_TIMEOUT_MS, remainingBudgetMs(ctx)),
     crossOrigin: 'anonymous',
     referrerPolicy: 'no-referrer',
+    signal: ctx.signal,
   })
+}
+
+function loadCanvasSafeImage(
+  rawUrl: string,
+  ctx: AssetLoadContext,
+): Promise<HTMLImageElement | null> {
+  const url = normalizeExportImageUrl(rawUrl)
+  if (!url) return Promise.resolve(null)
+  const existing = ctx.urlCache.get(url)
+  if (existing) return existing
+  const promise = loadCanvasSafeImageUncached(url, ctx)
+  ctx.urlCache.set(url, promise)
+  return promise
 }
 
 async function loadFirstAvailableImage(
   urls: readonly string[],
-  objectUrls: string[],
+  ctx: AssetLoadContext,
 ): Promise<HTMLImageElement | null> {
   for (const url of urls) {
-    if (!url) continue
-    const loaded = await loadCanvasSafeImage(url, objectUrls)
+    if (!url || remainingBudgetMs(ctx) <= 150) break
+    const loaded = await loadCanvasSafeImage(url, ctx)
     if (loaded) return loaded
   }
   return null
@@ -445,8 +649,21 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
-async function preloadExportAssets(doc: ExportDocument): Promise<LoadedAssets> {
-  const objectUrls: string[] = []
+async function preloadExportAssets(
+  doc: ExportDocument,
+  options?: {
+    onProgress?: (progress: LongImageExportProgress) => void
+    signal?: AbortSignal
+  },
+): Promise<LoadedAssets> {
+  const ctx: AssetLoadContext = {
+    objectUrls: [],
+    deadlineAt: Date.now() + PRELOAD_TOTAL_BUDGET_MS,
+    signal: options?.signal,
+    urlCache: new Map(),
+    hostTimeouts: new Map(),
+  }
+
   const uniqueRoles = new Map<string, RoleDef>()
   for (const seat of doc.seats) {
     if (seat.role) uniqueRoles.set(seat.role.id, seat.role)
@@ -472,27 +689,47 @@ async function preloadExportAssets(doc: ExportDocument): Promise<LoadedAssets> {
     }
   }
 
+  const rolesList = [...uniqueRoles.values()]
+  const totalTasks =
+    2 + (doc.logoUrl ? 1 : 0) + rolesList.length + allAttachments.length
+  let completedTasks = 0
+  const tickProgress = () => {
+    completedTasks += 1
+    options?.onProgress?.({
+      stage: 'assets',
+      loaded: completedTasks,
+      total: totalTasks,
+      label: `正在加载图标与图片 (${completedTasks}/${totalTasks})…`,
+    })
+  }
+  options?.onProgress?.({
+    stage: 'assets',
+    loaded: 0,
+    total: totalTasks,
+    label: `正在加载图标与图片 (0/${totalTasks})…`,
+  })
+
   const [discBg, overrideDiscBg, logoImg, roleEntries, eventImageEntries] =
     await Promise.all([
-      loadFirstAvailableImage(ROLE_DISC_CANDIDATES, objectUrls),
-      loadFirstAvailableImage(OVERRIDE_DISC_CANDIDATES, objectUrls),
-      doc.logoUrl
-        ? loadCanvasSafeImage(doc.logoUrl, objectUrls)
-        : Promise.resolve(null),
-      mapWithConcurrency(
-        [...uniqueRoles.values()],
-        ASSET_FETCH_CONCURRENCY,
-        async (role) => {
-          const candidates = collectRoleImageCandidates(role)
-          const img = await loadFirstAvailableImage(candidates, objectUrls)
-          return [role.id, img] as const
-        },
+      loadFirstAvailableImage(ROLE_DISC_CANDIDATES, ctx).finally(tickProgress),
+      loadFirstAvailableImage(OVERRIDE_DISC_CANDIDATES, ctx).finally(
+        tickProgress,
       ),
+      doc.logoUrl
+        ? loadCanvasSafeImage(doc.logoUrl, ctx).finally(tickProgress)
+        : Promise.resolve(null),
+      mapWithConcurrency(rolesList, ASSET_FETCH_CONCURRENCY, async (role) => {
+        const candidates = collectRoleImageCandidates(role)
+        const img = await loadFirstAvailableImage(candidates, ctx)
+        tickProgress()
+        return [role.id, img] as const
+      }),
       mapWithConcurrency(
         allAttachments,
         ASSET_FETCH_CONCURRENCY,
         async (att) => {
-          const img = await loadCanvasSafeImage(att.dataUrl, objectUrls)
+          const img = await loadCanvasSafeImage(att.dataUrl, ctx)
+          tickProgress()
           return [att.id, img] as const
         },
       ),
@@ -504,7 +741,7 @@ async function preloadExportAssets(doc: ExportDocument): Promise<LoadedAssets> {
     logoImg,
     roleIcons: new Map(roleEntries),
     eventImages: new Map(eventImageEntries),
-    objectUrls,
+    objectUrls: ctx.objectUrls,
   }
 }
 
@@ -767,6 +1004,7 @@ function measurePhases(
 function renderExportDocumentToCanvas(
   doc: ExportDocument,
   assets: LoadedAssets,
+  desiredScale = 2,
 ): HTMLCanvasElement {
   const measureCanvas = document.createElement('canvas')
   const measureCtx = measureCanvas.getContext('2d')
@@ -777,11 +1015,7 @@ function renderExportDocumentToCanvas(
   const phasesHeight = measuredPhases.reduce((sum, p) => sum + p.height, 0)
   const totalHeight = Math.max(tableHeight + phasesHeight, tableHeight + 80)
 
-  const desiredScale = 2
-  const scale =
-    totalHeight * desiredScale > MAX_CANVAS_PIXELS
-      ? Math.max(1, MAX_CANVAS_PIXELS / totalHeight)
-      : desiredScale
+  const scale = computeCanvasScale(WIDTH, totalHeight, desiredScale)
 
   const canvas = document.createElement('canvas')
   canvas.width = Math.ceil(WIDTH * scale)
@@ -1347,17 +1581,95 @@ function wrapSimpleText(
   return rows.length > 0 ? rows : [text]
 }
 
-function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  const commaIdx = dataUrl.indexOf(',')
+  if (commaIdx <= 0) return null
+  const header = dataUrl.slice(0, commaIdx)
+  const base64 = dataUrl.slice(commaIdx + 1)
+  const mimeMatch = header.match(/^data:([^;]+);base64$/i)
+  if (!mimeMatch) return null
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new Blob([bytes], { type: mimeMatch[1] || 'image/png' })
+}
+
+function tryDataUrlFallback(canvas: HTMLCanvasElement): Blob | null {
+  try {
+    const dataUrl = canvas.toDataURL('image/png')
+    if (!dataUrl || dataUrl === 'data:,') return null
+    return dataUrlToBlob(dataUrl)
+  } catch {
+    return null
+  }
+}
+
+function canvasToPngBlob(
+  canvas: HTMLCanvasElement,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  if (signal?.aborted) {
+    return Promise.reject(new Error('已取消长图导出'))
+  }
+
   return new Promise((resolve, reject) => {
+    let settled = false
+    const onAbort = () => finishReject(new Error('已取消长图导出'))
+    const cleanup = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+    }
+    const finishResolve = (blob: Blob) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(blob)
+    }
+    const finishReject = (err: Error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(err)
+    }
+
+    const timer = setTimeout(() => {
+      const fallback = tryDataUrlFallback(canvas)
+      if (fallback) {
+        finishResolve(fallback)
+      } else {
+        finishReject(
+          new Error('长图编码超时（记录或附图较多），请重试或分阶段导出'),
+        )
+      }
+    }, CANVAS_ENCODE_TIMEOUT_MS)
+
+    signal?.addEventListener('abort', onAbort, { once: true })
+
     try {
+      if (typeof canvas.toBlob !== 'function') {
+        const fallback = tryDataUrlFallback(canvas)
+        if (fallback) finishResolve(fallback)
+        else finishReject(new Error('长图导出失败：当前浏览器不支持画布导出'))
+        return
+      }
       canvas.toBlob((blob) => {
-        if (blob) resolve(blob)
-        else reject(new Error('长图导出失败：无法生成图片'))
+        if (blob) {
+          finishResolve(blob)
+          return
+        }
+        const fallback = tryDataUrlFallback(canvas)
+        if (fallback) {
+          finishResolve(fallback)
+        } else {
+          finishReject(new Error('长图导出失败：无法生成图片'))
+        }
       }, 'image/png')
     } catch (e) {
       const message =
         e instanceof Error ? e.message : '长图导出失败：画布无法导出'
-      reject(
+      finishReject(
         new Error(
           message.includes('Tainted') || message.includes('tainted')
             ? '长图导出失败：画布被跨域资源污染，请刷新后重试'

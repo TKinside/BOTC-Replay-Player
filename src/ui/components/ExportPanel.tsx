@@ -8,10 +8,26 @@ import {
 import { RoleIcon } from './RoleIcon'
 import { ShroudBadge } from './ShroudBadge'
 
+export interface ExportResultInfo {
+  url: string
+  filename: string
+  sizeBytes: number
+}
+
 interface ExportPanelProps {
   match: Match
   busy: boolean
+  progressLabel?: string | null
+  errorMessage?: string | null
+  lastExport?: ExportResultInfo | null
   onExportPng: () => void
+  onCancelExport?: () => void
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
 /**
@@ -21,7 +37,15 @@ interface ExportPanelProps {
  * 2. Alternating white (Setup/Day) & soft gray (#f2f2f2 Night) phase bands with clean editorial events
  * 3. Inline role icons, dynamic alignment colors, and synced event-attached images
  */
-export function ExportPanel({ match, busy, onExportPng }: ExportPanelProps) {
+export function ExportPanel({
+  match,
+  busy,
+  progressLabel,
+  errorMessage,
+  lastExport,
+  onExportPng,
+  onCancelExport,
+}: ExportPanelProps) {
   const doc = useMemo(() => buildExportDocument(match), [match])
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
   const showLogoImage = Boolean(doc.logoUrl && logoFailedUrl !== doc.logoUrl)
@@ -41,25 +65,62 @@ export function ExportPanel({ match, busy, onExportPng }: ExportPanelProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
-        <div className="min-w-0">
-          <h3 className="text-base font-medium text-[var(--ink)]">复盘长图导出</h3>
-          <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-            {doc.scriptName} · {seatCount} 人 · {match.events.length} 条记录
-            {totalImages > 0 ? ` · ${totalImages} 张附图` : ''}
-            {doc.logoUrl
-              ? ' · 已读取剧本标题图'
-              : ' · 无剧本标题图，使用剧本名显示'}
-          </p>
+      <div className="flex flex-col gap-2.5 rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-base font-medium text-[var(--ink)]">复盘长图导出</h3>
+            <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+              {doc.scriptName} · {seatCount} 人 · {match.events.length} 条记录
+              {totalImages > 0 ? ` · ${totalImages} 张附图` : ''}
+              {doc.logoUrl
+                ? ' · 已读取剧本标题图'
+                : ' · 无剧本标题图，使用剧本名显示'}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {busy && onCancelExport && (
+              <button
+                type="button"
+                onClick={onCancelExport}
+                className="btn-secondary min-h-11 shrink-0 px-3 py-2 text-xs font-medium touch-manipulation"
+              >
+                取消
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onExportPng}
+              className="min-h-11 shrink-0 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-60"
+            >
+              {busy ? progressLabel || '正在生成长图…' : '导出长图 PNG'}
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onExportPng}
-          className="min-h-11 shrink-0 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-60"
-        >
-          {busy ? '正在生成长图…' : '导出长图 PNG'}
-        </button>
+
+        {errorMessage && (
+          <p
+            role="alert"
+            className="rounded border border-[var(--danger)]/40 bg-[var(--danger)]/10 px-3 py-2 text-xs text-[var(--danger)]"
+          >
+            {errorMessage}
+          </p>
+        )}
+
+        {!busy && lastExport && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--brass)]/35 bg-[var(--bg-deep)]/60 px-3 py-2 text-xs text-[var(--ink-muted)]">
+            <span>
+              已生成 PNG（{formatBytes(lastExport.sizeBytes)}）。如浏览器未自动下载，可点击右侧手动保存：
+            </span>
+            <a
+              href={lastExport.url}
+              download={lastExport.filename}
+              className="font-medium text-[var(--accent)] underline underline-offset-2 hover:opacity-85"
+            >
+              手动保存长图
+            </a>
+          </div>
+        )}
       </div>
 
       {/* Live preview frame matching the 720px reference long-image proportions */}
