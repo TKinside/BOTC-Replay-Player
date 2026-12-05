@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   EventImageAttachment,
   GameEvent,
@@ -15,6 +15,8 @@ import { PlayerActionIcon } from '../lib/playerRecordActions'
 import { readLogIcons } from '../lib/recordComposerMachine'
 import { EventLogText } from './EventLogText'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
+
+const SINGLE_CLICK_DELAY_MS = 220
 
 type DragDropTarget = {
   phaseId: string
@@ -83,6 +85,23 @@ export function PhaseTimeline({
   const [expandedOverride, setExpandedOverride] = useState<
     Record<string, boolean>
   >({})
+  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const sectionRefs = useRef<Map<string, HTMLElement>>(new Map())
+
+  useEffect(() => {
+    return () => {
+      if (clickTimerRef.current !== null) {
+        clearTimeout(clickTimerRef.current)
+      }
+    }
+  }, [])
+
+  function clearPendingClick() {
+    if (clickTimerRef.current !== null) {
+      clearTimeout(clickTimerRef.current)
+      clickTimerRef.current = null
+    }
+  }
 
   function handleCommitDrop(targetPhaseId: string, targetIndex: number) {
     const draggedId = draggingEventId
@@ -94,6 +113,52 @@ export function PhaseTimeline({
 
   function togglePhaseExpand(phaseId: string) {
     setExpandedOverride((cur) => ({ ...cur, [phaseId]: !cur[phaseId] }))
+  }
+
+  /**
+   * Delay mouse single-click expand/collapse briefly so a rapid double-click on a
+   * lower collapsed phase never expands on click #1 and shifts the header out from
+   * under the cursor before click #2 arrives. Keyboard activation (`detail === 0`)
+   * toggles immediately.
+   */
+  function handleSummaryClick(phaseId: string, detail: number) {
+    clearPendingClick()
+    if (detail === 0) {
+      togglePhaseExpand(phaseId)
+      return
+    }
+    if (detail >= 2) {
+      return
+    }
+    clickTimerRef.current = setTimeout(() => {
+      clickTimerRef.current = null
+      togglePhaseExpand(phaseId)
+    }, SINGLE_CLICK_DELAY_MS)
+  }
+
+  function handleSummaryDoubleClick(phaseId: string) {
+    clearPendingClick()
+    const sectionEl = sectionRefs.current.get(phaseId)
+    const prevTop = sectionEl?.getBoundingClientRect().top ?? null
+
+    setExpandedOverride((cur) => ({ ...cur, [phaseId]: true }))
+    onSelectPhase(phaseId)
+
+    if (typeof window !== 'undefined' && sectionEl && prevTop !== null) {
+      window.requestAnimationFrame(() => {
+        const el = sectionRefs.current.get(phaseId)
+        if (!el) return
+        const nextTop = el.getBoundingClientRect().top
+        const delta = nextTop - prevTop
+        if (Math.abs(delta) > 4) {
+          window.scrollBy({ top: delta, behavior: 'instant' })
+        }
+        const settledTop = el.getBoundingClientRect().top
+        if (settledTop < 64 || settledTop > window.innerHeight - 120) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        }
+      })
+    }
   }
 
   return (
@@ -116,6 +181,10 @@ export function PhaseTimeline({
         return (
           <section
             key={phase.id}
+            ref={(el) => {
+              if (el) sectionRefs.current.set(phase.id, el)
+              else sectionRefs.current.delete(phase.id)
+            }}
             aria-label={zh}
             data-selected={isSelected ? 'true' : 'false'}
             onDragOver={(e) => {
@@ -178,12 +247,9 @@ export function PhaseTimeline({
                   data-testid={`phase-summary-${phase.id}`}
                   aria-expanded={isExpanded}
                   title="单击展开/收起，双击展开并切换至此阶段"
-                  onClick={() => togglePhaseExpand(phase.id)}
-                  onDoubleClick={() => {
-                    setExpandedOverride((cur) => ({ ...cur, [phase.id]: true }))
-                    onSelectPhase(phase.id)
-                  }}
-                  className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-1 text-left transition hover:bg-[var(--bg-deep)]/50 touch-manipulation"
+                  onClick={(e) => handleSummaryClick(phase.id, e.detail)}
+                  onDoubleClick={() => handleSummaryDoubleClick(phase.id)}
+                  className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-1 text-left transition hover:bg-[var(--bg-deep)]/50 touch-manipulation select-none"
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <PhaseIcon kind={phase.kind} />

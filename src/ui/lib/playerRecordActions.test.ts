@@ -16,6 +16,7 @@ import {
   DEATH_REVIVE_OPTIONS,
   formatRecordFinalText,
   isPlayerRecordActionId,
+  LEARN_NUMBER_SUFFIX_PRESETS,
   LEARN_OPTIONS,
   MADNESS_OPTIONS,
   mergeRecordIcons,
@@ -736,6 +737,15 @@ describe('LEARN_OPTIONS and composeLearnSnippet', () => {
         numberValue: 2,
       }),
     ).toBe('@#p1得知了一个数字：2')
+    expect(LEARN_NUMBER_SUFFIX_PRESETS).toContain('名玩家因自身能力被唤醒')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-number',
+        numberValue: 2,
+        numberSuffix: '名玩家因自身能力被唤醒',
+      }),
+    ).toBe('@#p1得知了：2名玩家因自身能力被唤醒')
     expect(
       composeLearnSnippet({
         actorName: '@#p1',

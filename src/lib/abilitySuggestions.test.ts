@@ -6,6 +6,7 @@ import {
   findRecentExecutedPlayerId,
   inferAbilitySuggestionReport,
   inferAbilitySuggestions,
+  inferPlayerAbilitySuggestionReport,
 } from './abilitySuggestions'
 import { lookupWikiRole, WIKI_ROLE_INDEX } from './wikiRoleIndex'
 
@@ -813,3 +814,33 @@ describe('findRecentExecutedPlayerId', () => {
     expect(findRecentExecutedPlayerId(matchOnlySurvive, 'n2')).toBeUndefined()
   })
 })
+
+describe('inferPlayerAbilitySuggestionReport (gained role abilities)', () => {
+  it('merges primary role and gained script role suggestions with sourceRoleName', () => {
+    const imp = getTbRole('小恶魔')
+    const poisoner = getTbRole('投毒者')
+    const report = inferPlayerAbilitySuggestionReport(imp, [poisoner])
+
+    expect(report.suggestions.some((s) => s.id === 'choose-then-death')).toBe(true)
+    const poisonSuggestion = report.suggestions.find(
+      (s) => s.sourceRoleName === '投毒者',
+    )
+    expect(poisonSuggestion).toBeDefined()
+    expect(poisonSuggestion?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: { kind: 'target-poisoned' },
+    })
+    expect(report.gainedAbilitySummaries).toHaveLength(1)
+    expect(report.gainedAbilitySummaries?.[0]?.roleName).toBe('投毒者')
+  })
+
+  it('still recommends gained role abilities when primary role is unassigned', () => {
+    const empath = getTbRole('共情者')
+    const report = inferPlayerAbilitySuggestionReport(undefined, [empath])
+    expect(report.suggestions.length).toBeGreaterThan(0)
+    expect(report.suggestions[0]?.sourceRoleName).toBe('共情者')
+    expect(report.source).not.toBe('none')
+  })
+})
+

@@ -379,7 +379,9 @@ export function CustomAndImageComposer({
             <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
               {state.actionId === CUSTOM_ACTION_OPTION_ID
                 ? '（默认黄色字体，按原文拼接）'
-                : '（预览与写入时自动补全「了」与标点）'}
+                : state.actionId === 'private-chat'
+                  ? '（选择下方「目标」自动替换到 X 位置）'
+                  : '（预览与写入时自动补全「了」与标点）'}
             </span>
             <select
               aria-label="行动"

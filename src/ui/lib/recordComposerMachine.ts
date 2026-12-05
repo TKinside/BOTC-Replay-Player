@@ -3086,11 +3086,17 @@ export function reduceRecordComposer(
         },
       }
     }
-    case 'SET_ACTION_ID':
+    case 'SET_ACTION_ID': {
+      const isPrivateChat = action.actionId === 'private-chat'
+      const nextTargetIds =
+        isPrivateChat && state.targetIds.length === 0 ? [''] : state.targetIds
       return {
         state: {
           ...state,
           actionId: action.actionId,
+          targetIds: nextTargetIds,
+          targetSlotIndex: isPrivateChat ? 0 : state.targetSlotIndex,
+          pickField: isPrivateChat ? 'target' : state.pickField,
           customActionColor:
             action.actionId === CUSTOM_ACTION_OPTION_ID &&
             !state.customActionColor
@@ -3098,6 +3104,7 @@ export function reduceRecordComposer(
               : state.customActionColor,
         },
       }
+    }
     case 'SET_CUSTOM_ACTION_TEXT':
       return { state: { ...state, customActionText: action.value } }
     case 'SET_CUSTOM_ACTION_COLOR':

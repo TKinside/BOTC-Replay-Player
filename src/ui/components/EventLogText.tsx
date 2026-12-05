@@ -10,10 +10,49 @@ import {
   formatPlayerStatusTags,
   type PlayerLiveStatus,
 } from '@/lib/playerStatusSync'
+import {
+  resolveGainedAbilityTags,
+  type GainedAbilityDisplayTag,
+} from '@/lib/playerTimeline'
 import type { ColoredStatusTag, StatusColorSpec } from '@/lib/statusColors'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { RoleIcon } from './RoleIcon'
 import { ShroudBadge } from './ShroudBadge'
+
+const CUSTOM_ABILITY_INK = '#92400e'
+
+function GainedAbilityBracket({
+  tags,
+}: {
+  tags: readonly GainedAbilityDisplayTag[]
+}) {
+  if (tags.length === 0) return null
+  return (
+    <span
+      data-testid="player-gained-ability-bracket"
+      className="text-[0.88em] font-medium text-[var(--ink-muted)]"
+    >
+      【
+      {tags.map((tag, idx) => {
+        const inkColor = tag.role
+          ? toParchmentMentionInk(logMentionColor(tag.role.faction))
+          : CUSTOM_ABILITY_INK
+        return (
+          <span key={tag.key}>
+            {idx > 0 ? ' ' : ''}
+            <span
+              data-testid={`player-gained-ability-tag-${tag.label}`}
+              style={inkColor ? { color: inkColor } : undefined}
+            >
+              {tag.label}
+            </span>
+          </span>
+        )
+      })}
+      】
+    </span>
+  )
+}
 
 function StatusTagBracket({
   tags,
@@ -47,7 +86,7 @@ function StatusTagBracket({
  * Renders event log text:
  * - `@角色名` → role icon + role name (mineral-ink faction-colored)
  * - `@#playerId` / bare player name → optional death shroud (before role icon) +
- *   role icon + `name(role)` + optional `[状态1 状态2]` anomaly bracket colored to match the round table
+ *   role icon + `name(role)` + optional `【获得的能力】` + optional `[状态1 状态2]`
  */
 export function EventLogText({
   text,
@@ -108,6 +147,14 @@ export function EventLogText({
         )
         const liveStatus = playerStatuses?.get(seg.player.id)
         const isDead = Boolean(liveStatus?.dead)
+        const gainedAbilityTags = resolveGainedAbilityTags(
+          seg.player.gainedAbilities,
+          roles,
+        )
+        const gainedAbilitySummary =
+          gainedAbilityTags.length > 0
+            ? `【${gainedAbilityTags.map((t) => t.label).join(' ')}】`
+            : ''
         const statusTags = formatPlayerStatusTags(
           liveStatus,
           customStatusColors,
@@ -118,7 +165,7 @@ export function EventLogText({
             : ''
 
         if (!displayRole) {
-          if (!isDead && statusTags.length === 0) {
+          if (!isDead && gainedAbilityTags.length === 0 && statusTags.length === 0) {
             return (
               <span
                 key={`p-${i}-${seg.player.id}`}
@@ -129,9 +176,9 @@ export function EventLogText({
               </span>
             )
           }
-          const plainTitle = `${seg.player.name}${isDead ? ' · 已死亡' : ''}${
-            statusSummary ? ` ${statusSummary}` : ''
-          }`
+          const plainTitle = `${seg.player.name}${gainedAbilitySummary}${
+            isDead ? ' · 已死亡' : ''
+          }${statusSummary ? ` ${statusSummary}` : ''}`
           return (
             <span
               key={`p-${i}-${seg.player.id}`}
@@ -141,14 +188,15 @@ export function EventLogText({
             >
               {isDead && <ShroudBadge size="inline" className="shrink-0" />}
               <span>{seg.player.name}</span>
+              <GainedAbilityBracket tags={gainedAbilityTags} />
               <StatusTagBracket tags={statusTags} />
             </span>
           )
         }
         const label = formatPlayerPlain(seg.player, seg.role, seg.overrideRole)
-        const fullTitle = `${label}${isDead ? ' · 已死亡' : ''}${
-          statusSummary ? ` ${statusSummary}` : ''
-        }`
+        const fullTitle = `${label}${gainedAbilitySummary}${
+          isDead ? ' · 已死亡' : ''
+        }${statusSummary ? ` ${statusSummary}` : ''}`
         return (
           <span
             key={`p-${i}-${seg.player.id}`}
@@ -159,6 +207,7 @@ export function EventLogText({
             {isDead && <ShroudBadge size="inline" className="shrink-0" />}
             <RoleIcon role={displayRole} size={iconSize} className="mx-px" />
             <span>{label}</span>
+            <GainedAbilityBracket tags={gainedAbilityTags} />
             <StatusTagBracket tags={statusTags} />
           </span>
         )

@@ -137,6 +137,8 @@ export type AbilitySuggestion = {
   hint: string
   icon: PlayerRecordActionId
   badge?: string
+  /** Populated when this recommendation originates from a chronologically gained role ability. */
+  sourceRoleName?: string
   action: AbilitySuggestionAction
 }
 
@@ -151,6 +153,12 @@ export type AbilitySuggestionReport = {
   wikiEntry?: WikiRoleEntry
   abilityText: string
   source: 'wiki-index' | 'keyword-fallback' | 'none'
+  /** Summary text for each chronologically gained script role ability included in `suggestions`. */
+  gainedAbilitySummaries?: Array<{
+    roleId: string
+    roleName: string
+    abilityText: string
+  }>
 }
 
 const FACTION_LABEL_ZH: Record<RoleDef['faction'], string> = {
@@ -1694,6 +1702,67 @@ export function inferAbilitySuggestionReport(
     wikiEntry,
     abilityText: ability,
     source: wikiEntry ? 'wiki-index' : ability ? 'keyword-fallback' : 'none',
+  }
+}
+
+/**
+ * Infer combined ability quick recommendations for a player's primary role AND
+ * any chronologically gained script role abilities (e.g. Philosopher / Cannibal / Boffin).
+ */
+export function inferPlayerAbilitySuggestionReport(
+  primaryRole: Pick<RoleDef, 'id' | 'name' | 'ability' | 'raw'> | undefined,
+  gainedRoles: readonly Pick<RoleDef, 'id' | 'name' | 'ability' | 'raw'>[],
+  ctx: AbilitySuggestionContext = {},
+): AbilitySuggestionReport {
+  const base = inferAbilitySuggestionReport(primaryRole, ctx)
+  if (gainedRoles.length === 0) return base
+
+  const seenRoleIds = new Set<string>()
+  if (primaryRole?.id) seenRoleIds.add(primaryRole.id)
+
+  const combinedSuggestions: AbilitySuggestion[] = [...base.suggestions]
+  const gainedAbilitySummaries: Array<{
+    roleId: string
+    roleName: string
+    abilityText: string
+  }> = []
+  let source = base.source
+  let wikiEntry = base.wikiEntry
+
+  for (const gainedRole of gainedRoles) {
+    if (!gainedRole || seenRoleIds.has(gainedRole.id)) continue
+    seenRoleIds.add(gainedRole.id)
+
+    const subReport = inferAbilitySuggestionReport(gainedRole, ctx)
+    if (subReport.suggestions.length > 0 || subReport.abilityText) {
+      gainedAbilitySummaries.push({
+        roleId: gainedRole.id,
+        roleName: gainedRole.name,
+        abilityText: subReport.abilityText,
+      })
+    }
+    if (!wikiEntry && subReport.wikiEntry) {
+      wikiEntry = subReport.wikiEntry
+    }
+    if (source === 'none' && subReport.source !== 'none') {
+      source = subReport.source
+    }
+
+    for (const s of subReport.suggestions) {
+      combinedSuggestions.push({
+        ...s,
+        id: `gained:${gainedRole.id}:${s.id}`,
+        sourceRoleName: gainedRole.name,
+      })
+    }
+  }
+
+  return {
+    ...base,
+    wikiEntry,
+    source,
+    suggestions: combinedSuggestions,
+    ...(gainedAbilitySummaries.length > 0 ? { gainedAbilitySummaries } : {}),
   }
 }
 

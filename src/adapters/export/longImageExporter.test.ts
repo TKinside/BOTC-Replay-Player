@@ -373,4 +373,86 @@ describe('buildExportDocument & buildExportLines', () => {
       expect(new Set(tagColors).size).toBe(4)
     }
   })
+
+  it('attaches chronological gainedAbilityTags for script role and custom abilities in export runs', () => {
+    const base = sampleMatch()
+    const match: Match = {
+      ...base,
+      script: {
+        ...base.script,
+        roles: [
+          ...base.script.roles,
+          { id: 'poisoner', name: '投毒者', faction: 'minion', source: 'official' },
+        ],
+      },
+      events: [
+        {
+          id: 'e1',
+          phaseId: 'night-1',
+          typeId: 'announce',
+          at: '2026-01-01T00:01:00.000Z',
+          text: '@#p2获得了@投毒者的能力。',
+          payload: {},
+        },
+        {
+          id: 'e2',
+          phaseId: 'night-1',
+          typeId: 'announce',
+          at: '2026-01-01T00:02:00.000Z',
+          text: '@#p1获得了每晚查验一名玩家的能力。',
+          payload: {},
+        },
+        {
+          id: 'e3',
+          phaseId: 'night-1',
+          typeId: 'announce',
+          at: '2026-01-01T00:03:00.000Z',
+          text: '@#p2中毒了。',
+          payload: {},
+        },
+        {
+          id: 'e4',
+          phaseId: 'night-1',
+          typeId: 'announce',
+          at: '2026-01-01T00:04:00.000Z',
+          text: '@#p2选择了@#p1。',
+          payload: {},
+        },
+      ],
+    }
+
+    const doc = buildExportDocument(match)
+    const night1 = doc.phases.find((p) => p.id === 'night-1')!
+    const e1 = night1.events.find((e) => e.id === 'e1')!
+    const p2Before = e1.runs.find(
+      (r) => r.kind === 'player' && r.player.id === 'p2',
+    )
+    expect(
+      p2Before?.kind === 'player' ? p2Before.gainedAbilityTags : undefined,
+    ).toBeUndefined()
+
+    const e4 = night1.events.find((e) => e.id === 'e4')!
+    const p2After = e4.runs.find(
+      (r) => r.kind === 'player' && r.player.id === 'p2',
+    )
+    expect(p2After).toMatchObject({
+      kind: 'player',
+      label: '小果(小恶魔)',
+      gainedAbilityTags: [{ label: '投毒者', color: EXPORT_PALETTE.evilRed }],
+      statusLabels: ['中毒'],
+    })
+
+    const p1After = e4.runs.find(
+      (r) => r.kind === 'player' && r.player.id === 'p1',
+    )
+    expect(p1After).toMatchObject({
+      kind: 'player',
+      label: '阿徒(洗衣妇)',
+      gainedAbilityTags: [
+        { label: '自定义能力', color: EXPORT_PALETTE.customAbilityInk },
+      ],
+    })
+  })
 })
+
+

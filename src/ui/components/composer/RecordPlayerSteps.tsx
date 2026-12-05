@@ -1500,6 +1500,11 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'player') {
     const suggestions = pendingAbilityReport.suggestions
+    const gainedSummaries = pendingAbilityReport.gainedAbilitySummaries ?? []
+    const gainedHeaderTag =
+      gainedSummaries.length > 0
+        ? `【${gainedSummaries.map((g) => g.roleName).join(' ')}】`
+        : ''
     return (
       <div className="flex flex-col gap-2.5">
         {suggestions.length > 0 && (
@@ -1513,7 +1518,10 @@ export function RecordPlayerSteps({
                   能力快捷推荐
                   {pendingPlayerEffectiveRole?.name
                     ? ` · ${pendingPlayerEffectiveRole.name}`
-                    : ''}
+                    : gainedHeaderTag
+                      ? ' · '
+                      : ''}
+                  {gainedHeaderTag}
                 </span>
                 <span className="truncate text-[11px] text-[var(--ink-muted)]">
                   {pendingAbilityReport.wikiEntry &&
@@ -1530,12 +1538,32 @@ export function RecordPlayerSteps({
                   {pendingAbilityReport.abilityText}
                 </p>
               )}
+              {gainedSummaries.map(
+                (g) =>
+                  g.abilityText && (
+                    <p
+                      key={g.roleId}
+                      className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--ink-muted)]"
+                      title={`【${g.roleName}】${g.abilityText}`}
+                    >
+                      <span className="font-medium text-[var(--accent-soft)]">
+                        【{g.roleName}】
+                      </span>
+                      {g.abilityText}
+                    </p>
+                  ),
+              )}
             </div>
             <div>
               {suggestions.map((s, idx) => (
                 <button
                   key={s.id}
                   type="button"
+                  data-testid={
+                    s.sourceRoleName
+                      ? `gained-ability-suggestion-${s.sourceRoleName}`
+                      : undefined
+                  }
                   onClick={() =>
                     dispatch({ type: 'APPLY_ABILITY_SUGGESTION', suggestion: s })
                   }
@@ -1549,6 +1577,11 @@ export function RecordPlayerSteps({
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-[var(--ink)]">
+                      {s.sourceRoleName && (
+                        <span className="mr-1 font-medium text-[var(--accent-soft)]">
+                          【{s.sourceRoleName}】
+                        </span>
+                      )}
                       {s.label}
                     </span>
                     <span className="block text-[11px] text-[var(--ink-muted)]">

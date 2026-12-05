@@ -332,11 +332,13 @@ describe('CUSTOM_TEXT_ACTIONS registry', () => {
       '疯狂',
       '查看',
       '猜测',
+      '声称',
+      '与X私聊',
       '拜访说书人',
     ])
   })
 
-  it('composes 拜访说书人, 中毒, 死亡, and 疯狂 with natural 了 and punctuation', () => {
+  it('composes 拜访说书人, 中毒, 死亡, 疯狂, 声称, and 与X私聊 with natural 了 and punctuation', () => {
     expect(
       composeCustomTextLog({
         actorName: playerMentionToken('player-a'),
@@ -374,6 +376,79 @@ describe('CUSTOM_TEXT_ACTIONS registry', () => {
     ).toBe(
       `${playerMentionToken('player-a')}猜测了：${playerMentionToken('player-b')}是@寡妇`,
     )
+
+    // 声称 (claim)
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'claim',
+        targetNames: [],
+        text: '自己是@洗衣妇',
+      }),
+    ).toBe(`${playerMentionToken('player-a')}声称自己是@洗衣妇`)
+
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'claim',
+        targetNames: [],
+        text: '昨晚没有信息',
+      }),
+    ).toBe(`${playerMentionToken('player-a')}声称：昨晚没有信息`)
+
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'claim',
+        targetNames: [playerMentionToken('player-b')],
+        text: '是@寡妇',
+      }),
+    ).toBe(
+      `${playerMentionToken('player-a')}声称${playerMentionToken('player-b')}是@寡妇`,
+    )
+
+    // 与X私聊 (private-chat) replaces X with target(s)
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'private-chat',
+        targetNames: [playerMentionToken('player-b')],
+        text: '',
+      }),
+    ).toBe(
+      `${playerMentionToken('player-a')}与${playerMentionToken('player-b')}私聊了`,
+    )
+
+    expect(
+      composeCustomTextLog({
+        actorNames: [playerMentionToken('player-a'), playerMentionToken('player-c')],
+        actionId: 'private-chat',
+        targetNames: [playerMentionToken('player-b')],
+        text: '交换了首夜信息',
+      }),
+    ).toBe(
+      `${playerMentionToken('player-a')}、${playerMentionToken('player-c')}与${playerMentionToken('player-b')}私聊了，交换了首夜信息`,
+    )
+
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'private-chat',
+        targetNames: [playerMentionToken('player-b')],
+        text: '：约定白天互保',
+      }),
+    ).toBe(
+      `${playerMentionToken('player-a')}与${playerMentionToken('player-b')}私聊了：约定白天互保`,
+    )
+
+    expect(
+      composeCustomTextLog({
+        actorName: playerMentionToken('player-a'),
+        actionId: 'private-chat',
+        targetNames: [],
+        text: '讨论局势',
+      }),
+    ).toBe(`${playerMentionToken('player-a')}进行了私聊，讨论局势`)
   })
 })
 

@@ -18,6 +18,8 @@ export const CUSTOM_TEXT_ACTIONS: CustomTextActionDef[] = [
   { id: 'mad', label: '疯狂' },
   { id: 'check', label: '查看' },
   { id: 'guess', label: '猜测' },
+  { id: 'claim', label: '声称' },
+  { id: 'private-chat', label: '与X私聊' },
   { id: 'visit-storyteller', label: '拜访说书人' },
 ]
 

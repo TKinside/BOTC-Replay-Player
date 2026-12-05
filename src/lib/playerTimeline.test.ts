@@ -455,5 +455,79 @@ describe('derivePlayerTimeline', () => {
       { playerId: 'p-a', alignment: 'custom:中立阵营' },
     ])
   })
+
+  it('tracks chronological gained script role and custom abilities without false positives', () => {
+    const base = makeMatch()
+    const match: Match = {
+      ...base,
+      script: {
+        ...base.script,
+        roles: [
+          ...base.script.roles,
+          { id: 'poisoner', name: '投毒者', faction: 'minion', source: 'official' },
+        ],
+      },
+      events: [
+        {
+          id: 'e-gain-role',
+          phaseId: 'n1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-a')}获得了@投毒者的能力。`,
+          at: '2026-01-01T00:01:00.000Z',
+          payload: {},
+        },
+        {
+          id: 'e-chain-gain',
+          phaseId: 'n1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-c')}选择了@沉思者，获得了@沉思者的能力。`,
+          at: '2026-01-01T00:02:00.000Z',
+          payload: {},
+        },
+        {
+          id: 'e-gain-custom',
+          phaseId: 'd1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-b')}获得了每晚查看一名玩家阵营的能力。`,
+          at: '2026-01-01T00:03:00.000Z',
+          payload: {},
+        },
+        {
+          id: 'e-non-ability',
+          phaseId: 'd1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-b')}获得了胜利。`,
+          at: '2026-01-01T00:04:00.000Z',
+          payload: {},
+        },
+      ],
+    }
+
+    const timeline = derivePlayerTimeline(match)
+
+    // Before e-gain-role: p-a has no gained ability yet
+    const beforeGainA = timeline.playersBeforeEvent
+      .get('e-gain-role')!
+      .find((p) => p.id === 'p-a')
+    expect(beforeGainA?.gainedAbilities).toBeUndefined()
+
+    // Before e-chain-gain: p-a now has 投毒者 ability
+    const afterGainA = timeline.playersBeforeEvent
+      .get('e-chain-gain')!
+      .find((p) => p.id === 'p-a')
+    expect(afterGainA?.gainedAbilities).toEqual([
+      { kind: 'role', roleId: 'poisoner', roleName: '投毒者' },
+    ])
+
+    // Latest snapshot: p-c gained 沉思者 via chained clause, p-b gained custom ability once
+    const latestC = timeline.latestPlayers.find((p) => p.id === 'p-c')
+    expect(latestC?.gainedAbilities).toEqual([
+      { kind: 'role', roleId: 'meditator', roleName: '沉思者' },
+    ])
+
+    const latestB = timeline.latestPlayers.find((p) => p.id === 'p-b')
+    expect(latestB?.gainedAbilities).toEqual([{ kind: 'custom' }])
+  })
 })
+
 

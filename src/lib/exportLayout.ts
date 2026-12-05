@@ -25,7 +25,10 @@ import {
   type PlayerLiveStatus,
 } from './playerStatusSync'
 import type { StatusColorSpec } from './statusColors'
-import { derivePlayerTimeline } from './playerTimeline'
+import {
+  derivePlayerTimeline,
+  resolveGainedAbilityTags,
+} from './playerTimeline'
 import { readEventImages } from './imageAttachments'
 
 /** Reference palette faithfully matching the exported replay long image. */
@@ -47,6 +50,8 @@ export const EXPORT_PALETTE = {
   fabledGold: '#d99b00',
   loricTeal: '#0d9488',
   statusBracket: '#525866',
+  gainedAbilityBracket: '#525866',
+  customAbilityInk: '#92400e',
   imageBorder: '#dfe3e8',
 } as const
 
@@ -65,6 +70,7 @@ export type ExportInlineRun =
       label: string
       color: string
       dead?: boolean
+      gainedAbilityTags?: Array<{ label: string; color: string }>
       statusLabels?: string[]
       statusTags?: Array<{ label: string; color: string }>
     }
@@ -275,6 +281,18 @@ export function buildEventRichRuns(
     const color = resolveExportColor(resolved, baseColor)
     const liveStatus = playerStatuses?.get(seg.player.id)
     const dead = Boolean(liveStatus?.dead)
+    const gainedAbilityTags = resolveGainedAbilityTags(
+      seg.player.gainedAbilities,
+      ctx.roles,
+    ).map((tag) => ({
+      label: tag.label,
+      color: tag.role
+        ? resolveExportColor(
+            logMentionColor(tag.role.faction),
+            exportFactionColor(tag.role.faction),
+          )
+        : EXPORT_PALETTE.customAbilityInk,
+    }))
     const coloredTags = formatPlayerStatusTags(liveStatus, customStatusColors)
     const statusLabels = coloredTags.map((t) => t.label)
     const statusTags = coloredTags.map((t) => ({
@@ -288,6 +306,7 @@ export function buildEventRichRuns(
       label: formatPlayerPlain(seg.player, seg.role, seg.overrideRole),
       color,
       ...(dead ? { dead: true } : {}),
+      ...(gainedAbilityTags.length > 0 ? { gainedAbilityTags } : {}),
       ...(statusLabels.length > 0 ? { statusLabels, statusTags } : {}),
     })
   }

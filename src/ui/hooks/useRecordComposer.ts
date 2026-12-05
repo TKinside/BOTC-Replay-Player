@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { EventImageAttachment, Match } from '@/domain'
+import type { EventImageAttachment, Match, RoleDef } from '@/domain'
 import {
   evaluateAbilityCondition,
   findRecentExecutedPlayerId,
-  inferAbilitySuggestionReport,
+  inferPlayerAbilitySuggestionReport,
   type AbilitySuggestion,
 } from '@/lib/abilitySuggestions'
 import { listCognitiveOverrideRoles, resolveSeatRoles } from '@/lib/cognitiveOverride'
@@ -214,8 +214,24 @@ export function useRecordComposer({
   const pendingPlayerEffectiveRole =
     pendingPlayerResolved?.mainRole ?? pendingPlayerResolved?.overrideRole
 
+  const pendingPlayerGainedRoles = useMemo(() => {
+    const gained = pendingPlayer?.gainedAbilities
+    if (!gained || gained.length === 0) return [] as RoleDef[]
+    const roleById = new Map(match.script.roles.map((r) => [r.id, r]))
+    const result: RoleDef[] = []
+    for (const item of gained) {
+      if (item.kind !== 'role') continue
+      const role = roleById.get(item.roleId)
+      if (role) result.push(role)
+    }
+    return result
+  }, [pendingPlayer, match.script.roles])
+
   const pendingAbilityReport = useMemo(() => {
-    if (!pendingPlayerEffectiveRole || !state.session) {
+    if (
+      (!pendingPlayerEffectiveRole && pendingPlayerGainedRoles.length === 0) ||
+      !state.session
+    ) {
       return {
         suggestions: [] as AbilitySuggestion[],
         abilityText: '',
@@ -230,11 +246,21 @@ export function useRecordComposer({
     const recentExecutedPlayer = recentExecutedPlayerId
       ? activePhasePlayers.find((p) => p.id === recentExecutedPlayerId)
       : undefined
-    return inferAbilitySuggestionReport(pendingPlayerEffectiveRole, {
-      recentExecutedPlayerId,
-      recentExecutedPlayerName: recentExecutedPlayer?.name,
-    })
-  }, [pendingPlayerEffectiveRole, match, state.session, activePhasePlayers])
+    return inferPlayerAbilitySuggestionReport(
+      pendingPlayerEffectiveRole,
+      pendingPlayerGainedRoles,
+      {
+        recentExecutedPlayerId,
+        recentExecutedPlayerName: recentExecutedPlayer?.name,
+      },
+    )
+  }, [
+    pendingPlayerEffectiveRole,
+    pendingPlayerGainedRoles,
+    match,
+    state.session,
+    activePhasePlayers,
+  ])
 
   const chooseConditionEval = useMemo(() => {
     if (!state.abilityChain.chooseFollowUp?.condition) return null

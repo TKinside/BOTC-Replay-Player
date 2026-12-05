@@ -199,6 +199,37 @@ export function composeCustomTextLog(input: CustomTextComposeInput): string {
       const cleanBody = stripLeadingColon(body)
       return cleanBody ? `${prefix}：${cleanBody}` : prefix
     }
+    case 'claim': {
+      const cleanBody = stripLeadingColon(body)
+      const plainBody = stripTextColorMarkup(body)
+      const plainCleanBody = stripTextColorMarkup(cleanBody)
+      const prefix = hasActor ? `${actor}声称` : '声称'
+      if (hasTargets) {
+        if (!cleanBody) return `${prefix}${targetPart}`
+        if (LEADING_COLON_RE.test(plainBody)) {
+          return `${prefix}${targetPart}：${cleanBody}`
+        }
+        return `${prefix}${targetPart}${cleanBody}`
+      }
+      if (!cleanBody) return prefix
+      if (/^(?:自己|是|为|非|不是)/.test(plainCleanBody)) {
+        return `${prefix}${cleanBody}`
+      }
+      if (LEADING_CLAUSE_PUNCT_RE.test(plainBody)) {
+        return `${prefix}${body}`
+      }
+      return `${prefix}：${cleanBody}`
+    }
+    case 'private-chat': {
+      if (hasTargets) {
+        const base = hasActor
+          ? `${actor}与${targetPart}私聊了`
+          : `与${targetPart}私聊了`
+        return `${base}${joinClause(body)}`
+      }
+      const base = hasActor ? `${actor}进行了私聊` : '进行了私聊'
+      return `${base}${joinClause(body)}`
+    }
     case 'visit-storyteller': {
       const subject =
         hasActor && hasTargets
@@ -224,10 +255,16 @@ export function composeCustomTextLog(input: CustomTextComposeInput): string {
 
 export type PlayerAlignment = 'good' | 'evil' | `custom:${string}`
 
+export type GainedAbility =
+  | { kind: 'role'; roleId: string; roleName: string }
+  | { kind: 'custom' }
+
 export type PlayerWithAlignment = Player & {
   alignment?: PlayerAlignment
   /** Assigned display color for custom alignments. */
   alignmentColor?: string
+  /** Abilities gained chronologically prior to the current snapshot. */
+  gainedAbilities?: readonly GainedAbility[]
 }
 
 /** Normalize custom alignment input by automatically appending「阵营」if absent. */

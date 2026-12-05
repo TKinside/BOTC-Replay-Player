@@ -241,6 +241,7 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
             </span>
           )
         }
+        const gainedAbilityTags = run.gainedAbilityTags ?? []
         const statusTags =
           run.statusTags && run.statusTags.length > 0
             ? run.statusTags
@@ -257,6 +258,27 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
             {run.dead && <ShroudBadge size="inline" className="shrink-0" />}
             {run.role && <RoleIcon role={run.role} size={18} className="mx-px" />}
             <span>{run.label}</span>
+            {gainedAbilityTags.length > 0 && (
+              <span
+                data-testid="export-player-gained-ability-bracket"
+                className="text-[0.88em] font-medium"
+                style={{ color: EXPORT_PALETTE.gainedAbilityBracket }}
+              >
+                【
+                {gainedAbilityTags.map((tag, tagIdx) => (
+                  <span key={`${tag.label}-${tagIdx}`}>
+                    {tagIdx > 0 ? ' ' : ''}
+                    <span
+                      data-testid={`export-gained-ability-tag-${tag.label}`}
+                      style={{ color: tag.color }}
+                    >
+                      {tag.label}
+                    </span>
+                  </span>
+                ))}
+                】
+              </span>
+            )}
             {statusTags.length > 0 && (
               <span
                 data-testid="export-player-status-bracket"

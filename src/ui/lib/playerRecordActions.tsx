@@ -866,6 +866,7 @@ export const LEARN_NUMBER_SUFFIX_PRESETS: readonly string[] = [
   '名邪恶玩家',
   '对相邻邪恶玩家',
   '名玩家能力运作异常',
+  '名玩家因自身能力被唤醒',
 ]
 
 /** Build the draft snippet for a「得知」sub-option. */

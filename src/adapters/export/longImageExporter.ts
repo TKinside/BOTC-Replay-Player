@@ -662,6 +662,18 @@ function wrapRichRuns(
     }
 
     if (run.kind === 'player') {
+      const gainedAbilityTags = run.gainedAbilityTags ?? []
+      if (gainedAbilityTags.length > 0) {
+        pushTextChunk('【', EXPORT_PALETTE.gainedAbilityBracket, false)
+        gainedAbilityTags.forEach((tag, tagIdx) => {
+          if (tagIdx > 0) {
+            pushTextChunk(' ', EXPORT_PALETTE.gainedAbilityBracket, false)
+          }
+          pushTextChunk(tag.label, tag.color, true)
+        })
+        pushTextChunk('】', EXPORT_PALETTE.gainedAbilityBracket, false)
+      }
+
       const tags =
         run.statusTags && run.statusTags.length > 0
           ? run.statusTags
