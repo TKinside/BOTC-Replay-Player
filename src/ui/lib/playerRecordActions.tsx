@@ -212,6 +212,20 @@ export const NOMINATE_EXECUTE_OPTIONS: NominateExecuteOption[] = [
   },
 ]
 
+function formatActionPrefix(prefix?: string): string {
+  return prefix?.trim() ?? ''
+}
+
+function formatCauseWithEr(causePlayerName?: string): string {
+  const cause = causePlayerName?.trim()
+  return cause ? `因${cause}的能力而` : ''
+}
+
+function formatCauseBase(causePlayerName?: string): string {
+  const cause = causePlayerName?.trim()
+  return cause ? `因${cause}的能力` : ''
+}
+
 /** Build the draft snippet for a 提名/处决 sub-option. */
 export function composeNominateExecuteSnippet(input: {
   actorName: string
@@ -219,8 +233,12 @@ export function composeNominateExecuteSnippet(input: {
   targetName?: string
   votes?: number
   voterNames?: readonly string[]
+  causePlayerName?: string
+  actionPrefix?: string
 }): string {
   const actor = input.actorName.trim()
+  const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
+  const cause = input.causePlayerName?.trim()
   const voters = (input.voterNames ?? [])
     .map((v) => v.trim())
     .filter((v) => v.length > 0)
@@ -234,23 +252,25 @@ export function composeNominateExecuteSnippet(input: {
         typeof input.votes === 'number' && Number.isFinite(input.votes)
           ? Math.max(0, Math.floor(input.votes))
           : 0
-      return `${actor}提名了${target}（${votes}票${voterSuffix}）`
+      return `${actor}${prefix}提名了${target}（${votes}票${voterSuffix}）`
     }
     case 'nominate-player-no-votes': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}提名了${target}`
+      return `${actor}${prefix}提名了${target}`
     }
     case 'nominate-storyteller': {
       const votes =
         typeof input.votes === 'number' && Number.isFinite(input.votes)
           ? Math.max(0, Math.floor(input.votes))
           : 0
-      return `${actor}提名了说书人（${votes}票${voterSuffix}）`
+      return `${actor}${prefix}提名了说书人（${votes}票${voterSuffix}）`
     }
     case 'voted':
-      return `${actor}投了票`
+      return `${actor}${prefix}投了票`
     case 'executed-simple':
-      return `${actor}被处决了`
+      return cause
+        ? `${actor}${prefix}因${cause}的能力而被处决了`
+        : `${actor}${prefix}被处决了`
   }
 }
 
@@ -333,24 +353,28 @@ export function composeStatusAnomalySnippet(input: {
   actorName: string
   optionId: StatusAnomalyOptionId
   customText?: string
+  causePlayerName?: string
+  actionPrefix?: string
 }): string {
   const actor = input.actorName.trim()
+  const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
+  const causeEr = formatCauseWithEr(input.causePlayerName)
   switch (input.optionId) {
     case 'poisoned':
-      return `${actor}中毒了`
+      return `${actor}${prefix}${causeEr}中毒了`
     case 'drunk':
-      return `${actor}醉酒了`
+      return `${actor}${prefix}${causeEr}醉酒了`
     case 'mad':
-      return `${actor}疯狂了`
+      return `${actor}${prefix}${causeEr}疯狂了`
     case 'recover-poison':
-      return `${actor}恢复健康了（不再中毒）`
+      return `${actor}${prefix}${causeEr}恢复健康了（不再中毒）`
     case 'recover-drunk':
-      return `${actor}恢复清醒了（不再醉酒）`
+      return `${actor}${prefix}${causeEr}恢复清醒了（不再醉酒）`
     case 'recover-mad':
-      return `${actor}恢复正常了（不再疯狂）`
+      return `${actor}${prefix}${causeEr}恢复正常了（不再疯狂）`
     case 'custom-status': {
       const custom = input.customText?.trim() || ''
-      return `${actor}${custom}`
+      return `${actor}${prefix}${causeEr}${custom}`
     }
   }
 }
@@ -362,6 +386,7 @@ export type DeathReviveCategoryId = 'death' | 'no-death' | 'revive'
 export type DeathReviveOptionId =
   | 'died'
   | 'died-by-execution'
+  | 'died-by-execution-by-player-ability'
   | 'died-by-player-ability'
   | 'died-for-player'
   | 'no-death-by-player'
@@ -409,6 +434,13 @@ export const DEATH_REVIVE_OPTIONS: DeathReviveOption[] = [
     label: '因某个玩家的能力而死亡',
     needsTargetPlayer: true,
     targetPrompt: '因谁的能力而死亡？ — 点选相关玩家',
+  },
+  {
+    id: 'died-by-execution-by-player-ability',
+    categoryId: 'death',
+    label: '因某个玩家的能力而死于处决',
+    needsTargetPlayer: true,
+    targetPrompt: '因谁的能力而死于处决？ — 点选相关玩家',
   },
   {
     id: 'died-for-player',
@@ -475,36 +507,49 @@ export function composeDeathReviveSnippet(input: {
   actorName: string
   optionId: DeathReviveOptionId
   targetName?: string
+  causePlayerName?: string
+  actionPrefix?: string
 }): string {
   const actor = input.actorName.trim()
+  const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
+  const cause = input.causePlayerName?.trim()
+  const causeEr = formatCauseWithEr(cause)
   switch (input.optionId) {
     case 'died':
-      return `${actor}死亡了`
+      return `${actor}${prefix}${causeEr}死亡了`
     case 'died-by-execution':
-      return `${actor}死于处决`
+      return cause
+        ? `${actor}${prefix}因${cause}的能力而死于处决了`
+        : `${actor}${prefix}死于处决`
+    case 'died-by-execution-by-player-ability': {
+      const target = input.targetName?.trim() || '?'
+      return `${actor}${prefix}因${target}的能力而死于处决了`
+    }
     case 'died-by-player-ability': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}因${target}的能力而死亡了`
+      return `${actor}${prefix}因${target}的能力而死亡了`
     }
     case 'died-for-player': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}代替${target}死亡了`
+      return `${actor}${prefix}代替${target}死亡了`
     }
     case 'no-death-by-player': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}因${target}而不会死亡`
+      return `${actor}${prefix}因${target}而不会死亡`
     }
     case 'executed-no-death-simple':
-      return `${actor}被处决，但不会死亡`
+      return cause
+        ? `${actor}${prefix}被处决，但因${cause}的能力不会死亡`
+        : `${actor}${prefix}被处决，但不会死亡`
     case 'executed-no-death-by-player': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}被处决，但因${target}的能力不会死亡`
+      return `${actor}${prefix}被处决，但因${target}的能力不会死亡`
     }
     case 'revived':
-      return `${actor}复活了`
+      return `${actor}${prefix}${causeEr}复活了`
     case 'revived-by-player-ability': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}因${target}的能力而复活了`
+      return `${actor}${prefix}因${target}的能力而复活了`
     }
   }
 }
@@ -590,8 +635,12 @@ export function composeRoleChangeSnippet(input: {
   overrideRoleName?: string
   alignmentId?: AlignmentChangeOptionId
   customAlignment?: string
+  causePlayerName?: string
+  actionPrefix?: string
 }): string {
   const actor = input.actorName.trim()
+  const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
+  const causeBase = formatCauseBase(input.causePlayerName)
   const formatRolePart = () => {
     const role = input.roleName?.trim() || '?'
     const override = input.overrideRoleName?.trim()
@@ -603,21 +652,21 @@ export function composeRoleChangeSnippet(input: {
 
   switch (input.optionId) {
     case 'role-only': {
-      return `${actor}现在是${formatRolePart()}`
+      return `${actor}${prefix}${causeBase}现在是${formatRolePart()}`
     }
     case 'alignment-only': {
       const alignment = resolveAlignmentLabel(
         input.alignmentId,
         input.customAlignment,
       )
-      return `${actor}现在是${alignment}`
+      return `${actor}${prefix}${causeBase}现在是${alignment}`
     }
     case 'role-and-alignment': {
       const alignment = resolveAlignmentLabel(
         input.alignmentId,
         input.customAlignment,
       )
-      return `${actor}现在是${alignment}的${formatRolePart()}`
+      return `${actor}${prefix}${causeBase}现在是${alignment}的${formatRolePart()}`
     }
   }
 }
@@ -627,13 +676,15 @@ export function composeClaimRoleSnippet(input: {
   actorName: string
   roleName?: string
   customClaim?: string
+  actionPrefix?: string
 }): string {
   const actor = input.actorName.trim()
+  const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
   const role = input.roleName?.trim()
-  if (role) return `${actor}声称自己是${role}`
+  if (role) return `${actor}${prefix}声称自己是${role}`
   const custom = (input.customClaim?.trim() ?? '').replace(/^自己是/, '')
-  if (custom) return `${actor}声称自己是${custom}`
-  return `${actor}声称了自己的角色`
+  if (custom) return `${actor}${prefix}声称自己是${custom}`
+  return `${actor}${prefix}声称了自己的角色`
 }
 
 /** Build the draft snippet for「获得了能力」. */
@@ -641,17 +692,21 @@ export function composeGainAbilitySnippet(input: {
   actorName: string
   roleName?: string
   customAbility?: string
+  causePlayerName?: string
+  actionPrefix?: string
 }): string {
   const actor = input.actorName.trim()
+  const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
+  const causeBase = formatCauseBase(input.causePlayerName)
   const role = input.roleName?.trim()
-  if (role) return `${actor}获得了${role}的能力`
+  if (role) return `${actor}${prefix}${causeBase}获得了${role}的能力`
   const custom = input.customAbility?.trim()
   if (custom) {
     return custom.endsWith('能力')
-      ? `${actor}获得了${custom}`
-      : `${actor}获得了${custom}的能力`
+      ? `${actor}${prefix}${causeBase}获得了${custom}`
+      : `${actor}${prefix}${causeBase}获得了${custom}的能力`
   }
-  return `${actor}获得了能力`
+  return `${actor}${prefix}${causeBase}获得了能力`
 }
 
 /** Sub-options after tapping「疯狂」in player record actions. */
@@ -694,24 +749,30 @@ export function composeMadnessSnippet(input: {
   roleName?: string
   targetName?: string
   customText?: string
+  causePlayerName?: string
+  actionPrefix?: string
 }): string {
   const actor = input.actorName.trim()
+  const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
+  const causeEr = formatCauseWithEr(input.causePlayerName)
   switch (input.optionId) {
     case 'mad-simple':
-      return `${actor}疯狂了`
+      return `${actor}${prefix}${causeEr}疯狂了`
     case 'mad-about-role': {
       const role = input.roleName?.trim() || '?'
-      return `${actor}疯狂了：自己是${role}`
+      return `${actor}${prefix}${causeEr}疯狂了：自己是${role}`
     }
     case 'mad-player-evil': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}疯狂了：${target}是邪恶的`
+      return `${actor}${prefix}${causeEr}疯狂了：${target}是邪恶的`
     }
     case 'recover-mad':
-      return `${actor}恢复正常了（不再疯狂）`
+      return `${actor}${prefix}${causeEr}恢复正常了（不再疯狂）`
     case 'mad-custom': {
       const custom = stripLeadingColon(input.customText?.trim() || '')
-      return custom ? `${actor}疯狂了：${custom}` : `${actor}疯狂了`
+      return custom
+        ? `${actor}${prefix}${causeEr}疯狂了：${custom}`
+        : `${actor}${prefix}${causeEr}疯狂了`
     }
   }
 }
@@ -767,8 +828,10 @@ export function composeChooseSnippet(input: {
   roleName?: string
   note?: string
   customText?: string
+  actionPrefix?: string
 }): string {
   const actor = input.actorName.trim()
+  const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
   const targets = (input.targetNames ?? [])
     .map((t) => t.trim())
     .filter((t) => t.length > 0)
@@ -777,25 +840,27 @@ export function composeChooseSnippet(input: {
   switch (input.optionId) {
     case 'choose-players': {
       const targetStr = targets.length > 0 ? targets.join('、') : '?'
-      if (!note) return `${actor}选择了${targetStr}`
+      if (!note) return `${actor}${prefix}选择了${targetStr}`
       return /^[，,。；;：:（(]/.test(note)
-        ? `${actor}选择了${targetStr}${note}`
-        : `${actor}选择了${targetStr}，${note}`
+        ? `${actor}${prefix}选择了${targetStr}${note}`
+        : `${actor}${prefix}选择了${targetStr}，${note}`
     }
     case 'choose-role': {
       const role = input.roleName?.trim() || '?'
-      return `${actor}选择了${role}`
+      return `${actor}${prefix}选择了${role}`
     }
     case 'choose-player-and-role': {
       const target = targets[0] || '?'
       const role = input.roleName?.trim() || '?'
-      return `${actor}选择了${target}和${role}`
+      return `${actor}${prefix}选择了${target}和${role}`
     }
     case 'choose-no-one':
-      return `${actor}没有选择任何玩家`
+      return `${actor}${prefix}没有选择任何玩家`
     case 'choose-custom': {
       const custom = input.customText?.trim() || ''
-      return custom ? `${actor}选择了${custom}` : `${actor}进行了选择`
+      return custom
+        ? `${actor}${prefix}选择了${custom}`
+        : `${actor}${prefix}进行了选择`
     }
   }
 }
@@ -881,8 +946,10 @@ export function composeLearnSnippet(input: {
   alignment?: 'good' | 'evil'
   note?: string
   customText?: string
+  actionPrefix?: string
 }): string {
   const actor = input.actorName.trim()
+  const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
   const targets = (input.targetNames ?? [])
     .map((t) => t.trim())
     .filter((t) => t.length > 0)
@@ -899,48 +966,50 @@ export function composeLearnSnippet(input: {
           : (input.numberValue?.trim() ?? '0')
       const numStr = raw.length > 0 ? raw : '0'
       const suffix = input.numberSuffix?.trim() ?? ''
-      if (!suffix) return `${actor}得知了一个数字：${numStr}`
-      return `${actor}得知了：${numStr}${suffix}`
+      if (!suffix) return `${actor}${prefix}得知了一个数字：${numStr}`
+      return `${actor}${prefix}得知了：${numStr}${suffix}`
     }
     case 'learn-yes-no': {
       const word = input.yesNo === 'no' ? '否' : '是'
       return note
-        ? `${actor}得知了：「${word}」（${note}）`
-        : `${actor}得知了：「${word}」`
+        ? `${actor}${prefix}得知了：「${word}」（${note}）`
+        : `${actor}${prefix}得知了：「${word}」`
     }
     case 'learn-player-is-role': {
       const target = targets[0] || '?'
       const role = roles[0] || '?'
-      return `${actor}得知了：${target}是${role}`
+      return `${actor}${prefix}得知了：${target}是${role}`
     }
     case 'learn-two-players-role': {
       const p1 = targets[0] || '?'
       const p2 = targets[1] || '?'
       const role = roles[0] || '?'
-      return `${actor}得知了：${p1}和${p2}之一是${role}`
+      return `${actor}${prefix}得知了：${p1}和${p2}之一是${role}`
     }
     case 'learn-players': {
       const targetStr = targets.length > 0 ? targets.join('、') : '?'
       return note
-        ? `${actor}得知了：${targetStr}（${note}）`
-        : `${actor}得知了：${targetStr}`
+        ? `${actor}${prefix}得知了：${targetStr}（${note}）`
+        : `${actor}${prefix}得知了：${targetStr}`
     }
     case 'learn-roles': {
       const roleStr = roles.length > 0 ? roles.join('、') : '?'
       return note
-        ? `${actor}得知了：${roleStr}（${note}）`
-        : `${actor}得知了：${roleStr}`
+        ? `${actor}${prefix}得知了：${roleStr}（${note}）`
+        : `${actor}${prefix}得知了：${roleStr}`
     }
     case 'learn-alignment': {
       const alignLabel = input.alignment === 'evil' ? '邪恶阵营' : '善良阵营'
       const target = targets[0]
       return target
-        ? `${actor}得知了：${target}是${alignLabel}`
-        : `${actor}得知了：${alignLabel}`
+        ? `${actor}${prefix}得知了：${target}是${alignLabel}`
+        : `${actor}${prefix}得知了：${alignLabel}`
     }
     case 'learn-custom': {
       const custom = stripLeadingColon(input.customText?.trim() || '')
-      return custom ? `${actor}得知了：${custom}` : `${actor}得知了信息`
+      return custom
+        ? `${actor}${prefix}得知了：${custom}`
+        : `${actor}${prefix}得知了信息`
     }
   }
 }

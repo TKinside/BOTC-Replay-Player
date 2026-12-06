@@ -9,8 +9,22 @@ import {
   type PlayerAlignment,
   type PlayerWithAlignment,
 } from './customTextCompose'
+import {
+  collectPlayerGroupRange,
+  isClaimedClauseText,
+  PLAYER_GROUP_LABELS,
+  resolveGroupLabelMemberIds,
+  resolveSubjectClauses,
+} from './logSubjectParse'
 
-export type EffectivePlayer = PlayerWithAlignment
+export type ClaimedRole = {
+  roleId: string
+  roleName: string
+}
+
+export type EffectivePlayer = PlayerWithAlignment & {
+  claimedRoles?: ClaimedRole[]
+}
 
 export type PlayerStateChange = {
   playerId: string
@@ -18,6 +32,7 @@ export type PlayerStateChange = {
   cognitiveOverrideRoleId?: string
   alignment?: PlayerAlignment
   gainedAbility?: GainedAbility
+  claimedRole?: ClaimedRole
 }
 
 export type GainedAbilityDisplayTag = {
@@ -155,6 +170,7 @@ export type PlayerTimeline = {
 
 const CHANGE_PREFIX = '现在是'
 const GAIN_PREFIX = '获得了'
+const CLAIM_SELF_PREFIX = '声称自己是'
 const SENTENCE_BREAK_RE = /[。，；！？\n]/
 const HARD_SENTENCE_BREAK_RE = /[。；！？\n]/
 
@@ -362,12 +378,33 @@ function parseGainedAbilityAt(
   return { kind: 'custom' }
 }
 
+function parseClaimedRoleAt(
+  afterClaimRaw: string,
+  nextSegmentRole: RoleDef | undefined,
+  rolesByNameLen: readonly RoleDef[],
+): ClaimedRole | null {
+  const after = afterClaimRaw.replace(/^\s+/, '')
+  if (after.length === 0 && nextSegmentRole) {
+    return {
+      roleId: nextSegmentRole.id,
+      roleName: nextSegmentRole.name,
+    }
+  }
+  const plainRole = matchLeadingRole(after, rolesByNameLen)
+  if (plainRole) {
+    return {
+      roleId: plainRole.id,
+      roleName: plainRole.name,
+    }
+  }
+  return null
+}
+
 /**
- * Dynamically detect role / alignment changes and gained abilities from an event's
- * log text. Supports `@#playerId` tokens, bare player names, `@角色名` mentions,
- * plain role names, cognitive-override clauses (`@酒鬼（以为自己是@图书管理员）`),
- * gained script role / custom abilities (`获得了@投毒者的能力`, `获得了...能力`),
- * and multiple changes chained in a single event.
+ * Dynamically detect role / alignment changes, gained abilities, and claimed roles
+ * from an event's log text. Supports single/multi-player, faction/camp groups,
+ * cause attribution (`因@#pX的能力(而)...`), cognitive-override clauses, and
+ * strict isolation of `【声称】` clauses so claimed actions never mutate real state.
  */
 export function extractPlayerStateChanges(
   text: string,
@@ -380,7 +417,8 @@ export function extractPlayerStateChanges(
   const plainText = stripTextColorMarkup(text)
   const hasRoleChange = Boolean(plainText && plainText.includes(CHANGE_PREFIX))
   const hasGainAbility = Boolean(plainText && plainText.includes(GAIN_PREFIX))
-  if (!hasRoleChange && !hasGainAbility) return []
+  const hasClaimRole = Boolean(plainText && plainText.includes(CLAIM_SELF_PREFIX))
+  if (!hasRoleChange && !hasGainAbility && !hasClaimRole) return []
 
   const rolesByNameLen = ctx.roles
     .filter((r) => r.name.trim().length > 0)
@@ -389,21 +427,20 @@ export function extractPlayerStateChanges(
 
   const segments = parseLogText(plainText, ctx)
   const changes: PlayerStateChange[] = []
+  const clauses =
+    hasRoleChange || hasClaimRole
+      ? resolveSubjectClauses(segments, ctx.roles, ctx.players)
+      : []
 
-  // 1. Role / alignment changes (`现在是...`)
+  // 1. Role / alignment changes (`现在是...`), skipping `【声称】` clauses
   if (hasRoleChange) {
-    for (let i = 0; i < segments.length; i++) {
-      const seg = segments[i]
-      if (seg.kind !== 'player') continue
-
-      const next = segments[i + 1]
-      if (next?.kind !== 'text') continue
-
-      const trimmed = next.value.replace(/^\s+/, '')
+    for (const clause of clauses) {
+      if (clause.isClaimedAction) continue
+      const trimmed = clause.predicateText.replace(/^\s+/, '')
       if (!trimmed.startsWith(CHANGE_PREFIX)) continue
 
       const afterPrefix = trimmed.slice(CHANGE_PREFIX.length)
-      const afterNext = segments[i + 2]
+      const afterNext = segments[clause.nextSegIndex]
       const nextRole = afterNext?.kind === 'role' ? afterNext.role : undefined
 
       const parsed = parseChangeAfterPrefix(
@@ -411,37 +448,39 @@ export function extractPlayerStateChanges(
         nextRole,
         rolesByNameLen,
       )
-      if (parsed) {
-        let roleId = parsed.roleId
-        let cognitiveOverrideRoleId: string | undefined
+      if (!parsed) continue
 
-        if (roleId) {
-          let perceived: RoleDef | undefined
-          if (parsed.usedNextRoleSegment) {
-            const trailingSeg = segments[i + 3]
-            if (trailingSeg?.kind === 'text') {
-              perceived = resolvePerceivedRoleFromFollowing(
-                trailingSeg.value.replace(/^\s+/, ''),
-                segments[i + 4],
-                rolesByNameLen,
-              )
-            }
-          } else if (parsed.remainingText) {
+      let roleId = parsed.roleId
+      let cognitiveOverrideRoleId: string | undefined
+
+      if (roleId) {
+        let perceived: RoleDef | undefined
+        if (parsed.usedNextRoleSegment) {
+          const trailingSeg = segments[clause.nextSegIndex + 1]
+          if (trailingSeg?.kind === 'text') {
             perceived = resolvePerceivedRoleFromFollowing(
-              parsed.remainingText.replace(/^\s+/, ''),
-              segments[i + 2],
+              trailingSeg.value.replace(/^\s+/, ''),
+              segments[clause.nextSegIndex + 2],
               rolesByNameLen,
             )
           }
-
-          if (perceived && perceived.id !== roleId) {
-            cognitiveOverrideRoleId = roleId
-            roleId = perceived.id
-          }
+        } else if (parsed.remainingText) {
+          perceived = resolvePerceivedRoleFromFollowing(
+            parsed.remainingText.replace(/^\s+/, ''),
+            segments[clause.nextSegIndex],
+            rolesByNameLen,
+          )
         }
 
+        if (perceived && perceived.id !== roleId) {
+          cognitiveOverrideRoleId = roleId
+          roleId = perceived.id
+        }
+      }
+
+      for (const pid of clause.playerIds) {
         changes.push({
-          playerId: seg.player.id,
+          playerId: pid,
           roleId,
           cognitiveOverrideRoleId,
           alignment: parsed.alignment,
@@ -450,51 +489,153 @@ export function extractPlayerStateChanges(
     }
   }
 
-  // 2. Gained abilities (`获得了@角色的能力`, `选择了@角色，获得了@角色的能力`, `获得了...能力`)
+  // 2. Claimed roles (`声称自己是@角色` / `声称自己是角色`), ignoring `【声称】` action clauses
+  if (hasClaimRole) {
+    for (const clause of clauses) {
+      if (clause.isClaimedAction) continue
+      const trimmed = clause.predicateText.replace(/^\s+/, '')
+      if (!trimmed.startsWith(CLAIM_SELF_PREFIX)) continue
+
+      const afterPrefix = trimmed.slice(CLAIM_SELF_PREFIX.length)
+      const afterNext = segments[clause.nextSegIndex]
+      const nextRole = afterNext?.kind === 'role' ? afterNext.role : undefined
+      const claimedRole = parseClaimedRoleAt(afterPrefix, nextRole, rolesByNameLen)
+      if (!claimedRole) continue
+
+      for (const pid of clause.playerIds) {
+        changes.push({
+          playerId: pid,
+          claimedRole,
+        })
+      }
+    }
+  }
+
+  // 3. Gained abilities (`获得了@角色的能力`, `选择了@角色，获得了@角色的能力`, `获得了...能力`),
+  // supporting multi-player, group labels, cause unwrapping, and strict `【声称】` isolation.
   if (hasGainAbility) {
-    let sentenceSubjectId: string | undefined
+    let sentenceSubjectIds: string[] = []
     let afterClauseBreak = true
+    let sentenceClaimed = false
+    let skipCausePlayerSegIdx = -1
+
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i]!
       if (seg.kind === 'player') {
-        if (afterClauseBreak || !sentenceSubjectId) {
-          sentenceSubjectId = seg.player.id
-          afterClauseBreak = false
+        if (i <= skipCausePlayerSegIdx) continue
+        const nextSeg = segments[i + 1]
+        const prevSeg = i > 0 ? segments[i - 1] : undefined
+        const prevIsConnector =
+          prevSeg?.kind === 'text' &&
+          /^(?:[、和与及]|\s*和\s*|\s*与\s*)$/.test(prevSeg.value)
+
+        if (!prevIsConnector && (afterClauseBreak || sentenceSubjectIds.length === 0)) {
+          // Wait until last player of connector chain to gather full multi-player group.
+          const isChainContinuation =
+            nextSeg?.kind === 'text' &&
+            segments[i + 2]?.kind === 'player' &&
+            /^(?:[、和与及]|\s*和\s*|\s*与\s*)$/.test(nextSeg.value)
+          if (!isChainContinuation) {
+            const { playerIds } = collectPlayerGroupRange(segments, i)
+            sentenceSubjectIds = playerIds
+            afterClauseBreak = false
+          }
+        } else if (prevIsConnector) {
+          const isChainContinuation =
+            nextSeg?.kind === 'text' &&
+            segments[i + 2]?.kind === 'player' &&
+            /^(?:[、和与及]|\s*和\s*|\s*与\s*)$/.test(nextSeg.value)
+          if (!isChainContinuation && (afterClauseBreak || sentenceSubjectIds.length <= 1)) {
+            const { playerIds } = collectPlayerGroupRange(segments, i)
+            sentenceSubjectIds = playerIds
+            afterClauseBreak = false
+          }
+        }
+
+        // Skip cause player in `因@#pX的能力...` and flag `【声称】` sentences.
+        if (nextSeg?.kind === 'text') {
+          const nextTrimmed = nextSeg.value.replace(/^\s+/, '')
+          const afterCauseTextSeg = segments[i + 3]
+          if (isClaimedClauseText(nextTrimmed)) {
+            sentenceClaimed = true
+          } else if (
+            nextTrimmed.replace(/^）|^\)/, '').trim() === '因' &&
+            segments[i + 2]?.kind === 'player' &&
+            afterCauseTextSeg?.kind === 'text' &&
+            afterCauseTextSeg.value.replace(/^\s+/, '').startsWith('的能力')
+          ) {
+            skipCausePlayerSegIdx = i + 2
+          }
         }
         continue
       }
       if (seg.kind !== 'text') continue
 
       const val = seg.value
+      for (const label of PLAYER_GROUP_LABELS) {
+        if (val.includes(label)) {
+          const nextIsParensPlayers =
+            val.includes(`${label}（`) && segments[i + 1]?.kind === 'player'
+          if (!nextIsParensPlayers) {
+            const memberIds = resolveGroupLabelMemberIds(
+              label,
+              ctx.players,
+              ctx.roles,
+            )
+            if (memberIds.length > 0 && (afterClauseBreak || sentenceSubjectIds.length === 0)) {
+              sentenceSubjectIds = memberIds
+              afterClauseBreak = false
+            }
+          }
+        }
+      }
+
+      if (val.includes('【声称】')) {
+        sentenceClaimed = true
+      }
+
       let searchPos = 0
       while (searchPos < val.length) {
         const hitIdx = val.indexOf(GAIN_PREFIX, searchPos)
         if (hitIdx === -1) break
 
         const beforeHit = val.slice(0, hitIdx)
-        const prevSeg = i > 0 ? segments[i - 1] : undefined
-        let subjectId: string | undefined
-        if (beforeHit.trim().length === 0 && prevSeg?.kind === 'player') {
-          subjectId = prevSeg.player.id
-        } else if (!HARD_SENTENCE_BREAK_RE.test(beforeHit)) {
-          subjectId = sentenceSubjectId ?? ctx.fallbackActorPlayerId
-        } else {
-          subjectId = ctx.fallbackActorPlayerId
-        }
+        const hardBreakBefore = beforeHit.search(/[。；！？\n][^。；！？\n]*$/)
+        const localBefore =
+          hardBreakBefore === -1 ? beforeHit : beforeHit.slice(hardBreakBefore + 1)
 
-        if (subjectId) {
-          const afterGain = val.slice(hitIdx + GAIN_PREFIX.length)
-          const ability = parseGainedAbilityAt(
-            segments,
-            i,
-            afterGain,
-            rolesByNameLen,
-          )
-          if (ability) {
-            changes.push({
-              playerId: subjectId,
-              gainedAbility: ability,
-            })
+        if (!sentenceClaimed && !localBefore.includes('【声称】')) {
+          const prevSeg = i > 0 ? segments[i - 1] : undefined
+          let subjectIds: string[] = []
+          if (beforeHit.trim().length === 0 && prevSeg?.kind === 'player') {
+            subjectIds = collectPlayerGroupRange(segments, i - 1).playerIds
+          } else if (!HARD_SENTENCE_BREAK_RE.test(beforeHit)) {
+            subjectIds =
+              sentenceSubjectIds.length > 0
+                ? sentenceSubjectIds
+                : ctx.fallbackActorPlayerId
+                  ? [ctx.fallbackActorPlayerId]
+                  : []
+          } else if (ctx.fallbackActorPlayerId) {
+            subjectIds = [ctx.fallbackActorPlayerId]
+          }
+
+          if (subjectIds.length > 0) {
+            const afterGain = val.slice(hitIdx + GAIN_PREFIX.length)
+            const ability = parseGainedAbilityAt(
+              segments,
+              i,
+              afterGain,
+              rolesByNameLen,
+            )
+            if (ability) {
+              for (const sid of subjectIds) {
+                changes.push({
+                  playerId: sid,
+                  gainedAbility: ability,
+                })
+              }
+            }
           }
         }
 
@@ -502,7 +643,8 @@ export function extractPlayerStateChanges(
       }
 
       if (HARD_SENTENCE_BREAK_RE.test(val)) {
-        sentenceSubjectId = undefined
+        sentenceSubjectIds = []
+        sentenceClaimed = false
         afterClauseBreak = true
       } else if (SENTENCE_BREAK_RE.test(val)) {
         afterClauseBreak = true
@@ -565,6 +707,14 @@ export function applyPlayerStateChanges(
       if (!existing.some((item) => gainedAbilityKey(item) === newKey)) {
         target.gainedAbilities = [...existing, change.gainedAbility]
       }
+    }
+
+    if (change.claimedRole) {
+      const existing = target.claimedRoles ?? []
+      const filtered = existing.filter(
+        (item) => item.roleId !== change.claimedRole!.roleId,
+      )
+      target.claimedRoles = [...filtered, change.claimedRole]
     }
   }
 

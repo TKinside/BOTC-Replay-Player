@@ -1,0 +1,376 @@
+import type { RoleDef } from '@/domain'
+import {
+  defaultAlignmentForFaction,
+  type LogTextSegment,
+  type PlayerWithAlignment,
+} from './customTextCompose'
+
+export const CLAIM_PREFIX_TAG = '【声称】'
+
+export const PLAYER_GROUP_LABELS = [
+  '全体玩家',
+  '镇民们',
+  '外来者们',
+  '爪牙们',
+  '恶魔们',
+  '善良玩家',
+  '邪恶玩家',
+] as const
+
+export type PlayerGroupLabel = (typeof PLAYER_GROUP_LABELS)[number]
+
+const PLAYER_LIST_CONNECTOR_RE = /^(?:[、和与及]|\s*和\s*|\s*与\s*)$/
+const TOGETHER_PREFIX_RE = /^(?:一起|共同)\s*/
+const CLAUSE_BOUNDARY_BEFORE_RE = /(?:^|[，,。；;！!？?\n\s：:（(])$/
+
+export function isClaimedClauseText(text: string): boolean {
+  return text.replace(/^\s+/, '').startsWith(CLAIM_PREFIX_TAG)
+}
+
+export function stripOptionalTogetherPrefix(text: string): string {
+  const trimmed = text.replace(/^\s+/, '')
+  if (isClaimedClauseText(trimmed)) return trimmed
+  return trimmed.replace(TOGETHER_PREFIX_RE, '')
+}
+
+/**
+ * Collect contiguous `@#player` mentions joined by `、` / `和` / `与` / `及`
+ * ending at `anchorIdx`, and return the earliest segment index in the group.
+ */
+export function collectPlayerGroupRange(
+  segments: readonly LogTextSegment[],
+  anchorIdx: number,
+): { playerIds: string[]; startIdx: number } {
+  const ids: string[] = []
+  const anchor = segments[anchorIdx]
+  if (anchor?.kind === 'player') {
+    ids.unshift(anchor.player.id)
+  }
+  let idx = anchorIdx
+  while (idx >= 2) {
+    const conn = segments[idx - 1]
+    const prevPlayer = segments[idx - 2]
+    if (
+      conn?.kind !== 'text' ||
+      prevPlayer?.kind !== 'player' ||
+      !PLAYER_LIST_CONNECTOR_RE.test(conn.value)
+    ) {
+      break
+    }
+    if (!ids.includes(prevPlayer.player.id)) {
+      ids.unshift(prevPlayer.player.id)
+    }
+    idx -= 2
+  }
+  return { playerIds: ids, startIdx: idx }
+}
+
+/** Check whether `segments[idx]` continues immediately into another `player` via list connector. */
+function continuesIntoAnotherPlayer(
+  segments: readonly LogTextSegment[],
+  idx: number,
+): boolean {
+  const conn = segments[idx + 1]
+  const nextPlayer = segments[idx + 2]
+  return (
+    conn?.kind === 'text' &&
+    nextPlayer?.kind === 'player' &&
+    PLAYER_LIST_CONNECTOR_RE.test(conn.value)
+  )
+}
+
+function playerTrueRoleFaction(
+  player: PlayerWithAlignment,
+  roles: readonly RoleDef[],
+): RoleDef['faction'] | undefined {
+  const trueRoleId = player.cognitiveOverrideRoleId ?? player.roleId
+  if (!trueRoleId) return undefined
+  return roles.find((r) => r.id === trueRoleId)?.faction
+}
+
+function playerEffectiveAlignment(
+  player: PlayerWithAlignment,
+  roles: readonly RoleDef[],
+): 'good' | 'evil' | undefined {
+  if (player.alignment === 'good' || player.alignment === 'evil') {
+    return player.alignment
+  }
+  if (player.alignment) return undefined
+  return defaultAlignmentForFaction(playerTrueRoleFaction(player, roles))
+}
+
+/** Resolve all seated player IDs belonging to a Chinese player-group label. */
+export function resolveGroupLabelMemberIds(
+  groupLabel: string,
+  players: readonly PlayerWithAlignment[],
+  roles: readonly RoleDef[],
+): string[] {
+  const sorted = players.slice().sort((a, b) => a.seatIndex - b.seatIndex)
+  switch (groupLabel) {
+    case '全体玩家':
+      return sorted.map((p) => p.id)
+    case '镇民们':
+      return sorted
+        .filter((p) => playerTrueRoleFaction(p, roles) === 'townsfolk')
+        .map((p) => p.id)
+    case '外来者们':
+      return sorted
+        .filter((p) => playerTrueRoleFaction(p, roles) === 'outsider')
+        .map((p) => p.id)
+    case '爪牙们':
+      return sorted
+        .filter((p) => playerTrueRoleFaction(p, roles) === 'minion')
+        .map((p) => p.id)
+    case '恶魔们':
+      return sorted
+        .filter((p) => playerTrueRoleFaction(p, roles) === 'demon')
+        .map((p) => p.id)
+    case '善良玩家':
+      return sorted
+        .filter((p) => playerEffectiveAlignment(p, roles) === 'good')
+        .map((p) => p.id)
+    case '邪恶玩家':
+      return sorted
+        .filter((p) => playerEffectiveAlignment(p, roles) === 'evil')
+        .map((p) => p.id)
+    default:
+      return []
+  }
+}
+
+export interface ResolvedSubjectClause {
+  playerIds: string[]
+  /** Unwrapped predicate text (after stripping group parens, optional `一起`, and `因X的能力(而)`). */
+  predicateText: string
+  /** Segment index where `predicateText` starts, and the segment index immediately following it. */
+  nextSegIndex: number
+  /** Segment index containing `predicateText` (useful when inspecting remaining segments). */
+  predicateSegIndex: number
+  /** Character offset within `segments[predicateSegIndex].value` where `predicateText` starts (approx / relative to original text segment). */
+  causePlayerId?: string
+  /** True when the clause begins with `【声称】` (strictly isolated from real status/death/role sync). */
+  isClaimedAction: boolean
+  /** Highest segment index consumed by this clause (including unwrapped cause player segment). */
+  consumedUpToSegIndex: number
+}
+
+function unwrapCauseAndPrefix(
+  segments: readonly LogTextSegment[],
+  rawPredicate: string,
+  predicateSegIdx: number,
+): {
+  predicateText: string
+  predicateSegIndex: number
+  nextSegIndex: number
+  causePlayerId?: string
+  isClaimedAction: boolean
+  consumedUpToSegIndex: number
+} {
+  const trimmed = rawPredicate.replace(/^\s+/, '')
+  if (isClaimedClauseText(trimmed)) {
+    return {
+      predicateText: trimmed,
+      predicateSegIndex: predicateSegIdx,
+      nextSegIndex: predicateSegIdx + 1,
+      isClaimedAction: true,
+      consumedUpToSegIndex: predicateSegIdx,
+    }
+  }
+
+  const withoutTogether = trimmed.replace(TOGETHER_PREFIX_RE, '')
+  if (withoutTogether === '因') {
+    const causeSeg = segments[predicateSegIdx + 1]
+    const afterCauseSeg = segments[predicateSegIdx + 2]
+    if (causeSeg?.kind === 'player' && afterCauseSeg?.kind === 'text') {
+      const tail = afterCauseSeg.value.replace(/^\s+/, '')
+      if (tail.startsWith('的能力而')) {
+        return {
+          predicateText: tail.slice('的能力而'.length).replace(/^\s+/, ''),
+          predicateSegIndex: predicateSegIdx + 2,
+          nextSegIndex: predicateSegIdx + 3,
+          causePlayerId: causeSeg.player.id,
+          isClaimedAction: false,
+          consumedUpToSegIndex: predicateSegIdx + 1,
+        }
+      }
+      if (tail.startsWith('的能力')) {
+        return {
+          predicateText: tail.slice('的能力'.length).replace(/^\s+/, ''),
+          predicateSegIndex: predicateSegIdx + 2,
+          nextSegIndex: predicateSegIdx + 3,
+          causePlayerId: causeSeg.player.id,
+          isClaimedAction: false,
+          consumedUpToSegIndex: predicateSegIdx + 1,
+        }
+      }
+      if (tail.startsWith('而不会死亡')) {
+        return {
+          predicateText: `因${causeSeg.player.name}${tail}`,
+          predicateSegIndex: predicateSegIdx + 2,
+          nextSegIndex: predicateSegIdx + 3,
+          causePlayerId: causeSeg.player.id,
+          isClaimedAction: false,
+          consumedUpToSegIndex: predicateSegIdx + 1,
+        }
+      }
+    }
+  }
+
+  if (withoutTogether === '代替') {
+    const subSeg = segments[predicateSegIdx + 1]
+    const afterSubSeg = segments[predicateSegIdx + 2]
+    if (
+      subSeg?.kind === 'player' &&
+      afterSubSeg?.kind === 'text' &&
+      afterSubSeg.value.replace(/^\s+/, '').startsWith('死亡')
+    ) {
+      return {
+        predicateText: withoutTogether,
+        predicateSegIndex: predicateSegIdx,
+        nextSegIndex: predicateSegIdx + 1,
+        isClaimedAction: false,
+        consumedUpToSegIndex: predicateSegIdx + 1,
+      }
+    }
+  }
+
+  return {
+    predicateText: withoutTogether,
+    predicateSegIndex: predicateSegIdx,
+    nextSegIndex: predicateSegIdx + 1,
+    isClaimedAction: false,
+    consumedUpToSegIndex: predicateSegIdx,
+  }
+}
+
+/**
+ * Check whether the player group starting at `startIdx` is inside a parenthesized
+ * faction group header like `镇民们（@#p1、@#p2）...`.
+ */
+function isParenthesizedGroupAfterHeader(
+  segments: readonly LogTextSegment[],
+  startIdx: number,
+  endPlayerIdx: number,
+): boolean {
+  if (startIdx <= 0) return false
+  const prevSeg = segments[startIdx - 1]
+  const nextSeg = segments[endPlayerIdx + 1]
+  if (prevSeg?.kind !== 'text' || nextSeg?.kind !== 'text') return false
+  const nextTrimmed = nextSeg.value.replace(/^\s+/, '')
+  if (!nextTrimmed.startsWith('）') && !nextTrimmed.startsWith(')')) {
+    return false
+  }
+  const prevText = prevSeg.value
+  return PLAYER_GROUP_LABELS.some(
+    (label) =>
+      prevText.endsWith(`${label}（`) || prevText.endsWith(`${label}(`),
+  )
+}
+
+/**
+ * Resolve all normalized actor clauses from parsed log segments:
+ * - Single player (`@#p1...`)
+ * - Multi-player list (`@#p1、@#p2一起...`)
+ * - Parenthesized faction groups (`镇民们（@#p1、@#p2）...`)
+ * - Plain group labels (`全体玩家...`, `善良玩家...`, `邪恶玩家...`, etc.)
+ * - Unwraps `一起` / `共同` and `因@#pX的能力(而)` without letting the cause player act as the subject
+ * - Flags `【声称】` clauses with `isClaimedAction: true`
+ */
+export function resolveSubjectClauses(
+  segments: readonly LogTextSegment[],
+  roles: readonly RoleDef[],
+  players: readonly PlayerWithAlignment[],
+): ResolvedSubjectClause[] {
+  const results: ResolvedSubjectClause[] = []
+  let skipPlayerIndex = -1
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]!
+
+    if (seg.kind === 'player') {
+      if (i <= skipPlayerIndex) continue
+      if (continuesIntoAnotherPlayer(segments, i)) continue
+
+      const nextSeg = segments[i + 1]
+      if (nextSeg?.kind !== 'text') continue
+
+      const { playerIds, startIdx } = collectPlayerGroupRange(segments, i)
+      if (playerIds.length === 0) continue
+
+      let rawPredicate = nextSeg.value.replace(/^\s+/, '')
+      if (isParenthesizedGroupAfterHeader(segments, startIdx, i)) {
+        rawPredicate = rawPredicate.slice(1)
+      }
+      if (!rawPredicate.trim()) continue
+
+      const unwrapped = unwrapCauseAndPrefix(segments, rawPredicate, i + 1)
+      if (unwrapped.consumedUpToSegIndex > skipPlayerIndex) {
+        skipPlayerIndex = unwrapped.consumedUpToSegIndex
+      }
+      results.push({
+        playerIds,
+        predicateText: unwrapped.predicateText,
+        predicateSegIndex: unwrapped.predicateSegIndex,
+        nextSegIndex: unwrapped.nextSegIndex,
+        causePlayerId: unwrapped.causePlayerId,
+        isClaimedAction: unwrapped.isClaimedAction,
+        consumedUpToSegIndex: unwrapped.consumedUpToSegIndex,
+      })
+      continue
+    }
+
+    if (seg.kind === 'text') {
+      const textVal = seg.value
+      let scanPos = 0
+      while (scanPos < textVal.length) {
+        let bestIdx = -1
+        let bestLabel: PlayerGroupLabel | null = null
+        for (const label of PLAYER_GROUP_LABELS) {
+          const hit = textVal.indexOf(label, scanPos)
+          if (hit === -1) continue
+          const before = textVal.slice(0, hit)
+          if (!CLAUSE_BOUNDARY_BEFORE_RE.test(before)) continue
+          const after = textVal.slice(hit + label.length)
+          // Skip parenthesized headers followed by player segments (`镇民们（@#p1）` is handled via Case A).
+          if (
+            (after.startsWith('（') || after.startsWith('(')) &&
+            segments[i + 1]?.kind === 'player'
+          ) {
+            continue
+          }
+          if (bestIdx === -1 || hit < bestIdx) {
+            bestIdx = hit
+            bestLabel = label
+          }
+        }
+        if (bestIdx === -1 || !bestLabel) break
+
+        const memberIds = resolveGroupLabelMemberIds(bestLabel, players, roles)
+        const afterRaw = textVal.slice(bestIdx + bestLabel.length)
+        const nextBreak = afterRaw.search(/[。；;！!？?\n]/)
+        const clauseTail =
+          nextBreak === -1 ? afterRaw : afterRaw.slice(0, nextBreak)
+
+        if (memberIds.length > 0 && clauseTail.trim().length > 0) {
+          const unwrapped = unwrapCauseAndPrefix(segments, clauseTail, i)
+          if (unwrapped.consumedUpToSegIndex > skipPlayerIndex) {
+            skipPlayerIndex = unwrapped.consumedUpToSegIndex
+          }
+          results.push({
+            playerIds: memberIds,
+            predicateText: unwrapped.predicateText,
+            predicateSegIndex: unwrapped.predicateSegIndex,
+            nextSegIndex: unwrapped.nextSegIndex,
+            causePlayerId: unwrapped.causePlayerId,
+            isClaimedAction: unwrapped.isClaimedAction,
+            consumedUpToSegIndex: unwrapped.consumedUpToSegIndex,
+          })
+        }
+
+        scanPos = bestIdx + bestLabel.length
+      }
+    }
+  }
+
+  return results
+}

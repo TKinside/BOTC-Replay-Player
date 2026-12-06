@@ -13,8 +13,12 @@ import {
   ANNOUNCE_WINNER_OPTIONS,
   getGroupEntity,
   GROUP_SUB_ACTIONS,
-  isFactionGroupId,
+  isPlayerGroupId,
 } from '../../lib/groupRecordActions'
+import {
+  PLAYER_RECORD_ACTIONS,
+  PlayerActionIcon,
+} from '../../lib/playerRecordActions'
 import {
   findActiveGroupSubAction,
   memberTokensForGroup,
@@ -61,51 +65,92 @@ export function RecordGroupSteps({
   )
 
   if (recordPicker === 'group-menu' && pendingGroup) {
+    const showMembersHeader = isPlayerGroupId(pendingGroup.id)
+    const groupSpecificActions = showMembersHeader
+      ? (GROUP_SUB_ACTIONS[pendingGroup.id] ?? []).filter(
+          (a) => a.kind !== 'custom-composer',
+        )
+      : (GROUP_SUB_ACTIONS[pendingGroup.id] ?? [])
+
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {isFactionGroupId(pendingGroup.id) && (
-          <div className="border-b border-[var(--line)] bg-[var(--bg-elevated)]/60 px-3 py-2 text-xs text-[var(--ink-muted)]">
-            <span>包含玩家：</span>
-            {(() => {
-              const tokens = memberTokensForGroup(
-                match,
-                activePhasePlayers,
-                pendingGroup.id,
-              )
-              if (tokens.length === 0) {
-                return <span>暂无已指派玩家</span>
-              }
-              return (
-                <EventLogText
-                  text={tokens.join('、')}
-                  roles={match.script.roles}
-                  players={activePhasePlayers}
-                />
-              )
-            })()}
+      <div className="flex flex-col gap-2.5">
+        <div className="overflow-hidden rounded-md border border-[var(--line)]">
+          {showMembersHeader && (
+            <div className="border-b border-[var(--line)] bg-[var(--bg-elevated)]/60 px-3 py-2 text-xs text-[var(--ink-muted)]">
+              <span>包含玩家：</span>
+              {(() => {
+                const tokens = memberTokensForGroup(
+                  match,
+                  activePhasePlayers,
+                  pendingGroup.id,
+                )
+                if (tokens.length === 0) {
+                  return <span>暂无符合条件玩家</span>
+                }
+                return (
+                  <EventLogText
+                    text={tokens.join('、')}
+                    roles={match.script.roles}
+                    players={activePhasePlayers}
+                  />
+                )
+              })()}
+            </div>
+          )}
+          {groupSpecificActions.map((opt, i) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: opt })}
+              className={`flex min-h-12 w-full items-center justify-between px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                i > 0 ? 'border-t border-[var(--line)]' : ''
+              } bg-[var(--bg-deep)]/40`}
+            >
+              <span>{opt.label}</span>
+              {opt.kind === 'sub-menu' && (
+                <span aria-hidden className="text-xs text-[var(--ink-muted)]">
+                  ›
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {showMembersHeader && (
+          <div>
+            <p className="mb-1 px-0.5 text-[11px] text-[var(--ink-muted)]">
+              通用记录（同步群体成员状态）
+            </p>
+            <div className="overflow-hidden rounded-md border border-[var(--line)]">
+              {PLAYER_RECORD_ACTIONS.map((opt, i) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    dispatch({ type: 'PICK_PLAYER_ACTION', action: opt })
+                  }
+                  className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+                    i > 0 ? 'border-t border-[var(--line)]' : ''
+                  } bg-[var(--bg-deep)]/40`}
+                >
+                  <PlayerActionIcon
+                    id={opt.id}
+                    className="size-4 shrink-0 text-[var(--ink-muted)]"
+                  />
+                  <span className="min-w-0 flex-1">{opt.label}</span>
+                  <span className="shrink-0 text-xs text-[var(--ink-muted)]">
+                    {opt.tag}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
-        {(GROUP_SUB_ACTIONS[pendingGroup.id] ?? []).map((opt, i) => (
-          <button
-            key={opt.id}
-            type="button"
-            onClick={() => dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: opt })}
-            className={`flex min-h-12 w-full items-center justify-between px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            <span>{opt.label}</span>
-            {opt.kind === 'sub-menu' && (
-              <span aria-hidden className="text-xs text-[var(--ink-muted)]">
-                ›
-              </span>
-            )}
-          </button>
-        ))}
+
         <button
           type="button"
           onClick={() => dispatch({ type: 'SWITCH_TO_ROOT_PICKER' })}
-          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="flex min-h-11 w-full items-center justify-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
           返回对象选择
         </button>

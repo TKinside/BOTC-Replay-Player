@@ -156,7 +156,7 @@ export function RecordChooseSteps({
             </p>
           </div>
         )}
-        {isChooseTargetEffectFollowUp(chooseFollowUp) && (
+        {!pending.claimActionMode && isChooseTargetEffectFollowUp(chooseFollowUp) && (
           <div
             className={`mt-3 rounded-md border px-2.5 py-2 transition ${
               chooseConditionEval?.status === 'met'

@@ -344,4 +344,72 @@ describe('deriveLivePlayerStatuses', () => {
     expect(beforeE7?.dead).toBe(false)
     expect(formatPlayerStatusBracket(beforeE7)).toBe('[疯狂]')
   })
+
+  it('syncs cause-attributed statuses, faction/camp groups, multi-player lists, and strictly ignores 【声称】 clauses', () => {
+    const match = makeMatch([
+      {
+        id: 'e-cause-drunk',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p1因@#p2的能力而醉酒了。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-group-poison',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '镇民们（@#p1）中毒了。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-bare-group-mad',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '邪恶玩家因@#p1的能力而疯狂了。',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-cause-exec-death',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p2因@#p3的能力而死于处决了。',
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-claimed-fake',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p1【声称】死亡了，@#p1【声称】因@#p2的能力而醉酒了，@#p1【声称】恢复健康了（不再中毒）。',
+        at: '2026-01-01T00:05:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const res = deriveLivePlayerStatuses(match)
+    // p1 stays alive (claimed death ignored), still drunk + poisoned (claimed cure ignored)
+    expect(res.byPlayerId.get('p1')).toEqual({
+      dead: false,
+      conditions: ['poisoned', 'drunk'],
+      customStatuses: [],
+      hasManualOverride: false,
+    })
+    // p2 died from execution caused by p3, and got mad as evil player, never drunk from p1's cause
+    expect(res.byPlayerId.get('p2')).toEqual({
+      dead: true,
+      conditions: ['mad'],
+      customStatuses: [],
+      hasManualOverride: false,
+    })
+    // p3 (imp = evil player) got mad, did NOT die when causing p2's execution
+    expect(res.byPlayerId.get('p3')).toEqual({
+      dead: false,
+      conditions: ['mad'],
+      customStatuses: [],
+      hasManualOverride: false,
+    })
+  })
 })

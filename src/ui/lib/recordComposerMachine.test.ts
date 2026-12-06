@@ -665,4 +665,204 @@ describe('recordComposerMachine', () => {
     ).state
     expect(state.recordPicker).toBe('status-anomaly')
   })
+
+  it('supports cause attribution across status anomalies and execution deaths (需求①)', () => {
+    const ctx = makeCtx()
+    const statusAction = PLAYER_RECORD_ACTIONS.find(
+      (a) => a.id === 'poison-drunk',
+    )!
+    const drunkOpt = STATUS_ANOMALY_OPTIONS.find((o) => o.id === 'drunk')!
+    const drunkRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'n1' },
+        { type: 'PICK_PLAYER_ACTION', action: statusAction },
+        { type: 'SET_CAUSE_PLAYER_ID', playerId: 'p3' },
+        { type: 'PICK_STATUS_ANOMALY_OPTION', option: drunkOpt },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(drunkRes.commitEvent?.text).toBe('@#p1因@#p3的能力而醉酒了。')
+
+    const deathAction = PLAYER_RECORD_ACTIONS.find(
+      (a) => a.id === 'death-revive',
+    )!
+    const execCat = { id: 'death' as const, label: '死亡', options: [] }
+    const resExec = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p2', defaultPhaseId: 'd1' },
+        { type: 'PICK_PLAYER_ACTION', action: deathAction },
+        { type: 'PICK_DEATH_REVIVE_CATEGORY', category: execCat },
+        { type: 'SET_CAUSE_PLAYER_ID', playerId: 'p3' },
+        {
+          type: 'PICK_DEATH_REVIVE_OPTION',
+          option: {
+            id: 'died-by-execution',
+            categoryId: 'death',
+            label: '死于处决',
+            needsTargetPlayer: false,
+          },
+        },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(resExec.commitEvent?.text).toBe('@#p2因@#p3的能力而死于处决了。')
+  })
+
+  it('shares universal actions with player groups and syncs custom statuses to all group members (需求②)', () => {
+    const ctx = makeCtx()
+    const statusAction = PLAYER_RECORD_ACTIONS.find(
+      (a) => a.id === 'poison-drunk',
+    )!
+    const customStatusOpt = STATUS_ANOMALY_OPTIONS.find(
+      (o) => o.id === 'custom-status',
+    )!
+
+    const groupRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'n1', mode: 'record' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'townsfolk' },
+        { type: 'PICK_PLAYER_ACTION', action: statusAction },
+        { type: 'PICK_STATUS_ANOMALY_OPTION', option: customStatusOpt },
+        { type: 'SET_CUSTOM_STATUS_TEXT', value: '受保护' },
+        { type: 'CONFIRM_CUSTOM_STATUS', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(groupRes.commitEvent?.text).toBe('镇民们（@#p1、@#p2）受保护。')
+    expect(groupRes.commitEvent?.statusApply).toEqual([
+      { playerId: 'p1', statusId: 'custom:受保护', op: 'add' },
+      { playerId: 'p2', statusId: 'custom:受保护', op: 'add' },
+    ])
+  })
+
+  it('supports multi-player checkbox selection, smart 一起 prefix, and custom quick multi-actor sync (需求③)', () => {
+    const ctx = makeCtx()
+    const chooseAction = PLAYER_RECORD_ACTIONS.find((a) => a.id === 'choose')!
+    const statusAction = PLAYER_RECORD_ACTIONS.find(
+      (a) => a.id === 'poison-drunk',
+    )!
+
+    // Active action defaults to 一起
+    const activeRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'n1', mode: 'record' },
+        { type: 'OPEN_MULTI_PLAYER_SELECT' },
+        { type: 'SET_MULTI_PLAYER_IDS', playerIds: ['p1', 'p2', 'p3'] },
+        { type: 'CONFIRM_MULTI_PLAYERS' },
+        { type: 'PICK_PLAYER_ACTION', action: chooseAction },
+        {
+          type: 'PICK_CHOOSE_OPTION',
+          option: {
+            id: 'choose-players',
+            label: '选择玩家（可多选）',
+            hint: '',
+          },
+        },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p4' },
+        { type: 'CONFIRM_CHOOSE_PLAYERS', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(activeRes.commitEvent?.text).toBe('@#p1、@#p2、@#p3一起选择了@#p4。')
+
+    // Passive action defaults to NO 一起, plus cause player
+    const passiveRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'n1', mode: 'record' },
+        { type: 'OPEN_MULTI_PLAYER_SELECT' },
+        { type: 'SET_MULTI_PLAYER_IDS', playerIds: ['p1', 'p2'] },
+        { type: 'CONFIRM_MULTI_PLAYERS' },
+        { type: 'PICK_PLAYER_ACTION', action: statusAction },
+        { type: 'SET_CAUSE_PLAYER_ID', playerId: 'p3' },
+        {
+          type: 'PICK_STATUS_ANOMALY_OPTION',
+          option: STATUS_ANOMALY_OPTIONS.find((o) => o.id === 'drunk')!,
+        },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(passiveRes.commitEvent?.text).toBe('@#p1、@#p2因@#p3的能力而醉酒了。')
+
+    // Custom quick multi-actor sync
+    const customState = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'd1', mode: 'custom' },
+        { type: 'SET_CUSTOM_ACTOR_IDS', actorIds: ['p1', 'p2', 'p4'] },
+      ],
+      ctx,
+    ).state
+    expect(customState.actorIds).toEqual(['p1', 'p2', 'p4'])
+  })
+
+  it('opens claim-role-followup after claiming a role, commits claim + standalone 【声称】 action with zero statusApply (需求④)', () => {
+    const match = createTestMatch()
+    match.script.roles.push({
+      id: 'empath',
+      name: '共情者',
+      faction: 'townsfolk',
+      ability: '每个夜晚，你会得知与你邻近的两名存活的玩家中邪恶玩家的数量。',
+      source: 'official',
+    })
+    const ctx = makeCtx(match)
+    const claimAction = PLAYER_RECORD_ACTIONS.find(
+      (a) => a.id === 'claim-role',
+    )!
+    const empathRole = match.script.roles.find((r) => r.id === 'empath')!
+
+    const afterPickClaim = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'd1' },
+        { type: 'PICK_PLAYER_ACTION', action: claimAction },
+        { type: 'PICK_CLAIM_ROLE', role: empathRole },
+      ],
+      ctx,
+    ).state
+    expect(afterPickClaim.recordPicker).toBe('claim-role-followup')
+    expect(afterPickClaim.pending.pendingClaimFollowUpRoleId).toBe('empath')
+    expect(afterPickClaim.text).toBe('@#p1声称自己是@共情者')
+
+    // Commit standalone claim and keep modal open for follow-up 【声称】 action
+    const step1 = reduceRecordComposer(
+      afterPickClaim,
+      { type: 'COMMIT_CLAIM_AND_CONTINUE_ACTIONS' },
+      ctx,
+    )
+    expect(step1.commitEvent?.text).toBe('@#p1声称自己是@共情者。')
+    expect(step1.state.session).not.toBeNull()
+    expect(step1.state.recordPicker).toBe('claim-role-followup')
+    expect(step1.state.text).toBe('')
+
+    // Apply claimed empath suggestion -> 【声称】得知了一个数字：1
+    const claimedSuggestion: AbilitySuggestion = {
+      id: 'empath-num',
+      label: '得知数字',
+      hint: '',
+      icon: 'learn',
+      action: { kind: 'learn-number', suggestedSuffix: '名邪恶玩家' },
+    }
+    const step2 = runSteps(
+      step1.state,
+      [
+        {
+          type: 'APPLY_CLAIMED_ABILITY_SUGGESTION',
+          suggestion: claimedSuggestion,
+        },
+        { type: 'SET_LEARN_NUMBER_VALUE', value: '1' },
+        { type: 'CONFIRM_LEARN_NUMBER', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(step2.commitEvent?.text).toBe('@#p1【声称】得知了一个数字：1。')
+    expect(step2.commitEvent?.statusApply).toBeUndefined()
+  })
 })

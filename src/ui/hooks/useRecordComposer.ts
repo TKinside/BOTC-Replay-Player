@@ -3,8 +3,10 @@ import type { EventImageAttachment, Match, RoleDef } from '@/domain'
 import {
   evaluateAbilityCondition,
   findRecentExecutedPlayerId,
+  inferAbilitySuggestionReport,
   inferPlayerAbilitySuggestionReport,
   type AbilitySuggestion,
+  type AbilitySuggestionReport,
 } from '@/lib/abilitySuggestions'
 import { listCognitiveOverrideRoles, resolveSeatRoles } from '@/lib/cognitiveOverride'
 import {
@@ -33,11 +35,19 @@ import {
   INITIAL_COMPOSER_STATE,
   memberTokensForGroup,
   reduceRecordComposer,
+  resolveActiveSubject,
+  sanitizeClaimSuggestion,
   type RecordComposerAction,
   type RecordComposerContext,
   type RecordComposerState,
   type RecordEventInput,
 } from '../lib/recordComposerMachine'
+
+export interface ClaimedAbilityContext {
+  activeRole: RoleDef
+  claimedRoles: RoleDef[]
+  report: AbilitySuggestionReport
+}
 
 export interface UseRecordComposerOptions {
   match: Match
@@ -160,18 +170,29 @@ export function useRecordComposer({
     if (state.session?.lockedActorPlayerId) {
       return [resolveActorOrTargetMention(state.session.lockedActorPlayerId)]
     }
+    if (
+      state.session?.lockedActorPlayerIds &&
+      state.session.lockedActorPlayerIds.length > 0
+    ) {
+      return state.session.lockedActorPlayerIds.map(resolveActorOrTargetMention)
+    }
     return state.actorIds.map(resolveActorOrTargetMention)
   }, [state.session, state.actorIds, match, activePhasePlayers])
 
   const composedCustomPreview = useMemo(() => {
     if (state.session?.mode !== 'custom') return ''
-    if (state.session.lockedActorPlayerId) {
+    const lockedIds =
+      state.session.lockedActorPlayerId
+        ? [state.session.lockedActorPlayerId]
+        : state.session.lockedActorPlayerIds &&
+            state.session.lockedActorPlayerIds.length > 0
+          ? state.session.lockedActorPlayerIds
+          : null
+    if (lockedIds) {
       const trimmedBody = state.text.trim()
       if (!trimmedBody) return ''
       const snippet = composeCustomTextLog({
-        actorNames: [
-          resolveActorOrTargetMention(state.session.lockedActorPlayerId),
-        ],
+        actorNames: lockedIds.map(resolveActorOrTargetMention),
         text: trimmedBody,
       })
       const existingDraft = state.session.returnRecordDraft?.text.trim()
@@ -262,6 +283,60 @@ export function useRecordComposer({
     activePhasePlayers,
   ])
 
+  const activeSubject = useMemo(
+    () => resolveActiveSubject(state, { match, activePhasePlayers }),
+    [state, match, activePhasePlayers],
+  )
+
+  const claimedAbilityContext = useMemo<ClaimedAbilityContext | null>(() => {
+    if (!state.session) return null
+    const roleById = new Map(match.script.roles.map((r) => [r.id, r]))
+    const claimedDefs = (pendingPlayer?.claimedRoles ?? [])
+      .map((item) => roleById.get(item.roleId))
+      .filter((r): r is RoleDef => Boolean(r))
+
+    const followUpRole = state.pending.pendingClaimFollowUpRoleId
+      ? roleById.get(state.pending.pendingClaimFollowUpRoleId)
+      : undefined
+    const selectedTabRole = state.pending.selectedClaimedRoleId
+      ? claimedDefs.find((r) => r.id === state.pending.selectedClaimedRoleId)
+      : undefined
+    const activeRole =
+      followUpRole ??
+      selectedTabRole ??
+      (claimedDefs.length > 0 ? claimedDefs[claimedDefs.length - 1] : undefined)
+
+    if (!activeRole) return null
+
+    const recentExecutedPlayerId = findRecentExecutedPlayerId(
+      match,
+      state.session.phaseId,
+      activePhasePlayers,
+    )
+    const recentExecutedPlayer = recentExecutedPlayerId
+      ? activePhasePlayers.find((p) => p.id === recentExecutedPlayerId)
+      : undefined
+    const rawReport = inferAbilitySuggestionReport(activeRole, {
+      recentExecutedPlayerId,
+      recentExecutedPlayerName: recentExecutedPlayer?.name,
+    })
+    return {
+      activeRole,
+      claimedRoles: claimedDefs,
+      report: {
+        ...rawReport,
+        suggestions: rawReport.suggestions.map(sanitizeClaimSuggestion),
+      },
+    }
+  }, [
+    state.session,
+    state.pending.pendingClaimFollowUpRoleId,
+    state.pending.selectedClaimedRoleId,
+    pendingPlayer,
+    match,
+    activePhasePlayers,
+  ])
+
   const chooseConditionEval = useMemo(() => {
     if (!state.abilityChain.chooseFollowUp?.condition) return null
     const selectedPlayers = state.pending.choosePlayerIds
@@ -323,9 +398,11 @@ export function useRecordComposer({
     customTextActions,
     composedCustomPreview,
     finalCustomPreview,
+    activeSubject,
     pendingPlayer,
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
+    claimedAbilityContext,
     chooseConditionEval,
     inPlayRoleIds,
     learnNumberSuffixChips,

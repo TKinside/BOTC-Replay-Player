@@ -20,11 +20,18 @@ import {
   CUSTOM_ACTION_OPTION_ID,
   playerMentionToken,
 } from '@/lib/customTextCompose'
+import {
+  CLAIM_PREFIX_TAG,
+  resolveGroupLabelMemberIds,
+} from '@/lib/logSubjectParse'
 import { customStatusKey } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import {
+  allPlayerRefs,
   composeFieldStatsReportOption,
   demonRefs,
+  evilCampRefs,
+  goodCampRefs,
   minionRefs,
   outsiderRefs,
   townsfolkRefs,
@@ -38,6 +45,7 @@ import {
   GROUP_SUB_ACTIONS,
   groupEntitySelectValue,
   isPlayerActorOrTargetId,
+  isPlayerGroupId,
   resolveActorOrTargetMention,
   type AnnounceWinnerOption,
   type GlobalRecordActionDef,
@@ -79,6 +87,7 @@ import {
   pushRecordFlowSnapshot,
   resolveEntryPlayerOnSeatClick,
   resolveRecordHomeTarget,
+  type MultiPlayerTogetherMode,
   type RecordFlowSnapshot,
   type RecordPicker,
   type RecordStepPendingState,
@@ -97,6 +106,8 @@ export interface ComposerSession {
   lockedActorGroupId?: GroupEntityId
   /** Locks 行动者 in custom mode to a fixed player seat. */
   lockedActorPlayerId?: string
+  /** Locks 行动者 in custom mode to a multi-player subset. */
+  lockedActorPlayerIds?: string[]
   /** Return path when custom mode was opened from a group sub-menu. */
   returnToGroup?: {
     groupId: GroupEntityId
@@ -104,6 +115,8 @@ export interface ComposerSession {
   }
   /** Return path when custom mode was opened from a single player's menu. */
   returnToPlayerId?: string
+  /** Return path when custom mode was opened from multi-player universal actions. */
+  returnToMultiPlayerIds?: string[]
   /** Preserves an in-progress record draft when jumping into custom mode. */
   returnRecordDraft?: {
     text: string
@@ -252,7 +265,21 @@ export type RecordComposerAction =
   | { type: 'PICK_ANNOUNCE_WINNER'; option: AnnounceWinnerOption }
   | { type: 'SET_CUSTOM_WINNER_TEXT'; value: string }
   | { type: 'CONFIRM_CUSTOM_WINNER'; commitDirectly: boolean }
+  | { type: 'OPEN_MULTI_PLAYER_SELECT' }
+  | { type: 'TOGGLE_MULTI_PLAYER'; playerId: string }
+  | { type: 'SET_MULTI_PLAYER_IDS'; playerIds: string[] }
+  | { type: 'CONFIRM_MULTI_PLAYERS' }
+  | { type: 'SET_MULTI_PLAYER_TOGETHER_MODE'; mode: MultiPlayerTogetherMode }
+  | { type: 'SET_CUSTOM_ACTOR_IDS'; actorIds: string[] }
+  | { type: 'SET_CAUSE_PLAYER_ID'; playerId: string | null }
   | { type: 'APPLY_ABILITY_SUGGESTION'; suggestion: AbilitySuggestion }
+  | { type: 'APPLY_CLAIMED_ABILITY_SUGGESTION'; suggestion: AbilitySuggestion }
+  | { type: 'SELECT_CLAIMED_ROLE_TAB'; roleId: string }
+  | { type: 'COMMIT_CLAIM_AND_CONTINUE_ACTIONS' }
+  | {
+      type: 'OPEN_CLAIMED_UNIVERSAL_ACTION'
+      actionId: 'choose' | 'learn' | 'custom'
+    }
   | { type: 'PICK_PLAYER_ACTION'; action: PlayerRecordAction }
   | { type: 'PICK_CHOOSE_OPTION'; option: ChooseOption }
   | { type: 'TOGGLE_CHOOSE_PLAYER'; playerId: string }
@@ -325,6 +352,7 @@ export type RecordComposerAction =
   | { type: 'SET_ROLE_CHANGE_QUERY'; query: string }
   | { type: 'RETURN_FROM_CUSTOM_TO_GROUP' }
   | { type: 'RETURN_FROM_CUSTOM_TO_PLAYER' }
+  | { type: 'RETURN_FROM_CUSTOM_TO_MULTI_PLAYER' }
   | {
       type: 'NAVIGATE_BACK'
       target:
@@ -333,6 +361,7 @@ export type RecordComposerAction =
         | 'group-from-role-picker'
         | 'group-from-multi-role'
         | 'root-from-global'
+        | 'root-from-multi-select'
         | 'announce-winner'
         | 'nominate-execute'
         | 'nominate-votes-back'
@@ -361,6 +390,7 @@ export type RecordComposerAction =
         | 'role-change-alignment-from-custom'
         | 'player-from-claim-picker'
         | 'claim-picker-from-custom'
+        | 'claim-followup-to-picker'
         | 'player-from-gain-ability'
         | 'gain-ability-from-custom'
         | 'status-from-mad'
@@ -431,6 +461,8 @@ export function memberTokensForGroup(
   groupId: GroupEntityId,
 ): string[] {
   switch (groupId) {
+    case 'all-players':
+      return allPlayerRefs(match)
     case 'townsfolk':
       return townsfolkRefs(match, activePhasePlayers)
     case 'minions':
@@ -439,9 +471,160 @@ export function memberTokensForGroup(
       return outsiderRefs(match, activePhasePlayers)
     case 'demons':
       return demonRefs(match, activePhasePlayers)
+    case 'good-players':
+      return goodCampRefs(match, activePhasePlayers)
+    case 'evil-players':
+      return evilCampRefs(match, activePhasePlayers)
     default:
       return []
   }
+}
+
+export type ActiveActorSubject =
+  | {
+      kind: 'player'
+      player: EffectivePlayer
+      actorToken: string
+      memberPlayerIds: string[]
+      displayLabel: string
+    }
+  | {
+      kind: 'multi-player'
+      players: EffectivePlayer[]
+      actorToken: string
+      memberPlayerIds: string[]
+      displayLabel: string
+    }
+  | {
+      kind: 'group'
+      groupId: GroupEntityId
+      actorToken: string
+      memberPlayerIds: string[]
+      displayLabel: string
+    }
+
+/**
+ * Resolve the currently active structured-record subject across single player,
+ * multi-player checkbox selection, and the 7 player groups.
+ */
+export function resolveActiveSubject(
+  state: RecordComposerState,
+  ctx: RecordComposerContext,
+): ActiveActorSubject | null {
+  const { pending } = state
+  if (pending.pendingPlayerId) {
+    const player = ctx.activePhasePlayers.find(
+      (p) => p.id === pending.pendingPlayerId,
+    )
+    if (!player) return null
+    return {
+      kind: 'player',
+      player,
+      actorToken: playerMentionToken(player.id),
+      memberPlayerIds: [player.id],
+      displayLabel: playerLogLabel(ctx.match, player),
+    }
+  }
+  if (pending.pendingMultiPlayerIds.length > 0) {
+    const idSet = new Set(pending.pendingMultiPlayerIds)
+    const players = ctx.activePhasePlayers
+      .filter((p) => idSet.has(p.id))
+      .slice()
+      .sort((a, b) => a.seatIndex - b.seatIndex)
+    if (players.length === 0) return null
+    const names = players.map((p) => p.name).join('、')
+    return {
+      kind: 'multi-player',
+      players,
+      actorToken: players.map((p) => playerMentionToken(p.id)).join('、'),
+      memberPlayerIds: players.map((p) => p.id),
+      displayLabel: `已选 ${players.length} 人（${names}）`,
+    }
+  }
+  if (pending.pendingGroupId && isPlayerGroupId(pending.pendingGroupId)) {
+    const groupDef = getGroupEntity(pending.pendingGroupId)
+    const memberTokens = memberTokensForGroup(
+      ctx.match,
+      ctx.activePhasePlayers,
+      pending.pendingGroupId,
+    )
+    const memberPlayerIds = resolveGroupLabelMemberIds(
+      groupDef.label,
+      ctx.activePhasePlayers,
+      ctx.match.script.roles,
+    )
+    return {
+      kind: 'group',
+      groupId: pending.pendingGroupId,
+      actorToken: formatGroupActorLabel(pending.pendingGroupId, memberTokens),
+      memberPlayerIds,
+      displayLabel: groupDef.label,
+    }
+  }
+  return null
+}
+
+/**
+ * Resolve the prefix inserted right after `actorToken`:
+ * - `【声称】` in claimed-ability mode (always takes precedence and isolates side effects)
+ * - `一起` for multi-player active actions (or forced via `multiPlayerTogetherMode`)
+ */
+export function resolveActionPrefix(
+  state: RecordComposerState,
+  subject: ActiveActorSubject,
+  verbCategory: 'active' | 'passive',
+): string {
+  if (state.pending.claimActionMode) return CLAIM_PREFIX_TAG
+  if (subject.kind === 'multi-player' && subject.memberPlayerIds.length > 1) {
+    if (state.pending.multiPlayerTogetherMode === 'on') return '一起'
+    if (state.pending.multiPlayerTogetherMode === 'off') return ''
+    return verbCategory === 'active' ? '一起' : ''
+  }
+  return ''
+}
+
+function resolveCauseToken(state: RecordComposerState): string | undefined {
+  return state.pending.pendingCausePlayerId
+    ? playerMentionToken(state.pending.pendingCausePlayerId)
+    : undefined
+}
+
+/** Strip side-effect follow-ups so claimed-ability suggestions never mutate real status/death/roles. */
+export function sanitizeClaimSuggestion(
+  suggestion: AbilitySuggestion,
+): AbilitySuggestion {
+  const { action } = suggestion
+  if (action.kind === 'choose-players') {
+    const safeFollowUp = isChooseWizardFollowUp(action.followUp ?? null)
+      ? action.followUp
+      : undefined
+    return {
+      ...suggestion,
+      action: { ...action, followUp: safeFollowUp },
+    }
+  }
+  if (action.kind === 'choose-role') {
+    return {
+      ...suggestion,
+      action: {
+        kind: 'choose-role',
+        condition: undefined,
+        gainAbilityAfter: false,
+        inPlayFollowUp: undefined,
+      },
+    }
+  }
+  if (action.kind === 'choose-player-and-role') {
+    return {
+      ...suggestion,
+      action: {
+        kind: 'choose-player-and-role',
+        condition: undefined,
+        followUp: undefined,
+      },
+    }
+  }
+  return suggestion
 }
 
 export function findActiveGroupSubAction(
@@ -504,12 +687,14 @@ export function buildChoosePlayersSnippet(input: {
   note?: string
   followUp: ChoosePlayersFollowUp | null
   syncTargetEffect: boolean
+  actionPrefix?: string
 }): { snippet: string; icons: PlayerRecordActionId[] } {
   let snippet = composeChooseSnippet({
     actorName: input.actorToken,
     optionId: 'choose-players',
     targetNames: input.targetIds.map(playerMentionToken),
     note: input.note,
+    actionPrefix: input.actionPrefix,
   })
   const icons: PlayerRecordActionId[] = ['choose']
   if (input.syncTargetEffect && input.followUp) {
@@ -628,11 +813,10 @@ export function computeLiveStepPreview(
     }
   }
 
-  const pendingPlayer = pending.pendingPlayerId
-    ? activePhasePlayers.find((p) => p.id === pending.pendingPlayerId)
-    : undefined
-  if (!pendingPlayer) return null
-  const actorToken = playerMentionToken(pendingPlayer.id)
+  const subject = resolveActiveSubject(state, ctx)
+  if (!subject) return null
+  const actorToken = subject.actorToken
+  const causePlayerName = resolveCauseToken(state)
 
   if (recordPicker === 'nominate-votes' && pending.pendingNominateOptionId) {
     const nominateOpt = NOMINATE_EXECUTE_OPTIONS.find(
@@ -654,6 +838,7 @@ export function computeLiveStepPreview(
           voterNames: pending.recordNominateVoters
             ? pending.nominateVoterIds.map(playerMentionToken)
             : undefined,
+          actionPrefix: resolveActionPrefix(state, subject, 'active'),
         }),
         icon: 'nominate-execute',
       }
@@ -665,8 +850,11 @@ export function computeLiveStepPreview(
       actorToken,
       targetIds: pending.choosePlayerIds,
       note: pending.chooseNoteText.trim() || undefined,
-      followUp: abilityChain.chooseFollowUp,
-      syncTargetEffect: abilityChain.chooseSyncTargetEffect,
+      followUp: pending.claimActionMode ? null : abilityChain.chooseFollowUp,
+      syncTargetEffect: pending.claimActionMode
+        ? false
+        : abilityChain.chooseSyncTargetEffect,
+      actionPrefix: resolveActionPrefix(state, subject, 'active'),
     })
     return { snippet, icon: 'choose' }
   }
@@ -677,6 +865,7 @@ export function computeLiveStepPreview(
         actorName: actorToken,
         optionId: 'choose-custom',
         customText: pending.customChooseText.trim(),
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
       }),
       icon: 'choose',
     }
@@ -689,6 +878,9 @@ export function computeLiveStepPreview(
         optionId: 'learn-number',
         numberValue: pending.learnNumberValue.trim(),
         numberSuffix: pending.learnNumberSuffix.trim() || undefined,
+        actionPrefix: abilityChain.chainOmitActor
+          ? undefined
+          : resolveActionPrefix(state, subject, 'active'),
       }),
       icon: 'learn',
     }
@@ -701,6 +893,7 @@ export function computeLiveStepPreview(
         optionId: 'learn-players',
         targetNames: pending.learnPlayerIds.map(playerMentionToken),
         note: pending.learnNoteText.trim() || undefined,
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
       }),
       icon: 'learn',
     }
@@ -718,6 +911,9 @@ export function computeLiveStepPreview(
           optionId: 'learn-roles',
           roleNames: mentions,
           note: pending.learnNoteText.trim() || undefined,
+          actionPrefix: abilityChain.chainOmitActor
+            ? undefined
+            : resolveActionPrefix(state, subject, 'active'),
         }),
         icon: 'learn',
       }
@@ -730,6 +926,7 @@ export function computeLiveStepPreview(
         actorName: actorToken,
         optionId: 'learn-custom',
         customText: pending.customLearnText.trim(),
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
       }),
       icon: 'learn',
     }
@@ -745,6 +942,8 @@ export function computeLiveStepPreview(
         actorName: actorToken,
         optionId: pending.pendingStatusOptionId,
         customText: pending.customStatusText.trim(),
+        causePlayerName,
+        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
       }),
       icon: 'poison-drunk',
     }
@@ -776,6 +975,8 @@ export function computeLiveStepPreview(
           : undefined,
         alignmentId: pending.pendingAlignmentOptionId,
         customAlignment: pending.customAlignmentText.trim(),
+        causePlayerName,
+        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
       }),
       icon: 'role-change',
     }
@@ -786,6 +987,7 @@ export function computeLiveStepPreview(
       snippet: composeClaimRoleSnippet({
         actorName: actorToken,
         customClaim: pending.customClaimText.trim(),
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
       }),
       icon: 'claim-role',
     }
@@ -799,6 +1001,8 @@ export function computeLiveStepPreview(
       snippet: composeGainAbilitySnippet({
         actorName: actorToken,
         customAbility: pending.customAbilityText.trim(),
+        causePlayerName,
+        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
       }),
       icon: 'gain-ability',
     }
@@ -810,6 +1014,8 @@ export function computeLiveStepPreview(
         actorName: actorToken,
         optionId: 'mad-custom',
         customText: pending.customMadText.trim(),
+        causePlayerName,
+        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
       }),
       icon: 'mad',
     }
@@ -902,16 +1108,51 @@ function finishRecordAction(
   )
 }
 
+function resolveSubjectHomePicker(state: RecordComposerState): RecordPicker {
+  if (state.pending.pendingClaimFollowUpRoleId) {
+    return 'claim-role-followup'
+  }
+  if (
+    state.pending.pendingPlayerId ||
+    state.pending.pendingMultiPlayerIds.length > 0
+  ) {
+    return 'player'
+  }
+  if (state.pending.pendingGroupId) {
+    return 'group-menu'
+  }
+  return 'root'
+}
+
+function navigateToSubjectHome(state: RecordComposerState): RecordComposerState {
+  return {
+    ...state,
+    abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+    pending: {
+      ...state.pending,
+      pendingCausePlayerId: null,
+      claimActionMode: false,
+      roleChangeQuery: '',
+    },
+    recordPicker: resolveSubjectHomePicker(state),
+  }
+}
+
 function commitRecordEvent(
   state: RecordComposerState,
   draftText: string,
   icons: readonly PlayerRecordActionId[],
   extraStatusPatches?: readonly StatusPatch[],
+  ctx?: RecordComposerContext,
 ): RecordComposerTransition {
   if (!state.session) return { state }
   const finalText = formatRecordFinalText(draftText, state.endWithPeriod)
   if (!finalText && state.draftImages.length === 0) return { state }
   const filledActors = state.actorIds.filter(isPlayerActorOrTargetId)
+  const subjectActors =
+    filledActors.length > 0 || !ctx
+      ? filledActors
+      : (resolveActiveSubject(state, ctx)?.memberPlayerIds ?? [])
   const filledTargets = state.targetIds.filter((id) => id.length > 0)
   const statusApply = [
     ...state.draftStatusPatches,
@@ -921,7 +1162,7 @@ function commitRecordEvent(
     phaseId: state.session.phaseId,
     typeId: 'announce',
     text: finalText,
-    actorPlayerIds: filledActors.length > 0 ? filledActors : undefined,
+    actorPlayerIds: subjectActors.length > 0 ? subjectActors : undefined,
     targetPlayerIds: filledTargets.length > 0 ? filledTargets : undefined,
     payload: icons.length > 0 ? { logIcons: [...icons] } : undefined,
     images: state.draftImages.length > 0 ? state.draftImages : undefined,
@@ -950,21 +1191,13 @@ function openPlayerPicker(
   }
 }
 
-function findActor(
-  state: RecordComposerState,
-  ctx: RecordComposerContext,
-): Player | undefined {
-  const id = state.pending.pendingPlayerId
-  return id ? ctx.match.players.find((p) => p.id === id) : undefined
-}
-
 function fallbackToRoot(state: RecordComposerState): RecordComposerState {
   return {
     ...state,
+    abilityChain: INITIAL_ABILITY_CHAIN_STATE,
     recordPicker: 'root',
     pending: {
-      ...state.pending,
-      pendingPlayerId: null,
+      ...EMPTY_RECORD_STEP_PENDING,
     },
   }
 }
@@ -1011,20 +1244,25 @@ function advanceChoosePlayersFollowUpState(
   selectedTargetIds: readonly string[],
   snapshotBaseState: RecordComposerState = state,
 ): RecordComposerState {
-  const actor = findActor(state, ctx)
-  const followUp = state.abilityChain.chooseFollowUp
+  const subject = resolveActiveSubject(state, ctx)
+  const followUp = state.pending.claimActionMode
+    ? isChooseWizardFollowUp(state.abilityChain.chooseFollowUp)
+      ? state.abilityChain.chooseFollowUp
+      : null
+    : state.abilityChain.chooseFollowUp
   if (
-    !actor ||
+    !subject ||
     selectedTargetIds.length === 0 ||
     !isChooseWizardFollowUp(followUp)
   ) {
     return state
   }
   const snippet = composeChooseSnippet({
-    actorName: playerMentionToken(actor.id),
+    actorName: subject.actorToken,
     optionId: 'choose-players',
     targetNames: selectedTargetIds.map(playerMentionToken),
     note: state.pending.chooseNoteText.trim() || undefined,
+    actionPrefix: resolveActionPrefix(state, subject, 'active'),
   })
   const nextHistory = pushCurrentStep(snapshotBaseState)
   const nextText = appendRecordSnippet(state.text, snippet)
@@ -1102,7 +1340,7 @@ function advanceChoosePlayersFollowUpState(
 
 function advanceAfterRoleChangeRolePickedState(
   state: RecordComposerState,
-  actor: Player,
+  subject: ActiveActorSubject,
   perceivedRole: RoleDef,
   overrideRole?: RoleDef,
 ): RecordComposerState {
@@ -1126,10 +1364,12 @@ function advanceAfterRoleChangeRolePickedState(
   return finishRecordAction(
     state,
     composeRoleChangeSnippet({
-      actorName: playerMentionToken(actor.id),
+      actorName: subject.actorToken,
       optionId,
       roleName: `@${perceivedRole.name}`,
       overrideRoleName: overrideRole ? `@${overrideRole.name}` : undefined,
+      causePlayerName: resolveCauseToken(state),
+      actionPrefix: resolveActionPrefix(state, subject, 'passive'),
     }),
     'role-change',
   )
@@ -1158,11 +1398,17 @@ function reduceSubmitComposer(
   }
 
   if (session.mode === 'custom') {
-    if (session.lockedActorPlayerId) {
+    const lockedIds =
+      session.lockedActorPlayerId
+        ? [session.lockedActorPlayerId]
+        : session.lockedActorPlayerIds && session.lockedActorPlayerIds.length > 0
+          ? session.lockedActorPlayerIds
+          : null
+    if (lockedIds) {
       const trimmedBody = state.text.trim()
       const rawSnippet = trimmedBody
         ? composeCustomTextLog({
-            actorNames: [playerMentionToken(session.lockedActorPlayerId)],
+            actorNames: lockedIds.map(playerMentionToken),
             text: trimmedBody,
           })
         : ''
@@ -1179,7 +1425,7 @@ function reduceSubmitComposer(
         phaseId: session.phaseId,
         typeId: 'custom',
         text: finalText,
-        actorPlayerIds: [session.lockedActorPlayerId],
+        actorPlayerIds: lockedIds,
         payload: { logIcons: mergedIcons },
         images: state.draftImages.length > 0 ? state.draftImages : undefined,
       }
@@ -1254,7 +1500,7 @@ function reduceSubmitComposer(
     }
   }
 
-  return commitRecordEvent(state, state.text, state.draftIcons)
+  return commitRecordEvent(state, state.text, state.draftIcons, undefined, ctx)
 }
 
 function reduceSelectSeat(
@@ -1302,13 +1548,20 @@ function reduceSelectSeat(
     return state
   }
 
-  if (state.session.lockedActorPlayerId) {
+  if (
+    state.session.lockedActorPlayerId ||
+    (state.session.lockedActorPlayerIds &&
+      state.session.lockedActorPlayerIds.length > 0)
+  ) {
     if (!player) return state
     return { ...state, text: `${state.text}&${player.name}` }
   }
 
   const isActorLocked = Boolean(
-    state.session.lockedActorGroupId || state.session.lockedActorPlayerId,
+    state.session.lockedActorGroupId ||
+    state.session.lockedActorPlayerId ||
+    (state.session.lockedActorPlayerIds &&
+      state.session.lockedActorPlayerIds.length > 0),
   )
   if (state.pickField === 'actor' && !isActorLocked) {
     if (state.actorIds.length === 0) {
@@ -1605,8 +1858,8 @@ function reduceChooseAction(
   switch (action.type) {
     case 'PICK_CHOOSE_OPTION': {
       const cleared = { ...state, abilityChain: INITIAL_ABILITY_CHAIN_STATE }
-      const actor = findActor(cleared, ctx)
-      if (!actor) return { state: fallbackToRoot(cleared) }
+      const subject = resolveActiveSubject(cleared, ctx)
+      if (!subject) return { state: fallbackToRoot(cleared) }
       const opt = action.option
       const nextBase: RecordComposerState = {
         ...cleared,
@@ -1624,8 +1877,9 @@ function reduceChooseAction(
           state: finishRecordAction(
             nextBase,
             composeChooseSnippet({
-              actorName: playerMentionToken(actor.id),
+              actorName: subject.actorToken,
               optionId: 'choose-no-one',
+              actionPrefix: resolveActionPrefix(nextBase, subject, 'active'),
             }),
             'choose',
           ),
@@ -1722,20 +1976,25 @@ function reduceChooseAction(
         ),
       }
     case 'CONFIRM_CHOOSE_PLAYERS': {
-      const actor = findActor(state, ctx)
-      if (!actor || pending.choosePlayerIds.length === 0) return { state }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || pending.choosePlayerIds.length === 0) return { state }
       const { snippet, icons } = buildChoosePlayersSnippet({
-        actorToken: playerMentionToken(actor.id),
+        actorToken: subject.actorToken,
         targetIds: pending.choosePlayerIds,
         note: pending.chooseNoteText.trim() || undefined,
-        followUp: abilityChain.chooseFollowUp,
-        syncTargetEffect: abilityChain.chooseSyncTargetEffect,
+        followUp: pending.claimActionMode ? null : abilityChain.chooseFollowUp,
+        syncTargetEffect: pending.claimActionMode
+          ? false
+          : abilityChain.chooseSyncTargetEffect,
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           icons.reduce(mergeRecordIcons, state.draftIcons),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, icons) }
@@ -1753,8 +2012,9 @@ function reduceChooseAction(
         },
       }
     case 'PICK_CHOOSE_ROLE': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      const actionPrefix = resolveActionPrefix(state, subject, 'active')
       const sortedPlayers = ctx.activePhasePlayers
         .slice()
         .sort((a, b) => a.seatIndex - b.seatIndex)
@@ -1766,133 +2026,139 @@ function reduceChooseAction(
         const targetToken = playerMentionToken(targetId)
         const targetEffective = sortedPlayers.find((p) => p.id === targetId)
         let snippet = composeChooseSnippet({
-          actorName: playerMentionToken(actor.id),
+          actorName: subject.actorToken,
           optionId: 'choose-player-and-role',
           targetNames: [targetToken],
           roleName: `@${action.role.name}`,
+          actionPrefix,
         })
         const icons: PlayerRecordActionId[] = ['choose']
-        const condEval = abilityChain.choosePlayerRoleCondition
-          ? evaluateAbilityCondition(abilityChain.choosePlayerRoleCondition, {
-              selectedPlayers: targetEffective ? [targetEffective] : [],
-              selectedRole: action.role,
-              allPlayers: sortedPlayers,
-              roles: ctx.match.script.roles,
-            })
-          : null
-        const shouldApplyFollowUp = abilityChain.choosePlayerRoleCondition
-          ? abilityChain.chooseRoleAutoCondition && condEval?.status === 'met'
-          : true
+        if (!pending.claimActionMode) {
+          const condEval = abilityChain.choosePlayerRoleCondition
+            ? evaluateAbilityCondition(abilityChain.choosePlayerRoleCondition, {
+                selectedPlayers: targetEffective ? [targetEffective] : [],
+                selectedRole: action.role,
+                allPlayers: sortedPlayers,
+                roles: ctx.match.script.roles,
+              })
+            : null
+          const shouldApplyFollowUp = abilityChain.choosePlayerRoleCondition
+            ? abilityChain.chooseRoleAutoCondition && condEval?.status === 'met'
+            : true
 
-        if (
-          abilityChain.choosePlayerRoleFollowUp === 'target-role-change' &&
-          shouldApplyFollowUp
-        ) {
-          snippet = appendRecordSnippet(
-            snippet,
-            composeRoleChangeSnippet({
-              actorName: targetToken,
-              optionId: 'role-only',
-              roleName: `@${action.role.name}`,
-            }),
-          )
-          icons.push('role-change')
-        } else if (
-          abilityChain.choosePlayerRoleFollowUp === 'target-mad-about-role' &&
-          shouldApplyFollowUp
-        ) {
-          snippet = appendRecordSnippet(
-            snippet,
-            composeMadnessSnippet({
-              actorName: targetToken,
-              optionId: 'mad-about-role',
-              roleName: `@${action.role.name}`,
-            }),
-          )
-          icons.push('mad')
-        } else if (
-          abilityChain.choosePlayerRoleFollowUp ===
-            'actor-died-on-wrong-guess' &&
-          shouldApplyFollowUp
-        ) {
-          snippet = appendRecordSnippet(
-            snippet,
-            composeDeathReviveSnippet({
-              actorName: playerMentionToken(actor.id),
-              optionId: 'died',
-            }),
-          )
-          icons.push('death-revive')
+          if (
+            abilityChain.choosePlayerRoleFollowUp === 'target-role-change' &&
+            shouldApplyFollowUp
+          ) {
+            snippet = appendRecordSnippet(
+              snippet,
+              composeRoleChangeSnippet({
+                actorName: targetToken,
+                optionId: 'role-only',
+                roleName: `@${action.role.name}`,
+              }),
+            )
+            icons.push('role-change')
+          } else if (
+            abilityChain.choosePlayerRoleFollowUp === 'target-mad-about-role' &&
+            shouldApplyFollowUp
+          ) {
+            snippet = appendRecordSnippet(
+              snippet,
+              composeMadnessSnippet({
+                actorName: targetToken,
+                optionId: 'mad-about-role',
+                roleName: `@${action.role.name}`,
+              }),
+            )
+            icons.push('mad')
+          } else if (
+            abilityChain.choosePlayerRoleFollowUp ===
+              'actor-died-on-wrong-guess' &&
+            shouldApplyFollowUp
+          ) {
+            snippet = appendRecordSnippet(
+              snippet,
+              composeDeathReviveSnippet({
+                actorName: subject.actorToken,
+                optionId: 'died',
+              }),
+            )
+            icons.push('death-revive')
+          }
         }
         return { state: finishRecordAction(state, snippet, icons) }
       }
 
       let snippet = composeChooseSnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: subject.actorToken,
         optionId: 'choose-role',
         roleName: `@${action.role.name}`,
+        actionPrefix,
       })
       const icons: PlayerRecordActionId[] = ['choose']
-      if (abilityChain.chooseRoleGainAbility) {
-        snippet = appendRecordSnippet(
-          snippet,
-          composeGainAbilitySnippet({
-            actorName: '',
-            roleName: `@${action.role.name}`,
-          }),
-        )
-        icons.push('gain-ability')
-      }
-      if (
-        abilityChain.chooseRoleInPlayFollowUp &&
-        abilityChain.chooseRoleAutoCondition
-      ) {
-        const condEval = evaluateAbilityCondition(
-          abilityChain.chooseRoleCondition ?? {
-            kind: 'role-in-play',
-            label: '所选角色在场',
-          },
-          {
-            selectedRole: action.role,
-            allPlayers: sortedPlayers,
-            roles: ctx.match.script.roles,
-          },
-        )
+      if (!pending.claimActionMode) {
+        if (abilityChain.chooseRoleGainAbility) {
+          snippet = appendRecordSnippet(
+            snippet,
+            composeGainAbilitySnippet({
+              actorName: '',
+              roleName: `@${action.role.name}`,
+            }),
+          )
+          icons.push('gain-ability')
+        }
         if (
-          condEval.status === 'met' &&
-          condEval.matchedPlayerIds &&
-          condEval.matchedPlayerIds.length > 0
+          abilityChain.chooseRoleInPlayFollowUp &&
+          abilityChain.chooseRoleAutoCondition
         ) {
-          for (const holderId of condEval.matchedPlayerIds) {
-            const holderToken = playerMentionToken(holderId)
-            if (abilityChain.chooseRoleInPlayFollowUp === 'holder-drunk') {
-              snippet = appendRecordSnippet(
-                snippet,
-                composeStatusAnomalySnippet({
-                  actorName: holderToken,
-                  optionId: 'drunk',
-                }),
-              )
-              icons.push('poison-drunk')
-            } else if (
-              abilityChain.chooseRoleInPlayFollowUp ===
-              'holder-poison-and-death'
-            ) {
-              snippet = appendRecordSnippet(
-                snippet,
-                composeStatusAnomalySnippet({
-                  actorName: holderToken,
-                  optionId: 'poisoned',
-                }),
-              )
-              snippet = appendRecordSnippet(
-                snippet,
-                composeDeathReviveSnippet({
-                  actorName: holderToken,
-                  optionId: 'died',
-                }),
-              )
-              icons.push('poison-drunk', 'death-revive')
+          const condEval = evaluateAbilityCondition(
+            abilityChain.chooseRoleCondition ?? {
+              kind: 'role-in-play',
+              label: '所选角色在场',
+            },
+            {
+              selectedRole: action.role,
+              allPlayers: sortedPlayers,
+              roles: ctx.match.script.roles,
+            },
+          )
+          if (
+            condEval.status === 'met' &&
+            condEval.matchedPlayerIds &&
+            condEval.matchedPlayerIds.length > 0
+          ) {
+            for (const holderId of condEval.matchedPlayerIds) {
+              const holderToken = playerMentionToken(holderId)
+              if (abilityChain.chooseRoleInPlayFollowUp === 'holder-drunk') {
+                snippet = appendRecordSnippet(
+                  snippet,
+                  composeStatusAnomalySnippet({
+                    actorName: holderToken,
+                    optionId: 'drunk',
+                  }),
+                )
+                icons.push('poison-drunk')
+              } else if (
+                abilityChain.chooseRoleInPlayFollowUp ===
+                'holder-poison-and-death'
+              ) {
+                snippet = appendRecordSnippet(
+                  snippet,
+                  composeStatusAnomalySnippet({
+                    actorName: holderToken,
+                    optionId: 'poisoned',
+                  }),
+                )
+                snippet = appendRecordSnippet(
+                  snippet,
+                  composeDeathReviveSnippet({
+                    actorName: holderToken,
+                    optionId: 'died',
+                  }),
+                )
+                icons.push('poison-drunk', 'death-revive')
+              }
             }
           }
         }
@@ -1917,20 +2183,23 @@ function reduceChooseAction(
         },
       }
     case 'CONFIRM_CUSTOM_CHOOSE': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       const trimmed = pending.customChooseText.trim()
       if (!trimmed) return { state }
       const snippet = composeChooseSnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: subject.actorToken,
         optionId: 'choose-custom',
         customText: trimmed,
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'choose'),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, 'choose') }
@@ -1949,8 +2218,8 @@ function reduceLearnAction(
   switch (action.type) {
     case 'PICK_LEARN_OPTION': {
       const cleared = { ...state, abilityChain: INITIAL_ABILITY_CHAIN_STATE }
-      const actor = findActor(cleared, ctx)
-      if (!actor) return { state: fallbackToRoot(cleared) }
+      const subject = resolveActiveSubject(cleared, ctx)
+      if (!subject) return { state: fallbackToRoot(cleared) }
       const pickerByOpt: Record<LearnOption['id'], RecordPicker> = {
         'learn-number': 'learn-number',
         'learn-yes-no': 'learn-yes-no',
@@ -2001,21 +2270,24 @@ function reduceLearnAction(
       }
     }
     case 'CONFIRM_LEARN_NUMBER': {
-      const actor = findActor(state, ctx)
-      if (!actor || !pending.learnNumberValue.trim()) return { state }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || !pending.learnNumberValue.trim()) return { state }
       const snippet = composeLearnSnippet({
-        actorName: abilityChain.chainOmitActor
-          ? ''
-          : playerMentionToken(actor.id),
+        actorName: abilityChain.chainOmitActor ? '' : subject.actorToken,
         optionId: 'learn-number',
         numberValue: pending.learnNumberValue.trim(),
         numberSuffix: pending.learnNumberSuffix.trim() || undefined,
+        actionPrefix: abilityChain.chainOmitActor
+          ? undefined
+          : resolveActionPrefix(state, subject, 'active'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'learn'),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, 'learn') }
@@ -2025,18 +2297,19 @@ function reduceLearnAction(
         state: { ...state, pending: { ...pending, learnYesNoNote: action.value } },
       }
     case 'PICK_LEARN_YES_NO': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       return {
         state: finishRecordAction(
           state,
           composeLearnSnippet({
-            actorName: abilityChain.chainOmitActor
-              ? ''
-              : playerMentionToken(actor.id),
+            actorName: abilityChain.chainOmitActor ? '' : subject.actorToken,
             optionId: 'learn-yes-no',
             yesNo: action.yesNo,
             note: pending.learnYesNoNote.trim() || undefined,
+            actionPrefix: abilityChain.chainOmitActor
+              ? undefined
+              : resolveActionPrefix(state, subject, 'active'),
           }),
           'learn',
         ),
@@ -2055,9 +2328,9 @@ function reduceLearnAction(
         },
       }
     case 'PICK_LEARN_PLAYER_IS_ROLE_ROLE': {
-      const actor = findActor(state, ctx)
+      const subject = resolveActiveSubject(state, ctx)
       const targetId = pending.learnPlayerIds[0]
-      if (!actor || !targetId) {
+      if (!subject || !targetId) {
         return {
           state: { ...state, recordPicker: 'learn-player-is-role-target' },
         }
@@ -2066,12 +2339,13 @@ function reduceLearnAction(
         state: finishRecordAction(
           state,
           composeLearnSnippet({
-            actorName: abilityChain.chainOmitActor
-              ? ''
-              : playerMentionToken(actor.id),
+            actorName: abilityChain.chainOmitActor ? '' : subject.actorToken,
             optionId: 'learn-player-is-role',
             targetNames: [playerMentionToken(targetId)],
             roleNames: [`@${action.role.name}`],
+            actionPrefix: abilityChain.chainOmitActor
+              ? undefined
+              : resolveActionPrefix(state, subject, 'active'),
           }),
           'learn',
         ),
@@ -2124,8 +2398,8 @@ function reduceLearnAction(
         },
       }
     case 'PICK_LEARN_TWO_PLAYERS_ROLE': {
-      const actor = findActor(state, ctx)
-      if (!actor || pending.learnPlayerIds.length < 2) {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || pending.learnPlayerIds.length < 2) {
         return {
           state: { ...state, recordPicker: 'learn-two-players-targets' },
         }
@@ -2134,12 +2408,13 @@ function reduceLearnAction(
         state: finishRecordAction(
           state,
           composeLearnSnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: 'learn-two-players-role',
             targetNames: pending.learnPlayerIds
               .slice(0, 2)
               .map(playerMentionToken),
             roleNames: [`@${action.role.name}`],
+            actionPrefix: resolveActionPrefix(state, subject, 'active'),
           }),
           'learn',
         ),
@@ -2159,19 +2434,22 @@ function reduceLearnAction(
         state: { ...state, pending: { ...pending, learnNoteText: action.value } },
       }
     case 'CONFIRM_LEARN_PLAYERS': {
-      const actor = findActor(state, ctx)
-      if (!actor || pending.learnPlayerIds.length === 0) return { state }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || pending.learnPlayerIds.length === 0) return { state }
       const snippet = composeLearnSnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: subject.actorToken,
         optionId: 'learn-players',
         targetNames: pending.learnPlayerIds.map(playerMentionToken),
         note: pending.learnNoteText.trim() || undefined,
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'learn'),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, 'learn') }
@@ -2190,26 +2468,29 @@ function reduceLearnAction(
         state: { ...state, pending: { ...pending, learnRoleIds: [] } },
       }
     case 'CONFIRM_LEARN_ROLES': {
-      const actor = findActor(state, ctx)
-      if (!actor || pending.learnRoleIds.length === 0) return { state }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || pending.learnRoleIds.length === 0) return { state }
       const roleMentions = pending.learnRoleIds
         .map((id) => ctx.match.script.roles.find((r) => r.id === id))
         .filter((r): r is RoleDef => Boolean(r))
         .map((r) => `@${r.name}`)
       if (roleMentions.length === 0) return { state }
       const snippet = composeLearnSnippet({
-        actorName: abilityChain.chainOmitActor
-          ? ''
-          : playerMentionToken(actor.id),
+        actorName: abilityChain.chainOmitActor ? '' : subject.actorToken,
         optionId: 'learn-roles',
         roleNames: roleMentions,
         note: pending.learnNoteText.trim() || undefined,
+        actionPrefix: abilityChain.chainOmitActor
+          ? undefined
+          : resolveActionPrefix(state, subject, 'active'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'learn'),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, 'learn') }
@@ -2222,18 +2503,19 @@ function reduceLearnAction(
         },
       }
     case 'PICK_LEARN_ALIGNMENT': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       return {
         state: finishRecordAction(
           state,
           composeLearnSnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: 'learn-alignment',
             targetNames: pending.learnAlignmentTargetId
               ? [playerMentionToken(pending.learnAlignmentTargetId)]
               : undefined,
             alignment: action.alignment,
+            actionPrefix: resolveActionPrefix(state, subject, 'active'),
           }),
           'learn',
         ),
@@ -2247,20 +2529,23 @@ function reduceLearnAction(
         },
       }
     case 'CONFIRM_CUSTOM_LEARN': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       const trimmed = pending.customLearnText.trim()
       if (!trimmed) return { state }
       const snippet = composeLearnSnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: subject.actorToken,
         optionId: 'learn-custom',
         customText: trimmed,
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'learn'),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, 'learn') }
@@ -2338,6 +2623,7 @@ function reduceNavigateBack(
         recordPicker: 'group-menu',
       }
     case 'root-from-global':
+    case 'root-from-multi-select':
       return { ...withClearedSteps(state), recordPicker: 'root' }
     case 'announce-winner':
       return {
@@ -2346,18 +2632,25 @@ function reduceNavigateBack(
         recordPicker: 'global-announce-winner',
       }
     case 'nominate-execute':
-      return {
+      if (state.recordPicker === 'nominate-target') {
+        return {
+          ...state,
+          pending: {
+            ...pending,
+            pendingNominateOptionId: null,
+            pendingNominateTargetId: null,
+          },
+          recordPicker: 'nominate-execute',
+        }
+      }
+      return navigateToSubjectHome({
         ...state,
         pending: {
           ...pending,
           pendingNominateOptionId: null,
           pendingNominateTargetId: null,
         },
-        recordPicker:
-          state.recordPicker === 'nominate-target'
-            ? 'nominate-execute'
-            : 'player',
-      }
+      })
     case 'nominate-votes-back': {
       const isSt = pending.pendingNominateOptionId === 'nominate-storyteller'
       return {
@@ -2373,19 +2666,16 @@ function reduceNavigateBack(
       }
     }
     case 'player-from-choose':
-      return {
+      return navigateToSubjectHome({
         ...state,
         pending: { ...pending, pendingChooseOptionId: null },
-        recordPicker: 'player',
-      }
+      })
     case 'choose-from-players':
       if (isChooseWizardFollowUp(abilityChain.chooseFollowUp)) {
-        return {
+        return navigateToSubjectHome({
           ...state,
-          abilityChain: INITIAL_ABILITY_CHAIN_STATE,
           pending: { ...pending, choosePlayerIds: [], chooseNoteText: '' },
-          recordPicker: 'player',
-        }
+        })
       }
       return {
         ...state,
@@ -2417,11 +2707,10 @@ function reduceNavigateBack(
         recordPicker: 'choose',
       }
     case 'player-from-learn':
-      return {
+      return navigateToSubjectHome({
         ...state,
         pending: { ...pending, pendingLearnOptionId: null },
-        recordPicker: 'player',
-      }
+      })
     case 'learn-from-number':
       if (abilityChain.chainOmitActor) return reduceUndoStep(state)
       return {
@@ -2504,25 +2793,23 @@ function reduceNavigateBack(
         recordPicker: 'status-anomaly',
       }
     case 'player-from-status':
-      return {
+      return navigateToSubjectHome({
         ...state,
         pending: {
           ...pending,
           pendingStatusOptionId: null,
           customStatusText: '',
         },
-        recordPicker: 'player',
-      }
+      })
     case 'player-from-death-revive':
-      return {
+      return navigateToSubjectHome({
         ...state,
         pending: {
           ...pending,
           pendingDeathReviveCategoryId: null,
           pendingDeathReviveOptionId: null,
         },
-        recordPicker: 'player',
-      }
+      })
     case 'death-revive-from-option':
       return {
         ...state,
@@ -2540,7 +2827,7 @@ function reduceNavigateBack(
         recordPicker: 'death-revive-option',
       }
     case 'player-from-role-change':
-      return {
+      return navigateToSubjectHome({
         ...state,
         pending: {
           ...pending,
@@ -2550,8 +2837,7 @@ function reduceNavigateBack(
           pendingAlignmentOptionId: null,
           customAlignmentText: '',
         },
-        recordPicker: 'player',
-      }
+      })
     case 'role-change-from-role':
       return {
         ...state,
@@ -2597,23 +2883,33 @@ function reduceNavigateBack(
         recordPicker: 'role-change-alignment',
       }
     case 'player-from-claim-picker':
-      return {
+      return navigateToSubjectHome({
         ...state,
         pending: { ...pending, roleChangeQuery: '', customClaimText: '' },
-        recordPicker: 'player',
-      }
+      })
     case 'claim-picker-from-custom':
       return {
         ...state,
         pending: { ...pending, customClaimText: '' },
         recordPicker: 'claim-role-picker',
       }
-    case 'player-from-gain-ability':
+    case 'claim-followup-to-picker':
       return {
         ...state,
-        pending: { ...pending, roleChangeQuery: '', customAbilityText: '' },
-        recordPicker: 'player',
+        abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+        pending: {
+          ...pending,
+          pendingClaimFollowUpRoleId: null,
+          claimActionMode: false,
+          roleChangeQuery: '',
+        },
+        recordPicker: pending.pendingGroupId ? 'group-menu' : 'player',
       }
+    case 'player-from-gain-ability':
+      return navigateToSubjectHome({
+        ...state,
+        pending: { ...pending, roleChangeQuery: '', customAbilityText: '' },
+      })
     case 'gain-ability-from-custom':
       return {
         ...state,
@@ -2684,23 +2980,35 @@ function reduceAbilitySuggestion(
   state: RecordComposerState,
   suggestion: AbilitySuggestion,
   ctx: RecordComposerContext,
+  options?: { claimMode?: boolean },
 ): RecordComposerState {
-  const player = findActor(state, ctx)
-  if (!player) return fallbackToRoot(state)
-  const actorToken = playerMentionToken(player.id)
-  const { action } = suggestion
+  const subject = resolveActiveSubject(state, ctx)
+  if (!subject) return fallbackToRoot(state)
+  const claimMode = Boolean(options?.claimMode)
+  const resolvedSuggestion = claimMode
+    ? sanitizeClaimSuggestion(suggestion)
+    : suggestion
+  const { action } = resolvedSuggestion
   const base: RecordComposerState = {
     ...state,
     abilityChain: INITIAL_ABILITY_CHAIN_STATE,
-    pending: { ...state.pending, roleChangeQuery: '' },
+    pending: {
+      ...state.pending,
+      roleChangeQuery: '',
+      claimActionMode: claimMode,
+      pendingCausePlayerId: null,
+    },
   }
+  const actorWithPrefix = claimMode
+    ? `${subject.actorToken}${CLAIM_PREFIX_TAG}`
+    : `${subject.actorToken}${resolveActionPrefix(base, subject, 'active')}`
 
   switch (action.kind) {
     case 'instant-snippet':
       return finishRecordAction(
         base,
-        action.buildSnippet(actorToken),
-        suggestion.icon,
+        action.buildSnippet(actorWithPrefix),
+        resolvedSuggestion.icon,
       )
     case 'choose-players':
       return {
@@ -2715,7 +3023,7 @@ function reduceAbilitySuggestion(
           ...base.abilityChain,
           chooseExpectedCount: action.expectedCount ?? null,
           chooseFollowUp: action.followUp ?? null,
-          chooseSyncTargetEffect: !action.followUp?.condition,
+          chooseSyncTargetEffect: claimMode ? false : !action.followUp?.condition,
         },
         recordPicker: 'choose-players',
       }
@@ -2870,11 +3178,20 @@ function reducePickPlayerAction(
   opt: PlayerRecordAction,
   ctx: RecordComposerContext,
 ): RecordComposerState {
-  const cleared = { ...state, abilityChain: INITIAL_ABILITY_CHAIN_STATE }
-  const player = findActor(cleared, ctx)
-  if (!player) return fallbackToRoot(cleared)
+  const cleared: RecordComposerState = {
+    ...state,
+    abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+    pending: {
+      ...state.pending,
+      pendingCausePlayerId: null,
+      claimActionMode: false,
+      pendingClaimFollowUpRoleId: null,
+    },
+  }
+  const subject = resolveActiveSubject(cleared, ctx)
+  if (!subject) return fallbackToRoot(cleared)
 
-  const who = playerMentionToken(player.id)
+  const who = subject.actorToken
   switch (opt.id) {
     case 'choose':
       return {
@@ -2988,9 +3305,59 @@ function reducePickPlayerAction(
       }
     case 'custom': {
       if (!cleared.session) return cleared
+      if (subject.kind === 'group') {
+        return {
+          ...cleared,
+          actorIds: [groupEntitySelectValue(subject.groupId)],
+          actorSlotIndex: 0,
+          actionId: '',
+          customActionText: '',
+          customActionColor: CUSTOM_ACTION_DEFAULT_COLOR,
+          targetIds: [''],
+          targetSlotIndex: 0,
+          pickField: 'target',
+          text: '',
+          session: {
+            phaseId: cleared.session.phaseId,
+            mode: 'custom',
+            entryPlayerId: cleared.session.entryPlayerId,
+            lockedActorGroupId: subject.groupId,
+            returnToGroup: { groupId: subject.groupId },
+            returnRecordDraft: {
+              text: cleared.text,
+              draftIcons: [...cleared.draftIcons],
+            },
+          },
+        }
+      }
+      if (subject.kind === 'multi-player') {
+        return {
+          ...cleared,
+          actorIds: [...subject.memberPlayerIds],
+          actorSlotIndex: 0,
+          actionId: '',
+          customActionText: '',
+          customActionColor: CUSTOM_ACTION_DEFAULT_COLOR,
+          targetIds: [],
+          targetSlotIndex: 0,
+          pickField: 'actor',
+          text: '',
+          session: {
+            phaseId: cleared.session.phaseId,
+            mode: 'custom',
+            entryPlayerId: cleared.session.entryPlayerId,
+            lockedActorPlayerIds: [...subject.memberPlayerIds],
+            returnToMultiPlayerIds: [...subject.memberPlayerIds],
+            returnRecordDraft: {
+              text: cleared.text,
+              draftIcons: [...cleared.draftIcons],
+            },
+          },
+        }
+      }
       return {
         ...cleared,
-        actorIds: [player.id],
+        actorIds: [subject.player.id],
         actorSlotIndex: 0,
         actionId: '',
         customActionText: '',
@@ -3003,8 +3370,8 @@ function reducePickPlayerAction(
           phaseId: cleared.session.phaseId,
           mode: 'custom',
           entryPlayerId: cleared.session.entryPlayerId,
-          lockedActorPlayerId: player.id,
-          returnToPlayerId: player.id,
+          lockedActorPlayerId: subject.player.id,
+          returnToPlayerId: subject.player.id,
           returnRecordDraft: {
             text: cleared.text,
             draftIcons: [...cleared.draftIcons],
@@ -3170,12 +3537,14 @@ export function reduceRecordComposer(
         },
       }
     case 'COMMIT_RECORD':
-      return commitRecordEvent(state, state.text, state.draftIcons)
+      return commitRecordEvent(state, state.text, state.draftIcons, undefined, ctx)
     case 'SUBMIT_COMPOSER':
       return reduceSubmitComposer(state, ctx)
     case 'UNDO_STEP':
       return { state: reduceUndoStep(state) }
     case 'GO_TO_HOME': {
+      const prevSnapshot =
+        state.recordStepHistory[state.recordStepHistory.length - 1]
       const cleared = action.clearDraft
         ? resetComposerFields(state)
         : { ...withClearedSteps(state), editingRawText: false }
@@ -3195,6 +3564,36 @@ export function reduceRecordComposer(
             targetSlotIndex: 0,
             recordPicker: 'player',
           },
+        }
+      }
+      if (!action.clearDraft && prevSnapshot) {
+        if (prevSnapshot.pending.pendingMultiPlayerIds.length > 0) {
+          return {
+            state: {
+              ...cleared,
+              pending: {
+                ...EMPTY_RECORD_STEP_PENDING,
+                pendingMultiPlayerIds: [
+                  ...prevSnapshot.pending.pendingMultiPlayerIds,
+                ],
+                multiPlayerTogetherMode:
+                  prevSnapshot.pending.multiPlayerTogetherMode,
+              },
+              recordPicker: 'player',
+            },
+          }
+        }
+        if (prevSnapshot.pending.pendingGroupId) {
+          return {
+            state: {
+              ...cleared,
+              pending: {
+                ...EMPTY_RECORD_STEP_PENDING,
+                pendingGroupId: prevSnapshot.pending.pendingGroupId,
+              },
+              recordPicker: 'group-menu',
+            },
+          }
         }
       }
       return { state: { ...cleared, recordPicker: 'root' } }
@@ -3300,8 +3699,199 @@ export function reduceRecordComposer(
       }
       return { state: finishRecordAction(state, snippet) }
     }
+    case 'OPEN_MULTI_PLAYER_SELECT':
+      return {
+        state: {
+          ...state,
+          abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+          pending: {
+            ...EMPTY_RECORD_STEP_PENDING,
+            pendingMultiPlayerIds: [...pending.pendingMultiPlayerIds],
+            multiPlayerTogetherMode: pending.multiPlayerTogetherMode,
+          },
+          editingRawText: false,
+          recordPicker: 'multi-player-select',
+        },
+      }
+    case 'TOGGLE_MULTI_PLAYER': {
+      const prev = pending.pendingMultiPlayerIds
+      const next = prev.includes(action.playerId)
+        ? prev.filter((id) => id !== action.playerId)
+        : [...prev, action.playerId]
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, pendingMultiPlayerIds: next },
+        },
+      }
+    }
+    case 'SET_MULTI_PLAYER_IDS':
+      return {
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            pendingMultiPlayerIds: [...new Set(action.playerIds)],
+          },
+        },
+      }
+    case 'CONFIRM_MULTI_PLAYERS': {
+      const idSet = new Set(pending.pendingMultiPlayerIds)
+      const sortedPicked = ctx.activePhasePlayers
+        .filter((p) => idSet.has(p.id))
+        .slice()
+        .sort((a, b) => a.seatIndex - b.seatIndex)
+      if (sortedPicked.length === 0) return { state }
+      if (sortedPicked.length === 1) {
+        return {
+          state: openPlayerPicker(state, sortedPicked[0]!),
+        }
+      }
+      return {
+        state: {
+          ...withClearedSteps(state),
+          pending: {
+            ...EMPTY_RECORD_STEP_PENDING,
+            pendingMultiPlayerIds: sortedPicked.map((p) => p.id),
+            multiPlayerTogetherMode: pending.multiPlayerTogetherMode,
+          },
+          editingRawText: false,
+          recordPicker: 'player',
+        },
+      }
+    }
+    case 'SET_MULTI_PLAYER_TOGETHER_MODE':
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, multiPlayerTogetherMode: action.mode },
+        },
+      }
+    case 'SET_CUSTOM_ACTOR_IDS':
+      return {
+        state: {
+          ...state,
+          actorIds: action.actorIds.length > 0 ? [...action.actorIds] : [''],
+          actorSlotIndex: Math.max(0, action.actorIds.length - 1),
+          pickField: 'actor',
+        },
+      }
+    case 'SET_CAUSE_PLAYER_ID':
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, pendingCausePlayerId: action.playerId },
+        },
+      }
     case 'APPLY_ABILITY_SUGGESTION':
-      return { state: reduceAbilitySuggestion(state, action.suggestion, ctx) }
+      return {
+        state: reduceAbilitySuggestion(state, action.suggestion, ctx, {
+          claimMode: false,
+        }),
+      }
+    case 'APPLY_CLAIMED_ABILITY_SUGGESTION':
+      return {
+        state: reduceAbilitySuggestion(state, action.suggestion, ctx, {
+          claimMode: true,
+        }),
+      }
+    case 'SELECT_CLAIMED_ROLE_TAB':
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, selectedClaimedRoleId: action.roleId },
+        },
+      }
+    case 'COMMIT_CLAIM_AND_CONTINUE_ACTIONS': {
+      const committed = commitRecordEvent(
+        state,
+        state.text,
+        state.draftIcons,
+        undefined,
+        ctx,
+      )
+      if (!committed.commitEvent || !state.session) return { state }
+      return {
+        state: {
+          ...committed.state,
+          session: { ...state.session },
+          pending: {
+            ...EMPTY_RECORD_STEP_PENDING,
+            pendingPlayerId: pending.pendingPlayerId,
+            pendingMultiPlayerIds: [...pending.pendingMultiPlayerIds],
+            multiPlayerTogetherMode: pending.multiPlayerTogetherMode,
+            pendingGroupId: pending.pendingGroupId,
+            pendingClaimFollowUpRoleId: pending.pendingClaimFollowUpRoleId,
+          },
+          recordPicker: 'claim-role-followup',
+        },
+        commitEvent: committed.commitEvent,
+      }
+    }
+    case 'OPEN_CLAIMED_UNIVERSAL_ACTION': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      const claimedState: RecordComposerState = {
+        ...state,
+        abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+        pending: {
+          ...pending,
+          claimActionMode: true,
+          pendingCausePlayerId: null,
+          roleChangeQuery: '',
+        },
+      }
+      if (action.actionId === 'choose') {
+        return {
+          state: {
+            ...claimedState,
+            pending: {
+              ...claimedState.pending,
+              pendingChooseOptionId: null,
+              choosePlayerIds: [],
+              chooseNoteText: '',
+              customChooseText: '',
+            },
+            recordPicker: 'choose',
+          },
+        }
+      }
+      if (action.actionId === 'learn') {
+        return {
+          state: {
+            ...claimedState,
+            pending: {
+              ...claimedState.pending,
+              pendingLearnOptionId: null,
+              learnNumberValue: '0',
+              learnNumberSuffix: '',
+              learnYesNoNote: '',
+              learnPlayerIds: [],
+              learnRoleIds: [],
+              learnNoteText: '',
+              learnAlignmentTargetId: '',
+              customLearnText: '',
+            },
+            recordPicker: 'learn',
+          },
+        }
+      }
+      const nextHistory = pushCurrentStep(claimedState)
+      return {
+        state: enterReady(
+          {
+            ...claimedState,
+            recordStepHistory: nextHistory,
+            text: appendRecordSnippet(
+              claimedState.text,
+              `${subject.actorToken}${CLAIM_PREFIX_TAG}`,
+            ),
+            draftIcons: mergeRecordIcons(claimedState.draftIcons, 'claim-role'),
+          },
+          true,
+        ),
+      }
+    }
     case 'PICK_PLAYER_ACTION':
       return { state: reducePickPlayerAction(state, action.action, ctx) }
 
@@ -3343,8 +3933,8 @@ export function reduceRecordComposer(
       return reduceLearnAction(state, action, ctx)
 
     case 'PICK_NOMINATE_EXECUTE_OPTION': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       const opt = action.option
       if (opt.needsTargetPlayer) {
         return {
@@ -3378,25 +3968,34 @@ export function reduceRecordComposer(
           },
         }
       }
+      const isPassiveExecution = opt.id === 'executed-simple'
       return {
         state: finishRecordAction(
           state,
           composeNominateExecuteSnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: opt.id,
+            causePlayerName: isPassiveExecution
+              ? resolveCauseToken(state)
+              : undefined,
+            actionPrefix: resolveActionPrefix(
+              state,
+              subject,
+              isPassiveExecution ? 'passive' : 'active',
+            ),
           }),
           'nominate-execute',
         ),
       }
     }
     case 'PICK_NOMINATE_TARGET': {
-      const actor = findActor(state, ctx)
+      const subject = resolveActiveSubject(state, ctx)
       const opt = pending.pendingNominateOptionId
         ? NOMINATE_EXECUTE_OPTIONS.find(
             (o) => o.id === pending.pendingNominateOptionId,
           )
         : undefined
-      if (!actor || !opt || !pending.pendingNominateOptionId) {
+      if (!subject || !opt || !pending.pendingNominateOptionId) {
         return { state: { ...state, recordPicker: 'nominate-execute' } }
       }
       if (opt.needsVoteCount) {
@@ -3418,9 +4017,10 @@ export function reduceRecordComposer(
         state: finishRecordAction(
           state,
           composeNominateExecuteSnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: pending.pendingNominateOptionId,
             targetName: playerMentionToken(action.target.id),
+            actionPrefix: resolveActionPrefix(state, subject, 'active'),
           }),
           'nominate-execute',
         ),
@@ -3491,7 +4091,7 @@ export function reduceRecordComposer(
       }
     }
     case 'CONFIRM_NOMINATE_VOTES': {
-      const actor = findActor(state, ctx)
+      const subject = resolveActiveSubject(state, ctx)
       const opt = pending.pendingNominateOptionId
         ? NOMINATE_EXECUTE_OPTIONS.find(
             (o) => o.id === pending.pendingNominateOptionId,
@@ -3502,7 +4102,7 @@ export function reduceRecordComposer(
             (p) => p.id === pending.pendingNominateTargetId,
           )
         : undefined
-      if (!actor || !opt || !pending.pendingNominateOptionId) {
+      if (!subject || !opt || !pending.pendingNominateOptionId) {
         return { state: { ...state, recordPicker: 'nominate-execute' } }
       }
       if (opt.needsTargetPlayer && !target) {
@@ -3513,24 +4113,27 @@ export function reduceRecordComposer(
         ? pending.nominateVoterIds.map(playerMentionToken)
         : undefined
       const snippet = composeNominateExecuteSnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: subject.actorToken,
         optionId: pending.pendingNominateOptionId,
         targetName: target ? playerMentionToken(target.id) : undefined,
         votes: Number.isFinite(votes) ? votes : 0,
         voterNames,
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'nominate-execute'),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, 'nominate-execute') }
     }
     case 'PICK_STATUS_ANOMALY_OPTION': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       if (action.option.opensMadnessMenu) {
         return {
           state: {
@@ -3562,8 +4165,10 @@ export function reduceRecordComposer(
         state: finishRecordAction(
           state,
           composeStatusAnomalySnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: action.option.id,
+            causePlayerName: resolveCauseToken(state),
+            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
           'poison-drunk',
         ),
@@ -3596,27 +4201,36 @@ export function reduceRecordComposer(
         },
       }
     case 'CONFIRM_CUSTOM_STATUS': {
-      const actor = findActor(state, ctx)
-      if (!actor || !pending.pendingStatusOptionId) {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || !pending.pendingStatusOptionId) {
         return { state: { ...state, recordPicker: 'status-anomaly' } }
       }
       const custom = pending.customStatusText.trim()
       if (!custom) return { state }
       const snippet = composeStatusAnomalySnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: subject.actorToken,
         optionId: pending.pendingStatusOptionId,
         customText: custom,
+        causePlayerName: resolveCauseToken(state),
+        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
       })
-      const statusPatch: StatusPatch | undefined =
-        pending.pendingStatusOptionId === 'custom-status'
-          ? { playerId: actor.id, statusId: customStatusKey(custom), op: 'add' }
+      const statusPatches: StatusPatch[] | undefined =
+        !pending.claimActionMode &&
+        pending.pendingStatusOptionId === 'custom-status' &&
+        subject.memberPlayerIds.length > 0
+          ? subject.memberPlayerIds.map((playerId) => ({
+              playerId,
+              statusId: customStatusKey(custom),
+              op: 'add',
+            }))
           : undefined
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'poison-drunk'),
-          statusPatch ? [statusPatch] : undefined,
+          statusPatches,
+          ctx,
         )
       }
       return {
@@ -3625,13 +4239,13 @@ export function reduceRecordComposer(
           snippet,
           'poison-drunk',
           false,
-          statusPatch ? [statusPatch] : undefined,
+          statusPatches,
         ),
       }
     }
     case 'PICK_DEATH_REVIVE_CATEGORY': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       return {
         state: {
           ...state,
@@ -3645,8 +4259,8 @@ export function reduceRecordComposer(
       }
     }
     case 'PICK_DEATH_REVIVE_OPTION': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       if (action.option.needsTargetPlayer) {
         return {
           state: {
@@ -3663,33 +4277,36 @@ export function reduceRecordComposer(
         state: finishRecordAction(
           state,
           composeDeathReviveSnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: action.option.id,
+            causePlayerName: resolveCauseToken(state),
+            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
           'death-revive',
         ),
       }
     }
     case 'PICK_DEATH_REVIVE_TARGET': {
-      const actor = findActor(state, ctx)
-      if (!actor || !pending.pendingDeathReviveOptionId) {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || !pending.pendingDeathReviveOptionId) {
         return { state: { ...state, recordPicker: 'death-revive-option' } }
       }
       return {
         state: finishRecordAction(
           state,
           composeDeathReviveSnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: pending.pendingDeathReviveOptionId,
             targetName: playerMentionToken(action.target.id),
+            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
           'death-revive',
         ),
       }
     }
     case 'PICK_ROLE_CHANGE_OPTION': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       return {
         state: {
           ...state,
@@ -3723,8 +4340,8 @@ export function reduceRecordComposer(
         },
       }
     case 'PICK_ROLE_CHANGE_ROLE': {
-      const actor = findActor(state, ctx)
-      if (!actor || !pending.pendingRoleChangeOptionId) {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || !pending.pendingRoleChangeOptionId) {
         return { state: { ...state, recordPicker: 'role-change' } }
       }
       if (pending.pendingRoleChangeOverrideEnabled) {
@@ -3747,7 +4364,7 @@ export function reduceRecordComposer(
         return {
           state: advanceAfterRoleChangeRolePickedState(
             state,
-            actor,
+            subject,
             action.role,
             overrideRole,
           ),
@@ -3756,15 +4373,15 @@ export function reduceRecordComposer(
       return {
         state: advanceAfterRoleChangeRolePickedState(
           state,
-          actor,
+          subject,
           action.role,
           undefined,
         ),
       }
     }
     case 'PICK_ROLE_CHANGE_OVERRIDE_ROLE': {
-      const actor = findActor(state, ctx)
-      if (!actor || !pending.pendingRoleChangeOptionId) {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || !pending.pendingRoleChangeOptionId) {
         return { state: { ...state, recordPicker: 'role-change' } }
       }
       const nextOverrideId =
@@ -3787,7 +4404,7 @@ export function reduceRecordComposer(
           return {
             state: advanceAfterRoleChangeRolePickedState(
               nextState,
-              actor,
+              subject,
               perceivedRole,
               action.role,
             ),
@@ -3797,8 +4414,8 @@ export function reduceRecordComposer(
       return { state: nextState }
     }
     case 'PICK_ALIGNMENT_OPTION': {
-      const actor = findActor(state, ctx)
-      if (!actor || !pending.pendingRoleChangeOptionId) {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject || !pending.pendingRoleChangeOptionId) {
         return { state: { ...state, recordPicker: 'role-change' } }
       }
       if (action.option.needsCustomText) {
@@ -3830,13 +4447,15 @@ export function reduceRecordComposer(
         state: finishRecordAction(
           state,
           composeRoleChangeSnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: pending.pendingRoleChangeOptionId,
             roleName: selectedRole ? `@${selectedRole.name}` : undefined,
             overrideRoleName: selectedOverrideRole
               ? `@${selectedOverrideRole.name}`
               : undefined,
             alignmentId: action.option.id,
+            causePlayerName: resolveCauseToken(state),
+            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
           'role-change',
         ),
@@ -3850,9 +4469,9 @@ export function reduceRecordComposer(
         },
       }
     case 'CONFIRM_CUSTOM_ALIGNMENT': {
-      const actor = findActor(state, ctx)
+      const subject = resolveActiveSubject(state, ctx)
       if (
-        !actor ||
+        !subject ||
         !pending.pendingRoleChangeOptionId ||
         !pending.pendingAlignmentOptionId
       ) {
@@ -3873,7 +4492,7 @@ export function reduceRecordComposer(
             )
           : undefined
       const snippet = composeRoleChangeSnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: subject.actorToken,
         optionId: pending.pendingRoleChangeOptionId,
         roleName: selectedRole ? `@${selectedRole.name}` : undefined,
         overrideRoleName: selectedOverrideRole
@@ -3881,28 +4500,46 @@ export function reduceRecordComposer(
           : undefined,
         alignmentId: pending.pendingAlignmentOptionId,
         customAlignment: custom,
+        causePlayerName: resolveCauseToken(state),
+        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'role-change'),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, 'role-change') }
     }
     case 'PICK_CLAIM_ROLE': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      const nextHistory = pushCurrentStep(state)
+      const snippet = composeClaimRoleSnippet({
+        actorName: subject.actorToken,
+        roleName: `@${action.role.name}`,
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
+      })
       return {
-        state: finishRecordAction(
-          state,
-          composeClaimRoleSnippet({
-            actorName: playerMentionToken(actor.id),
-            roleName: `@${action.role.name}`,
-          }),
-          'claim-role',
-        ),
+        state: {
+          ...state,
+          recordStepHistory: nextHistory,
+          text: appendRecordSnippet(state.text, snippet),
+          draftIcons: mergeRecordIcons(state.draftIcons, 'claim-role'),
+          editingRawText: false,
+          abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+          pending: {
+            ...pending,
+            roleChangeQuery: '',
+            customClaimText: '',
+            claimActionMode: false,
+            pendingClaimFollowUpRoleId: action.role.id,
+          },
+          recordPicker: 'claim-role-followup',
+        },
       }
     }
     case 'OPEN_CLAIM_CUSTOM':
@@ -3921,32 +4558,37 @@ export function reduceRecordComposer(
         },
       }
     case 'CONFIRM_CUSTOM_CLAIM': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       const trimmed = pending.customClaimText.trim()
       if (!trimmed) return { state }
       const snippet = composeClaimRoleSnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: subject.actorToken,
         customClaim: trimmed,
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'claim-role'),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, 'claim-role') }
     }
     case 'PICK_GAIN_ABILITY_ROLE': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       return {
         state: finishRecordAction(
           state,
           composeGainAbilitySnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             roleName: `@${action.role.name}`,
+            causePlayerName: resolveCauseToken(state),
+            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
           'gain-ability',
         ),
@@ -3968,26 +4610,30 @@ export function reduceRecordComposer(
         },
       }
     case 'CONFIRM_CUSTOM_ABILITY': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       const trimmed = pending.customAbilityText.trim()
       if (!trimmed) return { state }
       const snippet = composeGainAbilitySnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: subject.actorToken,
         customAbility: trimmed,
+        causePlayerName: resolveCauseToken(state),
+        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'gain-ability'),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, 'gain-ability') }
     }
     case 'PICK_MADNESS_OPTION': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       if (action.option.needsRole) {
         return {
           state: {
@@ -4027,38 +4673,44 @@ export function reduceRecordComposer(
         state: finishRecordAction(
           state,
           composeMadnessSnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: action.option.id,
+            causePlayerName: resolveCauseToken(state),
+            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
           'mad',
         ),
       }
     }
     case 'PICK_MADNESS_ROLE': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       return {
         state: finishRecordAction(
           state,
           composeMadnessSnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: pending.pendingMadOptionId ?? 'mad-about-role',
             roleName: `@${action.role.name}`,
+            causePlayerName: resolveCauseToken(state),
+            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
           'mad',
         ),
       }
     }
     case 'PICK_MADNESS_TARGET': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       return {
         state: finishRecordAction(
           state,
           composeMadnessSnippet({
-            actorName: playerMentionToken(actor.id),
+            actorName: subject.actorToken,
             optionId: pending.pendingMadOptionId ?? 'mad-player-evil',
             targetName: playerMentionToken(action.target.id),
+            causePlayerName: resolveCauseToken(state),
+            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
           'mad',
         ),
@@ -4069,20 +4721,24 @@ export function reduceRecordComposer(
         state: { ...state, pending: { ...pending, customMadText: action.value } },
       }
     case 'CONFIRM_CUSTOM_MAD': {
-      const actor = findActor(state, ctx)
-      if (!actor) return { state: fallbackToRoot(state) }
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
       const trimmed = pending.customMadText.trim()
       if (!trimmed) return { state }
       const snippet = composeMadnessSnippet({
-        actorName: playerMentionToken(actor.id),
+        actorName: subject.actorToken,
         optionId: 'mad-custom',
         customText: trimmed,
+        causePlayerName: resolveCauseToken(state),
+        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
           mergeRecordIcons(state.draftIcons, 'mad'),
+          undefined,
+          ctx,
         )
       }
       return { state: finishRecordAction(state, snippet, 'mad') }
@@ -4154,6 +4810,35 @@ export function reduceRecordComposer(
         },
       }
     }
+    case 'RETURN_FROM_CUSTOM_TO_MULTI_PLAYER': {
+      if (!state.session?.returnToMultiPlayerIds?.length) return { state }
+      const backIds = state.session.returnToMultiPlayerIds
+      const saved = state.session.returnRecordDraft
+      return {
+        state: {
+          ...state,
+          session: {
+            phaseId: state.session.phaseId,
+            mode: 'record',
+            entryPlayerId: state.session.entryPlayerId,
+          },
+          actorIds: [''],
+          actorSlotIndex: 0,
+          actionId: '',
+          customActionText: '',
+          customActionColor: CUSTOM_ACTION_DEFAULT_COLOR,
+          targetIds: [''],
+          targetSlotIndex: 0,
+          text: saved?.text ?? '',
+          draftIcons: saved?.draftIcons ?? [],
+          pending: {
+            ...pending,
+            pendingMultiPlayerIds: [...backIds],
+          },
+          recordPicker: 'player',
+        },
+      }
+    }
     case 'NAVIGATE_BACK':
       return { state: reduceNavigateBack(state, action.target) }
   }
@@ -4181,6 +4866,13 @@ export function getComposerSubtitleText(
       return `${base} · ${playerLogLabel(ctx.match, locked)}`
     }
   }
+  if (
+    state.session?.mode === 'custom' &&
+    state.session.lockedActorPlayerIds &&
+    state.session.lockedActorPlayerIds.length > 0
+  ) {
+    return `${base} · 已选 ${state.session.lockedActorPlayerIds.length} 人`
+  }
   return base
 }
 
@@ -4190,9 +4882,7 @@ export function getComposerPromptText(
 ): string {
   const { match, activePhasePlayers } = ctx
   const { pending, recordPicker } = state
-  const pendingPlayer = pending.pendingPlayerId
-    ? activePhasePlayers.find((p) => p.id === pending.pendingPlayerId)
-    : undefined
+  const subject = resolveActiveSubject(state, ctx)
   const pendingGroup = pending.pendingGroupId
     ? getGroupEntity(pending.pendingGroupId)
     : undefined
@@ -4229,7 +4919,13 @@ export function getComposerPromptText(
           (r) => r.id === pending.pendingRoleChangeOverrideRoleId,
         )
       : undefined
+  const claimedFollowUpRole = pending.pendingClaimFollowUpRoleId
+    ? match.script.roles.find((r) => r.id === pending.pendingClaimFollowUpRoleId)
+    : undefined
 
+  if (recordPicker === 'multi-player-select') {
+    return `多选玩家共同行动 — 勾选多名玩家（已选 ${pending.pendingMultiPlayerIds.length} 人）`
+  }
   if (recordPicker === 'ready') {
     return '确认上方预览内容无误后直接写入，也可返回上一级修改、编辑原文或继续追加'
   }
@@ -4275,9 +4971,12 @@ export function getComposerPromptText(
   if (recordPicker === 'global-field-stats') {
     return '插入场上信息统计报告 — 选择要生成的统计内容'
   }
-  if (pendingPlayer) {
-    const label = playerLogLabel(match, pendingPlayer)
+  if (subject) {
+    const label = subject.displayLabel
+    const claimHint = pending.claimActionMode ? ' · 【声称】' : ''
     switch (recordPicker) {
+      case 'claim-role-followup':
+        return `${label} · 已声称「${claimedFollowUpRole?.name ?? '角色'}」— 可直接写入，或继续补全该角色的声称动作`
       case 'nominate-execute':
         return `${label} · 提名/处决 — 点一项继续`
       case 'nominate-target':
@@ -4285,48 +4984,48 @@ export function getComposerPromptText(
       case 'nominate-votes':
         return '选择本次提名票数（可选记录投票玩家）后可直接写入记录'
       case 'choose':
-        return `${label} · 选择 — 点选常用的能力选择格式`
+        return `${label}${claimHint} · 选择 — 点选常用的能力选择格式`
       case 'choose-players':
-        return `${label}选择了哪些玩家？ — 可多选，支持附加简短说明`
+        return `${label}${claimHint}选择了哪些玩家？ — 可多选，支持附加简短说明`
       case 'choose-role':
-        return `${label}选择了哪个角色？ — 点选剧本角色`
+        return `${label}${claimHint}选择了哪个角色？ — 点选剧本角色`
       case 'choose-player-role-target':
-        return `${label} · 第 1 步：点选目标玩家`
+        return `${label}${claimHint} · 第 1 步：点选目标玩家`
       case 'choose-player-role-role':
-        return `${label} · 第 2 步：点选角色`
+        return `${label}${claimHint} · 第 2 步：点选角色`
       case 'choose-custom':
-        return `${label} · 填写选择内容后可直接写入记录`
+        return `${label}${claimHint} · 填写选择内容后可直接写入记录`
       case 'learn':
-        return `${label} · 得知 — 点选常用的信息得知格式`
+        return `${label}${claimHint} · 得知 — 点选常用的信息得知格式`
       case 'learn-number':
-        return `${label}得知了什么数字？ — 可选附加单位说明`
+        return `${label}${claimHint}得知了什么数字？ — 可选附加单位说明`
       case 'learn-yes-no':
-        return `${label}得知了「是」还是「否」？`
+        return `${label}${claimHint}得知了「是」还是「否」？`
       case 'learn-player-is-role-target':
-        return `${label} · 第 1 步：点选得知的玩家`
+        return `${label}${claimHint} · 第 1 步：点选得知的玩家`
       case 'learn-player-is-role-role':
-        return `${label} · 第 2 步：点选该玩家对应的角色`
+        return `${label}${claimHint} · 第 2 步：点选该玩家对应的角色`
       case 'learn-two-players-targets':
-        return `${label} · 第 1 步：点选两名玩家（已选 ${pending.learnPlayerIds.length}/2）`
+        return `${label}${claimHint} · 第 1 步：点选两名玩家（已选 ${pending.learnPlayerIds.length}/2）`
       case 'learn-two-players-role':
-        return `${label} · 第 2 步：点选得知的角色`
+        return `${label}${claimHint} · 第 2 步：点选得知的角色`
       case 'learn-players':
-        return `${label}得知了哪些玩家？ — 可多选`
+        return `${label}${claimHint}得知了哪些玩家？ — 可多选`
       case 'learn-roles':
-        return `${label}得知了哪些角色？ — 可多选`
+        return `${label}${claimHint}得知了哪些角色？ — 可多选`
       case 'learn-alignment':
-        return `${label}得知了阵营 — 可先选对应玩家或直接点阵营`
+        return `${label}${claimHint}得知了阵营 — 可先选对应玩家或直接点阵营`
       case 'learn-custom':
-        return `${label} · 填写得知内容后可直接写入记录`
+        return `${label}${claimHint} · 填写得知内容后可直接写入记录`
       case 'status-anomaly':
-        return `${label} · 状态异常（中毒/醉酒/疯狂等） — 点一项继续`
+        return `${label}${claimHint} · 状态异常（中毒/醉酒/疯狂等） — 点一项继续`
       case 'status-anomaly-custom':
-        return `${label} · 填写自定义状态后可直接写入记录`
+        return `${label}${claimHint} · 填写自定义状态后可直接写入记录`
       case 'death-revive':
-        return `${label} · 死亡/不会死亡/复活 — 点一项继续`
+        return `${label}${claimHint} · 死亡/不会死亡/复活 — 点一项继续`
       case 'death-revive-option':
         if (pendingDeathReviveCategory) {
-          return `${label} · ${pendingDeathReviveCategory.label} — 点一项继续`
+          return `${label}${claimHint} · ${pendingDeathReviveCategory.label} — 点一项继续`
         }
         break
       case 'death-revive-target':
@@ -4335,34 +5034,34 @@ export function getComposerPromptText(
         }
         break
       case 'role-change':
-        return `${label} · 角色/阵营变化 — 点一项继续`
+        return `${label}${claimHint} · 角色/阵营变化 — 点一项继续`
       case 'role-change-role':
-        return `${label} · 选择剧本角色`
+        return `${label}${claimHint} · 选择剧本角色`
       case 'role-change-alignment':
         if (pendingRoleChangeRole) {
           return pendingRoleChangeOverrideRole
-            ? `${label} · 已选「${pendingRoleChangeOverrideRole.name}（以为自己是${pendingRoleChangeRole.name}）」— 选择阵营`
-            : `${label} · 已选「${pendingRoleChangeRole.name}」— 选择阵营`
+            ? `${label}${claimHint} · 已选「${pendingRoleChangeOverrideRole.name}（以为自己是${pendingRoleChangeRole.name}）」— 选择阵营`
+            : `${label}${claimHint} · 已选「${pendingRoleChangeRole.name}」— 选择阵营`
         }
-        return `${label} · 选择阵营`
+        return `${label}${claimHint} · 选择阵营`
       case 'role-change-alignment-custom':
-        return `${label} · 填写自定义阵营后可直接写入记录`
+        return `${label}${claimHint} · 填写自定义阵营后可直接写入记录`
       case 'claim-role-picker':
         return `${label} · 声称自己是哪个角色？ — 点选剧本角色或自定义`
       case 'claim-role-custom':
         return `${label} · 填写自定义声称内容后可直接写入记录`
       case 'gain-ability-picker':
-        return `${label} · 获得能力 — 点选角色能力或自定义`
+        return `${label}${claimHint} · 获得能力 — 点选角色能力或自定义`
       case 'gain-ability-custom':
-        return `${label} · 填写获得的能力名称后可直接写入记录`
+        return `${label}${claimHint} · 填写获得的能力名称后可直接写入记录`
       case 'mad':
-        return `${label} · 状态异常 › 疯狂 — 点一项继续`
+        return `${label}${claimHint} · 状态异常 › 疯狂 — 点一项继续`
       case 'mad-role':
-        return `${label} · 疯狂自己是哪个角色？ — 点选剧本角色`
+        return `${label}${claimHint} · 疯狂自己是哪个角色？ — 点选剧本角色`
       case 'mad-target':
-        return `${label} · 疯狂哪名玩家是邪恶的？ — 点选玩家`
+        return `${label}${claimHint} · 疯狂哪名玩家是邪恶的？ — 点选玩家`
       case 'mad-custom':
-        return `${label} · 填写疯狂内容后可直接写入记录`
+        return `${label}${claimHint} · 填写疯狂内容后可直接写入记录`
       case 'player':
         return `${label} · 选择记录动作 — 点一项继续`
     }
@@ -4371,6 +5070,6 @@ export function getComposerPromptText(
     return '选择本次提名票数（可选记录投票玩家）后可直接写入记录'
   }
   return state.text.trim()
-    ? '选择要追加的群体记录或全局功能'
-    : '选择说书人/群体记录或全局功能（单人记录可直接点选左侧圆桌座位）'
+    ? '选择要追加的多选/群体记录或全局功能'
+    : '选择多选玩家、说书人/群体或全局功能（单人记录可直接点选左侧圆桌座位）'
 }

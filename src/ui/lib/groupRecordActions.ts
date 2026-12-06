@@ -72,6 +72,21 @@ export function isFactionGroupId(id: GroupEntityId): boolean {
   return FACTION_GROUP_IDS.includes(id)
 }
 
+/** The 7 player-member groups (all group entities except storyteller) that share universal player actions. */
+export const PLAYER_GROUP_IDS: readonly GroupEntityId[] = [
+  'all-players',
+  'townsfolk',
+  'minions',
+  'outsiders',
+  'demons',
+  'good-players',
+  'evil-players',
+]
+
+export function isPlayerGroupId(id: GroupEntityId): boolean {
+  return PLAYER_GROUP_IDS.includes(id)
+}
+
 /**
  * Format a group actor prefix for log text.
  * For 镇民们 / 爪牙们 / 外来者们 / 恶魔们, appends included player tokens in parentheses

@@ -7,6 +7,7 @@ import type {
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer, PlayerTimeline } from '@/lib/playerTimeline'
 import type { CustomTextActionDef } from '@/registries'
+import type { ClaimedAbilityContext } from '../hooks/useRecordComposer'
 import {
   formatRecordFinalText,
   PlayerActionIcon,
@@ -15,6 +16,7 @@ import {
 import {
   getComposerPromptText,
   getComposerSubtitleText,
+  type ActiveActorSubject,
   type RecordComposerAction,
   type RecordComposerState,
 } from '../lib/recordComposerMachine'
@@ -38,9 +40,11 @@ export interface PhaseComposerProps {
   groupedScriptRoles: [string, RoleDef[]][]
   customTextActions: readonly CustomTextActionDef[]
   finalCustomPreview: string
+  activeSubject: ActiveActorSubject | null
   pendingPlayer: EffectivePlayer | undefined
   pendingPlayerEffectiveRole: RoleDef | undefined
   pendingAbilityReport: AbilitySuggestionReport
+  claimedAbilityContext: ClaimedAbilityContext | null
   chooseConditionEval: ConditionEvaluation | null
   inPlayRoleIds: ReadonlySet<string>
   learnNumberSuffixChips: readonly string[]
@@ -63,9 +67,11 @@ export function PhaseComposer({
   groupedScriptRoles,
   customTextActions,
   finalCustomPreview,
+  activeSubject,
   pendingPlayer,
   pendingPlayerEffectiveRole,
   pendingAbilityReport,
+  claimedAbilityContext,
   chooseConditionEval,
   inPlayRoleIds,
   learnNumberSuffixChips,
@@ -247,9 +253,11 @@ export function PhaseComposer({
                 sortedPlayers={sortedPlayers}
                 groupedScriptRoles={groupedScriptRoles}
                 cognitiveOverrideRoles={cognitiveOverrideRoles}
+                activeSubject={activeSubject}
                 pendingPlayer={pendingPlayer}
                 pendingPlayerEffectiveRole={pendingPlayerEffectiveRole}
                 pendingAbilityReport={pendingAbilityReport}
+                claimedAbilityContext={claimedAbilityContext}
                 onSelectDraftImages={onSelectDraftImages}
               />
             )}

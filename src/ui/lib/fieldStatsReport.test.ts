@@ -283,4 +283,42 @@ describe('fieldStatsReport', () => {
     expect(countPhaseDeaths(match, 'd1')).toBe(0)
     expect(countPhaseDeaths(match, 'n2')).toBe(1)
   })
+
+  it('handles cause-attributed execution deaths, group deaths, multi-player deaths, and ignores 【声称】 deaths', () => {
+    const match = sampleMatch()
+    expect(
+      extractLifeStateChanges(
+        {
+          typeId: 'announce',
+          text: '@#p1因@#p2的能力而死于处决了。@#p1【声称】死亡了。',
+        },
+        { roles: match.script.roles, players: match.players },
+      ),
+    ).toEqual([{ playerId: 'p1', alive: false }])
+
+    expect(
+      extractLifeStateChanges(
+        {
+          typeId: 'announce',
+          text: '全体玩家因@#p4的能力而死亡了。',
+        },
+        { roles: match.script.roles, players: match.players },
+      ),
+    ).toEqual([
+      { playerId: 'p1', alive: false },
+      { playerId: 'p2', alive: false },
+      { playerId: 'p3', alive: false },
+      { playerId: 'p4', alive: false },
+    ])
+
+    expect(
+      extractLifeStateChanges(
+        {
+          typeId: 'announce',
+          text: '@#p2【声称】因@#p3的能力而死于处决了。',
+        },
+        { roles: match.script.roles, players: match.players },
+      ),
+    ).toEqual([])
+  })
 })

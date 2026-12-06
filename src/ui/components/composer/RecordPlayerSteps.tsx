@@ -1,16 +1,18 @@
 import type { Dispatch } from 'react'
 import type { Match, RoleDef } from '@/domain'
 import type { AbilitySuggestionReport } from '@/lib/abilitySuggestions'
-import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
-import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import {
+  defaultAlignmentForFaction,
   normalizeCustomAlignmentLabel,
+  resolvePlayerMentionColor,
 } from '@/lib/customTextCompose'
+import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import {
   previewCustomAlignmentColor,
   type EffectivePlayer,
   type PlayerTimeline,
 } from '@/lib/playerTimeline'
+import type { ClaimedAbilityContext } from '../../hooks/useRecordComposer'
 import { FACTION_LABEL } from '../../lib/factionColor'
 import {
   GLOBAL_RECORD_ACTIONS,
@@ -30,13 +32,17 @@ import {
   playerLogLabel,
   playerOptionLabel,
   toneClass,
+  type ActiveActorSubject,
   type RecordComposerAction,
   type RecordComposerState,
 } from '../../lib/recordComposerMachine'
+import type { MultiPlayerTogetherMode } from '../../lib/recordFlowHistory'
+import { EventLogText } from '../EventLogText'
 import { ImageAttachmentPicker } from '../ImageAttachmentPicker'
 import { RoleChip } from '../RoleChip'
 import { RoleIcon } from '../RoleIcon'
 import { RoleMentionInput } from '../RoleMentionInput'
+import { CausePlayerBanner } from './CausePlayerBanner'
 
 interface Props {
   match: Match
@@ -48,9 +54,11 @@ interface Props {
   sortedPlayers: readonly EffectivePlayer[]
   groupedScriptRoles: [string, RoleDef[]][]
   cognitiveOverrideRoles: readonly RoleDef[]
+  activeSubject: ActiveActorSubject | null
   pendingPlayer: EffectivePlayer | undefined
   pendingPlayerEffectiveRole: RoleDef | undefined
   pendingAbilityReport: AbilitySuggestionReport
+  claimedAbilityContext: ClaimedAbilityContext | null
   onSelectDraftImages: (files: FileList | null) => void
 }
 
@@ -64,12 +72,16 @@ export function RecordPlayerSteps({
   sortedPlayers,
   groupedScriptRoles,
   cognitiveOverrideRoles,
+  activeSubject,
   pendingPlayer,
   pendingPlayerEffectiveRole,
   pendingAbilityReport,
+  claimedAbilityContext,
   onSelectDraftImages,
 }: Props) {
   const { pending, recordPicker } = state
+  const actorHeading = activeSubject?.displayLabel ?? '玩家'
+  const showCauseBanner = !pending.claimActionMode
   const pendingDeathReviveCategory = pending.pendingDeathReviveCategoryId
     ? DEATH_REVIVE_CATEGORIES.find(
         (c) => c.id === pending.pendingDeathReviveCategoryId,
@@ -86,9 +98,180 @@ export function RecordPlayerSteps({
         )
       : undefined
 
+  if (recordPicker === 'multi-player-select') {
+    const pickedCount = pending.pendingMultiPlayerIds.length
+    const isAlive = (pid: string) => !liveStatusSync.byPlayerId.get(pid)?.dead
+    const effectiveAlignment = (p: EffectivePlayer) => {
+      if (p.alignment === 'good' || p.alignment === 'evil') return p.alignment
+      if (p.alignment) return undefined
+      const trueRoleId = p.cognitiveOverrideRoleId ?? p.roleId
+      const role = trueRoleId
+        ? match.script.roles.find((r) => r.id === trueRoleId)
+        : undefined
+      return defaultAlignmentForFaction(role?.faction)
+    }
+
+    return (
+      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+          <span>已勾选 {pickedCount} 名玩家</span>
+          <div className="flex flex-wrap gap-1">
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'SET_MULTI_PLAYER_IDS',
+                  playerIds: sortedPlayers.map((p) => p.id),
+                })
+              }
+              className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--ink)] hover:border-[var(--accent-soft)]"
+            >
+              全选
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'SET_MULTI_PLAYER_IDS',
+                  playerIds: sortedPlayers
+                    .filter((p) => isAlive(p.id))
+                    .map((p) => p.id),
+                })
+              }
+              className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--ink)] hover:border-[var(--accent-soft)]"
+            >
+              存活
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'SET_MULTI_PLAYER_IDS',
+                  playerIds: sortedPlayers
+                    .filter((p) => effectiveAlignment(p) === 'good')
+                    .map((p) => p.id),
+                })
+              }
+              className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--good)] hover:border-[var(--accent-soft)]"
+            >
+              善良
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'SET_MULTI_PLAYER_IDS',
+                  playerIds: sortedPlayers
+                    .filter((p) => effectiveAlignment(p) === 'evil')
+                    .map((p) => p.id),
+                })
+              }
+              className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--evil)] hover:border-[var(--accent-soft)]"
+            >
+              邪恶
+            </button>
+            {pickedCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  dispatch({ type: 'SET_MULTI_PLAYER_IDS', playerIds: [] })
+                }
+                className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
+                清空
+              </button>
+            )}
+          </div>
+        </div>
+
+        {sortedPlayers.length > 0 ? (
+          <div className="grid max-h-60 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+            {sortedPlayers.map((p) => {
+              const checked = pending.pendingMultiPlayerIds.includes(p.id)
+              const dead = !isAlive(p.id)
+              const role = match.script.roles.find((r) => r.id === p.roleId)
+              const color = resolvePlayerMentionColor(
+                role,
+                p.alignment,
+                p.alignmentColor,
+              )
+              return (
+                <label
+                  key={p.id}
+                  className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs select-none transition ${
+                    checked
+                      ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium'
+                      : 'border-[var(--line)] bg-[var(--bg-panel)]'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      dispatch({ type: 'TOGGLE_MULTI_PLAYER', playerId: p.id })
+                    }
+                    className="size-3.5 shrink-0 accent-[var(--accent)]"
+                  />
+                  <span
+                    className="min-w-0 flex-1 truncate"
+                    style={color ? { color } : undefined}
+                  >
+                    {playerOptionLabel(match, p)}
+                  </span>
+                  {dead && (
+                    <span className="shrink-0 rounded bg-[var(--bg-deep)] px-1 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                      死亡
+                    </span>
+                  )}
+                </label>
+              )
+            })}
+          </div>
+        ) : (
+          <p className="text-xs text-[var(--ink-muted)]">
+            当前圆桌尚无玩家，请先在「圆桌」添加玩家
+          </p>
+        )}
+
+        <button
+          type="button"
+          disabled={pickedCount === 0}
+          onClick={() => dispatch({ type: 'CONFIRM_MULTI_PLAYERS' })}
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
+        >
+          {pickedCount === 1
+            ? '下一步：进入单人动作（已选 1 人）'
+            : `下一步：选择共同动作（已选 ${pickedCount} 人）`}
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            dispatch({
+              type: 'NAVIGATE_BACK',
+              target: 'root-from-multi-select',
+            })
+          }
+          className="btn-secondary mt-2 min-h-10 w-full px-3 py-2 text-xs text-[var(--ink-muted)]"
+        >
+          返回对象选择
+        </button>
+      </div>
+    )
+  }
+
   if (recordPicker === 'nominate-execute') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
+      <div className="flex flex-col gap-2">
+        {showCauseBanner && (
+          <CausePlayerBanner
+            match={match}
+            sortedPlayers={sortedPlayers}
+            causePlayerId={pending.pendingCausePlayerId}
+            dispatch={dispatch}
+            note="仅适用于「被处决」"
+          />
+        )}
+        <div className="overflow-hidden rounded-md border border-[var(--line)]">
         {NOMINATE_EXECUTE_OPTIONS.map((opt, i) => (
           <button
             key={opt.id}
@@ -112,6 +295,7 @@ export function RecordPlayerSteps({
         >
           返回动作选择
         </button>
+        </div>
       </div>
     )
   }
@@ -151,7 +335,7 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {pendingPlayer ? playerLogLabel(match, pendingPlayer) : '行动者'}
+          {actorHeading}
           提名了
           {pending.pendingNominateOptionId === 'nominate-storyteller'
             ? '说书人'
@@ -330,6 +514,14 @@ export function RecordPlayerSteps({
   if (recordPicker === 'status-anomaly') {
     return (
       <div className="flex flex-col gap-2.5">
+        {showCauseBanner && (
+          <CausePlayerBanner
+            match={match}
+            sortedPlayers={sortedPlayers}
+            causePlayerId={pending.pendingCausePlayerId}
+            dispatch={dispatch}
+          />
+        )}
         {STATUS_ANOMALY_GROUPS.map((group) => {
           const activeCustomStatuses =
             group.id === 'recover' && pendingPlayer
@@ -412,7 +604,7 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {pendingPlayer ? playerLogLabel(match, pendingPlayer) : '玩家'}…
+          {actorHeading}…
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
           自定义状态
@@ -470,7 +662,16 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'death-revive') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
+      <div className="flex flex-col gap-2">
+        {showCauseBanner && (
+          <CausePlayerBanner
+            match={match}
+            sortedPlayers={sortedPlayers}
+            causePlayerId={pending.pendingCausePlayerId}
+            dispatch={dispatch}
+          />
+        )}
+        <div className="overflow-hidden rounded-md border border-[var(--line)]">
         {DEATH_REVIVE_CATEGORIES.map((category, i) => (
           <button
             key={category.id}
@@ -497,13 +698,23 @@ export function RecordPlayerSteps({
         >
           返回动作选择
         </button>
+        </div>
       </div>
     )
   }
 
   if (recordPicker === 'death-revive-option' && pendingDeathReviveCategory) {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
+      <div className="flex flex-col gap-2">
+        {showCauseBanner && (
+          <CausePlayerBanner
+            match={match}
+            sortedPlayers={sortedPlayers}
+            causePlayerId={pending.pendingCausePlayerId}
+            dispatch={dispatch}
+          />
+        )}
+        <div className="overflow-hidden rounded-md border border-[var(--line)]">
         {pendingDeathReviveCategory.options.map((opt, i) => (
           <button
             key={opt.id}
@@ -530,6 +741,7 @@ export function RecordPlayerSteps({
         >
           返回死亡/不会死亡/复活
         </button>
+        </div>
       </div>
     )
   }
@@ -571,7 +783,16 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'role-change') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
+      <div className="flex flex-col gap-2">
+        {showCauseBanner && (
+          <CausePlayerBanner
+            match={match}
+            sortedPlayers={sortedPlayers}
+            causePlayerId={pending.pendingCausePlayerId}
+            dispatch={dispatch}
+          />
+        )}
+        <div className="overflow-hidden rounded-md border border-[var(--line)]">
         {ROLE_CHANGE_OPTIONS.map((opt, i) => (
           <button
             key={opt.id}
@@ -598,6 +819,7 @@ export function RecordPlayerSteps({
         >
           返回动作选择
         </button>
+        </div>
       </div>
     )
   }
@@ -826,7 +1048,7 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {pendingPlayer ? playerLogLabel(match, pendingPlayer) : '玩家'}
+          {actorHeading}
           现在是
           {pendingRoleChangeRole
             ? pendingRoleChangeOverrideRole
@@ -1013,7 +1235,7 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {pendingPlayer ? playerLogLabel(match, pendingPlayer) : '玩家'}
+          {actorHeading}
           声称自己是…
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
@@ -1073,9 +1295,199 @@ export function RecordPlayerSteps({
     )
   }
 
+  if (recordPicker === 'claim-role-followup') {
+    const claimedRole = claimedAbilityContext?.activeRole
+    const claimSuggestions = claimedAbilityContext?.report.suggestions ?? []
+    const hasPendingClaimDraft = state.text.trim().length > 0
+
+    return (
+      <div
+        data-testid="claim-role-followup"
+        className="flex flex-col gap-2.5"
+      >
+        <div className="rounded-md border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/80 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--crystal)]">
+              已选择声称角色
+              {claimedRole ? ` · ${claimedRole.name}` : ''}
+            </span>
+            <span className="rounded bg-[var(--crystal)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
+              【声称】隔离模式
+            </span>
+          </div>
+          {claimedAbilityContext?.report.abilityText && (
+            <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--ink-muted)]">
+              {claimedAbilityContext.report.abilityText}
+            </p>
+          )}
+          {hasPendingClaimDraft ? (
+            <div className="mt-2.5 flex flex-col gap-1.5">
+              <button
+                type="button"
+                data-testid="commit-claim-and-continue"
+                onClick={() =>
+                  dispatch({ type: 'COMMIT_CLAIM_AND_CONTINUE_ACTIONS' })
+                }
+                className="btn-primary min-h-10 w-full px-3 py-2 text-xs"
+              >
+                写入声称，并继续单条记录声称动作
+              </button>
+              <button
+                type="button"
+                onClick={() => dispatch({ type: 'COMMIT_RECORD' })}
+                className="btn-secondary min-h-9 w-full px-3 py-1.5 text-xs"
+              >
+                仅写入当前声称记录并关闭
+              </button>
+            </div>
+          ) : (
+            <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--line)] pt-2">
+              <span className="text-[11px] text-[var(--good)]">
+                声称已写入，点下方快捷项可生成独立【声称】动作
+              </span>
+              <button
+                type="button"
+                onClick={() => dispatch({ type: 'CLOSE_COMPOSER' })}
+                className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs"
+              >
+                完成关闭
+              </button>
+            </div>
+          )}
+        </div>
+
+        <section
+          data-testid="claim-followup-suggestions"
+          aria-label="声称角色能力快捷补全"
+          className="overflow-hidden rounded-md border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/65"
+        >
+          <div className="border-b border-[var(--line)] px-3 py-2">
+            <span className="text-xs font-medium text-[var(--crystal)]">
+              快捷补全 · {claimedRole ? `${claimedRole.name}` : '声称'}动作
+            </span>
+            <span className="ml-1.5 text-[11px] text-[var(--ink-muted)]">
+              （生成「【声称】…」，不同步真实生死/中毒）
+            </span>
+          </div>
+          {claimSuggestions.length > 0 ? (
+            <div>
+              {claimSuggestions.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() =>
+                    dispatch({
+                      type: 'APPLY_CLAIMED_ABILITY_SUGGESTION',
+                      suggestion: s,
+                    })
+                  }
+                  className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2 text-left touch-manipulation transition hover:bg-[var(--bg-panel)]/70 ${
+                    idx > 0 ? 'border-t border-[var(--line)]/70' : ''
+                  }`}
+                >
+                  <PlayerActionIcon
+                    id={s.icon}
+                    className="size-4 shrink-0 text-[var(--crystal)]"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-[var(--ink)]">
+                      {s.label}
+                    </span>
+                    <span className="block text-[11px] text-[var(--ink-muted)]">
+                      {s.hint}
+                    </span>
+                  </span>
+                  <span className="shrink-0 rounded border border-[var(--crystal)]/40 bg-[var(--bg-deep)]/60 px-1.5 py-0.5 text-[10px] text-[var(--crystal)]">
+                    【声称】
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="px-3 py-2.5 text-xs text-[var(--ink-muted)]">
+              该角色未匹配到特定动作，可使用下方通用【声称】记录。
+            </p>
+          )}
+          <div className="grid grid-cols-3 border-t border-[var(--line)] bg-[var(--bg-deep)]/40 text-xs">
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'OPEN_CLAIMED_UNIVERSAL_ACTION',
+                  actionId: 'choose',
+                })
+              }
+              className="min-h-10 border-r border-[var(--line)] px-2 py-2 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
+            >
+              【声称】选择…
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'OPEN_CLAIMED_UNIVERSAL_ACTION',
+                  actionId: 'learn',
+                })
+              }
+              className="min-h-10 border-r border-[var(--line)] px-2 py-2 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
+            >
+              【声称】得知…
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'OPEN_CLAIMED_UNIVERSAL_ACTION',
+                  actionId: 'custom',
+                })
+              }
+              className="min-h-10 px-2 py-2 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
+            >
+              【声称】自由写…
+            </button>
+          </div>
+        </section>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={!hasPendingClaimDraft}
+            onClick={() =>
+              dispatch({ type: 'ENTER_READY', openEditor: false })
+            }
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
+          >
+            查看/编辑草稿
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              dispatch({
+                type: 'NAVIGATE_BACK',
+                target: 'claim-followup-to-picker',
+              })
+            }
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
+          >
+            返回动作选择
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   if (recordPicker === 'gain-ability-picker') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+      <div className="flex flex-col gap-2">
+        {showCauseBanner && (
+          <CausePlayerBanner
+            match={match}
+            sortedPlayers={sortedPlayers}
+            causePlayerId={pending.pendingCausePlayerId}
+            dispatch={dispatch}
+          />
+        )}
+        <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
         <div className="p-3">
           {match.script.roles.length > 0 ? (
             <>
@@ -1152,6 +1564,7 @@ export function RecordPlayerSteps({
         >
           返回动作选择
         </button>
+        </div>
       </div>
     )
   }
@@ -1160,7 +1573,7 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {pendingPlayer ? playerLogLabel(match, pendingPlayer) : '玩家'}
+          {actorHeading}
           获得了…
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
@@ -1225,7 +1638,16 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'mad') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
+      <div className="flex flex-col gap-2">
+        {showCauseBanner && (
+          <CausePlayerBanner
+            match={match}
+            sortedPlayers={sortedPlayers}
+            causePlayerId={pending.pendingCausePlayerId}
+            dispatch={dispatch}
+          />
+        )}
+        <div className="overflow-hidden rounded-md border border-[var(--line)]">
         {MADNESS_OPTIONS.map((opt, i) => (
           <button
             key={opt.id}
@@ -1252,6 +1674,7 @@ export function RecordPlayerSteps({
         >
           返回状态异常
         </button>
+        </div>
       </div>
     )
   }
@@ -1361,7 +1784,7 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {pendingPlayer ? playerLogLabel(match, pendingPlayer) : '玩家'}
+          {actorHeading}
           疯狂了：…
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
@@ -1505,8 +1928,75 @@ export function RecordPlayerSteps({
       gainedSummaries.length > 0
         ? `【${gainedSummaries.map((g) => g.roleName).join(' ')}】`
         : ''
+    const isMultiPlayer = activeSubject?.kind === 'multi-player'
+    const claimedRoles = claimedAbilityContext?.claimedRoles ?? []
+    const activeClaimedRole = claimedAbilityContext?.activeRole
+    const claimedSuggestions = claimedAbilityContext?.report.suggestions ?? []
+
     return (
       <div className="flex flex-col gap-2.5">
+        {isMultiPlayer && (
+          <div
+            data-testid="multi-player-subject-banner"
+            className="rounded-md border border-[var(--accent-soft)]/40 bg-[var(--bg-elevated)]/80 p-2.5 text-xs"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-[var(--accent-soft)]">
+                  共同行动主体（{activeSubject.memberPlayerIds.length} 人）
+                </p>
+                <p className="mt-1 leading-relaxed text-[var(--ink)]">
+                  <EventLogText
+                    text={activeSubject.actorToken}
+                    roles={match.script.roles}
+                    players={activePhasePlayers}
+                  />
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => dispatch({ type: 'OPEN_MULTI_PLAYER_SELECT' })}
+                className="btn-secondary min-h-8 shrink-0 px-2 py-1 text-[11px]"
+              >
+                重新勾选
+              </button>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[var(--line)] pt-2">
+              <span className="text-[11px] text-[var(--ink-muted)]">
+                动词前「一起」：
+              </span>
+              {(
+                [
+                  ['auto', '智能'],
+                  ['on', '始终加'],
+                  ['off', '不加'],
+                ] as readonly [MultiPlayerTogetherMode, string][]
+              ).map(([mode, label]) => {
+                const active = pending.multiPlayerTogetherMode === mode
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      dispatch({
+                        type: 'SET_MULTI_PLAYER_TOGETHER_MODE',
+                        mode,
+                      })
+                    }
+                    className={`min-h-7 rounded border px-2 text-[11px] touch-manipulation ${
+                      active
+                        ? 'border-[var(--accent-soft)] bg-[var(--bg-panel)] font-medium text-[var(--accent-soft)]'
+                        : 'border-[var(--line)] bg-[var(--bg-deep)]/50 text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
         {suggestions.length > 0 && (
           <section
             aria-label="能力快捷推荐"
@@ -1598,7 +2088,129 @@ export function RecordPlayerSteps({
             </div>
           </section>
         )}
-        {suggestions.length > 0 && (
+        {!isMultiPlayer && claimedRoles.length > 0 && activeClaimedRole && (
+          <section
+            data-testid="claimed-ability-suggestions"
+            aria-label="声称能力快捷推荐"
+            className="overflow-hidden rounded-md border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/70"
+          >
+            <div className="border-b border-[var(--line)]/80 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--crystal)]">
+                  声称能力快捷推荐 · 【声称】{activeClaimedRole.name}
+                </span>
+                {claimedRoles.length > 1 && (
+                  <div className="flex flex-wrap gap-1">
+                    {claimedRoles.map((cr) => {
+                      const active = cr.id === activeClaimedRole.id
+                      return (
+                        <button
+                          key={cr.id}
+                          type="button"
+                          onClick={() =>
+                            dispatch({
+                              type: 'SELECT_CLAIMED_ROLE_TAB',
+                              roleId: cr.id,
+                            })
+                          }
+                          className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                            active
+                              ? 'border-[var(--crystal)] bg-[var(--bg-panel)] font-medium text-[var(--crystal)]'
+                              : 'border-[var(--line)] bg-[var(--bg-deep)]/50 text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          {cr.name}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+              {claimedAbilityContext?.report.abilityText && (
+                <p
+                  className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--ink-muted)]"
+                  title={claimedAbilityContext.report.abilityText}
+                >
+                  {claimedAbilityContext.report.abilityText}
+                </p>
+              )}
+            </div>
+            {claimedSuggestions.length > 0 && (
+              <div>
+                {claimedSuggestions.map((s, idx) => (
+                  <button
+                    key={`claimed-${activeClaimedRole.id}-${s.id}`}
+                    type="button"
+                    onClick={() =>
+                      dispatch({
+                        type: 'APPLY_CLAIMED_ABILITY_SUGGESTION',
+                        suggestion: s,
+                      })
+                    }
+                    className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2 text-left touch-manipulation transition hover:bg-[var(--bg-panel)]/70 ${
+                      idx > 0 ? 'border-t border-[var(--line)]/70' : ''
+                    }`}
+                  >
+                    <PlayerActionIcon
+                      id={s.icon}
+                      className="size-4 shrink-0 text-[var(--crystal)]"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-[var(--ink)]">
+                        {s.label}
+                      </span>
+                      <span className="block text-[11px] text-[var(--ink-muted)]">
+                        {s.hint}
+                      </span>
+                    </span>
+                    <span className="shrink-0 rounded border border-[var(--crystal)]/40 bg-[var(--bg-deep)]/60 px-1.5 py-0.5 text-[10px] text-[var(--crystal)]">
+                      【声称】
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-3 border-t border-[var(--line)]/80 bg-[var(--bg-deep)]/40 text-xs">
+              <button
+                type="button"
+                onClick={() =>
+                  dispatch({
+                    type: 'OPEN_CLAIMED_UNIVERSAL_ACTION',
+                    actionId: 'choose',
+                  })
+                }
+                className="min-h-9 border-r border-[var(--line)] px-2 py-1.5 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
+              >
+                【声称】选择…
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  dispatch({
+                    type: 'OPEN_CLAIMED_UNIVERSAL_ACTION',
+                    actionId: 'learn',
+                  })
+                }
+                className="min-h-9 border-r border-[var(--line)] px-2 py-1.5 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
+              >
+                【声称】得知…
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  dispatch({
+                    type: 'OPEN_CLAIMED_UNIVERSAL_ACTION',
+                    actionId: 'custom',
+                  })
+                }
+                className="min-h-9 px-2 py-1.5 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
+              >
+                【声称】自由写…
+              </button>
+            </div>
+          </section>
+        )}
+        {(suggestions.length > 0 || (!isMultiPlayer && claimedRoles.length > 0)) && (
           <p className="px-0.5 text-[11px] text-[var(--ink-muted)]">全部动作</p>
         )}
         <div className="overflow-hidden rounded-md border border-[var(--line)]">
@@ -1661,6 +2273,30 @@ export function RecordPlayerSteps({
 
   return (
     <div className="flex flex-col gap-3.5">
+      <div>
+        <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
+          多选玩家（共同行动）
+        </p>
+        <button
+          type="button"
+          data-testid="open-multi-player-select"
+          onClick={() => dispatch({ type: 'OPEN_MULTI_PLAYER_SELECT' })}
+          className="flex min-h-12 w-full items-center justify-between gap-2 rounded-md border border-[var(--accent-soft)]/45 bg-[var(--bg-elevated)] px-3 py-2 text-left touch-manipulation hover:border-[var(--accent-soft)]"
+        >
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-[var(--ink)]">
+              勾选多名玩家共同记录
+            </span>
+            <span className="block text-[11px] text-[var(--ink-muted)]">
+              像投票勾选一样快选多人，整体执行选择、得知、状态异常、死亡等动作
+            </span>
+          </span>
+          <span aria-hidden className="shrink-0 text-xs text-[var(--accent-soft)]">
+            ›
+          </span>
+        </button>
+      </div>
+
       <div>
         <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
           说书人 / 群体记录

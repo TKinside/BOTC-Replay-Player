@@ -1,4 +1,4 @@
-import type { Dispatch } from 'react'
+import { useState, type Dispatch } from 'react'
 import type { Match } from '@/domain'
 import {
   CUSTOM_ACTION_DEFAULT_COLOR,
@@ -52,6 +52,7 @@ export function CustomAndImageComposer({
   onSelectDraftImages,
 }: Props) {
   const { session } = state
+  const [showQuickMultiActor, setShowQuickMultiActor] = useState(false)
   if (!session) return null
 
   if (session.mode === 'image') {
@@ -127,34 +128,65 @@ export function CustomAndImageComposer({
     session.mode === 'custom' && session.lockedActorPlayerId,
   )
 
-  if (isPlayerLockedCustom && lockedActorPlayer) {
-    const resolved = resolveSeatRoles(lockedActorPlayer, match.script.roles)
-    const displayRole = resolved.mainRole ?? resolved.overrideRole
-    const trueRole = resolved.overrideRole ?? resolved.mainRole
-    const lockedColor = resolvePlayerMentionColor(
-      trueRole,
-      lockedActorPlayer.alignment,
-      lockedActorPlayer.alignmentColor,
-    )
+  const lockedMultiActors =
+    session.lockedActorPlayerIds && session.lockedActorPlayerIds.length > 0
+      ? session.lockedActorPlayerIds
+          .map((id) => activePhasePlayers.find((p) => p.id === id))
+          .filter((p): p is EffectivePlayer => Boolean(p))
+      : []
+  const isMultiPlayerLockedCustom = Boolean(
+    session.mode === 'custom' && lockedMultiActors.length > 0,
+  )
+
+  if ((isPlayerLockedCustom && lockedActorPlayer) || isMultiPlayerLockedCustom) {
+    const resolved = lockedActorPlayer
+      ? resolveSeatRoles(lockedActorPlayer, match.script.roles)
+      : undefined
+    const displayRole = resolved?.mainRole ?? resolved?.overrideRole
+    const trueRole = resolved?.overrideRole ?? resolved?.mainRole
+    const lockedColor = lockedActorPlayer
+      ? resolvePlayerMentionColor(
+          trueRole,
+          lockedActorPlayer.alignment,
+          lockedActorPlayer.alignmentColor,
+        )
+      : undefined
+    const backLabel = isMultiPlayerLockedCustom ? '返回多选动作' : '返回动作选择'
+    const backAction = isMultiPlayerLockedCustom
+      ? () => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_MULTI_PLAYER' })
+      : () => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_PLAYER' })
     return (
       <div className="flex flex-col gap-3">
         <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
-          行动者已固定为「{playerLogLabel(match, lockedActorPlayer)}
-          」，直接填写记录文本即可。
+          {lockedActorPlayer
+            ? `行动者已固定为「${playerLogLabel(match, lockedActorPlayer)}」，直接填写记录文本即可。`
+            : `行动者已固定为「已选 ${lockedMultiActors.length} 名玩家」，直接填写记录文本即可。`}
         </p>
 
         <div className="text-xs text-[var(--ink-muted)]">
           <span>行动者</span>
           <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
-            <span className="flex min-w-0 items-center gap-1.5 font-medium">
-              {displayRole && <RoleIcon role={displayRole} size={18} />}
-              <span
-                className="truncate"
-                style={lockedColor ? { color: lockedColor } : undefined}
-              >
-                {playerOptionLabel(match, lockedActorPlayer)}
+            {lockedActorPlayer ? (
+              <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                {displayRole && <RoleIcon role={displayRole} size={18} />}
+                <span
+                  className="truncate"
+                  style={lockedColor ? { color: lockedColor } : undefined}
+                >
+                  {playerOptionLabel(match, lockedActorPlayer)}
+                </span>
               </span>
-            </span>
+            ) : (
+              <span className="min-w-0 flex-1 font-medium text-[var(--ink)]">
+                <EventLogText
+                  text={lockedMultiActors
+                    .map((p) => `@#${p.id}`)
+                    .join('、')}
+                  roles={match.script.roles}
+                  players={activePhasePlayers}
+                />
+              </span>
+            )}
             <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
               已固定
             </span>
@@ -174,7 +206,7 @@ export function CustomAndImageComposer({
             onChange={(val) => dispatch({ type: 'SET_TEXT', text: val })}
             roles={match.script.roles}
             players={activePhasePlayers}
-            placeholder="直接续写该玩家的记录内容… 例如：与 &某玩家 私聊并声称自己是 @洗衣妇"
+            placeholder="直接续写记录内容… 例如：与 &某玩家 私聊并声称自己是 @洗衣妇"
             aria-label="玩家自定义文本"
           />
         </label>
@@ -229,13 +261,13 @@ export function CustomAndImageComposer({
           写入文本
         </button>
 
-        {session.returnToPlayerId && (
+        {(session.returnToPlayerId || session.returnToMultiPlayerIds?.length) && (
           <button
             type="button"
-            onClick={() => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_PLAYER' })}
+            onClick={backAction}
             className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
           >
-            返回动作选择
+            {backLabel}
           </button>
         )}
       </div>
@@ -280,6 +312,18 @@ export function CustomAndImageComposer({
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
+                    data-testid="custom-quick-multi-actor-toggle"
+                    onClick={() => setShowQuickMultiActor((prev) => !prev)}
+                    className={`min-h-9 rounded-md border px-2 text-[11px] touch-manipulation ${
+                      showQuickMultiActor
+                        ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
+                        : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    快速勾选多人
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => dispatch({ type: 'ADD_ACTOR_SLOT' })}
                     className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation"
                     aria-label="添加行动者"
@@ -307,6 +351,71 @@ export function CustomAndImageComposer({
                   </button>
                 </div>
               </div>
+              {showQuickMultiActor && sortedPlayers.length > 0 && (
+                <div
+                  data-testid="custom-quick-multi-actor-grid"
+                  className="mb-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)]/70 p-2"
+                >
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
+                    <span>
+                      勾选多名玩家将同步填入下方行动者（已选{' '}
+                      {state.actorIds.filter((id) =>
+                        sortedPlayers.some((p) => p.id === id),
+                      ).length}{' '}
+                      人）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatch({ type: 'SET_CUSTOM_ACTOR_IDS', actorIds: [] })
+                      }
+                      className="text-[var(--accent-soft)] hover:underline"
+                    >
+                      清空
+                    </button>
+                  </div>
+                  <div className="grid max-h-40 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                    {sortedPlayers.map((p) => {
+                      const checked = state.actorIds.includes(p.id)
+                      return (
+                        <label
+                          key={p.id}
+                          className={`flex min-h-8 cursor-pointer items-center gap-1.5 rounded border px-2 py-1 text-xs select-none ${
+                            checked
+                              ? 'border-[var(--accent-soft)] bg-[var(--bg-panel)] font-medium text-[var(--ink)]'
+                              : 'border-[var(--line)] bg-[var(--bg-deep)]/50 text-[var(--ink)]'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const selectedSet = new Set(
+                                state.actorIds.filter((id) =>
+                                  sortedPlayers.some((sp) => sp.id === id),
+                                ),
+                              )
+                              if (checked) selectedSet.delete(p.id)
+                              else selectedSet.add(p.id)
+                              const ordered = sortedPlayers
+                                .filter((sp) => selectedSet.has(sp.id))
+                                .map((sp) => sp.id)
+                              dispatch({
+                                type: 'SET_CUSTOM_ACTOR_IDS',
+                                actorIds: ordered,
+                              })
+                            }}
+                            className="size-3.5 shrink-0 accent-[var(--accent)]"
+                          />
+                          <span className="truncate">
+                            {playerOptionLabel(match, p)}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
               {state.actorIds.length === 0 ? (
                 <p className="rounded-md border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-2 py-2 text-[var(--ink-muted)]">
                   无行动者槽 — 点 + 添加，或仅写文本

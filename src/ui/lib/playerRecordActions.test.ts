@@ -226,6 +226,11 @@ describe('DEATH_REVIVE_CATEGORIES and DEATH_REVIVE_OPTIONS', () => {
         needsTargetPlayer: true,
       },
       {
+        id: 'died-by-execution-by-player-ability',
+        label: '因某个玩家的能力而死于处决',
+        needsTargetPlayer: true,
+      },
+      {
         id: 'died-for-player',
         label: '代替某个玩家死亡',
         needsTargetPlayer: true,
@@ -259,7 +264,7 @@ describe('DEATH_REVIVE_CATEGORIES and DEATH_REVIVE_OPTIONS', () => {
       },
     ])
 
-    expect(DEATH_REVIVE_OPTIONS).toHaveLength(9)
+    expect(DEATH_REVIVE_OPTIONS).toHaveLength(10)
   })
 })
 
@@ -833,5 +838,95 @@ describe('formatRecordFinalText with inline color markup', () => {
     expect(formatRecordFinalText('他说[#9E2A2B|这是真话]', true)).toBe(
       '他说[#9E2A2B|这是真话]。',
     )
+  })
+})
+
+describe('cause attribution and action prefixes across snippet composers', () => {
+  it('formats causePlayerName across status, madness, death/execution, role-change, and gain-ability', () => {
+    expect(
+      composeStatusAnomalySnippet({
+        actorName: '@#p1',
+        optionId: 'drunk',
+        causePlayerName: '@#p2',
+      }),
+    ).toBe('@#p1因@#p2的能力而醉酒了')
+    expect(
+      composeStatusAnomalySnippet({
+        actorName: '@#p1',
+        optionId: 'recover-poison',
+        causePlayerName: '@#p2',
+      }),
+    ).toBe('@#p1因@#p2的能力而恢复健康了（不再中毒）')
+    expect(
+      composeMadnessSnippet({
+        actorName: '@#p1',
+        optionId: 'mad-about-role',
+        roleName: '@洗衣妇',
+        causePlayerName: '@#p2',
+      }),
+    ).toBe('@#p1因@#p2的能力而疯狂了：自己是@洗衣妇')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'died-by-execution-by-player-ability',
+        targetName: '@#p3',
+      }),
+    ).toBe('@#p1因@#p3的能力而死于处决了')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'died-by-execution',
+        causePlayerName: '@#p3',
+      }),
+    ).toBe('@#p1因@#p3的能力而死于处决了')
+    expect(
+      composeNominateExecuteSnippet({
+        actorName: '@#p1',
+        optionId: 'executed-simple',
+        causePlayerName: '@#p3',
+      }),
+    ).toBe('@#p1因@#p3的能力而被处决了')
+    expect(
+      composeRoleChangeSnippet({
+        actorName: '@#p1',
+        optionId: 'role-only',
+        roleName: '@小恶魔',
+        causePlayerName: '@#p2',
+      }),
+    ).toBe('@#p1因@#p2的能力现在是@小恶魔')
+    expect(
+      composeGainAbilitySnippet({
+        actorName: '@#p1',
+        roleName: '@投毒者',
+        causePlayerName: '@#p2',
+      }),
+    ).toBe('@#p1因@#p2的能力获得了@投毒者的能力')
+  })
+
+  it('prepends actionPrefix (一起 / 【声称】) cleanly and omits it when actorName is empty', () => {
+    expect(
+      composeChooseSnippet({
+        actorName: '@#p1、@#p2、@#p3、@#p4',
+        optionId: 'choose-players',
+        targetNames: ['@#p5'],
+        actionPrefix: '一起',
+      }),
+    ).toBe('@#p1、@#p2、@#p3、@#p4一起选择了@#p5')
+    expect(
+      composeLearnSnippet({
+        actorName: '@#p1',
+        optionId: 'learn-number',
+        numberValue: 1,
+        actionPrefix: '【声称】',
+      }),
+    ).toBe('@#p1【声称】得知了一个数字：1')
+    expect(
+      composeLearnSnippet({
+        actorName: '',
+        optionId: 'learn-yes-no',
+        yesNo: 'yes',
+        actionPrefix: '【声称】',
+      }),
+    ).toBe('得知了：「是」')
   })
 })

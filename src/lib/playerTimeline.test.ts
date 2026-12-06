@@ -528,6 +528,89 @@ describe('derivePlayerTimeline', () => {
     const latestB = timeline.latestPlayers.find((p) => p.id === 'p-b')
     expect(latestB?.gainedAbilities).toEqual([{ kind: 'custom' }])
   })
+
+  it('supports cause attribution, group & multi-player sync, chronological claimedRoles, and strictly isolates 【声称】 clauses', () => {
+    const base = makeMatch()
+    const match: Match = {
+      ...base,
+      script: {
+        ...base.script,
+        roles: [
+          ...base.script.roles,
+          { id: 'empath', name: '共情者', faction: 'townsfolk', source: 'official' },
+          { id: 'poisoner', name: '投毒者', faction: 'minion', source: 'official' },
+        ],
+      },
+      events: [
+        {
+          id: 'e-claim-1',
+          phaseId: 'n1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-a')}声称自己是@共情者。`,
+          at: '2026-01-01T00:01:00.000Z',
+          payload: {},
+        },
+        {
+          id: 'e-claim-fake-mutate',
+          phaseId: 'n1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-a')}【声称】现在是@小恶魔，${playerMentionToken('p-a')}【声称】获得了@投毒者的能力。`,
+          at: '2026-01-01T00:02:00.000Z',
+          payload: {},
+        },
+        {
+          id: 'e-cause-change',
+          phaseId: 'd1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-b')}因${playerMentionToken('p-c')}的能力现在是@沉思者。`,
+          at: '2026-01-01T00:03:00.000Z',
+          payload: {},
+        },
+        {
+          id: 'e-claim-2',
+          phaseId: 'd1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-a')}声称自己是@投毒者。`,
+          at: '2026-01-01T00:04:00.000Z',
+          payload: {},
+        },
+        {
+          id: 'e-multi-gain',
+          phaseId: 'd1',
+          typeId: 'announce',
+          text: `${playerMentionToken('p-b')}、${playerMentionToken('p-c')}一起获得了@共情者的能力。`,
+          at: '2026-01-01T00:05:00.000Z',
+          payload: {},
+        },
+      ],
+    }
+
+    const timeline = derivePlayerTimeline(match)
+    const latestA = timeline.latestPlayers.find((p) => p.id === 'p-a')!
+    const latestB = timeline.latestPlayers.find((p) => p.id === 'p-b')!
+    const latestC = timeline.latestPlayers.find((p) => p.id === 'p-c')!
+
+    // 【声称】 clauses must NOT change p-a's real role or gainedAbilities
+    expect(latestA.roleId).toBe('profiteer')
+    expect(latestA.gainedAbilities).toBeUndefined()
+    // Chronological claimedRoles (latest last)
+    expect(latestA.claimedRoles).toEqual([
+      { roleId: 'empath', roleName: '共情者' },
+      { roleId: 'poisoner', roleName: '投毒者' },
+    ])
+
+    // Cause-attributed role change applied only to p-b, NOT cause player p-c
+    expect(latestB.roleId).toBe('meditator')
+    expect(latestC.roleId).toBe('dockworker')
+
+    // Multi-player gained ability applied to both p-b and p-c
+    expect(latestB.gainedAbilities).toEqual([
+      { kind: 'role', roleId: 'empath', roleName: '共情者' },
+    ])
+    expect(latestC.gainedAbilities).toEqual([
+      { kind: 'role', roleId: 'empath', roleName: '共情者' },
+    ])
+  })
 })
 
 

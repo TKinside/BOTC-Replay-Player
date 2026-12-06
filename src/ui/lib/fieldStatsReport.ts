@@ -6,6 +6,7 @@ import {
   stripTextColorMarkup,
   type PlayerAlignment,
 } from '@/lib/customTextCompose'
+import { resolveSubjectClauses } from '@/lib/logSubjectParse'
 import {
   derivePlayerTimeline,
   type EffectivePlayer,
@@ -225,52 +226,50 @@ export function extractLifeStateChanges(
   const plainText = event.text ? stripTextColorMarkup(event.text) : ''
   if (plainText && !plainText.trim().startsWith('昨晚')) {
     const segments = parseLogText(plainText, ctx)
-    for (let i = 0; i < segments.length; i++) {
-      const seg = segments[i]
-      if (seg.kind !== 'player') continue
+    const clauses = resolveSubjectClauses(segments, ctx.roles, ctx.players)
 
-      const next = segments[i + 1]
-      if (next?.kind !== 'text') continue
-      const trimmed = next.value.replace(/^\s+/, '')
+    for (const clause of clauses) {
+      if (clause.isClaimedAction) continue
 
-      if (trimmed.startsWith('死亡了') || trimmed.startsWith('死于处决')) {
-        changes.push({ playerId: seg.player.id, alive: false })
-        continue
-      }
+      const trimmed = clause.predicateText.replace(/^\s+/, '')
+      if (!trimmed) continue
 
+      // Substitute death: `@#p1代替@#p2死亡(了)`
+      const afterPlayer = segments[clause.predicateSegIndex + 1]
+      const afterText = segments[clause.predicateSegIndex + 2]
       if (
-        trimmed.startsWith('被处决') &&
-        !/^被处决\s*[，,]?\s*但/.test(trimmed)
+        trimmed === '代替' &&
+        afterPlayer?.kind === 'player' &&
+        afterText?.kind === 'text' &&
+        afterText.value.replace(/^\s+/, '').startsWith('死亡')
       ) {
-        changes.push({ playerId: seg.player.id, alive: false })
-        continue
-      }
-
-      if (trimmed.startsWith('复活了')) {
-        changes.push({ playerId: seg.player.id, alive: true })
-        continue
-      }
-
-      // Target-bearing templates: `@#p1因@#p2的能力而死亡(了)`, `@#p1代替@#p2死亡(了)`, `@#p1因@#p2的能力而复活(了)`
-      const afterPlayer = segments[i + 2]
-      const afterText = segments[i + 3]
-      if (afterPlayer?.kind === 'player' && afterText?.kind === 'text') {
-        const tail = afterText.value.replace(/^\s+/, '')
-        if (trimmed === '因') {
-          if (tail.startsWith('的能力而死亡')) {
-            changes.push({ playerId: seg.player.id, alive: false })
-            i += 3
-            continue
-          }
-          if (tail.startsWith('的能力而复活')) {
-            changes.push({ playerId: seg.player.id, alive: true })
-            i += 3
-            continue
-          }
+        for (const pid of clause.playerIds) {
+          changes.push({ playerId: pid, alive: false })
         }
-        if (trimmed === '代替' && tail.startsWith('死亡')) {
-          changes.push({ playerId: seg.player.id, alive: false })
-          i += 3
+        continue
+      }
+
+      const sentence = trimmed.split(/[。！？\n]/)[0] ?? trimmed
+      const head = sentence.split(/[，,；;]/)[0] ?? sentence
+      const executedNoDeath = /^被处决\s*[，,]?\s*但/.test(trimmed)
+      if (
+        !executedNoDeath &&
+        !/(?:不会死亡|没有死亡|未死亡|免于死亡|未死)/.test(head)
+      ) {
+        if (
+          /^(?:再次|又)?(?:死亡了|死于处决了?|被处决了?|死亡(?:$|[\s：:(（]))/.test(
+            head,
+          )
+        ) {
+          for (const pid of clause.playerIds) {
+            changes.push({ playerId: pid, alive: false })
+          }
+          continue
+        }
+        if (/^(?:再次|又)?复活/.test(head)) {
+          for (const pid of clause.playerIds) {
+            changes.push({ playerId: pid, alive: true })
+          }
           continue
         }
       }

@@ -7,8 +7,8 @@ import {
 import {
   parseLogText,
   stripTextColorMarkup,
-  type LogTextSegment,
 } from './customTextCompose'
+import { resolveSubjectClauses } from './logSubjectParse'
 import {
   derivePlayerTimeline,
   type PlayerTimeline,
@@ -120,7 +120,6 @@ const SUMMARY_LINE_PREFIXES = [
   '场上 ',
 ] as const
 
-const PLAYER_LIST_CONNECTOR_RE = /^(?:[、和与及]|\s*和\s*|\s*与\s*)$/
 const DEATH_NEGATION_RE = /(?:不会死亡|没有死亡|未死亡|免于死亡|未死)/
 const RELEASE_CUSTOM_STATUS_RE = /^解除「([^」]+)」状态/
 
@@ -168,34 +167,6 @@ export function readManualPlayerStatusOverrides(
     }
   }
   return out
-}
-
-function collectLeadingPlayerGroup(
-  segments: readonly LogTextSegment[],
-  anchorIdx: number,
-): string[] {
-  const ids: string[] = []
-  const anchor = segments[anchorIdx]
-  if (anchor?.kind === 'player') {
-    ids.unshift(anchor.player.id)
-  }
-  let idx = anchorIdx
-  while (idx >= 2) {
-    const conn = segments[idx - 1]
-    const prevPlayer = segments[idx - 2]
-    if (
-      conn?.kind !== 'text' ||
-      prevPlayer?.kind !== 'player' ||
-      !PLAYER_LIST_CONNECTOR_RE.test(conn.value)
-    ) {
-      break
-    }
-    if (!ids.includes(prevPlayer.player.id)) {
-      ids.unshift(prevPlayer.player.id)
-    }
-    idx -= 2
-  }
-  return ids
 }
 
 function orderEventsByPhases(match: Match): Match['events'] {
@@ -418,77 +389,48 @@ export function deriveLivePlayerStatuses(
         players: eventPlayers,
       })
 
-      for (let i = 0; i < segments.length; i += 1) {
-        const seg = segments[i]
-        if (seg?.kind !== 'player') continue
+      const clauses = resolveSubjectClauses(
+        segments,
+        match.script.roles,
+        eventPlayers,
+      )
+      for (const clause of clauses) {
+        if (clause.isClaimedAction) continue
 
-        const next = segments[i + 1]
-        if (next?.kind !== 'text') continue
-        const trimmed = next.value.replace(/^\s+/, '')
+        const trimmed = clause.predicateText.replace(/^\s+/, '')
         if (!trimmed) continue
+        const group = clause.playerIds
 
-        // Target-bearing death/revival templates (`@#p1因@#p2的能力而死亡`, `@#p1代替@#p2死亡`).
-        const afterPlayer = segments[i + 2]
-        const afterText = segments[i + 3]
-        if (afterPlayer?.kind === 'player' && afterText?.kind === 'text') {
-          const tail = afterText.value.replace(/^\s+/, '')
-          if (trimmed === '因') {
-            if (tail.startsWith('的能力而死亡')) {
-              for (const pid of collectLeadingPlayerGroup(segments, i)) {
-                recordLogStatus(
-                  logActiveByKey,
-                  logLastEventByKey,
-                  pid,
-                  DEAD_STATUS_KEY,
-                  true,
-                  event.id,
-                )
-              }
-              sawLifeTextChange = true
-              i += 2
-              continue
-            }
-            if (tail.startsWith('的能力而复活')) {
-              for (const pid of collectLeadingPlayerGroup(segments, i)) {
-                recordLogStatus(
-                  logActiveByKey,
-                  logLastEventByKey,
-                  pid,
-                  DEAD_STATUS_KEY,
-                  false,
-                  event.id,
-                )
-              }
-              sawLifeTextChange = true
-              i += 2
-              continue
-            }
+        // Substitute death: `@#p1代替@#p2死亡(了)` (not unwrapped as `因`).
+        const afterPlayer = segments[clause.predicateSegIndex + 1]
+        const afterText = segments[clause.predicateSegIndex + 2]
+        if (
+          trimmed === '代替' &&
+          afterPlayer?.kind === 'player' &&
+          afterText?.kind === 'text' &&
+          afterText.value.replace(/^\s+/, '').startsWith('死亡')
+        ) {
+          for (const pid of group) {
+            recordLogStatus(
+              logActiveByKey,
+              logLastEventByKey,
+              pid,
+              DEAD_STATUS_KEY,
+              true,
+              event.id,
+            )
           }
-          if (trimmed === '代替' && tail.startsWith('死亡')) {
-            for (const pid of collectLeadingPlayerGroup(segments, i)) {
-              recordLogStatus(
-                logActiveByKey,
-                logLastEventByKey,
-                pid,
-                DEAD_STATUS_KEY,
-                true,
-                event.id,
-              )
-            }
-            sawLifeTextChange = true
-            i += 2
-            continue
-          }
+          sawLifeTextChange = true
+          continue
         }
 
         const head = leadingClause(trimmed)
-        const group = collectLeadingPlayerGroup(segments, i)
 
-        // Death vs execution immunity vs revival.
+        // Death vs execution immunity vs revival (including cause-unwrapped variants).
         const executedNoDeath = /^被处决\s*[，,]?\s*但/.test(trimmed)
         if (!executedNoDeath && !DEATH_NEGATION_RE.test(head)) {
           if (
-            /^(?:再次|又)?(?:死亡了|死于处决|被处决|死亡(?:$|[\s：:(（]))/.test(
+            /^(?:再次|又)?(?:死亡了|死于处决了?|被处决了?|死亡(?:$|[\s：:(（]))/.test(
               head,
             )
           ) {

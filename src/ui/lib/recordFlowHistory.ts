@@ -15,6 +15,7 @@ import type {
 export type RecordPicker =
   | 'root'
   | 'ready'
+  | 'multi-player-select'
   | 'group-menu'
   | 'group-submenu'
   | 'group-player-target'
@@ -38,6 +39,7 @@ export type RecordPicker =
   | 'role-change-alignment-custom'
   | 'claim-role-picker'
   | 'claim-role-custom'
+  | 'claim-role-followup'
   | 'gain-ability-picker'
   | 'gain-ability-custom'
   | 'mad'
@@ -62,8 +64,16 @@ export type RecordPicker =
   | 'learn-alignment'
   | 'learn-custom'
 
+export type MultiPlayerTogetherMode = 'auto' | 'on' | 'off'
+
 export interface RecordStepPendingState {
   pendingPlayerId: string | null
+  pendingMultiPlayerIds: string[]
+  multiPlayerTogetherMode: MultiPlayerTogetherMode
+  pendingCausePlayerId: string | null
+  claimActionMode: boolean
+  pendingClaimFollowUpRoleId: string | null
+  selectedClaimedRoleId: string | null
   pendingGroupId: GroupEntityId | null
   pendingGroupParentActionId: string | null
   pendingGroupActionId: string | null
@@ -107,6 +117,12 @@ export interface RecordStepPendingState {
 
 export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   pendingPlayerId: null,
+  pendingMultiPlayerIds: [],
+  multiPlayerTogetherMode: 'auto',
+  pendingCausePlayerId: null,
+  claimActionMode: false,
+  pendingClaimFollowUpRoleId: null,
+  selectedClaimedRoleId: null,
   pendingGroupId: null,
   pendingGroupParentActionId: null,
   pendingGroupActionId: null,
@@ -169,6 +185,7 @@ function clonePendingState(
 ): RecordStepPendingState {
   return {
     ...pending,
+    pendingMultiPlayerIds: [...pending.pendingMultiPlayerIds],
     pendingGroupRoleIds: [...pending.pendingGroupRoleIds],
     nominateVoterIds: [...pending.nominateVoterIds],
     choosePlayerIds: [...pending.choosePlayerIds],

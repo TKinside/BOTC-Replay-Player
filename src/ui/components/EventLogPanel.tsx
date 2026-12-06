@@ -119,9 +119,11 @@ export function EventLogPanel({
     groupedScriptRoles,
     customTextActions,
     finalCustomPreview,
+    activeSubject,
     pendingPlayer,
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
+    claimedAbilityContext,
     chooseConditionEval,
     inPlayRoleIds,
     learnNumberSuffixChips,
@@ -143,7 +145,10 @@ export function EventLogPanel({
     composer?.mode === 'custom' && composer.lockedActorPlayerId,
   )
   const isActorLocked = Boolean(
-    composer?.lockedActorGroupId || composer?.lockedActorPlayerId,
+    composer?.lockedActorGroupId ||
+    composer?.lockedActorPlayerId ||
+    (composer?.lockedActorPlayerIds &&
+      composer.lockedActorPlayerIds.length > 0),
   )
   const selectedActorId =
     composerState.actorIds[composerState.actorSlotIndex] ?? ''
@@ -342,9 +347,11 @@ export function EventLogPanel({
             groupedScriptRoles={groupedScriptRoles}
             customTextActions={customTextActions}
             finalCustomPreview={finalCustomPreview}
+            activeSubject={activeSubject}
             pendingPlayer={pendingPlayer}
             pendingPlayerEffectiveRole={pendingPlayerEffectiveRole}
             pendingAbilityReport={pendingAbilityReport}
+            claimedAbilityContext={claimedAbilityContext}
             chooseConditionEval={chooseConditionEval}
             inPlayRoleIds={inPlayRoleIds}
             learnNumberSuffixChips={learnNumberSuffixChips}
