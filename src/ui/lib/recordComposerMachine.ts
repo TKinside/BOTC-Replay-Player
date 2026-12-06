@@ -28,14 +28,17 @@ import { customStatusKey } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import {
   allPlayerRefs,
+  buildTodayVotesReport,
   composeFieldStatsReportOption,
   demonRefs,
   evilCampRefs,
+  extractPhaseVotedPlayerIds,
   goodCampRefs,
   minionRefs,
   outsiderRefs,
   townsfolkRefs,
   type FieldStatsReportOptionId,
+  type PhaseVoteRecord,
 } from './fieldStatsReport'
 import {
   composeAnnounceWinnerSnippet,
@@ -88,6 +91,7 @@ import {
   resolveEntryPlayerOnSeatClick,
   resolveRecordHomeTarget,
   type MultiPlayerTogetherMode,
+  type NominateVoterRecordMode,
   type RecordFlowSnapshot,
   type RecordPicker,
   type RecordStepPendingState,
@@ -191,6 +195,7 @@ export interface RecordComposerState {
   abilityChain: AbilityChainState
   draftIcons: PlayerRecordActionId[]
   draftStatusPatches: StatusPatch[]
+  draftVoteRecords: PhaseVoteRecord[]
   recordStepHistory: RecordFlowSnapshot[]
   draftImages: EventImageAttachment[]
   uploadingImages: boolean
@@ -215,6 +220,7 @@ export const INITIAL_COMPOSER_STATE: RecordComposerState = {
   abilityChain: INITIAL_ABILITY_CHAIN_STATE,
   draftIcons: [],
   draftStatusPatches: [],
+  draftVoteRecords: [],
   recordStepHistory: [],
   draftImages: [],
   uploadingImages: false,
@@ -223,7 +229,7 @@ export const INITIAL_COMPOSER_STATE: RecordComposerState = {
 
 export type RecordComposerAction =
   | { type: 'OPEN_COMPOSER'; phaseId: string; mode: ComposerMode }
-  | { type: 'CLOSE_COMPOSER' }
+  | { type: 'CLOSE_COMPOSER'; autoCommit?: boolean }
   | { type: 'SELECT_SEAT'; playerId: string; defaultPhaseId?: string }
   | { type: 'SET_TEXT'; text: string }
   | { type: 'SET_END_WITH_PERIOD'; endWithPeriod: boolean }
@@ -262,6 +268,11 @@ export type RecordComposerAction =
   | { type: 'CONFIRM_GROUP_MULTI_ROLES'; commitDirectly: boolean }
   | { type: 'PICK_GLOBAL_ACTION'; action: GlobalRecordActionDef }
   | { type: 'PICK_FIELD_STATS_REPORT'; optionId: FieldStatsReportOptionId }
+  | { type: 'TOGGLE_TODAY_VOTE_PLAYER'; playerId: string }
+  | { type: 'RESET_TODAY_VOTES_TO_AUTO' }
+  | { type: 'SELECT_ALL_TODAY_VOTES' }
+  | { type: 'CLEAR_TODAY_VOTES' }
+  | { type: 'CONFIRM_TODAY_VOTES'; commitDirectly: boolean }
   | { type: 'PICK_ANNOUNCE_WINNER'; option: AnnounceWinnerOption }
   | { type: 'SET_CUSTOM_WINNER_TEXT'; value: string }
   | { type: 'CONFIRM_CUSTOM_WINNER'; commitDirectly: boolean }
@@ -317,7 +328,7 @@ export type RecordComposerAction =
   | { type: 'PICK_NOMINATE_EXECUTE_OPTION'; option: NominateExecuteOption }
   | { type: 'PICK_NOMINATE_TARGET'; target: Player }
   | { type: 'SET_NOMINATE_VOTE_COUNT'; value: string }
-  | { type: 'SET_RECORD_NOMINATE_VOTERS'; checked: boolean }
+  | { type: 'SET_NOMINATE_VOTER_MODE'; mode: NominateVoterRecordMode }
   | { type: 'TOGGLE_NOMINATE_VOTER'; playerId: string }
   | { type: 'SYNC_NOMINATE_VOTE_COUNT_TO_VOTERS' }
   | { type: 'CLEAR_NOMINATE_VOTERS' }
@@ -363,6 +374,7 @@ export type RecordComposerAction =
         | 'root-from-global'
         | 'root-from-multi-select'
         | 'announce-winner'
+        | 'field-stats-from-today-votes'
         | 'nominate-execute'
         | 'nominate-votes-back'
         | 'player-from-choose'
@@ -813,6 +825,12 @@ export function computeLiveStepPreview(
     }
   }
 
+  if (recordPicker === 'global-field-stats-today-votes') {
+    return {
+      snippet: buildTodayVotesReport(pending.todayVotesSelectedIds, match),
+    }
+  }
+
   const subject = resolveActiveSubject(state, ctx)
   if (!subject) return null
   const actorToken = subject.actorToken
@@ -835,9 +853,10 @@ export function computeLiveStepPreview(
             ? playerMentionToken(pending.pendingNominateTargetId)
             : undefined,
           votes: Number.isFinite(votes) ? votes : 0,
-          voterNames: pending.recordNominateVoters
-            ? pending.nominateVoterIds.map(playerMentionToken)
-            : undefined,
+          voterNames:
+            pending.nominateVoterMode === 'show'
+              ? pending.nominateVoterIds.map(playerMentionToken)
+              : undefined,
           actionPrefix: resolveActionPrefix(state, subject, 'active'),
         }),
         icon: 'nominate-execute',
@@ -1048,6 +1067,7 @@ function resetComposerFields(
     text: '',
     draftIcons: [],
     draftStatusPatches: [],
+    draftVoteRecords: [],
     draftImages: [],
     imageUploadError: null,
     uploadingImages: false,
@@ -1086,6 +1106,7 @@ function finishRecordAction(
   icon?: PlayerRecordActionId | readonly PlayerRecordActionId[],
   openEditor = false,
   statusPatches?: readonly StatusPatch[],
+  voteRecords?: readonly PhaseVoteRecord[],
 ): RecordComposerState {
   const nextHistory = pushCurrentStep(state)
   const nextText = appendRecordSnippet(state.text, snippet)
@@ -1095,6 +1116,10 @@ function finishRecordAction(
     statusPatches && statusPatches.length > 0
       ? [...state.draftStatusPatches, ...statusPatches]
       : state.draftStatusPatches
+  const nextVoteRecords =
+    voteRecords && voteRecords.length > 0
+      ? [...state.draftVoteRecords, ...voteRecords]
+      : state.draftVoteRecords
 
   return enterReady(
     {
@@ -1103,6 +1128,7 @@ function finishRecordAction(
       text: nextText,
       draftIcons: nextIcons,
       draftStatusPatches: nextPatches,
+      draftVoteRecords: nextVoteRecords,
     },
     openEditor,
   )
@@ -1144,6 +1170,7 @@ function commitRecordEvent(
   icons: readonly PlayerRecordActionId[],
   extraStatusPatches?: readonly StatusPatch[],
   ctx?: RecordComposerContext,
+  extraVoteRecords?: readonly PhaseVoteRecord[],
 ): RecordComposerTransition {
   if (!state.session) return { state }
   const finalText = formatRecordFinalText(draftText, state.endWithPeriod)
@@ -1158,13 +1185,20 @@ function commitRecordEvent(
     ...state.draftStatusPatches,
     ...(extraStatusPatches ?? []),
   ]
+  const voteRecords = [
+    ...state.draftVoteRecords,
+    ...(extraVoteRecords ?? []),
+  ]
+  const payloadObj: Record<string, unknown> = {}
+  if (icons.length > 0) payloadObj.logIcons = [...icons]
+  if (voteRecords.length > 0) payloadObj.voteRecords = voteRecords
   const commitEvent: RecordEventInput = {
     phaseId: state.session.phaseId,
     typeId: 'announce',
     text: finalText,
     actorPlayerIds: subjectActors.length > 0 ? subjectActors : undefined,
     targetPlayerIds: filledTargets.length > 0 ? filledTargets : undefined,
-    payload: icons.length > 0 ? { logIcons: [...icons] } : undefined,
+    payload: Object.keys(payloadObj).length > 0 ? payloadObj : undefined,
     images: state.draftImages.length > 0 ? state.draftImages : undefined,
     statusApply: statusApply.length > 0 ? statusApply : undefined,
   }
@@ -2631,6 +2665,16 @@ function reduceNavigateBack(
         pending: { ...pending, customWinnerText: '' },
         recordPicker: 'global-announce-winner',
       }
+    case 'field-stats-from-today-votes':
+      return {
+        ...state,
+        pending: {
+          ...pending,
+          todayVotesAutoIds: [],
+          todayVotesSelectedIds: [],
+        },
+        recordPicker: 'global-field-stats',
+      }
     case 'nominate-execute':
       if (state.recordPicker === 'nominate-target') {
         return {
@@ -2658,7 +2702,7 @@ function reduceNavigateBack(
         pending: {
           ...pending,
           nominateVoteCount: '0',
-          recordNominateVoters: false,
+          nominateVoterMode: 'none',
           nominateVoterIds: [],
           pendingNominateOptionId: isSt ? null : pending.pendingNominateOptionId,
         },
@@ -3232,7 +3276,7 @@ function reducePickPlayerAction(
           pendingNominateOptionId: null,
           pendingNominateTargetId: null,
           nominateVoteCount: '0',
-          recordNominateVoters: false,
+          nominateVoterMode: 'none',
           nominateVoterIds: [],
         },
         recordPicker: 'nominate-execute',
@@ -3400,8 +3444,52 @@ export function reduceRecordComposer(
           endWithPeriod: true,
         }),
       }
-    case 'CLOSE_COMPOSER':
+    case 'CLOSE_COMPOSER': {
+      if (action.autoCommit && state.session) {
+        if (state.session.mode === 'custom' || state.session.mode === 'image') {
+          const submitted = reduceSubmitComposer(state, ctx)
+          if (submitted.commitEvent) return submitted
+          return { state: resetComposerFields(state, { session: null }) }
+        }
+        const liveStep = computeLiveStepPreview(state, ctx)
+        const combinedText = liveStep
+          ? appendRecordSnippet(state.text, liveStep.snippet)
+          : state.text
+        const combinedIcons = liveStep
+          ? mergeRecordIcons(state.draftIcons, liveStep.icon)
+          : state.draftIcons
+        const extraVoteRecords: PhaseVoteRecord[] = []
+        if (
+          state.recordPicker === 'nominate-votes' &&
+          pending.nominateVoterMode !== 'none' &&
+          pending.nominateVoterIds.length > 0
+        ) {
+          const parsedVotes = Number.parseInt(pending.nominateVoteCount, 10)
+          extraVoteRecords.push({
+            voterIds: [...pending.nominateVoterIds],
+            ...(pending.pendingNominateTargetId
+              ? { nomineeId: pending.pendingNominateTargetId }
+              : {}),
+            ...(pending.pendingNominateOptionId === 'nominate-storyteller'
+              ? { nomineeStoryteller: true }
+              : {}),
+            votes: Number.isFinite(parsedVotes) ? parsedVotes : 0,
+            hiddenInText: pending.nominateVoterMode === 'stats-only',
+          })
+        }
+        if (combinedText.trim().length > 0 || state.draftImages.length > 0) {
+          return commitRecordEvent(
+            state,
+            combinedText,
+            combinedIcons,
+            undefined,
+            ctx,
+            extraVoteRecords.length > 0 ? extraVoteRecords : undefined,
+          )
+        }
+      }
       return { state: resetComposerFields(state, { session: null }) }
+    }
     case 'SELECT_SEAT':
       return {
         state: reduceSelectSeat(
@@ -3646,6 +3734,23 @@ export function reduceRecordComposer(
       }
     case 'PICK_FIELD_STATS_REPORT': {
       if (!state.session) return { state }
+      if (action.optionId === 'today-votes') {
+        const autoIds = extractPhaseVotedPlayerIds(
+          ctx.match,
+          state.session.phaseId,
+        )
+        return {
+          state: {
+            ...state,
+            pending: {
+              ...pending,
+              todayVotesAutoIds: autoIds,
+              todayVotesSelectedIds: [...autoIds],
+            },
+            recordPicker: 'global-field-stats-today-votes',
+          },
+        }
+      }
       return {
         state: finishRecordAction(
           state,
@@ -3659,6 +3764,65 @@ export function reduceRecordComposer(
           false,
         ),
       }
+    }
+    case 'TOGGLE_TODAY_VOTE_PLAYER': {
+      const prev = pending.todayVotesSelectedIds
+      const next = prev.includes(action.playerId)
+        ? prev.filter((id) => id !== action.playerId)
+        : [...prev, action.playerId]
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, todayVotesSelectedIds: next },
+        },
+      }
+    }
+    case 'RESET_TODAY_VOTES_TO_AUTO':
+      return {
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            todayVotesSelectedIds: [...pending.todayVotesAutoIds],
+          },
+        },
+      }
+    case 'SELECT_ALL_TODAY_VOTES':
+      return {
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            todayVotesSelectedIds: ctx.match.players
+              .slice()
+              .sort((a, b) => a.seatIndex - b.seatIndex)
+              .map((p) => p.id),
+          },
+        },
+      }
+    case 'CLEAR_TODAY_VOTES':
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, todayVotesSelectedIds: [] },
+        },
+      }
+    case 'CONFIRM_TODAY_VOTES': {
+      if (!state.session) return { state }
+      const snippet = buildTodayVotesReport(
+        pending.todayVotesSelectedIds,
+        ctx.match,
+      )
+      if (action.commitDirectly) {
+        return commitRecordEvent(
+          state,
+          appendRecordSnippet(state.text, snippet),
+          state.draftIcons,
+          undefined,
+          ctx,
+        )
+      }
+      return { state: finishRecordAction(state, snippet, undefined, false) }
     }
     case 'PICK_ANNOUNCE_WINNER':
       if (action.option.needsCustomText) {
@@ -3945,7 +4109,7 @@ export function reduceRecordComposer(
               pendingNominateOptionId: opt.id,
               pendingNominateTargetId: null,
               nominateVoteCount: '0',
-              recordNominateVoters: false,
+              nominateVoterMode: 'none',
               nominateVoterIds: [],
             },
             recordPicker: 'nominate-target',
@@ -3961,7 +4125,7 @@ export function reduceRecordComposer(
               pendingNominateOptionId: opt.id,
               pendingNominateTargetId: null,
               nominateVoteCount: '0',
-              recordNominateVoters: false,
+              nominateVoterMode: 'none',
               nominateVoterIds: [],
             },
             recordPicker: 'nominate-votes',
@@ -3969,6 +4133,12 @@ export function reduceRecordComposer(
         }
       }
       const isPassiveExecution = opt.id === 'executed-simple'
+      const votedRecords: PhaseVoteRecord[] | undefined =
+        opt.id === 'voted' &&
+        !pending.claimActionMode &&
+        subject.memberPlayerIds.length > 0
+          ? [{ voterIds: [...subject.memberPlayerIds] }]
+          : undefined
       return {
         state: finishRecordAction(
           state,
@@ -3985,6 +4155,9 @@ export function reduceRecordComposer(
             ),
           }),
           'nominate-execute',
+          false,
+          undefined,
+          votedRecords,
         ),
       }
     }
@@ -4006,7 +4179,7 @@ export function reduceRecordComposer(
               ...pending,
               pendingNominateTargetId: action.target.id,
               nominateVoteCount: '0',
-              recordNominateVoters: false,
+              nominateVoterMode: 'none',
               nominateVoterIds: [],
             },
             recordPicker: 'nominate-votes',
@@ -4033,14 +4206,15 @@ export function reduceRecordComposer(
           pending: { ...pending, nominateVoteCount: action.value },
         },
       }
-    case 'SET_RECORD_NOMINATE_VOTERS':
+    case 'SET_NOMINATE_VOTER_MODE':
       return {
         state: {
           ...state,
           pending: {
             ...pending,
-            recordNominateVoters: action.checked,
-            nominateVoterIds: action.checked ? pending.nominateVoterIds : [],
+            nominateVoterMode: action.mode,
+            nominateVoterIds:
+              action.mode === 'none' ? [] : pending.nominateVoterIds,
           },
         },
       }
@@ -4108,15 +4282,32 @@ export function reduceRecordComposer(
       if (opt.needsTargetPlayer && !target) {
         return { state: { ...state, recordPicker: 'nominate-target' } }
       }
-      const votes = Number.parseInt(pending.nominateVoteCount, 10)
-      const voterNames = pending.recordNominateVoters
-        ? pending.nominateVoterIds.map(playerMentionToken)
-        : undefined
+      const parsedVotes = Number.parseInt(pending.nominateVoteCount, 10)
+      const safeVotes = Number.isFinite(parsedVotes) ? parsedVotes : 0
+      const voterNames =
+        pending.nominateVoterMode === 'show'
+          ? pending.nominateVoterIds.map(playerMentionToken)
+          : undefined
+      const voteRecords: PhaseVoteRecord[] | undefined =
+        pending.nominateVoterMode !== 'none' &&
+        pending.nominateVoterIds.length > 0
+          ? [
+              {
+                voterIds: [...pending.nominateVoterIds],
+                ...(target ? { nomineeId: target.id } : {}),
+                ...(pending.pendingNominateOptionId === 'nominate-storyteller'
+                  ? { nomineeStoryteller: true }
+                  : {}),
+                votes: safeVotes,
+                hiddenInText: pending.nominateVoterMode === 'stats-only',
+              },
+            ]
+          : undefined
       const snippet = composeNominateExecuteSnippet({
         actorName: subject.actorToken,
         optionId: pending.pendingNominateOptionId,
         targetName: target ? playerMentionToken(target.id) : undefined,
-        votes: Number.isFinite(votes) ? votes : 0,
+        votes: safeVotes,
         voterNames,
         actionPrefix: resolveActionPrefix(state, subject, 'active'),
       })
@@ -4127,9 +4318,19 @@ export function reduceRecordComposer(
           mergeRecordIcons(state.draftIcons, 'nominate-execute'),
           undefined,
           ctx,
+          voteRecords,
         )
       }
-      return { state: finishRecordAction(state, snippet, 'nominate-execute') }
+      return {
+        state: finishRecordAction(
+          state,
+          snippet,
+          'nominate-execute',
+          false,
+          undefined,
+          voteRecords,
+        ),
+      }
     }
     case 'PICK_STATUS_ANOMALY_OPTION': {
       const subject = resolveActiveSubject(state, ctx)
@@ -4298,6 +4499,7 @@ export function reduceRecordComposer(
             actorName: subject.actorToken,
             optionId: pending.pendingDeathReviveOptionId,
             targetName: playerMentionToken(action.target.id),
+            causePlayerName: resolveCauseToken(state),
             actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
           'death-revive',
@@ -4970,6 +5172,9 @@ export function getComposerPromptText(
   }
   if (recordPicker === 'global-field-stats') {
     return '插入场上信息统计报告 — 选择要生成的统计内容'
+  }
+  if (recordPicker === 'global-field-stats-today-votes') {
+    return '今日投票 — 已自动勾选本阶段记录过的投票玩家，可手动增减'
   }
   if (subject) {
     const label = subject.displayLabel

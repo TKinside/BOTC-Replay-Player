@@ -467,7 +467,7 @@ export const GLOBAL_RECORD_ACTIONS: GlobalRecordActionDef[] = [
   {
     id: 'field-stats-report',
     label: '插入场上信息统计报告',
-    hint: '昨夜死活 / 存活人数 / 存活列表 / 阵营汇总',
+    hint: '昨夜死活 / 存活人数 / 存活列表 / 今日投票 / 阵营汇总',
   },
   {
     id: 'global-announcement',

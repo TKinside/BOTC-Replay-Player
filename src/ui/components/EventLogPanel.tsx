@@ -10,6 +10,7 @@ import { formatPhaseLabel } from '@/domain'
 import { readEventImages } from '@/lib/imageAttachments'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
+import { useAppSettings } from '../hooks/useAppSettings'
 import { useRecordComposer } from '../hooks/useRecordComposer'
 import { isPlayerActorOrTargetId } from '../lib/groupRecordActions'
 import {
@@ -56,6 +57,7 @@ export function EventLogPanel({
   onUpdateStatusOverrides,
   onRecordEvent,
 }: EventLogPanelProps) {
+  const { settings } = useAppSettings()
   const [editingEventId, setEditingEventId] = useState<string | null>(null)
   const [pendingDeleteEventId, setPendingDeleteEventId] = useState<
     string | null
@@ -202,7 +204,10 @@ export function EventLogPanel({
         setPendingDeletePhaseId(null)
         return
       }
-      dispatch({ type: 'CLOSE_COMPOSER' })
+      dispatch({
+        type: 'CLOSE_COMPOSER',
+        autoCommit: settings.autoCommitRecordOnClose,
+      })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -212,6 +217,7 @@ export function EventLogPanel({
     pendingDeletePhaseId,
     lightboxImage,
     dispatch,
+    settings.autoCommitRecordOnClose,
   ])
 
   return (
@@ -332,7 +338,12 @@ export function EventLogPanel({
           className="fixed inset-0 z-40 flex items-end justify-center p-3 sm:items-center"
           style={{ background: 'var(--overlay)' }}
           role="presentation"
-          onClick={() => dispatch({ type: 'CLOSE_COMPOSER' })}
+          onClick={() =>
+            dispatch({
+              type: 'CLOSE_COMPOSER',
+              autoCommit: settings.autoCommitRecordOnClose,
+            })
+          }
         >
           <PhaseComposer
             match={match}
@@ -357,8 +368,14 @@ export function EventLogPanel({
             learnNumberSuffixChips={learnNumberSuffixChips}
             previewText={previewText}
             previewIcons={previewIcons}
+            autoCommitOnClose={settings.autoCommitRecordOnClose}
             onSelectDraftImages={(files) => void handleSelectDraftImages(files)}
-            onClose={() => dispatch({ type: 'CLOSE_COMPOSER' })}
+            onClose={() =>
+              dispatch({
+                type: 'CLOSE_COMPOSER',
+                autoCommit: settings.autoCommitRecordOnClose,
+              })
+            }
           />
         </div>
       )}

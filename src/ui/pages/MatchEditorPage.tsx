@@ -509,6 +509,7 @@ export function MatchEditorPage() {
                 <StarDiamondDivider className="my-3" />
                 <AddPlayersPanel
                   busy={busy}
+                  existingNames={match.players.map((p) => p.name)}
                   onAddOne={(name) => {
                     // Add only — do not auto-open the seat edit / role modal.
                     void run((current) => service.addPlayer(current, name))

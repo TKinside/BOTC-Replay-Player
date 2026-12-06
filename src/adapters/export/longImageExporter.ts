@@ -76,12 +76,19 @@ type LoadedAssets = {
   objectUrls: string[]
 }
 
-type InlinePiece =
+export type InlinePiece =
   | { kind: 'shroud'; width: number }
   | { kind: 'icon'; role: RoleDef; width: number }
-  | { kind: 'text'; text: string; color: string; bold?: boolean; width: number }
+  | {
+      kind: 'text'
+      text: string
+      color: string
+      bold?: boolean
+      strikethrough?: boolean
+      width: number
+    }
 
-type WrappedInlineLine = {
+export type WrappedInlineLine = {
   pieces: InlinePiece[]
 }
 
@@ -804,7 +811,7 @@ function layoutEventImages(
   return { boxes, totalHeight: y }
 }
 
-function wrapRichRuns(
+export function wrapRichRuns(
   ctx: CanvasRenderingContext2D,
   runs: readonly ExportInlineRun[],
   maxWidth: number,
@@ -830,7 +837,12 @@ function wrapRichRuns(
     currentWidth = 0
   }
 
-  const pushTextChunk = (text: string, color: string, bold?: boolean) => {
+  const pushTextChunk = (
+    text: string,
+    color: string,
+    bold?: boolean,
+    strikethrough?: boolean,
+  ) => {
     setBodyFont(bold)
     for (const ch of text) {
       if (ch === '\n') {
@@ -846,6 +858,7 @@ function wrapRichRuns(
         text: ch,
         color,
         ...(bold ? { bold: true } : {}),
+        ...(strikethrough ? { strikethrough: true } : {}),
         width: w,
       })
       currentWidth += w
@@ -887,15 +900,16 @@ function wrapRichRuns(
           kind: 'text',
           text: firstChar,
           color: run.color,
+          ...(isDead ? { strikethrough: true } : {}),
           width: firstW,
         })
         currentWidth += firstW
       }
       if (chars.length > 1) {
-        pushTextChunk(chars.slice(1).join(''), run.color)
+        pushTextChunk(chars.slice(1).join(''), run.color, false, isDead)
       }
     } else {
-      pushTextChunk(run.label, run.color)
+      pushTextChunk(run.label, run.color, false, isDead)
     }
 
     if (run.kind === 'player') {
@@ -946,7 +960,8 @@ function mergeTextPieces(pieces: InlinePiece[]): InlinePiece[] {
       piece.kind === 'text' &&
       prev?.kind === 'text' &&
       prev.color === piece.color &&
-      Boolean(prev.bold) === Boolean(piece.bold)
+      Boolean(prev.bold) === Boolean(piece.bold) &&
+      Boolean(prev.strikethrough) === Boolean(piece.strikethrough)
     ) {
       prev.text += piece.text
       prev.width += piece.width
@@ -1358,6 +1373,15 @@ function drawPhaseBand(
           ctx.textAlign = 'left'
           ctx.textBaseline = 'middle'
           ctx.fillText(piece.text, x, midY)
+          if (piece.strikethrough && piece.width > 0) {
+            ctx.beginPath()
+            ctx.strokeStyle = piece.color
+            ctx.lineWidth = 1.4
+            const strikeY = Math.round(midY) + 0.5
+            ctx.moveTo(x, strikeY)
+            ctx.lineTo(x + piece.width, strikeY)
+            ctx.stroke()
+          }
           ctx.restore()
           x += piece.width
         }

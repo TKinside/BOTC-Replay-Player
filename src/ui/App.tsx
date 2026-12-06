@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from './layout/AppShell'
 import { MatchListPage } from './pages/MatchListPage'
 import { MatchEditorPage } from './pages/MatchEditorPage'
+import { SettingsPage } from './pages/SettingsPage'
 
 const StatsPage = lazy(() => import('./pages/StatsPage'))
 
@@ -30,6 +31,7 @@ export function App() {
               </Suspense>
             }
           />
+          <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

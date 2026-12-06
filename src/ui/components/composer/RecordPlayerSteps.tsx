@@ -347,26 +347,50 @@ export function RecordPlayerSteps({
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
           票数
-          <input
-            type="number"
-            min={0}
-            inputMode="numeric"
-            className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-            value={pending.nominateVoteCount}
-            onChange={(e) =>
-              dispatch({ type: 'SET_NOMINATE_VOTE_COUNT', value: e.target.value })
-            }
-          />
+          <div className="mt-1 flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="减少1票"
+              onClick={() => {
+                const cur = Number.parseInt(pending.nominateVoteCount, 10)
+                const next = (Number.isFinite(cur) ? cur : 0) - 1
+                dispatch({ type: 'SET_NOMINATE_VOTE_COUNT', value: String(next) })
+              }}
+              className="btn-secondary min-h-11 min-w-11 shrink-0 px-2.5 text-base font-medium tabular-nums"
+            >
+              −
+            </button>
+            <input
+              type="number"
+              className="min-h-11 min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-center text-base text-[var(--ink)] tabular-nums sm:text-sm"
+              value={pending.nominateVoteCount}
+              onChange={(e) =>
+                dispatch({ type: 'SET_NOMINATE_VOTE_COUNT', value: e.target.value })
+              }
+            />
+            <button
+              type="button"
+              aria-label="增加1票"
+              onClick={() => {
+                const cur = Number.parseInt(pending.nominateVoteCount, 10)
+                const next = (Number.isFinite(cur) ? cur : 0) + 1
+                dispatch({ type: 'SET_NOMINATE_VOTE_COUNT', value: String(next) })
+              }}
+              className="btn-secondary min-h-11 min-w-11 shrink-0 px-2.5 text-base font-medium tabular-nums"
+            >
+              +
+            </button>
+          </div>
         </label>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+          {[-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
             <button
               key={n}
               type="button"
               onClick={() =>
                 dispatch({ type: 'SET_NOMINATE_VOTE_COUNT', value: String(n) })
               }
-              className={`min-h-9 min-w-9 rounded-md border px-2 text-sm touch-manipulation ${
+              className={`min-h-9 min-w-9 rounded-md border px-2 text-sm tabular-nums touch-manipulation ${
                 pending.nominateVoteCount === String(n)
                   ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
                   : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)]'
@@ -378,26 +402,49 @@ export function RecordPlayerSteps({
         </div>
 
         <div className="mt-3 rounded-md border border-[var(--line)] bg-[var(--bg-panel)]/70 p-2.5">
-          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--ink)] select-none">
-            <input
-              type="checkbox"
-              checked={pending.recordNominateVoters}
-              onChange={(e) =>
-                dispatch({
-                  type: 'SET_RECORD_NOMINATE_VOTERS',
-                  checked: e.target.checked,
-                })
-              }
-              className="size-4 accent-[var(--accent)]"
-            />
-            <span>记录投票玩家</span>
-            <span className="font-normal text-[var(--ink-muted)]">
-              （可选，同步展示在记录中）
-            </span>
-          </label>
+          <p className="mb-2 text-xs font-medium text-[var(--ink)]">
+            投票玩家记录方式
+          </p>
+          <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="投票玩家记录方式">
+            {(
+              [
+                ['none', '不记录具体投票玩家（仅记录票数）'],
+                ['show', '记录投票玩家（同步展示在记录中）'],
+                ['stats-only', '记录投票玩家（不展示在记录中，仅作统计）'],
+              ] as const
+            ).map(([mode, label]) => {
+              const active = pending.nominateVoterMode === mode
+              return (
+                <label
+                  key={mode}
+                  className={`flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs select-none transition ${
+                    active
+                      ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                      : 'border-[var(--line)] bg-[var(--bg-deep)]/40 text-[var(--ink-muted)]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="nominate-voter-mode"
+                    checked={active}
+                    onChange={() =>
+                      dispatch({ type: 'SET_NOMINATE_VOTER_MODE', mode })
+                    }
+                    className="size-3.5 shrink-0 accent-[var(--accent)]"
+                  />
+                  <span>{label}</span>
+                </label>
+              )
+            })}
+          </div>
 
-          {pending.recordNominateVoters && (
+          {pending.nominateVoterMode !== 'none' && (
             <div className="mt-2.5 border-t border-[var(--line)] pt-2.5">
+              {pending.nominateVoterMode === 'stats-only' && (
+                <p className="mb-2 text-[11px] text-[var(--ink-muted)]">
+                  已勾选玩家不会写入本条记录文本，但会自动计入本阶段「今日投票」统计。
+                </p>
+              )}
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
                 <span>已勾选 {pending.nominateVoterIds.length} 人</span>
                 <div className="flex items-center gap-2">

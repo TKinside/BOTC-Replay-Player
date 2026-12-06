@@ -6,7 +6,7 @@ import {
 } from '@/lib/customTextCompose'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import type { AbilitySuggestion } from '@/lib/abilitySuggestions'
-import { GROUP_SUB_ACTIONS } from './groupRecordActions'
+import { GLOBAL_RECORD_ACTIONS, GROUP_SUB_ACTIONS } from './groupRecordActions'
 import {
   LEARN_OPTIONS,
   NOMINATE_EXECUTE_OPTIONS,
@@ -199,7 +199,7 @@ describe('recordComposerMachine', () => {
         { type: 'PICK_PLAYER_ACTION', action: nominateAction },
         { type: 'PICK_NOMINATE_EXECUTE_OPTION', option: nominatePlayerOpt },
         { type: 'PICK_NOMINATE_TARGET', target },
-        { type: 'SET_RECORD_NOMINATE_VOTERS', checked: true },
+        { type: 'SET_NOMINATE_VOTER_MODE', mode: 'show' },
         { type: 'TOGGLE_NOMINATE_VOTER', playerId: 'p1' },
         { type: 'TOGGLE_NOMINATE_VOTER', playerId: 'p2' },
         { type: 'CONFIRM_NOMINATE_VOTES', commitDirectly: true },
@@ -213,6 +213,14 @@ describe('recordComposerMachine', () => {
     expect(commitEvent!.text).toContain('@#p1提名了@#p3')
     expect(commitEvent!.text).toContain('2票')
     expect(commitEvent!.text).toContain('@#p2')
+    expect(commitEvent!.payload?.voteRecords).toEqual([
+      {
+        voterIds: ['p1', 'p2'],
+        votes: 2,
+        nomineeId: 'p3',
+        hiddenInText: false,
+      },
+    ])
   })
 
   it('evaluates ability choose-players condition, auto-advances wizard, and restores lastWizardFollowUp on undo', () => {
@@ -864,5 +872,159 @@ describe('recordComposerMachine', () => {
     )
     expect(step2.commitEvent?.text).toBe('@#p1【声称】得知了一个数字：1。')
     expect(step2.commitEvent?.statusApply).toBeUndefined()
+  })
+
+  it('supports negative vote counts and stats-only voter recording feeding into 今日投票 report (需求②③)', () => {
+    const match = createTestMatch()
+    const ctx = makeCtx(match)
+    const nominateAction = PLAYER_RECORD_ACTIONS.find(
+      (a) => a.id === 'nominate-execute',
+    )!
+    const nominatePlayerOpt = NOMINATE_EXECUTE_OPTIONS.find(
+      (o) => o.id === 'nominate-player-with-votes',
+    )!
+    const target = match.players[2]!
+
+    const statsOnlyRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'd1' },
+        { type: 'PICK_PLAYER_ACTION', action: nominateAction },
+        { type: 'PICK_NOMINATE_EXECUTE_OPTION', option: nominatePlayerOpt },
+        { type: 'PICK_NOMINATE_TARGET', target },
+        { type: 'SET_NOMINATE_VOTER_MODE', mode: 'stats-only' },
+        { type: 'TOGGLE_NOMINATE_VOTER', playerId: 'p1' },
+        { type: 'TOGGLE_NOMINATE_VOTER', playerId: 'p4' },
+        { type: 'SET_NOMINATE_VOTE_COUNT', value: '-1' },
+        { type: 'CONFIRM_NOMINATE_VOTES', commitDirectly: true },
+      ],
+      ctx,
+    )
+
+    expect(statsOnlyRes.commitEvent?.text).toBe('@#p1提名了@#p3（-1票）。')
+    expect(statsOnlyRes.commitEvent?.text).not.toContain('投票：')
+    expect(statsOnlyRes.commitEvent?.payload?.voteRecords).toEqual([
+      {
+        voterIds: ['p1', 'p4'],
+        votes: -1,
+        nomineeId: 'p3',
+        hiddenInText: true,
+      },
+    ])
+
+    // Persist the committed event into the match and open 今日投票 in d1
+    match.events.push({
+      id: 'ev-vote-1',
+      phaseId: 'd1',
+      typeId: statsOnlyRes.commitEvent!.typeId,
+      text: statsOnlyRes.commitEvent!.text,
+      at: '2026-01-01T00:05:00.000Z',
+      payload: statsOnlyRes.commitEvent!.payload ?? {},
+    })
+    const ctxWithVote = makeCtx(match)
+
+    const fieldStatsAction = GLOBAL_RECORD_ACTIONS.find(
+      (a) => a.id === 'field-stats-report',
+    )!
+    const todayVotesOpened = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'd1', mode: 'record' },
+        { type: 'PICK_GLOBAL_ACTION', action: fieldStatsAction },
+        { type: 'PICK_FIELD_STATS_REPORT', optionId: 'today-votes' },
+      ],
+      ctxWithVote,
+    ).state
+
+    expect(todayVotesOpened.recordPicker).toBe('global-field-stats-today-votes')
+    expect(todayVotesOpened.pending.todayVotesAutoIds).toEqual(['p1', 'p4'])
+    expect(todayVotesOpened.pending.todayVotesSelectedIds).toEqual(['p1', 'p4'])
+    expect(computeLiveStepPreview(todayVotesOpened, ctxWithVote)?.snippet).toBe(
+      '今日投票玩家（共2人）：@#p1、@#p4',
+    )
+
+    // Manually check p2, then confirm directly
+    const todayVotesCommitted = runSteps(
+      todayVotesOpened,
+      [
+        { type: 'TOGGLE_TODAY_VOTE_PLAYER', playerId: 'p2' },
+        { type: 'CONFIRM_TODAY_VOTES', commitDirectly: true },
+      ],
+      ctxWithVote,
+    )
+    expect(todayVotesCommitted.state.session).toBeNull()
+    expect(todayVotesCommitted.commitEvent?.text).toBe(
+      '今日投票玩家（共3人）：@#p1、@#p2、@#p4。',
+    )
+  })
+
+  it('auto-commits filled record content on CLOSE_COMPOSER when autoCommit is enabled and discards when disabled (需求⑤)', () => {
+    const ctx = makeCtx()
+    const chooseAction = PLAYER_RECORD_ACTIONS.find((a) => a.id === 'choose')!
+
+    // Example: Player A chooses Player B -> click Close with autoCommit: true -> committed!
+    const inProgressChoose = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'n1' },
+        { type: 'PICK_PLAYER_ACTION', action: chooseAction },
+        {
+          type: 'PICK_CHOOSE_OPTION',
+          option: { id: 'choose-players', label: '选择玩家（可多选）', hint: '' },
+        },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p2' },
+      ],
+      ctx,
+    ).state
+
+    const autoCommitted = reduceRecordComposer(
+      inProgressChoose,
+      { type: 'CLOSE_COMPOSER', autoCommit: true },
+      ctx,
+    )
+    expect(autoCommitted.state.session).toBeNull()
+    expect(autoCommitted.commitEvent?.text).toBe('@#p1选择了@#p2。')
+    expect(autoCommitted.commitEvent?.phaseId).toBe('n1')
+
+    // With autoCommit: false, closing discards the in-progress selection
+    const discarded = reduceRecordComposer(
+      inProgressChoose,
+      { type: 'CLOSE_COMPOSER', autoCommit: false },
+      ctx,
+    )
+    expect(discarded.state.session).toBeNull()
+    expect(discarded.commitEvent).toBeUndefined()
+
+    // Empty record menu with autoCommit: true does NOT commit empty event
+    const emptyOpened = reduceRecordComposer(
+      INITIAL_COMPOSER_STATE,
+      { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'n1' },
+      ctx,
+    ).state
+    const closedEmpty = reduceRecordComposer(
+      emptyOpened,
+      { type: 'CLOSE_COMPOSER', autoCommit: true },
+      ctx,
+    )
+    expect(closedEmpty.state.session).toBeNull()
+    expect(closedEmpty.commitEvent).toBeUndefined()
+
+    // Custom mode auto-commits when text is present
+    const customFilled = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'd1', mode: 'custom' },
+        { type: 'SET_ACTOR_AT', index: 0, actorId: 'p1' },
+        { type: 'SET_TEXT', text: '临时备注' },
+      ],
+      ctx,
+    ).state
+    const customAutoCommitted = reduceRecordComposer(
+      customFilled,
+      { type: 'CLOSE_COMPOSER', autoCommit: true },
+      ctx,
+    )
+    expect(customAutoCommitted.state.session).toBeNull()
+    expect(customAutoCommitted.commitEvent?.text).toContain('临时备注。')
   })
 })

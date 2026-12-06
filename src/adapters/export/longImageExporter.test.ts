@@ -7,6 +7,7 @@ import {
   isHostCircuitOpen,
   isSameOriginOrData,
   normalizeExportImageUrl,
+  wrapRichRuns,
 } from './longImageExporter'
 import {
   buildEventRichRuns,
@@ -483,5 +484,141 @@ describe('buildExportDocument & buildExportLines', () => {
     expect(isHostCircuitOpen(timeouts, 'cdn.example.com')).toBe(false)
     timeouts.set('cdn.example.com', 2)
     expect(isHostCircuitOpen(timeouts, 'cdn.example.com')).toBe(true)
+  })
+
+  it('wrapRichRuns marks dead player labels with strikethrough alongside shroud without bleeding into tags or trailing text', () => {
+    const fakeCtx = {
+      font: '',
+      measureText: (text: string) => ({ width: text.length * 16 }),
+    } as unknown as CanvasRenderingContext2D
+
+    const washerwoman = {
+      id: 'washerwoman',
+      name: '洗衣妇',
+      faction: 'townsfolk' as const,
+      source: 'official' as const,
+    }
+    const runs: ExportInlineRun[] = [
+      {
+        kind: 'player',
+        player: {
+          id: 'p1',
+          seatIndex: 0,
+          name: '阿徒',
+          roleId: 'washerwoman',
+        },
+        role: washerwoman,
+        label: '阿徒(洗衣妇)',
+        color: EXPORT_PALETTE.goodBlue,
+        dead: true,
+        gainedAbilityTags: [{ label: '投毒者', color: EXPORT_PALETTE.evilRed }],
+        statusTags: [{ label: '中毒', color: BUILTIN_STATUS_COLORS.poisoned.text }],
+      },
+      // Same color trailing text must NOT merge into the struck player label
+      {
+        kind: 'text',
+        text: '被提及，而',
+        color: EXPORT_PALETTE.goodBlue,
+      },
+      {
+        kind: 'player',
+        player: { id: 'p3', seatIndex: 2, name: '小三' },
+        label: '小三',
+        color: EXPORT_PALETTE.bodyText,
+        dead: true,
+      },
+      {
+        kind: 'text',
+        text: '已死，',
+        color: EXPORT_PALETTE.bodyText,
+      },
+      {
+        kind: 'player',
+        player: {
+          id: 'p2',
+          seatIndex: 1,
+          name: '小果',
+          roleId: 'imp',
+        },
+        role: {
+          id: 'imp',
+          name: '小恶魔',
+          faction: 'demon',
+          source: 'official',
+        },
+        label: '小果(小恶魔)',
+        color: EXPORT_PALETTE.evilRed,
+        dead: false,
+      },
+    ]
+
+    const lines = wrapRichRuns(fakeCtx, runs, 2000)
+    expect(lines).toHaveLength(1)
+    const pieces = lines[0].pieces
+
+    // Dead role-bearing player: shroud + icon + struck label + unstruck brackets/tags
+    expect(pieces[0]).toMatchObject({ kind: 'shroud' })
+    expect(pieces[1]).toMatchObject({ kind: 'icon', role: washerwoman })
+    expect(pieces[2]).toMatchObject({
+      kind: 'text',
+      text: '阿徒(洗衣妇)',
+      color: EXPORT_PALETTE.goodBlue,
+      strikethrough: true,
+    })
+
+    // Brackets & tags must NOT have strikethrough
+    const gainedBracket = pieces.find(
+      (p) => p.kind === 'text' && p.text === '投毒者',
+    )
+    expect(gainedBracket).toBeDefined()
+    expect(gainedBracket?.kind === 'text' ? gainedBracket.strikethrough : undefined).toBeUndefined()
+
+    const statusTag = pieces.find(
+      (p) => p.kind === 'text' && p.text === '中毒',
+    )
+    expect(statusTag).toBeDefined()
+    expect(statusTag?.kind === 'text' ? statusTag.strikethrough : undefined).toBeUndefined()
+
+    // Dead roleless player: shroud + struck label, NOT merged with same-color trailing text
+    const deadRolelessIdx = pieces.findIndex(
+      (p) => p.kind === 'text' && p.text === '小三',
+    )
+    expect(deadRolelessIdx).toBeGreaterThan(0)
+    expect(pieces[deadRolelessIdx - 1]).toMatchObject({ kind: 'shroud' })
+    expect(pieces[deadRolelessIdx]).toMatchObject({
+      kind: 'text',
+      text: '小三',
+      strikethrough: true,
+    })
+    const trailing = pieces[deadRolelessIdx + 1]
+    expect(trailing).toMatchObject({
+      kind: 'text',
+      text: '已死，',
+    })
+    expect(
+      trailing?.kind === 'text' ? trailing.strikethrough : undefined,
+    ).toBeUndefined()
+
+    // Alive player: no shroud before icon and no strikethrough
+    const aliveIdx = pieces.findIndex(
+      (p) => p.kind === 'text' && p.text === '小果(小恶魔)',
+    )
+    expect(aliveIdx).toBeGreaterThan(0)
+    expect(pieces[aliveIdx - 1]).toMatchObject({ kind: 'icon' })
+    expect(pieces[aliveIdx - 2]?.kind).not.toBe('shroud')
+    const alivePiece = pieces[aliveIdx]
+    expect(
+      alivePiece?.kind === 'text' ? alivePiece.strikethrough : undefined,
+    ).toBeUndefined()
+
+    // Narrow width wrapping keeps strikethrough across wrapped chunks of dead player label
+    const wrapped = wrapRichRuns(fakeCtx, [runs[0]], 90)
+    expect(wrapped.length).toBeGreaterThan(1)
+    const struckChunks = wrapped
+      .flatMap((line) => line.pieces)
+      .filter((p) => p.kind === 'text' && p.strikethrough)
+      .map((p) => (p.kind === 'text' ? p.text : ''))
+      .join('')
+    expect(struckChunks).toBe('阿徒(洗衣妇)')
   })
 })

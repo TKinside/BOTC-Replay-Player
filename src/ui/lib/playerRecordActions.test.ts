@@ -96,6 +96,26 @@ describe('composeNominateExecuteSnippet', () => {
       }),
     ).toBe('@#p1提名了说书人（2票，投票：@#p2、@#p3）')
   })
+
+  it('supports negative vote counts for both player and storyteller nominations', () => {
+    expect(
+      composeNominateExecuteSnippet({
+        actorName: '@#p1',
+        optionId: 'nominate-player-with-votes',
+        targetName: '@#p2',
+        votes: -1,
+      }),
+    ).toBe('@#p1提名了@#p2（-1票）')
+
+    expect(
+      composeNominateExecuteSnippet({
+        actorName: '@#p1',
+        optionId: 'nominate-storyteller',
+        votes: -2,
+        voterNames: ['@#p3'],
+      }),
+    ).toBe('@#p1提名了说书人（-2票，投票：@#p3）')
+  })
 })
 
 describe('STATUS_ANOMALY_OPTIONS', () => {
@@ -221,16 +241,6 @@ describe('DEATH_REVIVE_CATEGORIES and DEATH_REVIVE_OPTIONS', () => {
       { id: 'died', label: '死亡', needsTargetPlayer: false },
       { id: 'died-by-execution', label: '死于处决', needsTargetPlayer: false },
       {
-        id: 'died-by-player-ability',
-        label: '因某个玩家的能力而死亡',
-        needsTargetPlayer: true,
-      },
-      {
-        id: 'died-by-execution-by-player-ability',
-        label: '因某个玩家的能力而死于处决',
-        needsTargetPlayer: true,
-      },
-      {
         id: 'died-for-player',
         label: '代替某个玩家死亡',
         needsTargetPlayer: true,
@@ -238,33 +248,22 @@ describe('DEATH_REVIVE_CATEGORIES and DEATH_REVIVE_OPTIONS', () => {
     ])
 
     expect(byCat['no-death']).toEqual([
-      {
-        id: 'no-death-by-player',
-        label: '因某个玩家而不会死亡',
-        needsTargetPlayer: true,
-      },
+      { id: 'no-death', label: '不会死亡', needsTargetPlayer: false },
       {
         id: 'executed-no-death-simple',
-        label: '被处决，但不会死亡（简单记录）',
+        label: '被处决，但不会死亡',
         needsTargetPlayer: false,
-      },
-      {
-        id: 'executed-no-death-by-player',
-        label: '被处决，但不会死亡（因玩家的能力）',
-        needsTargetPlayer: true,
       },
     ])
 
     expect(byCat.revive).toEqual([
       { id: 'revived', label: '复活', needsTargetPlayer: false },
-      {
-        id: 'revived-by-player-ability',
-        label: '因某个玩家的能力而复活',
-        needsTargetPlayer: true,
-      },
     ])
 
-    expect(DEATH_REVIVE_OPTIONS).toHaveLength(10)
+    expect(DEATH_REVIVE_OPTIONS).toHaveLength(6)
+    expect(
+      DEATH_REVIVE_OPTIONS.some((o) => /因.*玩家/.test(o.label)),
+    ).toBe(false)
   })
 })
 
@@ -285,6 +284,12 @@ describe('composeDeathReviveSnippet', () => {
     expect(
       composeDeathReviveSnippet({
         actorName: '@#p1',
+        optionId: 'no-death',
+      }),
+    ).toBe('@#p1不会死亡')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
         optionId: 'executed-no-death-simple',
       }),
     ).toBe('@#p1被处决，但不会死亡')
@@ -296,14 +301,21 @@ describe('composeDeathReviveSnippet', () => {
     ).toBe('@#p1复活了')
   })
 
-  it('writes target-player death, no-death, and revive phrases', () => {
+  it('supports unified causePlayerName across all death, no-death, and revive options', () => {
     expect(
       composeDeathReviveSnippet({
         actorName: '@#p1',
-        optionId: 'died-by-player-ability',
-        targetName: '@#p2',
+        optionId: 'died',
+        causePlayerName: '@#p2',
       }),
     ).toBe('@#p1因@#p2的能力而死亡了')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'died-by-execution',
+        causePlayerName: '@#p2',
+      }),
+    ).toBe('@#p1因@#p2的能力而死于处决了')
     expect(
       composeDeathReviveSnippet({
         actorName: '@#p1',
@@ -314,33 +326,41 @@ describe('composeDeathReviveSnippet', () => {
     expect(
       composeDeathReviveSnippet({
         actorName: '@#p1',
-        optionId: 'no-death-by-player',
+        optionId: 'died-for-player',
         targetName: '@#p2',
+        causePlayerName: '@#p3',
       }),
-    ).toBe('@#p1因@#p2而不会死亡')
+    ).toBe('@#p1因@#p3的能力而代替@#p2死亡了')
     expect(
       composeDeathReviveSnippet({
         actorName: '@#p1',
-        optionId: 'executed-no-death-by-player',
-        targetName: '@#p2',
+        optionId: 'no-death',
+        causePlayerName: '@#p2',
+      }),
+    ).toBe('@#p1因@#p2的能力而不会死亡')
+    expect(
+      composeDeathReviveSnippet({
+        actorName: '@#p1',
+        optionId: 'executed-no-death-simple',
+        causePlayerName: '@#p2',
       }),
     ).toBe('@#p1被处决，但因@#p2的能力不会死亡')
     expect(
       composeDeathReviveSnippet({
         actorName: '@#p1',
-        optionId: 'revived-by-player-ability',
-        targetName: '@#p2',
+        optionId: 'revived',
+        causePlayerName: '@#p2',
       }),
     ).toBe('@#p1因@#p2的能力而复活了')
   })
 
-  it('falls back to ? when target player is missing', () => {
+  it('falls back to ? when target player is missing for died-for-player', () => {
     expect(
       composeDeathReviveSnippet({
         actorName: '小黑',
-        optionId: 'died-by-player-ability',
+        optionId: 'died-for-player',
       }),
-    ).toBe('小黑因?的能力而死亡了')
+    ).toBe('小黑代替?死亡了')
   })
 })
 
@@ -865,13 +885,6 @@ describe('cause attribution and action prefixes across snippet composers', () =>
         causePlayerName: '@#p2',
       }),
     ).toBe('@#p1因@#p2的能力而疯狂了：自己是@洗衣妇')
-    expect(
-      composeDeathReviveSnippet({
-        actorName: '@#p1',
-        optionId: 'died-by-execution-by-player-ability',
-        targetName: '@#p3',
-      }),
-    ).toBe('@#p1因@#p3的能力而死于处决了')
     expect(
       composeDeathReviveSnippet({
         actorName: '@#p1',

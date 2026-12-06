@@ -50,6 +50,18 @@ export function AppShell() {
             >
               对局统计
             </NavLink>
+            <NavLink
+              to="/settings"
+              className={({ isActive }) =>
+                `font-manuscript min-h-9 px-2.5 py-1.5 text-xs tracking-[0.1em] transition sm:text-sm ${
+                  isActive
+                    ? 'border-b-2 border-[var(--brass)] font-semibold text-[var(--accent)]'
+                    : 'border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`
+              }
+            >
+              设置
+            </NavLink>
           </nav>
 
           <div className="text-right text-xs text-[var(--ink-muted)]">

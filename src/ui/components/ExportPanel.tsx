@@ -318,7 +318,12 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
           >
             {run.dead && <ShroudBadge size="inline" className="shrink-0" />}
             {run.role && <RoleIcon role={run.role} size={18} className="mx-px" />}
-            <span>{run.label}</span>
+            <span
+              data-dead-player-label={run.dead ? 'true' : undefined}
+              className={run.dead ? 'line-through decoration-[1.5px]' : undefined}
+            >
+              {run.label}
+            </span>
             {gainedAbilityTags.length > 0 && (
               <span
                 data-testid="export-player-gained-ability-bracket"

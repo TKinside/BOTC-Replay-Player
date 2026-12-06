@@ -5,15 +5,18 @@ import {
   buildAlivePlayersListReport,
   buildFieldStatsReport,
   buildLastNightDeathReviveReport,
+  buildTodayVotesReport,
   composeFieldStatsReportOption,
   countPhaseDeaths,
   demonRefs,
   deriveAlivePlayerIds,
   extractLifeStateChanges,
+  extractPhaseVotedPlayerIds,
   FIELD_STATS_REPORT_OPTIONS,
   goodCampNames,
   minionRefs,
   outsiderRefs,
+  readEventVoteRecords,
   townsfolkNames,
   townsfolkRefs,
 } from './fieldStatsReport'
@@ -102,11 +105,12 @@ describe('fieldStatsReport', () => {
     expect(townsfolkNames(match)).toEqual(['阿徒', '夜枭'])
   })
 
-  it('exposes the 3 screenshot options plus faction summary', () => {
+  it('exposes the field stats report options including today-votes', () => {
     expect(FIELD_STATS_REPORT_OPTIONS.map((o) => o.label)).toEqual([
       '汇报上个夜晚的死亡/复活情况',
       '汇报当前场上存活玩家的数量',
       '列出当前场上的存活玩家',
+      '今日投票（统计本阶段投票玩家）',
       '汇总当前座位与阵营人数',
     ])
   })
@@ -320,5 +324,88 @@ describe('fieldStatsReport', () => {
         { roles: match.script.roles, players: match.players },
       ),
     ).toEqual([])
+  })
+
+  it('extracts phase voted players from stats-only payload, visible voter lists, and standalone voted logs while ignoring claims and summary lines', () => {
+    const match = sampleMatch()
+    match.events = [
+      // Earlier phase vote must not leak into d1
+      {
+        id: 'e0',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p4投了票。',
+        at: '2026-01-01T00:00:30.000Z',
+        payload: {},
+      },
+      // Hidden stats-only voter record in payload
+      {
+        id: 'e1',
+        phaseId: 'd1',
+        typeId: 'nominate',
+        text: '@#p1提名了@#p2（2票）。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {
+          voteRecords: [
+            {
+              voterIds: ['p1', 'p3'],
+              votes: 2,
+              nomineeId: 'p2',
+              hiddenInText: true,
+            },
+          ],
+        },
+      },
+      // Visible inline voter text
+      {
+        id: 'e2',
+        phaseId: 'd1',
+        typeId: 'nominate',
+        text: '@#p2提名了说书人（-1票，投票：@#p2）。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      // Claimed vote must be ignored
+      {
+        id: 'e3',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p4【声称】投了票。',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      // Prior summary line must not self-feed
+      {
+        id: 'e4',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '今日投票玩家（共1人）：@#p4。',
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+    ]
+
+    expect(readEventVoteRecords(match.events[1]!)).toEqual([
+      {
+        voterIds: ['p1', 'p3'],
+        votes: 2,
+        nomineeId: 'p2',
+        hiddenInText: true,
+      },
+    ])
+    expect(extractPhaseVotedPlayerIds(match, 'd1')).toEqual(['p1', 'p2', 'p3'])
+    expect(buildTodayVotesReport(['p1', 'p2', 'p3'], match)).toBe(
+      '今日投票玩家（共3人）：@#p1、@#p2、@#p3',
+    )
+    expect(buildTodayVotesReport(['p4', 'p1'], match)).toBe(
+      '今日投票玩家（共2人）：@#p1、@#p4',
+    )
+    expect(buildTodayVotesReport([], match)).toBe('今日无人投票')
+    expect(composeFieldStatsReportOption('today-votes', match, 'd1')).toBe(
+      '今日投票玩家（共3人）：@#p1、@#p2、@#p3',
+    )
+    expect(composeFieldStatsReportOption('today-votes', match, 'd2')).toBe(
+      '今日无人投票',
+    )
   })
 })

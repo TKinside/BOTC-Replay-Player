@@ -565,6 +565,135 @@ export function RecordGroupSteps({
     )
   }
 
+  if (recordPicker === 'global-field-stats-today-votes') {
+    const autoSet = new Set(pending.todayVotesAutoIds)
+    const selectedSet = new Set(pending.todayVotesSelectedIds)
+    return (
+      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+          <span>
+            自动统计 {pending.todayVotesAutoIds.length} 人 · 已勾选{' '}
+            {pending.todayVotesSelectedIds.length} 人
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => dispatch({ type: 'RESET_TODAY_VOTES_TO_AUTO' })}
+              className="text-[var(--accent-soft)] underline-offset-2 hover:underline touch-manipulation"
+            >
+              恢复自动统计
+            </button>
+            {sortedPlayers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => dispatch({ type: 'SELECT_ALL_TODAY_VOTES' })}
+                className="text-[var(--ink-muted)] hover:text-[var(--ink)] touch-manipulation"
+              >
+                全选
+              </button>
+            )}
+            {pending.todayVotesSelectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => dispatch({ type: 'CLEAR_TODAY_VOTES' })}
+                className="text-[var(--ink-muted)] hover:text-[var(--ink)] touch-manipulation"
+              >
+                清空
+              </button>
+            )}
+          </div>
+        </div>
+
+        {sortedPlayers.length > 0 ? (
+          <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+            {sortedPlayers.map((p) => {
+              const checked = selectedSet.has(p.id)
+              const isAuto = autoSet.has(p.id)
+              const role = match.script.roles.find((r) => r.id === p.roleId)
+              const color = resolvePlayerMentionColor(
+                role,
+                p.alignment,
+                p.alignmentColor,
+              )
+              return (
+                <label
+                  key={p.id}
+                  className={`flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs select-none transition ${
+                    checked
+                      ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)]'
+                      : 'border-[var(--line)] bg-[var(--bg-panel)]/50'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        dispatch({
+                          type: 'TOGGLE_TODAY_VOTE_PLAYER',
+                          playerId: p.id,
+                        })
+                      }
+                      className="size-3.5 shrink-0 accent-[var(--accent)]"
+                    />
+                    <span
+                      className="truncate"
+                      style={color ? { color } : undefined}
+                    >
+                      {playerOptionLabel(match, p)}
+                    </span>
+                  </span>
+                  {isAuto && (
+                    <span className="shrink-0 text-[10px] font-medium text-[var(--brass)]">
+                      已记录
+                    </span>
+                  )}
+                </label>
+              )
+            })}
+          </div>
+        ) : (
+          <p className="py-2 text-xs text-[var(--ink-muted)]">
+            当前圆桌尚无玩家，请先在「圆桌」添加玩家
+          </p>
+        )}
+
+        <button
+          type="button"
+          onClick={() =>
+            dispatch({ type: 'CONFIRM_TODAY_VOTES', commitDirectly: true })
+          }
+          className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
+        >
+          写入记录
+        </button>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              dispatch({ type: 'CONFIRM_TODAY_VOTES', commitDirectly: false })
+            }
+            className="btn-secondary min-h-10 px-2 py-2 text-xs"
+          >
+            加入草稿继续编辑
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              dispatch({
+                type: 'NAVIGATE_BACK',
+                target: 'field-stats-from-today-votes',
+              })
+            }
+            className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
+          >
+            返回信息统计报告
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="overflow-hidden rounded-md border border-[var(--line)]">
       {FIELD_STATS_REPORT_OPTIONS.map((opt, i) => (
@@ -574,11 +703,16 @@ export function RecordGroupSteps({
           onClick={() =>
             dispatch({ type: 'PICK_FIELD_STATS_REPORT', optionId: opt.id })
           }
-          className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+          className={`flex min-h-12 w-full items-center justify-between px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
             i > 0 ? 'border-t border-[var(--line)]' : ''
           } bg-[var(--bg-deep)]/40`}
         >
-          {opt.label}
+          <span>{opt.label}</span>
+          {opt.id === 'today-votes' && (
+            <span aria-hidden className="text-xs text-[var(--ink-muted)]">
+              ›
+            </span>
+          )}
         </button>
       ))}
       <button

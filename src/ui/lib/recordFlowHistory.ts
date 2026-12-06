@@ -24,6 +24,7 @@ export type RecordPicker =
   | 'global-announce-winner'
   | 'global-announce-winner-custom'
   | 'global-field-stats'
+  | 'global-field-stats-today-votes'
   | 'player'
   | 'nominate-execute'
   | 'nominate-target'
@@ -66,6 +67,8 @@ export type RecordPicker =
 
 export type MultiPlayerTogetherMode = 'auto' | 'on' | 'off'
 
+export type NominateVoterRecordMode = 'none' | 'show' | 'stats-only'
+
 export interface RecordStepPendingState {
   pendingPlayerId: string | null
   pendingMultiPlayerIds: string[]
@@ -80,10 +83,12 @@ export interface RecordStepPendingState {
   pendingGroupTargetPlayerId: string | null
   pendingGroupRoleIds: string[]
   customWinnerText: string
+  todayVotesAutoIds: string[]
+  todayVotesSelectedIds: string[]
   pendingNominateOptionId: NominateExecuteOptionId | null
   pendingNominateTargetId: string | null
   nominateVoteCount: string
-  recordNominateVoters: boolean
+  nominateVoterMode: NominateVoterRecordMode
   nominateVoterIds: string[]
   pendingStatusOptionId: StatusAnomalyOptionId | null
   customStatusText: string
@@ -129,10 +134,12 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   pendingGroupTargetPlayerId: null,
   pendingGroupRoleIds: [],
   customWinnerText: '',
+  todayVotesAutoIds: [],
+  todayVotesSelectedIds: [],
   pendingNominateOptionId: null,
   pendingNominateTargetId: null,
   nominateVoteCount: '0',
-  recordNominateVoters: false,
+  nominateVoterMode: 'none',
   nominateVoterIds: [],
   pendingStatusOptionId: null,
   customStatusText: '',
@@ -187,6 +194,8 @@ function clonePendingState(
     ...pending,
     pendingMultiPlayerIds: [...pending.pendingMultiPlayerIds],
     pendingGroupRoleIds: [...pending.pendingGroupRoleIds],
+    todayVotesAutoIds: [...pending.todayVotesAutoIds],
+    todayVotesSelectedIds: [...pending.todayVotesSelectedIds],
     nominateVoterIds: [...pending.nominateVoterIds],
     choosePlayerIds: [...pending.choosePlayerIds],
     learnPlayerIds: [...pending.learnPlayerIds],

@@ -184,13 +184,23 @@ function unwrapCauseAndPrefix(
     if (causeSeg?.kind === 'player' && afterCauseSeg?.kind === 'text') {
       const tail = afterCauseSeg.value.replace(/^\s+/, '')
       if (tail.startsWith('的能力而')) {
+        const unwrapped = tail.slice('的能力而'.length).replace(/^\s+/, '')
+        const subSeg = segments[predicateSegIdx + 3]
+        const afterSubSeg = segments[predicateSegIdx + 4]
+        const isSubstituteDeath =
+          unwrapped === '代替' &&
+          subSeg?.kind === 'player' &&
+          afterSubSeg?.kind === 'text' &&
+          afterSubSeg.value.replace(/^\s+/, '').startsWith('死亡')
         return {
-          predicateText: tail.slice('的能力而'.length).replace(/^\s+/, ''),
+          predicateText: unwrapped,
           predicateSegIndex: predicateSegIdx + 2,
           nextSegIndex: predicateSegIdx + 3,
           causePlayerId: causeSeg.player.id,
           isClaimedAction: false,
-          consumedUpToSegIndex: predicateSegIdx + 1,
+          consumedUpToSegIndex: isSubstituteDeath
+            ? predicateSegIdx + 3
+            : predicateSegIdx + 1,
         }
       }
       if (tail.startsWith('的能力')) {

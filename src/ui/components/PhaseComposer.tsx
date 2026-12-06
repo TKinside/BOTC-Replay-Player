@@ -50,6 +50,7 @@ export interface PhaseComposerProps {
   learnNumberSuffixChips: readonly string[]
   previewText: string
   previewIcons: readonly PlayerRecordActionId[]
+  autoCommitOnClose?: boolean
   onSelectDraftImages: (files: FileList | null) => void
   onClose: () => void
 }
@@ -77,6 +78,7 @@ export function PhaseComposer({
   learnNumberSuffixChips,
   previewText,
   previewIcons,
+  autoCommitOnClose,
   onSelectDraftImages,
   onClose,
 }: PhaseComposerProps) {
@@ -101,7 +103,8 @@ export function PhaseComposer({
     recordPicker === 'group-multi-role-picker' ||
     recordPicker === 'global-announce-winner' ||
     recordPicker === 'global-announce-winner-custom' ||
-    recordPicker === 'global-field-stats'
+    recordPicker === 'global-field-stats' ||
+    recordPicker === 'global-field-stats-today-votes'
 
   const isChooseStep =
     recordPicker === 'choose' ||
@@ -151,6 +154,7 @@ export function PhaseComposer({
         <button
           type="button"
           onClick={onClose}
+          title={autoCommitOnClose ? '关闭并自动写入已填写内容' : '关闭'}
           className="btn-ghost min-h-10 shrink-0 px-2 text-sm"
           aria-label="关闭"
         >

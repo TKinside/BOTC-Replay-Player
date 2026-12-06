@@ -187,7 +187,12 @@ export function EventLogText({
               title={plainTitle}
             >
               {isDead && <ShroudBadge size="inline" className="shrink-0" />}
-              <span>{seg.player.name}</span>
+              <span
+                data-dead-player-label={isDead ? 'true' : undefined}
+                className={isDead ? 'line-through decoration-[1.5px]' : undefined}
+              >
+                {seg.player.name}
+              </span>
               <GainedAbilityBracket tags={gainedAbilityTags} />
               <StatusTagBracket tags={statusTags} />
             </span>
@@ -206,7 +211,12 @@ export function EventLogText({
           >
             {isDead && <ShroudBadge size="inline" className="shrink-0" />}
             <RoleIcon role={displayRole} size={iconSize} className="mx-px" />
-            <span>{label}</span>
+            <span
+              data-dead-player-label={isDead ? 'true' : undefined}
+              className={isDead ? 'line-through decoration-[1.5px]' : undefined}
+            >
+              {label}
+            </span>
             <GainedAbilityBracket tags={gainedAbilityTags} />
             <StatusTagBracket tags={statusTags} />
           </span>

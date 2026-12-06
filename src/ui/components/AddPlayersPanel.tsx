@@ -1,23 +1,127 @@
 import { useMemo, useState } from 'react'
 import { parsePlayerNames } from '@/domain'
+import {
+  generateNumberedPlayerNames,
+  MAX_QUICK_ADD_BATCH,
+  nextNumberedPlayerName,
+} from '@/lib/quickAddPlayers'
 
 type Props = {
   busy: boolean
+  existingNames?: readonly string[]
   onAddOne: (name: string) => void
   onAddBatch: (names: string[]) => void
 }
 
-/** Seating-area controls: quick single add + paste-friendly batch add. */
-export function AddPlayersPanel({ busy, onAddOne, onAddBatch }: Props) {
+const QUICK_BATCH_PRESETS = [5, 7, 10, 12] as const
+
+/** Seating-area controls: one-click numbered add + quick single add + paste-friendly batch add. */
+export function AddPlayersPanel({
+  busy,
+  existingNames = [],
+  onAddOne,
+  onAddBatch,
+}: Props) {
   const [singleName, setSingleName] = useState('')
   const [batchText, setBatchText] = useState('')
+  const [quickBatchCount, setQuickBatchCount] = useState('8')
+
   const previewNames = useMemo(
     () => parsePlayerNames(batchText),
     [batchText],
   )
+  const nextDefaultName = useMemo(
+    () => nextNumberedPlayerName(existingNames),
+    [existingNames],
+  )
+  const parsedQuickCount = useMemo(() => {
+    const n = Number.parseInt(quickBatchCount, 10)
+    if (!Number.isFinite(n) || n <= 0) return 0
+    return Math.min(MAX_QUICK_ADD_BATCH, n)
+  }, [quickBatchCount])
+  const quickBatchPreview = useMemo(
+    () => generateNumberedPlayerNames(existingNames, parsedQuickCount),
+    [existingNames, parsedQuickCount],
+  )
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3.5">
+      {/* One-click quick add (single + batch numbered players) */}
+      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/50 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--ink)]">
+            一键快添（默认 X号玩家）
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onAddOne(nextDefaultName)}
+            className="btn-primary min-h-8 shrink-0 px-2.5 py-1 text-xs shadow-xs"
+          >
+            + {nextDefaultName}
+          </button>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {QUICK_BATCH_PRESETS.map((n) => (
+            <button
+              key={n}
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const names = generateNumberedPlayerNames(existingNames, n)
+                if (names.length > 0) onAddBatch(names)
+              }}
+              className="btn-secondary min-h-8 px-2.5 py-1 text-xs font-medium tabular-nums"
+            >
+              +{n}人
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-2 flex items-center gap-1.5">
+          <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+            <span className="shrink-0">自定义人数</span>
+            <input
+              type="number"
+              min={1}
+              max={MAX_QUICK_ADD_BATCH}
+              inputMode="numeric"
+              aria-label="一键批量添加玩家人数"
+              disabled={busy}
+              value={quickBatchCount}
+              onChange={(e) => setQuickBatchCount(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return
+                e.preventDefault()
+                if (busy || quickBatchPreview.length === 0) return
+                onAddBatch(quickBatchPreview)
+              }}
+              className="min-h-8 w-16 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1 text-xs text-[var(--ink)] tabular-nums focus:border-[var(--brass)] focus:outline-none"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy || quickBatchPreview.length === 0}
+            onClick={() => {
+              if (quickBatchPreview.length === 0) return
+              onAddBatch(quickBatchPreview)
+            }}
+            className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium"
+          >
+            批量添加
+          </button>
+        </div>
+        {quickBatchPreview.length > 0 && (
+          <p className="mt-1.5 text-[11px] text-[var(--ink-muted)]">
+            将生成：
+            {quickBatchPreview.length === 1
+              ? quickBatchPreview[0]
+              : `${quickBatchPreview[0]} ～ ${quickBatchPreview[quickBatchPreview.length - 1]}`}
+          </p>
+        )}
+      </div>
+
       <div className="flex gap-2">
         <input
           value={singleName}

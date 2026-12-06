@@ -412,4 +412,30 @@ describe('deriveLivePlayerStatuses', () => {
       hasManualOverride: false,
     })
   })
+
+  it('handles cause-attributed substitute death and no-death without misattributing death', () => {
+    const match = makeMatch([
+      {
+        id: 'e-sub-death',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p1因@#p3的能力而代替@#p2死亡了。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-no-death',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p2因@#p3的能力而不会死亡。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const res = deriveLivePlayerStatuses(match)
+    expect(res.byPlayerId.get('p1')?.dead).toBe(true)
+    expect(res.byPlayerId.get('p2')?.dead).toBe(false)
+    expect(res.byPlayerId.get('p3')?.dead).toBe(false)
+  })
 })

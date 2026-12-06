@@ -250,7 +250,7 @@ export function composeNominateExecuteSnippet(input: {
       const target = input.targetName?.trim() || '?'
       const votes =
         typeof input.votes === 'number' && Number.isFinite(input.votes)
-          ? Math.max(0, Math.floor(input.votes))
+          ? Math.trunc(input.votes)
           : 0
       return `${actor}${prefix}提名了${target}（${votes}票${voterSuffix}）`
     }
@@ -261,7 +261,7 @@ export function composeNominateExecuteSnippet(input: {
     case 'nominate-storyteller': {
       const votes =
         typeof input.votes === 'number' && Number.isFinite(input.votes)
-          ? Math.max(0, Math.floor(input.votes))
+          ? Math.trunc(input.votes)
           : 0
       return `${actor}${prefix}提名了说书人（${votes}票${voterSuffix}）`
     }
@@ -386,20 +386,16 @@ export type DeathReviveCategoryId = 'death' | 'no-death' | 'revive'
 export type DeathReviveOptionId =
   | 'died'
   | 'died-by-execution'
-  | 'died-by-execution-by-player-ability'
-  | 'died-by-player-ability'
   | 'died-for-player'
-  | 'no-death-by-player'
+  | 'no-death'
   | 'executed-no-death-simple'
-  | 'executed-no-death-by-player'
   | 'revived'
-  | 'revived-by-player-ability'
 
 export type DeathReviveOption = {
   id: DeathReviveOptionId
   categoryId: DeathReviveCategoryId
   label: string
-  /** Pick a second player (whose ability caused the effect or who was substituted). */
+  /** Pick a second player (who was substituted). */
   needsTargetPlayer: boolean
   /** Prompt shown in the target-player picker header when needsTargetPlayer is true. */
   targetPrompt?: string
@@ -413,7 +409,7 @@ export type DeathReviveCategory = {
 
 /**
  * Central list for the 死亡/不会死亡/复活 post-menu — add rows here, not in the modal.
- * Category and sub-option labels match the WeChat mini-program reference screenshots.
+ * Cause attribution (`因某玩家的能力`) is handled uniformly by CausePlayerBanner above the list.
  */
 export const DEATH_REVIVE_OPTIONS: DeathReviveOption[] = [
   {
@@ -429,20 +425,6 @@ export const DEATH_REVIVE_OPTIONS: DeathReviveOption[] = [
     needsTargetPlayer: false,
   },
   {
-    id: 'died-by-player-ability',
-    categoryId: 'death',
-    label: '因某个玩家的能力而死亡',
-    needsTargetPlayer: true,
-    targetPrompt: '因谁的能力而死亡？ — 点选相关玩家',
-  },
-  {
-    id: 'died-by-execution-by-player-ability',
-    categoryId: 'death',
-    label: '因某个玩家的能力而死于处决',
-    needsTargetPlayer: true,
-    targetPrompt: '因谁的能力而死于处决？ — 点选相关玩家',
-  },
-  {
     id: 'died-for-player',
     categoryId: 'death',
     label: '代替某个玩家死亡',
@@ -450,37 +432,22 @@ export const DEATH_REVIVE_OPTIONS: DeathReviveOption[] = [
     targetPrompt: '代替谁死亡？ — 点选相关玩家',
   },
   {
-    id: 'no-death-by-player',
+    id: 'no-death',
     categoryId: 'no-death',
-    label: '因某个玩家而不会死亡',
-    needsTargetPlayer: true,
-    targetPrompt: '因谁而不会死亡？ — 点选相关玩家',
+    label: '不会死亡',
+    needsTargetPlayer: false,
   },
   {
     id: 'executed-no-death-simple',
     categoryId: 'no-death',
-    label: '被处决，但不会死亡（简单记录）',
+    label: '被处决，但不会死亡',
     needsTargetPlayer: false,
-  },
-  {
-    id: 'executed-no-death-by-player',
-    categoryId: 'no-death',
-    label: '被处决，但不会死亡（因玩家的能力）',
-    needsTargetPlayer: true,
-    targetPrompt: '被处决，但因谁的能力不会死亡？ — 点选相关玩家',
   },
   {
     id: 'revived',
     categoryId: 'revive',
     label: '复活',
     needsTargetPlayer: false,
-  },
-  {
-    id: 'revived-by-player-ability',
-    categoryId: 'revive',
-    label: '因某个玩家的能力而复活',
-    needsTargetPlayer: true,
-    targetPrompt: '因谁的能力而复活？ — 点选相关玩家',
   },
 ]
 
@@ -521,36 +488,18 @@ export function composeDeathReviveSnippet(input: {
       return cause
         ? `${actor}${prefix}因${cause}的能力而死于处决了`
         : `${actor}${prefix}死于处决`
-    case 'died-by-execution-by-player-ability': {
-      const target = input.targetName?.trim() || '?'
-      return `${actor}${prefix}因${target}的能力而死于处决了`
-    }
-    case 'died-by-player-ability': {
-      const target = input.targetName?.trim() || '?'
-      return `${actor}${prefix}因${target}的能力而死亡了`
-    }
     case 'died-for-player': {
       const target = input.targetName?.trim() || '?'
-      return `${actor}${prefix}代替${target}死亡了`
+      return `${actor}${prefix}${causeEr}代替${target}死亡了`
     }
-    case 'no-death-by-player': {
-      const target = input.targetName?.trim() || '?'
-      return `${actor}${prefix}因${target}而不会死亡`
-    }
+    case 'no-death':
+      return `${actor}${prefix}${causeEr}不会死亡`
     case 'executed-no-death-simple':
       return cause
         ? `${actor}${prefix}被处决，但因${cause}的能力不会死亡`
         : `${actor}${prefix}被处决，但不会死亡`
-    case 'executed-no-death-by-player': {
-      const target = input.targetName?.trim() || '?'
-      return `${actor}${prefix}被处决，但因${target}的能力不会死亡`
-    }
     case 'revived':
       return `${actor}${prefix}${causeEr}复活了`
-    case 'revived-by-player-ability': {
-      const target = input.targetName?.trim() || '?'
-      return `${actor}${prefix}因${target}的能力而复活了`
-    }
   }
 }
 
