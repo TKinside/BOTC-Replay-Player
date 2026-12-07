@@ -3,6 +3,7 @@
 node_modules
 dist
 dist-ssr
+# 仅排除上下文根目录下的持久化目录，保留 src/data
 data
 .env
 .env.*
@@ -16,5 +17,6 @@ aoci.meta.txt
 aoci.code.txt
 .gitattributes
 docs
+public/assets/aistudio
 *.log
 .DS_Store

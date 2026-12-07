@@ -19,6 +19,16 @@
 
 ### 1. 安装 Docker、国内镜像源与目录权限
 
+> **国内服务器网络提示**：广州等大陆轻量服务器直连 `git clone https://github.com/...` 容易遇到 `GnuTLS recv error (-110)` TLS 中断。推荐先在服务器创建目标目录并安装 Docker/国内镜像源，再直接通过下文「三、配置 GitHub Actions 推送自动部署」由海外 Runner 经 `rsync` 推送代码（如果服务器能直连 GitHub，也可先 `git clone` 后运行 `deploy/bootstrap-ubuntu.sh`）。
+
+```bash
+# 推荐初始化目录与 Docker 环境（不依赖直连 GitHub）
+sudo mkdir -p /opt/botc-replay-player && sudo chown ubuntu:ubuntu /opt/botc-replay-player
+sudo mkdir -p /opt/botc-replay-player/data/uploads && sudo chown -R 1000:1000 /opt/botc-replay-player/data
+```
+
+如果服务器可正常直连 GitHub，或已通过 Actions 同步完仓库文件，也可直接执行仓库内置的一键脚本：
+
 ```bash
 git clone https://github.com/TKinside/BOTC-Replay-Player.git /opt/botc-replay-player
 cd /opt/botc-replay-player
@@ -46,13 +56,16 @@ console.log('scrypt\$16384\$8\$1\$' + salt + '\$' + key.toString('hex'));
 
 ```env
 COMPOSE_PROFILES=staging
-ADMIN_PASSWORD_HASH=粘贴上面输出的 scrypt$... 字符串
+ADMIN_PASSWORD_HASH='粘贴上面输出的 scrypt$... 字符串'
 COOKIE_SECURE=false
 ICP_BEIAN=
 NPM_REGISTRY=https://registry.npmmirror.com
 ```
 
-> **提示**：`.env` 由 Docker Compose 直接读取，`scrypt$...` 中的 `$` **不要加转义，也不要额外加双引号**，原样粘贴即可。
+> **重要提示**：Docker Compose v2 会把 `.env` 里未加引号的 `$16384`、`$8`、`$1` 解析为环境变量插值而损坏哈希，**务必使用单引号 `'scrypt$...'` 包裹**（不要使用双引号）。启动后可执行以下命令核对容器内是否完整读取（应输出 `scrypt$16384$8$1$...`）：
+> ```bash
+> docker compose exec app node -e "console.log(process.env.ADMIN_PASSWORD_HASH?.slice(0, 20))"
+> ```
 
 ### 3. 启动容器并经 SSH 隧道本地验收
 

@@ -12,6 +12,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -35,6 +36,7 @@ jobs:
     needs: verify
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -68,22 +70,41 @@ jobs:
           chmod 600 ~/.ssh/tencent_deploy_key
           ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
-          SSH_CMD="ssh -i ~/.ssh/tencent_deploy_key -p $SSH_PORT -o StrictHostKeyChecking=yes -o BatchMode=yes"
+          SSH_CMD="ssh -i ~/.ssh/tencent_deploy_key -p $SSH_PORT -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+
+          echo "==> [1/4] Preparing remote directory ${DEPLOY_DIR}"
           $SSH_CMD "${SSH_USER}@${SSH_HOST}" "mkdir -p '${DEPLOY_DIR}/data/uploads'"
 
-          rsync -az --delete \
-            --exclude='.git' \
-            --exclude='node_modules' \
-            --exclude='dist' \
-            --exclude='data' \
-            --exclude='.env' \
-            -e "$SSH_CMD" \
-            ./ "${SSH_USER}@${SSH_HOST}:${DEPLOY_DIR}/"
+          echo "==> [2/4] Syncing repository via rsync (checksum + resume + retry)"
+          RSYNC_OK=0
+          for attempt in 1 2 3; do
+            echo "    rsync attempt ${attempt}/3..."
+            if rsync -azc --delete --partial --timeout=60 --itemize-changes --stats \
+              --exclude='/.git' \
+              --exclude='/node_modules' \
+              --exclude='/dist' \
+              --exclude='/data' \
+              --exclude='/.env' \
+              --exclude='/public/assets/aistudio' \
+              -e "$SSH_CMD" \
+              ./ "${SSH_USER}@${SSH_HOST}:${DEPLOY_DIR}/"; then
+              RSYNC_OK=1
+              break
+            fi
+            echo "    rsync attempt ${attempt} failed; retrying in 5s..." >&2
+            sleep 5
+          done
+          if [ "$RSYNC_OK" -ne 1 ]; then
+            echo "rsync failed after 3 attempts." >&2
+            exit 1
+          fi
 
+          echo "==> [3/4] Building and starting Docker Compose stack"
           $SSH_CMD "${SSH_USER}@${SSH_HOST}" bash -s <<EOF
           set -euo pipefail
           cd '${DEPLOY_DIR}'
-          docker compose up -d --build --remove-orphans
+          BUILDKIT_PROGRESS=plain docker compose up -d --build --remove-orphans
+          echo "==> [4/4] Waiting for app container health check"
           for i in \$(seq 1 20); do
             if docker compose exec -T app node -e "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
               echo "App container healthy."
