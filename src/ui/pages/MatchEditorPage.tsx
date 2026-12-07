@@ -280,9 +280,9 @@ export function MatchEditorPage() {
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="grimoire-card sticky top-0 z-30 px-4 py-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col gap-4 lg:gap-5">
+      <div className="grimoire-card px-3 py-2 sm:px-4 sm:py-2.5 lg:sticky lg:top-0 lg:z-30">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <Link
               to="/"

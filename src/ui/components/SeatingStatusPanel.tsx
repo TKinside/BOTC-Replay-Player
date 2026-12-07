@@ -45,6 +45,10 @@ type Props = {
   onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
   /** Which field seat taps currently fill — shown in the sticky caption. */
   pickFieldLabel: string
+  /** Layout variant: 'panel' for desktop sidebar card, 'sheet' for mobile floating bottom sheet. */
+  variant?: 'panel' | 'sheet'
+  /** Optional close handler rendered as a 收起 button in 'sheet' mode. */
+  onCloseSheet?: () => void
 }
 
 type StatusPanelMode = 'realtime' | 'initial'
@@ -62,6 +66,8 @@ export function SeatingStatusPanel({
   onSelectPlayer,
   onUpdateStatusOverrides,
   pickFieldLabel,
+  variant = 'panel',
+  onCloseSheet,
 }: Props) {
   const [panelMode, setPanelMode] = useState<StatusPanelMode>('realtime')
 
@@ -92,8 +98,17 @@ export function SeatingStatusPanel({
 
   if (latestSorted.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-3 py-3 text-center text-xs text-[var(--ink-muted)]">
-        圆桌尚无玩家 — 请先到「圆桌」加人并指派角色
+      <div className="rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-3 py-4 text-center text-xs text-[var(--ink-muted)]">
+        <p>圆桌尚无玩家 — 请先到「圆桌」加人并指派角色</p>
+        {variant === 'sheet' && onCloseSheet && (
+          <button
+            type="button"
+            onClick={onCloseSheet}
+            className="btn-secondary mt-3 min-h-9 px-3 py-1.5 text-xs"
+          >
+            收起圆桌
+          </button>
+        )}
       </div>
     )
   }
@@ -101,7 +116,13 @@ export function SeatingStatusPanel({
   const isRealtime = panelMode === 'realtime'
 
   return (
-    <div className="-mx-1 lg:mx-0">
+    <div
+      className={
+        variant === 'sheet'
+          ? 'flex min-h-0 flex-1 flex-col'
+          : '-mx-1 lg:mx-0'
+      }
+    >
       <StatusPanelCard
         match={match}
         title={isRealtime ? '圆桌状态（实时）' : '圆桌状态（开局）'}
@@ -118,6 +139,8 @@ export function SeatingStatusPanel({
         onUpdateStatusOverrides={isRealtime ? onUpdateStatusOverrides : undefined}
         panelMode={panelMode}
         onChangePanelMode={setPanelMode}
+        variant={variant}
+        onCloseSheet={onCloseSheet}
       />
     </div>
   )
@@ -135,6 +158,8 @@ function StatusPanelCard({
   onUpdateStatusOverrides,
   panelMode,
   onChangePanelMode,
+  variant = 'panel',
+  onCloseSheet,
 }: {
   match: Match
   title: string
@@ -147,6 +172,8 @@ function StatusPanelCard({
   onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
   panelMode: StatusPanelMode
   onChangePanelMode: (mode: StatusPanelMode) => void
+  variant?: 'panel' | 'sheet'
+  onCloseSheet?: () => void
 }) {
   const [nightFocus, setNightFocus] = useState<NightFocusMode>('all')
   const [managingPlayerId, setManagingPlayerId] = useState<string | null>(null)
@@ -199,47 +226,69 @@ function StatusPanelCard({
     ? statusSync?.byPlayerId.get(managingPlayer.id)
     : undefined
 
+  const isSheet = variant === 'sheet'
+
   return (
     <section
       aria-label={ariaLabel}
-      className="grimoire-card relative shrink-0 overflow-hidden px-2.5 py-2.5 lg:flex lg:max-h-[calc(100dvh-4.5rem)] lg:flex-col lg:px-3.5 lg:py-3"
+      className={
+        isSheet
+          ? 'relative flex min-h-0 flex-1 flex-col overflow-hidden'
+          : 'grimoire-card relative shrink-0 overflow-hidden px-2.5 py-2.5 lg:flex lg:max-h-[calc(100dvh-4.5rem)] lg:flex-col lg:px-3.5 lg:py-3'
+      }
     >
-      <TarotCornerBrackets />
-      <div className="relative z-10 mb-2 flex shrink-0 items-center justify-between gap-2 px-0.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <h3 className="heading-card truncate">
-            {title}
-          </h3>
-          <div
-            role="group"
-            aria-label="切换圆桌状态视图"
-            className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] text-[11px]"
-          >
-            <button
-              type="button"
-              onClick={() => onChangePanelMode('realtime')}
-              aria-pressed={panelMode === 'realtime'}
-              className={`px-1.5 py-0.5 touch-manipulation ${
-                panelMode === 'realtime'
-                  ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
-                  : 'text-[var(--ink-muted)]'
-              }`}
+      {!isSheet && <TarotCornerBrackets />}
+      <div
+        className={`relative z-10 mb-2 flex shrink-0 justify-between gap-2 px-0.5 ${
+          isSheet ? 'flex-col gap-1' : 'items-center'
+        }`}
+      >
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <h3 className="heading-card truncate">{title}</h3>
+            <div
+              role="group"
+              aria-label="切换圆桌状态视图"
+              className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] text-[11px]"
             >
-              实时
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangePanelMode('initial')}
-              aria-pressed={panelMode === 'initial'}
-              className={`border-l border-[var(--line)] px-1.5 py-0.5 touch-manipulation ${
-                panelMode === 'initial'
-                  ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
-                  : 'text-[var(--ink-muted)]'
-              }`}
-            >
-              开局
-            </button>
+              <button
+                type="button"
+                onClick={() => onChangePanelMode('realtime')}
+                aria-pressed={panelMode === 'realtime'}
+                className={`px-2 py-0.5 touch-manipulation ${
+                  panelMode === 'realtime'
+                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                实时
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangePanelMode('initial')}
+                aria-pressed={panelMode === 'initial'}
+                className={`border-l border-[var(--line)] px-2 py-0.5 touch-manipulation ${
+                  panelMode === 'initial'
+                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                开局
+              </button>
+            </div>
           </div>
+
+          {isSheet && onCloseSheet && (
+            <button
+              type="button"
+              onClick={onCloseSheet}
+              data-testid="mobile-seating-sheet-close"
+              aria-label="收起圆桌状态"
+              className="btn-ghost min-h-9 shrink-0 px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+            >
+              收起
+            </button>
+          )}
         </div>
         <p className="truncate text-xs text-[var(--ink-muted)]">{caption}</p>
       </div>
@@ -499,7 +548,13 @@ function StatusPanelCard({
         </div>
       )}
 
-      <ul className="relative z-10 grid max-h-[min(42vh,20rem)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain pr-0.5 lg:min-h-0 lg:max-h-none lg:flex-1 lg:grid-cols-1 xl:grid-cols-2">
+      <ul
+        className={
+          isSheet
+            ? 'relative z-10 grid min-h-0 flex-1 grid-cols-2 content-start gap-1.5 overflow-y-auto overscroll-contain pb-2 pr-0.5'
+            : 'relative z-10 grid max-h-[min(42vh,20rem)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain pr-0.5 lg:min-h-0 lg:max-h-none lg:flex-1 lg:grid-cols-1 xl:grid-cols-2'
+        }
+      >
         {players.map((player) => {
           const rank = nightOrder.byPlayerId.get(player.id)
           const actsInFocusedNight =

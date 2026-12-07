@@ -67,6 +67,7 @@ export function EventLogPanel({
   >(null)
   const [lightboxImage, setLightboxImage] =
     useState<EventImageAttachment | null>(null)
+  const [mobileSeatingOpen, setMobileSeatingOpen] = useState(false)
 
   const eventsByPhase = useMemo(() => {
     return match.phases.map((phase) => ({
@@ -184,6 +185,7 @@ export function EventLogPanel({
   useEffect(() => {
     if (
       !composer &&
+      !mobileSeatingOpen &&
       !pendingDeleteEventId &&
       !pendingDeletePhaseId &&
       !lightboxImage
@@ -204,15 +206,22 @@ export function EventLogPanel({
         setPendingDeletePhaseId(null)
         return
       }
-      dispatch({
-        type: 'CLOSE_COMPOSER',
-        autoCommit: settings.autoCommitRecordOnClose,
-      })
+      if (composer) {
+        dispatch({
+          type: 'CLOSE_COMPOSER',
+          autoCommit: settings.autoCommitRecordOnClose,
+        })
+        return
+      }
+      if (mobileSeatingOpen) {
+        setMobileSeatingOpen(false)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [
     composer,
+    mobileSeatingOpen,
     pendingDeleteEventId,
     pendingDeletePhaseId,
     lightboxImage,
@@ -220,42 +229,57 @@ export function EventLogPanel({
     settings.autoCommitRecordOnClose,
   ])
 
+  const pickFieldLabel = !composer
+    ? selectedPhase
+      ? `点选记录至「${formatPhaseLabel(selectedPhase.kind, selectedPhase.index)}」`
+      : '点选记录玩家动作'
+    : composer.mode === 'record'
+      ? '点选选择玩家动作'
+      : composer.mode === 'image'
+        ? '正在添加图片'
+        : isPlayerLockedCustom
+          ? '点选插入 &玩家引用'
+          : composerState.pickField === 'actor' && !isActorLocked
+            ? composerState.actorIds.length === 0
+              ? '点选填入行动者（先点 + 添加）'
+              : `点选填入行动者 ${composerState.actorSlotIndex + 1}`
+            : composerState.targetIds.length === 0
+              ? '点选填入目标（先点 + 添加）'
+              : `点选填入目标 ${composerState.targetSlotIndex + 1}`
+
+  const targetPhaseId =
+    effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
+  const selectedPhaseEventCount = effectiveSelectedPhaseId
+    ? match.events.filter((e) => e.phaseId === effectiveSelectedPhaseId).length
+    : 0
+  const alivePlayerCount = useMemo(() => {
+    let alive = 0
+    for (const p of timeline.latestPlayers) {
+      if (!liveStatusSync.byPlayerId.get(p.id)?.dead) alive += 1
+    }
+    return alive
+  }, [timeline.latestPlayers, liveStatusSync])
+
   return (
-    <div className="flex flex-col gap-0 lg:grid lg:grid-cols-[minmax(17.5rem,22rem)_minmax(0,1fr)] lg:items-start lg:gap-5 xl:grid-cols-[minmax(20.5rem,27.5rem)_minmax(0,1fr)]">
-      <div className="sticky top-11 z-10 mb-3 lg:top-14 lg:mb-0 lg:self-start">
+    <div className="flex flex-col gap-0 pb-28 lg:grid lg:grid-cols-[minmax(17.5rem,22rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(20.5rem,27.5rem)_minmax(0,1fr)]">
+      {/* Desktop persistent left sidebar for 圆桌状态 */}
+      <div className="hidden lg:sticky lg:top-14 lg:z-10 lg:block lg:self-start">
         <SeatingStatusPanel
           match={match}
           effectivePlayers={timeline.latestPlayers}
           initialPlayers={timeline.initialPlayers}
           selectedPlayerId={selectedPlayerId || undefined}
           onUpdateStatusOverrides={onUpdateStatusOverrides}
-          pickFieldLabel={
-            !composer
-              ? selectedPhase
-                ? `点选记录至「${formatPhaseLabel(selectedPhase.kind, selectedPhase.index)}」`
-                : '点选记录玩家动作'
-              : composer.mode === 'record'
-                ? '点选选择玩家动作'
-                : composer.mode === 'image'
-                  ? '正在添加图片'
-                  : isPlayerLockedCustom
-                    ? '点选插入 &玩家引用'
-                    : composerState.pickField === 'actor' && !isActorLocked
-                      ? composerState.actorIds.length === 0
-                        ? '点选填入行动者（先点 + 添加）'
-                        : `点选填入行动者 ${composerState.actorSlotIndex + 1}`
-                      : composerState.targetIds.length === 0
-                        ? '点选填入目标（先点 + 添加）'
-                        : `点选填入目标 ${composerState.targetSlotIndex + 1}`
-          }
+          pickFieldLabel={pickFieldLabel}
           onSelectPlayer={handleSeatClick}
         />
       </div>
 
       <div className="min-w-0">
+        {/* Desktop sticky composer toolbar */}
         <div
           data-testid="log-composer-toolbar"
-          className="mb-4 flex flex-col gap-3 lg:sticky lg:top-14 lg:z-20"
+          className="mb-4 hidden flex-col gap-3 lg:sticky lg:top-14 lg:z-20 lg:flex"
         >
           <div className="grimoire-card flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
@@ -283,28 +307,24 @@ export function EventLogPanel({
                   ['custom', '自定义文本'],
                   ['image', '图片'],
                 ] as const
-              ).map(([mode, label]) => {
-                const targetPhaseId =
-                  effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    disabled={!targetPhaseId}
-                    onClick={() => {
-                      if (!targetPhaseId) return
-                      dispatch({
-                        type: 'OPEN_COMPOSER',
-                        phaseId: targetPhaseId,
-                        mode,
-                      })
-                    }}
-                    className="btn-secondary min-h-9 px-2.5 py-1 text-xs font-medium"
-                  >
-                    {label}
-                  </button>
-                )
-              })}
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  disabled={!targetPhaseId}
+                  onClick={() => {
+                    if (!targetPhaseId) return
+                    dispatch({
+                      type: 'OPEN_COMPOSER',
+                      phaseId: targetPhaseId,
+                      mode,
+                    })
+                  }}
+                  className="btn-secondary min-h-9 px-2.5 py-1 text-xs font-medium"
+                >
+                  {label}
+                </button>
+              ))}
               <button
                 type="button"
                 onClick={onAdvancePhase}
@@ -331,6 +351,146 @@ export function EventLogPanel({
           onSelectPhase={setSelectedPhaseId}
           onOpenLightbox={setLightboxImage}
         />
+      </div>
+
+      {/* Mobile expandable floating bottom sheet for 圆桌状态 */}
+      {mobileSeatingOpen && (
+        <div
+          data-testid="mobile-seating-sheet-backdrop"
+          className="fixed inset-0 z-[35] flex items-end justify-center lg:hidden"
+          style={{ background: 'var(--overlay)' }}
+          role="presentation"
+          onClick={() => setMobileSeatingOpen(false)}
+        >
+          <div
+            id="mobile-seating-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="圆桌状态抽屉"
+            data-testid="mobile-seating-sheet"
+            className="flex max-h-[82dvh] w-full flex-col rounded-t-2xl border-t border-[var(--line)] bg-[var(--bg-panel)] px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-[var(--line)]"
+            />
+            <SeatingStatusPanel
+              match={match}
+              variant="sheet"
+              onCloseSheet={() => setMobileSeatingOpen(false)}
+              effectivePlayers={timeline.latestPlayers}
+              initialPlayers={timeline.initialPlayers}
+              selectedPlayerId={selectedPlayerId || undefined}
+              onUpdateStatusOverrides={onUpdateStatusOverrides}
+              pickFieldLabel={pickFieldLabel}
+              onSelectPlayer={handleSeatClick}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Mobile thumb-zone fixed bottom action dock + floating 圆桌状态 trigger */}
+      <div
+        data-testid="mobile-log-dock"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--bg-elevated)]/96 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-6px_22px_rgba(32,24,16,0.09)] backdrop-blur-md lg:hidden"
+      >
+        <div className="mx-auto flex max-w-2xl flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <select
+                aria-label="当前录入阶段"
+                value={effectiveSelectedPhaseId ?? ''}
+                onChange={(e) => setSelectedPhaseId(e.target.value)}
+                className="min-h-9 min-w-0 max-w-[11.5rem] truncate rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
+              >
+                {match.phases.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {formatPhaseLabel(p.kind, p.index)}
+                  </option>
+                ))}
+              </select>
+              <span className="shrink-0 text-[11px] text-[var(--ink-muted)] tabular-nums">
+                {selectedPhaseEventCount} 条
+              </span>
+            </div>
+
+            <button
+              type="button"
+              data-testid="mobile-seating-toggle"
+              aria-expanded={mobileSeatingOpen}
+              aria-controls="mobile-seating-drawer"
+              onClick={() => setMobileSeatingOpen((open) => !open)}
+              className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition touch-manipulation ${
+                mobileSeatingOpen
+                  ? 'border-[var(--brass)] bg-[var(--brass)]/18 text-[var(--ink)] shadow-xs'
+                  : 'border-[var(--brass)]/65 bg-[var(--bg-panel)] text-[var(--ink)] hover:border-[var(--brass)]'
+              }`}
+            >
+              <svg
+                aria-hidden="true"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                className="shrink-0 text-[var(--accent)]"
+              >
+                <circle
+                  cx="8"
+                  cy="8"
+                  r="5.5"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                />
+                <circle cx="8" cy="2.5" r="1.2" fill="currentColor" />
+                <circle cx="13.2" cy="6.2" r="1.2" fill="currentColor" />
+                <circle cx="11.2" cy="12.5" r="1.2" fill="currentColor" />
+                <circle cx="4.8" cy="12.5" r="1.2" fill="currentColor" />
+                <circle cx="2.8" cy="6.2" r="1.2" fill="currentColor" />
+              </svg>
+              <span>{mobileSeatingOpen ? '收起圆桌' : '圆桌状态'}</span>
+              <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                {alivePlayerCount}/{timeline.latestPlayers.length}
+              </span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5">
+            {(
+              [
+                ['record', '记录', '记录'],
+                ['custom', '自定义', '自定义文本'],
+                ['image', '图片', '图片'],
+              ] as const
+            ).map(([mode, shortLabel, ariaLabel]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-label={ariaLabel}
+                disabled={!targetPhaseId}
+                onClick={() => {
+                  if (!targetPhaseId) return
+                  setMobileSeatingOpen(false)
+                  dispatch({
+                    type: 'OPEN_COMPOSER',
+                    phaseId: targetPhaseId,
+                    mode,
+                  })
+                }}
+                className="btn-secondary min-h-10 px-1.5 py-1.5 text-xs font-medium whitespace-nowrap"
+              >
+                {shortLabel}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={onAdvancePhase}
+              className="btn-primary min-h-10 px-1.5 py-1.5 text-xs font-medium whitespace-nowrap"
+            >
+              下一阶段
+            </button>
+          </div>
+        </div>
       </div>
 
       {composer && activePhase && (
