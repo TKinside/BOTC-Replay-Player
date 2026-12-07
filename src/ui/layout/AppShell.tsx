@@ -1,5 +1,21 @@
+import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
+import type { AnnouncementItem } from '@/lib/announcementContent'
+import {
+  AnnouncementBellButton,
+  AnnouncementCenterModal,
+} from '../components/announcements/AnnouncementCenter'
+import { AnnouncementBanner } from '../components/announcements/AnnouncementBanner'
 import { WideMarginConstellations } from '../components/GrimoireOrnaments'
+import { fetchPublicAnnouncements } from '../lib/announcementApi'
+import {
+  countUnreadAnnouncements,
+  dismissBannerId,
+  loadDismissedBannerIds,
+  loadReadAnnouncementIds,
+  markAnnouncementsRead,
+  pickActiveBanner,
+} from '../lib/announcementReadState'
 
 /**
  * Single-theme Storyteller's Vellum Grimoire shell:
@@ -7,6 +23,70 @@ import { WideMarginConstellations } from '../components/GrimoireOrnaments'
  * flanked by subtle wide-screen celestial constellation wings.
  */
 export function AppShell() {
+  const [announcementsAvailable, setAnnouncementsAvailable] = useState(false)
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([])
+  const [readIds, setReadIds] = useState<ReadonlySet<string>>(() =>
+    loadReadAnnouncementIds(),
+  )
+  const [dismissedBannerIds, setDismissedBannerIds] = useState<
+    ReadonlySet<string>
+  >(() => loadDismissedBannerIds())
+  const [centerOpen, setCenterOpen] = useState(false)
+  const [focusAnnouncementId, setFocusAnnouncementId] = useState<string | null>(
+    null,
+  )
+
+  useEffect(() => {
+    let activeController: AbortController | null = null
+    const loadAnnouncements = () => {
+      activeController?.abort()
+      const controller = new AbortController()
+      activeController = controller
+      void (async () => {
+        const res = await fetchPublicAnnouncements(controller.signal)
+        if (controller.signal.aborted) return
+        setAnnouncementsAvailable(res.available)
+        setAnnouncements(res.announcements)
+      })()
+    }
+    loadAnnouncements()
+    window.addEventListener('botc:announcements-changed', loadAnnouncements)
+    return () => {
+      activeController?.abort()
+      window.removeEventListener('botc:announcements-changed', loadAnnouncements)
+    }
+  }, [])
+
+  const unreadCount = useMemo(
+    () => countUnreadAnnouncements(announcements, readIds),
+    [announcements, readIds],
+  )
+
+  const activeBanner = useMemo(
+    () =>
+      announcementsAvailable
+        ? pickActiveBanner(announcements, dismissedBannerIds)
+        : null,
+    [announcementsAvailable, announcements, dismissedBannerIds],
+  )
+
+  function openCenter(targetId: string | null = null) {
+    setFocusAnnouncementId(targetId)
+    setCenterOpen(true)
+    if (announcements.length > 0) {
+      setReadIds((prev) =>
+        markAnnouncementsRead(
+          announcements.map((item) => item.id),
+          prev,
+        ),
+      )
+    }
+  }
+
+  function handleDismissBanner(id: string) {
+    setDismissedBannerIds((prev) => dismissBannerId(id, prev))
+  }
+
   return (
     <div className="relative flex min-h-dvh flex-col overflow-x-clip">
       <WideMarginConstellations />
@@ -64,11 +144,33 @@ export function AppShell() {
             </NavLink>
           </nav>
 
-          <div className="hidden shrink-0 text-right text-xs text-[var(--ink-muted)] md:block">
-            <span className="whitespace-nowrap">本地存储 · IndexedDB 离线保存</span>
+          <div
+            className={
+              announcementsAvailable
+                ? 'flex shrink-0 items-center gap-2.5 text-right text-xs text-[var(--ink-muted)]'
+                : 'hidden shrink-0 text-right text-xs text-[var(--ink-muted)] md:block'
+            }
+          >
+            {announcementsAvailable ? (
+              <AnnouncementBellButton
+                unreadCount={unreadCount}
+                onClick={() => openCenter(null)}
+              />
+            ) : null}
+            <span className="hidden whitespace-nowrap md:inline">
+              本地存储 · IndexedDB 离线保存
+            </span>
           </div>
         </div>
       </header>
+
+      {activeBanner ? (
+        <AnnouncementBanner
+          item={activeBanner}
+          onOpenDetail={(id) => openCenter(id)}
+          onDismiss={handleDismissBanner}
+        />
+      ) : null}
 
       <main className="relative z-20 mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35">
         <Outlet />
@@ -80,6 +182,14 @@ export function AppShell() {
           <span className="hidden sm:inline">本地存储 · IndexedDB 离线保存</span>
         </div>
       </footer>
+
+      {announcementsAvailable && centerOpen ? (
+        <AnnouncementCenterModal
+          items={announcements}
+          focusAnnouncementId={focusAnnouncementId}
+          onClose={() => setCenterOpen(false)}
+        />
+      ) : null}
     </div>
   )
 }
