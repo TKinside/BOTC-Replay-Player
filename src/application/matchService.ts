@@ -35,6 +35,11 @@ import {
   parseTownsquareScriptText,
   type TownsquareParseOutcome,
 } from '@/adapters/script'
+import {
+  planMatchImport,
+  type MatchImportConflictMode,
+  type MatchImportPlan,
+} from '@/lib/matchBackup'
 import { createEmptyMatch } from './createEmptyMatch'
 import { newId, nowIso } from './ids'
 import { EventTypeRegistry } from '@/registries'
@@ -82,6 +87,23 @@ export class MatchService {
 
   async delete(id: string): Promise<void> {
     await this.repo.deleteMatch(id)
+  }
+
+  /** Import validated backup matches preserving original timestamps under skip/overwrite conflict mode. */
+  async importMatches(
+    matches: readonly Match[],
+    mode: MatchImportConflictMode = 'skip',
+  ): Promise<Omit<MatchImportPlan, 'toSave'>> {
+    const existing = await this.repo.listMatches()
+    const plan = planMatchImport(existing, matches, mode)
+    for (const match of plan.toSave) {
+      await this.repo.saveMatch(match)
+    }
+    return {
+      addedCount: plan.addedCount,
+      overwrittenCount: plan.overwrittenCount,
+      skippedCount: plan.skippedCount,
+    }
   }
 
   async importScriptIntoMatch(

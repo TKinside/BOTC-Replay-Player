@@ -1,0 +1,8 @@
+www.botc-replayer.top {
+	redir https://botc-replayer.top{uri} permanent
+}
+
+botc-replayer.top {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

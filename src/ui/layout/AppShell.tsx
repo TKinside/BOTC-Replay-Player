@@ -7,7 +7,11 @@ import {
 } from '../components/announcements/AnnouncementCenter'
 import { AnnouncementBanner } from '../components/announcements/AnnouncementBanner'
 import { WideMarginConstellations } from '../components/GrimoireOrnaments'
-import { fetchPublicAnnouncements } from '../lib/announcementApi'
+import {
+  EMPTY_SITE_INFO,
+  fetchPublicAnnouncements,
+  type SiteInfo,
+} from '../lib/announcementApi'
 import {
   countUnreadAnnouncements,
   dismissBannerId,
@@ -25,6 +29,7 @@ import {
 export function AppShell() {
   const [announcementsAvailable, setAnnouncementsAvailable] = useState(false)
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([])
+  const [siteInfo, setSiteInfo] = useState<SiteInfo>(EMPTY_SITE_INFO)
   const [readIds, setReadIds] = useState<ReadonlySet<string>>(() =>
     loadReadAnnouncementIds(),
   )
@@ -47,6 +52,7 @@ export function AppShell() {
         if (controller.signal.aborted) return
         setAnnouncementsAvailable(res.available)
         setAnnouncements(res.announcements)
+        setSiteInfo(res.siteInfo)
       })()
     }
     loadAnnouncements()
@@ -177,8 +183,36 @@ export function AppShell() {
       </main>
 
       <footer className="relative z-[1] border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 py-3 text-xs text-[var(--ink-muted)] sm:px-6">
-          <span className="font-manuscript">《血染钟楼复盘器》 · 说书人复盘工具</span>
+        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-3 text-xs text-[var(--ink-muted)] sm:px-6">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="font-manuscript">《血染钟楼复盘器》 · 说书人复盘工具</span>
+            {siteInfo.icpBeian ? (
+              <a
+                href="https://beian.miit.gov.cn/"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="footer-icp-beian"
+                className="underline decoration-[var(--line)] underline-offset-2 transition-colors hover:text-[var(--ink)]"
+              >
+                {siteInfo.icpBeian}
+              </a>
+            ) : null}
+            {siteInfo.mpsBeian ? (
+              siteInfo.mpsBeianCode ? (
+                <a
+                  href={`https://beian.mps.gov.cn/#/query/webSearch?code=${encodeURIComponent(siteInfo.mpsBeianCode)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="footer-mps-beian"
+                  className="underline decoration-[var(--line)] underline-offset-2 transition-colors hover:text-[var(--ink)]"
+                >
+                  {siteInfo.mpsBeian}
+                </a>
+              ) : (
+                <span data-testid="footer-mps-beian">{siteInfo.mpsBeian}</span>
+              )
+            ) : null}
+          </div>
           <span className="hidden sm:inline">本地存储 · IndexedDB 离线保存</span>
         </div>
       </footer>

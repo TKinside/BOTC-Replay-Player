@@ -2,11 +2,20 @@ import express from 'express'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fetchProxiedImage, ProxyError } from './server/imageProxy.ts'
+import { resolveCookieSecure } from './server/announcements/auth.ts'
 import {
   createAnnouncementStore,
   openAnnouncementDb,
 } from './server/announcements/db.ts'
-import { createAnnouncementRouter } from './server/announcements/router.ts'
+import {
+  createAnnouncementRouter,
+  type SiteInfo,
+} from './server/announcements/router.ts'
+
+function readOptionalEnv(name: string): string | null {
+  const val = process.env[name]?.trim()
+  return val ? val : null
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT) || 3000
@@ -61,20 +70,53 @@ async function startServer() {
     }
   })
 
+  app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.status(200).json({ ok: true, timestamp: new Date().toISOString() })
+  })
+
+  const siteInfo: SiteInfo = {
+    icpBeian: readOptionalEnv('ICP_BEIAN'),
+    mpsBeian: readOptionalEnv('MPS_BEIAN'),
+    mpsBeianCode: readOptionalEnv('MPS_BEIAN_CODE'),
+  }
+  const cookieSecure = resolveCookieSecure(process.env.COOKIE_SECURE, IS_PROD)
+
   app.use(
     createAnnouncementRouter({
       store,
       uploadsDir,
       adminPasswordHash: process.env.ADMIN_PASSWORD_HASH ?? '',
       isProd: IS_PROD,
+      cookieSecure,
+      siteInfo,
       allowedOrigins,
     }),
   )
 
   if (IS_PROD) {
     const distDir = path.resolve(__dirname, 'dist')
-    app.use(express.static(distDir))
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        immutable: true,
+        maxAge: '365d',
+        etag: true,
+      }),
+    )
+    app.use(
+      express.static(distDir, {
+        maxAge: '1h',
+        setHeaders(res, filePath) {
+          if (path.basename(filePath) === 'index.html') {
+            res.setHeader('Cache-Control', 'no-cache')
+          }
+        },
+      }),
+    )
     app.get('{*splat}', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache')
       res.sendFile(path.join(distDir, 'index.html'))
     })
   } else {

@@ -108,6 +108,18 @@ export function parseCookies(
   return cookies
 }
 
+export function resolveCookieSecure(
+  rawEnv: string | undefined,
+  isProd: boolean,
+): boolean {
+  if (typeof rawEnv === 'string') {
+    const normalized = rawEnv.trim().toLowerCase()
+    if (normalized === 'true' || normalized === '1') return true
+    if (normalized === 'false' || normalized === '0') return false
+  }
+  return isProd
+}
+
 export function buildSessionCookie(token: string, secure: boolean): string {
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,

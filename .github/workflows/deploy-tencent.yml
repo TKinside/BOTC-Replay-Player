@@ -1,0 +1,101 @@
+name: Deploy to Tencent Cloud
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: tencent-deploy-main
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install --no-package-lock
+
+      - name: Run tests
+        run: npm test
+
+      - name: Run lint
+        run: npm run lint
+
+      - name: Build production bundle
+        run: npm run build
+
+  deploy:
+    needs: verify
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check deployment secrets
+        id: check_secrets
+        env:
+          TENCENT_SSH_HOST: ${{ secrets.TENCENT_SSH_HOST }}
+          TENCENT_SSH_KEY: ${{ secrets.TENCENT_SSH_KEY }}
+        run: |
+          if [ -z "$TENCENT_SSH_HOST" ] || [ -z "$TENCENT_SSH_KEY" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### 腾讯云自动部署已跳过"
+              echo "尚未配置 \`TENCENT_SSH_HOST\` / \`TENCENT_SSH_KEY\` Repository Secrets。配置完成后，推送 \`main\` 将自动同步并重建容器。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sync repository & rebuild Docker Compose
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          SSH_HOST: ${{ secrets.TENCENT_SSH_HOST }}
+          SSH_USER: ${{ secrets.TENCENT_SSH_USER || 'ubuntu' }}
+          SSH_PORT: ${{ secrets.TENCENT_SSH_PORT || '22' }}
+          SSH_KEY: ${{ secrets.TENCENT_SSH_KEY }}
+          DEPLOY_DIR: ${{ secrets.TENCENT_DEPLOY_DIR || '/opt/botc-replay-player' }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/tencent_deploy_key
+          chmod 600 ~/.ssh/tencent_deploy_key
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          SSH_CMD="ssh -i ~/.ssh/tencent_deploy_key -p $SSH_PORT -o StrictHostKeyChecking=yes -o BatchMode=yes"
+          $SSH_CMD "${SSH_USER}@${SSH_HOST}" "mkdir -p '${DEPLOY_DIR}/data/uploads'"
+
+          rsync -az --delete \
+            --exclude='.git' \
+            --exclude='node_modules' \
+            --exclude='dist' \
+            --exclude='data' \
+            --exclude='.env' \
+            -e "$SSH_CMD" \
+            ./ "${SSH_USER}@${SSH_HOST}:${DEPLOY_DIR}/"
+
+          $SSH_CMD "${SSH_USER}@${SSH_HOST}" bash -s <<EOF
+          set -euo pipefail
+          cd '${DEPLOY_DIR}'
+          docker compose up -d --build --remove-orphans
+          for i in \$(seq 1 20); do
+            if docker compose exec -T app node -e "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+              echo "App container healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Health check timed out." >&2
+          docker compose logs --tail=50 app
+          exit 1
+          EOF
+
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f ~/.ssh/tencent_deploy_key

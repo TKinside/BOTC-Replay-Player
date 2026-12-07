@@ -1,6 +1,10 @@
 export async function GET(): Promise<Response> {
   return Response.json(
-    { available: false, announcements: [] },
+    {
+      available: false,
+      announcements: [],
+      siteInfo: { icpBeian: null, mpsBeian: null, mpsBeianCode: null },
+    },
     {
       status: 200,
       headers: {

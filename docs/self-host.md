@@ -1,128 +1,152 @@
-# 自托管部署指南 — 《血染钟楼复盘器》
+# 腾讯云广州服务器自托管部署指南 — 《血染钟楼复盘器》
 
-本文档说明如何在自己的 Linux 服务器上部署包含**公告系统与 `/admin` 后台**的完整版本。
+本文档面向 **腾讯云轻量应用服务器（广州 · Ubuntu 24.04 LTS · 4核4G 3M）** 的 Docker Compose 部署方案，并覆盖 **ICP 备案前内测** 与 **备案通过后 HTTPS 正式上线** 的完整切换流程。
 
-> 若仅需纯静态站点（GitHub Pages / Cloudflare Pages / Vercel），见 [`deploy.md`](./deploy.md)；纯静态模式下前台自动隐藏公告入口，现有复盘功能不受影响。
+> 纯静态托管部署见 [`deploy.md`](./deploy.md)；纯静态环境下前台自动隐藏公告入口与管理员后台，现有复盘功能不受影响。
 
-## 1. 运行环境要求
+---
 
-- **Node.js**：推荐 **Node.js 22.18+ / 24+**（内置 `node:sqlite` 与原生 `.ts` 类型剥离支持，无需编译 C++ 原生插件；若使用 22.5 ~ 22.17 需通过 `tsx server.ts` 启动）。
-- **磁盘目录**：需要一个可写目录（默认 `./data`，可通过 `DATA_DIR` 指定）存放 SQLite 数据库与上传配图。
-- **域名与备案**：若使用中国大陆服务器并通过域名对外提供 Web 服务，需完成域名 ICP 备案后方可开放 80/443 端口访问。
+## 一、迁移阶段总览
 
-## 2. 构建与初始化
+1. **阶段 0（备案前准备）**：老用户在 Vercel 地址打开「设置 → 本地数据与备份管理」导出 `.json` 备份；按大陆 ICP 备案要求，提交审核前在 DNS/Vercel 暂停待备案域名 `botc-replayer.top` 的解析访问（`botc-replay-player.vercel.app` 不受影响）。
+2. **阶段 1（服务器预部署 & SSH 隧道内测）**：启用 `COMPOSE_PROFILES=staging`，公网不开放 80/443（不影响备案审核），仅绑定宿主机 `127.0.0.1:8080`，通过本地 SSH 隧道访问 `http://localhost:8080` 与 `/admin` 验收全流程。
+3. **阶段 2（配置 GitHub Actions 自动部署）**：写入 SSH Secret 后，每次推送 `main` 自动跑单测并 `rsync` 更新服务器容器。
+4. **阶段 3（备案通过切换上线）**：配置 `@` 与 `www` 的 A 记录指向服务器公网 IP，将 `.env` 切换为 `COMPOSE_PROFILES=prod` 并填好 `ICP_BEIAN`（删掉 `COOKIE_SECURE=false`），一条命令完成 HTTPS 证书签发、`www` → 裸域 `301` 跳转与页脚备案号展示。
 
-```bash
-# 1. 拉取代码并安装依赖
-npm install
+---
 
-# 2. 构建前端生产包（输出至 dist/）
-npm run build
+## 二、服务器首次初始化（SSH 登录 Ubuntu 24.04 执行）
 
-# 3. 生成管理员密码哈希（支持交互输入或 --stdin）
-node scripts/hashAdminPassword.mjs
-# 输出示例：ADMIN_PASSWORD_HASH=scrypt$16384$8$1$...
-```
-
-## 3. 环境变量说明
-
-| 变量名 | 必填 | 默认值 | 说明 |
-|---|---|---|---|
-| `ADMIN_PASSWORD_HASH` | 是（启用后台时） | 无 | 由 `scripts/hashAdminPassword.mjs` 生成的 `scrypt$...` 密码哈希 |
-| `PORT` | 否 | `3000` | Express 监听端口 |
-| `NODE_ENV` | 建议 `production` | 无 | 设为 `production` 时托管 `dist/` 静态包并开启 `Secure` 会话 Cookie（需配合 HTTPS） |
-| `DATA_DIR` | 否 | `<repo>/data` | 持久化目录，内含 `botc.sqlite` 与 `uploads/` |
-| `TRUST_PROXY` | 反代时建议 `1` | 无 | 置于 Caddy / Nginx 反向代理后时设为 `1`，确保限流准确识别客户端真实 IP 与 `X-Forwarded-Host` |
-| `ALLOWED_ORIGIN` | 否 | 校验请求 `Host` | 逗号分隔的允许来源白名单，例如 `https://botc.example.com` |
-
-> [!IMPORTANT]
-> 当 `NODE_ENV=production` 时，会话 Cookie 会附带 `Secure` 标记，浏览器仅在 **HTTPS**（或 `localhost`）下回传该 Cookie。因此生产环境请务必在 Caddy / Nginx 后以 HTTPS 对外服务。
-
-## 4. 进程守护配置
-
-### 方案 A：systemd 服务（推荐）
-
-创建 `/etc/systemd/system/botc-replay.service`：
-
-```ini
-[Unit]
-Description=BOTC Replay Player Server
-After=network.target
-
-[Service]
-Type=simple
-User=www-data
-WorkingDirectory=/opt/botc-replay-player
-Environment=NODE_ENV=production
-Environment=PORT=3000
-Environment=TRUST_PROXY=1
-Environment=DATA_DIR=/var/lib/botc-replay-data
-EnvironmentFile=/etc/botc-replay/env
-ExecStart=/usr/bin/node server.ts
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-```
-
-将 `ADMIN_PASSWORD_HASH=...`（以及可选 `ALLOWED_ORIGIN=https://botc.example.com`）写入 `/etc/botc-replay/env`（权限 `0600`），然后启用：
+### 1. 安装 Docker、国内镜像源与目录权限
 
 ```bash
-sudo mkdir -p /var/lib/botc-replay-data && sudo chown -R www-data:www-data /var/lib/botc-replay-data
-sudo systemctl daemon-reload
-sudo systemctl enable --now botc-replay
+git clone https://github.com/TKinside/BOTC-Replay-Player.git /opt/botc-replay-player
+cd /opt/botc-replay-player
+sudo bash deploy/bootstrap-ubuntu.sh
+newgrp docker
 ```
 
-### 方案 B：PM2
+### 2. 配置 `.env` 并生成管理员密码哈希
 
-```js
-// ecosystem.config.cjs
-module.exports = {
-  apps: [
-    {
-      name: 'botc-replay',
-      script: 'server.ts',
-      interpreter: 'node',
-      env: {
-        NODE_ENV: 'production',
-        PORT: 3000,
-        TRUST_PROXY: '1',
-        DATA_DIR: '/var/lib/botc-replay-data',
-        ADMIN_PASSWORD_HASH: 'scrypt$...',
-      },
-    },
-  ],
-}
+```bash
+cd /opt/botc-replay-player
+cp .env.example .env
+
+# 使用 Node 容器生成 scrypt 密码哈希（替换你的后台管理员密码）
+docker run --rm -i node:24-alpine node -e "
+const crypto = require('node:crypto');
+const pwd = process.argv[1];
+const salt = crypto.randomBytes(16).toString('hex');
+const key = crypto.scryptSync(pwd, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 32*1024*1024 });
+console.log('scrypt\$16384\$8\$1\$' + salt + '\$' + key.toString('hex'));
+" "替换成你的高强度管理员密码"
 ```
 
-## 5. Caddy HTTPS 反向代理示例
+编辑 `.env`（例如 `nano .env`）：
 
-`/etc/caddy/Caddyfile`：
-
-```caddy
-botc.example.com {
-    encode zstd gzip
-    reverse_proxy 127.0.0.1:3000
-}
+```env
+COMPOSE_PROFILES=staging
+ADMIN_PASSWORD_HASH=粘贴上面输出的 scrypt$... 字符串
+COOKIE_SECURE=false
+ICP_BEIAN=
+NPM_REGISTRY=https://registry.npmmirror.com
 ```
 
-Caddy 会自动签发并续期 Let's Encrypt TLS 证书，并自动透传 `Host`、`X-Forwarded-Host` 与 `X-Forwarded-For`。
+> **提示**：`.env` 由 Docker Compose 直接读取，`scrypt$...` 中的 `$` **不要加转义，也不要额外加双引号**，原样粘贴即可。
 
-## 6. 数据备份与迁移
+### 3. 启动容器并经 SSH 隧道本地验收
 
-持久化数据全部位于 `DATA_DIR`（默认 `./data`）下：
+```bash
+cd /opt/botc-replay-player
+docker compose up -d --build
+docker compose ps
+```
 
-- `botc.sqlite`：公告条目与后台会话（WAL 模式）
-- `uploads/`：公告配图文件
+在**本地电脑**新开一个终端建立端口转发隧道：
 
-建议使用 `sqlite3` 的 `.backup` 命令在线快照数据库，再连同 `uploads/` 打包归档：
+```bash
+ssh -N -L 8080:127.0.0.1:8080 ubuntu@你的服务器公网IP
+```
+
+随后在本地浏览器打开：
+- 前台：`http://localhost:8080`
+- 公告管理后台：`http://localhost:8080/admin`（使用上面设置的密码登录、发测试公告、传图验证）
+
+验收期间公网 `80`/`443` 端口保持未占用状态，完全不影响工信部/管局备案核验。
+
+---
+
+## 三、配置 GitHub Actions 推送自动部署
+
+仓库已内置 [`.github/workflows/deploy-tencent.yml`](../.github/workflows/deploy-tencent.yml)。
+
+1. 生成专用部署密钥（在本地或服务器执行，私钥不落盘到仓库）：
+   ```bash
+   ssh-keygen -t ed25519 -C "github-actions-deploy" -f ~/.ssh/botc_deploy_ed25519 -N ""
+   cat ~/.ssh/botc_deploy_ed25519.pub >> ~/.ssh/authorized_keys
+   cat ~/.ssh/botc_deploy_ed25519   # 复制私钥全文
+   ```
+2. 打开 GitHub 仓库 **Settings → Secrets and variables → Actions → New repository secret**，添加：
+
+| Secret 名称 | 必填 | 示例 / 说明 |
+|---|---|---|
+| `TENCENT_SSH_HOST` | 是 | 服务器公网 IP |
+| `TENCENT_SSH_KEY` | 是 | 上一步生成的完整 Ed25519 私钥 |
+| `TENCENT_SSH_USER` | 否 | 默认 `ubuntu` |
+| `TENCENT_SSH_PORT` | 否 | 默认 `22` |
+| `TENCENT_DEPLOY_DIR` | 否 | 默认 `/opt/botc-replay-player` |
+
+未配置 `TENCENT_SSH_HOST` 与 `TENCENT_SSH_KEY` 时，workflow 仍会自动跑通 `test`/`lint`/`build` 并友好跳过远端发布；配置完成后，每次推 `main` 即会自动 `rsync`（保留服务器 `./data` 与 `.env`）并重建上线。
+
+---
+
+## 四、备案通过后切换正式上线（HTTPS + 301 + 备案号）
+
+1. **放行腾讯云防火墙 / 安全组**：在腾讯云控制台轻量应用服务器「防火墙」放行 **TCP 80**、**TCP 443**、**UDP 443（HTTP/3）**。
+2. **配置 DNS 解析**：添加两条 A 记录指向腾讯云服务器公网 IP：
+   - 主机记录 `@` → `botc-replayer.top`
+   - 主机记录 `www` → `www.botc-replayer.top`（Caddy 将自动 301 跳转至 `https://botc-replayer.top`，防止 IndexedDB 在双域名间分裂）
+3. **修改服务器 `.env` 并切换至 `prod` profile**：
+   ```env
+   COMPOSE_PROFILES=prod
+   ADMIN_PASSWORD_HASH=保持不变
+   ALLOWED_ORIGIN=https://botc-replayer.top
+   ICP_BEIAN=粤ICP备XXXXXXXX号-1
+   # 如有公安备案可填：
+   # MPS_BEIAN=粤公网安备XXXXXXXXXXXXXX号
+   # MPS_BEIAN_CODE=440100XXXXXXXX
+   ```
+   > 注意移除或注释掉 `COOKIE_SECURE=false`，让后台会话 Cookie 自动强制开启 `Secure` 仅经 HTTPS 传输。
+4. **热切换生效**：
+   ```bash
+   cd /opt/botc-replay-player
+   docker compose --profile staging stop caddy-staging || true
+   docker compose up -d --remove-orphans
+   ```
+   Caddy 会在几秒内自动申请 Let's Encrypt 证书；访问 `https://botc-replayer.top` 即可验证全站 HTTPS、`zstd/gzip` 压缩与页脚合规备案号。
+
+---
+
+## 五、数据备份与常用运维命令
+
+持久化数据全部保存在 `/opt/botc-replay-player/data`：
+- `data/botc.sqlite`：公告与后台会话数据库（WAL 模式）
+- `data/uploads/`：公告配图
+
+### 在线安全备份
 
 ```bash
 BACKUP_DIR="/var/backups/botc-$(date +%F)"
 mkdir -p "$BACKUP_DIR"
-sqlite3 /var/lib/botc-replay-data/botc.sqlite ".backup '$BACKUP_DIR/botc.sqlite'"
-cp -a /var/lib/botc-replay-data/uploads "$BACKUP_DIR/uploads"
+sqlite3 /opt/botc-replay-player/data/botc.sqlite ".backup '$BACKUP_DIR/botc.sqlite'"
+cp -a /opt/botc-replay-player/data/uploads "$BACKUP_DIR/uploads"
 ```
 
-迁移到新服务器时，停止服务并将 `botc.sqlite` 与 `uploads/` 复制回目标 `DATA_DIR` 目录即可。
+### 常用容器排查
+
+```bash
+cd /opt/botc-replay-player
+docker compose ps
+docker compose logs -f --tail=100 app
+docker compose logs -f --tail=100 caddy-prod
+```

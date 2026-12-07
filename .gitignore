@@ -25,3 +25,5 @@ dist-ssr
 
 # Self-hosted announcement database & uploads
 data/
+.env
+!.env.example

@@ -23,13 +23,27 @@ import {
   saveUploadedImage,
 } from './uploads.ts'
 
+export interface SiteInfo {
+  icpBeian: string | null
+  mpsBeian: string | null
+  mpsBeianCode: string | null
+}
+
 export interface AnnouncementRouterOptions {
   store: AnnouncementStore
   uploadsDir: string
   adminPasswordHash: string
   isProd: boolean
+  cookieSecure?: boolean
+  siteInfo?: SiteInfo
   allowedOrigins?: readonly string[]
   rateLimiter?: LoginRateLimiter
+}
+
+const EMPTY_SITE_INFO: SiteInfo = {
+  icpBeian: null,
+  mpsBeian: null,
+  mpsBeianCode: null,
 }
 
 function getClientIp(req: express.Request): string {
@@ -42,6 +56,8 @@ export function createAnnouncementRouter(
 ): express.Router {
   const router = express.Router()
   const rateLimiter = options.rateLimiter ?? createLoginRateLimiter()
+  const cookieSecure = options.cookieSecure ?? options.isProd
+  const siteInfo = options.siteInfo ?? EMPTY_SITE_INFO
 
   function getAuthenticatedTokenHash(req: express.Request): string | null {
     const cookies = parseCookies(req.headers.cookie)
@@ -88,12 +104,12 @@ export function createAnnouncementRouter(
     next()
   }
 
-  // Public announcement feed
+  // Public announcement feed + site ICP metadata
   router.get('/api/announcements', (_req, res) => {
     const announcements = options.store.listPublic()
     res.setHeader('Cache-Control', 'public, max-age=60')
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.status(200).json({ available: true, announcements })
+    res.status(200).json({ available: true, announcements, siteInfo })
   })
 
   // Admin session probe
@@ -153,7 +169,7 @@ export function createAnnouncementRouter(
       const expiresAtIso = new Date(Date.now() + SESSION_TTL_MS).toISOString()
       options.store.createSession(tokenHash, expiresAtIso)
 
-      res.setHeader('Set-Cookie', buildSessionCookie(rawToken, options.isProd))
+      res.setHeader('Set-Cookie', buildSessionCookie(rawToken, cookieSecure))
       res.status(200).json({ authenticated: true })
     },
   )
@@ -166,7 +182,7 @@ export function createAnnouncementRouter(
     if (token) {
       options.store.deleteSession(hashSessionToken(token))
     }
-    res.setHeader('Set-Cookie', buildClearSessionCookie(options.isProd))
+    res.setHeader('Set-Cookie', buildClearSessionCookie(cookieSecure))
     res.status(200).json({ authenticated: false })
   })
 

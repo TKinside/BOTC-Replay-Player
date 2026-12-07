@@ -9,6 +9,7 @@ import {
   hashAdminPassword,
   hashSessionToken,
   isAllowedWriteOrigin,
+  resolveCookieSecure,
   SESSION_COOKIE_NAME,
   verifyAdminPassword,
 } from './auth.ts'
@@ -454,6 +455,11 @@ describe('announcement HTTP router end-to-end', () => {
         uploadsDir,
         adminPasswordHash: hashAdminPassword(password),
         isProd: false,
+        siteInfo: {
+          icpBeian: '粤ICP备2026000001号',
+          mpsBeian: '粤公网安备44010002000001号',
+          mpsBeianCode: '44010002000001',
+        },
       }),
     )
 
@@ -471,6 +477,11 @@ describe('announcement HTTP router end-to-end', () => {
       expect(await publicInit.json()).toEqual({
         available: true,
         announcements: [],
+        siteInfo: {
+          icpBeian: '粤ICP备2026000001号',
+          mpsBeian: '粤公网安备44010002000001号',
+          mpsBeianCode: '44010002000001',
+        },
       })
 
       // Missing Origin rejected on login
@@ -604,5 +615,14 @@ describe('announcement HTTP router end-to-end', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()))
       store.close()
     }
+  })
+
+  it('resolves COOKIE_SECURE override cleanly and defaults to isProd', () => {
+    expect(resolveCookieSecure(undefined, true)).toBe(true)
+    expect(resolveCookieSecure(undefined, false)).toBe(false)
+    expect(resolveCookieSecure('false', true)).toBe(false)
+    expect(resolveCookieSecure('0', true)).toBe(false)
+    expect(resolveCookieSecure('true', false)).toBe(true)
+    expect(resolveCookieSecure('1', false)).toBe(true)
   })
 })

@@ -20,9 +20,22 @@ export class AnnouncementApiError extends Error {
   }
 }
 
+export interface SiteInfo {
+  icpBeian: string | null
+  mpsBeian: string | null
+  mpsBeianCode: string | null
+}
+
+export const EMPTY_SITE_INFO: SiteInfo = {
+  icpBeian: null,
+  mpsBeian: null,
+  mpsBeianCode: null,
+}
+
 export interface PublicAnnouncementsResponse {
   available: boolean
   announcements: AnnouncementItem[]
+  siteInfo: SiteInfo
 }
 
 export interface AdminSessionResponse {
@@ -66,9 +79,23 @@ async function parseErrorMessage(
   }
 }
 
+function normalizeSiteInfo(raw: unknown): SiteInfo {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return EMPTY_SITE_INFO
+  }
+  const obj = raw as Record<string, unknown>
+  const strOrNull = (val: unknown): string | null =>
+    typeof val === 'string' && val.trim() ? val.trim() : null
+  return {
+    icpBeian: strOrNull(obj.icpBeian),
+    mpsBeian: strOrNull(obj.mpsBeian),
+    mpsBeianCode: strOrNull(obj.mpsBeianCode),
+  }
+}
+
 /**
  * Fetch published announcements from `/api/announcements`.
- * Gracefully degrades to `{ available: false, announcements: [] }` on static hosts or network errors.
+ * Gracefully degrades to `{ available: false, announcements: [], siteInfo: EMPTY_SITE_INFO }` on static hosts or network errors.
  */
 export async function fetchPublicAnnouncements(
   signal?: AbortSignal,
@@ -88,21 +115,24 @@ export async function fetchPublicAnnouncements(
       signal: controller.signal,
     })
     if (!res.ok || !isJsonResponse(res)) {
-      return { available: false, announcements: [] }
+      return { available: false, announcements: [], siteInfo: EMPTY_SITE_INFO }
     }
     const data = (await res.json()) as {
       available?: unknown
       announcements?: unknown
+      siteInfo?: unknown
     }
+    const siteInfo = normalizeSiteInfo(data.siteInfo)
     if (data.available !== true || !Array.isArray(data.announcements)) {
-      return { available: false, announcements: [] }
+      return { available: false, announcements: [], siteInfo }
     }
     return {
       available: true,
       announcements: data.announcements as AnnouncementItem[],
+      siteInfo,
     }
   } catch {
-    return { available: false, announcements: [] }
+    return { available: false, announcements: [], siteInfo: EMPTY_SITE_INFO }
   } finally {
     clearTimeout(timer)
     if (signal) {
