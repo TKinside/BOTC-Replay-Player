@@ -3,6 +3,10 @@
  * shared across the single-theme Storyteller's Vellum Grimoire UI.
  */
 
+import { useEffect } from 'react'
+import { animate, motion, useMotionValue } from 'motion/react'
+import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
+
 export function TarotCornerBrackets({
   inset = 'inset-1.5',
   ornate = false,
@@ -142,19 +146,66 @@ export function DefaultScriptEmblem({
  * outer margins (`>= 1536px` / `2xl` wings and `xl` edges) so 2560px displays feel balanced.
  */
 export function WideMarginConstellations() {
+  const flags = useAmbientRuntime()
+
   return (
     <div
+      data-testid="wide-margin-constellations"
+      data-constellations-active={flags.runConstellations ? 'true' : 'false'}
       aria-hidden="true"
       className="pointer-events-none fixed inset-y-0 left-0 right-0 z-0 hidden overflow-hidden select-none min-[1480px]:block"
     >
-      <ConstellationWing side="left" />
-      <ConstellationWing side="right" />
+      <ConstellationWing side="left" active={flags.runConstellations} />
+      <ConstellationWing side="right" active={flags.runConstellations} />
     </div>
   )
 }
 
-function ConstellationWing({ side }: { side: 'left' | 'right' }) {
+function ConstellationWing({
+  side,
+  active,
+}: {
+  side: 'left' | 'right'
+  active: boolean
+}) {
   const isRight = side === 'right'
+  const upperRot = useMotionValue(0)
+  const lowerRot = useMotionValue(0)
+
+  useEffect(() => {
+    if (!active) return
+    const ctrlUpper = animate(upperRot, upperRot.get() + 360, {
+      duration: 220,
+      repeat: Infinity,
+      ease: 'linear',
+    })
+    const ctrlLower = animate(lowerRot, lowerRot.get() - 360, {
+      duration: 260,
+      repeat: Infinity,
+      ease: 'linear',
+    })
+    return () => {
+      ctrlUpper.stop()
+      ctrlLower.stop()
+    }
+  }, [active, upperRot, lowerRot])
+
+  const twinkleAnim = (duration: number, delay: number) =>
+    active
+      ? {
+          animate: { opacity: [1, 0.35, 1] },
+          transition: {
+            duration,
+            delay,
+            repeat: Infinity,
+            ease: 'easeInOut' as const,
+          },
+        }
+      : {
+          animate: { opacity: 1 },
+          transition: { duration: 0.25 },
+        }
+
   return (
     <div
       className={`absolute top-12 bottom-8 flex w-[calc((100vw-80rem)/2)] min-w-[7rem] max-w-[26rem] items-center justify-center text-[#7d6847] opacity-[0.17] ${
@@ -170,22 +221,31 @@ function ConstellationWing({ side }: { side: 'left' | 'right' }) {
         {/* Outer vertical celestial meridian & faint ecliptic arcs */}
         <line x1="36" y1="24" x2="36" y2="856" stroke="currentColor" strokeWidth="0.7" strokeDasharray="3 5" />
         <path d="M-40 240 A 240 240 0 0 1 200 440 A 240 240 0 0 1 -40 640" stroke="currentColor" strokeWidth="0.8" strokeDasharray="4 5" />
-        <circle cx="132" cy="180" r="76" stroke="currentColor" strokeWidth="0.65" strokeDasharray="2 4" />
-        <circle cx="136" cy="680" r="88" stroke="currentColor" strokeWidth="0.65" strokeDasharray="2 4" />
 
-        {/* Upper Constellation: Clocktower Crown (connected star chart) */}
-        <path
-          d="M72 132 L114 96 L168 112 L196 164 L152 214 L96 198 Z M114 96 L132 152 L168 112 M132 152 L152 214"
-          stroke="currentColor"
-          strokeWidth="0.9"
-        />
-        <circle cx="72" cy="132" r="2.6" fill="currentColor" />
-        <circle cx="114" cy="96" r="3.2" fill="currentColor" />
-        <circle cx="168" cy="112" r="2.4" fill="currentColor" />
-        <circle cx="196" cy="164" r="3" fill="currentColor" />
-        <circle cx="152" cy="214" r="2.5" fill="currentColor" />
-        <circle cx="96" cy="198" r="2.2" fill="currentColor" />
-        <path d="M132 145 L134 150 L139 152 L134 154 L132 159 L130 154 L125 152 L130 150 Z" fill="currentColor" />
+        {/* Upper Constellation: Clocktower Crown (pivoted locally at 132, 180) */}
+        <g transform="translate(132 180)">
+          <motion.g style={{ rotate: upperRot }}>
+            <g transform="translate(-132 -180)">
+              <circle cx="132" cy="180" r="76" stroke="currentColor" strokeWidth="0.65" strokeDasharray="2 4" />
+              <path
+                d="M72 132 L114 96 L168 112 L196 164 L152 214 L96 198 Z M114 96 L132 152 L168 112 M132 152 L152 214"
+                stroke="currentColor"
+                strokeWidth="0.9"
+              />
+              <motion.circle cx="72" cy="132" r="2.6" fill="currentColor" {...twinkleAnim(4.6, 0.2)} />
+              <motion.circle cx="114" cy="96" r="3.2" fill="currentColor" {...twinkleAnim(5.8, 1.4)} />
+              <circle cx="168" cy="112" r="2.4" fill="currentColor" />
+              <motion.circle cx="196" cy="164" r="3" fill="currentColor" {...twinkleAnim(5.1, 2.3)} />
+              <circle cx="152" cy="214" r="2.5" fill="currentColor" />
+              <circle cx="96" cy="198" r="2.2" fill="currentColor" />
+              <motion.path
+                d="M132 145 L134 150 L139 152 L134 154 L132 159 L130 154 L125 152 L130 150 Z"
+                fill="currentColor"
+                {...twinkleAnim(4.2, 0.8)}
+              />
+            </g>
+          </motion.g>
+        </g>
 
         {/* Mid Crescent & Meridian Pointer */}
         <path
@@ -203,19 +263,30 @@ function ConstellationWing({ side }: { side: 'left' | 'right' }) {
         <circle cx="176" cy="410" r="2.4" fill="currentColor" />
         <circle cx="212" cy="456" r="2.8" fill="currentColor" />
 
-        {/* Lower Constellation: Astrolabe Scales */}
-        <path
-          d="M64 646 L112 612 L174 634 L208 688 L158 738 L94 720 L64 646 M112 612 L136 680 L158 738"
-          stroke="currentColor"
-          strokeWidth="0.9"
-        />
-        <circle cx="64" cy="646" r="2.4" fill="currentColor" />
-        <circle cx="112" cy="612" r="3.2" fill="currentColor" />
-        <circle cx="174" cy="634" r="2.6" fill="currentColor" />
-        <circle cx="208" cy="688" r="2.8" fill="currentColor" />
-        <circle cx="158" cy="738" r="3" fill="currentColor" />
-        <circle cx="94" cy="720" r="2.2" fill="currentColor" />
-        <path d="M136 673 L138 678 L143 680 L138 682 L136 687 L134 682 L129 680 L134 678 Z" fill="currentColor" />
+        {/* Lower Constellation: Astrolabe Scales (pivoted locally at 136, 680) */}
+        <g transform="translate(136 680)">
+          <motion.g style={{ rotate: lowerRot }}>
+            <g transform="translate(-136 -680)">
+              <circle cx="136" cy="680" r="88" stroke="currentColor" strokeWidth="0.65" strokeDasharray="2 4" />
+              <path
+                d="M64 646 L112 612 L174 634 L208 688 L158 738 L94 720 L64 646 M112 612 L136 680 L158 738"
+                stroke="currentColor"
+                strokeWidth="0.9"
+              />
+              <motion.circle cx="64" cy="646" r="2.4" fill="currentColor" {...twinkleAnim(6.2, 0.6)} />
+              <circle cx="112" cy="612" r="3.2" fill="currentColor" />
+              <motion.circle cx="174" cy="634" r="2.6" fill="currentColor" {...twinkleAnim(4.9, 1.9)} />
+              <circle cx="208" cy="688" r="2.8" fill="currentColor" />
+              <motion.circle cx="158" cy="738" r="3" fill="currentColor" {...twinkleAnim(6.6, 2.8)} />
+              <circle cx="94" cy="720" r="2.2" fill="currentColor" />
+              <motion.path
+                d="M136 673 L138 678 L143 680 L138 682 L136 687 L134 682 L129 680 L134 678 Z"
+                fill="currentColor"
+                {...twinkleAnim(4.4, 1.1)}
+              />
+            </g>
+          </motion.g>
+        </g>
 
         {/* Scattered background micro-stars */}
         <circle cx="52" cy="276" r="1.4" fill="currentColor" />

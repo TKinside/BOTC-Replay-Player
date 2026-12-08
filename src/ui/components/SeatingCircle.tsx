@@ -23,6 +23,7 @@ import {
 } from '../lib/statusBadgeStyle'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { RoleIcon } from './RoleIcon'
+import { CrystalMistOverlay } from './motion/CrystalMistOverlay'
 import { ShroudDropOverlay } from './motion/ShroudDropOverlay'
 
 interface SeatingCircleProps {
@@ -237,6 +238,7 @@ function RoundTableCenterpiece({
   onLogoError: () => void
   compact: boolean
 }) {
+  const [hovered, setHovered] = useState(false)
   const outerSizeClass = compact
     ? 'size-[37%] min-w-[7.5rem] min-h-[7.5rem]'
     : 'size-[37%] min-w-[10rem] min-h-[10rem]'
@@ -245,17 +247,20 @@ function RoundTableCenterpiece({
     return (
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <div
-          className={`flex flex-col items-center justify-center text-center ${outerSizeClass}`}
+          className={`pointer-events-auto relative flex flex-col items-center justify-center text-center ${outerSizeClass}`}
           data-testid="round-table-center-logo"
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
         >
+          <CrystalMistOverlay hovered={hovered} part="halo" />
           <img
             src={logoUrl}
             alt={scriptName}
             referrerPolicy="no-referrer"
             onError={onLogoError}
-            className="max-h-[74%] max-w-[92%] object-contain drop-shadow-[0_2px_6px_rgb(43_36_29_/_0.14)]"
+            className="relative z-10 max-h-[74%] max-w-[92%] object-contain drop-shadow-[0_2px_6px_rgb(43_36_29_/_0.14)]"
           />
-          <span className="mt-1.5 text-xs font-medium text-[var(--ink-muted)] tabular-nums drop-shadow-[0_1px_1px_rgb(251_248_240_/_0.92)]">
+          <span className="relative z-10 mt-1.5 text-xs font-medium text-[var(--ink-muted)] tabular-nums drop-shadow-[0_1px_1px_rgb(251_248_240_/_0.92)]">
             {playerCount} 位玩家
           </span>
         </div>
@@ -265,26 +270,32 @@ function RoundTableCenterpiece({
 
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-      <div
-        className={`relative flex flex-col items-center justify-center overflow-hidden rounded-full text-center ring-1 ring-[#6b543b]/45 shadow-[0_6px_18px_rgb(43_36_29_/_0.15)] ${outerSizeClass}`}
-        data-testid="round-table-center-disc"
-      >
-        <img
-          src={tableCenterDiscUrl}
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 size-full scale-[1.01] object-cover select-none"
-        />
-        <div className="relative z-10 flex w-full flex-col items-center justify-center px-[18%]">
-          <div className="font-manuscript line-clamp-2 max-w-full break-words text-sm leading-snug font-semibold text-[var(--ink)] sm:text-base">
-            {scriptName}
-          </div>
-          <span
+      <div className={`relative ${outerSizeClass}`}>
+        <CrystalMistOverlay hovered={hovered} part="halo" />
+        <div
+          className="pointer-events-auto relative z-10 flex size-full flex-col items-center justify-center overflow-hidden rounded-full text-center ring-1 ring-[#6b543b]/45 shadow-[0_6px_18px_rgb(43_36_29_/_0.15)]"
+          data-testid="round-table-center-disc"
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+        >
+          <img
+            src={tableCenterDiscUrl}
+            alt=""
             aria-hidden="true"
-            className="my-1.5 h-px w-8 bg-[var(--brass)]/60"
+            className="pointer-events-none absolute inset-0 size-full scale-[1.01] object-cover select-none"
           />
-          <div className="text-[11px] font-medium text-[var(--ink-muted)] tabular-nums">
-            {playerCount} 位玩家
+          <CrystalMistOverlay hovered={hovered} part="mist" />
+          <div className="relative z-10 flex w-full flex-col items-center justify-center px-[18%]">
+            <div className="font-manuscript line-clamp-2 max-w-full break-words text-sm leading-snug font-semibold text-[var(--ink)] sm:text-base">
+              {scriptName}
+            </div>
+            <span
+              aria-hidden="true"
+              className="my-1.5 h-px w-8 bg-[var(--brass)]/60"
+            />
+            <div className="text-[11px] font-medium text-[var(--ink-muted)] tabular-nums">
+              {playerCount} 位玩家
+            </div>
           </div>
         </div>
       </div>

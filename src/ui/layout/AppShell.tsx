@@ -8,6 +8,8 @@ import {
 } from '../components/announcements/AnnouncementCenter'
 import { AnnouncementBanner } from '../components/announcements/AnnouncementBanner'
 import { WideMarginConstellations } from '../components/GrimoireOrnaments'
+import { AmbientAtmosphere } from '../components/motion/AmbientAtmosphere'
+import { TitleGildedShimmer } from '../components/motion/TitleGildedShimmer'
 import {
   EMPTY_SITE_INFO,
   fetchPublicAnnouncements,
@@ -101,6 +103,7 @@ export function AppShell() {
   return (
     <div className="relative flex min-h-dvh flex-col overflow-x-clip">
       <WideMarginConstellations />
+      <AmbientAtmosphere />
 
       <div className="grimoire-frieze relative z-10 h-3.5 w-full shrink-0" aria-hidden="true" />
 
@@ -111,7 +114,7 @@ export function AppShell() {
               BOTC Replay Player
             </span>
             <h1 className="font-manuscript whitespace-nowrap text-base font-semibold tracking-tight text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:text-2xl">
-              《血染钟楼复盘器》
+              <TitleGildedShimmer text="《血染钟楼复盘器》" />
             </h1>
           </Link>
 
