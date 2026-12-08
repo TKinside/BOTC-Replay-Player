@@ -37,9 +37,14 @@ import {
   BUILTIN_CONDITION_TOGGLES,
   buildStatusPillItems,
 } from '../lib/statusBadgeStyle'
+import {
+  getDefaultSeatingViewMode,
+  type SeatingViewMode,
+} from '../lib/seatingCircleLayout'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { NightOrderBadge, NightOrderCrestIcon } from './NightOrderBadge'
 import { RoleIcon } from './RoleIcon'
+import { SeatingCircle } from './SeatingCircle'
 import { ShroudBadge } from './ShroudBadge'
 import { ShroudDropOverlay } from './motion/ShroudDropOverlay'
 
@@ -209,6 +214,9 @@ function StatusPanelCard({
     const kind = resolveNightKindForPhase(selectedPhase)
     return kind ?? 'all'
   })
+  const [viewMode, setViewMode] = useState<SeatingViewMode>(() =>
+    getDefaultSeatingViewMode(variant),
+  )
   const [managingPlayerId, setManagingPlayerId] = useState<string | null>(null)
   const [customInput, setCustomInput] = useState('')
   const panelUid = useId()
@@ -285,13 +293,75 @@ function StatusPanelCard({
       {!isSheet && <TarotCornerBrackets />}
       <LayoutGroup id={panelUid}>
       <div
-        className={`relative z-10 mb-2 flex shrink-0 justify-between gap-2 px-0.5 ${
-          isSheet ? 'flex-col gap-1' : 'items-center'
-        }`}
+        className="relative z-10 mb-2 flex shrink-0 flex-col gap-1.5 px-0.5"
       >
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <h3 className="heading-card truncate">{title}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+          <h3 className="heading-card shrink-0">{title}</h3>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="切换圆桌或列表显示"
+              className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 text-[11px]"
+            >
+              <button
+                type="button"
+                data-testid="seating-view-circle"
+                onClick={() => setViewMode('circle')}
+                aria-pressed={viewMode === 'circle'}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 transition-colors touch-manipulation ${
+                  viewMode === 'circle'
+                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="11"
+                  height="11"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  className="shrink-0"
+                >
+                  <circle cx="8" cy="8" r="5.3" stroke="currentColor" strokeWidth="1.4" />
+                  <circle cx="8" cy="2.7" r="1.2" fill="currentColor" />
+                  <circle cx="13" cy="6.4" r="1.2" fill="currentColor" />
+                  <circle cx="11.1" cy="12.3" r="1.2" fill="currentColor" />
+                  <circle cx="4.9" cy="12.3" r="1.2" fill="currentColor" />
+                  <circle cx="3" cy="6.4" r="1.2" fill="currentColor" />
+                </svg>
+                <span>圆桌</span>
+              </button>
+              <button
+                type="button"
+                data-testid="seating-view-list"
+                onClick={() => setViewMode('list')}
+                aria-pressed={viewMode === 'list'}
+                className={`inline-flex items-center gap-1 border-l border-[var(--line)] px-2 py-0.5 transition-colors touch-manipulation ${
+                  viewMode === 'list'
+                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="11"
+                  height="11"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  className="shrink-0"
+                >
+                  <path
+                    d="M3 4.5h10M3 8h10M3 11.5h10"
+                    stroke="currentColor"
+                    strokeWidth="1.45"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span>列表</span>
+              </button>
+            </div>
+
             <div
               role="group"
               aria-label="切换圆桌状态视图"
@@ -322,21 +392,31 @@ function StatusPanelCard({
                 开局
               </button>
             </div>
-          </div>
 
-          {isSheet && onCloseSheet && (
-            <button
-              type="button"
-              onClick={onCloseSheet}
-              data-testid="mobile-seating-sheet-close"
-              aria-label="收起圆桌状态"
-              className="btn-ghost min-h-9 shrink-0 px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
-            >
-              收起
-            </button>
-          )}
+            {isSheet && onCloseSheet && (
+              <button
+                type="button"
+                onClick={onCloseSheet}
+                data-testid="mobile-seating-sheet-close"
+                aria-label="收起圆桌状态"
+                className="btn-ghost min-h-9 shrink-0 px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
+                收起
+              </button>
+            )}
+          </div>
         </div>
-        <p className="truncate text-xs text-[var(--ink-muted)]">{caption}</p>
+
+        <div className="flex items-center justify-between gap-2">
+          <p className="min-w-0 truncate text-xs text-[var(--ink-muted)]">{caption}</p>
+          {viewMode === 'circle' &&
+            Boolean(statusSync && onUpdateStatusOverrides) &&
+            !isSheet && (
+              <span className="hidden shrink-0 text-[10px] text-[var(--ink-muted)]/85 sm:inline">
+                右键座位改状态
+              </span>
+            )}
+        </div>
       </div>
 
       {hasAnyNightOrder && (
@@ -401,9 +481,11 @@ function StatusPanelCard({
               )}
             </div>
             <span className="text-[10px] text-[var(--ink-muted)]">
-              {effectiveNightFocus === 'all'
-                ? '左首夜 · 右次夜'
-                : '点下方顺位快速记录'}
+              {effectiveNightFocus !== 'all'
+                ? '点顺位或座位记录'
+                : viewMode === 'circle'
+                  ? '切首/次夜显顺位环'
+                  : '左首夜 · 右次夜'}
             </span>
           </div>
 
@@ -518,7 +600,7 @@ function StatusPanelCard({
       {managingPlayer && statusSync && onUpdateStatusOverrides && (
         <div
           data-testid="seat-status-manager"
-          className="relative z-10 mb-2 rounded-md border border-[var(--brass)]/45 bg-[var(--bg-elevated)] p-2 shadow-xs"
+          className="relative z-10 mb-2 shrink-0 rounded-md border border-[var(--brass)]/45 bg-[var(--bg-elevated)] p-2 shadow-xs"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="truncate text-xs font-medium text-[var(--ink)]">
@@ -648,70 +730,111 @@ function StatusPanelCard({
         </div>
       )}
 
-      <ul
-        className={
-          isSheet
-            ? 'relative z-10 grid min-h-0 flex-1 grid-cols-2 content-start gap-1.5 overflow-y-auto overscroll-contain pb-2 pr-0.5'
-            : 'relative z-10 grid max-h-[min(42vh,20rem)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain pr-0.5 lg:min-h-0 lg:max-h-none lg:flex-1 lg:grid-cols-1 xl:grid-cols-2'
-        }
-      >
-        {players.map((player) => {
-          const rank = nightOrder.byPlayerId.get(player.id)
-          const actsInFocusedNight =
-            effectiveNightFocus === 'all'
-              ? true
-              : effectiveNightFocus === 'first'
-                ? rank?.firstNightRank !== undefined
-                : rank?.otherNightRank !== undefined
-          const liveStatus = statusSync?.byPlayerId.get(player.id)
-          return (
-            <SeatStatusChip
-              key={player.id}
-              match={match}
-              player={player}
-              liveStatus={liveStatus}
-              customStatusColors={statusSync?.customStatusColors}
-              firstNightRank={rank?.firstNightRank}
-              otherNightRank={rank?.otherNightRank}
-              reserveFirstNightSlot={showFirstSlot}
-              reserveOtherNightSlot={showOtherSlot}
-              nightFocus={effectiveNightFocus}
-              dimmedByNightFilter={!actsInFocusedNight}
-              isNextNightActor={Boolean(nextActorId && player.id === nextActorId)}
-              nextHighlightLayoutId={`night-next-card-${panelUid}`}
-              nextHighlightTone={effectiveNightFocus === 'first' ? 'first' : 'other'}
-              selected={Boolean(onSelectPlayer) && player.id === selectedPlayerId}
-              managing={managingPlayer?.id === player.id}
-              onSelect={
-                onSelectPlayer ? () => onSelectPlayer(player.id) : undefined
-              }
-              onToggleManage={
-                statusSync && onUpdateStatusOverrides
-                  ? () => {
-                      setManagingPlayerId((cur) =>
-                        cur === player.id ? null : player.id,
-                      )
-                      setCustomInput('')
-                    }
-                  : undefined
-              }
-              onRemoveStatus={
-                statusSync && onUpdateStatusOverrides
-                  ? (statusKey) =>
-                      onUpdateStatusOverrides(
-                        removePlayerStatusOverride(
-                          match,
-                          statusSync,
-                          player.id,
-                          statusKey,
-                        ),
-                      )
-                  : undefined
-              }
-            />
-          )
-        })}
-      </ul>
+      {viewMode === 'circle' ? (
+        <div
+          data-testid="seating-circle-view"
+          className={
+            isSheet
+              ? 'relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2'
+              : 'relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5'
+          }
+        >
+          <SeatingCircle
+            match={match}
+            effectivePlayers={players}
+            statusSync={statusSync ?? null}
+            selectedPlayerId={selectedPlayerId}
+            onSelectPlayer={onSelectPlayer ?? (() => {})}
+            embedded
+            compact={isSheet}
+            nightFocus={effectiveNightFocus}
+            nightOrder={nightOrder}
+            nightProgress={nightProgress}
+            nextHighlightLayoutId={`night-next-card-${panelUid}`}
+            managingPlayerId={managingPlayer?.id ?? null}
+            onToggleManagePlayer={
+              statusSync && onUpdateStatusOverrides
+                ? (pid) => {
+                    setManagingPlayerId((cur) => (cur === pid ? null : pid))
+                    setCustomInput('')
+                  }
+                : undefined
+            }
+          />
+        </div>
+      ) : (
+        <ul
+          data-testid="seating-list-view"
+          className={
+            isSheet
+              ? 'relative z-10 grid min-h-0 flex-1 grid-cols-2 content-start gap-1.5 overflow-y-auto overscroll-contain pb-2 pr-0.5'
+              : 'relative z-10 grid max-h-[min(42vh,20rem)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain pr-0.5 lg:min-h-0 lg:max-h-none lg:flex-1 lg:grid-cols-1 xl:grid-cols-2'
+          }
+        >
+          {players.map((player) => {
+            const rank = nightOrder.byPlayerId.get(player.id)
+            const actsInFocusedNight =
+              effectiveNightFocus === 'all'
+                ? true
+                : effectiveNightFocus === 'first'
+                  ? rank?.firstNightRank !== undefined
+                  : rank?.otherNightRank !== undefined
+            const liveStatus = statusSync?.byPlayerId.get(player.id)
+            const progressItem =
+              effectiveNightFocus !== 'all' &&
+              nightProgress?.nightKind === effectiveNightFocus
+                ? nightProgress.actors.find((a) => a.player.id === player.id)
+                : undefined
+            return (
+              <SeatStatusChip
+                key={player.id}
+                match={match}
+                player={player}
+                liveStatus={liveStatus}
+                customStatusColors={statusSync?.customStatusColors}
+                firstNightRank={rank?.firstNightRank}
+                otherNightRank={rank?.otherNightRank}
+                reserveFirstNightSlot={showFirstSlot}
+                reserveOtherNightSlot={showOtherSlot}
+                nightFocus={effectiveNightFocus}
+                dimmedByNightFilter={!actsInFocusedNight}
+                isNextNightActor={Boolean(nextActorId && player.id === nextActorId)}
+                isLoggedNightActor={Boolean(progressItem?.logged)}
+                nextHighlightLayoutId={`night-next-card-${panelUid}`}
+                nextHighlightTone={effectiveNightFocus === 'first' ? 'first' : 'other'}
+                selected={Boolean(onSelectPlayer) && player.id === selectedPlayerId}
+                managing={managingPlayer?.id === player.id}
+                onSelect={
+                  onSelectPlayer ? () => onSelectPlayer(player.id) : undefined
+                }
+                onToggleManage={
+                  statusSync && onUpdateStatusOverrides
+                    ? () => {
+                        setManagingPlayerId((cur) =>
+                          cur === player.id ? null : player.id,
+                        )
+                        setCustomInput('')
+                      }
+                    : undefined
+                }
+                onRemoveStatus={
+                  statusSync && onUpdateStatusOverrides
+                    ? (statusKey) =>
+                        onUpdateStatusOverrides(
+                          removePlayerStatusOverride(
+                            match,
+                            statusSync,
+                            player.id,
+                            statusKey,
+                          ),
+                        )
+                    : undefined
+                }
+              />
+            )
+          })}
+        </ul>
+      )}
       </LayoutGroup>
     </section>
   )
@@ -729,6 +852,7 @@ function SeatStatusChip({
   nightFocus,
   dimmedByNightFilter,
   isNextNightActor = false,
+  isLoggedNightActor = false,
   nextHighlightLayoutId,
   nextHighlightTone = 'first',
   selected,
@@ -748,6 +872,7 @@ function SeatStatusChip({
   nightFocus: NightFocusMode
   dimmedByNightFilter: boolean
   isNextNightActor?: boolean
+  isLoggedNightActor?: boolean
   nextHighlightLayoutId?: string
   nextHighlightTone?: 'first' | 'other'
   selected: boolean
@@ -791,6 +916,7 @@ function SeatStatusChip({
               rank={firstNightRank}
               size={24}
               emphasized={nightFocus === 'first'}
+              logged={nightFocus === 'first' && isLoggedNightActor}
             />
           ) : (
             <span
@@ -839,6 +965,7 @@ function SeatStatusChip({
             rank={otherNightRank}
             size={24}
             emphasized={nightFocus === 'other'}
+            logged={nightFocus === 'other' && isLoggedNightActor}
           />
         </span>
       )}

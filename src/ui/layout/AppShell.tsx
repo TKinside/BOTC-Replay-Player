@@ -28,7 +28,7 @@ import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
 
 /**
  * Single-theme Storyteller's Vellum Grimoire shell:
- * Top Tarot frieze + clean parchment masthead + centered 1280px manuscript folio
+ * Top Tarot frieze + clean parchment masthead + centered 1280px / 2xl 1440px manuscript folio
  * flanked by subtle wide-screen celestial constellation wings.
  */
 export function AppShell() {
@@ -108,7 +108,7 @@ export function AppShell() {
       <div className="grimoire-frieze relative z-10 h-3.5 w-full shrink-0" aria-hidden="true" />
 
       <header className="relative z-10 border-b border-[var(--line)] bg-[var(--bg-elevated)]/92 backdrop-blur-xs">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
+        <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
           <Link to="/" className="group flex shrink-0 flex-col touch-manipulation">
             <span className="font-manuscript hidden text-[11px] tracking-[0.22em] text-[var(--ink-muted)] uppercase sm:inline">
               BOTC Replay Player
@@ -197,7 +197,7 @@ export function AppShell() {
         ) : null}
       </AnimatePresence>
 
-      <main className="relative z-20 mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35">
+      <main className="relative z-20 mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-1 flex-col px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35">
         {/* Opacity-only page fade: a transform here would re-anchor fixed descendants. */}
         <motion.div
           key={location.pathname}
@@ -211,7 +211,7 @@ export function AppShell() {
       </main>
 
       <footer className="relative z-[1] border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70">
-        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-3 text-xs text-[var(--ink-muted)] sm:px-6">
+        <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-3 text-xs text-[var(--ink-muted)] sm:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-manuscript">《血染钟楼复盘器》 · 说书人复盘工具</span>
             {siteInfo.icpBeian ? (

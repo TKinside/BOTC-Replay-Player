@@ -30,7 +30,7 @@ export function AnnouncementBanner({
           : 'border-[var(--crystal)]/30 bg-[#E6EDF2] text-[var(--crystal-soft)]'
       }`}
     >
-      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-2 sm:flex-nowrap sm:px-6">
+      <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-2 sm:flex-nowrap sm:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
             className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium tracking-wide ${

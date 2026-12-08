@@ -3,53 +3,115 @@ import { AnimatePresence, motion } from 'motion/react'
 import { type Match, type Player, type RoleDef } from '@/domain'
 import { resolveScriptLogoUrl } from '@/adapters/script/townsquareJson'
 import {
+  customAlignmentName,
   defaultAlignmentForFaction,
   resolvePlayerMentionColor,
 } from '@/lib/customTextCompose'
 import { resolveSeatRoles } from '@/lib/cognitiveOverride'
+import type { TableNightOrderResult } from '@/lib/nightOrder'
 import {
   deriveLivePlayerStatuses,
   type PlayerLiveStatus,
+  type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
+import type { EffectivePlayer } from '@/lib/playerTimeline'
 import type { StatusColorSpec } from '@/lib/statusColors'
 import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.jpg'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { MOTION_EASE } from '../lib/motionPrefs'
 import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
+import type { NightGuidedProgress } from '../lib/nightGuidedFlow'
+import {
+  computeSeatingCircleGeometry,
+  type SeatingCircleSizeMode,
+} from '../lib/seatingCircleLayout'
 import {
   buildStatusPillItems,
   type StatusPillItem,
 } from '../lib/statusBadgeStyle'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
+import { NightOrderBadge } from './NightOrderBadge'
 import { RoleIcon } from './RoleIcon'
 import { CrystalMistOverlay } from './motion/CrystalMistOverlay'
 import { ShroudDropOverlay } from './motion/ShroudDropOverlay'
 
 interface SeatingCircleProps {
   match: Match
+  /** Optional pre-computed timeline players (realtime or initial). */
+  effectivePlayers?: readonly EffectivePlayer[]
+  /** Pass null to suppress live shrouds/statuses (e.g. 开局 mode); omit to compute internally. */
+  statusSync?: PlayerStatusSyncResult | null
   selectedPlayerId?: string
   onSelectPlayer: (playerId: string) => void
-  /** Slightly denser layout for embedding under other tabs. */
+  /** Slightly denser layout for embedding inside compact mobile containers. */
   compact?: boolean
+  /** Omit outer grimoire card & corner brackets when hosted inside another card. */
+  embedded?: boolean
+  /** Focused night mode for contextual night-order badges on circular seats. */
+  nightFocus?: 'all' | 'first' | 'other'
+  /** Pre-computed table night-order ranks. */
+  nightOrder?: TableNightOrderResult
+  /** Night guided progression to mark logged actors and glide highlight the next actor. */
+  nightProgress?: NightGuidedProgress | null
+  /** Shared layoutId for the next night actor card ring. */
+  nextHighlightLayoutId?: string
+  /** Currently open seat status-manager target player ID. */
+  managingPlayerId?: string | null
+  /** Dual-trigger callback (right-click & hover mini button) to toggle status manager. */
+  onToggleManagePlayer?: (playerId: string) => void
 }
 
 export function SeatingCircle({
   match,
+  effectivePlayers,
+  statusSync: statusSyncProp,
   selectedPlayerId,
   onSelectPlayer,
   compact = false,
+  embedded = false,
+  nightFocus = 'all',
+  nightOrder,
+  nightProgress,
+  nextHighlightLayoutId,
+  managingPlayerId = null,
+  onToggleManagePlayer,
 }: SeatingCircleProps) {
-  const players = match.players
-    .slice()
-    .sort((a, b) => a.seatIndex - b.seatIndex)
-  const n = Math.max(players.length, 1)
-  const radius = players.length <= 6 ? 37.5 : players.length <= 12 ? 39.5 : 41.5
-  const tokenWidth =
-    players.length >= 13 ? '4.1rem' : compact ? '4.25rem' : '4.9rem'
+  const players = useMemo(() => {
+    const source = effectivePlayers ?? match.players
+    return source.slice().sort((a, b) => a.seatIndex - b.seatIndex)
+  }, [effectivePlayers, match.players])
 
-  const statusSync = useMemo(() => deriveLivePlayerStatuses(match), [match])
-  const statusByPlayer = statusSync.byPlayerId
+  const n = Math.max(players.length, 1)
+  const sizeMode: SeatingCircleSizeMode = compact
+    ? 'compact'
+    : embedded
+      ? 'embedded'
+      : 'full'
+  const geometry = useMemo(
+    () => computeSeatingCircleGeometry(players.length, sizeMode),
+    [players.length, sizeMode],
+  )
+
+  const internalStatusSync = useMemo(
+    () =>
+      statusSyncProp === undefined ? deriveLivePlayerStatuses(match) : null,
+    [match, statusSyncProp],
+  )
+  const activeStatusSync =
+    statusSyncProp === undefined ? internalStatusSync : statusSyncProp
+  const statusByPlayer = activeStatusSync?.byPlayerId
+
+  const nextActorId =
+    nightFocus !== 'all' && nightProgress?.nightKind === nightFocus
+      ? nightProgress.nextActor?.player.id
+      : undefined
+  const progressByPlayerId = useMemo(() => {
+    if (nightFocus === 'all' || nightProgress?.nightKind !== nightFocus) {
+      return null
+    }
+    return new Map(nightProgress.actors.map((a) => [a.player.id, a]))
+  }, [nightFocus, nightProgress])
 
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
   const scriptLogoUrl = resolveScriptLogoUrl(match.script)
@@ -57,21 +119,25 @@ export function SeatingCircle({
     scriptLogoUrl && logoFailedUrl !== scriptLogoUrl,
   )
 
+  const outerClass = compact && !embedded
+    ? 'relative mx-auto w-full max-w-[24rem]'
+    : embedded
+      ? 'relative mx-auto w-full px-2.5 py-2.5'
+      : 'grimoire-card relative overflow-hidden p-3 sm:p-5'
+
   return (
-    <div
-      className={
-        compact
-          ? 'relative mx-auto w-full max-w-[24rem]'
-          : 'grimoire-card relative overflow-hidden p-3 sm:p-5'
-      }
-    >
-      {!compact && <TarotCornerBrackets ornate />}
+    <div className={outerClass}>
+      {!compact && !embedded && <TarotCornerBrackets ornate />}
 
       <div
         className={`relative z-10 mx-auto aspect-square w-full touch-manipulation ${
-          compact ? 'max-w-[23rem]' : 'max-w-[35rem]'
+          compact
+            ? 'max-w-[23rem]'
+            : embedded
+              ? 'max-w-[33rem]'
+              : 'max-w-[35rem]'
         }`}
-        style={{ minHeight: compact ? 250 : 320 }}
+        style={{ minHeight: geometry.minHeight }}
       >
         <AstrolabeBackdrop />
 
@@ -82,15 +148,27 @@ export function SeatingCircle({
           onLogoError={() => {
             if (scriptLogoUrl) setLogoFailedUrl(scriptLogoUrl)
           }}
-          compact={compact}
+          compact={compact || embedded}
+          centerSizeClass={geometry.centerSizeClass}
         />
 
         {players.map((player, i) => {
           const angle = (Math.PI * 2 * i) / n - Math.PI / 2
-          const x = 50 + radius * Math.cos(angle)
-          const y = 50 + radius * Math.sin(angle)
+          const x = 50 + geometry.radius * Math.cos(angle)
+          const y = 50 + geometry.radius * Math.sin(angle)
           const { mainRole, overrideRole, trueRole, seatRoleLabel } =
             resolveSeatRoles(player, match.script.roles)
+          const rankEntry = nightOrder?.byPlayerId.get(player.id)
+          const activeNightRank =
+            nightFocus === 'first'
+              ? rankEntry?.firstNightRank
+              : nightFocus === 'other'
+                ? rankEntry?.otherNightRank
+                : undefined
+          const actsInFocusedNight =
+            nightFocus === 'all' || activeNightRank !== undefined
+          const progressItem = progressByPlayerId?.get(player.id)
+
           return (
             <SeatToken
               key={player.id}
@@ -99,14 +177,28 @@ export function SeatingCircle({
               overrideRole={overrideRole}
               trueRole={trueRole}
               roleLabel={seatRoleLabel}
-              liveStatus={statusByPlayer.get(player.id)}
-              customStatusColors={statusSync.customStatusColors}
+              liveStatus={statusByPlayer?.get(player.id)}
+              customStatusColors={activeStatusSync?.customStatusColors}
               selected={player.id === selectedPlayerId}
+              managing={managingPlayerId === player.id}
               showSeat={match.settings.showSeatNumbers}
-              tokenWidth={tokenWidth}
-              iconSize={compact ? 36 : 42}
+              tokenWidth={geometry.tokenWidth}
+              iconSize={geometry.iconSize}
+              compactText={geometry.compactText}
+              badgeSize={geometry.badgeSize}
+              nightFocus={nightFocus}
+              activeNightRank={activeNightRank}
+              dimmedByNightFilter={nightFocus !== 'all' && !actsInFocusedNight}
+              isNextNightActor={Boolean(nextActorId && player.id === nextActorId)}
+              isLoggedNightActor={Boolean(progressItem?.logged)}
+              nextHighlightLayoutId={nextHighlightLayoutId}
               style={{ left: `${x}%`, top: `${y}%` }}
               onClick={() => onSelectPlayer(player.id)}
+              onToggleManage={
+                onToggleManagePlayer
+                  ? () => onToggleManagePlayer(player.id)
+                  : undefined
+              }
             />
           )
         })}
@@ -231,23 +323,22 @@ function RoundTableCenterpiece({
   logoUrl,
   onLogoError,
   compact,
+  centerSizeClass,
 }: {
   scriptName: string
   playerCount: number
   logoUrl?: string
   onLogoError: () => void
   compact: boolean
+  centerSizeClass: string
 }) {
   const [hovered, setHovered] = useState(false)
-  const outerSizeClass = compact
-    ? 'size-[37%] min-w-[7.5rem] min-h-[7.5rem]'
-    : 'size-[37%] min-w-[10rem] min-h-[10rem]'
 
   if (logoUrl) {
     return (
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <div
-          className={`pointer-events-auto relative flex flex-col items-center justify-center text-center ${outerSizeClass}`}
+          className={`pointer-events-auto relative flex flex-col items-center justify-center text-center ${centerSizeClass}`}
           data-testid="round-table-center-logo"
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
@@ -260,7 +351,7 @@ function RoundTableCenterpiece({
             onError={onLogoError}
             className="relative z-10 max-h-[74%] max-w-[92%] object-contain drop-shadow-[0_2px_6px_rgb(43_36_29_/_0.14)]"
           />
-          <span className="relative z-10 mt-1.5 text-xs font-medium text-[var(--ink-muted)] tabular-nums drop-shadow-[0_1px_1px_rgb(251_248_240_/_0.92)]">
+          <span className="relative z-10 mt-1 text-[11px] font-medium text-[var(--ink-muted)] tabular-nums drop-shadow-[0_1px_1px_rgb(251_248_240_/_0.92)]">
             {playerCount} 位玩家
           </span>
         </div>
@@ -270,7 +361,7 @@ function RoundTableCenterpiece({
 
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-      <div className={`relative ${outerSizeClass}`}>
+      <div className={`relative ${centerSizeClass}`}>
         <CrystalMistOverlay hovered={hovered} part="halo" />
         <div
           className="pointer-events-auto relative z-10 flex size-full flex-col items-center justify-center overflow-hidden rounded-full text-center ring-1 ring-[#6b543b]/45 shadow-[0_6px_18px_rgb(43_36_29_/_0.15)]"
@@ -285,15 +376,19 @@ function RoundTableCenterpiece({
             className="pointer-events-none absolute inset-0 size-full scale-[1.01] object-cover select-none"
           />
           <CrystalMistOverlay hovered={hovered} part="mist" />
-          <div className="relative z-10 flex w-full flex-col items-center justify-center px-[18%]">
-            <div className="font-manuscript line-clamp-2 max-w-full break-words text-sm leading-snug font-semibold text-[var(--ink)] sm:text-base">
+          <div className="relative z-10 flex w-full flex-col items-center justify-center px-[16%]">
+            <div
+              className={`font-manuscript line-clamp-2 max-w-full break-words leading-snug font-semibold text-[var(--ink)] ${
+                compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+              }`}
+            >
               {scriptName}
             </div>
             <span
               aria-hidden="true"
-              className="my-1.5 h-px w-8 bg-[var(--brass)]/60"
+              className="my-1 h-px w-7 bg-[var(--brass)]/60"
             />
-            <div className="text-[11px] font-medium text-[var(--ink-muted)] tabular-nums">
+            <div className="text-[10px] font-medium text-[var(--ink-muted)] tabular-nums sm:text-[11px]">
               {playerCount} 位玩家
             </div>
           </div>
@@ -312,13 +407,23 @@ function SeatToken({
   liveStatus,
   customStatusColors,
   selected,
+  managing,
   showSeat,
   tokenWidth,
   iconSize,
+  compactText,
+  badgeSize,
+  nightFocus,
+  activeNightRank,
+  dimmedByNightFilter,
+  isNextNightActor,
+  isLoggedNightActor,
+  nextHighlightLayoutId,
   style,
   onClick,
+  onToggleManage,
 }: {
-  player: Player
+  player: Player | EffectivePlayer
   role?: RoleDef
   overrideRole?: RoleDef
   trueRole?: RoleDef
@@ -326,20 +431,38 @@ function SeatToken({
   liveStatus?: PlayerLiveStatus
   customStatusColors?: ReadonlyMap<string, StatusColorSpec>
   selected: boolean
+  managing: boolean
   showSeat: boolean
   tokenWidth: string
   iconSize: number
+  compactText: boolean
+  badgeSize: number
+  nightFocus: 'all' | 'first' | 'other'
+  activeNightRank?: number
+  dimmedByNightFilter: boolean
+  isNextNightActor: boolean
+  isLoggedNightActor: boolean
+  nextHighlightLayoutId?: string
   style: CSSProperties
   onClick: () => void
+  onToggleManage?: () => void
 }) {
   const motionOn = useMotionEnabled()
   const dead = Boolean(liveStatus?.dead)
+  const effectiveAlignment =
+    'alignment' in player && player.alignment !== undefined
+      ? player.alignment
+      : defaultAlignmentForFaction(trueRole?.faction)
+  const effectiveAlignmentColor =
+    'alignmentColor' in player ? player.alignmentColor : undefined
   const alignmentColor = toParchmentMentionInk(
     resolvePlayerMentionColor(
       trueRole,
-      defaultAlignmentForFaction(trueRole?.faction),
+      effectiveAlignment,
+      effectiveAlignmentColor,
     ),
   )
+  const customAlignLabel = customAlignmentName(effectiveAlignment)
   const pillItems: StatusPillItem[] = buildStatusPillItems(
     liveStatus,
     customStatusColors,
@@ -350,93 +473,197 @@ function SeatToken({
     pillItems.length > 0
       ? ` · 状态：${pillItems.map((p) => p.label).join('、')}`
       : ''
+  const customAlignSuffix = customAlignLabel ? ` · ${customAlignLabel}` : ''
+  const manageHintSuffix = onToggleManage ? '（右键管理状态）' : ''
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={selected}
-      title={`${player.name} · ${roleLabel}${dead ? ' · 已死亡' : ''}${statusTitleSuffix}`}
-      // Selection = outer container border only. Keep RoleIcon parchment disc untouched.
-      className={`absolute z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5 rounded border bg-[var(--bg-elevated)]/92 px-1.5 py-1.5 text-center shadow-xs transition active:scale-95 ${
-        selected
-          ? 'border-[var(--brass)] ring-2 ring-[var(--brass)]/35 shadow-sm'
-          : 'border-[var(--line)] hover:border-[var(--line-ornament)]'
-      }`}
-      style={{ ...style, width: tokenWidth, minHeight: 68 }}
+    <div
+      data-testid={`seat-circle-token-${player.id}`}
+      data-next-actor={isNextNightActor ? 'true' : undefined}
+      style={{ ...style, width: tokenWidth }}
+      onContextMenu={
+        onToggleManage
+          ? (e) => {
+              e.preventDefault()
+              onToggleManage()
+            }
+          : undefined
+      }
+      className={`group absolute -translate-x-1/2 -translate-y-1/2 transition-opacity ${
+        isNextNightActor || selected || managing
+          ? 'z-20'
+          : 'z-10 hover:z-20'
+      } ${dimmedByNightFilter ? 'opacity-45 hover:opacity-90' : ''}`}
     >
-      {showSeat && (
-        <span className="absolute -top-1.5 -left-1.5 z-20 inline-flex size-4 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--bg-rail)] text-[9px] font-semibold text-[var(--ink)] tabular-nums">
-          {player.seatIndex + 1}
+      {isNextNightActor && nextHighlightLayoutId && (
+        <motion.span
+          layoutId={nextHighlightLayoutId}
+          data-testid="night-next-highlight-card"
+          aria-hidden="true"
+          className={`pointer-events-none absolute -inset-[2px] z-0 rounded-[5px] border-2 ${
+            nightFocus === 'first'
+              ? 'border-[var(--accent)] bg-[var(--accent)]/[0.07] ring-1 ring-[var(--accent)]/30'
+              : 'border-[var(--crystal)] bg-[var(--crystal)]/[0.07] ring-1 ring-[var(--crystal)]/30'
+          }`}
+          transition={motionOn ? NARRATIVE_SPRING.nightNext : { duration: 0 }}
+        />
+      )}
+
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={selected}
+        title={`${player.name} · ${roleLabel}${customAlignSuffix}${dead ? ' · 已死亡' : ''}${statusTitleSuffix}${manageHintSuffix}`}
+        // Selection = outer container border only. Keep RoleIcon parchment disc untouched.
+        className={`relative z-10 flex w-full flex-col items-center gap-0.5 rounded border bg-[var(--bg-elevated)]/92 px-1 py-1 text-center shadow-xs transition active:scale-95 ${
+          selected
+            ? 'border-[var(--brass)] ring-2 ring-[var(--brass)]/35 shadow-sm'
+            : managing
+              ? 'border-[var(--brass)] ring-1 ring-[var(--brass)]/45 shadow-xs'
+              : 'border-[var(--line)] hover:border-[var(--line-ornament)]'
+        }`}
+        style={{ minHeight: compactText ? 58 : 68 }}
+      >
+        {showSeat && (
+          <span className="absolute -top-1.5 -left-1.5 z-20 inline-flex size-4 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--bg-rail)] text-[9px] font-semibold text-[var(--ink)] tabular-nums">
+            {player.seatIndex + 1}
+          </span>
+        )}
+        <span
+          className={`relative inline-flex items-center justify-center ${
+            dead ? 'opacity-70 saturate-75' : ''
+          }`}
+        >
+          <RoleIcon
+            role={role}
+            badgeRole={overrideRole}
+            size={iconSize}
+            className={overrideRole ? 'mb-0.5' : undefined}
+            seatLabel={showSeat ? player.seatIndex + 1 : undefined}
+          />
+          <ShroudDropOverlay
+            dead={dead}
+            size={iconSize <= 36 ? 'sm' : 'md'}
+            topClass="-top-1.5"
+          />
+        </span>
+        <span
+          className={`w-full truncate font-semibold leading-tight text-[var(--ink)] ${
+            compactText ? 'text-[10px]' : 'text-[11px]'
+          } ${dead ? 'opacity-70' : ''}`}
+          style={alignmentColor ? { color: alignmentColor } : undefined}
+        >
+          {player.name}
+        </span>
+        <span
+          className={`w-full truncate leading-tight text-[var(--ink-muted)] ${
+            compactText ? 'text-[9px]' : 'text-[10px]'
+          } ${dead ? 'opacity-70' : ''}`}
+          style={alignmentColor ? { color: alignmentColor } : undefined}
+        >
+          {roleLabel}
+        </span>
+        {pillItems.length > 0 && (
+          <span className="mt-0.5 flex max-w-full flex-wrap items-center justify-center gap-0.5">
+            <AnimatePresence>
+              {visiblePills.map((item) => (
+                <motion.span
+                  key={item.key}
+                  layout="position"
+                  data-testid={`seat-status-pill-${player.id}-${item.label}`}
+                  style={item.pillStyle}
+                  initial={motionOn ? { opacity: 0, scale: 0.72, y: 3 } : false}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={
+                    motionOn
+                      ? {
+                          opacity: 0,
+                          scale: 0.78,
+                          transition: { duration: 0.14, ease: MOTION_EASE },
+                        }
+                      : { opacity: 0, transition: { duration: 0 } }
+                  }
+                  transition={motionOn ? NARRATIVE_SPRING.statusPill : { duration: 0 }}
+                  className="max-w-[3.2rem] truncate rounded border px-1 py-px text-[8px] font-medium leading-none"
+                >
+                  {item.label}
+                </motion.span>
+              ))}
+            </AnimatePresence>
+            {extraCount > 0 && (
+              <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-px text-[8px] leading-none text-[var(--ink-muted)]">
+                +{extraCount}
+              </span>
+            )}
+          </span>
+        )}
+        {liveStatus?.hasManualOverride && onToggleManage && !managing && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-1 bottom-1 size-1.5 rounded-full bg-[var(--brass)] transition-opacity group-hover:opacity-0"
+          />
+        )}
+      </button>
+
+      {nightFocus !== 'all' && activeNightRank !== undefined && (
+        <span className="pointer-events-none absolute -top-2 -right-2 z-25">
+          <NightOrderBadge
+            kind={nightFocus}
+            rank={activeNightRank}
+            size={badgeSize}
+            emphasized={isNextNightActor}
+            logged={isLoggedNightActor}
+          />
         </span>
       )}
-      <span
-        className={`relative inline-flex items-center justify-center ${
-          dead ? 'opacity-70 saturate-75' : ''
-        }`}
-      >
-        <RoleIcon
-          role={role}
-          badgeRole={overrideRole}
-          size={iconSize}
-          className={overrideRole ? 'mb-0.5' : undefined}
-          seatLabel={showSeat ? player.seatIndex + 1 : undefined}
-        />
-        <ShroudDropOverlay
-          dead={dead}
-          size={iconSize <= 36 ? 'sm' : 'md'}
-          topClass="-top-1.5"
-        />
-      </span>
-      <span
-        className={`w-full truncate text-[11px] font-semibold leading-tight text-[var(--ink)] ${
-          dead ? 'opacity-70' : ''
-        }`}
-        style={alignmentColor ? { color: alignmentColor } : undefined}
-      >
-        {player.name}
-      </span>
-      <span
-        className={`w-full truncate text-[10px] leading-tight text-[var(--ink-muted)] ${
-          dead ? 'opacity-70' : ''
-        }`}
-        style={alignmentColor ? { color: alignmentColor } : undefined}
-      >
-        {roleLabel}
-      </span>
-      {pillItems.length > 0 && (
-        <span className="mt-0.5 flex max-w-full flex-wrap items-center justify-center gap-0.5">
-          <AnimatePresence>
-            {visiblePills.map((item) => (
-              <motion.span
-                key={item.key}
-                layout="position"
-                style={item.pillStyle}
-                initial={motionOn ? { opacity: 0, scale: 0.72, y: 3 } : false}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={
-                  motionOn
-                    ? {
-                        opacity: 0,
-                        scale: 0.78,
-                        transition: { duration: 0.14, ease: MOTION_EASE },
-                      }
-                    : { opacity: 0, transition: { duration: 0 } }
-                }
-                transition={motionOn ? NARRATIVE_SPRING.statusPill : { duration: 0 }}
-                className="max-w-[3.4rem] truncate rounded border px-1 py-px text-[8px] font-medium leading-none"
-              >
-                {item.label}
-              </motion.span>
-            ))}
-          </AnimatePresence>
-          {extraCount > 0 && (
-            <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-px text-[8px] leading-none text-[var(--ink-muted)]">
-              +{extraCount}
-            </span>
-          )}
+
+      {isNextNightActor && !isLoggedNightActor && (
+        <span
+          className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-25 -translate-x-1/2 whitespace-nowrap rounded px-1.5 py-px text-[8px] font-medium leading-tight text-[#FBF8F0] shadow-xs ${
+            nightFocus === 'first' ? 'bg-[var(--accent)]' : 'bg-[var(--crystal)]'
+          }`}
+        >
+          下一位
         </span>
       )}
-    </button>
+
+      {onToggleManage && (
+        <button
+          type="button"
+          data-testid={`seat-circle-manage-${player.id}`}
+          aria-expanded={managing}
+          aria-label={`管理 ${player.name} 的状态`}
+          title={
+            liveStatus?.hasManualOverride
+              ? '管理状态（含手动调整 · 也可右键座位）'
+              : '管理状态 / 生死帷幕（也可右键座位）'
+          }
+          onClick={(e) => {
+            e.stopPropagation()
+            onToggleManage()
+          }}
+          className={`absolute -right-1.5 -bottom-1.5 z-30 inline-flex size-5 items-center justify-center rounded-full border shadow-xs transition touch-manipulation ${
+            managing
+              ? 'border-[var(--brass)] bg-[var(--brass)] text-[#FBF8F0] opacity-100'
+              : 'hover-reveal-actions border-[var(--line-ornament)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)] focus-visible:opacity-100'
+          }`}
+        >
+          <svg
+            aria-hidden="true"
+            width="10"
+            height="10"
+            viewBox="0 0 16 16"
+            fill="none"
+          >
+            <path
+              d="M2.5 4.5h11M2.5 8h7.5M2.5 11.5h5.5M12 9.5v4M10 11.5h4"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+      )}
+    </div>
   )
 }

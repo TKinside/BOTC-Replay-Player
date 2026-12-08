@@ -759,7 +759,7 @@ export function EventLogPanel({
   }, [timeline.latestPlayers, liveStatusSync])
 
   return (
-    <div className="flex flex-col gap-0 pb-36 lg:grid lg:grid-cols-[minmax(17.5rem,22rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(20.5rem,27.5rem)_minmax(0,1fr)]">
+    <div className="flex flex-col gap-0 pb-36 lg:grid lg:grid-cols-[minmax(22rem,25.5rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(27.5rem,30.5rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(33rem,36rem)_minmax(0,1fr)] 2xl:gap-6">
       {/* Desktop persistent left sidebar for 圆桌状态 */}
       <div className="hidden lg:sticky lg:top-14 lg:z-10 lg:block lg:self-start">
         <SeatingStatusPanel

@@ -208,7 +208,7 @@ function ConstellationWing({
 
   return (
     <div
-      className={`absolute top-12 bottom-8 flex w-[calc((100vw-80rem)/2)] min-w-[7rem] max-w-[26rem] items-center justify-center text-[#7d6847] opacity-[0.17] ${
+      className={`absolute top-12 bottom-8 flex w-[calc((100vw-80rem)/2)] max-w-[26rem] overflow-hidden 2xl:w-[calc((100vw-90rem)/2)] items-center justify-center text-[#7d6847] opacity-[0.17] ${
         isRight ? 'right-0' : 'left-0'
       }`}
     >
