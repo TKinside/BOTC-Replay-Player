@@ -13,7 +13,8 @@ import type { PlayerTimeline } from '@/lib/playerTimeline'
 import { EventTypeRegistry } from '@/registries'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { countPhaseDeaths } from '../lib/fieldStatsReport'
-import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
+import { MOTION_DURATION, MOTION_EASE, motionTransition } from '../lib/motionPrefs'
+import { NARRATIVE_DURATION } from '../lib/narrativeMotion'
 import { PlayerActionIcon } from '../lib/playerRecordActions'
 import { readLogIcons } from '../lib/recordComposerMachine'
 import { EventLogText } from './EventLogText'
@@ -315,9 +316,24 @@ export function PhaseTimeline({
                 exit={{ height: 0, opacity: 0, overflow: 'hidden' }}
                 transition={motionTransition(motionOn, MOTION_DURATION.enter)}
               >
-                {events.length > 0 ? (
-                  <ul className="relative flex flex-col gap-1.5">
-                    <AnimatePresence initial={false} mode="popLayout">
+                {events.length === 0 &&
+                  (draggingEventId ? (
+                    <p className="rounded-md border border-dashed border-[var(--accent)]/50 bg-[var(--accent)]/5 px-3 py-2 text-center text-xs text-[var(--accent-soft)]">
+                      松手可将记录移至「{zh}」
+                    </p>
+                  ) : (
+                    <p className="px-1 py-1 text-xs text-[var(--ink-muted)]">
+                      本阶段暂无记录 — 点上方工具栏或左侧座位开始录入
+                    </p>
+                  ))}
+                <ul
+                  className={
+                    events.length > 0
+                      ? 'relative flex flex-col gap-1.5'
+                      : 'relative'
+                  }
+                >
+                  <AnimatePresence initial={false} mode="popLayout">
                     {events.map((event, eventIdx) => {
                       const icons = readLogIcons(event.payload)
                       const eventImages = readEventImages(event)
@@ -342,8 +358,33 @@ export function PhaseTimeline({
                         <motion.li
                           key={event.id}
                           layout="position"
+                          initial={
+                            motionOn
+                              ? { opacity: 0, filter: 'blur(3px)', y: 4 }
+                              : false
+                          }
+                          animate={{
+                            opacity: 1,
+                            filter: 'blur(0px)',
+                            y: 0,
+                            transitionEnd: { filter: 'none' },
+                          }}
                           exit={{ opacity: 0, x: -12 }}
-                          transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+                          transition={{
+                            layout: motionTransition(
+                              motionOn,
+                              MOTION_DURATION.enter,
+                            ),
+                            opacity: motionTransition(
+                              motionOn,
+                              NARRATIVE_DURATION.inkReveal,
+                            ),
+                            filter: motionTransition(
+                              motionOn,
+                              NARRATIVE_DURATION.inkReveal,
+                            ),
+                            y: motionTransition(motionOn, 0.32),
+                          }}
                         >
                         <div
                           data-testid="event-log-item"
@@ -409,6 +450,25 @@ export function PhaseTimeline({
                               : ''
                           }`}
                         >
+                          {motionOn && (
+                            <motion.span
+                              aria-hidden="true"
+                              data-testid="event-ink-highlight"
+                              className="pointer-events-none absolute inset-0 rounded-md ring-1 ring-inset ring-[var(--brass)]"
+                              initial={{
+                                opacity: 0.95,
+                                backgroundColor: 'rgba(156, 122, 60, 0.14)',
+                              }}
+                              animate={{
+                                opacity: 0,
+                                backgroundColor: 'rgba(156, 122, 60, 0)',
+                              }}
+                              transition={{
+                                duration: NARRATIVE_DURATION.inkHighlight,
+                                ease: MOTION_EASE,
+                              }}
+                            />
+                          )}
                           {showDropBefore && (
                             <span
                               aria-hidden
@@ -505,17 +565,8 @@ export function PhaseTimeline({
                         </motion.li>
                       )
                     })}
-                    </AnimatePresence>
-                  </ul>
-                ) : draggingEventId ? (
-                  <p className="rounded-md border border-dashed border-[var(--accent)]/50 bg-[var(--accent)]/5 px-3 py-2 text-center text-xs text-[var(--accent-soft)]">
-                    松手可将记录移至「{zh}」
-                  </p>
-                ) : (
-                  <p className="px-1 py-1 text-xs text-[var(--ink-muted)]">
-                    本阶段暂无记录 — 点上方工具栏或左侧座位开始录入
-                  </p>
-                )}
+                  </AnimatePresence>
+                </ul>
               </motion.div>
             )}
             </AnimatePresence>

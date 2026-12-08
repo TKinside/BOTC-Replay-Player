@@ -21,6 +21,7 @@ import { ScriptJsonImport } from '../components/ScriptJsonImport'
 import { AddPlayersPanel } from '../components/AddPlayersPanel'
 import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
+import { OutcomeStampBadge } from '../components/motion/OutcomeStampBadge'
 import {
   ExportPanel,
   type ExportResultInfo,
@@ -299,17 +300,7 @@ export function MatchEditorPage() {
             <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)]/70 px-2 py-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
               {match.script.name} · {match.players.length} 人
             </span>
-            {(() => {
-              const matchStatus = resolveMatchStatusBadge(match)
-              return (
-                <span
-                  data-testid="match-status-badge"
-                  className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-medium ${matchStatus.className}`}
-                >
-                  {matchStatus.label}
-                </span>
-              )
-            })()}
+            <OutcomeStampBadge status={resolveMatchStatusBadge(match)} />
           </div>
 
           <nav

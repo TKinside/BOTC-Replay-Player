@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { ManualPlayerStatusOverrides, Match, Phase } from '@/domain'
 import {
   resolveNightKindForPhase,
@@ -29,6 +30,9 @@ import {
 } from '@/lib/playerStatusSync'
 import type { StatusColorSpec } from '@/lib/statusColors'
 import { toParchmentMentionInk } from '../lib/factionColor'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { MOTION_EASE } from '../lib/motionPrefs'
+import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
 import {
   BUILTIN_CONDITION_TOGGLES,
   buildStatusPillItems,
@@ -37,6 +41,7 @@ import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { NightOrderBadge, NightOrderCrestIcon } from './NightOrderBadge'
 import { RoleIcon } from './RoleIcon'
 import { ShroudBadge } from './ShroudBadge'
+import { ShroudDropOverlay } from './motion/ShroudDropOverlay'
 
 type Props = {
   match: Match
@@ -206,6 +211,8 @@ function StatusPanelCard({
   })
   const [managingPlayerId, setManagingPlayerId] = useState<string | null>(null)
   const [customInput, setCustomInput] = useState('')
+  const panelUid = useId()
+  const motionOn = useMotionEnabled()
 
   if (selectedPhase?.id !== syncedPhaseId) {
     setSyncedPhaseId(selectedPhase?.id)
@@ -246,6 +253,11 @@ function StatusPanelCard({
         ? otherActors
         : []
 
+  const nextActorId =
+    nightProgress?.nightKind === effectiveNightFocus
+      ? nightProgress.nextActor?.player.id
+      : undefined
+
   const showFirstSlot =
     nightOrder.hasAnyFirstNight && effectiveNightFocus !== 'other'
   const showOtherSlot =
@@ -271,6 +283,7 @@ function StatusPanelCard({
       }
     >
       {!isSheet && <TarotCornerBrackets />}
+      <LayoutGroup id={panelUid}>
       <div
         className={`relative z-10 mb-2 flex shrink-0 justify-between gap-2 px-0.5 ${
           isSheet ? 'flex-col gap-1' : 'items-center'
@@ -428,9 +441,9 @@ function StatusPanelCard({
                       onClick={handlePick}
                       data-testid={`night-order-actor-${player.id}`}
                       data-next-actor={isNext ? 'true' : undefined}
-                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] transition-colors active:scale-[0.98] touch-manipulation ${
+                      className={`relative inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] transition-colors active:scale-[0.98] touch-manipulation ${
                         isNext
-                          ? 'border-[var(--accent)] bg-[var(--bg-elevated)] font-semibold text-[var(--ink)] ring-1 ring-[var(--accent)]/40'
+                          ? 'border-transparent font-semibold text-[var(--ink)]'
                           : isLogged
                             ? 'border-transparent text-[var(--ink-muted)] opacity-75 hover:bg-[var(--bg-elevated)]'
                             : isSkipped
@@ -439,35 +452,52 @@ function StatusPanelCard({
                       }`}
                       title={`${player.seatIndex + 1}. ${player.name}（${seatRoleLabel}）${isLogged ? ' · 已记录' : isNext ? ' · 下一位待唤醒' : ''}`}
                     >
-                      <NightOrderBadge
-                        kind={effectiveNightFocus}
-                        rank={rank}
-                        size={19}
-                        withTestId={false}
-                      />
-                      <span
-                        className={`max-w-[7.5rem] truncate font-medium ${
-                          isDead ? 'line-through opacity-65' : ''
-                        }`}
-                      >
-                        {player.seatIndex + 1}.{player.name}
-                      </span>
-                      <span className="max-w-[5rem] truncate text-[10px] text-[var(--ink-muted)]">
-                        {seatRoleLabel}
-                      </span>
-                      {isLogged && (
+                      {isNext && (
+                        <motion.span
+                          layoutId={`night-next-strip-${panelUid}`}
+                          data-testid="night-next-highlight-strip"
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute -inset-px rounded border bg-[var(--bg-elevated)] ring-1 ${
+                            effectiveNightFocus === 'first'
+                              ? 'border-[var(--accent)] ring-[var(--accent)]/40'
+                              : 'border-[var(--crystal)] ring-[var(--crystal)]/40'
+                          }`}
+                          transition={
+                            motionOn ? NARRATIVE_SPRING.nightNext : { duration: 0 }
+                          }
+                        />
+                      )}
+                      <span className="relative z-10 inline-flex items-center gap-1">
+                        <NightOrderBadge
+                          kind={effectiveNightFocus}
+                          rank={rank}
+                          size={19}
+                          withTestId={false}
+                        />
                         <span
-                          aria-label="已记录"
-                          className="text-[10px] font-bold text-[var(--good)]"
+                          className={`max-w-[7.5rem] truncate font-medium ${
+                            isDead ? 'line-through opacity-65' : ''
+                          }`}
                         >
-                          ✓
+                          {player.seatIndex + 1}.{player.name}
                         </span>
-                      )}
-                      {isNext && !isLogged && (
-                        <span className="rounded bg-[var(--accent)] px-1 py-0.2 text-[9px] font-medium text-[#fbf8f0]">
-                          下一位
+                        <span className="max-w-[5rem] truncate text-[10px] text-[var(--ink-muted)]">
+                          {seatRoleLabel}
                         </span>
-                      )}
+                        {isLogged && (
+                          <span
+                            aria-label="已记录"
+                            className="text-[10px] font-bold text-[var(--good)]"
+                          >
+                            ✓
+                          </span>
+                        )}
+                        {isNext && !isLogged && (
+                          <span className="rounded bg-[var(--accent)] px-1 py-0.2 text-[9px] font-medium text-[#fbf8f0]">
+                            下一位
+                          </span>
+                        )}
+                      </span>
                     </button>
                     {idx < focusedActors.length - 1 && (
                       <span
@@ -647,6 +677,9 @@ function StatusPanelCard({
               reserveOtherNightSlot={showOtherSlot}
               nightFocus={effectiveNightFocus}
               dimmedByNightFilter={!actsInFocusedNight}
+              isNextNightActor={Boolean(nextActorId && player.id === nextActorId)}
+              nextHighlightLayoutId={`night-next-card-${panelUid}`}
+              nextHighlightTone={effectiveNightFocus === 'first' ? 'first' : 'other'}
               selected={Boolean(onSelectPlayer) && player.id === selectedPlayerId}
               managing={managingPlayer?.id === player.id}
               onSelect={
@@ -679,6 +712,7 @@ function StatusPanelCard({
           )
         })}
       </ul>
+      </LayoutGroup>
     </section>
   )
 }
@@ -694,6 +728,9 @@ function SeatStatusChip({
   reserveOtherNightSlot,
   nightFocus,
   dimmedByNightFilter,
+  isNextNightActor = false,
+  nextHighlightLayoutId,
+  nextHighlightTone = 'first',
   selected,
   managing,
   onSelect,
@@ -710,12 +747,16 @@ function SeatStatusChip({
   reserveOtherNightSlot: boolean
   nightFocus: NightFocusMode
   dimmedByNightFilter: boolean
+  isNextNightActor?: boolean
+  nextHighlightLayoutId?: string
+  nextHighlightTone?: 'first' | 'other'
   selected: boolean
   managing: boolean
   onSelect?: () => void
   onToggleManage?: () => void
   onRemoveStatus?: (statusKey: string) => void
 }) {
+  const motionOn = useMotionEnabled()
   const { mainRole, overrideRole, trueRole, seatRoleLabel } = resolveSeatRoles(
     player,
     match.script.roles,
@@ -773,12 +814,7 @@ function SeatStatusChip({
             match.settings.showSeatNumbers ? player.seatIndex + 1 : undefined
           }
         />
-        {dead && (
-          <ShroudBadge
-            size="sm"
-            className="absolute -top-1 left-1/2 z-10 -translate-x-1/2"
-          />
-        )}
+        <ShroudDropOverlay dead={dead} size="sm" topClass="-top-1" />
       </span>
       <span className={`min-w-0 flex-1 ${dead ? 'opacity-70' : ''}`}>
         <span
@@ -816,7 +852,7 @@ function SeatStatusChip({
     <li>
       <div
         data-testid={`seat-status-card-${player.id}`}
-        className={`flex flex-col rounded-md border transition-opacity ${
+        className={`relative flex flex-col rounded-md border transition-opacity ${
           selected
             ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] ring-1 ring-[var(--accent-soft)]/50'
             : managing
@@ -825,7 +861,20 @@ function SeatStatusChip({
                 'border-[var(--line)] bg-[var(--bg-panel)] hover:border-[var(--ink-muted)]/40'
         } ${dimClass}`}
       >
-        <div className="flex items-center">
+        {isNextNightActor && nextHighlightLayoutId && (
+          <motion.span
+            layoutId={nextHighlightLayoutId}
+            data-testid="night-next-highlight-card"
+            aria-hidden="true"
+            className={`pointer-events-none absolute -inset-px z-0 rounded-md border-2 ${
+              nextHighlightTone === 'first'
+                ? 'border-[var(--accent)] bg-[var(--accent)]/[0.06] ring-1 ring-[var(--accent)]/30'
+                : 'border-[var(--crystal)] bg-[var(--crystal)]/[0.06] ring-1 ring-[var(--crystal)]/30'
+            }`}
+            transition={motionOn ? NARRATIVE_SPRING.nightNext : { duration: 0 }}
+          />
+        )}
+        <div className="relative z-10 flex items-center">
           {onSelect ? (
             <button
               type="button"
@@ -884,27 +933,44 @@ function SeatStatusChip({
         </div>
 
         {pillItems.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 border-t border-[var(--line)]/50 px-2 py-1">
-            {pillItems.map((item) => (
-              <span
-                key={item.key}
-                data-testid={`seat-status-pill-${player.id}-${item.label}`}
-                style={item.pillStyle}
-                className="inline-flex max-w-full items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none"
-              >
-                <span className="truncate">{item.label}</span>
-                {onRemoveStatus && (
-                  <button
-                    type="button"
-                    aria-label={`移除 ${item.label}`}
-                    onClick={() => onRemoveStatus(item.key)}
-                    className="ml-0.5 inline-flex size-3 shrink-0 items-center justify-center rounded-full opacity-70 hover:bg-black/10 hover:opacity-100 touch-manipulation"
-                  >
-                    ×
-                  </button>
-                )}
-              </span>
-            ))}
+          <div className="relative z-10 flex flex-wrap items-center gap-1 border-t border-[var(--line)]/50 px-2 py-1">
+            <AnimatePresence>
+              {pillItems.map((item) => (
+                <motion.span
+                  key={item.key}
+                  layout="position"
+                  data-testid={`seat-status-pill-${player.id}-${item.label}`}
+                  style={item.pillStyle}
+                  initial={motionOn ? { opacity: 0, scale: 0.72, y: 3 } : false}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={
+                    motionOn
+                      ? {
+                          opacity: 0,
+                          scale: 0.78,
+                          transition: { duration: 0.14, ease: MOTION_EASE },
+                        }
+                      : { opacity: 0, transition: { duration: 0 } }
+                  }
+                  transition={
+                    motionOn ? NARRATIVE_SPRING.statusPill : { duration: 0 }
+                  }
+                  className="inline-flex max-w-full items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none"
+                >
+                  <span className="truncate">{item.label}</span>
+                  {onRemoveStatus && (
+                    <button
+                      type="button"
+                      aria-label={`移除 ${item.label}`}
+                      onClick={() => onRemoveStatus(item.key)}
+                      className="ml-0.5 inline-flex size-3 shrink-0 items-center justify-center rounded-full opacity-70 hover:bg-black/10 hover:opacity-100 touch-manipulation"
+                    >
+                      ×
+                    </button>
+                  )}
+                </motion.span>
+              ))}
+            </AnimatePresence>
           </div>
         )}
       </div>

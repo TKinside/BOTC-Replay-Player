@@ -1,4 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { type Match, type Player, type RoleDef } from '@/domain'
 import { resolveScriptLogoUrl } from '@/adapters/script/townsquareJson'
 import {
@@ -13,13 +14,16 @@ import {
 import type { StatusColorSpec } from '@/lib/statusColors'
 import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.jpg'
 import { toParchmentMentionInk } from '../lib/factionColor'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { MOTION_EASE } from '../lib/motionPrefs'
+import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
 import {
   buildStatusPillItems,
   type StatusPillItem,
 } from '../lib/statusBadgeStyle'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { RoleIcon } from './RoleIcon'
-import { ShroudBadge } from './ShroudBadge'
+import { ShroudDropOverlay } from './motion/ShroudDropOverlay'
 
 interface SeatingCircleProps {
   match: Match
@@ -317,6 +321,7 @@ function SeatToken({
   style: CSSProperties
   onClick: () => void
 }) {
+  const motionOn = useMotionEnabled()
   const dead = Boolean(liveStatus?.dead)
   const alignmentColor = toParchmentMentionInk(
     resolvePlayerMentionColor(
@@ -366,12 +371,11 @@ function SeatToken({
           className={overrideRole ? 'mb-0.5' : undefined}
           seatLabel={showSeat ? player.seatIndex + 1 : undefined}
         />
-        {dead && (
-          <ShroudBadge
-            size={iconSize <= 36 ? 'sm' : 'md'}
-            className="absolute -top-1.5 left-1/2 z-10 -translate-x-1/2"
-          />
-        )}
+        <ShroudDropOverlay
+          dead={dead}
+          size={iconSize <= 36 ? 'sm' : 'md'}
+          topClass="-top-1.5"
+        />
       </span>
       <span
         className={`w-full truncate text-[11px] font-semibold leading-tight text-[var(--ink)] ${
@@ -391,15 +395,30 @@ function SeatToken({
       </span>
       {pillItems.length > 0 && (
         <span className="mt-0.5 flex max-w-full flex-wrap items-center justify-center gap-0.5">
-          {visiblePills.map((item) => (
-            <span
-              key={item.key}
-              style={item.pillStyle}
-              className="max-w-[3.4rem] truncate rounded border px-1 py-px text-[8px] font-medium leading-none"
-            >
-              {item.label}
-            </span>
-          ))}
+          <AnimatePresence>
+            {visiblePills.map((item) => (
+              <motion.span
+                key={item.key}
+                layout="position"
+                style={item.pillStyle}
+                initial={motionOn ? { opacity: 0, scale: 0.72, y: 3 } : false}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={
+                  motionOn
+                    ? {
+                        opacity: 0,
+                        scale: 0.78,
+                        transition: { duration: 0.14, ease: MOTION_EASE },
+                      }
+                    : { opacity: 0, transition: { duration: 0 } }
+                }
+                transition={motionOn ? NARRATIVE_SPRING.statusPill : { duration: 0 }}
+                className="max-w-[3.4rem] truncate rounded border px-1 py-px text-[8px] font-medium leading-none"
+              >
+                {item.label}
+              </motion.span>
+            ))}
+          </AnimatePresence>
           {extraCount > 0 && (
             <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-px text-[8px] leading-none text-[var(--ink-muted)]">
               +{extraCount}

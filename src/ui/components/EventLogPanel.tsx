@@ -6,6 +6,7 @@ import type {
   GameEvent,
   ManualPlayerStatusOverrides,
   Match,
+  Phase,
   StatusPatch,
   UpdateEventPatch,
 } from '@/domain'
@@ -32,6 +33,7 @@ import {
 } from '../lib/logShortcuts'
 import { computeNightGuidedProgress } from '../lib/nightGuidedFlow'
 import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
+import { resolvePhaseTransitionDirection } from '../lib/narrativeMotion'
 import {
   resolveSelectedPhaseId,
   syncSelectedPhaseAfterListChange,
@@ -42,6 +44,10 @@ import { PhaseComposer } from './PhaseComposer'
 import { PhaseTimeline } from './PhaseTimeline'
 import { QuickShorthandBar } from './QuickShorthandBar'
 import { SeatingStatusPanel } from './SeatingStatusPanel'
+import {
+  PhaseTransitionOverlay,
+  type PhaseTransitionState,
+} from './motion/PhaseTransitionOverlay'
 
 /** Visibility window of the post-commit undo toast. */
 const UNDO_TOAST_MS = 5000
@@ -175,6 +181,51 @@ export function EventLogPanel({
   const selectedPhase = effectiveSelectedPhaseId
     ? match.phases.find((p) => p.id === effectiveSelectedPhaseId)
     : undefined
+
+  const [phaseTrack, setPhaseTrack] = useState<{
+    matchId: string
+    phaseId?: string
+    phaseKind?: Phase['kind']
+  }>(() => ({
+    matchId: match.id,
+    phaseId: selectedPhase?.id,
+    phaseKind: selectedPhase?.kind,
+  }))
+  const [phaseTransition, setPhaseTransition] =
+    useState<PhaseTransitionState | null>(null)
+  const [transitionSeq, setTransitionSeq] = useState(0)
+
+  if (match.id !== phaseTrack.matchId) {
+    setPhaseTrack({
+      matchId: match.id,
+      phaseId: selectedPhase?.id,
+      phaseKind: selectedPhase?.kind,
+    })
+    setPhaseTransition(null)
+  } else if (selectedPhase?.id !== phaseTrack.phaseId) {
+    const direction = resolvePhaseTransitionDirection(
+      phaseTrack.phaseKind,
+      selectedPhase?.kind,
+    )
+    setPhaseTrack({
+      matchId: match.id,
+      phaseId: selectedPhase?.id,
+      phaseKind: selectedPhase?.kind,
+    })
+    if (motionOn && direction && selectedPhase) {
+      const nextSeq = transitionSeq + 1
+      setTransitionSeq(nextSeq)
+      setPhaseTransition({
+        id: nextSeq,
+        direction,
+        label: formatPhaseLabel(selectedPhase.kind, selectedPhase.index),
+      })
+    }
+  }
+
+  const handlePhaseTransitionComplete = useCallback((id: number) => {
+    setPhaseTransition((cur) => (cur?.id === id ? null : cur))
+  }, [])
 
   const timeline = useMemo(() => derivePlayerTimeline(match), [match])
   const liveStatusSync = useMemo(
@@ -1530,6 +1581,11 @@ export function EventLogPanel({
           </div>
         </div>
       )}
+
+      <PhaseTransitionOverlay
+        transition={motionOn ? phaseTransition : null}
+        onComplete={handlePhaseTransitionComplete}
+      />
     </div>
   )
 }
