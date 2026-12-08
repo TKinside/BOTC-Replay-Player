@@ -38,7 +38,7 @@ export function computeSeatingCircleGeometry(
         tokenWidth: '4.1rem',
         iconSize: 32,
         minHeight: 270,
-        badgeSize: 20,
+        badgeSize: 22,
         compactText: true,
         centerSizeClass: 'size-[33%] min-w-[5.75rem] min-h-[5.75rem]',
       }
@@ -49,7 +49,7 @@ export function computeSeatingCircleGeometry(
         tokenWidth: '3.75rem',
         iconSize: 29,
         minHeight: 280,
-        badgeSize: 19,
+        badgeSize: 20,
         compactText: true,
         centerSizeClass: 'size-[31%] min-w-[5.5rem] min-h-[5.5rem]',
       }
@@ -59,7 +59,7 @@ export function computeSeatingCircleGeometry(
       tokenWidth: '3.35rem',
       iconSize: 26,
       minHeight: 290,
-      badgeSize: 18,
+      badgeSize: 19,
       compactText: true,
       centerSizeClass: 'size-[29%] min-w-[5rem] min-h-[5rem]',
     }
@@ -72,20 +72,20 @@ export function computeSeatingCircleGeometry(
         tokenWidth: '4.5rem',
         iconSize: 38,
         minHeight: 300,
-        badgeSize: 22,
+        badgeSize: 25,
         compactText: false,
         centerSizeClass: 'size-[34%] min-w-[6.75rem] min-h-[6.75rem]',
       }
     }
     if (playerCount <= 12) {
       return {
-        radius: 39.5,
-        tokenWidth: '4.25rem',
-        iconSize: 35,
+        radius: 40.5,
+        tokenWidth: '4.05rem',
+        iconSize: 34,
         minHeight: 310,
-        badgeSize: 22,
+        badgeSize: 24,
         compactText: true,
-        centerSizeClass: 'size-[33%] min-w-[6.5rem] min-h-[6.5rem]',
+        centerSizeClass: 'size-[32%] min-w-[6.25rem] min-h-[6.25rem]',
       }
     }
     if (playerCount <= 15) {
@@ -94,7 +94,7 @@ export function computeSeatingCircleGeometry(
         tokenWidth: '3.8rem',
         iconSize: 31,
         minHeight: 320,
-        badgeSize: 20,
+        badgeSize: 22,
         compactText: true,
         centerSizeClass: 'size-[31%] min-w-[6rem] min-h-[6rem]',
       }
@@ -104,7 +104,7 @@ export function computeSeatingCircleGeometry(
       tokenWidth: '3.5rem',
       iconSize: 28,
       minHeight: 320,
-      badgeSize: 19,
+      badgeSize: 20,
       compactText: true,
       centerSizeClass: 'size-[29%] min-w-[5.5rem] min-h-[5.5rem]',
     }
@@ -116,7 +116,7 @@ export function computeSeatingCircleGeometry(
       tokenWidth: '4.9rem',
       iconSize: 42,
       minHeight: 320,
-      badgeSize: 22,
+      badgeSize: 26,
       compactText: false,
       centerSizeClass: 'size-[37%] min-w-[10rem] min-h-[10rem]',
     }
@@ -127,7 +127,7 @@ export function computeSeatingCircleGeometry(
       tokenWidth: '4.9rem',
       iconSize: 42,
       minHeight: 320,
-      badgeSize: 22,
+      badgeSize: 26,
       compactText: false,
       centerSizeClass: 'size-[37%] min-w-[10rem] min-h-[10rem]',
     }
@@ -137,7 +137,7 @@ export function computeSeatingCircleGeometry(
     tokenWidth: '4.1rem',
     iconSize: 38,
     minHeight: 320,
-    badgeSize: 20,
+    badgeSize: 24,
     compactText: true,
     centerSizeClass: 'size-[35%] min-w-[9rem] min-h-[9rem]',
   }

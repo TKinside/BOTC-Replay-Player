@@ -46,10 +46,16 @@ describe('computeSeatingCircleGeometry', () => {
     expect(g12.iconSize).toBeGreaterThan(g15.iconSize)
   })
 
-  it('preserves full round-table baseline sizing across thresholds', () => {
+  it('preserves full round-table baseline sizing across thresholds and keeps badgeSize readable', () => {
     expect(computeSeatingCircleGeometry(0, 'full').radius).toBe(37.5)
     expect(computeSeatingCircleGeometry(11, 'full').radius).toBe(39.5)
     expect(computeSeatingCircleGeometry(15, 'full').radius).toBe(41.5)
     expect(computeSeatingCircleGeometry(15, 'full').tokenWidth).toBe('4.1rem')
+
+    for (const mode of ['full', 'embedded', 'compact'] as const) {
+      for (const count of [5, 8, 11, 13, 16]) {
+        expect(computeSeatingCircleGeometry(count, mode).badgeSize).toBeGreaterThanOrEqual(19)
+      }
+    }
   })
 })

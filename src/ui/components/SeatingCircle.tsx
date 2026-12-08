@@ -606,7 +606,7 @@ function SeatToken({
       </button>
 
       {nightFocus !== 'all' && activeNightRank !== undefined && (
-        <span className="pointer-events-none absolute -top-2 -right-2 z-25">
+        <span className="pointer-events-none absolute -top-2.5 -right-2.5 z-25">
           <NightOrderBadge
             kind={nightFocus}
             rank={activeNightRank}

@@ -452,7 +452,15 @@ function StatusPanelCard({
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <NightOrderCrestIcon kind="first" size={14} />
+                  <NightOrderCrestIcon
+                    kind="first"
+                    size={13}
+                    className={
+                      effectiveNightFocus === 'first'
+                        ? 'text-[#fbf8f0]'
+                        : 'text-[var(--accent)]'
+                    }
+                  />
                   <span>首夜</span>
                   <span className="text-[10px] opacity-85 tabular-nums">
                     {firstActors.length}
@@ -472,7 +480,15 @@ function StatusPanelCard({
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <NightOrderCrestIcon kind="other" size={14} />
+                  <NightOrderCrestIcon
+                    kind="other"
+                    size={13}
+                    className={
+                      effectiveNightFocus === 'other'
+                        ? 'text-[#fbf8f0]'
+                        : 'text-[var(--crystal)]'
+                    }
+                  />
                   <span>次夜</span>
                   <span className="text-[10px] opacity-85 tabular-nums">
                     {otherActors.length}
@@ -484,7 +500,7 @@ function StatusPanelCard({
               {effectiveNightFocus !== 'all'
                 ? '点顺位或座位记录'
                 : viewMode === 'circle'
-                  ? '切首/次夜显顺位环'
+                  ? '切首/次夜显夜序牌'
                   : '左首夜 · 右次夜'}
             </span>
           </div>
@@ -553,7 +569,7 @@ function StatusPanelCard({
                         <NightOrderBadge
                           kind={effectiveNightFocus}
                           rank={rank}
-                          size={19}
+                          size={20}
                           withTestId={false}
                         />
                         <span
@@ -909,12 +925,12 @@ function SeatStatusChip({
   const mainRow = (
     <>
       {reserveFirstNightSlot && (
-        <span className="flex w-6 shrink-0 items-center justify-center">
+        <span className="flex w-7 shrink-0 items-center justify-center">
           {firstNightRank !== undefined ? (
             <NightOrderBadge
               kind="first"
               rank={firstNightRank}
-              size={24}
+              size={26}
               emphasized={nightFocus === 'first'}
               logged={nightFocus === 'first' && isLoggedNightActor}
             />
@@ -959,11 +975,11 @@ function SeatStatusChip({
         </span>
       </span>
       {reserveOtherNightSlot && otherNightRank !== undefined && (
-        <span className="flex w-6 shrink-0 items-center justify-center">
+        <span className="flex w-7 shrink-0 items-center justify-center">
           <NightOrderBadge
             kind="other"
             rank={otherNightRank}
-            size={24}
+            size={26}
             emphasized={nightFocus === 'other'}
             logged={nightFocus === 'other' && isLoggedNightActor}
           />

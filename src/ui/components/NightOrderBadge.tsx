@@ -15,10 +15,10 @@ interface NightOrderBadgeProps {
 }
 
 /**
- * Option A — 双环星月刻环 (Dual-Ring Celestial Engraved Seals):
- * Pale ivory parchment medallion (#FBF8F0) with fine antique-brass outer ring (#9C7A3C),
- * dashed mineral inner ring & top notch crescent/4-point star
- * (carmine #8E3B36 for First Night, smoked-sapphire #35536B for Other Nights).
+ * Clocktower Leaf-Diamond & Astrolabe Star-Diamond Brass Badges:
+ * - First Night: carmine (#8E3B36) convex gothic ogive diamond with upturned gold crescent blade.
+ * - Other Nights: smoked-sapphire (#35536B) 4-point astrolabe star-diamond with cardinal brass finials.
+ * Zero gradients, zero colored glows, zero subpixel dashed fuzz.
  */
 export function NightOrderBadge({
   kind,
@@ -30,10 +30,20 @@ export function NightOrderBadge({
   className = '',
 }: NightOrderBadgeProps) {
   const isFirst = kind === 'first'
-  const ink = isFirst ? '#8E3B36' : '#35536B'
-  const darkInk = isFirst ? '#6E2A26' : '#243A4D'
-  const brass = '#9C7A3C'
-  const paper = '#FBF8F0'
+  const bodyFill = isFirst
+    ? emphasized
+      ? '#862F2A'
+      : '#8E3B36'
+    : emphasized
+      ? '#2B465D'
+      : '#35536B'
+  const rimStroke = emphasized ? '#E5C585' : '#C5A263'
+  const ornamentFill = emphasized
+    ? '#FBF6EC'
+    : isFirst
+      ? '#F2DCBA'
+      : '#EED6A8'
+
   const loggedSuffix = logged ? '（已记录）' : ''
   const label = `${isFirst ? `首夜第${rank}` : `次夜第${rank}`}${loggedSuffix}`
   const title = `${isFirst ? `首夜行动顺位：第 ${rank}` : `次夜行动顺位：第 ${rank}`}${loggedSuffix}`
@@ -41,14 +51,12 @@ export function NightOrderBadge({
   const isTwoDigit = rank >= 10
   const fontSize = Math.max(
     9,
-    Math.round(size * (isTwoDigit ? 0.41 : 0.48)),
+    Math.round(size * (isTwoDigit ? 0.37 : 0.44)),
   )
 
-  const ringClass = emphasized
-    ? isFirst
-      ? 'ring-2 ring-[#8e3b36]/35 shadow-[0_2px_6px_rgb(43_36_29_/_0.22)]'
-      : 'ring-2 ring-[#35536b]/35 shadow-[0_2px_6px_rgb(43_36_29_/_0.22)]'
-    : 'shadow-[0_1px_2px_rgb(43_36_29_/_0.14)]'
+  const dropShadowClass = emphasized
+    ? 'drop-shadow-[0_2px_4px_rgb(43_36_29_/_0.34)]'
+    : 'drop-shadow-[0_1px_1.5px_rgb(43_36_29_/_0.26)]'
 
   return (
     <span
@@ -62,55 +70,78 @@ export function NightOrderBadge({
       data-logged={logged ? 'true' : undefined}
       title={title}
       aria-label={label}
-      className={`relative inline-flex shrink-0 select-none items-center justify-center rounded-full bg-[#FBF8F0] ${ringClass} ${className}`}
+      className={`relative inline-flex shrink-0 select-none items-center justify-center ${className}`}
       style={{ width: size, height: size }}
     >
       <span
         className={`relative inline-flex size-full items-center justify-center ${
-          logged ? 'opacity-55' : ''
+          logged ? 'opacity-55 saturate-75' : ''
         }`}
       >
         <svg
           aria-hidden="true"
-          viewBox="0 0 32 32"
-          className="pointer-events-none absolute inset-0 size-full"
+          viewBox="0 0 36 36"
+          className={`pointer-events-none absolute inset-0 size-full overflow-visible ${dropShadowClass}`}
         >
-          <circle
-            cx="16"
-            cy="16"
-            r="14.7"
-            fill={paper}
-            stroke={emphasized ? ink : brass}
-            strokeWidth={emphasized ? 1.5 : 1.15}
-          />
-          <circle
-            cx="16"
-            cy="16"
-            r="12.1"
-            fill="none"
-            stroke={ink}
-            strokeWidth="0.85"
-            strokeOpacity="0.6"
-            strokeDasharray="2.2 1.8"
-          />
-          <circle cx="16" cy="4.3" r="3.4" fill={paper} />
           {isFirst ? (
-            <path
-              d="M17.1 2.2a2.5 2.5 0 1 0 0 4.5 2.0 2.0 0 1 1 0-4.5Z"
-              fill={ink}
-            />
+            <>
+              <path
+                d="M18 1.8 Q28.8 7.2 34.2 18 Q28.8 28.8 18 34.2 Q7.2 28.8 1.8 18 Q7.2 7.2 18 1.8 Z"
+                fill={bodyFill}
+                stroke={rimStroke}
+                strokeWidth={emphasized ? 2.1 : 1.75}
+                strokeLinejoin="miter"
+                strokeMiterlimit={3}
+              />
+              <path
+                d="M18 5.0 Q26.6 9.4 31.0 18 Q26.6 26.6 18 31.0 Q9.4 26.6 5.0 18 Q9.4 9.4 18 5.0 Z"
+                fill="none"
+                stroke="#E8CFA0"
+                strokeWidth="0.7"
+                strokeOpacity="0.42"
+              />
+              <path
+                d="M12.6 6.8 Q18 12.8 23.4 6.8 Q18 9.4 12.6 6.8 Z"
+                fill={ornamentFill}
+              />
+              <path
+                d="M18 28.8 L19.1 29.9 L18 31.0 L16.9 29.9 Z"
+                fill={ornamentFill}
+                fillOpacity="0.82"
+              />
+            </>
           ) : (
-            <path
-              d="M16 1.7l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7Z"
-              fill={ink}
-            />
+            <>
+              <path
+                d="M18 1.0 L21.8 6.4 Q28.2 7.8 29.6 14.2 L35.0 18 L29.6 21.8 Q28.2 28.2 21.8 29.6 L18 35.0 L14.2 29.6 Q7.8 28.2 6.4 21.8 L1.0 18 L6.4 14.2 Q7.8 7.8 14.2 6.4 Z"
+                fill={bodyFill}
+                stroke={rimStroke}
+                strokeWidth={emphasized ? 2.1 : 1.75}
+                strokeLinejoin="miter"
+                strokeMiterlimit={3}
+              />
+              <path
+                d="M18 5.2 Q26.4 9.6 30.8 18 Q26.4 26.4 18 30.8 Q9.6 26.4 5.2 18 Q9.6 9.6 18 5.2 Z"
+                fill="none"
+                stroke="#DFC492"
+                strokeWidth="0.7"
+                strokeOpacity="0.45"
+              />
+              <path
+                d="M18 3.6 L18.9 5.4 L18 6.3 L17.1 5.4 Z M18 32.4 L18.9 30.6 L18 29.7 L17.1 30.6 Z M3.6 18 L5.4 17.1 L6.3 18 L5.4 18.9 Z M32.4 18 L30.6 17.1 L29.7 18 L30.6 18.9 Z"
+                fill={ornamentFill}
+                fillOpacity="0.9"
+              />
+            </>
           )}
         </svg>
         <span
-          className="font-manuscript relative z-10 translate-y-[1px] font-bold leading-none tabular-nums"
+          className={`font-manuscript relative z-10 font-semibold leading-none tabular-nums ${
+            isFirst ? 'translate-y-[1.5px]' : ''
+          }`}
           style={{
             fontSize,
-            color: darkInk,
+            color: emphasized ? '#FFFFFF' : '#FBF6EC',
           }}
         >
           {rank}
@@ -128,51 +159,40 @@ export function NightOrderBadge({
   )
 }
 
-/** Miniature vector Option A seal icon used inside the interactive 首夜/次夜 filter switcher. */
+/** Pure currentColor Gothic celestial glyph used inside 首夜/次夜 filter switcher buttons. */
 export function NightOrderCrestIcon({
   kind,
-  size = 15,
+  size = 14,
+  className = '',
 }: {
   kind: NightOrderKind
   size?: number
+  className?: string
 }) {
   const isFirst = kind === 'first'
-  const ink = isFirst ? '#8E3B36' : '#35536B'
   return (
     <svg
       aria-hidden="true"
       width={size}
       height={size}
-      viewBox="0 0 20 20"
-      className="shrink-0"
+      viewBox="0 0 16 16"
+      className={`shrink-0 ${className}`}
     >
-      <circle
-        cx="10"
-        cy="10"
-        r="9"
-        fill="#FBF8F0"
-        stroke="#C9A96E"
-        strokeWidth="1.25"
-      />
-      <circle
-        cx="10"
-        cy="10"
-        r="7.1"
-        fill="none"
-        stroke={ink}
-        strokeWidth="0.65"
-        strokeOpacity="0.55"
-        strokeDasharray="1.8 1.5"
-      />
       {isFirst ? (
-        <path
-          d="M11.2 5.4a4.6 4.6 0 1 0 0 9.2 3.7 3.7 0 1 1 0-9.2Z"
-          fill={ink}
-        />
+        <>
+          <path
+            d="M10.8 2.4 A5.6 5.6 0 1 0 13.6 11.2 A4.6 4.6 0 0 1 10.8 2.4 Z"
+            fill="currentColor"
+          />
+          <path
+            d="M12.3 3.3 L12.9 4.5 L14.1 5.1 L12.9 5.7 L12.3 6.9 L11.7 5.7 L10.5 5.1 L11.7 4.5 Z"
+            fill="currentColor"
+          />
+        </>
       ) : (
         <path
-          d="M10 4.8l1.25 3.95L15.2 10l-3.95 1.25L10 15.2l-1.25-3.95L4.8 10l3.95-1.25Z"
-          fill={ink}
+          d="M8 1.2 L9.7 6.3 L14.8 8 L9.7 9.7 L8 14.8 L6.3 9.7 L1.2 8 L6.3 6.3 Z"
+          fill="currentColor"
         />
       )}
     </svg>
