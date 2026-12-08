@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { AnimatePresence, motion } from 'motion/react'
 import type { AnnouncementItem } from '@/lib/announcementContent'
 import {
   AnnouncementBellButton,
@@ -20,6 +21,8 @@ import {
   markAnnouncementsRead,
   pickActiveBanner,
 } from '../lib/announcementReadState'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
 
 /**
  * Single-theme Storyteller's Vellum Grimoire shell:
@@ -27,6 +30,8 @@ import {
  * flanked by subtle wide-screen celestial constellation wings.
  */
 export function AppShell() {
+  const location = useLocation()
+  const motionOn = useMotionEnabled()
   const [announcementsAvailable, setAnnouncementsAvailable] = useState(false)
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([])
   const [siteInfo, setSiteInfo] = useState<SiteInfo>(EMPTY_SITE_INFO)
@@ -170,16 +175,36 @@ export function AppShell() {
         </div>
       </header>
 
-      {activeBanner ? (
-        <AnnouncementBanner
-          item={activeBanner}
-          onOpenDetail={(id) => openCenter(id)}
-          onDismiss={handleDismissBanner}
-        />
-      ) : null}
+      <AnimatePresence initial={false}>
+        {activeBanner ? (
+          <motion.div
+            key={activeBanner.id}
+            className="relative z-10"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+          >
+            <AnnouncementBanner
+              item={activeBanner}
+              onOpenDetail={(id) => openCenter(id)}
+              onDismiss={handleDismissBanner}
+            />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       <main className="relative z-20 mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35">
-        <Outlet />
+        {/* Opacity-only page fade: a transform here would re-anchor fixed descendants. */}
+        <motion.div
+          key={location.pathname}
+          className="flex flex-1 flex-col"
+          initial={motionOn ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          transition={motionTransition(motionOn, MOTION_DURATION.page)}
+        >
+          <Outlet />
+        </motion.div>
       </main>
 
       <footer className="relative z-[1] border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70">

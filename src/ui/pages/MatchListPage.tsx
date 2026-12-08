@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { motion } from 'motion/react'
 import type { Match } from '@/domain'
 import { getMatchService } from '@/application'
 import { computeMatchStats } from '@/lib/matchStats'
@@ -11,6 +12,12 @@ import {
 } from '../components/GrimoireOrnaments'
 import { RoleIcon } from '../components/RoleIcon'
 import { resolveMatchStatusBadge } from '../lib/matchStatusBadge'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
+import {
+  MOTION_DURATION,
+  motionTransition,
+  staggerDelay,
+} from '../lib/motionPrefs'
 
 export function MatchListPage() {
   const navigate = useNavigate()
@@ -134,10 +141,11 @@ export function MatchListPage() {
           </div>
         ) : (
           <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {matches.map((match) => (
+            {matches.map((match, index) => (
               <MatchCard
                 key={match.id}
                 match={match}
+                index={index}
                 onDelete={() => void removeMatch(match.id)}
               />
             ))}
@@ -241,11 +249,14 @@ export function MatchListPage() {
 
 function MatchCard({
   match,
+  index,
   onDelete,
 }: {
   match: Match
+  index: number
   onDelete: () => void
 }) {
+  const motionOn = useMotionEnabled()
   const roles = match.players
     .map((p) => match.script.roles.find((r) => r.id === p.roleId))
     .filter(Boolean)
@@ -253,7 +264,12 @@ function MatchCard({
   const status = resolveMatchStatusBadge(match)
 
   return (
-    <li className="grimoire-card group relative overflow-hidden p-5 transition hover:border-[var(--brass)]/65">
+    <motion.li
+      initial={motionOn ? { opacity: 0, y: 10 } : false}
+      animate={{ opacity: 1, y: 0 }}
+      transition={motionTransition(motionOn, MOTION_DURATION.page, staggerDelay(index))}
+      className="grimoire-card group relative overflow-hidden p-5 transition-[border-color,box-shadow] duration-200 hover:border-[var(--brass)]/65 hover:shadow-md"
+    >
       <TarotCornerBrackets />
       <ClocktowerArcWatermark
         compact
@@ -316,6 +332,6 @@ function MatchCard({
           </button>
         </div>
       </div>
-    </li>
+    </motion.li>
   )
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { AnimatePresence, motion } from 'motion/react'
 import type {
   EventImageAttachment,
   GameEvent,
@@ -15,6 +16,7 @@ import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import type { ShorthandParseResult } from '@/lib/shorthandLogParser'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { useRecordComposer } from '../hooks/useRecordComposer'
 import {
   buildSnapshotFromShorthand,
@@ -29,6 +31,7 @@ import {
   matchesShortcutEvent,
 } from '../lib/logShortcuts'
 import { computeNightGuidedProgress } from '../lib/nightGuidedFlow'
+import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
 import {
   resolveSelectedPhaseId,
   syncSelectedPhaseAfterListChange,
@@ -39,6 +42,9 @@ import { PhaseComposer } from './PhaseComposer'
 import { PhaseTimeline } from './PhaseTimeline'
 import { QuickShorthandBar } from './QuickShorthandBar'
 import { SeatingStatusPanel } from './SeatingStatusPanel'
+
+/** Visibility window of the post-commit undo toast. */
+const UNDO_TOAST_MS = 5000
 
 interface EventLogPanelProps {
   match: Match
@@ -99,6 +105,7 @@ export function EventLogPanel({
     preview: string
   } | null>(null)
   const undoTimerRef = useRef<number | null>(null)
+  const motionOn = useMotionEnabled()
 
   const isMac = useMemo(
     () =>
@@ -121,7 +128,7 @@ export function EventLogPanel({
       undoTimerRef.current = window.setTimeout(() => {
         undoTimerRef.current = null
         setUndoToast(null)
-      }, 5000)
+      }, UNDO_TOAST_MS)
     }
   }, [])
 
@@ -1299,26 +1306,44 @@ export function EventLogPanel({
         onCommit={handleCommitShorthand}
       />
 
-      {undoToast && (
-        <div
-          data-testid="log-undo-toast"
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-36 left-1/2 z-[45] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 rounded-lg border border-[var(--brass)] bg-[var(--ink)] px-3.5 py-2 text-xs text-[#fbf8f0] shadow-xl lg:bottom-5"
-        >
-          <span className="min-w-0 flex-1 truncate">
-            已写入：{expandLogTextPlain(undoToast.preview, { roles: match.script.roles, players: timeline.latestPlayers })}
-          </span>
-          <button
-            type="button"
-            data-testid="log-undo-btn"
-            onClick={handleUndoLatest}
-            className="shrink-0 rounded border border-[#fbf8f0]/35 bg-white/10 px-2.5 py-1 text-xs font-medium text-[#fbf8f0] transition hover:bg-white/20 touch-manipulation"
+      <AnimatePresence>
+        {undoToast && (
+          <motion.div
+            key="log-undo-toast"
+            data-testid="log-undo-toast"
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+            className="fixed bottom-36 left-1/2 z-[45] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 overflow-hidden rounded-lg border border-[var(--brass)] bg-[var(--ink)] px-3.5 py-2 text-xs text-[#fbf8f0] shadow-xl lg:bottom-5"
           >
-            撤销
-          </button>
-        </div>
-      )}
+            <span className="min-w-0 flex-1 truncate">
+              已写入：{expandLogTextPlain(undoToast.preview, { roles: match.script.roles, players: timeline.latestPlayers })}
+            </span>
+            <button
+              type="button"
+              data-testid="log-undo-btn"
+              onClick={handleUndoLatest}
+              className="shrink-0 rounded border border-[#fbf8f0]/35 bg-white/10 px-2.5 py-1 text-xs font-medium text-[#fbf8f0] transition hover:bg-white/20 touch-manipulation"
+            >
+              撤销
+            </button>
+            {motionOn && (
+              <motion.span
+                key={undoToast.eventId}
+                aria-hidden
+                data-testid="log-undo-countdown"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left bg-[var(--brass-light)]"
+                initial={{ scaleX: 1 }}
+                animate={{ scaleX: 0 }}
+                transition={{ duration: UNDO_TOAST_MS / 1000, ease: 'linear' }}
+              />
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {editingEvent && (
         <EditEventModal

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import type {
   EventImageAttachment,
   GameEvent,
@@ -10,7 +11,9 @@ import { readEventImages } from '@/lib/imageAttachments'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { PlayerTimeline } from '@/lib/playerTimeline'
 import { EventTypeRegistry } from '@/registries'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { countPhaseDeaths } from '../lib/fieldStatsReport'
+import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
 import { PlayerActionIcon } from '../lib/playerRecordActions'
 import { readLogIcons } from '../lib/recordComposerMachine'
 import { EventLogText } from './EventLogText'
@@ -82,6 +85,7 @@ export function PhaseTimeline({
 }: PhaseTimelineProps) {
   const [draggingEventId, setDraggingEventId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<DragDropTarget | null>(null)
+  const motionOn = useMotionEnabled()
   const [expandedOverride, setExpandedOverride] = useState<
     Record<string, boolean>
   >({})
@@ -298,10 +302,22 @@ export function PhaseTimeline({
               )}
             </div>
 
+            <AnimatePresence initial={false}>
             {isExpanded && (
-              <>
+              <motion.div
+                key="phase-body"
+                initial={{ height: 0, opacity: 0, overflow: 'hidden' }}
+                animate={{
+                  height: 'auto',
+                  opacity: 1,
+                  transitionEnd: { overflow: 'visible' },
+                }}
+                exit={{ height: 0, opacity: 0, overflow: 'hidden' }}
+                transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+              >
                 {events.length > 0 ? (
-                  <ul className="flex flex-col gap-1.5">
+                  <ul className="relative flex flex-col gap-1.5">
+                    <AnimatePresence initial={false} mode="popLayout">
                     {events.map((event, eventIdx) => {
                       const icons = readLogIcons(event.payload)
                       const eventImages = readEventImages(event)
@@ -323,8 +339,13 @@ export function PhaseTimeline({
                           : (EventTypeRegistry.get(event.typeId)?.label ??
                             event.typeId)
                       return (
-                        <li
+                        <motion.li
                           key={event.id}
+                          layout="position"
+                          exit={{ opacity: 0, x: -12 }}
+                          transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+                        >
+                        <div
                           data-testid="event-log-item"
                           data-event-id={event.id}
                           draggable
@@ -382,7 +403,7 @@ export function PhaseTimeline({
                               onReorderEvent(id, phase.id, nextIdx)
                             }
                           }}
-                          className={`group relative flex cursor-grab items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2.5 text-sm leading-snug transition active:cursor-grabbing ${
+                          className={`group relative flex cursor-grab items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2.5 text-sm leading-snug transition-[color,background-color,opacity,box-shadow] active:cursor-grabbing ${
                             isDragging
                               ? 'opacity-45 ring-1 ring-dashed ring-[var(--accent)]'
                               : ''
@@ -480,9 +501,11 @@ export function PhaseTimeline({
                               删除
                             </button>
                           </div>
-                        </li>
+                        </div>
+                        </motion.li>
                       )
                     })}
+                    </AnimatePresence>
                   </ul>
                 ) : draggingEventId ? (
                   <p className="rounded-md border border-dashed border-[var(--accent)]/50 bg-[var(--accent)]/5 px-3 py-2 text-center text-xs text-[var(--accent-soft)]">
@@ -493,8 +516,9 @@ export function PhaseTimeline({
                     本阶段暂无记录 — 点上方工具栏或左侧座位开始录入
                   </p>
                 )}
-              </>
+              </motion.div>
             )}
+            </AnimatePresence>
           </section>
         )
       })}

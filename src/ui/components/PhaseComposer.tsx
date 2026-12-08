@@ -1,4 +1,5 @@
 import { useEffect, useRef, type Dispatch } from 'react'
+import { animate } from 'motion/react'
 import { formatPhaseLabel, type Match, type Phase, type RoleDef } from '@/domain'
 import type {
   AbilitySuggestionReport,
@@ -8,6 +9,8 @@ import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer, PlayerTimeline } from '@/lib/playerTimeline'
 import type { CustomTextActionDef } from '@/registries'
 import type { ClaimedAbilityContext } from '../hooks/useRecordComposer'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { MOTION_DURATION, MOTION_EASE } from '../lib/motionPrefs'
 import {
   isEditableEventTarget,
   matchesShortcutEvent,
@@ -114,6 +117,32 @@ export function PhaseComposer({
   const { session, recordPicker } = state
   const isEditing = Boolean(session?.editingEventId)
   const dialogRef = useRef<HTMLDivElement>(null)
+  const stepRef = useRef<HTMLDivElement>(null)
+  const prevStepKeyRef = useRef<string | null>(null)
+  const motionOn = useMotionEnabled()
+  const stepKey = session ? `${session.mode}:${recordPicker}` : null
+
+  // Horizontal page-turn on wizard step change. Animates in place (no remount),
+  // so step-local state and keyboard focus are preserved and input is never blocked.
+  useEffect(() => {
+    const prevKey = prevStepKeyRef.current
+    prevStepKeyRef.current = stepKey
+    const el = stepRef.current
+    if (!motionOn || !el || prevKey === null || stepKey === null || prevKey === stepKey) {
+      return
+    }
+    const controls = animate(
+      el,
+      { opacity: [0, 1], x: [12, 0] },
+      { duration: MOTION_DURATION.feedback + 0.02, ease: MOTION_EASE },
+    )
+    controls.then(() => {
+      // Clear residual transform so fixed-position descendants keep the viewport as containing block.
+      el.style.transform = ''
+      el.style.opacity = ''
+    })
+    return () => controls.stop()
+  }, [stepKey, motionOn])
 
   useEffect(() => {
     if (!session) return
@@ -439,6 +468,7 @@ export function PhaseComposer({
               {promptText}
             </p>
 
+            <div ref={stepRef}>
             {isGroupOrGlobalStep ? (
               <RecordGroupSteps
                 match={match}
@@ -497,6 +527,7 @@ export function PhaseComposer({
                 onSelectDraftImages={onSelectDraftImages}
               />
             )}
+            </div>
           </>
         ) : (
           <CustomAndImageComposer

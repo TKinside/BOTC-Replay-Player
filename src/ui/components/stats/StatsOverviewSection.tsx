@@ -8,6 +8,7 @@ import {
   type EChartsCoreOption,
 } from '../../lib/echartsSetup'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
+import { CountUp } from './CountUp'
 import { EChartBox } from './EChartBox'
 
 function statsOutcomeBadgeClasses(kind: StatsOutcomeKind): string {
@@ -186,7 +187,7 @@ export function StatsOverviewSection({ summary }: StatsOverviewSectionProps) {
           <div className="relative z-10">
             <p className="text-xs text-[var(--ink-muted)]">总对局数</p>
             <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-              {summary.totalMatches}
+              <CountUp value={summary.totalMatches} />
             </p>
             <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
               已完结 {summary.finishedMatches} · 进行中 {summary.ongoingMatches}
@@ -201,9 +202,9 @@ export function StatsOverviewSection({ summary }: StatsOverviewSectionProps) {
             <p className="font-manuscript mt-1 text-2xl font-semibold tabular-nums">
               {goodPct !== null && evilPct !== null ? (
                 <>
-                  <span className="text-[var(--good)]">{goodPct}%</span>
+                  <span className="text-[var(--good)]"><CountUp value={goodPct} />%</span>
                   <span className="mx-1.5 text-base text-[var(--ink-muted)]">/</span>
-                  <span className="text-[var(--evil)]">{evilPct}%</span>
+                  <span className="text-[var(--evil)]"><CountUp value={evilPct} />%</span>
                 </>
               ) : (
                 <span className="text-[var(--ink-muted)]">—</span>
@@ -222,7 +223,13 @@ export function StatsOverviewSection({ summary }: StatsOverviewSectionProps) {
           <div className="relative z-10">
             <p className="text-xs text-[var(--ink-muted)]">平均规模与节奏</p>
             <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-              {summary.totalMatches > 0 ? `${summary.avgPlayers.toFixed(1)} 人` : '—'}
+              {summary.totalMatches > 0 ? (
+                <>
+                  <CountUp value={summary.avgPlayers} decimals={1} /> 人
+                </>
+              ) : (
+                '—'
+              )}
             </p>
             <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
               平均 {summary.avgNights.toFixed(1)} 夜 · {summary.avgDays.toFixed(1)} 天
@@ -235,7 +242,7 @@ export function StatsOverviewSection({ summary }: StatsOverviewSectionProps) {
           <div className="relative z-10">
             <p className="text-xs text-[var(--ink-muted)]">参与覆盖广度</p>
             <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-              {summary.uniquePlayerCount} 人
+              <CountUp value={summary.uniquePlayerCount} /> 人
             </p>
             <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
               共覆盖 {summary.uniqueScriptCount} 个剧本

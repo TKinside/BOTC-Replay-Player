@@ -9,6 +9,8 @@ import {
   type MatchImportConflictMode,
 } from '@/lib/matchBackup'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { usePrefersReducedMotion } from '../hooks/useMotionLevel'
+import { MOTION_LEVEL_LABEL, MOTION_LEVELS } from '../lib/motionPrefs'
 import {
   DEFAULT_LOG_SHORTCUTS,
   detectShortcutConflicts,
@@ -47,6 +49,7 @@ const PLACEHOLDER_SECTIONS = [
 /** Top-level application settings page (`/settings`). */
 export function SettingsPage() {
   const { settings, updateSettings, resetSettings } = useAppSettings()
+  const prefersReducedMotion = usePrefersReducedMotion()
   const importInputRef = useRef<HTMLInputElement | null>(null)
   const [matchCount, setMatchCount] = useState<number | null>(null)
   const [aliasCount, setAliasCount] = useState<number>(() =>
@@ -213,6 +216,9 @@ export function SettingsPage() {
           if (typeof imported.enableQuickPickDigits === 'boolean') {
             patch.enableQuickPickDigits = imported.enableQuickPickDigits
           }
+          if (imported.motionLevel) {
+            patch.motionLevel = imported.motionLevel
+          }
           if (imported.shortcuts) {
             patch.shortcuts = normalizeLogShortcuts(imported.shortcuts)
           }
@@ -324,6 +330,56 @@ export function SettingsPage() {
               }
             />
           </div>
+        </div>
+      </section>
+
+      <section
+        aria-labelledby="settings-motion-heading"
+        data-testid="settings-motion-section"
+        className="grimoire-card relative p-5 sm:p-6"
+      >
+        <TarotCornerBrackets />
+        <div className="relative z-10">
+          <h3 id="settings-motion-heading" className="heading-section">
+            界面动效
+          </h3>
+          <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+            沉浸：环境氛围 + 剧情动画 + 交互过渡；仅叙事：关闭环境氛围；关闭：所有动画直接呈现终态。动画均不阻塞录入与快捷键。
+          </p>
+          <div
+            role="radiogroup"
+            aria-label="界面动效强度"
+            className="mt-4 inline-flex rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/50 p-1"
+          >
+            {MOTION_LEVELS.map((level) => {
+              const active = settings.motionLevel === level
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-testid={`setting-motion-${level}`}
+                  onClick={() => updateSettings({ motionLevel: level })}
+                  className={`min-h-9 rounded px-4 py-1.5 text-sm transition-colors touch-manipulation ${
+                    active
+                      ? 'border border-[var(--brass)] bg-[var(--bg-elevated)] font-medium text-[var(--accent)] shadow-sm'
+                      : 'border border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {MOTION_LEVEL_LABEL[level]}
+                </button>
+              )
+            })}
+          </div>
+          {prefersReducedMotion && (
+            <p
+              data-testid="setting-motion-os-reduced"
+              className="mt-2 text-xs text-[var(--accent-soft)]"
+            >
+              检测到系统已开启「减少动态效果」，当前所有动画均已强制关闭。
+            </p>
+          )}
         </div>
       </section>
 

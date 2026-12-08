@@ -9,6 +9,7 @@ export interface BackupAppSettings {
   lastNominateVoterMode?: 'none' | 'show' | 'stats-only'
   enableQuickPickDigits?: boolean
   shortcuts?: Record<string, string>
+  motionLevel?: 'immersive' | 'narrative' | 'off'
 }
 
 export interface BotcBackupPayload {
@@ -92,6 +93,13 @@ function sanitizeBackupAppSettings(raw: unknown): BackupAppSettings | undefined 
   }
   if (typeof raw.enableQuickPickDigits === 'boolean') {
     out.enableQuickPickDigits = raw.enableQuickPickDigits
+  }
+  if (
+    raw.motionLevel === 'immersive' ||
+    raw.motionLevel === 'narrative' ||
+    raw.motionLevel === 'off'
+  ) {
+    out.motionLevel = raw.motionLevel
   }
   if (isPlainObject(raw.shortcuts)) {
     const cleanShortcuts: Record<string, string> = {}

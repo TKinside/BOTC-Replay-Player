@@ -3,6 +3,11 @@ import {
   normalizeLogShortcuts,
   type LogShortcutMap,
 } from './logShortcuts'
+import {
+  DEFAULT_MOTION_LEVEL,
+  normalizeMotionLevel,
+  type MotionLevel,
+} from './motionPrefs'
 import type { NominateVoterRecordMode } from './recordFlowHistory'
 
 /**
@@ -31,6 +36,8 @@ export interface AppSettings {
   enableQuickPickDigits: boolean
   /** Configurable desktop keyboard shortcuts for log toolbar and composer. */
   shortcuts: LogShortcutMap
+  /** Animation intensity: immersive / narrative-only / off. */
+  motionLevel: MotionLevel
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -39,6 +46,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   lastNominateVoterMode: 'none',
   enableQuickPickDigits: true,
   shortcuts: { ...DEFAULT_LOG_SHORTCUTS },
+  motionLevel: DEFAULT_MOTION_LEVEL,
 }
 
 export interface StorageLike {
@@ -87,6 +95,7 @@ function normalizeAppSettings(raw: unknown): AppSettings {
         ? obj.enableQuickPickDigits
         : DEFAULT_APP_SETTINGS.enableQuickPickDigits,
     shortcuts: normalizeLogShortcuts(obj.shortcuts),
+    motionLevel: normalizeMotionLevel(obj.motionLevel),
   }
 }
 

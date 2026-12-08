@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import {
   echarts,
   type EChartsCoreOption,
@@ -10,6 +11,14 @@ interface EChartBoxProps {
   height?: number
   ariaLabel: string
   className?: string
+}
+
+/** Disables ECharts' built-in entrance/update animation when motion is off. */
+function withMotionGate(
+  option: EChartsCoreOption,
+  motionOn: boolean,
+): EChartsCoreOption {
+  return motionOn ? option : { ...option, animation: false }
 }
 
 /**
@@ -24,11 +33,16 @@ export function EChartBox({
 }: EChartBoxProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const chartRef = useRef<EChartsType | null>(null)
-  const optionRef = useRef<EChartsCoreOption>(option)
+  const motionOn = useMotionEnabled()
+  const gatedOption = useMemo(
+    () => withMotionGate(option, motionOn),
+    [option, motionOn],
+  )
+  const optionRef = useRef<EChartsCoreOption>(gatedOption)
 
   useEffect(() => {
-    optionRef.current = option
-  }, [option])
+    optionRef.current = gatedOption
+  }, [gatedOption])
 
   useEffect(() => {
     const el = containerRef.current
@@ -56,8 +70,8 @@ export function EChartBox({
   useEffect(() => {
     const instance = chartRef.current
     if (!instance) return
-    instance.setOption(option, { notMerge: true })
-  }, [option])
+    instance.setOption(gatedOption, { notMerge: true })
+  }, [gatedOption])
 
   return (
     <div
