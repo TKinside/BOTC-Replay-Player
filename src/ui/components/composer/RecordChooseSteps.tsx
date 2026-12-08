@@ -43,6 +43,7 @@ export function RecordChooseSteps({
   showQuickDigits = false,
 }: Props) {
   const { pending, abilityChain, recordPicker } = state
+  const isEditing = Boolean(state.session?.editingEventId)
 
   if (recordPicker === 'choose') {
     return (
@@ -290,7 +291,7 @@ export function RecordChooseSteps({
               }
               className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
             >
-              写入记录
+              {isEditing ? '保存修改' : '写入记录'}
             </button>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button
@@ -544,7 +545,7 @@ export function RecordChooseSteps({
         }
         className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
       >
-        写入记录
+        {isEditing ? '保存修改' : '写入记录'}
       </button>
       <div className="mt-2 grid grid-cols-2 gap-2">
         <button

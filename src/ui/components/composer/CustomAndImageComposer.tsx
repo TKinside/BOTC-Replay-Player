@@ -54,6 +54,7 @@ export function CustomAndImageComposer({
   const { session } = state
   const [showQuickMultiActor, setShowQuickMultiActor] = useState(false)
   if (!session) return null
+  const isEditing = Boolean(session.editingEventId)
 
   if (session.mode === 'image') {
     return (
@@ -115,7 +116,7 @@ export function CustomAndImageComposer({
           className="btn-primary mt-1 min-h-11 w-full px-3 py-2 text-sm"
           onClick={() => dispatch({ type: 'SUBMIT_COMPOSER' })}
         >
-          写入图片记录
+          {isEditing ? '保存修改' : '写入图片记录'}
         </button>
       </div>
     )
@@ -258,7 +259,7 @@ export function CustomAndImageComposer({
           className="btn-primary mt-1 min-h-11 w-full px-3 py-2 text-sm"
           onClick={() => dispatch({ type: 'SUBMIT_COMPOSER' })}
         >
-          写入文本
+          {isEditing ? '保存修改' : '写入文本'}
         </button>
 
         {(session.returnToPlayerId || session.returnToMultiPlayerIds?.length) && (
@@ -779,7 +780,7 @@ export function CustomAndImageComposer({
         className="btn-primary mt-4 min-h-11 w-full px-3 py-2 text-sm"
         onClick={() => dispatch({ type: 'SUBMIT_COMPOSER' })}
       >
-        写入文本
+        {isEditing ? '保存修改' : '写入文本'}
       </button>
 
       {session.returnToGroup && (

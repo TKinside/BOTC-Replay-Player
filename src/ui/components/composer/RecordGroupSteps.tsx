@@ -56,6 +56,7 @@ export function RecordGroupSteps({
   showQuickDigits = false,
 }: Props) {
   const { pending, recordPicker } = state
+  const isEditing = Boolean(state.session?.editingEventId)
   const pendingGroup = pending.pendingGroupId
     ? getGroupEntity(pending.pendingGroupId)
     : undefined
@@ -402,7 +403,7 @@ export function RecordGroupSteps({
             }
             className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
           >
-            写入记录
+            {isEditing ? '保存修改' : '写入记录'}
           </button>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button
@@ -525,7 +526,7 @@ export function RecordGroupSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          写入记录
+          {isEditing ? '保存修改' : '写入记录'}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -652,7 +653,7 @@ export function RecordGroupSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          写入记录
+          {isEditing ? '保存修改' : '写入记录'}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button

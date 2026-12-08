@@ -13,6 +13,7 @@ import {
 } from '@/lib/imageAttachments'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import { stripTextColorMarkup } from '@/lib/customTextCompose'
+import { stripComposerSnapshotFromPayload } from '../lib/eventComposerSnapshot'
 import { formatRecordFinalText } from '../lib/playerRecordActions'
 import { EventLogText } from './EventLogText'
 import { ImageAttachmentPicker } from './ImageAttachmentPicker'
@@ -22,6 +23,9 @@ interface EditEventModalProps {
   match: Match
   event: GameEvent
   playersBeforeEvent: readonly EffectivePlayer[]
+  canSwitchToWizard?: boolean
+  onSwitchToWizard?: () => void
+  onReRecordWithWizard?: () => void
   onClose: () => void
   onSave: (eventId: string, patch: UpdateEventPatch) => void
 }
@@ -31,6 +35,9 @@ export function EditEventModal({
   match,
   event,
   playersBeforeEvent,
+  canSwitchToWizard = false,
+  onSwitchToWizard,
+  onReRecordWithWizard,
   onClose,
   onSave,
 }: EditEventModalProps) {
@@ -96,10 +103,14 @@ export function EditEventModal({
 
   function handleSave() {
     if (!canSave) return
+    const textChanged = finalPreview !== (event.text ?? '').trim()
     onSave(event.id, {
       text: finalPreview,
       phaseId,
       images,
+      ...(textChanged
+        ? { payload: stripComposerSnapshotFromPayload(event.payload) }
+        : {}),
     })
     onClose()
   }
@@ -122,13 +133,36 @@ export function EditEventModal({
           <h3 id={titleId} className="heading-card">
             编辑记录
           </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn-ghost min-h-9 px-2.5 text-sm"
-          >
-            关闭
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {canSwitchToWizard && onSwitchToWizard ? (
+              <button
+                type="button"
+                data-testid="edit-modal-switch-to-wizard"
+                onClick={onSwitchToWizard}
+                className="btn-ghost min-h-9 px-2 text-xs text-[var(--ink-muted)]"
+              >
+                切回向导
+              </button>
+            ) : (
+              onReRecordWithWizard && (
+                <button
+                  type="button"
+                  data-testid="edit-modal-rerecord-wizard"
+                  onClick={onReRecordWithWizard}
+                  className="btn-ghost min-h-9 px-2 text-xs text-[var(--ink-muted)]"
+                >
+                  改用向导重录
+                </button>
+              )
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-ghost min-h-9 px-2.5 text-sm"
+            >
+              关闭
+            </button>
+          </div>
         </div>
 
         <label className="block text-xs text-[var(--ink-muted)]">

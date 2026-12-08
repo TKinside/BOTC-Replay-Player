@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch } from 'react'
-import type { Match, Phase, RoleDef } from '@/domain'
+import { formatPhaseLabel, type Match, type Phase, type RoleDef } from '@/domain'
 import type {
   AbilitySuggestionReport,
   ConditionEvaluation,
@@ -68,6 +68,8 @@ export interface PhaseComposerProps {
   onFinishNightToDay?: () => void
   onRememberNominateVoterMode?: (mode: NominateVoterRecordMode) => void
   onSelectDraftImages: (files: FileList | null) => void
+  onSwitchToRawEdit?: () => void
+  onCancelEdit?: () => void
   onClose: () => void
 }
 
@@ -105,9 +107,12 @@ export function PhaseComposer({
   onFinishNightToDay,
   onRememberNominateVoterMode,
   onSelectDraftImages,
+  onSwitchToRawEdit,
+  onCancelEdit,
   onClose,
 }: PhaseComposerProps) {
   const { session, recordPicker } = state
+  const isEditing = Boolean(session?.editingEventId)
   const dialogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -240,31 +245,86 @@ export function PhaseComposer({
           aria-hidden="true"
           className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--line)] sm:hidden"
         />
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
             <h3 id="phase-composer-title" className="heading-card">
-              {session.mode === 'image'
-                ? '添加图片'
-                : session.mode === 'custom'
-                  ? '添加自定义文本'
-                  : '添加记录'}
+              {isEditing
+                ? '编辑记录'
+                : session.mode === 'image'
+                  ? '添加图片'
+                  : session.mode === 'custom'
+                    ? '添加自定义文本'
+                    : '添加记录'}
             </h3>
             <p className="mt-0.5 truncate text-xs text-[var(--ink-muted)]">
               {subtitle}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            title={autoCommitOnClose ? '关闭并自动写入已填写内容' : '关闭'}
-            className="btn-ghost min-h-9 shrink-0 px-2 text-sm"
-            aria-label="关闭"
-          >
-            关闭
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {isEditing && onSwitchToRawEdit && (
+              <button
+                type="button"
+                data-testid="composer-switch-to-raw-edit"
+                onClick={onSwitchToRawEdit}
+                className="btn-ghost min-h-9 shrink-0 px-2 text-xs text-[var(--ink-muted)]"
+              >
+                切纯文本
+              </button>
+            )}
+            {isEditing && onCancelEdit && (
+              <button
+                type="button"
+                data-testid="composer-cancel-edit"
+                onClick={onCancelEdit}
+                className="btn-ghost min-h-9 shrink-0 px-2 text-xs text-[var(--ink-muted)]"
+              >
+                取消
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              title={
+                isEditing
+                  ? autoCommitOnClose
+                    ? '关闭并保存修改'
+                    : '关闭'
+                  : autoCommitOnClose
+                    ? '关闭并自动写入已填写内容'
+                    : '关闭'
+              }
+              className="btn-ghost min-h-9 shrink-0 px-2 text-sm"
+              aria-label="关闭"
+            >
+              关闭
+            </button>
+          </div>
         </div>
 
-        {nightGuidedActive && nightProgress && (
+        {isEditing && (
+          <label className="mt-2 flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+            <span className="shrink-0">所属阶段</span>
+            <select
+              data-testid="composer-edit-phase-select"
+              value={session.phaseId}
+              onChange={(e) =>
+                dispatch({
+                  type: 'SET_SESSION_PHASE_ID',
+                  phaseId: e.target.value,
+                })
+              }
+              className="min-h-8 min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs text-[var(--ink)]"
+            >
+              {match.phases.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {formatPhaseLabel(p.kind, p.index)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {!isEditing && nightGuidedActive && nightProgress && (
           <div
             data-testid="night-guided-banner"
             className="mt-2 flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-[var(--accent)]/35 bg-[var(--accent)]/[0.06] px-2.5 py-1.5 text-[11px]"
@@ -469,7 +529,7 @@ export function PhaseComposer({
         >
           返回上步
         </button>
-        {nightGuidedActive && onSkipNightActor && (
+        {!isEditing && nightGuidedActive && onSkipNightActor && (
           <button
             type="button"
             onClick={onSkipNightActor}
@@ -478,12 +538,27 @@ export function PhaseComposer({
             跳过此位
           </button>
         )}
+        {isEditing && onCancelEdit && (
+          <button
+            type="button"
+            onClick={onCancelEdit}
+            className="btn-secondary min-h-10 px-3 py-1.5 text-xs text-[var(--ink)]"
+          >
+            取消
+          </button>
+        )}
         <button
           type="button"
           onClick={onClose}
           className="btn-ghost min-h-10 px-3 py-1.5 text-xs font-medium text-[var(--ink-muted)]"
         >
-          {autoCommitOnClose ? '写入并关闭' : '关闭'}
+          {isEditing
+            ? autoCommitOnClose
+              ? '保存并关闭'
+              : '关闭'
+            : autoCommitOnClose
+              ? '写入并关闭'
+              : '关闭'}
         </button>
       </div>
     </div>

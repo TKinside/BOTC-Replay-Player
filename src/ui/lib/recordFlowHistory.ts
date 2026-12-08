@@ -1,3 +1,5 @@
+import type { StatusPatch } from '@/domain'
+import type { PhaseVoteRecord } from './fieldStatsReport'
 import type { GroupEntityId } from './groupRecordActions'
 import type {
   AlignmentChangeOptionId,
@@ -178,6 +180,12 @@ export interface RecordFlowSnapshot {
   prevText: string
   /** Draft icons immediately before this step appended a clause. */
   prevDraftIcons: PlayerRecordActionId[]
+  /** Optional status patches prior to this step. */
+  prevDraftStatusPatches?: StatusPatch[]
+  /** Optional vote records prior to this step. */
+  prevDraftVoteRecords?: PhaseVoteRecord[]
+  /** Optional serialized abilityChain snapshot prior to this step. */
+  abilityChainSnapshot?: Record<string, unknown>
   /** Picker screen active when the step was confirmed. */
   picker: RecordPicker
   /** Full pending state on that picker screen so returning restores it cleanly. */
@@ -189,7 +197,7 @@ export interface RecordHomeTarget {
   playerId: string | null
 }
 
-function clonePendingState(
+export function clonePendingState(
   pending: RecordStepPendingState,
 ): RecordStepPendingState {
   return {
@@ -214,6 +222,24 @@ export function pushRecordFlowSnapshot(
     {
       prevText: snapshot.prevText,
       prevDraftIcons: [...snapshot.prevDraftIcons],
+      ...(snapshot.prevDraftStatusPatches !== undefined
+        ? {
+            prevDraftStatusPatches: snapshot.prevDraftStatusPatches.map((p) => ({
+              ...p,
+            })),
+          }
+        : {}),
+      ...(snapshot.prevDraftVoteRecords !== undefined
+        ? {
+            prevDraftVoteRecords: snapshot.prevDraftVoteRecords.map((v) => ({
+              ...v,
+              voterIds: [...v.voterIds],
+            })),
+          }
+        : {}),
+      ...(snapshot.abilityChainSnapshot !== undefined
+        ? { abilityChainSnapshot: { ...snapshot.abilityChainSnapshot } }
+        : {}),
       picker: snapshot.picker,
       pending: clonePendingState(snapshot.pending),
     },
@@ -229,6 +255,24 @@ export function popRecordFlowSnapshot(
     snapshot: {
       prevText: top.prevText,
       prevDraftIcons: [...top.prevDraftIcons],
+      ...(top.prevDraftStatusPatches !== undefined
+        ? {
+            prevDraftStatusPatches: top.prevDraftStatusPatches.map((p) => ({
+              ...p,
+            })),
+          }
+        : {}),
+      ...(top.prevDraftVoteRecords !== undefined
+        ? {
+            prevDraftVoteRecords: top.prevDraftVoteRecords.map((v) => ({
+              ...v,
+              voterIds: [...v.voterIds],
+            })),
+          }
+        : {}),
+      ...(top.abilityChainSnapshot !== undefined
+        ? { abilityChainSnapshot: { ...top.abilityChainSnapshot } }
+        : {}),
       picker: top.picker,
       pending: clonePendingState(top.pending),
     },

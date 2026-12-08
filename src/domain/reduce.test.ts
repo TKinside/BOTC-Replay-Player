@@ -282,6 +282,41 @@ describe('domain/reduceMatch', () => {
     // Clearing images removes property cleanly
     const cleared = updateEvent(updated, 'e1', { images: [] })
     expect(cleared.events[0]?.images).toBeUndefined()
+
+    // Explicit update of actorPlayerIds, targetPlayerIds, payload, statusApply preserves id & order
+    const patched = updateEvent(cleared, 'e1', {
+      actorPlayerIds: ['p1'],
+      targetPlayerIds: ['p2', 'p3'],
+      payload: { logIcons: ['choose'], customFlag: true },
+      statusApply: [{ playerId: 'p2', statusId: 'poisoned', op: 'add' }],
+    })
+    expect(patched.events[0]).toMatchObject({
+      id: 'e1',
+      actorPlayerIds: ['p1'],
+      targetPlayerIds: ['p2', 'p3'],
+      payload: { logIcons: ['choose'], customFlag: true },
+      statusApply: [{ playerId: 'p2', statusId: 'poisoned', op: 'add' }],
+    })
+
+    // Partial update omits optional keys -> preserves existing values
+    const partial = updateEvent(patched, 'e1', { text: '再次修改。' })
+    expect(partial.events[0]?.actorPlayerIds).toEqual(['p1'])
+    expect(partial.events[0]?.targetPlayerIds).toEqual(['p2', 'p3'])
+    expect(partial.events[0]?.statusApply).toEqual([
+      { playerId: 'p2', statusId: 'poisoned', op: 'add' },
+    ])
+
+    // Explicit empty / undefined clears optional fields cleanly
+    const wiped = updateEvent(partial, 'e1', {
+      actorPlayerIds: [],
+      targetPlayerIds: undefined,
+      payload: undefined,
+      statusApply: [],
+    })
+    expect(wiped.events[0]?.actorPlayerIds).toBeUndefined()
+    expect(wiped.events[0]?.targetPlayerIds).toBeUndefined()
+    expect(wiped.events[0]?.payload).toEqual({})
+    expect(wiped.events[0]?.statusApply).toBeUndefined()
   })
 
   it('reducePlayerStatuses applies poison/death patches', () => {

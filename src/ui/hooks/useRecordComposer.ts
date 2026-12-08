@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { EventImageAttachment, GameEvent, Match, RoleDef } from '@/domain'
+import type {
+  EventImageAttachment,
+  GameEvent,
+  Match,
+  RoleDef,
+  UpdateEventPatch,
+} from '@/domain'
 import {
   evaluateAbilityCondition,
   findRecentExecutedPlayerId,
@@ -60,6 +66,14 @@ export interface UseRecordComposerOptions {
     input: RecordEventInput
     event?: GameEvent
   }) => void
+  onUpdateEvent?: (
+    eventId: string,
+    patch: UpdateEventPatch,
+  ) => Promise<void> | void
+  onEventUpdated?: (info: {
+    eventId: string
+    patch: UpdateEventPatch
+  }) => void
 }
 
 export function useRecordComposer({
@@ -69,12 +83,20 @@ export function useRecordComposer({
   defaultNominateVoterMode,
   onRecordEvent,
   onEventCommitted,
+  onUpdateEvent,
+  onEventUpdated,
 }: UseRecordComposerOptions) {
   const [state, setState] = useState<RecordComposerState>(INITIAL_COMPOSER_STATE)
   const stateRef = useRef<RecordComposerState>(state)
 
   const activePhasePlayers = useMemo(() => {
     if (!state.session) return timeline.latestPlayers
+    if (state.session.editingEventId) {
+      return (
+        timeline.playersBeforeEvent.get(state.session.editingEventId) ??
+        timeline.initialPlayers
+      )
+    }
     return (
       timeline.playersAfterPhase.get(state.session.phaseId) ??
       timeline.latestPlayers
@@ -88,12 +110,16 @@ export function useRecordComposer({
   })
   const onRecordEventRef = useRef(onRecordEvent)
   const onEventCommittedRef = useRef(onEventCommitted)
+  const onUpdateEventRef = useRef(onUpdateEvent)
+  const onEventUpdatedRef = useRef(onEventUpdated)
 
   useEffect(() => {
     stateRef.current = state
     ctxRef.current = { match, activePhasePlayers, defaultNominateVoterMode }
     onRecordEventRef.current = onRecordEvent
     onEventCommittedRef.current = onEventCommitted
+    onUpdateEventRef.current = onUpdateEvent
+    onEventUpdatedRef.current = onEventUpdated
   }, [
     state,
     match,
@@ -101,6 +127,8 @@ export function useRecordComposer({
     defaultNominateVoterMode,
     onRecordEvent,
     onEventCommitted,
+    onUpdateEvent,
+    onEventUpdated,
   ])
 
   const dispatch = useCallback((action: RecordComposerAction) => {
@@ -117,6 +145,14 @@ export function useRecordComposer({
           })
         },
       )
+    }
+    if (res.updateEvent) {
+      const updatedInfo = res.updateEvent
+      void Promise.resolve(
+        onUpdateEventRef.current?.(updatedInfo.eventId, updatedInfo.patch),
+      ).then(() => {
+        onEventUpdatedRef.current?.(updatedInfo)
+      })
     }
   }, [])
 

@@ -257,9 +257,13 @@ export interface UpdateEventPatch {
   text?: string
   phaseId?: string
   images?: GameEvent['images']
+  actorPlayerIds?: GameEvent['actorPlayerIds']
+  targetPlayerIds?: GameEvent['targetPlayerIds']
+  payload?: GameEvent['payload']
+  statusApply?: GameEvent['statusApply']
 }
 
-/** Update an existing event's text, images, or phase without changing its identity. */
+/** Update an existing event's text, images, phase, actors, targets, payload, or status patches without changing its identity. */
 export function updateEvent(
   match: Match,
   eventId: string,
@@ -283,6 +287,26 @@ export function updateEvent(
         : undefined
       : existing.images
   const nextPhaseId = patch.phaseId ?? existing.phaseId
+  const nextActorPlayerIds =
+    'actorPlayerIds' in patch
+      ? patch.actorPlayerIds && patch.actorPlayerIds.length > 0
+        ? patch.actorPlayerIds
+        : undefined
+      : existing.actorPlayerIds
+  const nextTargetPlayerIds =
+    'targetPlayerIds' in patch
+      ? patch.targetPlayerIds && patch.targetPlayerIds.length > 0
+        ? patch.targetPlayerIds
+        : undefined
+      : existing.targetPlayerIds
+  const nextPayload =
+    'payload' in patch ? (patch.payload ?? {}) : existing.payload
+  const nextStatusApply =
+    'statusApply' in patch
+      ? patch.statusApply && patch.statusApply.length > 0
+        ? patch.statusApply
+        : undefined
+      : existing.statusApply
 
   return touchMatch(
     syncMatchOutcome({
@@ -294,6 +318,10 @@ export function updateEvent(
               text: nextText,
               phaseId: nextPhaseId,
               images: nextImages,
+              actorPlayerIds: nextActorPlayerIds,
+              targetPlayerIds: nextTargetPlayerIds,
+              payload: nextPayload,
+              statusApply: nextStatusApply,
             }
           : e,
       ),

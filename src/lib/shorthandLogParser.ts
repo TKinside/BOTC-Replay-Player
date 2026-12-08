@@ -22,6 +22,101 @@ export type ShorthandMatchedKind =
   | 'gain-ability'
   | 'custom-fallback'
 
+export type ShorthandLearnMeta =
+  | { kind: 'number'; numberValue: string; numberSuffix: string }
+  | { kind: 'yes-no'; yesNo: 'yes' | 'no' }
+  | { kind: 'player-is-role'; targetId: string; roleId: string }
+  | { kind: 'two-players-role'; targetIds: [string, string]; roleId: string }
+  | { kind: 'players'; targetIds: string[] }
+  | { kind: 'roles'; roleIds: string[] }
+  | { kind: 'alignment'; targetId?: string; alignment: 'good' | 'evil' }
+  | { kind: 'custom'; customText: string }
+
+export type ShorthandStructuredMeta =
+  | {
+      kind: 'choose-players'
+      actorId: string
+      targetIds: string[]
+      note?: string
+      effect?: 'target-poisoned' | 'target-drunk' | 'target-died' | 'target-revived'
+    }
+  | {
+      kind: 'choose-no-one'
+      actorId: string
+    }
+  | {
+      kind: 'choose-role'
+      actorId: string
+      roleId: string
+    }
+  | {
+      kind: 'choose-learn'
+      actorId: string
+      targetIds: string[]
+      chooseSnippet: string
+      learn: ShorthandLearnMeta
+    }
+  | {
+      kind: 'learn'
+      actorId: string
+      learn: ShorthandLearnMeta
+    }
+  | {
+      kind: 'nominate'
+      actorId: string
+      optionId:
+        | 'nominate-player-with-votes'
+        | 'nominate-player-no-votes'
+        | 'nominate-storyteller'
+      targetId?: string
+      nomineeStoryteller?: boolean
+      votes?: number
+      voterIds: string[]
+      voterMode: ShorthandNominateVoterMode
+    }
+  | {
+      kind: 'death-revive'
+      actorId: string
+      categoryId: 'death' | 'no-death' | 'revive'
+      optionId: 'died' | 'died-by-execution' | 'no-death' | 'revived'
+    }
+  | {
+      kind: 'executed-simple'
+      actorId: string
+    }
+  | {
+      kind: 'status'
+      actorId: string
+      optionId:
+        | 'poisoned'
+        | 'drunk'
+        | 'mad'
+        | 'recover-poison'
+        | 'recover-drunk'
+        | 'recover-mad'
+    }
+  | {
+      kind: 'claim'
+      actorId: string
+      roleId?: string
+      customText?: string
+    }
+  | {
+      kind: 'role-change'
+      actorId: string
+      roleId: string
+    }
+  | {
+      kind: 'alignment-change'
+      actorId: string
+      alignment: 'good' | 'evil'
+    }
+  | {
+      kind: 'gain-ability'
+      actorId: string
+      roleId: string
+    }
+
 export type ShorthandParseResult =
   | {
       kind: 'command'
@@ -37,6 +132,7 @@ export type ShorthandParseResult =
       targetPlayerIds: string[]
       payload?: Record<string, unknown>
       statusApply?: StatusPatch[]
+      shorthandMeta?: ShorthandStructuredMeta
     }
 
 const CN_DIGIT: Record<string, number> = {
@@ -346,7 +442,7 @@ function parseLearnClauseBody(
   bodyRaw: string,
   playerResolver: ReturnType<typeof buildPlayerResolver>,
   roleResolver: ReturnType<typeof buildRoleResolver>,
-): { clause: string; targetIds: string[] } {
+): { clause: string; targetIds: string[]; learnMeta?: ShorthandLearnMeta } {
   const body = bodyRaw.replace(/^[了:：\s]+/, '').trim()
   if (!body) {
     return { clause: '得知了信息', targetIds: [] }
@@ -354,10 +450,18 @@ function parseLearnClauseBody(
 
   // Yes / No
   if (/^(?:是|有|对|yes)$/i.test(body)) {
-    return { clause: '得知了：「是」', targetIds: [] }
+    return {
+      clause: '得知了：「是」',
+      targetIds: [],
+      learnMeta: { kind: 'yes-no', yesNo: 'yes' },
+    }
   }
   if (/^(?:否|没有|无|非|不|不是|no)$/i.test(body)) {
-    return { clause: '得知了：「否」', targetIds: [] }
+    return {
+      clause: '得知了：「否」',
+      targetIds: [],
+      learnMeta: { kind: 'yes-no', yesNo: 'no' },
+    }
   }
 
   // Pure number (or number + unit)
@@ -367,7 +471,15 @@ function parseLearnClauseBody(
     if (num !== null) {
       const unit = numMatch[2]?.trim() ?? ''
       if (!unit) {
-        return { clause: `得知了一个数字：${num}`, targetIds: [] }
+        return {
+          clause: `得知了一个数字：${num}`,
+          targetIds: [],
+          learnMeta: {
+            kind: 'number',
+            numberValue: String(num),
+            numberSuffix: '',
+          },
+        }
       }
       // Check if trailing unit is actually a target player + role (rare when space-separated, e.g. `1 2 洗衣妇`)
       const unitParts = unit.split(/\s+/)
@@ -381,6 +493,11 @@ function parseLearnClauseBody(
           return {
             clause: `得知了：${playerMentionToken(p1.id)}和${playerMentionToken(p2.id)}之一是@${role.name}`,
             targetIds: [p1.id, p2.id],
+            learnMeta: {
+              kind: 'two-players-role',
+              targetIds: [p1.id, p2.id],
+              roleId: role.id,
+            },
           }
         }
       }
@@ -394,9 +511,22 @@ function parseLearnClauseBody(
         return {
           clause: `得知了：${playerMentionToken(maybePlayer.id)}是@${maybeRole.name}`,
           targetIds: [maybePlayer.id],
+          learnMeta: {
+            kind: 'player-is-role',
+            targetId: maybePlayer.id,
+            roleId: maybeRole.id,
+          },
         }
       }
-      return { clause: `得知了：${num}${unit}`, targetIds: [] }
+      return {
+        clause: `得知了：${num}${unit}`,
+        targetIds: [],
+        learnMeta: {
+          kind: 'number',
+          numberValue: String(num),
+          numberSuffix: unit,
+        },
+      }
     }
   }
 
@@ -414,6 +544,11 @@ function parseLearnClauseBody(
         return {
           clause: `得知了：${playerMentionToken(leadPlayer.player.id)}和${playerMentionToken(secondPlayer.player.id)}之一是@${role.name}`,
           targetIds: [leadPlayer.player.id, secondPlayer.player.id],
+          learnMeta: {
+            kind: 'two-players-role',
+            targetIds: [leadPlayer.player.id, secondPlayer.player.id],
+            roleId: role.id,
+          },
         }
       }
     }
@@ -423,12 +558,22 @@ function parseLearnClauseBody(
       return {
         clause: `得知了：${playerMentionToken(leadPlayer.player.id)}是善良阵营`,
         targetIds: [leadPlayer.player.id],
+        learnMeta: {
+          kind: 'alignment',
+          targetId: leadPlayer.player.id,
+          alignment: 'good',
+        },
       }
     }
     if (/^(?:邪恶|坏人)(?:阵营)?$/.test(cleanAfterLead)) {
       return {
         clause: `得知了：${playerMentionToken(leadPlayer.player.id)}是邪恶阵营`,
         targetIds: [leadPlayer.player.id],
+        learnMeta: {
+          kind: 'alignment',
+          targetId: leadPlayer.player.id,
+          alignment: 'evil',
+        },
       }
     }
     const role = roleResolver.resolveExactOrLeading(cleanAfterLead)
@@ -436,6 +581,11 @@ function parseLearnClauseBody(
       return {
         clause: `得知了：${playerMentionToken(leadPlayer.player.id)}是@${role.name}`,
         targetIds: [leadPlayer.player.id],
+        learnMeta: {
+          kind: 'player-is-role',
+          targetId: leadPlayer.player.id,
+          roleId: role.id,
+        },
       }
     }
   }
@@ -446,6 +596,10 @@ function parseLearnClauseBody(
     return {
       clause: `得知了：${manyRoles.map((r) => `@${r.name}`).join('、')}`,
       targetIds: [],
+      learnMeta: {
+        kind: 'roles',
+        roleIds: manyRoles.map((r) => r.id),
+      },
     }
   }
 
@@ -455,12 +609,22 @@ function parseLearnClauseBody(
     return {
       clause: `得知了：${manyPlayers.map((p) => playerMentionToken(p.id)).join('、')}`,
       targetIds: manyPlayers.map((p) => p.id),
+      learnMeta: {
+        kind: 'players',
+        targetIds: manyPlayers.map((p) => p.id),
+      },
     }
   }
 
+  const customResolved = replaceMentionsForFallback(
+    body,
+    playerResolver,
+    roleResolver,
+  )
   return {
-    clause: `得知了：${replaceMentionsForFallback(body, playerResolver, roleResolver)}`,
+    clause: `得知了：${customResolved}`,
     targetIds: [],
+    learnMeta: { kind: 'custom', customText: customResolved },
   }
 }
 
@@ -541,6 +705,17 @@ export function parseShorthandLogInput(
             actorPlayerIds: [actor.id],
             targetPlayerIds: targetIds,
             payload: { logIcons: ['nominate-execute'] },
+            shorthandMeta: {
+              kind: 'nominate',
+              actorId: actor.id,
+              optionId: isStoryteller
+                ? 'nominate-storyteller'
+                : 'nominate-player-no-votes',
+              ...(targetPlayer ? { targetId: targetPlayer.id } : {}),
+              ...(isStoryteller ? { nomineeStoryteller: true } : {}),
+              voterIds: [],
+              voterMode,
+            },
           }
         }
 
@@ -586,6 +761,21 @@ export function parseShorthandLogInput(
               logIcons: ['nominate-execute'],
               ...(voteRecords ? { voteRecords } : {}),
             },
+            shorthandMeta: {
+              kind: 'nominate',
+              actorId: actor.id,
+              optionId: isStoryteller
+                ? 'nominate-storyteller'
+                : 'nominate-player-with-votes',
+              ...(targetPlayer ? { targetId: targetPlayer.id } : {}),
+              ...(isStoryteller ? { nomineeStoryteller: true } : {}),
+              votes,
+              voterIds,
+              voterMode:
+                voterIds.length > 0 && voterMode === 'none'
+                  ? 'stats-only'
+                  : voterMode,
+            },
           }
         }
       }
@@ -599,7 +789,7 @@ export function parseShorthandLogInput(
       const targets = playerResolver.resolveMany(chooseLearnMatch[1]!)
       const learnRaw = (chooseLearnMatch[2] ?? chooseLearnMatch[3] ?? '').trim()
       if (targets && targets.length > 0 && learnRaw) {
-        const { clause, targetIds: extraTargets } = parseLearnClauseBody(
+        const { clause, targetIds: extraTargets, learnMeta } = parseLearnClauseBody(
           learnRaw,
           playerResolver,
           roleResolver,
@@ -608,16 +798,26 @@ export function parseShorthandLogInput(
         const combinedTargets = Array.from(
           new Set([...targets.map((p) => p.id), ...extraTargets]),
         )
+        const chooseSnippet = `${actorToken}选择了${targetTokens.join('、')}`
         return {
           kind: 'event',
           matchedKind: 'choose-learn',
           summary: '结构化 · 选择并得知',
-          text: ensurePeriod(
-            `${actorToken}选择了${targetTokens.join('、')}，${clause}`,
-          ),
+          text: ensurePeriod(`${chooseSnippet}，${clause}`),
           actorPlayerIds: [actor.id],
           targetPlayerIds: combinedTargets,
           payload: { logIcons: ['choose', 'learn'] },
+          ...(learnMeta
+            ? {
+                shorthandMeta: {
+                  kind: 'choose-learn',
+                  actorId: actor.id,
+                  targetIds: targets.map((p) => p.id),
+                  chooseSnippet,
+                  learn: learnMeta,
+                },
+              }
+            : {}),
         }
       }
     }
@@ -628,6 +828,7 @@ export function parseShorthandLogInput(
       const targets = playerResolver.resolveMany(poisonVerbMatch[1]!)
       if (targets && targets.length > 0) {
         const targetTokens = targets.map((p) => playerMentionToken(p.id))
+        const targetIds = targets.map((p) => p.id)
         return {
           kind: 'event',
           matchedKind: 'choose-effect',
@@ -636,8 +837,14 @@ export function parseShorthandLogInput(
             `${actorToken}选择了${targetTokens.join('、')}，${targetTokens.join('、')}中毒了`,
           ),
           actorPlayerIds: [actor.id],
-          targetPlayerIds: targets.map((p) => p.id),
+          targetPlayerIds: targetIds,
           payload: { logIcons: ['choose', 'poison-drunk'] },
+          shorthandMeta: {
+            kind: 'choose-players',
+            actorId: actor.id,
+            targetIds,
+            effect: 'target-poisoned',
+          },
         }
       }
     }
@@ -647,6 +854,7 @@ export function parseShorthandLogInput(
       const targets = playerResolver.resolveMany(killVerbMatch[1]!)
       if (targets && targets.length > 0) {
         const targetTokens = targets.map((p) => playerMentionToken(p.id))
+        const targetIds = targets.map((p) => p.id)
         return {
           kind: 'event',
           matchedKind: 'choose-effect',
@@ -655,8 +863,14 @@ export function parseShorthandLogInput(
             `${actorToken}选择了${targetTokens.join('、')}，${targetTokens.join('、')}死亡了`,
           ),
           actorPlayerIds: [actor.id],
-          targetPlayerIds: targets.map((p) => p.id),
+          targetPlayerIds: targetIds,
           payload: { logIcons: ['choose', 'death-revive'] },
+          shorthandMeta: {
+            kind: 'choose-players',
+            actorId: actor.id,
+            targetIds,
+            effect: 'target-died',
+          },
         }
       }
     }
@@ -666,6 +880,7 @@ export function parseShorthandLogInput(
       const targets = playerResolver.resolveMany(drunkVerbMatch[1]!)
       if (targets && targets.length > 0) {
         const targetTokens = targets.map((p) => playerMentionToken(p.id))
+        const targetIds = targets.map((p) => p.id)
         return {
           kind: 'event',
           matchedKind: 'choose-effect',
@@ -674,8 +889,14 @@ export function parseShorthandLogInput(
             `${actorToken}选择了${targetTokens.join('、')}，${targetTokens.join('、')}醉酒了`,
           ),
           actorPlayerIds: [actor.id],
-          targetPlayerIds: targets.map((p) => p.id),
+          targetPlayerIds: targetIds,
           payload: { logIcons: ['choose', 'poison-drunk'] },
+          shorthandMeta: {
+            kind: 'choose-players',
+            actorId: actor.id,
+            targetIds,
+            effect: 'target-drunk',
+          },
         }
       }
     }
@@ -685,6 +906,7 @@ export function parseShorthandLogInput(
       const targets = playerResolver.resolveMany(protectVerbMatch[1]!)
       if (targets && targets.length > 0) {
         const targetTokens = targets.map((p) => playerMentionToken(p.id))
+        const targetIds = targets.map((p) => p.id)
         return {
           kind: 'event',
           matchedKind: 'choose-effect',
@@ -693,8 +915,14 @@ export function parseShorthandLogInput(
             `${actorToken}选择了${targetTokens.join('、')}（保护）`,
           ),
           actorPlayerIds: [actor.id],
-          targetPlayerIds: targets.map((p) => p.id),
+          targetPlayerIds: targetIds,
           payload: { logIcons: ['choose'] },
+          shorthandMeta: {
+            kind: 'choose-players',
+            actorId: actor.id,
+            targetIds,
+            note: '（保护）',
+          },
         }
       }
     }
@@ -711,19 +939,29 @@ export function parseShorthandLogInput(
           actorPlayerIds: [actor.id],
           targetPlayerIds: [],
           payload: { logIcons: ['choose'] },
+          shorthandMeta: {
+            kind: 'choose-no-one',
+            actorId: actor.id,
+          },
         }
       }
       const targets = playerResolver.resolveMany(rawBody)
       if (targets && targets.length > 0) {
         const targetTokens = targets.map((p) => playerMentionToken(p.id))
+        const targetIds = targets.map((p) => p.id)
         return {
           kind: 'event',
           matchedKind: 'choose',
           summary: `结构化 · 选择 ${targets.length} 名玩家`,
           text: ensurePeriod(`${actorToken}选择了${targetTokens.join('、')}`),
           actorPlayerIds: [actor.id],
-          targetPlayerIds: targets.map((p) => p.id),
+          targetPlayerIds: targetIds,
           payload: { logIcons: ['choose'] },
+          shorthandMeta: {
+            kind: 'choose-players',
+            actorId: actor.id,
+            targetIds,
+          },
         }
       }
       const role = roleResolver.resolveExactOrLeading(rawBody)
@@ -736,6 +974,11 @@ export function parseShorthandLogInput(
           actorPlayerIds: [actor.id],
           targetPlayerIds: [],
           payload: { logIcons: ['choose'] },
+          shorthandMeta: {
+            kind: 'choose-role',
+            actorId: actor.id,
+            roleId: role.id,
+          },
         }
       }
     }
@@ -743,7 +986,7 @@ export function parseShorthandLogInput(
     // 5. Direct Learn
     const learnMatch = rest.match(/^(?:得知了?|看到|查验)\s*(.+)$/)
     if (learnMatch) {
-      const { clause, targetIds } = parseLearnClauseBody(
+      const { clause, targetIds, learnMeta } = parseLearnClauseBody(
         learnMatch[1]!,
         playerResolver,
         roleResolver,
@@ -756,6 +999,15 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: targetIds,
         payload: { logIcons: ['learn'] },
+        ...(learnMeta
+          ? {
+              shorthandMeta: {
+                kind: 'learn',
+                actorId: actor.id,
+                learn: learnMeta,
+              },
+            }
+          : {}),
       }
     }
 
@@ -769,6 +1021,10 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['nominate-execute'] },
+        shorthandMeta: {
+          kind: 'executed-simple',
+          actorId: actor.id,
+        },
       }
     }
     if (/^(?:死亡了?|死了|死)$/.test(rest)) {
@@ -780,6 +1036,12 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['death-revive'] },
+        shorthandMeta: {
+          kind: 'death-revive',
+          actorId: actor.id,
+          categoryId: 'death',
+          optionId: 'died',
+        },
       }
     }
     if (/^(?:复活了?|复活|活了|活)$/.test(rest)) {
@@ -791,6 +1053,12 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['death-revive'] },
+        shorthandMeta: {
+          kind: 'death-revive',
+          actorId: actor.id,
+          categoryId: 'revive',
+          optionId: 'revived',
+        },
       }
     }
     if (/^(?:不会死亡|免死|没有死亡)$/.test(rest)) {
@@ -802,6 +1070,12 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['death-revive'] },
+        shorthandMeta: {
+          kind: 'death-revive',
+          actorId: actor.id,
+          categoryId: 'no-death',
+          optionId: 'no-death',
+        },
       }
     }
 
@@ -815,6 +1089,11 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['poison-drunk'] },
+        shorthandMeta: {
+          kind: 'status',
+          actorId: actor.id,
+          optionId: 'poisoned',
+        },
       }
     }
     if (/^(?:醉酒了?|醉了|醉)$/.test(rest)) {
@@ -826,6 +1105,11 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['poison-drunk'] },
+        shorthandMeta: {
+          kind: 'status',
+          actorId: actor.id,
+          optionId: 'drunk',
+        },
       }
     }
     if (/^(?:疯狂了?|疯了|疯)$/.test(rest)) {
@@ -837,6 +1121,11 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['mad'] },
+        shorthandMeta: {
+          kind: 'status',
+          actorId: actor.id,
+          optionId: 'mad',
+        },
       }
     }
     if (/^(?:恢复健康|解除中毒|解毒|不再中毒)$/.test(rest)) {
@@ -848,6 +1137,11 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['poison-drunk'] },
+        shorthandMeta: {
+          kind: 'status',
+          actorId: actor.id,
+          optionId: 'recover-poison',
+        },
       }
     }
     if (/^(?:恢复清醒|解除醉酒|解醉|不再醉酒|酒醒)$/.test(rest)) {
@@ -859,6 +1153,11 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['poison-drunk'] },
+        shorthandMeta: {
+          kind: 'status',
+          actorId: actor.id,
+          optionId: 'recover-drunk',
+        },
       }
     }
     if (/^(?:恢复正常|解除疯狂|解疯|不再疯狂)$/.test(rest)) {
@@ -870,6 +1169,11 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['mad'] },
+        shorthandMeta: {
+          kind: 'status',
+          actorId: actor.id,
+          optionId: 'recover-mad',
+        },
       }
     }
 
@@ -878,18 +1182,25 @@ export function parseShorthandLogInput(
     if (claimMatch) {
       const targetClaim = claimMatch[1]!.trim()
       const role = roleResolver.resolveExactOrLeading(targetClaim)
-      const claimPart =
-        role && role.name === targetClaim.replace(/^@/, '').trim()
-          ? `@${role.name}`
-          : replaceMentionsForFallback(targetClaim, playerResolver, roleResolver)
+      const isExactRole = Boolean(
+        role && role.name === targetClaim.replace(/^@/, '').trim(),
+      )
+      const claimPart = isExactRole
+        ? `@${role!.name}`
+        : replaceMentionsForFallback(targetClaim, playerResolver, roleResolver)
       return {
         kind: 'event',
         matchedKind: 'claim',
-        summary: role ? `时间线同步 · 声称 @${role.name}` : '结构化 · 声称角色',
+        summary: isExactRole ? `时间线同步 · 声称 @${role!.name}` : '结构化 · 声称角色',
         text: ensurePeriod(`${actorToken}声称自己是${claimPart}`),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['claim-role'] },
+        shorthandMeta: {
+          kind: 'claim',
+          actorId: actor.id,
+          ...(isExactRole && role ? { roleId: role.id } : { customText: claimPart }),
+        },
       }
     }
 
@@ -898,7 +1209,8 @@ export function parseShorthandLogInput(
       /^(?:转为|转成|变为|变成|现在是|转)\s*(善良|邪恶|善良阵营|邪恶阵营)$/,
     )
     if (alignMatch) {
-      const label = alignMatch[1]!.startsWith('邪恶') ? '邪恶阵营' : '善良阵营'
+      const isEvil = alignMatch[1]!.startsWith('邪恶')
+      const label = isEvil ? '邪恶阵营' : '善良阵营'
       return {
         kind: 'event',
         matchedKind: 'alignment-change',
@@ -907,6 +1219,11 @@ export function parseShorthandLogInput(
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['role-change'] },
+        shorthandMeta: {
+          kind: 'alignment-change',
+          actorId: actor.id,
+          alignment: isEvil ? 'evil' : 'good',
+        },
       }
     }
 
@@ -925,6 +1242,11 @@ export function parseShorthandLogInput(
           actorPlayerIds: [actor.id],
           targetPlayerIds: [],
           payload: { logIcons: ['role-change'] },
+          shorthandMeta: {
+            kind: 'role-change',
+            actorId: actor.id,
+            roleId: role.id,
+          },
         }
       }
     }
@@ -944,6 +1266,11 @@ export function parseShorthandLogInput(
           actorPlayerIds: [actor.id],
           targetPlayerIds: [],
           payload: { logIcons: ['gain-ability'] },
+          shorthandMeta: {
+            kind: 'gain-ability',
+            actorId: actor.id,
+            roleId: role.id,
+          },
         }
       }
     }

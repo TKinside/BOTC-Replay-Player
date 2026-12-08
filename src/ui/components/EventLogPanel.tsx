@@ -16,6 +16,11 @@ import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import type { ShorthandParseResult } from '@/lib/shorthandLogParser'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useRecordComposer } from '../hooks/useRecordComposer'
+import {
+  buildSnapshotFromShorthand,
+  COMPOSER_SNAPSHOT_PAYLOAD_KEY,
+  resolveEventEditState,
+} from '../lib/eventComposerSnapshot'
 import { isPlayerActorOrTargetId } from '../lib/groupRecordActions'
 import {
   formatShortcutLabel,
@@ -235,6 +240,7 @@ export function EventLogPanel({
     defaultPhaseId: effectiveSelectedPhaseId,
     defaultNominateVoterMode: settings.lastNominateVoterMode,
     onRecordEvent,
+    onUpdateEvent,
     onEventCommitted: ({ input, event }) => {
       if (event) {
         pushUndoEntry(event.id, event.text ?? input.text ?? '图片记录')
@@ -274,6 +280,32 @@ export function EventLogPanel({
     ? match.phases.find((p) => p.id === composer.phaseId)
     : undefined
 
+  const composerLiveStatusSync = useMemo(() => {
+    const editingId = composer?.editingEventId
+    if (!editingId) return liveStatusSync
+    const ordered: GameEvent[] = []
+    const seen = new Set<string>()
+    for (const p of match.phases) {
+      for (const e of match.events) {
+        if (e.phaseId === p.id) {
+          ordered.push(e)
+          seen.add(e.id)
+        }
+      }
+    }
+    for (const e of match.events) {
+      if (!seen.has(e.id)) ordered.push(e)
+    }
+    const idx = ordered.findIndex((e) => e.id === editingId)
+    if (idx <= 0) {
+      return deriveLivePlayerStatuses({ ...match, events: [] })
+    }
+    return deriveLivePlayerStatuses({
+      ...match,
+      events: ordered.slice(0, idx),
+    })
+  }, [composer?.editingEventId, liveStatusSync, match])
+
   const isPlayerLockedCustom = Boolean(
     composer?.mode === 'custom' && composer.lockedActorPlayerId,
   )
@@ -311,6 +343,34 @@ export function EventLogPanel({
   const editingEvent = editingEventId
     ? match.events.find((e) => e.id === editingEventId)
     : undefined
+
+  const editingEventResolved = useMemo(() => {
+    if (!editingEvent) return null
+    const beforePlayers =
+      timeline.playersBeforeEvent.get(editingEvent.id) ??
+      timeline.initialPlayers
+    return resolveEventEditState(editingEvent, match, beforePlayers)
+  }, [editingEvent, match, timeline])
+
+  const handleEditEvent = useCallback(
+    (eventId: string) => {
+      const targetEvent = match.events.find((e) => e.id === eventId)
+      if (!targetEvent) return
+      const beforePlayers =
+        timeline.playersBeforeEvent.get(targetEvent.id) ??
+        timeline.initialPlayers
+      const resolved = resolveEventEditState(targetEvent, match, beforePlayers)
+      if (resolved) {
+        setNightGuidedActive(false)
+        setMobileSeatingOpen(false)
+        setEditingEventId(null)
+        dispatch({ type: 'OPEN_EDIT_EVENT', restoredState: resolved.state })
+        return
+      }
+      setEditingEventId(eventId)
+    },
+    [match, timeline, dispatch],
+  )
 
   const handleUndoLatest = useCallback(() => {
     const existingIds = new Set(match.events.map((ev) => ev.id))
@@ -399,6 +459,17 @@ export function EventLogPanel({
         }
         return
       }
+      const snap = buildSnapshotFromShorthand(
+        parsed,
+        settings.lastNominateVoterMode,
+      )
+      const mergedPayload =
+        parsed.payload || snap
+          ? {
+              ...(parsed.payload ?? {}),
+              ...(snap ? { [COMPOSER_SNAPSHOT_PAYLOAD_KEY]: snap } : {}),
+            }
+          : undefined
       const saved = await onRecordEvent({
         typeId: 'announce',
         phaseId,
@@ -407,7 +478,7 @@ export function EventLogPanel({
           parsed.actorPlayerIds.length > 0 ? parsed.actorPlayerIds : undefined,
         targetPlayerIds:
           parsed.targetPlayerIds.length > 0 ? parsed.targetPlayerIds : undefined,
-        payload: parsed.payload,
+        payload: mergedPayload,
         statusApply: parsed.statusApply,
       })
       if (saved) {
@@ -422,6 +493,7 @@ export function EventLogPanel({
       dispatch,
       onRecordEvent,
       pushUndoEntry,
+      settings.lastNominateVoterMode,
     ],
   )
 
@@ -868,7 +940,7 @@ export function EventLogPanel({
           lastPhaseId={lastPhaseId}
           canDeleteLast={canDeleteLast}
           onReorderEvent={onReorderEvent}
-          onEditEvent={setEditingEventId}
+          onEditEvent={handleEditEvent}
           onRequestDeleteEvent={setPendingDeleteEventId}
           onRequestDeletePhase={setPendingDeletePhaseId}
           onSelectPhase={setSelectedPhaseId}
@@ -1144,7 +1216,7 @@ export function EventLogPanel({
             match={match}
             activePhase={activePhase}
             timeline={timeline}
-            liveStatusSync={liveStatusSync}
+            liveStatusSync={composerLiveStatusSync}
             state={composerState}
             dispatch={dispatch}
             activePhasePlayers={activePhasePlayers}
@@ -1184,6 +1256,24 @@ export function EventLogPanel({
               updateSettings({ lastNominateVoterMode: mode })
             }
             onSelectDraftImages={(files) => void handleSelectDraftImages(files)}
+            onSwitchToRawEdit={
+              composer.editingEventId
+                ? () => {
+                    const editingId = composer.editingEventId!
+                    setNightGuidedActive(false)
+                    dispatch({ type: 'CLOSE_COMPOSER', autoCommit: false })
+                    setEditingEventId(editingId)
+                  }
+                : undefined
+            }
+            onCancelEdit={
+              composer.editingEventId
+                ? () => {
+                    setNightGuidedActive(false)
+                    dispatch({ type: 'CLOSE_COMPOSER', autoCommit: false })
+                  }
+                : undefined
+            }
             onClose={() => {
               setNightGuidedActive(false)
               dispatch({
@@ -1239,6 +1329,29 @@ export function EventLogPanel({
             timeline.playersBeforeEvent.get(editingEvent.id) ??
             timeline.initialPlayers
           }
+          canSwitchToWizard={Boolean(editingEventResolved)}
+          onSwitchToWizard={
+            editingEventResolved
+              ? () => {
+                  setEditingEventId(null)
+                  setNightGuidedActive(false)
+                  dispatch({
+                    type: 'OPEN_EDIT_EVENT',
+                    restoredState: editingEventResolved.state,
+                  })
+                }
+              : undefined
+          }
+          onReRecordWithWizard={() => {
+            const target = editingEvent
+            setEditingEventId(null)
+            setNightGuidedActive(false)
+            dispatch({
+              type: 'OPEN_RE_RECORD_EVENT',
+              event: target,
+              anchorPlayerId: target.actorPlayerIds?.[0],
+            })
+          }}
           onClose={() => setEditingEventId(null)}
           onSave={(eventId, patch) => {
             onUpdateEvent(eventId, patch)

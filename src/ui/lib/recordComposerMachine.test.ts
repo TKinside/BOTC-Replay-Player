@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { Match } from '@/domain'
+import type { GameEvent, Match } from '@/domain'
+import {
+  COMPOSER_SNAPSHOT_PAYLOAD_KEY,
+  resolveEventEditState,
+} from './eventComposerSnapshot'
 import {
   CUSTOM_ACTION_DEFAULT_COLOR,
   CUSTOM_ACTION_OPTION_ID,
@@ -100,12 +104,14 @@ function runSteps(
 ) {
   let state = initial
   let lastCommit: ReturnType<typeof reduceRecordComposer>['commitEvent']
+  let lastUpdate: ReturnType<typeof reduceRecordComposer>['updateEvent']
   for (const action of actions) {
     const res = reduceRecordComposer(state, action, ctx)
     state = res.state
     if (res.commitEvent) lastCommit = res.commitEvent
+    if (res.updateEvent) lastUpdate = res.updateEvent
   }
-  return { state, commitEvent: lastCommit }
+  return { state, commitEvent: lastCommit, updateEvent: lastUpdate }
 }
 
 describe('recordComposerMachine', () => {
@@ -580,10 +586,11 @@ describe('recordComposerMachine', () => {
       ctx,
     )
     expect(res.commitEvent?.actorPlayerIds).toEqual(['p1', 'p2'])
-    expect(res.commitEvent?.payload).toEqual({
+    expect(res.commitEvent?.payload).toMatchObject({
       actionId: CUSTOM_ACTION_OPTION_ID,
       customActionText: '私聊了',
     })
+    expect(res.commitEvent?.payload?.[COMPOSER_SNAPSHOT_PAYLOAD_KEY]).toBeDefined()
     expect(res.commitEvent?.text).toContain('@#p1、@#p2')
     expect(res.commitEvent?.text).toContain('[#DC2626|私聊了]')
 
@@ -1096,5 +1103,130 @@ describe('recordComposerMachine', () => {
     ).state
     expect(afterManual.pending.nominateVoterIds).toHaveLength(3)
     expect(afterManual.pending.nominateVoteCount).toBe('5')
+  })
+
+  it('supports editing existing events in-place, preserving editingEventId across custom mode, and guarding CLOSE_COMPOSER', () => {
+    const ctx = makeCtx()
+    // 1. Commit a choose-players record (`p1` chooses `p2`) -> verify snapshot stored
+    const created = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        {
+          type: 'PICK_PLAYER_ACTION',
+          action: PLAYER_RECORD_ACTIONS.find((a) => a.id === 'choose')!,
+        },
+        {
+          type: 'PICK_CHOOSE_OPTION',
+          option: { id: 'choose-players', label: '选择玩家', hint: '' },
+        },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p2' },
+        { type: 'CONFIRM_CHOOSE_PLAYERS', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(created.commitEvent?.payload?.[COMPOSER_SNAPSHOT_PAYLOAD_KEY]).toBeDefined()
+
+    const savedEvent: GameEvent = {
+      id: 'ev-edit-1',
+      typeId: created.commitEvent!.typeId,
+      phaseId: created.commitEvent!.phaseId,
+      at: ctx.match.createdAt,
+      text: created.commitEvent!.text,
+      actorPlayerIds: created.commitEvent!.actorPlayerIds,
+      targetPlayerIds: created.commitEvent!.targetPlayerIds,
+      payload: created.commitEvent!.payload ?? {},
+    }
+
+    const resolved = resolveEventEditState(
+      savedEvent,
+      ctx.match,
+      ctx.activePhasePlayers,
+    )
+    expect(resolved).not.toBeNull()
+
+    // 2. Open edit, leave untouched -> CLOSE_COMPOSER with autoCommit MUST NOT emit updateEvent
+    const opened = reduceRecordComposer(
+      INITIAL_COMPOSER_STATE,
+      { type: 'OPEN_EDIT_EVENT', restoredState: resolved!.state },
+      ctx,
+    )
+    expect(opened.state.editDirty).toBe(false)
+    const untouchedClose = reduceRecordComposer(
+      opened.state,
+      { type: 'CLOSE_COMPOSER', autoCommit: true },
+      ctx,
+    )
+    expect(untouchedClose.updateEvent).toBeUndefined()
+    expect(untouchedClose.state.session).toBeNull()
+
+    // 3. Uncheck p2 leaving empty -> CLOSE_COMPOSER autoCommit does NOT overwrite event with blank text
+    const deselected = reduceRecordComposer(
+      opened.state,
+      { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p2' },
+      ctx,
+    )
+    expect(deselected.state.editDirty).toBe(true)
+    const emptyClose = reduceRecordComposer(
+      deselected.state,
+      { type: 'CLOSE_COMPOSER', autoCommit: true },
+      ctx,
+    )
+    expect(emptyClose.updateEvent).toBeUndefined()
+
+    // 4. Phase-only change with empty text emits { phaseId } only
+    const phaseChanged = reduceRecordComposer(
+      deselected.state,
+      { type: 'SET_SESSION_PHASE_ID', phaseId: 'd1' },
+      ctx,
+    )
+    const phaseClose = reduceRecordComposer(
+      phaseChanged.state,
+      { type: 'CLOSE_COMPOSER', autoCommit: true },
+      ctx,
+    )
+    expect(phaseClose.updateEvent).toEqual({
+      eventId: 'ev-edit-1',
+      patch: { phaseId: 'd1' },
+    })
+
+    // 5. Modify target from p2 -> p3 and switch phase -> submit emits updateEvent
+    const edited = runSteps(
+      opened.state,
+      [
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p2' },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p3' },
+        { type: 'SET_SESSION_PHASE_ID', phaseId: 'd1' },
+        { type: 'CONFIRM_CHOOSE_PLAYERS', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(edited.commitEvent).toBeUndefined()
+    expect(edited.updateEvent?.eventId).toBe('ev-edit-1')
+    expect(edited.updateEvent?.patch.phaseId).toBe('d1')
+    expect(edited.updateEvent?.patch.text).toBe('@#p1选择了@#p3。')
+
+    // 6. Switching record -> custom -> record preserves editingEventId
+    const customAction = PLAYER_RECORD_ACTIONS.find((a) => a.id === 'custom')!
+    const reRecord = reduceRecordComposer(
+      INITIAL_COMPOSER_STATE,
+      { type: 'OPEN_RE_RECORD_EVENT', event: savedEvent, anchorPlayerId: 'p1' },
+      ctx,
+    )
+    expect(reRecord.state.session?.editingEventId).toBe('ev-edit-1')
+    const inCustom = reduceRecordComposer(
+      reRecord.state,
+      { type: 'PICK_PLAYER_ACTION', action: customAction },
+      ctx,
+    )
+    expect(inCustom.state.session?.mode).toBe('custom')
+    expect(inCustom.state.session?.editingEventId).toBe('ev-edit-1')
+    const backToRecord = reduceRecordComposer(
+      inCustom.state,
+      { type: 'RETURN_FROM_CUSTOM_TO_PLAYER' },
+      ctx,
+    )
+    expect(backToRecord.state.session?.mode).toBe('record')
+    expect(backToRecord.state.session?.editingEventId).toBe('ev-edit-1')
   })
 })

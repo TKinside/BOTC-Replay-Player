@@ -1,10 +1,13 @@
-import { formatPhaseEnLabel, formatPhaseLabel } from '@/domain'
-import type {
-  EventImageAttachment,
-  Match,
-  Player,
-  RoleDef,
-  StatusPatch,
+import {
+  formatPhaseEnLabel,
+  formatPhaseLabel,
+  type EventImageAttachment,
+  type GameEvent,
+  type Match,
+  type Player,
+  type RoleDef,
+  type StatusPatch,
+  type UpdateEventPatch,
 } from '@/domain'
 import {
   evaluateAbilityCondition,
@@ -96,6 +99,11 @@ import {
   type RecordPicker,
   type RecordStepPendingState,
 } from './recordFlowHistory'
+import {
+  buildReRecordEditState,
+  captureComposerSnapshot,
+  COMPOSER_SNAPSHOT_PAYLOAD_KEY,
+} from './eventComposerSnapshot'
 
 export type PickField = 'actor' | 'target'
 
@@ -125,6 +133,14 @@ export interface ComposerSession {
   returnRecordDraft?: {
     text: string
     draftIcons: PlayerRecordActionId[]
+  }
+  /** Present when editing an existing match log event in-place. */
+  editingEventId?: string
+  /** Original fields captured when entering edit mode (for dirty/empty guards). */
+  editingOriginal?: {
+    phaseId: string
+    text: string
+    imagesCount: number
   }
 }
 
@@ -201,6 +217,8 @@ export interface RecordComposerState {
   draftImages: EventImageAttachment[]
   uploadingImages: boolean
   imageUploadError: string | null
+  /** Tracks whether content/selection/phase was changed during an edit session. */
+  editDirty: boolean
 }
 
 export const INITIAL_COMPOSER_STATE: RecordComposerState = {
@@ -226,11 +244,19 @@ export const INITIAL_COMPOSER_STATE: RecordComposerState = {
   draftImages: [],
   uploadingImages: false,
   imageUploadError: null,
+  editDirty: false,
 }
 
 export type RecordComposerAction =
   | { type: 'OPEN_COMPOSER'; phaseId: string; mode: ComposerMode }
   | { type: 'OPEN_PLAYER_DIRECT'; phaseId: string; playerId: string }
+  | { type: 'OPEN_EDIT_EVENT'; restoredState: RecordComposerState }
+  | {
+      type: 'OPEN_RE_RECORD_EVENT'
+      event: GameEvent
+      anchorPlayerId?: string
+    }
+  | { type: 'SET_SESSION_PHASE_ID'; phaseId: string }
   | {
       type: 'OPEN_QUICK_FIELD_STATS'
       phaseId: string
@@ -420,6 +446,7 @@ export type RecordComposerAction =
 export interface RecordComposerTransition {
   state: RecordComposerState
   commitEvent?: RecordEventInput
+  updateEvent?: { eventId: string; patch: UpdateEventPatch }
 }
 
 const ROLE_FACTION_ORDER = [
@@ -1058,6 +1085,15 @@ function withClearedSteps(state: RecordComposerState): RecordComposerState {
   }
 }
 
+function preserveEditSessionFields(
+  prev: ComposerSession,
+): Pick<ComposerSession, 'editingEventId' | 'editingOriginal'> {
+  return {
+    ...(prev.editingEventId ? { editingEventId: prev.editingEventId } : {}),
+    ...(prev.editingOriginal ? { editingOriginal: prev.editingOriginal } : {}),
+  }
+}
+
 function resetComposerFields(
   state: RecordComposerState,
   overrides?: Partial<RecordComposerState>,
@@ -1083,6 +1119,7 @@ function resetComposerFields(
     pending: EMPTY_RECORD_STEP_PENDING,
     abilityChain: INITIAL_ABILITY_CHAIN_STATE,
     recordPicker: 'root',
+    editDirty: false,
     ...overrides,
   }
 }
@@ -1091,6 +1128,9 @@ function pushCurrentStep(state: RecordComposerState): RecordFlowSnapshot[] {
   return pushRecordFlowSnapshot(state.recordStepHistory, {
     prevText: state.text,
     prevDraftIcons: state.draftIcons,
+    prevDraftStatusPatches: state.draftStatusPatches,
+    prevDraftVoteRecords: state.draftVoteRecords,
+    abilityChainSnapshot: { ...state.abilityChain },
     picker: state.recordPicker,
     pending: state.pending,
   })
@@ -1205,6 +1245,29 @@ function commitRecordEvent(
   const payloadObj: Record<string, unknown> = {}
   if (icons.length > 0) payloadObj.logIcons = [...icons]
   if (voteRecords.length > 0) payloadObj.voteRecords = voteRecords
+  const snapshot = captureComposerSnapshot(state)
+  if (snapshot) {
+    payloadObj[COMPOSER_SNAPSHOT_PAYLOAD_KEY] = snapshot
+  }
+
+  if (state.session.editingEventId) {
+    return {
+      state: resetComposerFields(state, { session: null }),
+      updateEvent: {
+        eventId: state.session.editingEventId,
+        patch: {
+          phaseId: state.session.phaseId,
+          text: finalText,
+          images: state.draftImages,
+          actorPlayerIds: subjectActors,
+          targetPlayerIds: filledTargets,
+          payload: payloadObj,
+          statusApply,
+        },
+      },
+    }
+  }
+
   const commitEvent: RecordEventInput = {
     phaseId: state.session.phaseId,
     typeId: 'announce',
@@ -1432,10 +1495,29 @@ function reduceSubmitComposer(
   if (session.mode === 'image') {
     if (state.draftImages.length === 0) return { state }
     const caption = formatRecordFinalText(state.text, state.endWithPeriod)
+    const snapshot = captureComposerSnapshot(state)
+    const payloadObj: Record<string, unknown> = snapshot
+      ? { [COMPOSER_SNAPSHOT_PAYLOAD_KEY]: snapshot }
+      : {}
+    if (session.editingEventId) {
+      return {
+        state: resetComposerFields(state, { session: null }),
+        updateEvent: {
+          eventId: session.editingEventId,
+          patch: {
+            phaseId: session.phaseId,
+            text: caption,
+            images: state.draftImages,
+            payload: payloadObj,
+          },
+        },
+      }
+    }
     const commitEvent: RecordEventInput = {
       phaseId: session.phaseId,
       typeId: 'custom',
       text: caption,
+      ...(Object.keys(payloadObj).length > 0 ? { payload: payloadObj } : {}),
       images: state.draftImages,
     }
     return {
@@ -1468,12 +1550,34 @@ function reduceSubmitComposer(
         session.returnRecordDraft?.draftIcons ?? [],
         'custom',
       )
+      const snapshot = captureComposerSnapshot(state)
+      const payloadObj: Record<string, unknown> = {
+        logIcons: mergedIcons,
+        ...(snapshot ? { [COMPOSER_SNAPSHOT_PAYLOAD_KEY]: snapshot } : {}),
+      }
+      if (session.editingEventId) {
+        return {
+          state: resetComposerFields(state, { session: null }),
+          updateEvent: {
+            eventId: session.editingEventId,
+            patch: {
+              phaseId: session.phaseId,
+              text: finalText,
+              actorPlayerIds: lockedIds,
+              targetPlayerIds: [],
+              payload: payloadObj,
+              images: state.draftImages,
+              statusApply: [],
+            },
+          },
+        }
+      }
       const commitEvent: RecordEventInput = {
         phaseId: session.phaseId,
         typeId: 'custom',
         text: finalText,
         actorPlayerIds: lockedIds,
-        payload: { logIcons: mergedIcons },
+        payload: payloadObj,
         images: state.draftImages.length > 0 ? state.draftImages : undefined,
       }
       return {
@@ -1515,6 +1619,32 @@ function reduceSubmitComposer(
     if (!finalText && state.draftImages.length === 0) return { state }
     const filledActorPlayerIds = state.actorIds.filter(isPlayerActorOrTargetId)
     const filledTargetPlayerIds = state.targetIds.filter(isPlayerActorOrTargetId)
+    const snapshot = captureComposerSnapshot(state)
+    const payloadObj: Record<string, unknown> = {
+      ...(state.actionId ? { actionId: state.actionId } : {}),
+      ...(state.actionId === CUSTOM_ACTION_OPTION_ID &&
+      state.customActionText.trim()
+        ? { customActionText: state.customActionText.trim() }
+        : {}),
+      ...(snapshot ? { [COMPOSER_SNAPSHOT_PAYLOAD_KEY]: snapshot } : {}),
+    }
+    if (session.editingEventId) {
+      return {
+        state: resetComposerFields(state, { session: null }),
+        updateEvent: {
+          eventId: session.editingEventId,
+          patch: {
+            phaseId: session.phaseId,
+            text: finalText,
+            actorPlayerIds: filledActorPlayerIds,
+            targetPlayerIds: filledTargetPlayerIds,
+            payload: payloadObj,
+            images: state.draftImages,
+            statusApply: [],
+          },
+        },
+      }
+    }
     const commitEvent: RecordEventInput = {
       phaseId: session.phaseId,
       typeId: 'custom',
@@ -1523,13 +1653,7 @@ function reduceSubmitComposer(
         filledActorPlayerIds.length > 0 ? filledActorPlayerIds : undefined,
       targetPlayerIds:
         filledTargetPlayerIds.length > 0 ? filledTargetPlayerIds : undefined,
-      payload: {
-        ...(state.actionId ? { actionId: state.actionId } : {}),
-        ...(state.actionId === CUSTOM_ACTION_OPTION_ID &&
-        state.customActionText.trim()
-          ? { customActionText: state.customActionText.trim() }
-          : {}),
-      },
+      payload: payloadObj,
       images: state.draftImages.length > 0 ? state.draftImages : undefined,
     }
     return {
@@ -1760,6 +1884,7 @@ function reduceGroupAction(
                   text: state.text,
                   draftIcons: [...state.draftIcons],
                 },
+                ...preserveEditSessionFields(state.session),
               },
             },
           }
@@ -3011,7 +3136,12 @@ function reduceUndoStep(state: RecordComposerState): RecordComposerState {
         chooseFollowUp: savedWizard.followUp,
         chooseExpectedCount: savedWizard.expectedCount,
       }
-    : INITIAL_ABILITY_CHAIN_STATE
+    : popped.snapshot.abilityChainSnapshot
+      ? {
+          ...INITIAL_ABILITY_CHAIN_STATE,
+          ...(popped.snapshot.abilityChainSnapshot as Partial<AbilityChainState>),
+        }
+      : INITIAL_ABILITY_CHAIN_STATE
   const nextTargetIds = popped.snapshot.pending.pendingPlayerId
     ? [popped.snapshot.pending.pendingPlayerId]
     : state.targetIds
@@ -3024,6 +3154,10 @@ function reduceUndoStep(state: RecordComposerState): RecordComposerState {
     recordStepHistory: popped.rest,
     text: popped.snapshot.prevText,
     draftIcons: popped.snapshot.prevDraftIcons,
+    draftStatusPatches:
+      popped.snapshot.prevDraftStatusPatches ?? state.draftStatusPatches,
+    draftVoteRecords:
+      popped.snapshot.prevDraftVoteRecords ?? state.draftVoteRecords,
     editingRawText: false,
     pending: popped.snapshot.pending,
     abilityChain: nextChain,
@@ -3384,6 +3518,7 @@ function reducePickPlayerAction(
               text: cleared.text,
               draftIcons: [...cleared.draftIcons],
             },
+            ...preserveEditSessionFields(cleared.session),
           },
         }
       }
@@ -3409,6 +3544,7 @@ function reducePickPlayerAction(
               text: cleared.text,
               draftIcons: [...cleared.draftIcons],
             },
+            ...preserveEditSessionFields(cleared.session),
           },
         }
       }
@@ -3433,6 +3569,7 @@ function reducePickPlayerAction(
             text: cleared.text,
             draftIcons: [...cleared.draftIcons],
           },
+          ...preserveEditSessionFields(cleared.session),
         },
       }
     }
@@ -3441,7 +3578,46 @@ function reducePickPlayerAction(
   }
 }
 
+const NON_DIRTY_EDIT_ACTIONS = new Set<RecordComposerAction['type']>([
+  'OPEN_COMPOSER',
+  'OPEN_PLAYER_DIRECT',
+  'OPEN_QUICK_FIELD_STATS',
+  'OPEN_EDIT_EVENT',
+  'OPEN_RE_RECORD_EVENT',
+  'CLOSE_COMPOSER',
+  'SET_ROLE_CHANGE_QUERY',
+  'SET_ACTOR_SLOT_INDEX',
+  'SET_TARGET_SLOT_INDEX',
+  'SET_PICK_FIELD',
+  'NAVIGATE_BACK',
+  'START_IMAGE_UPLOAD',
+])
+
 export function reduceRecordComposer(
+  state: RecordComposerState,
+  action: RecordComposerAction,
+  ctx: RecordComposerContext,
+): RecordComposerTransition {
+  const transition = reduceRecordComposerInner(state, action, ctx)
+  if (
+    state.session?.editingEventId &&
+    transition.state.session?.editingEventId === state.session.editingEventId &&
+    !transition.commitEvent &&
+    !transition.updateEvent &&
+    action.type !== 'SET_SESSION_PHASE_ID' &&
+    !NON_DIRTY_EDIT_ACTIONS.has(action.type) &&
+    transition.state !== state &&
+    !transition.state.editDirty
+  ) {
+    return {
+      ...transition,
+      state: { ...transition.state, editDirty: true },
+    }
+  }
+  return transition
+}
+
+function reduceRecordComposerInner(
   state: RecordComposerState,
   action: RecordComposerAction,
   ctx: RecordComposerContext,
@@ -3457,6 +3633,37 @@ export function reduceRecordComposer(
           endWithPeriod: true,
         }),
       }
+    case 'OPEN_EDIT_EVENT':
+      return {
+        state: {
+          ...action.restoredState,
+          editDirty: false,
+        },
+      }
+    case 'OPEN_RE_RECORD_EVENT':
+      return {
+        state: buildReRecordEditState(
+          action.event,
+          ctx.match,
+          ctx.activePhasePlayers,
+          action.anchorPlayerId,
+        ),
+      }
+    case 'SET_SESSION_PHASE_ID': {
+      if (!state.session) return { state }
+      if (!ctx.match.phases.some((p) => p.id === action.phaseId)) {
+        return { state }
+      }
+      const phaseChanged =
+        action.phaseId !== state.session.editingOriginal?.phaseId
+      return {
+        state: {
+          ...state,
+          session: { ...state.session, phaseId: action.phaseId },
+          editDirty: state.editDirty || phaseChanged,
+        },
+      }
+    }
     case 'OPEN_PLAYER_DIRECT': {
       const player = ctx.match.players.find((p) => p.id === action.playerId)
       if (!player) return { state }
@@ -3502,6 +3709,75 @@ export function reduceRecordComposer(
       }
     }
     case 'CLOSE_COMPOSER': {
+      if (state.session?.editingEventId) {
+        if (!action.autoCommit || !state.editDirty) {
+          return { state: resetComposerFields(state, { session: null }) }
+        }
+        const editingId = state.session.editingEventId
+        const phaseChanged =
+          state.session.phaseId !== state.session.editingOriginal?.phaseId
+        if (state.session.mode === 'custom' || state.session.mode === 'image') {
+          const submitted = reduceSubmitComposer(state, ctx)
+          if (submitted.updateEvent) return submitted
+          if (phaseChanged) {
+            return {
+              state: resetComposerFields(state, { session: null }),
+              updateEvent: {
+                eventId: editingId,
+                patch: { phaseId: state.session.phaseId },
+              },
+            }
+          }
+          return { state: resetComposerFields(state, { session: null }) }
+        }
+        const liveStep = computeLiveStepPreview(state, ctx)
+        const combinedText = liveStep
+          ? appendRecordSnippet(state.text, liveStep.snippet)
+          : state.text
+        const combinedIcons = liveStep
+          ? mergeRecordIcons(state.draftIcons, liveStep.icon)
+          : state.draftIcons
+        const extraVoteRecords: PhaseVoteRecord[] = []
+        if (
+          state.recordPicker === 'nominate-votes' &&
+          pending.nominateVoterMode !== 'none' &&
+          pending.nominateVoterIds.length > 0
+        ) {
+          const parsedVotes = Number.parseInt(pending.nominateVoteCount, 10)
+          extraVoteRecords.push({
+            voterIds: [...pending.nominateVoterIds],
+            ...(pending.pendingNominateTargetId
+              ? { nomineeId: pending.pendingNominateTargetId }
+              : {}),
+            ...(pending.pendingNominateOptionId === 'nominate-storyteller'
+              ? { nomineeStoryteller: true }
+              : {}),
+            votes: Number.isFinite(parsedVotes) ? parsedVotes : 0,
+            hiddenInText: pending.nominateVoterMode === 'stats-only',
+          })
+        }
+        if (combinedText.trim().length > 0 || state.draftImages.length > 0) {
+          return commitRecordEvent(
+            state,
+            combinedText,
+            combinedIcons,
+            undefined,
+            ctx,
+            extraVoteRecords.length > 0 ? extraVoteRecords : undefined,
+          )
+        }
+        if (phaseChanged) {
+          return {
+            state: resetComposerFields(state, { session: null }),
+            updateEvent: {
+              eventId: editingId,
+              patch: { phaseId: state.session.phaseId },
+            },
+          }
+        }
+        return { state: resetComposerFields(state, { session: null }) }
+      }
+
       if (action.autoCommit && state.session) {
         if (state.session.mode === 'custom' || state.session.mode === 'image') {
           const submitted = reduceSubmitComposer(state, ctx)
@@ -5034,6 +5310,7 @@ export function reduceRecordComposer(
             phaseId: state.session.phaseId,
             mode: 'record',
             entryPlayerId: state.session.entryPlayerId,
+            ...preserveEditSessionFields(state.session),
           },
           actorIds: [''],
           actorSlotIndex: 0,
@@ -5065,6 +5342,7 @@ export function reduceRecordComposer(
             phaseId: state.session.phaseId,
             mode: 'record',
             entryPlayerId: state.session.entryPlayerId,
+            ...preserveEditSessionFields(state.session),
           },
           actorIds: [''],
           actorSlotIndex: 0,
@@ -5094,6 +5372,7 @@ export function reduceRecordComposer(
             phaseId: state.session.phaseId,
             mode: 'record',
             entryPlayerId: state.session.entryPlayerId,
+            ...preserveEditSessionFields(state.session),
           },
           actorIds: [''],
           actorSlotIndex: 0,

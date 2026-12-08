@@ -85,6 +85,7 @@ export function RecordPlayerSteps({
   onSelectDraftImages,
 }: Props) {
   const { pending, recordPicker } = state
+  const isEditing = Boolean(state.session?.editingEventId)
   const actorHeading = activeSubject?.displayLabel ?? '玩家'
   const showCauseBanner = !pending.claimActionMode
   const pendingDeathReviveCategory = pending.pendingDeathReviveCategoryId
@@ -535,7 +536,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          写入记录
+          {isEditing ? '保存修改' : '写入记录'}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -688,7 +689,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          写入记录
+          {isEditing ? '保存修改' : '写入记录'}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -1172,7 +1173,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          写入记录
+          {isEditing ? '保存修改' : '写入记录'}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -1322,7 +1323,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          写入记录
+          {isEditing ? '保存修改' : '写入记录'}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -1378,25 +1379,37 @@ export function RecordPlayerSteps({
             </p>
           )}
           {hasPendingClaimDraft ? (
-            <div className="mt-2.5 flex flex-col gap-1.5">
-              <button
-                type="button"
-                data-testid="commit-claim-and-continue"
-                onClick={() =>
-                  dispatch({ type: 'COMMIT_CLAIM_AND_CONTINUE_ACTIONS' })
-                }
-                className="btn-primary min-h-10 w-full px-3 py-2 text-xs"
-              >
-                写入声称，并继续单条记录声称动作
-              </button>
-              <button
-                type="button"
-                onClick={() => dispatch({ type: 'COMMIT_RECORD' })}
-                className="btn-secondary min-h-9 w-full px-3 py-1.5 text-xs"
-              >
-                仅写入当前声称记录并关闭
-              </button>
-            </div>
+            isEditing ? (
+              <div className="mt-2.5 flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: 'COMMIT_RECORD' })}
+                  className="btn-primary min-h-10 w-full px-3 py-2 text-xs"
+                >
+                  保存修改
+                </button>
+              </div>
+            ) : (
+              <div className="mt-2.5 flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  data-testid="commit-claim-and-continue"
+                  onClick={() =>
+                    dispatch({ type: 'COMMIT_CLAIM_AND_CONTINUE_ACTIONS' })
+                  }
+                  className="btn-primary min-h-10 w-full px-3 py-2 text-xs"
+                >
+                  写入声称，并继续单条记录声称动作
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: 'COMMIT_RECORD' })}
+                  className="btn-secondary min-h-9 w-full px-3 py-1.5 text-xs"
+                >
+                  仅写入当前声称记录并关闭
+                </button>
+              </div>
+            )
           ) : (
             <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--line)] pt-2">
               <span className="text-[11px] text-[var(--good)]">
@@ -1663,7 +1676,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          写入记录
+          {isEditing ? '保存修改' : '写入记录'}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -1868,7 +1881,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          写入记录
+          {isEditing ? '保存修改' : '写入记录'}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -1934,7 +1947,7 @@ export function RecordPlayerSteps({
           onClick={() => dispatch({ type: 'COMMIT_RECORD' })}
           className="btn-primary min-h-11 w-full px-3 py-2 text-sm"
         >
-          写入记录
+          {isEditing ? '保存修改' : '写入记录'}
         </button>
         <div
           className={`grid gap-2 ${
