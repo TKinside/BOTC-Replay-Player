@@ -1,18 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type {
   EventImageAttachment,
+  GameEvent,
   ManualPlayerStatusOverrides,
   Match,
   StatusPatch,
   UpdateEventPatch,
 } from '@/domain'
 import { formatPhaseLabel } from '@/domain'
+import { expandLogTextPlain } from '@/lib/customTextCompose'
 import { readEventImages } from '@/lib/imageAttachments'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
+import type { ShorthandParseResult } from '@/lib/shorthandLogParser'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useRecordComposer } from '../hooks/useRecordComposer'
 import { isPlayerActorOrTargetId } from '../lib/groupRecordActions'
+import {
+  formatShortcutLabel,
+  isEditableEventTarget,
+  LOG_SHORTCUT_META,
+  matchesShortcutEvent,
+} from '../lib/logShortcuts'
+import { computeNightGuidedProgress } from '../lib/nightGuidedFlow'
 import {
   resolveSelectedPhaseId,
   syncSelectedPhaseAfterListChange,
@@ -21,6 +32,7 @@ import { EditEventModal } from './EditEventModal'
 import { EventLogText } from './EventLogText'
 import { PhaseComposer } from './PhaseComposer'
 import { PhaseTimeline } from './PhaseTimeline'
+import { QuickShorthandBar } from './QuickShorthandBar'
 import { SeatingStatusPanel } from './SeatingStatusPanel'
 
 interface EventLogPanelProps {
@@ -44,7 +56,7 @@ interface EventLogPanelProps {
     payload?: Record<string, unknown>
     images?: EventImageAttachment[]
     statusApply?: StatusPatch[]
-  }) => void
+  }) => Promise<GameEvent | undefined> | void
 }
 
 export function EventLogPanel({
@@ -57,7 +69,7 @@ export function EventLogPanel({
   onUpdateStatusOverrides,
   onRecordEvent,
 }: EventLogPanelProps) {
-  const { settings } = useAppSettings()
+  const { settings, updateSettings } = useAppSettings()
   const [editingEventId, setEditingEventId] = useState<string | null>(null)
   const [pendingDeleteEventId, setPendingDeleteEventId] = useState<
     string | null
@@ -68,6 +80,53 @@ export function EventLogPanel({
   const [lightboxImage, setLightboxImage] =
     useState<EventImageAttachment | null>(null)
   const [mobileSeatingOpen, setMobileSeatingOpen] = useState(false)
+  const [shorthandOpen, setShorthandOpen] = useState(false)
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
+  const [nightGuidedActive, setNightGuidedActive] = useState(false)
+  const [skippedNightActorsByPhase, setSkippedNightActorsByPhase] = useState<
+    Record<string, string[]>
+  >({})
+  const [undoStack, setUndoStack] = useState<
+    { eventId: string; preview: string }[]
+  >([])
+  const [undoToast, setUndoToast] = useState<{
+    eventId: string
+    preview: string
+  } | null>(null)
+  const undoTimerRef = useRef<number | null>(null)
+
+  const isMac = useMemo(
+    () =>
+      typeof navigator !== 'undefined' &&
+      /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent),
+    [],
+  )
+
+  const pushUndoEntry = useCallback((eventId: string, previewText: string) => {
+    const cleanPreview = previewText.trim() || '新日志记录'
+    setUndoStack((prev) => [
+      { eventId, preview: cleanPreview },
+      ...prev.filter((item) => item.eventId !== eventId).slice(0, 4),
+    ])
+    setUndoToast({ eventId, preview: cleanPreview })
+    if (undoTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(undoTimerRef.current)
+    }
+    if (typeof window !== 'undefined') {
+      undoTimerRef.current = window.setTimeout(() => {
+        undoTimerRef.current = null
+        setUndoToast(null)
+      }, 5000)
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(undoTimerRef.current)
+      }
+    }
+  }, [])
 
   const eventsByPhase = useMemo(() => {
     return match.phases.map((phase) => ({
@@ -111,6 +170,44 @@ export function EventLogPanel({
     [match, timeline],
   )
 
+  const nightProgress = useMemo(() => {
+    if (!selectedPhase) return null
+    const skippedIds = skippedNightActorsByPhase[selectedPhase.id] ?? []
+    return computeNightGuidedProgress({
+      match,
+      phase: selectedPhase,
+      players: timeline.latestPlayers,
+      liveStatusSync,
+      skippedPlayerIds: new Set(skippedIds),
+    })
+  }, [match, selectedPhase, timeline.latestPlayers, liveStatusSync, skippedNightActorsByPhase])
+
+  const nightGuidedActiveRef = useRef(nightGuidedActive)
+  const nightGuidedAutoAdvanceRef = useRef(settings.nightGuidedAutoAdvance)
+  const selectedPhaseRef = useRef(selectedPhase)
+  const matchRef = useRef(match)
+  const timelineRef = useRef(timeline)
+  const liveStatusSyncRef = useRef(liveStatusSync)
+  const skippedNightRef = useRef(skippedNightActorsByPhase)
+
+  useEffect(() => {
+    nightGuidedActiveRef.current = nightGuidedActive
+    nightGuidedAutoAdvanceRef.current = settings.nightGuidedAutoAdvance
+    selectedPhaseRef.current = selectedPhase
+    matchRef.current = match
+    timelineRef.current = timeline
+    liveStatusSyncRef.current = liveStatusSync
+    skippedNightRef.current = skippedNightActorsByPhase
+  }, [
+    nightGuidedActive,
+    settings.nightGuidedAutoAdvance,
+    selectedPhase,
+    match,
+    timeline,
+    liveStatusSync,
+    skippedNightActorsByPhase,
+  ])
+
   const {
     state: composerState,
     dispatch,
@@ -136,7 +233,40 @@ export function EventLogPanel({
     match,
     timeline,
     defaultPhaseId: effectiveSelectedPhaseId,
+    defaultNominateVoterMode: settings.lastNominateVoterMode,
     onRecordEvent,
+    onEventCommitted: ({ input, event }) => {
+      if (event) {
+        pushUndoEntry(event.id, event.text ?? input.text ?? '图片记录')
+      }
+      const phase = selectedPhaseRef.current
+      if (
+        nightGuidedActiveRef.current &&
+        nightGuidedAutoAdvanceRef.current &&
+        phase?.kind === 'night'
+      ) {
+        const extraIds = new Set<string>(
+          event?.actorPlayerIds ?? input.actorPlayerIds ?? [],
+        )
+        const nextProgress = computeNightGuidedProgress({
+          match: matchRef.current,
+          phase,
+          players: timelineRef.current.latestPlayers,
+          liveStatusSync: liveStatusSyncRef.current,
+          skippedPlayerIds: new Set(skippedNightRef.current[phase.id] ?? []),
+          extraLoggedPlayerIds: extraIds,
+        })
+        if (nextProgress?.nextActor) {
+          dispatch({
+            type: 'OPEN_PLAYER_DIRECT',
+            phaseId: phase.id,
+            playerId: nextProgress.nextActor.player.id,
+          })
+          return
+        }
+        setNightGuidedActive(false)
+      }
+    },
   })
 
   const composer = composerState.session
@@ -182,9 +312,124 @@ export function EventLogPanel({
     ? match.events.find((e) => e.id === editingEventId)
     : undefined
 
+  const handleUndoLatest = useCallback(() => {
+    const existingIds = new Set(match.events.map((ev) => ev.id))
+    const target = undoStack.find((item) => existingIds.has(item.eventId))
+    if (!target) {
+      setUndoToast(null)
+      return
+    }
+    setUndoStack((prev) =>
+      prev.filter((item) => item.eventId !== target.eventId),
+    )
+    setUndoToast((cur) => (cur?.eventId === target.eventId ? null : cur))
+    onRemoveEvent(target.eventId)
+  }, [match.events, undoStack, onRemoveEvent])
+
+  const openNightActorGuided = useCallback(
+    (playerId: string) => {
+      const phaseId = effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
+      if (!phaseId) return
+      setMobileSeatingOpen(false)
+      setNightGuidedActive(true)
+      dispatch({ type: 'OPEN_PLAYER_DIRECT', phaseId, playerId })
+    },
+    [effectiveSelectedPhaseId, lastPhaseId, match.phases, dispatch],
+  )
+
+  const handleSkipCurrentNightActor = useCallback(() => {
+    const phase = selectedPhase
+    if (!phase || phase.kind !== 'night') return
+    const currentId =
+      composer?.entryPlayerId ?? composerState.pending.pendingPlayerId
+    const nextSkippedList = currentId
+      ? Array.from(
+          new Set([...(skippedNightActorsByPhase[phase.id] ?? []), currentId]),
+        )
+      : (skippedNightActorsByPhase[phase.id] ?? [])
+    if (currentId) {
+      setSkippedNightActorsByPhase((prev) => ({
+        ...prev,
+        [phase.id]: nextSkippedList,
+      }))
+    }
+    const nextProgress = computeNightGuidedProgress({
+      match,
+      phase,
+      players: timeline.latestPlayers,
+      liveStatusSync,
+      skippedPlayerIds: new Set(nextSkippedList),
+    })
+    if (nextProgress?.nextActor) {
+      dispatch({
+        type: 'OPEN_PLAYER_DIRECT',
+        phaseId: phase.id,
+        playerId: nextProgress.nextActor.player.id,
+      })
+    } else {
+      setNightGuidedActive(false)
+      dispatch({ type: 'CLOSE_COMPOSER', autoCommit: false })
+    }
+  }, [
+    selectedPhase,
+    composer?.entryPlayerId,
+    composerState.pending.pendingPlayerId,
+    skippedNightActorsByPhase,
+    match,
+    timeline.latestPlayers,
+    liveStatusSync,
+    dispatch,
+  ])
+
+  const handleCommitShorthand = useCallback(
+    async (parsed: ShorthandParseResult) => {
+      const phaseId = effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
+      if (!phaseId) return
+      if (parsed.kind === 'command') {
+        if (parsed.command === 'advance-phase') {
+          setNightGuidedActive(false)
+          onAdvancePhase()
+        } else {
+          setNightGuidedActive(false)
+          dispatch({
+            type: 'OPEN_QUICK_FIELD_STATS',
+            phaseId,
+            optionId: parsed.command,
+          })
+        }
+        return
+      }
+      const saved = await onRecordEvent({
+        typeId: 'announce',
+        phaseId,
+        text: parsed.text,
+        actorPlayerIds:
+          parsed.actorPlayerIds.length > 0 ? parsed.actorPlayerIds : undefined,
+        targetPlayerIds:
+          parsed.targetPlayerIds.length > 0 ? parsed.targetPlayerIds : undefined,
+        payload: parsed.payload,
+        statusApply: parsed.statusApply,
+      })
+      if (saved) {
+        pushUndoEntry(saved.id, saved.text ?? parsed.text)
+      }
+    },
+    [
+      effectiveSelectedPhaseId,
+      lastPhaseId,
+      match.phases,
+      onAdvancePhase,
+      dispatch,
+      onRecordEvent,
+      pushUndoEntry,
+    ],
+  )
+
   useEffect(() => {
     if (
       !composer &&
+      !shorthandOpen &&
+      !shortcutHelpOpen &&
       !mobileSeatingOpen &&
       !pendingDeleteEventId &&
       !pendingDeletePhaseId &&
@@ -206,7 +451,16 @@ export function EventLogPanel({
         setPendingDeletePhaseId(null)
         return
       }
+      if (shorthandOpen) {
+        setShorthandOpen(false)
+        return
+      }
+      if (shortcutHelpOpen) {
+        setShortcutHelpOpen(false)
+        return
+      }
       if (composer) {
+        setNightGuidedActive(false)
         dispatch({
           type: 'CLOSE_COMPOSER',
           autoCommit: settings.autoCommitRecordOnClose,
@@ -221,12 +475,128 @@ export function EventLogPanel({
     return () => window.removeEventListener('keydown', onKey)
   }, [
     composer,
+    shorthandOpen,
+    shortcutHelpOpen,
     mobileSeatingOpen,
     pendingDeleteEventId,
     pendingDeletePhaseId,
     lightboxImage,
     dispatch,
     settings.autoCommitRecordOnClose,
+  ])
+
+  const targetPhaseId =
+    effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
+
+  // Desktop page-level keyboard shortcuts (disabled when modals are open or inputs are focused).
+  useEffect(() => {
+    const anyModalOpen = Boolean(
+      composer ||
+        shorthandOpen ||
+        editingEventId ||
+        pendingDeleteEventId ||
+        pendingDeletePhaseId ||
+        lightboxImage ||
+        mobileSeatingOpen,
+    )
+    if (anyModalOpen) return
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return
+      if (isEditableEventTarget(e.target)) return
+
+      const sc = settings.shortcuts
+      const modKFree =
+        sc.openRecord !== 'Mod+k' &&
+        sc.openCustom !== 'Mod+k' &&
+        sc.openImage !== 'Mod+k' &&
+        sc.advancePhase !== 'Mod+k' &&
+        sc.quickNightNext !== 'Mod+k' &&
+        sc.undoLastEvent !== 'Mod+k'
+
+      if (
+        matchesShortcutEvent(e, sc.openShorthand) ||
+        (sc.openShorthand !== '' &&
+          modKFree &&
+          matchesShortcutEvent(e, 'Mod+k'))
+      ) {
+        e.preventDefault()
+        setShortcutHelpOpen(false)
+        setShorthandOpen(true)
+        return
+      }
+
+      if (matchesShortcutEvent(e, sc.undoLastEvent)) {
+        e.preventDefault()
+        handleUndoLatest()
+        return
+      }
+
+      if (matchesShortcutEvent(e, sc.advancePhase)) {
+        e.preventDefault()
+        setNightGuidedActive(false)
+        onAdvancePhase()
+        return
+      }
+
+      if (!targetPhaseId) return
+
+      if (matchesShortcutEvent(e, sc.openRecord)) {
+        e.preventDefault()
+        setNightGuidedActive(false)
+        dispatch({ type: 'OPEN_COMPOSER', phaseId: targetPhaseId, mode: 'record' })
+        return
+      }
+      if (matchesShortcutEvent(e, sc.openCustom)) {
+        e.preventDefault()
+        setNightGuidedActive(false)
+        dispatch({ type: 'OPEN_COMPOSER', phaseId: targetPhaseId, mode: 'custom' })
+        return
+      }
+      if (matchesShortcutEvent(e, sc.openImage)) {
+        e.preventDefault()
+        setNightGuidedActive(false)
+        dispatch({ type: 'OPEN_COMPOSER', phaseId: targetPhaseId, mode: 'image' })
+        return
+      }
+      if (matchesShortcutEvent(e, sc.quickNightNext)) {
+        e.preventDefault()
+        if (selectedPhase?.kind === 'night' && nightProgress) {
+          if (nightProgress.nextActor) {
+            openNightActorGuided(nightProgress.nextActor.player.id)
+          } else {
+            setNightGuidedActive(false)
+            onAdvancePhase()
+          }
+        } else if (selectedPhase?.kind === 'day') {
+          setNightGuidedActive(false)
+          dispatch({
+            type: 'OPEN_QUICK_FIELD_STATS',
+            phaseId: targetPhaseId,
+            optionId: 'last-night-death-revive',
+          })
+        }
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    composer,
+    shorthandOpen,
+    editingEventId,
+    pendingDeleteEventId,
+    pendingDeletePhaseId,
+    lightboxImage,
+    mobileSeatingOpen,
+    settings.shortcuts,
+    targetPhaseId,
+    selectedPhase?.kind,
+    nightProgress,
+    handleUndoLatest,
+    onAdvancePhase,
+    dispatch,
+    openNightActorGuided,
   ])
 
   const pickFieldLabel = !composer
@@ -247,8 +617,6 @@ export function EventLogPanel({
               ? '点选填入目标（先点 + 添加）'
               : `点选填入目标 ${composerState.targetSlotIndex + 1}`
 
-  const targetPhaseId =
-    effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
   const selectedPhaseEventCount = effectiveSelectedPhaseId
     ? match.events.filter((e) => e.phaseId === effectiveSelectedPhaseId).length
     : 0
@@ -261,7 +629,7 @@ export function EventLogPanel({
   }, [timeline.latestPlayers, liveStatusSync])
 
   return (
-    <div className="flex flex-col gap-0 pb-28 lg:grid lg:grid-cols-[minmax(17.5rem,22rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(20.5rem,27.5rem)_minmax(0,1fr)]">
+    <div className="flex flex-col gap-0 pb-36 lg:grid lg:grid-cols-[minmax(17.5rem,22rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(20.5rem,27.5rem)_minmax(0,1fr)]">
       {/* Desktop persistent left sidebar for 圆桌状态 */}
       <div className="hidden lg:sticky lg:top-14 lg:z-10 lg:block lg:self-start">
         <SeatingStatusPanel
@@ -271,7 +639,13 @@ export function EventLogPanel({
           selectedPlayerId={selectedPlayerId || undefined}
           onUpdateStatusOverrides={onUpdateStatusOverrides}
           pickFieldLabel={pickFieldLabel}
-          onSelectPlayer={handleSeatClick}
+          selectedPhase={selectedPhase}
+          nightProgress={nightProgress}
+          onSelectNightActor={openNightActorGuided}
+          onSelectPlayer={(playerId) => {
+            setNightGuidedActive(false)
+            handleSeatClick(playerId)
+          }}
         />
       </div>
 
@@ -281,8 +655,8 @@ export function EventLogPanel({
           data-testid="log-composer-toolbar"
           className="mb-4 hidden flex-col gap-3 lg:sticky lg:top-14 lg:z-20 lg:flex"
         >
-          <div className="grimoire-card flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-            <div className="flex min-w-0 items-center gap-2">
+          <div className="grimoire-card relative flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <label className="flex min-w-0 items-center gap-2 text-xs text-[var(--ink-muted)]">
                 <span className="shrink-0">阶段</span>
                 <select
@@ -298,41 +672,190 @@ export function EventLogPanel({
                   ))}
                 </select>
               </label>
+
+              {selectedPhase?.kind === 'day' && targetPhaseId && (
+                <div className="flex items-center gap-1 border-l border-[var(--line)] pl-2">
+                  <button
+                    type="button"
+                    data-testid="quick-last-night-btn"
+                    onClick={() => {
+                      setNightGuidedActive(false)
+                      dispatch({
+                        type: 'OPEN_QUICK_FIELD_STATS',
+                        phaseId: targetPhaseId,
+                        optionId: 'last-night-death-revive',
+                      })
+                    }}
+                    className="rounded border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] transition hover:border-[var(--brass)]"
+                  >
+                    昨夜死活
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="quick-today-votes-btn"
+                    onClick={() => {
+                      setNightGuidedActive(false)
+                      dispatch({
+                        type: 'OPEN_QUICK_FIELD_STATS',
+                        phaseId: targetPhaseId,
+                        optionId: 'today-votes',
+                      })
+                    }}
+                    className="rounded border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] transition hover:border-[var(--brass)]"
+                  >
+                    今日投票
+                  </button>
+                </div>
+              )}
+
+              {selectedPhase?.kind === 'night' && nightProgress && (
+                <div className="flex items-center gap-1 border-l border-[var(--line)] pl-2">
+                  {nightProgress.nextActor ? (
+                    <button
+                      type="button"
+                      data-testid="desktop-night-next-btn"
+                      onClick={() =>
+                        openNightActorGuided(nightProgress.nextActor!.player.id)
+                      }
+                      className="rounded border border-[var(--accent)]/55 bg-[var(--accent)]/[0.08] px-2 py-1 text-[11px] font-medium text-[var(--accent)] transition hover:bg-[var(--accent)]/[0.14]"
+                    >
+                      下一位：{nightProgress.nextActor.player.seatIndex + 1}.
+                      {nightProgress.nextActor.player.name}
+                    </button>
+                  ) : nightProgress.allAliveDone ? (
+                    <button
+                      type="button"
+                      data-testid="desktop-night-done-btn"
+                      onClick={() => {
+                        setNightGuidedActive(false)
+                        onAdvancePhase()
+                      }}
+                      className="rounded border border-[var(--good)]/50 bg-[var(--good)]/10 px-2 py-1 text-[11px] font-medium text-[var(--good)] transition hover:bg-[var(--good)]/20"
+                    >
+                      本夜已录完 · 进白天 ›
+                    </button>
+                  ) : null}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="desktop-shorthand-btn"
+                disabled={!targetPhaseId}
+                onClick={() => setShorthandOpen(true)}
+                className="inline-flex min-h-9 items-center gap-1 rounded-md border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--brass)]"
+                title="唤起单行速记栏"
+              >
+                <span>速记</span>
+                {settings.shortcuts.openShorthand && (
+                  <kbd className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)]">
+                    {formatShortcutLabel(settings.shortcuts.openShorthand, isMac)}
+                  </kbd>
+                )}
+              </button>
               {(
                 [
-                  ['record', '记录'],
-                  ['custom', '自定义文本'],
-                  ['image', '图片'],
+                  ['record', '记录', settings.shortcuts.openRecord],
+                  ['custom', '自定义文本', settings.shortcuts.openCustom],
+                  ['image', '图片', settings.shortcuts.openImage],
                 ] as const
-              ).map(([mode, label]) => (
+              ).map(([mode, label, shortcutCombo]) => (
                 <button
                   key={mode}
                   type="button"
                   disabled={!targetPhaseId}
                   onClick={() => {
                     if (!targetPhaseId) return
+                    setNightGuidedActive(false)
                     dispatch({
                       type: 'OPEN_COMPOSER',
                       phaseId: targetPhaseId,
                       mode,
                     })
                   }}
-                  className="btn-secondary min-h-9 px-2.5 py-1 text-xs font-medium"
+                  className="btn-secondary inline-flex min-h-9 items-center gap-1 px-2.5 py-1 text-xs font-medium"
                 >
-                  {label}
+                  <span>{label}</span>
+                  {shortcutCombo && (
+                    <kbd className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)]">
+                      {formatShortcutLabel(shortcutCombo, isMac)}
+                    </kbd>
+                  )}
                 </button>
               ))}
               <button
                 type="button"
-                onClick={onAdvancePhase}
-                className="btn-primary min-h-9 px-3 py-1 text-xs"
+                onClick={() => {
+                  setNightGuidedActive(false)
+                  onAdvancePhase()
+                }}
+                className="btn-primary inline-flex min-h-9 items-center gap-1 px-3 py-1 text-xs"
               >
-                下一阶段
+                <span>下一阶段</span>
+                {settings.shortcuts.advancePhase && (
+                  <kbd className="rounded border border-white/30 bg-white/15 px-1 py-0.5 text-[10px] leading-none text-[#fbf8f0]">
+                    {formatShortcutLabel(settings.shortcuts.advancePhase, isMac)}
+                  </kbd>
+                )}
+              </button>
+              <button
+                type="button"
+                data-testid="shortcut-cheatsheet-btn"
+                aria-expanded={shortcutHelpOpen}
+                aria-label="查看快捷键速查"
+                title="查看快捷键速查"
+                onClick={() => setShortcutHelpOpen((v) => !v)}
+                className="btn-ghost min-h-9 min-w-8 px-2 py-1 text-xs font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
+                ?
               </button>
             </div>
+
+            {shortcutHelpOpen && (
+              <div
+                data-testid="shortcut-cheatsheet-popover"
+                className="absolute top-full right-0 z-30 mt-2 w-80 rounded-xl border border-[var(--brass)]/65 bg-[var(--bg-panel)] p-3 text-xs shadow-xl"
+              >
+                <div className="mb-2 flex items-center justify-between border-b border-[var(--line)] pb-1.5">
+                  <span className="font-semibold text-[var(--ink)]">
+                    日志快捷键速查
+                  </span>
+                  <Link
+                    to="/settings"
+                    className="text-[11px] font-medium text-[var(--accent)] underline-offset-2 hover:underline"
+                  >
+                    自定义键位 →
+                  </Link>
+                </div>
+                <ul className="space-y-1">
+                  {LOG_SHORTCUT_META.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <span className="truncate text-[var(--ink-muted)]">
+                        {item.label}
+                      </span>
+                      <kbd className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink)]">
+                        {formatShortcutLabel(settings.shortcuts[item.id], isMac)}
+                      </kbd>
+                    </li>
+                  ))}
+                  {settings.enableQuickPickDigits && (
+                    <li className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate text-[var(--ink-muted)]">
+                        弹窗列表/选人速选
+                      </span>
+                      <kbd className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink)]">
+                        1-9
+                      </kbd>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
           </div>
         </div>
 
@@ -384,7 +907,17 @@ export function EventLogPanel({
               selectedPlayerId={selectedPlayerId || undefined}
               onUpdateStatusOverrides={onUpdateStatusOverrides}
               pickFieldLabel={pickFieldLabel}
-              onSelectPlayer={handleSeatClick}
+              selectedPhase={selectedPhase}
+              nightProgress={nightProgress}
+              onSelectNightActor={(playerId) => {
+                setMobileSeatingOpen(false)
+                openNightActorGuided(playerId)
+              }}
+              onSelectPlayer={(playerId) => {
+                setMobileSeatingOpen(false)
+                setNightGuidedActive(false)
+                handleSeatClick(playerId)
+              }}
             />
           </div>
         </div>
@@ -396,6 +929,106 @@ export function EventLogPanel({
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--bg-elevated)]/96 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-6px_22px_rgba(32,24,16,0.09)] backdrop-blur-md lg:hidden"
       >
         <div className="mx-auto flex max-w-2xl flex-col gap-1.5">
+          {targetPhaseId && (
+            <div
+              data-testid="mobile-phase-quick-strip"
+              className="flex items-center gap-1.5"
+            >
+              {selectedPhase?.kind === 'night' && nightProgress ? (
+                nightProgress.nextActor ? (
+                  <button
+                    type="button"
+                    data-testid="mobile-night-next-btn"
+                    onClick={() =>
+                      openNightActorGuided(nightProgress.nextActor!.player.id)
+                    }
+                    className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--accent)]/55 bg-[var(--accent)]/[0.08] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--accent)] touch-manipulation"
+                  >
+                    <span className="truncate">
+                      下一位：{nightProgress.nextActor.player.seatIndex + 1}.
+                      {nightProgress.nextActor.player.name}
+                    </span>
+                    <span className="shrink-0">
+                      {nightProgress.loggedCount}/{nightProgress.totalAliveCount}{' '}
+                      ›
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="mobile-night-done-btn"
+                    onClick={() => {
+                      setNightGuidedActive(false)
+                      onAdvancePhase()
+                    }}
+                    className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--good)]/45 bg-[var(--good)]/10 px-2.5 py-1 text-left text-[11px] font-medium text-[var(--good)] touch-manipulation"
+                  >
+                    <span className="truncate">本夜顺位已录完 · 进白天</span>
+                    <span aria-hidden>›</span>
+                  </button>
+                )
+              ) : selectedPhase?.kind === 'day' ? (
+                <>
+                  <button
+                    type="button"
+                    data-testid="mobile-quick-last-night-btn"
+                    onClick={() => {
+                      setMobileSeatingOpen(false)
+                      setNightGuidedActive(false)
+                      dispatch({
+                        type: 'OPEN_QUICK_FIELD_STATS',
+                        phaseId: targetPhaseId,
+                        optionId: 'last-night-death-revive',
+                      })
+                    }}
+                    className="min-h-8 flex-1 rounded-md border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] touch-manipulation"
+                  >
+                    昨夜死活
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mobile-quick-today-votes-btn"
+                    onClick={() => {
+                      setMobileSeatingOpen(false)
+                      setNightGuidedActive(false)
+                      dispatch({
+                        type: 'OPEN_QUICK_FIELD_STATS',
+                        phaseId: targetPhaseId,
+                        optionId: 'today-votes',
+                      })
+                    }}
+                    className="min-h-8 flex-1 rounded-md border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] touch-manipulation"
+                  >
+                    今日投票
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNightGuidedActive(false)
+                    onAdvancePhase()
+                  }}
+                  className="min-h-8 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--ink)] touch-manipulation"
+                >
+                  开始第 1 夜 ›
+                </button>
+              )}
+
+              <button
+                type="button"
+                data-testid="mobile-shorthand-btn"
+                onClick={() => {
+                  setMobileSeatingOpen(false)
+                  setShorthandOpen(true)
+                }}
+                className="min-h-8 shrink-0 rounded-md border border-[var(--brass)]/70 bg-[var(--bg-panel)] px-3 py-1 text-[11px] font-medium text-[var(--ink)] touch-manipulation"
+              >
+                速记
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <select
@@ -471,6 +1104,7 @@ export function EventLogPanel({
                 onClick={() => {
                   if (!targetPhaseId) return
                   setMobileSeatingOpen(false)
+                  setNightGuidedActive(false)
                   dispatch({
                     type: 'OPEN_COMPOSER',
                     phaseId: targetPhaseId,
@@ -495,15 +1129,16 @@ export function EventLogPanel({
 
       {composer && activePhase && (
         <div
-          className="fixed inset-0 z-40 flex items-end justify-center p-3 sm:items-center"
+          className="fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-3"
           style={{ background: 'var(--overlay)' }}
           role="presentation"
-          onClick={() =>
+          onClick={() => {
+            setNightGuidedActive(false)
             dispatch({
               type: 'CLOSE_COMPOSER',
               autoCommit: settings.autoCommitRecordOnClose,
             })
-          }
+          }}
         >
           <PhaseComposer
             match={match}
@@ -529,14 +1164,69 @@ export function EventLogPanel({
             previewText={previewText}
             previewIcons={previewIcons}
             autoCommitOnClose={settings.autoCommitRecordOnClose}
+            shortcuts={settings.shortcuts}
+            enableQuickPickDigits={settings.enableQuickPickDigits}
+            nightGuidedActive={nightGuidedActive && activePhase.kind === 'night'}
+            nightGuidedAutoAdvance={settings.nightGuidedAutoAdvance}
+            nightProgress={nightProgress}
+            onToggleNightGuidedAutoAdvance={() =>
+              updateSettings({
+                nightGuidedAutoAdvance: !settings.nightGuidedAutoAdvance,
+              })
+            }
+            onSkipNightActor={handleSkipCurrentNightActor}
+            onFinishNightToDay={() => {
+              setNightGuidedActive(false)
+              dispatch({ type: 'CLOSE_COMPOSER', autoCommit: false })
+              onAdvancePhase()
+            }}
+            onRememberNominateVoterMode={(mode) =>
+              updateSettings({ lastNominateVoterMode: mode })
+            }
             onSelectDraftImages={(files) => void handleSelectDraftImages(files)}
-            onClose={() =>
+            onClose={() => {
+              setNightGuidedActive(false)
               dispatch({
                 type: 'CLOSE_COMPOSER',
                 autoCommit: settings.autoCommitRecordOnClose,
               })
-            }
+            }}
           />
+        </div>
+      )}
+
+      <QuickShorthandBar
+        open={shorthandOpen}
+        match={match}
+        activePhasePlayers={timeline.latestPlayers}
+        phaseLabel={
+          selectedPhase
+            ? formatPhaseLabel(selectedPhase.kind, selectedPhase.index)
+            : '当前阶段'
+        }
+        nominateVoterMode={settings.lastNominateVoterMode}
+        onClose={() => setShorthandOpen(false)}
+        onCommit={handleCommitShorthand}
+      />
+
+      {undoToast && (
+        <div
+          data-testid="log-undo-toast"
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-36 left-1/2 z-[45] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 rounded-lg border border-[var(--brass)] bg-[var(--ink)] px-3.5 py-2 text-xs text-[#fbf8f0] shadow-xl lg:bottom-5"
+        >
+          <span className="min-w-0 flex-1 truncate">
+            已写入：{expandLogTextPlain(undoToast.preview, { roles: match.script.roles, players: timeline.latestPlayers })}
+          </span>
+          <button
+            type="button"
+            data-testid="log-undo-btn"
+            onClick={handleUndoLatest}
+            className="shrink-0 rounded border border-[#fbf8f0]/35 bg-white/10 px-2.5 py-1 text-xs font-medium text-[#fbf8f0] transition hover:bg-white/20 touch-manipulation"
+          >
+            撤销
+          </button>
         </div>
       )}
 

@@ -26,25 +26,61 @@ describe('appSettings persistence', () => {
     expect(loadAppSettings(storage)).toEqual(DEFAULT_APP_SETTINGS)
     expect(loadAppSettings(null)).toEqual(DEFAULT_APP_SETTINGS)
     expect(DEFAULT_APP_SETTINGS.autoCommitRecordOnClose).toBe(true)
+    expect(DEFAULT_APP_SETTINGS.nightGuidedAutoAdvance).toBe(true)
+    expect(DEFAULT_APP_SETTINGS.lastNominateVoterMode).toBe('none')
+    expect(DEFAULT_APP_SETTINGS.enableQuickPickDigits).toBe(true)
   })
 
   it('persists settings across reloads and supports partial updates', () => {
     const storage = createMemoryStorage()
-    const saved = saveAppSettings({ autoCommitRecordOnClose: false }, storage)
-    expect(saved).toEqual({ autoCommitRecordOnClose: false })
-    expect(loadAppSettings(storage)).toEqual({ autoCommitRecordOnClose: false })
+    const saved = saveAppSettings(
+      {
+        ...DEFAULT_APP_SETTINGS,
+        autoCommitRecordOnClose: false,
+        lastNominateVoterMode: 'stats-only',
+      },
+      storage,
+    )
+    expect(saved.autoCommitRecordOnClose).toBe(false)
+    expect(saved.lastNominateVoterMode).toBe('stats-only')
+    expect(loadAppSettings(storage).autoCommitRecordOnClose).toBe(false)
+    expect(loadAppSettings(storage).lastNominateVoterMode).toBe('stats-only')
 
-    const updated = updateAppSettings({ autoCommitRecordOnClose: true }, storage)
-    expect(updated).toEqual({ autoCommitRecordOnClose: true })
-    expect(loadAppSettings(storage)).toEqual({ autoCommitRecordOnClose: true })
+    const updated = updateAppSettings(
+      {
+        autoCommitRecordOnClose: true,
+        nightGuidedAutoAdvance: false,
+        shortcuts: { ...DEFAULT_APP_SETTINGS.shortcuts, openRecord: 'q' },
+      },
+      storage,
+    )
+    expect(updated.autoCommitRecordOnClose).toBe(true)
+    expect(updated.nightGuidedAutoAdvance).toBe(false)
+    expect(updated.shortcuts.openRecord).toBe('q')
+    expect(loadAppSettings(storage)).toEqual(updated)
   })
 
-  it('gracefully recovers from malformed or partial JSON in storage', () => {
+  it('gracefully upgrades legacy v1 stored settings and recovers from malformed JSON', () => {
     const storage = createMemoryStorage()
+    storage.setItem(
+      APP_SETTINGS_STORAGE_KEY,
+      JSON.stringify({ autoCommitRecordOnClose: false }),
+    )
+    expect(loadAppSettings(storage)).toEqual({
+      ...DEFAULT_APP_SETTINGS,
+      autoCommitRecordOnClose: false,
+    })
+
     storage.setItem(APP_SETTINGS_STORAGE_KEY, '{broken json')
     expect(loadAppSettings(storage)).toEqual(DEFAULT_APP_SETTINGS)
 
-    storage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify({ autoCommitRecordOnClose: 'yes' }))
+    storage.setItem(
+      APP_SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        autoCommitRecordOnClose: 'yes',
+        lastNominateVoterMode: 'invalid',
+      }),
+    )
     expect(loadAppSettings(storage)).toEqual(DEFAULT_APP_SETTINGS)
 
     storage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify([]))
@@ -53,8 +89,16 @@ describe('appSettings persistence', () => {
 
   it('resets settings back to defaults', () => {
     const storage = createMemoryStorage()
-    saveAppSettings({ autoCommitRecordOnClose: false }, storage)
+    updateAppSettings(
+      {
+        autoCommitRecordOnClose: false,
+        enableQuickPickDigits: false,
+        shortcuts: { ...DEFAULT_APP_SETTINGS.shortcuts, advancePhase: 'm' },
+      },
+      storage,
+    )
     expect(loadAppSettings(storage).autoCommitRecordOnClose).toBe(false)
+    expect(loadAppSettings(storage).shortcuts.advancePhase).toBe('m')
 
     const reset = resetAppSettings(storage)
     expect(reset).toEqual(DEFAULT_APP_SETTINGS)

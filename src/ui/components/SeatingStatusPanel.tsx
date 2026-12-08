@@ -1,5 +1,9 @@
 import { useMemo, useState } from 'react'
-import type { ManualPlayerStatusOverrides, Match } from '@/domain'
+import type { ManualPlayerStatusOverrides, Match, Phase } from '@/domain'
+import {
+  resolveNightKindForPhase,
+  type NightGuidedProgress,
+} from '../lib/nightGuidedFlow'
 import {
   customAlignmentName,
   resolvePlayerMentionColor,
@@ -49,6 +53,12 @@ type Props = {
   variant?: 'panel' | 'sheet'
   /** Optional close handler rendered as a 收起 button in 'sheet' mode. */
   onCloseSheet?: () => void
+  /** Currently selected phase in EventLogPanel for automatic night-order switching. */
+  selectedPhase?: Phase
+  /** Computed Night-Order completion & next-actor progress for the selected night phase. */
+  nightProgress?: NightGuidedProgress | null
+  /** Optional handler invoked when clicking an actor inside the night-order sequence strip. */
+  onSelectNightActor?: (playerId: string) => void
 }
 
 type StatusPanelMode = 'realtime' | 'initial'
@@ -68,6 +78,9 @@ export function SeatingStatusPanel({
   pickFieldLabel,
   variant = 'panel',
   onCloseSheet,
+  selectedPhase,
+  nightProgress,
+  onSelectNightActor,
 }: Props) {
   const [panelMode, setPanelMode] = useState<StatusPanelMode>('realtime')
 
@@ -141,6 +154,9 @@ export function SeatingStatusPanel({
         onChangePanelMode={setPanelMode}
         variant={variant}
         onCloseSheet={onCloseSheet}
+        selectedPhase={selectedPhase}
+        nightProgress={nightProgress}
+        onSelectNightActor={onSelectNightActor}
       />
     </div>
   )
@@ -160,6 +176,9 @@ function StatusPanelCard({
   onChangePanelMode,
   variant = 'panel',
   onCloseSheet,
+  selectedPhase,
+  nightProgress,
+  onSelectNightActor,
 }: {
   match: Match
   title: string
@@ -174,10 +193,24 @@ function StatusPanelCard({
   onChangePanelMode: (mode: StatusPanelMode) => void
   variant?: 'panel' | 'sheet'
   onCloseSheet?: () => void
+  selectedPhase?: Phase
+  nightProgress?: NightGuidedProgress | null
+  onSelectNightActor?: (playerId: string) => void
 }) {
-  const [nightFocus, setNightFocus] = useState<NightFocusMode>('all')
+  const [syncedPhaseId, setSyncedPhaseId] = useState<string | undefined>(
+    selectedPhase?.id,
+  )
+  const [nightFocus, setNightFocus] = useState<NightFocusMode>(() => {
+    const kind = resolveNightKindForPhase(selectedPhase)
+    return kind ?? 'all'
+  })
   const [managingPlayerId, setManagingPlayerId] = useState<string | null>(null)
   const [customInput, setCustomInput] = useState('')
+
+  if (selectedPhase?.id !== syncedPhaseId) {
+    setSyncedPhaseId(selectedPhase?.id)
+    setNightFocus(resolveNightKindForPhase(selectedPhase) ?? 'all')
+  }
 
   const nightOrder = useMemo(
     () =>
@@ -375,6 +408,16 @@ function StatusPanelCard({
                   player,
                   match.script.roles,
                 )
+                const progressItem =
+                  nightProgress?.nightKind === effectiveNightFocus
+                    ? nightProgress.actors.find((a) => a.player.id === player.id)
+                    : undefined
+                const isLogged = Boolean(progressItem?.logged)
+                const isSkipped = Boolean(progressItem?.skipped)
+                const isDead = Boolean(progressItem?.dead)
+                const isNext = Boolean(progressItem?.isNext)
+                const handlePick = () =>
+                  (onSelectNightActor ?? onSelectPlayer)?.(player.id)
                 return (
                   <span
                     key={player.id}
@@ -382,9 +425,19 @@ function StatusPanelCard({
                   >
                     <button
                       type="button"
-                      onClick={() => onSelectPlayer?.(player.id)}
-                      className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] text-[var(--ink)] transition-colors hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation"
-                      title={`${player.seatIndex + 1}. ${player.name}（${seatRoleLabel}）`}
+                      onClick={handlePick}
+                      data-testid={`night-order-actor-${player.id}`}
+                      data-next-actor={isNext ? 'true' : undefined}
+                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] transition-colors active:scale-[0.98] touch-manipulation ${
+                        isNext
+                          ? 'border-[var(--accent)] bg-[var(--bg-elevated)] font-semibold text-[var(--ink)] ring-1 ring-[var(--accent)]/40'
+                          : isLogged
+                            ? 'border-transparent text-[var(--ink-muted)] opacity-75 hover:bg-[var(--bg-elevated)]'
+                            : isSkipped
+                              ? 'border-dashed border-[var(--line)] text-[var(--ink-muted)] opacity-70 hover:bg-[var(--bg-elevated)]'
+                              : 'border-transparent text-[var(--ink)] hover:bg-[var(--bg-elevated)]'
+                      }`}
+                      title={`${player.seatIndex + 1}. ${player.name}（${seatRoleLabel}）${isLogged ? ' · 已记录' : isNext ? ' · 下一位待唤醒' : ''}`}
                     >
                       <NightOrderBadge
                         kind={effectiveNightFocus}
@@ -392,12 +445,29 @@ function StatusPanelCard({
                         size={19}
                         withTestId={false}
                       />
-                      <span className="max-w-[7.5rem] truncate font-medium">
+                      <span
+                        className={`max-w-[7.5rem] truncate font-medium ${
+                          isDead ? 'line-through opacity-65' : ''
+                        }`}
+                      >
                         {player.seatIndex + 1}.{player.name}
                       </span>
                       <span className="max-w-[5rem] truncate text-[10px] text-[var(--ink-muted)]">
                         {seatRoleLabel}
                       </span>
+                      {isLogged && (
+                        <span
+                          aria-label="已记录"
+                          className="text-[10px] font-bold text-[var(--good)]"
+                        >
+                          ✓
+                        </span>
+                      )}
+                      {isNext && !isLogged && (
+                        <span className="rounded bg-[var(--accent)] px-1 py-0.2 text-[9px] font-medium text-[#fbf8f0]">
+                          下一位
+                        </span>
+                      )}
                     </button>
                     {idx < focusedActors.length - 1 && (
                       <span

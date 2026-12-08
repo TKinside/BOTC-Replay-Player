@@ -1,6 +1,7 @@
 import type { Dispatch } from 'react'
 import type { Match, RoleDef } from '@/domain'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
+import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import {
   previewCustomAlignmentColor,
   type EffectivePlayer,
@@ -29,25 +30,30 @@ import {
 } from '../../lib/recordComposerMachine'
 import { EventLogText } from '../EventLogText'
 import { RoleChip } from '../RoleChip'
+import { CompactSeatGrid } from './CompactSeatGrid'
 
 interface Props {
   match: Match
   timeline: PlayerTimeline
+  liveStatusSync: PlayerStatusSyncResult
   state: RecordComposerState
   dispatch: Dispatch<RecordComposerAction>
   activePhasePlayers: readonly EffectivePlayer[]
   sortedPlayers: readonly EffectivePlayer[]
   groupedScriptRoles: [string, RoleDef[]][]
+  showQuickDigits?: boolean
 }
 
 export function RecordGroupSteps({
   match,
   timeline,
+  liveStatusSync,
   state,
   dispatch,
   activePhasePlayers,
   sortedPlayers,
   groupedScriptRoles,
+  showQuickDigits = false,
 }: Props) {
   const { pending, recordPicker } = state
   const pendingGroup = pending.pendingGroupId
@@ -192,45 +198,26 @@ export function RecordGroupSteps({
 
   if (recordPicker === 'group-player-target' && pendingGroup) {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {sortedPlayers.length > 0 ? (
-          sortedPlayers.map((p, i) => {
-            const role = match.script.roles.find((r) => r.id === p.roleId)
-            const color = resolvePlayerMentionColor(
-              role,
-              p.alignment,
-              p.alignmentColor,
-            )
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() =>
-                  dispatch({ type: 'PICK_GROUP_TARGET_PLAYER', player: p })
-                }
-                className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-                  i > 0 ? 'border-t border-[var(--line)]' : ''
-                } bg-[var(--bg-deep)]/40`}
-                style={color ? { color } : undefined}
-              >
-                {playerOptionLabel(match, p)}
-              </button>
-            )
-          })
-        ) : (
-          <p className="bg-[var(--bg-deep)]/40 px-3 py-3 text-xs text-[var(--ink-muted)]">
-            当前圆桌尚无玩家，请先在「圆桌」添加玩家
-          </p>
-        )}
+      <div className="flex flex-col gap-2">
+        <CompactSeatGrid
+          match={match}
+          players={sortedPlayers}
+          liveStatusSync={liveStatusSync}
+          showQuickDigits={showQuickDigits}
+          onSelect={(p) =>
+            dispatch({ type: 'PICK_GROUP_TARGET_PLAYER', player: p })
+          }
+        />
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
               target: 'group-from-player-target',
             })
           }
-          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
           返回{pendingGroupParentAction?.label ?? pendingGroup.label}
         </button>
@@ -605,7 +592,7 @@ export function RecordGroupSteps({
         </div>
 
         {sortedPlayers.length > 0 ? (
-          <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+          <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-3">
             {sortedPlayers.map((p) => {
               const checked = selectedSet.has(p.id)
               const isAuto = autoSet.has(p.id)
@@ -700,6 +687,7 @@ export function RecordGroupSteps({
         <button
           key={opt.id}
           type="button"
+          data-quick-pick-index={i < 9 ? i + 1 : undefined}
           onClick={() =>
             dispatch({ type: 'PICK_FIELD_STATS_REPORT', optionId: opt.id })
           }
@@ -708,11 +696,18 @@ export function RecordGroupSteps({
           } bg-[var(--bg-deep)]/40`}
         >
           <span>{opt.label}</span>
-          {opt.id === 'today-votes' && (
-            <span aria-hidden className="text-xs text-[var(--ink-muted)]">
-              ›
-            </span>
-          )}
+          <span className="flex shrink-0 items-center gap-1.5">
+            {showQuickDigits && i < 9 && (
+              <kbd className="hidden rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+                {i + 1}
+              </kbd>
+            )}
+            {opt.id === 'today-votes' && (
+              <span aria-hidden className="text-xs text-[var(--ink-muted)]">
+                ›
+              </span>
+            )}
+          </span>
         </button>
       ))}
       <button

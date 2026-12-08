@@ -142,6 +142,7 @@ export interface RecordEventInput {
 export interface RecordComposerContext {
   match: Match
   activePhasePlayers: readonly EffectivePlayer[]
+  defaultNominateVoterMode?: NominateVoterRecordMode
 }
 
 export interface AbilityChainState {
@@ -229,6 +230,12 @@ export const INITIAL_COMPOSER_STATE: RecordComposerState = {
 
 export type RecordComposerAction =
   | { type: 'OPEN_COMPOSER'; phaseId: string; mode: ComposerMode }
+  | { type: 'OPEN_PLAYER_DIRECT'; phaseId: string; playerId: string }
+  | {
+      type: 'OPEN_QUICK_FIELD_STATS'
+      phaseId: string
+      optionId: 'last-night-death-revive' | 'today-votes'
+    }
   | { type: 'CLOSE_COMPOSER'; autoCommit?: boolean }
   | { type: 'SELECT_SEAT'; playerId: string; defaultPhaseId?: string }
   | { type: 'SET_TEXT'; text: string }
@@ -1176,10 +1183,16 @@ function commitRecordEvent(
   const finalText = formatRecordFinalText(draftText, state.endWithPeriod)
   if (!finalText && state.draftImages.length === 0) return { state }
   const filledActors = state.actorIds.filter(isPlayerActorOrTargetId)
-  const subjectActors =
+  const resolvedSubjectActors =
     filledActors.length > 0 || !ctx
       ? filledActors
       : (resolveActiveSubject(state, ctx)?.memberPlayerIds ?? [])
+  const subjectActors =
+    resolvedSubjectActors.length > 0
+      ? resolvedSubjectActors
+      : state.session.entryPlayerId
+        ? [state.session.entryPlayerId]
+        : []
   const filledTargets = state.targetIds.filter((id) => id.length > 0)
   const statusApply = [
     ...state.draftStatusPatches,
@@ -3444,6 +3457,50 @@ export function reduceRecordComposer(
           endWithPeriod: true,
         }),
       }
+    case 'OPEN_PLAYER_DIRECT': {
+      const player = ctx.match.players.find((p) => p.id === action.playerId)
+      if (!player) return { state }
+      const fresh = resetComposerFields(state, {
+        session: {
+          phaseId: action.phaseId,
+          mode: 'record',
+          entryPlayerId: player.id,
+        },
+        pickField: 'target',
+        endWithPeriod: true,
+      })
+      return { state: openPlayerPicker(fresh, player) }
+    }
+    case 'OPEN_QUICK_FIELD_STATS': {
+      const base = resetComposerFields(state, {
+        session: { phaseId: action.phaseId, mode: 'record' },
+        pickField: 'target',
+        endWithPeriod: true,
+      })
+      if (action.optionId === 'today-votes') {
+        const autoIds = extractPhaseVotedPlayerIds(ctx.match, action.phaseId)
+        return {
+          state: {
+            ...base,
+            pending: {
+              ...base.pending,
+              todayVotesAutoIds: autoIds,
+              todayVotesSelectedIds: [...autoIds],
+            },
+            recordPicker: 'global-field-stats-today-votes',
+          },
+        }
+      }
+      const snippet = composeFieldStatsReportOption(
+        'last-night-death-revive',
+        ctx.match,
+        action.phaseId,
+        ctx.activePhasePlayers,
+      )
+      return {
+        state: finishRecordAction(base, snippet, undefined, false),
+      }
+    }
     case 'CLOSE_COMPOSER': {
       if (action.autoCommit && state.session) {
         if (state.session.mode === 'custom' || state.session.mode === 'image') {
@@ -4109,7 +4166,8 @@ export function reduceRecordComposer(
               pendingNominateOptionId: opt.id,
               pendingNominateTargetId: null,
               nominateVoteCount: '0',
-              nominateVoterMode: 'none',
+              nominateVoteCountManual: false,
+              nominateVoterMode: ctx.defaultNominateVoterMode ?? 'none',
               nominateVoterIds: [],
             },
             recordPicker: 'nominate-target',
@@ -4125,7 +4183,8 @@ export function reduceRecordComposer(
               pendingNominateOptionId: opt.id,
               pendingNominateTargetId: null,
               nominateVoteCount: '0',
-              nominateVoterMode: 'none',
+              nominateVoteCountManual: false,
+              nominateVoterMode: ctx.defaultNominateVoterMode ?? 'none',
               nominateVoterIds: [],
             },
             recordPicker: 'nominate-votes',
@@ -4179,7 +4238,8 @@ export function reduceRecordComposer(
               ...pending,
               pendingNominateTargetId: action.target.id,
               nominateVoteCount: '0',
-              nominateVoterMode: 'none',
+              nominateVoteCountManual: false,
+              nominateVoterMode: ctx.defaultNominateVoterMode ?? 'none',
               nominateVoterIds: [],
             },
             recordPicker: 'nominate-votes',
@@ -4203,7 +4263,11 @@ export function reduceRecordComposer(
       return {
         state: {
           ...state,
-          pending: { ...pending, nominateVoteCount: action.value },
+          pending: {
+            ...pending,
+            nominateVoteCount: action.value,
+            nominateVoteCountManual: true,
+          },
         },
       }
     case 'SET_NOMINATE_VOTER_MODE':
@@ -4215,6 +4279,10 @@ export function reduceRecordComposer(
             nominateVoterMode: action.mode,
             nominateVoterIds:
               action.mode === 'none' ? [] : pending.nominateVoterIds,
+            nominateVoteCount:
+              action.mode === 'none' && !pending.nominateVoteCountManual
+                ? '0'
+                : pending.nominateVoteCount,
           },
         },
       }
@@ -4224,6 +4292,7 @@ export function reduceRecordComposer(
         ? prev.filter((id) => id !== action.playerId)
         : [...prev, action.playerId]
       const nextVoteCount =
+        !pending.nominateVoteCountManual ||
         pending.nominateVoteCount === String(prev.length)
           ? String(next.length)
           : pending.nominateVoteCount
@@ -4245,11 +4314,13 @@ export function reduceRecordComposer(
           pending: {
             ...pending,
             nominateVoteCount: String(pending.nominateVoterIds.length),
+            nominateVoteCountManual: false,
           },
         },
       }
     case 'CLEAR_NOMINATE_VOTERS': {
       const nextVoteCount =
+        !pending.nominateVoteCountManual ||
         pending.nominateVoteCount === String(pending.nominateVoterIds.length)
           ? '0'
           : pending.nominateVoteCount

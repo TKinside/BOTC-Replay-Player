@@ -5,6 +5,10 @@ export const BACKUP_VERSION = 1
 
 export interface BackupAppSettings {
   autoCommitRecordOnClose?: boolean
+  nightGuidedAutoAdvance?: boolean
+  lastNominateVoterMode?: 'none' | 'show' | 'stats-only'
+  enableQuickPickDigits?: boolean
+  shortcuts?: Record<string, string>
 }
 
 export interface BotcBackupPayload {
@@ -70,6 +74,39 @@ function deduplicateMatchesById(matches: readonly Match[]): Match[] {
   return Array.from(byId.values())
 }
 
+function sanitizeBackupAppSettings(raw: unknown): BackupAppSettings | undefined {
+  if (!isPlainObject(raw)) return undefined
+  const out: BackupAppSettings = {}
+  if (typeof raw.autoCommitRecordOnClose === 'boolean') {
+    out.autoCommitRecordOnClose = raw.autoCommitRecordOnClose
+  }
+  if (typeof raw.nightGuidedAutoAdvance === 'boolean') {
+    out.nightGuidedAutoAdvance = raw.nightGuidedAutoAdvance
+  }
+  if (
+    raw.lastNominateVoterMode === 'none' ||
+    raw.lastNominateVoterMode === 'show' ||
+    raw.lastNominateVoterMode === 'stats-only'
+  ) {
+    out.lastNominateVoterMode = raw.lastNominateVoterMode
+  }
+  if (typeof raw.enableQuickPickDigits === 'boolean') {
+    out.enableQuickPickDigits = raw.enableQuickPickDigits
+  }
+  if (isPlainObject(raw.shortcuts)) {
+    const cleanShortcuts: Record<string, string> = {}
+    for (const [k, v] of Object.entries(raw.shortcuts)) {
+      if (typeof v === 'string' && k.trim()) {
+        cleanShortcuts[k] = v
+      }
+    }
+    if (Object.keys(cleanShortcuts).length > 0) {
+      out.shortcuts = cleanShortcuts
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 /** Build a canonical local backup payload containing matches, aliases, and app preferences. */
 export function buildBackupPayload(input: {
   matches: readonly Match[]
@@ -92,13 +129,9 @@ export function buildBackupPayload(input: {
   if (aliasEntries.length > 0) {
     payload.playerAliases = Object.fromEntries(aliasEntries)
   }
-  if (
-    input.appSettings &&
-    typeof input.appSettings.autoCommitRecordOnClose === 'boolean'
-  ) {
-    payload.appSettings = {
-      autoCommitRecordOnClose: input.appSettings.autoCommitRecordOnClose,
-    }
+  const cleanSettings = sanitizeBackupAppSettings(input.appSettings)
+  if (cleanSettings) {
+    payload.appSettings = cleanSettings
   }
   return payload
 }
@@ -177,15 +210,7 @@ export function parseBackupPayload(rawText: string): BackupParseResult {
     }
   }
 
-  let appSettings: BackupAppSettings | undefined
-  if (
-    isPlainObject(parsed.appSettings) &&
-    typeof parsed.appSettings.autoCommitRecordOnClose === 'boolean'
-  ) {
-    appSettings = {
-      autoCommitRecordOnClose: parsed.appSettings.autoCommitRecordOnClose,
-    }
-  }
+  const appSettings = sanitizeBackupAppSettings(parsed.appSettings)
 
   const exportedAt =
     typeof parsed.exportedAt === 'string' && parsed.exportedAt.trim()

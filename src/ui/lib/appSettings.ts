@@ -1,3 +1,10 @@
+import {
+  DEFAULT_LOG_SHORTCUTS,
+  normalizeLogShortcuts,
+  type LogShortcutMap,
+} from './logShortcuts'
+import type { NominateVoterRecordMode } from './recordFlowHistory'
+
 /**
  * Persistent application preferences stored in browser `localStorage`.
  * Survives page refreshes and syncs across components and tabs.
@@ -13,10 +20,25 @@ export interface AppSettings {
    * discarding it.
    */
   autoCommitRecordOnClose: boolean
+  /**
+   * When enabled in Night-Order guided recording, committing a player's log
+   * automatically switches to the next unlogged alive actor in night order.
+   */
+  nightGuidedAutoAdvance: boolean
+  /** Remembers the last selected nomination voter-recording radio mode. */
+  lastNominateVoterMode: NominateVoterRecordMode
+  /** Enables 1-9 digit quick picking inside desktop record modals. */
+  enableQuickPickDigits: boolean
+  /** Configurable desktop keyboard shortcuts for log toolbar and composer. */
+  shortcuts: LogShortcutMap
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   autoCommitRecordOnClose: true,
+  nightGuidedAutoAdvance: true,
+  lastNominateVoterMode: 'none',
+  enableQuickPickDigits: true,
+  shortcuts: { ...DEFAULT_LOG_SHORTCUTS },
 }
 
 export interface StorageLike {
@@ -35,9 +57,19 @@ function getDefaultStorage(): StorageLike | null {
   return null
 }
 
+function normalizeNominateVoterMode(raw: unknown): NominateVoterRecordMode {
+  if (raw === 'none' || raw === 'show' || raw === 'stats-only') {
+    return raw
+  }
+  return DEFAULT_APP_SETTINGS.lastNominateVoterMode
+}
+
 function normalizeAppSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ...DEFAULT_APP_SETTINGS }
+    return {
+      ...DEFAULT_APP_SETTINGS,
+      shortcuts: { ...DEFAULT_LOG_SHORTCUTS },
+    }
   }
   const obj = raw as Record<string, unknown>
   return {
@@ -45,18 +77,41 @@ function normalizeAppSettings(raw: unknown): AppSettings {
       typeof obj.autoCommitRecordOnClose === 'boolean'
         ? obj.autoCommitRecordOnClose
         : DEFAULT_APP_SETTINGS.autoCommitRecordOnClose,
+    nightGuidedAutoAdvance:
+      typeof obj.nightGuidedAutoAdvance === 'boolean'
+        ? obj.nightGuidedAutoAdvance
+        : DEFAULT_APP_SETTINGS.nightGuidedAutoAdvance,
+    lastNominateVoterMode: normalizeNominateVoterMode(obj.lastNominateVoterMode),
+    enableQuickPickDigits:
+      typeof obj.enableQuickPickDigits === 'boolean'
+        ? obj.enableQuickPickDigits
+        : DEFAULT_APP_SETTINGS.enableQuickPickDigits,
+    shortcuts: normalizeLogShortcuts(obj.shortcuts),
   }
 }
 
 export function loadAppSettings(storage?: StorageLike | null): AppSettings {
   const target = storage === undefined ? getDefaultStorage() : storage
-  if (!target) return { ...DEFAULT_APP_SETTINGS }
+  if (!target) {
+    return {
+      ...DEFAULT_APP_SETTINGS,
+      shortcuts: { ...DEFAULT_LOG_SHORTCUTS },
+    }
+  }
   try {
     const raw = target.getItem(APP_SETTINGS_STORAGE_KEY)
-    if (!raw) return { ...DEFAULT_APP_SETTINGS }
+    if (!raw) {
+      return {
+        ...DEFAULT_APP_SETTINGS,
+        shortcuts: { ...DEFAULT_LOG_SHORTCUTS },
+      }
+    }
     return normalizeAppSettings(JSON.parse(raw))
   } catch {
-    return { ...DEFAULT_APP_SETTINGS }
+    return {
+      ...DEFAULT_APP_SETTINGS,
+      shortcuts: { ...DEFAULT_LOG_SHORTCUTS },
+    }
   }
 }
 
@@ -88,9 +143,24 @@ export function updateAppSettings(
   storage?: StorageLike | null,
 ): AppSettings {
   const current = loadAppSettings(storage)
-  return saveAppSettings({ ...current, ...patch }, storage)
+  return saveAppSettings(
+    {
+      ...current,
+      ...patch,
+      shortcuts: patch.shortcuts
+        ? normalizeLogShortcuts(patch.shortcuts)
+        : current.shortcuts,
+    },
+    storage,
+  )
 }
 
 export function resetAppSettings(storage?: StorageLike | null): AppSettings {
-  return saveAppSettings({ ...DEFAULT_APP_SETTINGS }, storage)
+  return saveAppSettings(
+    {
+      ...DEFAULT_APP_SETTINGS,
+      shortcuts: { ...DEFAULT_LOG_SHORTCUTS },
+    },
+    storage,
+  )
 }

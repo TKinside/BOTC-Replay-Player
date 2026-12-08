@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getMatchService } from '@/application'
 import {
@@ -9,6 +9,15 @@ import {
   type MatchImportConflictMode,
 } from '@/lib/matchBackup'
 import { useAppSettings } from '../hooks/useAppSettings'
+import {
+  DEFAULT_LOG_SHORTCUTS,
+  detectShortcutConflicts,
+  eventToShortcutCombo,
+  formatShortcutLabel,
+  LOG_SHORTCUT_META,
+  normalizeLogShortcuts,
+  type LogShortcutActionId,
+} from '../lib/logShortcuts'
 import {
   loadPlayerAliases,
   savePlayerAliases,
@@ -48,6 +57,53 @@ export function SettingsPage() {
   const [backupBusy, setBackupBusy] = useState(false)
   const [backupStatus, setBackupStatus] = useState<string | null>(null)
   const [backupError, setBackupError] = useState<string | null>(null)
+  const [capturingActionId, setCapturingActionId] =
+    useState<LogShortcutActionId | null>(null)
+
+  const isMac = useMemo(
+    () =>
+      typeof navigator !== 'undefined' &&
+      /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent),
+    [],
+  )
+
+  const shortcutConflicts = useMemo(
+    () => detectShortcutConflicts(settings.shortcuts),
+    [settings.shortcuts],
+  )
+  const conflictedActionIds = useMemo(() => {
+    const set = new Set<LogShortcutActionId>()
+    for (const conflict of shortcutConflicts) {
+      for (const id of conflict.actionIds) set.add(id)
+    }
+    return set
+  }, [shortcutConflicts])
+
+  useEffect(() => {
+    if (!capturingActionId) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setCapturingActionId(null)
+        return
+      }
+      const combo = eventToShortcutCombo(e)
+      if (!combo) return
+      e.preventDefault()
+      e.stopPropagation()
+      updateSettings({
+        shortcuts: {
+          ...settings.shortcuts,
+          [capturingActionId]: combo,
+        },
+      })
+      setCapturingActionId(null)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [capturingActionId, settings.shortcuts, updateSettings])
 
   const refreshCounts = useCallback(async () => {
     try {
@@ -138,14 +194,31 @@ export function SettingsPage() {
           savePlayerAliases(merged)
           aliasAdded = Object.keys(parsed.value.playerAliases).length
         }
-        if (
-          parsed.value.appSettings &&
-          typeof parsed.value.appSettings.autoCommitRecordOnClose === 'boolean'
-        ) {
-          updateSettings({
-            autoCommitRecordOnClose:
-              parsed.value.appSettings.autoCommitRecordOnClose,
-          })
+        if (parsed.value.appSettings) {
+          const imported = parsed.value.appSettings
+          const patch: Partial<typeof settings> = {}
+          if (typeof imported.autoCommitRecordOnClose === 'boolean') {
+            patch.autoCommitRecordOnClose = imported.autoCommitRecordOnClose
+          }
+          if (typeof imported.nightGuidedAutoAdvance === 'boolean') {
+            patch.nightGuidedAutoAdvance = imported.nightGuidedAutoAdvance
+          }
+          if (
+            imported.lastNominateVoterMode === 'none' ||
+            imported.lastNominateVoterMode === 'show' ||
+            imported.lastNominateVoterMode === 'stats-only'
+          ) {
+            patch.lastNominateVoterMode = imported.lastNominateVoterMode
+          }
+          if (typeof imported.enableQuickPickDigits === 'boolean') {
+            patch.enableQuickPickDigits = imported.enableQuickPickDigits
+          }
+          if (imported.shortcuts) {
+            patch.shortcuts = normalizeLogShortcuts(imported.shortcuts)
+          }
+          if (Object.keys(patch).length > 0) {
+            updateSettings(patch)
+          }
         }
       }
       await refreshCounts()
@@ -214,57 +287,169 @@ export function SettingsPage() {
           </div>
 
           <div className="mt-4 divide-y divide-[var(--line)]/70 rounded-lg border border-[var(--line)] bg-[var(--bg-deep)]/50">
-            <div className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
-              <div className="min-w-0">
-                <label
-                  htmlFor="setting-auto-commit-record"
-                  className="block text-sm font-medium text-[var(--ink)]"
-                >
-                  关闭「添加记录」时自动写入记录
-                </label>
-                <p
-                  id="setting-auto-commit-record-desc"
-                  className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]"
-                >
-                  开启后，在「添加记录」窗口中填写或选好内容后（例如玩家 A 选择玩家 B），即使未点击「写入记录」而直接点击右上角「关闭」或窗口外部，也会自动将当前记录写入日志，防止误触退出导致记录丢失。
-                </p>
-              </div>
+            <SettingSwitchRow
+              id="setting-auto-commit-record"
+              title="关闭「添加记录」时自动写入记录"
+              description="开启后，在「添加记录」窗口中填写或选好内容后（例如玩家 A 选择玩家 B），即使未点击「写入记录」而直接点击右上角「关闭」或窗口外部，也会自动将当前记录写入日志，防止误触退出导致记录丢失。"
+              checked={settings.autoCommitRecordOnClose}
+              srLabel="切换关闭添加记录时自动写入记录"
+              onToggle={() =>
+                updateSettings({
+                  autoCommitRecordOnClose: !settings.autoCommitRecordOnClose,
+                })
+              }
+            />
+            <SettingSwitchRow
+              id="setting-night-guided-advance"
+              title="夜序顺位写完自动跳下一位"
+              description="从夜晚顺位条或「下一位待唤醒」进入夜序连录后，每次点击「写入记录」自动无缝切换至下一位未记录且存活的玩家，像清单一样一路录完整个夜晚。"
+              checked={settings.nightGuidedAutoAdvance}
+              srLabel="切换夜序顺位写完自动跳下一位"
+              onToggle={() =>
+                updateSettings({
+                  nightGuidedAutoAdvance: !settings.nightGuidedAutoAdvance,
+                })
+              }
+            />
+            <SettingSwitchRow
+              id="setting-quick-pick-digits"
+              title="桌面弹窗数字键 1–9 速选"
+              description="开启后，在电脑端打开「添加记录」弹窗时（未聚焦输入框），可直接按数字键 1–9 快速点选对应的动作、选项或座位网格项。"
+              checked={settings.enableQuickPickDigits}
+              srLabel="切换桌面弹窗数字键 1–9 速选"
+              onToggle={() =>
+                updateSettings({
+                  enableQuickPickDigits: !settings.enableQuickPickDigits,
+                })
+              }
+            />
+          </div>
+        </div>
+      </section>
 
-              <div className="flex shrink-0 items-center gap-2.5 self-end sm:self-center">
-                <span className="text-xs font-medium text-[var(--ink-muted)]">
-                  {settings.autoCommitRecordOnClose ? '已开启' : '已关闭'}
-                </span>
-                <button
-                  id="setting-auto-commit-record"
-                  type="button"
-                  role="switch"
-                  aria-checked={settings.autoCommitRecordOnClose}
-                  aria-describedby="setting-auto-commit-record-desc"
-                  onClick={() =>
-                    updateSettings({
-                      autoCommitRecordOnClose: !settings.autoCommitRecordOnClose,
-                    })
-                  }
-                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                    settings.autoCommitRecordOnClose
-                      ? 'border-[var(--accent)] bg-[var(--accent)]'
-                      : 'border-[var(--line)] bg-[var(--bg-panel)]'
-                  }`}
-                >
-                  <span className="sr-only">
-                    切换关闭添加记录时自动写入记录
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={`pointer-events-none inline-block size-5 rounded-full bg-[var(--bg-elevated)] shadow-xs transition-transform ${
-                      settings.autoCommitRecordOnClose
-                        ? 'translate-x-6'
-                        : 'translate-x-1'
-                    }`}
-                  />
-                </button>
-              </div>
+      <section
+        aria-labelledby="settings-shortcuts-heading"
+        data-testid="settings-shortcuts-section"
+        className="grimoire-card relative p-5 sm:p-6"
+      >
+        <TarotCornerBrackets />
+        <div className="relative z-10">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 id="settings-shortcuts-heading" className="heading-section">
+                桌面端日志快捷键
+              </h3>
+              <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                点击任意键位按钮后直接按下想要绑定的组合键（Esc 取消，点「清除」可停用）；焦点在输入框或中文输入法组字期间自动避让。
+              </p>
             </div>
+            <button
+              type="button"
+              data-testid="shortcuts-reset-btn"
+              onClick={() => {
+                setCapturingActionId(null)
+                updateSettings({ shortcuts: { ...DEFAULT_LOG_SHORTCUTS } })
+              }}
+              className="btn-ghost min-h-9 px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
+            >
+              恢复默认快捷键
+            </button>
+          </div>
+
+          {shortcutConflicts.length > 0 && (
+            <div
+              data-testid="shortcuts-conflict-alert"
+              className="mt-3 rounded-md border border-[#B45309]/45 bg-[#FEF3C7]/70 px-3 py-2 text-xs text-[#92400E]"
+            >
+              检测到同作用域键位冲突（
+              {shortcutConflicts
+                .map((c) => formatShortcutLabel(c.combo, isMac))
+                .join('、')}
+              ），建议修改或清除其中一项，避免按键触发不明确。
+            </div>
+          )}
+
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            {(
+              [
+                ['page', '日志页全局快捷键'],
+                ['composer', '录单弹窗内快捷键'],
+              ] as const
+            ).map(([scope, groupTitle]) => (
+              <div
+                key={scope}
+                className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--bg-deep)]/50"
+              >
+                <div className="border-b border-[var(--line)]/70 bg-[var(--bg-elevated)]/60 px-3.5 py-2 text-xs font-semibold text-[var(--ink)]">
+                  {groupTitle}
+                </div>
+                <ul className="divide-y divide-[var(--line)]/60">
+                  {LOG_SHORTCUT_META.filter((item) => item.scope === scope).map(
+                    (item) => {
+                      const isCapturing = capturingActionId === item.id
+                      const hasConflict = conflictedActionIds.has(item.id)
+                      const currentCombo = settings.shortcuts[item.id]
+                      return (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-medium text-[var(--ink)]">
+                              {item.label}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                              {item.description}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              data-testid={`shortcut-capture-${item.id}`}
+                              onClick={() =>
+                                setCapturingActionId(
+                                  isCapturing ? null : item.id,
+                                )
+                              }
+                              className={`min-h-8 min-w-[5.25rem] rounded border px-2.5 py-1 text-xs font-mono transition ${
+                                isCapturing
+                                  ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-semibold text-[var(--accent)]'
+                                  : hasConflict
+                                    ? 'border-[#B45309] bg-[#FEF3C7]/70 text-[#92400E]'
+                                    : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]'
+                              }`}
+                            >
+                              {isCapturing
+                                ? '请按键…'
+                                : formatShortcutLabel(currentCombo, isMac)}
+                            </button>
+                            {currentCombo && (
+                              <button
+                                type="button"
+                                data-testid={`shortcut-clear-${item.id}`}
+                                aria-label={`清除「${item.label}」快捷键`}
+                                onClick={() => {
+                                  setCapturingActionId(null)
+                                  updateSettings({
+                                    shortcuts: {
+                                      ...settings.shortcuts,
+                                      [item.id]: '',
+                                    },
+                                  })
+                                }}
+                                className="rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                              >
+                                清除
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      )
+                    },
+                  )}
+                </ul>
+              </div>
+            ))}
           </div>
         </div>
       </section>
@@ -419,6 +604,65 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
+    </div>
+  )
+}
+
+function SettingSwitchRow({
+  id,
+  title,
+  description,
+  checked,
+  srLabel,
+  onToggle,
+}: {
+  id: string
+  title: string
+  description: string
+  checked: boolean
+  srLabel: string
+  onToggle: () => void
+}) {
+  return (
+    <div className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
+      <div className="min-w-0">
+        <label htmlFor={id} className="block text-sm font-medium text-[var(--ink)]">
+          {title}
+        </label>
+        <p
+          id={`${id}-desc`}
+          className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]"
+        >
+          {description}
+        </p>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2.5 self-end sm:self-center">
+        <span className="text-xs font-medium text-[var(--ink-muted)]">
+          {checked ? '已开启' : '已关闭'}
+        </span>
+        <button
+          id={id}
+          type="button"
+          role="switch"
+          aria-checked={checked}
+          aria-describedby={`${id}-desc`}
+          onClick={onToggle}
+          className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+            checked
+              ? 'border-[var(--accent)] bg-[var(--accent)]'
+              : 'border-[var(--line)] bg-[var(--bg-panel)]'
+          }`}
+        >
+          <span className="sr-only">{srLabel}</span>
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none inline-block size-5 rounded-full bg-[var(--bg-elevated)] shadow-xs transition-transform ${
+              checked ? 'translate-x-6' : 'translate-x-1'
+            }`}
+          />
+        </button>
+      </div>
     </div>
   )
 }

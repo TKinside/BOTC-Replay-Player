@@ -36,13 +36,14 @@ import {
   type RecordComposerAction,
   type RecordComposerState,
 } from '../../lib/recordComposerMachine'
-import type { MultiPlayerTogetherMode } from '../../lib/recordFlowHistory'
+import type { MultiPlayerTogetherMode, NominateVoterRecordMode } from '../../lib/recordFlowHistory'
 import { EventLogText } from '../EventLogText'
 import { ImageAttachmentPicker } from '../ImageAttachmentPicker'
 import { RoleChip } from '../RoleChip'
 import { RoleIcon } from '../RoleIcon'
 import { RoleMentionInput } from '../RoleMentionInput'
 import { CausePlayerBanner } from './CausePlayerBanner'
+import { CompactSeatGrid } from './CompactSeatGrid'
 
 interface Props {
   match: Match
@@ -59,6 +60,8 @@ interface Props {
   pendingPlayerEffectiveRole: RoleDef | undefined
   pendingAbilityReport: AbilitySuggestionReport
   claimedAbilityContext: ClaimedAbilityContext | null
+  showQuickDigits?: boolean
+  onRememberNominateVoterMode?: (mode: NominateVoterRecordMode) => void
   onSelectDraftImages: (files: FileList | null) => void
 }
 
@@ -77,6 +80,8 @@ export function RecordPlayerSteps({
   pendingPlayerEffectiveRole,
   pendingAbilityReport,
   claimedAbilityContext,
+  showQuickDigits = false,
+  onRememberNominateVoterMode,
   onSelectDraftImages,
 }: Props) {
   const { pending, recordPicker } = state
@@ -185,7 +190,7 @@ export function RecordPlayerSteps({
         </div>
 
         {sortedPlayers.length > 0 ? (
-          <div className="grid max-h-60 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+          <div className="grid max-h-60 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-3">
             {sortedPlayers.map((p) => {
               const checked = pending.pendingMultiPlayerIds.includes(p.id)
               const dead = !isAlive(p.id)
@@ -276,14 +281,20 @@ export function RecordPlayerSteps({
           <button
             key={opt.id}
             type="button"
+            data-quick-pick-index={i < 9 ? i + 1 : undefined}
             onClick={() =>
               dispatch({ type: 'PICK_NOMINATE_EXECUTE_OPTION', option: opt })
             }
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+            className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
               i > 0 ? 'border-t border-[var(--line)]' : ''
             } bg-[var(--bg-deep)]/40`}
           >
-            {opt.label}
+            <span>{opt.label}</span>
+            {showQuickDigits && i < 9 && (
+              <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+                {i + 1}
+              </kbd>
+            )}
           </button>
         ))}
         <button
@@ -302,25 +313,21 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'nominate-target') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {sortedPlayers.map((p, i) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => dispatch({ type: 'PICK_NOMINATE_TARGET', target: p })}
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            {playerOptionLabel(match, p)}
-          </button>
-        ))}
+      <div className="flex flex-col gap-2">
+        <CompactSeatGrid
+          match={match}
+          players={sortedPlayers}
+          liveStatusSync={liveStatusSync}
+          showQuickDigits={showQuickDigits}
+          onSelect={(p) => dispatch({ type: 'PICK_NOMINATE_TARGET', target: p })}
+        />
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'nominate-execute' })
           }
-          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
           返回提名/处决
         </button>
@@ -427,9 +434,10 @@ export function RecordPlayerSteps({
                     type="radio"
                     name="nominate-voter-mode"
                     checked={active}
-                    onChange={() =>
+                    onChange={() => {
                       dispatch({ type: 'SET_NOMINATE_VOTER_MODE', mode })
-                    }
+                      onRememberNominateVoterMode?.(mode)
+                    }}
                     className="size-3.5 shrink-0 accent-[var(--accent)]"
                   />
                   <span>{label}</span>
@@ -472,7 +480,7 @@ export function RecordPlayerSteps({
                 </div>
               </div>
               {sortedPlayers.length > 0 ? (
-                <div className="grid max-h-48 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+                <div className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-3">
                   {sortedPlayers.map((p) => {
                     const checked = pending.nominateVoterIds.includes(p.id)
                     const role = match.script.roles.find(
@@ -723,14 +731,20 @@ export function RecordPlayerSteps({
           <button
             key={category.id}
             type="button"
+            data-quick-pick-index={i < 9 ? i + 1 : undefined}
             onClick={() =>
               dispatch({ type: 'PICK_DEATH_REVIVE_CATEGORY', category })
             }
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
+            className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
               i > 0 ? 'border-t border-[var(--line)]' : ''
             } bg-[var(--bg-deep)]/40`}
           >
-            {category.label}
+            <span>{category.label}</span>
+            {showQuickDigits && i < 9 && (
+              <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+                {i + 1}
+              </kbd>
+            )}
           </button>
         ))}
         <button
@@ -795,30 +809,26 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'death-revive-target') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {sortedPlayers.map((p, i) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() =>
-              dispatch({ type: 'PICK_DEATH_REVIVE_TARGET', target: p })
-            }
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            {playerOptionLabel(match, p)}
-          </button>
-        ))}
+      <div className="flex flex-col gap-2">
+        <CompactSeatGrid
+          match={match}
+          players={sortedPlayers}
+          liveStatusSync={liveStatusSync}
+          showQuickDigits={showQuickDigits}
+          onSelect={(p) =>
+            dispatch({ type: 'PICK_DEATH_REVIVE_TARGET', target: p })
+          }
+        />
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
               target: 'death-revive-from-target',
             })
           }
-          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
           {pendingDeathReviveCategory
             ? `返回${pendingDeathReviveCategory.label}`
@@ -1801,25 +1811,23 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'mad-target') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {sortedPlayers.map((p, i) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => dispatch({ type: 'PICK_MADNESS_TARGET', target: p })}
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            {playerOptionLabel(match, p)}
-          </button>
-        ))}
+      <div className="flex flex-col gap-2">
+        <CompactSeatGrid
+          match={match}
+          players={sortedPlayers}
+          liveStatusSync={liveStatusSync}
+          showQuickDigits={showQuickDigits}
+          onSelect={(p) =>
+            dispatch({ type: 'PICK_MADNESS_TARGET', target: p })
+          }
+        />
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'mad-from-substep' })
           }
-          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
           返回疯狂选项
         </button>
@@ -2260,46 +2268,51 @@ export function RecordPlayerSteps({
         {(suggestions.length > 0 || (!isMultiPlayer && claimedRoles.length > 0)) && (
           <p className="px-0.5 text-[11px] text-[var(--ink-muted)]">全部动作</p>
         )}
-        <div className="overflow-hidden rounded-md border border-[var(--line)]">
+        <div className="grid grid-cols-2 gap-1.5">
           {PLAYER_RECORD_ACTIONS.map((opt, i) => (
             <button
               key={opt.id}
               type="button"
+              data-quick-pick-index={i < 9 ? i + 1 : undefined}
               onClick={() =>
                 dispatch({ type: 'PICK_PLAYER_ACTION', action: opt })
               }
-              className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-                i > 0 ? 'border-t border-[var(--line)]' : ''
-              } bg-[var(--bg-deep)]/40`}
+              className="flex min-h-11 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left text-xs text-[var(--ink)] transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation sm:text-sm"
             >
               <PlayerActionIcon
                 id={opt.id}
                 className="size-4 shrink-0 text-[var(--ink-muted)]"
               />
-              <span className="min-w-0 flex-1">{opt.label}</span>
-              <span className="shrink-0 text-xs text-[var(--ink-muted)]">
-                {opt.tag}
-              </span>
+              <span className="min-w-0 flex-1 truncate">{opt.label}</span>
+              {showQuickDigits && i < 9 && (
+                <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+                  {i + 1}
+                </kbd>
+              )}
             </button>
           ))}
+        </div>
+        <div className="overflow-hidden rounded-md border border-[var(--line)]">
           {state.session?.entryPlayerId ? (
             <button
               type="button"
+              data-composer-back="true"
               onClick={() =>
                 dispatch({
                   type: 'SWITCH_TO_ROOT_PICKER',
                   clearEntryPlayer: true,
                 })
               }
-              className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+              className="flex min-h-10 w-full items-center justify-center bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
             >
               切换为群体 / 全局记录
             </button>
           ) : (
             <button
               type="button"
+              data-composer-back="true"
               onClick={() => dispatch({ type: 'SWITCH_TO_ROOT_PICKER' })}
-              className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+              className="flex min-h-10 w-full items-center justify-center bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
             >
               返回对象选择
             </button>
@@ -2376,6 +2389,7 @@ export function RecordPlayerSteps({
             <button
               key={action.id}
               type="button"
+              data-quick-pick-index={i < 9 ? i + 1 : undefined}
               onClick={() => dispatch({ type: 'PICK_GLOBAL_ACTION', action })}
               className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2 text-left touch-manipulation ${
                 i > 0 ? 'border-t border-[var(--line)]' : ''
@@ -2389,11 +2403,18 @@ export function RecordPlayerSteps({
                   {action.hint}
                 </span>
               </span>
-              <span
-                aria-hidden
-                className="shrink-0 text-xs text-[var(--ink-muted)]"
-              >
-                ›
+              <span className="flex shrink-0 items-center gap-1.5">
+                {showQuickDigits && i < 9 && (
+                  <kbd className="hidden rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+                    {i + 1}
+                  </kbd>
+                )}
+                <span
+                  aria-hidden
+                  className="text-xs text-[var(--ink-muted)]"
+                >
+                  ›
+                </span>
               </span>
             </button>
           ))}

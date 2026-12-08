@@ -1,4 +1,4 @@
-import type { Dispatch } from 'react'
+import { useEffect, useRef, type Dispatch } from 'react'
 import type { Match, Phase, RoleDef } from '@/domain'
 import type {
   AbilitySuggestionReport,
@@ -8,6 +8,12 @@ import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer, PlayerTimeline } from '@/lib/playerTimeline'
 import type { CustomTextActionDef } from '@/registries'
 import type { ClaimedAbilityContext } from '../hooks/useRecordComposer'
+import {
+  isEditableEventTarget,
+  matchesShortcutEvent,
+  type LogShortcutMap,
+} from '../lib/logShortcuts'
+import type { NightGuidedProgress } from '../lib/nightGuidedFlow'
 import {
   formatRecordFinalText,
   PlayerActionIcon,
@@ -20,6 +26,7 @@ import {
   type RecordComposerAction,
   type RecordComposerState,
 } from '../lib/recordComposerMachine'
+import type { NominateVoterRecordMode } from '../lib/recordFlowHistory'
 import { CustomAndImageComposer } from './composer/CustomAndImageComposer'
 import { RecordChooseSteps } from './composer/RecordChooseSteps'
 import { RecordGroupSteps } from './composer/RecordGroupSteps'
@@ -51,6 +58,15 @@ export interface PhaseComposerProps {
   previewText: string
   previewIcons: readonly PlayerRecordActionId[]
   autoCommitOnClose?: boolean
+  shortcuts: LogShortcutMap
+  enableQuickPickDigits: boolean
+  nightGuidedActive?: boolean
+  nightGuidedAutoAdvance?: boolean
+  nightProgress?: NightGuidedProgress | null
+  onToggleNightGuidedAutoAdvance?: () => void
+  onSkipNightActor?: () => void
+  onFinishNightToDay?: () => void
+  onRememberNominateVoterMode?: (mode: NominateVoterRecordMode) => void
   onSelectDraftImages: (files: FileList | null) => void
   onClose: () => void
 }
@@ -79,10 +95,92 @@ export function PhaseComposer({
   previewText,
   previewIcons,
   autoCommitOnClose,
+  shortcuts,
+  enableQuickPickDigits,
+  nightGuidedActive = false,
+  nightGuidedAutoAdvance = true,
+  nightProgress,
+  onToggleNightGuidedAutoAdvance,
+  onSkipNightActor,
+  onFinishNightToDay,
+  onRememberNominateVoterMode,
   onSelectDraftImages,
   onClose,
 }: PhaseComposerProps) {
   const { session, recordPicker } = state
+  const dialogRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!session) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return
+
+      const container = dialogRef.current
+      if (!container) return
+
+      if (matchesShortcutEvent(e, shortcuts.commitRecord)) {
+        const primaryBtn = container.querySelector<HTMLButtonElement>(
+          'button.btn-primary:not(:disabled), button[data-composer-primary-submit="true"]:not(:disabled)',
+        )
+        if (primaryBtn) {
+          e.preventDefault()
+          e.stopPropagation()
+          primaryBtn.click()
+        }
+        return
+      }
+
+      if (
+        nightGuidedActive &&
+        onSkipNightActor &&
+        matchesShortcutEvent(e, shortcuts.skipNightActor)
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        onSkipNightActor()
+        return
+      }
+
+      if (isEditableEventTarget(e.target)) return
+
+      if (matchesShortcutEvent(e, shortcuts.stepBack)) {
+        const backBtn = findBackButton(container)
+        if (backBtn) {
+          e.preventDefault()
+          e.stopPropagation()
+          backBtn.click()
+        }
+        return
+      }
+
+      if (
+        enableQuickPickDigits &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        /^[1-9]$/.test(e.key)
+      ) {
+        const pickBtn = container.querySelector<HTMLButtonElement>(
+          `button[data-quick-pick-index="${e.key}"]:not(:disabled)`,
+        )
+        if (pickBtn) {
+          e.preventDefault()
+          e.stopPropagation()
+          pickBtn.click()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    session,
+    shortcuts,
+    enableQuickPickDigits,
+    nightGuidedActive,
+    onSkipNightActor,
+  ])
+
   if (!session) return null
 
   const subtitle = getComposerSubtitleText(
@@ -129,46 +227,112 @@ export function PhaseComposer({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="phase-composer-title"
-      className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--bg-panel)] p-4 shadow-xl"
+      data-testid="phase-composer-dialog"
+      className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-[var(--line)] bg-[var(--bg-panel)] shadow-xl sm:max-h-[90dvh] sm:max-w-lg sm:rounded-xl"
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3
-            id="phase-composer-title"
-            className="heading-card"
+      <div className="shrink-0 px-4 pt-2.5 pb-2 sm:pt-4">
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--line)] sm:hidden"
+        />
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 id="phase-composer-title" className="heading-card">
+              {session.mode === 'image'
+                ? '添加图片'
+                : session.mode === 'custom'
+                  ? '添加自定义文本'
+                  : '添加记录'}
+            </h3>
+            <p className="mt-0.5 truncate text-xs text-[var(--ink-muted)]">
+              {subtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            title={autoCommitOnClose ? '关闭并自动写入已填写内容' : '关闭'}
+            className="btn-ghost min-h-9 shrink-0 px-2 text-sm"
+            aria-label="关闭"
           >
-            {session.mode === 'image'
-              ? '添加图片'
-              : session.mode === 'custom'
-                ? '添加自定义文本'
-                : '添加记录'}
-          </h3>
-          <p className="mt-0.5 truncate text-xs text-[var(--ink-muted)]">
-            {subtitle}
-          </p>
+            关闭
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          title={autoCommitOnClose ? '关闭并自动写入已填写内容' : '关闭'}
-          className="btn-ghost min-h-10 shrink-0 px-2 text-sm"
-          aria-label="关闭"
-        >
-          关闭
-        </button>
+
+        {nightGuidedActive && nightProgress && (
+          <div
+            data-testid="night-guided-banner"
+            className="mt-2 flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-[var(--accent)]/35 bg-[var(--accent)]/[0.06] px-2.5 py-1.5 text-[11px]"
+          >
+            <div className="min-w-0 flex-1">
+              <span className="font-medium text-[var(--accent)]">
+                夜序连录 · {nightProgress.loggedCount}/
+                {nightProgress.totalAliveCount}
+              </span>
+              {nightProgress.nextActor ? (
+                <span className="ml-1.5 truncate text-[var(--ink-muted)]">
+                  下一位：{nightProgress.nextActor.player.seatIndex + 1}.
+                  {nightProgress.nextActor.player.name}
+                </span>
+              ) : (
+                <span className="ml-1.5 text-[var(--good)]">
+                  本夜存活顺位已全部处理
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              {onToggleNightGuidedAutoAdvance && (
+                <button
+                  type="button"
+                  data-testid="night-guided-auto-toggle"
+                  aria-pressed={nightGuidedAutoAdvance}
+                  onClick={onToggleNightGuidedAutoAdvance}
+                  className={`rounded border px-1.5 py-0.5 text-[10px] transition touch-manipulation ${
+                    nightGuidedAutoAdvance
+                      ? 'border-[var(--accent)] bg-[var(--bg-elevated)] font-medium text-[var(--accent)]'
+                      : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink-muted)]'
+                  }`}
+                >
+                  {nightGuidedAutoAdvance ? '✓ 写完跳下一位' : '写完不自动跳'}
+                </button>
+              )}
+              {onSkipNightActor && nightProgress.actors.length > 1 && (
+                <button
+                  type="button"
+                  data-testid="night-guided-skip-btn"
+                  onClick={onSkipNightActor}
+                  className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--ink)] hover:border-[var(--brass)] touch-manipulation"
+                >
+                  跳过此位
+                </button>
+              )}
+              {onFinishNightToDay && (
+                <button
+                  type="button"
+                  data-testid="night-guided-finish-btn"
+                  onClick={onFinishNightToDay}
+                  className="rounded border border-[var(--brass)]/60 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink)] hover:border-[var(--brass)] touch-manipulation"
+                >
+                  进白天 ›
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
-      <div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         {session.mode === 'record' ? (
           <>
             <div className="block text-xs text-[var(--ink-muted)]">
               记录内容
               <div
-                className="mt-1 min-h-[4.5rem] w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base leading-snug text-[var(--ink)] sm:text-sm"
+                className="mt-1 min-h-[4rem] w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base leading-snug text-[var(--ink)] sm:text-sm"
                 aria-live="polite"
               >
                 {previewText.trim() ? (
@@ -211,7 +375,7 @@ export function PhaseComposer({
               句号结尾
             </label>
 
-            <p className="mt-3 mb-2 text-xs text-[var(--ink-muted)]">
+            <p className="mt-2.5 mb-2 text-xs text-[var(--ink-muted)]">
               {promptText}
             </p>
 
@@ -219,15 +383,18 @@ export function PhaseComposer({
               <RecordGroupSteps
                 match={match}
                 timeline={timeline}
+                liveStatusSync={liveStatusSync}
                 state={state}
                 dispatch={dispatch}
                 activePhasePlayers={activePhasePlayers}
                 sortedPlayers={sortedPlayers}
                 groupedScriptRoles={groupedScriptRoles}
+                showQuickDigits={enableQuickPickDigits}
               />
             ) : isChooseStep ? (
               <RecordChooseSteps
                 match={match}
+                liveStatusSync={liveStatusSync}
                 state={state}
                 dispatch={dispatch}
                 activePhasePlayers={activePhasePlayers}
@@ -235,16 +402,19 @@ export function PhaseComposer({
                 groupedScriptRoles={groupedScriptRoles}
                 inPlayRoleIds={inPlayRoleIds}
                 chooseConditionEval={chooseConditionEval}
+                showQuickDigits={enableQuickPickDigits}
               />
             ) : isLearnStep ? (
               <RecordLearnSteps
                 match={match}
+                liveStatusSync={liveStatusSync}
                 state={state}
                 dispatch={dispatch}
                 activePhasePlayers={activePhasePlayers}
                 sortedPlayers={sortedPlayers}
                 groupedScriptRoles={groupedScriptRoles}
                 learnNumberSuffixChips={learnNumberSuffixChips}
+                showQuickDigits={enableQuickPickDigits}
               />
             ) : (
               <RecordPlayerSteps
@@ -262,6 +432,8 @@ export function PhaseComposer({
                 pendingPlayerEffectiveRole={pendingPlayerEffectiveRole}
                 pendingAbilityReport={pendingAbilityReport}
                 claimedAbilityContext={claimedAbilityContext}
+                showQuickDigits={enableQuickPickDigits}
+                onRememberNominateVoterMode={onRememberNominateVoterMode}
                 onSelectDraftImages={onSelectDraftImages}
               />
             )}
@@ -279,6 +451,58 @@ export function PhaseComposer({
           />
         )}
       </div>
+
+      {/* Mobile sticky thumb action footer */}
+      <div
+        data-testid="mobile-composer-thumb-bar"
+        className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            const container = dialogRef.current
+            if (!container) return
+            const backBtn = findBackButton(container)
+            backBtn?.click()
+          }}
+          className="btn-secondary min-h-10 px-3 py-1.5 text-xs text-[var(--ink)]"
+        >
+          返回上步
+        </button>
+        {nightGuidedActive && onSkipNightActor && (
+          <button
+            type="button"
+            onClick={onSkipNightActor}
+            className="btn-secondary min-h-10 px-3 py-1.5 text-xs text-[var(--ink)]"
+          >
+            跳过此位
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className="btn-ghost min-h-10 px-3 py-1.5 text-xs font-medium text-[var(--ink-muted)]"
+        >
+          {autoCommitOnClose ? '写入并关闭' : '关闭'}
+        </button>
+      </div>
     </div>
   )
+}
+
+function findBackButton(container: HTMLElement): HTMLButtonElement | null {
+  const explicit = container.querySelector<HTMLButtonElement>(
+    'button[data-composer-back="true"]:not(:disabled)',
+  )
+  if (explicit) return explicit
+  const buttons = Array.from(
+    container.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+  )
+  for (let i = buttons.length - 1; i >= 0; i -= 1) {
+    const label = buttons[i]?.textContent?.trim() ?? ''
+    if (label.startsWith('返回')) {
+      return buttons[i]!
+    }
+  }
+  return null
 }

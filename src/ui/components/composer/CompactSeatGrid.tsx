@@ -1,0 +1,86 @@
+import type { Match } from '@/domain'
+import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
+import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
+import type { EffectivePlayer } from '@/lib/playerTimeline'
+
+interface CompactSeatGridProps {
+  match: Match
+  players: readonly EffectivePlayer[]
+  liveStatusSync?: PlayerStatusSyncResult
+  showQuickDigits?: boolean
+  onSelect: (player: EffectivePlayer) => void
+  maxHeightClass?: string
+}
+
+/**
+ * Compact 2-col (mobile) / 3-col (sm+) seat selector grid with seat numbers,
+ * alignment-tinted names, role captions, death badges, and 1-9 desktop hints.
+ */
+export function CompactSeatGrid({
+  match,
+  players,
+  liveStatusSync,
+  showQuickDigits = false,
+  onSelect,
+  maxHeightClass = 'max-h-60',
+}: CompactSeatGridProps) {
+  if (players.length === 0) {
+    return (
+      <p className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-3 text-xs text-[var(--ink-muted)]">
+        当前圆桌尚无玩家，请先在「圆桌」添加玩家
+      </p>
+    )
+  }
+
+  return (
+    <div
+      className={`grid ${maxHeightClass} grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-3`}
+    >
+      {players.map((p, idx) => {
+        const role = match.script.roles.find((r) => r.id === p.roleId)
+        const color = resolvePlayerMentionColor(
+          role,
+          p.alignment,
+          p.alignmentColor,
+        )
+        const dead = Boolean(liveStatusSync?.byPlayerId.get(p.id)?.dead)
+        const seatPrefix = match.settings.showSeatNumbers
+          ? `${p.seatIndex + 1}. `
+          : ''
+
+        return (
+          <button
+            key={p.id}
+            type="button"
+            data-quick-pick-index={idx < 9 ? idx + 1 : undefined}
+            onClick={() => onSelect(p)}
+            className={`flex min-h-11 items-center justify-between gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-1.5 text-left transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation ${
+              dead ? 'opacity-70' : ''
+            }`}
+          >
+            <span className="min-w-0 flex-1">
+              <span
+                className={`block truncate text-xs font-medium ${
+                  dead ? 'line-through' : ''
+                }`}
+                style={color ? { color } : undefined}
+              >
+                {seatPrefix}
+                {p.name}
+              </span>
+              <span className="block truncate text-[10px] text-[var(--ink-muted)]">
+                {role?.name ?? '未指派'}
+                {dead ? ' · 死' : ''}
+              </span>
+            </span>
+            {showQuickDigits && idx < 9 && (
+              <kbd className="hidden shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+                {idx + 1}
+              </kbd>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+}

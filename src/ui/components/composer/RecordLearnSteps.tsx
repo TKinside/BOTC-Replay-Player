@@ -1,5 +1,6 @@
 import type { Dispatch } from 'react'
 import type { Match, RoleDef } from '@/domain'
+import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import { FACTION_LABEL } from '../../lib/factionColor'
 import { LEARN_OPTIONS } from '../../lib/playerRecordActions'
@@ -10,25 +11,30 @@ import {
 } from '../../lib/recordComposerMachine'
 import { RoleChip } from '../RoleChip'
 import { RoleMentionInput } from '../RoleMentionInput'
+import { CompactSeatGrid } from './CompactSeatGrid'
 
 interface Props {
   match: Match
+  liveStatusSync: PlayerStatusSyncResult
   state: RecordComposerState
   dispatch: Dispatch<RecordComposerAction>
   activePhasePlayers: readonly EffectivePlayer[]
   sortedPlayers: readonly EffectivePlayer[]
   groupedScriptRoles: [string, RoleDef[]][]
   learnNumberSuffixChips: readonly string[]
+  showQuickDigits?: boolean
 }
 
 export function RecordLearnSteps({
   match,
+  liveStatusSync,
   state,
   dispatch,
   activePhasePlayers,
   sortedPlayers,
   groupedScriptRoles,
   learnNumberSuffixChips,
+  showQuickDigits = false,
 }: Props) {
   const { pending, abilityChain, recordPicker } = state
   const { chainOmitActor, suggestedNumberSuffix } = abilityChain
@@ -40,6 +46,7 @@ export function RecordLearnSteps({
           <button
             key={opt.id}
             type="button"
+            data-quick-pick-index={i < 9 ? i + 1 : undefined}
             onClick={() => dispatch({ type: 'PICK_LEARN_OPTION', option: opt })}
             className={`flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
               i > 0 ? 'border-t border-[var(--line)]' : ''
@@ -53,8 +60,15 @@ export function RecordLearnSteps({
                 </span>
               )}
             </span>
-            <span aria-hidden className="shrink-0 text-xs text-[var(--ink-muted)]">
-              ›
+            <span className="flex shrink-0 items-center gap-1.5">
+              {showQuickDigits && i < 9 && (
+                <kbd className="hidden rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+                  {i + 1}
+                </kbd>
+              )}
+              <span aria-hidden className="text-xs text-[var(--ink-muted)]">
+                ›
+              </span>
             </span>
           </button>
         ))}
@@ -232,30 +246,26 @@ export function RecordLearnSteps({
 
   if (recordPicker === 'learn-player-is-role-target') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {sortedPlayers.map((p, i) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() =>
-              dispatch({ type: 'PICK_LEARN_PLAYER_IS_ROLE_TARGET', target: p })
-            }
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            {playerOptionLabel(match, p)}
-          </button>
-        ))}
+      <div className="flex flex-col gap-2">
+        <CompactSeatGrid
+          match={match}
+          players={sortedPlayers}
+          liveStatusSync={liveStatusSync}
+          showQuickDigits={showQuickDigits}
+          onSelect={(p) =>
+            dispatch({ type: 'PICK_LEARN_PLAYER_IS_ROLE_TARGET', target: p })
+          }
+        />
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
               target: 'learn-from-player-target',
             })
           }
-          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
           返回得知
         </button>
@@ -278,7 +288,7 @@ export function RecordLearnSteps({
             </button>
           )}
         </div>
-        <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+        <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-3">
           {sortedPlayers.map((p) => {
             const selected = pending.learnPlayerIds.includes(p.id)
             return (
@@ -424,7 +434,7 @@ export function RecordLearnSteps({
             </button>
           )}
         </div>
-        <div className="grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+        <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-3">
           {sortedPlayers.map((p) => {
             const selected = pending.learnPlayerIds.includes(p.id)
             return (

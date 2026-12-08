@@ -106,10 +106,10 @@ export function MatchEditorPage() {
 
   const service = getMatchService()
 
-  function run(action: (current: Match) => Promise<Match>) {
+  function run(action: (current: Match) => Promise<Match>): Promise<Match | undefined> {
     const task = runQueueRef.current.then(async () => {
       const current = matchRef.current
-      if (!current) return
+      if (!current) return undefined
       setBusy(true)
       setStatus(null)
       try {
@@ -649,9 +649,12 @@ export function MatchEditorPage() {
               service.updatePlayerStatusOverrides(current, overrides),
             )
           }
-          onRecordEvent={(input) =>
-            void run((current) => service.recordEvent(current, input))
-          }
+          onRecordEvent={async (input) => {
+            const saved = await run((current) =>
+              service.recordEvent(current, input),
+            )
+            return saved?.events[saved.events.length - 1]
+          }}
         />
       )}
 

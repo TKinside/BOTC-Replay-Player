@@ -1027,4 +1027,74 @@ describe('recordComposerMachine', () => {
     expect(customAutoCommitted.state.session).toBeNull()
     expect(customAutoCommitted.commitEvent?.text).toContain('临时备注。')
   })
+
+  it('supports OPEN_PLAYER_DIRECT, OPEN_QUICK_FIELD_STATS, defaultNominateVoterMode, and smart nominate vote sync', () => {
+    const ctx = makeCtx()
+    const direct = reduceRecordComposer(
+      INITIAL_COMPOSER_STATE,
+      { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p2' },
+      ctx,
+    )
+    expect(direct.state.session).toEqual({
+      phaseId: 'n1',
+      mode: 'record',
+      entryPlayerId: 'p2',
+    })
+    expect(direct.state.recordPicker).toBe('player')
+
+    const quickDeath = reduceRecordComposer(
+      INITIAL_COMPOSER_STATE,
+      {
+        type: 'OPEN_QUICK_FIELD_STATS',
+        phaseId: 'd1',
+        optionId: 'last-night-death-revive',
+      },
+      ctx,
+    )
+    expect(quickDeath.state.recordPicker).toBe('ready')
+    expect(quickDeath.state.text).toBe('昨晚平安夜，无人死亡')
+
+    const quickVotes = reduceRecordComposer(
+      INITIAL_COMPOSER_STATE,
+      { type: 'OPEN_QUICK_FIELD_STATS', phaseId: 'd1', optionId: 'today-votes' },
+      ctx,
+    )
+    expect(quickVotes.state.recordPicker).toBe('global-field-stats-today-votes')
+
+    const nomAction = PLAYER_RECORD_ACTIONS.find(
+      (a) => a.id === 'nominate-execute',
+    )!
+    const nomOpt = NOMINATE_EXECUTE_OPTIONS.find(
+      (o) => o.id === 'nominate-player-with-votes',
+    )!
+    const ctxWithDefault: RecordComposerContext = {
+      ...ctx,
+      defaultNominateVoterMode: 'stats-only',
+    }
+    const atVotes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'd1', playerId: 'p1' },
+        { type: 'PICK_PLAYER_ACTION', action: nomAction },
+        { type: 'PICK_NOMINATE_EXECUTE_OPTION', option: nomOpt },
+        { type: 'PICK_NOMINATE_TARGET', target: ctx.match.players[1]! },
+        { type: 'TOGGLE_NOMINATE_VOTER', playerId: 'p1' },
+        { type: 'TOGGLE_NOMINATE_VOTER', playerId: 'p3' },
+      ],
+      ctxWithDefault,
+    ).state
+    expect(atVotes.pending.nominateVoterMode).toBe('stats-only')
+    expect(atVotes.pending.nominateVoteCount).toBe('2')
+
+    const afterManual = runSteps(
+      atVotes,
+      [
+        { type: 'SET_NOMINATE_VOTE_COUNT', value: '5' },
+        { type: 'TOGGLE_NOMINATE_VOTER', playerId: 'p4' },
+      ],
+      ctxWithDefault,
+    ).state
+    expect(afterManual.pending.nominateVoterIds).toHaveLength(3)
+    expect(afterManual.pending.nominateVoteCount).toBe('5')
+  })
 })

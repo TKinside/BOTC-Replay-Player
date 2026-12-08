@@ -88,6 +88,7 @@ export interface RecordStepPendingState {
   pendingNominateOptionId: NominateExecuteOptionId | null
   pendingNominateTargetId: string | null
   nominateVoteCount: string
+  nominateVoteCountManual: boolean
   nominateVoterMode: NominateVoterRecordMode
   nominateVoterIds: string[]
   pendingStatusOptionId: StatusAnomalyOptionId | null
@@ -139,6 +140,7 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   pendingNominateOptionId: null,
   pendingNominateTargetId: null,
   nominateVoteCount: '0',
+  nominateVoteCountManual: false,
   nominateVoterMode: 'none',
   nominateVoterIds: [],
   pendingStatusOptionId: null,

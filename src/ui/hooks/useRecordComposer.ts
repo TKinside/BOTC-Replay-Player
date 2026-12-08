@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { EventImageAttachment, Match, RoleDef } from '@/domain'
+import type { EventImageAttachment, GameEvent, Match, RoleDef } from '@/domain'
 import {
   evaluateAbilityCondition,
   findRecentExecutedPlayerId,
@@ -29,6 +29,7 @@ import {
   LEARN_NUMBER_SUFFIX_PRESETS,
   mergeRecordIcons,
 } from '../lib/playerRecordActions'
+import type { NominateVoterRecordMode } from '../lib/recordFlowHistory'
 import {
   computeLiveStepPreview,
   groupScriptRoles,
@@ -53,14 +54,21 @@ export interface UseRecordComposerOptions {
   match: Match
   timeline: PlayerTimeline
   defaultPhaseId?: string
-  onRecordEvent: (input: RecordEventInput) => void
+  defaultNominateVoterMode?: NominateVoterRecordMode
+  onRecordEvent: (input: RecordEventInput) => Promise<GameEvent | undefined> | void
+  onEventCommitted?: (info: {
+    input: RecordEventInput
+    event?: GameEvent
+  }) => void
 }
 
 export function useRecordComposer({
   match,
   timeline,
   defaultPhaseId,
+  defaultNominateVoterMode,
   onRecordEvent,
+  onEventCommitted,
 }: UseRecordComposerOptions) {
   const [state, setState] = useState<RecordComposerState>(INITIAL_COMPOSER_STATE)
   const stateRef = useRef<RecordComposerState>(state)
@@ -73,21 +81,42 @@ export function useRecordComposer({
     )
   }, [state.session, timeline])
 
-  const ctxRef = useRef<RecordComposerContext>({ match, activePhasePlayers })
+  const ctxRef = useRef<RecordComposerContext>({
+    match,
+    activePhasePlayers,
+    defaultNominateVoterMode,
+  })
   const onRecordEventRef = useRef(onRecordEvent)
+  const onEventCommittedRef = useRef(onEventCommitted)
 
   useEffect(() => {
     stateRef.current = state
-    ctxRef.current = { match, activePhasePlayers }
+    ctxRef.current = { match, activePhasePlayers, defaultNominateVoterMode }
     onRecordEventRef.current = onRecordEvent
-  }, [state, match, activePhasePlayers, onRecordEvent])
+    onEventCommittedRef.current = onEventCommitted
+  }, [
+    state,
+    match,
+    activePhasePlayers,
+    defaultNominateVoterMode,
+    onRecordEvent,
+    onEventCommitted,
+  ])
 
   const dispatch = useCallback((action: RecordComposerAction) => {
     const res = reduceRecordComposer(stateRef.current, action, ctxRef.current)
     stateRef.current = res.state
     setState(res.state)
     if (res.commitEvent) {
-      onRecordEventRef.current(res.commitEvent)
+      const committedInput = res.commitEvent
+      void Promise.resolve(onRecordEventRef.current(committedInput)).then(
+        (savedEvent) => {
+          onEventCommittedRef.current?.({
+            input: committedInput,
+            event: savedEvent ?? undefined,
+          })
+        },
+      )
     }
   }, [])
 

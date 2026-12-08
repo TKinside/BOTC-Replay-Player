@@ -68,7 +68,13 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
     const payload = buildBackupPayload({
       matches: [m1, m2],
       playerAliases: { 'jack ': '杰克', '': 'ignored' },
-      appSettings: { autoCommitRecordOnClose: false },
+      appSettings: {
+        autoCommitRecordOnClose: false,
+        nightGuidedAutoAdvance: false,
+        lastNominateVoterMode: 'show',
+        enableQuickPickDigits: false,
+        shortcuts: { openRecord: 'q' },
+      },
       exportedAt: '2026-12-07T08:00:00.000Z',
     })
 
@@ -86,6 +92,10 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
       expect(parsed.value.playerAliases).toEqual({ 'jack ': '杰克' })
       expect(parsed.value.appSettings).toEqual({
         autoCommitRecordOnClose: false,
+        nightGuidedAutoAdvance: false,
+        lastNominateVoterMode: 'show',
+        enableQuickPickDigits: false,
+        shortcuts: { openRecord: 'q' },
       })
     }
   })

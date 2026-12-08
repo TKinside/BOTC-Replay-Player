@@ -1,0 +1,220 @@
+import { describe, expect, it } from 'vitest'
+import { officialRoleLibrary } from '@/adapters/script'
+import { createEmptyMatch } from '@/application/createEmptyMatch'
+import type { Match } from '@/domain'
+import { deriveLivePlayerStatuses } from './playerStatusSync'
+import { derivePlayerTimeline } from './playerTimeline'
+import { parseShorthandLogInput } from './shorthandLogParser'
+
+function makeTestMatch(): Match {
+  const base = createEmptyMatch({
+    title: '速记测试局',
+    script: officialRoleLibrary.buildTroubleBrewingSnapshot(),
+  })
+  return {
+    ...base,
+    players: [
+      { id: 'p1', seatIndex: 0, name: '小明', roleId: 'washerwoman' },
+      { id: 'p2', seatIndex: 1, name: '小红', roleId: 'poisoner' },
+      { id: 'p3', seatIndex: 2, name: '小刚', roleId: 'fortuneteller' },
+      { id: 'p4', seatIndex: 3, name: '小美', roleId: 'empath' },
+      { id: 'p5', seatIndex: 4, name: '小李', roleId: 'chef' },
+      { id: 'p6', seatIndex: 5, name: '大壮', roleId: 'imp' },
+    ],
+  }
+}
+
+describe('shorthandLogParser', () => {
+  it('parses quick phase and report commands', () => {
+    const match = makeTestMatch()
+    expect(parseShorthandLogInput('/昨夜', match)).toEqual({
+      kind: 'command',
+      command: 'last-night-death-revive',
+      summary: '快捷生成：昨夜死活汇报',
+    })
+    expect(parseShorthandLogInput('昨夜死活', match)).toEqual({
+      kind: 'command',
+      command: 'last-night-death-revive',
+      summary: '快捷生成：昨夜死活汇报',
+    })
+    expect(parseShorthandLogInput('今日投票', match)).toEqual({
+      kind: 'command',
+      command: 'today-votes',
+      summary: '快捷打开：今日投票统计',
+    })
+    expect(parseShorthandLogInput('/下一阶段', match)).toEqual({
+      kind: 'command',
+      command: 'advance-phase',
+      summary: '快捷执行：进入下一阶段',
+    })
+  })
+
+  it('parses terse desktop choose + learn and side-effect shorthands cleanly', () => {
+    const match = makeTestMatch()
+
+    const ft = parseShorthandLogInput('3 选 5 6 是', match)
+    expect(ft?.kind).toBe('event')
+    if (ft?.kind === 'event') {
+      expect(ft.text).toBe('@#p3选择了@#p5、@#p6，得知了：「是」。')
+      expect(ft.actorPlayerIds).toEqual(['p3'])
+      expect(ft.targetPlayerIds).toEqual(['p5', 'p6'])
+    }
+
+    const ftNum = parseShorthandLogInput('3 选 5 6 得知 1', match)
+    expect(ftNum?.kind).toBe('event')
+    if (ftNum?.kind === 'event') {
+      expect(ftNum.text).toBe('@#p3选择了@#p5、@#p6，得知了一个数字：1。')
+    }
+
+    const poison = parseShorthandLogInput('2 毒 5', match)
+    expect(poison?.kind).toBe('event')
+    if (poison?.kind === 'event') {
+      expect(poison.text).toBe('@#p2选择了@#p5，@#p5中毒了。')
+      expect(poison.actorPlayerIds).toEqual(['p2'])
+      expect(poison.targetPlayerIds).toEqual(['p5'])
+
+      const withPoison: Match = {
+        ...match,
+        events: [
+          {
+            id: 'e1',
+            typeId: 'custom',
+            phaseId: match.phases[0]!.id,
+            at: match.createdAt,
+            text: poison.text,
+            actorPlayerIds: poison.actorPlayerIds,
+            targetPlayerIds: poison.targetPlayerIds,
+            payload: poison.payload ?? {},
+          },
+        ],
+      }
+      const sync = deriveLivePlayerStatuses(withPoison)
+      expect(sync.byPlayerId.get('p5')?.conditions).toContain('poisoned')
+    }
+  })
+
+  it('parses Chinese voice-IME nominations, negative votes, and voter records', () => {
+    const match = makeTestMatch()
+
+    const voiceNom = parseShorthandLogInput('三号提名五号四票', match)
+    expect(voiceNom?.kind).toBe('event')
+    if (voiceNom?.kind === 'event') {
+      expect(voiceNom.text).toBe('@#p3提名了@#p5（4票）。')
+      expect(voiceNom.actorPlayerIds).toEqual(['p3'])
+      expect(voiceNom.targetPlayerIds).toEqual(['p5'])
+    }
+
+    const negNom = parseShorthandLogInput('3 提 5 -1票', match)
+    expect(negNom?.kind).toBe('event')
+    if (negNom?.kind === 'event') {
+      expect(negNom.text).toBe('@#p3提名了@#p5（-1票）。')
+    }
+
+    const withVotersShow = parseShorthandLogInput('3 提 5 3票 1 2 6', match, {
+      nominateVoterMode: 'show',
+    })
+    expect(withVotersShow?.kind).toBe('event')
+    if (withVotersShow?.kind === 'event') {
+      expect(withVotersShow.text).toBe(
+        '@#p3提名了@#p5（3票，投票：@#p1、@#p2、@#p6）。',
+      )
+      expect(withVotersShow.payload?.voteRecords).toEqual([
+        {
+          voterIds: ['p1', 'p2', 'p6'],
+          nomineeId: 'p5',
+          votes: 3,
+          hiddenInText: false,
+        },
+      ])
+    }
+
+    const withVotersStatsOnly = parseShorthandLogInput(
+      '三号提名五号三票一二六',
+      match,
+      { nominateVoterMode: 'none' },
+    )
+    expect(withVotersStatsOnly?.kind).toBe('event')
+    if (withVotersStatsOnly?.kind === 'event') {
+      expect(withVotersStatsOnly.text).toBe('@#p3提名了@#p5（3票）。')
+      expect(withVotersStatsOnly.payload?.voteRecords).toEqual([
+        {
+          voterIds: ['p1', 'p2', 'p6'],
+          nomineeId: 'p5',
+          votes: 3,
+          hiddenInText: true,
+        },
+      ])
+    }
+  })
+
+  it('parses claim, role/alignment change, gain-ability, and death/status syncing with timeline', () => {
+    const match = makeTestMatch()
+    const phaseId = match.phases[0]!.id
+
+    const claim = parseShorthandLogInput('3 跳 洗衣妇', match)
+    const change = parseShorthandLogInput('5 变 小恶魔', match)
+    const align = parseShorthandLogInput('4 转邪恶', match)
+    const gain = parseShorthandLogInput('6 获能 厨师', match)
+    const exec = parseShorthandLogInput('五号被处决', match)
+    const cure = parseShorthandLogInput('5 解毒', match)
+
+    expect(claim?.kind === 'event' && claim.text).toBe(
+      '@#p3声称自己是@洗衣妇。',
+    )
+    expect(change?.kind === 'event' && change.text).toBe('@#p5现在是@小恶魔。')
+    expect(align?.kind === 'event' && align.text).toBe('@#p4现在是邪恶阵营。')
+    expect(gain?.kind === 'event' && gain.text).toBe(
+      '@#p6获得了@厨师的能力。',
+    )
+    expect(exec?.kind === 'event' && exec.text).toBe('@#p5被处决了。')
+    expect(cure?.kind === 'event' && cure.text).toBe(
+      '@#p5恢复健康了（不再中毒）。',
+    )
+
+    const events = [claim, change, align, gain, exec].map((res, idx) => {
+      if (!res || res.kind !== 'event') throw new Error('expected event')
+      return {
+        id: `ev-${idx}`,
+        typeId: 'custom',
+        phaseId,
+        at: match.createdAt,
+        text: res.text,
+        actorPlayerIds: res.actorPlayerIds,
+        targetPlayerIds: res.targetPlayerIds,
+        payload: res.payload ?? {},
+      }
+    })
+
+    const nextMatch: Match = { ...match, events }
+    const timeline = derivePlayerTimeline(nextMatch)
+    const status = deriveLivePlayerStatuses(nextMatch, timeline)
+
+    expect(
+      timeline.latestPlayers.find((p) => p.id === 'p3')?.claimedRoles?.map((r) => r.roleId),
+    ).toEqual(['washerwoman'])
+    expect(timeline.latestPlayers.find((p) => p.id === 'p5')?.roleId).toBe(
+      'imp',
+    )
+    expect(timeline.latestPlayers.find((p) => p.id === 'p4')?.alignment).toBe(
+      'evil',
+    )
+    expect(
+      timeline.latestPlayers.find((p) => p.id === 'p6')?.gainedAbilities?.[0],
+    ).toEqual({
+      kind: 'role',
+      roleId: 'chef',
+      roleName: '厨师',
+    })
+    expect(status.byPlayerId.get('p5')?.dead).toBe(true)
+  })
+
+  it('never blocks unmatched text and falls back to custom text with seat mention resolution', () => {
+    const match = makeTestMatch()
+    const res = parseShorthandLogInput('三号私聊5号说自己不是恶魔', match)
+    expect(res?.kind).toBe('event')
+    if (res?.kind === 'event') {
+      expect(res.matchedKind).toBe('custom-fallback')
+      expect(res.text).toBe('@#p3私聊@#p5说自己不是恶魔。')
+    }
+  })
+})
