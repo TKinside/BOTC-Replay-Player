@@ -1,14 +1,77 @@
-const NUMBERED_PLAYER_RE = /^(\d+)号玩家$/
+export type PlayerNameTemplate = 'x-hao-player' | 'x-hao' | 'player-x' | 'custom'
+
+export interface PlayerNameFormatConfig {
+  template: PlayerNameTemplate
+  prefix?: string
+  suffix?: string
+}
+
+export const DEFAULT_PLAYER_NAME_FORMAT: PlayerNameFormatConfig = {
+  template: 'x-hao-player',
+  prefix: '',
+  suffix: '',
+}
 
 export const MAX_QUICK_ADD_BATCH = 20
+export const MAX_PLAYER_NAME_AFFIX_LENGTH = 12
+
+function escapeRegExp(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function normalizePlayerNameAffix(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  return raw.trim().slice(0, MAX_PLAYER_NAME_AFFIX_LENGTH)
+}
+
+export function resolvePlayerNameAffixes(
+  config?: PlayerNameFormatConfig,
+): { prefix: string; suffix: string } {
+  const template = config?.template ?? 'x-hao-player'
+  if (template === 'x-hao') return { prefix: '', suffix: '号' }
+  if (template === 'player-x') return { prefix: '玩家', suffix: '' }
+  if (template === 'custom') {
+    const prefix = normalizePlayerNameAffix(config?.prefix)
+    const suffix = normalizePlayerNameAffix(config?.suffix)
+    if (prefix || suffix) return { prefix, suffix }
+  }
+  return { prefix: '', suffix: '号玩家' }
+}
+
+/** Format a 1-based seat index using the configured player naming template. */
+export function formatNumberedPlayerName(
+  index: number,
+  config?: PlayerNameFormatConfig,
+): string {
+  const { prefix, suffix } = resolvePlayerNameAffixes(config)
+  return `${prefix}${index}${suffix}`
+}
+
+/** Generate sample names (1..count) for live settings preview. */
+export function previewPlayerNames(
+  config?: PlayerNameFormatConfig,
+  count = 3,
+): string[] {
+  const safeCount = Math.max(0, Math.min(MAX_QUICK_ADD_BATCH, Math.floor(count)))
+  return Array.from({ length: safeCount }, (_, i) =>
+    formatNumberedPlayerName(i + 1, config),
+  )
+}
+
+/** Human-readable compact pattern label (e.g. X号玩家 / X号 / 玩家X / 座位X). */
+export function describePlayerNameFormat(config?: PlayerNameFormatConfig): string {
+  const { prefix, suffix } = resolvePlayerNameAffixes(config)
+  return `${prefix}X${suffix}`
+}
 
 /**
- * Generate default numbered player names (`1号玩家`, `2号玩家`, ...) starting
- * after the highest existing count or numbered player index so names never collide.
+ * Generate default numbered player names starting after the highest existing
+ * seat count or numbered player index under the active template (never colliding).
  */
 export function generateNumberedPlayerNames(
   existingNames: readonly string[],
   count: number,
+  config?: PlayerNameFormatConfig,
 ): string[] {
   const safeCount = Math.min(
     MAX_QUICK_ADD_BATCH,
@@ -16,10 +79,16 @@ export function generateNumberedPlayerNames(
   )
   if (safeCount === 0) return []
 
+  const { prefix, suffix } = resolvePlayerNameAffixes(config)
+  const activeRe = new RegExp(
+    `^${escapeRegExp(prefix)}(\\d+)${escapeRegExp(suffix)}$`,
+  )
+  const legacyRe = /^(\d+)号玩家$/
+
   const used = new Set(existingNames.map((n) => n.trim()).filter(Boolean))
   let maxNumber = existingNames.length
   for (const name of used) {
-    const m = NUMBERED_PLAYER_RE.exec(name)
+    const m = activeRe.exec(name) ?? legacyRe.exec(name)
     if (m) {
       const n = Number.parseInt(m[1]!, 10)
       if (Number.isFinite(n) && n > maxNumber) {
@@ -31,7 +100,7 @@ export function generateNumberedPlayerNames(
   const out: string[] = []
   let nextIndex = maxNumber + 1
   while (out.length < safeCount) {
-    const candidate = `${nextIndex}号玩家`
+    const candidate = `${prefix}${nextIndex}${suffix}`
     nextIndex += 1
     if (used.has(candidate)) continue
     used.add(candidate)
@@ -40,6 +109,12 @@ export function generateNumberedPlayerNames(
   return out
 }
 
-export function nextNumberedPlayerName(existingNames: readonly string[]): string {
-  return generateNumberedPlayerNames(existingNames, 1)[0] ?? '1号玩家'
+export function nextNumberedPlayerName(
+  existingNames: readonly string[],
+  config?: PlayerNameFormatConfig,
+): string {
+  return (
+    generateNumberedPlayerNames(existingNames, 1, config)[0] ??
+    formatNumberedPlayerName(1, config)
+  )
 }

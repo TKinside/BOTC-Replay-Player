@@ -10,7 +10,9 @@ import {
   countUnassignedPlayers,
   findNextUnassignedPlayer,
 } from '@/lib/roleAssignFlow'
+import { useAppSettings } from '../hooks/useAppSettings'
 import { useMatch } from '../hooks/useMatch'
+import { getPlayerNameFormatConfig } from '../lib/appSettings'
 import {
   ClocktowerArcWatermark,
   StarDiamondDivider,
@@ -32,6 +34,7 @@ type Tab = 'table' | 'log' | 'export'
 
 export function MatchEditorPage() {
   const { matchId } = useParams()
+  const { settings } = useAppSettings()
   const { match, loading, error, update } = useMatch(matchId)
   const matchRef = useRef<Match | null>(null)
   const runQueueRef = useRef<Promise<unknown>>(Promise.resolve())
@@ -501,6 +504,10 @@ export function MatchEditorPage() {
                 <AddPlayersPanel
                   busy={busy}
                   existingNames={match.players.map((p) => p.name)}
+                  nameFormat={getPlayerNameFormatConfig(settings)}
+                  defaultBatchCount={
+                    settings.defaultSeatCount > 0 ? settings.defaultSeatCount : 8
+                  }
                   onAddOne={(name) => {
                     // Add only — do not auto-open the seat edit / role modal.
                     void run((current) => service.addPlayer(current, name))

@@ -1,14 +1,18 @@
 import { useMemo, useState } from 'react'
 import { parsePlayerNames } from '@/domain'
 import {
+  describePlayerNameFormat,
   generateNumberedPlayerNames,
   MAX_QUICK_ADD_BATCH,
   nextNumberedPlayerName,
+  type PlayerNameFormatConfig,
 } from '@/lib/quickAddPlayers'
 
 type Props = {
   busy: boolean
   existingNames?: readonly string[]
+  nameFormat?: PlayerNameFormatConfig
+  defaultBatchCount?: number
   onAddOne: (name: string) => void
   onAddBatch: (names: string[]) => void
 }
@@ -19,20 +23,27 @@ const QUICK_BATCH_PRESETS = [5, 7, 10, 12] as const
 export function AddPlayersPanel({
   busy,
   existingNames = [],
+  nameFormat,
+  defaultBatchCount,
   onAddOne,
   onAddBatch,
 }: Props) {
   const [singleName, setSingleName] = useState('')
   const [batchText, setBatchText] = useState('')
-  const [quickBatchCount, setQuickBatchCount] = useState('8')
+  const [quickBatchCountOverride, setQuickBatchCountOverride] = useState<
+    string | null
+  >(null)
+  const quickBatchCount =
+    quickBatchCountOverride ??
+    String(defaultBatchCount && defaultBatchCount > 0 ? defaultBatchCount : 8)
 
   const previewNames = useMemo(
     () => parsePlayerNames(batchText),
     [batchText],
   )
   const nextDefaultName = useMemo(
-    () => nextNumberedPlayerName(existingNames),
-    [existingNames],
+    () => nextNumberedPlayerName(existingNames, nameFormat),
+    [existingNames, nameFormat],
   )
   const parsedQuickCount = useMemo(() => {
     const n = Number.parseInt(quickBatchCount, 10)
@@ -40,8 +51,8 @@ export function AddPlayersPanel({
     return Math.min(MAX_QUICK_ADD_BATCH, n)
   }, [quickBatchCount])
   const quickBatchPreview = useMemo(
-    () => generateNumberedPlayerNames(existingNames, parsedQuickCount),
-    [existingNames, parsedQuickCount],
+    () => generateNumberedPlayerNames(existingNames, parsedQuickCount, nameFormat),
+    [existingNames, parsedQuickCount, nameFormat],
   )
 
   return (
@@ -50,7 +61,7 @@ export function AddPlayersPanel({
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/50 p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-[var(--ink)]">
-            一键快添（默认 X号玩家）
+            一键快添（默认 {describePlayerNameFormat(nameFormat)}）
           </span>
           <button
             type="button"
@@ -69,7 +80,11 @@ export function AddPlayersPanel({
               type="button"
               disabled={busy}
               onClick={() => {
-                const names = generateNumberedPlayerNames(existingNames, n)
+                const names = generateNumberedPlayerNames(
+                  existingNames,
+                  n,
+                  nameFormat,
+                )
                 if (names.length > 0) onAddBatch(names)
               }}
               className="btn-secondary min-h-8 px-2.5 py-1 text-xs font-medium tabular-nums"
@@ -90,7 +105,7 @@ export function AddPlayersPanel({
               aria-label="一键批量添加玩家人数"
               disabled={busy}
               value={quickBatchCount}
-              onChange={(e) => setQuickBatchCount(e.target.value)}
+              onChange={(e) => setQuickBatchCountOverride(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== 'Enter') return
                 e.preventDefault()

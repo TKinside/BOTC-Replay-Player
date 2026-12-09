@@ -40,7 +40,10 @@ import {
   type MatchImportConflictMode,
   type MatchImportPlan,
 } from '@/lib/matchBackup'
-import { createEmptyMatch } from './createEmptyMatch'
+import {
+  createEmptyMatch,
+  type CreateEmptyMatchOptions,
+} from './createEmptyMatch'
 import { newId, nowIso } from './ids'
 import { EventTypeRegistry } from '@/registries'
 
@@ -59,10 +62,18 @@ export class MatchService {
     return this.repo.getMatch(id)
   }
 
-  async createTroubleBrewing(title?: string): Promise<Match> {
+  async createTroubleBrewing(
+    title?: string,
+    options?: Pick<
+      CreateEmptyMatchOptions,
+      'initialSeatNames' | 'initialPhaseMode'
+    >,
+  ): Promise<Match> {
     const match = createEmptyMatch({
       title,
       script: officialRoleLibrary.buildTroubleBrewingSnapshot(),
+      initialSeatNames: options?.initialSeatNames,
+      initialPhaseMode: options?.initialPhaseMode,
     })
     await this.repo.saveMatch(match)
     return match

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  describePlayerNameFormat,
+  formatNumberedPlayerName,
   generateNumberedPlayerNames,
+  MAX_PLAYER_NAME_AFFIX_LENGTH,
   MAX_QUICK_ADD_BATCH,
   nextNumberedPlayerName,
+  previewPlayerNames,
 } from './quickAddPlayers'
 
 describe('quickAddPlayers', () => {
@@ -35,5 +39,47 @@ describe('quickAddPlayers', () => {
     expect(generateNumberedPlayerNames([], -3)).toEqual([])
     expect(generateNumberedPlayerNames([], Number.NaN)).toEqual([])
     expect(generateNumberedPlayerNames([], 99)).toHaveLength(MAX_QUICK_ADD_BATCH)
+  })
+
+  it('supports x-hao, player-x, and custom prefix/suffix naming templates', () => {
+    expect(previewPlayerNames({ template: 'x-hao' }, 3)).toEqual([
+      '1号',
+      '2号',
+      '3号',
+    ])
+    expect(previewPlayerNames({ template: 'player-x' }, 3)).toEqual([
+      '玩家1',
+      '玩家2',
+      '玩家3',
+    ])
+    expect(
+      previewPlayerNames({ template: 'custom', prefix: '座位', suffix: '' }, 3),
+    ).toEqual(['座位1', '座位2', '座位3'])
+    expect(
+      formatNumberedPlayerName(4, { template: 'custom', prefix: 'P', suffix: '位' }),
+    ).toBe('P4位')
+    expect(
+      describePlayerNameFormat({ template: 'custom', prefix: '座位', suffix: '' }),
+    ).toBe('座位X')
+    // Both affixes empty falls back safely to X号玩家
+    expect(
+      previewPlayerNames({ template: 'custom', prefix: '  ', suffix: '' }, 2),
+    ).toEqual(['1号玩家', '2号玩家'])
+
+    // Collision avoidance & affix truncation under custom template
+    expect(
+      generateNumberedPlayerNames(['座位1', '座位4'], 2, {
+        template: 'custom',
+        prefix: '座位',
+        suffix: '',
+      }),
+    ).toEqual(['座位5', '座位6'])
+    expect(
+      formatNumberedPlayerName(1, {
+        template: 'custom',
+        prefix: 'A'.repeat(20),
+        suffix: '',
+      }),
+    ).toBe(`${'A'.repeat(MAX_PLAYER_NAME_AFFIX_LENGTH)}1`)
   })
 })

@@ -10,6 +10,11 @@ export interface BackupAppSettings {
   enableQuickPickDigits?: boolean
   shortcuts?: Record<string, string>
   motionLevel?: 'immersive' | 'narrative' | 'off'
+  defaultSeatCount?: number
+  defaultPlayerNameTemplate?: 'x-hao-player' | 'x-hao' | 'player-x' | 'custom'
+  defaultPlayerNamePrefix?: string
+  defaultPlayerNameSuffix?: string
+  initialPhaseMode?: 'setup-only' | 'setup-and-night1' | 'night1-only'
 }
 
 export interface BotcBackupPayload {
@@ -100,6 +105,33 @@ function sanitizeBackupAppSettings(raw: unknown): BackupAppSettings | undefined 
     raw.motionLevel === 'off'
   ) {
     out.motionLevel = raw.motionLevel
+  }
+  if (typeof raw.defaultSeatCount === 'number' && Number.isFinite(raw.defaultSeatCount)) {
+    out.defaultSeatCount = Math.min(
+      20,
+      Math.max(0, Math.floor(raw.defaultSeatCount)),
+    )
+  }
+  if (
+    raw.defaultPlayerNameTemplate === 'x-hao-player' ||
+    raw.defaultPlayerNameTemplate === 'x-hao' ||
+    raw.defaultPlayerNameTemplate === 'player-x' ||
+    raw.defaultPlayerNameTemplate === 'custom'
+  ) {
+    out.defaultPlayerNameTemplate = raw.defaultPlayerNameTemplate
+  }
+  if (typeof raw.defaultPlayerNamePrefix === 'string') {
+    out.defaultPlayerNamePrefix = raw.defaultPlayerNamePrefix.trim().slice(0, 12)
+  }
+  if (typeof raw.defaultPlayerNameSuffix === 'string') {
+    out.defaultPlayerNameSuffix = raw.defaultPlayerNameSuffix.trim().slice(0, 12)
+  }
+  if (
+    raw.initialPhaseMode === 'setup-only' ||
+    raw.initialPhaseMode === 'setup-and-night1' ||
+    raw.initialPhaseMode === 'night1-only'
+  ) {
+    out.initialPhaseMode = raw.initialPhaseMode
   }
   if (isPlainObject(raw.shortcuts)) {
     const cleanShortcuts: Record<string, string> = {}

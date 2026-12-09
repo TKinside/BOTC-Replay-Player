@@ -4,6 +4,15 @@ import { motion } from 'motion/react'
 import type { Match } from '@/domain'
 import { getMatchService } from '@/application'
 import { computeMatchStats } from '@/lib/matchStats'
+import {
+  describePlayerNameFormat,
+  generateNumberedPlayerNames,
+} from '@/lib/quickAddPlayers'
+import { useAppSettings } from '../hooks/useAppSettings'
+import {
+  getPlayerNameFormatConfig,
+  hasCustomNewMatchDefaults,
+} from '../lib/appSettings'
 import { loadPlayerAliases } from '../lib/playerAliasStorage'
 import {
   ClocktowerArcWatermark,
@@ -21,6 +30,7 @@ import {
 
 export function MatchListPage() {
   const navigate = useNavigate()
+  const { settings } = useAppSettings()
   const [matches, setMatches] = useState<Match[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
@@ -60,7 +70,15 @@ export function MatchListPage() {
     setCreating(true)
     setError(null)
     try {
-      const match = await getMatchService().createTroubleBrewing()
+      const nameFormat = getPlayerNameFormatConfig(settings)
+      const initialSeatNames =
+        settings.defaultSeatCount > 0
+          ? generateNumberedPlayerNames([], settings.defaultSeatCount, nameFormat)
+          : undefined
+      const match = await getMatchService().createTroubleBrewing(undefined, {
+        initialSeatNames,
+        initialPhaseMode: settings.initialPhaseMode,
+      })
       navigate(`/matches/${match.id}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : '创建失败')
@@ -89,6 +107,24 @@ export function MatchListPage() {
       : null
   const evilPct =
     summaryStats.evilWinRate !== null ? 100 - (goodPct ?? 0) : null
+  const customDefaultsActive = hasCustomNewMatchDefaults(settings)
+  const customDefaultsSummary = useMemo(() => {
+    if (!customDefaultsActive) return ''
+    const parts: string[] = []
+    if (settings.defaultSeatCount > 0) {
+      parts.push(`${settings.defaultSeatCount}人`)
+    }
+    const nameFormat = getPlayerNameFormatConfig(settings)
+    if (settings.defaultPlayerNameTemplate !== 'x-hao-player') {
+      parts.push(describePlayerNameFormat(nameFormat))
+    }
+    if (settings.initialPhaseMode === 'setup-and-night1') {
+      parts.push('准备+第1夜')
+    } else if (settings.initialPhaseMode === 'night1-only') {
+      parts.push('直接第1夜')
+    }
+    return parts.join(' · ')
+  }, [customDefaultsActive, settings])
 
   return (
     <div className="flex flex-col gap-6">
@@ -107,14 +143,30 @@ export function MatchListPage() {
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={creating}
-            onClick={() => void createMatch()}
-            className="btn-primary relative z-10 min-h-11 w-full shrink-0 px-5 py-2.5 text-sm shadow-xs sm:w-auto"
-          >
-            {creating ? '创建中…' : '+ 新建对局'}
-          </button>
+          <div className="relative z-10 flex w-full shrink-0 flex-col items-stretch gap-1.5 sm:w-auto sm:items-end">
+            <button
+              type="button"
+              disabled={creating}
+              onClick={() => void createMatch()}
+              className="btn-primary min-h-11 w-full px-5 py-2.5 text-sm shadow-xs sm:w-auto"
+            >
+              {creating ? '创建中…' : '+ 新建对局'}
+            </button>
+            {customDefaultsActive && customDefaultsSummary ? (
+              <p
+                data-testid="new-match-defaults-summary"
+                className="flex flex-wrap items-center justify-end gap-1.5 text-[11px] text-[var(--ink-muted)]"
+              >
+                <span>建局默认：{customDefaultsSummary}</span>
+                <Link
+                  to="/settings#seating-defaults"
+                  className="font-medium text-[var(--accent)] underline-offset-2 hover:underline"
+                >
+                  调整
+                </Link>
+              </p>
+            ) : null}
+          </div>
         </div>
 
         <StarDiamondDivider />

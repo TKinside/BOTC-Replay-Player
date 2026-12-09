@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   APP_SETTINGS_STORAGE_KEY,
   DEFAULT_APP_SETTINGS,
+  getPlayerNameFormatConfig,
+  hasCustomNewMatchDefaults,
   loadAppSettings,
   resetAppSettings,
   saveAppSettings,
@@ -103,5 +105,46 @@ describe('appSettings persistence', () => {
     const reset = resetAppSettings(storage)
     expect(reset).toEqual(DEFAULT_APP_SETTINGS)
     expect(loadAppSettings(storage)).toEqual(DEFAULT_APP_SETTINGS)
+  })
+
+  it('normalizes seating & phase defaults (clamping, affixes, templates) and reports custom status', () => {
+    const storage = createMemoryStorage()
+    expect(hasCustomNewMatchDefaults(DEFAULT_APP_SETTINGS)).toBe(false)
+
+    const updated = updateAppSettings(
+      {
+        defaultSeatCount: 99,
+        defaultPlayerNameTemplate: 'custom',
+        defaultPlayerNamePrefix: '  座位前缀超长截断测试123  ',
+        defaultPlayerNameSuffix: '位',
+        initialPhaseMode: 'setup-and-night1',
+      },
+      storage,
+    )
+    expect(updated.defaultSeatCount).toBe(20)
+    expect(updated.defaultPlayerNameTemplate).toBe('custom')
+    expect(updated.defaultPlayerNamePrefix).toBe('座位前缀超长截断测试12')
+    expect(updated.defaultPlayerNameSuffix).toBe('位')
+    expect(updated.initialPhaseMode).toBe('setup-and-night1')
+    expect(hasCustomNewMatchDefaults(updated)).toBe(true)
+    expect(getPlayerNameFormatConfig(updated)).toEqual({
+      template: 'custom',
+      prefix: '座位前缀超长截断测试12',
+      suffix: '位',
+    })
+
+    // Invalid stored values fall back cleanly
+    storage.setItem(
+      APP_SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        defaultSeatCount: -5,
+        defaultPlayerNameTemplate: 'bogus',
+        initialPhaseMode: 'bad',
+      }),
+    )
+    const fallback = loadAppSettings(storage)
+    expect(fallback.defaultSeatCount).toBe(0)
+    expect(fallback.defaultPlayerNameTemplate).toBe('x-hao-player')
+    expect(fallback.initialPhaseMode).toBe('setup-only')
   })
 })

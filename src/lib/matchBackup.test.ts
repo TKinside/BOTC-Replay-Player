@@ -74,6 +74,11 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
         lastNominateVoterMode: 'show',
         enableQuickPickDigits: false,
         shortcuts: { openRecord: 'q' },
+        defaultSeatCount: 12,
+        defaultPlayerNameTemplate: 'custom',
+        defaultPlayerNamePrefix: '座位',
+        defaultPlayerNameSuffix: '',
+        initialPhaseMode: 'setup-and-night1',
       },
       exportedAt: '2026-12-07T08:00:00.000Z',
     })
@@ -96,6 +101,11 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
         lastNominateVoterMode: 'show',
         enableQuickPickDigits: false,
         shortcuts: { openRecord: 'q' },
+        defaultSeatCount: 12,
+        defaultPlayerNameTemplate: 'custom',
+        defaultPlayerNamePrefix: '座位',
+        defaultPlayerNameSuffix: '',
+        initialPhaseMode: 'setup-and-night1',
       })
     }
   })

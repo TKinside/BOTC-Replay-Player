@@ -1,4 +1,12 @@
 import {
+  DEFAULT_PLAYER_NAME_FORMAT,
+  MAX_PLAYER_NAME_AFFIX_LENGTH,
+  MAX_QUICK_ADD_BATCH,
+  normalizePlayerNameAffix,
+  type PlayerNameFormatConfig,
+  type PlayerNameTemplate,
+} from '@/lib/quickAddPlayers'
+import {
   DEFAULT_LOG_SHORTCUTS,
   normalizeLogShortcuts,
   type LogShortcutMap,
@@ -17,6 +25,10 @@ import type { NominateVoterRecordMode } from './recordFlowHistory'
 
 export const APP_SETTINGS_STORAGE_KEY = 'botc-replay-player:app-settings:v1'
 export const APP_SETTINGS_CHANGE_EVENT = 'botc:app-settings-changed'
+
+export type InitialPhaseMode = 'setup-only' | 'setup-and-night1' | 'night1-only'
+
+export const SEAT_COUNT_PRESETS = [0, 7, 10, 12, 15] as const
 
 export interface AppSettings {
   /**
@@ -38,6 +50,16 @@ export interface AppSettings {
   shortcuts: LogShortcutMap
   /** Animation intensity: immersive / narrative-only / off. */
   motionLevel: MotionLevel
+  /** Default number of placeholder seats generated when creating a new match (0 = empty table). */
+  defaultSeatCount: number
+  /** Default player naming template for new matches and quick-add seats. */
+  defaultPlayerNameTemplate: PlayerNameTemplate
+  /** Custom prefix used when `defaultPlayerNameTemplate === 'custom'`. */
+  defaultPlayerNamePrefix: string
+  /** Custom suffix used when `defaultPlayerNameTemplate === 'custom'`. */
+  defaultPlayerNameSuffix: string
+  /** Initial phases generated when creating a new match. */
+  initialPhaseMode: InitialPhaseMode
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -47,6 +69,11 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   enableQuickPickDigits: true,
   shortcuts: { ...DEFAULT_LOG_SHORTCUTS },
   motionLevel: DEFAULT_MOTION_LEVEL,
+  defaultSeatCount: 0,
+  defaultPlayerNameTemplate: DEFAULT_PLAYER_NAME_FORMAT.template,
+  defaultPlayerNamePrefix: '',
+  defaultPlayerNameSuffix: '',
+  initialPhaseMode: 'setup-only',
 }
 
 export interface StorageLike {
@@ -70,6 +97,63 @@ function normalizeNominateVoterMode(raw: unknown): NominateVoterRecordMode {
     return raw
   }
   return DEFAULT_APP_SETTINGS.lastNominateVoterMode
+}
+
+export function normalizeDefaultSeatCount(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return DEFAULT_APP_SETTINGS.defaultSeatCount
+  }
+  return Math.min(MAX_QUICK_ADD_BATCH, Math.max(0, Math.floor(raw)))
+}
+
+export function normalizePlayerNameTemplate(raw: unknown): PlayerNameTemplate {
+  if (
+    raw === 'x-hao-player' ||
+    raw === 'x-hao' ||
+    raw === 'player-x' ||
+    raw === 'custom'
+  ) {
+    return raw
+  }
+  return DEFAULT_APP_SETTINGS.defaultPlayerNameTemplate
+}
+
+export function normalizeInitialPhaseMode(raw: unknown): InitialPhaseMode {
+  if (
+    raw === 'setup-only' ||
+    raw === 'setup-and-night1' ||
+    raw === 'night1-only'
+  ) {
+    return raw
+  }
+  return DEFAULT_APP_SETTINGS.initialPhaseMode
+}
+
+export function getPlayerNameFormatConfig(
+  settings: Pick<
+    AppSettings,
+    | 'defaultPlayerNameTemplate'
+    | 'defaultPlayerNamePrefix'
+    | 'defaultPlayerNameSuffix'
+  >,
+): PlayerNameFormatConfig {
+  return {
+    template: settings.defaultPlayerNameTemplate,
+    prefix: settings.defaultPlayerNamePrefix,
+    suffix: settings.defaultPlayerNameSuffix,
+  }
+}
+
+export function hasCustomNewMatchDefaults(settings: AppSettings): boolean {
+  return (
+    settings.defaultSeatCount > 0 ||
+    settings.defaultPlayerNameTemplate !==
+      DEFAULT_APP_SETTINGS.defaultPlayerNameTemplate ||
+    settings.initialPhaseMode !== DEFAULT_APP_SETTINGS.initialPhaseMode ||
+    (settings.defaultPlayerNameTemplate === 'custom' &&
+      (Boolean(settings.defaultPlayerNamePrefix) ||
+        Boolean(settings.defaultPlayerNameSuffix)))
+  )
 }
 
 function normalizeAppSettings(raw: unknown): AppSettings {
@@ -96,6 +180,25 @@ function normalizeAppSettings(raw: unknown): AppSettings {
         : DEFAULT_APP_SETTINGS.enableQuickPickDigits,
     shortcuts: normalizeLogShortcuts(obj.shortcuts),
     motionLevel: normalizeMotionLevel(obj.motionLevel),
+    defaultSeatCount: normalizeDefaultSeatCount(obj.defaultSeatCount),
+    defaultPlayerNameTemplate: normalizePlayerNameTemplate(
+      obj.defaultPlayerNameTemplate,
+    ),
+    defaultPlayerNamePrefix:
+      typeof obj.defaultPlayerNamePrefix === 'string'
+        ? normalizePlayerNameAffix(obj.defaultPlayerNamePrefix).slice(
+            0,
+            MAX_PLAYER_NAME_AFFIX_LENGTH,
+          )
+        : DEFAULT_APP_SETTINGS.defaultPlayerNamePrefix,
+    defaultPlayerNameSuffix:
+      typeof obj.defaultPlayerNameSuffix === 'string'
+        ? normalizePlayerNameAffix(obj.defaultPlayerNameSuffix).slice(
+            0,
+            MAX_PLAYER_NAME_AFFIX_LENGTH,
+          )
+        : DEFAULT_APP_SETTINGS.defaultPlayerNameSuffix,
+    initialPhaseMode: normalizeInitialPhaseMode(obj.initialPhaseMode),
   }
 }
 
