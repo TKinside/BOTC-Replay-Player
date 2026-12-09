@@ -878,9 +878,58 @@ export const LEARN_OPTIONS: LearnOption[] = [
 export const LEARN_NUMBER_SUFFIX_PRESETS: readonly string[] = [
   '',
   '名邪恶玩家',
+  '名死亡邪恶玩家',
   '对相邻邪恶玩家',
+  '步（恶魔与爪牙距离）',
   '名玩家能力运作异常',
   '名玩家因自身能力被唤醒',
+  '个猜测正确的角色',
+]
+
+export const LEARN_YES_NO_NOTE_PRESETS: readonly string[] = [
+  '其中有恶魔',
+  '今天有恶魔投票',
+  '今天有爪牙提名',
+  '阵营相同',
+  '阵营不同',
+  '今天有非镇民死亡',
+  '受邪恶能力影响',
+  '公开声明正确',
+]
+
+export const LEARN_PLAYERS_NOTE_PRESETS: readonly string[] = [
+  '善良玩家',
+  '邪恶玩家',
+  '非恶魔玩家',
+  '其中有1名邪恶',
+  '其中有1人醉酒',
+  '推荐交流玩家',
+  '角色类型不同',
+  '同阵营玩家',
+]
+
+export const LEARN_ROLES_NOTE_PRESETS: readonly string[] = [
+  '在场',
+  '不在场',
+  '为恶魔伪装',
+  '在场存活',
+  '之一是该玩家角色',
+  '其中有2个在场',
+]
+
+export const CHOOSE_NOTE_PRESETS: readonly string[] = [
+  '施加保护',
+  '保护其免于被处决',
+  '作为主人',
+  '施加诅咒',
+  '守护',
+  '投票算作三票',
+  '投票算作负数',
+  '查验相关词语',
+  '使其得知身份',
+  '疯狂指认对方邪恶',
+  '恢复能力至黄昏',
+  '交换座位',
 ]
 
 /** Build the draft snippet for a「得知」sub-option. */

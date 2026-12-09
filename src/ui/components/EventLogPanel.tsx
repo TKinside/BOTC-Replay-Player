@@ -300,6 +300,7 @@ export function EventLogPanel({
     chooseConditionEval,
     inPlayRoleIds,
     learnNumberSuffixChips,
+    quickNotePresets,
     previewText,
     previewIcons,
   } = useRecordComposer({
@@ -1236,6 +1237,7 @@ export function EventLogPanel({
             chooseConditionEval={chooseConditionEval}
             inPlayRoleIds={inPlayRoleIds}
             learnNumberSuffixChips={learnNumberSuffixChips}
+            quickNotePresets={quickNotePresets}
             previewText={previewText}
             previewIcons={previewIcons}
             autoCommitOnClose={settings.autoCommitRecordOnClose}

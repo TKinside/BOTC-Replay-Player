@@ -426,7 +426,7 @@ export function computeRoleTruthHint(
     return {
       ...base,
       summary: `魔典真值：恶魔与最近爪牙距离为 ${minSteps} 步`,
-      prefill: { kind: 'number', value: String(minSteps) },
+      prefill: { kind: 'number', value: String(minSteps), suffix: '步（恶魔与爪牙距离）' },
     }
   }
 
@@ -444,7 +444,7 @@ export function computeRoleTruthHint(
         deadEvil.length > 0
           ? `死亡邪恶：${formatRoster(deadEvil, roles, showSeat)}`
           : '当前暂无死亡的邪恶玩家',
-      prefill: { kind: 'number', value: String(deadEvil.length), suffix: '名邪恶玩家' },
+      prefill: { kind: 'number', value: String(deadEvil.length), suffix: '名死亡邪恶玩家' },
     }
   }
 
@@ -515,7 +515,7 @@ export function computeRoleTruthHint(
       detail: voted
         ? `投票恶魔：${formatRoster(demonVoters, roles, showSeat)}`
         : `已记录投票人数：${voterIds.size} 人`,
-      prefill: { kind: 'yes-no', yesNo: voted ? 'yes' : 'no', note: '恶魔投过票' },
+      prefill: { kind: 'yes-no', yesNo: voted ? 'yes' : 'no', note: '今天有恶魔投票' },
     }
   }
 
@@ -538,7 +538,7 @@ export function computeRoleTruthHint(
       detail: nominated
         ? `发起提名爪牙：${formatRoster(minionNoms, roles, showSeat)}`
         : `已记录提名人数：${nominatorIds.size} 人`,
-      prefill: { kind: 'yes-no', yesNo: nominated ? 'yes' : 'no', note: '爪牙发起过提名' },
+      prefill: { kind: 'yes-no', yesNo: nominated ? 'yes' : 'no', note: '今天有爪牙提名' },
     }
   }
 
@@ -638,7 +638,7 @@ export function computeRoleTruthHint(
         waking.length > 0
           ? `本夜唤醒：${formatRoster(waking, roles, showSeat)}（注意：酒鬼等按所认知角色顺位判定）`
           : '所选玩家今晚均不在夜序中被自身能力唤醒',
-      prefill: { kind: 'number', value: String(waking.length) },
+      prefill: { kind: 'number', value: String(waking.length), suffix: '名玩家因自身能力被唤醒' },
     }
   }
 

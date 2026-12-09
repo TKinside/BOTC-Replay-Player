@@ -3,6 +3,7 @@ import type { Match, RoleDef } from '@/domain'
 import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import type { ComposerQuickNotePresets } from '../../hooks/useRecordComposer'
 import { FACTION_LABEL } from '../../lib/factionColor'
 import { LEARN_OPTIONS } from '../../lib/playerRecordActions'
 import {
@@ -13,6 +14,7 @@ import {
 import { RoleChip } from '../RoleChip'
 import { RoleMentionInput } from '../RoleMentionInput'
 import { CompactSeatGrid } from './CompactSeatGrid'
+import { QuickPresetChips } from './QuickPresetChips'
 import { TruthHelperBanner } from './TruthHelperBanner'
 
 interface Props {
@@ -25,6 +27,7 @@ interface Props {
   groupedScriptRoles: [string, RoleDef[]][]
   learnNumberSuffixChips: readonly string[]
   pendingTruthHint?: AbilityTruthHint | null
+  quickNotePresets?: ComposerQuickNotePresets
   showQuickDigits?: boolean
 }
 
@@ -133,6 +136,7 @@ export function RecordLearnSteps({
   groupedScriptRoles,
   learnNumberSuffixChips,
   pendingTruthHint,
+  quickNotePresets,
   showQuickDigits = false,
 }: Props) {
   const { pending, abilityChain, recordPicker } = state
@@ -223,7 +227,7 @@ export function RecordLearnSteps({
           />
         </label>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {[0, 1, 2, 3, 4, 5].map((n) => (
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((n) => (
             <button
               key={n}
               type="button"
@@ -252,33 +256,19 @@ export function RecordLearnSteps({
             }
           />
         </label>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {learnNumberSuffixChips.map((preset) => {
-            const isSuggested = preset === suggestedNumberSuffix
-            return (
-              <button
-                key={preset}
-                type="button"
-                onClick={() =>
-                  dispatch({
-                    type: 'SET_LEARN_NUMBER_SUFFIX',
-                    value: preset,
-                    togglePreset: true,
-                  })
-                }
-                className={`min-h-8 rounded-md border px-2 text-xs touch-manipulation ${
-                  pending.learnNumberSuffix === preset
-                    ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
-                    : isSuggested
-                      ? 'border-[var(--accent-soft)]/50 bg-[var(--bg-elevated)]/60 text-[var(--ink)]'
-                      : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
-                }`}
-              >
-                {preset}
-              </button>
-            )
-          })}
-        </div>
+        <QuickPresetChips
+          testId="learn-number-suffix-presets"
+          presets={learnNumberSuffixChips}
+          value={pending.learnNumberSuffix}
+          suggested={quickNotePresets?.suggestedNumberSuffix ?? suggestedNumberSuffix}
+          onSelect={(preset) =>
+            dispatch({
+              type: 'SET_LEARN_NUMBER_SUFFIX',
+              value: preset,
+              togglePreset: true,
+            })
+          }
+        />
         <button
           type="button"
           disabled={!pending.learnNumberValue.trim()}
@@ -330,6 +320,20 @@ export function RecordLearnSteps({
             }
           />
         </label>
+        {quickNotePresets && (
+          <QuickPresetChips
+            testId="learn-yes-no-note-presets"
+            presets={quickNotePresets.yesNo}
+            value={pending.learnYesNoNote}
+            suggested={quickNotePresets.yesNoSuggested}
+            onSelect={(preset) =>
+              dispatch({
+                type: 'SET_LEARN_YES_NO_NOTE',
+                value: pending.learnYesNoNote === preset ? '' : preset,
+              })
+            }
+          />
+        )}
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -603,6 +607,20 @@ export function RecordLearnSteps({
             }
           />
         </label>
+        {quickNotePresets && (
+          <QuickPresetChips
+            testId="learn-players-note-presets"
+            presets={quickNotePresets.learnPlayers}
+            value={pending.learnNoteText}
+            suggested={quickNotePresets.learnPlayersSuggested}
+            onSelect={(preset) =>
+              dispatch({
+                type: 'SET_LEARN_NOTE_TEXT',
+                value: pending.learnNoteText === preset ? '' : preset,
+              })
+            }
+          />
+        )}
         <button
           type="button"
           disabled={pending.learnPlayerIds.length === 0}
@@ -724,6 +742,20 @@ export function RecordLearnSteps({
             }
           />
         </label>
+        {quickNotePresets && (
+          <QuickPresetChips
+            testId="learn-roles-note-presets"
+            presets={quickNotePresets.learnRoles}
+            value={pending.learnNoteText}
+            suggested={quickNotePresets.learnRolesSuggested}
+            onSelect={(preset) =>
+              dispatch({
+                type: 'SET_LEARN_NOTE_TEXT',
+                value: pending.learnNoteText === preset ? '' : preset,
+              })
+            }
+          />
+        )}
         <button
           type="button"
           disabled={pending.learnRoleIds.length === 0}

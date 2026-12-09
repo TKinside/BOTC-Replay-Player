@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ALIGNMENT_CHANGE_OPTIONS,
   appendRecordSnippet,
+  CHOOSE_NOTE_PRESETS,
   CHOOSE_OPTIONS,
   composeChooseSnippet,
   composeClaimRoleSnippet,
@@ -18,6 +19,9 @@ import {
   isPlayerRecordActionId,
   LEARN_NUMBER_SUFFIX_PRESETS,
   LEARN_OPTIONS,
+  LEARN_PLAYERS_NOTE_PRESETS,
+  LEARN_ROLES_NOTE_PRESETS,
+  LEARN_YES_NO_NOTE_PRESETS,
   MADNESS_OPTIONS,
   mergeRecordIcons,
   PLAYER_RECORD_ACTIONS,
@@ -763,6 +767,13 @@ describe('LEARN_OPTIONS and composeLearnSnippet', () => {
       }),
     ).toBe('@#p1得知了一个数字：2')
     expect(LEARN_NUMBER_SUFFIX_PRESETS).toContain('名玩家因自身能力被唤醒')
+    expect(LEARN_NUMBER_SUFFIX_PRESETS).toContain('名死亡邪恶玩家')
+    expect(LEARN_NUMBER_SUFFIX_PRESETS).toContain('步（恶魔与爪牙距离）')
+    expect(LEARN_NUMBER_SUFFIX_PRESETS).toContain('个猜测正确的角色')
+    expect(LEARN_YES_NO_NOTE_PRESETS).toContain('其中有恶魔')
+    expect(LEARN_PLAYERS_NOTE_PRESETS).toContain('非恶魔玩家')
+    expect(LEARN_ROLES_NOTE_PRESETS).toContain('为恶魔伪装')
+    expect(CHOOSE_NOTE_PRESETS).toContain('投票算作三票')
     expect(
       composeLearnSnippet({
         actorName: '@#p1',

@@ -9,7 +9,10 @@ import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer, PlayerTimeline } from '@/lib/playerTimeline'
 import type { CustomTextActionDef } from '@/registries'
-import type { ClaimedAbilityContext } from '../hooks/useRecordComposer'
+import type {
+  ClaimedAbilityContext,
+  ComposerQuickNotePresets,
+} from '../hooks/useRecordComposer'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { MOTION_DURATION, MOTION_EASE } from '../lib/motionPrefs'
 import {
@@ -60,6 +63,7 @@ export interface PhaseComposerProps {
   chooseConditionEval: ConditionEvaluation | null
   inPlayRoleIds: ReadonlySet<string>
   learnNumberSuffixChips: readonly string[]
+  quickNotePresets: ComposerQuickNotePresets
   previewText: string
   previewIcons: readonly PlayerRecordActionId[]
   autoCommitOnClose?: boolean
@@ -100,6 +104,7 @@ export function PhaseComposer({
   chooseConditionEval,
   inPlayRoleIds,
   learnNumberSuffixChips,
+  quickNotePresets,
   previewText,
   previewIcons,
   autoCommitOnClose,
@@ -496,6 +501,7 @@ export function PhaseComposer({
                 inPlayRoleIds={inPlayRoleIds}
                 chooseConditionEval={chooseConditionEval}
                 pendingTruthHint={pendingTruthHint}
+                quickNotePresets={quickNotePresets}
                 showQuickDigits={enableQuickPickDigits}
               />
             ) : isLearnStep ? (
@@ -509,6 +515,7 @@ export function PhaseComposer({
                 groupedScriptRoles={groupedScriptRoles}
                 learnNumberSuffixChips={learnNumberSuffixChips}
                 pendingTruthHint={pendingTruthHint}
+                quickNotePresets={quickNotePresets}
                 showQuickDigits={enableQuickPickDigits}
               />
             ) : (

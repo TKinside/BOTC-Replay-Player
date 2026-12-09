@@ -12,6 +12,7 @@ import {
   hasPlayerUsedOnceAbility,
   inferAbilitySuggestionReport,
   inferPlayerAbilitySuggestionReport,
+  inferRoleQuickNotes,
   type AbilitySuggestion,
   type AbilitySuggestionReport,
 } from '@/lib/abilitySuggestions'
@@ -37,8 +38,12 @@ import {
 } from '../lib/groupRecordActions'
 import {
   appendRecordSnippet,
+  CHOOSE_NOTE_PRESETS,
   formatRecordFinalText,
   LEARN_NUMBER_SUFFIX_PRESETS,
+  LEARN_PLAYERS_NOTE_PRESETS,
+  LEARN_ROLES_NOTE_PRESETS,
+  LEARN_YES_NO_NOTE_PRESETS,
   mergeRecordIcons,
 } from '../lib/playerRecordActions'
 import type { NominateVoterRecordMode } from '../lib/recordFlowHistory'
@@ -55,6 +60,27 @@ import {
   type RecordComposerState,
   type RecordEventInput,
 } from '../lib/recordComposerMachine'
+
+export interface ComposerQuickNotePresets {
+  suggestedNumberSuffix: string | null
+  yesNo: readonly string[]
+  yesNoSuggested: string | null
+  learnPlayers: readonly string[]
+  learnPlayersSuggested: string | null
+  learnRoles: readonly string[]
+  learnRolesSuggested: string | null
+  choose: readonly string[]
+  chooseSuggested: string | null
+}
+
+function prioritizePresets(
+  base: readonly string[],
+  suggested?: string | null,
+): string[] {
+  const clean = base.filter(Boolean)
+  if (!suggested) return clean
+  return [suggested, ...clean.filter((item) => item !== suggested)]
+}
 
 export interface ClaimedAbilityContext {
   activeRole: RoleDef
@@ -520,17 +546,43 @@ export function useRecordComposer({
     return ids
   }, [sortedPlayers])
 
-  const learnNumberSuffixChips = useMemo(() => {
-    const base = LEARN_NUMBER_SUFFIX_PRESETS.filter(Boolean)
-    const suggested = state.abilityChain.suggestedNumberSuffix
-    if (suggested && !base.includes(suggested)) {
-      return [suggested, ...base]
-    }
-    if (suggested) {
-      return [suggested, ...base.filter((item) => item !== suggested)]
-    }
-    return base
-  }, [state.abilityChain.suggestedNumberSuffix])
+  const roleQuickNotes = useMemo(
+    () => inferRoleQuickNotes(pendingAbilityReport.abilityText),
+    [pendingAbilityReport.abilityText],
+  )
+
+  const effectiveSuggestedNumberSuffix =
+    state.abilityChain.suggestedNumberSuffix ?? roleQuickNotes.numberSuffix ?? null
+
+  const learnNumberSuffixChips = useMemo(
+    () =>
+      prioritizePresets(
+        LEARN_NUMBER_SUFFIX_PRESETS,
+        effectiveSuggestedNumberSuffix,
+      ),
+    [effectiveSuggestedNumberSuffix],
+  )
+
+  const quickNotePresets = useMemo<ComposerQuickNotePresets>(
+    () => ({
+      suggestedNumberSuffix: effectiveSuggestedNumberSuffix,
+      yesNo: prioritizePresets(LEARN_YES_NO_NOTE_PRESETS, roleQuickNotes.yesNoNote),
+      yesNoSuggested: roleQuickNotes.yesNoNote ?? null,
+      learnPlayers: prioritizePresets(
+        LEARN_PLAYERS_NOTE_PRESETS,
+        roleQuickNotes.learnPlayersNote,
+      ),
+      learnPlayersSuggested: roleQuickNotes.learnPlayersNote ?? null,
+      learnRoles: prioritizePresets(
+        LEARN_ROLES_NOTE_PRESETS,
+        roleQuickNotes.learnRolesNote,
+      ),
+      learnRolesSuggested: roleQuickNotes.learnRolesNote ?? null,
+      choose: prioritizePresets(CHOOSE_NOTE_PRESETS, roleQuickNotes.chooseNote),
+      chooseSuggested: roleQuickNotes.chooseNote ?? null,
+    }),
+    [effectiveSuggestedNumberSuffix, roleQuickNotes],
+  )
 
   const liveStepPreview = useMemo(
     () => computeLiveStepPreview(state, { match, activePhasePlayers }),
@@ -565,6 +617,7 @@ export function useRecordComposer({
     chooseConditionEval,
     inPlayRoleIds,
     learnNumberSuffixChips,
+    quickNotePresets,
     liveStepPreview,
     previewText,
     previewIcons,

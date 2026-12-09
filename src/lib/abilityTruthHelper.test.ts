@@ -205,7 +205,7 @@ describe('computeRoleTruthHint — core numeric & info roles', () => {
       allPlayers: timeline.latestPlayers,
       liveStatusSync: live,
     })
-    expect(clockHint?.prefill).toEqual({ kind: 'number', value: '2' })
+    expect(clockHint?.prefill).toEqual({ kind: 'number', value: '2', suffix: '步（恶魔与爪牙距离）' })
 
     const oracleHint = computeRoleTruthHint({
       match,
@@ -215,7 +215,7 @@ describe('computeRoleTruthHint — core numeric & info roles', () => {
       allPlayers: timeline.latestPlayers,
       liveStatusSync: live,
     })
-    expect(oracleHint?.prefill).toEqual({ kind: 'number', value: '1', suffix: '名邪恶玩家' })
+    expect(oracleHint?.prefill).toEqual({ kind: 'number', value: '1', suffix: '名死亡邪恶玩家' })
 
     // Shugenja at p3 (index 2): p2(imp) distance=1 CCW, p4(poisoner) distance=1 CW -> tie note
     const shugHint = computeRoleTruthHint({
@@ -278,7 +278,7 @@ describe('computeRoleTruthHint — core numeric & info roles', () => {
       actorRole: makeRole('flowergirl'),
       allPlayers: timeline.latestPlayers,
     })
-    expect(fg?.prefill).toEqual({ kind: 'yes-no', yesNo: 'yes', note: '恶魔投过票' })
+    expect(fg?.prefill).toEqual({ kind: 'yes-no', yesNo: 'yes', note: '今天有恶魔投票' })
 
     const tc = computeRoleTruthHint({
       match,
@@ -287,7 +287,7 @@ describe('computeRoleTruthHint — core numeric & info roles', () => {
       actorRole: makeRole('towncrier'),
       allPlayers: timeline.latestPlayers,
     })
-    expect(tc?.prefill).toEqual({ kind: 'yes-no', yesNo: 'yes', note: '爪牙发起过提名' })
+    expect(tc?.prefill).toEqual({ kind: 'yes-no', yesNo: 'yes', note: '今天有爪牙提名' })
 
     const ut = computeRoleTruthHint({
       match,
@@ -353,7 +353,7 @@ describe('computeRoleTruthHint — core numeric & info roles', () => {
       allPlayers: timeline.latestPlayers,
       selectedTargetIds: ['p7', 'p8'],
     })
-    expect(cm?.prefill).toEqual({ kind: 'number', value: '1' })
+    expect(cm?.prefill).toEqual({ kind: 'number', value: '1', suffix: '名玩家因自身能力被唤醒' })
 
     const dreamer = computeRoleTruthHint({
       match,

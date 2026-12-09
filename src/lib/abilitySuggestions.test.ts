@@ -7,11 +7,13 @@ import {
   hasPlayerUsedOnceAbility,
   inferAbilitySuggestionReport,
   inferAbilitySuggestions,
+  inferNumberSuffix,
   inferPlayerAbilitySuggestionReport,
+  inferRoleQuickNotes,
 } from './abilitySuggestions'
 import { lookupWikiRole, WIKI_ROLE_INDEX } from './wikiRoleIndex'
 
-function getWikiRoleDef(id: string): RoleDef {
+function getWikiRoleDef(id: string): RoleDef & { ability: string } {
   const wiki = WIKI_ROLE_INDEX.roles.find((r) => r.id === id)
   if (!wiki) throw new Error(`Missing wiki role: ${id}`)
   return {
@@ -325,7 +327,7 @@ describe('inferAbilitySuggestions — Wiki index precision (BMR / SnV / Experime
     expect(list[0]?.action).toEqual({
       kind: 'choose-players',
       expectedCount: 2,
-      followUp: { kind: 'learn-number', suggestedSuffix: undefined },
+      followUp: { kind: 'learn-number', suggestedSuffix: '名玩家因自身能力被唤醒' },
     })
   })
 
@@ -1139,6 +1141,29 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
       )
       expect(chooseActions).toHaveLength(1)
     }
+  })
+
+  it('infers exact number suffixes and quick notes across numeric, yes-no, learn, and choose roles', () => {
+    expect(inferNumberSuffix(getWikiRoleDef('chef').ability)).toBe('对相邻邪恶玩家')
+    expect(inferNumberSuffix(getWikiRoleDef('oracle').ability)).toBe('名死亡邪恶玩家')
+    expect(inferNumberSuffix(getWikiRoleDef('clockmaker').ability)).toBe('步（恶魔与爪牙距离）')
+    expect(inferNumberSuffix(getWikiRoleDef('chambermaid').ability)).toBe('名玩家因自身能力被唤醒')
+    expect(inferNumberSuffix(getWikiRoleDef('juggler').ability)).toBe('个猜测正确的角色')
+    expect(inferNumberSuffix(getWikiRoleDef('mathematician').ability)).toBe('名玩家能力运作异常')
+    expect(inferNumberSuffix(getWikiRoleDef('empath').ability)).toBe('名邪恶玩家')
+
+    expect(inferRoleQuickNotes(getWikiRoleDef('fortuneteller').ability).yesNoNote).toBe('其中有恶魔')
+    expect(inferRoleQuickNotes(getWikiRoleDef('flowergirl').ability).yesNoNote).toBe('今天有恶魔投票')
+    expect(inferRoleQuickNotes(getWikiRoleDef('towncrier').ability).yesNoNote).toBe('今天有爪牙提名')
+    expect(inferRoleQuickNotes(getWikiRoleDef('seamstress').ability).yesNoNote).toBe('阵营相同')
+    expect(inferRoleQuickNotes(getWikiRoleDef('knight').ability).learnPlayersNote).toBe('非恶魔玩家')
+    expect(inferRoleQuickNotes(getWikiRoleDef('noble').ability).learnPlayersNote).toBe('其中有1名邪恶')
+    expect(inferRoleQuickNotes(getWikiRoleDef('bountyhunter').ability).learnPlayersNote).toBe('邪恶玩家')
+    expect(inferRoleQuickNotes(getWikiRoleDef('summoner').ability).learnRolesNote).toBe('为恶魔伪装')
+    expect(inferRoleQuickNotes(getWikiRoleDef('king').ability).learnRolesNote).toBe('在场存活')
+    expect(inferRoleQuickNotes(getWikiRoleDef('devilsadvocate').ability).chooseNote).toBe('保护其免于被处决')
+    expect(inferRoleQuickNotes(getWikiRoleDef('bureaucrat').ability).chooseNote).toBe('投票算作三票')
+    expect(inferRoleQuickNotes(getWikiRoleDef('thief').ability).chooseNote).toBe('投票算作负数')
   })
 })
 

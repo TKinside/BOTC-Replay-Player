@@ -5,6 +5,7 @@ import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import type { ComposerQuickNotePresets } from '../../hooks/useRecordComposer'
 import { FACTION_LABEL } from '../../lib/factionColor'
 import { CHOOSE_OPTIONS } from '../../lib/playerRecordActions'
 import {
@@ -17,6 +18,7 @@ import {
 import { RoleChip } from '../RoleChip'
 import { RoleMentionInput } from '../RoleMentionInput'
 import { CompactSeatGrid } from './CompactSeatGrid'
+import { QuickPresetChips } from './QuickPresetChips'
 import { TruthHelperBanner } from './TruthHelperBanner'
 
 interface Props {
@@ -30,6 +32,7 @@ interface Props {
   inPlayRoleIds: ReadonlySet<string>
   chooseConditionEval: ConditionEvaluation | null
   pendingTruthHint?: AbilityTruthHint | null
+  quickNotePresets?: ComposerQuickNotePresets
   showQuickDigits?: boolean
 }
 
@@ -44,6 +47,7 @@ export function RecordChooseSteps({
   inPlayRoleIds,
   chooseConditionEval,
   pendingTruthHint,
+  quickNotePresets,
   showQuickDigits = false,
 }: Props) {
   const { pending, abilityChain, recordPicker } = state
@@ -243,6 +247,20 @@ export function RecordChooseSteps({
             }
           />
         </label>
+        {quickNotePresets && (
+          <QuickPresetChips
+            testId="choose-note-presets"
+            presets={quickNotePresets.choose}
+            value={pending.chooseNoteText}
+            suggested={quickNotePresets.chooseSuggested}
+            onSelect={(preset) =>
+              dispatch({
+                type: 'SET_CHOOSE_NOTE_TEXT',
+                value: pending.chooseNoteText === preset ? '' : preset,
+              })
+            }
+          />
+        )}
         {isChooseWizardFollowUp(chooseFollowUp) ? (
           <>
             <button

@@ -779,11 +779,111 @@ function parseChineseCount(text: string): number | undefined {
   return undefined
 }
 
-function inferNumberSuffix(ability: string): string | undefined {
-  if (/多少对邪恶|几对邪恶|相邻.*邪恶/.test(ability)) return '对相邻邪恶玩家'
+export interface RoleQuickNotes {
+  numberSuffix?: string
+  yesNoNote?: string
+  learnPlayersNote?: string
+  learnRolesNote?: string
+  chooseNote?: string
+}
+
+export function inferNumberSuffix(ability: string): string | undefined {
+  if (/多少对|几对|(?:邻座|相邻)[^。；;]{0,8}邪恶[^。；;]{0,8}对/.test(ability)) {
+    return '对相邻邪恶玩家'
+  }
+  if (/死亡[^。；;]{0,8}邪恶|邪恶[^。；;]{0,8}死亡/.test(ability)) {
+    return '名死亡邪恶玩家'
+  }
+  if (/恶魔[^。；;]{0,8}爪牙[^。；;]{0,8}距离|最近的距离/.test(ability)) {
+    return '步（恶魔与爪牙距离）'
+  }
   if (/异常|错误运作|未正常生效/.test(ability)) return '名玩家能力运作异常'
+  if (/因(?:其)?自身能力[^。；;]{0,8}唤醒|被唤醒/.test(ability)) {
+    return '名玩家因自身能力被唤醒'
+  }
+  if (/猜测正确[^。；;]{0,8}(?:角色)?数量/.test(ability)) {
+    return '个猜测正确的角色'
+  }
   if (/邪恶/.test(ability)) return '名邪恶玩家'
   return undefined
+}
+
+/**
+ * Derive curated role-specific default note/suffix suggestions from ability text
+ * across `learn-number`, `learn-yes-no`, `learn-players`, `learn-roles`, and `choose-players`.
+ */
+export function inferRoleQuickNotes(ability: string): RoleQuickNotes {
+  if (!ability) return {}
+  const notes: RoleQuickNotes = {}
+
+  const numberSuffix = inferNumberSuffix(ability)
+  if (numberSuffix) notes.numberSuffix = numberSuffix
+
+  if (/恶魔投过票/.test(ability)) notes.yesNoNote = '今天有恶魔投票'
+  else if (/是否有恶魔/.test(ability)) notes.yesNoNote = '其中有恶魔'
+  else if (/爪牙发起过提名/.test(ability)) notes.yesNoNote = '今天有爪牙提名'
+  else if (/同一阵营/.test(ability)) notes.yesNoNote = '阵营相同'
+  else if (/非镇民[^。；;]*死亡/.test(ability)) notes.yesNoNote = '今天有非镇民死亡'
+  else if (/邪恶玩家的能力选择或影响/.test(ability)) {
+    notes.yesNoNote = '受邪恶能力影响'
+  } else if (/声明是否正确/.test(ability)) {
+    notes.yesNoNote = '公开声明正确'
+  }
+
+  if (/非恶魔玩家/.test(ability)) notes.learnPlayersNote = '非恶魔玩家'
+  else if (/有且只有一名玩家是邪恶/.test(ability)) {
+    notes.learnPlayersNote = '其中有1名邪恶'
+  } else if (/两名善良玩家[^。；;]*醉酒/.test(ability)) {
+    notes.learnPlayersNote = '其中有1人醉酒'
+  } else if (/最应该与其交流/.test(ability)) {
+    notes.learnPlayersNote = '推荐交流玩家'
+  } else if (/角色类型不同/.test(ability)) {
+    notes.learnPlayersNote = '角色类型不同'
+  } else if (/与你阵营相同/.test(ability)) {
+    notes.learnPlayersNote = '同阵营玩家'
+  } else if (/得知[^。；;]{0,6}(?:一名|两名|2名)?善良玩家/.test(ability)) {
+    notes.learnPlayersNote = '善良玩家'
+  } else if (/得知[^。；;]{0,6}(?:另一?名)?邪恶玩家/.test(ability)) {
+    notes.learnPlayersNote = '邪恶玩家'
+  }
+
+  if (/伪装/.test(ability)) notes.learnRolesNote = '为恶魔伪装'
+  else if (/存活的角色/.test(ability)) notes.learnRolesNote = '在场存活'
+  else if (/有且只有两个角色在场/.test(ability)) {
+    notes.learnRolesNote = '其中有2个在场'
+  } else if (/一个善良角色和一个邪恶角色/.test(ability)) {
+    notes.learnRolesNote = '之一是该玩家角色'
+  } else if (/在场|外来者/.test(ability)) {
+    notes.learnRolesNote = '在场'
+  }
+
+  if (/免于被处决|被处决[^。；;]*不会死亡/.test(ability)) {
+    notes.chooseNote = '保护其免于被处决'
+  } else if (/负面能力[^。；;]*无效|不会死亡/.test(ability)) {
+    notes.chooseNote = '施加保护'
+  } else if (/才能投票|主人/.test(ability)) {
+    notes.chooseNote = '作为主人'
+  } else if (/发起提名[^。；;]*死亡/.test(ability)) {
+    notes.chooseNote = '施加诅咒'
+  } else if (/代替他死亡/.test(ability)) {
+    notes.chooseNote = '守护'
+  } else if (/算作三票/.test(ability)) {
+    notes.chooseNote = '投票算作三票'
+  } else if (/算作负数/.test(ability)) {
+    notes.chooseNote = '投票算作负数'
+  } else if (/能力相关的词语/.test(ability)) {
+    notes.chooseNote = '查验相关词语'
+  } else if (/得知你是|知道[^。；;]*在场/.test(ability)) {
+    notes.chooseNote = '使其得知身份'
+  } else if (/疯狂[^。；;]*证明第二名玩家/.test(ability)) {
+    notes.chooseNote = '疯狂指认对方邪恶'
+  } else if (/重新获得能力/.test(ability)) {
+    notes.chooseNote = '恢复能力至黄昏'
+  } else if (/交换座位/.test(ability)) {
+    notes.chooseNote = '交换座位'
+  }
+
+  return notes
 }
 
 /**
