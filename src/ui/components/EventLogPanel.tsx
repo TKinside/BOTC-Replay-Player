@@ -607,7 +607,6 @@ export function EventLogPanel({
         return
       }
       if (privateChatOpen) {
-        setPrivateChatOpen(false)
         return
       }
       if (shortcutHelpOpen) {
@@ -1532,6 +1531,7 @@ export function EventLogPanel({
           players={sortedPlayers}
           liveStatusSync={liveStatusSync}
           enableQuickPickDigits={settings.enableQuickPickDigits}
+          autoCommitOnClose={settings.autoCommitRecordOnClose}
           onCommit={async (input) => {
             const saved = await onRecordEvent(input)
             if (saved) {

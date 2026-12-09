@@ -28,6 +28,7 @@ import { FACTION_LABEL } from '../lib/factionColor'
 import { RoleIcon } from './RoleIcon'
 
 type Props = {
+  id?: string
   value: string
   onChange: (value: string) => void
   roles: readonly RoleDef[]
@@ -50,6 +51,7 @@ type SelectionRange = { start: number; end: number }
  * autocomplete after `&`, and a floating swatch bar on non-empty text selection.
  */
 export function RoleMentionInput({
+  id,
   value,
   onChange,
   roles,
@@ -291,8 +293,9 @@ export function RoleMentionInput({
   const portalRoot = typeof document !== 'undefined' ? document.body : null
 
   return (
-    <div className="relative">
+    <div className="relative w-full">
       <textarea
+        id={id}
         ref={taRef}
         autoFocus={autoFocus}
         className={className}

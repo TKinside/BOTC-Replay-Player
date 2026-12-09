@@ -52,11 +52,13 @@ import {
   groupEntitySelectValue,
   isPlayerActorOrTargetId,
   isPlayerGroupId,
+  parseGroupEntitySelectValue,
   resolveActorOrTargetMention,
   type AnnounceWinnerOption,
   type GlobalRecordActionDef,
   type GroupEntityId,
   type GroupSubAction,
+  type GroupSubActionStatusEffect,
 } from './groupRecordActions'
 import {
   appendRecordSnippet,
@@ -294,6 +296,7 @@ export type RecordComposerAction =
   | { type: 'ENTER_READY'; openEditor?: boolean }
   | { type: 'SWITCH_TO_ROOT_PICKER'; clearEntryPlayer?: boolean }
   | { type: 'OPEN_GROUP_PICKER'; groupId: GroupEntityId }
+  | { type: 'SET_GROUP_RECIPIENT'; recipient: string | null }
   | { type: 'PICK_GROUP_SUB_ACTION'; action: GroupSubAction }
   | { type: 'PICK_GROUP_TARGET_PLAYER'; player: Player }
   | { type: 'PICK_GROUP_ROLE'; role: RoleDef }
@@ -828,15 +831,27 @@ export function computeLiveStepPreview(
     pending.pendingGroupActionId &&
     pending.pendingGroupRoleIds.length > 0
   ) {
+    const groupAction = findActiveGroupSubAction(
+      pending.pendingGroupId,
+      pending.pendingGroupActionId,
+    )
     const mentions = pending.pendingGroupRoleIds
       .map((id) => match.script.roles.find((r) => r.id === id))
       .filter((r): r is RoleDef => Boolean(r))
       .map((r) => `@${r.name}`)
     if (mentions.length > 0) {
+      const recipientToken = groupAction?.supportsRecipient
+        ? resolveGroupRecipientToken(
+            pending.pendingGroupRecipient,
+            match,
+            activePhasePlayers,
+          )
+        : undefined
       return {
         snippet: composeGroupSubActionSnippet({
           groupId: pending.pendingGroupId,
           actionId: pending.pendingGroupActionId,
+          recipientToken,
           roleMentions: mentions,
           actorMemberTokens: memberTokensForGroup(
             match,
@@ -844,6 +859,7 @@ export function computeLiveStepPreview(
             pending.pendingGroupId,
           ),
         }),
+        icon: groupAction?.logIcon,
       }
     }
   }
@@ -1755,6 +1771,50 @@ function reduceSelectSeat(
   return setTargetAtIndex(state, state.targetSlotIndex, playerId)
 }
 
+function resolveGroupRecipientToken(
+  recipient: string | null | undefined,
+  match: Match,
+  activePhasePlayers: readonly EffectivePlayer[],
+): string | undefined {
+  const trimmed = recipient?.trim()
+  if (!trimmed) return undefined
+  const groupId = parseGroupEntitySelectValue(trimmed)
+  if (groupId) {
+    return formatGroupActorLabel(
+      groupId,
+      memberTokensForGroup(match, activePhasePlayers, groupId),
+    )
+  }
+  const hit = activePhasePlayers.find((p) => p.id === trimmed)
+  return hit ? playerMentionToken(hit.id) : undefined
+}
+
+function buildGroupStatusPatches(
+  playerId: string,
+  effect?: GroupSubActionStatusEffect,
+): StatusPatch[] | undefined {
+  switch (effect) {
+    case 'dead':
+      return [{ playerId, op: 'add', statusId: 'dead' }]
+    case 'alive':
+      return [{ playerId, op: 'add', statusId: 'alive' }]
+    case 'poisoned':
+      return [{ playerId, op: 'add', statusId: 'poisoned' }]
+    case 'drunk':
+      return [{ playerId, op: 'add', statusId: 'drunk' }]
+    case 'mad':
+      return [{ playerId, op: 'add', statusId: 'mad' }]
+    case 'clear-anomalies':
+      return [
+        { playerId, op: 'remove', statusId: 'poisoned' },
+        { playerId, op: 'remove', statusId: 'drunk' },
+        { playerId, op: 'remove', statusId: 'mad' },
+      ]
+    default:
+      return undefined
+  }
+}
+
 function reduceGroupAction(
   state: RecordComposerState,
   action: RecordComposerAction,
@@ -1771,12 +1831,29 @@ function reduceGroupAction(
           recordPicker: 'group-menu',
         },
       }
+    case 'SET_GROUP_RECIPIENT':
+      return {
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            pendingGroupRecipient: action.recipient,
+          },
+        },
+      }
     case 'PICK_GROUP_SUB_ACTION': {
       const groupId = pending.pendingGroupId
       if (!groupId || !state.session) {
         return { state: { ...state, recordPicker: 'root' } }
       }
       const sub = action.action
+      const recipientToken = sub.supportsRecipient
+        ? resolveGroupRecipientToken(
+            pending.pendingGroupRecipient,
+            ctx.match,
+            ctx.activePhasePlayers,
+          )
+        : undefined
       switch (sub.kind) {
         case 'sub-menu':
           return {
@@ -1797,12 +1874,14 @@ function reduceGroupAction(
               composeGroupSubActionSnippet({
                 groupId,
                 actionId: sub.id,
+                recipientToken,
                 actorMemberTokens: memberTokensForGroup(
                   ctx.match,
                   ctx.activePhasePlayers,
                   groupId,
                 ),
               }),
+              sub.logIcon,
             ),
           }
         case 'instant-minions':
@@ -1812,6 +1891,7 @@ function reduceGroupAction(
               composeGroupSubActionSnippet({
                 groupId,
                 actionId: sub.id,
+                recipientToken,
                 minionTokens: minionRefs(ctx.match, ctx.activePhasePlayers),
                 actorMemberTokens: memberTokensForGroup(
                   ctx.match,
@@ -1819,6 +1899,7 @@ function reduceGroupAction(
                   groupId,
                 ),
               }),
+              sub.logIcon,
             ),
           }
         case 'pick-player':
@@ -1913,12 +1994,24 @@ function reduceGroupAction(
           },
         }
       }
+      const recipientToken = groupAction.supportsRecipient
+        ? resolveGroupRecipientToken(
+            pending.pendingGroupRecipient,
+            ctx.match,
+            ctx.activePhasePlayers,
+          )
+        : undefined
+      const statusPatches = buildGroupStatusPatches(
+        action.player.id,
+        groupAction.statusEffect,
+      )
       return {
         state: finishRecordAction(
           state,
           composeGroupSubActionSnippet({
             groupId,
             actionId: groupAction.id,
+            recipientToken,
             playerToken: playerMentionToken(action.player.id),
             actorMemberTokens: memberTokensForGroup(
               ctx.match,
@@ -1926,6 +2019,9 @@ function reduceGroupAction(
               groupId,
             ),
           }),
+          groupAction.logIcon,
+          false,
+          statusPatches,
         ),
       }
     }
@@ -1938,12 +2034,20 @@ function reduceGroupAction(
       if (!groupId || !groupAction) {
         return { state: { ...state, recordPicker: 'group-menu' } }
       }
+      const recipientToken = groupAction.supportsRecipient
+        ? resolveGroupRecipientToken(
+            pending.pendingGroupRecipient,
+            ctx.match,
+            ctx.activePhasePlayers,
+          )
+        : undefined
       return {
         state: finishRecordAction(
           state,
           composeGroupSubActionSnippet({
             groupId,
             actionId: groupAction.id,
+            recipientToken,
             playerToken: pending.pendingGroupTargetPlayerId
               ? playerMentionToken(pending.pendingGroupTargetPlayerId)
               : undefined,
@@ -1954,6 +2058,7 @@ function reduceGroupAction(
               groupId,
             ),
           }),
+          groupAction.logIcon,
         ),
       }
     }
@@ -1998,9 +2103,17 @@ function reduceGroupAction(
         .map((id) => ctx.match.script.roles.find((r) => r.id === id))
         .filter((r): r is RoleDef => Boolean(r))
         .map((r) => `@${r.name}`)
+      const recipientToken = groupAction.supportsRecipient
+        ? resolveGroupRecipientToken(
+            pending.pendingGroupRecipient,
+            ctx.match,
+            ctx.activePhasePlayers,
+          )
+        : undefined
       const snippet = composeGroupSubActionSnippet({
         groupId,
         actionId: groupAction.id,
+        recipientToken,
         roleMentions: mentions,
         actorMemberTokens: memberTokensForGroup(
           ctx.match,
@@ -2012,10 +2125,16 @@ function reduceGroupAction(
         return commitRecordEvent(
           state,
           appendRecordSnippet(state.text, snippet),
-          state.draftIcons,
+          groupAction.logIcon
+            ? mergeRecordIcons(state.draftIcons, groupAction.logIcon)
+            : state.draftIcons,
+          undefined,
+          ctx,
         )
       }
-      return { state: finishRecordAction(state, snippet) }
+      return {
+        state: finishRecordAction(state, snippet, groupAction.logIcon),
+      }
     }
     default:
       return { state }
@@ -4047,6 +4166,7 @@ function reduceRecordComposerInner(
         },
       }
     case 'OPEN_GROUP_PICKER':
+    case 'SET_GROUP_RECIPIENT':
     case 'PICK_GROUP_SUB_ACTION':
     case 'PICK_GROUP_TARGET_PLAYER':
     case 'PICK_GROUP_ROLE':

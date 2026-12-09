@@ -12,7 +12,11 @@ import type {
   ShorthandParseResult,
 } from '@/lib/shorthandLogParser'
 import type { PhaseVoteRecord } from './fieldStatsReport'
-import type { GroupEntityId } from './groupRecordActions'
+import {
+  GROUP_ENTITY_VALUE_PREFIX,
+  parseGroupEntitySelectValue,
+  type GroupEntityId,
+} from './groupRecordActions'
 import { composeChooseSnippet, type PlayerRecordActionId } from './playerRecordActions'
 import type {
   AbilityChainState,
@@ -244,6 +248,19 @@ function sanitizePendingState(
     validPlayerIds.has(merged.pendingGroupTargetPlayerId)
       ? merged.pendingGroupTargetPlayerId
       : null
+  if (typeof merged.pendingGroupRecipient === 'string' && merged.pendingGroupRecipient) {
+    if (merged.pendingGroupRecipient.startsWith(GROUP_ENTITY_VALUE_PREFIX)) {
+      merged.pendingGroupRecipient = parseGroupEntitySelectValue(
+        merged.pendingGroupRecipient,
+      )
+        ? merged.pendingGroupRecipient
+        : null
+    } else if (!validPlayerIds.has(merged.pendingGroupRecipient)) {
+      merged.pendingGroupRecipient = null
+    }
+  } else {
+    merged.pendingGroupRecipient = null
+  }
   merged.pendingGroupRoleIds = sanitizeIdList(
     merged.pendingGroupRoleIds,
     validRoleIds,

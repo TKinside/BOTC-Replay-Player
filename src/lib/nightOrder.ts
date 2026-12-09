@@ -95,10 +95,10 @@ export function resolveRoleNightOrder(
  *
  * - Smaller numeric order acts earlier -> Rank 1, 2, 3...
  * - Ties (identical numeric order) share the same dense rank.
- * - For cognitive-override seats (e.g. 酒鬼以为自己是图书管理员), if the
- *   actual override role has its own night order (e.g. 疯子) it is used;
- *   otherwise the perceived role's night order is used so the storyteller
- *   sees when that player wakes.
+ * - For cognitive-override seats (e.g. 酒鬼以为自己是图书管理员 / 疯子以为自己是小恶魔),
+ *   night order always follows the perceived role (`roleId` / `mainRole`) so the
+ *   storyteller wakes the player on their perceived role's timing without leaking
+ *   the underlying override role's night order.
  */
 export function computeTableNightOrderRanks(
   players: readonly Pick<Player, 'id' | 'roleId' | 'cognitiveOverrideRoleId'>[],
@@ -124,11 +124,10 @@ export function computeTableNightOrderRanks(
   const otherValues = new Set<number>()
 
   for (const player of players) {
-    const { mainRole, overrideRole } = resolveSeatRoles(player, roleById)
-    const overrideOrder = getOrder(overrideRole)
+    const { mainRole } = resolveSeatRoles(player, roleById)
     const mainOrder = getOrder(mainRole)
-    const firstNight = overrideOrder.firstNight ?? mainOrder.firstNight
-    const otherNight = overrideOrder.otherNight ?? mainOrder.otherNight
+    const firstNight = mainOrder.firstNight
+    const otherNight = mainOrder.otherNight
     playerRawOrders.set(player.id, { firstNight, otherNight })
     if (firstNight !== undefined) firstValues.add(firstNight)
     if (otherNight !== undefined) otherValues.add(otherNight)

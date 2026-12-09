@@ -173,9 +173,9 @@ describe('computeTableNightOrderRanks', () => {
     expect(result.byPlayerId.get('p3')?.firstNightRank).toBe(2)
   })
 
-  it('uses cognitive-override role night order when present, else perceived role night order', () => {
+  it('always uses perceived role night order for cognitive-override seats', () => {
     const players: Player[] = [
-      // 酒鬼以为自己是图书管理员 -> 酒鬼无夜序，沿用图书管理员首夜 33
+      // 酒鬼以为自己是图书管理员 -> 读取所认知的图书管理员首夜 33
       {
         id: 'p1',
         seatIndex: 0,
@@ -183,7 +183,7 @@ describe('computeTableNightOrderRanks', () => {
         roleId: 'librarian',
         cognitiveOverrideRoleId: 'drunk',
       },
-      // 疯子以为自己是小恶魔 -> 疯子自身有首夜 7、次夜 21，优先用疯子夜序
+      // 疯子以为自己是小恶魔 -> 仅读取小恶魔(首夜无、次夜 24)，不泄漏疯子自身首夜 7
       {
         id: 'p2',
         seatIndex: 1,
@@ -198,16 +198,26 @@ describe('computeTableNightOrderRanks', () => {
         name: '丙',
         roleId: 'washerwoman',
       },
+      // 疯子以为自己是士兵 -> 士兵无夜序，不泄漏疯子自身首夜 7 / 次夜 21
+      {
+        id: 'p4',
+        seatIndex: 3,
+        name: '丁',
+        roleId: 'soldier',
+        cognitiveOverrideRoleId: 'lunatic',
+      },
     ]
 
     const result = computeTableNightOrderRanks(players, roles)
-    // First night: lunatic(7) < washerwoman(32) < librarian(33)
-    expect(result.byPlayerId.get('p2')?.firstNightRank).toBe(1)
-    expect(result.byPlayerId.get('p3')?.firstNightRank).toBe(2)
-    expect(result.byPlayerId.get('p1')?.firstNightRank).toBe(3)
-    // Other night: only lunatic(21)
+    // First night: washerwoman(32) < librarian(33); lunatic-as-imp & lunatic-as-soldier have none
+    expect(result.byPlayerId.get('p3')?.firstNightRank).toBe(1)
+    expect(result.byPlayerId.get('p1')?.firstNightRank).toBe(2)
+    expect(result.byPlayerId.get('p2')?.firstNightRank).toBeUndefined()
+    expect(result.byPlayerId.get('p4')?.firstNightRank).toBeUndefined()
+    // Other night: only imp(24) from p2's perceived role
     expect(result.byPlayerId.get('p2')?.otherNightRank).toBe(1)
     expect(result.byPlayerId.get('p1')?.otherNightRank).toBeUndefined()
+    expect(result.byPlayerId.get('p4')?.otherNightRank).toBeUndefined()
   })
 
   it('supports _meta.firstNight and _meta.otherNight arrays', () => {

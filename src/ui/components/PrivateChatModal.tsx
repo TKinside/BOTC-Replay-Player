@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { motion } from 'motion/react'
 import { formatPhaseLabel, type Match, type Phase } from '@/domain'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
@@ -6,6 +6,7 @@ import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { toParchmentMentionInk } from '../lib/factionColor'
+import { isEditableEventTarget } from '../lib/logShortcuts'
 import { buildPrivateChatEventInput } from '../lib/logToolbarUtils'
 import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
 import type { RecordEventInput } from '../lib/recordComposerMachine'
@@ -18,6 +19,7 @@ interface PrivateChatModalProps {
   players: readonly EffectivePlayer[]
   liveStatusSync?: PlayerStatusSyncResult
   enableQuickPickDigits?: boolean
+  autoCommitOnClose?: boolean
   onCommit: (input: RecordEventInput) => Promise<unknown> | void
   onClose: () => void
 }
@@ -39,6 +41,7 @@ export function PrivateChatModal({
   players,
   liveStatusSync,
   enableQuickPickDigits = true,
+  autoCommitOnClose = false,
   onCommit,
   onClose,
 }: PrivateChatModalProps) {
@@ -68,20 +71,6 @@ export function PrivateChatModal({
       }),
     [phase.id, selectedIds, content, match, sortedPlayers],
   )
-
-  useEffect(() => {
-    const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [onClose])
 
   function toggleParticipant(playerId: string) {
     setSelectedIds((prev) =>
@@ -118,6 +107,65 @@ export function PrivateChatModal({
     }
   }
 
+  function handleRequestClose() {
+    if (submitting) return
+    if (autoCommitOnClose && previewInput) {
+      void submitEntry(false)
+      return
+    }
+    onClose()
+  }
+
+  const keyHandlerRef = useRef<{
+    onRequestClose: () => void
+    onQuickDigit: (idx: number) => void
+    enableQuickPickDigits: boolean
+  }>({
+    onRequestClose: () => {},
+    onQuickDigit: () => {},
+    enableQuickPickDigits,
+  })
+
+  useEffect(() => {
+    keyHandlerRef.current = {
+      onRequestClose: handleRequestClose,
+      onQuickDigit: (idx: number) => {
+        const target = sortedPlayers[idx]
+        if (target) toggleParticipant(target.id)
+      },
+      enableQuickPickDigits,
+    }
+  })
+
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return
+        e.preventDefault()
+        e.stopPropagation()
+        keyHandlerRef.current.onRequestClose()
+        return
+      }
+      if (
+        keyHandlerRef.current.enableQuickPickDigits &&
+        !isEditableEventTarget(e.target) &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        /^[1-9]$/.test(e.key)
+      ) {
+        e.preventDefault()
+        keyHandlerRef.current.onQuickDigit(Number(e.key) - 1)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [])
+
   function handleModalKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && previewInput) {
       e.preventDefault()
@@ -130,7 +178,7 @@ export function PrivateChatModal({
       className="fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-3"
       style={{ background: 'var(--overlay)' }}
       role="presentation"
-      onClick={onClose}
+      onClick={handleRequestClose}
     >
       <motion.div
         role="dialog"
@@ -165,13 +213,27 @@ export function PrivateChatModal({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn-ghost h-8 shrink-0 px-2.5 text-xs"
-          >
-            关闭
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {autoCommitOnClose && previewInput && (
+              <button
+                type="button"
+                data-testid="private-chat-discard"
+                disabled={submitting}
+                onClick={onClose}
+                className="btn-ghost h-8 shrink-0 px-2 text-xs text-[var(--ink-muted)]"
+              >
+                放弃
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleRequestClose}
+              title={autoCommitOnClose ? '关闭并自动写入已选私聊内容' : '关闭'}
+              className="btn-ghost h-8 shrink-0 px-2.5 text-xs"
+            >
+              关闭
+            </button>
+          </div>
         </div>
 
         {/* Scrollable body */}
@@ -339,7 +401,7 @@ export function PrivateChatModal({
                         key={pid}
                         type="button"
                         onClick={() => appendMentionToken(pid)}
-                        className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.5 text-[10px] text-[var(--ink)] transition hover:border-[var(--brass)]"
+                        className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-0.5 text-[11px] text-[var(--ink)] transition hover:border-[var(--brass)]"
                         title={`在正文中插入 ${p.name} 引用`}
                       >
                         + {p.seatIndex + 1}.{p.name}
@@ -351,6 +413,7 @@ export function PrivateChatModal({
             </div>
 
             <RoleMentionInput
+              id="private-chat-content-input"
               value={content}
               onChange={setContent}
               roles={match.script.roles}
@@ -358,6 +421,7 @@ export function PrivateChatModal({
               rows={3}
               aria-label="私聊内容"
               placeholder="例如：交换首夜信息，1号声称洗衣妇…"
+              className="block w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base leading-relaxed text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 transition-colors focus:border-[var(--brass)] focus:outline-none sm:text-sm"
             />
           </div>
 

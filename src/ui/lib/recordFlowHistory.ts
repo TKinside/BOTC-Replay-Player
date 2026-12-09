@@ -82,6 +82,7 @@ export interface RecordStepPendingState {
   pendingGroupId: GroupEntityId | null
   pendingGroupParentActionId: string | null
   pendingGroupActionId: string | null
+  pendingGroupRecipient: string | null
   pendingGroupTargetPlayerId: string | null
   pendingGroupRoleIds: string[]
   customWinnerText: string
@@ -134,6 +135,7 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   pendingGroupId: null,
   pendingGroupParentActionId: null,
   pendingGroupActionId: null,
+  pendingGroupRecipient: null,
   pendingGroupTargetPlayerId: null,
   pendingGroupRoleIds: [],
   customWinnerText: '',

@@ -4,6 +4,7 @@ import { createEmptyMatch } from '@/application/createEmptyMatch'
 import type { GameEvent, Match } from '@/domain'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { parseShorthandLogInput } from '@/lib/shorthandLogParser'
+import { GROUP_SUB_ACTIONS } from './groupRecordActions'
 import {
   buildSnapshotFromShorthand,
   captureComposerSnapshot,
@@ -353,5 +354,62 @@ describe('eventComposerSnapshot', () => {
 
     const stripped = stripComposerSnapshotFromPayload(brokenSnapEvent.payload)
     expect(COMPOSER_SNAPSHOT_PAYLOAD_KEY in stripped).toBe(false)
+  })
+
+  it('preserves valid pendingGroupRecipient and clears deleted player recipient on snapshot restore', () => {
+    const match = makeMatch()
+    const timeline = derivePlayerTimeline(match)
+    const ctx: RecordComposerContext = {
+      match,
+      activePhasePlayers: timeline.latestPlayers,
+    }
+    const roleInPlay = GROUP_SUB_ACTIONS.storyteller.find(
+      (a) => a.id === 'st-role-in-play',
+    )!
+
+    const { lastCommit } = dispatchAll(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'night-1', mode: 'record' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        { type: 'SET_GROUP_RECIPIENT', recipient: 'p2' },
+        { type: 'PICK_GROUP_SUB_ACTION', action: roleInPlay },
+        {
+          type: 'PICK_GROUP_ROLE',
+          role: match.script.roles.find((r) => r.id === 'washerwoman')!,
+        },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+
+    expect(lastCommit).toBeDefined()
+    const ev: GameEvent = {
+      id: 'ev-st-rec',
+      typeId: lastCommit!.typeId,
+      phaseId: lastCommit!.phaseId,
+      at: match.createdAt,
+      text: lastCommit!.text,
+      payload: lastCommit!.payload ?? {},
+    }
+
+    const restoredValid = resolveEventEditState(
+      ev,
+      match,
+      timeline.latestPlayers,
+    )
+    expect(restoredValid?.state.pending.pendingGroupRecipient).toBe('p2')
+
+    const matchWithoutP2: Match = {
+      ...match,
+      players: match.players.filter((p) => p.id !== 'p2'),
+    }
+    const timelineNoP2 = derivePlayerTimeline(matchWithoutP2)
+    const restoredDeleted = resolveEventEditState(
+      ev,
+      matchWithoutP2,
+      timelineNoP2.latestPlayers,
+    )
+    expect(restoredDeleted?.state.pending.pendingGroupRecipient).toBeNull()
   })
 })

@@ -13,6 +13,7 @@ import {
   isPlayerActorOrTargetId,
   parseGroupEntitySelectValue,
   resolveActorOrTargetMention,
+  STORYTELLER_ACTION_CATEGORIES,
 } from './groupRecordActions'
 
 describe('GROUP_ENTITY_OPTIONS & select value helpers', () => {
@@ -159,6 +160,101 @@ describe('GROUP_SUB_ACTIONS & composeGroupSubActionSnippet', () => {
         playerToken: '@#p3',
       }),
     ).toBe('说书人使@#p3疯狂了')
+  })
+
+  it('organizes Storyteller categories, new ruling/role actions, and optional inform recipientToken', () => {
+    expect(STORYTELLER_ACTION_CATEGORIES.map((c) => c.id)).toEqual([
+      'inform',
+      'ruling',
+      'setup-roles',
+      'custom',
+    ])
+    for (const action of GROUP_SUB_ACTIONS.storyteller) {
+      expect(action.category).toBeDefined()
+    }
+
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-three-out',
+        recipientToken: '恶魔们（@#p4）',
+        roleMentions: ['@洗衣妇', '@厨师', '@僧侣'],
+      }),
+    ).toBe('说书人告知了恶魔们（@#p4）3个不在场角色：@洗衣妇、@厨师、@僧侣')
+
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-player-is-role',
+        recipientToken: '@#p1',
+        playerToken: '@#p2',
+        roleMention: '@投毒者',
+      }),
+    ).toBe('说书人告知了@#p1：@#p2是@投毒者')
+
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-execute-player',
+        playerToken: '@#p2',
+      }),
+    ).toBe('说书人处决了@#p2')
+
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-kill-player',
+        playerToken: '@#p2',
+      }),
+    ).toBe('说书人使@#p2死亡了')
+
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-revive-player',
+        playerToken: '@#p2',
+      }),
+    ).toBe('说书人使@#p2复活了')
+
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-make-poisoned',
+        playerToken: '@#p2',
+      }),
+    ).toBe('说书人使@#p2中毒了')
+
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-make-drunk',
+        playerToken: '@#p2',
+      }),
+    ).toBe('说书人使@#p2醉酒了')
+
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-clear-status',
+        playerToken: '@#p2',
+      }),
+    ).toBe('说书人解除了@#p2的异常状态')
+
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-removed-role',
+        roleMention: '@圣洁之魂',
+      }),
+    ).toBe('说书人移除了@圣洁之魂')
+
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-exile-player',
+        playerToken: '@#p3',
+      }),
+    ).toBe('说书人流放了@#p3')
   })
 
   it('lists included member players for 镇民们, 爪牙们, 外来者们, and 恶魔们', () => {

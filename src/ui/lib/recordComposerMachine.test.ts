@@ -8,9 +8,14 @@ import {
   CUSTOM_ACTION_DEFAULT_COLOR,
   CUSTOM_ACTION_OPTION_ID,
 } from '@/lib/customTextCompose'
+import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import type { AbilitySuggestion } from '@/lib/abilitySuggestions'
-import { GLOBAL_RECORD_ACTIONS, GROUP_SUB_ACTIONS } from './groupRecordActions'
+import {
+  GLOBAL_RECORD_ACTIONS,
+  GROUP_SUB_ACTIONS,
+  groupEntitySelectValue,
+} from './groupRecordActions'
 import {
   LEARN_OPTIONS,
   NOMINATE_EXECUTE_OPTIONS,
@@ -1248,5 +1253,148 @@ describe('recordComposerMachine', () => {
     )
     expect(backToRecord.state.session?.mode).toBe('record')
     expect(backToRecord.state.session?.editingEventId).toBe('ev-edit-1')
+  })
+
+  it('supports optional recipient selection for Storyteller inform actions and status sync for ruling actions', () => {
+    const ctx = makeCtx()
+    const st = GROUP_SUB_ACTIONS.storyteller
+    const findAction = (id: string) => st.find((a) => a.id === id)!
+
+    // 1. Default recipient -> 玩家
+    const defaultMinions = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'n1', mode: 'record' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        { type: 'PICK_GROUP_SUB_ACTION', action: findAction('st-which-minions') },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(defaultMinions.commitEvent?.text).toBe('说书人告知了玩家：爪牙是@#p3。')
+
+    // 2. Specific group recipient -> 恶魔们(...) on st-three-out (live preview & commit)
+    const demonBluffsPreview = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'n1', mode: 'record' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        {
+          type: 'SET_GROUP_RECIPIENT',
+          recipient: groupEntitySelectValue('demons'),
+        },
+        { type: 'PICK_GROUP_SUB_ACTION', action: findAction('st-three-out') },
+        { type: 'TOGGLE_GROUP_MULTI_ROLE', roleId: 'washerwoman', maxRoles: 3 },
+        { type: 'TOGGLE_GROUP_MULTI_ROLE', roleId: 'fortuneteller', maxRoles: 3 },
+      ],
+      ctx,
+    )
+    expect(computeLiveStepPreview(demonBluffsPreview.state, ctx)).toEqual({
+      snippet: '说书人告知了恶魔们（@#p4）3个不在场角色：@洗衣妇、@占卜师',
+      icon: 'learn',
+    })
+
+    const demonBluffs = reduceRecordComposer(
+      demonBluffsPreview.state,
+      { type: 'CONFIRM_GROUP_MULTI_ROLES', commitDirectly: true },
+      ctx,
+    )
+    expect(demonBluffs.commitEvent?.text).toBe(
+      '说书人告知了恶魔们（@#p4）3个不在场角色：@洗衣妇、@占卜师。',
+    )
+
+    // 3. Specific player recipient on st-player-is-role
+    const rolePing = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'n1', mode: 'record' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        { type: 'SET_GROUP_RECIPIENT', recipient: 'p1' },
+        { type: 'PICK_GROUP_SUB_ACTION', action: findAction('st-player-is-role') },
+        { type: 'PICK_GROUP_TARGET_PLAYER', player: ctx.match.players[1]! },
+        {
+          type: 'PICK_GROUP_ROLE',
+          role: ctx.match.script.roles.find((r) => r.id === 'poisoner')!,
+        },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(rolePing.commitEvent?.text).toBe('说书人告知了@#p1：@#p2是@投毒者。')
+
+    // 4. Status patches emitted by Storyteller ruling actions sync round-table live status
+    const poisonRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'n1', mode: 'record' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        { type: 'PICK_GROUP_SUB_ACTION', action: findAction('st-make-poisoned') },
+        { type: 'PICK_GROUP_TARGET_PLAYER', player: ctx.match.players[0]! },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(poisonRes.commitEvent?.statusApply).toEqual([
+      { playerId: 'p1', op: 'add', statusId: 'poisoned' },
+    ])
+
+    const executeRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'd1', mode: 'record' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        { type: 'PICK_GROUP_SUB_ACTION', action: findAction('st-execute-player') },
+        { type: 'PICK_GROUP_TARGET_PLAYER', player: ctx.match.players[0]! },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(executeRes.commitEvent?.statusApply).toEqual([
+      { playerId: 'p1', op: 'add', statusId: 'dead' },
+    ])
+
+    const liveAfterRulings = deriveLivePlayerStatuses({
+      ...ctx.match,
+      events: [
+        {
+          id: 'ev-st-poison',
+          typeId: poisonRes.commitEvent!.typeId,
+          phaseId: poisonRes.commitEvent!.phaseId,
+          at: ctx.match.createdAt,
+          text: poisonRes.commitEvent!.text,
+          payload: poisonRes.commitEvent!.payload ?? {},
+          statusApply: poisonRes.commitEvent!.statusApply,
+        },
+        {
+          id: 'ev-st-exec',
+          typeId: executeRes.commitEvent!.typeId,
+          phaseId: executeRes.commitEvent!.phaseId,
+          at: ctx.match.createdAt,
+          text: executeRes.commitEvent!.text,
+          payload: executeRes.commitEvent!.payload ?? {},
+          statusApply: executeRes.commitEvent!.statusApply,
+        },
+      ],
+    })
+    expect(liveAfterRulings.byPlayerId.get('p1')?.conditions).toContain('poisoned')
+    expect(liveAfterRulings.byPlayerId.get('p1')?.dead).toBe(true)
+
+    // 5. Clear anomalies removes poisoned/drunk/mad and revive marks alive
+    const clearRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'd1', mode: 'record' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        { type: 'PICK_GROUP_SUB_ACTION', action: findAction('st-clear-status') },
+        { type: 'PICK_GROUP_TARGET_PLAYER', player: ctx.match.players[0]! },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(clearRes.commitEvent?.statusApply).toEqual([
+      { playerId: 'p1', op: 'remove', statusId: 'poisoned' },
+      { playerId: 'p1', op: 'remove', statusId: 'drunk' },
+      { playerId: 'p1', op: 'remove', statusId: 'mad' },
+    ])
   })
 })

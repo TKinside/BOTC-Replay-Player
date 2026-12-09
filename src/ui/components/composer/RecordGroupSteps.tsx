@@ -14,7 +14,12 @@ import {
   ANNOUNCE_WINNER_OPTIONS,
   getGroupEntity,
   GROUP_SUB_ACTIONS,
+  groupEntitySelectValue,
   isPlayerGroupId,
+  STORYTELLER_ACTION_CATEGORIES,
+  type GroupEntityId,
+  type GroupSubAction,
+  type GroupSubActionIconId,
 } from '../../lib/groupRecordActions'
 import {
   PLAYER_RECORD_ACTIONS,
@@ -44,6 +49,303 @@ interface Props {
   showQuickDigits?: boolean
 }
 
+function GroupSubActionIcon({
+  id,
+  className = 'size-4 shrink-0 text-[var(--ink-muted)]',
+}: {
+  id?: GroupSubActionIconId
+  className?: string
+}) {
+  const paths = (() => {
+    switch (id) {
+      case 'bluffs':
+        return (
+          <>
+            <rect x="2.5" y="3.5" width="7" height="9.5" rx="1" />
+            <path d="M6.5 2.5h5a1 1 0 0 1 1 1v7.5" />
+          </>
+        )
+      case 'minions':
+        return (
+          <>
+            <circle cx="5.5" cy="5.5" r="2" />
+            <circle cx="11" cy="6" r="1.7" />
+            <path d="M2.2 13a3.5 3.5 0 0 1 6.6 0M9 13a2.8 2.8 0 0 1 4.8 0" />
+          </>
+        )
+      case 'reveal-player':
+        return (
+          <>
+            <circle cx="6.2" cy="5.2" r="2.2" />
+            <path d="M2.2 12.8a4 4 0 0 1 8 0" />
+            <path d="M11.2 6h2.8M11.2 9h2.2" />
+          </>
+        )
+      case 'reveal-role':
+      case 'learn':
+        return (
+          <>
+            <path d="M2 8s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4Z" />
+            <circle cx="8" cy="8" r="1.6" />
+          </>
+        )
+      case 'execute':
+        return (
+          <>
+            <path d="M3 13h10M4.5 13V4.5h7V13M8 4.5v3.8" />
+            <circle cx="8" cy="9.7" r="1.2" />
+          </>
+        )
+      case 'death':
+        return (
+          <>
+            <path d="M4.5 2.5h7v11L8 11.2 4.5 13.5Z" />
+            <path d="M6.5 6.5h3" />
+          </>
+        )
+      case 'revive':
+        return (
+          <>
+            <path d="M8 13V3.5M4.5 7 8 3.5 11.5 7" />
+            <path d="M3.5 13h9" />
+          </>
+        )
+      case 'mad':
+        return (
+          <>
+            <path d="M8 2.2v1.6M3.8 4l1.1 1.1M12.2 4l-1.1 1.1" />
+            <circle cx="8" cy="9" r="3.4" />
+            <path d="M6.5 9.2c.6-.8 2.4-.8 3 0" />
+          </>
+        )
+      case 'poison':
+        return (
+          <>
+            <path d="M8 2.5C6.2 5 4.2 7.2 4.2 9.6a3.8 3.8 0 0 0 7.6 0C11.8 7.2 9.8 5 8 2.5Z" />
+            <path d="M6.8 9.8c0 .8.6 1.4 1.4 1.4" />
+          </>
+        )
+      case 'drunk':
+        return (
+          <>
+            <path d="M4.5 3h7l-.8 4.2a2.8 2.8 0 0 1-5.4 0L4.5 3Z" />
+            <path d="M8 9.9v3.1M5.5 13h5" />
+          </>
+        )
+      case 'cleanse':
+        return (
+          <>
+            <path d="M8 2.5 9.4 6.2 13.2 7.5 9.4 8.8 8 12.5 6.6 8.8 2.8 7.5 6.6 6.2Z" />
+          </>
+        )
+      case 'choose':
+        return (
+          <>
+            <circle cx="8" cy="8" r="4.8" />
+            <circle cx="8" cy="8" r="1.4" />
+          </>
+        )
+      case 'add-role':
+        return (
+          <>
+            <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+            <path d="M8 5.2v5.6M5.2 8h5.6" />
+          </>
+        )
+      case 'remove-role':
+        return (
+          <>
+            <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+            <path d="M5.2 8h5.6" />
+          </>
+        )
+      case 'pretend':
+        return (
+          <>
+            <path d="M3 4.5c0-.6.5-1 1-1h8c.5 0 1 .4 1 1v3.3c0 2.7-2.2 4.7-5 5.2-2.8-.5-5-2.5-5-5.2V4.5Z" />
+            <path d="M5.6 7.4h1.4M9 7.4h1.4" />
+          </>
+        )
+      case 'exile':
+        return (
+          <>
+            <path d="M9.5 3.2H4a1 1 0 0 0-1 1v7.6a1 1 0 0 0 1 1h5.5" />
+            <path d="M7.5 8h6M11.2 5.6 13.6 8l-2.4 2.4" />
+          </>
+        )
+      case 'babysit':
+        return (
+          <>
+            <circle cx="8" cy="7.5" r="3.5" />
+            <path d="M6.2 4.4 5 2.5M9.8 4.4 11 2.5M6.5 11v2M9.5 11v2" />
+          </>
+        )
+      case 'recognize':
+        return (
+          <>
+            <circle cx="5.5" cy="8" r="3" />
+            <circle cx="10.5" cy="8" r="3" />
+          </>
+        )
+      case 'custom':
+      default:
+        return (
+          <>
+            <path d="m11.3 2.7 2 2-7.5 7.5-2.6.6.6-2.6 7.5-7.5Z" />
+          </>
+        )
+    }
+  })()
+
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {paths}
+    </svg>
+  )
+}
+
+function StorytellerRecipientBar({
+  recipient,
+  sortedPlayers,
+  showSeatNumbers,
+  onChange,
+}: {
+  recipient: string | null
+  sortedPlayers: readonly EffectivePlayer[]
+  showSeatNumbers: boolean
+  onChange: (next: string | null) => void
+}) {
+  const presets: { label: string; value: string | null }[] = [
+    { label: '泛指玩家', value: null },
+    { label: '恶魔', value: groupEntitySelectValue('demons') },
+    { label: '爪牙', value: groupEntitySelectValue('minions') },
+    { label: '全体', value: groupEntitySelectValue('all-players') },
+  ]
+  const isPreset = presets.some((p) => p.value === recipient)
+  const specificPlayerValue = recipient && !isPreset ? recipient : ''
+
+  return (
+    <div
+      data-testid="st-recipient-bar"
+      className="flex flex-wrap items-center gap-1 rounded-md border border-[var(--line)]/85 bg-[var(--bg-elevated)]/75 px-2 py-1.5 text-[11px]"
+    >
+      <span className="mr-0.5 shrink-0 font-medium text-[var(--ink-muted)]">
+        告知对象：
+      </span>
+      {presets.map((preset) => {
+        const active = recipient === preset.value
+        return (
+          <button
+            key={preset.label}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(preset.value)}
+            className={`rounded border px-2 py-0.5 transition touch-manipulation ${
+              active
+                ? 'border-[var(--accent)] bg-[var(--accent)]/[0.1] font-medium text-[var(--accent)]'
+                : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {preset.label}
+          </button>
+        )
+      })}
+      {sortedPlayers.length > 0 && (
+        <select
+          aria-label="指定被告知的具体玩家"
+          data-testid="st-recipient-player-select"
+          value={specificPlayerValue}
+          onChange={(e) => onChange(e.target.value || null)}
+          className={`max-w-[9.5rem] rounded border px-1.5 py-0.5 text-[11px] transition focus:outline-none ${
+            specificPlayerValue
+              ? 'border-[var(--accent)] bg-[var(--accent)]/[0.08] font-medium text-[var(--accent)]'
+              : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
+          }`}
+        >
+          <option value="">指定座位…</option>
+          {sortedPlayers.map((p) => (
+            <option key={p.id} value={p.id}>
+              {showSeatNumbers ? `${p.seatIndex + 1}.${p.name}` : p.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  )
+}
+
+function GroupActionCard({
+  action,
+  quickIndex,
+  showQuickDigits,
+  onPick,
+}: {
+  action: GroupSubAction
+  quickIndex?: number
+  showQuickDigits: boolean
+  onPick: () => void
+}) {
+  const toneBorder =
+    action.statusEffect === 'dead'
+      ? 'hover:border-[var(--accent)]'
+      : 'hover:border-[var(--accent-soft)]'
+  return (
+    <button
+      type="button"
+      data-testid={`group-action-${action.id}`}
+      data-quick-pick-index={
+        quickIndex !== undefined && quickIndex <= 9 ? quickIndex : undefined
+      }
+      onClick={onPick}
+      className={`flex min-h-12 items-start gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left transition ${toneBorder} hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation`}
+    >
+      <GroupSubActionIcon
+        id={action.icon}
+        className={`mt-0.5 size-4 shrink-0 ${
+          action.statusEffect === 'dead'
+            ? 'text-[var(--accent)]'
+            : action.statusEffect === 'alive'
+              ? 'text-[var(--good)]'
+              : action.category === 'inform'
+                ? 'text-[var(--crystal)]'
+                : 'text-[var(--ink-muted)]'
+        }`}
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-xs font-medium text-[var(--ink)] sm:text-[13px]">
+          {action.label}
+        </span>
+        {action.hint && (
+          <span className="mt-0.5 block truncate text-[10px] leading-tight text-[var(--ink-muted)]">
+            {action.hint}
+          </span>
+        )}
+      </span>
+      <span className="flex shrink-0 items-center gap-1 self-center">
+        {action.kind === 'sub-menu' && (
+          <span aria-hidden className="text-xs text-[var(--ink-muted)]">
+            ›
+          </span>
+        )}
+        {showQuickDigits && quickIndex !== undefined && quickIndex <= 9 && (
+          <kbd className="hidden rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
+            {quickIndex}
+          </kbd>
+        )}
+      </span>
+    </button>
+  )
+}
+
 export function RecordGroupSteps({
   match,
   timeline,
@@ -71,7 +373,112 @@ export function RecordGroupSteps({
     pending.pendingGroupActionId,
   )
 
+  const handleRecipientChange = (recipient: string | null) => {
+    dispatch({ type: 'SET_GROUP_RECIPIENT', recipient })
+  }
+
+  const showRecipientInSubStep = Boolean(
+    pendingGroup?.id === 'storyteller' && pendingGroupAction?.supportsRecipient,
+  )
+
   if (recordPicker === 'group-menu' && pendingGroup) {
+    if (pendingGroup.id === 'storyteller') {
+      const allActions = GROUP_SUB_ACTIONS.storyteller
+      const quickIndexById = new Map<string, number>()
+      for (const category of STORYTELLER_ACTION_CATEGORIES) {
+        if (category.id === 'custom') continue
+        for (const opt of allActions) {
+          if (opt.category === category.id) {
+            quickIndexById.set(opt.id, quickIndexById.size + 1)
+          }
+        }
+      }
+
+      return (
+        <div className="flex flex-col gap-3">
+          {STORYTELLER_ACTION_CATEGORIES.map((category) => {
+            const items = allActions.filter((a) => a.category === category.id)
+            if (items.length === 0) return null
+
+            if (category.id === 'custom') {
+              const customAction = items[0]!
+              return (
+                <button
+                  key={customAction.id}
+                  type="button"
+                  data-testid={`group-action-${customAction.id}`}
+                  onClick={() =>
+                    dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: customAction })
+                  }
+                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/45 px-3 py-2 text-left transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] touch-manipulation"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <GroupSubActionIcon id={customAction.icon} />
+                    <span className="text-xs font-medium text-[var(--ink)] sm:text-sm">
+                      {customAction.label}
+                    </span>
+                    {customAction.hint && (
+                      <span className="hidden truncate text-[11px] text-[var(--ink-muted)] sm:inline">
+                        · {customAction.hint}
+                      </span>
+                    )}
+                  </span>
+                  <span aria-hidden className="text-xs text-[var(--ink-muted)]">
+                    ›
+                  </span>
+                </button>
+              )
+            }
+
+            return (
+              <section key={category.id} className="flex flex-col gap-1.5">
+                <div className="flex items-baseline justify-between gap-2 px-0.5">
+                  <span className="text-xs font-semibold text-[var(--ink)]">
+                    {category.label}
+                  </span>
+                  <span className="text-[11px] text-[var(--ink-muted)]">
+                    {category.description}
+                  </span>
+                </div>
+
+                {category.id === 'inform' && (
+                  <StorytellerRecipientBar
+                    recipient={pending.pendingGroupRecipient}
+                    sortedPlayers={sortedPlayers}
+                    showSeatNumbers={match.settings.showSeatNumbers}
+                    onChange={handleRecipientChange}
+                  />
+                )}
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {items.map((opt) => (
+                    <GroupActionCard
+                      key={opt.id}
+                      action={opt}
+                      quickIndex={quickIndexById.get(opt.id)}
+                      showQuickDigits={showQuickDigits}
+                      onPick={() =>
+                        dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: opt })
+                      }
+                    />
+                  ))}
+                </div>
+              </section>
+            )
+          })}
+
+          <button
+            type="button"
+            data-composer-back="true"
+            onClick={() => dispatch({ type: 'SWITCH_TO_ROOT_PICKER' })}
+            className="btn-secondary min-h-10 w-full px-3 py-2 text-xs text-[var(--ink-muted)]"
+          >
+            返回对象选择
+          </button>
+        </div>
+      )
+    }
+
     const showMembersHeader = isPlayerGroupId(pendingGroup.id)
     const groupSpecificActions = showMembersHeader
       ? (GROUP_SUB_ACTIONS[pendingGroup.id] ?? []).filter(
@@ -80,84 +487,85 @@ export function RecordGroupSteps({
       : (GROUP_SUB_ACTIONS[pendingGroup.id] ?? [])
 
     return (
-      <div className="flex flex-col gap-2.5">
-        <div className="overflow-hidden rounded-md border border-[var(--line)]">
-          {showMembersHeader && (
-            <div className="border-b border-[var(--line)] bg-[var(--bg-elevated)]/60 px-3 py-2 text-xs text-[var(--ink-muted)]">
-              <span>包含玩家：</span>
-              {(() => {
-                const tokens = memberTokensForGroup(
-                  match,
-                  activePhasePlayers,
-                  pendingGroup.id,
-                )
-                if (tokens.length === 0) {
-                  return <span>暂无符合条件玩家</span>
-                }
-                return (
-                  <EventLogText
-                    text={tokens.join('、')}
-                    roles={match.script.roles}
-                    players={activePhasePlayers}
-                  />
-                )
-              })()}
+      <div className="flex flex-col gap-3">
+        {showMembersHeader && (
+          <div className="rounded-md border border-[var(--line)] bg-[var(--bg-elevated)]/75 px-3 py-2 text-xs text-[var(--ink-muted)]">
+            <span>包含玩家：</span>
+            {(() => {
+              const tokens = memberTokensForGroup(
+                match,
+                activePhasePlayers,
+                pendingGroup.id as GroupEntityId,
+              )
+              if (tokens.length === 0) {
+                return <span>暂无符合条件玩家</span>
+              }
+              return (
+                <EventLogText
+                  text={tokens.join('、')}
+                  roles={match.script.roles}
+                  players={activePhasePlayers}
+                />
+              )
+            })()}
+          </div>
+        )}
+
+        {groupSpecificActions.length > 0 && (
+          <section className="flex flex-col gap-1.5">
+            <p className="px-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
+              群体专属动作
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {groupSpecificActions.map((opt, i) => (
+                <GroupActionCard
+                  key={opt.id}
+                  action={opt}
+                  quickIndex={i + 1}
+                  showQuickDigits={showQuickDigits}
+                  onPick={() =>
+                    dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: opt })
+                  }
+                />
+              ))}
             </div>
-          )}
-          {groupSpecificActions.map((opt, i) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: opt })}
-              className={`flex min-h-12 w-full items-center justify-between px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-                i > 0 ? 'border-t border-[var(--line)]' : ''
-              } bg-[var(--bg-deep)]/40`}
-            >
-              <span>{opt.label}</span>
-              {opt.kind === 'sub-menu' && (
-                <span aria-hidden className="text-xs text-[var(--ink-muted)]">
-                  ›
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+          </section>
+        )}
 
         {showMembersHeader && (
-          <div>
-            <p className="mb-1 px-0.5 text-[11px] text-[var(--ink-muted)]">
+          <section className="flex flex-col gap-1.5">
+            <p className="px-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
               通用记录（同步群体成员状态）
             </p>
-            <div className="overflow-hidden rounded-md border border-[var(--line)]">
-              {PLAYER_RECORD_ACTIONS.map((opt, i) => (
+            <div className="grid grid-cols-2 gap-1.5">
+              {PLAYER_RECORD_ACTIONS.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() =>
                     dispatch({ type: 'PICK_PLAYER_ACTION', action: opt })
                   }
-                  className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-                    i > 0 ? 'border-t border-[var(--line)]' : ''
-                  } bg-[var(--bg-deep)]/40`}
+                  className="flex min-h-11 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left text-xs text-[var(--ink)] transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation sm:text-sm"
                 >
                   <PlayerActionIcon
                     id={opt.id}
                     className="size-4 shrink-0 text-[var(--ink-muted)]"
                   />
-                  <span className="min-w-0 flex-1">{opt.label}</span>
-                  <span className="shrink-0 text-xs text-[var(--ink-muted)]">
+                  <span className="min-w-0 flex-1 truncate">{opt.label}</span>
+                  <span className="shrink-0 text-[10px] text-[var(--ink-muted)]">
                     {opt.tag}
                   </span>
                 </button>
               ))}
             </div>
-          </div>
+          </section>
         )}
 
         <button
           type="button"
+          data-composer-back="true"
           onClick={() => dispatch({ type: 'SWITCH_TO_ROOT_PICKER' })}
-          className="flex min-h-11 w-full items-center justify-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary min-h-10 w-full px-3 py-2 text-xs text-[var(--ink-muted)]"
         >
           返回对象选择
         </button>
@@ -171,25 +579,27 @@ export function RecordGroupSteps({
     pendingGroupParentAction?.children
   ) {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {pendingGroupParentAction.children.map((opt, i) => (
-          <button
-            key={opt.id}
-            type="button"
-            onClick={() => dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: opt })}
-            className={`flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation ${
-              i > 0 ? 'border-t border-[var(--line)]' : ''
-            } bg-[var(--bg-deep)]/40`}
-          >
-            {opt.label}
-          </button>
-        ))}
+      <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-2 gap-1.5">
+          {pendingGroupParentAction.children.map((opt, i) => (
+            <GroupActionCard
+              key={opt.id}
+              action={opt}
+              quickIndex={i + 1}
+              showQuickDigits={showQuickDigits}
+              onPick={() =>
+                dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: opt })
+              }
+            />
+          ))}
+        </div>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'group-menu-from-submenu' })
           }
-          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="btn-secondary min-h-10 w-full px-3 py-2 text-xs text-[var(--ink-muted)]"
         >
           返回{pendingGroup.label}
         </button>
@@ -200,6 +610,14 @@ export function RecordGroupSteps({
   if (recordPicker === 'group-player-target' && pendingGroup) {
     return (
       <div className="flex flex-col gap-2">
+        {showRecipientInSubStep && (
+          <StorytellerRecipientBar
+            recipient={pending.pendingGroupRecipient}
+            sortedPlayers={sortedPlayers}
+            showSeatNumbers={match.settings.showSeatNumbers}
+            onChange={handleRecipientChange}
+          />
+        )}
         <CompactSeatGrid
           match={match}
           players={sortedPlayers}
@@ -228,75 +646,86 @@ export function RecordGroupSteps({
 
   if (recordPicker === 'group-role-picker' && pendingGroup) {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
-        <div className="p-3">
-          {match.script.roles.length > 0 ? (
-            <>
-              <label className="mb-2.5 block text-xs">
-                <span className="sr-only">搜索剧本角色</span>
-                <input
-                  type="search"
-                  enterKeyHint="search"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder="搜索角色名…"
-                  value={pending.roleChangeQuery}
-                  onChange={(e) =>
-                    dispatch({
-                      type: 'SET_ROLE_CHANGE_QUERY',
-                      query: e.target.value,
-                    })
-                  }
-                  className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-                />
-              </label>
-              <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
-                {groupedScriptRoles.map(([faction, list]) => (
-                  <div key={faction}>
-                    <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                      {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {list.map((role) => (
-                        <button
-                          key={role.id}
-                          type="button"
-                          onClick={() =>
-                            dispatch({ type: 'PICK_GROUP_ROLE', role })
-                          }
-                          className="min-h-9 rounded-md touch-manipulation"
-                        >
-                          <RoleChip role={role} />
-                        </button>
-                      ))}
+      <div className="flex flex-col gap-2">
+        {showRecipientInSubStep && (
+          <StorytellerRecipientBar
+            recipient={pending.pendingGroupRecipient}
+            sortedPlayers={sortedPlayers}
+            showSeatNumbers={match.settings.showSeatNumbers}
+            onChange={handleRecipientChange}
+          />
+        )}
+        <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+          <div className="p-3">
+            {match.script.roles.length > 0 ? (
+              <>
+                <label className="mb-2.5 block text-xs">
+                  <span className="sr-only">搜索剧本角色</span>
+                  <input
+                    type="search"
+                    enterKeyHint="search"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="搜索角色名…"
+                    value={pending.roleChangeQuery}
+                    onChange={(e) =>
+                      dispatch({
+                        type: 'SET_ROLE_CHANGE_QUERY',
+                        query: e.target.value,
+                      })
+                    }
+                    className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                  />
+                </label>
+                <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
+                  {groupedScriptRoles.map(([faction, list]) => (
+                    <div key={faction}>
+                      <p className="mb-1 text-xs text-[var(--ink-muted)]">
+                        {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {list.map((role) => (
+                          <button
+                            key={role.id}
+                            type="button"
+                            onClick={() =>
+                              dispatch({ type: 'PICK_GROUP_ROLE', role })
+                            }
+                            className="min-h-9 rounded-md touch-manipulation"
+                          >
+                            <RoleChip role={role} />
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
-                {groupedScriptRoles.length === 0 && (
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    没有匹配「{pending.roleChangeQuery.trim()}」的角色
-                  </p>
-                )}
-              </div>
-            </>
-          ) : (
-            <p className="text-xs text-[var(--ink-muted)]">
-              当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
-            </p>
-          )}
+                  ))}
+                  {groupedScriptRoles.length === 0 && (
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      没有匹配「{pending.roleChangeQuery.trim()}」的角色
+                    </p>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-[var(--ink-muted)]">
+                当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            data-composer-back="true"
+            onClick={() =>
+              dispatch({ type: 'NAVIGATE_BACK', target: 'group-from-role-picker' })
+            }
+            className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          >
+            {pendingGroupAction?.kind === 'pick-player-then-role'
+              ? '返回玩家列表'
+              : `返回${pendingGroupParentAction?.label ?? pendingGroup.label}`}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            dispatch({ type: 'NAVIGATE_BACK', target: 'group-from-role-picker' })
-          }
-          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
-        >
-          {pendingGroupAction?.kind === 'pick-player-then-role'
-            ? '返回玩家列表'
-            : `返回${pendingGroupParentAction?.label ?? pendingGroup.label}`}
-        </button>
       </div>
     )
   }
@@ -308,8 +737,17 @@ export function RecordGroupSteps({
   ) {
     const maxRoles = pendingGroupAction.maxRoles ?? 3
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
-        <div className="p-3">
+      <div className="flex flex-col gap-2">
+        {showRecipientInSubStep && (
+          <StorytellerRecipientBar
+            recipient={pending.pendingGroupRecipient}
+            sortedPlayers={sortedPlayers}
+            showSeatNumbers={match.settings.showSeatNumbers}
+            onChange={handleRecipientChange}
+          />
+        )}
+        <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+          <div className="p-3">
           {match.script.roles.length > 0 ? (
             <>
               <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
@@ -421,6 +859,7 @@ export function RecordGroupSteps({
             </button>
             <button
               type="button"
+              data-composer-back="true"
               onClick={() =>
                 dispatch({
                   type: 'NAVIGATE_BACK',
@@ -432,6 +871,7 @@ export function RecordGroupSteps({
               返回{pendingGroup.label}
             </button>
           </div>
+        </div>
         </div>
       </div>
     )

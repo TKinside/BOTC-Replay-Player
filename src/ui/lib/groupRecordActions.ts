@@ -2,6 +2,7 @@ import {
   normalizeCustomAlignmentLabel,
   playerMentionToken,
 } from '@/lib/customTextCompose'
+import type { PlayerRecordActionId } from './playerRecordActions'
 
 /**
  * Group & storyteller entities shared by:
@@ -123,6 +124,69 @@ export function isPlayerActorOrTargetId(value: string): boolean {
   return trimmed.length > 0 && parseGroupEntitySelectValue(trimmed) === null
 }
 
+export type StorytellerActionCategoryId =
+  | 'inform'
+  | 'ruling'
+  | 'setup-roles'
+  | 'custom'
+
+export const STORYTELLER_ACTION_CATEGORIES: readonly {
+  id: StorytellerActionCategoryId
+  label: string
+  description: string
+}[] = [
+  {
+    id: 'inform',
+    label: '信息告知',
+    description: '首夜魔典信息与角色揭示',
+  },
+  {
+    id: 'ruling',
+    label: '裁决与状态干预',
+    description: '自动同步圆桌生死与异常标记',
+  },
+  {
+    id: 'setup-roles',
+    label: '局势与角色调整',
+    description: '传奇、旅行者与在场角色变更',
+  },
+  {
+    id: 'custom',
+    label: '自由记录',
+    description: '自定义说书人事件',
+  },
+]
+
+export type GroupSubActionIconId =
+  | 'bluffs'
+  | 'minions'
+  | 'reveal-player'
+  | 'reveal-role'
+  | 'execute'
+  | 'death'
+  | 'revive'
+  | 'mad'
+  | 'poison'
+  | 'drunk'
+  | 'cleanse'
+  | 'choose'
+  | 'add-role'
+  | 'remove-role'
+  | 'pretend'
+  | 'exile'
+  | 'babysit'
+  | 'recognize'
+  | 'learn'
+  | 'custom'
+
+export type GroupSubActionStatusEffect =
+  | 'dead'
+  | 'alive'
+  | 'poisoned'
+  | 'drunk'
+  | 'mad'
+  | 'clear-anomalies'
+
 export type GroupSubActionKind =
   | 'instant'
   | 'instant-minions'
@@ -137,6 +201,18 @@ export type GroupSubAction = {
   id: string
   label: string
   kind: GroupSubActionKind
+  /** Category inside the Storyteller menu. */
+  category?: StorytellerActionCategoryId
+  /** Short muted hint shown on 2-column action cards. */
+  hint?: string
+  /** Monochrome icon key rendered by RecordGroupSteps. */
+  icon?: GroupSubActionIconId
+  /** Log icon written into payload.logIcons for timeline display. */
+  logIcon?: PlayerRecordActionId
+  /** True when the action supports choosing an optional inform recipient. */
+  supportsRecipient?: boolean
+  /** Optional round-table status sync applied when committing a player target. */
+  statusEffect?: GroupSubActionStatusEffect
   /** Header prompt when picking a player. */
   playerPrompt?: string
   /** Header prompt when picking a role (or multiple roles). */
@@ -158,6 +234,9 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'all-player-is-role',
       label: '得知某名玩家是某个角色',
+      hint: '点选玩家与剧本角色',
+      icon: 'reveal-player',
+      logIcon: 'learn',
       kind: 'pick-player-then-role',
       playerPrompt: '得知哪名玩家？ — 点选玩家',
       rolePrompt: '得知该玩家是什么角色？ — 点选剧本角色',
@@ -165,6 +244,9 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'all-custom',
       label: '自定义',
+      hint: '自由填写群体文本',
+      icon: 'custom',
+      logIcon: 'custom',
       kind: 'custom-composer',
     },
   ],
@@ -172,23 +254,35 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'minions-babysit',
       label: '一起决定由谁照顾小怪宝',
+      hint: '指定小怪宝持有者',
+      icon: 'babysit',
+      logIcon: 'choose',
       kind: 'pick-player',
       playerPrompt: '由谁照顾小怪宝？ — 点选玩家',
     },
     {
       id: 'minions-learn-together',
       label: '一起得知',
+      hint: '在场角色或自定义',
+      icon: 'learn',
+      logIcon: 'learn',
       kind: 'sub-menu',
       children: [
         {
           id: 'minions-learn-role-in-play',
           label: '某个角色在场',
+          hint: '点选剧本角色',
+          icon: 'reveal-role',
+          logIcon: 'learn',
           kind: 'pick-role',
           rolePrompt: '一起得知哪个角色在场？ — 点选剧本角色',
         },
         {
           id: 'minions-learn-custom',
           label: '自定义',
+          hint: '使用自定义「得知」句式',
+          icon: 'custom',
+          logIcon: 'learn',
           kind: 'custom-composer',
           defaultActionId: 'learn',
         },
@@ -197,6 +291,9 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'minions-custom',
       label: '自定义',
+      hint: '自由填写爪牙动作',
+      icon: 'custom',
+      logIcon: 'custom',
       kind: 'custom-composer',
     },
   ],
@@ -204,6 +301,9 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'townsfolk-player-is-role',
       label: '得知某名玩家是某个角色',
+      hint: '点选玩家与剧本角色',
+      icon: 'reveal-player',
+      logIcon: 'learn',
       kind: 'pick-player-then-role',
       playerPrompt: '得知哪名玩家？ — 点选玩家',
       rolePrompt: '得知该玩家是什么角色？ — 点选剧本角色',
@@ -211,12 +311,18 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'townsfolk-role-in-play',
       label: '得知某个角色在场',
+      hint: '点选剧本角色',
+      icon: 'reveal-role',
+      logIcon: 'learn',
       kind: 'pick-role',
       rolePrompt: '得知哪个角色在场？ — 点选剧本角色',
     },
     {
       id: 'townsfolk-custom',
       label: '自定义',
+      hint: '自由填写镇民行动',
+      icon: 'custom',
+      logIcon: 'custom',
       kind: 'custom-composer',
     },
   ],
@@ -224,6 +330,9 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'outsiders-player-is-role',
       label: '得知某名玩家是某个角色',
+      hint: '点选玩家与剧本角色',
+      icon: 'reveal-player',
+      logIcon: 'learn',
       kind: 'pick-player-then-role',
       playerPrompt: '得知哪名玩家？ — 点选玩家',
       rolePrompt: '得知该玩家是什么角色？ — 点选剧本角色',
@@ -231,12 +340,18 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'outsiders-role-in-play',
       label: '得知某个角色在场',
+      hint: '点选剧本角色',
+      icon: 'reveal-role',
+      logIcon: 'learn',
       kind: 'pick-role',
       rolePrompt: '得知哪个角色在场？ — 点选剧本角色',
     },
     {
       id: 'outsiders-custom',
       label: '自定义',
+      hint: '自由填写外来者行动',
+      icon: 'custom',
+      logIcon: 'custom',
       kind: 'custom-composer',
     },
   ],
@@ -244,6 +359,9 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'demons-three-bluffs',
       label: '得知3个不在场角色',
+      hint: '恶魔魔典伪装 · 最多3角',
+      icon: 'bluffs',
+      logIcon: 'learn',
       kind: 'pick-multi-roles',
       rolePrompt: '选择不在场角色（最多 3 个）',
       maxRoles: 3,
@@ -251,17 +369,26 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'demons-which-minions',
       label: '得知哪些玩家是爪牙',
+      hint: '自动列举在场爪牙',
+      icon: 'minions',
+      logIcon: 'learn',
       kind: 'instant-minions',
     },
     {
       id: 'demons-role-in-play',
       label: '得知某个角色在场',
+      hint: '点选剧本角色',
+      icon: 'reveal-role',
+      logIcon: 'learn',
       kind: 'pick-role',
       rolePrompt: '得知哪个角色在场？ — 点选剧本角色',
     },
     {
       id: 'demons-custom',
       label: '自定义',
+      hint: '自由填写恶魔行动',
+      icon: 'custom',
+      logIcon: 'custom',
       kind: 'custom-composer',
     },
   ],
@@ -269,6 +396,9 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'good-player-is-role',
       label: '得知某名玩家是某个角色',
+      hint: '点选玩家与剧本角色',
+      icon: 'reveal-player',
+      logIcon: 'learn',
       kind: 'pick-player-then-role',
       playerPrompt: '得知哪名玩家？ — 点选玩家',
       rolePrompt: '得知该玩家是什么角色？ — 点选剧本角色',
@@ -276,12 +406,18 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'good-role-in-play',
       label: '得知某个角色在场',
+      hint: '点选剧本角色',
+      icon: 'reveal-role',
+      logIcon: 'learn',
       kind: 'pick-role',
       rolePrompt: '得知哪个角色在场？ — 点选剧本角色',
     },
     {
       id: 'good-custom',
       label: '自定义',
+      hint: '自由填写善良群体行动',
+      icon: 'custom',
+      logIcon: 'custom',
       kind: 'custom-composer',
     },
   ],
@@ -289,11 +425,17 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'evil-recognize',
       label: '互相确认身份',
+      hint: '首夜恶魔与爪牙相认',
+      icon: 'recognize',
+      logIcon: 'learn',
       kind: 'instant',
     },
     {
       id: 'evil-player-is-role',
       label: '得知某名玩家是某个角色',
+      hint: '点选玩家与剧本角色',
+      icon: 'reveal-player',
+      logIcon: 'learn',
       kind: 'pick-player-then-role',
       playerPrompt: '得知哪名玩家？ — 点选玩家',
       rolePrompt: '得知该玩家是什么角色？ — 点选剧本角色',
@@ -301,68 +443,206 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     {
       id: 'evil-role-in-play',
       label: '得知某个角色在场',
+      hint: '点选剧本角色',
+      icon: 'reveal-role',
+      logIcon: 'learn',
       kind: 'pick-role',
       rolePrompt: '得知哪个角色在场？ — 点选剧本角色',
     },
     {
       id: 'evil-custom',
       label: '自定义',
+      hint: '自由填写邪恶群体行动',
+      icon: 'custom',
+      logIcon: 'custom',
       kind: 'custom-composer',
     },
   ],
   storyteller: [
+    // Category 1: inform
     {
       id: 'st-three-out',
-      label: '告知玩家：3个不在场角色',
+      category: 'inform',
+      label: '告知3个不在场角色',
+      hint: '魔典伪装 · 最多3角',
+      icon: 'bluffs',
+      logIcon: 'learn',
+      supportsRecipient: true,
       kind: 'pick-multi-roles',
       rolePrompt: '选择告知的不在场角色（最多 3 个）',
       maxRoles: 3,
     },
     {
       id: 'st-which-minions',
-      label: '告知玩家：哪些玩家是爪牙',
+      category: 'inform',
+      label: '告知爪牙名单',
+      hint: '自动列举在场爪牙',
+      icon: 'minions',
+      logIcon: 'learn',
+      supportsRecipient: true,
       kind: 'instant-minions',
     },
     {
       id: 'st-player-is-role',
-      label: '告知玩家：某名玩家是某个角色',
+      category: 'inform',
+      label: '告知某玩家是某角色',
+      hint: '选玩家再选角色',
+      icon: 'reveal-player',
+      logIcon: 'learn',
+      supportsRecipient: true,
       kind: 'pick-player-then-role',
       playerPrompt: '告知哪名玩家？ — 点选玩家',
       rolePrompt: '告知该玩家是什么角色？ — 点选剧本角色',
     },
     {
       id: 'st-role-in-play',
-      label: '告知玩家：某个角色在场',
+      category: 'inform',
+      label: '告知某角色在场',
+      hint: '点选剧本角色',
+      icon: 'reveal-role',
+      logIcon: 'learn',
+      supportsRecipient: true,
       kind: 'pick-role',
       rolePrompt: '告知哪个角色在场？ — 点选剧本角色',
     },
+    // Category 2: ruling
     {
-      id: 'st-added-role',
-      label: '加入角色',
-      kind: 'pick-role',
-      rolePrompt: '加入了哪个角色？ — 点选剧本角色',
-    },
-    {
-      id: 'st-pretend-role',
-      label: '假装某个角色在场',
-      kind: 'pick-role',
-      rolePrompt: '假装哪个角色在场？ — 点选剧本角色',
-    },
-    {
-      id: 'st-pick-one',
-      label: '选择1名玩家',
+      id: 'st-execute-player',
+      category: 'ruling',
+      label: '直接处决玩家',
+      hint: '如违反疯狂/特殊裁决',
+      icon: 'execute',
+      logIcon: 'death-revive',
+      statusEffect: 'dead',
       kind: 'pick-player',
-      playerPrompt: '选择了哪名玩家？ — 点选玩家',
+      playerPrompt: '处决哪名玩家？ — 点选玩家',
+    },
+    {
+      id: 'st-kill-player',
+      category: 'ruling',
+      label: '使玩家死亡',
+      hint: '能力或规则致死',
+      icon: 'death',
+      logIcon: 'death-revive',
+      statusEffect: 'dead',
+      kind: 'pick-player',
+      playerPrompt: '使哪名玩家死亡？ — 点选玩家',
+    },
+    {
+      id: 'st-revive-player',
+      category: 'ruling',
+      label: '使玩家复活',
+      hint: '移除死亡帷幕',
+      icon: 'revive',
+      logIcon: 'death-revive',
+      statusEffect: 'alive',
+      kind: 'pick-player',
+      playerPrompt: '使哪名玩家复活？ — 点选玩家',
     },
     {
       id: 'st-make-mad',
-      label: '使某名玩家疯狂',
+      category: 'ruling',
+      label: '使玩家疯狂',
+      hint: '同步圆桌疯狂标记',
+      icon: 'mad',
+      logIcon: 'mad',
+      statusEffect: 'mad',
       kind: 'pick-player',
       playerPrompt: '使哪名玩家疯狂？ — 点选玩家',
     },
     {
+      id: 'st-make-poisoned',
+      category: 'ruling',
+      label: '使玩家中毒',
+      hint: '同步圆桌中毒标记',
+      icon: 'poison',
+      logIcon: 'poison-drunk',
+      statusEffect: 'poisoned',
+      kind: 'pick-player',
+      playerPrompt: '使哪名玩家中毒？ — 点选玩家',
+    },
+    {
+      id: 'st-make-drunk',
+      category: 'ruling',
+      label: '使玩家醉酒',
+      hint: '同步圆桌醉酒标记',
+      icon: 'drunk',
+      logIcon: 'poison-drunk',
+      statusEffect: 'drunk',
+      kind: 'pick-player',
+      playerPrompt: '使哪名玩家醉酒？ — 点选玩家',
+    },
+    {
+      id: 'st-clear-status',
+      category: 'ruling',
+      label: '解除异常状态',
+      hint: '清除中毒/醉酒/疯狂',
+      icon: 'cleanse',
+      logIcon: 'poison-drunk',
+      statusEffect: 'clear-anomalies',
+      kind: 'pick-player',
+      playerPrompt: '解除哪名玩家的异常状态？ — 点选玩家',
+    },
+    {
+      id: 'st-pick-one',
+      category: 'ruling',
+      label: '选择1名玩家',
+      hint: '裁决指定目标',
+      icon: 'choose',
+      logIcon: 'choose',
+      kind: 'pick-player',
+      playerPrompt: '选择了哪名玩家？ — 点选玩家',
+    },
+    // Category 3: setup-roles
+    {
+      id: 'st-added-role',
+      category: 'setup-roles',
+      label: '加入角色 / 传奇',
+      hint: '加入旅行者或传奇角色',
+      icon: 'add-role',
+      logIcon: 'role-change',
+      kind: 'pick-role',
+      rolePrompt: '加入了哪个角色？ — 点选剧本角色',
+    },
+    {
+      id: 'st-removed-role',
+      category: 'setup-roles',
+      label: '移除角色 / 传奇',
+      hint: '移出在场或传奇角色',
+      icon: 'remove-role',
+      logIcon: 'role-change',
+      kind: 'pick-role',
+      rolePrompt: '移除了哪个角色？ — 点选剧本角色',
+    },
+    {
+      id: 'st-pretend-role',
+      category: 'setup-roles',
+      label: '假装某角色在场',
+      hint: '如无神论者/失忆者',
+      icon: 'pretend',
+      logIcon: 'claim-role',
+      kind: 'pick-role',
+      rolePrompt: '假装哪个角色在场？ — 点选剧本角色',
+    },
+    {
+      id: 'st-exile-player',
+      category: 'setup-roles',
+      label: '流放旅行者',
+      hint: '流放离场并加帷幕',
+      icon: 'exile',
+      logIcon: 'death-revive',
+      statusEffect: 'dead',
+      kind: 'pick-player',
+      playerPrompt: '流放哪名玩家？ — 点选玩家',
+    },
+    // Category 4: custom
+    {
       id: 'st-custom',
-      label: '自定义',
+      category: 'custom',
+      label: '自定义说书人记录',
+      hint: '自由填写动作、目标与 @/& 提及',
+      icon: 'custom',
+      logIcon: 'custom',
       kind: 'custom-composer',
     },
   ],
@@ -374,12 +654,15 @@ export function composeGroupSubActionSnippet(input: {
   actionId: string
   /** Member player tokens for 镇民们 / 爪牙们 / 外来者们 / 恶魔们. */
   actorMemberTokens?: readonly string[]
+  /** Optional recipient mention/group label for Storyteller inform actions (defaults to 玩家). */
+  recipientToken?: string
   playerToken?: string
   roleMention?: string
   roleMentions?: readonly string[]
   minionTokens?: readonly string[]
 }): string {
   const actor = formatGroupActorLabel(input.groupId, input.actorMemberTokens)
+  const recipient = input.recipientToken?.trim() || '玩家'
   const player = input.playerToken?.trim() || '?'
   const role = input.roleMention?.trim() || '?'
   const roles = (input.roleMentions ?? []).filter((r) => r.trim().length > 0)
@@ -419,20 +702,36 @@ export function composeGroupSubActionSnippet(input: {
 
     case 'st-three-out':
       return roles.length > 0
-        ? `${actor}告知了玩家3个不在场角色：${roles.join('、')}`
-        : `${actor}告知了玩家3个不在场角色`
+        ? `${actor}告知了${recipient}3个不在场角色：${roles.join('、')}`
+        : `${actor}告知了${recipient}3个不在场角色`
     case 'st-which-minions':
       return minions.length > 0
-        ? `${actor}告知了玩家：爪牙是${minions.join('、')}`
-        : `${actor}告知了玩家：哪些玩家是爪牙`
+        ? `${actor}告知了${recipient}：爪牙是${minions.join('、')}`
+        : `${actor}告知了${recipient}：哪些玩家是爪牙`
     case 'st-player-is-role':
-      return `${actor}告知了玩家：${player}是${role}`
+      return `${actor}告知了${recipient}：${player}是${role}`
     case 'st-role-in-play':
-      return `${actor}告知了玩家：${role}在场`
+      return `${actor}告知了${recipient}：${role}在场`
+    case 'st-execute-player':
+      return `${actor}处决了${player}`
+    case 'st-kill-player':
+      return `${actor}使${player}死亡了`
+    case 'st-revive-player':
+      return `${actor}使${player}复活了`
+    case 'st-make-poisoned':
+      return `${actor}使${player}中毒了`
+    case 'st-make-drunk':
+      return `${actor}使${player}醉酒了`
+    case 'st-clear-status':
+      return `${actor}解除了${player}的异常状态`
     case 'st-added-role':
       return `${actor}加入了${role}`
+    case 'st-removed-role':
+      return `${actor}移除了${role}`
     case 'st-pretend-role':
       return `${actor}假装${role}在场`
+    case 'st-exile-player':
+      return `${actor}流放了${player}`
     case 'st-pick-one':
       return `${actor}选择了${player}`
     case 'st-make-mad':
