@@ -16,6 +16,7 @@ import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import type { ShorthandParseResult } from '@/lib/shorthandLogParser'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { getLogDisplayStyleConfig } from '../lib/appSettings'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { useRecordComposer } from '../hooks/useRecordComposer'
 import {
@@ -87,6 +88,10 @@ export function EventLogPanel({
   onRecordEvent,
 }: EventLogPanelProps) {
   const { settings, updateSettings } = useAppSettings()
+  const logDisplayStyle = useMemo(
+    () => getLogDisplayStyleConfig(settings),
+    [settings],
+  )
   const [editingEventId, setEditingEventId] = useState<string | null>(null)
   const [pendingDeleteEventId, setPendingDeleteEventId] = useState<
     string | null
@@ -948,6 +953,7 @@ export function EventLogPanel({
             setFilterQuery('')
             setFilterPlayerId(null)
           }}
+          displayStyle={logDisplayStyle}
         />
       </div>
 

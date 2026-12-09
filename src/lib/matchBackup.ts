@@ -1,4 +1,20 @@
 import type { Match } from '@/domain'
+import {
+  normalizeDeathMarkerStyle,
+  normalizeExportScale,
+  normalizeExportTheme,
+  normalizeExportWidth,
+  normalizeLogDensity,
+  normalizeStorytellerName,
+  normalizeWatermarkMode,
+  normalizeWatermarkText,
+  type DeathMarkerStyle,
+  type ExportScale,
+  type ExportTheme,
+  type ExportWidth,
+  type LogDensity,
+  type WatermarkMode,
+} from './exportStyle'
 
 export const BACKUP_FORMAT = 'botc-replay-backup'
 export const BACKUP_VERSION = 1
@@ -15,6 +31,17 @@ export interface BackupAppSettings {
   defaultPlayerNamePrefix?: string
   defaultPlayerNameSuffix?: string
   initialPhaseMode?: 'setup-only' | 'setup-and-night1' | 'night1-only'
+  exportWidth?: ExportWidth
+  exportScale?: ExportScale
+  exportTheme?: ExportTheme
+  watermarkMode?: WatermarkMode
+  watermarkText?: string
+  storytellerName?: string
+  logDensity?: LogDensity
+  showPhaseEnLabel?: boolean
+  showInlineRoleIcons?: boolean
+  showPlayerStatusTags?: boolean
+  deathMarkerStyle?: DeathMarkerStyle
 }
 
 export interface BotcBackupPayload {
@@ -132,6 +159,52 @@ function sanitizeBackupAppSettings(raw: unknown): BackupAppSettings | undefined 
     raw.initialPhaseMode === 'night1-only'
   ) {
     out.initialPhaseMode = raw.initialPhaseMode
+  }
+  if (raw.exportWidth === 640 || raw.exportWidth === 720 || raw.exportWidth === 960) {
+    out.exportWidth = normalizeExportWidth(raw.exportWidth)
+  }
+  if (raw.exportScale === 1 || raw.exportScale === 2 || raw.exportScale === 3) {
+    out.exportScale = normalizeExportScale(raw.exportScale)
+  }
+  if (raw.exportTheme === 'classic' || raw.exportTheme === 'parchment') {
+    out.exportTheme = normalizeExportTheme(raw.exportTheme)
+  }
+  if (
+    raw.watermarkMode === 'none' ||
+    raw.watermarkMode === 'footer' ||
+    raw.watermarkMode === 'tiled' ||
+    raw.watermarkMode === 'both'
+  ) {
+    out.watermarkMode = normalizeWatermarkMode(raw.watermarkMode)
+  }
+  if (typeof raw.watermarkText === 'string') {
+    out.watermarkText = normalizeWatermarkText(raw.watermarkText)
+  }
+  if (typeof raw.storytellerName === 'string') {
+    out.storytellerName = normalizeStorytellerName(raw.storytellerName)
+  }
+  if (
+    raw.logDensity === 'compact' ||
+    raw.logDensity === 'standard' ||
+    raw.logDensity === 'relaxed'
+  ) {
+    out.logDensity = normalizeLogDensity(raw.logDensity)
+  }
+  if (typeof raw.showPhaseEnLabel === 'boolean') {
+    out.showPhaseEnLabel = raw.showPhaseEnLabel
+  }
+  if (typeof raw.showInlineRoleIcons === 'boolean') {
+    out.showInlineRoleIcons = raw.showInlineRoleIcons
+  }
+  if (typeof raw.showPlayerStatusTags === 'boolean') {
+    out.showPlayerStatusTags = raw.showPlayerStatusTags
+  }
+  if (
+    raw.deathMarkerStyle === 'shroud-and-strike' ||
+    raw.deathMarkerStyle === 'strike-only' ||
+    raw.deathMarkerStyle === 'none'
+  ) {
+    out.deathMarkerStyle = normalizeDeathMarkerStyle(raw.deathMarkerStyle)
   }
   if (isPlainObject(raw.shortcuts)) {
     const cleanShortcuts: Record<string, string> = {}

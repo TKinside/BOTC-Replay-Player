@@ -12,7 +12,14 @@ import {
 } from '@/lib/roleAssignFlow'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useMatch } from '../hooks/useMatch'
-import { getPlayerNameFormatConfig } from '../lib/appSettings'
+import {
+  getLongImageStyleConfig,
+  getPlayerNameFormatConfig,
+} from '../lib/appSettings'
+import {
+  normalizeLongImageStyle,
+  type LongImageStyleConfig,
+} from '@/lib/exportStyle'
 import {
   ClocktowerArcWatermark,
   StarDiamondDivider,
@@ -51,6 +58,28 @@ export function MatchEditorPage() {
   const exportAbortRef = useRef<AbortController | null>(null)
   const lastExportUrlRef = useRef<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
+  const [styleOverridesMatchId, setStyleOverridesMatchId] = useState(matchId)
+  const [exportStyleOverrides, setExportStyleOverrides] = useState<
+    Partial<LongImageStyleConfig>
+  >({})
+
+  if (styleOverridesMatchId !== matchId) {
+    setStyleOverridesMatchId(matchId)
+    setExportStyleOverrides({})
+  }
+
+  const globalExportStyle = useMemo(
+    () => getLongImageStyleConfig(settings),
+    [settings],
+  )
+  const effectiveExportStyle = useMemo(
+    () =>
+      normalizeLongImageStyle({
+        ...globalExportStyle,
+        ...exportStyleOverrides,
+      }),
+    [globalExportStyle, exportStyleOverrides],
+  )
 
   useEffect(() => {
     matchRef.current = match
@@ -246,6 +275,7 @@ export function MatchEditorPage() {
       const blob = await service.exportLongImage(current, {
         signal: controller.signal,
         onProgress: (p) => setExportProgress(p.label),
+        style: effectiveExportStyle,
       })
       const url = URL.createObjectURL(blob)
       if (lastExportUrlRef.current) {
@@ -663,6 +693,12 @@ export function MatchEditorPage() {
           progressLabel={exportProgress}
           errorMessage={exportError}
           lastExport={lastExport}
+          style={effectiveExportStyle}
+          hasOverrides={Object.keys(exportStyleOverrides).length > 0}
+          onChangeStyle={(patch) =>
+            setExportStyleOverrides((prev) => ({ ...prev, ...patch }))
+          }
+          onResetOverrides={() => setExportStyleOverrides({})}
           onExportPng={() => void exportImage()}
           onCancelExport={cancelExport}
         />

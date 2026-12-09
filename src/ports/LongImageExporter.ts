@@ -1,4 +1,5 @@
 import type { Match } from '@/domain'
+import type { LongImageStyleConfig } from '@/lib/exportStyle'
 
 export interface LongImageExportProgress {
   stage: 'assets' | 'render' | 'encode'
@@ -10,6 +11,7 @@ export interface LongImageExportProgress {
 export interface LongImageExportOptions {
   onProgress?: (progress: LongImageExportProgress) => void
   signal?: AbortSignal
+  style?: Partial<LongImageStyleConfig>
 }
 
 /**

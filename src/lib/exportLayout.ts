@@ -30,30 +30,19 @@ import {
   resolveGainedAbilityTags,
 } from './playerTimeline'
 import { readEventImages } from './imageAttachments'
+import {
+  CLASSIC_EXPORT_PALETTE,
+  getExportPalette,
+  normalizeLogDisplayStyle,
+  normalizeLongImageStyle,
+  type ExportPalette,
+  type ExportTheme,
+  type LogDisplayStyleConfig,
+  type LongImageStyleConfig,
+} from './exportStyle'
 
 /** Reference palette faithfully matching the exported replay long image. */
-export const EXPORT_PALETTE = {
-  tableBg: '#2b2d30',
-  tableBgInner: '#36383d',
-  tableBgOuter: '#242629',
-  tableNameText: '#ffffff',
-  tableLogoFallback: '#f5efe6',
-  phaseWhite: '#ffffff',
-  phaseNightGray: '#f2f2f2',
-  phaseTitle: '#1f2328',
-  phaseSubtitle: '#aeb4bc',
-  bodyText: '#222529',
-  mutedText: '#7d838c',
-  goodBlue: '#2b6fd6',
-  evilRed: '#c93b3b',
-  travelerPurple: '#9333ea',
-  fabledGold: '#d99b00',
-  loricTeal: '#0d9488',
-  statusBracket: '#525866',
-  gainedAbilityBracket: '#525866',
-  customAbilityInk: '#92400e',
-  imageBorder: '#dfe3e8',
-} as const
+export const EXPORT_PALETTE = CLASSIC_EXPORT_PALETTE
 
 export type ExportInlineRun =
   | { kind: 'text'; text: string; color: string; bold?: boolean }
@@ -62,6 +51,7 @@ export type ExportInlineRun =
       role: RoleDef
       label: string
       color: string
+      hideIcon?: boolean
     }
   | {
       kind: 'player'
@@ -70,6 +60,8 @@ export type ExportInlineRun =
       label: string
       color: string
       dead?: boolean
+      showShroud?: boolean
+      hideIcon?: boolean
       gainedAbilityTags?: Array<{ label: string; color: string }>
       statusLabels?: string[]
       statusTags?: Array<{ label: string; color: string }>
@@ -110,6 +102,9 @@ export interface ExportDocument {
   logoUrl?: string
   seats: ExportRoundTableSeat[]
   phases: ExportPhaseSection[]
+  theme: ExportTheme
+  palette: ExportPalette
+  style: LongImageStyleConfig
 }
 
 const CUSTOM_ALIGNMENT_EXPORT_HEX: Record<string, string> = {
@@ -127,12 +122,13 @@ const CUSTOM_ALIGNMENT_EXPORT_HEX: Record<string, string> = {
 export function resolveExportColor(
   color: string | undefined,
   fallback: string = EXPORT_PALETTE.bodyText,
+  palette: ExportPalette = EXPORT_PALETTE,
 ): string {
   if (!color) return fallback
   const trimmed = color.trim()
   if (!trimmed) return fallback
-  if (trimmed === 'var(--good)') return EXPORT_PALETTE.goodBlue
-  if (trimmed === 'var(--evil)') return EXPORT_PALETTE.evilRed
+  if (trimmed === 'var(--good)') return palette.goodBlue
+  if (trimmed === 'var(--evil)') return palette.evilRed
   const mapped = CUSTOM_ALIGNMENT_EXPORT_HEX[trimmed]
   if (mapped) return mapped
   // Never pass an unresolved CSS custom property to Canvas 2D (Canvas ignores it and keeps prior fillStyle).
@@ -143,18 +139,21 @@ export function resolveExportColor(
 }
 
 /** Concrete hex color for a role faction on the light-background export bands. */
-export function exportFactionColor(faction?: FactionId): string {
-  if (!faction || faction === 'unknown') return EXPORT_PALETTE.bodyText
+export function exportFactionColor(
+  faction?: FactionId,
+  palette: ExportPalette = EXPORT_PALETTE,
+): string {
+  if (!faction || faction === 'unknown') return palette.bodyText
   if (faction === 'townsfolk' || faction === 'outsider') {
-    return EXPORT_PALETTE.goodBlue
+    return palette.goodBlue
   }
   if (faction === 'minion' || faction === 'demon') {
-    return EXPORT_PALETTE.evilRed
+    return palette.evilRed
   }
-  if (faction === 'traveler') return EXPORT_PALETTE.travelerPurple
-  if (faction === 'fabled') return EXPORT_PALETTE.fabledGold
-  if (faction === 'loric') return EXPORT_PALETTE.loricTeal
-  return EXPORT_PALETTE.bodyText
+  if (faction === 'traveler') return palette.travelerPurple
+  if (faction === 'fabled') return palette.fabledGold
+  if (faction === 'loric') return palette.loricTeal
+  return palette.bodyText
 }
 
 /** Detect summary/report lines rendered in softer gray text like the reference image. */
@@ -176,19 +175,20 @@ function splitHighlightedPlainText(
   text: string,
   baseColor: string,
   customAlignmentColors: ReadonlyMap<string, string>,
+  palette: ExportPalette = EXPORT_PALETTE,
 ): ExportInlineRun[] {
   if (!text) return []
 
   const keywords: Array<{ word: string; color: string }> = [
-    { word: '说书人', color: EXPORT_PALETTE.goodBlue },
-    { word: '善良阵营', color: EXPORT_PALETTE.goodBlue },
-    { word: '邪恶阵营', color: EXPORT_PALETTE.evilRed },
+    { word: '说书人', color: palette.goodBlue },
+    { word: '善良阵营', color: palette.goodBlue },
+    { word: '邪恶阵营', color: palette.evilRed },
   ]
   for (const [label, color] of customAlignmentColors.entries()) {
     if (label.trim().length > 0) {
       keywords.push({
         word: label,
-        color: resolveExportColor(color, baseColor),
+        color: resolveExportColor(color, baseColor, palette),
       })
     }
   }
@@ -228,12 +228,16 @@ export function buildEventRichRuns(
   customAlignmentColors: ReadonlyMap<string, string> = new Map(),
   playerStatuses?: ReadonlyMap<string, PlayerLiveStatus>,
   customStatusColors?: ReadonlyMap<string, StatusColorSpec>,
+  options?: {
+    palette?: ExportPalette
+    displayStyle?: Partial<LogDisplayStyleConfig>
+  },
 ): ExportInlineRun[] {
   if (!text) return []
+  const palette = options?.palette ?? EXPORT_PALETTE
+  const displayStyle = normalizeLogDisplayStyle(options?.displayStyle)
   const mutedBase = isMutedReportLine(text)
-  const baseColor = mutedBase
-    ? EXPORT_PALETTE.mutedText
-    : EXPORT_PALETTE.bodyText
+  const baseColor = mutedBase ? palette.mutedText : palette.bodyText
   const segments = parseLogText(text, ctx)
   const runs: ExportInlineRun[] = []
 
@@ -243,7 +247,7 @@ export function buildEventRichRuns(
         runs.push({
           kind: 'text',
           text: seg.value,
-          color: resolveExportColor(seg.color, baseColor),
+          color: resolveExportColor(seg.color, baseColor, palette),
           bold: true,
         })
         continue
@@ -253,6 +257,7 @@ export function buildEventRichRuns(
           seg.value,
           baseColor,
           customAlignmentColors,
+          palette,
         ),
       )
       continue
@@ -260,13 +265,15 @@ export function buildEventRichRuns(
     if (seg.kind === 'role') {
       const color = resolveExportColor(
         logMentionColor(seg.role.faction),
-        exportFactionColor(seg.role.faction),
+        exportFactionColor(seg.role.faction, palette),
+        palette,
       )
       runs.push({
         kind: 'role',
         role: seg.role,
         label: seg.role.name,
         color,
+        ...(!displayStyle.showInlineRoleIcons ? { hideIcon: true } : {}),
       })
       continue
     }
@@ -278,22 +285,29 @@ export function buildEventRichRuns(
       seg.player.alignment,
       seg.player.alignmentColor,
     )
-    const color = resolveExportColor(resolved, baseColor)
+    const color = resolveExportColor(resolved, baseColor, palette)
     const liveStatus = playerStatuses?.get(seg.player.id)
-    const dead = Boolean(liveStatus?.dead)
-    const gainedAbilityTags = resolveGainedAbilityTags(
-      seg.player.gainedAbilities,
-      ctx.roles,
-    ).map((tag) => ({
-      label: tag.label,
-      color: tag.role
-        ? resolveExportColor(
-            logMentionColor(tag.role.faction),
-            exportFactionColor(tag.role.faction),
-          )
-        : EXPORT_PALETTE.customAbilityInk,
-    }))
-    const coloredTags = formatPlayerStatusTags(liveStatus, customStatusColors)
+    const isDead = Boolean(liveStatus?.dead)
+    const effectiveDead = isDead && displayStyle.deathMarkerStyle !== 'none'
+    const hideShroud =
+      effectiveDead && displayStyle.deathMarkerStyle === 'strike-only'
+    const gainedAbilityTags = displayStyle.showPlayerStatusTags
+      ? resolveGainedAbilityTags(seg.player.gainedAbilities, ctx.roles).map(
+          (tag) => ({
+            label: tag.label,
+            color: tag.role
+              ? resolveExportColor(
+                  logMentionColor(tag.role.faction),
+                  exportFactionColor(tag.role.faction, palette),
+                  palette,
+                )
+              : palette.customAbilityInk,
+          }),
+        )
+      : []
+    const coloredTags = displayStyle.showPlayerStatusTags
+      ? formatPlayerStatusTags(liveStatus, customStatusColors)
+      : []
     const statusLabels = coloredTags.map((t) => t.label)
     const statusTags = coloredTags.map((t) => ({
       label: t.label,
@@ -305,7 +319,9 @@ export function buildEventRichRuns(
       role: displayRole,
       label: formatPlayerPlain(seg.player, seg.role, seg.overrideRole),
       color,
-      ...(dead ? { dead: true } : {}),
+      ...(effectiveDead ? { dead: true } : {}),
+      ...(hideShroud ? { showShroud: false } : {}),
+      ...(!displayStyle.showInlineRoleIcons ? { hideIcon: true } : {}),
       ...(gainedAbilityTags.length > 0 ? { gainedAbilityTags } : {}),
       ...(statusLabels.length > 0 ? { statusLabels, statusTags } : {}),
     })
@@ -315,7 +331,12 @@ export function buildEventRichRuns(
 }
 
 /** Build the complete pure view model for both ExportPanel preview and Canvas PNG export. */
-export function buildExportDocument(match: Match): ExportDocument {
+export function buildExportDocument(
+  match: Match,
+  styleOverride?: Partial<LongImageStyleConfig>,
+): ExportDocument {
+  const style = normalizeLongImageStyle(styleOverride)
+  const palette = getExportPalette(style.exportTheme)
   const timeline = derivePlayerTimeline(match)
   const statusSync = deriveLivePlayerStatuses(match, timeline)
   const sortedInitial = timeline.initialPlayers
@@ -365,6 +386,7 @@ export function buildExportDocument(match: Match): ExportDocument {
           timeline.customAlignmentColors,
           statusSync.statusBeforeEvent.get(event.id),
           statusSync.customStatusColors,
+          { palette, displayStyle: style },
         ),
         images,
         mutedBase: isMutedReportLine(displayText),
@@ -378,8 +400,8 @@ export function buildExportDocument(match: Match): ExportDocument {
       enLabel: formatPhaseEnLabel(phase.kind, phase.index),
       background:
         phase.kind === 'night'
-          ? EXPORT_PALETTE.phaseNightGray
-          : EXPORT_PALETTE.phaseWhite,
+          ? palette.phaseNightGray
+          : palette.phaseWhite,
       events: items,
     })
   }
@@ -390,5 +412,8 @@ export function buildExportDocument(match: Match): ExportDocument {
     logoUrl: resolveScriptLogoUrl(match.script),
     seats,
     phases,
+    theme: style.exportTheme,
+    palette,
+    style,
   }
 }

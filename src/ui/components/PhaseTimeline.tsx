@@ -10,6 +10,10 @@ import { formatPhaseEnLabel, formatPhaseLabel } from '@/domain'
 import { readEventImages } from '@/lib/imageAttachments'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { PlayerTimeline } from '@/lib/playerTimeline'
+import {
+  DEFAULT_LOG_DISPLAY_STYLE,
+  type LogDisplayStyleConfig,
+} from '@/lib/exportStyle'
 import { EventTypeRegistry } from '@/registries'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { countPhaseDeaths } from '../lib/fieldStatsReport'
@@ -50,6 +54,7 @@ export interface PhaseTimelineProps {
   filterQuery?: string
   filterPlayerId?: string | null
   onClearFilter?: () => void
+  displayStyle?: LogDisplayStyleConfig
 }
 
 function PhaseIcon({ kind }: { kind: Phase['kind'] }) {
@@ -92,7 +97,26 @@ export function PhaseTimeline({
   filterQuery = '',
   filterPlayerId = null,
   onClearFilter,
+  displayStyle = DEFAULT_LOG_DISPLAY_STYLE,
 }: PhaseTimelineProps) {
+  const listGapClass =
+    displayStyle.logDensity === 'compact'
+      ? 'gap-1'
+      : displayStyle.logDensity === 'relaxed'
+        ? 'gap-2.5'
+        : 'gap-1.5'
+  const itemDensityClass =
+    displayStyle.logDensity === 'compact'
+      ? 'px-2 py-1.5 text-[13px] leading-snug'
+      : displayStyle.logDensity === 'relaxed'
+        ? 'px-3 py-3 text-[15px] leading-relaxed'
+        : 'px-2.5 py-2.5 text-sm leading-snug'
+  const inlineIconSize =
+    displayStyle.logDensity === 'compact'
+      ? 14
+      : displayStyle.logDensity === 'relaxed'
+        ? 18
+        : 16
   const [draggingEventId, setDraggingEventId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<DragDropTarget | null>(null)
   const motionOn = useMotionEnabled()
@@ -295,10 +319,15 @@ export function PhaseTimeline({
                 <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-1">
                   <PhaseIcon kind={phase.kind} />
                   <span className="heading-section">
-                    {zh}{' '}
-                    <span className="font-sans text-sm font-normal text-[var(--ink-muted)]">
-                      {en}
-                    </span>
+                    {zh}
+                    {displayStyle.showPhaseEnLabel && (
+                      <>
+                        {' '}
+                        <span className="font-sans text-sm font-normal text-[var(--ink-muted)]">
+                          {en}
+                        </span>
+                      </>
+                    )}
                   </span>
                   <span className="text-xs text-[var(--ink-muted)] tabular-nums">
                     {events.length} 条
@@ -318,10 +347,15 @@ export function PhaseTimeline({
                   <span className="flex min-w-0 items-center gap-2">
                     <PhaseIcon kind={phase.kind} />
                     <span className="heading-summary truncate">
-                      {zh}{' '}
-                      <span className="font-sans text-xs font-normal text-[var(--ink-muted)]">
-                        {en}
-                      </span>
+                      {zh}
+                      {displayStyle.showPhaseEnLabel && (
+                        <>
+                          {' '}
+                          <span className="font-sans text-xs font-normal text-[var(--ink-muted)]">
+                            {en}
+                          </span>
+                        </>
+                      )}
                     </span>
                     <span className="shrink-0 text-xs text-[var(--ink-muted)] tabular-nums">
                       · {events.length} 条
@@ -388,7 +422,7 @@ export function PhaseTimeline({
                 <ul
                   className={
                     events.length > 0
-                      ? 'relative flex flex-col gap-1.5'
+                      ? `relative flex flex-col ${listGapClass}`
                       : 'relative'
                   }
                 >
@@ -503,7 +537,7 @@ export function PhaseTimeline({
                               onReorderEvent(id, phase.id, nextIdx)
                             }
                           }}
-                          className={`group relative flex cursor-grab items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2.5 text-sm leading-snug transition-[color,background-color,opacity,box-shadow] active:cursor-grabbing ${
+                          className={`group relative flex cursor-grab items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 transition-[color,background-color,opacity,box-shadow] active:cursor-grabbing ${itemDensityClass} ${
                             isDragging
                               ? 'opacity-45 ring-1 ring-dashed ring-[var(--accent)]'
                               : ''
@@ -573,6 +607,8 @@ export function PhaseTimeline({
                                   customStatusColors={
                                     liveStatusSync?.customStatusColors
                                   }
+                                  iconSize={inlineIconSize}
+                                  displayStyle={displayStyle}
                                 />
                               ) : null}
                             </div>

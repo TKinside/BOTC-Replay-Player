@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   APP_SETTINGS_STORAGE_KEY,
   DEFAULT_APP_SETTINGS,
+  getLogDisplayStyleConfig,
+  getLongImageStyleConfig,
   getPlayerNameFormatConfig,
   hasCustomNewMatchDefaults,
   loadAppSettings,
@@ -146,5 +148,67 @@ describe('appSettings persistence', () => {
     expect(fallback.defaultSeatCount).toBe(0)
     expect(fallback.defaultPlayerNameTemplate).toBe('x-hao-player')
     expect(fallback.initialPhaseMode).toBe('setup-only')
+  })
+
+  it('persists and normalizes log display & export style settings', () => {
+    const storage = createMemoryStorage()
+    const updated = updateAppSettings(
+      {
+        exportWidth: 960,
+        exportScale: 3,
+        exportTheme: 'parchment',
+        watermarkMode: 'both',
+        watermarkText: '  钟楼复盘社团\n  ',
+        storytellerName: '  川流 · Alice  ',
+        logDensity: 'compact',
+        showPhaseEnLabel: false,
+        showInlineRoleIcons: false,
+        showPlayerStatusTags: false,
+        deathMarkerStyle: 'strike-only',
+      },
+      storage,
+    )
+
+    expect(updated.exportWidth).toBe(960)
+    expect(updated.exportScale).toBe(3)
+    expect(updated.exportTheme).toBe('parchment')
+    expect(updated.watermarkMode).toBe('both')
+    expect(updated.watermarkText).toBe('钟楼复盘社团')
+    expect(updated.storytellerName).toBe('川流 · Alice')
+    expect(getLogDisplayStyleConfig(updated)).toEqual({
+      logDensity: 'compact',
+      showPhaseEnLabel: false,
+      showInlineRoleIcons: false,
+      showPlayerStatusTags: false,
+      deathMarkerStyle: 'strike-only',
+    })
+    expect(getLongImageStyleConfig(updated)).toMatchObject({
+      exportWidth: 960,
+      exportScale: 3,
+      exportTheme: 'parchment',
+      watermarkMode: 'both',
+      storytellerName: '川流 · Alice',
+    })
+
+    storage.setItem(
+      APP_SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        exportWidth: 500,
+        exportScale: 9,
+        exportTheme: 'neon',
+        watermarkMode: 'diagonal',
+        logDensity: 'huge',
+        deathMarkerStyle: 'bad',
+        showPhaseEnLabel: 123,
+      }),
+    )
+    const clean = loadAppSettings(storage)
+    expect(clean.exportWidth).toBe(720)
+    expect(clean.exportScale).toBe(2)
+    expect(clean.exportTheme).toBe('classic')
+    expect(clean.watermarkMode).toBe('none')
+    expect(clean.logDensity).toBe('standard')
+    expect(clean.deathMarkerStyle).toBe('shroud-and-strike')
+    expect(clean.showPhaseEnLabel).toBe(true)
   })
 })

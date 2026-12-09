@@ -621,4 +621,81 @@ describe('buildExportDocument & buildExportLines', () => {
       .join('')
     expect(struckChunks).toBe('阿徒(洗衣妇)')
   })
+
+  it('applies parchment palette, hideIcon, showPlayerStatusTags, and deathMarkerStyle modes', () => {
+    const poisonedMatch = sampleMatch({
+      events: [
+        {
+          id: 'e-poison',
+          typeId: 'announce',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:15:00.000Z',
+          payload: {},
+          text: '@#p2使@#p1中毒。',
+          statusApply: [
+            { playerId: 'p1', statusId: 'poisoned', op: 'add' },
+            { playerId: 'p1', statusId: 'dead', op: 'add' },
+          ],
+        },
+        {
+          id: 'e-day',
+          typeId: 'announce',
+          phaseId: 'day-1',
+          at: '2026-01-01T00:30:00.000Z',
+          payload: {},
+          text: '@#p1死亡了，@洗衣妇。',
+        },
+      ],
+    })
+
+    const parchmentDoc = buildExportDocument(poisonedMatch, {
+      exportTheme: 'parchment',
+      exportWidth: 960,
+      exportScale: 3,
+      showInlineRoleIcons: false,
+      showPlayerStatusTags: false,
+      deathMarkerStyle: 'strike-only',
+    })
+
+    expect(parchmentDoc.theme).toBe('parchment')
+    expect(parchmentDoc.phases[0]?.background).toBe('#ece3d0')
+    expect(parchmentDoc.phases[1]?.background).toBe('#f6f1e5')
+    const dayRuns = parchmentDoc.phases[1]!.events[0]!.runs
+    const deadPlayerRun = dayRuns.find((r) => r.kind === 'player')
+    expect(deadPlayerRun).toMatchObject({
+      kind: 'player',
+      dead: true,
+      showShroud: false,
+      hideIcon: true,
+    })
+    expect(deadPlayerRun?.kind === 'player' ? deadPlayerRun.statusTags : undefined).toBeUndefined()
+    const roleRun = dayRuns.find((r) => r.kind === 'role')
+    expect(roleRun).toMatchObject({ kind: 'role', hideIcon: true })
+
+    // Verify wrapRichRuns respects hideIcon & showShroud:false
+    const fakeCtx = {
+      font: '',
+      measureText: (txt: string) => ({ width: [...txt].length * 16 }),
+    } as unknown as CanvasRenderingContext2D
+    const wrapped = wrapRichRuns(fakeCtx, dayRuns, 2000)
+    expect(wrapped[0]?.pieces.some((p) => p.kind === 'shroud')).toBe(false)
+    expect(wrapped[0]?.pieces.some((p) => p.kind === 'icon')).toBe(false)
+    expect(
+      wrapped[0]?.pieces.some((p) => p.kind === 'text' && p.strikethrough),
+    ).toBe(true)
+
+    // deathMarkerStyle === 'none' suppresses dead styling altogether
+    const hiddenDeathDoc = buildExportDocument(poisonedMatch, {
+      deathMarkerStyle: 'none',
+    })
+    const dayRunHidden = hiddenDeathDoc.phases[1]!.events[0]!.runs.find(
+      (r) => r.kind === 'player',
+    )
+    expect(dayRunHidden?.kind === 'player' ? dayRunHidden.dead : undefined).toBeUndefined()
+
+    // Wide 960px @ 3x scale remains clamped safely under canvas height/area ceilings
+    const capped = computeCanvasScale(960, 12000, 3)
+    expect(capped).toBeLessThan(3)
+    expect(960 * capped * (12000 * capped)).toBeLessThanOrEqual(22_000_005)
+  })
 })

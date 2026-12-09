@@ -1,10 +1,31 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { Match } from '@/domain'
 import {
   buildExportDocument,
-  EXPORT_PALETTE,
   type ExportInlineRun,
 } from '@/lib/exportLayout'
+import {
+  DEFAULT_LONG_IMAGE_STYLE,
+  DEFAULT_WATERMARK_TEXT,
+  EXPORT_SCALE_OPTIONS,
+  EXPORT_WIDTH_OPTIONS,
+  formatExportStyleSummary,
+  MAX_STORYTELLER_NAME_LENGTH,
+  MAX_WATERMARK_TEXT_LENGTH,
+  normalizeLongImageStyle,
+  resolveWatermarkText,
+  type ExportPalette,
+  type ExportScale,
+  type ExportTheme,
+  type ExportWidth,
+  type LongImageStyleConfig,
+  type WatermarkMode,
+} from '@/lib/exportStyle'
+import {
+  ensureSignatureFontsLoaded,
+  SIGNATURE_FONT_STACK,
+} from '@/adapters/export/signatureFont'
 import { RoleIcon } from './RoleIcon'
 import { ShroudBadge } from './ShroudBadge'
 
@@ -20,6 +41,10 @@ interface ExportPanelProps {
   progressLabel?: string | null
   errorMessage?: string | null
   lastExport?: ExportResultInfo | null
+  style?: LongImageStyleConfig
+  hasOverrides?: boolean
+  onChangeStyle?: (patch: Partial<LongImageStyleConfig>) => void
+  onResetOverrides?: () => void
   onExportPng: () => void
   onCancelExport?: () => void
 }
@@ -43,12 +68,38 @@ export function ExportPanel({
   progressLabel,
   errorMessage,
   lastExport,
+  style,
+  hasOverrides = false,
+  onChangeStyle,
+  onResetOverrides,
   onExportPng,
   onCancelExport,
 }: ExportPanelProps) {
-  const doc = useMemo(() => buildExportDocument(match), [match])
+  const effectiveStyle = useMemo(
+    () => normalizeLongImageStyle(style ?? DEFAULT_LONG_IMAGE_STYLE),
+    [style],
+  )
+  const doc = useMemo(
+    () => buildExportDocument(match, effectiveStyle),
+    [match, effectiveStyle],
+  )
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
+  const [, setFontReadyTick] = useState(0)
   const showLogoImage = Boolean(doc.logoUrl && logoFailedUrl !== doc.logoUrl)
+
+  useEffect(() => {
+    const clean = effectiveStyle.storytellerName.trim()
+    if (!clean) return
+    let cancelled = false
+    void ensureSignatureFontsLoaded(clean).then((loaded) => {
+      if (!cancelled && loaded) {
+        setFontReadyTick((n) => n + 1)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [effectiveStyle.storytellerName])
 
   const totalImages = useMemo(
     () =>
@@ -60,21 +111,92 @@ export function ExportPanel({
   )
 
   const seatCount = doc.seats.length
+  const storytellerName = effectiveStyle.storytellerName.trim()
+  const hasSignature = storytellerName.length > 0
+  const hasFooter =
+    effectiveStyle.watermarkMode === 'footer' ||
+    effectiveStyle.watermarkMode === 'both'
+  const hasTiled =
+    effectiveStyle.watermarkMode === 'tiled' ||
+    effectiveStyle.watermarkMode === 'both'
+  const watermarkLabel = resolveWatermarkText(effectiveStyle.watermarkText)
+  const tiledWatermarkDataUrl = useMemo(() => {
+    if (!hasTiled) return undefined
+    const estTextW = Math.max(120, watermarkLabel.length * 16)
+    const stepX = Math.max(260, estTextW + 100)
+    const stepY = 170
+    const tileW = stepX * 2
+    const tileH = stepY * 2
+    const safeText = watermarkLabel
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+    const positions = [
+      [stepX * 0.5, stepY * 0.5],
+      [stepX * 1.5, stepY * 0.5],
+      [stepX * 1.0, stepY * 1.5],
+      [0, stepY * 1.5],
+      [tileW, stepY * 1.5],
+    ]
+    const texts = positions
+      .map(
+        ([x, y]) =>
+          `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" transform="rotate(-24 ${x} ${y})" fill="${doc.palette.tiledWatermark}" font-size="15" font-weight="500" font-family="PingFang SC, Microsoft YaHei, sans-serif">${safeText}</text>`,
+      )
+      .join('')
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${tileW}" height="${tileH}" viewBox="0 0 ${tileW} ${tileH}">${texts}</svg>`
+    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
+  }, [hasTiled, watermarkLabel, doc.palette.tiledWatermark])
   const radiusPct = seatCount <= 6 ? 35 : seatCount <= 12 ? 38.5 : 41
-  const discSize = seatCount <= 12 ? 56 : seatCount <= 15 ? 48 : 42
+  const centerTopPct = hasSignature && seatCount >= 13 ? 45 : 48
+  const discScale = effectiveStyle.exportWidth / 720
+  const discSize = Math.round(
+    (seatCount <= 12 ? 56 : seatCount <= 15 ? 48 : 42) * discScale,
+  )
+
+  const bandPadClass =
+    effectiveStyle.logDensity === 'compact'
+      ? 'px-5 py-4'
+      : effectiveStyle.logDensity === 'relaxed'
+        ? 'px-7 py-7'
+        : 'px-6 py-6'
+  const bandTitleClass =
+    effectiveStyle.logDensity === 'compact'
+      ? 'text-xl font-normal leading-tight'
+      : effectiveStyle.logDensity === 'relaxed'
+        ? 'text-[26px] font-normal leading-tight'
+        : 'text-2xl font-normal leading-tight'
+  const listGapClass =
+    effectiveStyle.logDensity === 'compact'
+      ? 'flex flex-col gap-2'
+      : effectiveStyle.logDensity === 'relaxed'
+        ? 'flex flex-col gap-4'
+        : 'flex flex-col gap-3.5'
+  const itemTextClass =
+    effectiveStyle.logDensity === 'compact'
+      ? 'text-[13px] leading-[1.6] sm:text-sm'
+      : effectiveStyle.logDensity === 'relaxed'
+        ? 'text-base leading-[1.85] sm:text-[17px]'
+        : 'text-[15px] leading-[1.7] sm:text-base'
+  const inlineIconSize =
+    effectiveStyle.logDensity === 'compact'
+      ? 16
+      : effectiveStyle.logDensity === 'relaxed'
+        ? 20
+        : 18
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2.5 rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
+      <div className="flex flex-col gap-3 rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-base font-medium text-[var(--ink)]">复盘长图导出</h3>
             <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
               {doc.scriptName} · {seatCount} 人 · {match.events.length} 条记录
-              {totalImages > 0 ? ` · ${totalImages} 张附图` : ''}
-              {doc.logoUrl
-                ? ' · 已读取剧本标题图'
-                : ' · 无剧本标题图，使用剧本名显示'}
+              {totalImages > 0 ? ` · ${totalImages} 张附图` : ''} ·{' '}
+              {formatExportStyleSummary(effectiveStyle)}
+              {storytellerName ? ` · 说书人 ${storytellerName}` : ''}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -97,6 +219,154 @@ export function ExportPanel({
             </button>
           </div>
         </div>
+
+        {onChangeStyle && (
+          <div
+            data-testid="export-match-style-bar"
+            className="flex flex-col gap-2 border-t border-[var(--line)]/70 pt-2.5"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label className="flex items-center gap-1.5 text-[var(--ink-muted)]">
+                <span className="shrink-0">说书人签名</span>
+                <input
+                  type="text"
+                  data-testid="export-storyteller-input"
+                  maxLength={MAX_STORYTELLER_NAME_LENGTH}
+                  placeholder="留空不显示（中英签名体）"
+                  value={effectiveStyle.storytellerName}
+                  onChange={(e) =>
+                    onChangeStyle({
+                      storytellerName: e.target.value.slice(
+                        0,
+                        MAX_STORYTELLER_NAME_LENGTH,
+                      ),
+                    })
+                  }
+                  className="min-h-8 w-44 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
+                />
+              </label>
+
+              <label className="flex items-center gap-1 text-[var(--ink-muted)]">
+                <span>宽度</span>
+                <select
+                  aria-label="导出宽度"
+                  data-testid="export-width-select"
+                  value={effectiveStyle.exportWidth}
+                  onChange={(e) =>
+                    onChangeStyle({
+                      exportWidth: Number(e.target.value) as ExportWidth,
+                    })
+                  }
+                  className="min-h-8 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
+                >
+                  {EXPORT_WIDTH_OPTIONS.map((w) => (
+                    <option key={w} value={w}>
+                      {w}px
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex items-center gap-1 text-[var(--ink-muted)]">
+                <span>清晰度</span>
+                <select
+                  aria-label="导出清晰度"
+                  data-testid="export-scale-select"
+                  value={effectiveStyle.exportScale}
+                  onChange={(e) =>
+                    onChangeStyle({
+                      exportScale: Number(e.target.value) as ExportScale,
+                    })
+                  }
+                  className="min-h-8 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
+                >
+                  {EXPORT_SCALE_OPTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}x
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex items-center gap-1 text-[var(--ink-muted)]">
+                <span>配色</span>
+                <select
+                  aria-label="长图配色"
+                  data-testid="export-theme-select"
+                  value={effectiveStyle.exportTheme}
+                  onChange={(e) =>
+                    onChangeStyle({
+                      exportTheme: e.target.value as ExportTheme,
+                    })
+                  }
+                  className="min-h-8 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
+                >
+                  <option value="classic">经典白灰</option>
+                  <option value="parchment">古卷羊皮纸</option>
+                </select>
+              </label>
+
+              <label className="flex items-center gap-1 text-[var(--ink-muted)]">
+                <span>水印</span>
+                <select
+                  aria-label="水印样式"
+                  data-testid="export-watermark-select"
+                  value={effectiveStyle.watermarkMode}
+                  onChange={(e) =>
+                    onChangeStyle({
+                      watermarkMode: e.target.value as WatermarkMode,
+                    })
+                  }
+                  className="min-h-8 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
+                >
+                  <option value="none">关闭</option>
+                  <option value="footer">底部落款</option>
+                  <option value="tiled">斜向平铺</option>
+                  <option value="both">落款+平铺</option>
+                </select>
+              </label>
+
+              {effectiveStyle.watermarkMode !== 'none' && (
+                <input
+                  type="text"
+                  aria-label="水印文案"
+                  data-testid="export-watermark-input"
+                  maxLength={MAX_WATERMARK_TEXT_LENGTH}
+                  placeholder={DEFAULT_WATERMARK_TEXT}
+                  value={effectiveStyle.watermarkText}
+                  onChange={(e) =>
+                    onChangeStyle({
+                      watermarkText: e.target.value.slice(
+                        0,
+                        MAX_WATERMARK_TEXT_LENGTH,
+                      ),
+                    })
+                  }
+                  className="min-h-8 w-44 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
+                />
+              )}
+
+              <div className="ml-auto flex items-center gap-2">
+                {hasOverrides && onResetOverrides && (
+                  <button
+                    type="button"
+                    data-testid="export-reset-overrides-btn"
+                    onClick={onResetOverrides}
+                    className="btn-ghost min-h-8 px-2 py-1 text-xs text-[var(--accent-soft)]"
+                  >
+                    恢复全局默认
+                  </button>
+                )}
+                <Link
+                  to="/settings#export-style"
+                  className="text-xs font-medium text-[var(--crystal)] underline-offset-2 hover:underline"
+                >
+                  全局默认设置 →
+                </Link>
+              </div>
+            </div>
+          </div>
+        )}
 
         {errorMessage && (
           <p
@@ -123,14 +393,18 @@ export function ExportPanel({
         )}
       </div>
 
-      {/* Live preview frame matching the 720px reference long-image proportions */}
-      <div className="mx-auto w-full max-w-[720px] overflow-hidden rounded-lg border border-[var(--line)] shadow-lg">
+      {/* Live preview frame matching exported Canvas 2D proportions & theme */}
+      <div
+        data-testid="export-preview-frame"
+        className="mx-auto w-full overflow-hidden rounded-lg border border-[var(--line)] shadow-lg transition-[max-width] duration-200"
+        style={{ maxWidth: `${effectiveStyle.exportWidth}px` }}
+      >
         {/* Top Round Table Header */}
         <section
           aria-label="导出长图圆桌预览"
           className="relative w-full overflow-hidden select-none"
           style={{
-            background: `radial-gradient(circle at 50% 48%, ${EXPORT_PALETTE.tableBgInner}, ${EXPORT_PALETTE.tableBgOuter})`,
+            background: `radial-gradient(circle at 50% ${centerTopPct}%, ${doc.palette.tableBgInner}, ${doc.palette.tableBgOuter})`,
             aspectRatio: seatCount === 0 ? '3 / 1' : seatCount <= 12 ? '4 / 3' : '12 / 10',
             minHeight: seatCount === 0 ? 200 : 340,
           }}
@@ -149,7 +423,7 @@ export function ExportPanel({
               <div
                 className="max-w-[36%] text-center text-xl font-bold leading-snug tracking-wide sm:text-2xl"
                 style={{
-                  color: EXPORT_PALETTE.tableLogoFallback,
+                  color: doc.palette.tableLogoFallback,
                   textShadow: '0 2px 10px rgba(0,0,0,0.65)',
                 }}
               >
@@ -161,7 +435,7 @@ export function ExportPanel({
           {/* Circular Player Tokens */}
           {doc.seats.map((seat) => {
             const leftPct = 50 + radiusPct * Math.cos(seat.angle)
-            const topPct = 48 + radiusPct * Math.sin(seat.angle)
+            const topPct = centerTopPct + radiusPct * Math.sin(seat.angle)
             return (
               <div
                 key={seat.playerId}
@@ -183,7 +457,7 @@ export function ExportPanel({
                 <span
                   className="w-full truncate text-center text-xs font-medium sm:text-sm"
                   style={{
-                    color: EXPORT_PALETTE.tableNameText,
+                    color: doc.palette.tableNameText,
                     textShadow: '0 1px 4px rgba(0,0,0,0.7)',
                   }}
                 >
@@ -192,48 +466,89 @@ export function ExportPanel({
               </div>
             )
           })}
+
+          {hasSignature && (
+            <div
+              data-testid="export-storyteller-signature"
+              className="pointer-events-none absolute right-5 bottom-3 flex max-w-[42%] flex-col items-end text-right"
+            >
+              <span
+                className="text-[10px] font-medium tracking-[0.06em]"
+                style={{ color: doc.palette.signatureLabel }}
+              >
+                Storyteller · 说书人
+              </span>
+              <span
+                aria-hidden="true"
+                className="my-1 block h-px w-full min-w-[5.5rem]"
+                style={{ backgroundColor: doc.palette.signatureRule }}
+              />
+              <span
+                className="truncate leading-tight"
+                style={{
+                  fontFamily: SIGNATURE_FONT_STACK,
+                  fontSize:
+                    effectiveStyle.exportWidth <= 640
+                      ? '1.55rem'
+                      : effectiveStyle.exportWidth >= 960
+                        ? '2rem'
+                        : '1.8rem',
+                  color: doc.palette.signatureInk,
+                  textShadow: '0 2px 6px rgba(0, 0, 0, 0.78)',
+                }}
+              >
+                {storytellerName}
+              </span>
+            </div>
+          )}
         </section>
 
-        {/* Phase Bands matching reference screenshot */}
-        <div aria-label="导出长图日志预览">
+        {/* Phase Bands */}
+        <div
+          aria-label="导出长图日志预览"
+          className="relative overflow-hidden"
+        >
           {doc.phases.map((phase) => (
             <section
               key={phase.id}
-              className="px-6 py-6"
+              className={bandPadClass}
               style={{ backgroundColor: phase.background }}
             >
               <div className="mb-4 flex items-baseline gap-3.5">
                 <h4
-                  className="text-2xl font-normal leading-tight"
-                  style={{ color: EXPORT_PALETTE.phaseTitle }}
+                  className={bandTitleClass}
+                  style={{ color: doc.palette.phaseTitle }}
                 >
                   {phase.zhLabel}
                 </h4>
-                <span
-                  className="text-sm font-normal"
-                  style={{ color: EXPORT_PALETTE.phaseSubtitle }}
-                >
-                  {phase.enLabel}
-                </span>
+                {effectiveStyle.showPhaseEnLabel && (
+                  <span
+                    className="text-sm font-normal"
+                    style={{ color: doc.palette.phaseSubtitle }}
+                  >
+                    {phase.enLabel}
+                  </span>
+                )}
               </div>
 
               {phase.events.length === 0 ? (
                 <p
                   className="text-sm"
-                  style={{ color: EXPORT_PALETTE.mutedText }}
+                  style={{ color: doc.palette.mutedText }}
                 >
                   本阶段暂无记录。
                 </p>
               ) : (
-                <ul className="flex flex-col gap-3.5">
+                <ul className={listGapClass}>
                   {phase.events.map((event) => (
-                    <li
-                      key={event.id}
-                      className="text-[15px] leading-[1.7] sm:text-base"
-                    >
+                    <li key={event.id} className={itemTextClass}>
                       {event.runs.length > 0 && (
                         <div className="whitespace-pre-wrap break-words">
-                          <ExportRunsView runs={event.runs} />
+                          <ExportRunsView
+                            runs={event.runs}
+                            palette={doc.palette}
+                            iconSize={inlineIconSize}
+                          />
                         </div>
                       )}
                       {event.images.length > 0 && (
@@ -257,7 +572,7 @@ export function ExportPanel({
                                   : 'max-h-[240px] w-full'
                               }`}
                               style={{
-                                borderColor: EXPORT_PALETTE.imageBorder,
+                                borderColor: doc.palette.imageBorder,
                               }}
                             />
                           ))}
@@ -269,13 +584,48 @@ export function ExportPanel({
               )}
             </section>
           ))}
+
+          {hasTiled && tiledWatermarkDataUrl && (
+            <div
+              aria-hidden="true"
+              data-testid="export-tiled-watermark"
+              data-watermark-text={watermarkLabel}
+              className="pointer-events-none absolute inset-0"
+              style={{
+                backgroundImage: tiledWatermarkDataUrl,
+                backgroundRepeat: 'repeat',
+              }}
+            />
+          )}
         </div>
+
+        {hasFooter && (
+          <footer
+            data-testid="export-footer-watermark"
+            className="flex h-12 items-center justify-center border-t px-4 text-xs"
+            style={{
+              backgroundColor: doc.palette.footerBg,
+              borderColor: doc.palette.footerBorder,
+              color: doc.palette.footerText,
+            }}
+          >
+            {watermarkLabel}
+          </footer>
+        )}
       </div>
     </div>
   )
 }
 
-function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
+function ExportRunsView({
+  runs,
+  palette,
+  iconSize,
+}: {
+  runs: readonly ExportInlineRun[]
+  palette: ExportPalette
+  iconSize: number
+}) {
   return (
     <>
       {runs.map((run, idx) => {
@@ -291,13 +641,20 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
           )
         }
         if (run.kind === 'role') {
+          if (run.hideIcon) {
+            return (
+              <span key={`role-${idx}`} style={{ color: run.color }}>
+                {run.label}
+              </span>
+            )
+          }
           return (
             <span
               key={`role-${idx}`}
               className="inline-flex items-center gap-0.5 align-middle"
               style={{ color: run.color }}
             >
-              <RoleIcon role={run.role} size={18} className="mx-px" />
+              <RoleIcon role={run.role} size={iconSize} className="mx-px" />
               <span>{run.label}</span>
             </span>
           )
@@ -308,16 +665,20 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
             ? run.statusTags
             : (run.statusLabels ?? []).map((label) => ({
                 label,
-                color: EXPORT_PALETTE.statusBracket,
+                color: palette.statusBracket,
               }))
+        const showShroud = Boolean(run.dead) && run.showShroud !== false
+        const showIcon = Boolean(run.role) && !run.hideIcon
         return (
           <span
             key={`player-${idx}`}
             className="inline-flex items-center gap-0.5 align-middle"
             style={{ color: run.color }}
           >
-            {run.dead && <ShroudBadge size="inline" className="shrink-0" />}
-            {run.role && <RoleIcon role={run.role} size={18} className="mx-px" />}
+            {showShroud && <ShroudBadge size="inline" className="shrink-0" />}
+            {showIcon && run.role && (
+              <RoleIcon role={run.role} size={iconSize} className="mx-px" />
+            )}
             <span
               data-dead-player-label={run.dead ? 'true' : undefined}
               className={run.dead ? 'line-through decoration-[1.5px]' : undefined}
@@ -328,7 +689,7 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
               <span
                 data-testid="export-player-gained-ability-bracket"
                 className="text-[0.88em] font-medium"
-                style={{ color: EXPORT_PALETTE.gainedAbilityBracket }}
+                style={{ color: palette.gainedAbilityBracket }}
               >
                 【
                 {gainedAbilityTags.map((tag, tagIdx) => (
@@ -349,7 +710,7 @@ function ExportRunsView({ runs }: { runs: readonly ExportInlineRun[] }) {
               <span
                 data-testid="export-player-status-bracket"
                 className="text-[0.88em] font-medium"
-                style={{ color: EXPORT_PALETTE.statusBracket }}
+                style={{ color: palette.statusBracket }}
               >
                 [
                 {statusTags.map((tag, tagIdx) => (

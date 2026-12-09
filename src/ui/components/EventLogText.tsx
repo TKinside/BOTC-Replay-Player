@@ -15,6 +15,10 @@ import {
   type GainedAbilityDisplayTag,
 } from '@/lib/playerTimeline'
 import type { ColoredStatusTag, StatusColorSpec } from '@/lib/statusColors'
+import {
+  normalizeLogDisplayStyle,
+  type LogDisplayStyleConfig,
+} from '@/lib/exportStyle'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { RoleIcon } from './RoleIcon'
 import { ShroudBadge } from './ShroudBadge'
@@ -95,6 +99,7 @@ export function EventLogText({
   playerStatuses,
   customStatusColors,
   iconSize = 16,
+  displayStyle,
 }: {
   text: string
   roles: readonly RoleDef[]
@@ -102,7 +107,9 @@ export function EventLogText({
   playerStatuses?: ReadonlyMap<string, PlayerLiveStatus>
   customStatusColors?: ReadonlyMap<string, StatusColorSpec>
   iconSize?: number
+  displayStyle?: Partial<LogDisplayStyleConfig>
 }) {
+  const style = normalizeLogDisplayStyle(displayStyle)
   const segments = parseLogText(text, { roles, players })
   return (
     <span className="whitespace-pre-wrap break-words">
@@ -123,6 +130,18 @@ export function EventLogText({
         }
         if (seg.kind === 'role') {
           const color = toParchmentMentionInk(logMentionColor(seg.role.faction))
+          if (!style.showInlineRoleIcons) {
+            return (
+              <span
+                key={`r-${i}-${seg.role.id}`}
+                className="font-medium"
+                style={color ? { color } : undefined}
+                title={seg.role.name}
+              >
+                {seg.role.name}
+              </span>
+            )
+          }
           return (
             <span
               key={`r-${i}-${seg.role.id}`}
@@ -146,19 +165,19 @@ export function EventLogText({
           ),
         )
         const liveStatus = playerStatuses?.get(seg.player.id)
-        const isDead = Boolean(liveStatus?.dead)
-        const gainedAbilityTags = resolveGainedAbilityTags(
-          seg.player.gainedAbilities,
-          roles,
-        )
+        const rawDead = Boolean(liveStatus?.dead)
+        const isDead = rawDead && style.deathMarkerStyle !== 'none'
+        const showShroud = isDead && style.deathMarkerStyle === 'shroud-and-strike'
+        const gainedAbilityTags = style.showPlayerStatusTags
+          ? resolveGainedAbilityTags(seg.player.gainedAbilities, roles)
+          : []
         const gainedAbilitySummary =
           gainedAbilityTags.length > 0
             ? `【${gainedAbilityTags.map((t) => t.label).join(' ')}】`
             : ''
-        const statusTags = formatPlayerStatusTags(
-          liveStatus,
-          customStatusColors,
-        )
+        const statusTags = style.showPlayerStatusTags
+          ? formatPlayerStatusTags(liveStatus, customStatusColors)
+          : []
         const statusSummary =
           statusTags.length > 0
             ? `[${statusTags.map((t) => t.label).join(' ')}]`
@@ -186,7 +205,7 @@ export function EventLogText({
               style={color ? { color } : undefined}
               title={plainTitle}
             >
-              {isDead && <ShroudBadge size="inline" className="shrink-0" />}
+              {showShroud && <ShroudBadge size="inline" className="shrink-0" />}
               <span
                 data-dead-player-label={isDead ? 'true' : undefined}
                 className={isDead ? 'line-through decoration-[1.5px]' : undefined}
@@ -209,8 +228,10 @@ export function EventLogText({
             style={color ? { color } : undefined}
             title={fullTitle}
           >
-            {isDead && <ShroudBadge size="inline" className="shrink-0" />}
-            <RoleIcon role={displayRole} size={iconSize} className="mx-px" />
+            {showShroud && <ShroudBadge size="inline" className="shrink-0" />}
+            {style.showInlineRoleIcons && (
+              <RoleIcon role={displayRole} size={iconSize} className="mx-px" />
+            )}
             <span
               data-dead-player-label={isDead ? 'true' : undefined}
               className={isDead ? 'line-through decoration-[1.5px]' : undefined}

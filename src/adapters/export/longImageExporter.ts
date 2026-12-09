@@ -13,28 +13,25 @@ import {
   type ExportInlineRun,
   type ExportPhaseSection,
 } from '@/lib/exportLayout'
+import {
+  getExportMetrics,
+  normalizeLongImageStyle,
+  resolveWatermarkText,
+  type ExportMetrics,
+  type ExportPalette,
+} from '@/lib/exportStyle'
+import {
+  ensureSignatureFontsLoaded,
+  SIGNATURE_FONT_STACK,
+} from './signatureFont'
 
 const WIDTH = 720
-const PAD_X = 24
-const CONTENT_WIDTH = WIDTH - PAD_X * 2
-const PHASE_PAD_TOP = 24
-const PHASE_PAD_BOTTOM = 26
-const PHASE_TITLE_SIZE = 25
-const PHASE_SUBTITLE_SIZE = 14
-const PHASE_HEADER_GAP = 16
-const BODY_FONT_SIZE = 16
-const BODY_LINE_HEIGHT = 28
-const INLINE_ICON_SIZE = 20
-const INLINE_ICON_GAP = 3
-const INLINE_SHROUD_W = 12
-const INLINE_SHROUD_H = 17
-const INLINE_SHROUD_GAP = 3
-const EVENT_GAP = 14
 const IMAGE_TOP_GAP = 8
 const IMAGE_GRID_GAP = 10
 const IMAGE_SINGLE_MAX_H = 520
 const IMAGE_GRID_MAX_H = 280
 const IMAGE_RADIUS = 8
+const FOOTER_HEIGHT = 48
 const MAX_CANVAS_HEIGHT = 16000
 const MAX_CANVAS_AREA = 22_000_000
 const SAME_ORIGIN_TIMEOUT_MS = 2500
@@ -45,6 +42,13 @@ const PRELOAD_TOTAL_BUDGET_MS = 12000
 const CANVAS_ENCODE_TIMEOUT_MS = 15000
 const ASSET_FETCH_CONCURRENCY = 8
 const HOST_TIMEOUT_CIRCUIT_THRESHOLD = 2
+const INLINE_ICON_GAP = 3
+const INLINE_SHROUD_GAP = 3
+
+const DEFAULT_METRICS: ExportMetrics = getExportMetrics({
+  exportWidth: WIDTH,
+  logDensity: 'standard',
+})
 
 const FONT_STACK =
   '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC","Segoe UI",sans-serif'
@@ -130,8 +134,9 @@ export class HtmlLongImageExporter implements LongImageExporter {
     if (options?.signal?.aborted) {
       throw new Error('已取消长图导出')
     }
+    const style = normalizeLongImageStyle(options?.style)
     if (typeof document === 'undefined') {
-      const doc = buildExportDocument(match)
+      const doc = buildExportDocument(match, style)
       return new Blob(
         [
           `${doc.scriptName}\n${doc.seats.map((s) => `${s.seatIndex + 1}. ${s.name}`).join('\n')}`,
@@ -148,11 +153,16 @@ export class HtmlLongImageExporter implements LongImageExporter {
       }
     }
 
-    const doc = buildExportDocument(match)
-    const assets = await preloadExportAssets(doc, {
-      onProgress: report,
-      signal: options?.signal,
-    })
+    const doc = buildExportDocument(match, style)
+    const [assets] = await Promise.all([
+      preloadExportAssets(doc, {
+        onProgress: report,
+        signal: options?.signal,
+      }),
+      doc.style.storytellerName.trim().length > 0
+        ? ensureSignatureFontsLoaded(doc.style.storytellerName)
+        : Promise.resolve(false),
+    ])
     try {
       if (options?.signal?.aborted) {
         throw new Error('已取消长图导出')
@@ -160,7 +170,11 @@ export class HtmlLongImageExporter implements LongImageExporter {
       report({ stage: 'render', label: '正在绘制复盘长图…' })
       // Yield a frame so the browser can paint the updated progress status before synchronous Canvas draw.
       await delayMs(0)
-      const canvas = renderExportDocumentToCanvas(doc, assets)
+      const canvas = renderExportDocumentToCanvas(
+        doc,
+        assets,
+        doc.style.exportScale,
+      )
 
       if (options?.signal?.aborted) {
         throw new Error('已取消长图导出')
@@ -752,16 +766,29 @@ async function preloadExportAssets(
   }
 }
 
-function roundTableHeightForSeats(seatCount: number): number {
-  if (seatCount === 0) return 240
-  if (seatCount <= 12) return 540
-  if (seatCount <= 15) return 580
-  return 620
+function roundTableHeightForSeats(
+  seatCount: number,
+  width: number = WIDTH,
+  hasSignature = false,
+): number {
+  const base =
+    seatCount === 0
+      ? 240
+      : seatCount <= 12
+        ? 540
+        : seatCount <= 15
+          ? 580
+          : 620
+  const scaled = Math.round(base * (width / WIDTH))
+  if (!hasSignature) return scaled
+  const extra = seatCount === 0 ? 36 : seatCount >= 13 ? 32 : 12
+  return scaled + extra
 }
 
 function layoutEventImages(
   images: readonly EventImageAttachment[],
   loadedMap: Map<string, HTMLImageElement | null>,
+  contentWidth: number,
 ): { boxes: ImageBox[]; totalHeight: number } {
   if (images.length === 0) return { boxes: [], totalHeight: 0 }
 
@@ -770,7 +797,7 @@ function layoutEventImages(
     const loaded = loadedMap.get(att.id)
     const natW = loaded?.naturalWidth || att.width || 640
     const natH = loaded?.naturalHeight || att.height || 400
-    const scale = Math.min(1, CONTENT_WIDTH / natW, IMAGE_SINGLE_MAX_H / natH)
+    const scale = Math.min(1, contentWidth / natW, IMAGE_SINGLE_MAX_H / natH)
     const w = Math.max(48, Math.round(natW * scale))
     const h = Math.max(48, Math.round(natH * scale))
     return {
@@ -779,7 +806,7 @@ function layoutEventImages(
     }
   }
 
-  const colWidth = Math.floor((CONTENT_WIDTH - IMAGE_GRID_GAP) / 2)
+  const colWidth = Math.floor((contentWidth - IMAGE_GRID_GAP) / 2)
   const boxes: ImageBox[] = []
   let y = 0
   for (let i = 0; i < images.length; i += 2) {
@@ -815,18 +842,21 @@ export function wrapRichRuns(
   ctx: CanvasRenderingContext2D,
   runs: readonly ExportInlineRun[],
   maxWidth: number,
+  metrics: ExportMetrics = DEFAULT_METRICS,
+  palette: ExportPalette = EXPORT_PALETTE,
 ): WrappedInlineLine[] {
   if (runs.length === 0) return []
   let currentWeight = 400
-  ctx.font = `400 ${BODY_FONT_SIZE}px ${FONT_STACK}`
+  ctx.font = `400 ${metrics.bodyFontSize}px ${FONT_STACK}`
   const setBodyFont = (bold?: boolean) => {
     const w = bold ? 500 : 400
     if (w !== currentWeight) {
       currentWeight = w
-      ctx.font = `${w} ${BODY_FONT_SIZE}px ${FONT_STACK}`
+      ctx.font = `${w} ${metrics.bodyFontSize}px ${FONT_STACK}`
     }
   }
 
+  const inlineShroudW = Math.round(metrics.inlineIconSize * 0.6)
   const lines: WrappedInlineLine[] = []
   let currentPieces: InlinePiece[] = []
   let currentWidth = 0
@@ -873,11 +903,12 @@ export function wrapRichRuns(
 
     setBodyFont(false)
     const isDead = run.kind === 'player' && Boolean(run.dead)
-    const role = run.kind === 'role' ? run.role : run.role
+    const showShroud = isDead && run.showShroud !== false
+    const role = run.hideIcon ? undefined : run.role
     const chars = [...run.label]
-    if (isDead || role) {
-      const shroudW = isDead ? INLINE_SHROUD_W + INLINE_SHROUD_GAP : 0
-      const iconW = role ? INLINE_ICON_SIZE + INLINE_ICON_GAP : 0
+    if (showShroud || role) {
+      const shroudW = showShroud ? inlineShroudW + INLINE_SHROUD_GAP : 0
+      const iconW = role ? metrics.inlineIconSize + INLINE_ICON_GAP : 0
       const firstChar = chars[0] ?? ''
       const firstW = firstChar ? ctx.measureText(firstChar).width : 0
       // Keep the shroud and role icon glued to the first character of the name.
@@ -887,7 +918,7 @@ export function wrapRichRuns(
       ) {
         flushLine()
       }
-      if (isDead) {
+      if (showShroud) {
         currentPieces.push({ kind: 'shroud', width: shroudW })
         currentWidth += shroudW
       }
@@ -915,14 +946,14 @@ export function wrapRichRuns(
     if (run.kind === 'player') {
       const gainedAbilityTags = run.gainedAbilityTags ?? []
       if (gainedAbilityTags.length > 0) {
-        pushTextChunk('【', EXPORT_PALETTE.gainedAbilityBracket, false)
+        pushTextChunk('【', palette.gainedAbilityBracket, false)
         gainedAbilityTags.forEach((tag, tagIdx) => {
           if (tagIdx > 0) {
-            pushTextChunk(' ', EXPORT_PALETTE.gainedAbilityBracket, false)
+            pushTextChunk(' ', palette.gainedAbilityBracket, false)
           }
           pushTextChunk(tag.label, tag.color, true)
         })
-        pushTextChunk('】', EXPORT_PALETTE.gainedAbilityBracket, false)
+        pushTextChunk('】', palette.gainedAbilityBracket, false)
       }
 
       const tags =
@@ -930,17 +961,17 @@ export function wrapRichRuns(
           ? run.statusTags
           : (run.statusLabels ?? []).map((label) => ({
               label,
-              color: EXPORT_PALETTE.statusBracket,
+              color: palette.statusBracket,
             }))
       if (tags.length > 0) {
-        pushTextChunk('[', EXPORT_PALETTE.statusBracket, false)
+        pushTextChunk('[', palette.statusBracket, false)
         tags.forEach((tag, tagIdx) => {
           if (tagIdx > 0) {
-            pushTextChunk(' ', EXPORT_PALETTE.statusBracket, false)
+            pushTextChunk(' ', palette.statusBracket, false)
           }
           pushTextChunk(tag.label, tag.color, true)
         })
-        pushTextChunk(']', EXPORT_PALETTE.statusBracket, false)
+        pushTextChunk(']', palette.statusBracket, false)
       }
     }
   }
@@ -976,17 +1007,19 @@ function measurePhases(
   ctx: CanvasRenderingContext2D,
   doc: ExportDocument,
   assets: LoadedAssets,
+  metrics: ExportMetrics,
 ): MeasuredPhase[] {
   return doc.phases.map((phase) => {
     const measuredEvents: MeasuredEvent[] = phase.events.map((event) => {
       const lines =
         event.runs.length > 0
-          ? wrapRichRuns(ctx, event.runs, CONTENT_WIDTH)
+          ? wrapRichRuns(ctx, event.runs, metrics.contentWidth, metrics, doc.palette)
           : []
-      const textHeight = lines.length * BODY_LINE_HEIGHT
+      const textHeight = lines.length * metrics.bodyLineHeight
       const { boxes, totalHeight: imagesHeight } = layoutEventImages(
         event.images,
         assets.eventImages,
+        metrics.contentWidth,
       )
       const gapBeforeImages =
         textHeight > 0 && imagesHeight > 0 ? IMAGE_TOP_GAP : 0
@@ -1000,18 +1033,19 @@ function measurePhases(
       }
     })
 
-    const headerHeight = PHASE_TITLE_SIZE + PHASE_HEADER_GAP
+    const headerHeight = metrics.phaseTitleSize + metrics.phaseHeaderGap
     let bodyHeight = 0
     if (measuredEvents.length === 0) {
-      bodyHeight = BODY_LINE_HEIGHT
+      bodyHeight = metrics.bodyLineHeight
     } else {
       measuredEvents.forEach((me, idx) => {
         bodyHeight += me.totalHeight
-        if (idx < measuredEvents.length - 1) bodyHeight += EVENT_GAP
+        if (idx < measuredEvents.length - 1) bodyHeight += metrics.eventGap
       })
     }
 
-    const height = PHASE_PAD_TOP + headerHeight + bodyHeight + PHASE_PAD_BOTTOM
+    const height =
+      metrics.phasePadTop + headerHeight + bodyHeight + metrics.phasePadBottom
     return { phase, measuredEvents, height }
   })
 }
@@ -1025,33 +1059,70 @@ function renderExportDocumentToCanvas(
   const measureCtx = measureCanvas.getContext('2d')
   if (!measureCtx) throw new Error('Canvas 不可用')
 
-  const tableHeight = roundTableHeightForSeats(doc.seats.length)
-  const measuredPhases = measurePhases(measureCtx, doc, assets)
+  const metrics = getExportMetrics(doc.style)
+  const hasSignature = doc.style.storytellerName.trim().length > 0
+  const tableHeight = roundTableHeightForSeats(
+    doc.seats.length,
+    metrics.width,
+    hasSignature,
+  )
+  const measuredPhases = measurePhases(measureCtx, doc, assets, metrics)
   const phasesHeight = measuredPhases.reduce((sum, p) => sum + p.height, 0)
-  const totalHeight = Math.max(tableHeight + phasesHeight, tableHeight + 80)
+  const bodyMinHeight = Math.max(phasesHeight, 80)
+  const hasFooter =
+    doc.style.watermarkMode === 'footer' || doc.style.watermarkMode === 'both'
+  const hasTiled =
+    doc.style.watermarkMode === 'tiled' || doc.style.watermarkMode === 'both'
+  const footerHeight = hasFooter ? FOOTER_HEIGHT : 0
+  const totalHeight = tableHeight + bodyMinHeight + footerHeight
 
-  const scale = computeCanvasScale(WIDTH, totalHeight, desiredScale)
+  const scale = computeCanvasScale(metrics.width, totalHeight, desiredScale)
 
   const canvas = document.createElement('canvas')
-  canvas.width = Math.ceil(WIDTH * scale)
+  canvas.width = Math.ceil(metrics.width * scale)
   canvas.height = Math.ceil(totalHeight * scale)
 
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas 不可用')
   ctx.scale(scale, scale)
 
-  // Fill entire background white first
-  ctx.fillStyle = EXPORT_PALETTE.phaseWhite
-  ctx.fillRect(0, 0, WIDTH, totalHeight)
+  // Fill entire background first
+  ctx.fillStyle = doc.palette.phaseWhite
+  ctx.fillRect(0, 0, metrics.width, totalHeight)
 
-  // 1. Round-table grimoire header
-  drawRoundTableHeader(ctx, doc, assets, tableHeight)
+  // 1. Round-table grimoire header (with optional storyteller signature at bottom-right)
+  drawRoundTableHeader(ctx, doc, assets, tableHeight, metrics)
 
   // 2. Alternating phase bands
   let y = tableHeight
   for (const mp of measuredPhases) {
-    drawPhaseBand(ctx, mp, assets, y)
+    drawPhaseBand(ctx, mp, doc, assets, y, metrics)
     y += mp.height
+  }
+
+  // 3. Optional low-opacity tiled watermark across phase bands only
+  const watermarkLabel = resolveWatermarkText(doc.style.watermarkText)
+  if (hasTiled) {
+    drawTiledWatermark(
+      ctx,
+      watermarkLabel,
+      metrics.width,
+      tableHeight,
+      bodyMinHeight,
+      doc.palette.tiledWatermark,
+    )
+  }
+
+  // 4. Optional clean bottom footer watermark strip
+  if (hasFooter) {
+    drawFooterWatermark(
+      ctx,
+      watermarkLabel,
+      metrics.width,
+      totalHeight - footerHeight,
+      footerHeight,
+      doc.palette,
+    )
   }
 
   return canvas
@@ -1062,28 +1133,40 @@ function drawRoundTableHeader(
   doc: ExportDocument,
   assets: LoadedAssets,
   height: number,
+  metrics: ExportMetrics,
 ) {
-  const cx = WIDTH / 2
-  const cy = doc.seats.length === 0 ? height / 2 : height / 2 - 10
+  const width = metrics.width
+  const tableScale = width / WIDTH
+  const hasSignature = doc.style.storytellerName.trim().length > 0
+  const cx = width / 2
+  const cy =
+    doc.seats.length === 0
+      ? hasSignature
+        ? height / 2 - 12
+        : height / 2
+      : height / 2 -
+        Math.round(
+          (hasSignature && doc.seats.length >= 13 ? 18 : 10) * tableScale,
+        )
 
-  // Subtle dark slate radial vignette matching the reference screenshot
+  // Subtle dark slate/parchment-charcoal radial vignette
   const bgGrad = ctx.createRadialGradient(
     cx,
     cy,
-    30,
+    30 * tableScale,
     cx,
     cy,
-    Math.max(WIDTH, height) * 0.7,
+    Math.max(width, height) * 0.7,
   )
-  bgGrad.addColorStop(0, EXPORT_PALETTE.tableBgInner)
-  bgGrad.addColorStop(1, EXPORT_PALETTE.tableBgOuter)
+  bgGrad.addColorStop(0, doc.palette.tableBgInner)
+  bgGrad.addColorStop(1, doc.palette.tableBgOuter)
   ctx.fillStyle = bgGrad
-  ctx.fillRect(0, 0, WIDTH, height)
+  ctx.fillRect(0, 0, width, height)
 
   // Draw center script logo OR script name fallback
   if (assets.logoImg) {
-    const maxW = doc.seats.length <= 6 ? 210 : 225
-    const maxH = doc.seats.length <= 6 ? 130 : 145
+    const maxW = (doc.seats.length <= 6 ? 210 : 225) * tableScale
+    const maxH = (doc.seats.length <= 6 ? 130 : 145) * tableScale
     const scale = Math.min(
       maxW / assets.logoImg.naturalWidth,
       maxH / assets.logoImg.naturalHeight,
@@ -1104,187 +1187,278 @@ function drawRoundTableHeader(
     )
     ctx.restore()
   } else {
-    drawCenterScriptTitleFallback(ctx, doc.scriptName, cx, cy, 220)
+    drawCenterScriptTitleFallback(
+      ctx,
+      doc.scriptName,
+      cx,
+      cy,
+      Math.round(220 * tableScale),
+      doc.palette,
+    )
   }
 
   // Draw seats clockwise from 12 o'clock
   const n = doc.seats.length
-  if (n === 0) return
+  if (n > 0) {
+    const radius = (n <= 6 ? 172 : n <= 12 ? 202 : 224) * tableScale
+    const discDiameter = Math.round(
+      (n <= 12 ? 70 : n <= 15 ? 58 : 50) * tableScale,
+    )
+    const discRadius = discDiameter / 2
+    const nameFontSize = Math.round(
+      (n <= 12 ? 15 : 13) * (width === 640 ? 0.92 : width === 960 ? 1.1 : 1),
+    )
 
-  const radius = n <= 6 ? 172 : n <= 12 ? 202 : 224
-  const discDiameter = n <= 12 ? 70 : n <= 15 ? 58 : 50
-  const discRadius = discDiameter / 2
-  const nameFontSize = n <= 12 ? 15 : 13
+    for (const seat of doc.seats) {
+      const sx = cx + radius * Math.cos(seat.angle)
+      const sy = cy + radius * Math.sin(seat.angle)
 
-  for (const seat of doc.seats) {
-    const sx = cx + radius * Math.cos(seat.angle)
-    const sy = cy + radius * Math.sin(seat.angle)
-
-    // Soft drop shadow cast by the circular ornate parchment disc
-    ctx.save()
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)'
-    ctx.shadowBlur = 10
-    ctx.shadowOffsetY = 4
-    ctx.beginPath()
-    ctx.arc(sx, sy, discRadius - 1, 0, Math.PI * 2)
-    ctx.fillStyle = '#d8c4a0'
-    ctx.fill()
-    ctx.restore()
-
-    ctx.save()
-    ctx.beginPath()
-    ctx.arc(sx, sy, discRadius, 0, Math.PI * 2)
-    ctx.clip()
-
-    if (assets.discBg) {
-      drawTokenDiscBg(
-        ctx,
-        assets.discBg,
-        sx - discRadius,
-        sy - discRadius,
-        discDiameter,
-      )
-    } else {
-      const discGrad = ctx.createRadialGradient(
-        sx - discRadius * 0.2,
-        sy - discRadius * 0.2,
-        discRadius * 0.1,
-        sx,
-        sy,
-        discRadius,
-      )
-      discGrad.addColorStop(0, '#f4ebd7')
-      discGrad.addColorStop(1, '#cfbc97')
-      ctx.fillStyle = discGrad
-      ctx.fillRect(
-        sx - discRadius,
-        sy - discRadius,
-        discDiameter,
-        discDiameter,
-      )
-    }
-
-    const roleImg = seat.role ? assets.roleIcons.get(seat.role.id) : null
-    if (roleImg) {
-      const box = discDiameter * 0.98
-      const s = Math.min(
-        box / roleImg.naturalWidth,
-        box / roleImg.naturalHeight,
-      )
-      const w = roleImg.naturalWidth * s
-      const h = roleImg.naturalHeight * s
+      // Soft drop shadow cast by the circular ornate parchment disc
       ctx.save()
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.5)'
+      ctx.shadowBlur = 10
+      ctx.shadowOffsetY = 4
       ctx.beginPath()
-      ctx.arc(sx, sy, discRadius * 0.92, 0, Math.PI * 2)
-      ctx.clip()
-      ctx.drawImage(roleImg, sx - w / 2, sy - h / 2, w, h)
-      ctx.restore()
-    } else {
-      const label = seat.role?.name?.slice(0, 1) ?? String(seat.seatIndex + 1)
-      ctx.font = `600 ${Math.round(discDiameter * 0.36)}px ${FONT_STACK}`
-      ctx.fillStyle = '#3a2f28'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(label, sx, sy + 1)
-    }
-    ctx.restore()
-
-    // Optional bottom-right cognitive-override corner medallion badge
-    if (seat.overrideRole) {
-      const badgeDiameter = Math.max(26, Math.round(discDiameter * 0.55))
-      const badgeRadius = badgeDiameter / 2
-      const bx = sx + discRadius * 0.6
-      const by = sy + discRadius * 0.55
-
-      ctx.save()
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.65)'
-      ctx.shadowBlur = 7
-      ctx.shadowOffsetY = 2
-      ctx.beginPath()
-      ctx.arc(bx, by, badgeRadius, 0, Math.PI * 2)
-      ctx.fillStyle = '#261438'
+      ctx.arc(sx, sy, discRadius - 1, 0, Math.PI * 2)
+      ctx.fillStyle = '#d8c4a0'
       ctx.fill()
       ctx.restore()
 
       ctx.save()
       ctx.beginPath()
-      ctx.arc(bx, by, badgeRadius, 0, Math.PI * 2)
+      ctx.arc(sx, sy, discRadius, 0, Math.PI * 2)
       ctx.clip()
 
-      if (assets.overrideDiscBg) {
+      if (assets.discBg) {
         drawTokenDiscBg(
           ctx,
-          assets.overrideDiscBg,
-          bx - badgeRadius,
-          by - badgeRadius,
-          badgeDiameter,
+          assets.discBg,
+          sx - discRadius,
+          sy - discRadius,
+          discDiameter,
         )
       } else {
-        const grad = ctx.createRadialGradient(
-          bx - badgeRadius * 0.2,
-          by - badgeRadius * 0.2,
-          badgeRadius * 0.1,
-          bx,
-          by,
-          badgeRadius,
+        const discGrad = ctx.createRadialGradient(
+          sx - discRadius * 0.2,
+          sy - discRadius * 0.2,
+          discRadius * 0.1,
+          sx,
+          sy,
+          discRadius,
         )
-        grad.addColorStop(0, '#442462')
-        grad.addColorStop(1, '#201030')
-        ctx.fillStyle = grad
+        discGrad.addColorStop(0, '#f4ebd7')
+        discGrad.addColorStop(1, '#cfbc97')
+        ctx.fillStyle = discGrad
         ctx.fillRect(
-          bx - badgeRadius,
-          by - badgeRadius,
-          badgeDiameter,
-          badgeDiameter,
+          sx - discRadius,
+          sy - discRadius,
+          discDiameter,
+          discDiameter,
         )
       }
 
-      const overrideImg = assets.roleIcons.get(seat.overrideRole.id)
-      if (overrideImg) {
-        const box = badgeDiameter * 0.92
+      const roleImg = seat.role ? assets.roleIcons.get(seat.role.id) : null
+      if (roleImg) {
+        const box = discDiameter * 0.98
         const s = Math.min(
-          box / overrideImg.naturalWidth,
-          box / overrideImg.naturalHeight,
+          box / roleImg.naturalWidth,
+          box / roleImg.naturalHeight,
         )
-        const w = overrideImg.naturalWidth * s
-        const h = overrideImg.naturalHeight * s
+        const w = roleImg.naturalWidth * s
+        const h = roleImg.naturalHeight * s
         ctx.save()
         ctx.beginPath()
-        ctx.arc(bx, by, badgeRadius * 0.88, 0, Math.PI * 2)
+        ctx.arc(sx, sy, discRadius * 0.92, 0, Math.PI * 2)
         ctx.clip()
-        ctx.drawImage(overrideImg, bx - w / 2, by - h / 2, w, h)
+        ctx.drawImage(roleImg, sx - w / 2, sy - h / 2, w, h)
         ctx.restore()
       } else {
-        ctx.font = `600 ${Math.round(badgeDiameter * 0.42)}px ${FONT_STACK}`
-        ctx.fillStyle = '#efe4fb'
+        const label =
+          seat.role?.name?.slice(0, 1) ?? String(seat.seatIndex + 1)
+        ctx.font = `600 ${Math.round(discDiameter * 0.36)}px ${FONT_STACK}`
+        ctx.fillStyle = '#3a2f28'
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
-        ctx.fillText(seat.overrideRole.name.slice(0, 1) || '?', bx, by + 0.5)
+        ctx.fillText(label, sx, sy + 1)
       }
       ctx.restore()
 
+      // Optional bottom-right cognitive-override corner medallion badge
+      if (seat.overrideRole) {
+        const badgeDiameter = Math.max(
+          Math.round(24 * tableScale),
+          Math.round(discDiameter * 0.55),
+        )
+        const badgeRadius = badgeDiameter / 2
+        const bx = sx + discRadius * 0.6
+        const by = sy + discRadius * 0.55
+
+        ctx.save()
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.65)'
+        ctx.shadowBlur = 7
+        ctx.shadowOffsetY = 2
+        ctx.beginPath()
+        ctx.arc(bx, by, badgeRadius, 0, Math.PI * 2)
+        ctx.fillStyle = '#261438'
+        ctx.fill()
+        ctx.restore()
+
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(bx, by, badgeRadius, 0, Math.PI * 2)
+        ctx.clip()
+
+        if (assets.overrideDiscBg) {
+          drawTokenDiscBg(
+            ctx,
+            assets.overrideDiscBg,
+            bx - badgeRadius,
+            by - badgeRadius,
+            badgeDiameter,
+          )
+        } else {
+          const grad = ctx.createRadialGradient(
+            bx - badgeRadius * 0.2,
+            by - badgeRadius * 0.2,
+            badgeRadius * 0.1,
+            bx,
+            by,
+            badgeRadius,
+          )
+          grad.addColorStop(0, '#442462')
+          grad.addColorStop(1, '#201030')
+          ctx.fillStyle = grad
+          ctx.fillRect(
+            bx - badgeRadius,
+            by - badgeRadius,
+            badgeDiameter,
+            badgeDiameter,
+          )
+        }
+
+        const overrideImg = assets.roleIcons.get(seat.overrideRole.id)
+        if (overrideImg) {
+          const box = badgeDiameter * 0.92
+          const s = Math.min(
+            box / overrideImg.naturalWidth,
+            box / overrideImg.naturalHeight,
+          )
+          const w = overrideImg.naturalWidth * s
+          const h = overrideImg.naturalHeight * s
+          ctx.save()
+          ctx.beginPath()
+          ctx.arc(bx, by, badgeRadius * 0.88, 0, Math.PI * 2)
+          ctx.clip()
+          ctx.drawImage(overrideImg, bx - w / 2, by - h / 2, w, h)
+          ctx.restore()
+        } else {
+          ctx.font = `600 ${Math.round(badgeDiameter * 0.42)}px ${FONT_STACK}`
+          ctx.fillStyle = '#efe4fb'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(
+            seat.overrideRole.name.slice(0, 1) || '?',
+            bx,
+            by + 0.5,
+          )
+        }
+        ctx.restore()
+
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(bx, by, badgeRadius, 0, Math.PI * 2)
+        ctx.strokeStyle = 'rgba(22, 11, 36, 0.9)'
+        ctx.lineWidth = 1.25
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      // Player nickname below the disc
       ctx.save()
-      ctx.beginPath()
-      ctx.arc(bx, by, badgeRadius, 0, Math.PI * 2)
-      ctx.strokeStyle = 'rgba(22, 11, 36, 0.9)'
-      ctx.lineWidth = 1.25
-      ctx.stroke()
+      ctx.font = `500 ${nameFontSize}px ${FONT_STACK}`
+      ctx.fillStyle = doc.palette.tableNameText
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'top'
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.7)'
+      ctx.shadowBlur = 4
+      ctx.shadowOffsetY = 1
+      const displayName = truncateToWidth(
+        ctx,
+        seat.name,
+        Math.round(108 * tableScale),
+      )
+      ctx.fillText(displayName, sx, sy + discRadius + 7)
       ctx.restore()
     }
-
-    // Player nickname in crisp white below the disc
-    ctx.save()
-    ctx.font = `500 ${nameFontSize}px ${FONT_STACK}`
-    ctx.fillStyle = EXPORT_PALETTE.tableNameText
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'top'
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.7)'
-    ctx.shadowBlur = 4
-    ctx.shadowOffsetY = 1
-    const displayName = truncateToWidth(ctx, seat.name, 108)
-    ctx.fillText(displayName, sx, sy + discRadius + 7)
-    ctx.restore()
   }
+
+  // Bottom-right Storyteller signature in bilingual calligraphic script
+  const storytellerName = doc.style.storytellerName.trim()
+  if (storytellerName) {
+    drawStorytellerSignature(
+      ctx,
+      storytellerName,
+      width,
+      height,
+      metrics.padX,
+      doc.palette,
+    )
+  }
+}
+
+function drawStorytellerSignature(
+  ctx: CanvasRenderingContext2D,
+  name: string,
+  width: number,
+  height: number,
+  padX: number,
+  palette: ExportPalette,
+) {
+  const rightX = width - Math.round(padX * 0.9)
+  const bottomY = height - 13
+  const maxNameW = Math.min(260, Math.round(width * 0.38))
+  let sigSize = width <= 640 ? 25 : width >= 960 ? 33 : 29
+
+  ctx.save()
+  ctx.textAlign = 'right'
+  ctx.textBaseline = 'alphabetic'
+  while (sigSize > 18) {
+    ctx.font = `400 ${sigSize}px ${SIGNATURE_FONT_STACK}`
+    if (ctx.measureText(name).width <= maxNameW) break
+    sigSize -= 2
+  }
+  const safeName = truncateToWidth(ctx, name, maxNameW)
+  const nameWidth = ctx.measureText(safeName).width
+
+  ctx.font = `500 10px ${FONT_STACK}`
+  const labelText = 'Storyteller · 说书人'
+  const labelWidth = ctx.measureText(labelText).width
+  const ruleWidth = Math.max(labelWidth, Math.min(nameWidth + 10, maxNameW), 88)
+
+  // Signature name
+  ctx.font = `400 ${sigSize}px ${SIGNATURE_FONT_STACK}`
+  ctx.fillStyle = palette.signatureInk
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.78)'
+  ctx.shadowBlur = 6
+  ctx.shadowOffsetY = 1.5
+  ctx.fillText(safeName, rightX, bottomY)
+
+  // Hairline brass rule above the name
+  const ruleY = bottomY - Math.round(sigSize * 1.02)
+  ctx.shadowColor = 'transparent'
+  ctx.shadowBlur = 0
+  ctx.beginPath()
+  ctx.strokeStyle = palette.signatureRule
+  ctx.lineWidth = 1
+  ctx.moveTo(rightX - ruleWidth, ruleY)
+  ctx.lineTo(rightX, ruleY)
+  ctx.stroke()
+
+  // Micro Storyteller label above rule
+  ctx.font = `500 10px ${FONT_STACK}`
+  ctx.fillStyle = palette.signatureLabel
+  ctx.fillText(labelText, rightX, ruleY - 5)
+  ctx.restore()
 }
 
 function drawCenterScriptTitleFallback(
@@ -1293,12 +1467,13 @@ function drawCenterScriptTitleFallback(
   cx: number,
   cy: number,
   maxWidth: number,
+  palette: ExportPalette,
 ) {
   const cleanTitle = title.trim() || '未命名脚本'
   const fontSize = cleanTitle.length <= 6 ? 32 : cleanTitle.length <= 10 ? 26 : 22
   ctx.save()
   ctx.font = `700 ${fontSize}px ${FONT_STACK}`
-  ctx.fillStyle = EXPORT_PALETTE.tableLogoFallback
+  ctx.fillStyle = palette.tableLogoFallback
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.shadowColor = 'rgba(0, 0, 0, 0.65)'
@@ -1317,38 +1492,46 @@ function drawCenterScriptTitleFallback(
 function drawPhaseBand(
   ctx: CanvasRenderingContext2D,
   mp: MeasuredPhase,
+  doc: ExportDocument,
   assets: LoadedAssets,
   startY: number,
+  metrics: ExportMetrics,
 ) {
   ctx.fillStyle = mp.phase.background
-  ctx.fillRect(0, startY, WIDTH, mp.height)
+  ctx.fillRect(0, startY, metrics.width, mp.height)
 
-  // Phase header: Chinese title + muted English subtitle
-  const headerY = startY + PHASE_PAD_TOP
+  // Phase header: Chinese title + optional muted English subtitle
+  const headerY = startY + metrics.phasePadTop
   ctx.save()
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
-  const baselineY = headerY + PHASE_TITLE_SIZE - 2
+  const baselineY = headerY + metrics.phaseTitleSize - 2
 
-  ctx.font = `400 ${PHASE_TITLE_SIZE}px ${FONT_STACK}`
-  ctx.fillStyle = EXPORT_PALETTE.phaseTitle
-  ctx.fillText(mp.phase.zhLabel, PAD_X, baselineY)
-  const zhWidth = ctx.measureText(mp.phase.zhLabel).width
+  ctx.font = `400 ${metrics.phaseTitleSize}px ${FONT_STACK}`
+  ctx.fillStyle = doc.palette.phaseTitle
+  ctx.fillText(mp.phase.zhLabel, metrics.padX, baselineY)
 
-  ctx.font = `400 ${PHASE_SUBTITLE_SIZE}px ${FONT_STACK}`
-  ctx.fillStyle = EXPORT_PALETTE.phaseSubtitle
-  ctx.fillText(mp.phase.enLabel, PAD_X + zhWidth + 14, baselineY - 1)
+  if (doc.style.showPhaseEnLabel) {
+    const zhWidth = ctx.measureText(mp.phase.zhLabel).width
+    ctx.font = `400 ${metrics.phaseSubtitleSize}px ${FONT_STACK}`
+    ctx.fillStyle = doc.palette.phaseSubtitle
+    ctx.fillText(mp.phase.enLabel, metrics.padX + zhWidth + 14, baselineY - 1)
+  }
   ctx.restore()
 
-  let cursorY = headerY + PHASE_TITLE_SIZE + PHASE_HEADER_GAP
+  let cursorY = headerY + metrics.phaseTitleSize + metrics.phaseHeaderGap
 
   if (mp.measuredEvents.length === 0) {
     ctx.save()
-    ctx.font = `400 ${BODY_FONT_SIZE}px ${FONT_STACK}`
-    ctx.fillStyle = EXPORT_PALETTE.mutedText
+    ctx.font = `400 ${metrics.bodyFontSize}px ${FONT_STACK}`
+    ctx.fillStyle = doc.palette.mutedText
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
-    ctx.fillText('本阶段暂无记录。', PAD_X, cursorY + BODY_LINE_HEIGHT / 2)
+    ctx.fillText(
+      '本阶段暂无记录。',
+      metrics.padX,
+      cursorY + metrics.bodyLineHeight / 2,
+    )
     ctx.restore()
     return
   }
@@ -1356,19 +1539,26 @@ function drawPhaseBand(
   for (const me of mp.measuredEvents) {
     // Draw rich wrapped text lines
     for (const line of me.lines) {
-      let x = PAD_X
-      const midY = cursorY + BODY_LINE_HEIGHT / 2
+      let x = metrics.padX
+      const midY = cursorY + metrics.bodyLineHeight / 2
 
       for (const piece of line.pieces) {
         if (piece.kind === 'shroud') {
-          drawInlineShroud(ctx, x, midY)
+          drawInlineShroud(ctx, x, midY, metrics.inlineIconSize)
           x += piece.width
         } else if (piece.kind === 'icon') {
-          drawInlineRoleIcon(ctx, piece.role, assets, x, midY)
+          drawInlineRoleIcon(
+            ctx,
+            piece.role,
+            assets,
+            x,
+            midY,
+            metrics.inlineIconSize,
+          )
           x += piece.width
         } else {
           ctx.save()
-          ctx.font = `${piece.bold ? 500 : 400} ${BODY_FONT_SIZE}px ${FONT_STACK}`
+          ctx.font = `${piece.bold ? 500 : 400} ${metrics.bodyFontSize}px ${FONT_STACK}`
           ctx.fillStyle = piece.color
           ctx.textAlign = 'left'
           ctx.textBaseline = 'middle'
@@ -1386,7 +1576,7 @@ function drawPhaseBand(
           x += piece.width
         }
       }
-      cursorY += BODY_LINE_HEIGHT
+      cursorY += metrics.bodyLineHeight
     }
 
     // Draw attached images synced below the text
@@ -1394,7 +1584,7 @@ function drawPhaseBand(
       if (me.lines.length > 0) cursorY += IMAGE_TOP_GAP
       for (const box of me.imageBoxes) {
         const img = assets.eventImages.get(box.attachment.id)
-        const bx = PAD_X + box.x
+        const bx = metrics.padX + box.x
         const by = cursorY + box.y
         ctx.save()
         roundedRectPath(ctx, bx, by, box.width, box.height, IMAGE_RADIUS)
@@ -1409,7 +1599,7 @@ function drawPhaseBand(
 
         ctx.save()
         roundedRectPath(ctx, bx, by, box.width, box.height, IMAGE_RADIUS)
-        ctx.strokeStyle = EXPORT_PALETTE.imageBorder
+        ctx.strokeStyle = doc.palette.imageBorder
         ctx.lineWidth = 1
         ctx.stroke()
         ctx.restore()
@@ -1417,8 +1607,74 @@ function drawPhaseBand(
       cursorY += me.imagesHeight
     }
 
-    cursorY += EVENT_GAP
+    cursorY += metrics.eventGap
   }
+}
+
+function drawTiledWatermark(
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  width: number,
+  startY: number,
+  regionHeight: number,
+  color: string,
+) {
+  if (!label || regionHeight <= 0) return
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(0, startY, width, regionHeight)
+  ctx.clip()
+
+  ctx.font = `500 15px ${FONT_STACK}`
+  ctx.fillStyle = color
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+
+  const textW = Math.max(120, ctx.measureText(label).width)
+  const stepX = Math.max(240, Math.round(textW + 110))
+  const stepY = 165
+  const angle = (-24 * Math.PI) / 180
+
+  let rowIdx = 0
+  for (let y = startY - 60; y <= startY + regionHeight + 120; y += stepY) {
+    const offsetX = rowIdx % 2 === 1 ? stepX / 2 : 0
+    for (let x = -stepX + offsetX; x <= width + stepX; x += stepX) {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(angle)
+      ctx.fillText(label, 0, 0)
+      ctx.restore()
+    }
+    rowIdx += 1
+  }
+  ctx.restore()
+}
+
+function drawFooterWatermark(
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  width: number,
+  startY: number,
+  footerHeight: number,
+  palette: ExportPalette,
+) {
+  ctx.save()
+  ctx.fillStyle = palette.footerBg
+  ctx.fillRect(0, startY, width, footerHeight)
+
+  ctx.beginPath()
+  ctx.strokeStyle = palette.footerBorder
+  ctx.lineWidth = 1
+  ctx.moveTo(0, startY + 0.5)
+  ctx.lineTo(width, startY + 0.5)
+  ctx.stroke()
+
+  ctx.font = `400 12px ${FONT_STACK}`
+  ctx.fillStyle = palette.footerText
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(label, width / 2, startY + footerHeight / 2)
+  ctx.restore()
 }
 
 function drawInlineRoleIcon(
@@ -1427,8 +1683,8 @@ function drawInlineRoleIcon(
   assets: LoadedAssets,
   x: number,
   midY: number,
+  size: number,
 ) {
-  const size = INLINE_ICON_SIZE
   const topY = midY - size / 2
   const roleImg = assets.roleIcons.get(role.id)
 
@@ -1469,10 +1725,13 @@ function drawInlineShroud(
   ctx: CanvasRenderingContext2D,
   x: number,
   midY: number,
+  iconSize: number,
 ) {
+  const shroudW = Math.round(iconSize * 0.6)
+  const shroudH = Math.round(iconSize * 0.85)
   ctx.save()
-  ctx.translate(x, midY - INLINE_SHROUD_H / 2)
-  ctx.scale(INLINE_SHROUD_W / 36, INLINE_SHROUD_H / 52)
+  ctx.translate(x, midY - shroudH / 2)
+  ctx.scale(shroudW / 36, shroudH / 52)
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
 
