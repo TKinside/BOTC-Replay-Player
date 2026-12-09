@@ -4,6 +4,9 @@ import {
   isPrivateOrReservedIp,
   normalizeAllowedImageMime,
   parseAndValidateProxyTargetUrl,
+  PROXY_CHUNK_IDLE_TIMEOUT_MS,
+  PROXY_CONNECT_TIMEOUT_MS,
+  PROXY_STREAM_TIMEOUT_MS,
 } from './imageProxy'
 
 describe('imageProxy security validation', () => {
@@ -88,5 +91,13 @@ describe('imageProxy security validation', () => {
     expect(detectImageMimeFromBytes(htmlBytes)).toBeNull()
     expect(detectImageMimeFromBytes(htmlWithSvgBytes)).toBeNull()
     expect(detectImageMimeFromBytes(jsBytes)).toBeNull()
+  })
+
+  it('keeps generous stream timeout budget above connect timeout for large script logos', () => {
+    expect(PROXY_CONNECT_TIMEOUT_MS).toBeGreaterThanOrEqual(5000)
+    expect(PROXY_STREAM_TIMEOUT_MS).toBeGreaterThanOrEqual(15000)
+    expect(PROXY_STREAM_TIMEOUT_MS).toBeGreaterThan(PROXY_CONNECT_TIMEOUT_MS)
+    expect(PROXY_CHUNK_IDLE_TIMEOUT_MS).toBeGreaterThanOrEqual(5000)
+    expect(PROXY_CHUNK_IDLE_TIMEOUT_MS).toBeLessThanOrEqual(PROXY_STREAM_TIMEOUT_MS)
   })
 })

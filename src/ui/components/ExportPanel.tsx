@@ -26,6 +26,7 @@ import {
   ensureSignatureFontsLoaded,
   SIGNATURE_FONT_STACK,
 } from '@/adapters/export/signatureFont'
+import { warmExportLogoCache } from '@/adapters/export'
 import { RoleIcon } from './RoleIcon'
 import { ShroudBadge } from './ShroudBadge'
 
@@ -100,6 +101,10 @@ export function ExportPanel({
       cancelled = true
     }
   }, [effectiveStyle.storytellerName])
+
+  useEffect(() => {
+    warmExportLogoCache(doc.logoUrl)
+  }, [doc.logoUrl])
 
   const totalImages = useMemo(
     () =>

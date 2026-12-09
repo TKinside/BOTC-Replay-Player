@@ -2,8 +2,14 @@ import dns from 'node:dns/promises'
 import net from 'node:net'
 
 export const MAX_PROXY_IMAGE_BYTES = 8 * 1024 * 1024
-/** Keep fast so unreachable external CDNs never stall client long-image export. */
-export const PROXY_FETCH_TIMEOUT_MS = 5500
+/** Fast connect/header timeout so unreachable hosts fail promptly. */
+export const PROXY_CONNECT_TIMEOUT_MS = 6500
+/** @deprecated alias kept for backward compatibility. */
+export const PROXY_FETCH_TIMEOUT_MS = PROXY_CONNECT_TIMEOUT_MS
+/** Full wall-clock budget covering connect + streaming of larger cross-border logos. */
+export const PROXY_STREAM_TIMEOUT_MS = 15000
+/** Maximum stall allowed between consecutive response body chunks. */
+export const PROXY_CHUNK_IDLE_TIMEOUT_MS = 7000
 export const MAX_PROXY_REDIRECTS = 5
 
 const ALLOWED_WEB_PORTS = new Set(['', '80', '443', '8080', '8443'])
@@ -68,7 +74,7 @@ function getCachedImage(url: string): ProxiedImageResult | null {
 }
 
 function setCachedImage(url: string, result: ProxiedImageResult): void {
-  if (result.buffer.byteLength > 2 * 1024 * 1024) return
+  if (result.buffer.byteLength > 4 * 1024 * 1024) return
   if (imageCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = imageCache.keys().next().value
     if (oldestKey !== undefined) imageCache.delete(oldestKey)
@@ -408,13 +414,16 @@ export async function fetchProxiedImage(
   const cached = getCachedImage(cacheKey)
   if (cached) return cached
 
-  const deadlineAt = Date.now() + PROXY_FETCH_TIMEOUT_MS
-  const remainingTimeoutMs = () => deadlineAt - Date.now()
+  const connectDeadlineAt = Date.now() + PROXY_CONNECT_TIMEOUT_MS
+  const totalDeadlineAt = Date.now() + PROXY_STREAM_TIMEOUT_MS
+  const remainingConnectMs = () =>
+    Math.min(connectDeadlineAt, totalDeadlineAt) - Date.now()
+  const remainingTotalMs = () => totalDeadlineAt - Date.now()
 
   let currentUrl = cacheKey
 
   for (let hop = 0; hop <= MAX_PROXY_REDIRECTS; hop++) {
-    if (remainingTimeoutMs() <= 0) {
+    if (remainingConnectMs() <= 0) {
       throw new ProxyError(504, 'Upstream image request timed out')
     }
 
@@ -427,7 +436,7 @@ export async function fetchProxiedImage(
 
     let response: Response
     try {
-      const firstBudget = remainingTimeoutMs()
+      const firstBudget = remainingConnectMs()
       if (firstBudget <= 0) {
         throw new ProxyError(504, 'Upstream image request timed out')
       }
@@ -439,7 +448,7 @@ export async function fetchProxiedImage(
         } catch {
           // ignore body cancel error
         }
-        const retryBudget = remainingTimeoutMs()
+        const retryBudget = remainingConnectMs()
         if (retryBudget > 600) {
           response = await fetchUpstreamOnce(
             validated.url,
@@ -515,20 +524,30 @@ export async function fetchProxiedImage(
     let totalBytes = 0
     try {
       while (true) {
-        const readBudget = remainingTimeoutMs()
+        const readBudget = Math.min(
+          PROXY_CHUNK_IDLE_TIMEOUT_MS,
+          remainingTotalMs(),
+        )
         if (readBudget <= 0) {
           await reader.cancel().catch(() => undefined)
           throw new ProxyError(504, 'Upstream image stream timed out')
         }
-        const readResult = await Promise.race([
-          reader.read(),
-          new Promise<never>((_, reject) => {
-            setTimeout(
-              () => reject(new ProxyError(504, 'Upstream image stream timed out')),
-              readBudget,
-            )
-          }),
-        ])
+        let chunkTimer: ReturnType<typeof setTimeout> | null = null
+        let readResult: { done: boolean; value?: Uint8Array }
+        try {
+          readResult = await Promise.race([
+            reader.read(),
+            new Promise<never>((_, reject) => {
+              chunkTimer = setTimeout(
+                () =>
+                  reject(new ProxyError(504, 'Upstream image stream timed out')),
+                readBudget,
+              )
+            }),
+          ])
+        } finally {
+          if (chunkTimer !== null) clearTimeout(chunkTimer)
+        }
         const { done, value } = readResult
         if (done) break
         if (!value) continue

@@ -269,7 +269,7 @@ export function MatchEditorPage() {
     const outerTimeout = window.setTimeout(() => {
       timedOut = true
       controller.abort()
-    }, 35_000)
+    }, 40_000)
 
     try {
       const blob = await service.exportLongImage(current, {

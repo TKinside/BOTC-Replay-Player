@@ -35,10 +35,16 @@ const FOOTER_HEIGHT = 48
 const MAX_CANVAS_HEIGHT = 16000
 const MAX_CANVAS_AREA = 22_000_000
 const SAME_ORIGIN_TIMEOUT_MS = 2500
-const PROXY_TIMEOUT_MS = 5500
+const PROXY_TIMEOUT_MS = 8500
 const DIRECT_CORS_TIMEOUT_MS = 3000
 const IMG_FALLBACK_TIMEOUT_MS = 2500
-const PRELOAD_TOTAL_BUDGET_MS = 12000
+const PRELOAD_TOTAL_BUDGET_MS = 18000
+const LOGO_DIRECT_CORS_TIMEOUT_MS = 7000
+const LOGO_PROXY_TIMEOUT_MS = 16000
+const LOGO_TOTAL_TIMEOUT_MS = 20000
+const LOGO_IMG_FALLBACK_TIMEOUT_MS = 4000
+const LOGO_CACHE_MAX_ENTRIES = 12
+const LOGO_CACHE_TTL_MS = 15 * 60 * 1000
 const CANVAS_ENCODE_TIMEOUT_MS = 15000
 const ASSET_FETCH_CONCURRENCY = 8
 const HOST_TIMEOUT_CIRCUIT_THRESHOLD = 2
@@ -430,24 +436,57 @@ function loadHtmlImage(
   })
 }
 
+type FetchBlobOutcome =
+  | { kind: 'ok'; blob: Blob }
+  | { kind: 'retryable'; timedOut?: boolean }
+  | { kind: 'fatal'; skipFallbacks?: boolean }
+
 type FetchImageOutcome =
   | { kind: 'ok'; img: HTMLImageElement }
   | { kind: 'retryable'; timedOut?: boolean }
   | { kind: 'fatal'; skipFallbacks?: boolean }
 
-async function fetchBlobAsHtmlImage(
+const logoBlobCache = new Map<string, { blob: Blob; expiresAt: number }>()
+const inFlightLogoFetches = new Map<string, Promise<Blob | null>>()
+
+function getCachedLogoBlob(url: string): Blob | null {
+  const entry = logoBlobCache.get(url)
+  if (!entry) return null
+  if (Date.now() > entry.expiresAt) {
+    logoBlobCache.delete(url)
+    return null
+  }
+  // Refresh LRU order
+  logoBlobCache.delete(url)
+  logoBlobCache.set(url, entry)
+  return entry.blob
+}
+
+function setCachedLogoBlob(url: string, blob: Blob): void {
+  if (blob.size <= 0) return
+  if (logoBlobCache.size >= LOGO_CACHE_MAX_ENTRIES) {
+    const oldest = logoBlobCache.keys().next().value
+    if (oldest !== undefined) logoBlobCache.delete(oldest)
+  }
+  logoBlobCache.set(url, {
+    blob,
+    expiresAt: Date.now() + LOGO_CACHE_TTL_MS,
+  })
+}
+
+async function fetchImageBlobWithTimeout(
   fetchUrl: string,
   init: RequestInit,
-  ctx: AssetLoadContext,
   timeoutMs: number,
-): Promise<FetchImageOutcome> {
-  if (ctx.signal?.aborted || timeoutMs <= 150) {
+  signal?: AbortSignal,
+): Promise<FetchBlobOutcome> {
+  if (signal?.aborted || timeoutMs <= 150) {
     return { kind: 'retryable', timedOut: true }
   }
   const controller = new AbortController()
   let timedOut = false
   const onParentAbort = () => controller.abort()
-  ctx.signal?.addEventListener('abort', onParentAbort, { once: true })
+  signal?.addEventListener('abort', onParentAbort, { once: true })
   const timer = setTimeout(() => {
     timedOut = true
     controller.abort()
@@ -488,29 +527,274 @@ async function fetchBlobAsHtmlImage(
     }
     const blob = await response.blob()
     if (blob.size === 0) return { kind: 'fatal' }
-    const objectUrl = URL.createObjectURL(blob)
-    const decodeTimeout = Math.min(2500, Math.max(500, remainingBudgetMs(ctx)))
-    const img = await loadHtmlImage(objectUrl, {
-      timeoutMs: decodeTimeout,
-      signal: ctx.signal,
-    })
-    if (img) {
-      // Keep the blob URL alive until Canvas rendering & PNG encoding finish.
-      ctx.objectUrls.push(objectUrl)
-      return { kind: 'ok', img }
-    }
-    URL.revokeObjectURL(objectUrl)
-    return { kind: 'fatal' }
+    return { kind: 'ok', blob }
   } catch {
     return { kind: 'retryable', timedOut }
   } finally {
     clearTimeout(timer)
-    ctx.signal?.removeEventListener('abort', onParentAbort)
+    signal?.removeEventListener('abort', onParentAbort)
   }
 }
 
-function delayMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+async function fetchBlobAsHtmlImage(
+  fetchUrl: string,
+  init: RequestInit,
+  ctx: AssetLoadContext,
+  timeoutMs: number,
+): Promise<FetchImageOutcome> {
+  const outcome = await fetchImageBlobWithTimeout(
+    fetchUrl,
+    init,
+    timeoutMs,
+    ctx.signal,
+  )
+  if (outcome.kind !== 'ok') return outcome
+  const objectUrl = URL.createObjectURL(outcome.blob)
+  const decodeTimeout = Math.min(2500, Math.max(500, remainingBudgetMs(ctx)))
+  const img = await loadHtmlImage(objectUrl, {
+    timeoutMs: decodeTimeout,
+    signal: ctx.signal,
+  })
+  if (img) {
+    // Keep the blob URL alive until Canvas rendering & PNG encoding finish.
+    ctx.objectUrls.push(objectUrl)
+    return { kind: 'ok', img }
+  }
+  URL.revokeObjectURL(objectUrl)
+  return { kind: 'fatal' }
+}
+
+function delayMs(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+function raceWithAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+  abortedValue: T,
+): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.resolve(abortedValue)
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => resolve(abortedValue)
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (val) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(val)
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      },
+    )
+  })
+}
+
+function runLogoParallelRace(url: string): Promise<Blob | null> {
+  const deadlineAt = Date.now() + LOGO_TOTAL_TIMEOUT_MS
+  const laneAController = new AbortController()
+  const laneBController = new AbortController()
+
+  const runDirectCorsLane = async (): Promise<Blob | null> => {
+    const outcome = await fetchImageBlobWithTimeout(
+      url,
+      {
+        mode: 'cors',
+        cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+      },
+      LOGO_DIRECT_CORS_TIMEOUT_MS,
+      laneAController.signal,
+    )
+    return outcome.kind === 'ok' ? outcome.blob : null
+  }
+
+  const runProxyLane = async (): Promise<Blob | null> => {
+    const proxyUrl = buildImageProxyUrl(url)
+    const firstBudget = Math.min(
+      LOGO_PROXY_TIMEOUT_MS,
+      Math.max(500, deadlineAt - Date.now()),
+    )
+    const first = await fetchImageBlobWithTimeout(
+      proxyUrl,
+      { credentials: 'same-origin', cache: 'default' },
+      firstBudget,
+      laneBController.signal,
+    )
+    if (first.kind === 'ok') return first.blob
+    if (first.kind === 'fatal' && first.skipFallbacks) return null
+    if (laneBController.signal.aborted) return null
+
+    const remaining = deadlineAt - Date.now()
+    if (first.kind === 'retryable' && remaining > 3500) {
+      await delayMs(300, laneBController.signal)
+      if (laneBController.signal.aborted) return null
+      const retryBudget = Math.min(
+        LOGO_PROXY_TIMEOUT_MS,
+        Math.max(500, deadlineAt - Date.now()),
+      )
+      const second = await fetchImageBlobWithTimeout(
+        proxyUrl,
+        { credentials: 'same-origin', cache: 'default' },
+        retryBudget,
+        laneBController.signal,
+      )
+      if (second.kind === 'ok') return second.blob
+    }
+    return null
+  }
+
+  return new Promise<Blob | null>((resolve) => {
+    let settled = false
+    let pending = 2
+    const finish = (winner: Blob | null, otherController: AbortController) => {
+      if (settled) return
+      settled = true
+      otherController.abort()
+      resolve(winner)
+    }
+    const handleLane = (
+      lanePromise: Promise<Blob | null>,
+      otherController: AbortController,
+    ) => {
+      lanePromise.then(
+        (blob) => {
+          pending -= 1
+          if (blob && blob.size > 0) {
+            finish(blob, otherController)
+          } else if (pending === 0 && !settled) {
+            settled = true
+            resolve(null)
+          }
+        },
+        () => {
+          pending -= 1
+          if (pending === 0 && !settled) {
+            settled = true
+            resolve(null)
+          }
+        },
+      )
+    }
+    handleLane(runDirectCorsLane(), laneBController)
+    handleLane(runProxyLane(), laneAController)
+  })
+}
+
+/**
+ * Fetch an external script logo as a canvas-safe `Blob` via parallel direct-CORS
+ * & `/api/image-proxy` lanes with LRU caching and in-flight deduplication.
+ */
+export async function fetchCanvasSafeLogoBlob(
+  rawUrl: string,
+  signal?: AbortSignal,
+): Promise<Blob | null> {
+  const url = normalizeExportImageUrl(rawUrl)
+  if (!url || !/^https?:\/\//i.test(url) || isSameOriginOrData(url)) {
+    return null
+  }
+  if (signal?.aborted) return null
+
+  const cached = getCachedLogoBlob(url)
+  if (cached) return cached
+
+  let shared = inFlightLogoFetches.get(url)
+  if (!shared) {
+    shared = runLogoParallelRace(url)
+      .then((blob) => {
+        if (blob) setCachedLogoBlob(url, blob)
+        return blob
+      })
+      .finally(() => {
+        inFlightLogoFetches.delete(url)
+      })
+    inFlightLogoFetches.set(url, shared)
+  }
+
+  return raceWithAbort(shared, signal, null)
+}
+
+/** Pre-warm canvas-safe logo cache when entering the Export tab. */
+export function warmExportLogoCache(rawLogoUrl?: string): void {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return
+  const url = normalizeExportImageUrl(rawLogoUrl ?? '')
+  if (!url || !/^https?:\/\//i.test(url) || isSameOriginOrData(url)) return
+  if (getCachedLogoBlob(url) || inFlightLogoFetches.has(url)) return
+  void fetchCanvasSafeLogoBlob(url).catch(() => null)
+}
+
+/** Reset in-memory logo caches (used by Vitest unit tests). */
+export function clearExportLogoCacheForTest(): void {
+  logoBlobCache.clear()
+  inFlightLogoFetches.clear()
+}
+
+async function loadLogoCanvasSafeImage(
+  rawLogoUrl: string,
+  ctx: AssetLoadContext,
+): Promise<HTMLImageElement | null> {
+  const url = normalizeExportImageUrl(rawLogoUrl)
+  if (!url || ctx.signal?.aborted) return null
+
+  if (isSameOriginOrData(url)) {
+    const img = await loadHtmlImage(url, {
+      timeoutMs: 8000,
+      signal: ctx.signal,
+    })
+    if (!img && !ctx.signal?.aborted) {
+      console.warn(
+        '[export] script logo failed to load, falling back to script title',
+        'local',
+      )
+    }
+    return img
+  }
+
+  const blob = await fetchCanvasSafeLogoBlob(url, ctx.signal)
+  if (blob && typeof URL?.createObjectURL === 'function') {
+    const objectUrl = URL.createObjectURL(blob)
+    const img = await loadHtmlImage(objectUrl, {
+      timeoutMs: 3000,
+      signal: ctx.signal,
+    })
+    if (img) {
+      ctx.objectUrls.push(objectUrl)
+      return img
+    }
+    URL.revokeObjectURL(objectUrl)
+    logoBlobCache.delete(url)
+  }
+
+  if (!ctx.signal?.aborted) {
+    const fallbackImg = await loadHtmlImage(url, {
+      timeoutMs: LOGO_IMG_FALLBACK_TIMEOUT_MS,
+      crossOrigin: 'anonymous',
+      referrerPolicy: 'no-referrer',
+      signal: ctx.signal,
+    })
+    if (fallbackImg) return fallbackImg
+  }
+
+  if (!ctx.signal?.aborted) {
+    console.warn(
+      '[export] script logo failed to load, falling back to script title',
+      extractExternalHost(url) ?? 'local',
+    )
+  }
+  return null
 }
 
 function buildImageProxyUrl(externalUrl: string): string {
@@ -737,7 +1021,7 @@ async function preloadExportAssets(
         tickProgress,
       ),
       doc.logoUrl
-        ? loadCanvasSafeImage(doc.logoUrl, ctx).finally(tickProgress)
+        ? loadLogoCanvasSafeImage(doc.logoUrl, ctx).finally(tickProgress)
         : Promise.resolve(null),
       mapWithConcurrency(rolesList, ASSET_FETCH_CONCURRENCY, async (role) => {
         const candidates = collectRoleImageCandidates(role)

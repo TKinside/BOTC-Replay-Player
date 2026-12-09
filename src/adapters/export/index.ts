@@ -3,4 +3,5 @@ export {
   htmlLongImageExporter,
   StubLongImageExporter,
   stubLongImageExporter,
+  warmExportLogoCache,
 } from './longImageExporter'

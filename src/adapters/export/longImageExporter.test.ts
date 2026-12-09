@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildExportLines,
+  clearExportLogoCacheForTest,
   collectRoleImageCandidates,
   computeCanvasScale,
   extractExternalHost,
+  fetchCanvasSafeLogoBlob,
   isHostCircuitOpen,
   isSameOriginOrData,
   normalizeExportImageUrl,
+  warmExportLogoCache,
   wrapRichRuns,
 } from './longImageExporter'
 import {
@@ -697,5 +700,117 @@ describe('buildExportDocument & buildExportLines', () => {
     const capped = computeCanvasScale(960, 12000, 3)
     expect(capped).toBeLessThan(3)
     expect(960 * capped * (12000 * capped)).toBeLessThanOrEqual(22_000_005)
+  })
+})
+
+describe('script logo parallel CORS/proxy race & pre-warm cache', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearExportLogoCacheForTest()
+  })
+
+  it('wins via fast direct CORS lane, aborts slower proxy, and serves subsequent calls from LRU cache', async () => {
+    let proxyAborted = false
+    const seenUrls: string[] = []
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      seenUrls.push(url)
+      if (!url.includes('/api/image-proxy')) {
+        return Promise.resolve(
+          new Response(new Blob(['direct-logo'], { type: 'image/png' }), {
+            status: 200,
+            headers: { 'content-type': 'image/png' },
+          }),
+        )
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          proxyAborted = true
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const blob1 = await fetchCanvasSafeLogoBlob('https://img.example.com/logo.png')
+    expect(blob1).not.toBeNull()
+    expect(await blob1!.text()).toBe('direct-logo')
+    expect(proxyAborted).toBe(true)
+    expect(seenUrls).toHaveLength(2)
+
+    // Second call hits LRU cache with zero extra network calls
+    const blob2 = await fetchCanvasSafeLogoBlob('https://img.example.com/logo.png')
+    expect(blob2).toBe(blob1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('falls back to /api/image-proxy when direct CORS fails and retries once on 504 timeout', async () => {
+    let proxyCalls = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (!url.includes('/api/image-proxy')) {
+        return Promise.reject(new TypeError('CORS blocked'))
+      }
+      proxyCalls += 1
+      if (proxyCalls === 1) {
+        return Promise.resolve(new Response('gateway timeout', { status: 504 }))
+      }
+      return Promise.resolve(
+        new Response(new Blob(['proxy-logo'], { type: 'image/webp' }), {
+          status: 200,
+          headers: { 'content-type': 'image/webp' },
+        }),
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const blob = await fetchCanvasSafeLogoBlob('https://www.helloimg.com/i/logo.png')
+    expect(blob).not.toBeNull()
+    expect(await blob!.text()).toBe('proxy-logo')
+    expect(proxyCalls).toBe(2)
+  })
+
+  it('warmExportLogoCache deduplicates concurrent in-flight logo fetches', async () => {
+    let resolveDirect!: (res: Response) => void
+    let directCalls = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (!url.includes('/api/image-proxy')) {
+        directCalls += 1
+        return new Promise<Response>((resolve) => {
+          resolveDirect = resolve
+        })
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('window', {
+      location: {
+        origin: 'https://botc-replay-player.vercel.app',
+        href: 'https://botc-replay-player.vercel.app/',
+        protocol: 'https:',
+      },
+    })
+
+    warmExportLogoCache('https://cdn.example.com/script-logo.png')
+    expect(directCalls).toBe(1)
+
+    const pending = fetchCanvasSafeLogoBlob('https://cdn.example.com/script-logo.png')
+    // Must reuse the exact same in-flight race without triggering another direct call
+    expect(directCalls).toBe(1)
+
+    resolveDirect(
+      new Response(new Blob(['warmed-logo'], { type: 'image/png' }), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      }),
+    )
+    const blob = await pending
+    expect(blob).not.toBeNull()
+    expect(await blob!.text()).toBe('warmed-logo')
   })
 })
