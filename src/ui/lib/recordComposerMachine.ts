@@ -260,8 +260,9 @@ export type RecordComposerAction =
   | {
       type: 'OPEN_QUICK_FIELD_STATS'
       phaseId: string
-      optionId: 'last-night-death-revive' | 'today-votes'
+      optionId: 'last-night-death-revive' | 'today-votes' | 'faction-summary'
     }
+  | { type: 'OPEN_QUICK_ANNOUNCE_WINNER'; phaseId: string }
   | { type: 'CLOSE_COMPOSER'; autoCommit?: boolean }
   | { type: 'SELECT_SEAT'; playerId: string; defaultPhaseId?: string }
   | { type: 'SET_TEXT'; text: string }
@@ -3699,13 +3700,26 @@ function reduceRecordComposerInner(
         }
       }
       const snippet = composeFieldStatsReportOption(
-        'last-night-death-revive',
+        action.optionId,
         ctx.match,
         action.phaseId,
         ctx.activePhasePlayers,
       )
       return {
         state: finishRecordAction(base, snippet, undefined, false),
+      }
+    }
+    case 'OPEN_QUICK_ANNOUNCE_WINNER': {
+      const base = resetComposerFields(state, {
+        session: { phaseId: action.phaseId, mode: 'record' },
+        pickField: 'target',
+        endWithPeriod: true,
+      })
+      return {
+        state: {
+          ...base,
+          recordPicker: 'global-announce-winner',
+        },
       }
     }
     case 'CLOSE_COMPOSER': {

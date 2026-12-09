@@ -1068,6 +1068,26 @@ describe('recordComposerMachine', () => {
     )
     expect(quickVotes.state.recordPicker).toBe('global-field-stats-today-votes')
 
+    const quickFaction = reduceRecordComposer(
+      INITIAL_COMPOSER_STATE,
+      {
+        type: 'OPEN_QUICK_FIELD_STATS',
+        phaseId: 'setup',
+        optionId: 'faction-summary',
+      },
+      ctx,
+    )
+    expect(quickFaction.state.recordPicker).toBe('ready')
+    expect(quickFaction.state.text).toContain('已指派')
+    expect(quickFaction.state.text).toContain('镇民')
+
+    const quickWinner = reduceRecordComposer(
+      INITIAL_COMPOSER_STATE,
+      { type: 'OPEN_QUICK_ANNOUNCE_WINNER', phaseId: 'd1' },
+      ctx,
+    )
+    expect(quickWinner.state.recordPicker).toBe('global-announce-winner')
+
     const nomAction = PLAYER_RECORD_ACTIONS.find(
       (a) => a.id === 'nominate-execute',
     )!

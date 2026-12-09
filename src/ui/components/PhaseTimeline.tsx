@@ -13,6 +13,7 @@ import type { PlayerTimeline } from '@/lib/playerTimeline'
 import { EventTypeRegistry } from '@/registries'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { countPhaseDeaths } from '../lib/fieldStatsReport'
+import { matchesLogFilter } from '../lib/logToolbarUtils'
 import { MOTION_DURATION, MOTION_EASE, motionTransition } from '../lib/motionPrefs'
 import { NARRATIVE_DURATION } from '../lib/narrativeMotion'
 import { PlayerActionIcon } from '../lib/playerRecordActions'
@@ -45,6 +46,10 @@ export interface PhaseTimelineProps {
   onRequestDeletePhase: (phaseId: string) => void
   onSelectPhase: (phaseId: string) => void
   onOpenLightbox: (image: EventImageAttachment) => void
+  expandAllSignal?: { seq: number; expanded: boolean } | null
+  filterQuery?: string
+  filterPlayerId?: string | null
+  onClearFilter?: () => void
 }
 
 function PhaseIcon({ kind }: { kind: Phase['kind'] }) {
@@ -83,6 +88,10 @@ export function PhaseTimeline({
   onRequestDeletePhase,
   onSelectPhase,
   onOpenLightbox,
+  expandAllSignal = null,
+  filterQuery = '',
+  filterPlayerId = null,
+  onClearFilter,
 }: PhaseTimelineProps) {
   const [draggingEventId, setDraggingEventId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<DragDropTarget | null>(null)
@@ -90,8 +99,38 @@ export function PhaseTimeline({
   const [expandedOverride, setExpandedOverride] = useState<
     Record<string, boolean>
   >({})
+  const [syncedExpandSeq, setSyncedExpandSeq] = useState(0)
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const sectionRefs = useRef<Map<string, HTMLElement>>(new Map())
+
+  if (expandAllSignal && expandAllSignal.seq !== syncedExpandSeq) {
+    setSyncedExpandSeq(expandAllSignal.seq)
+    setExpandedOverride(
+      expandAllSignal.expanded
+        ? Object.fromEntries(eventsByPhase.map(({ phase }) => [phase.id, true]))
+        : {},
+    )
+  }
+
+  const isFiltering = Boolean(filterQuery.trim() || filterPlayerId)
+  const filteredSections = isFiltering
+    ? eventsByPhase
+        .map(({ phase, events }) => ({
+          phase,
+          events: events.filter((event) =>
+            matchesLogFilter({
+              event,
+              match,
+              players:
+                timeline.playersBeforeEvent.get(event.id) ??
+                timeline.latestPlayers,
+              query: filterQuery,
+              playerId: filterPlayerId,
+            }),
+          ),
+        }))
+        .filter((sec) => sec.events.length > 0)
+    : eventsByPhase
 
   useEffect(() => {
     return () => {
@@ -169,10 +208,30 @@ export function PhaseTimeline({
   return (
     <div className="grimoire-card relative overflow-hidden">
       <TarotCornerBrackets className="z-10" />
-      {eventsByPhase.map(({ phase, events }, index) => {
+      {isFiltering && filteredSections.length === 0 && (
+        <div
+          data-testid="timeline-filter-empty"
+          className="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center"
+        >
+          <p className="text-xs text-[var(--ink-muted)]">
+            未找到符合条件的日志记录
+          </p>
+          {onClearFilter && (
+            <button
+              type="button"
+              onClick={onClearFilter}
+              className="btn-secondary h-8 px-3 text-xs font-medium"
+            >
+              清除筛选条件
+            </button>
+          )}
+        </div>
+      )}
+      {filteredSections.map(({ phase, events }, index) => {
         const isLast = phase.id === lastPhaseId
         const isSelected = phase.id === effectiveSelectedPhaseId
-        const isExpanded = isSelected || Boolean(expandedOverride[phase.id])
+        const isExpanded =
+          isFiltering || isSelected || Boolean(expandedOverride[phase.id])
         const zh = formatPhaseLabel(phase.kind, phase.index)
         const en = formatPhaseEnLabel(phase.kind, phase.index)
         const striped = index % 2 === 1
@@ -389,7 +448,7 @@ export function PhaseTimeline({
                         <div
                           data-testid="event-log-item"
                           data-event-id={event.id}
-                          draggable
+                          draggable={!isFiltering}
                           onDragStart={(e) => {
                             e.dataTransfer.effectAllowed = 'move'
                             e.dataTransfer.setData('text/plain', event.id)

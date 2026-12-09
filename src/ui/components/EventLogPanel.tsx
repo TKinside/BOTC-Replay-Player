@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import type {
   EventImageAttachment,
@@ -26,11 +25,10 @@ import {
 } from '../lib/eventComposerSnapshot'
 import { isPlayerActorOrTargetId } from '../lib/groupRecordActions'
 import {
-  formatShortcutLabel,
   isEditableEventTarget,
-  LOG_SHORTCUT_META,
   matchesShortcutEvent,
 } from '../lib/logShortcuts'
+import { matchesLogFilter } from '../lib/logToolbarUtils'
 import { computeNightGuidedProgress } from '../lib/nightGuidedFlow'
 import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
 import { resolvePhaseTransitionDirection } from '../lib/narrativeMotion'
@@ -40,8 +38,10 @@ import {
 } from '../lib/recordFlowHistory'
 import { EditEventModal } from './EditEventModal'
 import { EventLogText } from './EventLogText'
+import { LogCommandDesk } from './LogCommandDesk'
 import { PhaseComposer } from './PhaseComposer'
 import { PhaseTimeline } from './PhaseTimeline'
+import { PrivateChatModal } from './PrivateChatModal'
 import { QuickShorthandBar } from './QuickShorthandBar'
 import { SeatingStatusPanel } from './SeatingStatusPanel'
 import {
@@ -98,7 +98,16 @@ export function EventLogPanel({
     useState<EventImageAttachment | null>(null)
   const [mobileSeatingOpen, setMobileSeatingOpen] = useState(false)
   const [shorthandOpen, setShorthandOpen] = useState(false)
+  const [privateChatOpen, setPrivateChatOpen] = useState(false)
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
+  const [allPhasesExpanded, setAllPhasesExpanded] = useState(false)
+  const [expandAllSignal, setExpandAllSignal] = useState<{
+    seq: number
+    expanded: boolean
+  } | null>(null)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [filterQuery, setFilterQuery] = useState('')
+  const [filterPlayerId, setFilterPlayerId] = useState<string | null>(null)
   const [nightGuidedActive, setNightGuidedActive] = useState(false)
   const [skippedNightActorsByPhase, setSkippedNightActorsByPhase] = useState<
     Record<string, string[]>
@@ -499,6 +508,17 @@ export function EventLogPanel({
     dispatch,
   ])
 
+  const handleSkipNextActorFromToolbar = useCallback(() => {
+    const phase = selectedPhase
+    if (!phase || phase.kind !== 'night') return
+    const nextId = nightProgress?.nextActor?.player.id
+    if (!nextId) return
+    setSkippedNightActorsByPhase((prev) => ({
+      ...prev,
+      [phase.id]: Array.from(new Set([...(prev[phase.id] ?? []), nextId])),
+    }))
+  }, [selectedPhase, nightProgress?.nextActor?.player.id])
+
   const handleCommitShorthand = useCallback(
     async (parsed: ShorthandParseResult) => {
       const phaseId = effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
@@ -559,6 +579,7 @@ export function EventLogPanel({
     if (
       !composer &&
       !shorthandOpen &&
+      !privateChatOpen &&
       !shortcutHelpOpen &&
       !mobileSeatingOpen &&
       !pendingDeleteEventId &&
@@ -585,6 +606,10 @@ export function EventLogPanel({
         setShorthandOpen(false)
         return
       }
+      if (privateChatOpen) {
+        setPrivateChatOpen(false)
+        return
+      }
       if (shortcutHelpOpen) {
         setShortcutHelpOpen(false)
         return
@@ -606,6 +631,7 @@ export function EventLogPanel({
   }, [
     composer,
     shorthandOpen,
+    privateChatOpen,
     shortcutHelpOpen,
     mobileSeatingOpen,
     pendingDeleteEventId,
@@ -623,6 +649,7 @@ export function EventLogPanel({
     const anyModalOpen = Boolean(
       composer ||
         shorthandOpen ||
+        privateChatOpen ||
         editingEventId ||
         pendingDeleteEventId ||
         pendingDeletePhaseId ||
@@ -719,6 +746,7 @@ export function EventLogPanel({
     pendingDeletePhaseId,
     lightboxImage,
     mobileSeatingOpen,
+    privateChatOpen,
     settings.shortcuts,
     targetPhaseId,
     selectedPhase?.kind,
@@ -758,6 +786,44 @@ export function EventLogPanel({
     return alive
   }, [timeline.latestPlayers, liveStatusSync])
 
+  const latestUndoEntry = useMemo(() => {
+    const existingIds = new Set(match.events.map((ev) => ev.id))
+    return undoStack.find((item) => existingIds.has(item.eventId)) ?? null
+  }, [match.events, undoStack])
+
+  const latestUndoPreviewText = useMemo(() => {
+    if (!latestUndoEntry) return undefined
+    return expandLogTextPlain(latestUndoEntry.preview, {
+      roles: match.script.roles,
+      players: timeline.latestPlayers,
+    })
+  }, [latestUndoEntry, match.script.roles, timeline.latestPlayers])
+
+  const filteredMatchCount = useMemo(() => {
+    if (!filterQuery.trim() && !filterPlayerId) return match.events.length
+    let count = 0
+    for (const ev of match.events) {
+      const players =
+        timeline.playersBeforeEvent.get(ev.id) ?? timeline.latestPlayers
+      if (
+        matchesLogFilter({
+          event: ev,
+          match,
+          players,
+          query: filterQuery,
+          playerId: filterPlayerId,
+        })
+      ) {
+        count += 1
+      }
+    }
+    return count
+  }, [filterQuery, filterPlayerId, match, timeline])
+
+  const targetPhase = targetPhaseId
+    ? match.phases.find((p) => p.id === targetPhaseId)
+    : undefined
+
   return (
     <div className="flex flex-col gap-0 pb-36 lg:grid lg:grid-cols-[minmax(22rem,25.5rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(27.5rem,30.5rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(33rem,36rem)_minmax(0,1fr)] 2xl:gap-6">
       {/* Desktop persistent left sidebar for 圆桌状态 */}
@@ -780,214 +846,84 @@ export function EventLogPanel({
       </div>
 
       <div className="min-w-0">
-        {/* Desktop sticky composer toolbar */}
-        <div
-          data-testid="log-composer-toolbar"
-          className="mb-4 hidden flex-col gap-3 lg:sticky lg:top-14 lg:z-20 lg:flex"
-        >
-          <div className="grimoire-card relative flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <label className="flex min-w-0 items-center gap-2 text-xs text-[var(--ink-muted)]">
-                <span className="shrink-0">阶段</span>
-                <select
-                  aria-label="当前录入阶段"
-                  value={effectiveSelectedPhaseId ?? ''}
-                  onChange={(e) => setSelectedPhaseId(e.target.value)}
-                  className="min-h-9 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
-                >
-                  {match.phases.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {formatPhaseLabel(p.kind, p.index)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {selectedPhase?.kind === 'day' && targetPhaseId && (
-                <div className="flex items-center gap-1 border-l border-[var(--line)] pl-2">
-                  <button
-                    type="button"
-                    data-testid="quick-last-night-btn"
-                    onClick={() => {
-                      setNightGuidedActive(false)
-                      dispatch({
-                        type: 'OPEN_QUICK_FIELD_STATS',
-                        phaseId: targetPhaseId,
-                        optionId: 'last-night-death-revive',
-                      })
-                    }}
-                    className="rounded border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] transition hover:border-[var(--brass)]"
-                  >
-                    昨夜死活
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="quick-today-votes-btn"
-                    onClick={() => {
-                      setNightGuidedActive(false)
-                      dispatch({
-                        type: 'OPEN_QUICK_FIELD_STATS',
-                        phaseId: targetPhaseId,
-                        optionId: 'today-votes',
-                      })
-                    }}
-                    className="rounded border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] transition hover:border-[var(--brass)]"
-                  >
-                    今日投票
-                  </button>
-                </div>
-              )}
-
-              {selectedPhase?.kind === 'night' && nightProgress && (
-                <div className="flex items-center gap-1 border-l border-[var(--line)] pl-2">
-                  {nightProgress.nextActor ? (
-                    <button
-                      type="button"
-                      data-testid="desktop-night-next-btn"
-                      onClick={() =>
-                        openNightActorGuided(nightProgress.nextActor!.player.id)
-                      }
-                      className="rounded border border-[var(--accent)]/55 bg-[var(--accent)]/[0.08] px-2 py-1 text-[11px] font-medium text-[var(--accent)] transition hover:bg-[var(--accent)]/[0.14]"
-                    >
-                      下一位：{nightProgress.nextActor.player.seatIndex + 1}.
-                      {nightProgress.nextActor.player.name}
-                    </button>
-                  ) : nightProgress.allAliveDone ? (
-                    <button
-                      type="button"
-                      data-testid="desktop-night-done-btn"
-                      onClick={() => {
-                        setNightGuidedActive(false)
-                        onAdvancePhase()
-                      }}
-                      className="rounded border border-[var(--good)]/50 bg-[var(--good)]/10 px-2 py-1 text-[11px] font-medium text-[var(--good)] transition hover:bg-[var(--good)]/20"
-                    >
-                      本夜已录完 · 进白天 ›
-                    </button>
-                  ) : null}
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="desktop-shorthand-btn"
-                disabled={!targetPhaseId}
-                onClick={() => setShorthandOpen(true)}
-                className="inline-flex min-h-9 items-center gap-1 rounded-md border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--brass)]"
-                title="唤起单行速记栏"
-              >
-                <span>速记</span>
-                {settings.shortcuts.openShorthand && (
-                  <kbd className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)]">
-                    {formatShortcutLabel(settings.shortcuts.openShorthand, isMac)}
-                  </kbd>
-                )}
-              </button>
-              {(
-                [
-                  ['record', '记录', settings.shortcuts.openRecord],
-                  ['custom', '自定义文本', settings.shortcuts.openCustom],
-                  ['image', '图片', settings.shortcuts.openImage],
-                ] as const
-              ).map(([mode, label, shortcutCombo]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  disabled={!targetPhaseId}
-                  onClick={() => {
-                    if (!targetPhaseId) return
-                    setNightGuidedActive(false)
-                    dispatch({
-                      type: 'OPEN_COMPOSER',
-                      phaseId: targetPhaseId,
-                      mode,
-                    })
-                  }}
-                  className="btn-secondary inline-flex min-h-9 items-center gap-1 px-2.5 py-1 text-xs font-medium"
-                >
-                  <span>{label}</span>
-                  {shortcutCombo && (
-                    <kbd className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)]">
-                      {formatShortcutLabel(shortcutCombo, isMac)}
-                    </kbd>
-                  )}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setNightGuidedActive(false)
-                  onAdvancePhase()
-                }}
-                className="btn-primary inline-flex min-h-9 items-center gap-1 px-3 py-1 text-xs"
-              >
-                <span>下一阶段</span>
-                {settings.shortcuts.advancePhase && (
-                  <kbd className="rounded border border-white/30 bg-white/15 px-1 py-0.5 text-[10px] leading-none text-[#fbf8f0]">
-                    {formatShortcutLabel(settings.shortcuts.advancePhase, isMac)}
-                  </kbd>
-                )}
-              </button>
-              <button
-                type="button"
-                data-testid="shortcut-cheatsheet-btn"
-                aria-expanded={shortcutHelpOpen}
-                aria-label="查看快捷键速查"
-                title="查看快捷键速查"
-                onClick={() => setShortcutHelpOpen((v) => !v)}
-                className="btn-ghost min-h-9 min-w-8 px-2 py-1 text-xs font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)]"
-              >
-                ?
-              </button>
-            </div>
-
-            {shortcutHelpOpen && (
-              <div
-                data-testid="shortcut-cheatsheet-popover"
-                className="absolute top-full right-0 z-30 mt-2 w-80 rounded-xl border border-[var(--brass)]/65 bg-[var(--bg-panel)] p-3 text-xs shadow-xl"
-              >
-                <div className="mb-2 flex items-center justify-between border-b border-[var(--line)] pb-1.5">
-                  <span className="font-semibold text-[var(--ink)]">
-                    日志快捷键速查
-                  </span>
-                  <Link
-                    to="/settings"
-                    className="text-[11px] font-medium text-[var(--accent)] underline-offset-2 hover:underline"
-                  >
-                    自定义键位 →
-                  </Link>
-                </div>
-                <ul className="space-y-1">
-                  {LOG_SHORTCUT_META.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 text-[11px]"
-                    >
-                      <span className="truncate text-[var(--ink-muted)]">
-                        {item.label}
-                      </span>
-                      <kbd className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink)]">
-                        {formatShortcutLabel(settings.shortcuts[item.id], isMac)}
-                      </kbd>
-                    </li>
-                  ))}
-                  {settings.enableQuickPickDigits && (
-                    <li className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="truncate text-[var(--ink-muted)]">
-                        弹窗列表/选人速选
-                      </span>
-                      <kbd className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink)]">
-                        1-9
-                      </kbd>
-                    </li>
-                  )}
-                </ul>
-              </div>
-            )}
-          </div>
-        </div>
+        <LogCommandDesk
+          match={match}
+          selectedPhase={selectedPhase}
+          effectiveSelectedPhaseId={effectiveSelectedPhaseId}
+          targetPhaseId={targetPhaseId}
+          onSelectPhase={setSelectedPhaseId}
+          onAdvancePhase={() => {
+            setNightGuidedActive(false)
+            onAdvancePhase()
+          }}
+          alivePlayerCount={alivePlayerCount}
+          totalPlayerCount={timeline.latestPlayers.length}
+          nightProgress={nightProgress}
+          onOpenNightNext={openNightActorGuided}
+          onSkipNightNext={handleSkipNextActorFromToolbar}
+          onOpenQuickFieldStats={(optionId) => {
+            if (!targetPhaseId) return
+            setNightGuidedActive(false)
+            dispatch({
+              type: 'OPEN_QUICK_FIELD_STATS',
+              phaseId: targetPhaseId,
+              optionId,
+            })
+          }}
+          onOpenQuickAnnounceWinner={() => {
+            if (!targetPhaseId) return
+            setNightGuidedActive(false)
+            dispatch({
+              type: 'OPEN_QUICK_ANNOUNCE_WINNER',
+              phaseId: targetPhaseId,
+            })
+          }}
+          onOpenShorthand={() => {
+            setShortcutHelpOpen(false)
+            setShorthandOpen(true)
+          }}
+          onOpenComposer={(mode) => {
+            if (!targetPhaseId) return
+            setNightGuidedActive(false)
+            dispatch({
+              type: 'OPEN_COMPOSER',
+              phaseId: targetPhaseId,
+              mode,
+            })
+          }}
+          onOpenPrivateChat={() => {
+            setShortcutHelpOpen(false)
+            setNightGuidedActive(false)
+            setPrivateChatOpen(true)
+          }}
+          canUndo={Boolean(latestUndoEntry)}
+          latestUndoPreview={latestUndoPreviewText}
+          onUndoLatest={handleUndoLatest}
+          canToggleExpandAll={match.phases.length > 1}
+          allPhasesExpanded={allPhasesExpanded}
+          onToggleExpandAll={() => {
+            const next = !allPhasesExpanded
+            setAllPhasesExpanded(next)
+            setExpandAllSignal((cur) => ({
+              seq: (cur?.seq ?? 0) + 1,
+              expanded: next,
+            }))
+          }}
+          filterOpen={filterOpen}
+          onToggleFilterOpen={() => setFilterOpen((v) => !v)}
+          filterQuery={filterQuery}
+          onChangeFilterQuery={setFilterQuery}
+          filterPlayerId={filterPlayerId}
+          onChangeFilterPlayerId={setFilterPlayerId}
+          filteredMatchCount={filteredMatchCount}
+          totalEventCount={match.events.length}
+          sortedPlayers={sortedPlayers}
+          shortcuts={settings.shortcuts}
+          enableQuickPickDigits={settings.enableQuickPickDigits}
+          isMac={isMac}
+          shortcutHelpOpen={shortcutHelpOpen}
+          onToggleShortcutHelp={() => setShortcutHelpOpen((v) => !v)}
+        />
 
         <PhaseTimeline
           match={match}
@@ -1003,6 +939,13 @@ export function EventLogPanel({
           onRequestDeletePhase={setPendingDeletePhaseId}
           onSelectPhase={setSelectedPhaseId}
           onOpenLightbox={setLightboxImage}
+          expandAllSignal={expandAllSignal}
+          filterQuery={filterQuery}
+          filterPlayerId={filterPlayerId}
+          onClearFilter={() => {
+            setFilterQuery('')
+            setFilterPlayerId(null)
+          }}
         />
       </div>
 
@@ -1580,6 +1523,23 @@ export function EventLogPanel({
             </button>
           </div>
         </div>
+      )}
+
+      {privateChatOpen && targetPhase && (
+        <PrivateChatModal
+          match={match}
+          phase={targetPhase}
+          players={sortedPlayers}
+          liveStatusSync={liveStatusSync}
+          enableQuickPickDigits={settings.enableQuickPickDigits}
+          onCommit={async (input) => {
+            const saved = await onRecordEvent(input)
+            if (saved) {
+              pushUndoEntry(saved.id, saved.text ?? input.text ?? '私聊记录')
+            }
+          }}
+          onClose={() => setPrivateChatOpen(false)}
+        />
       )}
 
       <PhaseTransitionOverlay
