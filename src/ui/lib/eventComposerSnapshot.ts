@@ -79,6 +79,7 @@ const DEFAULT_ABILITY_CHAIN: AbilityChainState = {
   choosePlayerRoleFollowUp: null,
   choosePlayerRoleCondition: null,
   chooseRoleAutoCondition: true,
+  chooseSuppressAutoSync: false,
   chainOmitActor: false,
   suggestedNumberSuffix: null,
   lastWizardFollowUp: null,

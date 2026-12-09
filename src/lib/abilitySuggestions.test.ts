@@ -4,6 +4,7 @@ import { TROUBLE_BREWING_ROLES } from '@/adapters/script/officialRoles/troubleBr
 import {
   evaluateAbilityCondition,
   findRecentExecutedPlayerId,
+  hasPlayerUsedOnceAbility,
   inferAbilitySuggestionReport,
   inferAbilitySuggestions,
   inferPlayerAbilitySuggestionReport,
@@ -843,4 +844,155 @@ describe('inferPlayerAbilitySuggestionReport (gained role abilities)', () => {
     expect(report.source).not.toBe('none')
   })
 })
+
+describe('context-aware Phase 1 suggestions (timing, death, once-per-game, impairment, jinxes)', () => {
+  it('separates primary and secondary suggestions by night/day timing', () => {
+    const washerwoman = getTbRole('洗衣妇')
+    const n1 = inferAbilitySuggestionReport(washerwoman, {
+      phaseKind: 'night',
+      phaseIndex: 1,
+    })
+    expect(n1.primarySuggestions.length).toBeGreaterThan(0)
+    expect(n1.secondarySuggestions).toHaveLength(0)
+
+    const n2 = inferAbilitySuggestionReport(washerwoman, {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    })
+    expect(n2.primarySuggestions).toHaveLength(0)
+    expect(n2.secondarySuggestions.length).toBeGreaterThan(0)
+    expect(n2.secondarySuggestions[0]?.relevanceReason).toBe('首夜专属')
+
+    const slayer = getTbRole('杀手')
+    const slayerNight = inferAbilitySuggestionReport(slayer, {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    })
+    expect(slayerNight.secondarySuggestions[0]?.relevanceReason).toBe('白天动作')
+    const slayerDay = inferAbilitySuggestionReport(slayer, {
+      phaseKind: 'day',
+      phaseIndex: 1,
+      alreadyUsedOnceAbility: false,
+    })
+    expect(slayerDay.primarySuggestions.length).toBeGreaterThan(0)
+  })
+
+  it('switches recommendations for dead players and on-death abilities like Ravenkeeper', () => {
+    const empath = getTbRole('共情者')
+    const deadEmpath = inferAbilitySuggestionReport(empath, {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      actorDead: true,
+    })
+    expect(deadEmpath.primarySuggestions).toHaveLength(0)
+    expect(deadEmpath.secondarySuggestions[0]?.relevanceReason).toBe('玩家已死亡')
+
+    const rk = getTbRole('守鸦人')
+    const aliveRk = inferAbilitySuggestionReport(rk, {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      actorDead: false,
+    })
+    expect(aliveRk.primarySuggestions).toHaveLength(0)
+    expect(aliveRk.secondarySuggestions[0]?.relevanceReason).toBe('死亡后触发')
+
+    const deadRk = inferAbilitySuggestionReport(rk, {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      actorDead: true,
+    })
+    expect(deadRk.primarySuggestions.length).toBeGreaterThan(0)
+    expect(deadRk.primarySuggestions[0]?.badge).toBe('死后触发')
+  })
+
+  it('detects once-per-game usage ignoring claims & excludeEventId, without poisoning gained roles', () => {
+    const sampleMatch: Match = {
+      schemaVersion: 1,
+      id: 'm-once',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      script: {
+        origin: { kind: 'official-library', editionId: 'tb' },
+        id: 'tb',
+        name: '暗流涌动',
+        roles: TROUBLE_BREWING_ROLES,
+      },
+      players: [
+        { id: 'p1', name: '1号', seatIndex: 0, roleId: 'slayer' },
+        { id: 'p2', name: '2号', seatIndex: 1, roleId: 'imp' },
+      ],
+      phases: [
+        { id: 'd1', kind: 'day', index: 1, label: '第 1 天' },
+        { id: 'd2', kind: 'day', index: 2, label: '第 2 天' },
+      ],
+      events: [
+        {
+          id: 'ev-claim',
+          phaseId: 'd1',
+          typeId: 'custom',
+          at: '2026-01-01T00:01:00.000Z',
+          payload: {},
+          text: '@#p2【声称】选择了@#p1。',
+        },
+        {
+          id: 'ev-slay',
+          phaseId: 'd1',
+          typeId: 'custom',
+          at: '2026-01-01T00:02:00.000Z',
+          payload: {},
+          text: '@#p1选择了@#p2（发动猎手能力）。',
+        },
+      ],
+    }
+
+    expect(hasPlayerUsedOnceAbility(sampleMatch, 'd2', 'p2')).toBe(false)
+    expect(hasPlayerUsedOnceAbility(sampleMatch, 'd2', 'p1')).toBe(true)
+    expect(hasPlayerUsedOnceAbility(sampleMatch, 'd2', 'p1', 'ev-slay')).toBe(false)
+
+    const slayer = getTbRole('杀手')
+    const poisoner = getTbRole('投毒者')
+    const report = inferPlayerAbilitySuggestionReport(slayer, [poisoner], {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      alreadyUsedOnceAbility: true,
+    })
+    expect(report.secondarySuggestions.some((s) => s.relevanceReason === '限次已用')).toBe(true)
+    const gainedPoisoner = report.primarySuggestions.find((s) => s.sourceRoleName === '投毒者')
+    expect(gainedPoisoner).toBeDefined()
+  })
+
+  it('builds impairment summary, matches script jinxes, and infers timing for custom roles', () => {
+    const poisonedReport = inferAbilitySuggestionReport(getTbRole('共情者'), {
+      actorConditions: ['poisoned'],
+      actorOverrideRoleName: '酒鬼',
+      scriptRoles: [
+        getTbRole('间谍'),
+        { id: 'recluse', name: '陌客', faction: 'outsider', source: 'official' },
+        getTbRole('共情者'),
+        { id: 'damsel', name: '落难少女', faction: 'outsider', source: 'official' },
+      ],
+    })
+    expect(poisonedReport.impairment?.isImpaired).toBe(true)
+    expect(poisonedReport.impairment?.summary).toContain('中毒')
+    expect(poisonedReport.impairment?.summary).toContain('酒鬼')
+
+    const spyReport = inferAbilitySuggestionReport(getTbRole('间谍'), {
+      scriptRoles: [
+        getTbRole('间谍'),
+        { id: 'damsel', name: '落难少女', faction: 'outsider', source: 'official' },
+      ],
+    })
+    expect((spyReport.jinxes ?? []).some((j) => j.roleBName === '落难少女' || j.roleAName === '落难少女')).toBe(true)
+
+    const customNight1 = inferAbilitySuggestionReport(
+      makeCustomRole('custom_n1', '首夜测试者', '在你的首个夜晚，得知一个数字。'),
+      { phaseKind: 'night', phaseIndex: 2 },
+    )
+    expect(customNight1.mechanics?.timing).toContain('first-night')
+    expect(customNight1.secondarySuggestions[0]?.relevanceReason).toBe('首夜专属')
+  })
+})
+
 

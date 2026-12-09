@@ -173,6 +173,7 @@ export interface AbilityChainState {
   choosePlayerRoleFollowUp: ChoosePlayerAndRoleFollowUp | null
   choosePlayerRoleCondition: AbilityCondition | null
   chooseRoleAutoCondition: boolean
+  chooseSuppressAutoSync: boolean
   chainOmitActor: boolean
   suggestedNumberSuffix: string | null
   lastWizardFollowUp: {
@@ -191,6 +192,7 @@ export const INITIAL_ABILITY_CHAIN_STATE: AbilityChainState = {
   choosePlayerRoleFollowUp: null,
   choosePlayerRoleCondition: null,
   chooseRoleAutoCondition: true,
+  chooseSuppressAutoSync: false,
   chainOmitActor: false,
   suggestedNumberSuffix: null,
   lastWizardFollowUp: null,
@@ -320,7 +322,11 @@ export type RecordComposerAction =
   | { type: 'SET_MULTI_PLAYER_TOGETHER_MODE'; mode: MultiPlayerTogetherMode }
   | { type: 'SET_CUSTOM_ACTOR_IDS'; actorIds: string[] }
   | { type: 'SET_CAUSE_PLAYER_ID'; playerId: string | null }
-  | { type: 'APPLY_ABILITY_SUGGESTION'; suggestion: AbilitySuggestion }
+  | {
+      type: 'APPLY_ABILITY_SUGGESTION'
+      suggestion: AbilitySuggestion
+      suppressSideEffects?: boolean
+    }
   | { type: 'APPLY_CLAIMED_ABILITY_SUGGESTION'; suggestion: AbilitySuggestion }
   | { type: 'SELECT_CLAIMED_ROLE_TAB'; roleId: string }
   | { type: 'COMMIT_CLAIM_AND_CONTINUE_ACTIONS' }
@@ -353,9 +359,11 @@ export type RecordComposerAction =
   | { type: 'CLEAR_LEARN_PLAYERS' }
   | { type: 'PICK_LEARN_TWO_PLAYERS_ROLE'; role: RoleDef }
   | { type: 'TOGGLE_LEARN_PLAYER'; playerId: string }
+  | { type: 'SET_LEARN_PLAYER_IDS'; playerIds: string[] }
   | { type: 'SET_LEARN_NOTE_TEXT'; value: string }
   | { type: 'CONFIRM_LEARN_PLAYERS'; commitDirectly: boolean }
   | { type: 'TOGGLE_LEARN_ROLE'; roleId: string }
+  | { type: 'SET_LEARN_ROLE_IDS'; roleIds: string[] }
   | { type: 'CLEAR_LEARN_ROLES' }
   | { type: 'CONFIRM_LEARN_ROLES'; commitDirectly: boolean }
   | { type: 'SET_LEARN_ALIGNMENT_TARGET_ID'; playerId: string }
@@ -2198,7 +2206,7 @@ function reduceChooseAction(
         ? pending.choosePlayerIds.filter((id) => id !== action.playerId)
         : [...pending.choosePlayerIds, action.playerId]
       let nextSync = abilityChain.chooseSyncTargetEffect
-      if (abilityChain.chooseFollowUp?.condition) {
+      if (abilityChain.chooseFollowUp?.condition && !abilityChain.chooseSuppressAutoSync) {
         const nextPlayers = nextIds
           .map((id) => sortedPlayers.find((p) => p.id === id))
           .filter((p): p is EffectivePlayer => Boolean(p))
@@ -2721,6 +2729,13 @@ function reduceLearnAction(
         state: { ...state, pending: { ...pending, learnPlayerIds: next } },
       }
     }
+    case 'SET_LEARN_PLAYER_IDS':
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, learnPlayerIds: action.playerIds },
+        },
+      }
     case 'SET_LEARN_NOTE_TEXT':
       return {
         state: { ...state, pending: { ...pending, learnNoteText: action.value } },
@@ -2755,6 +2770,13 @@ function reduceLearnAction(
         state: { ...state, pending: { ...pending, learnRoleIds: next } },
       }
     }
+    case 'SET_LEARN_ROLE_IDS':
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, learnRoleIds: action.roleIds },
+        },
+      }
     case 'CLEAR_LEARN_ROLES':
       return {
         state: { ...state, pending: { ...pending, learnRoleIds: [] } },
@@ -3291,11 +3313,12 @@ function reduceAbilitySuggestion(
   state: RecordComposerState,
   suggestion: AbilitySuggestion,
   ctx: RecordComposerContext,
-  options?: { claimMode?: boolean },
+  options?: { claimMode?: boolean; suppressSideEffects?: boolean },
 ): RecordComposerState {
   const subject = resolveActiveSubject(state, ctx)
   if (!subject) return fallbackToRoot(state)
   const claimMode = Boolean(options?.claimMode)
+  const suppressSync = claimMode || Boolean(options?.suppressSideEffects)
   const resolvedSuggestion = claimMode
     ? sanitizeClaimSuggestion(suggestion)
     : suggestion
@@ -3334,7 +3357,8 @@ function reduceAbilitySuggestion(
           ...base.abilityChain,
           chooseExpectedCount: action.expectedCount ?? null,
           chooseFollowUp: action.followUp ?? null,
-          chooseSyncTargetEffect: claimMode ? false : !action.followUp?.condition,
+          chooseSyncTargetEffect: suppressSync ? false : !action.followUp?.condition,
+          chooseSuppressAutoSync: suppressSync,
         },
         recordPicker: 'choose-players',
       }
@@ -3350,7 +3374,8 @@ function reduceAbilitySuggestion(
           chooseRoleGainAbility: Boolean(action.gainAbilityAfter),
           chooseRoleInPlayFollowUp: action.inPlayFollowUp ?? null,
           chooseRoleCondition: action.condition ?? null,
-          chooseRoleAutoCondition: true,
+          chooseRoleAutoCondition: !suppressSync,
+          chooseSuppressAutoSync: suppressSync,
         },
         recordPicker: 'choose-role',
       }
@@ -3366,7 +3391,8 @@ function reduceAbilitySuggestion(
           ...base.abilityChain,
           choosePlayerRoleFollowUp: action.followUp ?? null,
           choosePlayerRoleCondition: action.condition ?? null,
-          chooseRoleAutoCondition: true,
+          chooseRoleAutoCondition: !suppressSync,
+          chooseSuppressAutoSync: suppressSync,
         },
         recordPicker: 'choose-player-role-target',
       }
@@ -4418,6 +4444,7 @@ function reduceRecordComposerInner(
       return {
         state: reduceAbilitySuggestion(state, action.suggestion, ctx, {
           claimMode: false,
+          suppressSideEffects: action.suppressSideEffects,
         }),
       }
     case 'APPLY_CLAIMED_ABILITY_SUGGESTION':
@@ -4552,9 +4579,11 @@ function reduceRecordComposerInner(
     case 'CLEAR_LEARN_PLAYERS':
     case 'PICK_LEARN_TWO_PLAYERS_ROLE':
     case 'TOGGLE_LEARN_PLAYER':
+    case 'SET_LEARN_PLAYER_IDS':
     case 'SET_LEARN_NOTE_TEXT':
     case 'CONFIRM_LEARN_PLAYERS':
     case 'TOGGLE_LEARN_ROLE':
+    case 'SET_LEARN_ROLE_IDS':
     case 'CLEAR_LEARN_ROLES':
     case 'CONFIRM_LEARN_ROLES':
     case 'SET_LEARN_ALIGNMENT_TARGET_ID':

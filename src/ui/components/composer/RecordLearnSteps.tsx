@@ -1,5 +1,6 @@
 import type { Dispatch } from 'react'
 import type { Match, RoleDef } from '@/domain'
+import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import { FACTION_LABEL } from '../../lib/factionColor'
@@ -12,6 +13,7 @@ import {
 import { RoleChip } from '../RoleChip'
 import { RoleMentionInput } from '../RoleMentionInput'
 import { CompactSeatGrid } from './CompactSeatGrid'
+import { TruthHelperBanner } from './TruthHelperBanner'
 
 interface Props {
   match: Match
@@ -22,7 +24,103 @@ interface Props {
   sortedPlayers: readonly EffectivePlayer[]
   groupedScriptRoles: [string, RoleDef[]][]
   learnNumberSuffixChips: readonly string[]
+  pendingTruthHint?: AbilityTruthHint | null
   showQuickDigits?: boolean
+}
+
+function resolveTruthPrefillAction(
+  recordPicker: RecordComposerState['recordPicker'],
+  hint: AbilityTruthHint | null | undefined,
+  activePhasePlayers: readonly EffectivePlayer[],
+  roles: readonly RoleDef[],
+  dispatch: Dispatch<RecordComposerAction>,
+): { label: string; apply: () => void } | undefined {
+  const prefill = hint?.prefill
+  if (!prefill) return undefined
+
+  if (recordPicker === 'learn-number' && prefill.kind === 'number') {
+    return {
+      label: prefill.suffix
+        ? `一键填入 ${prefill.value}${prefill.suffix}`
+        : `一键填入 ${prefill.value}`,
+      apply: () => {
+        dispatch({ type: 'SET_LEARN_NUMBER_VALUE', value: prefill.value })
+        if (prefill.suffix) {
+          dispatch({ type: 'SET_LEARN_NUMBER_SUFFIX', value: prefill.suffix })
+        }
+      },
+    }
+  }
+
+  if (recordPicker === 'learn-yes-no' && prefill.kind === 'yes-no') {
+    return {
+      label: `一键记为「${prefill.yesNo === 'yes' ? '是' : '否'}」`,
+      apply: () => {
+        if (prefill.note !== undefined) {
+          dispatch({ type: 'SET_LEARN_YES_NO_NOTE', value: prefill.note })
+        }
+        dispatch({ type: 'PICK_LEARN_YES_NO', yesNo: prefill.yesNo })
+      },
+    }
+  }
+
+  if (
+    (recordPicker === 'learn-player-is-role-target' ||
+      recordPicker === 'learn-player-is-role-role') &&
+    prefill.kind === 'player-and-role'
+  ) {
+    const target = activePhasePlayers.find((p) => p.id === prefill.playerId)
+    const role = roles.find((r) => r.id === prefill.roleId)
+    if (!target || !role) return undefined
+    return {
+      label: `一键填入 ${target.name} 为「${role.name}」`,
+      apply: () => {
+        if (recordPicker === 'learn-player-is-role-target') {
+          dispatch({ type: 'PICK_LEARN_PLAYER_IS_ROLE_TARGET', target })
+        }
+        dispatch({ type: 'PICK_LEARN_PLAYER_IS_ROLE_ROLE', role })
+      },
+    }
+  }
+
+  if (recordPicker === 'learn-roles' && prefill.kind === 'roles' && prefill.roleIds.length > 0) {
+    const roleNames = prefill.roleIds
+      .map((id) => roles.find((r) => r.id === id)?.name)
+      .filter((name): name is string => Boolean(name))
+    return {
+      label: roleNames.length > 0 ? `一键填入 ${roleNames.join('、')}` : '一键填入建议角色',
+      apply: () => dispatch({ type: 'SET_LEARN_ROLE_IDS', roleIds: prefill.roleIds }),
+    }
+  }
+
+  if (
+    recordPicker === 'learn-players' &&
+    prefill.kind === 'players' &&
+    prefill.playerIds.length > 0
+  ) {
+    return {
+      label: `一键选中 ${prefill.playerIds.length} 名玩家`,
+      apply: () =>
+        dispatch({ type: 'SET_LEARN_PLAYER_IDS', playerIds: prefill.playerIds }),
+    }
+  }
+
+  if (recordPicker === 'learn-alignment' && prefill.kind === 'alignment') {
+    return {
+      label: `一键记为「${prefill.alignment === 'good' ? '善良' : '邪恶'}阵营」`,
+      apply: () => {
+        if (prefill.targetPlayerId) {
+          dispatch({
+            type: 'SET_LEARN_ALIGNMENT_TARGET_ID',
+            playerId: prefill.targetPlayerId,
+          })
+        }
+        dispatch({ type: 'PICK_LEARN_ALIGNMENT', alignment: prefill.alignment })
+      },
+    }
+  }
+
+  return undefined
 }
 
 export function RecordLearnSteps({
@@ -34,11 +132,29 @@ export function RecordLearnSteps({
   sortedPlayers,
   groupedScriptRoles,
   learnNumberSuffixChips,
+  pendingTruthHint,
   showQuickDigits = false,
 }: Props) {
   const { pending, abilityChain, recordPicker } = state
   const isEditing = Boolean(state.session?.editingEventId)
   const { chainOmitActor, suggestedNumberSuffix } = abilityChain
+  const truthPrefill = resolveTruthPrefillAction(
+    recordPicker,
+    pendingTruthHint,
+    activePhasePlayers,
+    match.script.roles,
+    dispatch,
+  )
+  const truthBanner = pendingTruthHint ? (
+    <div className="mb-2.5">
+      <TruthHelperBanner
+        hint={pendingTruthHint}
+        prefillLabel={truthPrefill?.label}
+        onApplyPrefill={truthPrefill?.apply}
+        compact
+      />
+    </div>
+  ) : null
 
   if (recordPicker === 'learn') {
     return (
@@ -92,6 +208,7 @@ export function RecordLearnSteps({
   if (recordPicker === 'learn-number') {
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        {truthBanner}
         <label className="block text-xs text-[var(--ink-muted)]">
           数字
           <input
@@ -200,6 +317,7 @@ export function RecordLearnSteps({
   if (recordPicker === 'learn-yes-no') {
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        {truthBanner}
         <label className="block text-xs text-[var(--ink-muted)]">
           补充说明（可选，如「其中有恶魔」「今天有玩家死亡」）
           <input
@@ -248,6 +366,14 @@ export function RecordLearnSteps({
   if (recordPicker === 'learn-player-is-role-target') {
     return (
       <div className="flex flex-col gap-2">
+        {pendingTruthHint ? (
+          <TruthHelperBanner
+            hint={pendingTruthHint}
+            prefillLabel={truthPrefill?.label}
+            onApplyPrefill={truthPrefill?.apply}
+            compact
+          />
+        ) : null}
         <CompactSeatGrid
           match={match}
           players={sortedPlayers}
@@ -342,6 +468,7 @@ export function RecordLearnSteps({
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
         <div className="p-3">
+          {truthBanner}
           {match.script.roles.length > 0 ? (
             <>
               <label className="mb-2.5 block text-xs">
@@ -423,6 +550,7 @@ export function RecordLearnSteps({
   if (recordPicker === 'learn-players') {
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        {truthBanner}
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>已选 {pending.learnPlayerIds.length} 名玩家</span>
           {pending.learnPlayerIds.length > 0 && (
@@ -512,6 +640,7 @@ export function RecordLearnSteps({
   if (recordPicker === 'learn-roles') {
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        {truthBanner}
         {match.script.roles.length > 0 ? (
           <>
             <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
@@ -632,6 +761,7 @@ export function RecordLearnSteps({
   if (recordPicker === 'learn-alignment') {
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        {truthBanner}
         <label className="block text-xs text-[var(--ink-muted)]">
           对应玩家（可选，留空则记为「得知了：善良/邪恶阵营」）
           <select

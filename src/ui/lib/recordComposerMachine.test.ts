@@ -1397,4 +1397,65 @@ describe('recordComposerMachine', () => {
       { playerId: 'p1', op: 'remove', statusId: 'mad' },
     ])
   })
+
+  it('suppresses automatic side-effect sync when suppressSideEffects is set on APPLY_ABILITY_SUGGESTION', () => {
+    const ctx = makeCtx()
+    const poisonSuggestion: AbilitySuggestion = {
+      id: 'choose-poison',
+      label: '选择1名玩家（下毒）',
+      hint: '中毒',
+      icon: 'choose',
+      action: {
+        kind: 'choose-players',
+        expectedCount: 1,
+        followUp: { kind: 'target-poisoned' },
+      },
+    }
+
+    const res = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p3' },
+        {
+          type: 'APPLY_ABILITY_SUGGESTION',
+          suggestion: poisonSuggestion,
+          suppressSideEffects: true,
+        },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p1' },
+      ],
+      ctx,
+    )
+    expect(res.state.abilityChain.chooseSuppressAutoSync).toBe(true)
+    expect(res.state.abilityChain.chooseSyncTargetEffect).toBe(false)
+
+    // Conditional choose-players also stays unsynced after TOGGLE_CHOOSE_PLAYER
+    const condSuggestion: AbilitySuggestion = {
+      id: 'choose-cond-poison',
+      label: '选择1名玩家',
+      hint: '若是善良则中毒',
+      icon: 'choose',
+      action: {
+        kind: 'choose-players',
+        expectedCount: 1,
+        followUp: {
+          kind: 'target-poisoned',
+          condition: { kind: 'target-alignment', alignment: 'good', label: '善良' },
+        },
+      },
+    }
+    const condRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p3' },
+        {
+          type: 'APPLY_ABILITY_SUGGESTION',
+          suggestion: condSuggestion,
+          suppressSideEffects: true,
+        },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p1' },
+      ],
+      ctx,
+    )
+    expect(condRes.state.abilityChain.chooseSyncTargetEffect).toBe(false)
+  })
 })

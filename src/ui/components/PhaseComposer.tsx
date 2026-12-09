@@ -5,6 +5,7 @@ import type {
   AbilitySuggestionReport,
   ConditionEvaluation,
 } from '@/lib/abilitySuggestions'
+import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer, PlayerTimeline } from '@/lib/playerTimeline'
 import type { CustomTextActionDef } from '@/registries'
@@ -54,6 +55,7 @@ export interface PhaseComposerProps {
   pendingPlayer: EffectivePlayer | undefined
   pendingPlayerEffectiveRole: RoleDef | undefined
   pendingAbilityReport: AbilitySuggestionReport
+  pendingTruthHint: AbilityTruthHint | null
   claimedAbilityContext: ClaimedAbilityContext | null
   chooseConditionEval: ConditionEvaluation | null
   inPlayRoleIds: ReadonlySet<string>
@@ -93,6 +95,7 @@ export function PhaseComposer({
   pendingPlayer,
   pendingPlayerEffectiveRole,
   pendingAbilityReport,
+  pendingTruthHint,
   claimedAbilityContext,
   chooseConditionEval,
   inPlayRoleIds,
@@ -492,6 +495,7 @@ export function PhaseComposer({
                 groupedScriptRoles={groupedScriptRoles}
                 inPlayRoleIds={inPlayRoleIds}
                 chooseConditionEval={chooseConditionEval}
+                pendingTruthHint={pendingTruthHint}
                 showQuickDigits={enableQuickPickDigits}
               />
             ) : isLearnStep ? (
@@ -504,6 +508,7 @@ export function PhaseComposer({
                 sortedPlayers={sortedPlayers}
                 groupedScriptRoles={groupedScriptRoles}
                 learnNumberSuffixChips={learnNumberSuffixChips}
+                pendingTruthHint={pendingTruthHint}
                 showQuickDigits={enableQuickPickDigits}
               />
             ) : (
@@ -521,6 +526,7 @@ export function PhaseComposer({
                 pendingPlayer={pendingPlayer}
                 pendingPlayerEffectiveRole={pendingPlayerEffectiveRole}
                 pendingAbilityReport={pendingAbilityReport}
+                pendingTruthHint={pendingTruthHint}
                 claimedAbilityContext={claimedAbilityContext}
                 showQuickDigits={enableQuickPickDigits}
                 onRememberNominateVoterMode={onRememberNominateVoterMode}

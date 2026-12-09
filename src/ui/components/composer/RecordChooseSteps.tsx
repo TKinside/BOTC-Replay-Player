@@ -1,6 +1,7 @@
 import type { Dispatch } from 'react'
 import type { Match, RoleDef } from '@/domain'
 import type { ConditionEvaluation } from '@/lib/abilitySuggestions'
+import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
@@ -16,6 +17,7 @@ import {
 import { RoleChip } from '../RoleChip'
 import { RoleMentionInput } from '../RoleMentionInput'
 import { CompactSeatGrid } from './CompactSeatGrid'
+import { TruthHelperBanner } from './TruthHelperBanner'
 
 interface Props {
   match: Match
@@ -27,6 +29,7 @@ interface Props {
   groupedScriptRoles: [string, RoleDef[]][]
   inPlayRoleIds: ReadonlySet<string>
   chooseConditionEval: ConditionEvaluation | null
+  pendingTruthHint?: AbilityTruthHint | null
   showQuickDigits?: boolean
 }
 
@@ -40,6 +43,7 @@ export function RecordChooseSteps({
   groupedScriptRoles,
   inPlayRoleIds,
   chooseConditionEval,
+  pendingTruthHint,
   showQuickDigits = false,
 }: Props) {
   const { pending, abilityChain, recordPicker } = state
@@ -99,6 +103,11 @@ export function RecordChooseSteps({
       abilityChain
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        {pendingTruthHint ? (
+          <div className="mb-2.5">
+            <TruthHelperBanner hint={pendingTruthHint} compact />
+          </div>
+        ) : null}
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>
             已选 {pending.choosePlayerIds.length}

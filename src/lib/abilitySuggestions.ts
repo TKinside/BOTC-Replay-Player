@@ -1,8 +1,16 @@
-import type { Match, RoleDef } from '@/domain'
+import type { Match, Phase, RoleDef } from '@/domain'
 import { readRoleAbilityText } from './cognitiveOverride'
 import { parseLogText, stripTextColorMarkup } from './customTextCompose'
+import { CLAIM_PREFIX_TAG, resolveSubjectClauses } from './logSubjectParse'
 import type { EffectivePlayer } from './playerTimeline'
-import { lookupWikiRole, type WikiRoleEntry } from './wikiRoleIndex'
+import {
+  findMatchJinxes,
+  inferMechanicsFromAbilityText,
+  lookupWikiRole,
+  type WikiJinxEntry,
+  type WikiRoleEntry,
+  type WikiRoleMechanics,
+} from './wikiRoleIndex'
 import type { PlayerRecordActionId } from '@/ui/lib/playerRecordActions'
 
 export type AbilityCondition =
@@ -139,17 +147,43 @@ export type AbilitySuggestion = {
   badge?: string
   /** Populated when this recommendation originates from a chronologically gained role ability. */
   sourceRoleName?: string
+  /** Context-derived relevance tier (`primary` matches current phase/life/uses; `secondary` is folded). */
+  relevance?: 'primary' | 'secondary'
+  /** Short human-readable explanation when downgraded to `secondary` (e.g. 首夜专属 / 限次已用). */
+  relevanceReason?: string
   action: AbilitySuggestionAction
+}
+
+export type AbilityImpairmentInfo = {
+  isImpaired: boolean
+  reasons: string[]
+  summary: string
 }
 
 export type AbilitySuggestionContext = {
   /** Most recently executed player id (e.g. today's daytime execution for Undertaker / Cannibal). */
   recentExecutedPlayerId?: string
   recentExecutedPlayerName?: string
+  /** Current composer phase kind & 1-based index for timing-based ranking/folding. */
+  phaseKind?: Phase['kind']
+  phaseIndex?: number
+  /** Active actor live state & cognitive override context. */
+  actorDead?: boolean
+  actorConditions?: readonly ('poisoned' | 'drunk' | 'mad')[]
+  actorOverrideRoleName?: string
+  /** True when the actor's once-per-game ability has already been logged in this match. */
+  alreadyUsedOnceAbility?: boolean
+  /** Script role pool used to surface matching official/华灯 jinx rules. */
+  scriptRoles?: readonly RoleDef[]
 }
 
 export type AbilitySuggestionReport = {
   suggestions: AbilitySuggestion[]
+  primarySuggestions: AbilitySuggestion[]
+  secondarySuggestions: AbilitySuggestion[]
+  impairment?: AbilityImpairmentInfo
+  mechanics?: WikiRoleMechanics
+  jinxes?: WikiJinxEntry[]
   wikiEntry?: WikiRoleEntry
   abilityText: string
   source: 'wiki-index' | 'keyword-fallback' | 'none'
@@ -486,6 +520,203 @@ export function evaluateAbilityCondition(
   }
 }
 
+const ABILITY_USE_PREDICATE_RE =
+  /^(?:一起)?(?:选择了|得知了|使用了|发动了|获得了|拜访了说书人|公开猜测|猜了|交换了)/
+
+/**
+ * Scan events up through `upToPhaseId` (excluding `excludeEventId` and 【声称】 claims)
+ * to check whether `playerId` has already logged using an active/once-per-game ability.
+ */
+export function hasPlayerUsedOnceAbility(
+  match: Match,
+  upToPhaseId: string,
+  playerId: string,
+  excludeEventId?: string,
+  playersForLookup?: readonly EffectivePlayer[],
+): boolean {
+  const stopIdx = match.phases.findIndex((p) => p.id === upToPhaseId)
+  const allowedPhaseIds = new Set(
+    (stopIdx >= 0 ? match.phases.slice(0, stopIdx + 1) : match.phases).map(
+      (p) => p.id,
+    ),
+  )
+  const lookupPlayers = playersForLookup ?? match.players
+
+  for (const ev of match.events) {
+    if (excludeEventId && ev.id === excludeEventId) continue
+    if (!allowedPhaseIds.has(ev.phaseId)) continue
+    const plain = ev.text ? stripTextColorMarkup(ev.text) : ''
+    if (!plain || plain.includes(CLAIM_PREFIX_TAG)) continue
+    if (plain.trim().startsWith('昨晚')) continue
+
+    const segments = parseLogText(plain, {
+      roles: match.script.roles,
+      players: lookupPlayers,
+    })
+    const clauses = resolveSubjectClauses(
+      segments,
+      match.script.roles,
+      lookupPlayers,
+    )
+    for (const clause of clauses) {
+      if (clause.isClaimedAction) continue
+      if (!clause.playerIds.includes(playerId)) continue
+      const pred = clause.predicateText.replace(/^\s+/, '')
+      if (ABILITY_USE_PREDICATE_RE.test(pred)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function buildAbilityImpairment(
+  ctx: AbilitySuggestionContext,
+): AbilityImpairmentInfo | undefined {
+  const reasons: string[] = []
+  const condSet = new Set(ctx.actorConditions ?? [])
+  if (condSet.has('poisoned')) reasons.push('当前处于中毒状态')
+  if (condSet.has('drunk')) reasons.push('当前处于醉酒状态')
+  if (ctx.actorOverrideRoleName) {
+    reasons.push(`实际为「${ctx.actorOverrideRoleName}」（认知覆盖）`)
+  }
+  if (reasons.length === 0) return undefined
+  return {
+    isImpaired: true,
+    reasons,
+    summary: `${reasons.join('、')}：能力实际未正常生效，说书人可给出假信息；已默认取消真实副作用自动勾选。`,
+  }
+}
+
+function classifySuggestionRelevance(
+  suggestion: AbilitySuggestion,
+  mechanics: Pick<WikiRoleMechanics, 'timing' | 'oncePerGame' | 'worksWhileDead'>,
+  ctx: AbilitySuggestionContext,
+): AbilitySuggestion {
+  const hasContext =
+    ctx.phaseKind !== undefined ||
+    ctx.actorDead !== undefined ||
+    ctx.alreadyUsedOnceAbility !== undefined
+  if (!hasContext) {
+    return { ...suggestion, relevance: 'primary' }
+  }
+
+  if (mechanics.oncePerGame && ctx.alreadyUsedOnceAbility) {
+    return {
+      ...suggestion,
+      relevance: 'secondary',
+      relevanceReason: '限次已用',
+    }
+  }
+
+  const timing = mechanics.timing
+  const hasOnDeath = timing.includes('on-death') || timing.includes('on-execution')
+  const hasDay = timing.includes('day')
+  const hasFirstNight = timing.includes('first-night')
+  const hasOtherNights = timing.includes('other-nights')
+  const hasEveryNight = timing.includes('every-night')
+  const hasSetup = timing.includes('setup')
+  const isPurePassive = timing.length === 1 && timing[0] === 'passive'
+  const isOnlyOnDeath =
+    hasOnDeath && !hasFirstNight && !hasOtherNights && !hasEveryNight && !hasDay
+
+  if (ctx.actorDead === true) {
+    if (hasOnDeath || mechanics.worksWhileDead || isPurePassive) {
+      return {
+        ...suggestion,
+        relevance: 'primary',
+        badge: hasOnDeath ? '死后触发' : suggestion.badge,
+      }
+    }
+    return {
+      ...suggestion,
+      relevance: 'secondary',
+      relevanceReason: '玩家已死亡',
+    }
+  }
+
+  if (ctx.actorDead === false && isOnlyOnDeath) {
+    return {
+      ...suggestion,
+      relevance: 'secondary',
+      relevanceReason: '死亡后触发',
+    }
+  }
+
+  if (!ctx.phaseKind || isPurePassive) {
+    return { ...suggestion, relevance: 'primary' }
+  }
+
+  if (suggestion.id === 'instant-visit-storyteller') {
+    return ctx.phaseKind === 'day'
+      ? { ...suggestion, relevance: 'primary' }
+      : { ...suggestion, relevance: 'secondary', relevanceReason: '白天动作' }
+  }
+
+  if (ctx.phaseKind === 'setup') {
+    return hasSetup
+      ? { ...suggestion, relevance: 'primary' }
+      : { ...suggestion, relevance: 'secondary', relevanceReason: '开局阶段' }
+  }
+
+  if (ctx.phaseKind === 'end') {
+    return { ...suggestion, relevance: 'secondary', relevanceReason: '对局已结束' }
+  }
+
+  if (ctx.phaseKind === 'day') {
+    if (hasDay || timing.includes('passive')) {
+      return { ...suggestion, relevance: 'primary' }
+    }
+    return {
+      ...suggestion,
+      relevance: 'secondary',
+      relevanceReason: '夜晚动作',
+    }
+  }
+
+  // Night phase
+  const isFirstNight = (ctx.phaseIndex ?? 1) <= 1
+  if (isFirstNight) {
+    if (hasFirstNight || hasEveryNight || timing.includes('passive')) {
+      return { ...suggestion, relevance: 'primary' }
+    }
+    if (hasOtherNights) {
+      return {
+        ...suggestion,
+        relevance: 'secondary',
+        relevanceReason: '次夜起生效',
+      }
+    }
+    if (hasDay) {
+      return {
+        ...suggestion,
+        relevance: 'secondary',
+        relevanceReason: '白天动作',
+      }
+    }
+  } else {
+    if (hasOtherNights || hasEveryNight || timing.includes('passive')) {
+      return { ...suggestion, relevance: 'primary' }
+    }
+    if (hasFirstNight) {
+      return {
+        ...suggestion,
+        relevance: 'secondary',
+        relevanceReason: '首夜专属',
+      }
+    }
+    if (hasDay) {
+      return {
+        ...suggestion,
+        relevance: 'secondary',
+        relevanceReason: '白天动作',
+      }
+    }
+  }
+
+  return { ...suggestion, relevance: 'primary' }
+}
+
 /**
  * Find the most recently executed player up through `phaseId` (prioritizing the
  * current phase and the immediately preceding day phase when in a night phase).
@@ -726,16 +957,38 @@ export function inferAbilitySuggestionReport(
   ctx: AbilitySuggestionContext = {},
 ): AbilitySuggestionReport {
   if (!role) {
-    return { suggestions: [], abilityText: '', source: 'none' }
+    return {
+      suggestions: [],
+      primarySuggestions: [],
+      secondarySuggestions: [],
+      abilityText: '',
+      source: 'none',
+    }
   }
 
   const wikiEntry = lookupWikiRole(role)
   const scriptAbility = readRoleAbilityText(role).trim()
   const ability = scriptAbility || wikiEntry?.ability?.trim() || ''
 
+  const impairment = buildAbilityImpairment(ctx)
+  const jinxes = ctx.scriptRoles
+    ? findMatchJinxes(ctx.scriptRoles, role)
+    : undefined
+
   if (!ability && !wikiEntry) {
-    return { suggestions: [], abilityText: '', source: 'none' }
+    return {
+      suggestions: [],
+      primarySuggestions: [],
+      secondarySuggestions: [],
+      ...(impairment ? { impairment } : {}),
+      ...(jinxes && jinxes.length > 0 ? { jinxes } : {}),
+      abilityText: '',
+      source: 'none',
+    }
   }
+
+  const mechanics: WikiRoleMechanics =
+    wikiEntry?.mechanics ?? inferMechanicsFromAbilityText(ability)
 
   const wikiCats = wikiEntry ? new Set(wikiEntry.categories) : null
   const infoSubtypes = wikiEntry?.infoSubtypes
@@ -1697,8 +1950,22 @@ export function inferAbilitySuggestionReport(
     })
   }
 
+  const classified = suggestions.map((s) =>
+    classifySuggestionRelevance(s, mechanics, ctx),
+  )
+  const primarySuggestions = classified.filter((s) => s.relevance !== 'secondary')
+  const secondarySuggestions = classified.filter(
+    (s) => s.relevance === 'secondary',
+  )
+  const orderedSuggestions = [...primarySuggestions, ...secondarySuggestions]
+
   return {
-    suggestions,
+    suggestions: orderedSuggestions,
+    primarySuggestions,
+    secondarySuggestions,
+    ...(impairment ? { impairment } : {}),
+    mechanics,
+    ...(jinxes && jinxes.length > 0 ? { jinxes } : {}),
     wikiEntry,
     abilityText: ability,
     source: wikiEntry ? 'wiki-index' : ability ? 'keyword-fallback' : 'none',
@@ -1720,7 +1987,12 @@ export function inferPlayerAbilitySuggestionReport(
   const seenRoleIds = new Set<string>()
   if (primaryRole?.id) seenRoleIds.add(primaryRole.id)
 
-  const combinedSuggestions: AbilitySuggestion[] = [...base.suggestions]
+  const primaryList: AbilitySuggestion[] = [...base.primarySuggestions]
+  const secondaryList: AbilitySuggestion[] = [...base.secondarySuggestions]
+  const jinxList: WikiJinxEntry[] = [...(base.jinxes ?? [])]
+  const seenJinx = new Set(
+    jinxList.map((j) => `${j.roleAName}:${j.roleBName}:${j.rule}`),
+  )
   const gainedAbilitySummaries: Array<{
     roleId: string
     roleName: string
@@ -1733,7 +2005,10 @@ export function inferPlayerAbilitySuggestionReport(
     if (!gainedRole || seenRoleIds.has(gainedRole.id)) continue
     seenRoleIds.add(gainedRole.id)
 
-    const subReport = inferAbilitySuggestionReport(gainedRole, ctx)
+    const subReport = inferAbilitySuggestionReport(gainedRole, {
+      ...ctx,
+      alreadyUsedOnceAbility: undefined,
+    })
     if (subReport.suggestions.length > 0 || subReport.abilityText) {
       gainedAbilitySummaries.push({
         roleId: gainedRole.id,
@@ -1747,9 +2022,23 @@ export function inferPlayerAbilitySuggestionReport(
     if (source === 'none' && subReport.source !== 'none') {
       source = subReport.source
     }
+    for (const j of subReport.jinxes ?? []) {
+      const key = `${j.roleAName}:${j.roleBName}:${j.rule}`
+      if (!seenJinx.has(key)) {
+        seenJinx.add(key)
+        jinxList.push(j)
+      }
+    }
 
-    for (const s of subReport.suggestions) {
-      combinedSuggestions.push({
+    for (const s of subReport.primarySuggestions) {
+      primaryList.push({
+        ...s,
+        id: `gained:${gainedRole.id}:${s.id}`,
+        sourceRoleName: gainedRole.name,
+      })
+    }
+    for (const s of subReport.secondarySuggestions) {
+      secondaryList.push({
         ...s,
         id: `gained:${gainedRole.id}:${s.id}`,
         sourceRoleName: gainedRole.name,
@@ -1761,7 +2050,10 @@ export function inferPlayerAbilitySuggestionReport(
     ...base,
     wikiEntry,
     source,
-    suggestions: combinedSuggestions,
+    primarySuggestions: primaryList,
+    secondarySuggestions: secondaryList,
+    suggestions: [...primaryList, ...secondaryList],
+    ...(jinxList.length > 0 ? { jinxes: jinxList } : {}),
     ...(gainedAbilitySummaries.length > 0 ? { gainedAbilitySummaries } : {}),
   }
 }

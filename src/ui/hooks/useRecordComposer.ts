@@ -9,11 +9,16 @@ import type {
 import {
   evaluateAbilityCondition,
   findRecentExecutedPlayerId,
+  hasPlayerUsedOnceAbility,
   inferAbilitySuggestionReport,
   inferPlayerAbilitySuggestionReport,
   type AbilitySuggestion,
   type AbilitySuggestionReport,
 } from '@/lib/abilitySuggestions'
+import {
+  computeRoleTruthHint,
+  type AbilityTruthHint,
+} from '@/lib/abilityTruthHelper'
 import { listCognitiveOverrideRoles, resolveSeatRoles } from '@/lib/cognitiveOverride'
 import {
   composeCustomTextLog,
@@ -23,6 +28,7 @@ import {
   compressImageFileToAttachment,
   MAX_EVENT_IMAGES,
 } from '@/lib/imageAttachments'
+import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { PlayerTimeline } from '@/lib/playerTimeline'
 import { CustomTextActionRegistry } from '@/registries'
 import {
@@ -59,6 +65,7 @@ export interface ClaimedAbilityContext {
 export interface UseRecordComposerOptions {
   match: Match
   timeline: PlayerTimeline
+  liveStatusSync?: PlayerStatusSyncResult
   defaultPhaseId?: string
   defaultNominateVoterMode?: NominateVoterRecordMode
   onRecordEvent: (input: RecordEventInput) => Promise<GameEvent | undefined> | void
@@ -79,6 +86,7 @@ export interface UseRecordComposerOptions {
 export function useRecordComposer({
   match,
   timeline,
+  liveStatusSync,
   defaultPhaseId,
   defaultNominateVoterMode,
   onRecordEvent,
@@ -313,13 +321,35 @@ export function useRecordComposer({
     return result
   }, [pendingPlayer, match.script.roles])
 
-  const pendingAbilityReport = useMemo(() => {
+  const effectiveLiveStatusSync = useMemo(() => {
+    if (!liveStatusSync) return undefined
+    const editingId = state.session?.editingEventId
+    if (!editingId) return liveStatusSync
+    const before = liveStatusSync.statusBeforeEvent.get(editingId)
+    if (!before) return liveStatusSync
+    return {
+      ...liveStatusSync,
+      byPlayerId: before,
+    }
+  }, [liveStatusSync, state.session?.editingEventId])
+
+  const activePhaseObj = useMemo(
+    () =>
+      state.session
+        ? match.phases.find((p) => p.id === state.session?.phaseId)
+        : undefined,
+    [match.phases, state.session],
+  )
+
+  const pendingAbilityReport = useMemo<AbilitySuggestionReport>(() => {
     if (
       (!pendingPlayerEffectiveRole && pendingPlayerGainedRoles.length === 0) ||
       !state.session
     ) {
       return {
         suggestions: [] as AbilitySuggestion[],
+        primarySuggestions: [] as AbilitySuggestion[],
+        secondarySuggestions: [] as AbilitySuggestion[],
         abilityText: '',
         source: 'none' as const,
       }
@@ -332,20 +362,83 @@ export function useRecordComposer({
     const recentExecutedPlayer = recentExecutedPlayerId
       ? activePhasePlayers.find((p) => p.id === recentExecutedPlayerId)
       : undefined
+    const actorStatus = pendingPlayer
+      ? effectiveLiveStatusSync?.byPlayerId.get(pendingPlayer.id)
+      : undefined
+    const alreadyUsedOnceAbility =
+      pendingPlayer && state.session
+        ? hasPlayerUsedOnceAbility(
+            match,
+            state.session.phaseId,
+            pendingPlayer.id,
+            state.session.editingEventId,
+            activePhasePlayers,
+          )
+        : false
     return inferPlayerAbilitySuggestionReport(
       pendingPlayerEffectiveRole,
       pendingPlayerGainedRoles,
       {
         recentExecutedPlayerId,
         recentExecutedPlayerName: recentExecutedPlayer?.name,
+        phaseKind: activePhaseObj?.kind,
+        phaseIndex: activePhaseObj?.index,
+        actorDead: actorStatus?.dead,
+        actorConditions: actorStatus?.conditions,
+        actorOverrideRoleName: pendingPlayerResolved?.overrideRole?.name,
+        alreadyUsedOnceAbility,
+        scriptRoles: match.script.roles,
       },
     )
   }, [
     pendingPlayerEffectiveRole,
     pendingPlayerGainedRoles,
+    pendingPlayer,
+    pendingPlayerResolved,
+    effectiveLiveStatusSync,
+    activePhaseObj,
     match,
     state.session,
     activePhasePlayers,
+  ])
+
+  const pendingTruthHint = useMemo<AbilityTruthHint | null>(() => {
+    if (
+      !pendingPlayer ||
+      !pendingPlayerEffectiveRole ||
+      !activePhaseObj ||
+      state.pending.claimActionMode
+    ) {
+      return null
+    }
+    const selectedTargetIds =
+      state.pending.choosePlayerIds.length > 0
+        ? state.pending.choosePlayerIds
+        : state.pending.learnPlayerIds.length > 0
+          ? state.pending.learnPlayerIds
+          : state.pending.learnAlignmentTargetId
+            ? [state.pending.learnAlignmentTargetId]
+            : undefined
+    return computeRoleTruthHint({
+      match,
+      phase: activePhaseObj,
+      actorPlayer: pendingPlayer,
+      actorRole: pendingPlayerEffectiveRole,
+      allPlayers: activePhasePlayers,
+      liveStatusSync: effectiveLiveStatusSync,
+      selectedTargetIds,
+    })
+  }, [
+    pendingPlayer,
+    pendingPlayerEffectiveRole,
+    activePhaseObj,
+    state.pending.claimActionMode,
+    state.pending.choosePlayerIds,
+    state.pending.learnPlayerIds,
+    state.pending.learnAlignmentTargetId,
+    match,
+    activePhasePlayers,
+    effectiveLiveStatusSync,
   ])
 
   const activeSubject = useMemo(
@@ -467,6 +560,7 @@ export function useRecordComposer({
     pendingPlayer,
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
+    pendingTruthHint,
     claimedAbilityContext,
     chooseConditionEval,
     inPlayRoleIds,

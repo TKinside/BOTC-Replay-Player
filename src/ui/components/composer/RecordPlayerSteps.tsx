@@ -1,6 +1,11 @@
-import type { Dispatch } from 'react'
+import { useState, type Dispatch } from 'react'
 import type { Match, RoleDef } from '@/domain'
-import type { AbilitySuggestionReport } from '@/lib/abilitySuggestions'
+import type {
+  AbilitySuggestion,
+  AbilitySuggestionReport,
+} from '@/lib/abilitySuggestions'
+import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
+import type { WikiReminderClearAt } from '@/lib/wikiRoleIndex'
 import {
   defaultAlignmentForFaction,
   normalizeCustomAlignmentLabel,
@@ -44,6 +49,69 @@ import { RoleIcon } from '../RoleIcon'
 import { RoleMentionInput } from '../RoleMentionInput'
 import { CausePlayerBanner } from './CausePlayerBanner'
 import { CompactSeatGrid } from './CompactSeatGrid'
+import { TruthHelperBanner } from './TruthHelperBanner'
+
+const CLEAR_AT_LABEL: Record<WikiReminderClearAt, string> = {
+  dawn: '黎明清空',
+  dusk: '黄昏清空',
+  never: '永不清空',
+  unknown: '按规则清空',
+}
+
+function SuggestionActionRow({
+  suggestion,
+  hasBorder,
+  showRelevanceReason,
+  onSelect,
+}: {
+  suggestion: AbilitySuggestion
+  hasBorder: boolean
+  showRelevanceReason: boolean
+  onSelect: (s: AbilitySuggestion) => void
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={
+        suggestion.sourceRoleName
+          ? `gained-ability-suggestion-${suggestion.sourceRoleName}`
+          : undefined
+      }
+      onClick={() => onSelect(suggestion)}
+      className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2 text-left touch-manipulation transition hover:bg-[var(--bg-panel)]/70 ${
+        hasBorder ? 'border-t border-[var(--line)]/70' : ''
+      }`}
+    >
+      <PlayerActionIcon
+        id={suggestion.icon}
+        className="size-4 shrink-0 text-[var(--accent-soft)]"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium text-[var(--ink)]">
+          {suggestion.sourceRoleName && (
+            <span className="mr-1 font-medium text-[var(--accent-soft)]">
+              【{suggestion.sourceRoleName}】
+            </span>
+          )}
+          {suggestion.label}
+        </span>
+        <span className="block text-[11px] text-[var(--ink-muted)]">
+          {suggestion.hint}
+        </span>
+      </span>
+      {showRelevanceReason && suggestion.relevanceReason && (
+        <span className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)]/50 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
+          {suggestion.relevanceReason}
+        </span>
+      )}
+      {suggestion.badge && (
+        <span className="shrink-0 rounded border border-[var(--accent-soft)]/40 bg-[var(--bg-deep)]/60 px-1.5 py-0.5 text-[10px] text-[var(--accent-soft)]">
+          {suggestion.badge}
+        </span>
+      )}
+    </button>
+  )
+}
 
 interface Props {
   match: Match
@@ -59,6 +127,7 @@ interface Props {
   pendingPlayer: EffectivePlayer | undefined
   pendingPlayerEffectiveRole: RoleDef | undefined
   pendingAbilityReport: AbilitySuggestionReport
+  pendingTruthHint: AbilityTruthHint | null
   claimedAbilityContext: ClaimedAbilityContext | null
   showQuickDigits?: boolean
   onRememberNominateVoterMode?: (mode: NominateVoterRecordMode) => void
@@ -79,6 +148,7 @@ export function RecordPlayerSteps({
   pendingPlayer,
   pendingPlayerEffectiveRole,
   pendingAbilityReport,
+  pendingTruthHint,
   claimedAbilityContext,
   showQuickDigits = false,
   onRememberNominateVoterMode,
@@ -88,6 +158,11 @@ export function RecordPlayerSteps({
   const isEditing = Boolean(state.session?.editingEventId)
   const actorHeading = activeSubject?.displayLabel ?? '玩家'
   const showCauseBanner = !pending.claimActionMode
+  const [expandedWikiKey, setExpandedWikiKey] = useState<string | null>(null)
+  const [expandedSecondaryKey, setExpandedSecondaryKey] = useState<string | null>(null)
+  const activeRoleScopeKey = `${pendingPlayer?.id ?? ''}:${pendingPlayerEffectiveRole?.id ?? ''}`
+  const isWikiExpanded = expandedWikiKey === activeRoleScopeKey
+  const isSecondaryExpanded = expandedSecondaryKey === activeRoleScopeKey
   const pendingDeathReviveCategory = pending.pendingDeathReviveCategoryId
     ? DEATH_REVIVE_CATEGORIES.find(
         (c) => c.id === pending.pendingDeathReviveCategoryId,
@@ -1991,6 +2066,12 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'player') {
     const suggestions = pendingAbilityReport.suggestions
+    const primarySuggestions = pendingAbilityReport.primarySuggestions
+    const secondarySuggestions = pendingAbilityReport.secondarySuggestions
+    const impairment = pendingAbilityReport.impairment
+    const wikiEntry = pendingAbilityReport.wikiEntry
+    const mechanics = pendingAbilityReport.mechanics ?? wikiEntry?.mechanics
+    const jinxes = pendingAbilityReport.jinxes ?? []
     const gainedSummaries = pendingAbilityReport.gainedAbilitySummaries ?? []
     const gainedHeaderTag =
       gainedSummaries.length > 0
@@ -2000,6 +2081,18 @@ export function RecordPlayerSteps({
     const claimedRoles = claimedAbilityContext?.claimedRoles ?? []
     const activeClaimedRole = claimedAbilityContext?.activeRole
     const claimedSuggestions = claimedAbilityContext?.report.suggestions ?? []
+    const shouldShowRecommendations =
+      suggestions.length > 0 ||
+      Boolean(impairment?.isImpaired) ||
+      Boolean(wikiEntry) ||
+      jinxes.length > 0 ||
+      Boolean(pendingTruthHint)
+    const applySuggestedAction = (s: AbilitySuggestion) =>
+      dispatch({
+        type: 'APPLY_ABILITY_SUGGESTION',
+        suggestion: s,
+        suppressSideEffects: Boolean(impairment?.isImpaired),
+      })
 
     return (
       <div className="flex flex-col gap-2.5">
@@ -2065,13 +2158,13 @@ export function RecordPlayerSteps({
             </div>
           </div>
         )}
-        {suggestions.length > 0 && (
+        {shouldShowRecommendations && (
           <section
             aria-label="能力快捷推荐"
             className="overflow-hidden rounded-md border border-[var(--accent-soft)]/40 bg-[var(--bg-elevated)]/70"
           >
             <div className="border-b border-[var(--line)]/80 px-3 py-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[var(--accent-soft)]">
                   能力快捷推荐
                   {pendingPlayerEffectiveRole?.name
@@ -2081,12 +2174,28 @@ export function RecordPlayerSteps({
                       : ''}
                   {gainedHeaderTag}
                 </span>
-                <span className="truncate text-[11px] text-[var(--ink-muted)]">
-                  {pendingAbilityReport.wikiEntry &&
-                  pendingAbilityReport.wikiEntry.categories.length > 0
-                    ? `百科词条 · ${pendingAbilityReport.wikiEntry.categories.slice(0, 3).join(' / ')}`
-                    : '自动匹配能力关键词'}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {jinxes.length > 0 && (
+                    <span className="rounded border border-[var(--brass)]/45 bg-[rgba(156,122,60,0.1)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+                      相克 {jinxes.length}
+                    </span>
+                  )}
+                  {(wikiEntry || mechanics || jinxes.length > 0) && (
+                    <button
+                      type="button"
+                      data-testid="wiki-reference-toggle"
+                      aria-expanded={isWikiExpanded}
+                      onClick={() =>
+                        setExpandedWikiKey((cur) =>
+                          cur === activeRoleScopeKey ? null : activeRoleScopeKey,
+                        )
+                      }
+                      className="rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-medium text-[var(--crystal)] transition-colors hover:bg-[var(--bg-deep)]/60"
+                    >
+                      百科速查 {isWikiExpanded ? '▾' : '▸'}
+                    </button>
+                  )}
+                </div>
               </div>
               {pendingAbilityReport.abilityText && (
                 <p
@@ -2112,48 +2221,150 @@ export function RecordPlayerSteps({
                   ),
               )}
             </div>
-            <div>
-              {suggestions.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  data-testid={
-                    s.sourceRoleName
-                      ? `gained-ability-suggestion-${s.sourceRoleName}`
-                      : undefined
-                  }
-                  onClick={() =>
-                    dispatch({ type: 'APPLY_ABILITY_SUGGESTION', suggestion: s })
-                  }
-                  className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2 text-left touch-manipulation transition hover:bg-[var(--bg-panel)]/70 ${
-                    idx > 0 ? 'border-t border-[var(--line)]/70' : ''
-                  }`}
-                >
-                  <PlayerActionIcon
-                    id={s.icon}
-                    className="size-4 shrink-0 text-[var(--accent-soft)]"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-[var(--ink)]">
-                      {s.sourceRoleName && (
-                        <span className="mr-1 font-medium text-[var(--accent-soft)]">
-                          【{s.sourceRoleName}】
+
+            {impairment?.isImpaired && (
+              <div
+                data-testid="ability-impairment-banner"
+                className="border-b border-[#D9A441]/45 bg-[#FEF6E6] px-3 py-2 text-[11px] leading-relaxed text-[#7A4A0B]"
+              >
+                <span className="font-semibold">⚠ 状态提示：</span>
+                {impairment.summary}
+              </div>
+            )}
+
+            {pendingTruthHint && (
+              <div className="border-b border-[var(--line)]/70 p-2">
+                <TruthHelperBanner hint={pendingTruthHint} compact />
+              </div>
+            )}
+
+            {isWikiExpanded && (wikiEntry || mechanics || jinxes.length > 0) && (
+              <div
+                data-testid="wiki-reference-panel"
+                className="flex flex-col gap-2 border-b border-[var(--line)]/80 bg-[var(--bg-panel)]/70 px-3 py-2.5 text-xs text-[var(--ink)]"
+              >
+                {mechanics?.howToRun && (
+                  <div>
+                    <p className="text-[11px] font-semibold text-[var(--crystal)]">
+                      运作方式
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--ink)]">
+                      {mechanics.howToRun}
+                    </p>
+                  </div>
+                )}
+                {mechanics?.reminders && mechanics.reminders.length > 0 && (
+                  <div>
+                    <p className="text-[11px] font-semibold text-[var(--crystal)]">
+                      提示标记
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {mechanics.reminders.map((rem) => (
+                        <span
+                          key={`${rem.label}:${rem.clearAt}`}
+                          className="inline-flex items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--ink)]"
+                        >
+                          <span className="font-medium">{rem.label}</span>
+                          <span className="text-[var(--ink-muted)]">
+                            · {CLEAR_AT_LABEL[rem.clearAt]}
+                          </span>
                         </span>
-                      )}
-                      {s.label}
-                    </span>
-                    <span className="block text-[11px] text-[var(--ink-muted)]">
-                      {s.hint}
-                    </span>
-                  </span>
-                  {s.badge && (
-                    <span className="shrink-0 rounded border border-[var(--accent-soft)]/40 bg-[var(--bg-deep)]/60 px-1.5 py-0.5 text-[10px] text-[var(--accent-soft)]">
-                      {s.badge}
-                    </span>
-                  )}
-                </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {mechanics?.rulesHighlights && mechanics.rulesHighlights.length > 0 && (
+                  <div>
+                    <p className="text-[11px] font-semibold text-[var(--crystal)]">
+                      规则要点
+                    </p>
+                    <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px] leading-relaxed text-[var(--ink-muted)]">
+                      {mechanics.rulesHighlights.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {jinxes.length > 0 && (
+                  <div>
+                    <p className="text-[11px] font-semibold text-[#7A5B22]">
+                      本局剧本相克（{jinxes.length}）
+                    </p>
+                    <ul className="mt-0.5 space-y-1 text-[11px] leading-relaxed text-[var(--ink)]">
+                      {jinxes.map((j) => (
+                        <li
+                          key={`${j.roleAName}:${j.roleBName}:${j.edition}`}
+                          className="rounded border border-[var(--brass)]/35 bg-[var(--bg-elevated)] px-2 py-1"
+                        >
+                          <span className="font-medium">
+                            {j.roleAName} × {j.roleBName}：
+                          </span>
+                          {j.rule}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {wikiEntry?.name && (
+                  <div className="pt-0.5">
+                    <a
+                      href={`https://clocktower-wiki.gstonegames.com/index.php?title=${encodeURIComponent(wikiEntry.name)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] font-medium text-[var(--crystal)] underline-offset-2 hover:underline"
+                    >
+                      在钟楼百科查看「{wikiEntry.name}」完整词条 ↗
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div>
+              {primarySuggestions.map((s, idx) => (
+                <SuggestionActionRow
+                  key={s.id}
+                  suggestion={s}
+                  hasBorder={idx > 0}
+                  showRelevanceReason={false}
+                  onSelect={applySuggestedAction}
+                />
               ))}
             </div>
+
+            {secondarySuggestions.length > 0 && (
+              <div className="border-t border-[var(--line)]/70">
+                <button
+                  type="button"
+                  data-testid="secondary-suggestions-toggle"
+                  aria-expanded={isSecondaryExpanded}
+                  onClick={() =>
+                    setExpandedSecondaryKey((cur) =>
+                      cur === activeRoleScopeKey ? null : activeRoleScopeKey,
+                    )
+                  }
+                  className="flex min-h-9 w-full items-center justify-between bg-[var(--bg-panel)]/55 px-3 py-1.5 text-[11px] font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-panel)]"
+                >
+                  <span>
+                    其他时机 / 已用完动作（{secondarySuggestions.length}）
+                  </span>
+                  <span>{isSecondaryExpanded ? '▾' : '▸'}</span>
+                </button>
+                {isSecondaryExpanded && (
+                  <div className="border-t border-[var(--line)]/60 bg-[var(--bg-deep)]/25">
+                    {secondarySuggestions.map((s, idx) => (
+                      <SuggestionActionRow
+                        key={s.id}
+                        suggestion={s}
+                        hasBorder={idx > 0}
+                        showRelevanceReason
+                        onSelect={applySuggestedAction}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         )}
         {!isMultiPlayer && claimedRoles.length > 0 && activeClaimedRole && (

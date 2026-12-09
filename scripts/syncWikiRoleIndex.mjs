@@ -17,6 +17,7 @@ import path from 'node:path'
 
 const API_BASE = 'https://clocktower-wiki.gstonegames.com/api.php'
 const OUT_FILE = path.resolve(process.cwd(), 'src/data/wikiRoleIndex.json')
+const JINX_OUT_FILE = path.resolve(process.cwd(), 'src/data/wikiJinxes.json')
 
 /** Common Chinese translation aliases between official wiki & community scripts (Townsquare/TB). */
 const KNOWN_ALIASES = {
@@ -173,22 +174,209 @@ function parseExtraCollectionPageRoles(wikitext, editionName) {
   return roles
 }
 
-function extractAbilityFromRolePage(wikitext) {
-  const sectionMatch = wikitext.match(
-    /==\s*角色能力\s*==([\s\S]*?)(?:\n==[^=]|$)/,
-  )
-  if (!sectionMatch) return ''
-  let text = sectionMatch[1]
+function cleanWikitext(raw) {
+  return String(raw || '')
     .replace(/'''/g, '')
     .replace(/''/g, '')
     .replace(/<[^>]+>/g, '')
+    .replace(/\{\{[^}]+\}\}/g, '')
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
     .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/[ \t]+/g, ' ')
+    .trim()
+}
+
+function truncateText(text, maxChars) {
+  const chars = Array.from(text)
+  if (chars.length <= maxChars) return text
+  return `${chars.slice(0, maxChars - 1).join('').trimEnd()}…`
+}
+
+function extractRawSection(wikitext, headingName) {
+  const escaped = headingName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const match = wikitext.match(
+    new RegExp(`==\\s*${escaped}\\s*==([\\s\\S]*?)(?:\\n==[^=]|$)`),
+  )
+  return match ? match[1] : ''
+}
+
+function extractAbilityFromRolePage(wikitext) {
+  const raw = extractRawSection(wikitext, '角色能力')
+  if (!raw) return ''
+  const text = cleanWikitext(raw).replace(/\s+/g, ' ').trim()
+  return text.replace(/^\*\s*/, '').trim()
+}
+
+function extractHowToRunSummary(wikitext) {
+  const raw = extractRawSection(wikitext, '运作方式')
+  if (!raw) return ''
+  const cleaned = cleanWikitext(raw)
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\*+\s*/, '').trim())
+    .filter(Boolean)
+    .join(' ')
     .replace(/\s+/g, ' ')
     .trim()
-  // Remove leading list bullets if present
-  text = text.replace(/^\*\s*/, '').trim()
-  return text
+  return truncateText(cleaned, 280)
+}
+
+function inferReminderClearAt(timingText) {
+  if (!timingText) return 'unknown'
+  if (/黎明|下个黎明/.test(timingText)) return 'dawn'
+  if (/黄昏|下个黄昏/.test(timingText)) return 'dusk'
+  if (/不移除|不会移除|永久|直到游戏结束/.test(timingText)) return 'never'
+  return 'unknown'
+}
+
+function extractReminders(wikitext) {
+  const raw = extractRawSection(wikitext, '提示标记')
+  if (!raw) return []
+  const reminders = []
+  const seen = new Set()
+  let current = null
+
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = cleanWikitext(rawLine)
+    if (!line) continue
+    if (/^\*+/.test(line)) {
+      const label = line
+        .replace(/^\*+\s*/, '')
+        .replace(/[「」“”"']/g, '')
+        .trim()
+      if (!label || /^(?:放置时机|放置条件|移除时机|作用)/.test(label)) continue
+      if (!seen.has(label)) {
+        seen.add(label)
+        current = { label, clearAt: 'unknown' }
+        reminders.push(current)
+      } else {
+        current = reminders.find((r) => r.label === label) ?? null
+      }
+      continue
+    }
+    const removeMatch = line.match(/^移除时机\s*[：:]\s*(.+)$/)
+    if (removeMatch && current && current.clearAt === 'unknown') {
+      current.clearAt = inferReminderClearAt(removeMatch[1])
+    }
+  }
+  return reminders.slice(0, 6)
+}
+
+function extractRulesHighlights(wikitext) {
+  const raw = extractRawSection(wikitext, '规则细节')
+  if (!raw) return []
+  const items = []
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const trimmed = rawLine.trim()
+    if (!trimmed.startsWith('*')) continue
+    const cleaned = cleanWikitext(trimmed.replace(/^\*+\s*/, '')).replace(
+      /\s+/g,
+      ' ',
+    )
+    if (cleaned) {
+      items.push(truncateText(cleaned, 120))
+    }
+    if (items.length >= 3) break
+  }
+  return items
+}
+
+function deriveRoleMechanics({ ability, categories, howToRun, reminders, rulesHighlights }) {
+  const combined = `${ability} ${howToRun}`.trim()
+  const catSet = new Set(categories)
+  const timing = []
+  const addTiming = (t) => {
+    if (!timing.includes(t)) timing.push(t)
+  }
+
+  if (
+    /在你的首个夜晚|在首个夜晚|首个夜晚[，,：:]\s*(?:唤醒|你要|你得知|你可以)/.test(
+      combined,
+    )
+  ) {
+    addTiming('first-night')
+  }
+  if (/除首个夜晚以外的每个夜晚|每个夜晚\*/.test(combined)) {
+    addTiming('other-nights')
+  } else if (/每个夜晚(?:[，,：:]|\s|$)/.test(combined)) {
+    addTiming('every-night')
+  }
+  if (
+    /每个白天|公开声明|公开猜测|公开选择|在白天/.test(combined) ||
+    catSet.has('拜访说书人') ||
+    catSet.has('公开触发能力')
+  ) {
+    addTiming('day')
+  }
+  if (/当你死亡|如果你死亡|死于处决|被处决死亡/.test(combined) || catSet.has('死亡触发能力')) {
+    addTiming('on-death')
+    if (/处决/.test(combined)) addTiming('on-execution')
+  }
+  if (/游戏开始时|设置阶段/.test(combined)) {
+    addTiming('setup')
+  }
+  if (timing.length === 0) {
+    addTiming('passive')
+  }
+
+  const oncePerGame =
+    catSet.has('限次能力') || /每局游戏限一次|每局限一次|限一次/.test(combined)
+  const worksWhileDead =
+    catSet.has('死后能力保留') ||
+    catSet.has('死亡触发能力') ||
+    /即使你已死亡|当你死亡时|死后/.test(combined)
+
+  return {
+    timing,
+    oncePerGame,
+    worksWhileDead,
+    ...(reminders.length > 0 ? { reminders } : {}),
+    ...(howToRun ? { howToRun } : {}),
+    ...(rulesHighlights.length > 0 ? { rulesHighlights } : {}),
+  }
+}
+
+function parseJinxesPage(wikitext, roleNameToEntry) {
+  const sections = [
+    { heading: '相克规则列表', edition: 'official' },
+    { heading: '与华灯初上系列角色相关的相克规则', edition: '华灯初上' },
+  ]
+  const jinxes = []
+  const seenKeys = new Set()
+
+  for (const { heading, edition } of sections) {
+    const raw = extractRawSection(wikitext, heading)
+    if (!raw) continue
+    for (const rawLine of raw.split(/\r?\n/)) {
+      const line = rawLine.trim()
+      if (!line) continue
+      const match = line.match(
+        /^\[\[([^\]|]+)(?:\|[^\]]+)?\]\]\s*与\s*\[\[([^\]|]+)(?:\|[^\]]+)?\]\]\s*[：:]\s*(.+)$/,
+      )
+      if (!match) continue
+      const nameA = match[1].trim()
+      const nameB = match[2].trim()
+      const rule = cleanWikitext(match[3]).replace(/\s+/g, ' ').trim()
+      if (!nameA || !nameB || !rule) continue
+
+      const entryA = roleNameToEntry.get(nameA)
+      const entryB = roleNameToEntry.get(nameB)
+      const idA = entryA?.id ?? (normalizeId(nameA) || nameA)
+      const idB = entryB?.id ?? (normalizeId(nameB) || nameB)
+      const dedupeKey = [nameA, nameB].sort().join('|') + `|${edition}`
+      if (seenKeys.has(dedupeKey)) continue
+      seenKeys.add(dedupeKey)
+
+      jinxes.push({
+        roleAId: idA,
+        roleAName: nameA,
+        roleBId: idB,
+        roleBName: nameB,
+        rule,
+        edition,
+      })
+    }
+  }
+  return jinxes
 }
 
 /**
@@ -236,9 +424,11 @@ function parseCategoryPage(wikitext) {
 }
 
 async function main() {
-  console.log('1. Fetching overview & faction pages from Clocktower Wiki...')
+  console.log('1. Fetching overview, faction & jinx pages from Clocktower Wiki...')
   const overviewAndFactions = await fetchWikitextBatch([
     '角色能力类别总览',
+    '相克规则',
+    '传奇角色',
     ...FACTION_PAGES.map((f) => f.title),
     '华灯初上',
     '山雨欲来',
@@ -322,6 +512,16 @@ async function main() {
     const infoSubtypes = Array.from(roleInfoSubtypes.get(r.name) ?? [])
     const infoNote = roleInfoNotes.get(r.name)
     const aliases = KNOWN_ALIASES[r.name]
+    const howToRun = extractHowToRunSummary(wt)
+    const reminders = extractReminders(wt)
+    const rulesHighlights = extractRulesHighlights(wt)
+    const mechanics = deriveRoleMechanics({
+      ability,
+      categories,
+      howToRun,
+      reminders,
+      rulesHighlights,
+    })
 
     const item = {
       id: r.id,
@@ -333,25 +533,39 @@ async function main() {
       categories,
       ...(infoSubtypes.length > 0 ? { infoSubtypes } : {}),
       ...(infoNote ? { infoNote } : {}),
+      mechanics,
     }
     roles.push(item)
   }
 
   roles.sort((a, b) => a.id.localeCompare(b.id) || a.name.localeCompare(b.name))
 
+  const jinxText = overviewAndFactions.get('相克规则') || ''
+  const jinxes = parseJinxesPage(jinxText, roleMap)
+
+  const generatedAt = new Date().toISOString().slice(0, 10)
   const payload = {
     source: 'https://clocktower-wiki.gstonegames.com',
     overviewPage: '角色能力类别总览',
-    generatedAt: new Date().toISOString().slice(0, 10),
+    generatedAt,
     categoryCount: categoryNames.length,
     roleCount: roles.length,
     categories: categoryNames,
     roles,
   }
 
+  const jinxPayload = {
+    source: 'https://clocktower-wiki.gstonegames.com',
+    jinxPage: '相克规则',
+    generatedAt,
+    jinxCount: jinxes.length,
+    jinxes,
+  }
+
   await fs.mkdir(path.dirname(OUT_FILE), { recursive: true })
   await fs.writeFile(OUT_FILE, JSON.stringify(payload, null, 2) + '\n', 'utf8')
-  console.log(`Done! Wrote ${roles.length} roles to ${OUT_FILE}`)
+  await fs.writeFile(JINX_OUT_FILE, JSON.stringify(jinxPayload, null, 2) + '\n', 'utf8')
+  console.log(`Done! Wrote ${roles.length} roles to ${OUT_FILE} and ${jinxes.length} jinxes to ${JINX_OUT_FILE}`)
 
   // Quick sanity check output for key roles
   for (const sample of ['刺客', '僧侣', '占卜师', '投毒者', '送葬者', '麻脸巫婆', '洗脑师', '哲学家', '间谍', '水手', '旅店老板', '教授']) {

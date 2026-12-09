@@ -295,6 +295,7 @@ export function EventLogPanel({
     pendingPlayer,
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
+    pendingTruthHint,
     claimedAbilityContext,
     chooseConditionEval,
     inPlayRoleIds,
@@ -304,6 +305,7 @@ export function EventLogPanel({
   } = useRecordComposer({
     match,
     timeline,
+    liveStatusSync,
     defaultPhaseId: effectiveSelectedPhaseId,
     defaultNominateVoterMode: settings.lastNominateVoterMode,
     onRecordEvent,
@@ -1229,6 +1231,7 @@ export function EventLogPanel({
             pendingPlayer={pendingPlayer}
             pendingPlayerEffectiveRole={pendingPlayerEffectiveRole}
             pendingAbilityReport={pendingAbilityReport}
+            pendingTruthHint={pendingTruthHint}
             claimedAbilityContext={claimedAbilityContext}
             chooseConditionEval={chooseConditionEval}
             inPlayRoleIds={inPlayRoleIds}
