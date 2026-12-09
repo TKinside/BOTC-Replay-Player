@@ -1458,4 +1458,41 @@ describe('recordComposerMachine', () => {
     )
     expect(condRes.state.abilityChain.chooseSyncTargetEffect).toBe(false)
   })
+
+  it('chains Village Idiot choose-players -> learn-alignment with actor omission and commits clean snippet', () => {
+    const ctx = makeCtx()
+    const viSuggestion: AbilitySuggestion = {
+      id: 'choose-then-learn-alignment',
+      label: '选择 1 名玩家 → 得知其阵营',
+      hint: '点选目标玩家后直接选善良/邪恶',
+      icon: 'choose',
+      action: {
+        kind: 'choose-players',
+        expectedCount: 1,
+        followUp: { kind: 'learn-alignment' },
+      },
+    }
+
+    const picked = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: viSuggestion },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p4' },
+      ],
+      ctx,
+    )
+    expect(picked.state.recordPicker).toBe('learn-alignment')
+    expect(picked.state.pending.learnAlignmentTargetId).toBe('p4')
+
+    const committed = runSteps(
+      picked.state,
+      [
+        { type: 'PICK_LEARN_ALIGNMENT', alignment: 'evil' },
+        { type: 'COMMIT_RECORD' },
+      ],
+      ctx,
+    )
+    expect(committed.commitEvent?.text).toBe('@#p1选择了@#p4，得知了：@#p4是邪恶阵营。')
+  })
 })

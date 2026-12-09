@@ -10,6 +10,7 @@ import {
   type WikiJinxEntry,
   type WikiRoleEntry,
   type WikiRoleMechanics,
+  type WikiRoleTiming,
 } from './wikiRoleIndex'
 import type { PlayerRecordActionId } from '@/ui/lib/playerRecordActions'
 
@@ -52,6 +53,7 @@ export type ChoosePlayersFollowUp =
     }
   | { kind: 'learn-role-of-chosen'; condition?: AbilityCondition }
   | { kind: 'learn-roles'; note?: string; condition?: AbilityCondition }
+  | { kind: 'learn-alignment'; condition?: AbilityCondition }
   | { kind: 'target-poisoned'; condition?: AbilityCondition }
   | { kind: 'target-drunk'; condition?: AbilityCondition }
   | { kind: 'target-died'; condition?: AbilityCondition }
@@ -151,6 +153,8 @@ export type AbilitySuggestion = {
   relevance?: 'primary' | 'secondary'
   /** Short human-readable explanation when downgraded to `secondary` (e.g. 首夜专属 / 限次已用). */
   relevanceReason?: string
+  /** Optional per-suggestion timing override for split-phase roles (e.g. 痢蛭 / 教父 / 召唤师). */
+  timingOverride?: WikiRoleTiming[]
   action: AbilitySuggestionAction
 }
 
@@ -609,7 +613,7 @@ function classifySuggestionRelevance(
     }
   }
 
-  const timing = mechanics.timing
+  const timing = suggestion.timingOverride ?? mechanics.timing
   const hasOnDeath = timing.includes('on-death') || timing.includes('on-execution')
   const hasDay = timing.includes('day')
   const hasFirstNight = timing.includes('first-night')
@@ -1093,7 +1097,9 @@ export function inferAbilitySuggestionReport(
   // 3. Sentence-scoped choose-player(s) flows with `如果…` condition awareness
   // Splitting by sentence ensures multi-ability roles (e.g. Lleech / 痢蛭: kill + poison)
   // get each active choice cleanly without cross-sentence contamination (e.g. Sailor / Zombuul).
-  if (!hasChoosePlayerAndRole) {
+  const isLunaticOverride =
+    wikiEntry?.id === 'lunatic' || /你以为你是一个恶魔/.test(ability)
+  if (!hasChoosePlayerAndRole && !isLunaticOverride) {
     const sentences = ability
       .split(/[。；;]+/)
       .map((s) => s.trim())
@@ -1101,15 +1107,41 @@ export function inferAbilitySuggestionReport(
 
     for (let sIdx = 0; sIdx < sentences.length; sIdx++) {
       const sentence = sentences[sIdx]!
-      // Skip sentences where someone ELSE (e.g. "恶魔可以选择一名玩家" / "爪牙在其死亡的当晚要选择") is the chooser
+      // Skip sentences where someone ELSE (e.g. "恶魔可以选择一名玩家" / "其他玩家使用能力选择你") is the chooser
       if (
         /(?:恶魔|爪牙)[^，,。]{0,8}(?:可以?|要)选择/.test(sentence) &&
         wikiEntry?.faction !== 'demon'
       ) {
         continue
       }
+      if (
+        /(?:选择(?:了)?你|被你选择|选择过|首次选择或更换|选择了哪些)/.test(
+          sentence,
+        )
+      ) {
+        continue
+      }
       const chooseMatch = sentence.match(/选择([^：:,，]*?玩家)/)
       if (!chooseMatch) continue
+      const chooseIdx = sentence.indexOf(chooseMatch[0])
+      const choosePrefix = sentence.slice(0, chooseIdx)
+      if (
+        /(?:其他玩家|其他角色|邪恶玩家|有邪恶玩家|一名玩家在使用|使用(?:其)?自身能力|能力(?:首次)?)/.test(
+          choosePrefix,
+        )
+      ) {
+        continue
+      }
+      const sentenceTiming: WikiRoleTiming[] | undefined =
+        /^(?:在你的)?首个夜晚/.test(sentence)
+          ? ['first-night']
+          : /^(?:每个夜晚\*|在夜晚时\*|在第三个夜晚)/.test(sentence) ||
+              /当晚被唤醒/.test(sentence)
+            ? ['other-nights']
+            : /^(?:每个白天|在白天时)/.test(sentence)
+              ? ['day']
+              : undefined
+      const timingPatch = sentenceTiming ? { timingOverride: sentenceTiming } : {}
       const chooseClause = chooseMatch[0]
       let afterChoose = sentence
         .slice(sentence.indexOf(chooseClause) + chooseClause.length)
@@ -1141,6 +1173,7 @@ export function inferAbilitySuggestionReport(
               hint: `条件延后：${condClause}时触发守护，自动预填「守护」`,
               icon: 'choose',
               badge: '预填说明',
+              ...timingPatch,
               action: {
                 kind: 'choose-players',
                 expectedCount: count ?? 1,
@@ -1157,6 +1190,7 @@ export function inferAbilitySuggestionReport(
               hint: `条件延后：${condClause}时生效，自动预填「${defaultNote}」`,
               icon: 'choose',
               badge: '预填说明',
+              ...timingPatch,
               action: {
                 kind: 'choose-players',
                 expectedCount: count,
@@ -1173,6 +1207,7 @@ export function inferAbilitySuggestionReport(
               hint: '条件延后：明天白天目标发起提名时才会死亡，当晚仅记施加诅咒',
               icon: 'choose',
               badge: '条件延后',
+              ...timingPatch,
               action: {
                 kind: 'choose-players',
                 expectedCount: count ?? 1,
@@ -1186,6 +1221,7 @@ export function inferAbilitySuggestionReport(
               hint: `条件延后：${condClause}时再记录后续效果`,
               icon: 'choose',
               badge: '条件延后',
+              ...timingPatch,
               action: {
                 kind: 'choose-players',
                 expectedCount: count,
@@ -1212,6 +1248,7 @@ export function inferAbilitySuggestionReport(
             hint: `按圆桌自动判定：${condition.label}时自动追加「得知被选中且当晚不会被唤醒」`,
             icon: 'choose',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count ?? 1,
@@ -1233,6 +1270,7 @@ export function inferAbilitySuggestionReport(
             hint: `按圆桌自动判定：${condition.label}时自动追加「得知被选中并失去能力」`,
             icon: 'choose',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count ?? 1,
@@ -1256,6 +1294,7 @@ export function inferAbilitySuggestionReport(
               : `按圆桌自动判定：${condition.label}时自动追加「双方交换角色」`,
             icon: 'role-change',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count ?? 1,
@@ -1284,6 +1323,7 @@ export function inferAbilitySuggestionReport(
             hint: `按圆桌自动判定：${condition.label}时自动追加「自身死亡且目标醉酒」`,
             icon: 'death-revive',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count ?? 1,
@@ -1305,6 +1345,7 @@ export function inferAbilitySuggestionReport(
             hint: `仅当「${condition.label}」时勾选追加自身死亡`,
             icon: 'death-revive',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count ?? 1,
@@ -1321,6 +1362,7 @@ export function inferAbilitySuggestionReport(
             hint: `按圆桌自动判定：${condition.label}时自动勾选己方阵营落败`,
             icon: 'choose',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count ?? 1,
@@ -1344,6 +1386,7 @@ export function inferAbilitySuggestionReport(
             hint: `按圆桌自动判定：${condition.label}时自动勾选「所选玩家复活了」`,
             icon: 'death-revive',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count ?? 1,
@@ -1357,6 +1400,7 @@ export function inferAbilitySuggestionReport(
             hint: `按圆桌自动判定：${condition.label}时自动勾选「所选玩家死亡了」`,
             icon: 'death-revive',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count,
@@ -1373,6 +1417,7 @@ export function inferAbilitySuggestionReport(
             hint: `按圆桌自动判定：${condition.label}时自动勾选「所选玩家中毒了」`,
             icon: 'poison-drunk',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count,
@@ -1390,6 +1435,7 @@ export function inferAbilitySuggestionReport(
             hint: `按圆桌自动判定：${condition.label}时自动勾选「所选玩家醉酒了」`,
             icon: 'poison-drunk',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count,
@@ -1405,6 +1451,7 @@ export function inferAbilitySuggestionReport(
             hint: `满足「${condition.label}」时点「下一步」记角色，未满足可直接「仅写入选择」`,
             icon: 'choose',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count ?? 1,
@@ -1418,6 +1465,7 @@ export function inferAbilitySuggestionReport(
             hint: `按圆桌自动判定：${condition.label}时自动勾选「今晚互相转移能力目标」`,
             icon: 'choose',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count ?? 2,
@@ -1438,6 +1486,7 @@ export function inferAbilitySuggestionReport(
             hint: `按圆桌自动判定：${condition.label}时自动提示触发角色变化`,
             icon: 'role-change',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count ?? 1,
@@ -1460,6 +1509,7 @@ export function inferAbilitySuggestionReport(
             hint: `按条件「${condition.label}」判定是否触发：${shortOutcome}`,
             icon: 'choose',
             badge: '条件生效',
+            ...timingPatch,
             action: {
               kind: 'choose-players',
               expectedCount: count,
@@ -1487,6 +1537,7 @@ export function inferAbilitySuggestionReport(
           hint: '选完目标后自动进入「得知是/否」，合并为一条完整记录',
           icon: 'choose',
           badge: '二步串联',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count,
@@ -1503,6 +1554,7 @@ export function inferAbilitySuggestionReport(
           hint: '选完目标后自动进入「得知数字」，合并为一条完整记录',
           icon: 'choose',
           badge: '二步串联',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count,
@@ -1523,6 +1575,7 @@ export function inferAbilitySuggestionReport(
           hint: '选完目标后自动进入「得知角色（可多选）」',
           icon: 'choose',
           badge: '二步串联',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count ?? 1,
@@ -1536,10 +1589,25 @@ export function inferAbilitySuggestionReport(
           hint: '点选目标玩家后直接选角色，自动生成完整查验记录',
           icon: 'choose',
           badge: '二步串联',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count ?? 1,
             followUp: { kind: 'learn-role-of-chosen' },
+          },
+        })
+      } else if (/得知.{0,8}(?:其|他|她|该玩家)?(?:的)?阵营/.test(afterChoose)) {
+        push({
+          id: 'choose-then-learn-alignment',
+          label: `选择${countLabel}玩家 → 得知其阵营`,
+          hint: '点选目标玩家后直接选善良/邪恶，自动生成完整查验记录',
+          icon: 'choose',
+          badge: '二步串联',
+          ...timingPatch,
+          action: {
+            kind: 'choose-players',
+            expectedCount: count ?? 1,
+            followUp: { kind: 'learn-alignment' },
           },
         })
       } else if (
@@ -1552,6 +1620,7 @@ export function inferAbilitySuggestionReport(
           hint: '勾选同步追加「所选玩家复活了」（未复活时取消勾选即可）',
           icon: 'death-revive',
           badge: '二步串联',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count ?? 1,
@@ -1565,6 +1634,7 @@ export function inferAbilitySuggestionReport(
           hint: '可选同步追加「所选玩家死亡了」（未击杀时取消勾选即可）',
           icon: 'death-revive',
           badge: '二步串联',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count,
@@ -1581,6 +1651,7 @@ export function inferAbilitySuggestionReport(
           hint: '勾选同步追加「所选玩家中毒了」，一键完成记录',
           icon: 'poison-drunk',
           badge: '二步串联',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count,
@@ -1598,6 +1669,7 @@ export function inferAbilitySuggestionReport(
           hint: '勾选同步追加「所选玩家醉酒了」，一键完成记录',
           icon: 'poison-drunk',
           badge: '二步串联',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count,
@@ -1614,6 +1686,7 @@ export function inferAbilitySuggestionReport(
           hint: `自动预填说明「${defaultNote}」`,
           icon: 'choose',
           badge: '预填说明',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count,
@@ -1627,6 +1700,7 @@ export function inferAbilitySuggestionReport(
           hint: '自动预填说明「作为主人」',
           icon: 'choose',
           badge: '预填说明',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: 1,
@@ -1640,6 +1714,7 @@ export function inferAbilitySuggestionReport(
           hint: '自动预填说明「守护」',
           icon: 'choose',
           badge: '预填说明',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count ?? 1,
@@ -1653,6 +1728,7 @@ export function inferAbilitySuggestionReport(
           hint: '直接进入目标玩家点选',
           icon: 'choose',
           badge: '直达',
+          ...timingPatch,
           action: {
             kind: 'choose-players',
             expectedCount: count,
@@ -1662,16 +1738,25 @@ export function inferAbilitySuggestionReport(
     }
   }
 
-  // 4. First-night 2-players-1-role info (Washerwoman, Librarian, Investigator)
+  // 4. First-night 2-players-1-role info (Washerwoman, Librarian, Investigator, Sage)
   if (
-    /得知[^。；;]{0,8}(?:两名|2名)玩家[^。；;]{0,12}(?:其中一名|之一|其中之一)/.test(
+    /得知[^。；;]{0,8}(?:两名|2名)玩家[^。；;]{0,28}(?:其中一名|之一|其中之一)/.test(
       ability,
     )
   ) {
+    const label = /外来者/.test(ability)
+      ? '得知两名玩家之一是某外来者'
+      : /镇民/.test(ability)
+        ? '得知两名玩家之一是某镇民'
+        : /爪牙/.test(ability)
+          ? '得知两名玩家之一是某爪牙'
+          : /恶魔/.test(ability)
+            ? '得知两名玩家之一是恶魔'
+            : '得知两名玩家之一是某个角色'
     push({
       id: 'learn-two-players-role',
-      label: '得知两名玩家之一是某个角色',
-      hint: '连续点选 2 名玩家后直接选角色',
+      label,
+      hint: '连续点选 2 名玩家后直接选角色，自动生成「得知了：A和B之一是@角色」',
       icon: 'learn',
       badge: '直达',
       action: { kind: 'learn-two-players-role' },
@@ -1686,6 +1771,19 @@ export function inferAbilitySuggestionReport(
         action: {
           kind: 'instant-snippet',
           buildSnippet: (actorToken) => `${actorToken}得知了：场上没有外来者`,
+        },
+      })
+    }
+    if (/没有爪牙/.test(ability)) {
+      push({
+        id: 'instant-no-minions',
+        label: '得知：场上没有爪牙',
+        hint: '直接记为「得知了：场上没有爪牙」',
+        icon: 'learn',
+        badge: '一键写入',
+        action: {
+          kind: 'instant-snippet',
+          buildSnippet: (actorToken) => `${actorToken}得知了：场上没有爪牙`,
         },
       })
     }
@@ -1715,8 +1813,12 @@ export function inferAbilitySuggestionReport(
   }
 
   // 6. Numeric info roles (Chef, Empath, Clockmaker, Mathematician, Oracle, Juggler, etc.)
+  const isDirectionRole = /顺时针|逆时针|哪一侧/.test(ability)
+  const isChooseNumberPrompt = /选择一个数字/.test(ability)
   if (
     !seen.has('choose-then-number') &&
+    !isDirectionRole &&
+    !isChooseNumberPrompt &&
     (/得知[^。；;]{0,24}(?:多少|几名|几对|几个|几人|数字|距离|步)/.test(ability) ||
       (wikiCats?.has('获取信息') && /数字/.test(infoNote)))
   ) {
@@ -1734,6 +1836,68 @@ export function inferAbilitySuggestionReport(
         suggestedSuffix,
       },
     })
+  }
+
+  // 6b. Direction / Faction-advantage instant snippets (Shugenja, Qintianjian, General)
+  if (/顺时针[^。；;]{0,6}逆时针/.test(ability)) {
+    push({
+      id: 'instant-direction-cw',
+      label: '得知：顺时针方向',
+      hint: '直接记为「得知了：顺时针方向」',
+      icon: 'learn',
+      badge: '一键写入',
+      action: {
+        kind: 'instant-snippet',
+        buildSnippet: (actorToken) => `${actorToken}得知了：顺时针方向`,
+      },
+    })
+    push({
+      id: 'instant-direction-ccw',
+      label: '得知：逆时针方向',
+      hint: '直接记为「得知了：逆时针方向」',
+      icon: 'learn',
+      badge: '一键写入',
+      action: {
+        kind: 'instant-snippet',
+        buildSnippet: (actorToken) => `${actorToken}得知了：逆时针方向`,
+      },
+    })
+  } else if (/哪一侧/.test(ability)) {
+    for (const [key, label] of [
+      ['left', '左侧'],
+      ['right', '右侧'],
+      ['tie', '两侧相同'],
+    ] as const) {
+      push({
+        id: `instant-side-${key}`,
+        label: `得知：${label}`,
+        hint: `直接记为「得知了：${label}」`,
+        icon: 'learn',
+        badge: '一键写入',
+        action: {
+          kind: 'instant-snippet',
+          buildSnippet: (actorToken) => `${actorToken}得知了：${label}`,
+        },
+      })
+    }
+  } else if (/哪个阵营[^。；;]{0,8}优势/.test(ability)) {
+    for (const [key, label] of [
+      ['good', '善良阵营占优'],
+      ['evil', '邪恶阵营占优'],
+      ['even', '双方均势'],
+    ] as const) {
+      push({
+        id: `instant-advantage-${key}`,
+        label: `得知：${label}`,
+        hint: `直接记为「得知了：${label}」`,
+        icon: 'learn',
+        badge: '一键写入',
+        action: {
+          kind: 'instant-snippet',
+          buildSnippet: (actorToken) => `${actorToken}得知了：${label}`,
+        },
+      })
+    }
   }
 
   // 7. Yes/No info roles (Flowergirl, Town Crier, Artist, Seamstress, etc.)
@@ -1754,39 +1918,61 @@ export function inferAbilitySuggestionReport(
     })
   }
 
-  // 8. Learn a specific player's role (Grandmother, etc.)
+  // 8. Learn a specific player's role (Grandmother, Evil Twin, Tixingguan, Gudiao, Choirboy, etc.)
   if (
     !seen.has('learn-two-players-role') &&
     !seen.has('learn-executed-role') &&
     !seen.has('choose-then-learn-role') &&
-    /得知[^。；;]{0,12}(?:一名|1名)[^。；;]{0,8}玩家[^。；;]{0,8}(?:和|与|及|及其)[^。；;]{0,6}角色/.test(
+    (/得知[^。；;]{0,12}(?:一名|1名)[^。；;]{0,8}玩家[^。；;]{0,8}(?:和|与|及|及其)[^。；;]{0,6}角色/.test(
       ability,
-    )
+    ) ||
+      /得知[^。；;]{0,20}(?:玩家(?:的)?角色|他的角色|她的角色)|得知哪名玩家是/.test(
+        ability,
+      ))
   ) {
     push({
       id: 'learn-player-is-role',
       label: '得知某名玩家是某个角色',
-      hint: '依次点选玩家与角色',
+      hint: '依次点选玩家与角色，生成「得知了：玩家是@角色」',
       icon: 'learn',
       badge: '直达',
       action: { kind: 'learn-player-is-role' },
     })
   }
 
-  // 9. Learn multiple players (Noble, Bounty Hunter, Balloonist, Knight, Steward, etc.)
+  // 9. Learn multiple players (Noble, Bounty Hunter, Balloonist, Knight, Steward, High Priestess, Dianxiaoer, etc.)
   const learnPlayersMatch = ability.match(
-    /得知[^。；;]{0,10}(?:一名|1名|两名|2名|三名|3名|哪些|所有)[^。；;]{0,10}玩家/,
+    /得知[^。；;]{0,10}(?:一名|1名|两名|2名|三名|3名|哪些|所有)[^。；;]{0,18}玩家/,
   )
   if (
     !seen.has('learn-two-players-role') &&
     !seen.has('learn-player-is-role') &&
     !seen.has('learn-executed-role') &&
-    learnPlayersMatch
+    !seen.has('learn-number') &&
+    !seen.has('learn-yes-no') &&
+    learnPlayersMatch &&
+    !/玩家中[^。；;]{0,8}(?:数量|几)|玩家的角色/.test(ability)
   ) {
-    const count = parseChineseCount(learnPlayersMatch[0])
+    const matched = learnPlayersMatch[0]
+    const count = parseChineseCount(matched)
+    const semanticLabel = /非恶魔/.test(matched)
+      ? `得知 ${count ?? 2} 名非恶魔玩家`
+      : /有且只有一名玩家是邪恶/.test(ability)
+        ? `得知 ${count ?? 3} 名玩家（含 1 名邪恶）`
+        : /两名善良玩家[^。；;]*醉酒/.test(ability)
+          ? `得知 ${count ?? 2} 名善良玩家（含 1 醉酒）`
+          : /善良玩家/.test(matched)
+            ? `得知 ${count ?? 1} 名善良玩家`
+            : /邪恶玩家/.test(matched)
+              ? `得知 ${count ?? 1} 名邪恶玩家`
+              : /交流的玩家/.test(ability)
+                ? '得知 1 名推荐交流玩家'
+                : count
+                  ? `得知 ${count} 名玩家`
+                  : '得知玩家（可多选）'
     push({
       id: 'learn-players',
-      label: count ? `得知 ${count} 名玩家` : '得知玩家（可多选）',
+      label: semanticLabel,
       hint: '直接进入目标玩家点选',
       icon: 'learn',
       badge: '直达',
@@ -1797,13 +1983,66 @@ export function inferAbilitySuggestionReport(
     })
   }
 
-  // 10. Learn alignment (Village Idiot, Beggar, etc.)
+  // 9b. Learn specific/in-play/bluff roles (Pixie, Godfather, King, Yinyangshi, Summoner, Fangshi)
+  const learnRolesMatch = ability.match(
+    /得知[^。；;]{0,16}(?:哪些|一个|1个|两个|2个|三个|3个|对应数量的)?[^。；;]{0,10}(?:(?:在场|不在场|存活|善良|邪恶|外来者|镇民|爪牙)[^。；;]{0,8}角色|伪装)/,
+  )
+  if (
+    !seen.has('learn-two-players-role') &&
+    !seen.has('learn-player-is-role') &&
+    !seen.has('learn-executed-role') &&
+    !seen.has('choose-then-learn-roles') &&
+    !seen.has('choose-then-learn-role') &&
+    learnRolesMatch
+  ) {
+    const matched = learnRolesMatch[0]
+    const roleSentence = ability
+      .split(/[。；;]+/)
+      .find((s) => s.includes(matched))
+    const roleTiming: WikiRoleTiming[] | undefined =
+      roleSentence && /^(?:在你的)?首个夜晚/.test(roleSentence.trim())
+        ? ['first-night']
+        : undefined
+    const defaultNote = /伪装/.test(matched)
+      ? '为恶魔伪装'
+      : /存活/.test(matched)
+        ? '在场存活'
+        : /在场|外来者/.test(ability)
+          ? '在场'
+          : undefined
+    const label = /伪装/.test(matched)
+      ? '得知三个恶魔伪装角色'
+      : /阴阳师|两个善良角色/.test(ability)
+        ? '得知两个善良与两个邪恶角色'
+        : /外来者/.test(matched)
+          ? '得知在场外来者角色'
+          : /镇民/.test(matched)
+            ? '得知在场镇民角色'
+            : /存活/.test(matched)
+              ? '得知一个在场存活角色'
+              : '得知在场角色'
+    push({
+      id: 'learn-roles',
+      label,
+      hint: '直接进入剧本角色多选',
+      icon: 'learn',
+      badge: '直达',
+      ...(roleTiming ? { timingOverride: roleTiming } : {}),
+      action: {
+        kind: 'learn-roles',
+        ...(defaultNote ? { defaultNote } : {}),
+      },
+    })
+  }
+
+  // 10. Learn alignment (Beggar, etc. — Village Idiot uses 2-step choose-then-learn-alignment)
   if (
     infoSubtypes?.has('阵营') &&
     !seen.has('learn-number') &&
     !seen.has('learn-yes-no') &&
     !seen.has('learn-players') &&
-    !seen.has('choose-then-yes-no')
+    !seen.has('choose-then-yes-no') &&
+    !seen.has('choose-then-learn-alignment')
   ) {
     push({
       id: 'learn-alignment',
@@ -1816,11 +2055,14 @@ export function inferAbilitySuggestionReport(
   }
 
   // 11. Choose a role / gain ability (Philosopher, Courtier, Zhen, Engineer, Cannibal, Alchemist)
+  const chooseRoleMatch = ability.match(
+    /选择(?:一个|1个|两个|2个|某个|一名)?[^。；;，,：:]{0,8}(?:善良|邪恶|镇民|外来者|爪牙|恶魔|非恶魔|不在场)?角色/,
+  )
   if (
     !hasChoosePlayerAndRole &&
-    /选择[^。；;]{0,12}(?:一个|1个|某个|一名)?[^。；;]{0,6}(?:善良|邪恶|镇民|外来者|爪牙|恶魔|不在场)?角色/.test(
-      ability,
-    )
+    !seen.has('choose-then-learn-role') &&
+    chooseRoleMatch &&
+    !/玩家|了你|交换/.test(chooseRoleMatch[0])
   ) {
     const gainsAbility =
       Boolean(wikiCats?.has('获得能力')) || /获得[^。；;]{0,8}能力/.test(ability)
@@ -1896,13 +2138,13 @@ export function inferAbilitySuggestionReport(
     })
   }
 
-  // 12. Role / alignment change (Scarlet Woman, Fang Gu, Barber, Snake Charmer, etc.)
+  // 12. Role / alignment change (Scarlet Woman, Fang Gu, Barber, Snake Charmer, Goon, etc.)
   if (
     !seen.has('choose-player-role-change') &&
     !seen.has('choose-conditional-swap') &&
     !seen.has('choose-conditional-transform') &&
     (wikiCats?.has('角色变化') ||
-      /(?:你变成|你变为|你成为|成为那个恶魔|变成那个恶魔|交换角色)/.test(
+      /(?:你变成|你变为|你成为|成为那个恶魔|变成那个恶魔|交换角色|转变为[^。；;]{0,6}阵营)/.test(
         ability,
       ))
   ) {
@@ -1935,7 +2177,8 @@ export function inferAbilitySuggestionReport(
   if (
     wikiCats?.has('拜访说书人') &&
     !seen.has('learn-yes-no') &&
-    !seen.has('choose-then-death')
+    !seen.has('choose-then-death') &&
+    !/恶魔可以拜访说书人/.test(ability)
   ) {
     push({
       id: 'instant-visit-storyteller',

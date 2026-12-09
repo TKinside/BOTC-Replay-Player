@@ -11,6 +11,18 @@ import {
 } from './abilitySuggestions'
 import { lookupWikiRole, WIKI_ROLE_INDEX } from './wikiRoleIndex'
 
+function getWikiRoleDef(id: string): RoleDef {
+  const wiki = WIKI_ROLE_INDEX.roles.find((r) => r.id === id)
+  if (!wiki) throw new Error(`Missing wiki role: ${id}`)
+  return {
+    id: wiki.id,
+    name: wiki.name,
+    faction: wiki.faction,
+    ability: wiki.ability,
+    source: 'official',
+  }
+}
+
 function getTbRole(name: string): RoleDef {
   const found = TROUBLE_BREWING_ROLES.find((r) => r.name === name)
   if (!found) throw new Error(`Missing TB role: ${name}`)
@@ -994,5 +1006,141 @@ describe('context-aware Phase 1 suggestions (timing, death, once-per-game, impai
     expect(customNight1.secondarySuggestions[0]?.relevanceReason).toBe('首夜专属')
   })
 })
+
+describe('205-role Wiki wording precision (audit regression coverage)', () => {
+  it('routes Washerwoman, Librarian, and Investigator to learn-two-players-role with faction-specific labels and instant none actions', () => {
+    const lib = inferAbilitySuggestionReport(getWikiRoleDef('librarian'))
+    expect(lib.suggestions[0]?.action.kind).toBe('learn-two-players-role')
+    expect(lib.suggestions[0]?.label).toBe('得知两名玩家之一是某外来者')
+    expect(lib.suggestions[1]?.id).toBe('instant-no-outsiders')
+
+    const ww = inferAbilitySuggestionReport(getWikiRoleDef('washerwoman'))
+    expect(ww.suggestions.map((s) => s.action.kind)).toEqual(['learn-two-players-role'])
+    expect(ww.suggestions[0]?.label).toBe('得知两名玩家之一是某镇民')
+
+    const inv = inferAbilitySuggestionReport(getWikiRoleDef('investigator'))
+    expect(inv.suggestions[0]?.action.kind).toBe('learn-two-players-role')
+    expect(inv.suggestions[0]?.label).toBe('得知两名玩家之一是某爪牙')
+    expect(inv.suggestions[1]?.id).toBe('instant-no-minions')
+  })
+
+  it('prevents Empath from falsely emitting learn-players and emits exact direction/advantage snippets', () => {
+    const emp = inferAbilitySuggestionReport(getWikiRoleDef('empath'))
+    expect(emp.suggestions.map((s) => s.action.kind)).toEqual(['learn-number'])
+
+    const shug = inferAbilitySuggestionReport(getWikiRoleDef('shugenja'))
+    expect(shug.suggestions.map((s) => s.label)).toEqual([
+      '得知：顺时针方向',
+      '得知：逆时针方向',
+    ])
+
+    const qtj = inferAbilitySuggestionReport(getWikiRoleDef('qintianjian'))
+    expect(qtj.suggestions.map((s) => s.label)).toEqual([
+      '得知：左侧',
+      '得知：右侧',
+      '得知：两侧相同',
+    ])
+
+    const gen = inferAbilitySuggestionReport(getWikiRoleDef('general'))
+    expect(gen.suggestions.map((s) => s.label)).toEqual([
+      '得知：善良阵营占优',
+      '得知：邪恶阵营占优',
+      '得知：双方均势',
+    ])
+  })
+
+  it('covers High Priestess, Choirboy, Tixingguan, Gudiao, Village Idiot, Pixie, King, Yinyangshi, and Summoner', () => {
+    const hp = inferAbilitySuggestionReport(getWikiRoleDef('highpriestess'))
+    expect(hp.suggestions[0]?.action.kind).toBe('learn-players')
+    expect(hp.suggestions[0]?.label).toBe('得知 1 名推荐交流玩家')
+
+    for (const id of ['choirboy', 'tixingguan', 'gudiao']) {
+      const rep = inferAbilitySuggestionReport(getWikiRoleDef(id))
+      expect(rep.suggestions[0]?.action.kind).toBe('learn-player-is-role')
+    }
+
+    const vi = inferAbilitySuggestionReport(getWikiRoleDef('villageidiot'))
+    expect(vi.suggestions).toHaveLength(1)
+    expect(vi.suggestions[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      followUp: { kind: 'learn-alignment' },
+    })
+
+    const pixie = inferAbilitySuggestionReport(getWikiRoleDef('pixie'))
+    expect(pixie.suggestions[0]?.action).toEqual({
+      kind: 'learn-roles',
+      defaultNote: '在场',
+    })
+
+    const king = inferAbilitySuggestionReport(getWikiRoleDef('king'))
+    expect(king.suggestions[0]?.action).toEqual({
+      kind: 'learn-roles',
+      defaultNote: '在场存活',
+    })
+
+    const yys = inferAbilitySuggestionReport(getWikiRoleDef('yinyangshi'))
+    expect(yys.suggestions[0]?.action).toEqual({
+      kind: 'learn-roles',
+      defaultNote: '在场',
+    })
+
+    const sum = inferAbilitySuggestionReport(getWikiRoleDef('summoner'))
+    expect(sum.suggestions.some((s) => s.action.kind === 'learn-roles')).toBe(true)
+  })
+
+  it('splits Night 1 vs Night 2+ timing per sentence for Godfather and Lleech', () => {
+    const gfN1 = inferAbilitySuggestionReport(getWikiRoleDef('godfather'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+    })
+    expect(gfN1.primarySuggestions.map((s) => s.action.kind)).toEqual(['learn-roles'])
+    expect(gfN1.secondarySuggestions[0]?.relevanceReason).toBe('次夜起生效')
+
+    const gfN2 = inferAbilitySuggestionReport(getWikiRoleDef('godfather'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    })
+    expect(gfN2.primarySuggestions[0]?.id).toBe('choose-then-death')
+    expect(gfN2.secondarySuggestions[0]?.relevanceReason).toBe('首夜专属')
+
+    const llN1 = inferAbilitySuggestionReport(getWikiRoleDef('lleech'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+    })
+    expect(llN1.primarySuggestions.map((s) => s.id)).toEqual(['choose-then-poison'])
+    expect(llN1.secondarySuggestions.map((s) => s.id)).toEqual(['choose-then-death'])
+
+    const llN2 = inferAbilitySuggestionReport(getWikiRoleDef('lleech'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    })
+    expect(llN2.primarySuggestions.map((s) => s.id)).toEqual(['choose-then-death'])
+    expect(llN2.secondarySuggestions.map((s) => s.id)).toEqual(['choose-then-poison'])
+  })
+
+  it('suppresses false positives on passive/non-acting/other-player clauses', () => {
+    for (const id of ['banxian', 'heshang', 'shijie', 'shusheng', 'lunatic']) {
+      expect(inferAbilitySuggestionReport(getWikiRoleDef(id)).suggestions).toEqual([])
+    }
+    const goon = inferAbilitySuggestionReport(getWikiRoleDef('goon'))
+    expect(goon.suggestions.map((s) => s.action.kind)).toEqual(['role-change'])
+
+    for (const id of ['ravenkeeper', 'barber', 'cacklejack', 'limao', 'wudaozhe']) {
+      const kinds = inferAbilitySuggestionReport(getWikiRoleDef(id)).suggestions.map(
+        (s) => s.action.kind,
+      )
+      expect(kinds).not.toContain('choose-role')
+    }
+
+    for (const id of ['fearmonger', 'shabaloth']) {
+      const chooseActions = inferAbilitySuggestionReport(getWikiRoleDef(id)).suggestions.filter(
+        (s) => s.action.kind === 'choose-players',
+      )
+      expect(chooseActions).toHaveLength(1)
+    }
+  })
+})
+
 
 

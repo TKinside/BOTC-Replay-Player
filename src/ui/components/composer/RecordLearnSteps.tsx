@@ -403,6 +403,7 @@ export function RecordLearnSteps({
   if (recordPicker === 'learn-two-players-targets') {
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        {truthBanner}
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>点选两名玩家（{pending.learnPlayerIds.length} / 2）</span>
           {pending.learnPlayerIds.length > 0 && (
@@ -809,7 +810,7 @@ export function RecordLearnSteps({
           }
           className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
         >
-          返回得知
+          {chainOmitActor ? '返回上一步' : '返回得知'}
         </button>
       </div>
     )

@@ -257,7 +257,9 @@ export function RecordChooseSteps({
                   ? '下一步：得知数字'
                   : chooseFollowUp.kind === 'learn-role-of-chosen'
                     ? '下一步：选择得知的角色'
-                    : '下一步：选择得知的角色（可多选）'}
+                    : chooseFollowUp.kind === 'learn-alignment'
+                      ? '下一步：得知阵营'
+                      : '下一步：选择得知的角色（可多选）'}
             </button>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button

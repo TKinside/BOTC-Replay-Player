@@ -703,14 +703,22 @@ export function isChooseWizardFollowUp(
   followUp: ChoosePlayersFollowUp | null,
 ): followUp is Extract<
   ChoosePlayersFollowUp,
-  { kind: 'learn-yes-no' | 'learn-number' | 'learn-role-of-chosen' | 'learn-roles' }
+  {
+    kind:
+      | 'learn-yes-no'
+      | 'learn-number'
+      | 'learn-role-of-chosen'
+      | 'learn-roles'
+      | 'learn-alignment'
+  }
 > {
   return (
     followUp !== null &&
     (followUp.kind === 'learn-yes-no' ||
       followUp.kind === 'learn-number' ||
       followUp.kind === 'learn-role-of-chosen' ||
-      followUp.kind === 'learn-roles')
+      followUp.kind === 'learn-roles' ||
+      followUp.kind === 'learn-alignment')
   )
 }
 
@@ -1459,6 +1467,17 @@ function advanceChoosePlayersFollowUpState(
         learnPlayerIds: [selectedTargetIds[0]!],
       },
       recordPicker: 'learn-player-is-role-role',
+    }
+  }
+  if (followUp.kind === 'learn-alignment') {
+    return {
+      ...baseState,
+      pending: {
+        ...baseState.pending,
+        pendingLearnOptionId: 'learn-alignment',
+        learnAlignmentTargetId: selectedTargetIds[0] ?? '',
+      },
+      recordPicker: 'learn-alignment',
     }
   }
   return {
@@ -2823,13 +2842,15 @@ function reduceLearnAction(
         state: finishRecordAction(
           state,
           composeLearnSnippet({
-            actorName: subject.actorToken,
+            actorName: abilityChain.chainOmitActor ? '' : subject.actorToken,
             optionId: 'learn-alignment',
             targetNames: pending.learnAlignmentTargetId
               ? [playerMentionToken(pending.learnAlignmentTargetId)]
               : undefined,
             alignment: action.alignment,
-            actionPrefix: resolveActionPrefix(state, subject, 'active'),
+            actionPrefix: abilityChain.chainOmitActor
+              ? undefined
+              : resolveActionPrefix(state, subject, 'active'),
           }),
           'learn',
         ),
@@ -3095,6 +3116,7 @@ function reduceNavigateBack(
         recordPicker: 'learn',
       }
     case 'learn-from-alignment':
+      if (abilityChain.chainOmitActor) return reduceUndoStep(state)
       return {
         ...state,
         pending: { ...pending, learnAlignmentTargetId: '' },
