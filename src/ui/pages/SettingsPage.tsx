@@ -120,6 +120,8 @@ const LOG_DENSITY_OPTIONS: ReadonlyArray<{
   { value: 'relaxed', label: '宽松', description: '放大字号与行距，适合大屏/投屏查看' },
 ]
 
+const STORYTELLER_SAMPLE_NAME = '甘竹豆豉鲮鱼 · tKinside'
+
 const DEATH_MARKER_STYLE_OPTIONS: ReadonlyArray<{
   value: DeathMarkerStyle
   label: string
@@ -246,10 +248,9 @@ export function SettingsPage() {
   }, [])
 
   useEffect(() => {
-    const clean = settings.storytellerName.trim()
-    if (!clean) return
+    const target = settings.storytellerName.trim() || STORYTELLER_SAMPLE_NAME
     let cancelled = false
-    void ensureSignatureFontsLoaded(clean).then((loaded) => {
+    void ensureSignatureFontsLoaded(target).then((loaded) => {
       if (!cancelled && loaded) {
         setFontReadyTick((n) => n + 1)
       }
@@ -1208,7 +1209,7 @@ export function SettingsPage() {
                     type="text"
                     data-testid="setting-storyteller-name"
                     maxLength={MAX_STORYTELLER_NAME_LENGTH}
-                    placeholder="如：川流 · Alice（留空隐藏）"
+                    placeholder={`如：${STORYTELLER_SAMPLE_NAME}（留空隐藏）`}
                     value={settings.storytellerName}
                     onChange={(e) =>
                       updateSettings({
@@ -1224,7 +1225,7 @@ export function SettingsPage() {
 
                 <div
                   data-testid="setting-storyteller-preview"
-                  className="flex min-w-[210px] shrink-0 flex-col items-end justify-end rounded-lg border border-[var(--line)] px-4 py-3 text-right select-none"
+                  className="flex min-w-[260px] shrink-0 flex-col items-end justify-end rounded-lg border border-[var(--line)] px-4 py-3 text-right select-none"
                   style={{
                     background: `radial-gradient(circle at 30% 25%, ${getExportPalette(settings.exportTheme).tableBgInner}, ${getExportPalette(settings.exportTheme).tableBgOuter})`,
                   }}
@@ -1239,23 +1240,27 @@ export function SettingsPage() {
                   </span>
                   <span
                     aria-hidden="true"
-                    className="my-1 block h-px w-28"
+                    className="my-1 block h-px w-full min-w-[7rem]"
                     style={{
                       backgroundColor: getExportPalette(settings.exportTheme)
                         .signatureRule,
                     }}
                   />
                   <span
-                    className="max-w-[220px] truncate leading-tight"
+                    className="max-w-[320px] truncate leading-tight"
                     style={{
                       fontFamily: SIGNATURE_FONT_STACK,
-                      fontSize: '1.75rem',
+                      fontSize:
+                        (settings.storytellerName.trim() || STORYTELLER_SAMPLE_NAME)
+                          .length > 10
+                          ? '1.55rem'
+                          : '1.75rem',
                       color: settings.storytellerName.trim()
                         ? getExportPalette(settings.exportTheme).signatureInk
                         : getExportPalette(settings.exportTheme).signatureLabel,
                     }}
                   >
-                    {settings.storytellerName.trim() || 'Sample · 署名'}
+                    {settings.storytellerName.trim() || STORYTELLER_SAMPLE_NAME}
                   </span>
                 </div>
               </div>
