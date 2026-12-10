@@ -92,7 +92,6 @@ function ClocktowerSvg() {
       <circle className="op-ripple op-r1" cx="120" cy="190" r="30" />
       <circle className="op-ripple op-r2" cx="120" cy="190" r="30" />
       <circle className="op-ripple op-r3" cx="120" cy="190" r="30" />
-      <circle className="op-ripple op-r4" cx="120" cy="190" r="30" />
 
       <g className="op-jolt">
         <TowerMasonry />

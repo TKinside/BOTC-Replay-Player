@@ -434,8 +434,8 @@ html:not([data-motion='off'])
   opacity: 0;
   background: radial-gradient(
     circle at 50% 44%,
-    rgb(214 178 110 / 0.55) 0%,
-    rgb(214 178 110 / 0.18) 32%,
+    rgb(214 178 110 / 0.3) 0%,
+    rgb(214 178 110 / 0.1) 32%,
     transparent 62%
   );
   animation: botc-op-flash calc(0.9s * var(--op-k)) ease-out forwards;
@@ -478,9 +478,9 @@ html:not([data-motion='off'])
   transform-origin: 120px 190px;
   opacity: 0;
   fill: none;
-  stroke-width: 3;
+  stroke-width: 1.8;
   vector-effect: non-scaling-stroke;
-  animation: botc-op-ripple calc(1.05s * var(--op-k)) cubic-bezier(0.15, 0.6, 0.3, 1) forwards;
+  animation: botc-op-ripple calc(1.1s * var(--op-k)) cubic-bezier(0.2, 0.6, 0.3, 1) forwards;
 }
 .botc-opening .op-r1 {
   stroke: var(--brass);
@@ -488,18 +488,13 @@ html:not([data-motion='off'])
 }
 .botc-opening .op-r2 {
   stroke: var(--accent);
-  stroke-width: 2.2;
-  animation-delay: calc(1.84s * var(--op-k));
+  stroke-width: 1.3;
+  animation-delay: calc(1.88s * var(--op-k));
 }
 .botc-opening .op-r3 {
   stroke: var(--brass);
-  stroke-width: 2.2;
-  animation-delay: calc(1.98s * var(--op-k));
-}
-.botc-opening .op-r4 {
-  stroke: var(--brass);
-  stroke-width: 1.4;
-  animation-delay: calc(2.12s * var(--op-k));
+  stroke-width: 1;
+  animation-delay: calc(2.06s * var(--op-k));
 }
 .botc-opening .op-wave {
   transform-origin: 120px 190px;
@@ -564,20 +559,20 @@ html:not([data-motion='off'])
 }
 @keyframes botc-op-jolt {
   0% { transform: scale(1); }
-  25% { transform: scale(1.035); }
-  55% { transform: scale(0.992); }
+  25% { transform: scale(1.015); }
+  55% { transform: scale(0.997); }
   100% { transform: scale(1); }
 }
 @keyframes botc-op-ripple {
-  0% { opacity: 0.95; transform: scale(1); }
-  100% { opacity: 0; transform: scale(15); }
+  0% { opacity: 0.6; transform: scale(1); }
+  100% { opacity: 0; transform: scale(10); }
 }
 @keyframes botc-op-wave {
-  0% { opacity: 0.5; transform: scale(1); }
-  100% { opacity: 0; transform: scale(11); }
+  0% { opacity: 0.25; transform: scale(1); }
+  100% { opacity: 0; transform: scale(8); }
 }
 @keyframes botc-op-glow {
-  0% { opacity: 0.85; }
+  0% { opacity: 0.5; }
   100% { opacity: 0; }
 }
 @keyframes botc-op-flash {
@@ -604,8 +599,9 @@ html:not([data-motion='off'])
 
 /* ================================================================
  * Ink-wash page transition (useInkNavigate.ts, View Transitions API).
- * The new page is revealed through a growing ink-blot mask while a dark
- * ink band (outer blot minus inner blot) travels just ahead of the edge.
+ * Restrained: the new page bleeds in through a soft-edged wash mask from
+ * the click point; a faint warm tint (outer wash minus inner wash) marks
+ * the damp edge. No dark band, no splatter.
  * ================================================================ */
 .ink-fringe {
   display: none;
@@ -613,7 +609,7 @@ html:not([data-motion='off'])
   inset: 0;
   z-index: 60;
   pointer-events: none;
-  background: #261f19;
+  background: #7a5c3a;
   view-transition-name: ink-fringe;
 }
 html.vt-ink .ink-fringe {
@@ -625,14 +621,14 @@ html.vt-ink [data-page-fade] {
 }
 
 html.vt-ink::view-transition-old(root) {
-  animation: botc-ink-old-soak 0.8s ease-in forwards;
+  animation: botc-ink-old-settle 0.6s ease-out forwards;
 }
 html.vt-ink::view-transition-new(root) {
   mask-image: url('./ink-blot.svg');
   mask-repeat: no-repeat;
   mask-size: 0 0;
   mask-position: var(--ink-x, 50vw) var(--ink-y, 50vh);
-  animation: botc-ink-reveal 0.8s cubic-bezier(0.5, 0.05, 0.3, 1) forwards;
+  animation: botc-ink-reveal 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 html.vt-ink::view-transition-group(ink-fringe) {
   animation: none;
@@ -642,47 +638,39 @@ html.vt-ink::view-transition-new(ink-fringe) {
   mask-repeat: no-repeat;
   mask-composite: subtract;
   mask-size: 0 0, 0 0;
-  animation: botc-ink-fringe 0.8s cubic-bezier(0.5, 0.05, 0.3, 1) forwards;
+  animation: botc-ink-tint 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
-@keyframes botc-ink-old-soak {
+@keyframes botc-ink-old-settle {
   to {
-    filter: sepia(0.35) brightness(0.86) blur(1.2px);
+    filter: sepia(0.12) brightness(0.97);
   }
 }
 @keyframes botc-ink-reveal {
-  0%,
-  12% {
+  0% {
     mask-size: 0 0;
     mask-position: var(--ink-x, 50vw) var(--ink-y, 50vh);
   }
   100% {
-    mask-size: 330vmax 330vmax;
-    mask-position: calc(var(--ink-x, 50vw) - 165vmax) calc(var(--ink-y, 50vh) - 165vmax);
+    mask-size: 300vmax 300vmax;
+    mask-position: calc(var(--ink-x, 50vw) - 150vmax) calc(var(--ink-y, 50vh) - 150vmax);
   }
 }
-@keyframes botc-ink-fringe {
+@keyframes botc-ink-tint {
   0% {
-    opacity: 0.95;
+    opacity: 0.18;
     mask-size: 0 0, 0 0;
     mask-position:
       var(--ink-x, 50vw) var(--ink-y, 50vh),
       var(--ink-x, 50vw) var(--ink-y, 50vh);
   }
-  12% {
-    opacity: 0.95;
-    mask-size: 26vmax 26vmax, 0 0;
-    mask-position:
-      calc(var(--ink-x, 50vw) - 13vmax) calc(var(--ink-y, 50vh) - 13vmax),
-      var(--ink-x, 50vw) var(--ink-y, 50vh);
-  }
-  70% {
-    opacity: 0.9;
+  60% {
+    opacity: 0.14;
   }
   100% {
     opacity: 0;
-    mask-size: 380vmax 380vmax, 330vmax 330vmax;
+    mask-size: 324vmax 324vmax, 300vmax 300vmax;
     mask-position:
-      calc(var(--ink-x, 50vw) - 190vmax) calc(var(--ink-y, 50vh) - 190vmax),
-      calc(var(--ink-x, 50vw) - 165vmax) calc(var(--ink-y, 50vh) - 165vmax);
+      calc(var(--ink-x, 50vw) - 162vmax) calc(var(--ink-y, 50vh) - 162vmax),
+      calc(var(--ink-x, 50vw) - 150vmax) calc(var(--ink-y, 50vh) - 150vmax);
   }
 }
