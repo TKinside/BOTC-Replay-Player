@@ -10,10 +10,10 @@ export const OPENING_PLAY_EVENT = 'botc:play-opening'
 
 /** Viewports narrower than this shorten the opening timeline. */
 export const INTRO_DESKTOP_MIN_WIDTH = 1024
-/** Non-skippable intro playback duration on desktop, in seconds. */
-export const OPENING_DURATION_SEC = 2.8
+/** Non-skippable intro unfold duration on desktop, in seconds. */
+export const OPENING_DURATION_SEC = 1.05
 /** Timeline multiplier applied below `INTRO_DESKTOP_MIN_WIDTH`. */
-export const OPENING_MOBILE_TIME_SCALE = 0.78
+export const OPENING_MOBILE_TIME_SCALE = 0.85
 /** Click-to-enter exit fade duration, in milliseconds. */
 export const OPENING_EXIT_DURATION_MS = 450
 

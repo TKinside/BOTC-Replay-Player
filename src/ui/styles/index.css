@@ -400,8 +400,8 @@ html:not([data-motion='off'])
 }
 
 /* ================================================================
- * Opening: astrolabe, tarot & scrying-dial clocktower gate
- * (OpeningClocktower.tsx). --op-k scales the 2.8s timeline (0.78 on <1024px).
+ * Opening: 4-layer Gothic mechanical clocktower cover
+ * (OpeningClocktower.tsx). --op-k scales the ~1.05s unfold (0.85 on <1024px).
  * ================================================================ */
 .botc-opening {
   --op-k: 1;
@@ -413,8 +413,9 @@ html:not([data-motion='off'])
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px;
-  background: var(--bg-desk);
+  padding: 16px 16px max(40px, calc(env(safe-area-inset-bottom) + 32px));
+  background:
+    radial-gradient(ellipse 68% 60% at 50% 44%, #221c24 0%, #151418 54%, #0a090d 100%);
   cursor: default;
   opacity: 1;
   transition: opacity 450ms var(--motion-ease);
@@ -431,8 +432,41 @@ html:not([data-motion='off'])
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.045;
+  opacity: 0.05;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+.botc-opening .op-backlight {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: min(76vmin, 620px);
+  height: min(76vmin, 620px);
+  transform: translate3d(-50%, -50%, 0);
+  pointer-events: none;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 50% 50%, rgb(142 59 54 / 0.34) 0%, rgb(142 59 54 / 0.14) 36%, rgb(53 83 107 / 0.14) 60%, transparent 74%);
+  animation: botc-op-glow-in calc(0.55s * var(--op-k)) var(--motion-ease) calc(0.18s * var(--op-k)) both;
+}
+
+.botc-opening .op-motes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.botc-opening .op-mote {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform, opacity;
+  animation: botc-op-mote var(--mote-dur, 7s) ease-in-out var(--mote-delay, 0s) infinite alternate;
+}
+.botc-opening .op-mote-brass {
+  background: rgb(230 201 140 / 0.55);
+}
+.botc-opening .op-mote-moon {
+  background: rgb(199 213 228 / 0.45);
 }
 
 .botc-opening .op-tarot-frame {
@@ -447,17 +481,13 @@ html:not([data-motion='off'])
   opacity: 0;
 }
 
-.botc-opening .op-frame-outer,
-.botc-opening .op-frame-inner {
-  animation: botc-op-fade-in calc(0.5s * var(--op-k)) var(--motion-ease) both;
-}
-.botc-opening .op-frame-inner {
-  animation-delay: calc(0.08s * var(--op-k));
+.botc-opening .op-frame-outer {
+  animation: botc-op-fade-in calc(0.35s * var(--op-k)) var(--motion-ease) both;
 }
 .botc-opening .op-frame-corner {
-  stroke-dasharray: 64;
-  stroke-dashoffset: 64;
-  animation: botc-op-stroke calc(0.65s * var(--op-k)) var(--motion-ease) calc(0.08s * var(--op-k)) both;
+  stroke-dasharray: 56;
+  stroke-dashoffset: 56;
+  animation: botc-op-stroke calc(0.45s * var(--op-k)) var(--motion-ease) calc(0.06s * var(--op-k)) both;
 }
 
 .botc-opening .op-stage {
@@ -466,6 +496,7 @@ html:not([data-motion='off'])
   display: flex;
   flex-direction: column;
   align-items: center;
+  max-width: 100%;
   transform: scale(1);
   opacity: 1;
   transition:
@@ -473,101 +504,79 @@ html:not([data-motion='off'])
     opacity 420ms var(--motion-ease);
 }
 .botc-opening.is-exiting .op-stage {
-  transform: scale(0.96);
+  transform: scale(0.97);
   opacity: 0;
 }
 
-.botc-opening .op-astrolabe {
-  width: clamp(240px, 35vw, 336px);
-  height: auto;
+.botc-opening .op-tower-svg {
+  height: clamp(470px, 80.5vh, 880px);
+  width: auto;
+  max-width: 94vw;
+  display: block;
+  flex-shrink: 0;
   overflow: visible;
 }
 
-.botc-opening .op-focus-lock {
-  transform-origin: 210px 210px;
-  animation: botc-op-focus-lock calc(0.24s * var(--op-k)) var(--motion-ease) calc(1.86s * var(--op-k)) both;
-}
-
-.botc-opening .op-draw-axis {
-  stroke-dasharray: 460;
-  stroke-dashoffset: 460;
-  animation: botc-op-stroke calc(0.7s * var(--op-k)) var(--motion-ease) calc(0.14s * var(--op-k)) both;
-}
-
-.botc-opening .op-ring-outer,
-.botc-opening .op-ring-mid,
-.botc-opening .op-ring-inner {
-  transform-origin: 210px 210px;
-  animation: botc-op-ring-in calc(0.65s * var(--op-k)) var(--motion-ease) both;
-}
-.botc-opening .op-ring-outer {
-  animation-delay: calc(0.1s * var(--op-k));
-}
-.botc-opening .op-ring-mid {
-  animation-delay: calc(0.18s * var(--op-k));
-}
-.botc-opening .op-ring-inner {
-  animation-delay: calc(0.26s * var(--op-k));
-}
-
-.botc-opening .op-spin-cw {
-  transform-origin: 210px 210px;
-  animation: botc-op-spin-cw calc(0.95s * var(--op-k)) var(--motion-ease) calc(0.22s * var(--op-k)) both;
-}
-.botc-opening .op-spin-ccw {
-  transform-origin: 210px 210px;
-  animation: botc-op-spin-ccw calc(0.95s * var(--op-k)) var(--motion-ease) calc(0.28s * var(--op-k)) both;
-}
-
-.botc-opening .op-ticks,
-.botc-opening .op-cardinals,
-.botc-opening .op-node,
-.botc-opening .op-celestials {
-  animation: botc-op-fade-in calc(0.45s * var(--op-k)) var(--motion-ease) calc(0.55s * var(--op-k)) both;
-}
-
 .botc-opening .op-tower-arch {
-  animation: botc-op-rise calc(0.65s * var(--op-k)) var(--motion-ease) calc(0.65s * var(--op-k)) both;
-}
-.botc-opening .op-scrying-dial {
-  animation: botc-op-fade-in calc(0.45s * var(--op-k)) var(--motion-ease) calc(0.82s * var(--op-k)) both;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  will-change: transform, opacity;
+  animation: botc-op-tower-reveal calc(0.38s * var(--op-k)) var(--motion-ease) both;
 }
 
-.botc-opening .op-hand {
-  transform-origin: 210px 210px;
-  animation-duration: calc(0.95s * var(--op-k));
-  animation-delay: calc(0.92s * var(--op-k));
-  animation-timing-function: var(--motion-ease);
-  animation-fill-mode: both;
+.botc-opening .op-gears-layer {
+  animation: botc-op-fade-in calc(0.36s * var(--op-k)) var(--motion-ease) calc(0.26s * var(--op-k)) both;
 }
-.botc-opening .op-hour {
-  animation-name: botc-op-hour-lock;
+
+.botc-opening .op-gear-rotor {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
 }
-.botc-opening .op-minute {
-  animation-name: botc-op-minute-lock;
+.botc-opening .op-gear-cw {
+  animation: botc-op-gear-cw var(--gear-dur, 36s) linear infinite;
 }
+.botc-opening .op-gear-ccw {
+  animation: botc-op-gear-ccw var(--gear-dur, 24s) linear infinite;
+}
+
+.botc-opening .op-pendulum {
+  transform-origin: 0px 0px;
+  animation: botc-op-pendulum 4.2s ease-in-out infinite alternate;
+}
+
+.botc-opening .op-scrying-dial {
+  animation: botc-op-fade-in calc(0.38s * var(--op-k)) var(--motion-ease) calc(0.22s * var(--op-k)) both;
+}
+
+.botc-opening .op-moon-sweep {
+  will-change: transform;
+  animation: botc-op-moon-sweep calc(0.52s * var(--op-k)) var(--motion-ease) calc(0.28s * var(--op-k)) both;
+}
+
 .botc-opening .op-lock-ring {
-  transform-origin: 210px 210px;
-  animation: botc-op-lock-ring calc(0.7s * var(--op-k)) var(--motion-ease) calc(1.86s * var(--op-k)) both;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: botc-op-lock-ring calc(0.55s * var(--op-k)) var(--motion-ease) calc(0.78s * var(--op-k)) both;
 }
 
 .botc-opening .op-title-block {
-  margin-top: 14px;
+  margin-top: 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  animation: botc-op-rise calc(0.55s * var(--op-k)) var(--motion-ease) calc(1.92s * var(--op-k)) both;
 }
 .botc-opening .op-title {
   margin: 0;
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  color: var(--ink);
+  letter-spacing: 0.14em;
+  color: #f2e7d0;
+  text-shadow: 0 2px 14px rgb(0 0 0 / 0.55);
 }
 .botc-opening .op-rule {
-  margin-top: 10px;
+  margin-top: 7px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -576,36 +585,36 @@ html:not([data-motion='off'])
 .botc-opening .op-rule-line {
   flex: 1;
   height: 1px;
-  background: var(--brass);
-  opacity: 0.55;
+  background: linear-gradient(90deg, transparent, #c9a96e, transparent);
+  opacity: 0.72;
   transform-origin: center;
-  animation: botc-op-rule calc(0.45s * var(--op-k)) var(--motion-ease) calc(2.12s * var(--op-k)) both;
+  animation: botc-op-rule calc(0.34s * var(--op-k)) var(--motion-ease) calc(0.74s * var(--op-k)) both;
 }
 .botc-opening .op-rule-diamond {
   width: 6px;
   height: 6px;
   transform: rotate(45deg);
-  border: 1px solid var(--brass);
-  background: var(--bg-desk);
+  border: 1px solid #d4b476;
+  background: #8e3b36;
 }
 .botc-opening .op-subtitle {
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   font-size: 11px;
   letter-spacing: 0.24em;
-  color: var(--ink-muted);
-  animation: botc-op-fade-in calc(0.4s * var(--op-k)) var(--motion-ease) calc(2.22s * var(--op-k)) both;
+  color: #a99d8d;
+  animation: botc-op-fade-in calc(0.3s * var(--op-k)) var(--motion-ease) calc(0.78s * var(--op-k)) both;
 }
 
 .botc-opening .op-enter-cue {
   position: absolute;
-  bottom: max(28px, env(safe-area-inset-bottom));
+  bottom: max(14px, env(safe-area-inset-bottom));
   margin: 0;
   font-size: 12px;
-  letter-spacing: 0.16em;
-  color: var(--ink-muted);
+  letter-spacing: 0.18em;
+  color: #d6c5aa;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 380ms var(--motion-ease);
+  transition: opacity 340ms var(--motion-ease);
 }
 .botc-opening.is-ready .op-enter-cue {
   opacity: 0.88;
@@ -615,12 +624,36 @@ html:not([data-motion='off'])
   transition-duration: 180ms;
 }
 
-@media (max-width: 1023px) {
-  .botc-opening .op-astrolabe {
-    width: clamp(190px, 56vw, 240px);
+@media (max-height: 760px) {
+  .botc-opening {
+    padding: 10px 16px max(34px, calc(env(safe-area-inset-bottom) + 26px));
+  }
+  .botc-opening .op-tower-svg {
+    height: clamp(390px, 75vh, 620px);
   }
   .botc-opening .op-title {
-    font-size: 22px;
+    font-size: 20px;
+  }
+  .botc-opening .op-title-block {
+    margin-top: 6px;
+  }
+  .botc-opening .op-rule {
+    margin-top: 5px;
+    width: 190px;
+  }
+  .botc-opening .op-subtitle {
+    margin-top: 4px;
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .botc-opening .op-tower-svg {
+    height: min(74vh, 128vw);
+    max-width: 96vw;
+  }
+  .botc-opening .op-title {
+    font-size: 20px;
   }
   .botc-opening .op-rule {
     width: 180px;
@@ -634,74 +667,95 @@ html:not([data-motion='off'])
 @keyframes botc-op-stroke {
   to { stroke-dashoffset: 0; }
 }
-@keyframes botc-op-ring-in {
+@keyframes botc-op-glow-in {
   from {
     opacity: 0;
-    transform: scale(0.95);
+    transform: translate3d(-50%, -50%, 0) scale(0.9);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(-50%, -50%, 0) scale(1);
   }
 }
-@keyframes botc-op-spin-cw {
+@keyframes botc-op-tower-reveal {
   from {
-    opacity: 0;
-    transform: rotate(-48deg);
+    opacity: 0.08;
+    transform: translate3d(0, 14px, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: rotate(0deg);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
-@keyframes botc-op-spin-ccw {
+@keyframes botc-op-gear-cw {
   from {
-    opacity: 0;
-    transform: rotate(42deg);
+    transform: rotate(var(--gear-phase, 0deg));
   }
   to {
-    opacity: 1;
-    transform: rotate(0deg);
+    transform: rotate(calc(var(--gear-phase, 0deg) + 360deg));
   }
 }
-@keyframes botc-op-rise {
+@keyframes botc-op-gear-ccw {
   from {
-    opacity: 0;
-    transform: translateY(8px);
+    transform: rotate(var(--gear-phase, 0deg));
   }
   to {
-    opacity: 1;
-    transform: translateY(0);
+    transform: rotate(calc(var(--gear-phase, 0deg) - 360deg));
   }
 }
-@keyframes botc-op-hour-lock {
-  from { transform: rotate(-38deg); }
-  to { transform: rotate(0deg); }
+@keyframes botc-op-pendulum {
+  from { transform: rotate(-3.5deg); }
+  to { transform: rotate(3.5deg); }
 }
-@keyframes botc-op-minute-lock {
-  from { transform: rotate(-140deg); }
-  to { transform: rotate(0deg); }
+@keyframes botc-op-moon-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-240px, 0, 0);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(740px, 0, 0);
+  }
 }
 @keyframes botc-op-lock-ring {
   0% {
     opacity: 0;
     transform: scale(1);
   }
-  20% {
-    opacity: 0.55;
+  28% {
+    opacity: 0.56;
   }
   100% {
     opacity: 0;
-    transform: scale(1.65);
+    transform: scale(1.14);
   }
 }
-@keyframes botc-op-focus-lock {
-  0% { transform: scale(1.012); }
-  100% { transform: scale(1); }
+@keyframes botc-op-mote {
+  from {
+    opacity: 0.2;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0.72;
+    transform: translate3d(var(--mote-dx, 8px), var(--mote-dy, -14px), 0);
+  }
 }
 @keyframes botc-op-rule {
   from { transform: scaleX(0); }
   to { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .botc-opening *,
+  .botc-opening *::before,
+  .botc-opening *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* ================================================================

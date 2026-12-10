@@ -70,13 +70,13 @@ describe('resolveOpeningTimeScale & ready delay', () => {
   it('shortens the timeline below the desktop breakpoint', () => {
     expect(resolveOpeningTimeScale(1440)).toBe(1)
     expect(resolveOpeningTimeScale(1024)).toBe(1)
-    expect(resolveOpeningTimeScale(1023)).toBe(0.78)
+    expect(resolveOpeningTimeScale(1023)).toBe(0.85)
   })
 
-  it('computes ready delay from 2.8s scaled duration', () => {
-    expect(resolveOpeningReadyDelayMs(1)).toBe(2800)
-    expect(resolveOpeningReadyDelayMs(0.78)).toBe(2184)
-    expect(resolveOpeningReadyDelayMs(0)).toBe(2800)
+  it('computes ready delay from 1.05s scaled duration', () => {
+    expect(resolveOpeningReadyDelayMs(1)).toBe(1050)
+    expect(resolveOpeningReadyDelayMs(0.85)).toBe(893)
+    expect(resolveOpeningReadyDelayMs(0)).toBe(1050)
   })
 })
 
