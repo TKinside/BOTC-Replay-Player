@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { LayoutGroup, motion } from 'motion/react'
 import {
   OUTCOME_SOURCE_META_KEY,
   resolveMatchOutcome,
@@ -12,6 +13,13 @@ import {
 } from '@/lib/roleAssignFlow'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useMatch } from '../hooks/useMatch'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { usePageTransition } from '../hooks/usePageTransition'
+import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
+import {
+  resolveEditorTabDirection,
+  type TransitionDirection,
+} from '../lib/pageTransition'
 import {
   getLongImageStyleConfig,
   getPlayerNameFormatConfig,
@@ -42,12 +50,18 @@ type Tab = 'table' | 'log' | 'export'
 export function MatchEditorPage() {
   const { matchId } = useParams()
   const { settings } = useAppSettings()
+  const motionOn = useMotionEnabled()
+  const pageTransition = usePageTransition()
   const { match, loading, error, update } = useMatch(matchId)
   const matchRef = useRef<Match | null>(null)
   const runQueueRef = useRef<Promise<unknown>>(Promise.resolve())
   const assignedInBatchRef = useRef<Set<string>>(new Set())
 
-  const [tab, setTab] = useState<Tab>('table')
+  const [tabState, setTabState] = useState<{
+    active: Tab
+    dir: TransitionDirection
+  }>({ active: 'table', dir: 'none' })
+  const tab = tabState.active
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | undefined>()
   const [batchAssignMode, setBatchAssignMode] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -320,6 +334,7 @@ export function MatchEditorPage() {
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <Link
               to="/"
+              onClick={(e) => pageTransition(e, '/')}
               className="text-xs font-medium text-[var(--accent-soft)] underline-offset-2 hover:underline"
             >
               ← 返回对局列表
@@ -336,36 +351,56 @@ export function MatchEditorPage() {
             <OutcomeStampBadge status={resolveMatchStatusBadge(match)} />
           </div>
 
-          <nav
-            aria-label="对局工作台切换"
-            className="flex items-center gap-1 overflow-x-auto"
-          >
-            {(
-              [
-                ['table', '圆桌'],
-                ['log', '编写日志'],
-                ['export', '长图导出'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setTab(id)
-                  setBatchAssignMode(false)
-                  setSelectedPlayerId(undefined)
-                  setStatus(null)
-                }}
-                className={`min-h-9 shrink-0 px-3 py-1.5 text-sm transition touch-manipulation ${
-                  tab === id
-                    ? 'border-b-2 border-[var(--brass)] font-semibold text-[var(--ink)]'
-                    : 'border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
+          <LayoutGroup id="grimoire-editor-tabs">
+            <nav
+              aria-label="对局工作台切换"
+              className="flex items-center gap-1 overflow-x-auto"
+            >
+              {(
+                [
+                  ['table', '圆桌'],
+                  ['log', '编写日志'],
+                  ['export', '长图导出'],
+                ] as const
+              ).map(([id, label]) => {
+                const active = tab === id
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      setTabState((prev) => ({
+                        active: id,
+                        dir: resolveEditorTabDirection(prev.active, id),
+                      }))
+                      setBatchAssignMode(false)
+                      setSelectedPlayerId(undefined)
+                      setStatus(null)
+                    }}
+                    className={`relative min-h-9 shrink-0 px-3 py-1.5 text-sm transition-colors touch-manipulation ${
+                      active
+                        ? 'font-semibold text-[var(--ink)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {label}
+                    {active ? (
+                      <motion.span
+                        layoutId="grimoire-editor-tab-indicator"
+                        data-testid="editor-tab-indicator"
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[var(--brass)]"
+                        transition={motionTransition(
+                          motionOn,
+                          MOTION_DURATION.enter,
+                        )}
+                      />
+                    ) : null}
+                  </button>
+                )
+              })}
+            </nav>
+          </LayoutGroup>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
@@ -451,7 +486,15 @@ export function MatchEditorPage() {
         </p>
       )}
 
-      {tab === 'table' && (
+      <div
+        key={tab}
+        data-tab-panel={tab}
+        data-tab-dir={tabState.dir}
+        className={
+          motionOn && tabState.dir !== 'none' ? 'grimoire-tab-enter' : undefined
+        }
+      >
+        {tab === 'table' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.62fr)_minmax(19rem,1fr)] lg:items-start">
           <div className="flex min-w-0 flex-col gap-3">
             <ScriptJsonImport
@@ -703,6 +746,7 @@ export function MatchEditorPage() {
           onCancelExport={cancelExport}
         />
       )}
+      </div>
     </div>
   )
 }

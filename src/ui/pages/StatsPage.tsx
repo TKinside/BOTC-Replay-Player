@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getMatchService } from '@/application'
+import { usePageTransition } from '../hooks/usePageTransition'
 import type { Match } from '@/domain'
 import {
   computeMatchStats,
@@ -23,6 +24,7 @@ import { StatsOverviewSection } from '../components/stats/StatsOverviewSection'
 
 /** Cross-match statistics center page (`/stats`), lazy-loaded from App router. */
 export function StatsPage() {
+  const pageTransition = usePageTransition()
   const [matches, setMatches] = useState<Match[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -91,6 +93,7 @@ export function StatsPage() {
 
         <Link
           to="/"
+          onClick={(e) => pageTransition(e, '/')}
           className="btn-secondary relative z-10 min-h-10 shrink-0 px-4 py-2 text-xs"
         >
           ← 返回对局列表
@@ -119,7 +122,11 @@ export function StatsPage() {
             <p className="max-w-md text-xs text-[var(--ink-muted)]">
               先回首页创建一局对局、添加玩家指派角色并记录日志后，这里会自动呈现善恶胜率走势、玩家雷达与角色表现。
             </p>
-            <Link to="/" className="btn-primary mt-1 px-4 py-2 text-xs">
+            <Link
+              to="/"
+              onClick={(e) => pageTransition(e, '/')}
+              className="btn-primary mt-1 px-4 py-2 text-xs"
+            >
               前往对局列表
             </Link>
           </div>

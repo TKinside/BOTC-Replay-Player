@@ -400,8 +400,8 @@ html:not([data-motion='off'])
 }
 
 /* ================================================================
- * Opening: clocktower chime (OpeningClocktower.tsx).
- * --op-k scales the whole 3s timeline (0.75 on narrow viewports).
+ * Opening: astrolabe, tarot & scrying-dial clocktower gate
+ * (OpeningClocktower.tsx). --op-k scales the 2.8s timeline (0.78 on <1024px).
  * ================================================================ */
 .botc-opening {
   --op-k: 1;
@@ -413,264 +413,383 @@ html:not([data-motion='off'])
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  padding: 24px;
   background: var(--bg-desk);
+  cursor: default;
+  opacity: 1;
+  transition: opacity 450ms var(--motion-ease);
+}
+.botc-opening.is-ready {
   cursor: pointer;
-  animation: botc-op-out calc(0.4s * var(--op-k)) ease-in forwards;
-  animation-delay: calc(2.6s * var(--op-k));
 }
-.botc-opening.is-skipping {
-  animation: botc-op-out 0.2s ease-in forwards;
-}
-.botc-opening .op-vignette {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(ellipse at center, transparent 38%, rgb(96 76 48 / 0.28) 100%);
-}
-.botc-opening .op-flash {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.botc-opening.is-exiting {
   opacity: 0;
-  background: radial-gradient(
-    circle at 50% 44%,
-    rgb(214 178 110 / 0.3) 0%,
-    rgb(214 178 110 / 0.1) 32%,
-    transparent 62%
-  );
-  animation: botc-op-flash calc(0.9s * var(--op-k)) ease-out forwards;
-  animation-delay: calc(1.7s * var(--op-k));
+  pointer-events: none;
 }
+
+.botc-opening .op-paper-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+.botc-opening .op-tarot-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transition: opacity 320ms var(--motion-ease);
+}
+.botc-opening.is-exiting .op-tarot-frame {
+  opacity: 0;
+}
+
+.botc-opening .op-frame-outer,
+.botc-opening .op-frame-inner {
+  animation: botc-op-fade-in calc(0.5s * var(--op-k)) var(--motion-ease) both;
+}
+.botc-opening .op-frame-inner {
+  animation-delay: calc(0.08s * var(--op-k));
+}
+.botc-opening .op-frame-corner {
+  stroke-dasharray: 64;
+  stroke-dashoffset: 64;
+  animation: botc-op-stroke calc(0.65s * var(--op-k)) var(--motion-ease) calc(0.08s * var(--op-k)) both;
+}
+
 .botc-opening .op-stage {
   position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
+  transform: scale(1);
+  opacity: 1;
+  transition:
+    transform 420ms var(--motion-ease),
+    opacity 420ms var(--motion-ease);
 }
-.botc-opening .op-tower {
-  width: 220px;
+.botc-opening.is-exiting .op-stage {
+  transform: scale(0.96);
+  opacity: 0;
+}
+
+.botc-opening .op-astrolabe {
+  width: clamp(240px, 35vw, 336px);
   height: auto;
   overflow: visible;
-  opacity: 0;
-  transform: translateY(18px) scale(0.96);
-  animation: botc-op-tower-in calc(0.7s * var(--op-k)) cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
 }
-.botc-opening .op-jolt {
-  transform-origin: 120px 190px;
-  animation: botc-op-jolt calc(0.42s * var(--op-k)) ease-out forwards;
-  animation-delay: calc(1.7s * var(--op-k));
+
+.botc-opening .op-focus-lock {
+  transform-origin: 210px 210px;
+  animation: botc-op-focus-lock calc(0.24s * var(--op-k)) var(--motion-ease) calc(1.86s * var(--op-k)) both;
 }
+
+.botc-opening .op-draw-axis {
+  stroke-dasharray: 460;
+  stroke-dashoffset: 460;
+  animation: botc-op-stroke calc(0.7s * var(--op-k)) var(--motion-ease) calc(0.14s * var(--op-k)) both;
+}
+
+.botc-opening .op-ring-outer,
+.botc-opening .op-ring-mid,
+.botc-opening .op-ring-inner {
+  transform-origin: 210px 210px;
+  animation: botc-op-ring-in calc(0.65s * var(--op-k)) var(--motion-ease) both;
+}
+.botc-opening .op-ring-outer {
+  animation-delay: calc(0.1s * var(--op-k));
+}
+.botc-opening .op-ring-mid {
+  animation-delay: calc(0.18s * var(--op-k));
+}
+.botc-opening .op-ring-inner {
+  animation-delay: calc(0.26s * var(--op-k));
+}
+
+.botc-opening .op-spin-cw {
+  transform-origin: 210px 210px;
+  animation: botc-op-spin-cw calc(0.95s * var(--op-k)) var(--motion-ease) calc(0.22s * var(--op-k)) both;
+}
+.botc-opening .op-spin-ccw {
+  transform-origin: 210px 210px;
+  animation: botc-op-spin-ccw calc(0.95s * var(--op-k)) var(--motion-ease) calc(0.28s * var(--op-k)) both;
+}
+
+.botc-opening .op-ticks,
+.botc-opening .op-cardinals,
+.botc-opening .op-node,
+.botc-opening .op-celestials {
+  animation: botc-op-fade-in calc(0.45s * var(--op-k)) var(--motion-ease) calc(0.55s * var(--op-k)) both;
+}
+
+.botc-opening .op-tower-arch {
+  animation: botc-op-rise calc(0.65s * var(--op-k)) var(--motion-ease) calc(0.65s * var(--op-k)) both;
+}
+.botc-opening .op-scrying-dial {
+  animation: botc-op-fade-in calc(0.45s * var(--op-k)) var(--motion-ease) calc(0.82s * var(--op-k)) both;
+}
+
 .botc-opening .op-hand {
-  transform-origin: 120px 190px;
-  animation-name: botc-op-to-twelve;
-  animation-timing-function: cubic-bezier(0.35, 0.6, 0.15, 1);
-  animation-fill-mode: forwards;
-  animation-duration: calc(1.2s * var(--op-k));
-  animation-delay: calc(0.5s * var(--op-k));
-}
-.botc-opening .op-minute {
-  transform: rotate(-150deg);
+  transform-origin: 210px 210px;
+  animation-duration: calc(0.95s * var(--op-k));
+  animation-delay: calc(0.92s * var(--op-k));
+  animation-timing-function: var(--motion-ease);
+  animation-fill-mode: both;
 }
 .botc-opening .op-hour {
-  transform: rotate(-40deg);
+  animation-name: botc-op-hour-lock;
 }
-.botc-opening .op-ripple {
-  transform-origin: 120px 190px;
-  opacity: 0;
-  fill: none;
-  stroke-width: 1.8;
-  vector-effect: non-scaling-stroke;
-  animation: botc-op-ripple calc(1.1s * var(--op-k)) cubic-bezier(0.2, 0.6, 0.3, 1) forwards;
+.botc-opening .op-minute {
+  animation-name: botc-op-minute-lock;
 }
-.botc-opening .op-r1 {
-  stroke: var(--brass);
-  animation-delay: calc(1.7s * var(--op-k));
+.botc-opening .op-lock-ring {
+  transform-origin: 210px 210px;
+  animation: botc-op-lock-ring calc(0.7s * var(--op-k)) var(--motion-ease) calc(1.86s * var(--op-k)) both;
 }
-.botc-opening .op-r2 {
-  stroke: var(--accent);
-  stroke-width: 1.3;
-  animation-delay: calc(1.88s * var(--op-k));
-}
-.botc-opening .op-r3 {
-  stroke: var(--brass);
-  stroke-width: 1;
-  animation-delay: calc(2.06s * var(--op-k));
-}
-.botc-opening .op-wave {
-  transform-origin: 120px 190px;
-  opacity: 0;
-  animation: botc-op-wave calc(1s * var(--op-k)) cubic-bezier(0.15, 0.6, 0.3, 1) forwards;
-  animation-delay: calc(1.7s * var(--op-k));
-}
-.botc-opening .op-face-glow {
-  transform-origin: 120px 190px;
-  opacity: 0;
-  animation: botc-op-glow calc(0.7s * var(--op-k)) ease-out forwards;
-  animation-delay: calc(1.7s * var(--op-k));
+
+.botc-opening .op-title-block {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: botc-op-rise calc(0.55s * var(--op-k)) var(--motion-ease) calc(1.92s * var(--op-k)) both;
 }
 .botc-opening .op-title {
-  margin-top: 26px;
-  font-size: 30px;
+  margin: 0;
+  font-size: 28px;
   font-weight: 600;
-  letter-spacing: 0.32em;
+  letter-spacing: 0.12em;
   color: var(--ink);
-  opacity: 0;
-  filter: blur(8px);
-  animation: botc-op-title calc(0.65s * var(--op-k)) ease-out forwards;
-  animation-delay: calc(1.9s * var(--op-k));
+}
+.botc-opening .op-rule {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 220px;
+}
+.botc-opening .op-rule-line {
+  flex: 1;
+  height: 1px;
+  background: var(--brass);
+  opacity: 0.55;
+  transform-origin: center;
+  animation: botc-op-rule calc(0.45s * var(--op-k)) var(--motion-ease) calc(2.12s * var(--op-k)) both;
+}
+.botc-opening .op-rule-diamond {
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border: 1px solid var(--brass);
+  background: var(--bg-desk);
 }
 .botc-opening .op-subtitle {
-  margin-top: 8px;
+  margin: 8px 0 0;
   font-size: 11px;
-  letter-spacing: 0.34em;
+  letter-spacing: 0.24em;
   color: var(--ink-muted);
-  opacity: 0;
-  animation: botc-op-fade-in calc(0.4s * var(--op-k)) ease-out forwards;
-  animation-delay: calc(2.15s * var(--op-k));
+  animation: botc-op-fade-in calc(0.4s * var(--op-k)) var(--motion-ease) calc(2.22s * var(--op-k)) both;
 }
-.botc-opening .op-hint {
+
+.botc-opening .op-enter-cue {
   position: absolute;
   bottom: max(28px, env(safe-area-inset-bottom));
-  font-size: 11px;
-  letter-spacing: 0.1em;
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.16em;
   color: var(--ink-muted);
   opacity: 0;
-  animation: botc-op-fade-in 0.3s ease-out forwards;
-  animation-delay: calc(0.6s * var(--op-k));
+  pointer-events: none;
+  transition: opacity 380ms var(--motion-ease);
 }
+.botc-opening.is-ready .op-enter-cue {
+  opacity: 0.88;
+}
+.botc-opening.is-exiting .op-enter-cue {
+  opacity: 0;
+  transition-duration: 180ms;
+}
+
 @media (max-width: 1023px) {
-  .botc-opening .op-tower {
-    width: 170px;
+  .botc-opening .op-astrolabe {
+    width: clamp(190px, 56vw, 240px);
   }
   .botc-opening .op-title {
-    font-size: 24px;
+    font-size: 22px;
+  }
+  .botc-opening .op-rule {
+    width: 180px;
   }
 }
-@keyframes botc-op-tower-in {
+
+@keyframes botc-op-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes botc-op-stroke {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes botc-op-ring-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: scale(1);
   }
 }
-@keyframes botc-op-to-twelve {
+@keyframes botc-op-spin-cw {
+  from {
+    opacity: 0;
+    transform: rotate(-48deg);
+  }
   to {
+    opacity: 1;
     transform: rotate(0deg);
   }
 }
-@keyframes botc-op-jolt {
-  0% { transform: scale(1); }
-  25% { transform: scale(1.015); }
-  55% { transform: scale(0.997); }
-  100% { transform: scale(1); }
-}
-@keyframes botc-op-ripple {
-  0% { opacity: 0.6; transform: scale(1); }
-  100% { opacity: 0; transform: scale(10); }
-}
-@keyframes botc-op-wave {
-  0% { opacity: 0.25; transform: scale(1); }
-  100% { opacity: 0; transform: scale(8); }
-}
-@keyframes botc-op-glow {
-  0% { opacity: 0.5; }
-  100% { opacity: 0; }
-}
-@keyframes botc-op-flash {
-  0% { opacity: 0; }
-  18% { opacity: 1; }
-  100% { opacity: 0; }
-}
-@keyframes botc-op-title {
+@keyframes botc-op-spin-ccw {
+  from {
+    opacity: 0;
+    transform: rotate(42deg);
+  }
   to {
     opacity: 1;
-    filter: blur(0);
-    letter-spacing: 0.14em;
+    transform: rotate(0deg);
   }
 }
-@keyframes botc-op-fade-in {
-  to { opacity: 1; }
-}
-@keyframes botc-op-out {
-  to {
+@keyframes botc-op-rise {
+  from {
     opacity: 0;
-    visibility: hidden;
+    transform: translateY(8px);
   }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes botc-op-hour-lock {
+  from { transform: rotate(-38deg); }
+  to { transform: rotate(0deg); }
+}
+@keyframes botc-op-minute-lock {
+  from { transform: rotate(-140deg); }
+  to { transform: rotate(0deg); }
+}
+@keyframes botc-op-lock-ring {
+  0% {
+    opacity: 0;
+    transform: scale(1);
+  }
+  20% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+@keyframes botc-op-focus-lock {
+  0% { transform: scale(1.012); }
+  100% { transform: scale(1); }
+}
+@keyframes botc-op-rule {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
 }
 
 /* ================================================================
- * Ink-wash page transition (useInkNavigate.ts, View Transitions API).
- * Restrained: the new page bleeds in through a soft-edged wash mask from
- * the click point; a faint warm tint (outer wash minus inner wash) marks
- * the damp edge. No dark band, no splatter.
+ * Silky directional page & workbench tab transitions (0.22s / 8px).
+ * Top nav and footer stay outside the snapshot; live root swaps in
+ * cleanly so the Framer layoutId brass bar slides without flicker.
  * ================================================================ */
-.ink-fringe {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  pointer-events: none;
-  background: #7a5c3a;
-  view-transition-name: ink-fringe;
+html.vt-page [data-page-content] {
+  view-transition-name: grimoire-page;
 }
-html.vt-ink .ink-fringe {
-  display: block;
-}
-/* Suppress the regular opacity page fade inside the live new snapshot. */
-html.vt-ink [data-page-fade] {
+html.vt-page [data-page-fade] {
   opacity: 1 !important;
 }
-
-html.vt-ink::view-transition-old(root) {
-  animation: botc-ink-old-settle 0.6s ease-out forwards;
+html.vt-page::view-transition-old(root) {
+  animation: none;
+  opacity: 0;
 }
-html.vt-ink::view-transition-new(root) {
-  mask-image: url('./ink-blot.svg');
-  mask-repeat: no-repeat;
-  mask-size: 0 0;
-  mask-position: var(--ink-x, 50vw) var(--ink-y, 50vh);
-  animation: botc-ink-reveal 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-html.vt-ink::view-transition-group(ink-fringe) {
+html.vt-page::view-transition-new(root) {
   animation: none;
 }
-html.vt-ink::view-transition-new(ink-fringe) {
-  mask-image: url('./ink-blot.svg'), url('./ink-blot.svg');
-  mask-repeat: no-repeat;
-  mask-composite: subtract;
-  mask-size: 0 0, 0 0;
-  animation: botc-ink-tint 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+html.vt-page::view-transition-group(grimoire-page) {
+  animation: none;
 }
-@keyframes botc-ink-old-settle {
+html.vt-page::view-transition-old(grimoire-page),
+html.vt-page::view-transition-new(grimoire-page) {
+  height: auto;
+  animation-duration: 220ms;
+  animation-timing-function: var(--motion-ease);
+  animation-fill-mode: both;
+}
+html.vt-page[data-page-dir='forward']::view-transition-old(grimoire-page) {
+  animation-name: grimoire-slide-out-left;
+}
+html.vt-page[data-page-dir='forward']::view-transition-new(grimoire-page) {
+  animation-name: grimoire-slide-in-right;
+}
+html.vt-page[data-page-dir='backward']::view-transition-old(grimoire-page) {
+  animation-name: grimoire-slide-out-right;
+}
+html.vt-page[data-page-dir='backward']::view-transition-new(grimoire-page) {
+  animation-name: grimoire-slide-in-left;
+}
+
+@keyframes grimoire-slide-out-left {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
   to {
-    filter: sepia(0.12) brightness(0.97);
-  }
-}
-@keyframes botc-ink-reveal {
-  0% {
-    mask-size: 0 0;
-    mask-position: var(--ink-x, 50vw) var(--ink-y, 50vh);
-  }
-  100% {
-    mask-size: 300vmax 300vmax;
-    mask-position: calc(var(--ink-x, 50vw) - 150vmax) calc(var(--ink-y, 50vh) - 150vmax);
-  }
-}
-@keyframes botc-ink-tint {
-  0% {
-    opacity: 0.18;
-    mask-size: 0 0, 0 0;
-    mask-position:
-      var(--ink-x, 50vw) var(--ink-y, 50vh),
-      var(--ink-x, 50vw) var(--ink-y, 50vh);
-  }
-  60% {
-    opacity: 0.14;
-  }
-  100% {
     opacity: 0;
-    mask-size: 324vmax 324vmax, 300vmax 300vmax;
-    mask-position:
-      calc(var(--ink-x, 50vw) - 162vmax) calc(var(--ink-y, 50vh) - 162vmax),
-      calc(var(--ink-x, 50vw) - 150vmax) calc(var(--ink-y, 50vh) - 150vmax);
+    transform: translate3d(-8px, 0, 0);
   }
+}
+@keyframes grimoire-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translate3d(8px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes grimoire-slide-out-right {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(8px, 0, 0);
+  }
+}
+@keyframes grimoire-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-8px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Workbench tab panels: no forwards fill so no residual transform traps fixed modals. */
+html:not([data-motion='off']) .grimoire-tab-enter[data-tab-dir='forward'] {
+  animation: grimoire-slide-in-right 220ms var(--motion-ease);
+}
+html:not([data-motion='off']) .grimoire-tab-enter[data-tab-dir='backward'] {
+  animation: grimoire-slide-in-left 220ms var(--motion-ease);
 }

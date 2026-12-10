@@ -4,13 +4,15 @@ import { APP_SETTINGS_STORAGE_KEY, DEFAULT_APP_SETTINGS, loadAppSettings } from 
 import {
   OPENING_PLAY_EVENT,
   OPENING_SESSION_KEY,
+  canEnterFromOpening,
   hasPlayedOpeningThisSession,
   isAdminPath,
+  isOpeningEnterKey,
   markOpeningPlayed,
   requestOpeningPlayback,
+  resolveOpeningReadyDelayMs,
   resolveOpeningTimeScale,
   shouldAutoPlayOpening,
-  shouldUseInkTransition,
   type SessionStorageLike,
 } from './openingIntro'
 
@@ -64,11 +66,32 @@ describe('isAdminPath', () => {
   })
 })
 
-describe('resolveOpeningTimeScale', () => {
+describe('resolveOpeningTimeScale & ready delay', () => {
   it('shortens the timeline below the desktop breakpoint', () => {
     expect(resolveOpeningTimeScale(1440)).toBe(1)
     expect(resolveOpeningTimeScale(1024)).toBe(1)
-    expect(resolveOpeningTimeScale(1023)).toBe(0.75)
+    expect(resolveOpeningTimeScale(1023)).toBe(0.78)
+  })
+
+  it('computes ready delay from 2.8s scaled duration', () => {
+    expect(resolveOpeningReadyDelayMs(1)).toBe(2800)
+    expect(resolveOpeningReadyDelayMs(0.78)).toBe(2184)
+    expect(resolveOpeningReadyDelayMs(0)).toBe(2800)
+  })
+})
+
+describe('unskippable opening phase gate', () => {
+  it('allows entry only once playback settles into ready', () => {
+    expect(canEnterFromOpening('playing')).toBe(false)
+    expect(canEnterFromOpening('ready')).toBe(true)
+    expect(canEnterFromOpening('exiting')).toBe(false)
+  })
+
+  it('accepts Enter and Space only as keyboard entry keys', () => {
+    expect(isOpeningEnterKey('Enter')).toBe(true)
+    expect(isOpeningEnterKey(' ')).toBe(true)
+    expect(isOpeningEnterKey('Escape')).toBe(false)
+    expect(isOpeningEnterKey('a')).toBe(false)
   })
 })
 
@@ -98,28 +121,6 @@ describe('requestOpeningPlayback', () => {
     })
     requestOpeningPlayback(target)
     expect(received).toBe(1)
-  })
-})
-
-describe('shouldUseInkTransition', () => {
-  const base = {
-    motionLevel: 'immersive' as const,
-    viewportWidth: 1440,
-    supportsViewTransition: true,
-    fromPathname: '/',
-    toPathname: '/stats',
-  }
-
-  it('uses the ink transition on capable desktop browsers', () => {
-    expect(shouldUseInkTransition(base)).toBe(true)
-    expect(shouldUseInkTransition({ ...base, motionLevel: 'narrative' })).toBe(true)
-  })
-
-  it('falls back to the plain fade otherwise', () => {
-    expect(shouldUseInkTransition({ ...base, motionLevel: 'off' })).toBe(false)
-    expect(shouldUseInkTransition({ ...base, supportsViewTransition: false })).toBe(false)
-    expect(shouldUseInkTransition({ ...base, viewportWidth: 800 })).toBe(false)
-    expect(shouldUseInkTransition({ ...base, toPathname: '/' })).toBe(false)
   })
 })
 

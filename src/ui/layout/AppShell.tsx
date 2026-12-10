@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { AnimatePresence, motion } from 'motion/react'
+import { LayoutGroup, AnimatePresence, motion } from 'motion/react'
 import type { AnnouncementItem } from '@/lib/announcementContent'
 import {
   AnnouncementBellButton,
@@ -10,7 +10,6 @@ import { AnnouncementBanner } from '../components/announcements/AnnouncementBann
 import { WideMarginConstellations } from '../components/GrimoireOrnaments'
 import { AmbientAtmosphere } from '../components/motion/AmbientAtmosphere'
 import { OpeningClocktower } from '../components/motion/OpeningClocktower'
-import { TitleGildedShimmer } from '../components/motion/TitleGildedShimmer'
 import {
   EMPTY_SITE_INFO,
   fetchPublicAnnouncements,
@@ -25,9 +24,18 @@ import {
   pickActiveBanner,
 } from '../lib/announcementReadState'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
-import { useInkNavigate, useInkNavigationSettle } from '../hooks/useInkNavigate'
+import {
+  usePageTransition,
+  usePageTransitionSettle,
+} from '../hooks/usePageTransition'
 import { useOpeningPlayback } from '../hooks/useOpeningPlayback'
 import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
+
+const TOP_NAV_ITEMS = [
+  { to: '/', label: '对局列表', end: true },
+  { to: '/stats', label: '对局统计', end: false },
+  { to: '/settings', label: '设置', end: false },
+] as const
 
 /**
  * Single-theme Storyteller's Vellum Grimoire shell:
@@ -37,8 +45,8 @@ import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
 export function AppShell() {
   const location = useLocation()
   const motionOn = useMotionEnabled()
-  const inkNavigate = useInkNavigate()
-  useInkNavigationSettle(location.pathname)
+  const pageTransition = usePageTransition()
+  usePageTransitionSettle(location.pathname)
   const opening = useOpeningPlayback(location.pathname)
   const [announcementsAvailable, setAnnouncementsAvailable] = useState(false)
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([])
@@ -117,59 +125,54 @@ export function AppShell() {
         <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
           <Link
             to="/"
-            onClick={(e) => inkNavigate(e, '/')}
+            onClick={(e) => pageTransition(e, '/')}
             className="group flex shrink-0 flex-col touch-manipulation"
           >
             <span className="font-manuscript hidden text-[11px] tracking-[0.22em] text-[var(--ink-muted)] uppercase sm:inline">
               BOTC Replay Player
             </span>
             <h1 className="font-manuscript whitespace-nowrap text-base font-semibold tracking-tight text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:text-2xl">
-              <TitleGildedShimmer text="《血染钟楼复盘器》" />
+              《血染钟楼复盘器》
             </h1>
           </Link>
 
-          <nav aria-label="主导航" className="flex shrink-0 items-center gap-0.5 sm:gap-3">
-            <NavLink
-              to="/"
-              end
-              onClick={(e) => inkNavigate(e, '/')}
-              className={({ isActive }) =>
-                `font-manuscript min-h-9 shrink-0 whitespace-nowrap px-2 py-1.5 text-xs tracking-[0.06em] transition sm:px-2.5 sm:text-sm sm:tracking-[0.1em] ${
-                  isActive
-                    ? 'border-b-2 border-[var(--brass)] font-semibold text-[var(--accent)]'
-                    : 'border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`
-              }
-            >
-              对局列表
-            </NavLink>
-            <NavLink
-              to="/stats"
-              onClick={(e) => inkNavigate(e, '/stats')}
-              className={({ isActive }) =>
-                `font-manuscript min-h-9 shrink-0 whitespace-nowrap px-2 py-1.5 text-xs tracking-[0.06em] transition sm:px-2.5 sm:text-sm sm:tracking-[0.1em] ${
-                  isActive
-                    ? 'border-b-2 border-[var(--brass)] font-semibold text-[var(--accent)]'
-                    : 'border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`
-              }
-            >
-              对局统计
-            </NavLink>
-            <NavLink
-              to="/settings"
-              onClick={(e) => inkNavigate(e, '/settings')}
-              className={({ isActive }) =>
-                `font-manuscript min-h-9 shrink-0 whitespace-nowrap px-2 py-1.5 text-xs tracking-[0.06em] transition sm:px-2.5 sm:text-sm sm:tracking-[0.1em] ${
-                  isActive
-                    ? 'border-b-2 border-[var(--brass)] font-semibold text-[var(--accent)]'
-                    : 'border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`
-              }
-            >
-              设置
-            </NavLink>
-          </nav>
+          <LayoutGroup id="grimoire-top-nav">
+            <nav aria-label="主导航" className="flex shrink-0 items-center gap-0.5 sm:gap-3">
+              {TOP_NAV_ITEMS.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  onClick={(e) => pageTransition(e, item.to)}
+                  className={({ isActive }) =>
+                    `font-manuscript relative min-h-9 shrink-0 whitespace-nowrap px-2 py-1.5 text-xs tracking-[0.06em] transition-colors sm:px-2.5 sm:text-sm sm:tracking-[0.1em] ${
+                      isActive
+                        ? 'font-semibold text-[var(--accent)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      {item.label}
+                      {isActive ? (
+                        <motion.span
+                          layoutId="grimoire-top-nav-indicator"
+                          data-testid="top-nav-indicator"
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-[var(--brass)]"
+                          transition={motionTransition(
+                            motionOn,
+                            MOTION_DURATION.enter,
+                          )}
+                        />
+                      ) : null}
+                    </>
+                  )}
+                </NavLink>
+              ))}
+            </nav>
+          </LayoutGroup>
 
           <div
             className={
@@ -210,15 +213,18 @@ export function AppShell() {
         ) : null}
       </AnimatePresence>
 
-      <main className="relative z-20 mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-1 flex-col px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35">
-        {/* Opacity-only page fade: a transform here would re-anchor fixed descendants. */}
+      <main
+        data-page-content
+        className="relative z-20 mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-1 flex-col px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35"
+      >
+        {/* Opacity-only fallback fade: a transform here would re-anchor fixed descendants. */}
         <motion.div
           key={location.pathname}
           data-page-fade
           className="flex flex-1 flex-col"
           initial={motionOn ? { opacity: 0 } : false}
           animate={{ opacity: 1 }}
-          transition={motionTransition(motionOn, MOTION_DURATION.page)}
+          transition={motionTransition(motionOn, 0.2)}
         >
           <Outlet />
         </motion.div>
@@ -267,7 +273,6 @@ export function AppShell() {
         />
       ) : null}
 
-      <div className="ink-fringe" aria-hidden="true" />
       {opening.run !== null ? (
         <OpeningClocktower
           key={opening.run}

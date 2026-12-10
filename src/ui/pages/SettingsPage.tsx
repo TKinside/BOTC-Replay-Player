@@ -39,6 +39,7 @@ import {
   type InitialPhaseMode,
 } from '../lib/appSettings'
 import { useMotionLevel, usePrefersReducedMotion } from '../hooks/useMotionLevel'
+import { usePageTransition } from '../hooks/usePageTransition'
 import { requestOpeningPlayback } from '../lib/openingIntro'
 import { MOTION_LEVEL_LABEL, MOTION_LEVELS } from '../lib/motionPrefs'
 import {
@@ -160,6 +161,7 @@ const PLAYER_NAME_TEMPLATE_OPTIONS: ReadonlyArray<{
 export function SettingsPage() {
   const { settings, updateSettings, resetSettings } = useAppSettings()
   const effectiveMotionLevel = useMotionLevel()
+  const pageTransition = usePageTransition()
   const location = useLocation()
   const prefersReducedMotion = usePrefersReducedMotion()
   const importInputRef = useRef<HTMLInputElement | null>(null)
@@ -446,6 +448,7 @@ export function SettingsPage() {
 
         <Link
           to="/"
+          onClick={(e) => pageTransition(e, '/')}
           className="btn-secondary relative z-10 min-h-10 shrink-0 px-4 py-2 text-xs"
         >
           ← 返回对局列表
@@ -570,7 +573,7 @@ export function SettingsPage() {
             <SettingSwitchRow
               id="setting-opening-animation"
               title="播放开场动画"
-              description="每次打开网站（同一标签页只播一次）时播放约 3 秒的钟楼报时动画，点击、按任意键或滚动滚轮可立即跳过。动效强度为「关闭」时不播放。"
+              description="每次打开网站（同一标签页只播一次）时播放约 2.8 秒的星象钟楼开场动画；播放期间不可跳过，播完后点击任意位置进入。动效强度为「关闭」时不播放。"
               checked={settings.openingAnimationEnabled}
               srLabel="切换播放开场动画"
               onToggle={() =>

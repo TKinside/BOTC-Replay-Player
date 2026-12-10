@@ -22,6 +22,7 @@ import {
 import { RoleIcon } from '../components/RoleIcon'
 import { resolveMatchStatusBadge } from '../lib/matchStatusBadge'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { usePageTransition } from '../hooks/usePageTransition'
 import {
   MOTION_DURATION,
   motionTransition,
@@ -30,6 +31,7 @@ import {
 
 export function MatchListPage() {
   const navigate = useNavigate()
+  const pageTransition = usePageTransition()
   const { settings } = useAppSettings()
   const [matches, setMatches] = useState<Match[]>([])
   const [loading, setLoading] = useState(true)
@@ -160,6 +162,7 @@ export function MatchListPage() {
                 <span>建局默认：{customDefaultsSummary}</span>
                 <Link
                   to="/settings#seating-defaults"
+                  onClick={(e) => pageTransition(e, '/settings#seating-defaults')}
                   className="font-medium text-[var(--accent)] underline-offset-2 hover:underline"
                 >
                   调整
@@ -309,6 +312,7 @@ function MatchCard({
   onDelete: () => void
 }) {
   const motionOn = useMotionEnabled()
+  const pageTransition = usePageTransition()
   const roles = match.players
     .map((p) => match.script.roles.find((r) => r.id === p.roleId))
     .filter(Boolean)
@@ -331,6 +335,7 @@ function MatchCard({
       <div className="relative z-10 flex h-full flex-col justify-between gap-3">
         <Link
           to={`/matches/${match.id}`}
+          onClick={(e) => pageTransition(e, `/matches/${match.id}`)}
           className="flex flex-1 flex-col gap-2.5 touch-manipulation"
         >
           <div className="flex items-start justify-between gap-2">
@@ -371,6 +376,7 @@ function MatchCard({
         <div className="flex items-center justify-between border-t border-[var(--line)]/70 pt-2.5 text-xs">
           <Link
             to={`/matches/${match.id}`}
+            onClick={(e) => pageTransition(e, `/matches/${match.id}`)}
             className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)] touch-manipulation"
           >
             点击进入复盘 →

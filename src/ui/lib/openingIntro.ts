@@ -1,19 +1,23 @@
 import type { MotionLevel } from './motionPrefs'
 
 /**
- * Pure decision helpers for the clocktower opening animation and the ink-wash
- * page transition. No React or DOM access beyond injected storage / event target.
+ * Pure decision helpers for the astrolabe/clocktower opening gate.
+ * No React or DOM access beyond injected storage / event target.
  */
 
 export const OPENING_SESSION_KEY = 'botc:opening-played'
 export const OPENING_PLAY_EVENT = 'botc:play-opening'
 
-/** Viewports narrower than this use the shortened opening and plain-fade page transitions. */
+/** Viewports narrower than this shorten the opening timeline. */
 export const INTRO_DESKTOP_MIN_WIDTH = 1024
-/** Full opening timeline length on desktop, in seconds. */
-export const OPENING_DURATION_SEC = 3
-/** Timeline multiplier applied below `INTRO_DESKTOP_MIN_WIDTH` (3s -> 2.25s). */
-export const OPENING_MOBILE_TIME_SCALE = 0.75
+/** Non-skippable intro playback duration on desktop, in seconds. */
+export const OPENING_DURATION_SEC = 2.8
+/** Timeline multiplier applied below `INTRO_DESKTOP_MIN_WIDTH`. */
+export const OPENING_MOBILE_TIME_SCALE = 0.78
+/** Click-to-enter exit fade duration, in milliseconds. */
+export const OPENING_EXIT_DURATION_MS = 450
+
+export type OpeningPhase = 'playing' | 'ready' | 'exiting'
 
 export interface SessionStorageLike {
   getItem(key: string): string | null
@@ -43,6 +47,22 @@ export function shouldAutoPlayOpening(input: OpeningAutoPlayInput): boolean {
 /** Returns the opening timeline multiplier for the given viewport width. */
 export function resolveOpeningTimeScale(viewportWidth: number): number {
   return viewportWidth < INTRO_DESKTOP_MIN_WIDTH ? OPENING_MOBILE_TIME_SCALE : 1
+}
+
+/** Duration in ms before the unskippable intro settles into the clickable ready state. */
+export function resolveOpeningReadyDelayMs(timeScale: number): number {
+  const safeScale = Number.isFinite(timeScale) && timeScale > 0 ? timeScale : 1
+  return Math.round(OPENING_DURATION_SEC * safeScale * 1000)
+}
+
+/** User clicks/keys may only enter the site after playback completes. */
+export function canEnterFromOpening(phase: OpeningPhase): boolean {
+  return phase === 'ready'
+}
+
+/** Keyboard activation keys accepted when the opening gate is in `ready`. */
+export function isOpeningEnterKey(key: string): boolean {
+  return key === 'Enter' || key === ' '
 }
 
 /** Reads the per-session played flag; storage failures are treated as "not played". */
@@ -84,20 +104,4 @@ export function requestOpeningPlayback(target?: EventTarget): void {
   const dispatcher =
     target ?? (typeof window !== 'undefined' ? window : undefined)
   dispatcher?.dispatchEvent(new Event(OPENING_PLAY_EVENT))
-}
-
-export interface InkTransitionInput {
-  motionLevel: MotionLevel
-  viewportWidth: number
-  supportsViewTransition: boolean
-  fromPathname: string
-  toPathname: string
-}
-
-/** Decides whether a header navigation should use the ink-wash View Transition. */
-export function shouldUseInkTransition(input: InkTransitionInput): boolean {
-  if (input.motionLevel === 'off') return false
-  if (!input.supportsViewTransition) return false
-  if (input.viewportWidth < INTRO_DESKTOP_MIN_WIDTH) return false
-  return input.fromPathname !== input.toPathname
 }
