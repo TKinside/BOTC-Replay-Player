@@ -398,3 +398,291 @@ html:not([data-motion='off'])
   :is(.btn-primary, .btn-secondary, .btn-ghost, .btn-ghost-danger, .btn-danger):active:not(:disabled) {
   transform: scale(0.97);
 }
+
+/* ================================================================
+ * Opening: clocktower chime (OpeningClocktower.tsx).
+ * --op-k scales the whole 3s timeline (0.75 on narrow viewports).
+ * ================================================================ */
+.botc-opening {
+  --op-k: 1;
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-desk);
+  cursor: pointer;
+  animation: botc-op-out calc(0.4s * var(--op-k)) ease-in forwards;
+  animation-delay: calc(2.6s * var(--op-k));
+}
+.botc-opening.is-skipping {
+  animation: botc-op-out 0.2s ease-in forwards;
+}
+.botc-opening .op-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 38%, rgb(96 76 48 / 0.28) 100%);
+}
+.botc-opening .op-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle at 50% 44%,
+    rgb(214 178 110 / 0.55) 0%,
+    rgb(214 178 110 / 0.18) 32%,
+    transparent 62%
+  );
+  animation: botc-op-flash calc(0.9s * var(--op-k)) ease-out forwards;
+  animation-delay: calc(1.7s * var(--op-k));
+}
+.botc-opening .op-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.botc-opening .op-tower {
+  width: 220px;
+  height: auto;
+  overflow: visible;
+  opacity: 0;
+  transform: translateY(18px) scale(0.96);
+  animation: botc-op-tower-in calc(0.7s * var(--op-k)) cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+.botc-opening .op-jolt {
+  transform-origin: 120px 190px;
+  animation: botc-op-jolt calc(0.42s * var(--op-k)) ease-out forwards;
+  animation-delay: calc(1.7s * var(--op-k));
+}
+.botc-opening .op-hand {
+  transform-origin: 120px 190px;
+  animation-name: botc-op-to-twelve;
+  animation-timing-function: cubic-bezier(0.35, 0.6, 0.15, 1);
+  animation-fill-mode: forwards;
+  animation-duration: calc(1.2s * var(--op-k));
+  animation-delay: calc(0.5s * var(--op-k));
+}
+.botc-opening .op-minute {
+  transform: rotate(-150deg);
+}
+.botc-opening .op-hour {
+  transform: rotate(-40deg);
+}
+.botc-opening .op-ripple {
+  transform-origin: 120px 190px;
+  opacity: 0;
+  fill: none;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+  animation: botc-op-ripple calc(1.05s * var(--op-k)) cubic-bezier(0.15, 0.6, 0.3, 1) forwards;
+}
+.botc-opening .op-r1 {
+  stroke: var(--brass);
+  animation-delay: calc(1.7s * var(--op-k));
+}
+.botc-opening .op-r2 {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  animation-delay: calc(1.84s * var(--op-k));
+}
+.botc-opening .op-r3 {
+  stroke: var(--brass);
+  stroke-width: 2.2;
+  animation-delay: calc(1.98s * var(--op-k));
+}
+.botc-opening .op-r4 {
+  stroke: var(--brass);
+  stroke-width: 1.4;
+  animation-delay: calc(2.12s * var(--op-k));
+}
+.botc-opening .op-wave {
+  transform-origin: 120px 190px;
+  opacity: 0;
+  animation: botc-op-wave calc(1s * var(--op-k)) cubic-bezier(0.15, 0.6, 0.3, 1) forwards;
+  animation-delay: calc(1.7s * var(--op-k));
+}
+.botc-opening .op-face-glow {
+  transform-origin: 120px 190px;
+  opacity: 0;
+  animation: botc-op-glow calc(0.7s * var(--op-k)) ease-out forwards;
+  animation-delay: calc(1.7s * var(--op-k));
+}
+.botc-opening .op-title {
+  margin-top: 26px;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  color: var(--ink);
+  opacity: 0;
+  filter: blur(8px);
+  animation: botc-op-title calc(0.65s * var(--op-k)) ease-out forwards;
+  animation-delay: calc(1.9s * var(--op-k));
+}
+.botc-opening .op-subtitle {
+  margin-top: 8px;
+  font-size: 11px;
+  letter-spacing: 0.34em;
+  color: var(--ink-muted);
+  opacity: 0;
+  animation: botc-op-fade-in calc(0.4s * var(--op-k)) ease-out forwards;
+  animation-delay: calc(2.15s * var(--op-k));
+}
+.botc-opening .op-hint {
+  position: absolute;
+  bottom: max(28px, env(safe-area-inset-bottom));
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--ink-muted);
+  opacity: 0;
+  animation: botc-op-fade-in 0.3s ease-out forwards;
+  animation-delay: calc(0.6s * var(--op-k));
+}
+@media (max-width: 1023px) {
+  .botc-opening .op-tower {
+    width: 170px;
+  }
+  .botc-opening .op-title {
+    font-size: 24px;
+  }
+}
+@keyframes botc-op-tower-in {
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes botc-op-to-twelve {
+  to {
+    transform: rotate(0deg);
+  }
+}
+@keyframes botc-op-jolt {
+  0% { transform: scale(1); }
+  25% { transform: scale(1.035); }
+  55% { transform: scale(0.992); }
+  100% { transform: scale(1); }
+}
+@keyframes botc-op-ripple {
+  0% { opacity: 0.95; transform: scale(1); }
+  100% { opacity: 0; transform: scale(15); }
+}
+@keyframes botc-op-wave {
+  0% { opacity: 0.5; transform: scale(1); }
+  100% { opacity: 0; transform: scale(11); }
+}
+@keyframes botc-op-glow {
+  0% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+@keyframes botc-op-flash {
+  0% { opacity: 0; }
+  18% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes botc-op-title {
+  to {
+    opacity: 1;
+    filter: blur(0);
+    letter-spacing: 0.14em;
+  }
+}
+@keyframes botc-op-fade-in {
+  to { opacity: 1; }
+}
+@keyframes botc-op-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* ================================================================
+ * Ink-wash page transition (useInkNavigate.ts, View Transitions API).
+ * The new page is revealed through a growing ink-blot mask while a dark
+ * ink band (outer blot minus inner blot) travels just ahead of the edge.
+ * ================================================================ */
+.ink-fringe {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  background: #261f19;
+  view-transition-name: ink-fringe;
+}
+html.vt-ink .ink-fringe {
+  display: block;
+}
+/* Suppress the regular opacity page fade inside the live new snapshot. */
+html.vt-ink [data-page-fade] {
+  opacity: 1 !important;
+}
+
+html.vt-ink::view-transition-old(root) {
+  animation: botc-ink-old-soak 0.8s ease-in forwards;
+}
+html.vt-ink::view-transition-new(root) {
+  mask-image: url('./ink-blot.svg');
+  mask-repeat: no-repeat;
+  mask-size: 0 0;
+  mask-position: var(--ink-x, 50vw) var(--ink-y, 50vh);
+  animation: botc-ink-reveal 0.8s cubic-bezier(0.5, 0.05, 0.3, 1) forwards;
+}
+html.vt-ink::view-transition-group(ink-fringe) {
+  animation: none;
+}
+html.vt-ink::view-transition-new(ink-fringe) {
+  mask-image: url('./ink-blot.svg'), url('./ink-blot.svg');
+  mask-repeat: no-repeat;
+  mask-composite: subtract;
+  mask-size: 0 0, 0 0;
+  animation: botc-ink-fringe 0.8s cubic-bezier(0.5, 0.05, 0.3, 1) forwards;
+}
+@keyframes botc-ink-old-soak {
+  to {
+    filter: sepia(0.35) brightness(0.86) blur(1.2px);
+  }
+}
+@keyframes botc-ink-reveal {
+  0%,
+  12% {
+    mask-size: 0 0;
+    mask-position: var(--ink-x, 50vw) var(--ink-y, 50vh);
+  }
+  100% {
+    mask-size: 330vmax 330vmax;
+    mask-position: calc(var(--ink-x, 50vw) - 165vmax) calc(var(--ink-y, 50vh) - 165vmax);
+  }
+}
+@keyframes botc-ink-fringe {
+  0% {
+    opacity: 0.95;
+    mask-size: 0 0, 0 0;
+    mask-position:
+      var(--ink-x, 50vw) var(--ink-y, 50vh),
+      var(--ink-x, 50vw) var(--ink-y, 50vh);
+  }
+  12% {
+    opacity: 0.95;
+    mask-size: 26vmax 26vmax, 0 0;
+    mask-position:
+      calc(var(--ink-x, 50vw) - 13vmax) calc(var(--ink-y, 50vh) - 13vmax),
+      var(--ink-x, 50vw) var(--ink-y, 50vh);
+  }
+  70% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    mask-size: 380vmax 380vmax, 330vmax 330vmax;
+    mask-position:
+      calc(var(--ink-x, 50vw) - 190vmax) calc(var(--ink-y, 50vh) - 190vmax),
+      calc(var(--ink-x, 50vw) - 165vmax) calc(var(--ink-y, 50vh) - 165vmax);
+  }
+}

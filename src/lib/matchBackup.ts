@@ -26,6 +26,7 @@ export interface BackupAppSettings {
   enableQuickPickDigits?: boolean
   shortcuts?: Record<string, string>
   motionLevel?: 'immersive' | 'narrative' | 'off'
+  openingAnimationEnabled?: boolean
   defaultSeatCount?: number
   defaultPlayerNameTemplate?: 'x-hao-player' | 'x-hao' | 'player-x' | 'custom'
   defaultPlayerNamePrefix?: string
@@ -132,6 +133,9 @@ function sanitizeBackupAppSettings(raw: unknown): BackupAppSettings | undefined 
     raw.motionLevel === 'off'
   ) {
     out.motionLevel = raw.motionLevel
+  }
+  if (typeof raw.openingAnimationEnabled === 'boolean') {
+    out.openingAnimationEnabled = raw.openingAnimationEnabled
   }
   if (typeof raw.defaultSeatCount === 'number' && Number.isFinite(raw.defaultSeatCount)) {
     out.defaultSeatCount = Math.min(

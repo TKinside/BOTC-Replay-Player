@@ -9,6 +9,7 @@ import {
 import { AnnouncementBanner } from '../components/announcements/AnnouncementBanner'
 import { WideMarginConstellations } from '../components/GrimoireOrnaments'
 import { AmbientAtmosphere } from '../components/motion/AmbientAtmosphere'
+import { OpeningClocktower } from '../components/motion/OpeningClocktower'
 import { TitleGildedShimmer } from '../components/motion/TitleGildedShimmer'
 import {
   EMPTY_SITE_INFO,
@@ -24,6 +25,8 @@ import {
   pickActiveBanner,
 } from '../lib/announcementReadState'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { useInkNavigate, useInkNavigationSettle } from '../hooks/useInkNavigate'
+import { useOpeningPlayback } from '../hooks/useOpeningPlayback'
 import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
 
 /**
@@ -34,6 +37,9 @@ import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
 export function AppShell() {
   const location = useLocation()
   const motionOn = useMotionEnabled()
+  const inkNavigate = useInkNavigate()
+  useInkNavigationSettle(location.pathname)
+  const opening = useOpeningPlayback(location.pathname)
   const [announcementsAvailable, setAnnouncementsAvailable] = useState(false)
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([])
   const [siteInfo, setSiteInfo] = useState<SiteInfo>(EMPTY_SITE_INFO)
@@ -109,7 +115,11 @@ export function AppShell() {
 
       <header className="relative z-10 border-b border-[var(--line)] bg-[var(--bg-elevated)]/92 backdrop-blur-xs">
         <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
-          <Link to="/" className="group flex shrink-0 flex-col touch-manipulation">
+          <Link
+            to="/"
+            onClick={(e) => inkNavigate(e, '/')}
+            className="group flex shrink-0 flex-col touch-manipulation"
+          >
             <span className="font-manuscript hidden text-[11px] tracking-[0.22em] text-[var(--ink-muted)] uppercase sm:inline">
               BOTC Replay Player
             </span>
@@ -122,6 +132,7 @@ export function AppShell() {
             <NavLink
               to="/"
               end
+              onClick={(e) => inkNavigate(e, '/')}
               className={({ isActive }) =>
                 `font-manuscript min-h-9 shrink-0 whitespace-nowrap px-2 py-1.5 text-xs tracking-[0.06em] transition sm:px-2.5 sm:text-sm sm:tracking-[0.1em] ${
                   isActive
@@ -134,6 +145,7 @@ export function AppShell() {
             </NavLink>
             <NavLink
               to="/stats"
+              onClick={(e) => inkNavigate(e, '/stats')}
               className={({ isActive }) =>
                 `font-manuscript min-h-9 shrink-0 whitespace-nowrap px-2 py-1.5 text-xs tracking-[0.06em] transition sm:px-2.5 sm:text-sm sm:tracking-[0.1em] ${
                   isActive
@@ -146,6 +158,7 @@ export function AppShell() {
             </NavLink>
             <NavLink
               to="/settings"
+              onClick={(e) => inkNavigate(e, '/settings')}
               className={({ isActive }) =>
                 `font-manuscript min-h-9 shrink-0 whitespace-nowrap px-2 py-1.5 text-xs tracking-[0.06em] transition sm:px-2.5 sm:text-sm sm:tracking-[0.1em] ${
                   isActive
@@ -201,6 +214,7 @@ export function AppShell() {
         {/* Opacity-only page fade: a transform here would re-anchor fixed descendants. */}
         <motion.div
           key={location.pathname}
+          data-page-fade
           className="flex flex-1 flex-col"
           initial={motionOn ? { opacity: 0 } : false}
           animate={{ opacity: 1 }}
@@ -250,6 +264,15 @@ export function AppShell() {
           items={announcements}
           focusAnnouncementId={focusAnnouncementId}
           onClose={() => setCenterOpen(false)}
+        />
+      ) : null}
+
+      <div className="ink-fringe" aria-hidden="true" />
+      {opening.run !== null ? (
+        <OpeningClocktower
+          key={opening.run}
+          timeScale={opening.timeScale}
+          onDone={opening.onDone}
         />
       ) : null}
     </div>

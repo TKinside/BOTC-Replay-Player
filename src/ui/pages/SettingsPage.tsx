@@ -38,7 +38,8 @@ import {
   SEAT_COUNT_PRESETS,
   type InitialPhaseMode,
 } from '../lib/appSettings'
-import { usePrefersReducedMotion } from '../hooks/useMotionLevel'
+import { useMotionLevel, usePrefersReducedMotion } from '../hooks/useMotionLevel'
+import { requestOpeningPlayback } from '../lib/openingIntro'
 import { MOTION_LEVEL_LABEL, MOTION_LEVELS } from '../lib/motionPrefs'
 import {
   DEFAULT_LOG_SHORTCUTS,
@@ -158,6 +159,7 @@ const PLAYER_NAME_TEMPLATE_OPTIONS: ReadonlyArray<{
 
 export function SettingsPage() {
   const { settings, updateSettings, resetSettings } = useAppSettings()
+  const effectiveMotionLevel = useMotionLevel()
   const location = useLocation()
   const prefersReducedMotion = usePrefersReducedMotion()
   const importInputRef = useRef<HTMLInputElement | null>(null)
@@ -351,6 +353,9 @@ export function SettingsPage() {
           }
           if (imported.motionLevel) {
             patch.motionLevel = imported.motionLevel
+          }
+          if (typeof imported.openingAnimationEnabled === 'boolean') {
+            patch.openingAnimationEnabled = imported.openingAnimationEnabled
           }
           if (imported.shortcuts) {
             patch.shortcuts = normalizeLogShortcuts(imported.shortcuts)
@@ -561,6 +566,37 @@ export function SettingsPage() {
               检测到系统已开启「减少动态效果」，当前所有动画均已强制关闭。
             </p>
           )}
+          <div className="mt-4 divide-y divide-[var(--line)]/70 rounded-lg border border-[var(--line)] bg-[var(--bg-deep)]/50">
+            <SettingSwitchRow
+              id="setting-opening-animation"
+              title="播放开场动画"
+              description="每次打开网站（同一标签页只播一次）时播放约 3 秒的钟楼报时动画，点击、按任意键或滚动滚轮可立即跳过。动效强度为「关闭」时不播放。"
+              checked={settings.openingAnimationEnabled}
+              srLabel="切换播放开场动画"
+              onToggle={() =>
+                updateSettings({
+                  openingAnimationEnabled: !settings.openingAnimationEnabled,
+                })
+              }
+            />
+            <div className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-[var(--ink)]">预览开场动画</p>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
+                  立即在当前页面播放一次开场动画，用于查看效果。
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="setting-opening-preview"
+                disabled={effectiveMotionLevel === 'off'}
+                onClick={() => requestOpeningPlayback()}
+                className="btn-secondary min-h-9 shrink-0 self-end px-4 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50 sm:self-center"
+              >
+                立即预览
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 

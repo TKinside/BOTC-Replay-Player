@@ -69,6 +69,8 @@ export interface AppSettings {
   shortcuts: LogShortcutMap
   /** Animation intensity: immersive / narrative-only / off. */
   motionLevel: MotionLevel
+  /** Plays the clocktower chime opening once per browser session (subject to motion level). */
+  openingAnimationEnabled: boolean
   /** Default number of placeholder seats generated when creating a new match (0 = empty table). */
   defaultSeatCount: number
   /** Default player naming template for new matches and quick-add seats. */
@@ -110,6 +112,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   enableQuickPickDigits: true,
   shortcuts: { ...DEFAULT_LOG_SHORTCUTS },
   motionLevel: DEFAULT_MOTION_LEVEL,
+  openingAnimationEnabled: true,
   defaultSeatCount: 0,
   defaultPlayerNameTemplate: DEFAULT_PLAYER_NAME_FORMAT.template,
   defaultPlayerNamePrefix: '',
@@ -265,6 +268,10 @@ function normalizeAppSettings(raw: unknown): AppSettings {
         : DEFAULT_APP_SETTINGS.enableQuickPickDigits,
     shortcuts: normalizeLogShortcuts(obj.shortcuts),
     motionLevel: normalizeMotionLevel(obj.motionLevel),
+    openingAnimationEnabled:
+      typeof obj.openingAnimationEnabled === 'boolean'
+        ? obj.openingAnimationEnabled
+        : DEFAULT_APP_SETTINGS.openingAnimationEnabled,
     defaultSeatCount: normalizeDefaultSeatCount(obj.defaultSeatCount),
     defaultPlayerNameTemplate: normalizePlayerNameTemplate(
       obj.defaultPlayerNameTemplate,
