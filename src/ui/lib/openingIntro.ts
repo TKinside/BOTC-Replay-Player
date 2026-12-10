@@ -11,13 +11,16 @@ export const OPENING_PLAY_EVENT = 'botc:play-opening'
 /** Viewports narrower than this shorten the opening timeline. */
 export const INTRO_DESKTOP_MIN_WIDTH = 1024
 /** Non-skippable intro unfold duration on desktop, in seconds. */
-export const OPENING_DURATION_SEC = 1.05
+export const OPENING_DURATION_SEC = 2.1
+/** Editorial cut beat timing (tower -> cross-cutting title), in seconds. */
+export const OPENING_CUT_SEC = 1.38
 /** Timeline multiplier applied below `INTRO_DESKTOP_MIN_WIDTH`. */
 export const OPENING_MOBILE_TIME_SCALE = 0.85
 /** Click-to-enter exit fade duration, in milliseconds. */
 export const OPENING_EXIT_DURATION_MS = 450
 
 export type OpeningPhase = 'playing' | 'ready' | 'exiting'
+export type OpeningBeat = 'tower' | 'title'
 
 export interface SessionStorageLike {
   getItem(key: string): string | null
@@ -53,6 +56,12 @@ export function resolveOpeningTimeScale(viewportWidth: number): number {
 export function resolveOpeningReadyDelayMs(timeScale: number): number {
   const safeScale = Number.isFinite(timeScale) && timeScale > 0 ? timeScale : 1
   return Math.round(OPENING_DURATION_SEC * safeScale * 1000)
+}
+
+/** Duration in ms before the editorial cut beat switches focus to the title band. */
+export function resolveOpeningCutDelayMs(timeScale: number): number {
+  const safeScale = Number.isFinite(timeScale) && timeScale > 0 ? timeScale : 1
+  return Math.round(OPENING_CUT_SEC * safeScale * 1000)
 }
 
 /** User clicks/keys may only enter the site after playback completes. */

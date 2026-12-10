@@ -4,20 +4,22 @@ import {
   OPENING_EXIT_DURATION_MS,
   canEnterFromOpening,
   isOpeningEnterKey,
+  resolveOpeningCutDelayMs,
   resolveOpeningReadyDelayMs,
+  type OpeningBeat,
   type OpeningPhase,
 } from '../../lib/openingIntro'
-import { OPENING_DUST_MOTES, TOWER_VIEWBOX } from '../../lib/clocktowerGeometry'
+import { DRAFTING_VIEWBOX } from '../../lib/clocktowerGeometry'
 import {
-  ArchitectureLayer,
-  ClockFaceLayer,
-  ClocktowerDefs,
-  MechanicalGearsLayer,
-  MoonlightSweepOverlay,
+  DraftingNodesLayer,
+  PaperSpecklesLayer,
+  RotatingDraftingArcs,
+  SlenderBigBenBlueprint,
+  StaticDraftingGrid,
 } from './OpeningClocktowerLayers'
 
 interface OpeningClocktowerProps {
-  /** Timeline multiplier: 1 on desktop (~1.05s), 0.85 on narrow viewports. */
+  /** Timeline multiplier: 1 on desktop (~2.1s), 0.85 on narrow viewports. */
   timeScale: number
   /** Invoked once after the click-to-enter exit animation finishes. */
   onDone: () => void
@@ -27,6 +29,7 @@ function useOpeningGateEffects(
   timeScale: number,
   phaseRef: MutableRefObject<OpeningPhase>,
   setPhase: (next: OpeningPhase) => void,
+  setBeat: (next: OpeningBeat) => void,
   onDone: () => void,
 ) {
   useEffect(() => {
@@ -37,6 +40,12 @@ function useOpeningGateEffects(
 
     const doneRef = { current: false }
     let exitTimer: number | null = null
+    const cutTimer = window.setTimeout(() => {
+      if (phaseRef.current === 'playing') {
+        setBeat('title')
+      }
+    }, resolveOpeningCutDelayMs(timeScale))
+
     const readyTimer = window.setTimeout(() => {
       if (phaseRef.current === 'playing') {
         phaseRef.current = 'ready'
@@ -77,52 +86,22 @@ function useOpeningGateEffects(
     return () => {
       document.documentElement.style.overflow = prevHtmlOverflow
       document.body.style.overflow = prevBodyOverflow
+      window.clearTimeout(cutTimer)
       window.clearTimeout(readyTimer)
       if (exitTimer !== null) window.clearTimeout(exitTimer)
       window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('wheel', onWheel, true)
     }
-  }, [onDone, phaseRef, setPhase, timeScale])
+  }, [onDone, phaseRef, setBeat, setPhase, timeScale])
 }
 
-function AtmosphereBackdrop() {
-  return (
-    <>
-      <div className="op-paper-grain" />
-      <div className="op-backlight" />
-      <div className="op-motes" aria-hidden="true">
-        {OPENING_DUST_MOTES.map((mote) => {
-          const style = {
-            left: `${mote.leftPct}%`,
-            top: `${mote.topPct}%`,
-            width: `${mote.sizePx}px`,
-            height: `${mote.sizePx}px`,
-            '--mote-dur': `${mote.durationSec}s`,
-            '--mote-delay': `${mote.delaySec}s`,
-            '--mote-dx': `${mote.driftX}px`,
-            '--mote-dy': `${mote.driftY}px`,
-          } as CSSProperties
-          return (
-            <span
-              key={mote.id}
-              className={`op-mote ${mote.tone === 'moon' ? 'op-mote-moon' : 'op-mote-brass'}`}
-              style={style}
-            />
-          )
-        })}
-      </div>
-      <CornerFrameOverlay />
-    </>
-  )
-}
-
-function CornerFrameOverlay() {
+function CornerDraftingMarks() {
   const corners = [
-    'M 22 44 V 22 H 44',
-    'M 956 22 H 978 V 44',
-    'M 22 656 V 678 H 44',
-    'M 956 678 H 978 V 656',
+    'M 22 42 V 22 H 42',
+    'M 958 22 H 978 V 42',
+    'M 22 658 V 678 H 42',
+    'M 958 678 H 978 V 658',
   ]
   return (
     <svg
@@ -137,11 +116,11 @@ function CornerFrameOverlay() {
         y="16"
         width="968"
         height="668"
-        rx="2"
+        rx="1"
         fill="none"
         stroke="#9C7A3C"
-        strokeOpacity="0.28"
-        strokeWidth="1"
+        strokeOpacity="0.34"
+        strokeWidth="0.9"
         vectorEffect="non-scaling-stroke"
       />
       {corners.map((d, i) => (
@@ -150,9 +129,9 @@ function CornerFrameOverlay() {
           className="op-frame-corner"
           d={d}
           fill="none"
-          stroke="#C9A96E"
-          strokeOpacity="0.62"
-          strokeWidth="1.2"
+          stroke="#2B241D"
+          strokeOpacity="0.58"
+          strokeWidth="1.1"
           vectorEffect="non-scaling-stroke"
         />
       ))}
@@ -161,24 +140,28 @@ function CornerFrameOverlay() {
 }
 
 /**
- * Full-screen nocturnal Gothic mechanical clocktower opening gate.
- * Unfolds across 4 layered horological strata over ~1.05s (unskippable while
- * unfolding, keeping page scroll locked), settles with meshing gears turning,
- * and fades out over 0.45s on click or Enter/Space to reveal the Grimoire app.
+ * Warm-parchment kinetic drafting & slender 1px Big Ben blueprint opening gate.
+ * Beat 1 (~1.38s): multi-ring arcs spin smoothly into calibration while Big Ben
+ * rises and hands lock to midnight XII.
+ * Beat 2 (1.38s–2.10s): editorial cut + brief optical rack-focus lock reveals the
+ * wide-tracked title across the central axis, then settles for click-to-enter.
  */
 export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps) {
   const [phase, setPhase] = useState<OpeningPhase>('playing')
+  const [beat, setBeat] = useState<OpeningBeat>('tower')
   const phaseRef = useRef<OpeningPhase>('playing')
 
   useEffect(() => {
     phaseRef.current = phase
   }, [phase])
 
-  useOpeningGateEffects(timeScale, phaseRef, setPhase, onDone)
+  useOpeningGateEffects(timeScale, phaseRef, setPhase, setBeat, onDone)
 
   const style = { '--op-k': String(timeScale) } as CSSProperties
   const stateClass =
     phase === 'exiting' ? ' is-exiting' : phase === 'ready' ? ' is-ready' : ''
+  const beatClass = beat === 'title' ? ' is-beat-title' : ''
+  const dimmed = beat === 'title'
 
   return (
     <div
@@ -186,42 +169,53 @@ export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps)
       style={style}
       data-testid="opening-overlay"
       data-opening-phase={phase}
+      data-opening-beat={beat}
       aria-hidden="true"
     >
-      <AtmosphereBackdrop />
+      <div className="op-paper-grain" />
+      <CornerDraftingMarks />
 
-      <div className="op-stage">
+      <div className={`op-stage${beatClass}`}>
         <svg
           className="op-tower-svg"
           data-testid="opening-clocktower-svg"
-          viewBox={`0 0 ${TOWER_VIEWBOX.width} ${TOWER_VIEWBOX.height}`}
+          viewBox={`0 0 ${DRAFTING_VIEWBOX.width} ${DRAFTING_VIEWBOX.height}`}
           aria-hidden="true"
         >
-          <ClocktowerDefs />
-          <ArchitectureLayer />
-          <MechanicalGearsLayer />
-          <ClockFaceLayer timeScale={timeScale} />
-          <MoonlightSweepOverlay />
+          <PaperSpecklesLayer />
+          <StaticDraftingGrid />
+          <RotatingDraftingArcs timeScale={timeScale} dimmed={dimmed} />
+          <SlenderBigBenBlueprint timeScale={timeScale} dimmed={dimmed} />
+          <DraftingNodesLayer timeScale={timeScale} dimmed={dimmed} />
         </svg>
 
-        <motion.div
-          className="op-title-block"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{
-            duration: 0.34 * timeScale,
-            delay: 0.7 * timeScale,
-            ease: [0.22, 1, 0.36, 1],
-          }}
-        >
-          <h2 className="op-title font-manuscript">《血染钟楼复盘器》</h2>
-          <div className="op-rule" aria-hidden="true">
-            <span className="op-rule-line" />
-            <span className="op-rule-diamond" />
-            <span className="op-rule-line" />
+        {beat === 'title' ? (
+          <div className="op-title-band-anchor">
+            <motion.div
+              className="op-title-band"
+              data-testid="opening-title-band"
+              initial={{ opacity: 0, scale: 1.035 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{
+                duration: 0.22 * timeScale,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+            >
+              <div className="op-title-band-line" aria-hidden="true">
+                <span className="op-band-diamond" />
+                <span className="op-band-rule" />
+                <span className="op-band-diamond" />
+              </div>
+              <h2 className="op-title font-manuscript">血染钟楼复盘器</h2>
+              <p className="op-subtitle">RAVENSWOOD GRIMOIRE · BOTC REPLAY</p>
+              <div className="op-title-band-line" aria-hidden="true">
+                <span className="op-band-diamond is-brass" />
+                <span className="op-band-rule" />
+                <span className="op-band-diamond is-brass" />
+              </div>
+            </motion.div>
           </div>
-          <p className="op-subtitle">RAVENSWOOD GRIMOIRE · BOTC REPLAY</p>
-        </motion.div>
+        ) : null}
       </div>
 
       <p className="op-enter-cue" data-testid="opening-enter-cue">

@@ -10,6 +10,7 @@ import {
   isOpeningEnterKey,
   markOpeningPlayed,
   requestOpeningPlayback,
+  resolveOpeningCutDelayMs,
   resolveOpeningReadyDelayMs,
   resolveOpeningTimeScale,
   shouldAutoPlayOpening,
@@ -73,10 +74,13 @@ describe('resolveOpeningTimeScale & ready delay', () => {
     expect(resolveOpeningTimeScale(1023)).toBe(0.85)
   })
 
-  it('computes ready delay from 1.05s scaled duration', () => {
-    expect(resolveOpeningReadyDelayMs(1)).toBe(1050)
-    expect(resolveOpeningReadyDelayMs(0.85)).toBe(893)
-    expect(resolveOpeningReadyDelayMs(0)).toBe(1050)
+  it('computes ready and cut delays from 2.1s / 1.38s scaled durations', () => {
+    expect(resolveOpeningReadyDelayMs(1)).toBe(2100)
+    expect(resolveOpeningReadyDelayMs(0.85)).toBe(1785)
+    expect(resolveOpeningReadyDelayMs(0)).toBe(2100)
+    expect(resolveOpeningCutDelayMs(1)).toBe(1380)
+    expect(resolveOpeningCutDelayMs(0.85)).toBe(1173)
+    expect(resolveOpeningCutDelayMs(0)).toBe(1380)
   })
 })
 

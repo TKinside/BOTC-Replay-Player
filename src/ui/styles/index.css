@@ -400,8 +400,8 @@ html:not([data-motion='off'])
 }
 
 /* ================================================================
- * Opening: 4-layer Gothic mechanical clocktower cover
- * (OpeningClocktower.tsx). --op-k scales the ~1.05s unfold (0.85 on <1024px).
+ * Opening: warm-parchment kinetic drafting & 1px slender Big Ben
+ * (OpeningClocktower.tsx). --op-k scales the ~2.1s timeline (0.85 on <1024px).
  * ================================================================ */
 .botc-opening {
   --op-k: 1;
@@ -413,9 +413,8 @@ html:not([data-motion='off'])
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 16px 16px max(40px, calc(env(safe-area-inset-bottom) + 32px));
-  background:
-    radial-gradient(ellipse 68% 60% at 50% 44%, #221c24 0%, #151418 54%, #0a090d 100%);
+  padding: 16px;
+  background-color: var(--bg-desk);
   cursor: default;
   opacity: 1;
   transition: opacity 450ms var(--motion-ease);
@@ -432,41 +431,8 @@ html:not([data-motion='off'])
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.05;
+  opacity: 0.045;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-}
-
-.botc-opening .op-backlight {
-  position: absolute;
-  left: 50%;
-  top: 44%;
-  width: min(76vmin, 620px);
-  height: min(76vmin, 620px);
-  transform: translate3d(-50%, -50%, 0);
-  pointer-events: none;
-  border-radius: 9999px;
-  background:
-    radial-gradient(circle at 50% 50%, rgb(142 59 54 / 0.34) 0%, rgb(142 59 54 / 0.14) 36%, rgb(53 83 107 / 0.14) 60%, transparent 74%);
-  animation: botc-op-glow-in calc(0.55s * var(--op-k)) var(--motion-ease) calc(0.18s * var(--op-k)) both;
-}
-
-.botc-opening .op-motes {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-.botc-opening .op-mote {
-  position: absolute;
-  border-radius: 9999px;
-  will-change: transform, opacity;
-  animation: botc-op-mote var(--mote-dur, 7s) ease-in-out var(--mote-delay, 0s) infinite alternate;
-}
-.botc-opening .op-mote-brass {
-  background: rgb(230 201 140 / 0.55);
-}
-.botc-opening .op-mote-moon {
-  background: rgb(199 213 228 / 0.45);
 }
 
 .botc-opening .op-tarot-frame {
@@ -475,7 +441,7 @@ html:not([data-motion='off'])
   width: 100%;
   height: 100%;
   pointer-events: none;
-  transition: opacity 320ms var(--motion-ease);
+  transition: opacity 300ms var(--motion-ease);
 }
 .botc-opening.is-exiting .op-tarot-frame {
   opacity: 0;
@@ -494,8 +460,8 @@ html:not([data-motion='off'])
   position: relative;
   z-index: 1;
   display: flex;
-  flex-direction: column;
   align-items: center;
+  justify-content: center;
   max-width: 100%;
   transform: scale(1);
   opacity: 1;
@@ -507,25 +473,48 @@ html:not([data-motion='off'])
   transform: scale(0.97);
   opacity: 0;
 }
+.botc-opening .op-stage.is-beat-title {
+  animation: botc-op-rack-focus calc(0.16s * var(--op-k)) cubic-bezier(0.16, 1, 0.3, 1) 1;
+}
 
 .botc-opening .op-tower-svg {
-  height: clamp(470px, 80.5vh, 880px);
-  width: auto;
-  max-width: 94vw;
+  width: min(88vh, 92vw, 940px);
+  height: auto;
+  aspect-ratio: 1 / 1;
   display: block;
   flex-shrink: 0;
   overflow: visible;
 }
 
-.botc-opening .op-tower-arch {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  will-change: transform, opacity;
-  animation: botc-op-tower-reveal calc(0.38s * var(--op-k)) var(--motion-ease) both;
+.botc-opening .op-drafting-grid {
+  animation: botc-op-fade-in calc(0.35s * var(--op-k)) var(--motion-ease) both;
 }
 
-.botc-opening .op-gears-layer {
-  animation: botc-op-fade-in calc(0.36s * var(--op-k)) var(--motion-ease) calc(0.26s * var(--op-k)) both;
+.botc-opening .op-draw-axis {
+  stroke-dasharray: 920;
+  stroke-dashoffset: 920;
+  animation: botc-op-stroke calc(0.62s * var(--op-k)) cubic-bezier(0.16, 1, 0.3, 1) calc(0.08s * var(--op-k)) both;
+}
+
+.botc-opening .op-tower-blueprint {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  opacity: 1;
+  transition: opacity 220ms var(--motion-ease);
+  animation: botc-op-tower-rise calc(0.52s * var(--op-k)) cubic-bezier(0.16, 1, 0.3, 1) calc(0.08s * var(--op-k)) both;
+}
+.botc-opening .op-tower-blueprint.is-dimmed {
+  opacity: 0.36;
+}
+
+.botc-opening .op-arcs-layer,
+.botc-opening .op-nodes-layer {
+  opacity: 1;
+  transition: opacity 220ms var(--motion-ease);
+}
+.botc-opening .op-arcs-layer.is-dimmed,
+.botc-opening .op-nodes-layer.is-dimmed {
+  opacity: 0.62;
 }
 
 .botc-opening .op-gear-rotor {
@@ -534,87 +523,86 @@ html:not([data-motion='off'])
   will-change: transform;
 }
 .botc-opening .op-gear-cw {
-  animation: botc-op-gear-cw var(--gear-dur, 36s) linear infinite;
+  animation: botc-op-gear-cw var(--gear-dur, 28s) linear infinite;
 }
 .botc-opening .op-gear-ccw {
-  animation: botc-op-gear-ccw var(--gear-dur, 24s) linear infinite;
-}
-
-.botc-opening .op-pendulum {
-  transform-origin: 0px 0px;
-  animation: botc-op-pendulum 4.2s ease-in-out infinite alternate;
-}
-
-.botc-opening .op-scrying-dial {
-  animation: botc-op-fade-in calc(0.38s * var(--op-k)) var(--motion-ease) calc(0.22s * var(--op-k)) both;
-}
-
-.botc-opening .op-moon-sweep {
-  will-change: transform;
-  animation: botc-op-moon-sweep calc(0.52s * var(--op-k)) var(--motion-ease) calc(0.28s * var(--op-k)) both;
+  animation: botc-op-gear-ccw var(--gear-dur, 17.5s) linear infinite;
 }
 
 .botc-opening .op-lock-ring {
   transform-box: fill-box;
   transform-origin: center;
-  animation: botc-op-lock-ring calc(0.55s * var(--op-k)) var(--motion-ease) calc(0.78s * var(--op-k)) both;
+  animation: botc-op-lock-ring calc(0.42s * var(--op-k)) var(--motion-ease) calc(1.06s * var(--op-k)) both;
 }
 
-.botc-opening .op-title-block {
-  margin-top: 8px;
+.botc-opening .op-title-band-anchor {
+  position: absolute;
+  top: 57%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(86vw, 560px);
+  pointer-events: none;
+}
+
+.botc-opening .op-title-band {
+  width: 100%;
+  padding: 10px 20px;
+  background-color: var(--bg-desk);
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
 }
-.botc-opening .op-title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  color: #f2e7d0;
-  text-shadow: 0 2px 14px rgb(0 0 0 / 0.55);
-}
-.botc-opening .op-rule {
-  margin-top: 7px;
+.botc-opening .op-title-band-line {
+  width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 220px;
+  gap: 8px;
 }
-.botc-opening .op-rule-line {
+.botc-opening .op-band-rule {
   flex: 1;
   height: 1px;
-  background: linear-gradient(90deg, transparent, #c9a96e, transparent);
-  opacity: 0.72;
-  transform-origin: center;
-  animation: botc-op-rule calc(0.34s * var(--op-k)) var(--motion-ease) calc(0.74s * var(--op-k)) both;
+  background-color: rgb(43 36 29 / 0.36);
 }
-.botc-opening .op-rule-diamond {
-  width: 6px;
-  height: 6px;
+.botc-opening .op-band-diamond {
+  width: 5px;
+  height: 5px;
   transform: rotate(45deg);
-  border: 1px solid #d4b476;
-  background: #8e3b36;
+  background-color: var(--accent);
+}
+.botc-opening .op-band-diamond.is-brass {
+  background-color: var(--brass);
+}
+
+.botc-opening .op-title {
+  margin: 10px 0 4px;
+  font-size: clamp(22px, 3vw, 32px);
+  font-weight: 700;
+  letter-spacing: 0.36em;
+  text-indent: 0.36em;
+  line-height: 1.2;
+  color: var(--ink);
+  white-space: nowrap;
 }
 .botc-opening .op-subtitle {
-  margin: 6px 0 0;
+  margin: 0 0 10px;
   font-size: 11px;
-  letter-spacing: 0.24em;
-  color: #a99d8d;
-  animation: botc-op-fade-in calc(0.3s * var(--op-k)) var(--motion-ease) calc(0.78s * var(--op-k)) both;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  color: var(--ink-muted);
+  white-space: nowrap;
 }
 
 .botc-opening .op-enter-cue {
   position: absolute;
-  bottom: max(14px, env(safe-area-inset-bottom));
+  bottom: max(18px, env(safe-area-inset-bottom));
   margin: 0;
   font-size: 12px;
   letter-spacing: 0.18em;
-  color: #d6c5aa;
+  color: var(--ink-muted);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 340ms var(--motion-ease);
+  transition: opacity 320ms var(--motion-ease);
 }
 .botc-opening.is-ready .op-enter-cue {
   opacity: 0.88;
@@ -624,39 +612,25 @@ html:not([data-motion='off'])
   transition-duration: 180ms;
 }
 
-@media (max-height: 760px) {
-  .botc-opening {
-    padding: 10px 16px max(34px, calc(env(safe-area-inset-bottom) + 26px));
-  }
-  .botc-opening .op-tower-svg {
-    height: clamp(390px, 75vh, 620px);
-  }
-  .botc-opening .op-title {
-    font-size: 20px;
-  }
-  .botc-opening .op-title-block {
-    margin-top: 6px;
-  }
-  .botc-opening .op-rule {
-    margin-top: 5px;
-    width: 190px;
-  }
-  .botc-opening .op-subtitle {
-    margin-top: 4px;
-    font-size: 10px;
-  }
-}
-
 @media (max-width: 640px) {
   .botc-opening .op-tower-svg {
-    height: min(74vh, 128vw);
-    max-width: 96vw;
+    width: min(84vh, 98vw);
+  }
+  .botc-opening .op-title-band-anchor {
+    width: min(90vw, 352px);
+  }
+  .botc-opening .op-title-band {
+    padding: 11px 12px;
   }
   .botc-opening .op-title {
-    font-size: 20px;
+    font-size: clamp(18px, 5vw, 22px);
+    letter-spacing: 0.2em;
+    text-indent: 0.2em;
   }
-  .botc-opening .op-rule {
-    width: 180px;
+  .botc-opening .op-subtitle {
+    font-size: 9.5px;
+    letter-spacing: 0.18em;
+    text-indent: 0.18em;
   }
 }
 
@@ -667,24 +641,22 @@ html:not([data-motion='off'])
 @keyframes botc-op-stroke {
   to { stroke-dashoffset: 0; }
 }
-@keyframes botc-op-glow-in {
+@keyframes botc-op-tower-rise {
   from {
-    opacity: 0;
-    transform: translate3d(-50%, -50%, 0) scale(0.9);
+    opacity: 0.1;
+    transform: translate3d(0, 12px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(-50%, -50%, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
-@keyframes botc-op-tower-reveal {
-  from {
-    opacity: 0.08;
-    transform: translate3d(0, 14px, 0) scale(0.985);
+@keyframes botc-op-rack-focus {
+  0% {
+    transform: scale(1.016);
   }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+  100% {
+    transform: scale(1);
   }
 }
 @keyframes botc-op-gear-cw {
@@ -703,49 +675,18 @@ html:not([data-motion='off'])
     transform: rotate(calc(var(--gear-phase, 0deg) - 360deg));
   }
 }
-@keyframes botc-op-pendulum {
-  from { transform: rotate(-3.5deg); }
-  to { transform: rotate(3.5deg); }
-}
-@keyframes botc-op-moon-sweep {
-  0% {
-    opacity: 0;
-    transform: translate3d(-240px, 0, 0);
-  }
-  25% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(740px, 0, 0);
-  }
-}
 @keyframes botc-op-lock-ring {
   0% {
     opacity: 0;
     transform: scale(1);
   }
-  28% {
-    opacity: 0.56;
+  30% {
+    opacity: 0.72;
   }
   100% {
     opacity: 0;
-    transform: scale(1.14);
+    transform: scale(1.16);
   }
-}
-@keyframes botc-op-mote {
-  from {
-    opacity: 0.2;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0.72;
-    transform: translate3d(var(--mote-dx, 8px), var(--mote-dy, -14px), 0);
-  }
-}
-@keyframes botc-op-rule {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {

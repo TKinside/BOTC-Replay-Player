@@ -573,7 +573,7 @@ export function SettingsPage() {
             <SettingSwitchRow
               id="setting-opening-animation"
               title="播放开场动画"
-              description="每次打开网站（同一标签页只播一次）时播放约 1 秒的哥特机械钟楼开场动画；展开期间不可跳过，定格后点击任意位置进入。动效强度为「关闭」时不播放。"
+              description="每次打开网站（同一标签页只播一次）时播放约 2.1 秒的羊皮纸大本钟制图开场动画；展开期间不可跳过，定格后点击任意位置进入。动效强度为「关闭」时不播放。"
               checked={settings.openingAnimationEnabled}
               srLabel="切换播放开场动画"
               onToggle={() =>

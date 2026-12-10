@@ -1,30 +1,28 @@
 /**
- * Pure horological geometry engine for the Gothic mechanical clocktower opening.
- * Zero React or DOM dependencies so unit tests and SVG layers share exact math.
+ * Pure architectural drafting & horological geometry engine for the
+ * warm-parchment slender Big Ben blueprint and kinetic concentric ring cover.
+ * Zero React or DOM dependencies.
  */
 
-export const TOWER_VIEWBOX = { width: 640, height: 860 } as const
+export const DRAFTING_VIEWBOX = { width: 820, height: 820 } as const
 
-export const DIAL_CENTER = { cx: 320, cy: 468 } as const
+export const MAIN_CENTER = { cx: 410, cy: 410 } as const
 
-export const DIAL_RADII = {
-  stoneArch: 206,
-  outerBezel: 190,
-  minuteTrackOuter: 181,
-  minuteTrackInner: 171,
-  romanRing: 150,
-  innerBezel: 128,
-  cavityClip: 124,
-  hubOuter: 15,
-  hubInner: 7,
+export const DIAL_CENTER = { cx: 410, cy: 330 } as const
+
+export const BIG_BEN_METRICS = {
+  topY: 42,
+  baseY: 778,
+  totalHeight: 736,
+  shaftWidth: 88,
+  clockStageWidth: 124,
+  dialRadius: 46,
 } as const
 
-export const GEAR_MODULE = 4.6
-export const GEAR_ADDENDUM = 3.8
-export const GEAR_DEDENDUM = 4.6
-export const BASE_GEAR_PERIOD_SEC = 36
-
-export type GearDepthPlane = 'front' | 'mid' | 'deep'
+export const MINI_GEAR_MODULE = 1.65
+export const MINI_GEAR_ADDENDUM = 1.25
+export const MINI_GEAR_DEDENDUM = 1.55
+export const MINI_BASE_GEAR_PERIOD_SEC = 28
 
 export interface SpokedGearGeometryInput {
   teeth: number
@@ -36,10 +34,9 @@ export interface SpokedGearGeometryInput {
   spokeCount: number
 }
 
-export interface MeshingGearSpec {
-  id: 'great' | 'upper-left' | 'lower-right' | 'upper-right'
+export interface MiniDialGearSpec {
+  id: 'great' | 'pinion'
   teeth: number
-  depth: GearDepthPlane
   pitchRadius: number
   outerRadius: number
   rootRadius: number
@@ -54,51 +51,60 @@ export interface MeshingGearSpec {
   path: string
 }
 
-export interface RomanNumeralPoint {
-  label: string
-  hourIndex: number
-  angleDeg: number
-  x: number
-  y: number
-  isMidnight: boolean
+export interface DraftingArcSpec {
+  id: 'outer-brass' | 'mid-sapphire' | 'inner-carmine' | 'upper-dial-brass'
+  cx: number
+  cy: number
+  innerR: number
+  outerR: number
+  startDeg: number
+  endDeg: number
+  fill: string
+  stroke: string
+  strokeWidth: number
+  startSweepDeg: number
+  sweepDurationSec: number
+  sweepDelaySec: number
+  path: string
 }
 
-export interface MinuteTickPoint {
+export interface AzimuthTickPoint {
   index: number
-  angleDeg: number
   x1: number
   y1: number
   x2: number
   y2: number
-  isHour: boolean
+  isMajor: boolean
 }
 
-export interface DustMoteSpec {
-  id: number
-  leftPct: number
-  topPct: number
-  sizePx: number
-  durationSec: number
+export interface DialTickPoint {
+  index: number
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  isMidnight: boolean
+  isCardinal: boolean
+}
+
+export interface DraftingNodeSpec {
+  id: string
+  kind: 'diamond' | 'dot' | 'ring'
+  x: number
+  y: number
+  size: number
+  fill: string
+  stroke?: string
   delaySec: number
-  driftX: number
-  driftY: number
-  tone: 'brass' | 'moon'
 }
 
-const ROMAN_NUMERAL_LABELS = [
-  'XII',
-  'I',
-  'II',
-  'III',
-  'IV',
-  'V',
-  'VI',
-  'VII',
-  'VIII',
-  'IX',
-  'X',
-  'XI',
-] as const
+export interface PaperSpeckleSpec {
+  id: number
+  x: number
+  y: number
+  r: number
+  opacity: number
+}
 
 function fmt(n: number): string {
   return Number(n.toFixed(2)).toString()
@@ -107,6 +113,37 @@ function fmt(n: number): string {
 function normalizeDeg(deg: number): number {
   const m = deg % 360
   return m < 0 ? m + 360 : m
+}
+
+/**
+ * Generates a closed flat annular circular arc wedge centered strictly at (0, 0).
+ * 0 deg points straight up (12 o'clock) and angles advance clockwise.
+ */
+export function generateArcWedgePath(
+  innerR: number,
+  outerR: number,
+  startDeg: number,
+  endDeg: number,
+): string {
+  const a1 = (startDeg * Math.PI) / 180
+  const a2 = (endDeg * Math.PI) / 180
+  const span = normalizeDeg(endDeg - startDeg)
+  const largeArc = span > 180 ? 1 : 0
+  const x1 = Math.sin(a1) * outerR
+  const y1 = -Math.cos(a1) * outerR
+  const x2 = Math.sin(a2) * outerR
+  const y2 = -Math.cos(a2) * outerR
+  const x3 = Math.sin(a2) * innerR
+  const y3 = -Math.cos(a2) * innerR
+  const x4 = Math.sin(a1) * innerR
+  const y4 = -Math.cos(a1) * innerR
+  return [
+    `M ${fmt(x1)} ${fmt(y1)}`,
+    `A ${fmt(outerR)} ${fmt(outerR)} 0 ${largeArc} 1 ${fmt(x2)} ${fmt(y2)}`,
+    `L ${fmt(x3)} ${fmt(y3)}`,
+    `A ${fmt(innerR)} ${fmt(innerR)} 0 ${largeArc} 0 ${fmt(x4)} ${fmt(y4)}`,
+    'Z',
+  ].join(' ')
 }
 
 function appendGearToothOutline(
@@ -139,7 +176,7 @@ function appendSpokeCutouts(
   hubR: number,
   rimR: number,
 ): string {
-  if (spokeCount <= 0 || rimR <= hubR + 3) return ''
+  if (spokeCount <= 0 || rimR <= hubR + 1.5) return ''
   const sector = (Math.PI * 2) / spokeCount
   const spokeHalfAngle = Math.min(0.24, sector * 0.16)
   const parts: string[] = []
@@ -169,182 +206,244 @@ function appendCenterBore(boreR: number): string {
 }
 
 /**
- * Generates an SVG compound path centered strictly at (0, 0) for use with `fillRule="evenodd"`.
+ * Generates an SVG compound path centered strictly at (0, 0).
  */
 export function generateSpokedGearPath(input: SpokedGearGeometryInput): string {
   const rOuter = input.pitchRadius + input.addendum
-  const rRoot = Math.max(input.innerRimRadius + 2, input.pitchRadius - input.dedendum)
+  const rRoot = Math.max(input.innerRimRadius + 1.4, input.pitchRadius - input.dedendum)
   const outline = appendGearToothOutline(input.teeth, rRoot, rOuter)
   const cutouts = appendSpokeCutouts(
     input.spokeCount,
     input.hubRadius,
     input.innerRimRadius,
   )
-  const bore = appendCenterBore(Math.max(2.2, input.hubRadius * 0.36))
+  const bore = appendCenterBore(Math.max(1.2, input.hubRadius * 0.38))
   return [outline, cutouts, bore].filter(Boolean).join(' ')
 }
 
-function createBaseGear(): MeshingGearSpec {
-  const teeth = 24
-  const pitchRadius = (GEAR_MODULE * teeth) / 2
-  const innerRimRadius = 41
-  const hubRadius = 14
-  const spokes = 6
-  return {
+/** Computes 2 miniature 1px meshing gears nested inside Big Ben's dial chamber. */
+export function computeMiniDialGears(): readonly MiniDialGearSpec[] {
+  const greatTeeth = 16
+  const greatPitch = (MINI_GEAR_MODULE * greatTeeth) / 2
+  const greatRim = 8.6
+  const greatHub = 3.8
+  const great: MiniDialGearSpec = {
     id: 'great',
-    teeth,
-    depth: 'front',
-    pitchRadius,
-    outerRadius: pitchRadius + GEAR_ADDENDUM,
-    rootRadius: pitchRadius - GEAR_DEDENDUM,
-    innerRimRadius,
-    hubRadius,
-    spokes,
+    teeth: greatTeeth,
+    pitchRadius: greatPitch,
+    outerRadius: Number((greatPitch + MINI_GEAR_ADDENDUM).toFixed(2)),
+    rootRadius: Number((greatPitch - MINI_GEAR_DEDENDUM).toFixed(2)),
+    innerRimRadius: greatRim,
+    hubRadius: greatHub,
+    spokes: 5,
     dx: 0,
     dy: 0,
     direction: 1,
-    durationSec: BASE_GEAR_PERIOD_SEC,
+    durationSec: MINI_BASE_GEAR_PERIOD_SEC,
     initialAngleDeg: 0,
     path: generateSpokedGearPath({
-      teeth,
-      pitchRadius,
-      addendum: GEAR_ADDENDUM,
-      dedendum: GEAR_DEDENDUM,
-      innerRimRadius,
-      hubRadius,
-      spokeCount: spokes,
+      teeth: greatTeeth,
+      pitchRadius: greatPitch,
+      addendum: MINI_GEAR_ADDENDUM,
+      dedendum: MINI_GEAR_DEDENDUM,
+      innerRimRadius: greatRim,
+      hubRadius: greatHub,
+      spokeCount: 5,
     }),
   }
-}
 
-function placeSatelliteGear(
-  parent: MeshingGearSpec,
-  id: Exclude<MeshingGearSpec['id'], 'great'>,
-  teeth: number,
-  contactAngleDeg: number,
-  depth: GearDepthPlane,
-  spokes: number,
-): MeshingGearSpec {
-  const pitchRadius = (GEAR_MODULE * teeth) / 2
-  const outerRadius = pitchRadius + GEAR_ADDENDUM
-  const rootRadius = pitchRadius - GEAR_DEDENDUM
-  const innerRimRadius = Number((rootRadius - 7.5).toFixed(2))
-  const hubRadius = Number(Math.max(7.5, teeth * 0.62).toFixed(2))
-  const centerDistance = parent.pitchRadius + pitchRadius
+  const pinionTeeth = 10
+  const pinionPitch = (MINI_GEAR_MODULE * pinionTeeth) / 2
+  const pinionRim = 4.6
+  const pinionHub = 2.4
+  const contactAngleDeg = -42
+  const centerDist = greatPitch + pinionPitch
   const rad = (contactAngleDeg * Math.PI) / 180
-  const dx = Number((parent.dx + Math.cos(rad) * centerDistance).toFixed(2))
-  const dy = Number((parent.dy + Math.sin(rad) * centerDistance).toFixed(2))
-  const direction = (parent.direction === 1 ? -1 : 1) as 1 | -1
-  const durationSec = Number(
-    (parent.durationSec * (teeth / parent.teeth)).toFixed(4),
-  )
-  const parentPhase =
-    (contactAngleDeg - parent.initialAngleDeg) / (360 / parent.teeth)
+  const parentPhase = contactAngleDeg / (360 / greatTeeth)
   const initialAngleDeg = Number(
     normalizeDeg(
-      contactAngleDeg + 180 - (-parentPhase + 0.5) * (360 / teeth),
+      contactAngleDeg + 180 - (-parentPhase + 0.5) * (360 / pinionTeeth),
     ).toFixed(2),
   )
-  return {
-    id,
-    teeth,
-    depth,
-    pitchRadius,
-    outerRadius,
-    rootRadius,
-    innerRimRadius,
-    hubRadius,
-    spokes,
-    dx,
-    dy,
-    direction,
-    durationSec,
+
+  const pinion: MiniDialGearSpec = {
+    id: 'pinion',
+    teeth: pinionTeeth,
+    pitchRadius: pinionPitch,
+    outerRadius: Number((pinionPitch + MINI_GEAR_ADDENDUM).toFixed(2)),
+    rootRadius: Number((pinionPitch - MINI_GEAR_DEDENDUM).toFixed(2)),
+    innerRimRadius: pinionRim,
+    hubRadius: pinionHub,
+    spokes: 4,
+    dx: Number((Math.cos(rad) * centerDist).toFixed(2)),
+    dy: Number((Math.sin(rad) * centerDist).toFixed(2)),
+    direction: -1,
+    durationSec: Number(
+      (MINI_BASE_GEAR_PERIOD_SEC * (pinionTeeth / greatTeeth)).toFixed(4),
+    ),
     initialAngleDeg,
     path: generateSpokedGearPath({
-      teeth,
-      pitchRadius,
-      addendum: GEAR_ADDENDUM,
-      dedendum: GEAR_DEDENDUM,
-      innerRimRadius,
-      hubRadius,
-      spokeCount: spokes,
+      teeth: pinionTeeth,
+      pitchRadius: pinionPitch,
+      addendum: MINI_GEAR_ADDENDUM,
+      dedendum: MINI_GEAR_DEDENDUM,
+      innerRimRadius: pinionRim,
+      hubRadius: pinionHub,
+      spokeCount: 4,
     }),
   }
+
+  return [great, pinion]
 }
 
-/** Computes 4 true pitch-meshing gears inside the recessed dial chamber. */
-export function computeMeshingGears(): readonly MeshingGearSpec[] {
-  const great = createBaseGear()
-  const upperLeft = placeSatelliteGear(great, 'upper-left', 16, -140, 'mid', 5)
-  const lowerRight = placeSatelliteGear(great, 'lower-right', 14, 35, 'mid', 5)
-  const upperRight = placeSatelliteGear(great, 'upper-right', 12, -45, 'deep', 4)
-  return [great, upperLeft, lowerRight, upperRight]
-}
+export const MINI_DIAL_GEARS: readonly MiniDialGearSpec[] = computeMiniDialGears()
 
-export const CLOCKTOWER_GEARS: readonly MeshingGearSpec[] = computeMeshingGears()
+export const AZIMUTH_RING_MOTION = {
+  cx: MAIN_CENTER.cx,
+  cy: MAIN_CENTER.cy,
+  radius: 298,
+  startSweepDeg: 42,
+  sweepDurationSec: 1.22,
+  sweepDelaySec: 0.06,
+} as const
 
-/** Computes polar coordinates for upright Roman numerals I..XII around the dial center. */
-export function generateRomanNumerals(
-  cx: number,
-  cy: number,
+export const DRAFTING_ARCS: readonly DraftingArcSpec[] = [
+  {
+    id: 'outer-brass',
+    cx: MAIN_CENTER.cx,
+    cy: MAIN_CENTER.cy,
+    innerR: 263,
+    outerR: 272,
+    startDeg: 18,
+    endDeg: 130,
+    fill: '#C9A96E',
+    stroke: '#2B241D',
+    strokeWidth: 0.9,
+    startSweepDeg: -125,
+    sweepDurationSec: 1.18,
+    sweepDelaySec: 0.08,
+    path: generateArcWedgePath(263, 272, 18, 130),
+  },
+  {
+    id: 'mid-sapphire',
+    cx: MAIN_CENTER.cx,
+    cy: MAIN_CENTER.cy,
+    innerR: 205,
+    outerR: 211,
+    startDeg: 214,
+    endDeg: 290,
+    fill: '#35536B',
+    stroke: 'none',
+    strokeWidth: 0,
+    startSweepDeg: 108,
+    sweepDurationSec: 1.12,
+    sweepDelaySec: 0.12,
+    path: generateArcWedgePath(205, 211, 214, 290),
+  },
+  {
+    id: 'inner-carmine',
+    cx: MAIN_CENTER.cx,
+    cy: MAIN_CENTER.cy,
+    innerR: 151,
+    outerR: 156,
+    startDeg: 304,
+    endDeg: 368,
+    fill: '#8E3B36',
+    stroke: 'none',
+    strokeWidth: 0,
+    startSweepDeg: -140,
+    sweepDurationSec: 1.04,
+    sweepDelaySec: 0.16,
+    path: generateArcWedgePath(151, 156, 304, 368),
+  },
+  {
+    id: 'upper-dial-brass',
+    cx: DIAL_CENTER.cx,
+    cy: DIAL_CENTER.cy,
+    innerR: 71,
+    outerR: 76,
+    startDeg: 16,
+    endDeg: 148,
+    fill: '#C9A96E',
+    stroke: '#2B241D',
+    strokeWidth: 0.85,
+    startSweepDeg: 150,
+    sweepDurationSec: 1.08,
+    sweepDelaySec: 0.1,
+    path: generateArcWedgePath(71, 76, 16, 148),
+  },
+]
+
+/** Computes radial azimuth ticks centered strictly at (0, 0). */
+export function generateAzimuthTicks(
   radius: number,
-): readonly RomanNumeralPoint[] {
-  return ROMAN_NUMERAL_LABELS.map((label, hourIndex) => {
-    const angleDeg = hourIndex * 30
+  count: number,
+): readonly AzimuthTickPoint[] {
+  return Array.from({ length: count }, (_, index) => {
+    const angleDeg = (360 / count) * index
     const rad = (angleDeg * Math.PI) / 180
+    const isMajor = index % 4 === 0
+    const len = isMajor ? 10 : 4.5
+    const r2 = radius + len
     return {
-      label,
-      hourIndex,
-      angleDeg,
-      x: Number((cx + Math.sin(rad) * radius).toFixed(2)),
-      y: Number((cy - Math.cos(rad) * radius).toFixed(2)),
-      isMidnight: hourIndex === 0,
+      index,
+      x1: Number((Math.sin(rad) * radius).toFixed(2)),
+      y1: Number((-Math.cos(rad) * radius).toFixed(2)),
+      x2: Number((Math.sin(rad) * r2).toFixed(2)),
+      y2: Number((-Math.cos(rad) * r2).toFixed(2)),
+      isMajor,
     }
   })
 }
 
-/** Computes all 60 minute ticks and 12 major hour ticks around the bezel track. */
-export function generateMinuteTicks(
+/** Computes 12 crisp hour ticks around Big Ben's clock center. */
+export function generateDialTicks(
   cx: number,
   cy: number,
   innerR: number,
   outerR: number,
-  majorInnerR: number,
-): readonly MinuteTickPoint[] {
-  return Array.from({ length: 60 }, (_, index) => {
-    const angleDeg = index * 6
-    const rad = (angleDeg * Math.PI) / 180
-    const isHour = index % 5 === 0
-    const rStart = isHour ? majorInnerR : innerR
-    const sin = Math.sin(rad)
-    const cos = Math.cos(rad)
+): readonly DialTickPoint[] {
+  return Array.from({ length: 12 }, (_, index) => {
+    const rad = (index * 30 * Math.PI) / 180
+    const isMidnight = index === 0
+    const isCardinal = index % 3 === 0
+    const rStart = isCardinal ? innerR - 2.5 : innerR
     return {
       index,
-      angleDeg,
-      x1: Number((cx + sin * rStart).toFixed(2)),
-      y1: Number((cy - cos * rStart).toFixed(2)),
-      x2: Number((cx + sin * outerR).toFixed(2)),
-      y2: Number((cy - cos * outerR).toFixed(2)),
-      isHour,
+      x1: Number((cx + Math.sin(rad) * rStart).toFixed(2)),
+      y1: Number((cy - Math.cos(rad) * rStart).toFixed(2)),
+      x2: Number((cx + Math.sin(rad) * outerR).toFixed(2)),
+      y2: Number((cy - Math.cos(rad) * outerR).toFixed(2)),
+      isMidnight,
+      isCardinal,
     }
   })
 }
 
-export const OPENING_DUST_MOTES: readonly DustMoteSpec[] = Array.from(
-  { length: 18 },
+export const DRAFTING_NODES: readonly DraftingNodeSpec[] = [
+  { id: 'diag-ne-ring', kind: 'ring', x: 641, y: 179, size: 5.5, fill: '#DFD6C3', stroke: '#2B241D', delaySec: 0.36 },
+  { id: 'diag-ne-dot', kind: 'dot', x: 599, y: 221, size: 3.4, fill: '#2B241D', delaySec: 0.42 },
+  { id: 'diag-ne-diamond', kind: 'diamond', x: 519, y: 301, size: 4.5, fill: '#8E3B36', delaySec: 0.48 },
+  { id: 'diag-sw-diamond', kind: 'diamond', x: 221, y: 599, size: 5.2, fill: '#2B241D', delaySec: 0.44 },
+  { id: 'diag-sw-dot', kind: 'dot', x: 179, y: 641, size: 2.8, fill: '#9C7A3C', delaySec: 0.52 },
+  { id: 'cross-nw-dot', kind: 'dot', x: 225, y: 311, size: 3.2, fill: '#35536B', delaySec: 0.56 },
+  { id: 'cross-se-ring', kind: 'ring', x: 595, y: 509, size: 4.8, fill: '#DFD6C3', stroke: '#8E3B36', delaySec: 0.6 },
+  { id: 'eq-west-diamond', kind: 'diamond', x: 84, y: 410, size: 4.2, fill: '#9C7A3C', delaySec: 0.5 },
+  { id: 'eq-east-diamond', kind: 'diamond', x: 736, y: 410, size: 4.2, fill: '#9C7A3C', delaySec: 0.5 },
+  { id: 'top-plumb-dot', kind: 'dot', x: 410, y: 26, size: 3.0, fill: '#8E3B36', delaySec: 0.64 },
+]
+
+export const PAPER_SPECKLES: readonly PaperSpeckleSpec[] = Array.from(
+  { length: 24 },
   (_, index) => {
-    const seed = (index * 37 + 13) % 100
-    const seedB = (index * 53 + 29) % 100
+    const x = 44 + ((index * 173 + 57) % 732)
+    const y = 38 + ((index * 211 + 83) % 744)
     return {
       id: index,
-      leftPct: 12 + ((seed * 0.76) | 0),
-      topPct: 10 + ((seedB * 0.78) | 0),
-      sizePx: 2 + (index % 3) * 0.8,
-      durationSec: 6.5 + (index % 5) * 1.1,
-      delaySec: -((index * 0.9) % 5),
-      driftX: (index % 2 === 0 ? 1 : -1) * (8 + (index % 4) * 3),
-      driftY: -(12 + (index % 4) * 4),
-      tone: index % 3 === 0 ? 'moon' : 'brass',
+      x,
+      y,
+      r: Number((0.7 + (index % 3) * 0.32).toFixed(2)),
+      opacity: Number((0.14 + (index % 4) * 0.05).toFixed(2)),
     }
   },
 )

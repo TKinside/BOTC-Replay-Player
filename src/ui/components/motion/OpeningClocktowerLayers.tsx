@@ -1,548 +1,367 @@
 import { type CSSProperties } from 'react'
 import { motion } from 'motion/react'
 import {
-  CLOCKTOWER_GEARS,
+  AZIMUTH_RING_MOTION,
   DIAL_CENTER,
-  DIAL_RADII,
-  generateMinuteTicks,
-  generateRomanNumerals,
-  type MeshingGearSpec,
+  DRAFTING_ARCS,
+  DRAFTING_NODES,
+  MAIN_CENTER,
+  MINI_DIAL_GEARS,
+  PAPER_SPECKLES,
+  generateAzimuthTicks,
+  generateDialTicks,
 } from '../../lib/clocktowerGeometry'
 
-const ROMAN_NUMERALS = generateRomanNumerals(
-  DIAL_CENTER.cx,
-  DIAL_CENTER.cy,
-  DIAL_RADII.romanRing,
-)
-const MINUTE_TICKS = generateMinuteTicks(
-  DIAL_CENTER.cx,
-  DIAL_CENTER.cy,
-  DIAL_RADII.minuteTrackInner + 3.5,
-  DIAL_RADII.minuteTrackOuter,
-  DIAL_RADII.minuteTrackInner,
-)
+const INK = '#2B241D'
+const BRASS = '#9C7A3C'
+const CARMINE = '#8E3B36'
+const PARCHMENT = '#DFD6C3'
 
-const CROCKET_YS = [64, 84, 106, 128, 150, 170] as const
+const AZIMUTH_TICKS = generateAzimuthTicks(AZIMUTH_RING_MOTION.radius, 48)
+const DIAL_TICKS = generateDialTicks(DIAL_CENTER.cx, DIAL_CENTER.cy, 36, 41)
 
-export function ClocktowerDefs() {
+export function PaperSpecklesLayer() {
   return (
-    <defs>
-      <linearGradient id="ct-stone-main" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stopColor="#35313B" />
-        <stop offset="22%" stopColor="#27242C" />
-        <stop offset="76%" stopColor="#1D1A21" />
-        <stop offset="100%" stopColor="#141218" />
-      </linearGradient>
-      <linearGradient id="ct-stone-side" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#2B2831" />
-        <stop offset="100%" stopColor="#16141A" />
-      </linearGradient>
-      <linearGradient id="ct-stone-spire" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stopColor="#45404E" />
-        <stop offset="50%" stopColor="#26222C" />
-        <stop offset="100%" stopColor="#151319" />
-      </linearGradient>
-      <linearGradient id="ct-rim-moon" x1="0" y1="0" x2="0.8" y2="1">
-        <stop offset="0%" stopColor="#C7D5E4" stopOpacity="0.85" />
-        <stop offset="55%" stopColor="#7A94AE" stopOpacity="0.45" />
-        <stop offset="100%" stopColor="#35536B" stopOpacity="0.1" />
-      </linearGradient>
-      <linearGradient id="ct-brass-bezel" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#E6C98C" />
-        <stop offset="48%" stopColor="#B8924C" />
-        <stop offset="100%" stopColor="#6E5224" />
-      </linearGradient>
-      <linearGradient id="ct-brass-dark" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#B28C48" />
-        <stop offset="55%" stopColor="#7D5E29" />
-        <stop offset="100%" stopColor="#4B3717" />
-      </linearGradient>
-      <linearGradient id="ct-brass-deep" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#7E6131" />
-        <stop offset="100%" stopColor="#3D2C14" />
-      </linearGradient>
-      <radialGradient id="ct-blood-glow" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stopColor="#B5453D" stopOpacity="0.58" />
-        <stop offset="55%" stopColor="#8E3B36" stopOpacity="0.28" />
-        <stop offset="100%" stopColor="#141115" stopOpacity="0" />
-      </radialGradient>
-      <radialGradient id="ct-chamber-bg" cx="50%" cy="48%" r="55%">
-        <stop offset="0%" stopColor="#331718" />
-        <stop offset="58%" stopColor="#1B1216" />
-        <stop offset="100%" stopColor="#0E0C10" />
-      </radialGradient>
-      <linearGradient id="ct-hand-gold" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor="#FBF3DF" />
-        <stop offset="55%" stopColor="#D7B572" />
-        <stop offset="100%" stopColor="#8F6D32" />
-      </linearGradient>
-      <linearGradient id="ct-hand-crimson" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor="#E56A61" />
-        <stop offset="100%" stopColor="#8E3B36" />
-      </linearGradient>
-      <linearGradient id="ct-moon-sweep" x1="0" y1="0" x2="1" y2="0.2">
-        <stop offset="0%" stopColor="#D3E1F0" stopOpacity="0" />
-        <stop offset="48%" stopColor="#DCE8F5" stopOpacity="0.26" />
-        <stop offset="65%" stopColor="#E6C98C" stopOpacity="0.16" />
-        <stop offset="100%" stopColor="#D3E1F0" stopOpacity="0" />
-      </linearGradient>
-      <clipPath id="ct-dial-cavity-clip">
+    <g className="op-speckles" pointerEvents="none">
+      {PAPER_SPECKLES.map((dot) => (
         <circle
-          cx={DIAL_CENTER.cx}
-          cy={DIAL_CENTER.cy}
-          r={DIAL_RADII.cavityClip + 2}
+          key={dot.id}
+          cx={dot.x}
+          cy={dot.y}
+          r={dot.r}
+          fill={INK}
+          fillOpacity={dot.opacity}
         />
-      </clipPath>
-      <clipPath id="ct-tower-silhouette-clip">
-        <path d="M 320 38 L 390 188 H 416 V 252 H 444 V 264 H 488 V 290 H 504 V 410 H 544 V 814 H 564 V 828 H 584 V 846 H 56 V 828 H 76 V 814 H 96 V 410 H 136 V 290 H 152 V 264 H 196 V 252 H 224 V 188 H 250 Z" />
-      </clipPath>
-    </defs>
-  )
-}
-
-function SpireAndPinnacles() {
-  return (
-    <g>
-      <circle
-        cx={DIAL_CENTER.cx}
-        cy={DIAL_CENTER.cy}
-        r={284}
-        fill="none"
-        stroke="#B8924C"
-        strokeOpacity="0.22"
-        strokeWidth="0.9"
-        strokeDasharray="3 6"
-      />
-      <line x1="320" y1="14" x2="320" y2="39" stroke="#D9BE87" strokeWidth="1.8" />
-      <line x1="309" y1="24" x2="331" y2="24" stroke="#D9BE87" strokeWidth="1.4" />
-      <polygon points="320,18 324,24 320,30 316,24" fill="#9E3A34" stroke="#E6C98C" strokeWidth="0.8" />
-
-      <polygon points="320,38 250,188 320,188" fill="url(#ct-stone-spire)" />
-      <polygon points="320,38 390,188 320,188" fill="#1C1921" />
-      <polygon
-        points="320,38 250,188 390,188"
-        fill="none"
-        stroke="#0C0A0E"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      <line x1="320" y1="40" x2="320" y2="188" stroke="#9C7A3C" strokeWidth="1" strokeOpacity="0.75" />
-      <path d="M 320 38 L 250 188" fill="none" stroke="url(#ct-rim-moon)" strokeWidth="1.35" />
-
-      {CROCKET_YS.map((y) => {
-        const halfW = ((y - 38) / 150) * 70
-        const lx = Number((320 - halfW).toFixed(1))
-        const rx = Number((320 + halfW).toFixed(1))
-        return (
-          <g key={y}>
-            <polygon points={`${lx},${y} ${lx - 7},${y - 3} ${lx - 3},${y + 4}`} fill="#4C4858" stroke="#9BB0C5" strokeOpacity="0.55" strokeWidth="0.7" />
-            <polygon points={`${rx},${y} ${rx + 7},${y - 3} ${rx + 3},${y + 4}`} fill="#28242E" stroke="#5B5466" strokeWidth="0.6" />
-          </g>
-        )
-      })}
-
-      <path d="M 311 158 V 126 Q 311 112 320 107 Q 329 112 329 126 V 158 Z" fill="#181216" stroke="#9C7A3C" strokeWidth="0.9" />
-      <polygon points="213,108 199,188 227,188" fill="url(#ct-stone-spire)" stroke="#0C0A0E" strokeWidth="1.3" />
-      <line x1="213" y1="98" x2="213" y2="108" stroke="#B8924C" strokeWidth="1.1" />
-      <polygon points="427,108 413,188 441,188" fill="#1C1921" stroke="#0C0A0E" strokeWidth="1.3" />
-      <line x1="427" y1="98" x2="427" y2="108" stroke="#B8924C" strokeWidth="1.1" />
-      <polygon points="240,136 232,188 248,188" fill="#2A2732" stroke="#0C0A0E" strokeWidth="1" />
-      <polygon points="400,136 392,188 408,188" fill="#1A1720" stroke="#0C0A0E" strokeWidth="1" />
+      ))}
     </g>
   )
 }
 
-function BelfryArcade() {
-  const lancetXs = [250, 302, 354] as const
+export function StaticDraftingGrid() {
+  const { cx, cy } = MAIN_CENTER
   return (
-    <g>
-      <rect x="216" y="188" width="208" height="10" fill="url(#ct-stone-main)" stroke="#0C0A0E" strokeWidth="1.2" />
-      <line x1="216" y1="188" x2="424" y2="188" stroke="url(#ct-rim-moon)" strokeWidth="1" />
-      <rect x="224" y="198" width="192" height="54" fill="url(#ct-stone-main)" stroke="#0C0A0E" strokeWidth="1.5" />
+    <g className="op-drafting-grid" fill="none">
+      {/* Dual-center hairline concentric circles */}
+      <circle cx={cx} cy={cy} r={326} stroke={INK} strokeOpacity="0.22" strokeWidth="0.75" strokeDasharray="3 6" />
+      <circle cx={cx} cy={cy} r={268} stroke={INK} strokeOpacity="0.34" strokeWidth="0.9" />
+      <circle cx={cx} cy={cy} r={208} stroke={BRASS} strokeOpacity="0.45" strokeWidth="0.8" />
+      <circle cx={cx} cy={cy} r={154} stroke={INK} strokeOpacity="0.28" strokeWidth="0.8" />
+      <circle cx={cx} cy={cy} r={104} stroke={INK} strokeOpacity="0.2" strokeWidth="0.7" />
+      <circle cx={DIAL_CENTER.cx} cy={DIAL_CENTER.cy} r={88} stroke={INK} strokeOpacity="0.26" strokeWidth="0.75" strokeDasharray="2 4" />
+      <circle cx={DIAL_CENTER.cx} cy={DIAL_CENTER.cy} r={66} stroke={BRASS} strokeOpacity="0.48" strokeWidth="0.85" />
 
-      {lancetXs.map((lx, idx) => (
-        <g key={lx}>
-          <path
-            d={`M ${lx} 248 V 218 Q ${lx} 206 ${lx + 18} 202 Q ${lx + 36} 206 ${lx + 36} 218 V 248 Z`}
-            fill="#191014"
-            stroke="#595062"
-            strokeWidth="0.9"
-          />
-          <path
-            d={`M ${lx + 4} 246 V 220 Q ${lx + 4} 210 ${lx + 18} 207 Q ${lx + 32} 210 ${lx + 32} 220 V 246 Z`}
-            fill="url(#ct-blood-glow)"
-          />
-          {idx === 1 ? (
-            <path
-              d="M 314 218 Q 314 212 320 212 Q 326 212 326 218 L 329 233 Q 332 238 334 240 H 306 Q 308 238 311 233 Z"
-              fill="#5A4528"
-              stroke="#B8924C"
-              strokeOpacity="0.65"
-              strokeWidth="0.7"
+      {/* Diagonal calibrated axes & thick ink sleeves */}
+      <line className="op-draw-axis" x1="118" y1="702" x2="702" y2="118" stroke={INK} strokeOpacity="0.55" strokeWidth="1" />
+      <line x1="494" y1="326" x2="554" y2="266" stroke={INK} strokeWidth="2.8" strokeLinecap="square" />
+      <line x1="254" y1="566" x2="288" y2="532" stroke={INK} strokeWidth="2.2" strokeLinecap="square" />
+      <line className="op-draw-axis" x1="150" y1="272" x2="670" y2="548" stroke={BRASS} strokeOpacity="0.48" strokeWidth="0.85" />
+      <line className="op-draw-axis" x1="72" y1={cy} x2="748" y2={cy} stroke={INK} strokeOpacity="0.34" strokeWidth="0.85" />
+      <line x1={cx} y1="26" x2={cx} y2="794" stroke={INK} strokeOpacity="0.16" strokeWidth="0.7" strokeDasharray="4 6" />
+
+      {/* Architectural elevation datum baseline below plinth */}
+      <line x1="268" y1="778" x2="552" y2="778" stroke={INK} strokeOpacity="0.55" strokeWidth="1" />
+      <polygon points="268,774 272,778 268,782 264,778" fill={INK} />
+      <polygon points="552,774 556,778 552,782 548,778" fill={INK} />
+    </g>
+  )
+}
+
+export function RotatingDraftingArcs({
+  timeScale,
+  dimmed,
+}: {
+  timeScale: number
+  dimmed: boolean
+}) {
+  return (
+    <g className={`op-arcs-layer${dimmed ? ' is-dimmed' : ''}`}>
+      {/* Rotating 48-tick azimuth scale centered at MAIN_CENTER */}
+      <g transform={`translate(${AZIMUTH_RING_MOTION.cx}, ${AZIMUTH_RING_MOTION.cy})`}>
+        <motion.g
+          data-testid="opening-azimuth-ring"
+          initial={{ opacity: 0, rotate: AZIMUTH_RING_MOTION.startSweepDeg }}
+          animate={{ opacity: 1, rotate: 0 }}
+          transition={{
+            duration: AZIMUTH_RING_MOTION.sweepDurationSec * timeScale,
+            delay: AZIMUTH_RING_MOTION.sweepDelaySec * timeScale,
+            ease: [0.16, 1, 0.3, 1],
+          }}
+          style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+        >
+          <circle cx="0" cy="0" r={AZIMUTH_RING_MOTION.radius + 12} fill="transparent" />
+          {AZIMUTH_TICKS.map((t) => (
+            <line
+              key={t.index}
+              x1={t.x1}
+              y1={t.y1}
+              x2={t.x2}
+              y2={t.y2}
+              stroke={INK}
+              strokeOpacity={t.isMajor ? 0.65 : 0.38}
+              strokeWidth={t.isMajor ? 1.15 : 0.75}
             />
-          ) : (
-            <line x1={lx + 18} y1="208" x2={lx + 18} y2="246" stroke="#393342" strokeWidth="0.9" />
-          )}
+          ))}
+        </motion.g>
+      </g>
+
+      {/* 4 flat mineral circular arc wedges rotating cleanly into alignment */}
+      {DRAFTING_ARCS.map((arc) => (
+        <g key={arc.id} transform={`translate(${arc.cx}, ${arc.cy})`}>
+          <motion.g
+            data-testid={`opening-arc-${arc.id}`}
+            initial={{ opacity: 0, rotate: arc.startSweepDeg }}
+            animate={{ opacity: 1, rotate: 0 }}
+            transition={{
+              duration: arc.sweepDurationSec * timeScale,
+              delay: arc.sweepDelaySec * timeScale,
+              ease: [0.16, 1, 0.3, 1],
+            }}
+            style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+          >
+            <circle cx="0" cy="0" r={arc.outerR + 2} fill="transparent" />
+            <path
+              d={arc.path}
+              fill={arc.fill}
+              stroke={arc.stroke}
+              strokeWidth={arc.strokeWidth}
+              strokeLinejoin="round"
+            />
+          </motion.g>
         </g>
       ))}
-
-      <rect x="196" y="252" width="248" height="12" fill="url(#ct-stone-main)" stroke="#0C0A0E" strokeWidth="1.5" />
-      <line x1="196" y1="252" x2="444" y2="252" stroke="url(#ct-rim-moon)" strokeWidth="1.15" />
-      <line x1="204" y1="258" x2="436" y2="258" stroke="#9C7A3C" strokeOpacity="0.45" strokeWidth="0.7" />
     </g>
   )
 }
 
-function ClockHousingAndButtresses() {
-  const spandrels = [
-    'M 164 282 V 272 H 176 M 168 276 L 172 276',
-    'M 476 282 V 272 H 464 M 472 276 L 468 276',
-    'M 164 656 V 668 H 176',
-    'M 476 656 V 668 H 464',
-  ]
+export function DraftingNodesLayer({
+  timeScale,
+  dimmed,
+}: {
+  timeScale: number
+  dimmed: boolean
+}) {
   return (
-    <g>
-      {/* Left & Right Stepped Gothic Buttresses */}
-      <polygon points="136,290 152,276 152,814 136,814" fill="url(#ct-stone-side)" stroke="#0C0A0E" strokeWidth="1.35" />
-      <polygon points="504,290 488,276 488,814 504,814" fill="#17141B" stroke="#0C0A0E" strokeWidth="1.35" />
-      <polygon points="96,410 136,390 136,814 96,814" fill="url(#ct-stone-side)" stroke="#0C0A0E" strokeWidth="1.45" />
-      <polygon points="544,410 504,390 504,814 544,814" fill="#141117" stroke="#0C0A0E" strokeWidth="1.45" />
-      {/* Outer pinnacle spires on buttresses */}
-      <polygon points="116,358 106,404 126,404" fill="#322F3A" stroke="#0C0A0E" strokeWidth="1.1" />
-      <polygon points="524,358 514,404 534,404" fill="#1C1921" stroke="#0C0A0E" strokeWidth="1.1" />
-      <path d="M 96 814 V 410 L 136 390 V 290 L 152 276" fill="none" stroke="url(#ct-rim-moon)" strokeWidth="1.2" />
-
-      {/* Main Monumental Clock Housing */}
-      <rect x="152" y="264" width="336" height="416" fill="url(#ct-stone-main)" stroke="#0C0A0E" strokeWidth="1.6" />
-      <rect x="162" y="272" width="316" height="398" fill="none" stroke="#4D4657" strokeWidth="0.75" />
-      <line x1="152" y1="680" x2="488" y2="680" stroke="#9C7A3C" strokeOpacity="0.45" strokeWidth="0.9" />
-
-      {spandrels.map((d, i) => (
-        <path key={i} d={d} fill="none" stroke="#B8924C" strokeOpacity="0.65" strokeWidth="0.95" />
-      ))}
-
-      {/* Flanking blind Gothic lancet niches beside dial */}
-      <path d="M 168 346 V 302 Q 168 288 180 284 Q 192 288 192 302 V 346 Z" fill="#17141C" stroke="#4F485A" strokeWidth="0.75" />
-      <path d="M 448 346 V 302 Q 448 288 460 284 Q 472 288 472 302 V 346 Z" fill="#15121A" stroke="#4F485A" strokeWidth="0.75" />
-
-      {/* Masonry horizontal joints */}
-      <g stroke="#0F0D12" strokeOpacity="0.55" strokeWidth="0.6">
-        <line x1="154" y1="360" x2="486" y2="360" />
-        <line x1="154" y1="576" x2="486" y2="576" />
-        <line x1="98" y1="520" x2="136" y2="520" />
-        <line x1="504" y1="520" x2="542" y2="520" />
-        <line x1="98" y1="660" x2="136" y2="660" />
-        <line x1="504" y1="660" x2="542" y2="660" />
-      </g>
-    </g>
-  )
-}
-
-function LowerPortalAndPlinth() {
-  return (
-    <g>
-      <rect x="152" y="680" width="336" height="134" fill="url(#ct-stone-main)" stroke="#0C0A0E" strokeWidth="1.5" />
-      {/* Flanking tall blind lancet windows */}
-      <path d="M 184 794 V 720 Q 184 700 204 694 Q 224 700 224 720 V 794 Z" fill="#17131B" stroke="#4E4759" strokeWidth="0.85" />
-      <line x1="204" y1="696" x2="204" y2="794" stroke="#35303D" strokeWidth="0.7" />
-      <path d="M 416 794 V 720 Q 416 700 436 694 Q 456 700 456 720 V 794 Z" fill="#151118" stroke="#4E4759" strokeWidth="0.85" />
-      <line x1="436" y1="696" x2="436" y2="794" stroke="#35303D" strokeWidth="0.7" />
-
-      {/* Central Recessed Gothic Portal + Crimson Tympanum */}
-      <path d="M 254 814 V 732 Q 254 696 320 688 Q 386 696 386 732 V 814 Z" fill="#100D13" stroke="#8F754C" strokeWidth="1.25" />
-      <path d="M 254 814 V 732 Q 254 696 320 688" fill="none" stroke="url(#ct-rim-moon)" strokeWidth="0.95" />
-      <path d="M 268 814 V 738 Q 268 708 320 701 Q 372 708 372 738 V 814 Z" fill="#1B1316" stroke="#5A5063" strokeWidth="0.9" />
-      <circle cx="320" cy="726" r="14" fill="url(#ct-blood-glow)" stroke="#C9A96E" strokeOpacity="0.72" strokeWidth="0.95" />
-      <circle cx="320" cy="726" r="5" fill="#9E3A34" fillOpacity="0.75" />
-      <line x1="320" y1="744" x2="320" y2="814" stroke="#856A3F" strokeWidth="1.25" />
-      <rect x="282" y="758" width="24" height="44" rx="2" fill="none" stroke="#3D323E" strokeWidth="0.75" />
-      <rect x="334" y="758" width="24" height="44" rx="2" fill="none" stroke="#3D323E" strokeWidth="0.75" />
-      <line x1="168" y1="688" x2="168" y2="814" stroke="#332E3C" strokeWidth="0.8" />
-      <line x1="472" y1="688" x2="472" y2="814" stroke="#332E3C" strokeWidth="0.8" />
-
-      {/* Three-tier stepped stone plinth */}
-      <rect x="76" y="814" width="488" height="14" fill="url(#ct-stone-main)" stroke="#0C0A0E" strokeWidth="1.5" />
-      <rect x="56" y="828" width="528" height="18" fill="#18151C" stroke="#0C0A0E" strokeWidth="1.6" />
-      <line x1="76" y1="814" x2="564" y2="814" stroke="url(#ct-rim-moon)" strokeWidth="1" />
-      <line x1="56" y1="828" x2="584" y2="828" stroke="#9C7A3C" strokeOpacity="0.35" strokeWidth="0.8" />
-    </g>
-  )
-}
-
-export function ArchitectureLayer() {
-  return (
-    <g className="op-tower-arch" data-testid="opening-architecture-layer">
-      <SpireAndPinnacles />
-      <BelfryArcade />
-      <ClockHousingAndButtresses />
-      <LowerPortalAndPlinth />
-    </g>
-  )
-}
-
-function gearFillUrl(depth: MeshingGearSpec['depth']): string {
-  if (depth === 'front') return 'url(#ct-brass-bezel)'
-  if (depth === 'mid') return 'url(#ct-brass-dark)'
-  return 'url(#ct-brass-deep)'
-}
-
-export function MechanicalGearsLayer() {
-  const depthOrder: Record<MeshingGearSpec['depth'], number> = {
-    deep: 0,
-    mid: 1,
-    front: 2,
-  }
-  const orderedGears = [...CLOCKTOWER_GEARS].sort(
-    (a, b) => depthOrder[a.depth] - depthOrder[b.depth],
-  )
-
-  return (
-    <g className="op-gears-layer" clipPath="url(#ct-dial-cavity-clip)">
-      <circle cx={DIAL_CENTER.cx} cy={DIAL_CENTER.cy} r={126} fill="url(#ct-chamber-bg)" />
-      <circle cx={DIAL_CENTER.cx} cy={DIAL_CENTER.cy} r={116} fill="url(#ct-blood-glow)" />
-
-      {/* Delicate recessed astrolabe hairlines inside gear chamber */}
-      <g fill="none" stroke="#9C7A3C" strokeOpacity="0.18" strokeWidth="0.75">
-        <circle cx={DIAL_CENTER.cx} cy={DIAL_CENTER.cy} r={96} strokeDasharray="3 5" />
-        <circle cx={DIAL_CENTER.cx} cy={DIAL_CENTER.cy} r={62} />
-        <line x1={DIAL_CENTER.cx - 122} y1={DIAL_CENTER.cy} x2={DIAL_CENTER.cx + 122} y2={DIAL_CENTER.cy} />
-        <line x1={DIAL_CENTER.cx} y1={DIAL_CENTER.cy - 122} x2={DIAL_CENTER.cx} y2={DIAL_CENTER.cy + 122} />
-      </g>
-
-      {/* Deep-plane swinging pendulum escapement anchored at (320, 404) */}
-      <g transform={`translate(${DIAL_CENTER.cx}, ${DIAL_CENTER.cy - 64})`} opacity="0.62">
-        <g className="op-pendulum">
-          <line x1="0" y1="0" x2="0" y2="112" stroke="#8C6B35" strokeWidth="1.6" />
-          <circle cx="0" cy="112" r="11" fill="url(#ct-brass-deep)" stroke="#C9A96E" strokeOpacity="0.55" strokeWidth="0.9" />
-          <circle cx="0" cy="112" r="4" fill="#8E3B36" />
+    <g className={`op-nodes-layer${dimmed ? ' is-dimmed' : ''}`}>
+      {DRAFTING_NODES.map((node) => (
+        <g key={node.id} transform={`translate(${node.x}, ${node.y})`}>
+          <motion.g
+            initial={{ opacity: 0, scale: 0 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{
+              type: 'spring',
+              stiffness: 420,
+              damping: 28,
+              delay: node.delaySec * timeScale,
+            }}
+            style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+          >
+            <circle cx="0" cy="0" r={node.size + 2} fill="transparent" />
+            {node.kind === 'diamond' ? (
+              <polygon
+                points={`0,${-node.size} ${node.size},0 0,${node.size} ${-node.size},0`}
+                fill={node.fill}
+              />
+            ) : (
+              <circle
+                cx="0"
+                cy="0"
+                r={node.size}
+                fill={node.fill}
+                stroke={node.stroke}
+                strokeWidth={node.stroke ? 1.15 : 0}
+              />
+            )}
+          </motion.g>
         </g>
-        <circle cx="0" cy="0" r="3.5" fill="#B8924C" />
-      </g>
+      ))}
+    </g>
+  )
+}
 
-      {orderedGears.map((gear) => {
-        const rotorClass = gear.direction === 1 ? 'op-gear-cw' : 'op-gear-ccw'
+function BigBenSpireAndBelfry() {
+  return (
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      {/* Needle finial & cross */}
+      <line x1="410" y1="42" x2="410" y2="66" stroke={INK} strokeWidth="1.25" />
+      <line x1="402" y1="51" x2="418" y2="51" stroke={INK} strokeWidth="1" />
+      <polygon points="410,48 413,51 410,54 407,51" fill={CARMINE} />
+
+      {/* Concave slender upper Gothic spire */}
+      <path d="M 410 64 Q 397 112 384 152 H 436 Q 423 112 410 64 Z" stroke={INK} strokeWidth="1.25" />
+      <line x1="410" y1="64" x2="410" y2="152" stroke={BRASS} strokeWidth="0.9" />
+      <line x1="398" y1="96" x2="422" y2="96" stroke={INK} strokeOpacity="0.5" strokeWidth="0.65" />
+      <line x1="392" y1="122" x2="428" y2="122" stroke={INK} strokeOpacity="0.5" strokeWidth="0.65" />
+      <path d="M 405 134 V 114 Q 405 107 410 104 Q 415 107 415 114 V 134 Z" stroke={INK} strokeWidth="0.75" />
+
+      {/* Flanking slim corner spirelets */}
+      <polygon points="376,126 372,152 380,152" stroke={INK} strokeWidth="0.85" />
+      <polygon points="444,126 440,152 448,152" stroke={INK} strokeWidth="0.85" />
+
+      {/* Mansard lower roof skirt */}
+      <polygon points="384,152 436,152 454,204 366,204" stroke={INK} strokeWidth="1.25" />
+      <line x1="396" y1="152" x2="386" y2="204" stroke={INK} strokeOpacity="0.38" strokeWidth="0.6" />
+      <line x1="410" y1="152" x2="410" y2="204" stroke={INK} strokeOpacity="0.38" strokeWidth="0.6" />
+      <line x1="424" y1="152" x2="434" y2="204" stroke={INK} strokeOpacity="0.38" strokeWidth="0.6" />
+      <rect x="362" y="200" width="96" height="4" stroke={INK} strokeWidth="0.95" />
+
+      {/* 4-lancet Gothic belfry lantern & hairline bell */}
+      <rect x="366" y="204" width="88" height="62" stroke={INK} strokeWidth="1.25" />
+      {[373, 391, 412, 430].map((lx) => (
+        <path
+          key={lx}
+          d={`M ${lx} 258 V 222 Q ${lx} 214 ${lx + 6} 211 Q ${lx + 12} 214 ${lx + 12} 222 V 258 Z`}
+          stroke={INK}
+          strokeOpacity="0.72"
+          strokeWidth="0.75"
+        />
+      ))}
+      <path d="M 405 227 Q 405 221 410 221 Q 415 221 415 227 L 418 242 L 420 245 H 400 L 402 242 Z" stroke={CARMINE} strokeWidth="0.85" />
+      <line x1="358" y1="264" x2="462" y2="264" stroke={INK} strokeWidth="1.15" />
+    </g>
+  )
+}
+
+function BigBenClockStage({ timeScale }: { timeScale: number }) {
+  const { cx, cy } = DIAL_CENTER
+  return (
+    <g>
+      {/* Cantilevered square clock housing (124u wide) */}
+      <rect x="348" y="266" width="124" height="128" fill={PARCHMENT} fillOpacity="0.76" stroke={INK} strokeWidth="1.3" />
+      <rect x="357" y="275" width="106" height="110" fill="none" stroke={INK} strokeOpacity="0.45" strokeWidth="0.75" />
+      <line x1="344" y1="266" x2="476" y2="266" stroke={INK} strokeWidth="1.35" />
+      <line x1="344" y1="394" x2="476" y2="394" stroke={INK} strokeWidth="1.35" />
+
+      {/* Corner spandrel brass brackets */}
+      <path d="M 360 284 V 278 H 366 M 454 278 H 460 V 284 M 360 376 V 382 H 366 M 454 382 H 460 V 376" fill="none" stroke={BRASS} strokeWidth="0.85" />
+
+      {/* 1px concentric clock face rings & lock resonance */}
+      <circle cx={cx} cy={cy} r={46} fill={PARCHMENT} stroke={INK} strokeWidth="1.35" />
+      <circle cx={cx} cy={cy} r={41} fill="none" stroke={BRASS} strokeWidth="0.85" />
+      <circle cx={cx} cy={cy} r={34} fill="none" stroke={INK} strokeOpacity="0.35" strokeWidth="0.7" />
+      <circle className="op-lock-ring" cx={cx} cy={cy} r={46} fill="none" stroke={BRASS} strokeWidth="1.2" />
+
+      {DIAL_TICKS.map((t) => (
+        <line
+          key={t.index}
+          x1={t.x1}
+          y1={t.y1}
+          x2={t.x2}
+          y2={t.y2}
+          stroke={t.isMidnight ? CARMINE : INK}
+          strokeOpacity={t.isCardinal ? 0.9 : 0.55}
+          strokeWidth={t.isMidnight ? 1.6 : t.isCardinal ? 1.15 : 0.75}
+        />
+      ))}
+      <polygon points={`${cx},288 ${cx + 2.5},291 ${cx},294 ${cx - 2.5},291`} fill={CARMINE} />
+
+      {/* 2 miniature 1px line-art meshing gears */}
+      {MINI_DIAL_GEARS.map((g) => {
+        const rotorClass = g.direction === 1 ? 'op-gear-cw' : 'op-gear-ccw'
         const rotorStyle = {
-          '--gear-dur': `${gear.durationSec}s`,
-          '--gear-phase': `${gear.initialAngleDeg}deg`,
+          '--gear-dur': `${g.durationSec}s`,
+          '--gear-phase': `${g.initialAngleDeg}deg`,
         } as CSSProperties
         return (
-          <g
-            key={gear.id}
-            transform={`translate(${DIAL_CENTER.cx + gear.dx}, ${DIAL_CENTER.cy + gear.dy})`}
-            opacity={gear.depth === 'deep' ? 0.72 : gear.depth === 'mid' ? 0.88 : 0.96}
-          >
-            <g
-              className={`op-gear-rotor ${rotorClass}`}
-              data-testid={`opening-gear-${gear.id}`}
-              style={rotorStyle}
-            >
-              {/* Symmetric zero-wobble invisible bounding circle centered strictly at (0, 0) */}
-              <circle cx="0" cy="0" r={gear.outerRadius} fill="transparent" />
-              <path
-                d={gear.path}
-                fill={gearFillUrl(gear.depth)}
-                fillRule="evenodd"
-                stroke="#2C1F0E"
-                strokeWidth="0.9"
-                strokeLinejoin="round"
-              />
-              <circle
-                cx="0"
-                cy="0"
-                r={(gear.rootRadius + gear.innerRimRadius) / 2}
-                fill="none"
-                stroke="#F0D8A3"
-                strokeOpacity="0.28"
-                strokeWidth="0.8"
-              />
-              <circle
-                cx="0"
-                cy="0"
-                r={gear.hubRadius * 0.68}
-                fill="none"
-                stroke="#D9B774"
-                strokeOpacity="0.45"
-                strokeWidth="0.9"
-              />
+          <g key={g.id} transform={`translate(${cx + g.dx}, ${cy + g.dy})`}>
+            <g className={`op-gear-rotor ${rotorClass}`} data-testid={`opening-gear-${g.id}`} style={rotorStyle}>
+              <circle cx="0" cy="0" r={g.outerRadius + 1} fill="transparent" />
+              <path d={g.path} fill="none" stroke={BRASS} strokeOpacity="0.82" strokeWidth="0.8" strokeLinejoin="round" />
             </g>
           </g>
         )
       })}
-    </g>
-  )
-}
 
-function ClockBezelAndNumerals() {
-  const { cx, cy } = DIAL_CENTER
-  const hourDots = Array.from({ length: 12 }, (_, idx) => idx * 30)
-  const cuspMarks = Array.from({ length: 8 }, (_, idx) => idx * 45)
-  const chapterBand = `M ${cx} ${cy - 184} A 184 184 0 1 0 ${cx} ${cy + 184} A 184 184 0 1 0 ${cx} ${cy - 184} Z M ${cx} ${cy - 126} A 126 126 0 1 1 ${cx} ${cy + 126} A 126 126 0 1 1 ${cx} ${cy - 126} Z`
-
-  return (
-    <g>
-      <circle cx={cx} cy={cy} r={DIAL_RADII.stoneArch + 5} fill="none" stroke="#0A080C" strokeWidth="5" opacity="0.65" />
-      <circle cx={cx} cy={cy} r={DIAL_RADII.stoneArch} fill="none" stroke="#312C38" strokeWidth="14" />
-      <circle cx={cx} cy={cy} r={DIAL_RADII.stoneArch + 7} fill="none" stroke="url(#ct-rim-moon)" strokeWidth="1.2" />
-
-      {hourDots.map((deg) => (
-        <circle
-          key={`boss-${deg}`}
-          cx={cx}
-          cy={cy - 205}
-          r="3.2"
-          fill="#4A4455"
-          stroke="#9DB3C9"
-          strokeOpacity="0.5"
-          strokeWidth="0.7"
-          transform={`rotate(${deg} ${cx} ${cy})`}
-        />
-      ))}
-
-      {/* Dark obsidian chapter ring leaving the R<126 gear chamber open */}
-      <path d={chapterBand} fill="#141117" fillOpacity="0.93" fillRule="evenodd" />
-
-      <circle cx={cx} cy={cy} r={DIAL_RADII.outerBezel} fill="none" stroke="url(#ct-brass-bezel)" strokeWidth="6" />
-      <circle cx={cx} cy={cy} r={184} fill="none" stroke="#241B0D" strokeWidth="1.2" />
-      <circle cx={cx} cy={cy} r={DIAL_RADII.minuteTrackInner} fill="none" stroke="#9C7A3C" strokeOpacity="0.6" strokeWidth="1" />
-      <circle cx={cx} cy={cy} r={DIAL_RADII.innerBezel} fill="none" stroke="url(#ct-brass-bezel)" strokeWidth="3.2" />
-      <circle cx={cx} cy={cy} r={DIAL_RADII.cavityClip} fill="none" stroke="#1E150A" strokeWidth="1.1" />
-
-      {cuspMarks.map((deg) => (
-        <polygon
-          key={`cusp-${deg}`}
-          points={`${cx},${cy - 118} ${cx + 4},${cy - 126} ${cx - 4},${cy - 126}`}
-          fill="#B8924C"
-          fillOpacity="0.75"
-          transform={`rotate(${deg} ${cx} ${cy})`}
-        />
-      ))}
-
-      {MINUTE_TICKS.map((tick) => (
-        <line
-          key={tick.index}
-          x1={tick.x1}
-          y1={tick.y1}
-          x2={tick.x2}
-          y2={tick.y2}
-          stroke={tick.isHour ? '#E6C98C' : '#968875'}
-          strokeOpacity={tick.isHour ? 0.92 : 0.55}
-          strokeWidth={tick.isHour ? 2.1 : 0.95}
-          strokeLinecap="round"
-        />
-      ))}
-
-      {ROMAN_NUMERALS.map((item) => (
-        <text
-          key={item.label}
-          x={item.x}
-          y={item.y}
-          textAnchor="middle"
-          dominantBaseline="central"
-          data-testid={`opening-numeral-${item.label}`}
-          fill={item.isMidnight ? '#E97C72' : '#EFE2C6'}
-          fontFamily="var(--font-serif)"
-          fontSize={item.isMidnight ? '23' : item.hourIndex % 3 === 0 ? '19' : '16.5'}
-          fontWeight={item.isMidnight ? '700' : '600'}
-          letterSpacing="0.04em"
+      {/* Sharp Gothic mechanical hands locking crisply to midnight XII */}
+      <g transform={`translate(${cx}, ${cy})`}>
+        <motion.g
+          data-testid="opening-hour-hand"
+          initial={{ rotate: -68 }}
+          animate={{ rotate: 0 }}
+          transition={{ type: 'spring', stiffness: 190, damping: 18, delay: 0.48 * timeScale }}
+          style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
         >
-          {item.label}
-        </text>
+          <circle cx="0" cy="0" r={30} fill="transparent" />
+          <polygon points="0,-27 2.4,-7 0,9 -2.4,-7" fill={INK} />
+        </motion.g>
+        <motion.g
+          data-testid="opening-minute-hand"
+          initial={{ rotate: -168 }}
+          animate={{ rotate: 0 }}
+          transition={{ type: 'spring', stiffness: 205, damping: 17, delay: 0.52 * timeScale }}
+          style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+        >
+          <circle cx="0" cy="0" r={42} fill="transparent" />
+          <polygon points="0,-39 1.6,-9 0,12 -1.6,-9" fill={CARMINE} />
+        </motion.g>
+        <circle cx="0" cy="0" r="3.4" fill={PARCHMENT} stroke={INK} strokeWidth="1.2" />
+        <circle cx="0" cy="0" r="1.4" fill={CARMINE} />
+      </g>
+    </g>
+  )
+}
+
+function BigBenFlutedShaft() {
+  const mullions = [383, 396, 410, 424, 437] as const
+  const transoms = [468, 542, 616, 690, 744] as const
+  return (
+    <g data-testid="opening-tower-shaft" fill="none">
+      {/* Tapered corbel transition under clock stage */}
+      <polygon points="354,394 466,394 454,404 366,404" stroke={INK} strokeWidth="1.1" />
+      {/* Slender main Gothic shaft: 88u wide, 360u tall */}
+      <rect x="366" y="404" width="88" height="354" stroke={INK} strokeWidth="1.25" />
+
+      {mullions.map((mx) => (
+        <line
+          key={mx}
+          x1={mx}
+          y1="404"
+          x2={mx}
+          y2="758"
+          stroke={mx === 410 ? BRASS : INK}
+          strokeOpacity={mx === 410 ? 0.55 : 0.45}
+          strokeWidth={mx === 410 ? 0.85 : 0.65}
+        />
       ))}
-    </g>
-  )
-}
 
-function ClockHands({ timeScale }: { timeScale: number }) {
-  const { cx, cy } = DIAL_CENTER
-  return (
-    <g transform={`translate(${cx}, ${cy})`}>
-      {/* Sculpted Crescent-Moon Hour Hand */}
-      <motion.g
-        data-testid="opening-hour-hand"
-        initial={{ rotate: -72 }}
-        animate={{ rotate: 0 }}
-        transition={{
-          type: 'spring',
-          stiffness: 125,
-          damping: 15,
-          mass: 1.0,
-          delay: 0.42 * timeScale,
-        }}
-        style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
-      >
-        <circle cx="0" cy="0" r={116} fill="transparent" />
-        <path
-          d="M 0 28 L 5 12 L 3 -56 Q 18 -64 16 -79 Q 8 -69 0 -69 Q -8 -69 -16 -79 Q -18 -64 -3 -56 L 0 -106 L 3 -56 L -3 -56 L -5 12 Z"
-          fill="url(#ct-hand-gold)"
-          stroke="#1B1309"
-          strokeWidth="1.1"
-          strokeLinejoin="round"
+      {transoms.map((ty) => (
+        <line
+          key={ty}
+          x1="366"
+          y1={ty}
+          x2="454"
+          y2={ty}
+          stroke={INK}
+          strokeOpacity="0.48"
+          strokeWidth="0.7"
         />
-        <polygon points="0,-106 4,-74 0,-80 -4,-74" fill="url(#ct-hand-gold)" />
-      </motion.g>
+      ))}
 
-      {/* Pierced Gothic Lancet-Spire Minute Hand */}
-      <motion.g
-        data-testid="opening-minute-hand"
-        initial={{ rotate: -172 }}
-        animate={{ rotate: 0 }}
-        transition={{
-          type: 'spring',
-          stiffness: 135,
-          damping: 14.5,
-          mass: 0.92,
-          delay: 0.46 * timeScale,
-        }}
-        style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
-      >
-        <circle cx="0" cy="0" r={158} fill="transparent" />
-        <path
-          d="M 0 38 L 6 18 L 2.8 -122 L 0 -152 L -2.8 -122 L -6 18 Z"
-          fill="url(#ct-hand-gold)"
-          stroke="#1B1309"
-          strokeWidth="1"
-          strokeLinejoin="round"
-        />
-        <polygon points="0,-152 3.4,-120 0,-112 -3.4,-120" fill="url(#ct-hand-crimson)" />
-        <polygon points="0,30 3,18 0,6 -3,18" fill="#171318" />
-      </motion.g>
+      {/* Delicate pointed lancet hood tops at upper bay & entrance */}
+      <path d="M 372 468 V 426 Q 380 412 388 426 V 468 M 398 468 V 426 Q 410 410 422 426 V 468 M 432 468 V 426 Q 440 412 448 426 V 468" stroke={INK} strokeOpacity="0.52" strokeWidth="0.65" />
+      <path d="M 397 758 V 718 Q 410 704 423 718 V 758" stroke={INK} strokeWidth="0.95" />
 
-      {/* Center Brass Arbor Cap & Crimson Jewel */}
-      <circle cx="0" cy="0" r={DIAL_RADII.hubOuter} fill="url(#ct-brass-bezel)" stroke="#1E150A" strokeWidth="1.4" />
-      <circle cx="0" cy="0" r={DIAL_RADII.hubInner} fill="url(#ct-hand-crimson)" stroke="#F6E5BE" strokeWidth="0.9" />
+      {/* Three-tier stepped stone plinth */}
+      <rect x="361" y="758" width="98" height="9" stroke={INK} strokeWidth="1.1" />
+      <rect x="353" y="767" width="114" height="11" stroke={INK} strokeWidth="1.25" />
     </g>
   )
 }
 
-export function ClockFaceLayer({ timeScale }: { timeScale: number }) {
+export function SlenderBigBenBlueprint({
+  timeScale,
+  dimmed,
+}: {
+  timeScale: number
+  dimmed: boolean
+}) {
   return (
-    <g className="op-scrying-dial" data-testid="opening-clock-face">
-      <circle
-        className="op-lock-ring"
-        cx={DIAL_CENTER.cx}
-        cy={DIAL_CENTER.cy}
-        r={DIAL_RADII.outerBezel + 2}
-        fill="none"
-        stroke="#D8B66E"
-        strokeWidth="1.5"
-      />
-      <ClockBezelAndNumerals />
-      <ClockHands timeScale={timeScale} />
-    </g>
-  )
-}
-
-export function MoonlightSweepOverlay() {
-  return (
-    <g clipPath="url(#ct-tower-silhouette-clip)" pointerEvents="none">
-      <rect
-        className="op-moon-sweep"
-        x="-140"
-        y="0"
-        width="180"
-        height="860"
-        fill="url(#ct-moon-sweep)"
-      />
+    <g
+      data-testid="opening-bigben-blueprint"
+      className={`op-tower-blueprint${dimmed ? ' is-dimmed' : ''}`}
+    >
+      <BigBenSpireAndBelfry />
+      <BigBenFlutedShaft />
+      <BigBenClockStage timeScale={timeScale} />
     </g>
   )
 }
