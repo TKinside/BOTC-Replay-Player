@@ -143,8 +143,8 @@ function CornerDraftingMarks() {
  * Warm-parchment kinetic drafting & slender 1px Big Ben blueprint opening gate.
  * Beat 1 (~1.38s): multi-ring arcs spin smoothly into calibration while Big Ben
  * rises and hands lock to midnight XII.
- * Beat 2 (1.38s–2.10s): editorial cut + brief optical rack-focus lock reveals the
- * wide-tracked title across the central axis, then settles for click-to-enter.
+ * Beat 2 (1.38s–2.10s): steady-stage fade dims the blueprint and reveals the
+ * wide-tracked title across expanding 1px rules, then settles for click-to-enter.
  */
 export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps) {
   const [phase, setPhase] = useState<OpeningPhase>('playing')
@@ -160,7 +160,6 @@ export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps)
   const style = { '--op-k': String(timeScale) } as CSSProperties
   const stateClass =
     phase === 'exiting' ? ' is-exiting' : phase === 'ready' ? ' is-ready' : ''
-  const beatClass = beat === 'title' ? ' is-beat-title' : ''
   const dimmed = beat === 'title'
 
   return (
@@ -175,7 +174,7 @@ export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps)
       <div className="op-paper-grain" />
       <CornerDraftingMarks />
 
-      <div className={`op-stage${beatClass}`}>
+      <div className="op-stage">
         <svg
           className="op-tower-svg"
           data-testid="opening-clocktower-svg"
@@ -194,11 +193,11 @@ export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps)
             <motion.div
               className="op-title-band"
               data-testid="opening-title-band"
-              initial={{ opacity: 0, scale: 1.035 }}
-              animate={{ opacity: 1, scale: 1 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
               transition={{
-                duration: 0.22 * timeScale,
-                ease: [0.16, 1, 0.3, 1],
+                duration: 0.24 * timeScale,
+                ease: [0.22, 1, 0.36, 1],
               }}
             >
               <div className="op-title-band-line" aria-hidden="true">

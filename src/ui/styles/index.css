@@ -473,9 +473,6 @@ html:not([data-motion='off'])
   transform: scale(0.97);
   opacity: 0;
 }
-.botc-opening .op-stage.is-beat-title {
-  animation: botc-op-rack-focus calc(0.16s * var(--op-k)) cubic-bezier(0.16, 1, 0.3, 1) 1;
-}
 
 .botc-opening .op-tower-svg {
   width: min(88vh, 92vw, 940px);
@@ -563,6 +560,8 @@ html:not([data-motion='off'])
   flex: 1;
   height: 1px;
   background-color: rgb(43 36 29 / 0.36);
+  transform-origin: center;
+  animation: botc-op-rule-expand calc(0.28s * var(--op-k)) cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .botc-opening .op-band-diamond {
   width: 5px;
@@ -651,12 +650,12 @@ html:not([data-motion='off'])
     transform: translate3d(0, 0, 0);
   }
 }
-@keyframes botc-op-rack-focus {
-  0% {
-    transform: scale(1.016);
+@keyframes botc-op-rule-expand {
+  from {
+    transform: scaleX(0.55);
   }
-  100% {
-    transform: scale(1);
+  to {
+    transform: scaleX(1);
   }
 }
 @keyframes botc-op-gear-cw {
