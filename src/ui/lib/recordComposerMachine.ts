@@ -11,6 +11,7 @@ import {
 } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
+  buildCustomEffectSnippet,
   evaluateAbilityCondition,
   type AbilityCondition,
   type AbilitySuggestion,
@@ -853,7 +854,7 @@ export function buildChoosePlayersSnippet(input: {
       )
       icons.push('death-revive')
     } else if (input.followUp.kind === 'custom-effect') {
-      const effectText = input.followUp.buildEffectSnippet({
+      const effectText = buildCustomEffectSnippet(input.followUp, {
         actorToken: input.actorToken,
         targetTokens: input.targetIds.map(playerMentionToken),
       })

@@ -98,6 +98,27 @@ function isRecordObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function cloneSerializableValue<T>(value: T): T {
+  if (value === null || typeof value !== 'object') {
+    return value
+  }
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => typeof item !== 'function' && typeof item !== 'symbol')
+      .map((item) => cloneSerializableValue(item)) as unknown as T
+  }
+  const out: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === 'function' || typeof entry === 'symbol') {
+      continue
+    }
+    if (entry !== undefined) {
+      out[key] = cloneSerializableValue(entry)
+    }
+  }
+  return out as T
+}
+
 function cloneVoteRecords(
   records: readonly PhaseVoteRecord[] | undefined,
 ): PhaseVoteRecord[] {
@@ -136,7 +157,11 @@ function sanitizeHistorySnapshot(
       ? { prevDraftVoteRecords: cloneVoteRecords(raw.prevDraftVoteRecords) }
       : {}),
     ...(raw.abilityChainSnapshot
-      ? { abilityChainSnapshot: { ...raw.abilityChainSnapshot } }
+      ? {
+          abilityChainSnapshot: cloneSerializableValue({
+            ...raw.abilityChainSnapshot,
+          }),
+        }
       : {}),
     picker: raw.picker,
     pending: clonePendingState({
@@ -201,7 +226,7 @@ export function captureComposerSnapshot(
     endWithPeriod: state.endWithPeriod,
     recordPicker: state.recordPicker,
     pending: clonePendingState(state.pending),
-    abilityChain: { ...state.abilityChain },
+    abilityChain: cloneSerializableValue({ ...state.abilityChain }),
     draftIcons: [...state.draftIcons],
     draftStatusPatches: cloneStatusPatches(state.draftStatusPatches),
     draftVoteRecords: cloneVoteRecords(state.draftVoteRecords),

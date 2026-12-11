@@ -51,6 +51,16 @@ export type ConditionEvaluation = {
   matchedPlayerIds?: string[]
 }
 
+export type CustomEffectTemplate =
+  | { kind: 'exorcist-no-wake' }
+  | { kind: 'preacher-lose-ability' }
+  | { kind: 'swap-roles'; withPoison?: boolean }
+  | { kind: 'actor-died-target-drunk' }
+  | { kind: 'actor-team-loses' }
+  | { kind: 'redirect-targets' }
+  | { kind: 'target-not-in-play-townsfolk' }
+  | { kind: 'literal'; text: string }
+
 export type ChoosePlayersFollowUp =
   | { kind: 'learn-yes-no'; condition?: AbilityCondition }
   | {
@@ -71,12 +81,64 @@ export type ChoosePlayersFollowUp =
       checkboxLabel: string
       effectIcon: PlayerRecordActionId
       extraIcons?: PlayerRecordActionId[]
-      buildEffectSnippet: (ctx: {
-        actorToken: string
-        targetTokens: readonly string[]
-      }) => string
+      effectTemplate: CustomEffectTemplate
+      effectLocale?: AppLocale
       condition?: AbilityCondition
     }
+
+/** Build the log text for a serializable `custom-effect` follow-up template. */
+export function buildCustomEffectSnippet(
+  followUp: Extract<ChoosePlayersFollowUp, { kind: 'custom-effect' }>,
+  ctx: {
+    actorToken: string
+    targetTokens: readonly string[]
+    locale?: AppLocale
+  },
+): string {
+  const template = followUp.effectTemplate
+  if (!template) return ''
+  const resolvedLocale = ctx.locale ?? followUp.effectLocale ?? getCurrentLocale()
+  const isEn = resolvedLocale === 'en'
+  const sep = isEn ? ', ' : '、'
+  const targetStr = ctx.targetTokens.join(sep)
+  switch (template.kind) {
+    case 'exorcist-no-wake':
+      return isEn
+        ? `${targetStr} learned they were chosen by ${ctx.actorToken} and will not wake tonight`
+        : `${targetStr}得知了被${ctx.actorToken}选中且当晚不会被唤醒`
+    case 'preacher-lose-ability':
+      return isEn
+        ? `${targetStr} learned they were chosen by ${ctx.actorToken} and lost their ability`
+        : `${targetStr}得知了被${ctx.actorToken}选中并失去能力`
+    case 'swap-roles':
+      if (isEn) {
+        return template.withPoison
+          ? `${ctx.actorToken} and ${targetStr} swapped characters and alignments; ${targetStr} became poisoned`
+          : `${ctx.actorToken} and ${targetStr} swapped characters`
+      }
+      return template.withPoison
+        ? `${ctx.actorToken}与${targetStr}交换了角色和阵营，${targetStr}中毒了`
+        : `${ctx.actorToken}与${targetStr}交换了角色`
+    case 'actor-died-target-drunk':
+      return isEn
+        ? `${ctx.actorToken} died, ${targetStr} became drunk`
+        : `${ctx.actorToken}死亡了，${targetStr}醉酒了`
+    case 'actor-team-loses':
+      return isEn
+        ? `${ctx.actorToken}'s team loses`
+        : `${ctx.actorToken}所在阵营落败`
+    case 'redirect-targets':
+      return isEn
+        ? `${ctx.targetTokens.join(' and ')} redirect their ability targets tonight`
+        : `${ctx.targetTokens.join('与')}今晚将互相转移能力目标`
+    case 'target-not-in-play-townsfolk':
+      return isEn
+        ? `${targetStr} became a not-in-play Townsfolk`
+        : `${targetStr}变为一个不在场的镇民角色`
+    case 'literal':
+      return template.text
+  }
+}
 
 export type ChoosePlayerAndRoleFollowUp =
   | 'target-role-change'
@@ -1268,7 +1330,6 @@ export function inferAbilitySuggestionReport(
 ): AbilitySuggestionReport {
   const locale = ctx.locale ?? getCurrentLocale()
   const isEn = locale === 'en'
-  const sep = isEn ? ', ' : '、'
   if (!role) {
     return {
       suggestions: [],
@@ -1699,10 +1760,8 @@ export function inferAbilitySuggestionReport(
                   ? 'Effect: Target learns who chose them and will not wake'
                   : '触发效果：目标得知被选中，且当晚不会被唤醒',
                 effectIcon: 'learn',
-                buildEffectSnippet: ({ actorToken, targetTokens }) =>
-                  isEn
-                    ? `${targetTokens.join(sep)} learned they were chosen by ${actorToken} and will not wake tonight`
-                    : `${targetTokens.join(sep)}得知了被${actorToken}选中且当晚不会被唤醒`,
+                effectTemplate: { kind: 'exorcist-no-wake' },
+                effectLocale: locale,
               },
             },
           })
@@ -1728,10 +1787,8 @@ export function inferAbilitySuggestionReport(
                   ? 'Effect: Target learns they were chosen and loses ability'
                   : '触发效果：目标得知被选中并失去能力',
                 effectIcon: 'learn',
-                buildEffectSnippet: ({ actorToken, targetTokens }) =>
-                  isEn
-                    ? `${targetTokens.join(sep)} learned they were chosen by ${actorToken} and lost their ability`
-                    : `${targetTokens.join(sep)}得知了被${actorToken}选中并失去能力`,
+                effectTemplate: { kind: 'preacher-lose-ability' },
+                effectLocale: locale,
               },
             },
           })
@@ -1767,14 +1824,8 @@ export function inferAbilitySuggestionReport(
                     : '触发效果：双方交换角色',
                 effectIcon: 'role-change',
                 extraIcons: withPoison ? ['poison-drunk'] : undefined,
-                buildEffectSnippet: ({ actorToken, targetTokens }) =>
-                  isEn
-                    ? withPoison
-                      ? `${actorToken} and ${targetTokens.join(sep)} swapped characters and alignments; ${targetTokens.join(sep)} became poisoned`
-                      : `${actorToken} and ${targetTokens.join(sep)} swapped characters`
-                    : withPoison
-                      ? `${actorToken}与${targetTokens.join(sep)}交换了角色和阵营，${targetTokens.join(sep)}中毒了`
-                      : `${actorToken}与${targetTokens.join(sep)}交换了角色`,
+                effectTemplate: { kind: 'swap-roles', withPoison },
+                effectLocale: locale,
               },
             },
           })
@@ -1804,10 +1855,8 @@ export function inferAbilitySuggestionReport(
                   : '触发效果：自身死亡，且所选玩家醉酒',
                 effectIcon: 'death-revive',
                 extraIcons: ['poison-drunk'],
-                buildEffectSnippet: ({ actorToken, targetTokens }) =>
-                  isEn
-                    ? `${actorToken} died, ${targetTokens.join(sep)} became drunk`
-                    : `${actorToken}死亡了，${targetTokens.join(sep)}醉酒了`,
+                effectTemplate: { kind: 'actor-died-target-drunk' },
+                effectLocale: locale,
               },
             },
           })
@@ -1854,10 +1903,8 @@ export function inferAbilitySuggestionReport(
                   ? "Effect: Actor's team loses"
                   : '触发效果：己方阵营落败',
                 effectIcon: 'custom',
-                buildEffectSnippet: ({ actorToken }) =>
-                  isEn
-                    ? `${actorToken}'s team loses`
-                    : `${actorToken}所在阵营落败`,
+                effectTemplate: { kind: 'actor-team-loses' },
+                effectLocale: locale,
               },
             },
           })
@@ -1985,10 +2032,8 @@ export function inferAbilitySuggestionReport(
                   ? 'Effect: Targets redirect ability choices tonight'
                   : '触发效果：今晚互相转移能力目标',
                 effectIcon: 'choose',
-                buildEffectSnippet: ({ targetTokens }) =>
-                  isEn
-                    ? `${targetTokens.join(' and ')} redirect their ability targets tonight`
-                    : `${targetTokens.join('与')}今晚将互相转移能力目标`,
+                effectTemplate: { kind: 'redirect-targets' },
+                effectLocale: locale,
               },
             },
           })
@@ -2014,10 +2059,8 @@ export function inferAbilitySuggestionReport(
                   ? 'Effect: Target becomes a not-in-play Townsfolk'
                   : '触发效果：目标变为不在场的镇民角色（可继续补记具体角色）',
                 effectIcon: 'role-change',
-                buildEffectSnippet: ({ targetTokens }) =>
-                  isEn
-                    ? `${targetTokens.join(sep)} became a not-in-play Townsfolk`
-                    : `${targetTokens.join(sep)}变为一个不在场的镇民角色`,
+                effectTemplate: { kind: 'target-not-in-play-townsfolk' },
+                effectLocale: locale,
               },
             },
           })
@@ -2044,7 +2087,8 @@ export function inferAbilitySuggestionReport(
                   ? `Effect: ${shortOutcome}`
                   : `触发效果：${shortOutcome}`,
                 effectIcon: 'choose',
-                buildEffectSnippet: () => shortOutcome,
+                effectTemplate: { kind: 'literal', text: shortOutcome },
+                effectLocale: locale,
               },
             },
           })

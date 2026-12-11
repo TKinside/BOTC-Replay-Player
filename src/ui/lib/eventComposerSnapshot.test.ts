@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { officialRoleLibrary } from '@/adapters/script'
 import { createEmptyMatch } from '@/application/createEmptyMatch'
 import type { GameEvent, Match } from '@/domain'
+import { inferAbilitySuggestions } from '@/lib/abilitySuggestions'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { parseShorthandLogInput } from '@/lib/shorthandLogParser'
 import { GROUP_SUB_ACTIONS } from './groupRecordActions'
@@ -411,5 +412,76 @@ describe('eventComposerSnapshot', () => {
       timelineNoP2.latestPlayers,
     )
     expect(restoredDeleted?.state.pending.pendingGroupRecipient).toBeNull()
+  })
+
+  it('commits and structuredClones Snake Charmer (舞蛇人) custom-effect followUp in 梦陨春宵 without DataCloneError', () => {
+    const snvBase = createEmptyMatch({
+      title: '梦陨春宵舞蛇人测试',
+      script: officialRoleLibrary.buildEditionSnapshot('snv'),
+    })
+    const snakeCharmerRole = snvBase.script.roles.find(
+      (r) => r.id === 'snakecharmer',
+    )!
+    const match: Match = {
+      ...snvBase,
+      players: [
+        { id: 'p1', seatIndex: 0, name: '1号玩家', roleId: 'snakecharmer' },
+        { id: 'p2', seatIndex: 1, name: '2号玩家', roleId: 'fanggu' },
+        { id: 'p3', seatIndex: 2, name: '3号玩家', roleId: 'clockmaker' },
+      ],
+      phases: [
+        ...snvBase.phases,
+        { id: 'night-1', kind: 'night', index: 1 },
+      ],
+    }
+    const timeline = derivePlayerTimeline(match)
+    const ctx: RecordComposerContext = {
+      match,
+      activePhasePlayers: timeline.latestPlayers,
+    }
+    const suggestion = inferAbilitySuggestions(snakeCharmerRole, {
+      locale: 'zh-CN',
+      phaseKind: 'night',
+      phaseIndex: 1,
+      scriptRoles: match.script.roles,
+    })[0]!
+    expect(suggestion.action.kind).toBe('choose-players')
+
+    const { lastCommit } = dispatchAll(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'night-1', playerId: 'p1' },
+        {
+          type: 'APPLY_ABILITY_SUGGESTION',
+          suggestion,
+        },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p2' },
+        { type: 'CONFIRM_CHOOSE_PLAYERS', commitDirectly: true },
+      ],
+      ctx,
+    )
+
+    expect(lastCommit).toBeDefined()
+    expect(lastCommit!.text).toContain('@#p1选择了@#p2')
+    expect(lastCommit!.text).toContain('@#p1与@#p2交换了角色和阵营，@#p2中毒了')
+
+    // IndexedDB puts require structuredClone compatibility across the entire commit payload.
+    const clonedPayload = structuredClone(lastCommit!.payload)
+    const ev: GameEvent = {
+      id: 'ev-snakecharmer',
+      typeId: lastCommit!.typeId,
+      phaseId: lastCommit!.phaseId,
+      at: match.createdAt,
+      text: lastCommit!.text,
+      payload: clonedPayload ?? {},
+    }
+    const restored = resolveEventEditState(ev, match, timeline.latestPlayers)
+    expect(restored?.source).toBe('snapshot')
+    expect(restored?.state.recordPicker).toBe('choose-players')
+    expect(restored?.state.pending.choosePlayerIds).toEqual(['p2'])
+    expect(restored?.state.abilityChain.chooseFollowUp?.kind).toBe(
+      'custom-effect',
+    )
+    expect(restored?.state.abilityChain.chooseSyncTargetEffect).toBe(true)
   })
 })

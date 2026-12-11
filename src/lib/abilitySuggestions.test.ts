@@ -3,6 +3,7 @@ import type { Match, RoleDef } from '@/domain'
 import { setAppLocale } from '@/i18n'
 import { TROUBLE_BREWING_ROLES } from '@/adapters/script/officialRoles/troubleBrewing'
 import {
+  buildCustomEffectSnippet,
   evaluateAbilityCondition,
   findRecentExecutedPlayerId,
   hasPlayerUsedOnceAbility,
@@ -445,7 +446,7 @@ describe('Conditional abilities (如果 / 若) — inference & live evaluation',
         label: '所选玩家是恶魔',
       })
       expect(
-        followUp.buildEffectSnippet({
+        buildCustomEffectSnippet(followUp, {
           actorToken: '@#p1',
           targetTokens: ['@#p5'],
         }),
@@ -509,22 +510,61 @@ describe('Conditional abilities (如果 / 若) — inference & live evaluation',
     }
   })
 
-  it('舞蛇人 (Snake Charmer) & 道士 (Daoshi) only trigger when selecting Demon', () => {
+  it('舞蛇人 (Snake Charmer) & 道士 (Daoshi) only trigger when selecting Demon and remain structuredClone-safe', () => {
     const sc = inferAbilitySuggestions({ id: 'snakecharmer', name: '舞蛇人' })
     expect(sc[0]?.badge).toBe('条件生效')
     expect(sc[0]?.id).toBe('choose-conditional-swap')
-    if (sc[0]?.action.kind === 'choose-players') {
-      expect(sc[0].action.followUp?.kind).toBe('custom-effect')
-      expect(sc[0].action.followUp?.condition).toEqual({
+    if (
+      sc[0]?.action.kind === 'choose-players' &&
+      sc[0].action.followUp?.kind === 'custom-effect'
+    ) {
+      expect(sc[0].action.followUp.condition).toEqual({
         kind: 'target-faction',
         faction: 'demon',
         label: '所选玩家是恶魔',
       })
+      const cloned = structuredClone(sc[0].action.followUp)
+      expect(
+        buildCustomEffectSnippet(cloned, {
+          actorToken: '@#p1',
+          targetTokens: ['@#p5'],
+        }),
+      ).toBe('@#p1与@#p5交换了角色和阵营，@#p5中毒了')
+      expect(
+        buildCustomEffectSnippet(cloned, {
+          actorToken: '@#p1',
+          targetTokens: ['@#p5'],
+          locale: 'en',
+        }),
+      ).toBe('@#p1 and @#p5 swapped characters and alignments; @#p5 became poisoned')
+    } else {
+      throw new Error('Expected custom-effect followUp for Snake Charmer')
     }
 
     const daoshi = inferAbilitySuggestions({ id: 'daoshi', name: '道士' })
     expect(daoshi[0]?.badge).toBe('条件生效')
     expect(daoshi[0]?.id).toBe('choose-conditional-self-die-target-drunk')
+    expect(() => structuredClone(daoshi[0]?.action)).not.toThrow()
+  })
+
+  it('every wiki role choose-players followUp is structuredClone-safe in zh-CN and en', () => {
+    for (const locale of ['zh-CN', 'en'] as const) {
+      for (const entry of WIKI_ROLE_INDEX.roles) {
+        const list = inferAbilitySuggestions(
+          {
+            id: entry.id,
+            name: entry.name,
+            ability: entry.ability,
+          },
+          { locale },
+        )
+        for (const s of list) {
+          if (s.action.kind !== 'instant-snippet') {
+            expect(() => structuredClone(s.action)).not.toThrow()
+          }
+        }
+      }
+    }
   })
 
   it('杂技演员 (Acrobat) recommends conditional actor-died, NEVER target-poisoned', () => {
