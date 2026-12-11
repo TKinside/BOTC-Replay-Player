@@ -7,6 +7,7 @@ import {
   GRIMOIRE_TOOLTIP_STYLE,
   type EChartsCoreOption,
 } from '../../lib/echartsSetup'
+import { usePageTransition } from '../../hooks/usePageTransition'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { CountUp } from './CountUp'
 import { EChartBox } from './EChartBox'
@@ -28,10 +29,92 @@ function statsOutcomeBadgeClasses(kind: StatsOutcomeKind): string {
 
 interface StatsOverviewSectionProps {
   summary: MatchStatsSummary
+  hideKpi?: boolean
+}
+
+/** Crisp 1px 4-cell KPI architectural ruler kept pinned above segmented stats tabs. */
+export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
+  const goodPct =
+    summary.goodWinRate !== null ? Math.round(summary.goodWinRate * 100) : null
+  const evilPct =
+    summary.evilWinRate !== null ? 100 - (goodPct ?? 0) : null
+
+  return (
+    <section
+      aria-label="核心对局指标"
+      className="grimoire-sheet overflow-hidden p-px"
+    >
+      <div className="grid grid-cols-1 gap-px bg-[var(--line)] sm:grid-cols-2 lg:grid-cols-4">
+        <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
+          <p className="text-[11px] text-[var(--ink-muted)]">总对局数</p>
+          <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
+            <CountUp value={summary.totalMatches} />
+          </p>
+          <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
+            已完结 {summary.finishedMatches} · 进行中 {summary.ongoingMatches}
+          </p>
+        </div>
+
+        <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
+          <p className="text-[11px] text-[var(--ink-muted)]">善恶胜率（不含平局）</p>
+          <p className="font-manuscript mt-1 text-2xl font-semibold tabular-nums">
+            {goodPct !== null && evilPct !== null ? (
+              <>
+                <span className="text-[var(--good)]">
+                  <CountUp value={goodPct} />%
+                </span>
+                <span className="mx-1.5 text-base text-[var(--ink-muted)]">/</span>
+                <span className="text-[var(--evil)]">
+                  <CountUp value={evilPct} />%
+                </span>
+              </>
+            ) : (
+              <span className="text-[var(--ink-muted)]">—</span>
+            )}
+          </p>
+          <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
+            善 {summary.goodWins} 胜 · 恶 {summary.evilWins} 胜
+            {summary.draws > 0 ? ` · 平 ${summary.draws}` : ''}
+            {summary.customWins > 0 ? ` · 他 ${summary.customWins}` : ''}
+          </p>
+        </div>
+
+        <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
+          <p className="text-[11px] text-[var(--ink-muted)]">平均规模与节奏</p>
+          <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
+            {summary.totalMatches > 0 ? (
+              <>
+                <CountUp value={summary.avgPlayers} decimals={1} /> 人
+              </>
+            ) : (
+              '—'
+            )}
+          </p>
+          <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
+            平均 {summary.avgNights.toFixed(1)} 夜 · {summary.avgDays.toFixed(1)} 天
+          </p>
+        </div>
+
+        <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
+          <p className="text-[11px] text-[var(--ink-muted)]">参与覆盖广度</p>
+          <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
+            <CountUp value={summary.uniquePlayerCount} /> 人
+          </p>
+          <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
+            共覆盖 {summary.uniqueScriptCount} 个剧本
+          </p>
+        </div>
+      </div>
+    </section>
+  )
 }
 
 /** Top-level KPI cards, cumulative win-rate trend line, outcome donut, and recent matches strip. */
-export function StatsOverviewSection({ summary }: StatsOverviewSectionProps) {
+export function StatsOverviewSection({
+  summary,
+  hideKpi = false,
+}: StatsOverviewSectionProps) {
+  const pageTransition = usePageTransition()
   const trendOption = useMemo<EChartsCoreOption>(() => {
     const labels = summary.trend.map(
       (pt) => `#${pt.finishedIndex} ${pt.dateLabel}`,
@@ -174,85 +257,12 @@ export function StatsOverviewSection({ summary }: StatsOverviewSectionProps) {
     }
   }, [summary.goodWins, summary.evilWins, summary.draws, summary.customWins])
 
-  const goodPct =
-    summary.goodWinRate !== null ? Math.round(summary.goodWinRate * 100) : null
-  const evilPct =
-    summary.evilWinRate !== null ? 100 - (goodPct ?? 0) : null
-
   return (
     <section aria-label="全局统计总览" className="flex flex-col gap-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="grimoire-card relative overflow-hidden px-4 py-3.5">
-          <TarotCornerBrackets />
-          <div className="relative z-10">
-            <p className="text-xs text-[var(--ink-muted)]">总对局数</p>
-            <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-              <CountUp value={summary.totalMatches} />
-            </p>
-            <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
-              已完结 {summary.finishedMatches} · 进行中 {summary.ongoingMatches}
-            </p>
-          </div>
-        </div>
-
-        <div className="grimoire-card relative overflow-hidden px-4 py-3.5">
-          <TarotCornerBrackets />
-          <div className="relative z-10">
-            <p className="text-xs text-[var(--ink-muted)]">善恶胜率（不含平局）</p>
-            <p className="font-manuscript mt-1 text-2xl font-semibold tabular-nums">
-              {goodPct !== null && evilPct !== null ? (
-                <>
-                  <span className="text-[var(--good)]"><CountUp value={goodPct} />%</span>
-                  <span className="mx-1.5 text-base text-[var(--ink-muted)]">/</span>
-                  <span className="text-[var(--evil)]"><CountUp value={evilPct} />%</span>
-                </>
-              ) : (
-                <span className="text-[var(--ink-muted)]">—</span>
-              )}
-            </p>
-            <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
-              善 {summary.goodWins} 胜 · 恶 {summary.evilWins} 胜
-              {summary.draws > 0 ? ` · 平 ${summary.draws}` : ''}
-              {summary.customWins > 0 ? ` · 他 ${summary.customWins}` : ''}
-            </p>
-          </div>
-        </div>
-
-        <div className="grimoire-card relative overflow-hidden px-4 py-3.5">
-          <TarotCornerBrackets />
-          <div className="relative z-10">
-            <p className="text-xs text-[var(--ink-muted)]">平均规模与节奏</p>
-            <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-              {summary.totalMatches > 0 ? (
-                <>
-                  <CountUp value={summary.avgPlayers} decimals={1} /> 人
-                </>
-              ) : (
-                '—'
-              )}
-            </p>
-            <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
-              平均 {summary.avgNights.toFixed(1)} 夜 · {summary.avgDays.toFixed(1)} 天
-            </p>
-          </div>
-        </div>
-
-        <div className="grimoire-card relative overflow-hidden px-4 py-3.5">
-          <TarotCornerBrackets />
-          <div className="relative z-10">
-            <p className="text-xs text-[var(--ink-muted)]">参与覆盖广度</p>
-            <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
-              <CountUp value={summary.uniquePlayerCount} /> 人
-            </p>
-            <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
-              共覆盖 {summary.uniqueScriptCount} 个剧本
-            </p>
-          </div>
-        </div>
-      </div>
+      {!hideKpi ? <StatsKpiRuler summary={summary} /> : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <div className="grimoire-card relative overflow-hidden p-4">
+        <div className="grimoire-sheet relative overflow-hidden p-4">
           <TarotCornerBrackets />
           <div className="relative z-10">
             <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -268,14 +278,14 @@ export function StatsOverviewSection({ summary }: StatsOverviewSectionProps) {
                 ariaLabel="善恶累计胜率走势折线图"
               />
             ) : (
-              <p className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 text-center text-xs text-[var(--ink-muted)]">
+              <p className="flex h-[260px] items-center justify-center rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 text-center text-xs text-[var(--ink-muted)]">
                 暂无已完结对局。在日志记录「宣布胜负」或在编辑器顶栏标记胜负后即可展示走势。
               </p>
             )}
           </div>
         </div>
 
-        <div className="grimoire-card relative overflow-hidden p-4">
+        <div className="grimoire-sheet relative overflow-hidden p-4">
           <TarotCornerBrackets />
           <div className="relative z-10">
             <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -291,7 +301,7 @@ export function StatsOverviewSection({ summary }: StatsOverviewSectionProps) {
                 ariaLabel="胜负结果分布环形图"
               />
             ) : (
-              <p className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 text-center text-xs text-[var(--ink-muted)]">
+              <p className="flex h-[260px] items-center justify-center rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 text-center text-xs text-[var(--ink-muted)]">
                 暂无已完结局结果
               </p>
             )}
@@ -300,7 +310,7 @@ export function StatsOverviewSection({ summary }: StatsOverviewSectionProps) {
       </div>
 
       {summary.recentMatches.length > 0 && (
-        <div className="grimoire-card relative overflow-hidden p-4">
+        <div className="grimoire-sheet relative overflow-hidden p-4">
           <TarotCornerBrackets />
           <div className="relative z-10">
             <h2 className="heading-section mb-3">近期对局速览</h2>
@@ -309,14 +319,15 @@ export function StatsOverviewSection({ summary }: StatsOverviewSectionProps) {
                 <Link
                   key={m.matchId}
                   to={`/matches/${m.matchId}`}
-                  className="flex flex-col justify-between gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2.5 transition hover:border-[var(--brass)]"
+                  onClick={(e) => pageTransition(e, `/matches/${m.matchId}`)}
+                  className="flex flex-col justify-between gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2.5 transition-colors hover:border-[var(--brass)]"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="min-w-0 truncate text-xs font-medium text-[var(--ink)]">
                       {m.title}
                     </span>
                     <span
-                      className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium ${statsOutcomeBadgeClasses(
+                      className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium ${statsOutcomeBadgeClasses(
                         m.outcomeKind,
                       )}`}
                     >

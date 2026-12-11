@@ -15,7 +15,7 @@ import { useAppSettings } from '../hooks/useAppSettings'
 import { useMatch } from '../hooks/useMatch'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
-import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
+import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
 import {
   resolveEditorTabDirection,
   type TransitionDirection,
@@ -29,8 +29,7 @@ import {
   type LongImageStyleConfig,
 } from '@/lib/exportStyle'
 import {
-  ClocktowerArcWatermark,
-  StarDiamondDivider,
+  DraftingRuleDivider,
   TarotCornerBrackets,
 } from '../components/GrimoireOrnaments'
 import { SeatingCircle } from '../components/SeatingCircle'
@@ -342,7 +341,7 @@ export function MatchEditorPage() {
 
   return (
     <div className="flex flex-col gap-4 lg:gap-5">
-      <div className="grimoire-card px-3 py-2 sm:px-4 sm:py-2.5 lg:sticky lg:top-0 lg:z-30">
+      <div className="grimoire-sheet px-3 py-2 sm:px-4 sm:py-2.5 lg:sticky lg:top-0 lg:z-30">
         <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <Link
@@ -367,7 +366,7 @@ export function MatchEditorPage() {
           <LayoutGroup id="grimoire-editor-tabs">
             <nav
               aria-label="对局工作台切换"
-              className="flex items-center gap-1 overflow-x-auto"
+              className="flex flex-wrap items-center gap-1"
             >
               {(
                 [
@@ -402,12 +401,12 @@ export function MatchEditorPage() {
                         layoutId="grimoire-editor-tab-indicator"
                         data-testid="editor-tab-indicator"
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[var(--brass)]"
-                        transition={motionTransition(
-                          motionOn,
-                          MOTION_DURATION.enter,
-                        )}
-                      />
+                        className="pointer-events-none absolute inset-x-1.5 bottom-0.5 flex items-center justify-center"
+                        transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                      >
+                        <span className="h-[1.5px] w-full bg-[var(--brass)]" />
+                        <span className="absolute size-1.5 rotate-45 bg-[var(--accent)]" />
+                      </motion.span>
                     ) : null}
                   </button>
                 )
@@ -559,7 +558,7 @@ export function MatchEditorPage() {
               />
             </ScriptJsonImport>
 
-            <div className="grimoire-card flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[var(--ink-muted)]">
+            <div className="grimoire-sheet flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[var(--ink-muted)]">
               <span>
                 点击圆桌任意座位编辑昵称或指派角色 · 支持 Tab 连续指派下一空位
               </span>
@@ -571,22 +570,19 @@ export function MatchEditorPage() {
           </div>
 
           <aside className="flex flex-col gap-4 lg:sticky lg:top-16">
-            <section className="grimoire-card relative overflow-hidden p-5">
+            <section className="grimoire-sheet relative overflow-hidden p-5">
               <TarotCornerBrackets />
-              <ClocktowerArcWatermark
-                compact
-                className="absolute -right-5 -bottom-5 size-28"
-              />
               <div className="relative z-10">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="heading-section">
+                  <h3 className="heading-section flex items-center gap-2">
+                    <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
                     添加玩家
                   </h3>
                   <span className="text-xs text-[var(--ink-muted)] tabular-nums">
                     当前 {match.players.length} 人
                   </span>
                 </div>
-                <StarDiamondDivider className="my-3" />
+                <DraftingRuleDivider className="my-3" />
                 <AddPlayersPanel
                   busy={busy}
                   existingNames={match.players.map((p) => p.name)}
@@ -609,11 +605,12 @@ export function MatchEditorPage() {
               </div>
             </section>
 
-            <section className="grimoire-card relative overflow-hidden p-4">
+            <section className="grimoire-sheet relative overflow-hidden p-4">
               <TarotCornerBrackets />
               <div className="relative z-10 flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="heading-card">
+                  <h3 className="heading-card flex items-center gap-1.5">
+                    <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
                     圆桌概览
                   </h3>
                   <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">

@@ -1,0 +1,120 @@
+import { LayoutGroup, motion } from 'motion/react'
+import {
+  SETTINGS_SECTIONS,
+  type SettingsSectionId,
+} from '../../lib/settingsNav'
+import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
+import { TarotCornerBrackets } from '../GrimoireOrnaments'
+
+export function SettingsNavRail({
+  activeSection,
+  onSelectSection,
+  shortcutConflictCount,
+  hasCustomSeatingDefaults,
+  motionOn,
+  onResetAll,
+}: {
+  activeSection: SettingsSectionId
+  onSelectSection: (id: SettingsSectionId) => void
+  shortcutConflictCount: number
+  hasCustomSeatingDefaults: boolean
+  motionOn: boolean
+  onResetAll: () => void
+}) {
+  return (
+    <aside
+      aria-label="设置分类导航"
+      className="grimoire-sheet relative p-3 xl:sticky xl:top-5"
+    >
+      <TarotCornerBrackets />
+      <div className="relative z-10 flex flex-col gap-3">
+        <div className="flex items-center justify-between border-b border-[var(--line)]/80 px-2 pb-2">
+          <span className="font-manuscript text-xs font-semibold tracking-[0.08em] text-[var(--brass)]">
+            偏好索引
+          </span>
+          <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+            {SETTINGS_SECTIONS.length} 项
+          </span>
+        </div>
+
+        <LayoutGroup id="settings-category-nav">
+          <div
+            role="tablist"
+            aria-label="设置分组"
+            className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:grid-cols-1"
+          >
+            {SETTINGS_SECTIONS.map((sec) => {
+              const active = activeSection === sec.id
+              const showConflict =
+                sec.id === 'shortcuts' && shortcutConflictCount > 0
+              const showCustomDot =
+                sec.id === 'seating' && hasCustomSeatingDefaults
+
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`settings-nav-${sec.id}`}
+                  onClick={() => onSelectSection(sec.id)}
+                  className={`relative flex min-h-11 flex-col items-start justify-center rounded-[2px] px-3 py-2 text-left transition-colors touch-manipulation ${
+                    active
+                      ? 'text-[var(--ink)]'
+                      : 'text-[var(--ink-muted)] hover:bg-[var(--bg-panel)]/70 hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="settings-nav-indicator"
+                      data-testid="settings-nav-indicator"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-panel)]"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    >
+                      <span className="absolute inset-y-1.5 left-0 w-[2px] bg-[var(--brass)]" />
+                      <span className="absolute top-1/2 -left-[2.5px] size-1.5 -translate-y-1/2 rotate-45 bg-[var(--accent)]" />
+                    </motion.span>
+                  ) : null}
+
+                  <span className="relative z-10 flex w-full items-center justify-between gap-2 text-xs font-semibold">
+                    <span className={active ? 'text-[var(--accent)]' : undefined}>
+                      {sec.label}
+                    </span>
+                    {showConflict ? (
+                      <span
+                        title="存在快捷键冲突"
+                        className="rounded-[2px] border border-[#B45309]/45 bg-[#FEF3C7] px-1.5 py-0.2 text-[10px] font-medium text-[#92400E] tabular-nums"
+                      >
+                        {shortcutConflictCount}
+                      </span>
+                    ) : showCustomDot ? (
+                      <span
+                        title="已自定义建局默认"
+                        aria-hidden="true"
+                        className="size-1.5 rotate-45 bg-[var(--brass)]"
+                      />
+                    ) : null}
+                  </span>
+                  <span className="relative z-10 mt-0.5 hidden text-[11px] leading-tight text-[var(--ink-muted)] xl:block">
+                    {sec.shortDesc}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </LayoutGroup>
+
+        <div className="border-t border-[var(--line)]/80 pt-2">
+          <button
+            type="button"
+            onClick={onResetAll}
+            className="btn-ghost min-h-8 w-full justify-center border border-[var(--line)]/75 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+          >
+            恢复全部默认设置
+          </button>
+        </div>
+      </div>
+    </aside>
+  )
+}

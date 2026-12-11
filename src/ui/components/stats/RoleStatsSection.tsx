@@ -67,7 +67,7 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
   return (
     <section
       aria-label="角色出场与胜率榜"
-      className="grimoire-card relative overflow-hidden p-4 sm:p-5"
+      className="grimoire-sheet relative overflow-hidden p-4 sm:p-5"
     >
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-4">
@@ -101,7 +101,7 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
                   type="button"
                   onClick={() => handleSort(key)}
                   aria-pressed={sortKey === key}
-                  className={`min-h-8 rounded border px-2 py-1 text-[11px] transition touch-manipulation ${
+                  className={`min-h-8 rounded-[2px] border px-2 py-1 text-[11px] transition-colors touch-manipulation ${
                     sortKey === key
                       ? 'border-[var(--accent)] bg-[var(--accent)]/12 font-medium text-[var(--accent)]'
                       : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -132,7 +132,7 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setFaction(tab.id)}
-                className={`min-h-8 rounded-full border px-3 py-1 text-xs transition touch-manipulation ${
+                className={`min-h-8 rounded-[2px] border px-3 py-1 text-xs transition-colors touch-manipulation ${
                   active
                     ? 'border-[var(--brass)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-xs'
                     : 'border-[var(--line)] bg-[var(--bg-deep)]/60 text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -162,7 +162,7 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
               return (
                 <div
                   key={row.roleId}
-                  className="flex items-start gap-3 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3"
+                  className="flex items-start gap-3 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-3"
                 >
                   <RoleIcon role={row.role} size={34} />
                   <div className="min-w-0 flex-1">
@@ -194,12 +194,12 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
                       <span>存活 {formatPct(row.survivalRate)}</span>
                     </div>
 
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-deep)]">
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-deep)]">
                       {winPct !== null && (
                         <div
-                          className="h-full rounded-full transition-all"
+                          className="h-full w-full origin-left transition-transform duration-200"
                           style={{
-                            width: `${winPct}%`,
+                            transform: `scaleX(${winPct / 100})`,
                             backgroundColor: inkColor,
                           }}
                         />

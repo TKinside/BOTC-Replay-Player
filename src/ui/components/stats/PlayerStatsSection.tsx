@@ -65,7 +65,7 @@ export function PlayerStatsSection({
   return (
     <section
       aria-label="玩家生涯榜"
-      className="grimoire-card relative overflow-hidden p-4 sm:p-5"
+      className="grimoire-sheet relative overflow-hidden p-4 sm:p-5"
     >
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-4">
@@ -101,7 +101,7 @@ export function PlayerStatsSection({
                   type="button"
                   onClick={() => handleSort(key)}
                   aria-pressed={sortKey === key}
-                  className={`min-h-8 rounded border px-2 py-1 text-[11px] transition touch-manipulation ${
+                  className={`min-h-8 rounded-[2px] border px-2 py-1 text-[11px] transition-colors touch-manipulation ${
                     sortKey === key
                       ? 'border-[var(--accent)] bg-[var(--accent)]/12 font-medium text-[var(--accent)]'
                       : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -122,7 +122,7 @@ export function PlayerStatsSection({
               : '暂无符合条件的玩家统计。'}
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)]">
+          <div className="overflow-x-auto rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]">
             <table className="w-full min-w-[44rem] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[var(--line)] bg-[var(--bg-deep)]/65 text-[var(--ink-muted)]">

@@ -98,7 +98,7 @@ export function ScriptStatsSection({
   return (
     <section
       aria-label="剧本维统计"
-      className="grimoire-card relative overflow-hidden p-4 sm:p-5"
+      className="grimoire-sheet relative overflow-hidden p-4 sm:p-5"
     >
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-4">
@@ -126,7 +126,7 @@ export function ScriptStatsSection({
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:items-start">
-            <div className="rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
+            <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
               <p className="mb-1 text-xs font-medium text-[var(--ink-muted)]">
                 各剧本善恶胜场对比（Top {chartScripts.length}）
               </p>
@@ -137,7 +137,7 @@ export function ScriptStatsSection({
               />
             </div>
 
-            <div className="overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)]">
+            <div className="overflow-x-auto rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]">
               <table className="w-full min-w-[34rem] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-[var(--line)] bg-[var(--bg-deep)]/65 text-[var(--ink-muted)]">
