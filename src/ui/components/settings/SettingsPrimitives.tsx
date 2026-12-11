@@ -14,7 +14,7 @@ export function SettingsSectionFrame({
   testId?: string
   headingId: string
   title: string
-  description: string
+  description?: string
   headerAction?: ReactNode
   children: ReactNode
 }) {
@@ -27,7 +27,7 @@ export function SettingsSectionFrame({
     >
       <TarotCornerBrackets />
       <div className="relative z-10">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 id={headingId} className="heading-section flex items-center gap-2">
               <span
@@ -36,7 +36,9 @@ export function SettingsSectionFrame({
               />
               {title}
             </h3>
-            <p className="mt-1 text-xs text-[var(--ink-muted)]">{description}</p>
+            {description ? (
+              <p className="mt-1 text-xs text-[var(--ink-muted)]">{description}</p>
+            ) : null}
           </div>
           {headerAction}
         </div>
@@ -56,7 +58,7 @@ export function SettingSwitchRow({
 }: {
   id: string
   title: string
-  description: string
+  description?: string
   checked: boolean
   srLabel: string
   onToggle: () => void
@@ -67,12 +69,14 @@ export function SettingSwitchRow({
         <label htmlFor={id} className="block text-sm font-medium text-[var(--ink)]">
           {title}
         </label>
-        <p
-          id={`${id}-desc`}
-          className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]"
-        >
-          {description}
-        </p>
+        {description ? (
+          <p
+            id={`${id}-desc`}
+            className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]"
+          >
+            {description}
+          </p>
+        ) : null}
       </div>
 
       <div className="flex shrink-0 items-center gap-2.5 self-end sm:self-center">
@@ -84,7 +88,7 @@ export function SettingSwitchRow({
           type="button"
           role="switch"
           aria-checked={checked}
-          aria-describedby={`${id}-desc`}
+          aria-describedby={description ? `${id}-desc` : undefined}
           onClick={onToggle}
           className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
             checked

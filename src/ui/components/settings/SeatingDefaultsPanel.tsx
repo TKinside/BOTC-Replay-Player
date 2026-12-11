@@ -1,5 +1,4 @@
 import {
-  describePlayerNameFormat,
   MAX_PLAYER_NAME_AFFIX_LENGTH,
   MAX_QUICK_ADD_BATCH,
   previewPlayerNames,
@@ -20,21 +19,18 @@ const INITIAL_PHASE_OPTIONS: ReadonlyArray<{
 }> = [
   {
     value: 'setup-only',
-    label: '仅准备阶段（默认）',
-    description:
-      '与当前习惯一致，进局后先留「准备阶段」，需要时再点下一阶段进入第 1 夜。',
+    label: '仅准备阶段',
+    description: '开局停留在准备阶段',
   },
   {
     value: 'setup-and-night1',
-    label: '准备阶段 + 第 1 夜',
-    description:
-      '建局后自动带出第 1 夜并默认定位到第 1 夜录单，空白准备阶段导出长图时自动忽略。',
+    label: '准备 + 第 1 夜',
+    description: '建局即含第 1 夜',
   },
   {
     value: 'night1-only',
     label: '直接第 1 夜',
-    description:
-      '跳过准备阶段，建局后直接从「第 1 夜」开始记录（需从首夜前记录时慎用）。',
+    description: '跳过准备阶段',
   },
 ]
 
@@ -61,10 +57,10 @@ function DefaultSeatCountBlock({
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="min-w-0">
           <h4 className="text-sm font-medium text-[var(--ink)]">
-            新建对局默认座次人数
+            默认座位数
           </h4>
           <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-muted)]">
-            设为 0 时新建对局为空桌（手动添加）；设为非 0 时建局直接预生成对应座位数，并同步为圆桌「自定义人数」默认值。
+            0 为空桌
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -126,13 +122,8 @@ function DefaultPlayerNamingBlock({
 
   return (
     <div className="p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h4 className="text-sm font-medium text-[var(--ink)]">默认玩家命名格式</h4>
-          <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-muted)]">
-            作用于新建对局预填座位与圆桌右侧「一键快添（默认 {describePlayerNameFormat(format)}）」。
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-medium text-[var(--ink)]">默认昵称格式</h4>
         <span
           data-testid="setting-name-preview"
           className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs text-[var(--crystal)]"
@@ -233,12 +224,7 @@ function InitialPhaseBlock({
 }) {
   return (
     <div className="p-4">
-      <div>
-        <h4 className="text-sm font-medium text-[var(--ink)]">新局起始阶段</h4>
-        <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-muted)]">
-          决定点击「+ 新建对局」时默认创建的阶段序列（进入日志后默认定位至最后一个阶段）。
-        </p>
-      </div>
+      <h4 className="text-sm font-medium text-[var(--ink)]">初始阶段</h4>
       <div
         role="radiogroup"
         aria-label="新局起始阶段"
@@ -291,8 +277,7 @@ export function SeatingDefaultsPanel({
       id="seating-defaults"
       testId="settings-seating-section"
       headingId="settings-seating-heading"
-      title="圆桌与阶段偏好"
-      description="设置新建对局时的默认座次人数、玩家命名格式与起始阶段；同时作用于圆桌「一键快添」。"
+      title="圆桌与阶段"
     >
       <div className="mt-4 divide-y divide-[var(--line)]/70 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45">
         <DefaultSeatCountBlock

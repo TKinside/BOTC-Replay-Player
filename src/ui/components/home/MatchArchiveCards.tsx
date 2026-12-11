@@ -57,7 +57,7 @@ function MatchRoleRow({
   if (items.length === 0) {
     return (
       <span className="inline-flex items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/65 px-2 py-0.5 text-[11px] text-[var(--ink-muted)]">
-        尚未指派角色
+        未指派角色
       </span>
     )
   }
@@ -138,11 +138,10 @@ function FeaturedLogSnippet({ latestLog }: { latestLog: string | null }) {
   return (
     <div className="rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/75 px-3 py-2.5">
       <p className="text-[11px] font-medium tracking-[0.06em] text-[var(--brass)]">
-        最新记录摘要
+        最新记录
       </p>
       <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[var(--ink)]">
-        {latestLog ??
-          '暂无日志条目，点击下方「编写日志」或进入「圆桌」配置座位后开始记录。'}
+        {latestLog ?? '暂无记录'}
       </p>
     </div>
   )

@@ -613,7 +613,7 @@ export function MatchEditorPage() {
 
             <div className="grimoire-sheet flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[var(--ink-muted)]">
               <span>
-                点击圆桌任意座位编辑昵称或指派角色 · 支持 Tab 连续指派下一空位
+                点击座位编辑 · Tab 跳至下一空位
               </span>
               <span className="tabular-nums">
                 {match.players.length} 位玩家 ·{' '}
@@ -664,7 +664,7 @@ export function MatchEditorPage() {
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="heading-card flex items-center gap-1.5">
                     <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
-                    圆桌概览
+                    指派进度
                   </h3>
                   <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
                     角色库 {match.script.roles.length} 项
@@ -672,10 +672,10 @@ export function MatchEditorPage() {
                 </div>
                 <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
                   {match.players.length === 0
-                    ? '当前还没有玩家。在上方单个或批量加入昵称后，可直接在圆桌上点击座位指派角色。'
+                    ? '尚未添加玩家'
                     : unassignedCount > 0
-                      ? `还有 ${unassignedCount} 位玩家未指派角色，可点击下方按钮依次指派。`
-                      : '所有玩家均已指派角色，点击任意座位可修改昵称或设置认知覆盖角色。'}
+                      ? `待指派 ${unassignedCount} 人`
+                      : '已全部指派'}
                 </p>
                 {match.players.length > 0 && (
                   <button
@@ -685,8 +685,8 @@ export function MatchEditorPage() {
                     className="btn-secondary mt-1 min-h-9 w-full px-3 py-1.5 text-xs font-medium"
                   >
                     {unassignedCount > 0
-                      ? `连续指派剩余 ${unassignedCount} 位角色`
-                      : '检查或批量指派角色'}
+                      ? `指派剩余 ${unassignedCount} 人`
+                      : '批量指派角色'}
                   </button>
                 )}
               </div>

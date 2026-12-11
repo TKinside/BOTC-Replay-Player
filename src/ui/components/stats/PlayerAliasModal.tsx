@@ -75,15 +75,10 @@ export function PlayerAliasModal({
         className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--bg-panel)] p-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div>
-            <h3 id="player-alias-modal-title" className="heading-card">
-              玩家别名合并
-            </h3>
-            <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-              仅用于统计归并同名/马甲昵称，不会修改历史对局原数据。默认已自动忽略首尾空格与英文大小写。
-            </p>
-          </div>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h3 id="player-alias-modal-title" className="heading-card">
+            玩家别名合并
+          </h3>
           <button
             type="button"
             onClick={onClose}

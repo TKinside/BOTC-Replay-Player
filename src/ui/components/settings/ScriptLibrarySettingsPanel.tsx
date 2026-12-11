@@ -253,12 +253,7 @@ function OfficialCatalogReadonlyGrid() {
   const editions = useMemo(() => officialRoleLibrary.listEditions(), [])
   return (
     <div className="mt-6 border-t border-[var(--line)]/80 pt-5">
-      <div className="flex items-baseline justify-between gap-2">
-        <h4 className="heading-card">内置官方剧本目录（5 套）</h4>
-        <span className="text-[11px] text-[var(--ink-muted)]">
-          随应用内置，可在首页开局台与圆桌剧本库直接选用
-        </span>
-      </div>
+      <h4 className="heading-card">官方内置剧本（5 套）</h4>
       <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {editions.map((ed) => (
           <div
@@ -380,8 +375,7 @@ export function ScriptLibrarySettingsPanel({
     <SettingsSectionFrame
       id="script-library"
       headingId="settings-scripts-heading"
-      title="剧本库管理"
-      description="集中导入、置顶或编辑高频常玩的自定义剧本（Townsquare Script JSON）。导入同名剧本会自动覆盖更新，并可随时导出单本 JSON 或随全量备份同步。"
+      title="剧本库"
       headerAction={
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -478,10 +472,7 @@ export function ScriptLibrarySettingsPanel({
       ) : (
         <div className="mt-4 rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-4 py-7 text-center">
           <p className="font-manuscript text-sm text-[var(--ink)]">
-            个人剧本库暂无自定义剧本
-          </p>
-          <p className="mt-1 text-xs text-[var(--ink-muted)]">
-            点击右上角导入 `.json` 文件（支持多选）或粘贴文本，也可在任意对局的「圆桌」页点击「★ 收藏至剧本库」。
+            暂无自制剧本
           </p>
         </div>
       )}

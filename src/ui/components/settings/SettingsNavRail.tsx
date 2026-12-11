@@ -32,7 +32,7 @@ export function SettingsNavRail({
       <div className="relative z-10 flex flex-col gap-3">
         <div className="flex items-center justify-between border-b border-[var(--line)]/80 px-2 pb-2">
           <span className="font-manuscript text-xs font-semibold tracking-[0.08em] text-[var(--brass)]">
-            偏好索引
+            分类
           </span>
           <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
             {SETTINGS_SECTIONS.length} 项
@@ -101,9 +101,6 @@ export function SettingsNavRail({
                         {customScriptCount}
                       </span>
                     ) : null}
-                  </span>
-                  <span className="relative z-10 mt-0.5 hidden text-[11px] leading-tight text-[var(--ink-muted)] xl:block">
-                    {sec.shortDesc}
                   </span>
                 </button>
               )

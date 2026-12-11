@@ -71,20 +71,15 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
     >
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-4">
-        <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
-          <div>
-            <h2 className="heading-section">角色出场与胜率榜</h2>
-            <p className="text-xs text-[var(--ink-muted)]">
-              按开局真实角色（含酒鬼/疯子/提线木偶实际身份）统计出场次、对应玩家终局胜率与终局存活率。
-            </p>
-          </div>
+        <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+          <h2 className="heading-section">角色</h2>
 
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索角色名称…"
+              placeholder="搜索角色"
               aria-label="搜索角色名称"
               className="min-h-9 w-40 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)]"
             />

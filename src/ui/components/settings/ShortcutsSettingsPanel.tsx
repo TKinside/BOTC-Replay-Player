@@ -29,8 +29,8 @@ export function ShortcutsSettingsPanel({
     <SettingsSectionFrame
       testId="settings-shortcuts-section"
       headingId="settings-shortcuts-heading"
-      title="桌面端日志快捷键"
-      description="点击任意键位按钮后直接按下想要绑定的组合键（Esc 取消，点「清除」可停用）；焦点在输入框或中文输入法组字期间自动避让。"
+      title="快捷键"
+      description="点击键位后按下组合键，Esc 取消"
       headerAction={
         <button
           type="button"
@@ -41,7 +41,7 @@ export function ShortcutsSettingsPanel({
           }}
           className="btn-ghost min-h-9 px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
         >
-          恢复默认快捷键
+          恢复默认
         </button>
       }
     >
@@ -61,8 +61,8 @@ export function ShortcutsSettingsPanel({
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         {(
           [
-            ['page', '日志页全局快捷键'],
-            ['composer', '录单弹窗内快捷键'],
+            ['page', '日志页'],
+            ['composer', '录单弹窗'],
           ] as const
         ).map(([scope, groupTitle]) => (
           <div

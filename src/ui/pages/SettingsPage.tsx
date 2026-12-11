@@ -451,15 +451,7 @@ export function SettingsPage() {
     <div className="flex flex-col gap-5">
       <header className="flex flex-col justify-between gap-3 pt-1 sm:flex-row sm:items-end">
         <div className="min-w-0">
-          <div className="flex items-baseline gap-3">
-            <h2 className="heading-page">设置中心</h2>
-            <span className="font-manuscript text-xs tracking-[0.08em] text-[var(--brass)]">
-              个人偏好 · 本地持久化保存
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-[var(--ink-muted)]">
-            自定义复盘录入交互、界面动效、建局预设与导出样式，所有设置自动保存在本地浏览器。
-          </p>
+          <h2 className="heading-page">设置</h2>
         </div>
 
         <Link
@@ -467,7 +459,7 @@ export function SettingsPage() {
           onClick={(e) => pageTransition(e, '/')}
           className="btn-secondary min-h-9 shrink-0 px-3.5 py-1.5 text-xs"
         >
-          ← 返回对局列表
+          ← 返回
         </Link>
       </header>
 

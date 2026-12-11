@@ -199,11 +199,11 @@ export function AppShell() {
               />
             ) : null}
             <span
-              title="数据保存在当前浏览器 IndexedDB，刷新不丢失"
+              title="数据保存在本机浏览器"
               className="hidden items-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 px-2.5 py-1 text-[11px] text-[var(--ink-muted)] md:inline-flex"
             >
               <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
-              本地离线 · IndexedDB
+              本地保存
             </span>
           </div>
         </div>
@@ -248,7 +248,7 @@ export function AppShell() {
       <footer className="relative z-[1] border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70">
         <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-3 text-xs text-[var(--ink-muted)] sm:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-manuscript">《血染钟楼复盘器》 · 说书人复盘工具</span>
+            <span className="font-manuscript">《血染钟楼复盘器》</span>
             {siteInfo.icpBeian ? (
               <a
                 href="https://beian.miit.gov.cn/"
@@ -276,7 +276,6 @@ export function AppShell() {
               )
             ) : null}
           </div>
-          <span className="hidden sm:inline">纯本地运行 · 数据留存于当前浏览器</span>
         </div>
       </footer>
 

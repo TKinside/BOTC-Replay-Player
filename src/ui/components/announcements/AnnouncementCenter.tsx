@@ -126,15 +126,10 @@ export function AnnouncementCenterModal({
         className="flex max-h-[90dvh] w-full max-w-2xl flex-col rounded-xl border border-[var(--line)] bg-[var(--bg-panel)] p-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div>
-            <h3 id="announcement-center-title" className="heading-card">
-              公告与更新日志
-            </h3>
-            <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-              按置顶与生效时间排序，仅展示当前生效的站点通知与版本变更。
-            </p>
-          </div>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h3 id="announcement-center-title" className="heading-card">
+            公告与更新日志
+          </h3>
           <button
             type="button"
             onClick={onClose}

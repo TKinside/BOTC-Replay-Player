@@ -69,20 +69,15 @@ export function PlayerStatsSection({
     >
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-4">
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-          <div>
-            <h2 className="heading-section">玩家生涯榜</h2>
-            <p className="text-xs text-[var(--ink-muted)]">
-              胜负按终局真实阵营判定（平局与进行中不计入胜率分母）。点击任意玩家行可展开五维雷达图与过往对局。
-            </p>
-          </div>
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <h2 className="heading-section">玩家</h2>
 
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索玩家昵称…"
+              placeholder="搜索玩家"
               aria-label="搜索玩家昵称"
               className="min-h-9 w-44 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)]"
             />

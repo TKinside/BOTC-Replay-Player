@@ -212,11 +212,11 @@ export function PlayerEditor({
               座位 {player.seatIndex + 1} · {nameDraft || player.name}
               {batchMode ? '（批量指派）' : ''}
             </h3>
-            <p className="truncate text-xs text-[var(--ink-muted)]">
-              {batchMode
-                ? `剩余 ${batchRemainingCount ?? 1} 名未指派玩家 · 指派后自动进入下一位`
-                : '改名 · 指派角色 · 移除'}
-            </p>
+            {batchMode ? (
+              <p className="truncate text-xs text-[var(--ink-muted)]">
+                剩余 {batchRemainingCount ?? 1} 人待指派
+              </p>
+            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {batchMode && onSkipSeat && (
@@ -282,9 +282,6 @@ export function PlayerEditor({
                 />
                 <span className="text-sm font-medium text-[var(--ink)]">
                   是认知覆盖
-                </span>
-                <span className="text-xs text-[var(--ink-muted)]">
-                  自动匹配含「你以为」的角色
                 </span>
               </label>
 

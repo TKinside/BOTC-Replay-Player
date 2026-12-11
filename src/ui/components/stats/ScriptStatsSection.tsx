@@ -103,12 +103,7 @@ export function ScriptStatsSection({
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2 className="heading-section">剧本维统计</h2>
-            <p className="text-xs text-[var(--ink-muted)]">
-              按剧本汇总开局次数、善恶胜率与对局节奏；点击列表行可快捷筛选该剧本。
-            </p>
-          </div>
+          <h2 className="heading-section">剧本</h2>
           {selectedScript && (
             <button
               type="button"

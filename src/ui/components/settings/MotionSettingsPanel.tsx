@@ -31,7 +31,7 @@ export function MotionSettingsPanel({
       testId="settings-motion-section"
       headingId="settings-motion-heading"
       title="界面动效"
-      description="沉浸：环境氛围 + 剧情动画 + 交互过渡；仅叙事：关闭环境氛围；关闭：所有动画直接呈现终态。动画均不阻塞录入与快捷键。"
+      description="仅叙事关闭背景氛围"
     >
       <LayoutGroup id="settings-motion-level">
         <div
@@ -83,7 +83,7 @@ export function MotionSettingsPanel({
         <SettingSwitchRow
           id="setting-opening-animation"
           title="播放开场动画"
-          description="每次打开网站（同一标签页只播一次）时播放约 2.1 秒的羊皮纸大本钟制图开场动画；展开期间不可跳过，定格后点击任意位置进入。动效强度为「关闭」时不播放。"
+          description="每次打开页面播放一次"
           checked={settings.openingAnimationEnabled}
           srLabel="切换播放开场动画"
           onToggle={() =>
@@ -93,12 +93,9 @@ export function MotionSettingsPanel({
           }
         />
         <div className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-[var(--ink)]">预览开场动画</p>
-            <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
-              立即在当前页面播放一次开场动画，用于查看效果。
-            </p>
-          </div>
+          <p className="min-w-0 text-sm font-medium text-[var(--ink)]">
+            预览开场动画
+          </p>
           <button
             type="button"
             data-testid="setting-opening-preview"

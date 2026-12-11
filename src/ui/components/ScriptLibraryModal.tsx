@@ -634,14 +634,9 @@ export function ScriptLibraryModal({
             className="grimoire-sheet flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden shadow-xl outline-none"
           >
             <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
-              <div className="min-w-0">
-                <h3 id={titleId} className="heading-card">
-                  剧本库
-                </h3>
-                <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-                  内置 5 套官方剧本与个人常用剧本库；切换时会保护共有角色与日志
-                </p>
-              </div>
+              <h3 id={titleId} className="heading-card min-w-0">
+                剧本库
+              </h3>
               <button
                 ref={closeBtnRef}
                 type="button"
@@ -811,10 +806,7 @@ export function ScriptLibraryModal({
                   ) : customScripts.length === 0 ? (
                     <div className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-4 py-8 text-center">
                       <p className="font-manuscript text-sm text-[var(--ink)]">
-                        个人剧本库尚为空
-                      </p>
-                      <p className="mt-1 text-xs text-[var(--ink-muted)]">
-                        点击上方「+ 添加剧本 (.json)」或「粘贴 JSON」，保存高频常玩剧本，下次开局直接选用；同名导入会自动覆盖更新。
+                        暂无自制剧本
                       </p>
                     </div>
                   ) : (

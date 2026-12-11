@@ -22,44 +22,44 @@ export interface SettingsSectionMeta {
 export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
   {
     id: 'recording',
-    label: '记录录入体验',
-    shortDesc: '防误触提交、夜序连录、数字快选',
+    label: '记录录入',
+    shortDesc: '防误触、夜序连录、数字快选',
     hash: '#settings-recording-heading',
   },
   {
     id: 'motion',
     label: '界面动效',
-    shortDesc: '动效强度、开场动画开关与预览',
+    shortDesc: '动效强度、开场动画',
     hash: '#settings-motion-section',
   },
   {
     id: 'shortcuts',
-    label: '桌面快捷键',
-    shortDesc: '日志页与录单弹窗按键绑定',
+    label: '快捷键',
+    shortDesc: '桌面按键绑定',
     hash: '#settings-shortcuts-section',
   },
   {
     id: 'scripts',
     label: '剧本库',
-    shortDesc: '管理个人常用剧本与内置官方目录',
+    shortDesc: '自制剧本与官方目录',
     hash: '#script-library',
   },
   {
     id: 'backup',
     label: '备份与恢复',
-    shortDesc: '导出与导入全部对局与设置',
+    shortDesc: '导出与导入备份',
     hash: '#settings-backup-heading',
   },
   {
     id: 'seating',
     label: '圆桌与阶段',
-    shortDesc: '默认座位数、命名格式与起始阶段',
+    shortDesc: '默认人数、命名与起始阶段',
     hash: '#seating-defaults',
   },
   {
     id: 'export-style',
     label: '导出与日志',
-    shortDesc: '长图尺寸、主题、说书人签名与密度',
+    shortDesc: '长图样式、署名与密度',
     hash: '#export-style',
   },
 ] as const

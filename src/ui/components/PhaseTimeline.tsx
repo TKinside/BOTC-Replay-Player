@@ -488,7 +488,7 @@ export function PhaseTimeline({
                     </p>
                   ) : (
                     <p className="px-1 py-1 text-xs text-[var(--ink-muted)]">
-                      本阶段暂无记录 — 点上方工具栏或左侧座位开始录入
+                      暂无记录
                     </p>
                   ))}
                 <ul

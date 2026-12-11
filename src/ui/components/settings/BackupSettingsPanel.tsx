@@ -34,8 +34,8 @@ export function BackupSettingsPanel({
   return (
     <SettingsSectionFrame
       headingId="settings-backup-heading"
-      title="本地数据与备份管理"
-      description="对局记录存放在当前域名的浏览器 IndexedDB 中。更换访问域名（如从 vercel.app 迁移至新域名）或切换设备时，可导出 JSON 备份并在新地址一键恢复。"
+      title="备份与恢复"
+      description="跨域名或换设备时导出恢复"
       headerAction={
         <button
           type="button"
@@ -44,7 +44,7 @@ export function BackupSettingsPanel({
           onClick={onExportBackup}
           className="btn-primary min-h-10 shrink-0 px-4 py-2 text-xs"
         >
-          {backupBusy ? '处理中…' : '导出全部本地备份 (.json)'}
+          {backupBusy ? '处理中…' : '导出备份 (.json)'}
         </button>
       }
     >
@@ -52,7 +52,7 @@ export function BackupSettingsPanel({
         data-testid="backup-summary-count"
         className="mt-2 inline-flex items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] tabular-nums"
       >
-        当前本地保存 {matchCount ?? '…'} 场对局 · {customScriptCount} 套自定义剧本 · {aliasCount} 条玩家别名规则
+        {matchCount ?? '…'} 场对局 · {customScriptCount} 套剧本 · {aliasCount} 条别名
       </p>
 
       <div className="mt-4 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45 p-4">
@@ -92,7 +92,7 @@ export function BackupSettingsPanel({
               onClick={() => importInputRef.current?.click()}
               className="btn-secondary min-h-9 px-3.5 py-1.5 text-xs"
             >
-              选择备份文件导入…
+              导入备份…
             </button>
             <input
               ref={importInputRef}

@@ -64,7 +64,7 @@ function MatchArchiveToolbar({
           onChange={(e) => onSearchChange(e.target.value)}
           data-testid="home-search-input"
           aria-label="筛选对局"
-          placeholder="搜索标题、剧本、玩家或角色…"
+          placeholder="搜索对局、剧本或玩家"
           className="min-h-9 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-1.5 pr-12 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
         />
         {searchQuery ? (
@@ -140,12 +140,7 @@ function MatchListEmptyState({
     <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
       <TarotCornerBrackets ornate />
       <p className="font-manuscript relative z-10 text-base text-[var(--ink)]">
-        {hasAnyMatches ? '当前筛选条件下无匹配对局' : '卷宗尚空，静待首局落笔'}
-      </p>
-      <p className="relative z-10 mt-1.5 text-xs text-[var(--ink-muted)]">
-        {hasAnyMatches
-          ? '可清空关键词或切换全部状态查看已有记录。'
-          : '可在右侧选择内置官方剧本或个人剧本库开局，进入圆桌后也可随时切换或导入 JSON。'}
+        {hasAnyMatches ? '无匹配对局' : '暂无对局'}
       </p>
       <div className="relative z-10 mt-4 flex justify-center">
         {hasAnyMatches ? (
@@ -163,7 +158,7 @@ function MatchListEmptyState({
             onClick={onCreateMatch}
             className="btn-primary min-h-10 px-5 text-xs"
           >
-            {creating ? '创建中…' : '+ 新建第一局对局'}
+            {creating ? '创建中…' : '+ 新建对局'}
           </button>
         )}
       </div>
@@ -291,16 +286,13 @@ export function MatchListPage() {
   return (
     <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
       <section className="flex min-w-0 flex-col gap-4">
-        <header className="flex flex-col gap-1.5 pt-1">
+        <header className="pt-1">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="heading-page">对局卷宗</h2>
+            <h2 className="heading-page">对局列表</h2>
             <span className="font-manuscript text-xs tracking-[0.08em] text-[var(--brass)] tabular-nums">
-              共 {matches.length} 份记录
+              {matches.length} 局
             </span>
           </div>
-          <p className="text-xs text-[var(--ink-muted)]">
-            复盘数据持久保存于本地浏览器。进入任意对局可切换圆桌布置、实时日志记录与长图导出。
-          </p>
         </header>
 
         <DraftingRuleDivider />
@@ -322,7 +314,7 @@ export function MatchListPage() {
 
         {loading ? (
           <p className="py-10 text-center text-sm text-[var(--ink-muted)]">
-            正在加载对局…
+            加载中…
           </p>
         ) : filteredMatches.length === 0 ? (
           <MatchListEmptyState

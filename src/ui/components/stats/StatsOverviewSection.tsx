@@ -46,7 +46,7 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
     >
       <div className="grid grid-cols-1 gap-px bg-[var(--line)] sm:grid-cols-2 lg:grid-cols-4">
         <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
-          <p className="text-[11px] text-[var(--ink-muted)]">总对局数</p>
+          <p className="text-[11px] text-[var(--ink-muted)]">总对局</p>
           <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
             <CountUp value={summary.totalMatches} />
           </p>
@@ -56,7 +56,7 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
         </div>
 
         <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
-          <p className="text-[11px] text-[var(--ink-muted)]">善恶胜率（不含平局）</p>
+          <p className="text-[11px] text-[var(--ink-muted)]">善恶胜率</p>
           <p className="font-manuscript mt-1 text-2xl font-semibold tabular-nums">
             {goodPct !== null && evilPct !== null ? (
               <>
@@ -80,7 +80,7 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
         </div>
 
         <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
-          <p className="text-[11px] text-[var(--ink-muted)]">平均规模与节奏</p>
+          <p className="text-[11px] text-[var(--ink-muted)]">平均人数</p>
           <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
             {summary.totalMatches > 0 ? (
               <>
@@ -96,12 +96,12 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
         </div>
 
         <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
-          <p className="text-[11px] text-[var(--ink-muted)]">参与覆盖广度</p>
+          <p className="text-[11px] text-[var(--ink-muted)]">玩家与剧本</p>
           <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
             <CountUp value={summary.uniquePlayerCount} /> 人
           </p>
           <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
-            共覆盖 {summary.uniqueScriptCount} 个剧本
+            {summary.uniqueScriptCount} 个剧本
           </p>
         </div>
       </div>
@@ -266,10 +266,7 @@ export function StatsOverviewSection({
           <TarotCornerBrackets />
           <div className="relative z-10">
             <div className="mb-2 flex items-baseline justify-between gap-2">
-              <h2 className="heading-section">善恶累计胜率走势</h2>
-              <span className="text-[11px] text-[var(--ink-muted)]">
-                按已完结局时间正序
-              </span>
+              <h2 className="heading-section">胜率走势</h2>
             </div>
             {summary.trend.length > 0 ? (
               <EChartBox
@@ -279,7 +276,7 @@ export function StatsOverviewSection({
               />
             ) : (
               <p className="flex h-[260px] items-center justify-center rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 text-center text-xs text-[var(--ink-muted)]">
-                暂无已完结对局。在日志记录「宣布胜负」或在编辑器顶栏标记胜负后即可展示走势。
+                暂无已完结对局
               </p>
             )}
           </div>
@@ -289,7 +286,7 @@ export function StatsOverviewSection({
           <TarotCornerBrackets />
           <div className="relative z-10">
             <div className="mb-2 flex items-baseline justify-between gap-2">
-              <h2 className="heading-section">胜负结果分布</h2>
+              <h2 className="heading-section">胜负分布</h2>
               <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
                 已完结 {summary.finishedMatches} 局
               </span>
@@ -302,7 +299,7 @@ export function StatsOverviewSection({
               />
             ) : (
               <p className="flex h-[260px] items-center justify-center rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 text-center text-xs text-[var(--ink-muted)]">
-                暂无已完结局结果
+                暂无已完结对局
               </p>
             )}
           </div>
@@ -313,7 +310,7 @@ export function StatsOverviewSection({
         <div className="grimoire-sheet relative overflow-hidden p-4">
           <TarotCornerBrackets />
           <div className="relative z-10">
-            <h2 className="heading-section mb-3">近期对局速览</h2>
+            <h2 className="heading-section mb-3">近期对局</h2>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
               {summary.recentMatches.map((m) => (
                 <Link

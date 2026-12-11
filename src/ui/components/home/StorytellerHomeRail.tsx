@@ -197,14 +197,14 @@ function HomeScriptSelector({
       ) : customScripts.length === 0 ? (
         <div className="flex flex-col items-center gap-1.5 rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)]/70 px-3 py-3 text-center">
           <p className="text-[11px] text-[var(--ink-muted)]">
-            尚未收藏自定义剧本
+            暂无自制剧本
           </p>
           <Link
             to="/settings#script-library"
             onClick={(e) => pageTransition(e, '/settings#script-library')}
             className="text-[11px] font-medium text-[var(--accent)] underline-offset-2 hover:underline"
           >
-            前往设置导入常用剧本 →
+            去导入 →
           </Link>
         </div>
       ) : (
@@ -273,8 +273,8 @@ function NewMatchDeskCard({
   const customSummary = buildCustomDefaultsSummary(settings)
   const seatDesc =
     settings.defaultSeatCount > 0
-      ? `${settings.defaultSeatCount} 人预设席位`
-      : '空圆桌（进局加人）'
+      ? `${settings.defaultSeatCount} 人`
+      : '空桌'
   const namingDesc = describePlayerNameFormat(getPlayerNameFormatConfig(settings))
   const phaseDesc = INITIAL_PHASE_LABELS[settings.initialPhaseMode]
 
@@ -285,14 +285,14 @@ function NewMatchDeskCard({
         <div className="flex items-center justify-between gap-2">
           <h3 className="heading-card flex items-center gap-1.5">
             <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
-            开局工作台
+            新建对局
           </h3>
           <Link
             to="/settings#seating-defaults"
             onClick={(e) => pageTransition(e, '/settings#seating-defaults')}
             className="text-[11px] font-medium text-[var(--accent)] underline-offset-2 hover:underline"
           >
-            调整预设
+            默认设置
           </Link>
         </div>
 
@@ -311,7 +311,7 @@ function NewMatchDeskCard({
           data-testid="home-create-match-btn"
           className="btn-primary min-h-11 w-full px-4 py-2.5 text-sm shadow-xs"
         >
-          {creating ? '正在创建新局…' : '+ 新建对局'}
+          {creating ? '创建中…' : '+ 新建对局'}
         </button>
 
         <dl className="divide-y divide-[var(--line)]/75 border-t border-[var(--line)]/80 pt-1 text-xs">
@@ -334,7 +334,7 @@ function NewMatchDeskCard({
             data-testid="new-match-defaults-summary"
             className="flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-[var(--brass)]/35 bg-[var(--bg-panel)] px-2.5 py-1.5 text-[11px] text-[var(--ink-muted)]"
           >
-            <span>建局默认：{customSummary}</span>
+            <span>默认：{customSummary}</span>
             <Link
               to="/settings#seating-defaults"
               onClick={(e) => pageTransition(e, '/settings#seating-defaults')}
@@ -372,14 +372,14 @@ function CareerRulerCard({
         <div className="flex items-center justify-between gap-2">
           <h3 className="heading-card flex items-center gap-1.5">
             <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
-            生涯与胜率标尺
+            胜率统计
           </h3>
           <Link
             to="/stats"
             onClick={(e) => pageTransition(e, '/stats')}
             className="text-[11px] font-medium text-[var(--crystal)] underline-offset-2 hover:underline"
           >
-            完整统计 →
+            详情 →
           </Link>
         </div>
 
@@ -397,13 +397,13 @@ function CareerRulerCard({
             </p>
           </div>
           <div className="bg-[var(--bg-panel)]/75 px-3 py-2">
-            <p className="text-[11px] text-[var(--ink-muted)]">出场玩家</p>
+            <p className="text-[11px] text-[var(--ink-muted)]">玩家</p>
             <p className="font-manuscript text-base font-semibold text-[var(--ink)] tabular-nums">
               {summaryStats.uniquePlayerCount}
             </p>
           </div>
           <div className="bg-[var(--bg-panel)]/75 px-3 py-2">
-            <p className="text-[11px] text-[var(--ink-muted)]">记录剧本</p>
+            <p className="text-[11px] text-[var(--ink-muted)]">剧本</p>
             <p className="font-manuscript text-base font-semibold text-[var(--ink)] tabular-nums">
               {summaryStats.uniqueScriptCount}
             </p>
@@ -439,9 +439,7 @@ function CareerRulerCard({
           </div>
         ) : (
           <p className="text-xs text-[var(--ink-muted)]">
-            {summaryStats.totalMatches === 0
-              ? '创建并完结对局后，此处将呈现善恶胜率标尺与玩家生涯统计。'
-              : '尚无已分胜负的完结场次，标尺将在首个结局诞生后展开。'}
+            暂无已完结对局
           </p>
         )}
       </div>
@@ -464,7 +462,7 @@ function QuickUtilitiesCard({
       <div className="relative z-10 flex flex-col gap-2">
         <h3 className="heading-card flex items-center gap-1.5">
           <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--crystal)]" />
-          说书人工具
+          快捷入口
         </h3>
         <div className="flex flex-col divide-y divide-[var(--line)]/75 text-xs">
           <Link
@@ -482,7 +480,7 @@ function QuickUtilitiesCard({
             onClick={(e) => pageTransition(e, '/settings#settings-backup-heading')}
             className="flex min-h-9 items-center justify-between py-1.5 text-[var(--ink)] transition-colors hover:text-[var(--accent)] touch-manipulation"
           >
-            <span>备份导出与恢复</span>
+            <span>备份与恢复</span>
             <span className="text-[var(--ink-muted)]">→</span>
           </Link>
           <Link
@@ -490,7 +488,7 @@ function QuickUtilitiesCard({
             onClick={(e) => pageTransition(e, '/settings#export-style')}
             className="flex min-h-9 items-center justify-between py-1.5 text-[var(--ink)] transition-colors hover:text-[var(--accent)] touch-manipulation"
           >
-            <span>长图与日志风格</span>
+            <span>导出与日志</span>
             <span className="text-[var(--ink-muted)]">→</span>
           </Link>
           <button
@@ -500,7 +498,7 @@ function QuickUtilitiesCard({
             onClick={() => requestOpeningPlayback()}
             className="flex min-h-9 items-center justify-between py-1.5 text-left text-[var(--ink)] transition-colors hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 touch-manipulation"
           >
-            <span>重播开场钟楼动画</span>
+            <span>开场动画</span>
             <span className="text-[11px] text-[var(--ink-muted)]">
               {motionOn ? '预览' : '动效已关'}
             </span>
