@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useIsPresent } from 'motion/react'
+import { useLocale } from '../../hooks/useLocale'
 import {
   normalizePlayerNameKey,
   sanitizeAliasMap,
@@ -23,6 +24,7 @@ export function PlayerAliasModal({
   onSaveAliases,
   onClose,
 }: PlayerAliasModalProps) {
+  const { locale, t } = useLocale()
   const isPresent = useIsPresent()
   const [sourceName, setSourceName] = useState('')
   const [targetName, setTargetName] = useState('')
@@ -38,7 +40,7 @@ export function PlayerAliasModal({
   }, [onClose, isPresent])
 
   const entries = Object.entries(aliasMap).sort((a, b) =>
-    a[0].localeCompare(b[0], 'zh-Hans-CN'),
+    a[0].localeCompare(b[0], locale === 'en' ? 'en' : 'zh-Hans-CN'),
   )
 
   function handleAddRule(e: React.FormEvent) {
@@ -46,17 +48,17 @@ export function PlayerAliasModal({
     const cleanSource = sourceName.trim()
     const cleanTarget = targetName.trim()
     if (!cleanSource || !cleanTarget) {
-      setFormError('请同时填写「原昵称」与「合并至目标昵称」。')
+      setFormError(t('stats:aliasModal.errEmpty'))
       return
     }
     const sourceKey = normalizePlayerNameKey(cleanSource)
     if (sourceKey === normalizePlayerNameKey(cleanTarget)) {
-      setFormError('原昵称与目标昵称不能相同。')
+      setFormError(t('stats:aliasModal.errSame'))
       return
     }
     const next = sanitizeAliasMap({ ...aliasMap, [sourceKey]: cleanTarget })
     if (!next[sourceKey]) {
-      setFormError('该规则会导致别名循环指向，请调整目标昵称。')
+      setFormError(t('stats:aliasModal.errCycle'))
       return
     }
     onSaveAliases(next)
@@ -75,15 +77,15 @@ export function PlayerAliasModal({
     >
       <div className="mb-3 flex items-center justify-between gap-3">
         <h3 id="player-alias-modal-title" className="heading-card">
-          玩家别名合并
+          {t('stats:aliasModal.title')}
         </h3>
         <button
           type="button"
           onClick={onClose}
           className="btn-ghost min-h-9 shrink-0 px-2 text-xs"
-          aria-label="关闭"
+          aria-label={t('common:actions.close')}
         >
-          关闭
+          {t('common:actions.close')}
         </button>
       </div>
 
@@ -93,7 +95,7 @@ export function PlayerAliasModal({
       >
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <label className="block text-xs text-[var(--ink-muted)]">
-              原昵称（待合并）
+              {t('stats:aliasModal.sourceLabel')}
               <input
                 type="text"
                 list="stats-alias-player-options"
@@ -102,13 +104,13 @@ export function PlayerAliasModal({
                   setSourceName(e.target.value)
                   setFormError(null)
                 }}
-                placeholder="例如：阿徒小号"
+                placeholder={t('stats:aliasModal.sourcePlaceholder')}
                 className="mt-1 min-h-9 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-sm text-[var(--ink)]"
               />
             </label>
 
             <label className="block text-xs text-[var(--ink-muted)]">
-              合并至（主昵称）
+              {t('stats:aliasModal.targetLabel')}
               <input
                 type="text"
                 list="stats-alias-player-options"
@@ -117,7 +119,7 @@ export function PlayerAliasModal({
                   setTargetName(e.target.value)
                   setFormError(null)
                 }}
-                placeholder="例如：阿徒"
+                placeholder={t('stats:aliasModal.targetPlaceholder')}
                 className="mt-1 min-h-9 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-sm text-[var(--ink)]"
               />
             </label>
@@ -138,7 +140,7 @@ export function PlayerAliasModal({
               type="submit"
               className="btn-primary min-h-9 px-3.5 py-1.5 text-xs"
             >
-              + 添加合并规则
+              {t('stats:aliasModal.addRule')}
             </button>
           </div>
         </form>
@@ -146,7 +148,7 @@ export function PlayerAliasModal({
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-medium text-[var(--ink)]">
-              已生效规则（{entries.length}）
+              {t('stats:aliasModal.activeRules', { count: entries.length })}
             </span>
             {entries.length > 0 && (
               <button
@@ -154,14 +156,14 @@ export function PlayerAliasModal({
                 onClick={() => onSaveAliases({})}
                 className="btn-ghost-danger min-h-8 px-2 text-xs"
               >
-                清空全部
+                {t('stats:aliasModal.clearAll')}
               </button>
             )}
           </div>
 
           {entries.length === 0 ? (
             <p className="rounded-lg border border-dashed border-[var(--line)] px-3 py-4 text-center text-xs text-[var(--ink-muted)]">
-              暂未配置自定义别名合并规则。
+              {t('stats:aliasModal.empty')}
             </p>
           ) : (
             <ul className="flex max-h-56 flex-col gap-1.5 overflow-y-auto pr-0.5">
@@ -186,7 +188,7 @@ export function PlayerAliasModal({
                     }}
                     className="btn-ghost-danger min-h-8 shrink-0 px-2 text-xs"
                   >
-                    移除
+                    {t('stats:aliasModal.remove')}
                   </button>
                 </li>
               ))}

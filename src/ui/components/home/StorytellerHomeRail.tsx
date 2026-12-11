@@ -2,17 +2,18 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { LayoutGroup, motion } from 'motion/react'
 import type { SavedCustomScript } from '@/domain'
+import type { AppLocale } from '@/i18n'
 import {
   officialRoleLibrary,
   type OfficialEditionId,
 } from '@/adapters/script'
 import type { MatchStatsSummary } from '@/lib/matchStats'
 import { describePlayerNameFormat } from '@/lib/quickAddPlayers'
+import { useLocale } from '../../hooks/useLocale'
 import {
   getPlayerNameFormatConfig,
   hasCustomNewMatchDefaults,
   type AppSettings,
-  type InitialPhaseMode,
 } from '../../lib/appSettings'
 import {
   MOTION_SPRINGS,
@@ -32,26 +33,24 @@ type PageTransitionHandler = (
   to: string,
 ) => void
 
-const INITIAL_PHASE_LABELS: Record<InitialPhaseMode, string> = {
-  'setup-only': '仅准备阶段',
-  'setup-and-night1': '准备 + 第 1 夜',
-  'night1-only': '直接第 1 夜',
-}
-
-function buildCustomDefaultsSummary(settings: AppSettings): string {
+function buildCustomDefaultsSummary(
+  settings: AppSettings,
+  locale: AppLocale,
+  t: ReturnType<typeof useLocale>['t'],
+): string {
   if (!hasCustomNewMatchDefaults(settings)) return ''
   const parts: string[] = []
   if (settings.defaultSeatCount > 0) {
-    parts.push(`${settings.defaultSeatCount}人`)
+    parts.push(t('home:rail.seatCount', { count: settings.defaultSeatCount }))
   }
   const nameFormat = getPlayerNameFormatConfig(settings)
   if (settings.defaultPlayerNameTemplate !== 'x-hao-player') {
-    parts.push(describePlayerNameFormat(nameFormat))
+    parts.push(describePlayerNameFormat(nameFormat, locale))
   }
-  if (settings.initialPhaseMode === 'setup-and-night1') {
-    parts.push('准备+第1夜')
-  } else if (settings.initialPhaseMode === 'night1-only') {
-    parts.push('直接第1夜')
+  if (settings.initialPhaseMode !== 'setup-only') {
+    parts.push(
+      t(`home:rail.initialPhaseLabels.${settings.initialPhaseMode}`),
+    )
   }
   return parts.join(' · ')
 }
@@ -69,12 +68,13 @@ function HomeScriptSelector({
   motionOn: boolean
   pageTransition: PageTransitionHandler
 }) {
+  const { locale, t } = useLocale()
   const [sourceTab, setSourceTab] = useState<'official' | 'custom'>(() =>
     selectedScript.kind === 'custom' && customScripts.length > 0
       ? 'custom'
       : 'official',
   )
-  const editions = officialRoleLibrary.listEditions()
+  const editions = officialRoleLibrary.listEditions(locale)
   const standardEditions = editions.filter((e) => e.category === 'standard')
   const teensyEditions = editions.filter((e) => e.category === 'teensyville')
 
@@ -84,32 +84,39 @@ function HomeScriptSelector({
       : undefined
   const activeEdition =
     selectedScript.kind === 'official'
-      ? officialRoleLibrary.getEdition(selectedScript.editionId)
+      ? officialRoleLibrary.getEdition(selectedScript.editionId, locale)
       : undefined
   const summaryLabel = activeCustom
-    ? `${activeCustom.name} · ${activeCustom.snapshot.roles.length} 角色`
+    ? `${activeCustom.name} · ${t('home:rail.rolesCount', { count: activeCustom.snapshot.roles.length })}`
     : activeEdition
       ? activeEdition.travelerCount > 0
-        ? `${activeEdition.name} · ${activeEdition.coreRoleCount}核心 + ${activeEdition.travelerCount}旅行者`
-        : `${activeEdition.name} · ${activeEdition.coreRoleCount} 角色（小型）`
-      : '暗流涌动'
+        ? t('home:rail.editionWithTravelers', {
+            name: activeEdition.name,
+            core: activeEdition.coreRoleCount,
+            traveler: activeEdition.travelerCount,
+          })
+        : t('home:rail.editionTeensy', {
+            name: activeEdition.name,
+            core: activeEdition.coreRoleCount,
+          })
+      : officialRoleLibrary.getEdition('tb', locale)?.name ?? 'Trouble Brewing'
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-medium text-[var(--ink-muted)]">
-          开局剧本
+          {t('home:rail.launchScript')}
         </span>
         <LayoutGroup id="home-script-source">
           <div
             role="tablist"
-            aria-label="开局剧本来源"
+            aria-label={t('home:rail.launchScriptSourceAria')}
             className="inline-flex rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5 text-[11px]"
           >
             {(
               [
-                ['official', `官方 ${editions.length}`],
-                ['custom', `我的 ${customScripts.length}`],
+                ['official', t('home:rail.tabOfficial', { count: editions.length })],
+                ['custom', t('home:rail.tabCustom', { count: customScripts.length })],
               ] as const
             ).map(([tabId, label]) => {
               const active = sourceTab === tabId
@@ -155,6 +162,7 @@ function HomeScriptSelector({
                   key={ed.id}
                   type="button"
                   aria-pressed={active}
+                  title={ed.name}
                   data-testid={`home-official-script-${ed.id}`}
                   onClick={() =>
                     onSelectScript({ kind: 'official', editionId: ed.id })
@@ -180,6 +188,7 @@ function HomeScriptSelector({
                   key={ed.id}
                   type="button"
                   aria-pressed={active}
+                  title={ed.name}
                   data-testid={`home-official-script-${ed.id}`}
                   onClick={() =>
                     onSelectScript({ kind: 'official', editionId: ed.id })
@@ -199,14 +208,14 @@ function HomeScriptSelector({
       ) : customScripts.length === 0 ? (
         <div className="flex flex-col items-center gap-1.5 rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)]/70 px-3 py-3 text-center">
           <p className="text-[11px] text-[var(--ink-muted)]">
-            暂无自制剧本
+            {t('home:rail.noCustomScripts')}
           </p>
           <Link
             to="/settings#script-library"
             onClick={(e) => pageTransition(e, '/settings#script-library')}
             className="text-[11px] font-medium text-[var(--accent)] underline-offset-2 hover:underline"
           >
-            去导入 →
+            {t('home:rail.goImport')}
           </Link>
         </div>
       ) : (
@@ -240,7 +249,7 @@ function HomeScriptSelector({
                   <span className="truncate">{script.name}</span>
                 </span>
                 <span className="shrink-0 text-[10px] text-[var(--ink-muted)] tabular-nums">
-                  {script.snapshot.roles.length} 角色
+                  {t('home:rail.rolesCount', { count: script.snapshot.roles.length })}
                 </span>
               </button>
             )
@@ -249,7 +258,7 @@ function HomeScriptSelector({
       )}
 
       <p className="truncate text-[11px] text-[var(--ink-muted)] tabular-nums">
-        已选：{summaryLabel}
+        {t('home:rail.selectedSummary', { summary: summaryLabel })}
       </p>
     </div>
   )
@@ -274,14 +283,20 @@ function NewMatchDeskCard({
   onCreateMatch: () => void
   pageTransition: PageTransitionHandler
 }) {
+  const { locale, t } = useLocale()
   const customDefaultsActive = hasCustomNewMatchDefaults(settings)
-  const customSummary = buildCustomDefaultsSummary(settings)
+  const customSummary = buildCustomDefaultsSummary(settings, locale, t)
   const seatDesc =
     settings.defaultSeatCount > 0
-      ? `${settings.defaultSeatCount} 人`
-      : '空桌'
-  const namingDesc = describePlayerNameFormat(getPlayerNameFormatConfig(settings))
-  const phaseDesc = INITIAL_PHASE_LABELS[settings.initialPhaseMode]
+      ? t('home:rail.seatCount', { count: settings.defaultSeatCount })
+      : t('home:rail.seatEmpty')
+  const namingDesc = describePlayerNameFormat(
+    getPlayerNameFormatConfig(settings),
+    locale,
+  )
+  const phaseDesc = t(
+    `home:rail.initialPhaseLabels.${settings.initialPhaseMode}` as const,
+  )
 
   return (
     <section className="grimoire-sheet p-4">
@@ -290,14 +305,14 @@ function NewMatchDeskCard({
         <div className="flex items-center justify-between gap-2">
           <h3 className="heading-card flex items-center gap-1.5">
             <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
-            新建对局
+            {t('home:rail.newMatchTitle')}
           </h3>
           <Link
             to="/settings#seating-defaults"
             onClick={(e) => pageTransition(e, '/settings#seating-defaults')}
             className="text-[11px] font-medium text-[var(--accent)] underline-offset-2 hover:underline"
           >
-            默认设置
+            {t('home:rail.defaultSettings')}
           </Link>
         </div>
 
@@ -316,20 +331,20 @@ function NewMatchDeskCard({
           data-testid="home-create-match-btn"
           className="btn-primary min-h-11 w-full px-4 py-2.5 text-sm shadow-xs"
         >
-          {creating ? '创建中…' : '+ 新建对局'}
+          {creating ? t('home:actions.creating') : t('home:actions.newMatch')}
         </button>
 
         <dl className="divide-y divide-[var(--line)]/75 border-t border-[var(--line)]/80 pt-1 text-xs">
           <div className="flex items-center justify-between gap-2 py-1.5">
-            <dt className="text-[var(--ink-muted)]">默认座次</dt>
+            <dt className="text-[var(--ink-muted)]">{t('home:rail.defaultSeats')}</dt>
             <dd className="font-medium text-[var(--ink)] tabular-nums">{seatDesc}</dd>
           </div>
           <div className="flex items-center justify-between gap-2 py-1.5">
-            <dt className="text-[var(--ink-muted)]">昵称格式</dt>
+            <dt className="text-[var(--ink-muted)]">{t('home:rail.nameFormat')}</dt>
             <dd className="truncate font-medium text-[var(--ink)]">{namingDesc}</dd>
           </div>
           <div className="flex items-center justify-between gap-2 py-1.5">
-            <dt className="text-[var(--ink-muted)]">初始阶段</dt>
+            <dt className="text-[var(--ink-muted)]">{t('home:rail.initialPhase')}</dt>
             <dd className="font-medium text-[var(--ink)]">{phaseDesc}</dd>
           </div>
         </dl>
@@ -339,13 +354,13 @@ function NewMatchDeskCard({
             data-testid="new-match-defaults-summary"
             className="flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-[var(--brass)]/35 bg-[var(--bg-panel)] px-2.5 py-1.5 text-[11px] text-[var(--ink-muted)]"
           >
-            <span>默认：{customSummary}</span>
+            <span>{t('home:rail.customDefaults', { summary: customSummary })}</span>
             <Link
               to="/settings#seating-defaults"
               onClick={(e) => pageTransition(e, '/settings#seating-defaults')}
               className="font-medium text-[var(--accent)] underline-offset-2 hover:underline"
             >
-              调整
+              {t('home:rail.adjust')}
             </Link>
           </p>
         ) : null}
@@ -363,6 +378,7 @@ function CareerRulerCard({
   motionOn: boolean
   pageTransition: PageTransitionHandler
 }) {
+  const { t } = useLocale()
   const goodPct =
     summaryStats.goodWinRate !== null
       ? Math.round(summaryStats.goodWinRate * 100)
@@ -371,44 +387,44 @@ function CareerRulerCard({
     summaryStats.evilWinRate !== null ? 100 - (goodPct ?? 0) : null
 
   return (
-    <section aria-label="对局统计摘要" className="grimoire-sheet p-4">
+    <section aria-label={t('home:rail.statsSummaryAria')} className="grimoire-sheet p-4">
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="heading-card flex items-center gap-1.5">
             <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
-            胜率统计
+            {t('home:rail.winRateTitle')}
           </h3>
           <Link
             to="/stats"
             onClick={(e) => pageTransition(e, '/stats')}
             className="text-[11px] font-medium text-[var(--crystal)] underline-offset-2 hover:underline"
           >
-            详情 →
+            {t('home:rail.details')}
           </Link>
         </div>
 
         <div className="grid grid-cols-2 gap-px border border-[var(--line)] bg-[var(--line)]">
           <div className="bg-[var(--bg-panel)]/75 px-3 py-2">
-            <p className="text-[11px] text-[var(--ink-muted)]">总对局</p>
+            <p className="text-[11px] text-[var(--ink-muted)]">{t('home:rail.totalMatches')}</p>
             <p className="font-manuscript text-base font-semibold text-[var(--ink)] tabular-nums">
               <CountUp value={summaryStats.totalMatches} />
             </p>
           </div>
           <div className="bg-[var(--bg-panel)]/75 px-3 py-2">
-            <p className="text-[11px] text-[var(--ink-muted)]">已完结</p>
+            <p className="text-[11px] text-[var(--ink-muted)]">{t('home:rail.finishedMatches')}</p>
             <p className="font-manuscript text-base font-semibold text-[var(--ink)] tabular-nums">
               <CountUp value={summaryStats.finishedMatches} />
             </p>
           </div>
           <div className="bg-[var(--bg-panel)]/75 px-3 py-2">
-            <p className="text-[11px] text-[var(--ink-muted)]">玩家</p>
+            <p className="text-[11px] text-[var(--ink-muted)]">{t('home:rail.players')}</p>
             <p className="font-manuscript text-base font-semibold text-[var(--ink)] tabular-nums">
               <CountUp value={summaryStats.uniquePlayerCount} />
             </p>
           </div>
           <div className="bg-[var(--bg-panel)]/75 px-3 py-2">
-            <p className="text-[11px] text-[var(--ink-muted)]">剧本</p>
+            <p className="text-[11px] text-[var(--ink-muted)]">{t('home:rail.scripts')}</p>
             <p className="font-manuscript text-base font-semibold text-[var(--ink)] tabular-nums">
               <CountUp value={summaryStats.uniqueScriptCount} />
             </p>
@@ -419,10 +435,10 @@ function CareerRulerCard({
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-[11px] font-medium tabular-nums">
               <span className="text-[var(--good)]">
-                善良 {summaryStats.goodWins} ({goodPct}%)
+                {t('home:rail.goodLine', { wins: summaryStats.goodWins, pct: goodPct })}
               </span>
               <span className="text-[var(--evil)]">
-                邪恶 {summaryStats.evilWins} ({evilPct}%)
+                {t('home:rail.evilLine', { wins: summaryStats.evilWins, pct: evilPct })}
               </span>
             </div>
             <div className="relative h-2 w-full overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]">
@@ -444,7 +460,7 @@ function CareerRulerCard({
           </div>
         ) : (
           <p className="text-xs text-[var(--ink-muted)]">
-            暂无已完结对局
+            {t('home:rail.noFinished')}
           </p>
         )}
       </div>
@@ -461,13 +477,14 @@ function QuickUtilitiesCard({
   customScriptCount: number
   pageTransition: PageTransitionHandler
 }) {
+  const { t } = useLocale()
   return (
     <section className="grimoire-sheet p-4">
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-2">
         <h3 className="heading-card flex items-center gap-1.5">
           <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--crystal)]" />
-          快捷入口
+          {t('home:rail.quickLinks')}
         </h3>
         <div className="flex flex-col divide-y divide-[var(--line)]/75 text-xs">
           <Link
@@ -475,9 +492,11 @@ function QuickUtilitiesCard({
             onClick={(e) => pageTransition(e, '/settings#script-library')}
             className="flex min-h-9 items-center justify-between py-1.5 text-[var(--ink)] transition-colors hover:text-[var(--accent)] touch-manipulation"
           >
-            <span>我的剧本库</span>
+            <span>{t('home:rail.myScripts')}</span>
             <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-              {customScriptCount > 0 ? `${customScriptCount} 套 →` : '管理 →'}
+              {customScriptCount > 0
+                ? t('home:rail.myScriptsCount', { count: customScriptCount })
+                : t('home:rail.manageScripts')}
             </span>
           </Link>
           <Link
@@ -485,7 +504,7 @@ function QuickUtilitiesCard({
             onClick={(e) => pageTransition(e, '/settings#settings-backup-heading')}
             className="flex min-h-9 items-center justify-between py-1.5 text-[var(--ink)] transition-colors hover:text-[var(--accent)] touch-manipulation"
           >
-            <span>备份与恢复</span>
+            <span>{t('home:rail.backupRestore')}</span>
             <span className="text-[var(--ink-muted)]">→</span>
           </Link>
           <Link
@@ -493,7 +512,7 @@ function QuickUtilitiesCard({
             onClick={(e) => pageTransition(e, '/settings#export-style')}
             className="flex min-h-9 items-center justify-between py-1.5 text-[var(--ink)] transition-colors hover:text-[var(--accent)] touch-manipulation"
           >
-            <span>导出与日志</span>
+            <span>{t('home:rail.exportStyle')}</span>
             <span className="text-[var(--ink-muted)]">→</span>
           </Link>
           <button
@@ -503,9 +522,9 @@ function QuickUtilitiesCard({
             onClick={() => requestOpeningPlayback()}
             className="flex min-h-9 items-center justify-between py-1.5 text-left text-[var(--ink)] transition-colors hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 touch-manipulation"
           >
-            <span>开场动画</span>
+            <span>{t('home:rail.openingAnim')}</span>
             <span className="text-[11px] text-[var(--ink-muted)]">
-              {motionOn ? '预览' : '动效已关'}
+              {motionOn ? t('common:actions.preview') : t('home:rail.motionOff')}
             </span>
           </button>
         </div>
@@ -535,9 +554,10 @@ export function StorytellerHomeRail({
   onCreateMatch: () => void
   pageTransition: PageTransitionHandler
 }) {
+  const { t } = useLocale()
   return (
     <aside
-      aria-label="说书人快捷工具栏"
+      aria-label={t('home:rail.ariaLabel')}
       className="flex flex-col gap-4 xl:sticky xl:top-5"
     >
       <NewMatchDeskCard

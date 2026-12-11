@@ -14,12 +14,14 @@ import {
   shouldAutoFocusRoleSearch,
   shouldShowRoleSearchKeyboardGuide,
 } from '@/lib/roleAssignFlow'
+import { localizeRoleName } from '@/lib/roleLocalization'
+import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import {
   DIALOG_MOTION_TOKENS,
   resolveSeatStepDirection,
 } from '../lib/dialogMotion'
-import { FACTION_LABEL } from '../lib/factionColor'
+import { getFactionLabel } from '../lib/factionColor'
 import { MOTION_EASE } from '../lib/motionPrefs'
 import { GrimoireDialogSurface } from './motion/GrimoireDialog'
 import { RoleChip } from './RoleChip'
@@ -73,6 +75,7 @@ export function PlayerEditor({
   onClearRoles,
   onRemove,
 }: PlayerEditorProps) {
+  const { locale, t } = useLocale()
   const titleId = useId()
   const overrideCheckboxId = useId()
   const isPresent = useIsPresent()
@@ -109,8 +112,8 @@ export function PlayerEditor({
     [match.script.roles],
   )
   const { mainRole, overrideRole } = useMemo(
-    () => resolveSeatRoles(player, match.script.roles),
-    [player, match.script.roles],
+    () => resolveSeatRoles(player, match.script.roles, locale),
+    [locale, player, match.script.roles],
   )
   const roles = useMemo(
     () =>
@@ -277,12 +280,17 @@ export function PlayerEditor({
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-rail)]/55 px-4 py-3">
           <div className="min-w-0">
             <h3 id={titleId} className="heading-card truncate">
-              座位 {player.seatIndex + 1} · {nameDraft || player.name}
-              {batchMode ? '（批量指派）' : ''}
+              {t('editor:playerEditor.title', {
+                seat: player.seatIndex + 1,
+                name: nameDraft || player.name,
+              })}
+              {batchMode ? t('editor:playerEditor.batchBadge') : ''}
             </h3>
             {batchMode ? (
               <p className="truncate text-xs text-[var(--ink-muted)]">
-                剩余 {batchRemainingCount ?? 1} 人待指派
+                {t('editor:playerEditor.batchRemaining', {
+                  count: batchRemainingCount ?? 1,
+                })}
               </p>
             ) : null}
           </div>
@@ -293,7 +301,7 @@ export function PlayerEditor({
                 onClick={() => onSkipSeat(player.id)}
                 className="btn-secondary min-h-10 shrink-0 px-2.5 text-xs text-[var(--ink-muted)]"
               >
-                跳过此座
+                {t('editor:playerEditor.skipSeat')}
               </button>
             )}
             <button
@@ -301,7 +309,7 @@ export function PlayerEditor({
               onClick={onClose}
               className="btn-ghost min-h-10 shrink-0 px-3 text-sm"
             >
-              关闭
+              {t('editor:playerEditor.close')}
             </button>
           </div>
         </header>
@@ -311,7 +319,9 @@ export function PlayerEditor({
           className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-3"
         >
           <label className="block text-sm">
-            <span className="mb-1 block text-[var(--ink-muted)]">昵称</span>
+            <span className="mb-1 block text-[var(--ink-muted)]">
+              {t('editor:playerEditor.nickname')}
+            </span>
             <input
               className="min-h-11 w-full rounded border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base sm:text-sm"
               value={nameDraft}
@@ -326,13 +336,15 @@ export function PlayerEditor({
 
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-sm text-[var(--ink-muted)]">指派角色</p>
+              <p className="text-sm text-[var(--ink-muted)]">
+                {t('editor:playerEditor.assignRole')}
+              </p>
               <button
                 type="button"
                 className="btn-ghost min-h-10 px-2 text-sm text-[var(--accent-soft)]"
                 onClick={handleClearAllRoles}
               >
-                清除角色
+                {t('editor:playerEditor.clearRole')}
               </button>
             </div>
 
@@ -352,7 +364,7 @@ export function PlayerEditor({
                   className="size-4 shrink-0 accent-[#6d3b9e]"
                 />
                 <span className="text-sm font-medium text-[var(--ink)]">
-                  是认知覆盖
+                  {t('editor:playerEditor.isOverride')}
                 </span>
               </label>
 
@@ -371,27 +383,29 @@ export function PlayerEditor({
                     <div className="min-w-0 flex-1 text-xs leading-relaxed">
                       <div className="truncate text-[var(--ink)]">
                         <span className="text-[var(--ink-muted)]">
-                          认知角色（主底盘）：
+                          {t('editor:playerEditor.mainPerceived')}
                         </span>
                         <span className="font-medium">
-                          {mainRole?.name ?? '请在下方选择'}
+                          {mainRole?.name ?? t('editor:playerEditor.pickBelow')}
                         </span>
                       </div>
                       <div className="truncate text-[var(--ink)]">
                         <span className="text-[var(--ink-muted)]">
-                          认知覆盖（右下角标）：
+                          {t('editor:playerEditor.overrideTrue')}
                         </span>
                         <span className="font-semibold text-[var(--ink)]">
-                          {overrideRole?.name ?? '请在下方选择'}
+                          {overrideRole?.name ?? t('editor:playerEditor.pickBelow')}
                         </span>
                       </div>
                     </div>
                   </div>
 
                   {/* Auto-detected cognitive-override roles from current script JSON */}
-                  <section aria-label="认知覆盖类角色">
+                  <section aria-label={t('editor:playerEditor.overrideSectionAria')}>
                     <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
-                      选择认知覆盖类角色（共 {cognitiveOverrideRoles.length} 个）
+                      {t('editor:playerEditor.pickOverridePrompt', {
+                        count: cognitiveOverrideRoles.length,
+                      })}
                     </p>
                     {cognitiveOverrideRoles.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
@@ -415,14 +429,14 @@ export function PlayerEditor({
                                 discVariant="override"
                                 size={24}
                               />
-                              <span>{role.name}</span>
+                              <span>{localizeRoleName(role, locale)}</span>
                             </button>
                           )
                         })}
                       </div>
                     ) : (
                       <p className="text-xs text-[var(--ink-muted)]">
-                        当前脚本 JSON 中未检测到能力包含「你以为」的认知覆盖类角色
+                        {t('editor:playerEditor.noOverrideDetected')}
                       </p>
                     )}
                   </section>
@@ -432,14 +446,16 @@ export function PlayerEditor({
 
             {overrideChecked && (
               <p className="mb-2 text-xs font-medium text-[var(--ink-muted)]">
-                选择认知角色（底盘主图标）
+                {t('editor:playerEditor.pickPerceivedPrompt')}
               </p>
             )}
 
             {hasAnyRoles && (
               <div className="mb-3">
                 <label className="block text-sm">
-                  <span className="sr-only">按角色名搜索</span>
+                  <span className="sr-only">
+                    {t('editor:playerEditor.searchRolesSr')}
+                  </span>
                   <input
                     ref={searchInputRef}
                     type="search"
@@ -448,7 +464,9 @@ export function PlayerEditor({
                     autoCorrect="off"
                     spellCheck={false}
                     placeholder={
-                      overrideChecked ? '搜索认知角色名…' : '搜索角色名…'
+                      overrideChecked
+                        ? t('editor:playerEditor.searchOverridePlaceholder')
+                        : t('editor:playerEditor.searchRolePlaceholder')
                     }
                     value={roleQuery}
                     onFocus={() => setIsSearchFocused(true)}
@@ -461,13 +479,16 @@ export function PlayerEditor({
                 {showKeyboardGuide && activeMatchedRole && (
                   <p className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
                     <span>
-                      回车指派「
+                      {t('editor:playerEditor.enterAssign')}
                       <strong className="font-medium text-[var(--ink)]">
-                        {activeMatchedRole.name}
+                        {localizeRoleName(activeMatchedRole, locale)}
                       </strong>
-                      」
+                      {locale === 'en' ? '"' : '」'}
                       {flatMatchedRoles.length > 1
-                        ? ` · Tab 切换（${safeActiveIndex + 1}/${flatMatchedRoles.length}）`
+                        ? t('editor:playerEditor.tabSwitchCount', {
+                            current: safeActiveIndex + 1,
+                            total: flatMatchedRoles.length,
+                          })
                         : ''}
                     </span>
                   </p>
@@ -475,22 +496,34 @@ export function PlayerEditor({
               </div>
             )}
             <section
-              aria-label={overrideChecked ? '认知角色列表' : '指派角色列表'}
+              aria-label={
+                overrideChecked
+                  ? t('editor:playerEditor.overrideListAria')
+                  : t('editor:playerEditor.roleListAria')
+              }
               className="flex flex-col gap-3"
             >
               {roles.map(([faction, list]) => {
                 const defaultAlign =
                   faction === 'townsfolk' || faction === 'outsider'
-                    ? { label: '默认善良阵营', color: 'var(--good)' }
+                    ? {
+                        label: t('editor:playerEditor.defaultGood'),
+                        color: 'var(--good)',
+                      }
                     : faction === 'minion' || faction === 'demon'
-                      ? { label: '默认邪恶阵营', color: 'var(--evil)' }
+                      ? {
+                          label: t('editor:playerEditor.defaultEvil'),
+                          color: 'var(--evil)',
+                        }
                       : null
                 return (
                   <div key={faction}>
                     <p className="mb-1 flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
                       <span>
-                        {FACTION_LABEL[faction as RoleDef['faction']] ??
-                          faction}
+                        {getFactionLabel(
+                          faction as RoleDef['faction'],
+                          locale,
+                        )}
                       </span>
                       {defaultAlign && (
                         <span style={{ color: defaultAlign.color }}>
@@ -534,12 +567,14 @@ export function PlayerEditor({
               })}
               {!hasAnyRoles && (
                 <p className="text-xs text-[var(--ink-muted)]">
-                  当前脚本没有角色 — 请先导入 Script JSON
+                  {t('editor:playerEditor.emptyScript')}
                 </p>
               )}
               {hasAnyRoles && roles.length === 0 && (
                 <p className="text-xs text-[var(--ink-muted)]">
-                  没有匹配「{roleQuery.trim()}」的角色
+                  {t('editor:playerEditor.noMatchRole', {
+                    query: roleQuery.trim(),
+                  })}
                 </p>
               )}
             </section>
@@ -552,7 +587,7 @@ export function PlayerEditor({
             className="btn-ghost-danger min-h-11 w-full border-[var(--danger)]/45 px-3 py-2 text-sm text-[var(--danger)]"
             onClick={() => onRemove(player.id)}
           >
-            移除此座位
+            {t('editor:playerEditor.removeSeat')}
           </button>
         </footer>
     </GrimoireDialogSurface>

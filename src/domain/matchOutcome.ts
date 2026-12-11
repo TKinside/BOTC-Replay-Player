@@ -14,28 +14,30 @@ export interface DerivedMatchOutcome {
 }
 
 const COLOR_TAG_RE = /\[#[0-9a-fA-F]{6}\|([^\]]+)\]/g
-const HYPOTHETICAL_PREFIX_RE = /^(?:如果|若|倘若|假如|假设|只要|否则|除非|当.+时)/u
+const HYPOTHETICAL_PREFIX_RE =
+  /^(?:如果|若|倘若|假如|假设|只要|否则|除非|当.+时|if\b|unless\b|suppose\b|assuming\b|otherwise\b|whenever\b)/iu
 const NEGATION_BEFORE_SUBJECT_RE =
-  /(?:不是|并非|而非|阻止|防止|未能让|无法让|没有让|不会让|不可能让|避免)\s*$/u
+  /(?:不是|并非|而非|阻止|防止|未能让|无法让|没有让|不会让|不可能让|避免)\s*$|(?:\b(?:not|neither|nor|instead of|rather than|prevent(?:ed|ing)?|stop(?:ped|ping)?|cannot|can't|won't|wouldn't|didn't|did not|does not)\b)\s*$/iu
 const DRAW_RE =
-  /(?:^|[，,：:\s])(?:(?:说书人)?宣布[：:\s]*)?(?:游戏结束[，,：:\s]*)?(?:本局|游戏|双方)?(?:游戏)?平局(?:$|[，,。！!\s])/u
-const DRAW_NEGATION_RE = /(?:并非|不是|非|没有|未能|无法|不再)平局/u
+  /(?:^|[，,：:\s])(?:(?:说书人)?宣布[：:\s]*)?(?:游戏结束[，,：:\s]*)?(?:本局|游戏|双方)?(?:游戏)?平局(?:$|[，,。！!\s])|\b(?:the\s+)?(?:game|match)\s+(?:ends?\s+in\s+(?:a\s+)?)?draw\b|\ba\s+draw\b|^\s*(?:announced?:?\s*)?draw\s*[.。!]?\s*$/iu
+const DRAW_NEGATION_RE =
+  /(?:并非|不是|非|没有|未能|无法|不再)平局|\b(?:not|no|never|neither)\s+(?:a\s+)?draw\b/iu
 const TERMINATED_RE =
-  /(?:^|[，,：:\s])(?:(?:说书人)?宣布[：:\s]*)?(?:游戏|本局)(?:提前)?终止(?:$|[，,。！!\s])/u
+  /(?:^|[，,：:\s])(?:(?:说书人)?宣布[：:\s]*)?(?:游戏|本局)(?:提前)?终止(?:$|[，,。！!\s])|\b(?:game|match)\s+(?:was\s+|is\s+)?(?:terminated|aborted|cancelled|canceled)\b/iu
 const GOOD_WIN_RE =
-  /(善良阵营|善良方|好人阵营|好人方|善良|好人)(?:获得胜利|赢得胜利|取得了?胜利|获胜|胜利|胜出|胜(?=$|[，,。！!\s]))/u
+  /(善良阵营|善良方|好人阵营|好人方|善良|好人)(?:获得胜利|赢得胜利|取得了?胜利|获胜|胜利|胜出|胜(?=$|[，,。！!\s]))|\b(good(?:\s+team)?|town)\s+(?:wins?|won|is\s+victorious|victorious)\b/iu
 const EVIL_WIN_RE =
-  /(邪恶阵营|邪恶方|坏人阵营|坏人方|邪恶|坏人)(?:获得胜利|赢得胜利|取得了?胜利|获胜|胜利|胜出|胜(?=$|[，,。！!\s]))/u
+  /(邪恶阵营|邪恶方|坏人阵营|坏人方|邪恶|坏人)(?:获得胜利|赢得胜利|取得了?胜利|获胜|胜利|胜出|胜(?=$|[，,。！!\s]))|\b(evil(?:\s+team)?)\s+(?:wins?|won|is\s+victorious|victorious)\b/iu
 const ANNOUNCED_CUSTOM_WIN_RE =
-  /(?:游戏结束[，,：:\s]*|宣布[：:\s]*)([^\s，,。！!：:；;]{1,20}?)(?:获得胜利|赢得胜利|取得了?胜利|获胜|胜利|胜出)/u
+  /(?:游戏结束[，,：:\s]*|宣布[：:\s]*)([^\s，,。！!：:；;]{1,20}?)(?:获得胜利|赢得胜利|取得了?胜利|获胜|胜利|胜出)|(?:game\s+over[,:\s]+|announced?[,:\s]+)?([A-Za-z][A-Za-z0-9 '&-]{1,24}?)\s+(?:wins?|won)\b/iu
 const STANDALONE_CUSTOM_FACTION_WIN_RE =
-  /([^\s，,。！!：:；;]{1,14}阵营)(?:获得胜利|赢得胜利|取得了?胜利|获胜|胜利|胜出)/u
+  /([^\s，,。！!：:；;]{1,14}阵营)(?:获得胜利|赢得胜利|取得了?胜利|获胜|胜利|胜出)|\b([A-Za-z][A-Za-z0-9 '&-]{1,20}?\s+(?:team|faction|cult))\s+(?:wins?|won)\b/iu
 const BARE_GAME_END_RE =
-  /^(?:(?:说书人)?宣布[：:\s]*)?(?:游戏结束|本局结束|对局结束)$/u
+  /^(?:(?:说书人)?宣布[：:\s]*)?(?:游戏结束|本局结束|对局结束)[.。!]?\s*$|^(?:storyteller\s+announced?:?\s*)?(?:game\s+(?:ended|over)|match\s+ended)[.。!]?\s*$/iu
 const CUSTOM_LABEL_NEGATION_RE =
-  /(?:无法|不能|未能|没有|并未|不会|不再|不得|并非|不是|而非|无人|没人|任何|对方|你的|他的|她的|其|本|该|自己)/u
+  /(?:无法|不能|未能|没有|并未|不会|不再|不得|并非|不是|而非|无人|没人|任何|对方|你的|他的|她的|其|本|该|自己)|\b(?:no\s+one|nobody|neither|not|never|cannot|can't|won't|didn't|did\s+not|does\s+not|doesn't|would\s+not|wouldn't|unable\s+to)\b/iu
 const CUSTOM_LABEL_PREFIX_RE =
-  /^(?:说书人宣布|说书人宣告|宣布|宣告|最终由|最终|本局由|本局|由|使|令|让)+/u
+  /^(?:说书人宣布|说书人宣告|宣布|宣告|最终由|最终|本局由|本局|由|使|令|让|storyteller\s+announced?:?|announced?:?|game\s+over[,:\s]*|the\s+)+/iu
 
 function stripColorMarkup(text: string): string {
   if (!text || !text.includes('[#')) return text
@@ -68,7 +70,7 @@ function parseVictoryFromSubClause(
     return { winner: 'other', kind: 'draw', note: '平局' }
   }
 
-  if (TERMINATED_RE.test(trimmed) && !/(?:并未|没有|未|不会)终止/u.test(trimmed)) {
+  if (TERMINATED_RE.test(trimmed) && !/(?:并未|没有|未|不会)终止|\b(?:not|never)\s+(?:terminated|aborted|cancelled|canceled)\b/iu.test(trimmed)) {
     return { winner: 'other', kind: 'ended', note: '已终止' }
   }
 
@@ -94,7 +96,9 @@ function parseVictoryFromSubClause(
 
   const announcedCustom = ANNOUNCED_CUSTOM_WIN_RE.exec(trimmed)
   if (announcedCustom && !isNegatedBeforeMatch(trimmed, announcedCustom.index)) {
-    const label = sanitizeCustomWinnerLabel(announcedCustom[1] ?? '')
+    const label = sanitizeCustomWinnerLabel(
+      announcedCustom[1] ?? announcedCustom[2] ?? '',
+    )
     if (label) {
       return {
         winner: 'other',
@@ -110,7 +114,9 @@ function parseVictoryFromSubClause(
     standaloneCustom &&
     !isNegatedBeforeMatch(trimmed, standaloneCustom.index)
   ) {
-    const label = sanitizeCustomWinnerLabel(standaloneCustom[1] ?? '')
+    const label = sanitizeCustomWinnerLabel(
+      standaloneCustom[1] ?? standaloneCustom[2] ?? '',
+    )
     if (label) {
       return {
         winner: 'other',
@@ -143,7 +149,8 @@ export function parseVictoryOutcomeFromText(
   let latest: Omit<DerivedMatchOutcome, 'eventId'> | null = null
 
   for (const sentence of sentences) {
-    const hasExplicitAnnouncement = /(?:游戏结束|宣布)/u.test(sentence)
+    const hasExplicitAnnouncement =
+      /(?:游戏结束|宣布|\bgame\s+over\b|\bannounced?\b)/iu.test(sentence)
     if (HYPOTHETICAL_PREFIX_RE.test(sentence) && !hasExplicitAnnouncement) {
       continue
     }

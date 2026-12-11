@@ -15,10 +15,12 @@ import {
   type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { localizeScriptName } from '@/lib/roleLocalization'
 import type { StatusColorSpec } from '@/lib/statusColors'
 import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.jpg'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
+import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { MOTION_EASE, MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
 import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
@@ -78,6 +80,7 @@ export function SeatingCircle({
   managingPlayerId = null,
   onToggleManagePlayer,
 }: SeatingCircleProps) {
+  const { locale, t } = useLocale()
   const players = useMemo(() => {
     const source = effectivePlayers ?? match.players
     return source.slice().sort((a, b) => a.seatIndex - b.seatIndex)
@@ -148,7 +151,7 @@ export function SeatingCircle({
         <AstrolabeBackdrop />
 
         <RoundTableCenterpiece
-          scriptName={match.script.name}
+          scriptName={localizeScriptName(match.script, locale)}
           playerCount={players.length}
           logoUrl={showLogoImage ? scriptLogoUrl : undefined}
           onLogoError={() => {
@@ -164,7 +167,7 @@ export function SeatingCircle({
             const x = 50 + geometry.radius * Math.cos(angle)
             const y = 50 + geometry.radius * Math.sin(angle)
             const { mainRole, overrideRole, trueRole, seatRoleLabel } =
-              resolveSeatRoles(player, match.script.roles)
+              resolveSeatRoles(player, match.script.roles, locale)
             const rankEntry = nightOrder?.byPlayerId.get(player.id)
             const activeNightRank =
               nightFocus === 'first'
@@ -214,7 +217,7 @@ export function SeatingCircle({
 
         {players.length === 0 && (
           <p className="font-manuscript absolute inset-x-0 bottom-5 text-center text-xs text-[var(--ink-muted)]">
-            请在右侧添加玩家，座位将按顺时针排列在圆桌上
+            {t('editor:circle.emptyHint')}
           </p>
         )}
       </div>
@@ -377,6 +380,7 @@ function RoundTableCenterpiece({
   compact: boolean
   centerSizeClass: string
 }) {
+  const { t } = useLocale()
   const [hovered, setHovered] = useState(false)
 
   if (logoUrl) {
@@ -397,7 +401,7 @@ function RoundTableCenterpiece({
             className="relative z-10 max-h-[74%] max-w-[92%] object-contain drop-shadow-[0_2px_6px_rgb(43_36_29_/_0.14)]"
           />
           <span className="relative z-10 mt-1 text-[11px] font-medium text-[var(--ink-muted)] tabular-nums drop-shadow-[0_1px_1px_rgb(251_248_240_/_0.92)]">
-            {playerCount} 位玩家
+            {t('editor:circle.playerCount', { count: playerCount })}
           </span>
         </div>
       </div>
@@ -434,7 +438,7 @@ function RoundTableCenterpiece({
               className="my-1 h-px w-7 bg-[var(--brass)]/60"
             />
             <div className="text-[10px] font-medium text-[var(--ink-muted)] tabular-nums sm:text-[11px]">
-              {playerCount} 位玩家
+              {t('editor:circle.playerCount', { count: playerCount })}
             </div>
           </div>
         </div>
@@ -494,6 +498,7 @@ function SeatToken({
   onClick: () => void
   onToggleManage?: () => void
 }) {
+  const { locale, isEn, t } = useLocale()
   const motionOn = useMotionEnabled()
   const dead = Boolean(liveStatus?.dead)
   const effectiveAlignment =
@@ -513,15 +518,20 @@ function SeatToken({
   const pillItems: StatusPillItem[] = buildStatusPillItems(
     liveStatus,
     customStatusColors,
+    locale,
   )
   const visiblePills = pillItems.slice(0, 2)
   const extraCount = Math.max(0, pillItems.length - visiblePills.length)
   const statusTitleSuffix =
     pillItems.length > 0
-      ? ` · 状态：${pillItems.map((p) => p.label).join('、')}`
+      ? t('editor:circle.statusTag', {
+          statuses: pillItems.map((p) => p.label).join(isEn ? ', ' : '、'),
+        })
       : ''
   const customAlignSuffix = customAlignLabel ? ` · ${customAlignLabel}` : ''
-  const manageHintSuffix = onToggleManage ? '（右键管理状态）' : ''
+  const manageHintSuffix = onToggleManage
+    ? t('editor:circle.manageHintSuffix')
+    : ''
 
   return (
     <div
@@ -570,7 +580,7 @@ function SeatToken({
         type="button"
         onClick={onClick}
         aria-pressed={selected}
-        title={`${player.name} · ${roleLabel}${customAlignSuffix}${dead ? ' · 已死亡' : ''}${statusTitleSuffix}${manageHintSuffix}`}
+        title={`${player.name} · ${roleLabel}${customAlignSuffix}${dead ? t('editor:circle.deadTag') : ''}${statusTitleSuffix}${manageHintSuffix}`}
         // Selection = outer container border only. Keep RoleIcon parchment disc untouched.
         className={`relative z-10 flex w-full flex-col items-center gap-0.5 rounded border bg-[var(--bg-elevated)]/92 px-1 py-1 text-center shadow-xs transition active:scale-95 ${
           selected
@@ -682,7 +692,7 @@ function SeatToken({
             nightFocus === 'first' ? 'bg-[var(--accent)]' : 'bg-[var(--crystal)]'
           }`}
         >
-          下一位
+          {t('editor:circle.nextActor')}
         </span>
       )}
 
@@ -691,11 +701,11 @@ function SeatToken({
           type="button"
           data-testid={`seat-circle-manage-${player.id}`}
           aria-expanded={managing}
-          aria-label={`管理 ${player.name} 的状态`}
+          aria-label={t('editor:circle.managePlayerAria', { name: player.name })}
           title={
             liveStatus?.hasManualOverride
-              ? '管理状态（含手动调整 · 也可右键座位）'
-              : '管理状态 / 生死帷幕（也可右键座位）'
+              ? t('editor:circle.managePlayerManualHint')
+              : t('editor:circle.managePlayerHint')
           }
           onClick={(e) => {
             e.stopPropagation()

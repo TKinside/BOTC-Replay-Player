@@ -7,6 +7,7 @@ import {
   nextNumberedPlayerName,
   type PlayerNameFormatConfig,
 } from '@/lib/quickAddPlayers'
+import { useLocale } from '../hooks/useLocale'
 
 type Props = {
   busy: boolean
@@ -28,6 +29,7 @@ export function AddPlayersPanel({
   onAddOne,
   onAddBatch,
 }: Props) {
+  const { locale, isEn, t } = useLocale()
   const [singleName, setSingleName] = useState('')
   const [batchText, setBatchText] = useState('')
   const [quickBatchCountOverride, setQuickBatchCountOverride] = useState<
@@ -42,8 +44,8 @@ export function AddPlayersPanel({
     [batchText],
   )
   const nextDefaultName = useMemo(
-    () => nextNumberedPlayerName(existingNames, nameFormat),
-    [existingNames, nameFormat],
+    () => nextNumberedPlayerName(existingNames, nameFormat, locale),
+    [existingNames, locale, nameFormat],
   )
   const parsedQuickCount = useMemo(() => {
     const n = Number.parseInt(quickBatchCount, 10)
@@ -51,8 +53,14 @@ export function AddPlayersPanel({
     return Math.min(MAX_QUICK_ADD_BATCH, n)
   }, [quickBatchCount])
   const quickBatchPreview = useMemo(
-    () => generateNumberedPlayerNames(existingNames, parsedQuickCount, nameFormat),
-    [existingNames, parsedQuickCount, nameFormat],
+    () =>
+      generateNumberedPlayerNames(
+        existingNames,
+        parsedQuickCount,
+        nameFormat,
+        locale,
+      ),
+    [existingNames, locale, nameFormat, parsedQuickCount],
   )
 
   return (
@@ -61,7 +69,9 @@ export function AddPlayersPanel({
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/50 p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-[var(--ink)]">
-            一键快添（默认 {describePlayerNameFormat(nameFormat)}）
+            {t('editor:addPlayers.quickAddLabel', {
+              format: describePlayerNameFormat(nameFormat, locale),
+            })}
           </span>
           <button
             type="button"
@@ -84,25 +94,26 @@ export function AddPlayersPanel({
                   existingNames,
                   n,
                   nameFormat,
+                  locale,
                 )
                 if (names.length > 0) onAddBatch(names)
               }}
               className="btn-secondary min-h-8 px-2.5 py-1 text-xs font-medium tabular-nums"
             >
-              +{n}人
+              +{n}{isEn ? '' : '人'}
             </button>
           ))}
         </div>
 
         <div className="mt-2 flex items-center gap-1.5">
           <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-            <span className="shrink-0">自定义人数</span>
+            <span className="shrink-0">{t('editor:addPlayers.customCount')}</span>
             <input
               type="number"
               min={1}
               max={MAX_QUICK_ADD_BATCH}
               inputMode="numeric"
-              aria-label="一键批量添加玩家人数"
+              aria-label={t('editor:addPlayers.customCountAria')}
               disabled={busy}
               value={quickBatchCount}
               onChange={(e) => setQuickBatchCountOverride(e.target.value)}
@@ -124,15 +135,15 @@ export function AddPlayersPanel({
             }}
             className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium"
           >
-            批量添加
+            {t('editor:addPlayers.batchAddBtn')}
           </button>
         </div>
         {quickBatchPreview.length > 0 && (
           <p className="mt-1.5 text-[11px] text-[var(--ink-muted)]">
-            将生成：
+            {t('editor:addPlayers.willGenerate')}
             {quickBatchPreview.length === 1
               ? quickBatchPreview[0]
-              : `${quickBatchPreview[0]} ～ ${quickBatchPreview[quickBatchPreview.length - 1]}`}
+              : `${quickBatchPreview[0]} – ${quickBatchPreview[quickBatchPreview.length - 1]}`}
           </p>
         )}
       </div>
@@ -150,11 +161,11 @@ export function AddPlayersPanel({
             setSingleName('')
           }}
           className="min-h-10 min-w-0 flex-1 rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 px-3 py-1.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
-          placeholder="输入玩家昵称…"
+          placeholder={t('editor:addPlayers.singlePlaceholder')}
           autoComplete="off"
           enterKeyHint="done"
           disabled={busy}
-          aria-label="新玩家昵称"
+          aria-label={t('editor:addPlayers.singleAria')}
         />
         <button
           type="button"
@@ -167,13 +178,13 @@ export function AddPlayersPanel({
           }}
           className="btn-primary min-h-10 shrink-0 px-3.5 py-1.5 text-sm shadow-xs"
         >
-          + 加入
+          {t('editor:addPlayers.addOneBtn')}
         </button>
       </div>
 
       <div className="flex flex-col gap-2">
         <label className="text-xs text-[var(--ink-muted)]" htmlFor="batch-names">
-          批量加入（每行一个昵称，也可用顿号、逗号或空格分隔）
+          {t('editor:addPlayers.batchLabel')}
         </label>
         <textarea
           id="batch-names"
@@ -181,14 +192,16 @@ export function AddPlayersPanel({
           onChange={(e) => setBatchText(e.target.value)}
           rows={4}
           disabled={busy}
-          placeholder={'例如：\n甘竹\n豆豉\n鲮鱼'}
+          placeholder={t('editor:addPlayers.batchPlaceholder')}
           className="min-h-24 w-full resize-y rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 px-3 py-2 text-sm leading-relaxed text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
         />
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs text-[var(--ink-muted)]" aria-live="polite">
             {previewNames.length > 0
-              ? `预览：将加入 ${previewNames.length} 人`
-              : '粘贴或输入名单后可预览人数'}
+              ? t('editor:addPlayers.batchPreviewCount', {
+                  count: previewNames.length,
+                })
+              : t('editor:addPlayers.batchPreviewEmpty')}
           </p>
           <button
             type="button"
@@ -200,7 +213,7 @@ export function AddPlayersPanel({
             }}
             className="btn-secondary min-h-9 px-3.5 py-1.5 text-xs font-medium"
           >
-            批量加入
+            {t('editor:addPlayers.batchJoinBtn')}
           </button>
         </div>
       </div>

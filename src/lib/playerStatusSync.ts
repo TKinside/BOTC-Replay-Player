@@ -4,6 +4,7 @@ import {
   type ManualStatusOverrideEntry,
   type Match,
 } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   parseLogText,
   stripTextColorMarkup,
@@ -27,6 +28,21 @@ export const BUILTIN_CONDITION_LABELS: Record<BuiltinConditionId, string> = {
   poisoned: '中毒',
   drunk: '醉酒',
   mad: '疯狂',
+}
+
+export const BUILTIN_CONDITION_LABELS_EN: Record<BuiltinConditionId, string> = {
+  poisoned: 'Poisoned',
+  drunk: 'Drunk',
+  mad: 'Mad',
+}
+
+export function getBuiltinConditionLabel(
+  id: BuiltinConditionId,
+  locale?: AppLocale,
+): string {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? BUILTIN_CONDITION_LABELS_EN[id]
+    : BUILTIN_CONDITION_LABELS[id]
 }
 
 export const DEAD_STATUS_KEY = 'dead'
@@ -65,10 +81,11 @@ export interface PlayerStatusSyncResult {
 /** Collect active non-death status anomaly labels in display order (builtin then custom). */
 export function formatPlayerStatusLabels(
   status?: PlayerLiveStatus,
+  locale?: AppLocale,
 ): string[] {
   if (!status) return []
-  const labels: string[] = status.conditions.map(
-    (id) => BUILTIN_CONDITION_LABELS[id],
+  const labels: string[] = status.conditions.map((id) =>
+    getBuiltinConditionLabel(id, locale),
   )
   for (const custom of status.customStatuses) {
     const trimmed = custom.trim()
@@ -83,11 +100,12 @@ export function formatPlayerStatusLabels(
 export function formatPlayerStatusTags(
   status?: PlayerLiveStatus,
   customColorMap?: ReadonlyMap<string, StatusColorSpec>,
+  locale?: AppLocale,
 ): ColoredStatusTag[] {
   if (!status) return []
   const tags: ColoredStatusTag[] = status.conditions.map((id) => ({
     key: id,
-    label: BUILTIN_CONDITION_LABELS[id],
+    label: getBuiltinConditionLabel(id, locale),
     color: BUILTIN_STATUS_COLORS[id],
   }))
   const seenLabels = new Set(tags.map((t) => t.label))
@@ -107,8 +125,9 @@ export function formatPlayerStatusTags(
 /** Format active status anomalies as `[状态1 状态2]`, or empty string if none. */
 export function formatPlayerStatusBracket(
   status?: PlayerLiveStatus,
+  locale?: AppLocale,
 ): string {
-  const labels = formatPlayerStatusLabels(status)
+  const labels = formatPlayerStatusLabels(status, locale)
   return labels.length > 0 ? `[${labels.join(' ')}]` : ''
 }
 
@@ -118,10 +137,17 @@ const SUMMARY_LINE_PREFIXES = [
   '当前场上',
   '尚未经历夜晚',
   '场上 ',
+  'Last night',
+  'Alive players',
+  'Living players',
+  'No night phase',
+  'Dead players',
 ] as const
 
-const DEATH_NEGATION_RE = /(?:不会死亡|没有死亡|未死亡|免于死亡|未死)/
-const RELEASE_CUSTOM_STATUS_RE = /^解除「([^」]+)」状态/
+const DEATH_NEGATION_RE =
+  /(?:不会死亡|没有死亡|未死亡|免于死亡|未死)|\b(?:did not die|didn't die|was not killed|wasn't killed|were not killed|does not die|doesn't die|cannot die|can't die|survived|did not die from execution)\b/i
+const RELEASE_CUSTOM_STATUS_RE =
+  /^(?:解除「([^」]+)」状态|cleared status\s+(?:"([^"]+)"|'([^']+)'|“([^”]+)”|([^\s.,;]+)))/i
 
 function isSummaryReportText(plain: string): boolean {
   const trimmed = plain.trim()
@@ -401,14 +427,16 @@ export function deriveLivePlayerStatuses(
         if (!trimmed) continue
         const group = clause.playerIds
 
-        // Substitute death: `@#p1代替@#p2死亡(了)` (not unwrapped as `因`).
+        // Substitute death: `@#p1代替@#p2死亡(了)` or `@#p1 died instead of @#p2`
         const afterPlayer = segments[clause.predicateSegIndex + 1]
         const afterText = segments[clause.predicateSegIndex + 2]
         if (
-          trimmed === '代替' &&
-          afterPlayer?.kind === 'player' &&
-          afterText?.kind === 'text' &&
-          afterText.value.replace(/^\s+/, '').startsWith('死亡')
+          (trimmed === '代替' &&
+            afterPlayer?.kind === 'player' &&
+            afterText?.kind === 'text' &&
+            afterText.value.replace(/^\s+/, '').startsWith('死亡')) ||
+          (/^died\s+(?:instead\s+of|in\s+place\s+of)\s*$/i.test(trimmed) &&
+            afterPlayer?.kind === 'player')
         ) {
           for (const pid of group) {
             recordLogStatus(
@@ -427,10 +455,17 @@ export function deriveLivePlayerStatuses(
         const head = leadingClause(trimmed)
 
         // Death vs execution immunity vs revival (including cause-unwrapped variants).
-        const executedNoDeath = /^被处决\s*[，,]?\s*但/.test(trimmed)
+        const executedNoDeath =
+          /^被处决\s*[，,]?\s*但/.test(trimmed) ||
+          /^(?:was\s+)?executed\b[^.!\n]*(?:but\s+did\s+not\s+die|did\s+not\s+die|survived)/i.test(
+            trimmed,
+          )
         if (!executedNoDeath && !DEATH_NEGATION_RE.test(head)) {
           if (
             /^(?:再次|又)?(?:死亡了|死于处决了?|被处决了?|死亡(?:$|[\s：:(（]))/.test(
+              head,
+            ) ||
+            /^(?:to\s+die\b|(?:again\s+)?(?:died|was\s+executed(?:\s+and\s+died)?|executed\s+and\s+died)(?:$|[\s.,;:(!?]))/i.test(
               head,
             )
           ) {
@@ -445,7 +480,12 @@ export function deriveLivePlayerStatuses(
               )
             }
             sawLifeTextChange = true
-          } else if (/^(?:再次|又)?复活/.test(head)) {
+          } else if (
+            /^(?:再次|又)?被?复活/.test(head) ||
+            /^(?:to\s+be\s+(?:resurrected|revived)\b|(?:was\s+)?(?:resurrected|revived)(?:\s+again)?(?:$|[\s.,;:(!?]))/i.test(
+              head,
+            )
+          ) {
             for (const pid of group) {
               recordLogStatus(
                 logActiveByKey,
@@ -464,7 +504,10 @@ export function deriveLivePlayerStatuses(
         if (
           head.startsWith('恢复健康') ||
           head.startsWith('不再中毒') ||
-          head.startsWith('解除中毒')
+          head.startsWith('解除中毒') ||
+          /^(?:recovered\s+from\s+poison|is\s+no\s+longer\s+poisoned|no\s+longer\s+poisoned|became\s+healthy)\b/i.test(
+            head,
+          )
         ) {
           for (const pid of group) {
             recordLogStatus(
@@ -476,7 +519,12 @@ export function deriveLivePlayerStatuses(
               event.id,
             )
           }
-        } else if (/^(?:再次|仍|又)?中毒(?:了|$|[\s：:(（])/.test(head)) {
+        } else if (
+          /^(?:再次|仍|又)?中毒(?:了|$|[\s：:(（])/.test(head) ||
+          /^(?:to\s+become\s+poisoned\b|(?:became|is|still|was)\s+poisoned(?:$|[\s.,;:(!?]))/i.test(
+            head,
+          )
+        ) {
           for (const pid of group) {
             recordLogStatus(
               logActiveByKey,
@@ -494,7 +542,10 @@ export function deriveLivePlayerStatuses(
           head.startsWith('恢复清醒') ||
           head.startsWith('不再醉酒') ||
           head.startsWith('解除醉酒') ||
-          head.startsWith('酒醒')
+          head.startsWith('酒醒') ||
+          /^(?:sobered\s+up|is\s+no\s+longer\s+drunk|no\s+longer\s+drunk|recovered\s+from\s+drunk(?:enness)?)\b/i.test(
+            head,
+          )
         ) {
           for (const pid of group) {
             recordLogStatus(
@@ -506,7 +557,12 @@ export function deriveLivePlayerStatuses(
               event.id,
             )
           }
-        } else if (/^(?:再次|仍|又)?醉酒(?:了|$|[\s：:(（])/.test(head)) {
+        } else if (
+          /^(?:再次|仍|又)?醉酒(?:了|$|[\s：:(（])/.test(head) ||
+          /^(?:to\s+become\s+drunk\b|(?:became|is|still|was)\s+drunk(?:$|[\s.,;:(!?]))/i.test(
+            head,
+          )
+        ) {
           for (const pid of group) {
             recordLogStatus(
               logActiveByKey,
@@ -523,7 +579,10 @@ export function deriveLivePlayerStatuses(
         if (
           head.startsWith('恢复正常') ||
           head.startsWith('不再疯狂') ||
-          head.startsWith('解除疯狂')
+          head.startsWith('解除疯狂') ||
+          /^(?:is\s+no\s+longer\s+mad|no\s+longer\s+mad|recovered\s+from\s+madness)\b/i.test(
+            head,
+          )
         ) {
           for (const pid of group) {
             recordLogStatus(
@@ -536,7 +595,10 @@ export function deriveLivePlayerStatuses(
             )
           }
         } else if (
-          /^(?:再次|仍|又)?(?:陷入|处于)?疯狂(?:了|$|[\s：:(（])/.test(head)
+          /^(?:再次|仍|又)?(?:陷入|处于)?疯狂(?:了|$|[\s：:(（])/.test(head) ||
+          /^(?:to\s+become\s+mad\b|(?:became|is|still|was)\s+mad(?:$|[\s.,;:(!?]))/i.test(
+            head,
+          )
         ) {
           for (const pid of group) {
             recordLogStatus(
@@ -552,8 +614,14 @@ export function deriveLivePlayerStatuses(
 
         // Explicit custom-status removal phrase recorded by EventLogPanel.
         const releaseMatch = head.match(RELEASE_CUSTOM_STATUS_RE)
-        if (releaseMatch?.[1]) {
-          const key = customStatusKey(releaseMatch[1])
+        const releasedLabel =
+          releaseMatch?.[1] ??
+          releaseMatch?.[2] ??
+          releaseMatch?.[3] ??
+          releaseMatch?.[4] ??
+          releaseMatch?.[5]
+        if (releasedLabel) {
+          const key = customStatusKey(releasedLabel)
           for (const pid of group) {
             recordLogStatus(
               logActiveByKey,

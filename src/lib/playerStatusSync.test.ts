@@ -1,5 +1,6 @@
 import type { Match } from '@/domain'
-import { describe, expect, it } from 'vitest'
+import { setAppLocale } from '@/i18n'
+import { describe, expect, it, afterEach } from 'vitest'
 import {
   addPlayerCustomStatusOverride,
   customStatusKey,
@@ -437,5 +438,69 @@ describe('deriveLivePlayerStatuses', () => {
     expect(res.byPlayerId.get('p1')?.dead).toBe(true)
     expect(res.byPlayerId.get('p2')?.dead).toBe(false)
     expect(res.byPlayerId.get('p3')?.dead).toBe(false)
+  })
+})
+
+describe('deriveLivePlayerStatuses English & mixed-language logs', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('syncs English and mixed-language statuses and formats localized status labels', () => {
+    const match = makeMatch([
+      {
+        id: 'e1',
+        phaseId: 'n1',
+        typeId: 'custom',
+        text: '@#p2 poisoned @#p1. @#p1 became charmed.',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e2',
+        phaseId: 'n1',
+        typeId: 'custom',
+        text: '@#p3 became drunk.',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e3',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: '@#p3 was executed.',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e4',
+        phaseId: 'n2',
+        typeId: 'custom',
+        text: '@#p1 is no longer poisoned. @#p1 cleared status "charmed".',
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e5',
+        phaseId: 'n2',
+        typeId: 'custom',
+        text: '@#p3被复活了。',
+        at: '2026-01-01T00:05:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const res = deriveLivePlayerStatuses(match)
+    expect(res.byPlayerId.get('p1')?.conditions).toEqual([])
+    expect(res.byPlayerId.get('p1')?.customStatuses).toEqual([])
+    expect(res.byPlayerId.get('p3')?.dead).toBe(false)
+    expect(res.byPlayerId.get('p3')?.conditions).toEqual(['drunk'])
+
+    expect(formatPlayerStatusLabels(res.byPlayerId.get('p3'), 'en')).toEqual([
+      'Drunk',
+    ])
+    expect(formatPlayerStatusBracket(res.byPlayerId.get('p3'), 'en')).toBe(
+      '[Drunk]',
+    )
   })
 })

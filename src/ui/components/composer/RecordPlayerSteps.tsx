@@ -18,21 +18,23 @@ import {
   type PlayerTimeline,
 } from '@/lib/playerTimeline'
 import type { ClaimedAbilityContext } from '../../hooks/useRecordComposer'
+import { localizeRoleName } from '@/lib/roleLocalization'
+import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
-import { FACTION_LABEL } from '../../lib/factionColor'
+import { getFactionLabel } from '../../lib/factionColor'
 import {
-  GLOBAL_RECORD_ACTIONS,
-  GROUP_ENTITY_OPTIONS,
+  getGlobalRecordActions,
+  getGroupEntityOptions,
 } from '../../lib/groupRecordActions'
 import {
-  ALIGNMENT_CHANGE_OPTIONS,
-  DEATH_REVIVE_CATEGORIES,
-  MADNESS_OPTIONS,
-  NOMINATE_EXECUTE_OPTIONS,
-  PLAYER_RECORD_ACTIONS,
+  getAlignmentChangeOptions,
+  getDeathReviveCategories,
+  getMadnessOptions,
+  getNominateExecuteOptions,
+  getPlayerRecordActions,
   PlayerActionIcon,
-  ROLE_CHANGE_OPTIONS,
-  STATUS_ANOMALY_GROUPS,
+  getRoleChangeOptions,
+  getStatusAnomalyGroups,
 } from '../../lib/playerRecordActions'
 import {
   playerLogLabel,
@@ -53,13 +55,6 @@ import { CausePlayerBanner } from './CausePlayerBanner'
 import { CompactSeatGrid } from './CompactSeatGrid'
 import { TruthHelperBanner } from './TruthHelperBanner'
 
-const CLEAR_AT_LABEL: Record<WikiReminderClearAt, string> = {
-  dawn: '黎明清空',
-  dusk: '黄昏清空',
-  never: '永不清空',
-  unknown: '按规则清空',
-}
-
 function SuggestionActionRow({
   suggestion,
   hasBorder,
@@ -71,6 +66,7 @@ function SuggestionActionRow({
   showRelevanceReason: boolean
   onSelect: (s: AbilitySuggestion) => void
 }) {
+  const { locale } = useLocale('composer')
   return (
     <button
       type="button"
@@ -92,7 +88,9 @@ function SuggestionActionRow({
         <span className="block text-sm font-medium text-[var(--ink)]">
           {suggestion.sourceRoleName && (
             <span className="mr-1 font-medium text-[var(--accent-soft)]">
-              【{suggestion.sourceRoleName}】
+              {locale === 'en'
+                ? `[${suggestion.sourceRoleName}]`
+                : `【${suggestion.sourceRoleName}】`}
             </span>
           )}
           {suggestion.label}
@@ -156,18 +154,37 @@ export function RecordPlayerSteps({
   onRememberNominateVoterMode,
   onSelectDraftImages,
 }: Props) {
+  const { locale, t } = useLocale('composer')
   const motionOn = useMotionEnabled()
   const { pending, recordPicker } = state
   const isEditing = Boolean(state.session?.editingEventId)
-  const actorHeading = activeSubject?.displayLabel ?? '玩家'
+  const actorHeading =
+    activeSubject?.displayLabel ?? t('playerSteps.playerFallback')
   const showCauseBanner = !pending.claimActionMode
   const [expandedWikiKey, setExpandedWikiKey] = useState<string | null>(null)
   const [expandedSecondaryKey, setExpandedSecondaryKey] = useState<string | null>(null)
   const activeRoleScopeKey = `${pendingPlayer?.id ?? ''}:${pendingPlayerEffectiveRole?.id ?? ''}`
   const isWikiExpanded = expandedWikiKey === activeRoleScopeKey
   const isSecondaryExpanded = expandedSecondaryKey === activeRoleScopeKey
+  const deathReviveCategories = getDeathReviveCategories(locale)
+  const nominateExecuteOptions = getNominateExecuteOptions(locale)
+  const statusAnomalyGroups = getStatusAnomalyGroups(locale)
+  const roleChangeOptions = getRoleChangeOptions(locale)
+  const alignmentChangeOptions = getAlignmentChangeOptions(locale)
+  const madnessOptions = getMadnessOptions(locale)
+  const playerRecordActions = getPlayerRecordActions(locale)
+  const groupEntityOptions = getGroupEntityOptions(locale)
+  const globalRecordActions = getGlobalRecordActions(locale)
+  const clearAtLabel = (clearAt: WikiReminderClearAt) =>
+    clearAt === 'dawn'
+      ? t('playerSteps.clearRuleDawn')
+      : clearAt === 'dusk'
+        ? t('playerSteps.clearRuleDusk')
+        : clearAt === 'never'
+          ? t('playerSteps.clearRuleNever')
+          : t('playerSteps.clearRuleUnknown')
   const pendingDeathReviveCategory = pending.pendingDeathReviveCategoryId
-    ? DEATH_REVIVE_CATEGORIES.find(
+    ? deathReviveCategories.find(
         (c) => c.id === pending.pendingDeathReviveCategoryId,
       )
     : undefined
@@ -198,7 +215,9 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-          <span>已勾选 {pickedCount} 名玩家</span>
+          <span>
+            {t('playerSteps.checkedPlayersCount', { count: pickedCount })}
+          </span>
           <div className="flex flex-wrap gap-1">
             <button
               type="button"
@@ -210,7 +229,7 @@ export function RecordPlayerSteps({
               }
               className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--ink)] hover:border-[var(--accent-soft)]"
             >
-              全选
+              {t('playerSteps.selectAll')}
             </button>
             <button
               type="button"
@@ -224,7 +243,7 @@ export function RecordPlayerSteps({
               }
               className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--ink)] hover:border-[var(--accent-soft)]"
             >
-              存活
+              {t('playerSteps.alive')}
             </button>
             <button
               type="button"
@@ -238,7 +257,7 @@ export function RecordPlayerSteps({
               }
               className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--good)] hover:border-[var(--accent-soft)]"
             >
-              善良
+              {t('playerSteps.good')}
             </button>
             <button
               type="button"
@@ -252,7 +271,7 @@ export function RecordPlayerSteps({
               }
               className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--evil)] hover:border-[var(--accent-soft)]"
             >
-              邪恶
+              {t('playerSteps.evil')}
             </button>
             {pickedCount > 0 && (
               <button
@@ -262,7 +281,7 @@ export function RecordPlayerSteps({
                 }
                 className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)]"
               >
-                清空
+                {t('playerSteps.clear')}
               </button>
             )}
           </div>
@@ -300,11 +319,11 @@ export function RecordPlayerSteps({
                     className="min-w-0 flex-1 truncate"
                     style={color ? { color } : undefined}
                   >
-                    {playerOptionLabel(match, p)}
+                    {playerOptionLabel(match, p, locale)}
                   </span>
                   {dead && (
                     <span className="shrink-0 rounded bg-[var(--bg-deep)] px-1 py-0.5 text-[10px] text-[var(--ink-muted)]">
-                      死亡
+                      {t('playerSteps.deadBadge')}
                     </span>
                   )}
                 </label>
@@ -313,7 +332,7 @@ export function RecordPlayerSteps({
           </div>
         ) : (
           <p className="text-xs text-[var(--ink-muted)]">
-            当前圆桌尚无玩家，请先在「圆桌」添加玩家
+            {t('playerSteps.noPlayersTable')}
           </p>
         )}
 
@@ -324,8 +343,8 @@ export function RecordPlayerSteps({
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
           {pickedCount === 1
-            ? '下一步：进入单人动作（已选 1 人）'
-            : `下一步：选择共同动作（已选 ${pickedCount} 人）`}
+            ? t('playerSteps.nextSingleActor')
+            : t('playerSteps.nextMultiActor', { count: pickedCount })}
         </button>
         <button
           type="button"
@@ -337,7 +356,7 @@ export function RecordPlayerSteps({
           }
           className="btn-secondary mt-2 min-h-10 w-full px-3 py-2 text-xs text-[var(--ink-muted)]"
         >
-          返回对象选择
+          {t('playerSteps.backToSubjects')}
         </button>
       </div>
     )
@@ -352,11 +371,11 @@ export function RecordPlayerSteps({
             sortedPlayers={sortedPlayers}
             causePlayerId={pending.pendingCausePlayerId}
             dispatch={dispatch}
-            note="仅适用于「被处决」"
+            note={t('playerSteps.causeOnlyExecutionNote')}
           />
         )}
         <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {NOMINATE_EXECUTE_OPTIONS.map((opt, i) => (
+        {nominateExecuteOptions.map((opt, i) => (
           <button
             key={opt.id}
             type="button"
@@ -383,7 +402,7 @@ export function RecordPlayerSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回动作选择
+          {t('playerSteps.backToActions')}
         </button>
         </div>
       </div>
@@ -408,7 +427,7 @@ export function RecordPlayerSteps({
           }
           className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
-          返回提名/处决
+          {t('playerSteps.backToNominate')}
         </button>
       </div>
     )
@@ -418,25 +437,25 @@ export function RecordPlayerSteps({
     const targetPlayer = pending.pendingNominateTargetId
       ? activePhasePlayers.find((p) => p.id === pending.pendingNominateTargetId)
       : undefined
+    const targetLabel =
+      pending.pendingNominateOptionId === 'nominate-storyteller'
+        ? t('playerSteps.storytellerTarget')
+        : pending.pendingNominateTargetId && targetPlayer
+          ? playerLogLabel(match, targetPlayer, locale)
+          : t('playerSteps.playerTargetFallback')
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {actorHeading}
-          提名了
-          {pending.pendingNominateOptionId === 'nominate-storyteller'
-            ? '说书人'
-            : pending.pendingNominateTargetId
-              ? targetPlayer
-                ? playerLogLabel(match, targetPlayer)
-                : '玩家'
-              : '玩家'}
+          {locale === 'en'
+            ? `${actorHeading} ${t('playerSteps.nominatedVerb')} ${targetLabel}`
+            : `${actorHeading}${t('playerSteps.nominatedVerb')}${targetLabel}`}
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
-          票数
+          {t('playerSteps.votesLabel')}
           <div className="mt-1 flex items-center gap-1.5">
             <button
               type="button"
-              aria-label="减少1票"
+              aria-label={t('playerSteps.decreaseVotesAria')}
               onClick={() => {
                 const cur = Number.parseInt(pending.nominateVoteCount, 10)
                 const next = (Number.isFinite(cur) ? cur : 0) - 1
@@ -456,7 +475,7 @@ export function RecordPlayerSteps({
             />
             <button
               type="button"
-              aria-label="增加1票"
+              aria-label={t('playerSteps.increaseVotesAria')}
               onClick={() => {
                 const cur = Number.parseInt(pending.nominateVoteCount, 10)
                 const next = (Number.isFinite(cur) ? cur : 0) + 1
@@ -489,14 +508,18 @@ export function RecordPlayerSteps({
 
         <div className="mt-3 rounded-md border border-[var(--line)] bg-[var(--bg-panel)]/70 p-2.5">
           <p className="mb-2 text-xs font-medium text-[var(--ink)]">
-            投票玩家记录方式
+            {t('playerSteps.voterModeLabel')}
           </p>
-          <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="投票玩家记录方式">
+          <div
+            className="flex flex-col gap-1.5"
+            role="radiogroup"
+            aria-label={t('playerSteps.voterModeLabel')}
+          >
             {(
               [
-                ['none', '不记录具体投票玩家（仅记录票数）'],
-                ['show', '记录投票玩家（同步展示在记录中）'],
-                ['stats-only', '记录投票玩家（不展示在记录中，仅作统计）'],
+                ['none', t('playerSteps.voterModeNone')],
+                ['show', t('playerSteps.voterModeShow')],
+                ['stats-only', t('playerSteps.voterModeStats')],
               ] as const
             ).map(([mode, label]) => {
               const active = pending.nominateVoterMode === mode
@@ -529,11 +552,15 @@ export function RecordPlayerSteps({
             <div className="mt-2.5 border-t border-[var(--line)] pt-2.5">
               {pending.nominateVoterMode === 'stats-only' && (
                 <p className="mb-2 text-[11px] text-[var(--ink-muted)]">
-                  已勾选玩家不会写入本条记录文本，但会自动计入本阶段「今日投票」统计。
+                  {t('playerSteps.voterStatsHint')}
                 </p>
               )}
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
-                <span>已勾选 {pending.nominateVoterIds.length} 人</span>
+                <span>
+                  {t('playerSteps.checkedCount', {
+                    count: pending.nominateVoterIds.length,
+                  })}
+                </span>
                 <div className="flex items-center gap-2">
                   {pending.nominateVoteCount !==
                     String(pending.nominateVoterIds.length) && (
@@ -544,7 +571,9 @@ export function RecordPlayerSteps({
                       }
                       className="text-[var(--accent-soft)] underline-offset-2 hover:underline touch-manipulation"
                     >
-                      同步票数为 {pending.nominateVoterIds.length}
+                      {t('playerSteps.syncVotesCount', {
+                        count: pending.nominateVoterIds.length,
+                      })}
                     </button>
                   )}
                   {pending.nominateVoterIds.length > 0 && (
@@ -553,7 +582,7 @@ export function RecordPlayerSteps({
                       onClick={() => dispatch({ type: 'CLEAR_NOMINATE_VOTERS' })}
                       className="text-[var(--ink-muted)] hover:text-[var(--ink)] touch-manipulation"
                     >
-                      清空
+                      {t('playerSteps.clear')}
                     </button>
                   )}
                 </div>
@@ -594,14 +623,16 @@ export function RecordPlayerSteps({
                           className="truncate"
                           style={color ? { color } : undefined}
                         >
-                          {playerOptionLabel(match, p)}
+                          {playerOptionLabel(match, p, locale)}
                         </span>
                       </label>
                     )
                   })}
                 </div>
               ) : (
-                <p className="text-xs text-[var(--ink-muted)]">当前圆桌尚无玩家</p>
+                <p className="text-xs text-[var(--ink-muted)]">
+                  {t('playerSteps.noPlayers')}
+                </p>
               )}
             </div>
           )}
@@ -614,7 +645,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -624,7 +655,7 @@ export function RecordPlayerSteps({
             }
             className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -637,8 +668,8 @@ export function RecordPlayerSteps({
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
             {pending.pendingNominateOptionId === 'nominate-storyteller'
-              ? '返回提名/处决'
-              : '返回玩家列表'}
+              ? t('playerSteps.backToNominate')
+              : t('playerSteps.backToPlayerList')}
           </button>
         </div>
       </div>
@@ -656,7 +687,7 @@ export function RecordPlayerSteps({
             dispatch={dispatch}
           />
         )}
-        {STATUS_ANOMALY_GROUPS.map((group) => {
+        {statusAnomalyGroups.map((group) => {
           const activeCustomStatuses =
             group.id === 'recover' && pendingPlayer
               ? (liveStatusSync.byPlayerId.get(pendingPlayer.id)
@@ -714,7 +745,7 @@ export function RecordPlayerSteps({
                     }}
                     className="flex min-h-12 w-full items-center border-t border-[var(--line)] bg-[var(--crystal)]/[0.08] px-3 py-2.5 text-left text-sm text-[var(--crystal-soft)] touch-manipulation"
                   >
-                    解除「{customLabel}」状态
+                    {t('playerSteps.releaseCustomStatus', { label: customLabel })}
                   </button>
                 ))}
               </div>
@@ -728,7 +759,7 @@ export function RecordPlayerSteps({
           }
           className="flex min-h-11 w-full items-center justify-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回动作选择
+          {t('playerSteps.backToActions')}
         </button>
       </div>
     )
@@ -741,12 +772,12 @@ export function RecordPlayerSteps({
           {actorHeading}…
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
-          自定义状态
+          {t('playerSteps.customStatusLabel')}
           <input
             type="text"
             autoFocus
             className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-            placeholder="例如：被迷住了"
+            placeholder={t('playerSteps.customStatusPlaceholder')}
             value={pending.customStatusText}
             onChange={(e) =>
               dispatch({ type: 'SET_CUSTOM_STATUS_TEXT', value: e.target.value })
@@ -767,7 +798,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -778,7 +809,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -787,7 +818,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            返回状态异常
+            {t('playerSteps.backToStatusAnomaly')}
           </button>
         </div>
       </div>
@@ -806,7 +837,7 @@ export function RecordPlayerSteps({
           />
         )}
         <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {DEATH_REVIVE_CATEGORIES.map((category, i) => (
+        {deathReviveCategories.map((category, i) => (
           <button
             key={category.id}
             type="button"
@@ -836,7 +867,7 @@ export function RecordPlayerSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回动作选择
+          {t('playerSteps.backToActions')}
         </button>
         </div>
       </div>
@@ -879,7 +910,7 @@ export function RecordPlayerSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回死亡/不会死亡/复活
+          {t('playerSteps.backToDeathRevive')}
         </button>
         </div>
       </div>
@@ -910,8 +941,10 @@ export function RecordPlayerSteps({
           className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
           {pendingDeathReviveCategory
-            ? `返回${pendingDeathReviveCategory.label}`
-            : '返回上一级'}
+            ? t('playerSteps.backToCategory', {
+                label: pendingDeathReviveCategory.label,
+              })
+            : t('playerSteps.backPrev')}
         </button>
       </div>
     )
@@ -929,7 +962,7 @@ export function RecordPlayerSteps({
           />
         )}
         <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {ROLE_CHANGE_OPTIONS.map((opt, i) => (
+        {roleChangeOptions.map((opt, i) => (
           <button
             key={opt.id}
             type="button"
@@ -953,7 +986,7 @@ export function RecordPlayerSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回动作选择
+          {t('playerSteps.backToActions')}
         </button>
         </div>
       </div>
@@ -980,10 +1013,10 @@ export function RecordPlayerSteps({
                     className="size-4 shrink-0 accent-[#6d3b9e]"
                   />
                   <span className="text-xs font-medium text-[var(--ink)]">
-                    是认知覆盖
+                    {t('playerSteps.isOverride')}
                   </span>
                   <span className="text-[11px] text-[var(--ink-muted)]">
-                    自动匹配含「你以为」的角色
+                    {t('playerSteps.overrideMatchHint')}
                   </span>
                 </label>
 
@@ -1000,27 +1033,35 @@ export function RecordPlayerSteps({
                       <div className="min-w-0 flex-1 text-[11px] leading-relaxed">
                         <div className="truncate text-[var(--ink)]">
                           <span className="text-[var(--ink-muted)]">
-                            认知覆盖（实际角色）：
+                            {t('playerSteps.overrideTrueRole')}
                           </span>
                           <span className="font-semibold">
-                            {pendingRoleChangeOverrideRole?.name ?? '请在下方选择'}
+                            {pendingRoleChangeOverrideRole
+                              ? localizeRoleName(
+                                  pendingRoleChangeOverrideRole,
+                                  locale,
+                                )
+                              : t('playerSteps.chooseBelow')}
                           </span>
                         </div>
                         <div className="truncate text-[var(--ink)]">
                           <span className="text-[var(--ink-muted)]">
-                            认知角色（以为自己是）：
+                            {t('playerSteps.perceivedRole')}
                           </span>
                           <span className="font-medium">
-                            {pendingRoleChangeRole?.name ?? '请在下方列表选择'}
+                            {pendingRoleChangeRole
+                              ? localizeRoleName(pendingRoleChangeRole, locale)
+                              : t('playerSteps.chooseFromListBelow')}
                           </span>
                         </div>
                       </div>
                     </div>
 
-                    <section aria-label="日志角色变化认知覆盖角色">
+                    <section aria-label={t('playerSteps.overrideSectionAria')}>
                       <p className="mb-1 text-[11px] text-[var(--ink-muted)]">
-                        选择认知覆盖类角色（共 {cognitiveOverrideRoles.length}{' '}
-                        个）
+                        {t('playerSteps.pickOverrideCount', {
+                          count: cognitiveOverrideRoles.length,
+                        })}
                       </p>
                       {cognitiveOverrideRoles.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5">
@@ -1049,14 +1090,14 @@ export function RecordPlayerSteps({
                                   discVariant="override"
                                   size={20}
                                 />
-                                <span>{role.name}</span>
+                                <span>{localizeRoleName(role, locale)}</span>
                               </button>
                             )
                           })}
                         </div>
                       ) : (
                         <p className="text-[11px] text-[var(--ink-muted)]">
-                          当前脚本 JSON 中未检测到能力包含「你以为」的角色
+                          {t('playerSteps.noOverrideRoles')}
                         </p>
                       )}
                     </section>
@@ -1066,19 +1107,19 @@ export function RecordPlayerSteps({
 
               {pending.pendingRoleChangeOverrideEnabled && (
                 <p className="mb-1.5 text-xs font-medium text-[var(--ink-muted)]">
-                  选择认知角色（以为自己是）
+                  {t('playerSteps.pickPerceivedPrompt')}
                 </p>
               )}
 
               <label className="mb-2.5 block text-xs">
-                <span className="sr-only">搜索剧本角色</span>
+                <span className="sr-only">{t('playerSteps.searchRolesSr')}</span>
                 <input
                   type="search"
                   enterKeyHint="search"
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="搜索角色名…"
+                  placeholder={t('playerSteps.searchRolesPlaceholder')}
                   value={pending.roleChangeQuery}
                   onChange={(e) =>
                     dispatch({
@@ -1093,7 +1134,7 @@ export function RecordPlayerSteps({
                 {groupedScriptRoles.map(([faction, list]) => (
                   <div key={faction}>
                     <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                      {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
+                      {getFactionLabel(faction as RoleDef['faction'], locale)}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {list.map((role) => (
@@ -1118,14 +1159,16 @@ export function RecordPlayerSteps({
                 ))}
                 {groupedScriptRoles.length === 0 && (
                   <p className="text-xs text-[var(--ink-muted)]">
-                    没有匹配「{pending.roleChangeQuery.trim()}」的角色
+                    {t('playerSteps.noMatchRole', {
+                      query: pending.roleChangeQuery.trim(),
+                    })}
                   </p>
                 )}
               </div>
             </>
           ) : (
             <p className="text-xs text-[var(--ink-muted)]">
-              当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+              {t('playerSteps.emptyScriptRoles')}
             </p>
           )}
         </div>
@@ -1139,7 +1182,7 @@ export function RecordPlayerSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回角色/阵营发生变化
+          {t('playerSteps.backToRoleChange')}
         </button>
       </div>
     )
@@ -1148,7 +1191,7 @@ export function RecordPlayerSteps({
   if (recordPicker === 'role-change-alignment') {
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {ALIGNMENT_CHANGE_OPTIONS.map((opt, i) => (
+        {alignmentChangeOptions.map((opt, i) => (
           <button
             key={opt.id}
             type="button"
@@ -1173,8 +1216,8 @@ export function RecordPlayerSteps({
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
           {pending.pendingRoleChangeOptionId === 'role-and-alignment'
-            ? '返回角色列表'
-            : '返回角色/阵营发生变化'}
+            ? t('playerSteps.backToRoleList')
+            : t('playerSteps.backToRoleChange')}
         </button>
       </div>
     )
@@ -1184,21 +1227,45 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {actorHeading}
-          现在是
-          {pendingRoleChangeRole
-            ? pendingRoleChangeOverrideRole
-              ? `…的${pendingRoleChangeOverrideRole.name}（以为自己是${pendingRoleChangeRole.name}）`
-              : `…的${pendingRoleChangeRole.name}`
-            : '…'}
+          {locale === 'en'
+            ? `${actorHeading} ${t('playerSteps.nowIs')}${
+                pendingRoleChangeRole
+                  ? pendingRoleChangeOverrideRole
+                    ? t('playerSteps.nowIsOverride', {
+                        override: localizeRoleName(
+                          pendingRoleChangeOverrideRole,
+                          locale,
+                        ),
+                        perceived: localizeRoleName(pendingRoleChangeRole, locale),
+                      }).replace(/^…/, '')
+                    : t('playerSteps.nowIsSingle', {
+                        role: localizeRoleName(pendingRoleChangeRole, locale),
+                      }).replace(/^…/, '')
+                  : '…'
+              }`
+            : `${actorHeading}${t('playerSteps.nowIs')}${
+                pendingRoleChangeRole
+                  ? pendingRoleChangeOverrideRole
+                    ? t('playerSteps.nowIsOverride', {
+                        override: localizeRoleName(
+                          pendingRoleChangeOverrideRole,
+                          locale,
+                        ),
+                        perceived: localizeRoleName(pendingRoleChangeRole, locale),
+                      })
+                    : t('playerSteps.nowIsSingle', {
+                        role: localizeRoleName(pendingRoleChangeRole, locale),
+                      })
+                  : '…'
+              }`}
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
-          自定义阵营（末尾自动补全「阵营」）
+          {t('playerSteps.customAlignmentLabel')}
           <input
             type="text"
             autoFocus
             className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-            placeholder="例如：中立（自动记为中立阵营）"
+            placeholder={t('playerSteps.customAlignmentPlaceholder')}
             value={pending.customAlignmentText}
             onChange={(e) =>
               dispatch({
@@ -1219,7 +1286,7 @@ export function RecordPlayerSteps({
         </label>
         {pending.customAlignmentText.trim() && (
           <p className="mt-2 flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-            <span>将记为</span>
+            <span>{t('playerSteps.willLogAs')}</span>
             <span
               className="inline-flex items-center gap-1 font-medium"
               style={{
@@ -1239,7 +1306,10 @@ export function RecordPlayerSteps({
                   ),
                 }}
               />
-              {normalizeCustomAlignmentLabel(pending.customAlignmentText)}
+              {normalizeCustomAlignmentLabel(
+                pending.customAlignmentText,
+                locale,
+              )}
             </span>
           </p>
         )}
@@ -1251,7 +1321,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -1265,7 +1335,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -1277,7 +1347,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            返回阵营选择
+            {t('playerSteps.backToAlignments')}
           </button>
         </div>
       </div>
@@ -1291,14 +1361,14 @@ export function RecordPlayerSteps({
           {match.script.roles.length > 0 ? (
             <>
               <label className="mb-2.5 block text-xs">
-                <span className="sr-only">搜索剧本角色</span>
+                <span className="sr-only">{t('playerSteps.searchRolesSr')}</span>
                 <input
                   type="search"
                   enterKeyHint="search"
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="搜索角色名…"
+                  placeholder={t('playerSteps.searchRolesPlaceholder')}
                   value={pending.roleChangeQuery}
                   onChange={(e) =>
                     dispatch({
@@ -1313,7 +1383,7 @@ export function RecordPlayerSteps({
                 {groupedScriptRoles.map(([faction, list]) => (
                   <div key={faction}>
                     <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                      {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
+                      {getFactionLabel(faction as RoleDef['faction'], locale)}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {list.map((role) => (
@@ -1333,14 +1403,16 @@ export function RecordPlayerSteps({
                 ))}
                 {groupedScriptRoles.length === 0 && (
                   <p className="text-xs text-[var(--ink-muted)]">
-                    没有匹配「{pending.roleChangeQuery.trim()}」的角色
+                    {t('playerSteps.noMatchRole', {
+                      query: pending.roleChangeQuery.trim(),
+                    })}
                   </p>
                 )}
               </div>
             </>
           ) : (
             <p className="text-xs text-[var(--ink-muted)]">
-              当前脚本没有角色 — 可在「圆桌」导入脚本 JSON，或点下方自定义声称内容
+              {t('playerSteps.emptyScriptClaimHint')}
             </p>
           )}
         </div>
@@ -1349,7 +1421,7 @@ export function RecordPlayerSteps({
           onClick={() => dispatch({ type: 'OPEN_CLAIM_CUSTOM' })}
           className="flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation border-t border-[var(--line)] bg-[var(--bg-deep)]/40"
         >
-          自定义声称内容…
+          {t('playerSteps.customClaimBtn')}
         </button>
         <button
           type="button"
@@ -1361,7 +1433,7 @@ export function RecordPlayerSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回动作选择
+          {t('playerSteps.backToActions')}
         </button>
       </div>
     )
@@ -1371,16 +1443,17 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {actorHeading}
-          声称自己是…
+          {locale === 'en'
+            ? `${actorHeading} ${t('playerSteps.claimVerb')}`
+            : `${actorHeading}${t('playerSteps.claimVerb')}`}
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
-          自定义声称内容
+          {t('playerSteps.customClaimLabel')}
           <input
             type="text"
             autoFocus
             className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-            placeholder="例如：外来者、双身份（洗衣妇/共情者）"
+            placeholder={t('playerSteps.customClaimPlaceholder')}
             value={pending.customClaimText}
             onChange={(e) =>
               dispatch({ type: 'SET_CUSTOM_CLAIM_TEXT', value: e.target.value })
@@ -1401,7 +1474,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -1412,7 +1485,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -1424,7 +1497,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            返回角色列表
+            {t('playerSteps.backToRoleList')}
           </button>
         </div>
       </div>
@@ -1444,11 +1517,13 @@ export function RecordPlayerSteps({
         <div className="rounded-md border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/80 p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-[var(--crystal)]">
-              已选择声称角色
-              {claimedRole ? ` · ${claimedRole.name}` : ''}
+              {t('playerSteps.claimedRoleDoneBadge')}
+              {claimedRole
+                ? ` · ${localizeRoleName(claimedRole, locale)}`
+                : ''}
             </span>
             <span className="rounded bg-[var(--crystal)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
-              【声称】隔离模式
+              {t('playerSteps.claimIsolationBadge')}
             </span>
           </div>
           {claimedAbilityContext?.report.abilityText && (
@@ -1464,7 +1539,7 @@ export function RecordPlayerSteps({
                   onClick={() => dispatch({ type: 'COMMIT_RECORD' })}
                   className="btn-primary min-h-10 w-full px-3 py-2 text-xs"
                 >
-                  保存修改
+                  {t('modal.saveChanges')}
                 </button>
               </div>
             ) : (
@@ -1477,28 +1552,28 @@ export function RecordPlayerSteps({
                   }
                   className="btn-primary min-h-10 w-full px-3 py-2 text-xs"
                 >
-                  写入声称，并继续单条记录声称动作
+                  {t('playerSteps.claimFollowUpPrompt')}
                 </button>
                 <button
                   type="button"
                   onClick={() => dispatch({ type: 'COMMIT_RECORD' })}
                   className="btn-secondary min-h-9 w-full px-3 py-1.5 text-xs"
                 >
-                  仅写入当前声称记录并关闭
+                  {t('playerSteps.commitClaimOnly')}
                 </button>
               </div>
             )
           ) : (
             <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--line)] pt-2">
               <span className="text-[11px] text-[var(--good)]">
-                声称已写入，点下方快捷项可生成独立【声称】动作
+                {t('playerSteps.claimLoggedNext')}
               </span>
               <button
                 type="button"
                 onClick={() => dispatch({ type: 'CLOSE_COMPOSER' })}
                 className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs"
               >
-                完成关闭
+                {t('playerSteps.doneClose')}
               </button>
             </div>
           )}
@@ -1506,22 +1581,26 @@ export function RecordPlayerSteps({
 
         <section
           data-testid="claim-followup-suggestions"
-          aria-label="声称角色能力快捷补全"
+          aria-label={t('playerSteps.claimSuggestionsAria')}
           className="overflow-hidden rounded-md border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/65"
         >
           <div className="border-b border-[var(--line)] px-3 py-2">
             <span className="text-xs font-medium text-[var(--crystal)]">
-              快捷补全 · {claimedRole ? `${claimedRole.name}` : '声称'}动作
+              {t('playerSteps.claimSuggestionsTitle', {
+                role: claimedRole
+                  ? localizeRoleName(claimedRole, locale)
+                  : t('playerSteps.claimActionFallback'),
+              })}
             </span>
             <span className="ml-1.5 text-[11px] text-[var(--ink-muted)]">
-              （生成「【声称】…」，不同步真实生死/中毒）
+              {t('playerSteps.claimIsolationNote')}
             </span>
           </div>
           {claimSuggestions.length > 0 ? (
             <div>
               {claimSuggestions.map((s, idx) => (
                 <button
-                  key={s.id}
+                  key={`claimed-${claimedRole?.id ?? 'claimed'}-${s.id}`}
                   type="button"
                   onClick={() =>
                     dispatch({
@@ -1546,14 +1625,14 @@ export function RecordPlayerSteps({
                     </span>
                   </span>
                   <span className="shrink-0 rounded border border-[var(--crystal)]/40 bg-[var(--bg-deep)]/60 px-1.5 py-0.5 text-[10px] text-[var(--crystal)]">
-                    【声称】
+                    {t('playerSteps.claimTag')}
                   </span>
                 </button>
               ))}
             </div>
           ) : (
             <p className="px-3 py-2.5 text-xs text-[var(--ink-muted)]">
-              该角色未匹配到特定动作，可使用下方通用【声称】记录。
+              {t('playerSteps.claimGenericHint')}
             </p>
           )}
           <div className="grid grid-cols-3 border-t border-[var(--line)] bg-[var(--bg-deep)]/40 text-xs">
@@ -1567,7 +1646,7 @@ export function RecordPlayerSteps({
               }
               className="min-h-10 border-r border-[var(--line)] px-2 py-2 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
             >
-              【声称】选择…
+              {t('playerSteps.claimChooseGeneric')}
             </button>
             <button
               type="button"
@@ -1579,7 +1658,7 @@ export function RecordPlayerSteps({
               }
               className="min-h-10 border-r border-[var(--line)] px-2 py-2 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
             >
-              【声称】得知…
+              {t('playerSteps.claimLearnGeneric')}
             </button>
             <button
               type="button"
@@ -1591,7 +1670,7 @@ export function RecordPlayerSteps({
               }
               className="min-h-10 px-2 py-2 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
             >
-              【声称】自由写…
+              {t('playerSteps.claimCustomGeneric')}
             </button>
           </div>
         </section>
@@ -1605,7 +1684,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            查看/编辑草稿
+            {t('playerSteps.viewEditDraft')}
           </button>
           <button
             type="button"
@@ -1617,7 +1696,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            返回动作选择
+            {t('playerSteps.backToActions')}
           </button>
         </div>
       </div>
@@ -1640,14 +1719,14 @@ export function RecordPlayerSteps({
           {match.script.roles.length > 0 ? (
             <>
               <label className="mb-2.5 block text-xs">
-                <span className="sr-only">搜索剧本角色</span>
+                <span className="sr-only">{t('playerSteps.searchRolesSr')}</span>
                 <input
                   type="search"
                   enterKeyHint="search"
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="搜索角色名…"
+                  placeholder={t('playerSteps.searchRolesPlaceholder')}
                   value={pending.roleChangeQuery}
                   onChange={(e) =>
                     dispatch({
@@ -1662,7 +1741,7 @@ export function RecordPlayerSteps({
                 {groupedScriptRoles.map(([faction, list]) => (
                   <div key={faction}>
                     <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                      {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
+                      {getFactionLabel(faction as RoleDef['faction'], locale)}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {list.map((role) => (
@@ -1682,14 +1761,16 @@ export function RecordPlayerSteps({
                 ))}
                 {groupedScriptRoles.length === 0 && (
                   <p className="text-xs text-[var(--ink-muted)]">
-                    没有匹配「{pending.roleChangeQuery.trim()}」的角色
+                    {t('playerSteps.noMatchRole', {
+                      query: pending.roleChangeQuery.trim(),
+                    })}
                   </p>
                 )}
               </div>
             </>
           ) : (
             <p className="text-xs text-[var(--ink-muted)]">
-              当前脚本没有角色 — 可在「圆桌」导入脚本 JSON，或点下方自定义能力
+              {t('playerSteps.emptyScriptGainHint')}
             </p>
           )}
         </div>
@@ -1698,7 +1779,7 @@ export function RecordPlayerSteps({
           onClick={() => dispatch({ type: 'OPEN_GAIN_ABILITY_CUSTOM' })}
           className="flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation border-t border-[var(--line)] bg-[var(--bg-deep)]/40"
         >
-          自定义能力…
+          {t('playerSteps.customAbilityBtn')}
         </button>
         <button
           type="button"
@@ -1710,7 +1791,7 @@ export function RecordPlayerSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回动作选择
+          {t('playerSteps.backToActions')}
         </button>
         </div>
       </div>
@@ -1721,16 +1802,17 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {actorHeading}
-          获得了…
+          {locale === 'en'
+            ? `${actorHeading} ${t('playerSteps.gainedVerb')}`
+            : `${actorHeading}${t('playerSteps.gainedVerb')}`}
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
-          获得的能力（未写「能力」时自动补全「的能力」）
+          {t('playerSteps.customAbilityLabel')}
           <input
             type="text"
             autoFocus
             className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-            placeholder="例如：杀手（自动记为获得了杀手的能力）"
+            placeholder={t('playerSteps.customAbilityPlaceholder')}
             value={pending.customAbilityText}
             onChange={(e) =>
               dispatch({
@@ -1754,7 +1836,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -1765,7 +1847,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -1777,7 +1859,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            返回角色列表
+            {t('playerSteps.backToRoleList')}
           </button>
         </div>
       </div>
@@ -1796,7 +1878,7 @@ export function RecordPlayerSteps({
           />
         )}
         <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {MADNESS_OPTIONS.map((opt, i) => (
+        {madnessOptions.map((opt, i) => (
           <button
             key={opt.id}
             type="button"
@@ -1820,7 +1902,7 @@ export function RecordPlayerSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回状态异常
+          {t('playerSteps.backToStatusAnomaly')}
         </button>
         </div>
       </div>
@@ -1834,14 +1916,14 @@ export function RecordPlayerSteps({
           {match.script.roles.length > 0 ? (
             <>
               <label className="mb-2.5 block text-xs">
-                <span className="sr-only">搜索剧本角色</span>
+                <span className="sr-only">{t('playerSteps.searchRolesSr')}</span>
                 <input
                   type="search"
                   enterKeyHint="search"
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="搜索角色名…"
+                  placeholder={t('playerSteps.searchRolesPlaceholder')}
                   value={pending.roleChangeQuery}
                   onChange={(e) =>
                     dispatch({
@@ -1856,7 +1938,7 @@ export function RecordPlayerSteps({
                 {groupedScriptRoles.map(([faction, list]) => (
                   <div key={faction}>
                     <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                      {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
+                      {getFactionLabel(faction as RoleDef['faction'], locale)}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {list.map((role) => (
@@ -1876,14 +1958,16 @@ export function RecordPlayerSteps({
                 ))}
                 {groupedScriptRoles.length === 0 && (
                   <p className="text-xs text-[var(--ink-muted)]">
-                    没有匹配「{pending.roleChangeQuery.trim()}」的角色
+                    {t('playerSteps.noMatchRole', {
+                      query: pending.roleChangeQuery.trim(),
+                    })}
                   </p>
                 )}
               </div>
             </>
           ) : (
             <p className="text-xs text-[var(--ink-muted)]">
-              当前脚本没有角色 — 可在「圆桌」导入脚本 JSON，或返回选择自定义疯狂内容
+              {t('playerSteps.emptyScriptMadHint')}
             </p>
           )}
         </div>
@@ -1894,7 +1978,7 @@ export function RecordPlayerSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回疯狂选项
+          {t('playerSteps.backToMadOptions')}
         </button>
       </div>
     )
@@ -1920,7 +2004,7 @@ export function RecordPlayerSteps({
           }
           className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
-          返回疯狂选项
+          {t('playerSteps.backToMadOptions')}
         </button>
       </div>
     )
@@ -1930,13 +2014,14 @@ export function RecordPlayerSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {actorHeading}
-          疯狂了：…
+          {locale === 'en'
+            ? `${actorHeading} ${t('playerSteps.madVerb')}`
+            : `${actorHeading}${t('playerSteps.madVerb')}`}
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
-          自定义疯狂内容
+          {t('playerSteps.customMadLabel')}
           <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-            （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
+            {t('customAndImage.syntaxHint')}
           </span>
           <RoleMentionInput
             className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
@@ -1947,8 +2032,8 @@ export function RecordPlayerSteps({
             }
             roles={match.script.roles}
             players={activePhasePlayers}
-            placeholder="例如：自己是@洗衣妇、或 &某玩家 是邪恶的"
-            aria-label="自定义疯狂内容"
+            placeholder={t('playerSteps.customMadPlaceholder')}
+            aria-label={t('playerSteps.customMadAria')}
           />
         </label>
         <button
@@ -1959,7 +2044,7 @@ export function RecordPlayerSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -1970,7 +2055,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -1979,7 +2064,7 @@ export function RecordPlayerSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            返回疯狂选项
+            {t('playerSteps.backToMadOptions')}
           </button>
         </div>
       </div>
@@ -1991,9 +2076,9 @@ export function RecordPlayerSteps({
       <div className="flex flex-col gap-2.5">
         {state.editingRawText && (
           <label className="block text-xs text-[var(--ink-muted)]">
-            补充或修改记录原文
+            {t('playerSteps.rawDraftLabel')}
             <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-              （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
+              {t('customAndImage.syntaxHint')}
             </span>
             <RoleMentionInput
               autoFocus
@@ -2003,8 +2088,8 @@ export function RecordPlayerSteps({
               onChange={(val) => dispatch({ type: 'SET_TEXT', text: val })}
               roles={match.script.roles}
               players={activePhasePlayers}
-              placeholder="输入或修改记录内容… 可用 @角色、&玩家"
-              aria-label="记录原文"
+              placeholder={t('playerSteps.rawDraftPlaceholder')}
+              aria-label={t('playerSteps.rawDraftAria')}
             />
           </label>
         )}
@@ -2025,7 +2110,7 @@ export function RecordPlayerSteps({
           onClick={() => dispatch({ type: 'COMMIT_RECORD' })}
           className="btn-primary min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div
           className={`grid gap-2 ${
@@ -2038,7 +2123,7 @@ export function RecordPlayerSteps({
               onClick={() => dispatch({ type: 'UNDO_STEP' })}
               className="btn-secondary min-h-10 px-2 py-1.5 text-xs font-medium"
             >
-              返回上一级
+              {t('customAndImage.backPrev')}
             </button>
           )}
           <button
@@ -2046,21 +2131,23 @@ export function RecordPlayerSteps({
             onClick={() => dispatch({ type: 'TOGGLE_EDITING_RAW_TEXT' })}
             className="btn-secondary min-h-10 px-2 py-1.5 text-xs"
           >
-            {state.editingRawText ? '收起编辑' : '编辑原文'}
+            {state.editingRawText
+              ? t('playerSteps.collapseEdit')
+              : t('playerSteps.editRaw')}
           </button>
           <button
             type="button"
             onClick={() => dispatch({ type: 'GO_TO_HOME', clearDraft: false })}
             className="btn-secondary min-h-10 px-2 py-1.5 text-xs"
           >
-            继续追加
+            {t('playerSteps.appendMore')}
           </button>
           <button
             type="button"
             onClick={() => dispatch({ type: 'GO_TO_HOME', clearDraft: true })}
             className="btn-secondary min-h-10 px-2 py-1.5 text-xs text-[var(--ink-muted)]"
           >
-            清空重选
+            {t('playerSteps.clearAndRestart')}
           </button>
         </div>
       </div>
@@ -2076,9 +2163,12 @@ export function RecordPlayerSteps({
     const mechanics = pendingAbilityReport.mechanics ?? wikiEntry?.mechanics
     const jinxes = pendingAbilityReport.jinxes ?? []
     const gainedSummaries = pendingAbilityReport.gainedAbilitySummaries ?? []
+    const sep = locale === 'en' ? ' ' : ' '
     const gainedHeaderTag =
       gainedSummaries.length > 0
-        ? `【${gainedSummaries.map((g) => g.roleName).join(' ')}】`
+        ? locale === 'en'
+          ? `[${gainedSummaries.map((g) => g.roleName).join(', ')}]`
+          : `【${gainedSummaries.map((g) => g.roleName).join(sep)}】`
         : ''
     const isMultiPlayer = activeSubject?.kind === 'multi-player'
     const claimedRoles = claimedAbilityContext?.claimedRoles ?? []
@@ -2107,7 +2197,9 @@ export function RecordPlayerSteps({
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-[var(--accent-soft)]">
-                  共同行动主体（{activeSubject.memberPlayerIds.length} 人）
+                  {t('playerSteps.multiSubjectHeading', {
+                    count: activeSubject.memberPlayerIds.length,
+                  })}
                 </p>
                 <p className="mt-1 leading-relaxed text-[var(--ink)]">
                   <EventLogText
@@ -2122,18 +2214,18 @@ export function RecordPlayerSteps({
                 onClick={() => dispatch({ type: 'OPEN_MULTI_PLAYER_SELECT' })}
                 className="btn-secondary min-h-8 shrink-0 px-2 py-1 text-[11px]"
               >
-                重新勾选
+                {t('playerSteps.reselectPlayers')}
               </button>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[var(--line)] pt-2">
               <span className="text-[11px] text-[var(--ink-muted)]">
-                动词前「一起」：
+                {t('playerSteps.togetherModeLabel')}
               </span>
               {(
                 [
-                  ['auto', '智能'],
-                  ['on', '始终加'],
-                  ['off', '不加'],
+                  ['auto', t('playerSteps.togetherAuto')],
+                  ['on', t('playerSteps.togetherOn')],
+                  ['off', t('playerSteps.togetherOff')],
                 ] as readonly [MultiPlayerTogetherMode, string][]
               ).map(([mode, label]) => {
                 const active = pending.multiPlayerTogetherMode === mode
@@ -2163,15 +2255,15 @@ export function RecordPlayerSteps({
         )}
         {shouldShowRecommendations && (
           <section
-            aria-label="能力快捷推荐"
+            aria-label={t('playerSteps.suggestionsAria')}
             className="overflow-hidden rounded-md border border-[var(--accent-soft)]/40 bg-[var(--bg-elevated)]/70"
           >
             <div className="border-b border-[var(--line)]/80 px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[var(--accent-soft)]">
-                  能力快捷推荐
-                  {pendingPlayerEffectiveRole?.name
-                    ? ` · ${pendingPlayerEffectiveRole.name}`
+                  {t('playerSteps.suggestionsTitle')}
+                  {pendingPlayerEffectiveRole
+                    ? ` · ${localizeRoleName(pendingPlayerEffectiveRole, locale)}`
                     : gainedHeaderTag
                       ? ' · '
                       : ''}
@@ -2180,7 +2272,7 @@ export function RecordPlayerSteps({
                 <div className="flex items-center gap-1.5">
                   {jinxes.length > 0 && (
                     <span className="rounded border border-[var(--brass)]/45 bg-[rgba(156,122,60,0.1)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
-                      相克 {jinxes.length}
+                      {t('playerSteps.jinxCountBadge', { count: jinxes.length })}
                     </span>
                   )}
                   {(wikiEntry || mechanics || jinxes.length > 0) && (
@@ -2195,7 +2287,7 @@ export function RecordPlayerSteps({
                       }
                       className="inline-flex items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-medium text-[var(--crystal)] transition-colors hover:bg-[var(--bg-deep)]/60"
                     >
-                      <span>百科速查</span>
+                      <span>{t('playerSteps.wikiQuickLookup')}</span>
                       <DisclosureChevronIcon
                         open={isWikiExpanded}
                         motionOn={motionOn}
@@ -2219,10 +2311,16 @@ export function RecordPlayerSteps({
                     <p
                       key={g.roleId}
                       className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--ink-muted)]"
-                      title={`【${g.roleName}】${g.abilityText}`}
+                      title={
+                        locale === 'en'
+                          ? `[${g.roleName}] ${g.abilityText}`
+                          : `【${g.roleName}】${g.abilityText}`
+                      }
                     >
                       <span className="font-medium text-[var(--accent-soft)]">
-                        【{g.roleName}】
+                        {locale === 'en'
+                          ? `[${g.roleName}] `
+                          : `【${g.roleName}】`}
                       </span>
                       {g.abilityText}
                     </p>
@@ -2237,7 +2335,7 @@ export function RecordPlayerSteps({
               >
                 <span className="mr-1 inline-flex items-center gap-1 align-middle font-semibold">
                   <AlertTriangleIcon className="size-3.5" />
-                  <span>状态提示：</span>
+                  <span>{t('playerSteps.impairmentHeading')}</span>
                 </span>
                 {impairment.summary}
               </div>
@@ -2257,7 +2355,7 @@ export function RecordPlayerSteps({
                 {mechanics?.howToRun && (
                   <div>
                     <p className="text-[11px] font-semibold text-[var(--crystal)]">
-                      运作方式
+                      {t('playerSteps.wikiMechanicsLabel')}
                     </p>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--ink)]">
                       {mechanics.howToRun}
@@ -2267,7 +2365,7 @@ export function RecordPlayerSteps({
                 {mechanics?.reminders && mechanics.reminders.length > 0 && (
                   <div>
                     <p className="text-[11px] font-semibold text-[var(--crystal)]">
-                      提示标记
+                      {t('playerSteps.wikiRemindersLabel')}
                     </p>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {mechanics.reminders.map((rem) => (
@@ -2277,7 +2375,7 @@ export function RecordPlayerSteps({
                         >
                           <span className="font-medium">{rem.label}</span>
                           <span className="text-[var(--ink-muted)]">
-                            · {CLEAR_AT_LABEL[rem.clearAt]}
+                            · {clearAtLabel(rem.clearAt)}
                           </span>
                         </span>
                       ))}
@@ -2287,7 +2385,7 @@ export function RecordPlayerSteps({
                 {mechanics?.rulesHighlights && mechanics.rulesHighlights.length > 0 && (
                   <div>
                     <p className="text-[11px] font-semibold text-[var(--crystal)]">
-                      规则要点
+                      {t('playerSteps.wikiTipsLabel')}
                     </p>
                     <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px] leading-relaxed text-[var(--ink-muted)]">
                       {mechanics.rulesHighlights.map((item) => (
@@ -2299,7 +2397,9 @@ export function RecordPlayerSteps({
                 {jinxes.length > 0 && (
                   <div>
                     <p className="text-[11px] font-semibold text-[#7A5B22]">
-                      本局剧本相克（{jinxes.length}）
+                      {t('playerSteps.wikiJinxesHeading', {
+                        count: jinxes.length,
+                      })}
                     </p>
                     <ul className="mt-0.5 space-y-1 text-[11px] leading-relaxed text-[var(--ink)]">
                       {jinxes.map((j) => (
@@ -2308,7 +2408,8 @@ export function RecordPlayerSteps({
                           className="rounded border border-[var(--brass)]/35 bg-[var(--bg-elevated)] px-2 py-1"
                         >
                           <span className="font-medium">
-                            {j.roleAName} × {j.roleBName}：
+                            {j.roleAName} × {j.roleBName}
+                            {locale === 'en' ? ': ' : '：'}
                           </span>
                           {j.rule}
                         </li>
@@ -2319,12 +2420,16 @@ export function RecordPlayerSteps({
                 {wikiEntry?.name && (
                   <div className="pt-0.5">
                     <a
-                      href={`https://clocktower-wiki.gstonegames.com/index.php?title=${encodeURIComponent(wikiEntry.name)}`}
+                      href={
+                        locale === 'en' && !/[\u4e00-\u9fff]/.test(wikiEntry.name)
+                          ? `https://wiki.bloodontheclocktower.com/${encodeURIComponent(wikiEntry.name.replace(/ /g, '_'))}`
+                          : `https://clocktower-wiki.gstonegames.com/index.php?title=${encodeURIComponent(wikiEntry.name)}`
+                      }
                       target="_blank"
                       rel="noreferrer"
                       className="text-[11px] font-medium text-[var(--crystal)] underline-offset-2 hover:underline"
                     >
-                      在钟楼百科查看「{wikiEntry.name}」完整词条 ↗
+                      {t('playerSteps.openWikiLink', { name: wikiEntry.name })}
                     </a>
                   </div>
                 )}
@@ -2357,7 +2462,9 @@ export function RecordPlayerSteps({
                   className="flex min-h-9 w-full items-center justify-between bg-[var(--bg-panel)]/55 px-3 py-1.5 text-[11px] font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-panel)]"
                 >
                   <span>
-                    其他时机 / 已用完动作（{secondarySuggestions.length}）
+                    {t('playerSteps.secondarySuggestionsSummary', {
+                      count: secondarySuggestions.length,
+                    })}
                   </span>
                   <DisclosureChevronIcon
                     open={isSecondaryExpanded}
@@ -2385,13 +2492,15 @@ export function RecordPlayerSteps({
         {!isMultiPlayer && claimedRoles.length > 0 && activeClaimedRole && (
           <section
             data-testid="claimed-ability-suggestions"
-            aria-label="声称能力快捷推荐"
+            aria-label={t('playerSteps.claimSuggestionsAria')}
             className="overflow-hidden rounded-md border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/70"
           >
             <div className="border-b border-[var(--line)]/80 px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[var(--crystal)]">
-                  声称能力快捷推荐 · 【声称】{activeClaimedRole.name}
+                  {t('playerSteps.claimSuggestionsPanelTitle', {
+                    role: localizeRoleName(activeClaimedRole, locale),
+                  })}
                 </span>
                 {claimedRoles.length > 1 && (
                   <div className="flex flex-wrap gap-1">
@@ -2413,7 +2522,7 @@ export function RecordPlayerSteps({
                               : 'border-[var(--line)] bg-[var(--bg-deep)]/50 text-[var(--ink-muted)]'
                           }`}
                         >
-                          {cr.name}
+                          {localizeRoleName(cr, locale)}
                         </button>
                       )
                     })}
@@ -2458,7 +2567,7 @@ export function RecordPlayerSteps({
                       </span>
                     </span>
                     <span className="shrink-0 rounded border border-[var(--crystal)]/40 bg-[var(--bg-deep)]/60 px-1.5 py-0.5 text-[10px] text-[var(--crystal)]">
-                      【声称】
+                      {t('playerSteps.claimTag')}
                     </span>
                   </button>
                 ))}
@@ -2475,7 +2584,7 @@ export function RecordPlayerSteps({
                 }
                 className="min-h-9 border-r border-[var(--line)] px-2 py-1.5 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
               >
-                【声称】选择…
+                {t('playerSteps.claimChooseGeneric')}
               </button>
               <button
                 type="button"
@@ -2487,7 +2596,7 @@ export function RecordPlayerSteps({
                 }
                 className="min-h-9 border-r border-[var(--line)] px-2 py-1.5 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
               >
-                【声称】得知…
+                {t('playerSteps.claimLearnGeneric')}
               </button>
               <button
                 type="button"
@@ -2499,16 +2608,18 @@ export function RecordPlayerSteps({
                 }
                 className="min-h-9 px-2 py-1.5 text-[var(--ink)] hover:bg-[var(--bg-panel)]"
               >
-                【声称】自由写…
+                {t('playerSteps.claimCustomGeneric')}
               </button>
             </div>
           </section>
         )}
         {(suggestions.length > 0 || (!isMultiPlayer && claimedRoles.length > 0)) && (
-          <p className="px-0.5 text-[11px] text-[var(--ink-muted)]">全部动作</p>
+          <p className="px-0.5 text-[11px] text-[var(--ink-muted)]">
+            {t('playerSteps.allActions')}
+          </p>
         )}
         <div className="grid grid-cols-2 gap-1.5">
-          {PLAYER_RECORD_ACTIONS.map((opt, i) => (
+          {playerRecordActions.map((opt, i) => (
             <button
               key={opt.id}
               type="button"
@@ -2544,7 +2655,7 @@ export function RecordPlayerSteps({
               }
               className="flex min-h-10 w-full items-center justify-center bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
             >
-              切换为群体 / 全局记录
+              {t('playerSteps.switchToGroupGlobal')}
             </button>
           ) : (
             <button
@@ -2553,7 +2664,7 @@ export function RecordPlayerSteps({
               onClick={() => dispatch({ type: 'SWITCH_TO_ROOT_PICKER' })}
               className="flex min-h-10 w-full items-center justify-center bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
             >
-              返回对象选择
+              {t('playerSteps.backToSubjects')}
             </button>
           )}
         </div>
@@ -2563,7 +2674,7 @@ export function RecordPlayerSteps({
             onClick={() => dispatch({ type: 'ENTER_READY', openEditor: false })}
             className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
           >
-            返回当前草稿
+            {t('playerSteps.backToCurrentDraft')}
           </button>
         )}
       </div>
@@ -2574,7 +2685,7 @@ export function RecordPlayerSteps({
     <div className="flex flex-col gap-3.5">
       <div>
         <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
-          多选玩家（共同行动）
+          {t('playerSteps.multiPlayerAction')}
         </p>
         <button
           type="button"
@@ -2584,10 +2695,10 @@ export function RecordPlayerSteps({
         >
           <span className="min-w-0">
             <span className="block text-sm font-medium text-[var(--ink)]">
-              勾选多名玩家共同记录
+              {t('playerSteps.multiPlayerCardTitle')}
             </span>
             <span className="block text-[11px] text-[var(--ink-muted)]">
-              像投票勾选一样快选多人，整体执行选择、得知、状态异常、死亡等动作
+              {t('playerSteps.multiPlayerCardDesc')}
             </span>
           </span>
           <span aria-hidden className="shrink-0 text-xs text-[var(--accent-soft)]">
@@ -2598,10 +2709,10 @@ export function RecordPlayerSteps({
 
       <div>
         <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
-          说书人 / 群体记录
+          {t('playerSteps.groupOrStoryteller')}
         </p>
         <div className="grid grid-cols-2 gap-2">
-          {GROUP_ENTITY_OPTIONS.map((opt) => (
+          {groupEntityOptions.map((opt) => (
             <button
               key={opt.id}
               type="button"
@@ -2622,9 +2733,11 @@ export function RecordPlayerSteps({
       </div>
 
       <div>
-        <p className="mb-1.5 text-xs text-[var(--ink-muted)]">全局功能</p>
+        <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
+          {t('playerSteps.globalFeatures')}
+        </p>
         <div className="overflow-hidden rounded-md border border-[var(--line)]">
-          {GLOBAL_RECORD_ACTIONS.map((action, i) => (
+          {globalRecordActions.map((action, i) => (
             <button
               key={action.id}
               type="button"
@@ -2666,7 +2779,7 @@ export function RecordPlayerSteps({
           onClick={() => dispatch({ type: 'ENTER_READY', openEditor: false })}
           className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回当前草稿
+          {t('playerSteps.backToCurrentDraft')}
         </button>
       )}
     </div>

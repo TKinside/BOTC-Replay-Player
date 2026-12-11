@@ -1,6 +1,9 @@
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import type { Match, Player, RoleDef } from '@/domain'
+import type { AppLocale } from '@/i18n'
+import { localizeRoleDef, localizeScriptName } from '@/lib/roleLocalization'
+import { useLocale } from '../../hooks/useLocale'
 import { RoleIcon } from '../RoleIcon'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { resolveMatchStatusBadge } from '../../lib/matchStatusBadge'
@@ -27,11 +30,17 @@ interface SeatRoleEntry {
   role: RoleDef
 }
 
-function collectSeatRoles(match: Match, limit: number): {
+function collectSeatRoles(
+  match: Match,
+  limit: number,
+  locale: AppLocale,
+): {
   items: SeatRoleEntry[]
   overflowCount: number
 } {
-  const roleById = new Map(match.script.roles.map((r) => [r.id, r]))
+  const roleById = new Map(
+    match.script.roles.map((r) => [r.id, localizeRoleDef(r, locale)]),
+  )
   const matched: SeatRoleEntry[] = []
   for (const player of match.players as readonly Player[]) {
     if (!player.roleId) continue
@@ -53,11 +62,12 @@ function MatchRoleRow({
   maxIcons: number
   iconSize: number
 }) {
-  const { items, overflowCount } = collectSeatRoles(match, maxIcons)
+  const { locale, t } = useLocale()
+  const { items, overflowCount } = collectSeatRoles(match, maxIcons, locale)
   if (items.length === 0) {
     return (
       <span className="inline-flex items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/65 px-2 py-0.5 text-[11px] text-[var(--ink-muted)]">
-        未指派角色
+        {t('home:card.unassignedRoles')}
       </span>
     )
   }
@@ -90,6 +100,7 @@ function MatchQuickActions({
   onDelete: () => void
   featured?: boolean
 }) {
+  const { t } = useLocale()
   const basePath = `/matches/${matchId}`
   const logPath = `${basePath}?tab=log`
   const exportPath = `${basePath}?tab=export`
@@ -102,7 +113,7 @@ function MatchQuickActions({
           onClick={(e) => pageTransition(e, basePath)}
           className="btn-secondary min-h-8 px-2.5 text-xs touch-manipulation"
         >
-          圆桌
+          {t('home:actions.table')}
         </Link>
         <Link
           to={logPath}
@@ -113,14 +124,14 @@ function MatchQuickActions({
               : 'btn-secondary min-h-8 px-2.5 text-xs text-[var(--crystal)] touch-manipulation'
           }
         >
-          编写日志
+          {t('home:actions.log')}
         </Link>
         <Link
           to={exportPath}
           onClick={(e) => pageTransition(e, exportPath)}
           className="btn-ghost min-h-8 border border-[var(--line)]/75 px-2.5 text-xs touch-manipulation"
         >
-          长图导出
+          {t('home:actions.export')}
         </Link>
       </div>
       <button
@@ -128,20 +139,21 @@ function MatchQuickActions({
         onClick={onDelete}
         className="btn-ghost-danger min-h-8 px-2.5 text-xs"
       >
-        删除
+        {t('home:actions.delete')}
       </button>
     </div>
   )
 }
 
 function FeaturedLogSnippet({ latestLog }: { latestLog: string | null }) {
+  const { t } = useLocale()
   return (
     <div className="rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/75 px-3 py-2.5">
       <p className="text-[11px] font-medium tracking-[0.06em] text-[var(--brass)]">
-        最新记录
+        {t('home:card.latestLog')}
       </p>
       <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[var(--ink)]">
-        {latestLog ?? '暂无记录'}
+        {latestLog ?? t('home:card.noLog')}
       </p>
     </div>
   )
@@ -158,10 +170,12 @@ export function FeaturedMatchCard({
   pageTransition: PageTransitionHandler
   onDelete: () => void
 }) {
-  const status = resolveMatchStatusBadge(match)
-  const phaseLabel = resolveCurrentPhaseLabel(match)
-  const latestLog = extractLatestLogPreview(match, 108)
-  const updatedText = new Date(match.updatedAt).toLocaleString()
+  const { locale, t } = useLocale()
+  const status = resolveMatchStatusBadge(match, locale)
+  const phaseLabel = resolveCurrentPhaseLabel(match, locale)
+  const latestLog = extractLatestLogPreview(match, 108, locale)
+  const updatedText = new Date(match.updatedAt).toLocaleString(locale)
+  const scriptDisplayName = localizeScriptName(match.script, locale)
 
   return (
     <motion.article
@@ -187,7 +201,7 @@ export function FeaturedMatchCard({
           <div className="flex items-center gap-2">
             <span className="font-manuscript inline-flex items-center gap-1.5 text-[11px] font-medium tracking-[0.14em] text-[var(--brass)] uppercase">
               <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
-              最近对局
+              {t('home:card.featuredBadge')}
             </span>
             <span
               className={`inline-flex items-center rounded-[2px] border px-2 py-0.5 text-[11px] font-medium ${status.className}`}
@@ -196,7 +210,7 @@ export function FeaturedMatchCard({
             </span>
           </div>
           <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-            更新于 {updatedText}
+            {t('home:card.updatedAt', { time: updatedText })}
           </span>
         </div>
 
@@ -209,19 +223,19 @@ export function FeaturedMatchCard({
             layout="position"
             className="font-manuscript text-xl font-semibold tracking-tight text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]"
           >
-            {match.title || match.script.name}
+            {match.title || scriptDisplayName}
           </motion.h3>
           <motion.p
             layout="position"
             className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ink-muted)] tabular-nums"
           >
-            <span className="font-medium text-[var(--ink)]">{match.script.name}</span>
+            <span className="font-medium text-[var(--ink)]">{scriptDisplayName}</span>
             <span aria-hidden="true" className="text-[var(--line-ornament)]">·</span>
-            <span>{match.players.length} 位玩家</span>
+            <span>{t('home:card.playersCount', { count: match.players.length })}</span>
             <span aria-hidden="true" className="text-[var(--line-ornament)]">·</span>
             <span>{phaseLabel}</span>
             <span aria-hidden="true" className="text-[var(--line-ornament)]">·</span>
-            <span>{match.events.length} 条记录</span>
+            <span>{t('home:card.eventsCount', { count: match.events.length })}</span>
           </motion.p>
         </Link>
 
@@ -251,8 +265,10 @@ export function CompactMatchCard({
   pageTransition: PageTransitionHandler
   onDelete: () => void
 }) {
-  const status = resolveMatchStatusBadge(match)
-  const phaseLabel = resolveCurrentPhaseLabel(match)
+  const { locale, t } = useLocale()
+  const status = resolveMatchStatusBadge(match, locale)
+  const phaseLabel = resolveCurrentPhaseLabel(match, locale)
+  const scriptDisplayName = localizeScriptName(match.script, locale)
 
   return (
     <motion.li
@@ -284,7 +300,7 @@ export function CompactMatchCard({
               layout="position"
               className="heading-card min-w-0 flex-1 truncate transition-colors group-hover:text-[var(--accent)]"
             >
-              {match.title || match.script.name}
+              {match.title || scriptDisplayName}
             </motion.h3>
             <span
               className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[11px] font-medium ${status.className}`}
@@ -294,14 +310,14 @@ export function CompactMatchCard({
           </div>
 
           <p className="text-xs text-[var(--ink-muted)] tabular-nums">
-            {match.script.name} · {match.players.length} 人 · {phaseLabel} ·{' '}
-            {match.events.length} 条
+            {scriptDisplayName} · {t('home:card.playersShort', { count: match.players.length })} ·{' '}
+            {phaseLabel} · {t('home:card.eventsShort', { count: match.events.length })}
           </p>
 
           <MatchRoleRow match={match} maxIcons={7} iconSize={24} />
 
           <p className="mt-auto text-[11px] text-[var(--ink-muted)]/85 tabular-nums">
-            {new Date(match.updatedAt).toLocaleString()}
+            {new Date(match.updatedAt).toLocaleString(locale)}
           </p>
         </Link>
 

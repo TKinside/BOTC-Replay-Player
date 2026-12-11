@@ -1,5 +1,7 @@
 import type { FactionId, Player, RoleDef } from '@/domain'
-import { CustomTextActionRegistry } from '@/registries'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
+import { CustomTextActionRegistry, getCustomTextActionLabel } from '@/registries'
+import { getRoleMentionSearchNames, localizeRoleName } from './roleLocalization'
 
 /** Stable token for a player mention in stored log text: `@#<playerId>`. */
 export const PLAYER_MENTION_PREFIX = '@#'
@@ -55,6 +57,25 @@ export const TEXT_COLOR_PRESETS: readonly TextColorPreset[] = [
   { label: '玫红', hex: '#DB2777' },
 ]
 
+export const TEXT_COLOR_PRESETS_EN: readonly TextColorPreset[] = [
+  { label: 'Red', hex: '#DC2626' },
+  { label: 'Orange', hex: '#EA580C' },
+  { label: 'Amber', hex: '#D97706' },
+  { label: 'Emerald', hex: '#16A34A' },
+  { label: 'Teal', hex: '#0891B2' },
+  { label: 'Blue', hex: '#2563EB' },
+  { label: 'Violet', hex: '#9333EA' },
+  { label: 'Rose', hex: '#DB2777' },
+]
+
+export function getTextColorPresets(
+  locale?: AppLocale,
+): readonly TextColorPreset[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? TEXT_COLOR_PRESETS_EN
+    : TEXT_COLOR_PRESETS
+}
+
 /** Normalize `#RRGGBB` or `RRGGBB` to uppercase `#RRGGBB`, or return null when invalid. */
 export function normalizeTextColorHex(raw: string): string | null {
   const trimmed = raw.trim()
@@ -90,14 +111,29 @@ function joinAfterTarget(targetPart: string, body: string): string {
     : `${targetPart}，${body}`
 }
 
+function joinEnglishClause(body: string): string {
+  if (!body) return ''
+  const plain = stripTextColorMarkup(body)
+  if (/^[.,;:!?(\["']/.test(plain)) return body
+  return `, ${body}`
+}
+
+function joinEnglishAfterTarget(targetPart: string, body: string): string {
+  if (!body) return targetPart
+  const plain = stripTextColorMarkup(body)
+  if (/^[.,;:!?(\["']/.test(plain)) return `${targetPart}${body}`
+  return `${targetPart} ${body}`
+}
+
 /**
- * Compose the final custom-log string with natural Chinese phrasing.
- *
- * Dropdown labels stay concise (e.g.「得知」「死亡」「中毒」), while preview
- * and committed output automatically append「了」, colons, and connectors so
- * logs read smoothly to humans.
+ * Compose the final custom-log string with natural Chinese or English phrasing.
  */
-export function composeCustomTextLog(input: CustomTextComposeInput): string {
+export function composeCustomTextLog(
+  input: CustomTextComposeInput,
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
+  const isEn = lng === 'en'
   const rawActors =
     input.actorNames !== undefined
       ? input.actorNames
@@ -107,7 +143,7 @@ export function composeCustomTextLog(input: CustomTextComposeInput): string {
   const actors = rawActors
     .map((n) => n?.trim() ?? '')
     .filter((n) => n.length > 0)
-  const actor = actors.join('、')
+  const actor = actors.join(isEn ? ', ' : '、')
   const targets = (input.targetNames ?? [])
     .map((n) => n?.trim() ?? '')
     .filter((n) => n.length > 0)
@@ -124,7 +160,7 @@ export function composeCustomTextLog(input: CustomTextComposeInput): string {
 
   const hasActor = actor.length > 0
   const hasTargets = targets.length > 0
-  const targetPart = targets.join('、')
+  const targetPart = targets.join(isEn ? ', ' : '、')
 
   if (isCustomAction && customAction.length > 0) {
     const colorHex =
@@ -136,6 +172,14 @@ export function composeCustomTextLog(input: CustomTextComposeInput): string {
     const styledAction = colorHex
       ? wrapPlainWithColor(stripTextColorMarkup(customAction), colorHex)
       : customAction
+    if (isEn) {
+      const parts: string[] = []
+      if (hasActor) parts.push(actor)
+      parts.push(styledAction)
+      if (hasTargets) parts.push(targetPart)
+      if (body) parts.push(body)
+      return parts.join(' ')
+    }
     let result = ''
     if (hasActor) result += actor
     result += styledAction
@@ -147,11 +191,105 @@ export function composeCustomTextLog(input: CustomTextComposeInput): string {
   if (!hasActor && !hasTargets) return body
 
   if (!actionDef) {
+    if (isEn) {
+      return [hasActor ? actor : '', targetPart, body]
+        .filter(Boolean)
+        .join(' ')
+    }
     let result = ''
     if (hasActor) result += actor
     result += targetPart
     if (body) result += body
     return result
+  }
+
+  if (isEn) {
+    const cleanBody = stripLeadingColon(body)
+    switch (actionDef.id) {
+      case 'learn': {
+        const content = hasTargets
+          ? `${targetPart}${body ? ` ${cleanBody}` : ''}`
+          : cleanBody
+        const prefix = hasActor ? `${actor} learned` : 'Learned'
+        return content ? `${prefix}: ${content}` : prefix
+      }
+      case 'choose': {
+        const prefix = hasActor ? `${actor} chose` : 'Chose'
+        if (hasTargets) return `${prefix} ${joinEnglishAfterTarget(targetPart, body)}`
+        return cleanBody ? `${prefix} ${cleanBody}` : prefix
+      }
+      case 'death':
+        if (hasActor && hasTargets) {
+          return `${actor} caused ${targetPart} to die${joinEnglishClause(body)}`
+        }
+        return `${hasActor ? actor : targetPart} died${joinEnglishClause(body)}`
+      case 'revive':
+        if (hasActor && hasTargets) {
+          return `${actor} caused ${targetPart} to be resurrected${joinEnglishClause(body)}`
+        }
+        return `${hasActor ? actor : targetPart} was resurrected${joinEnglishClause(body)}`
+      case 'poison':
+        if (hasActor && hasTargets) {
+          return `${actor} caused ${targetPart} to become poisoned${joinEnglishClause(body)}`
+        }
+        return `${hasActor ? actor : targetPart} became poisoned${joinEnglishClause(body)}`
+      case 'drunk':
+        if (hasActor && hasTargets) {
+          return `${actor} caused ${targetPart} to become drunk${joinEnglishClause(body)}`
+        }
+        return `${hasActor ? actor : targetPart} became drunk${joinEnglishClause(body)}`
+      case 'mad': {
+        const suffix = cleanBody ? `: ${cleanBody}` : ''
+        if (hasActor && hasTargets) {
+          return `${actor} caused ${targetPart} to become mad${suffix}`
+        }
+        return `${hasActor ? actor : targetPart} became mad${suffix}`
+      }
+      case 'check': {
+        const prefix = hasActor ? `${actor} checked` : 'Checked'
+        if (hasTargets) return `${prefix} ${joinEnglishAfterTarget(targetPart, body)}`
+        return cleanBody ? `${prefix} ${cleanBody}` : prefix
+      }
+      case 'guess': {
+        const prefix = hasActor ? `${actor} guessed` : 'Guessed'
+        if (hasTargets && cleanBody) return `${prefix} ${targetPart}: ${cleanBody}`
+        if (hasTargets) return `${prefix} ${targetPart}`
+        return cleanBody ? `${prefix}: ${cleanBody}` : prefix
+      }
+      case 'claim': {
+        const prefix = hasActor ? `${actor} claimed` : 'Claimed'
+        if (hasTargets) {
+          if (!cleanBody) return `${prefix} ${targetPart}`
+          return `${prefix} ${targetPart}: ${cleanBody}`
+        }
+        return cleanBody ? `${prefix}: ${cleanBody}` : prefix
+      }
+      case 'private-chat': {
+        if (hasTargets) {
+          const base = hasActor
+            ? `${actor} chatted privately with ${targetPart}`
+            : `Chatted privately with ${targetPart}`
+          return `${base}${joinEnglishClause(body)}`
+        }
+        const base = hasActor ? `${actor} chatted privately` : 'Chatted privately'
+        return `${base}${joinEnglishClause(body)}`
+      }
+      case 'visit-storyteller': {
+        const subject =
+          hasActor && hasTargets
+            ? `${actor} and ${targetPart}`
+            : hasActor
+              ? actor
+              : targetPart
+        return `${subject} visited the Storyteller${joinEnglishClause(body)}`
+      }
+      default: {
+        const verb = getCustomTextActionLabel(actionDef, 'en')
+        return [hasActor ? actor : '', verb, targetPart, body]
+          .filter(Boolean)
+          .join(' ')
+      }
+    }
   }
 
   switch (actionDef.id) {
@@ -267,10 +405,22 @@ export type PlayerWithAlignment = Player & {
   gainedAbilities?: readonly GainedAbility[]
 }
 
-/** Normalize custom alignment input by automatically appending「阵营」if absent. */
-export function normalizeCustomAlignmentLabel(raw: string): string {
+/** Normalize custom alignment input by automatically appending「阵营」in zh-CN mode if absent. */
+export function normalizeCustomAlignmentLabel(
+  raw: string,
+  locale?: AppLocale,
+): string {
   const trimmed = raw.trim()
   if (!trimmed) return ''
+  const lower = trimmed.toLowerCase()
+  const lng = locale ?? getCurrentLocale()
+  if (lower === 'good' || lower === 'good team') {
+    return lng === 'en' ? 'Good' : '善良阵营'
+  }
+  if (lower === 'evil' || lower === 'evil team') {
+    return lng === 'en' ? 'Evil' : '邪恶阵营'
+  }
+  if (lng === 'en') return trimmed
   return trimmed.endsWith('阵营') ? trimmed : `${trimmed}阵营`
 }
 
@@ -321,10 +471,43 @@ function makeTextSegment(value: string, color?: string): LogTextSegment {
   return color ? { kind: 'text', value, color } : { kind: 'text', value }
 }
 
+type RoleMentionEntry = {
+  matchName: string
+  role: RoleDef
+}
+
+function buildRoleMentionEntries(roles: readonly RoleDef[]): RoleMentionEntry[] {
+  const entries: RoleMentionEntry[] = []
+  const seen = new Set<string>()
+  for (const role of roles) {
+    for (const candidate of getRoleMentionSearchNames(role)) {
+      const trimmed = candidate.trim()
+      if (!trimmed) continue
+      const key = `${role.id}::${trimmed}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      entries.push({ matchName: trimmed, role })
+    }
+  }
+  entries.sort((a, b) => b.matchName.length - a.matchName.length)
+  return entries
+}
+
+function matchesRoleMentionAt(rest: string, matchName: string): boolean {
+  if (/[A-Za-z]/.test(matchName)) {
+    const slice = rest.slice(0, matchName.length)
+    if (slice.toLowerCase() !== matchName.toLowerCase()) return false
+    const nextChar = rest[matchName.length] ?? ''
+    if (/[A-Za-z0-9]/.test(nextChar)) return false
+    return true
+  }
+  return rest.startsWith(matchName)
+}
+
 function parseInlineTokens(
   text: string,
   color: string | undefined,
-  roles: readonly RoleDef[],
+  roleMentions: readonly RoleMentionEntry[],
   playersByIdLen: readonly PlayerWithAlignment[],
   playersByNameLen: readonly PlayerWithAlignment[],
   roleById: Map<string, RoleDef>,
@@ -354,10 +537,17 @@ function parseInlineTokens(
     }
     if (text[i] === '@') {
       const rest = text.slice(i + 1)
-      const hit = roles.find((r) => rest.startsWith(r.name))
+      const hit = roleMentions.find((entry) =>
+        matchesRoleMentionAt(rest, entry.matchName),
+      )
       if (hit) {
-        tokenSegments.push({ kind: 'role', role: hit, raw: `@${hit.name}` })
-        i += 1 + hit.name.length
+        const matchedSlice = rest.slice(0, hit.matchName.length)
+        tokenSegments.push({
+          kind: 'role',
+          role: hit.role,
+          raw: `@${matchedSlice}`,
+        })
+        i += 1 + hit.matchName.length
         continue
       }
       tokenSegments.push(makeTextSegment('@', color))
@@ -417,10 +607,7 @@ export function parseLogText(
   ctx: ParseLogTextContext,
 ): LogTextSegment[] {
   if (!text) return []
-  const roles = ctx.roles
-    .filter((r) => r.name.trim().length > 0)
-    .slice()
-    .sort((a, b) => b.name.length - a.name.length)
+  const roleMentions = buildRoleMentionEntries(ctx.roles)
   const playersByIdLen = ctx.players
     .slice()
     .sort((a, b) => b.id.length - a.id.length)
@@ -435,7 +622,7 @@ export function parseLogText(
     return parseInlineTokens(
       text,
       undefined,
-      roles,
+      roleMentions,
       playersByIdLen,
       playersByNameLen,
       roleById,
@@ -452,7 +639,7 @@ export function parseLogText(
         ...parseInlineTokens(
           text.slice(lastIndex, start),
           undefined,
-          roles,
+          roleMentions,
           playersByIdLen,
           playersByNameLen,
           roleById,
@@ -465,7 +652,7 @@ export function parseLogText(
       ...parseInlineTokens(
         body,
         color,
-        roles,
+        roleMentions,
         playersByIdLen,
         playersByNameLen,
         roleById,
@@ -478,7 +665,7 @@ export function parseLogText(
       ...parseInlineTokens(
         text.slice(lastIndex),
         undefined,
-        roles,
+        roleMentions,
         playersByIdLen,
         playersByNameLen,
         roleById,
@@ -566,25 +753,31 @@ export function formatPlayerPlain(
   player: Player,
   role?: RoleDef,
   overrideRole?: RoleDef,
+  locale?: AppLocale,
 ): string {
+  const roleLabel = role ? localizeRoleName(role, locale) : undefined
+  const overrideLabel = overrideRole
+    ? localizeRoleName(overrideRole, locale)
+    : undefined
   if (role && overrideRole && role.id !== overrideRole.id) {
-    return `${player.name}(${role.name}/${overrideRole.name})`
+    return `${player.name}(${roleLabel}/${overrideLabel})`
   }
-  const effective = role ?? overrideRole
-  if (!effective) return player.name
-  return `${player.name}(${effective.name})`
+  const effectiveLabel = roleLabel ?? overrideLabel
+  if (!effectiveLabel) return player.name
+  return `${player.name}(${effectiveLabel})`
 }
 
-/** Expand stored log text (tokens + @roles) to plain Chinese for PNG export. */
+/** Expand stored log text (tokens + @roles) to plain localized text for PNG export/preview. */
 export function expandLogTextPlain(
   text: string,
   ctx: ParseLogTextContext,
+  locale?: AppLocale,
 ): string {
   return parseLogText(text, ctx)
     .map((seg) => {
       if (seg.kind === 'text') return seg.value
-      if (seg.kind === 'role') return seg.role.name
-      return formatPlayerPlain(seg.player, seg.role, seg.overrideRole)
+      if (seg.kind === 'role') return localizeRoleName(seg.role, locale)
+      return formatPlayerPlain(seg.player, seg.role, seg.overrideRole, locale)
     })
     .join('')
 }
@@ -629,25 +822,41 @@ export function resolvePlayerMentionColor(
   return logMentionColor(role?.faction)
 }
 
-/** Roles whose name starts with / contains the query after `@`. */
+/** Roles whose localized or official name starts with / contains the query after `@`. */
 export function filterRolesForMention(
   roles: readonly RoleDef[],
   query: string,
+  locale?: AppLocale,
 ): RoleDef[] {
+  const lng = locale ?? getCurrentLocale()
   const q = query.trim().toLowerCase()
   const list = roles.filter((r) => r.name.trim().length > 0)
-  if (!q) return list.slice().sort((a, b) => a.name.localeCompare(b.name, 'zh'))
+  if (!q) {
+    return list
+      .slice()
+      .sort((a, b) =>
+        localizeRoleName(a, lng).localeCompare(
+          localizeRoleName(b, lng),
+          lng === 'en' ? 'en' : 'zh',
+        ),
+      )
+  }
   return list
     .filter((r) => {
-      const name = r.name.toLowerCase()
       const id = r.id.toLowerCase()
-      return name.includes(q) || id.includes(q) || name.startsWith(q)
+      const displayName = localizeRoleName(r, lng).toLowerCase()
+      if (displayName.includes(q) || id.includes(q)) return true
+      return getRoleMentionSearchNames(r).some((alias) =>
+        alias.toLowerCase().includes(q),
+      )
     })
     .sort((a, b) => {
-      const aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1
-      const bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1
+      const aDisplay = localizeRoleName(a, lng)
+      const bDisplay = localizeRoleName(b, lng)
+      const aStarts = aDisplay.toLowerCase().startsWith(q) ? 0 : 1
+      const bStarts = bDisplay.toLowerCase().startsWith(q) ? 0 : 1
       if (aStarts !== bStarts) return aStarts - bStarts
-      return a.name.localeCompare(b.name, 'zh')
+      return aDisplay.localeCompare(bDisplay, lng === 'en' ? 'en' : 'zh')
     })
 }
 

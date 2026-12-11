@@ -3,6 +3,7 @@ import {
   CLASSIC_EXPORT_PALETTE,
   DEFAULT_LONG_IMAGE_STYLE,
   DEFAULT_WATERMARK_TEXT,
+  DEFAULT_WATERMARK_TEXT_EN,
   formatExportStyleSummary,
   getExportMetrics,
   getExportPalette,
@@ -99,5 +100,18 @@ describe('exportStyle', () => {
     expect(resolveWatermarkText('')).toBe(DEFAULT_WATERMARK_TEXT)
     expect(resolveWatermarkText('   \n  ')).toBe(DEFAULT_WATERMARK_TEXT)
     expect(resolveWatermarkText('  钟楼小馆复盘  ')).toBe('钟楼小馆复盘')
+    expect(resolveWatermarkText('', 'en')).toBe(DEFAULT_WATERMARK_TEXT_EN)
+    expect(resolveWatermarkText('   \n  ', 'en')).toBe(
+      DEFAULT_WATERMARK_TEXT_EN,
+    )
+    expect(formatExportStyleSummary(DEFAULT_LONG_IMAGE_STYLE, 'en')).toBe(
+      '720px · 2x · Classic',
+    )
+    expect(
+      formatExportStyleSummary(
+        { ...DEFAULT_LONG_IMAGE_STYLE, exportTheme: 'parchment' },
+        'en',
+      ),
+    ).toBe('720px · 2x · Parchment')
   })
 })

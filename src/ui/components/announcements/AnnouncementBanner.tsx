@@ -1,8 +1,8 @@
 import {
-  ANNOUNCEMENT_KIND_LABEL,
   extractPlainSummary,
   type AnnouncementItem,
 } from '@/lib/announcementContent'
+import { useLocale } from '../../hooks/useLocale'
 
 interface AnnouncementBannerProps {
   item: AnnouncementItem
@@ -16,13 +16,14 @@ export function AnnouncementBanner({
   onOpenDetail,
   onDismiss,
 }: AnnouncementBannerProps) {
+  const { t } = useLocale()
   const isMaintenance = item.kind === 'maintenance'
   const summary = extractPlainSummary(item.body, 78)
 
   return (
     <div
       role="region"
-      aria-label="系统公告横幅"
+      aria-label={t('common:announcement.bannerAria')}
       data-testid="announcement-banner"
       className={`relative z-10 border-b text-xs ${
         isMaintenance
@@ -39,7 +40,7 @@ export function AnnouncementBanner({
                 : 'bg-[var(--crystal)] text-[#FBF8F0]'
             }`}
           >
-            {ANNOUNCEMENT_KIND_LABEL[item.kind]}
+            {t(`common:announcement.kind.${item.kind}`)}
           </span>
           {item.version ? (
             <span className="shrink-0 rounded border border-current/25 px-1.5 py-0.5 font-mono text-[11px]">
@@ -64,16 +65,16 @@ export function AnnouncementBanner({
               isMaintenance ? 'text-[var(--accent)]' : 'text-[var(--crystal)]'
             }`}
           >
-            查看详情
+            {t('common:announcement.viewDetail')}
           </button>
           <button
             type="button"
             onClick={() => onDismiss(item.id)}
             data-testid="announcement-banner-dismiss"
-            aria-label="关闭此横幅"
+            aria-label={t('common:announcement.dismissBanner')}
             className="rounded px-2 py-1 text-[11px] text-[var(--ink-muted)] transition hover:bg-black/5 hover:text-[var(--ink)]"
           >
-            关闭
+            {t('common:actions.close')}
           </button>
         </div>
       </div>

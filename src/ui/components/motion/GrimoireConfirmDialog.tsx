@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useIsPresent } from 'motion/react'
+import { useTranslation } from 'react-i18next'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { GrimoireDialog } from './GrimoireDialog'
 
@@ -103,14 +104,15 @@ export function GrimoireConfirmDialog({
   dialogKey,
   title,
   description,
-  confirmLabel = '确认',
-  cancelLabel = '取消',
+  confirmLabel,
+  cancelLabel,
   tone = 'danger',
   busy = false,
   onConfirm,
   onCancel,
   testId = 'confirm-dialog',
 }: GrimoireConfirmDialogProps) {
+  const { t } = useTranslation('common')
   return (
     <GrimoireDialog
       open={open}
@@ -127,8 +129,8 @@ export function GrimoireConfirmDialog({
       <ConfirmDialogBody
         title={title}
         description={description}
-        confirmLabel={confirmLabel}
-        cancelLabel={cancelLabel}
+        confirmLabel={confirmLabel ?? t('actions.confirm')}
+        cancelLabel={cancelLabel ?? t('actions.cancel')}
         tone={tone}
         busy={busy}
         onConfirm={onConfirm}

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { Match } from '@/domain'
+import { setAppLocale } from '@/i18n'
 import {
   defaultAlignmentForFaction,
   normalizeCustomAlignmentLabel,
@@ -610,6 +611,62 @@ describe('derivePlayerTimeline', () => {
     expect(latestC.gainedAbilities).toEqual([
       { kind: 'role', roleId: 'empath', roleName: '共情者' },
     ])
+  })
+})
+
+describe('derivePlayerTimeline English log transitions', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('tracks English role change, alignment change, gained ability, and claimed roles', () => {
+    setAppLocale('en', { persist: false })
+    const match = makeMatch([
+      {
+        id: 'en-1',
+        phaseId: 'n1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-a')} is now @Imp.`,
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'en-2',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-a')} is now Evil alignment.`,
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'en-3',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-b')} gained @Recluse's ability.`,
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'en-4',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-c')} claimed to be @Scapegoat.`,
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const timeline = derivePlayerTimeline(match)
+    const a = timeline.latestPlayers.find((p) => p.id === 'p-a')!
+    const b = timeline.latestPlayers.find((p) => p.id === 'p-b')!
+    const c = timeline.latestPlayers.find((p) => p.id === 'p-c')!
+
+    expect(a.roleId).toBe('imp')
+    expect(a.alignment).toBe('evil')
+    expect(b.gainedAbilities).toEqual([
+      { kind: 'role', roleId: 'recluse', roleName: '陌客' },
+    ])
+    expect(c.claimedRoles?.[0]?.roleId).toBe('scapegoat')
   })
 })
 

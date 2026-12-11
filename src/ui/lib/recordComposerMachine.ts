@@ -9,6 +9,7 @@ import {
   type StatusPatch,
   type UpdateEventPatch,
 } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   evaluateAbilityCondition,
   type AbilityCondition,
@@ -24,11 +25,12 @@ import {
   playerMentionToken,
 } from '@/lib/customTextCompose'
 import {
-  CLAIM_PREFIX_TAG,
+  getClaimPrefixTag,
   resolveGroupLabelMemberIds,
 } from '@/lib/logSubjectParse'
 import { customStatusKey } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { localizeRoleName } from '@/lib/roleLocalization'
 import {
   allPlayerRefs,
   buildTodayVotesReport,
@@ -48,7 +50,7 @@ import {
   composeGroupSubActionSnippet,
   formatGroupActorLabel,
   getGroupEntity,
-  GROUP_SUB_ACTIONS,
+  getGroupSubActions,
   groupEntitySelectValue,
   isPlayerActorOrTargetId,
   isPlayerGroupId,
@@ -71,12 +73,12 @@ import {
   composeNominateExecuteSnippet,
   composeRoleChangeSnippet,
   composeStatusAnomalySnippet,
-  DEATH_REVIVE_CATEGORIES,
-  DEATH_REVIVE_OPTIONS,
   formatRecordFinalText,
+  getDeathReviveCategories,
+  getDeathReviveOptions,
+  getNominateExecuteOptions,
   isPlayerRecordActionId,
   mergeRecordIcons,
-  NOMINATE_EXECUTE_OPTIONS,
   type AlignmentChangeOption,
   type ChooseOption,
   type DeathReviveCategory,
@@ -486,9 +488,19 @@ export function groupScriptRoles(
   )
 }
 
-export function playerLogLabel(match: Match, player: Player): string {
+function roleMention(role: Pick<RoleDef, 'id' | 'name'>): string {
+  return `@${localizeRoleName(role, getCurrentLocale())}`
+}
+
+export function playerLogLabel(
+  match: Match,
+  player: Player,
+  locale: AppLocale = getCurrentLocale(),
+): string {
   const role = match.script.roles.find((r) => r.id === player.roleId)
-  return role?.name ? `${player.name}（${role.name}）` : player.name
+  if (!role?.name) return player.name
+  const locName = localizeRoleName(role, locale)
+  return locale === 'en' ? `${player.name} (${locName})` : `${player.name}（${locName}）`
 }
 
 export function readLogIcons(
@@ -505,12 +517,21 @@ export function toneClass(tone: 'neutral' | 'good' | 'evil'): string {
   return 'text-[var(--ink)]'
 }
 
-export function playerOptionLabel(match: Match, player: Player): string {
+export function playerOptionLabel(
+  match: Match,
+  player: Player,
+  locale: AppLocale = getCurrentLocale(),
+): string {
   const role = match.script.roles.find((r) => r.id === player.roleId)
   const seat = match.settings.showSeatNumbers
     ? `${player.seatIndex + 1}. `
     : ''
-  return `${seat}${player.name} · ${role?.name ?? '未指派'}`
+  const roleLabel = role
+    ? localizeRoleName(role, locale)
+    : locale === 'en'
+      ? 'Unassigned'
+      : '未指派'
+  return `${seat}${player.name} · ${roleLabel}`
 }
 
 export function memberTokensForGroup(
@@ -584,23 +605,29 @@ export function resolveActiveSubject(
     }
   }
   if (pending.pendingMultiPlayerIds.length > 0) {
+    const locale = getCurrentLocale()
+    const isEn = locale === 'en'
+    const sep = isEn ? ', ' : '、'
     const idSet = new Set(pending.pendingMultiPlayerIds)
     const players = ctx.activePhasePlayers
       .filter((p) => idSet.has(p.id))
       .slice()
       .sort((a, b) => a.seatIndex - b.seatIndex)
     if (players.length === 0) return null
-    const names = players.map((p) => p.name).join('、')
+    const names = players.map((p) => p.name).join(sep)
     return {
       kind: 'multi-player',
       players,
-      actorToken: players.map((p) => playerMentionToken(p.id)).join('、'),
+      actorToken: players.map((p) => playerMentionToken(p.id)).join(sep),
       memberPlayerIds: players.map((p) => p.id),
-      displayLabel: `已选 ${players.length} 人（${names}）`,
+      displayLabel: isEn
+        ? `Selected ${players.length} (${names})`
+        : `已选 ${players.length} 人（${names}）`,
     }
   }
   if (pending.pendingGroupId && isPlayerGroupId(pending.pendingGroupId)) {
-    const groupDef = getGroupEntity(pending.pendingGroupId)
+    const locale = getCurrentLocale()
+    const groupDef = getGroupEntity(pending.pendingGroupId, locale)
     const memberTokens = memberTokensForGroup(
       ctx.match,
       ctx.activePhasePlayers,
@@ -614,7 +641,11 @@ export function resolveActiveSubject(
     return {
       kind: 'group',
       groupId: pending.pendingGroupId,
-      actorToken: formatGroupActorLabel(pending.pendingGroupId, memberTokens),
+      actorToken: formatGroupActorLabel(
+        pending.pendingGroupId,
+        memberTokens,
+        locale,
+      ),
       memberPlayerIds,
       displayLabel: groupDef.label,
     }
@@ -624,19 +655,22 @@ export function resolveActiveSubject(
 
 /**
  * Resolve the prefix inserted right after `actorToken`:
- * - `【声称】` in claimed-ability mode (always takes precedence and isolates side effects)
- * - `一起` for multi-player active actions (or forced via `multiPlayerTogetherMode`)
+ * - `【声称】` / `[Claimed]` in claimed-ability mode (always takes precedence and isolates side effects)
+ * - `一起` / `together` for multi-player active actions (or forced via `multiPlayerTogetherMode`)
  */
 export function resolveActionPrefix(
   state: RecordComposerState,
   subject: ActiveActorSubject,
   verbCategory: 'active' | 'passive',
 ): string {
-  if (state.pending.claimActionMode) return CLAIM_PREFIX_TAG
+  const locale = getCurrentLocale()
+  const isEn = locale === 'en'
+  if (state.pending.claimActionMode) return getClaimPrefixTag(locale)
   if (subject.kind === 'multi-player' && subject.memberPlayerIds.length > 1) {
-    if (state.pending.multiPlayerTogetherMode === 'on') return '一起'
+    const together = isEn ? 'together' : '一起'
+    if (state.pending.multiPlayerTogetherMode === 'on') return together
     if (state.pending.multiPlayerTogetherMode === 'off') return ''
-    return verbCategory === 'active' ? '一起' : ''
+    return verbCategory === 'active' ? together : ''
   }
   return ''
 }
@@ -688,9 +722,10 @@ export function sanitizeClaimSuggestion(
 export function findActiveGroupSubAction(
   groupId: GroupEntityId | null,
   actionId: string | null,
+  locale: AppLocale = getCurrentLocale(),
 ): GroupSubAction | undefined {
   if (!groupId || !actionId) return undefined
-  const list = GROUP_SUB_ACTIONS[groupId] ?? []
+  const list = getGroupSubActions(groupId, locale)
   for (const item of list) {
     if (item.id === actionId) return item
     const child = item.children?.find((c) => c.id === actionId)
@@ -854,7 +889,7 @@ export function computeLiveStepPreview(
     const mentions = pending.pendingGroupRoleIds
       .map((id) => match.script.roles.find((r) => r.id === id))
       .filter((r): r is RoleDef => Boolean(r))
-      .map((r) => `@${r.name}`)
+      .map(roleMention)
     if (mentions.length > 0) {
       const recipientToken = groupAction?.supportsRecipient
         ? resolveGroupRecipientToken(
@@ -904,7 +939,7 @@ export function computeLiveStepPreview(
   const causePlayerName = resolveCauseToken(state)
 
   if (recordPicker === 'nominate-votes' && pending.pendingNominateOptionId) {
-    const nominateOpt = NOMINATE_EXECUTE_OPTIONS.find(
+    const nominateOpt = getNominateExecuteOptions().find(
       (o) => o.id === pending.pendingNominateOptionId,
     )
     if (
@@ -989,7 +1024,7 @@ export function computeLiveStepPreview(
     const mentions = pending.learnRoleIds
       .map((id) => match.script.roles.find((r) => r.id === id))
       .filter((r): r is RoleDef => Boolean(r))
-      .map((r) => `@${r.name}`)
+      .map(roleMention)
     if (mentions.length > 0) {
       return {
         snippet: composeLearnSnippet({
@@ -1055,9 +1090,9 @@ export function computeLiveStepPreview(
       snippet: composeRoleChangeSnippet({
         actorName: actorToken,
         optionId: pending.pendingRoleChangeOptionId,
-        roleName: pendingRole ? `@${pendingRole.name}` : undefined,
+        roleName: pendingRole ? roleMention(pendingRole) : undefined,
         overrideRoleName: pendingOverrideRole
-          ? `@${pendingOverrideRole.name}`
+          ? roleMention(pendingOverrideRole)
           : undefined,
         alignmentId: pending.pendingAlignmentOptionId,
         customAlignment: pending.customAlignmentText.trim(),
@@ -1520,8 +1555,8 @@ function advanceAfterRoleChangeRolePickedState(
     composeRoleChangeSnippet({
       actorName: subject.actorToken,
       optionId,
-      roleName: `@${perceivedRole.name}`,
-      overrideRoleName: overrideRole ? `@${overrideRole.name}` : undefined,
+      roleName: roleMention(perceivedRole),
+      overrideRoleName: overrideRole ? roleMention(overrideRole) : undefined,
       causePlayerName: resolveCauseToken(state),
       actionPrefix: resolveActionPrefix(state, subject, 'passive'),
     }),
@@ -1650,13 +1685,13 @@ function reduceSubmitComposer(
             ),
           ),
         ]
-      : state.actorIds.map(resolveActorOrTargetMention)
+      : state.actorIds.map((id) => resolveActorOrTargetMention(id))
     const rawText = composeCustomTextLog({
       actorNames: customActorMentions,
       actionId: state.actionId,
       customActionText: state.customActionText,
       customActionColor: state.customActionColor,
-      targetNames: state.targetIds.map(resolveActorOrTargetMention),
+      targetNames: state.targetIds.map((id) => resolveActorOrTargetMention(id)),
       text: state.text,
     })
     const finalText = formatRecordFinalText(rawText, state.endWithPeriod)
@@ -2078,7 +2113,7 @@ function reduceGroupAction(
             playerToken: pending.pendingGroupTargetPlayerId
               ? playerMentionToken(pending.pendingGroupTargetPlayerId)
               : undefined,
-            roleMention: `@${action.role.name}`,
+            roleMention: roleMention(action.role),
             actorMemberTokens: memberTokensForGroup(
               ctx.match,
               ctx.activePhasePlayers,
@@ -2129,7 +2164,7 @@ function reduceGroupAction(
       const mentions = pending.pendingGroupRoleIds
         .map((id) => ctx.match.script.roles.find((r) => r.id === id))
         .filter((r): r is RoleDef => Boolean(r))
-        .map((r) => `@${r.name}`)
+        .map(roleMention)
       const recipientToken = groupAction.supportsRecipient
         ? resolveGroupRecipientToken(
             pending.pendingGroupRecipient,
@@ -2348,7 +2383,7 @@ function reduceChooseAction(
           actorName: subject.actorToken,
           optionId: 'choose-player-and-role',
           targetNames: [targetToken],
-          roleName: `@${action.role.name}`,
+          roleName: roleMention(action.role),
           actionPrefix,
         })
         const icons: PlayerRecordActionId[] = ['choose']
@@ -2374,7 +2409,7 @@ function reduceChooseAction(
               composeRoleChangeSnippet({
                 actorName: targetToken,
                 optionId: 'role-only',
-                roleName: `@${action.role.name}`,
+                roleName: roleMention(action.role),
               }),
             )
             icons.push('role-change')
@@ -2387,7 +2422,7 @@ function reduceChooseAction(
               composeMadnessSnippet({
                 actorName: targetToken,
                 optionId: 'mad-about-role',
-                roleName: `@${action.role.name}`,
+                roleName: roleMention(action.role),
               }),
             )
             icons.push('mad')
@@ -2412,7 +2447,7 @@ function reduceChooseAction(
       let snippet = composeChooseSnippet({
         actorName: subject.actorToken,
         optionId: 'choose-role',
-        roleName: `@${action.role.name}`,
+        roleName: roleMention(action.role),
         actionPrefix,
       })
       const icons: PlayerRecordActionId[] = ['choose']
@@ -2422,7 +2457,7 @@ function reduceChooseAction(
             snippet,
             composeGainAbilitySnippet({
               actorName: '',
-              roleName: `@${action.role.name}`,
+              roleName: roleMention(action.role),
             }),
           )
           icons.push('gain-ability')
@@ -2434,7 +2469,10 @@ function reduceChooseAction(
           const condEval = evaluateAbilityCondition(
             abilityChain.chooseRoleCondition ?? {
               kind: 'role-in-play',
-              label: '所选角色在场',
+              label:
+                getCurrentLocale() === 'en'
+                  ? 'Chosen role is in play'
+                  : '所选角色在场',
             },
             {
               selectedRole: action.role,
@@ -2661,7 +2699,7 @@ function reduceLearnAction(
             actorName: abilityChain.chainOmitActor ? '' : subject.actorToken,
             optionId: 'learn-player-is-role',
             targetNames: [playerMentionToken(targetId)],
-            roleNames: [`@${action.role.name}`],
+            roleNames: [roleMention(action.role)],
             actionPrefix: abilityChain.chainOmitActor
               ? undefined
               : resolveActionPrefix(state, subject, 'active'),
@@ -2732,7 +2770,7 @@ function reduceLearnAction(
             targetNames: pending.learnPlayerIds
               .slice(0, 2)
               .map(playerMentionToken),
-            roleNames: [`@${action.role.name}`],
+            roleNames: [roleMention(action.role)],
             actionPrefix: resolveActionPrefix(state, subject, 'active'),
           }),
           'learn',
@@ -2806,7 +2844,7 @@ function reduceLearnAction(
       const roleMentions = pending.learnRoleIds
         .map((id) => ctx.match.script.roles.find((r) => r.id === id))
         .filter((r): r is RoleDef => Boolean(r))
-        .map((r) => `@${r.name}`)
+        .map(roleMention)
       if (roleMentions.length === 0) return { state }
       const snippet = composeLearnSnippet({
         actorName: abilityChain.chainOmitActor ? '' : subject.actorToken,
@@ -3355,9 +3393,18 @@ function reduceAbilitySuggestion(
       pendingCausePlayerId: null,
     },
   }
+  const locale = getCurrentLocale()
+  const claimTag = getClaimPrefixTag(locale)
+  const rawActionPrefix = resolveActionPrefix(base, subject, 'active')
   const actorWithPrefix = claimMode
-    ? `${subject.actorToken}${CLAIM_PREFIX_TAG}`
-    : `${subject.actorToken}${resolveActionPrefix(base, subject, 'active')}`
+    ? locale === 'en'
+      ? `${subject.actorToken} ${claimTag}`
+      : `${subject.actorToken}${claimTag}`
+    : rawActionPrefix
+      ? locale === 'en'
+        ? `${subject.actorToken} ${rawActionPrefix}`
+        : `${subject.actorToken}${rawActionPrefix}`
+      : subject.actorToken
 
   switch (action.kind) {
     case 'instant-snippet':
@@ -4557,6 +4604,8 @@ function reduceRecordComposerInner(
         }
       }
       const nextHistory = pushCurrentStep(claimedState)
+      const locale = getCurrentLocale()
+      const claimTag = getClaimPrefixTag(locale)
       return {
         state: enterReady(
           {
@@ -4564,7 +4613,9 @@ function reduceRecordComposerInner(
             recordStepHistory: nextHistory,
             text: appendRecordSnippet(
               claimedState.text,
-              `${subject.actorToken}${CLAIM_PREFIX_TAG}`,
+              locale === 'en'
+                ? `${subject.actorToken} ${claimTag}`
+                : `${subject.actorToken}${claimTag}`,
             ),
             draftIcons: mergeRecordIcons(claimedState.draftIcons, 'claim-role'),
           },
@@ -4684,7 +4735,7 @@ function reduceRecordComposerInner(
     case 'PICK_NOMINATE_TARGET': {
       const subject = resolveActiveSubject(state, ctx)
       const opt = pending.pendingNominateOptionId
-        ? NOMINATE_EXECUTE_OPTIONS.find(
+        ? getNominateExecuteOptions().find(
             (o) => o.id === pending.pendingNominateOptionId,
           )
         : undefined
@@ -4799,7 +4850,7 @@ function reduceRecordComposerInner(
     case 'CONFIRM_NOMINATE_VOTES': {
       const subject = resolveActiveSubject(state, ctx)
       const opt = pending.pendingNominateOptionId
-        ? NOMINATE_EXECUTE_OPTIONS.find(
+        ? getNominateExecuteOptions().find(
             (o) => o.id === pending.pendingNominateOptionId,
           )
         : undefined
@@ -4910,10 +4961,13 @@ function reduceRecordComposerInner(
     case 'RELEASE_CUSTOM_STATUS': {
       const actor = ctx.match.players.find((p) => p.id === action.playerId)
       if (!actor) return { state }
+      const isEn = getCurrentLocale() === 'en'
       return {
         state: finishRecordAction(
           state,
-          `${playerMentionToken(actor.id)}解除「${action.customLabel}」状态`,
+          isEn
+            ? `${playerMentionToken(actor.id)} cleared status "${action.customLabel}"`
+            : `${playerMentionToken(actor.id)}解除「${action.customLabel}」状态`,
           'poison-drunk',
           false,
           [
@@ -5183,9 +5237,9 @@ function reduceRecordComposerInner(
           composeRoleChangeSnippet({
             actorName: subject.actorToken,
             optionId: pending.pendingRoleChangeOptionId,
-            roleName: selectedRole ? `@${selectedRole.name}` : undefined,
+            roleName: selectedRole ? roleMention(selectedRole) : undefined,
             overrideRoleName: selectedOverrideRole
-              ? `@${selectedOverrideRole.name}`
+              ? roleMention(selectedOverrideRole)
               : undefined,
             alignmentId: action.option.id,
             causePlayerName: resolveCauseToken(state),
@@ -5228,9 +5282,9 @@ function reduceRecordComposerInner(
       const snippet = composeRoleChangeSnippet({
         actorName: subject.actorToken,
         optionId: pending.pendingRoleChangeOptionId,
-        roleName: selectedRole ? `@${selectedRole.name}` : undefined,
+        roleName: selectedRole ? roleMention(selectedRole) : undefined,
         overrideRoleName: selectedOverrideRole
-          ? `@${selectedOverrideRole.name}`
+          ? roleMention(selectedOverrideRole)
           : undefined,
         alignmentId: pending.pendingAlignmentOptionId,
         customAlignment: custom,
@@ -5254,7 +5308,7 @@ function reduceRecordComposerInner(
       const nextHistory = pushCurrentStep(state)
       const snippet = composeClaimRoleSnippet({
         actorName: subject.actorToken,
-        roleName: `@${action.role.name}`,
+        roleName: roleMention(action.role),
         actionPrefix: resolveActionPrefix(state, subject, 'active'),
       })
       return {
@@ -5320,7 +5374,7 @@ function reduceRecordComposerInner(
           state,
           composeGainAbilitySnippet({
             actorName: subject.actorToken,
-            roleName: `@${action.role.name}`,
+            roleName: roleMention(action.role),
             causePlayerName: resolveCauseToken(state),
             actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
@@ -5425,7 +5479,7 @@ function reduceRecordComposerInner(
           composeMadnessSnippet({
             actorName: subject.actorToken,
             optionId: pending.pendingMadOptionId ?? 'mad-about-role',
-            roleName: `@${action.role.name}`,
+            roleName: roleMention(action.role),
             causePlayerName: resolveCauseToken(state),
             actionPrefix: resolveActionPrefix(state, subject, 'passive'),
           }),
@@ -5585,14 +5639,18 @@ export function getComposerSubtitleText(
   state: RecordComposerState,
   ctx: RecordComposerContext,
   activePhase: { kind: Match['phases'][number]['kind']; index: number },
+  locale: AppLocale = getCurrentLocale(),
 ): string {
-  const base = `${formatPhaseLabel(activePhase.kind, activePhase.index)} · ${formatPhaseEnLabel(activePhase.kind, activePhase.index)}`
+  const isEn = locale === 'en'
+  const base = isEn
+    ? formatPhaseEnLabel(activePhase.kind, activePhase.index)
+    : `${formatPhaseLabel(activePhase.kind, activePhase.index, 'zh-CN')} · ${formatPhaseEnLabel(activePhase.kind, activePhase.index)}`
   if (state.session?.mode === 'record' && state.session.entryPlayerId) {
     const entryPlayer = ctx.activePhasePlayers.find(
       (p) => p.id === state.session!.entryPlayerId,
     )
     if (entryPlayer) {
-      return `${base} · ${playerLogLabel(ctx.match, entryPlayer)}`
+      return `${base} · ${playerLogLabel(ctx.match, entryPlayer, locale)}`
     }
   }
   if (state.session?.mode === 'custom' && state.session.lockedActorPlayerId) {
@@ -5600,7 +5658,7 @@ export function getComposerSubtitleText(
       (p) => p.id === state.session!.lockedActorPlayerId,
     )
     if (locked) {
-      return `${base} · ${playerLogLabel(ctx.match, locked)}`
+      return `${base} · ${playerLogLabel(ctx.match, locked, locale)}`
     }
   }
   if (
@@ -5608,7 +5666,9 @@ export function getComposerSubtitleText(
     state.session.lockedActorPlayerIds &&
     state.session.lockedActorPlayerIds.length > 0
   ) {
-    return `${base} · 已选 ${state.session.lockedActorPlayerIds.length} 人`
+    return isEn
+      ? `${base} · Selected ${state.session.lockedActorPlayerIds.length}`
+      : `${base} · 已选 ${state.session.lockedActorPlayerIds.length} 人`
   }
   return base
 }
@@ -5616,16 +5676,18 @@ export function getComposerSubtitleText(
 export function getComposerPromptText(
   state: RecordComposerState,
   ctx: RecordComposerContext,
+  locale: AppLocale = getCurrentLocale(),
 ): string {
+  const isEn = locale === 'en'
   const { match, activePhasePlayers } = ctx
   const { pending, recordPicker } = state
   const subject = resolveActiveSubject(state, ctx)
   const pendingGroup = pending.pendingGroupId
-    ? getGroupEntity(pending.pendingGroupId)
+    ? getGroupEntity(pending.pendingGroupId, locale)
     : undefined
   const pendingGroupParentAction =
     pending.pendingGroupId && pending.pendingGroupParentActionId
-      ? GROUP_SUB_ACTIONS[pending.pendingGroupId]?.find(
+      ? getGroupSubActions(pending.pendingGroupId, locale).find(
           (a) => a.id === pending.pendingGroupParentActionId,
         )
       : undefined
@@ -5637,12 +5699,12 @@ export function getComposerPromptText(
     ? activePhasePlayers.find((p) => p.id === pending.pendingGroupTargetPlayerId)
     : undefined
   const pendingDeathReviveCategory = pending.pendingDeathReviveCategoryId
-    ? DEATH_REVIVE_CATEGORIES.find(
+    ? getDeathReviveCategories(locale).find(
         (c) => c.id === pending.pendingDeathReviveCategoryId,
       )
     : undefined
   const pendingDeathReviveOption = pending.pendingDeathReviveOptionId
-    ? DEATH_REVIVE_OPTIONS.find(
+    ? getDeathReviveOptions(locale).find(
         (o) => o.id === pending.pendingDeathReviveOptionId,
       )
     : undefined
@@ -5661,153 +5723,275 @@ export function getComposerPromptText(
     : undefined
 
   if (recordPicker === 'multi-player-select') {
-    return `多选玩家共同行动 — 勾选多名玩家（已选 ${pending.pendingMultiPlayerIds.length} 人）`
+    return isEn
+      ? `Group Action — select multiple players (${pending.pendingMultiPlayerIds.length} selected)`
+      : `多选玩家共同行动 — 勾选多名玩家（已选 ${pending.pendingMultiPlayerIds.length} 人）`
   }
   if (recordPicker === 'ready') {
-    return '确认上方预览内容无误后直接写入，也可返回上一级修改、编辑原文或继续追加'
+    return isEn
+      ? 'Review the preview above before committing, or go back, edit text directly, or append another action'
+      : '确认上方预览内容无误后直接写入，也可返回上一级修改、编辑原文或继续追加'
   }
   if (recordPicker === 'group-menu' && pendingGroup) {
-    return `${pendingGroup.label} — 点一项继续，或返回改选其他对象`
+    return isEn
+      ? `${pendingGroup.label} — pick an action or return`
+      : `${pendingGroup.label} — 点一项继续，或返回改选其他对象`
   }
   if (
     recordPicker === 'group-submenu' &&
     pendingGroup &&
     pendingGroupParentAction
   ) {
-    return `${pendingGroup.label} · ${pendingGroupParentAction.label} — 点一项继续`
+    return isEn
+      ? `${pendingGroup.label} · ${pendingGroupParentAction.label} — pick an action`
+      : `${pendingGroup.label} · ${pendingGroupParentAction.label} — 点一项继续`
   }
   if (
     recordPicker === 'group-player-target' &&
     pendingGroup &&
     pendingGroupAction
   ) {
-    return `${pendingGroup.label} · ${pendingGroupAction.playerPrompt ?? '点选相关玩家'}`
+    return `${pendingGroup.label} · ${pendingGroupAction.playerPrompt ?? (isEn ? 'Pick player' : '点选相关玩家')}`
   }
   if (
     recordPicker === 'group-role-picker' &&
     pendingGroup &&
     pendingGroupAction
   ) {
+    const defaultRolePrompt = isEn ? 'Pick script role' : '点选剧本角色'
     return pendingGroupTargetPlayer
-      ? `${pendingGroup.label} · 已选「${playerLogLabel(match, pendingGroupTargetPlayer)}」— ${pendingGroupAction.rolePrompt ?? '点选剧本角色'}`
-      : `${pendingGroup.label} · ${pendingGroupAction.rolePrompt ?? '点选剧本角色'}`
+      ? isEn
+        ? `${pendingGroup.label} · Selected "${playerLogLabel(match, pendingGroupTargetPlayer)}" — ${pendingGroupAction.rolePrompt ?? defaultRolePrompt}`
+        : `${pendingGroup.label} · 已选「${playerLogLabel(match, pendingGroupTargetPlayer)}」— ${pendingGroupAction.rolePrompt ?? defaultRolePrompt}`
+      : `${pendingGroup.label} · ${pendingGroupAction.rolePrompt ?? defaultRolePrompt}`
   }
   if (
     recordPicker === 'group-multi-role-picker' &&
     pendingGroup &&
     pendingGroupAction
   ) {
-    return `${pendingGroup.label} · ${pendingGroupAction.rolePrompt ?? '点选剧本角色'}`
+    return `${pendingGroup.label} · ${pendingGroupAction.rolePrompt ?? (isEn ? 'Pick script role' : '点选剧本角色')}`
   }
   if (recordPicker === 'global-announce-winner') {
-    return '宣布胜负 — 选择获胜阵营或平局'
+    return isEn
+      ? 'Declare Winner — pick winning team or draw'
+      : '宣布胜负 — 选择获胜阵营或平局'
   }
   if (recordPicker === 'global-announce-winner-custom') {
-    return '宣布胜负 · 填写自定义获胜阵营后可直接写入记录'
+    return isEn
+      ? 'Declare Winner · enter custom alignment name to log'
+      : '宣布胜负 · 填写自定义获胜阵营后可直接写入记录'
   }
   if (recordPicker === 'global-field-stats') {
-    return '插入场上信息统计报告 — 选择要生成的统计内容'
+    return isEn
+      ? 'Insert Field Summary — pick summary type'
+      : '插入场上信息统计报告 — 选择要生成的统计内容'
   }
   if (recordPicker === 'global-field-stats-today-votes') {
-    return '今日投票 — 已自动勾选本阶段记录过的投票玩家，可手动增减'
+    return isEn
+      ? 'Today’s Voters — pre-checked from this phase; adjust as needed'
+      : '今日投票 — 已自动勾选本阶段记录过的投票玩家，可手动增减'
   }
   if (subject) {
     const label = subject.displayLabel
-    const claimHint = pending.claimActionMode ? ' · 【声称】' : ''
+    const claimHint = pending.claimActionMode
+      ? isEn
+        ? ' · [Claimed]'
+        : ' · 【声称】'
+      : ''
+    const locClaimRole = claimedFollowUpRole
+      ? localizeRoleName(claimedFollowUpRole, locale)
+      : isEn
+        ? 'role'
+        : '角色'
+    const locChangeRole = pendingRoleChangeRole
+      ? localizeRoleName(pendingRoleChangeRole, locale)
+      : ''
+    const locOverrideRole = pendingRoleChangeOverrideRole
+      ? localizeRoleName(pendingRoleChangeOverrideRole, locale)
+      : ''
+
     switch (recordPicker) {
       case 'claim-role-followup':
-        return `${label} · 已声称「${claimedFollowUpRole?.name ?? '角色'}」— 可直接写入，或继续补全该角色的声称动作`
+        return isEn
+          ? `${label} · Claimed "${locClaimRole}" — commit directly or add a claimed action`
+          : `${label} · 已声称「${locClaimRole}」— 可直接写入，或继续补全该角色的声称动作`
       case 'nominate-execute':
-        return `${label} · 提名/处决 — 点一项继续`
+        return isEn
+          ? `${label} · Nominate / Execute — pick an action`
+          : `${label} · 提名/处决 — 点一项继续`
       case 'nominate-target':
-        return `${label}提名谁？ — 点选被提名玩家`
+        return isEn
+          ? `Who did ${label} nominate? — Pick nominee`
+          : `${label}提名谁？ — 点选被提名玩家`
       case 'nominate-votes':
-        return '选择本次提名票数（可选记录投票玩家）后可直接写入记录'
+        return isEn
+          ? 'Select vote count (and optional voters) to commit'
+          : '选择本次提名票数（可选记录投票玩家）后可直接写入记录'
       case 'choose':
-        return `${label}${claimHint} · 选择 — 点选常用的能力选择格式`
+        return isEn
+          ? `${label}${claimHint} · Choose — pick a target format`
+          : `${label}${claimHint} · 选择 — 点选常用的能力选择格式`
       case 'choose-players':
-        return `${label}${claimHint}选择了哪些玩家？ — 可多选，支持附加简短说明`
+        return isEn
+          ? `Which player(s) did ${label}${claimHint} choose? — multi-select + optional note`
+          : `${label}${claimHint}选择了哪些玩家？ — 可多选，支持附加简短说明`
       case 'choose-role':
-        return `${label}${claimHint}选择了哪个角色？ — 点选剧本角色`
+        return isEn
+          ? `Which role did ${label}${claimHint} choose? — Pick script role`
+          : `${label}${claimHint}选择了哪个角色？ — 点选剧本角色`
       case 'choose-player-role-target':
-        return `${label}${claimHint} · 第 1 步：点选目标玩家`
+        return isEn
+          ? `${label}${claimHint} · Step 1: Pick target player`
+          : `${label}${claimHint} · 第 1 步：点选目标玩家`
       case 'choose-player-role-role':
-        return `${label}${claimHint} · 第 2 步：点选角色`
+        return isEn
+          ? `${label}${claimHint} · Step 2: Pick role`
+          : `${label}${claimHint} · 第 2 步：点选角色`
       case 'choose-custom':
-        return `${label}${claimHint} · 填写选择内容后可直接写入记录`
+        return isEn
+          ? `${label}${claimHint} · Enter custom choice details to log`
+          : `${label}${claimHint} · 填写选择内容后可直接写入记录`
       case 'learn':
-        return `${label}${claimHint} · 得知 — 点选常用的信息得知格式`
+        return isEn
+          ? `${label}${claimHint} · Learn — pick info format`
+          : `${label}${claimHint} · 得知 — 点选常用的信息得知格式`
       case 'learn-number':
-        return `${label}${claimHint}得知了什么数字？ — 可选附加单位说明`
+        return isEn
+          ? `What number did ${label}${claimHint} learn? — optional unit/note`
+          : `${label}${claimHint}得知了什么数字？ — 可选附加单位说明`
       case 'learn-yes-no':
-        return `${label}${claimHint}得知了「是」还是「否」？`
+        return isEn
+          ? `Did ${label}${claimHint} learn "Yes" or "No"?`
+          : `${label}${claimHint}得知了「是」还是「否」？`
       case 'learn-player-is-role-target':
-        return `${label}${claimHint} · 第 1 步：点选得知的玩家`
+        return isEn
+          ? `${label}${claimHint} · Step 1: Pick the player shown`
+          : `${label}${claimHint} · 第 1 步：点选得知的玩家`
       case 'learn-player-is-role-role':
-        return `${label}${claimHint} · 第 2 步：点选该玩家对应的角色`
+        return isEn
+          ? `${label}${claimHint} · Step 2: Pick that player’s role`
+          : `${label}${claimHint} · 第 2 步：点选该玩家对应的角色`
       case 'learn-two-players-targets':
-        return `${label}${claimHint} · 第 1 步：点选两名玩家（已选 ${pending.learnPlayerIds.length}/2）`
+        return isEn
+          ? `${label}${claimHint} · Step 1: Pick 2 players (${pending.learnPlayerIds.length}/2)`
+          : `${label}${claimHint} · 第 1 步：点选两名玩家（已选 ${pending.learnPlayerIds.length}/2）`
       case 'learn-two-players-role':
-        return `${label}${claimHint} · 第 2 步：点选得知的角色`
+        return isEn
+          ? `${label}${claimHint} · Step 2: Pick the learned role`
+          : `${label}${claimHint} · 第 2 步：点选得知的角色`
       case 'learn-players':
-        return `${label}${claimHint}得知了哪些玩家？ — 可多选`
+        return isEn
+          ? `Which player(s) did ${label}${claimHint} learn? — multi-select`
+          : `${label}${claimHint}得知了哪些玩家？ — 可多选`
       case 'learn-roles':
-        return `${label}${claimHint}得知了哪些角色？ — 可多选`
+        return isEn
+          ? `Which role(s) did ${label}${claimHint} learn? — multi-select`
+          : `${label}${claimHint}得知了哪些角色？ — 可多选`
       case 'learn-alignment':
-        return `${label}${claimHint}得知了阵营 — 可先选对应玩家或直接点阵营`
+        return isEn
+          ? `${label}${claimHint} learned an alignment — optional player + alignment`
+          : `${label}${claimHint}得知了阵营 — 可先选对应玩家或直接点阵营`
       case 'learn-custom':
-        return `${label}${claimHint} · 填写得知内容后可直接写入记录`
+        return isEn
+          ? `${label}${claimHint} · Enter learned info to log`
+          : `${label}${claimHint} · 填写得知内容后可直接写入记录`
       case 'status-anomaly':
-        return `${label}${claimHint} · 状态异常（中毒/醉酒/疯狂等） — 点一项继续`
+        return isEn
+          ? `${label}${claimHint} · Status Anomaly (Poisoned / Drunk / Mad) — pick one`
+          : `${label}${claimHint} · 状态异常（中毒/醉酒/疯狂等） — 点一项继续`
       case 'status-anomaly-custom':
-        return `${label}${claimHint} · 填写自定义状态后可直接写入记录`
+        return isEn
+          ? `${label}${claimHint} · Enter custom status tag to log`
+          : `${label}${claimHint} · 填写自定义状态后可直接写入记录`
       case 'death-revive':
-        return `${label}${claimHint} · 死亡/不会死亡/复活 — 点一项继续`
+        return isEn
+          ? `${label}${claimHint} · Death / Immunity / Revival — pick one`
+          : `${label}${claimHint} · 死亡/不会死亡/复活 — 点一项继续`
       case 'death-revive-option':
         if (pendingDeathReviveCategory) {
-          return `${label}${claimHint} · ${pendingDeathReviveCategory.label} — 点一项继续`
+          return isEn
+            ? `${label}${claimHint} · ${pendingDeathReviveCategory.label} — pick one`
+            : `${label}${claimHint} · ${pendingDeathReviveCategory.label} — 点一项继续`
         }
         break
       case 'death-revive-target':
         if (pendingDeathReviveOption) {
-          return `${label}${pendingDeathReviveOption.targetPrompt ?? ' — 点选相关玩家'}`
+          return `${label}${pendingDeathReviveOption.targetPrompt ?? (isEn ? ' — Pick player' : ' — 点选相关玩家')}`
         }
         break
       case 'role-change':
-        return `${label}${claimHint} · 角色/阵营变化 — 点一项继续`
+        return isEn
+          ? `${label}${claimHint} · Role / Alignment Change — pick one`
+          : `${label}${claimHint} · 角色/阵营变化 — 点一项继续`
       case 'role-change-role':
-        return `${label}${claimHint} · 选择剧本角色`
+        return isEn
+          ? `${label}${claimHint} · Pick script role`
+          : `${label}${claimHint} · 选择剧本角色`
       case 'role-change-alignment':
         if (pendingRoleChangeRole) {
           return pendingRoleChangeOverrideRole
-            ? `${label}${claimHint} · 已选「${pendingRoleChangeOverrideRole.name}（以为自己是${pendingRoleChangeRole.name}）」— 选择阵营`
-            : `${label}${claimHint} · 已选「${pendingRoleChangeRole.name}」— 选择阵营`
+            ? isEn
+              ? `${label}${claimHint} · Selected "${locOverrideRole} (thinks ${locChangeRole})" — Pick alignment`
+              : `${label}${claimHint} · 已选「${locOverrideRole}（以为自己是${locChangeRole}）」— 选择阵营`
+            : isEn
+              ? `${label}${claimHint} · Selected "${locChangeRole}" — Pick alignment`
+              : `${label}${claimHint} · 已选「${locChangeRole}」— 选择阵营`
         }
-        return `${label}${claimHint} · 选择阵营`
+        return isEn
+          ? `${label}${claimHint} · Pick alignment`
+          : `${label}${claimHint} · 选择阵营`
       case 'role-change-alignment-custom':
-        return `${label}${claimHint} · 填写自定义阵营后可直接写入记录`
+        return isEn
+          ? `${label}${claimHint} · Enter custom alignment to log`
+          : `${label}${claimHint} · 填写自定义阵营后可直接写入记录`
       case 'claim-role-picker':
-        return `${label} · 声称自己是哪个角色？ — 点选剧本角色或自定义`
+        return isEn
+          ? `${label} · Claim which role? — Pick role or custom`
+          : `${label} · 声称自己是哪个角色？ — 点选剧本角色或自定义`
       case 'claim-role-custom':
-        return `${label} · 填写自定义声称内容后可直接写入记录`
+        return isEn
+          ? `${label} · Enter custom claim text to log`
+          : `${label} · 填写自定义声称内容后可直接写入记录`
       case 'gain-ability-picker':
-        return `${label}${claimHint} · 获得能力 — 点选角色能力或自定义`
+        return isEn
+          ? `${label}${claimHint} · Gain Ability — pick role ability or custom`
+          : `${label}${claimHint} · 获得能力 — 点选角色能力或自定义`
       case 'gain-ability-custom':
-        return `${label}${claimHint} · 填写获得的能力名称后可直接写入记录`
+        return isEn
+          ? `${label}${claimHint} · Enter gained ability name to log`
+          : `${label}${claimHint} · 填写获得的能力名称后可直接写入记录`
       case 'mad':
-        return `${label}${claimHint} · 状态异常 › 疯狂 — 点一项继续`
+        return isEn
+          ? `${label}${claimHint} · Status Anomaly › Madness — pick one`
+          : `${label}${claimHint} · 状态异常 › 疯狂 — 点一项继续`
       case 'mad-role':
-        return `${label}${claimHint} · 疯狂自己是哪个角色？ — 点选剧本角色`
+        return isEn
+          ? `${label}${claimHint} · Mad about being which role? — Pick role`
+          : `${label}${claimHint} · 疯狂自己是哪个角色？ — 点选剧本角色`
       case 'mad-target':
-        return `${label}${claimHint} · 疯狂哪名玩家是邪恶的？ — 点选玩家`
+        return isEn
+          ? `${label}${claimHint} · Mad that which player is Evil? — Pick player`
+          : `${label}${claimHint} · 疯狂哪名玩家是邪恶的？ — 点选玩家`
       case 'mad-custom':
-        return `${label}${claimHint} · 填写疯狂内容后可直接写入记录`
+        return isEn
+          ? `${label}${claimHint} · Enter madness details to log`
+          : `${label}${claimHint} · 填写疯狂内容后可直接写入记录`
       case 'player':
-        return `${label} · 选择记录动作 — 点一项继续`
+        return isEn
+          ? `${label} · Choose action — pick one`
+          : `${label} · 选择记录动作 — 点一项继续`
     }
   }
   if (recordPicker === 'nominate-votes') {
-    return '选择本次提名票数（可选记录投票玩家）后可直接写入记录'
+    return isEn
+      ? 'Select vote count (and optional voters) to commit'
+      : '选择本次提名票数（可选记录投票玩家）后可直接写入记录'
+  }
+  if (isEn) {
+    return state.text.trim()
+      ? 'Choose a multi-player, group, Storyteller, or global entry to append'
+      : 'Choose multi-player, Storyteller/group, or global record (or tap a seat on the left circle)'
   }
   return state.text.trim()
     ? '选择要追加的多选/群体记录或全局功能'

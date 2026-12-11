@@ -1,5 +1,7 @@
 import type { Match, Player, RoleDef, StatusPatch } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { playerMentionToken } from './customTextCompose'
+import { getRoleMentionSearchNames, localizeRoleName } from './roleLocalization'
 
 export type ShorthandNominateVoterMode = 'none' | 'show' | 'stats-only'
 
@@ -175,10 +177,11 @@ function normalizeInput(raw: string): string {
     .trim()
 }
 
-function ensurePeriod(text: string): string {
+function ensurePeriod(text: string, locale: AppLocale = 'zh-CN'): string {
   const trimmed = text.trim()
   if (!trimmed) return ''
-  return /[。.!！？?…]$/.test(trimmed) ? trimmed : `${trimmed}。`
+  if (/[。.!！？?…]$/.test(trimmed)) return trimmed
+  return locale === 'en' ? `${trimmed}.` : `${trimmed}。`
 }
 
 /** Parse Chinese integer 0..99 or Arabic signed integer. */
@@ -210,13 +213,17 @@ function parseGeneralInteger(raw: string): number | null {
   return null
 }
 
-/** Parse a 1-based seat number (`3`, `3号`, `#3`, `三号`, `十二号`). */
+/** Parse a 1-based seat number (`3`, `3号`, `#3`, `Seat 3`, `Player 3`, `p3`, `三号`). */
 function parseSeatNumber(
   token: string,
   options: { allowBareChineseSingle?: boolean } = {},
 ): number | null {
   let s = token.trim()
   if (!s) return null
+  s = s.replace(/^(?:seat|player)\s+/i, '').trim()
+  if (/^p\d{1,2}$/i.test(s)) {
+    s = s.slice(1)
+  }
   if (s.startsWith('#')) s = s.slice(1).trim()
   const hadHaoSuffix = /号(?:玩家)?$/.test(s)
   if (hadHaoSuffix) {
@@ -289,7 +296,7 @@ function buildPlayerResolver(players: readonly Player[]) {
     }
 
     const parts = trimmed
-      .split(/[\s,，、/]+|(?:和|与|以及|跟)/)
+      .split(/[\s,，、/]+|(?:和|与|以及|跟)|\band\b/i)
       .map((s) => s.trim())
       .filter(Boolean)
     if (parts.length === 0) return null
@@ -306,36 +313,81 @@ function buildPlayerResolver(players: readonly Player[]) {
   return { sorted, bySeat, byNameLen, resolveOne, resolveMany }
 }
 
-function buildRoleResolver(roles: readonly RoleDef[]) {
-  const byNameLen = roles
-    .slice()
-    .filter((r) => r.name.trim().length > 0)
-    .sort((a, b) => b.name.length - a.name.length)
+function buildRoleResolver(roles: readonly RoleDef[], locale: AppLocale = 'zh-CN') {
+  const entries: Array<{ name: string; role: RoleDef }> = []
+  const seen = new Set<string>()
+  for (const r of roles) {
+    for (const candidate of getRoleMentionSearchNames(r)) {
+      const trimmed = candidate.trim()
+      if (!trimmed) continue
+      const key = `${r.id}::${trimmed.toLowerCase()}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      entries.push({ name: trimmed, role: r })
+    }
+  }
+  entries.sort((a, b) => b.name.length - a.name.length)
+
+  const matchesLeading = (rest: string, entryName: string): boolean => {
+    if (/[A-Za-z]/.test(entryName)) {
+      if (rest.slice(0, entryName.length).toLowerCase() !== entryName.toLowerCase()) {
+        return false
+      }
+      return !/[A-Za-z0-9]/.test(rest[entryName.length] ?? '')
+    }
+    return rest.startsWith(entryName)
+  }
+
+  function isExactMatch(raw: string, role: RoleDef): boolean {
+    const cleaned = raw.trim().replace(/^@/, '').trim().toLowerCase()
+    if (!cleaned) return false
+    return getRoleMentionSearchNames(role).some(
+      (n) => n.trim().toLowerCase() === cleaned,
+    )
+  }
 
   function resolveExactOrLeading(raw: string): RoleDef | null {
     const cleaned = raw.trim().replace(/^@/, '').trim()
     if (!cleaned) return null
-    const exact = byNameLen.find((r) => r.name === cleaned)
-    if (exact) return exact
-    return byNameLen.find((r) => cleaned.startsWith(r.name)) ?? null
+    const lower = cleaned.toLowerCase()
+    const exact = entries.find((e) => e.name.toLowerCase() === lower)
+    if (exact) return exact.role
+    return entries.find((e) => matchesLeading(cleaned, e.name))?.role ?? null
   }
 
   function resolveManyRoles(raw: string): RoleDef[] | null {
-    const parts = raw
-      .split(/[\s,，、/]+|(?:和|与|以及)/)
-      .map((s) => s.trim().replace(/^@/, '').trim())
-      .filter(Boolean)
-    if (parts.length === 0) return null
+    let rest = raw.trim()
+    if (!rest) return null
     const found: RoleDef[] = []
-    for (const p of parts) {
-      const exact = byNameLen.find((r) => r.name === p)
-      if (!exact) return null
-      if (!found.some((x) => x.id === exact.id)) found.push(exact)
+    while (rest.length > 0) {
+      rest = rest.replace(/^@/, '').trim()
+      const hit = entries.find((e) => matchesLeading(rest, e.name))
+      if (!hit) return null
+      if (!found.some((x) => x.id === hit.role.id)) found.push(hit.role)
+      rest = rest.slice(hit.name.length).trim()
+      if (!rest) break
+      const sep = rest.match(/^(?:[,，、/]+|(?:和|与|以及|and|&)\b)\s*/i)
+      if (sep) {
+        rest = rest.slice(sep[0].length).trim()
+      }
     }
     return found.length > 0 ? found : null
   }
 
-  return { byNameLen, resolveExactOrLeading, resolveManyRoles }
+  function displayName(role: RoleDef): string {
+    return localizeRoleName(role, locale)
+  }
+
+  return {
+    byNameLen: roles
+      .slice()
+      .filter((r) => r.name.trim().length > 0)
+      .sort((a, b) => b.name.length - a.name.length),
+    isExactMatch,
+    resolveExactOrLeading,
+    resolveManyRoles,
+    displayName,
+  }
 }
 
 /**
@@ -353,6 +405,19 @@ function consumeLeadingPlayer(
   if (tokenMatch) {
     const p = resolver.resolveOne(tokenMatch[1]!)
     if (p) return { player: p, rest: tokenMatch[2]!.trim() }
+  }
+
+  const engSeatMatch = trimmed.match(
+    /^(?:(?:seat|player)\s*#?\d{1,2}|p\d{1,2})(?=$|[\s,，、:：;；/]|[^\d])/i,
+  )
+  if (engSeatMatch) {
+    const p = resolver.resolveOne(engSeatMatch[0]!)
+    if (p) {
+      return {
+        player: p,
+        rest: trimmed.slice(engSeatMatch[0]!.length).trim(),
+      }
+    }
   }
 
   const arabicMatch = trimmed.match(/^(?:#?\d{1,2}(?:号(?:玩家)?)?)(?=$|[\s,，、:：;；/]|[^\d])/u)
@@ -395,8 +460,14 @@ function consumeLeadingPlayer(
   }
 
   const nameSource = trimmed.startsWith('&') ? trimmed.slice(1) : trimmed
+  const lowerSource = nameSource.toLowerCase()
   for (const p of resolver.byNameLen) {
-    if (p.name && nameSource.startsWith(p.name)) {
+    if (!p.name) continue
+    if (lowerSource.startsWith(p.name.toLowerCase())) {
+      const nextCh = nameSource[p.name.length] ?? ''
+      if (/[A-Za-z0-9]/.test(p.name.slice(-1)) && /[A-Za-z0-9]/.test(nextCh)) {
+        continue
+      }
       return {
         player: p,
         rest: nameSource.slice(p.name.length).trim(),
@@ -442,23 +513,28 @@ function parseLearnClauseBody(
   bodyRaw: string,
   playerResolver: ReturnType<typeof buildPlayerResolver>,
   roleResolver: ReturnType<typeof buildRoleResolver>,
+  locale: AppLocale = 'zh-CN',
 ): { clause: string; targetIds: string[]; learnMeta?: ShorthandLearnMeta } {
-  const body = bodyRaw.replace(/^[了:：\s]+/, '').trim()
+  const isEn = locale === 'en'
+  const body = bodyRaw.replace(/^(?:[了:：\s]+|that\b\s*)/i, '').trim()
   if (!body) {
-    return { clause: '得知了信息', targetIds: [] }
+    return {
+      clause: isEn ? 'learned information' : '得知了信息',
+      targetIds: [],
+    }
   }
 
   // Yes / No
   if (/^(?:是|有|对|yes)$/i.test(body)) {
     return {
-      clause: '得知了：「是」',
+      clause: isEn ? 'learned: "Yes"' : '得知了：「是」',
       targetIds: [],
       learnMeta: { kind: 'yes-no', yesNo: 'yes' },
     }
   }
   if (/^(?:否|没有|无|非|不|不是|no)$/i.test(body)) {
     return {
-      clause: '得知了：「否」',
+      clause: isEn ? 'learned: "No"' : '得知了：「否」',
       targetIds: [],
       learnMeta: { kind: 'yes-no', yesNo: 'no' },
     }
@@ -472,7 +548,7 @@ function parseLearnClauseBody(
       const unit = numMatch[2]?.trim() ?? ''
       if (!unit) {
         return {
-          clause: `得知了一个数字：${num}`,
+          clause: isEn ? `learned a number: ${num}` : `得知了一个数字：${num}`,
           targetIds: [],
           learnMeta: {
             kind: 'number',
@@ -481,17 +557,29 @@ function parseLearnClauseBody(
           },
         }
       }
-      // Check if trailing unit is actually a target player + role (rare when space-separated, e.g. `1 2 洗衣妇`)
+      // Check if trailing unit is actually a target player + role (e.g. `1 2 Washerwoman`)
       const unitParts = unit.split(/\s+/)
-      if (unitParts.length >= 2 && num >= 1) {
+      const normalizedUnitParts =
+        unitParts[0]?.toLowerCase() === 'and' || unitParts[0] === '&'
+          ? unitParts.slice(1)
+          : unitParts
+      if (normalizedUnitParts.length >= 2 && num >= 1) {
         const p1 = playerResolver.bySeat.get(num)
-        const p2 = playerResolver.resolveOne(unitParts[0]!, {
+        const p2 = playerResolver.resolveOne(normalizedUnitParts[0]!, {
           allowBareChineseSingle: true,
         })
-        const role = roleResolver.resolveExactOrLeading(unitParts.slice(1).join(' '))
-        if (p1 && p2 && role) {
+        const trailingRoleRaw = normalizedUnitParts
+          .slice(1)
+          .join(' ')
+          .replace(/^(?:is|are)\s+/i, '')
+          .trim()
+        const role = roleResolver.resolveExactOrLeading(trailingRoleRaw)
+        if (p1 && p2 && role && roleResolver.isExactMatch(trailingRoleRaw, role)) {
+          const rName = roleResolver.displayName(role)
           return {
-            clause: `得知了：${playerMentionToken(p1.id)}和${playerMentionToken(p2.id)}之一是@${role.name}`,
+            clause: isEn
+              ? `learned: one of ${playerMentionToken(p1.id)} or ${playerMentionToken(p2.id)} is @${rName}`
+              : `得知了：${playerMentionToken(p1.id)}和${playerMentionToken(p2.id)}之一是@${rName}`,
             targetIds: [p1.id, p2.id],
             learnMeta: {
               kind: 'two-players-role',
@@ -501,15 +589,15 @@ function parseLearnClauseBody(
           }
         }
       }
-      // Single player + role e.g. `5 洗衣妇` -> only if `unit` is a role and no `号` was omitted unintentionally?
-      // Wait: if someone types `4 得知 5 洗衣妇`, `5` is `num` and `洗衣妇` is `unit`!
       const maybePlayer = playerResolver.bySeat.get(num)
-      const maybeRole = roleResolver.resolveExactOrLeading(
-        unit.replace(/^是\s*/, ''),
-      )
-      if (maybePlayer && maybeRole && maybeRole.name === unit.replace(/^是\s*/, '').trim()) {
+      const cleanedUnitRole = unit.replace(/^(?:是|is)\s+/i, '').trim()
+      const maybeRole = roleResolver.resolveExactOrLeading(cleanedUnitRole)
+      if (maybePlayer && maybeRole && roleResolver.isExactMatch(cleanedUnitRole, maybeRole)) {
+        const rName = roleResolver.displayName(maybeRole)
         return {
-          clause: `得知了：${playerMentionToken(maybePlayer.id)}是@${maybeRole.name}`,
+          clause: isEn
+            ? `learned: ${playerMentionToken(maybePlayer.id)} is @${rName}`
+            : `得知了：${playerMentionToken(maybePlayer.id)}是@${rName}`,
           targetIds: [maybePlayer.id],
           learnMeta: {
             kind: 'player-is-role',
@@ -519,7 +607,7 @@ function parseLearnClauseBody(
         }
       }
       return {
-        clause: `得知了：${num}${unit}`,
+        clause: isEn ? `learned: ${num} ${unit}` : `得知了：${num}${unit}`,
         targetIds: [],
         learnMeta: {
           kind: 'number',
@@ -530,19 +618,23 @@ function parseLearnClauseBody(
     }
   }
 
-  // `X 是 角色` / `X号是洗衣妇` / `X 善良`
+  // `X 是 角色` / `X号是洗衣妇` / `X 善良` / `1 is Washerwoman` / `1 and 2 are Imp`
   const leadPlayer = consumeLeadingPlayer(body, playerResolver)
   if (leadPlayer) {
-    const rest = leadPlayer.rest.replace(/^(?:和|与)\s*/, '').trim()
+    const rest = leadPlayer.rest.replace(/^(?:[和与,]|and\b|&|or\b)\s*/i, '').trim()
     const secondPlayer = rest ? consumeLeadingPlayer(rest, playerResolver) : null
     if (secondPlayer) {
       const afterSecond = secondPlayer.rest
-        .replace(/^(?:之一|中有人|之中有)?(?:是|为)?\s*/, '')
+        .replace(/^(?:之一|中有人|之中有)?(?:是|为)?\s*/i, '')
+        .replace(/^(?:is|are)\s+/i, '')
         .trim()
       const role = roleResolver.resolveExactOrLeading(afterSecond)
-      if (role) {
+      if (role && roleResolver.isExactMatch(afterSecond, role)) {
+        const rName = roleResolver.displayName(role)
         return {
-          clause: `得知了：${playerMentionToken(leadPlayer.player.id)}和${playerMentionToken(secondPlayer.player.id)}之一是@${role.name}`,
+          clause: isEn
+            ? `learned: one of ${playerMentionToken(leadPlayer.player.id)} or ${playerMentionToken(secondPlayer.player.id)} is @${rName}`
+            : `得知了：${playerMentionToken(leadPlayer.player.id)}和${playerMentionToken(secondPlayer.player.id)}之一是@${rName}`,
           targetIds: [leadPlayer.player.id, secondPlayer.player.id],
           learnMeta: {
             kind: 'two-players-role',
@@ -553,10 +645,14 @@ function parseLearnClauseBody(
       }
     }
 
-    const cleanAfterLead = leadPlayer.rest.replace(/^(?:是|为)\s*/, '').trim()
-    if (/^(?:善良|好人)(?:阵营)?$/.test(cleanAfterLead)) {
+    const cleanAfterLead = leadPlayer.rest
+      .replace(/^(?:是|为|(?:is|as)\b)\s*/i, '')
+      .trim()
+    if (/^(?:(?:善良|好人)(?:阵营)?|good(?:\s+team)?)$/i.test(cleanAfterLead)) {
       return {
-        clause: `得知了：${playerMentionToken(leadPlayer.player.id)}是善良阵营`,
+        clause: isEn
+          ? `learned: ${playerMentionToken(leadPlayer.player.id)} is Good`
+          : `得知了：${playerMentionToken(leadPlayer.player.id)}是善良阵营`,
         targetIds: [leadPlayer.player.id],
         learnMeta: {
           kind: 'alignment',
@@ -565,9 +661,11 @@ function parseLearnClauseBody(
         },
       }
     }
-    if (/^(?:邪恶|坏人)(?:阵营)?$/.test(cleanAfterLead)) {
+    if (/^(?:(?:邪恶|坏人)(?:阵营)?|evil(?:\s+team)?)$/i.test(cleanAfterLead)) {
       return {
-        clause: `得知了：${playerMentionToken(leadPlayer.player.id)}是邪恶阵营`,
+        clause: isEn
+          ? `learned: ${playerMentionToken(leadPlayer.player.id)} is Evil`
+          : `得知了：${playerMentionToken(leadPlayer.player.id)}是邪恶阵营`,
         targetIds: [leadPlayer.player.id],
         learnMeta: {
           kind: 'alignment',
@@ -577,9 +675,12 @@ function parseLearnClauseBody(
       }
     }
     const role = roleResolver.resolveExactOrLeading(cleanAfterLead)
-    if (role && role.name === cleanAfterLead.replace(/^@/, '').trim()) {
+    if (role && roleResolver.isExactMatch(cleanAfterLead, role)) {
+      const rName = roleResolver.displayName(role)
       return {
-        clause: `得知了：${playerMentionToken(leadPlayer.player.id)}是@${role.name}`,
+        clause: isEn
+          ? `learned: ${playerMentionToken(leadPlayer.player.id)} is @${rName}`
+          : `得知了：${playerMentionToken(leadPlayer.player.id)}是@${rName}`,
         targetIds: [leadPlayer.player.id],
         learnMeta: {
           kind: 'player-is-role',
@@ -590,11 +691,14 @@ function parseLearnClauseBody(
     }
   }
 
-  // Multi-role or single role: `得知 洗衣妇` / `得知 厨师 调查员`
+  // Multi-role or single role: `得知 洗衣妇` / `learned Chef, Investigator`
   const manyRoles = roleResolver.resolveManyRoles(body)
   if (manyRoles) {
+    const joinedRoles = manyRoles
+      .map((r) => `@${roleResolver.displayName(r)}`)
+      .join(isEn ? ', ' : '、')
     return {
-      clause: `得知了：${manyRoles.map((r) => `@${r.name}`).join('、')}`,
+      clause: isEn ? `learned: ${joinedRoles}` : `得知了：${joinedRoles}`,
       targetIds: [],
       learnMeta: {
         kind: 'roles',
@@ -606,8 +710,11 @@ function parseLearnClauseBody(
   // Many players: `得知 2 5`
   const manyPlayers = playerResolver.resolveMany(body)
   if (manyPlayers) {
+    const joinedPlayers = manyPlayers
+      .map((p) => playerMentionToken(p.id))
+      .join(isEn ? ', ' : '、')
     return {
-      clause: `得知了：${manyPlayers.map((p) => playerMentionToken(p.id)).join('、')}`,
+      clause: isEn ? `learned: ${joinedPlayers}` : `得知了：${joinedPlayers}`,
       targetIds: manyPlayers.map((p) => p.id),
       learnMeta: {
         kind: 'players',
@@ -622,7 +729,7 @@ function parseLearnClauseBody(
     roleResolver,
   )
   return {
-    clause: `得知了：${customResolved}`,
+    clause: isEn ? `learned: ${customResolved}` : `得知了：${customResolved}`,
     targetIds: [],
     learnMeta: { kind: 'custom', customText: customResolved },
   }
@@ -637,35 +744,86 @@ export function parseShorthandLogInput(
   match: Match,
   options: {
     nominateVoterMode?: ShorthandNominateVoterMode
+    locale?: AppLocale
   } = {},
 ): ShorthandParseResult | null {
   const normalized = normalizeInput(rawInput)
   if (!normalized) return null
 
+  const locale = options.locale ?? getCurrentLocale()
+  const isEn = locale === 'en'
+  const sep = isEn ? ', ' : '、'
   const voterMode = options.nominateVoterMode ?? 'none'
   const playerResolver = buildPlayerResolver(match.players)
-  const roleResolver = buildRoleResolver(match.script.roles)
+  const roleResolver = buildRoleResolver(match.script.roles, locale)
 
   // 1. Slash / direct quick commands
-  if (/^\/?(?:昨夜(?:死活|死亡|情况)?|平安夜)$/.test(normalized)) {
+  if (
+    /^\/?(?:昨夜(?:死活|死亡|情况)?|平安夜|last\s*night(?:'s)?(?:\s*deaths?)?|deaths?)$/i.test(
+      normalized,
+    )
+  ) {
     return {
       kind: 'command',
       command: 'last-night-death-revive',
-      summary: '快捷生成：昨夜死活汇报',
+      summary: isEn ? 'Quick Report: Last Night' : '快捷生成：昨夜死活汇报',
     }
   }
-  if (/^\/?(?:今日投票(?:统计)?|投票统计)$/.test(normalized)) {
+  if (
+    /^\/?(?:今日投票(?:统计)?|投票统计|today(?:'s)?\s*votes?|votes?)$/i.test(
+      normalized,
+    )
+  ) {
     return {
       kind: 'command',
       command: 'today-votes',
-      summary: '快捷打开：今日投票统计',
+      summary: isEn ? 'Quick Report: Today’s Votes' : '快捷打开：今日投票统计',
     }
   }
-  if (/^\/?(?:下一阶段|进入下一阶段|切阶段)$/.test(normalized)) {
+  if (
+    /^\/?(?:下一阶段|进入下一阶段|切阶段|next(?:\s*phase)?)$/i.test(
+      normalized,
+    )
+  ) {
     return {
       kind: 'command',
       command: 'advance-phase',
-      summary: '快捷执行：进入下一阶段',
+      summary: isEn ? 'Quick Action: Next Phase' : '快捷执行：进入下一阶段',
+    }
+  }
+
+  // 1b. Direct outcome shorthands
+  if (/^(?:good(?:\s+team)?\s+wins?|善良(?:阵营)?获胜)$/i.test(normalized)) {
+    return {
+      kind: 'event',
+      matchedKind: 'custom-fallback',
+      summary: isEn ? 'Outcome · Good Wins' : '胜负记录 · 善良获胜',
+      text: isEn ? 'Good team wins.' : '善良阵营获胜。',
+      actorPlayerIds: [],
+      targetPlayerIds: [],
+      payload: { logIcons: ['custom'] },
+    }
+  }
+  if (/^(?:evil(?:\s+team)?\s+wins?|邪恶(?:阵营)?获胜)$/i.test(normalized)) {
+    return {
+      kind: 'event',
+      matchedKind: 'custom-fallback',
+      summary: isEn ? 'Outcome · Evil Wins' : '胜负记录 · 邪恶获胜',
+      text: isEn ? 'Evil team wins.' : '邪恶阵营获胜。',
+      actorPlayerIds: [],
+      targetPlayerIds: [],
+      payload: { logIcons: ['custom'] },
+    }
+  }
+  if (/^(?:draw|平局)$/i.test(normalized)) {
+    return {
+      kind: 'event',
+      matchedKind: 'custom-fallback',
+      summary: isEn ? 'Outcome · Draw' : '胜负记录 · 平局',
+      text: isEn ? 'Game ends in a draw.' : '本局游戏平局。',
+      actorPlayerIds: [],
+      targetPlayerIds: [],
+      payload: { logIcons: ['custom'] },
     }
   }
 
@@ -677,14 +835,14 @@ export function parseShorthandLogInput(
 
     // 2. Nomination (+ optional votes + optional voters)
     const nomMatch = rest.match(
-      /^(?:提名了?|提)\s*(.+?)(?:\s*[，,]?\s*(-?\d+|[零〇一二两三四五六七八九十]{1,3})\s*票(?:\s*[，,;；:：\s]*(.*))?)?$/,
+      /^(?:提名了?|提|nominated?|noms?)\s*(.+?)(?:\s*[，,]?\s*(-?\d+|[零〇一二两三四五六七八九十]{1,3})\s*(?:票|votes?)(?:\s*[，,;；:：\s]*(?:by\b\s*)?(.*))?)?$/i,
     )
     if (nomMatch) {
       const rawTarget = nomMatch[1]!.trim()
       const rawVotes = nomMatch[2]
       const rawVoters = nomMatch[3]?.trim() ?? ''
 
-      const isStoryteller = /^(?:说书人|st)$/i.test(rawTarget)
+      const isStoryteller = /^(?:说书人|storyteller|st)$/i.test(rawTarget)
       const targetPlayer = isStoryteller
         ? null
         : playerResolver.resolveOne(rawTarget, { allowBareChineseSingle: true })
@@ -692,7 +850,9 @@ export function parseShorthandLogInput(
       if (isStoryteller || targetPlayer) {
         const parsedVotes = rawVotes ? parseGeneralInteger(rawVotes) : null
         const targetToken = isStoryteller
-          ? '说书人'
+          ? isEn
+            ? 'the Storyteller'
+            : '说书人'
           : playerMentionToken(targetPlayer!.id)
         const targetIds = targetPlayer ? [targetPlayer.id] : []
 
@@ -700,8 +860,13 @@ export function parseShorthandLogInput(
           return {
             kind: 'event',
             matchedKind: 'nominate',
-            summary: '结构化 · 提名',
-            text: ensurePeriod(`${actorToken}提名了${targetToken}`),
+            summary: isEn ? 'Structured · Nomination' : '结构化 · 提名',
+            text: ensurePeriod(
+              isEn
+                ? `${actorToken} nominated ${targetToken}`
+                : `${actorToken}提名了${targetToken}`,
+              locale,
+            ),
             actorPlayerIds: [actor.id],
             targetPlayerIds: targetIds,
             payload: { logIcons: ['nominate-execute'] },
@@ -728,11 +893,22 @@ export function parseShorthandLogInput(
             : []
           const showVotersInText =
             voterMode === 'show' && voterTokens.length > 0
-          const text = showVotersInText
-            ? ensurePeriod(
-                `${actorToken}提名了${targetToken}（${votes}票，投票：${voterTokens.join('、')}）`,
-              )
-            : ensurePeriod(`${actorToken}提名了${targetToken}（${votes}票）`)
+          const text = isEn
+            ? showVotersInText
+              ? ensurePeriod(
+                  `${actorToken} nominated ${targetToken} (${votes} ${votes === 1 ? 'vote' : 'votes'}, voters: ${voterTokens.join(', ')})`,
+                  locale,
+                )
+              : ensurePeriod(
+                  `${actorToken} nominated ${targetToken} (${votes} ${votes === 1 ? 'vote' : 'votes'})`,
+                  locale,
+                )
+            : showVotersInText
+              ? ensurePeriod(
+                  `${actorToken}提名了${targetToken}（${votes}票，投票：${voterTokens.join('、')}）`,
+                  locale,
+                )
+              : ensurePeriod(`${actorToken}提名了${targetToken}（${votes}票）`, locale)
 
           const voteRecords =
             voterIds.length > 0
@@ -750,8 +926,11 @@ export function parseShorthandLogInput(
           return {
             kind: 'event',
             matchedKind: 'nominate',
-            summary:
-              voterIds.length > 0
+            summary: isEn
+              ? voterIds.length > 0
+                ? `Structured · Nomination (${votes} votes, ${voterIds.length} voters)`
+                : `Structured · Nomination (${votes} votes)`
+              : voterIds.length > 0
                 ? `结构化 · 提名（${votes}票，${voterIds.length}名投票人）`
                 : `结构化 · 提名（${votes}票）`,
             text,
@@ -781,9 +960,9 @@ export function parseShorthandLogInput(
       }
     }
 
-    // 3. Choose + Learn combo (`3 选 5 7 得知 1` / `3 选 5 7 是`)
+    // 3. Choose + Learn combo (`3 选 5 7 得知 1` / `3 chose 5 7 learned 1`)
     const chooseLearnMatch = rest.match(
-      /^(?:选择了?|选)\s+(.+?)(?:\s*[，,]?\s*(?:得知了?|得知|结果是?)\s*(.+)|\s+(是|有|否|没有|无))$/,
+      /^(?:选择了?|选|chose|choose|picked?)\s+(.+?)(?:\s*[，,]?\s*(?:得知了?|得知|结果是?|learned|learnt)\s*(.+)|\s+(是|有|否|没有|无|yes|no))$/i,
     )
     if (chooseLearnMatch) {
       const targets = playerResolver.resolveMany(chooseLearnMatch[1]!)
@@ -793,17 +972,21 @@ export function parseShorthandLogInput(
           learnRaw,
           playerResolver,
           roleResolver,
+          locale,
         )
         const targetTokens = targets.map((p) => playerMentionToken(p.id))
         const combinedTargets = Array.from(
           new Set([...targets.map((p) => p.id), ...extraTargets]),
         )
-        const chooseSnippet = `${actorToken}选择了${targetTokens.join('、')}`
+        const chooseSnippet = isEn
+          ? `${actorToken} chose ${targetTokens.join(', ')}`
+          : `${actorToken}选择了${targetTokens.join('、')}`
+        const fullLearn = isEn ? `, and ${clause}` : `，${clause}`
         return {
           kind: 'event',
           matchedKind: 'choose-learn',
-          summary: '结构化 · 选择并得知',
-          text: ensurePeriod(`${chooseSnippet}，${clause}`),
+          summary: isEn ? 'Structured · Choose & Learn' : '结构化 · 选择并得知',
+          text: ensurePeriod(`${chooseSnippet}${fullLearn}`, locale),
           actorPlayerIds: [actor.id],
           targetPlayerIds: combinedTargets,
           payload: { logIcons: ['choose', 'learn'] },
@@ -823,7 +1006,7 @@ export function parseShorthandLogInput(
     }
 
     // 4. Choose + side-effect / protection / plain choose
-    const poisonVerbMatch = rest.match(/^(?:下毒了?|毒死了?|毒)\s+(.+)$/)
+    const poisonVerbMatch = rest.match(/^(?:下毒了?|毒死了?|毒|poisoned|poison)\s+(.+)$/i)
     if (poisonVerbMatch) {
       const targets = playerResolver.resolveMany(poisonVerbMatch[1]!)
       if (targets && targets.length > 0) {
@@ -832,9 +1015,12 @@ export function parseShorthandLogInput(
         return {
           kind: 'event',
           matchedKind: 'choose-effect',
-          summary: '结构化 · 选择并下毒',
+          summary: isEn ? 'Structured · Choose & Poison' : '结构化 · 选择并下毒',
           text: ensurePeriod(
-            `${actorToken}选择了${targetTokens.join('、')}，${targetTokens.join('、')}中毒了`,
+            isEn
+              ? `${actorToken} chose ${targetTokens.join(', ')}, ${targetTokens.join(', ')} became poisoned`
+              : `${actorToken}选择了${targetTokens.join('、')}，${targetTokens.join('、')}中毒了`,
+            locale,
           ),
           actorPlayerIds: [actor.id],
           targetPlayerIds: targetIds,
@@ -849,7 +1035,7 @@ export function parseShorthandLogInput(
       }
     }
 
-    const killVerbMatch = rest.match(/^(?:击杀了?|杀了?|杀)\s+(.+)$/)
+    const killVerbMatch = rest.match(/^(?:击杀了?|杀了?|杀|killed|kill)\s+(.+)$/i)
     if (killVerbMatch) {
       const targets = playerResolver.resolveMany(killVerbMatch[1]!)
       if (targets && targets.length > 0) {
@@ -858,9 +1044,12 @@ export function parseShorthandLogInput(
         return {
           kind: 'event',
           matchedKind: 'choose-effect',
-          summary: '结构化 · 选择并击杀',
+          summary: isEn ? 'Structured · Choose & Kill' : '结构化 · 选择并击杀',
           text: ensurePeriod(
-            `${actorToken}选择了${targetTokens.join('、')}，${targetTokens.join('、')}死亡了`,
+            isEn
+              ? `${actorToken} chose ${targetTokens.join(', ')}, ${targetTokens.join(', ')} died`
+              : `${actorToken}选择了${targetTokens.join('、')}，${targetTokens.join('、')}死亡了`,
+            locale,
           ),
           actorPlayerIds: [actor.id],
           targetPlayerIds: targetIds,
@@ -875,7 +1064,7 @@ export function parseShorthandLogInput(
       }
     }
 
-    const drunkVerbMatch = rest.match(/^(?:使.+?醉酒|醉了?|醉)\s+(.+)$/)
+    const drunkVerbMatch = rest.match(/^(?:使.+?醉酒|醉了?|醉|drunked|make drunk)\s+(.+)$/i)
     if (drunkVerbMatch) {
       const targets = playerResolver.resolveMany(drunkVerbMatch[1]!)
       if (targets && targets.length > 0) {
@@ -884,9 +1073,12 @@ export function parseShorthandLogInput(
         return {
           kind: 'event',
           matchedKind: 'choose-effect',
-          summary: '结构化 · 选择并醉酒',
+          summary: isEn ? 'Structured · Choose & Drunk' : '结构化 · 选择并醉酒',
           text: ensurePeriod(
-            `${actorToken}选择了${targetTokens.join('、')}，${targetTokens.join('、')}醉酒了`,
+            isEn
+              ? `${actorToken} chose ${targetTokens.join(', ')}, ${targetTokens.join(', ')} became drunk`
+              : `${actorToken}选择了${targetTokens.join('、')}，${targetTokens.join('、')}醉酒了`,
+            locale,
           ),
           actorPlayerIds: [actor.id],
           targetPlayerIds: targetIds,
@@ -901,7 +1093,7 @@ export function parseShorthandLogInput(
       }
     }
 
-    const protectVerbMatch = rest.match(/^(?:保护了?|守护了?|护)\s+(.+)$/)
+    const protectVerbMatch = rest.match(/^(?:保护了?|守护了?|护|protected|protect)\s+(.+)$/i)
     if (protectVerbMatch) {
       const targets = playerResolver.resolveMany(protectVerbMatch[1]!)
       if (targets && targets.length > 0) {
@@ -910,9 +1102,12 @@ export function parseShorthandLogInput(
         return {
           kind: 'event',
           matchedKind: 'choose-effect',
-          summary: '结构化 · 保护目标',
+          summary: isEn ? 'Structured · Protect Target' : '结构化 · 保护目标',
           text: ensurePeriod(
-            `${actorToken}选择了${targetTokens.join('、')}（保护）`,
+            isEn
+              ? `${actorToken} chose ${targetTokens.join(', ')} (Protected)`
+              : `${actorToken}选择了${targetTokens.join('、')}（保护）`,
+            locale,
           ),
           actorPlayerIds: [actor.id],
           targetPlayerIds: targetIds,
@@ -921,21 +1116,24 @@ export function parseShorthandLogInput(
             kind: 'choose-players',
             actorId: actor.id,
             targetIds,
-            note: '（保护）',
+            note: isEn ? '(Protected)' : '（保护）',
           },
         }
       }
     }
 
-    const chooseMatch = rest.match(/^(?:选择了?|选)\s*(.+)$/)
+    const chooseMatch = rest.match(/^(?:选择了?|选|chose|choose|picked?)\s*(.+)$/i)
     if (chooseMatch) {
       const rawBody = chooseMatch[1]!.trim()
-      if (/^(?:无|无人|没有|不选)$/.test(rawBody)) {
+      if (/^(?:无|无人|没有|不选|no\s*one|nobody|none|nothing)$/i.test(rawBody)) {
         return {
           kind: 'event',
           matchedKind: 'choose',
-          summary: '结构化 · 未选择目标',
-          text: ensurePeriod(`${actorToken}没有选择任何玩家`),
+          summary: isEn ? 'Structured · Chose No One' : '结构化 · 未选择目标',
+          text: ensurePeriod(
+            isEn ? `${actorToken} chose no one` : `${actorToken}没有选择任何玩家`,
+            locale,
+          ),
           actorPlayerIds: [actor.id],
           targetPlayerIds: [],
           payload: { logIcons: ['choose'] },
@@ -952,8 +1150,15 @@ export function parseShorthandLogInput(
         return {
           kind: 'event',
           matchedKind: 'choose',
-          summary: `结构化 · 选择 ${targets.length} 名玩家`,
-          text: ensurePeriod(`${actorToken}选择了${targetTokens.join('、')}`),
+          summary: isEn
+            ? `Structured · Chose ${targets.length} players`
+            : `结构化 · 选择 ${targets.length} 名玩家`,
+          text: ensurePeriod(
+            isEn
+              ? `${actorToken} chose ${targetTokens.join(', ')}`
+              : `${actorToken}选择了${targetTokens.join('、')}`,
+            locale,
+          ),
           actorPlayerIds: [actor.id],
           targetPlayerIds: targetIds,
           payload: { logIcons: ['choose'] },
@@ -965,12 +1170,18 @@ export function parseShorthandLogInput(
         }
       }
       const role = roleResolver.resolveExactOrLeading(rawBody)
-      if (role && role.name === rawBody.replace(/^@/, '').trim()) {
+      if (role && roleResolver.isExactMatch(rawBody, role)) {
+        const rName = roleResolver.displayName(role)
         return {
           kind: 'event',
           matchedKind: 'choose',
-          summary: `结构化 · 选择角色 @${role.name}`,
-          text: ensurePeriod(`${actorToken}选择了@${role.name}`),
+          summary: isEn
+            ? `Structured · Chose @${rName}`
+            : `结构化 · 选择角色 @${rName}`,
+          text: ensurePeriod(
+            isEn ? `${actorToken} chose @${rName}` : `${actorToken}选择了@${rName}`,
+            locale,
+          ),
           actorPlayerIds: [actor.id],
           targetPlayerIds: [],
           payload: { logIcons: ['choose'] },
@@ -984,18 +1195,22 @@ export function parseShorthandLogInput(
     }
 
     // 5. Direct Learn
-    const learnMatch = rest.match(/^(?:得知了?|看到|查验)\s*(.+)$/)
+    const learnMatch = rest.match(/^(?:得知了?|看到|查验|learned|learnt|learn|saw)\s*(.+)$/i)
     if (learnMatch) {
       const { clause, targetIds, learnMeta } = parseLearnClauseBody(
         learnMatch[1]!,
         playerResolver,
         roleResolver,
+        locale,
       )
       return {
         kind: 'event',
         matchedKind: 'learn',
-        summary: '结构化 · 得知信息',
-        text: ensurePeriod(`${actorToken}${clause}`),
+        summary: isEn ? 'Structured · Learned Info' : '结构化 · 得知信息',
+        text: ensurePeriod(
+          isEn ? `${actorToken} ${clause}` : `${actorToken}${clause}`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: targetIds,
         payload: { logIcons: ['learn'] },
@@ -1012,12 +1227,15 @@ export function parseShorthandLogInput(
     }
 
     // 6. Execution / Death / Revive / No-Death
-    if (/^(?:被处决了?|死于处决了?|处决了?)$/.test(rest)) {
+    if (/^(?:被处决了?|死于处决了?|处决了?|(?:was\s+)?executed)$/i.test(rest)) {
       return {
         kind: 'event',
         matchedKind: 'death-revive',
-        summary: '状态同步 · 被处决',
-        text: ensurePeriod(`${actorToken}被处决了`),
+        summary: isEn ? 'Status Sync · Executed' : '状态同步 · 被处决',
+        text: ensurePeriod(
+          isEn ? `${actorToken} was executed` : `${actorToken}被处决了`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['nominate-execute'] },
@@ -1027,12 +1245,15 @@ export function parseShorthandLogInput(
         },
       }
     }
-    if (/^(?:死亡了?|死了|死)$/.test(rest)) {
+    if (/^(?:死亡了?|死了|死|died|dead)$/i.test(rest)) {
       return {
         kind: 'event',
         matchedKind: 'death-revive',
-        summary: '状态同步 · 死亡',
-        text: ensurePeriod(`${actorToken}死亡了`),
+        summary: isEn ? 'Status Sync · Died' : '状态同步 · 死亡',
+        text: ensurePeriod(
+          isEn ? `${actorToken} died` : `${actorToken}死亡了`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['death-revive'] },
@@ -1044,12 +1265,15 @@ export function parseShorthandLogInput(
         },
       }
     }
-    if (/^(?:复活了?|复活|活了|活)$/.test(rest)) {
+    if (/^(?:复活了?|复活|活了|活|(?:was\s+)?(?:resurrected|revived))$/i.test(rest)) {
       return {
         kind: 'event',
         matchedKind: 'death-revive',
-        summary: '状态同步 · 复活',
-        text: ensurePeriod(`${actorToken}复活了`),
+        summary: isEn ? 'Status Sync · Resurrected' : '状态同步 · 复活',
+        text: ensurePeriod(
+          isEn ? `${actorToken} was resurrected` : `${actorToken}复活了`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['death-revive'] },
@@ -1061,12 +1285,15 @@ export function parseShorthandLogInput(
         },
       }
     }
-    if (/^(?:不会死亡|免死|没有死亡)$/.test(rest)) {
+    if (/^(?:不会死亡|免死|没有死亡|did\s*not\s*die|didn'?t\s*die|survived)$/i.test(rest)) {
       return {
         kind: 'event',
         matchedKind: 'death-revive',
-        summary: '结构化 · 不会死亡',
-        text: ensurePeriod(`${actorToken}不会死亡`),
+        summary: isEn ? 'Structured · Did Not Die' : '结构化 · 不会死亡',
+        text: ensurePeriod(
+          isEn ? `${actorToken} did not die` : `${actorToken}不会死亡`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['death-revive'] },
@@ -1080,12 +1307,15 @@ export function parseShorthandLogInput(
     }
 
     // 7. Status Anomaly / Recovery
-    if (/^(?:中毒了?|毒)$/.test(rest)) {
+    if (/^(?:中毒了?|毒|(?:became\s+|is\s+)?poisoned|poison)$/i.test(rest)) {
       return {
         kind: 'event',
         matchedKind: 'status',
-        summary: '状态同步 · 中毒',
-        text: ensurePeriod(`${actorToken}中毒了`),
+        summary: isEn ? 'Status Sync · Poisoned' : '状态同步 · 中毒',
+        text: ensurePeriod(
+          isEn ? `${actorToken} became poisoned` : `${actorToken}中毒了`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['poison-drunk'] },
@@ -1096,12 +1326,15 @@ export function parseShorthandLogInput(
         },
       }
     }
-    if (/^(?:醉酒了?|醉了|醉)$/.test(rest)) {
+    if (/^(?:醉酒了?|醉了|醉|(?:became\s+|is\s+)?drunk)$/i.test(rest)) {
       return {
         kind: 'event',
         matchedKind: 'status',
-        summary: '状态同步 · 醉酒',
-        text: ensurePeriod(`${actorToken}醉酒了`),
+        summary: isEn ? 'Status Sync · Drunk' : '状态同步 · 醉酒',
+        text: ensurePeriod(
+          isEn ? `${actorToken} became drunk` : `${actorToken}醉酒了`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['poison-drunk'] },
@@ -1112,12 +1345,15 @@ export function parseShorthandLogInput(
         },
       }
     }
-    if (/^(?:疯狂了?|疯了|疯)$/.test(rest)) {
+    if (/^(?:疯狂了?|疯了|疯|(?:became\s+|is\s+)?mad)$/i.test(rest)) {
       return {
         kind: 'event',
         matchedKind: 'status',
-        summary: '状态同步 · 疯狂',
-        text: ensurePeriod(`${actorToken}疯狂了`),
+        summary: isEn ? 'Status Sync · Mad' : '状态同步 · 疯狂',
+        text: ensurePeriod(
+          isEn ? `${actorToken} became mad` : `${actorToken}疯狂了`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['mad'] },
@@ -1128,12 +1364,17 @@ export function parseShorthandLogInput(
         },
       }
     }
-    if (/^(?:恢复健康|解除中毒|解毒|不再中毒)$/.test(rest)) {
+    if (/^(?:恢复健康|解除中毒|解毒|不再中毒|recovered?\s*(?:from\s*)?poison(?:ing)?|unpoison(?:ed)?|cured)$/i.test(rest)) {
       return {
         kind: 'event',
         matchedKind: 'status',
-        summary: '状态同步 · 解除中毒',
-        text: ensurePeriod(`${actorToken}恢复健康了（不再中毒）`),
+        summary: isEn ? 'Status Sync · Recovered from Poison' : '状态同步 · 解除中毒',
+        text: ensurePeriod(
+          isEn
+            ? `${actorToken} is no longer poisoned`
+            : `${actorToken}恢复健康了（不再中毒）`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['poison-drunk'] },
@@ -1144,12 +1385,15 @@ export function parseShorthandLogInput(
         },
       }
     }
-    if (/^(?:恢复清醒|解除醉酒|解醉|不再醉酒|酒醒)$/.test(rest)) {
+    if (/^(?:恢复清醒|解除醉酒|解醉|不再醉酒|酒醒|recovered?\s*(?:from\s*)?drunk(?:enness)?|sober(?:ed)?(?:\s*up)?)$/i.test(rest)) {
       return {
         kind: 'event',
         matchedKind: 'status',
-        summary: '状态同步 · 解除醉酒',
-        text: ensurePeriod(`${actorToken}恢复清醒了（不再醉酒）`),
+        summary: isEn ? 'Status Sync · Sobered Up' : '状态同步 · 解除醉酒',
+        text: ensurePeriod(
+          isEn ? `${actorToken} sobered up` : `${actorToken}恢复清醒了（不再醉酒）`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['poison-drunk'] },
@@ -1160,12 +1404,17 @@ export function parseShorthandLogInput(
         },
       }
     }
-    if (/^(?:恢复正常|解除疯狂|解疯|不再疯狂)$/.test(rest)) {
+    if (/^(?:恢复正常|解除疯狂|解疯|不再疯狂|recovered?\s*(?:from\s*)?mad(?:ness)?|no\s*longer\s*mad)$/i.test(rest)) {
       return {
         kind: 'event',
         matchedKind: 'status',
-        summary: '状态同步 · 解除疯狂',
-        text: ensurePeriod(`${actorToken}恢复正常了（不再疯狂）`),
+        summary: isEn ? 'Status Sync · No Longer Mad' : '状态同步 · 解除疯狂',
+        text: ensurePeriod(
+          isEn
+            ? `${actorToken} is no longer mad`
+            : `${actorToken}恢复正常了（不再疯狂）`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['mad'] },
@@ -1178,21 +1427,35 @@ export function parseShorthandLogInput(
     }
 
     // 8. Claim Role
-    const claimMatch = rest.match(/^(?:声称自己是|声称|自称是?|跳)\s*(.+)$/)
+    const claimMatch = rest.match(
+      /^(?:声称自己是|声称|自称是?|跳|claimed\s+to\s+be|claimed|claims?)\s*(.+)$/i,
+    )
     if (claimMatch) {
       const targetClaim = claimMatch[1]!.trim()
       const role = roleResolver.resolveExactOrLeading(targetClaim)
       const isExactRole = Boolean(
-        role && role.name === targetClaim.replace(/^@/, '').trim(),
+        role && roleResolver.isExactMatch(targetClaim, role),
       )
+      const rName = role ? roleResolver.displayName(role) : ''
       const claimPart = isExactRole
-        ? `@${role!.name}`
+        ? `@${rName}`
         : replaceMentionsForFallback(targetClaim, playerResolver, roleResolver)
       return {
         kind: 'event',
         matchedKind: 'claim',
-        summary: isExactRole ? `时间线同步 · 声称 @${role!.name}` : '结构化 · 声称角色',
-        text: ensurePeriod(`${actorToken}声称自己是${claimPart}`),
+        summary: isEn
+          ? isExactRole
+            ? `Timeline Sync · Claimed @${rName}`
+            : 'Structured · Claimed Role'
+          : isExactRole
+            ? `时间线同步 · 声称 @${rName}`
+            : '结构化 · 声称角色',
+        text: ensurePeriod(
+          isEn
+            ? `${actorToken} claimed to be ${claimPart}`
+            : `${actorToken}声称自己是${claimPart}`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['claim-role'] },
@@ -1206,16 +1469,30 @@ export function parseShorthandLogInput(
 
     // 9. Role / Alignment Change & Gain Ability
     const alignMatch = rest.match(
-      /^(?:转为|转成|变为|变成|现在是|转)\s*(善良|邪恶|善良阵营|邪恶阵营)$/,
+      /^(?:转为|转成|变为|变成|现在是|转|turned(?:\s+into)?|became|is\s+now)\s*(善良|邪恶|善良阵营|邪恶阵营|good(?:\s+team)?|evil(?:\s+team)?)$/i,
     )
     if (alignMatch) {
-      const isEvil = alignMatch[1]!.startsWith('邪恶')
-      const label = isEvil ? '邪恶阵营' : '善良阵营'
+      const rawAlign = alignMatch[1]!.toLowerCase()
+      const isEvil = rawAlign.startsWith('邪恶') || rawAlign.startsWith('evil')
+      const label = isEn
+        ? isEvil
+          ? 'Evil'
+          : 'Good'
+        : isEvil
+          ? '邪恶阵营'
+          : '善良阵营'
       return {
         kind: 'event',
         matchedKind: 'alignment-change',
-        summary: `时间线同步 · 阵营变为${label}`,
-        text: ensurePeriod(`${actorToken}现在是${label}`),
+        summary: isEn
+          ? `Timeline Sync · Turned ${label}`
+          : `时间线同步 · 阵营变为${label}`,
+        text: ensurePeriod(
+          isEn
+            ? `${actorToken} became ${label}`
+            : `${actorToken}现在是${label}`,
+          locale,
+        ),
         actorPlayerIds: [actor.id],
         targetPlayerIds: [],
         payload: { logIcons: ['role-change'] },
@@ -1228,17 +1505,23 @@ export function parseShorthandLogInput(
     }
 
     const roleChangeMatch = rest.match(
-      /^(?:变成了?|变为|转变为|现在是|变)\s*(.+)$/,
+      /^(?:变成了?|变为|转变为|现在是|变|became(?:\s+a|\s+an)?|turned\s+into|is\s+now)\s*(.+)$/i,
     )
     if (roleChangeMatch) {
       const targetRoleRaw = roleChangeMatch[1]!.trim()
       const role = roleResolver.resolveExactOrLeading(targetRoleRaw)
-      if (role && role.name === targetRoleRaw.replace(/^@/, '').trim()) {
+      if (role && roleResolver.isExactMatch(targetRoleRaw, role)) {
+        const rName = roleResolver.displayName(role)
         return {
           kind: 'event',
           matchedKind: 'role-change',
-          summary: `时间线同步 · 角色变为 @${role.name}`,
-          text: ensurePeriod(`${actorToken}现在是@${role.name}`),
+          summary: isEn
+            ? `Timeline Sync · Became @${rName}`
+            : `时间线同步 · 角色变为 @${rName}`,
+          text: ensurePeriod(
+            isEn ? `${actorToken} became @${rName}` : `${actorToken}现在是@${rName}`,
+            locale,
+          ),
           actorPlayerIds: [actor.id],
           targetPlayerIds: [],
           payload: { logIcons: ['role-change'] },
@@ -1252,17 +1535,25 @@ export function parseShorthandLogInput(
     }
 
     const gainMatch = rest.match(
-      /^(?:获得了?|获能)\s*(.+?)(?:的能力|能力)?$/,
+      /^(?:获得了?|获能|gained(?:\s+the)?)\s*(.+?)(?:的能力|能力|(?:'s|’s)?\s+ability)?$/i,
     )
     if (gainMatch) {
       const gainRaw = gainMatch[1]!.trim()
       const role = roleResolver.resolveExactOrLeading(gainRaw)
-      if (role && role.name === gainRaw.replace(/^@/, '').trim()) {
+      if (role && roleResolver.isExactMatch(gainRaw, role)) {
+        const rName = roleResolver.displayName(role)
         return {
           kind: 'event',
           matchedKind: 'gain-ability',
-          summary: `时间线同步 · 获得 @${role.name} 能力`,
-          text: ensurePeriod(`${actorToken}获得了@${role.name}的能力`),
+          summary: isEn
+            ? `Timeline Sync · Gained @${rName} ability`
+            : `时间线同步 · 获得 @${rName} 能力`,
+          text: ensurePeriod(
+            isEn
+              ? `${actorToken} gained the @${rName} ability`
+              : `${actorToken}获得了@${rName}的能力`,
+            locale,
+          ),
           actorPlayerIds: [actor.id],
           targetPlayerIds: [],
           payload: { logIcons: ['gain-ability'] },
@@ -1274,16 +1565,18 @@ export function parseShorthandLogInput(
         }
       }
     }
+    void sep
   }
 
   // 10. Graceful custom-text fallback (never blocks input)
   const fallbackText = ensurePeriod(
     replaceMentionsForFallback(normalized, playerResolver, roleResolver),
+    locale,
   )
   return {
     kind: 'event',
     matchedKind: 'custom-fallback',
-    summary: '自定义文本写入',
+    summary: isEn ? 'Custom Log Entry' : '自定义文本写入',
     text: fallbackText,
     actorPlayerIds: [],
     targetPlayerIds: [],

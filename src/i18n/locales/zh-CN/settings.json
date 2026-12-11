@@ -1,0 +1,264 @@
+{
+  "title": "设置",
+  "rail": {
+    "ariaLabel": "设置分类导航",
+    "heading": "分类",
+    "count": "{{count}} 项",
+    "tablistAria": "设置分组",
+    "conflictBadgeTitle": "存在快捷键冲突",
+    "customDotTitle": "已自定义建局默认",
+    "resetAll": "恢复全部默认设置"
+  },
+  "sections": {
+    "recording": {
+      "label": "记录录入",
+      "shortDesc": "防误触、夜序连录、数字快选"
+    },
+    "motion": {
+      "label": "界面动效",
+      "shortDesc": "语言、动效强度与开场动画"
+    },
+    "shortcuts": {
+      "label": "快捷键",
+      "shortDesc": "桌面按键绑定"
+    },
+    "scripts": {
+      "label": "剧本库",
+      "shortDesc": "自制剧本与官方目录"
+    },
+    "backup": {
+      "label": "备份与恢复",
+      "shortDesc": "导出与导入备份"
+    },
+    "seating": {
+      "label": "圆桌与阶段",
+      "shortDesc": "默认人数、命名与起始阶段"
+    },
+    "export-style": {
+      "label": "导出与日志",
+      "shortDesc": "长图样式、署名与密度"
+    }
+  },
+  "recording": {
+    "title": "记录录入",
+    "resetDefault": "恢复默认",
+    "autoCommitTitle": "关闭弹窗时自动写入",
+    "autoCommitDesc": "有内容时关闭不丢失",
+    "autoCommitSr": "切换关闭添加记录时自动写入记录",
+    "nightAdvanceTitle": "夜序写完自动跳下一位",
+    "nightAdvanceSr": "切换夜序顺位写完自动跳下一位",
+    "quickPickTitle": "弹窗数字键 1–9 速选",
+    "quickPickSr": "切换桌面弹窗数字键 1–9 速选"
+  },
+  "motion": {
+    "title": "界面动效与语言",
+    "description": "仅叙事关闭背景氛围",
+    "languageTitle": "界面语言",
+    "languageDesc": "切换菜单、内置官方剧本及新录日志语言",
+    "levelAria": "界面动效强度",
+    "levels": {
+      "immersive": "沉浸",
+      "narrative": "仅叙事",
+      "off": "关闭"
+    },
+    "osReducedNotice": "检测到系统已开启「减少动态效果」，当前所有动画均已强制关闭。",
+    "openingTitle": "播放开场动画",
+    "openingDesc": "每次打开页面播放一次",
+    "openingSr": "切换播放开场动画",
+    "openingPreviewTitle": "预览开场动画",
+    "openingPreviewBtn": "立即预览"
+  },
+  "shortcuts": {
+    "title": "快捷键",
+    "description": "点击键位后按下组合键，Esc 取消",
+    "resetDefault": "恢复默认",
+    "conflictAlert": "检测到同作用域键位冲突（{{combos}}），建议修改或清除其中一项，避免按键触发不明确。",
+    "scopePage": "日志页",
+    "scopeComposer": "录单弹窗",
+    "pressKey": "请按键…",
+    "clearAria": "清除「{{label}}」快捷键",
+    "clear": "清除",
+    "items": {
+      "openShorthand": {
+        "label": "唤起单行速记栏",
+        "description": "在页面顶部呼出单行速记框（同时兼容 Ctrl/⌘ + K）"
+      },
+      "quickNightNext": {
+        "label": "夜晚下一位 / 白天昨夜死活",
+        "description": "夜晚一键打开下一位待唤醒角色；白天一键生成「昨夜死活」"
+      },
+      "openRecord": {
+        "label": "打开「记录」向导",
+        "description": "打开当前阶段的「添加记录」向导弹窗"
+      },
+      "openCustom": {
+        "label": "打开「自定义文本」",
+        "description": "打开当前阶段的自定义文本录入弹窗"
+      },
+      "openImage": {
+        "label": "打开「图片」",
+        "description": "打开当前阶段的图片附记录入弹窗"
+      },
+      "advancePhase": {
+        "label": "进入「下一阶段」",
+        "description": "立即推进到下一游戏阶段（夜 ↔ 日）"
+      },
+      "undoLastEvent": {
+        "label": "撤销刚写入的记录",
+        "description": "一键撤回最近一条刚刚写入本局的日志（焦点不在输入框时生效）"
+      },
+      "commitRecord": {
+        "label": "弹窗内写入当前记录",
+        "description": "在「添加记录 / 自定义 / 图片」弹窗内立即写入（输入框内同样可用）"
+      },
+      "stepBack": {
+        "label": "弹窗内返回上一级",
+        "description": "未聚焦输入框时返回上一个录单步骤"
+      },
+      "skipNightActor": {
+        "label": "夜序连录跳过此位",
+        "description": "在夜序连录模式下跳过当前角色，直接切换至下一位待唤醒角色"
+      }
+    }
+  },
+  "scripts": {
+    "title": "剧本库",
+    "uploadBtn": "+ 导入剧本 (.json)",
+    "uploading": "处理中…",
+    "pasteOpen": "收起粘贴框",
+    "pasteClosed": "粘贴 JSON",
+    "pastePlaceholder": "粘贴 Townsquare Script JSON 数组文本…",
+    "pasteSubmit": "解析并保存至剧本库",
+    "searchPlaceholder": "搜索我的剧本或角色名…",
+    "searchAria": "筛选个人剧本库",
+    "totalCount": "共 {{count}} 套常用剧本",
+    "noMatch": "未找到匹配「{{query}}」的剧本",
+    "empty": "暂无自制剧本",
+    "editNameAria": "编辑剧本名称",
+    "pinnedTitle": "常用置顶",
+    "pinned": "已置顶",
+    "pin": "置顶",
+    "collapseRoles": "收起角色",
+    "expandRoles": "预览角色",
+    "rename": "重命名",
+    "exportJson": "导出 JSON",
+    "countsLine": "{{t}} 镇 / {{o}} 外 / {{m}} 爪 / {{d}} 魔",
+    "countsTraveler": " · {{tr}} 旅",
+    "officialHeading": "官方内置剧本（5 套）",
+    "officialWithTravelers": "{{core}} 核心 + {{traveler}} 旅",
+    "officialTeensy": "{{core}} 角色 · 小型",
+    "importResultAdded": "新增 {{count}} 套",
+    "importResultUpdated": "覆盖更新 {{count}} 套",
+    "importResultFailed": "失败 {{count}} 个",
+    "importDone": "导入完成：{{parts}}。",
+    "pasteReplaced": "已覆盖更新同名剧本「{{name}}」。",
+    "pasteAdded": "已添加「{{name}}」至我的剧本库。",
+    "deleteTitle": "移除剧本",
+    "deleteDesc": "确认从「我的剧本库」移除「{{name}}」？不会影响已有对局。",
+    "deleting": "移除中…",
+    "deleteConfirm": "确认移除"
+  },
+  "backup": {
+    "title": "备份与恢复",
+    "description": "跨域名或换设备时导出恢复",
+    "exportBtn": "导出备份 (.json)",
+    "busy": "处理中…",
+    "summaryCount": "{{matches}} 场对局 · {{scripts}} 套剧本 · {{aliases}} 条别名",
+    "conflictLabel": "冲突策略：",
+    "modeSkip": "跳过同 ID 已存在对局（推荐）",
+    "modeOverwrite": "覆盖同 ID 对局",
+    "mergePrefs": "同时合并玩家别名与偏好设置",
+    "importBtn": "导入备份…",
+    "exportedMsg": "已导出 {{matches}} 场对局、{{scripts}} 套自定义剧本与 {{aliases}} 条别名规则。",
+    "exportFailed": "导出备份失败",
+    "importAdded": "新增 {{count}} 局",
+    "importOverwritten": "覆盖 {{count}} 局",
+    "importSkipped": "跳过 {{count}} 局",
+    "importScripts": "剧本 +{{added}}/覆{{overwritten}}",
+    "importAliases": "合并 {{count}} 条别名",
+    "importDone": "导入完成：{{parts}}。",
+    "importFailed": "导入备份失败"
+  },
+  "seating": {
+    "title": "圆桌与阶段",
+    "seatCountTitle": "默认座位数",
+    "seatCountDesc": "0 为空桌",
+    "seatCountUnit": "人数",
+    "seatCountAria": "新建对局默认座次人数",
+    "seatPresetZero": "不预填 (0)",
+    "seatPresetN": "{{count}} 人",
+    "nameFormatTitle": "默认昵称格式",
+    "nameFormatAria": "默认玩家命名格式",
+    "namePreview": "预览：{{names}}",
+    "templates": {
+      "x-hao-player": { "label": "X号玩家", "sample": "1号玩家、2号玩家…" },
+      "x-hao": { "label": "X号", "sample": "1号、2号…" },
+      "player-x": { "label": "玩家X", "sample": "玩家1、玩家2…" },
+      "custom": { "label": "自定义前缀/后缀", "sample": "如 座位1、P1…" }
+    },
+    "prefixLabel": "自定义前缀（如「座位」「P」）",
+    "prefixPlaceholder": "留空则无前缀",
+    "suffixLabel": "自定义后缀（如「号位」「席」）",
+    "suffixPlaceholder": "前后缀均留空时回退默认模板",
+    "initialPhaseTitle": "初始阶段",
+    "initialPhaseAria": "新局起始阶段",
+    "phases": {
+      "setup-only": { "label": "仅准备阶段", "desc": "开局停留在准备阶段" },
+      "setup-and-night1": { "label": "准备 + 第 1 夜", "desc": "建局即含第 1 夜" },
+      "night1-only": { "label": "直接第 1 夜", "desc": "跳过准备阶段" }
+    }
+  },
+  "exportStyle": {
+    "title": "导出与日志",
+    "dimensionsTitle": "长图尺寸与清晰度",
+    "outputWidth": "输出宽约 {{px}}px",
+    "boardWidth": "版面宽度",
+    "boardWidthAria": "长图版面宽度",
+    "scaleLabel": "清晰度倍率",
+    "scaleAria": "长图清晰度倍率",
+    "widthLabels": { "640": "640px 紧凑", "720": "720px 标准", "960": "960px 宽版" },
+    "scaleLabels": { "1": "1x 标准", "2": "2x 高清", "3": "3x 超清" },
+    "themeTitle": "长图配色主题",
+    "themeAria": "长图配色主题",
+    "themes": {
+      "classic": { "label": "经典白灰", "desc": "白灰日夜底色" },
+      "parchment": { "label": "古卷羊皮纸", "desc": "暖纸手稿配色" }
+    },
+    "signatureTitle": "说书人署名",
+    "signatureDesc": "圆桌右下角签名，留空隐藏",
+    "signaturePlaceholder": "如：{{sample}}（留空隐藏）",
+    "signatureBadgeLabel": "Storyteller · 说书人",
+    "watermarkTitle": "水印与落款",
+    "watermarkAria": "水印显示模式",
+    "watermarkModes": {
+      "none": "关闭",
+      "footer": "底部落款",
+      "tiled": "斜向水印",
+      "both": "落款 + 水印"
+    },
+    "watermarkCustomLabel": "自定义水印 / 落款文案",
+    "logStyleTitle": "日志展示风格",
+    "densityTitle": "排版密度",
+    "densityAria": "日志排版密度",
+    "densities": { "compact": "紧凑", "standard": "标准", "relaxed": "宽松" },
+    "deathStyleTitle": "死亡标记风格",
+    "deathStyleAria": "死亡标记风格",
+    "deathStyles": {
+      "shroud-and-strike": "帷幕 + 删除线",
+      "strike-only": "仅删除线",
+      "none": "隐藏"
+    },
+    "showPhaseEnTitle": "显示阶段英文副标题",
+    "showInlineIconsTitle": "显示行内角色图标",
+    "showStatusTagsTitle": "显示状态与获能标签",
+    "previewPhase": "第 1 夜",
+    "previewCaption": "样式样例预览",
+    "previewImp": "小果(小恶魔)",
+    "previewAction": "攻击了",
+    "previewVictim": "阿徒(洗衣妇)",
+    "previewImpGlyph": "恶",
+    "previewVictimGlyph": "洗",
+    "previewPoison": "中毒",
+    "previewEnd": "。"
+  }
+}

@@ -4,6 +4,7 @@ import {
   type MatchOutcomeKind,
   type RoleDef,
 } from '@/domain'
+import { getCurrentLocale, tStatic, type AppLocale } from '@/i18n'
 import { resolveSeatRoles } from './cognitiveOverride'
 import {
   customAlignmentName,
@@ -12,6 +13,7 @@ import {
 } from './customTextCompose'
 import { deriveLivePlayerStatuses } from './playerStatusSync'
 import { derivePlayerTimeline, type EffectivePlayer } from './playerTimeline'
+import { localizeScriptName, localizeScriptRoles } from './roleLocalization'
 
 export type StatsTimeRange = 'all' | '30d' | '90d' | 'year'
 export type StatsOutcomeKind = MatchOutcomeKind | 'ongoing'
@@ -213,8 +215,11 @@ function normalizeNameKey(name: string): string {
 function resolveIdentity(
   rawName: string,
   aliasMap?: Readonly<Record<string, string>>,
+  locale?: AppLocale,
 ): { key: string; displayName: string; rawTrimmed: string } {
-  const rawTrimmed = rawName.trim() || '未命名玩家'
+  const lng = locale ?? getCurrentLocale()
+  const rawTrimmed =
+    rawName.trim() || (lng === 'en' ? 'Unnamed Player' : '未命名玩家')
   const baseKey = normalizeNameKey(rawTrimmed)
   if (!aliasMap) {
     return { key: baseKey, displayName: rawTrimmed, rawTrimmed }
@@ -261,9 +266,14 @@ function resolveTimeCutoff(range: StatsTimeRange, nowMs: number): number | null 
 function resolveEffectiveAlignment(
   player: EffectivePlayer,
   roleById: ReadonlyMap<string, RoleDef>,
+  locale?: AppLocale,
 ): EffectiveAlignmentInfo {
-  if (player.alignment === 'good') return { kind: 'good', label: '善良阵营' }
-  if (player.alignment === 'evil') return { kind: 'evil', label: '邪恶阵营' }
+  const lng = locale ?? getCurrentLocale()
+  const goodLabel = lng === 'en' ? 'Good' : '善良阵营'
+  const evilLabel = lng === 'en' ? 'Evil' : '邪恶阵营'
+  const unknownLabel = lng === 'en' ? 'Unknown' : '未知'
+  if (player.alignment === 'good') return { kind: 'good', label: goodLabel }
+  if (player.alignment === 'evil') return { kind: 'evil', label: evilLabel }
   if (player.alignment) {
     const label = normalizeCustomAlignmentLabel(
       customAlignmentName(player.alignment) ?? '',
@@ -272,28 +282,56 @@ function resolveEffectiveAlignment(
   }
   const trueRole = resolveSeatRoles(player, roleById).trueRole
   const fallback = defaultAlignmentForFaction(trueRole?.faction)
-  if (fallback === 'good') return { kind: 'good', label: '善良阵营' }
-  if (fallback === 'evil') return { kind: 'evil', label: '邪恶阵营' }
-  return { kind: 'unknown', label: '未知' }
+  if (fallback === 'good') return { kind: 'good', label: goodLabel }
+  if (fallback === 'evil') return { kind: 'evil', label: evilLabel }
+  return { kind: 'unknown', label: unknownLabel }
 }
 
-function resolveStatsOutcome(match: Match): StatsOutcomeInfo {
+function resolveStatsOutcome(
+  match: Match,
+  locale?: AppLocale,
+): StatsOutcomeInfo {
+  const lng = locale ?? getCurrentLocale()
   const derived = resolveMatchOutcome(match)
-  if (!derived) return { kind: 'ongoing', label: '进行中' }
-  if (derived.kind === 'good') return { kind: 'good', label: '善良阵营胜' }
-  if (derived.kind === 'evil') return { kind: 'evil', label: '邪恶阵营胜' }
-  if (derived.kind === 'draw') return { kind: 'draw', label: '平局' }
+  if (!derived) {
+    return {
+      kind: 'ongoing',
+      label: tStatic('common:outcomeBadge.ongoing', undefined, lng),
+    }
+  }
+  if (derived.kind === 'good') {
+    return {
+      kind: 'good',
+      label: tStatic('common:outcomeBadge.good', undefined, lng),
+    }
+  }
+  if (derived.kind === 'evil') {
+    return {
+      kind: 'evil',
+      label: tStatic('common:outcomeBadge.evil', undefined, lng),
+    }
+  }
+  if (derived.kind === 'draw') {
+    return { kind: 'draw', label: lng === 'en' ? 'Draw' : '平局' }
+  }
   if (derived.kind === 'ended') {
-    return { kind: 'ended', label: derived.note || '已结束' }
+    const endedFallback = tStatic('common:outcomeBadge.ended', undefined, lng)
+    const note = lng === 'en' && derived.note === '已终止' ? endedFallback : derived.note
+    return { kind: 'ended', label: note || endedFallback }
   }
   const normalizedCustom = normalizeCustomAlignmentLabel(
     derived.customLabel ?? derived.note ?? '',
   )
   return {
     kind: 'custom',
-    label: normalizedCustom.endsWith('胜')
-      ? normalizedCustom
-      : `${normalizedCustom}胜`,
+    label:
+      lng === 'en'
+        ? /win/i.test(normalizedCustom)
+          ? normalizedCustom
+          : tStatic('common:outcomeBadge.custom', { label: normalizedCustom }, lng)
+        : normalizedCustom.endsWith('胜')
+          ? normalizedCustom
+          : `${normalizedCustom}胜`,
     customLabel: normalizedCustom,
   }
 }
@@ -316,15 +354,20 @@ function computeRate(numerator: number, denominator: number): number | null {
   return denominator > 0 ? numerator / denominator : null
 }
 
-function collectCatalogMetadata(matches: readonly Match[]): {
+function collectCatalogMetadata(
+  matches: readonly Match[],
+  locale?: AppLocale,
+): {
   availableScripts: string[]
   allObservedPlayerNames: string[]
 } {
+  const lng = locale ?? getCurrentLocale()
+  const sortLocale = lng === 'en' ? 'en' : 'zh-Hans-CN'
   const scriptCounts = new Map<string, number>()
   const playerNames = new Map<string, { name: string; latestMs: number }>()
 
   for (const match of matches) {
-    const scriptName = match.script.name.trim()
+    const scriptName = localizeScriptName(match.script, lng).trim()
     if (scriptName) {
       scriptCounts.set(scriptName, (scriptCounts.get(scriptName) ?? 0) + 1)
     }
@@ -341,11 +384,11 @@ function collectCatalogMetadata(matches: readonly Match[]): {
   }
 
   const availableScripts = [...scriptCounts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hans-CN'))
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], sortLocale))
     .map(([name]) => name)
 
   const allObservedPlayerNames = [...playerNames.values()]
-    .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+    .sort((a, b) => a.name.localeCompare(b.name, sortLocale))
     .map((item) => item.name)
 
   return { availableScripts, allObservedPlayerNames }
@@ -699,17 +742,22 @@ export function computeMatchStats(
   matches: readonly Match[],
   filter: MatchStatsFilter,
   aliasMap?: Readonly<Record<string, string>>,
+  locale?: AppLocale,
 ): MatchStatsSummary {
+  const lng = locale ?? getCurrentLocale()
   const nowMs = filter.nowMs ?? Date.now()
   const cutoffMs = resolveTimeCutoff(filter.timeRange, nowMs)
   const { availableScripts, allObservedPlayerNames } =
-    collectCatalogMetadata(matches)
+    collectCatalogMetadata(matches, lng)
 
   const filtered = matches
     .map((match) => ({ match, ...resolveMatchTimestamp(match) }))
     .filter(({ match, ms }) => {
-      if (filter.scriptName && match.script.name !== filter.scriptName) {
-        return false
+      if (filter.scriptName) {
+        const localized = localizeScriptName(match.script, lng)
+        if (localized !== filter.scriptName && match.script.name !== filter.scriptName) {
+          return false
+        }
       }
       if (cutoffMs !== null && ms < cutoffMs) return false
       return true
@@ -737,8 +785,10 @@ export function computeMatchStats(
   const recentCandidates: { sortMs: number; point: TrendPoint }[] = []
 
   for (const { match, iso, ms } of filtered) {
-    const outcome = resolveStatsOutcome(match)
-    const scriptName = match.script.name.trim() || '未命名剧本'
+    const outcome = resolveStatsOutcome(match, lng)
+    const scriptName =
+      localizeScriptName(match.script, lng).trim() ||
+      (lng === 'en' ? 'Unnamed Script' : '未命名剧本')
     const title = match.title?.trim() || scriptName
     const nightCount = match.phases.filter((p) => p.kind === 'night').length
     const dayCount = match.phases.filter((p) => p.kind === 'day').length
@@ -819,12 +869,13 @@ export function computeMatchStats(
 
     const timeline = derivePlayerTimeline(match)
     const statusSync = deriveLivePlayerStatuses(match, timeline)
-    const roleById = new Map(match.script.roles.map((r) => [r.id, r]))
+    const localizedRoles = localizeScriptRoles(match.script.roles, lng)
+    const roleById = new Map(localizedRoles.map((r) => [r.id, r]))
     const initialById = new Map(timeline.initialPlayers.map((p) => [p.id, p]))
     const latestById = new Map(timeline.latestPlayers.map((p) => [p.id, p]))
 
     for (const seat of match.players) {
-      const identity = resolveIdentity(seat.name, aliasMap)
+      const identity = resolveIdentity(seat.name, aliasMap, lng)
       const playerAcc = getOrCreatePlayerAcc(
         playerAccMap,
         identity,
@@ -833,9 +884,9 @@ export function computeMatchStats(
       )
       const initialPlayer = initialById.get(seat.id) ?? seat
       const latestPlayer = latestById.get(seat.id) ?? seat
-      const initialRole = resolveSeatRoles(initialPlayer, roleById).trueRole
-      const finalRole = resolveSeatRoles(latestPlayer, roleById).trueRole
-      const alignment = resolveEffectiveAlignment(latestPlayer, roleById)
+      const initialRole = resolveSeatRoles(initialPlayer, roleById, lng).trueRole
+      const finalRole = resolveSeatRoles(latestPlayer, roleById, lng).trueRole
+      const alignment = resolveEffectiveAlignment(latestPlayer, roleById, lng)
       const survived = !(statusSync.byPlayerId.get(seat.id)?.dead ?? false)
 
       recordPlayerMatchParticipation({

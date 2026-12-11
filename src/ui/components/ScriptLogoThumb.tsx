@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocale } from '../hooks/useLocale'
 
 /**
  * Compact copperplate square thumbnail for official and custom script logos
@@ -13,10 +14,11 @@ export function ScriptLogoThumb({
   name: string
   sizeClass?: string
 }) {
+  const { locale } = useLocale()
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const cleanUrl = logoUrl?.trim()
   const showImage = Boolean(cleanUrl && failedUrl !== cleanUrl)
-  const glyph = name.trim().slice(0, 1) || '剧'
+  const glyph = name.trim().slice(0, 1) || (locale === 'en' ? 'S' : '剧')
 
   return (
     <div

@@ -1,10 +1,18 @@
 import type { Player, RoleDef } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
+import { localizeRoleDef, localizeRoleName } from './roleLocalization'
 
 /**
  * All Blood on the Clocktower cognitive-override roles (酒鬼 / 疯子 / 提线木偶 / etc.)
- * share this phrase in their Chinese ability text.
+ * share this phrase in their Chinese or English ability text.
  */
 export const COGNITIVE_OVERRIDE_ABILITY_KEYWORD = '你以为'
+export const COGNITIVE_OVERRIDE_EN_RE = /\byou think you are\b/i
+const OFFICIAL_COGNITIVE_OVERRIDE_IDS = new Set([
+  'drunk',
+  'lunatic',
+  'marionette',
+])
 
 /** Read the role ability string from either the normalized field or raw Script JSON. */
 export function readRoleAbilityText(
@@ -17,11 +25,22 @@ export function readRoleAbilityText(
   return typeof rawAbility === 'string' ? rawAbility : ''
 }
 
-/** Detect whether a role is a cognitive-override character by matching「你以为」in its ability text. */
+/** Detect whether a role is a cognitive-override character by matching Chinese/English ability text or known IDs. */
 export function isCognitiveOverrideRole(
-  role: Pick<RoleDef, 'ability' | 'raw'>,
+  role: Pick<RoleDef, 'ability' | 'raw'> & { id?: string },
 ): boolean {
-  return readRoleAbilityText(role).includes(COGNITIVE_OVERRIDE_ABILITY_KEYWORD)
+  const ability = readRoleAbilityText(role)
+  if (
+    ability.includes(COGNITIVE_OVERRIDE_ABILITY_KEYWORD) ||
+    COGNITIVE_OVERRIDE_EN_RE.test(ability)
+  ) {
+    return true
+  }
+  if (role.id) {
+    const clean = role.id.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (OFFICIAL_COGNITIVE_OVERRIDE_IDS.has(clean)) return true
+  }
+  return false
 }
 
 /** Return all cognitive-override roles in the script JSON, preserving script order. */
@@ -48,34 +67,49 @@ export interface ResolvedSeatRoles {
 export function resolveSeatRoles(
   player: Pick<Player, 'roleId' | 'cognitiveOverrideRoleId'>,
   roles: readonly RoleDef[] | ReadonlyMap<string, RoleDef>,
+  locale?: AppLocale,
 ): ResolvedSeatRoles {
+  const lng = locale ?? getCurrentLocale()
   const lookup = (id?: string): RoleDef | undefined => {
     if (!id) return undefined
-    if (roles instanceof Map) return roles.get(id)
-    return (roles as readonly RoleDef[]).find((r) => r.id === id)
+    const raw =
+      roles instanceof Map
+        ? roles.get(id)
+        : (roles as readonly RoleDef[]).find((r) => r.id === id)
+    return raw ? localizeRoleDef(raw, lng) : undefined
   }
 
   const mainRole = lookup(player.roleId)
   const overrideRole = lookup(player.cognitiveOverrideRoleId)
   const trueRole = overrideRole ?? mainRole
 
-  let seatRoleLabel = '未指派'
+  let seatRoleLabel = lng === 'en' ? 'Unassigned' : '未指派'
   let mentionRoleLabel: string | undefined
 
   if (mainRole && overrideRole) {
+    const mainName = localizeRoleName(mainRole, lng)
+    const overrideName = localizeRoleName(overrideRole, lng)
     if (mainRole.id === overrideRole.id) {
-      seatRoleLabel = mainRole.name
-      mentionRoleLabel = mainRole.name
+      seatRoleLabel = mainName
+      mentionRoleLabel = mainName
     } else {
-      seatRoleLabel = `${mainRole.name}（${overrideRole.name}）`
-      mentionRoleLabel = `${mainRole.name}/${overrideRole.name}`
+      seatRoleLabel =
+        lng === 'en'
+          ? `${mainName} (${overrideName})`
+          : `${mainName}（${overrideName}）`
+      mentionRoleLabel = `${mainName}/${overrideName}`
     }
   } else if (mainRole) {
-    seatRoleLabel = mainRole.name
-    mentionRoleLabel = mainRole.name
+    const mainName = localizeRoleName(mainRole, lng)
+    seatRoleLabel = mainName
+    mentionRoleLabel = mainName
   } else if (overrideRole) {
-    seatRoleLabel = `${overrideRole.name}（待选认知）`
-    mentionRoleLabel = overrideRole.name
+    const overrideName = localizeRoleName(overrideRole, lng)
+    seatRoleLabel =
+      lng === 'en'
+        ? `${overrideName} (Perceived TBD)`
+        : `${overrideName}（待选认知）`
+    mentionRoleLabel = overrideName
   }
 
   return {

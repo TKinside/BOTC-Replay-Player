@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { motion } from 'motion/react'
+import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
@@ -66,6 +67,7 @@ export function SettingSwitchRow({
   srLabel: string
   onToggle: () => void
 }) {
+  const { locale } = useLocale()
   const motionOn = useMotionEnabled()
   return (
     <div className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
@@ -85,7 +87,13 @@ export function SettingSwitchRow({
 
       <div className="flex shrink-0 items-center gap-2.5 self-end sm:self-center">
         <span className="text-xs font-medium text-[var(--ink-muted)]">
-          {checked ? '已开启' : '已关闭'}
+          {checked
+            ? locale === 'en'
+              ? 'On'
+              : '已开启'
+            : locale === 'en'
+              ? 'Off'
+              : '已关闭'}
         </span>
         <button
           id={id}

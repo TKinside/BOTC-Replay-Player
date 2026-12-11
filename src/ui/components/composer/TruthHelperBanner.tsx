@@ -1,4 +1,5 @@
 import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
+import { useLocale } from '../../hooks/useLocale'
 import { AlertTriangleIcon } from '../DraftingIcons'
 
 export interface TruthHelperBannerProps {
@@ -18,6 +19,7 @@ export function TruthHelperBanner({
   onApplyPrefill,
   compact = false,
 }: TruthHelperBannerProps) {
+  const { t } = useLocale()
   if (!hint) return null
 
   return (
@@ -28,7 +30,7 @@ export function TruthHelperBanner({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <span className="inline-flex items-center rounded border border-[rgba(53,83,107,0.3)] bg-[rgba(53,83,107,0.08)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
-            魔典真值参考
+            {t('composer:truthBanner.title')}
           </span>
           {!compact && hint.roleName ? (
             <span className="text-[11px] font-medium text-[var(--ink-muted)]">

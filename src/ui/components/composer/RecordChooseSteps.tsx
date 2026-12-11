@@ -6,8 +6,9 @@ import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import type { ComposerQuickNotePresets } from '../../hooks/useRecordComposer'
-import { FACTION_LABEL } from '../../lib/factionColor'
-import { CHOOSE_OPTIONS } from '../../lib/playerRecordActions'
+import { useLocale } from '../../hooks/useLocale'
+import { getFactionLabel } from '../../lib/factionColor'
+import { getChooseOptions } from '../../lib/playerRecordActions'
 import {
   isChooseTargetEffectFollowUp,
   isChooseWizardFollowUp,
@@ -50,13 +51,15 @@ export function RecordChooseSteps({
   quickNotePresets,
   showQuickDigits = false,
 }: Props) {
+  const { locale, t } = useLocale('composer')
   const { pending, abilityChain, recordPicker } = state
   const isEditing = Boolean(state.session?.editingEventId)
+  const chooseOptions = getChooseOptions(locale)
 
   if (recordPicker === 'choose') {
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {CHOOSE_OPTIONS.map((opt, i) => (
+        {chooseOptions.map((opt, i) => (
           <button
             key={opt.id}
             type="button"
@@ -96,7 +99,7 @@ export function RecordChooseSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回动作选择
+          {t('chooseSteps.backToActions')}
         </button>
       </div>
     )
@@ -114,15 +117,15 @@ export function RecordChooseSteps({
         ) : null}
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>
-            已选 {pending.choosePlayerIds.length}
-            {chooseExpectedCount !== null ? ` / ${chooseExpectedCount}` : ''}{' '}
-            名玩家
+            {t('chooseSteps.selectedPlayersCount', {
+              count: `${pending.choosePlayerIds.length}${chooseExpectedCount !== null ? ` / ${chooseExpectedCount}` : ''}`,
+            })}
             {isChooseWizardFollowUp(chooseFollowUp) &&
               !chooseFollowUp.condition &&
               chooseExpectedCount !== null &&
               !pending.chooseNoteText.trim() && (
                 <span className="ml-1.5 text-[11px] text-[var(--accent-soft)]">
-                  （选满后自动进入下一步）
+                  {t('chooseSteps.autoAdvanceHint')}
                 </span>
               )}
           </span>
@@ -132,7 +135,7 @@ export function RecordChooseSteps({
               onClick={() => dispatch({ type: 'CLEAR_CHOOSE_PLAYERS' })}
               className="text-[var(--accent-soft)] touch-manipulation"
             >
-              清空已选
+              {t('chooseSteps.clearSelection')}
             </button>
           )}
         </div>
@@ -163,7 +166,7 @@ export function RecordChooseSteps({
                   className="truncate"
                   style={color ? { color } : undefined}
                 >
-                  {playerOptionLabel(match, p)}
+                  {playerOptionLabel(match, p, locale)}
                 </span>
                 {selected && (
                   <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
@@ -177,10 +180,12 @@ export function RecordChooseSteps({
         {isChooseWizardFollowUp(chooseFollowUp) && chooseFollowUp.condition && (
           <div className="mt-3 rounded-md border border-[var(--accent-soft)]/35 bg-[var(--bg-elevated)]/70 px-2.5 py-2 text-xs text-[var(--ink-muted)]">
             <span className="font-medium text-[var(--accent-soft)]">
-              条件生效 · {chooseFollowUp.condition.label}
+              {t('chooseSteps.conditionActive', {
+                label: chooseFollowUp.condition.label,
+              })}
             </span>
             <p className="mt-0.5 text-[11px] leading-relaxed">
-              满足条件时点下方「下一步」补记得知结果，未满足时点「仅写入选择」即可。
+              {t('chooseSteps.conditionHint')}
             </p>
           </div>
         )}
@@ -208,14 +213,14 @@ export function RecordChooseSteps({
                 {chooseFollowUp.kind === 'custom-effect'
                   ? chooseFollowUp.checkboxLabel
                   : chooseFollowUp.kind === 'actor-died'
-                    ? '同步追加「自己死亡了」（触发条件时勾选）'
+                    ? t('chooseSteps.followUpSelfDead')
                     : chooseFollowUp.kind === 'target-poisoned'
-                      ? '同步追加「所选玩家中毒了」'
+                      ? t('chooseSteps.followUpTargetPoison')
                       : chooseFollowUp.kind === 'target-drunk'
-                        ? '同步追加「所选玩家醉酒了」'
+                        ? t('chooseSteps.followUpTargetDrunk')
                         : chooseFollowUp.kind === 'target-revived'
-                          ? '同步追加「所选玩家复活了」（未复活时可取消）'
-                          : '同步追加「所选玩家死亡了」（未击杀时可取消）'}
+                          ? t('chooseSteps.followUpTargetRevived')
+                          : t('chooseSteps.followUpTargetDied')}
               </span>
             </label>
             {chooseConditionEval && (
@@ -227,20 +232,26 @@ export function RecordChooseSteps({
                 }`}
               >
                 {chooseConditionEval.status === 'met'
-                  ? `已命中条件 · ${chooseConditionEval.reason}`
+                  ? t('chooseSteps.condMet', {
+                      reason: chooseConditionEval.reason,
+                    })
                   : chooseConditionEval.status === 'unmet'
-                    ? `未满足条件 · ${chooseConditionEval.reason}`
-                    : `条件判定 · ${chooseConditionEval.reason}`}
+                    ? t('chooseSteps.condUnmet', {
+                        reason: chooseConditionEval.reason,
+                      })
+                    : t('chooseSteps.condEval', {
+                        reason: chooseConditionEval.reason,
+                      })}
               </p>
             )}
           </div>
         )}
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
-          补充说明（可选，如「保护」「毒害」「查验」）
+          {t('chooseSteps.noteLabel')}
           <input
             type="text"
             className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-            placeholder="留空则直接记为「选择了…」"
+            placeholder={t('chooseSteps.notePlaceholder')}
             value={pending.chooseNoteText}
             onChange={(e) =>
               dispatch({ type: 'SET_CHOOSE_NOTE_TEXT', value: e.target.value })
@@ -270,14 +281,14 @@ export function RecordChooseSteps({
               className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
             >
               {chooseFollowUp.kind === 'learn-yes-no'
-                ? '下一步：得知「是/否」'
+                ? t('chooseSteps.nextYesNo')
                 : chooseFollowUp.kind === 'learn-number'
-                  ? '下一步：得知数字'
+                  ? t('chooseSteps.nextNumber')
                   : chooseFollowUp.kind === 'learn-role-of-chosen'
-                    ? '下一步：选择得知的角色'
+                    ? t('chooseSteps.nextLearnRole')
                     : chooseFollowUp.kind === 'learn-alignment'
-                      ? '下一步：得知阵营'
-                      : '下一步：选择得知的角色（可多选）'}
+                      ? t('chooseSteps.nextAlignment')
+                      : t('chooseSteps.nextLearnRoles')}
             </button>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button
@@ -291,7 +302,7 @@ export function RecordChooseSteps({
                 }
                 className="btn-secondary min-h-10 px-2 py-2 text-xs"
               >
-                仅写入选择
+                {t('chooseSteps.writeChooseOnly')}
               </button>
               <button
                 type="button"
@@ -303,7 +314,7 @@ export function RecordChooseSteps({
                 }
                 className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
               >
-                返回动作选择
+                {t('chooseSteps.backToActions')}
               </button>
             </div>
           </>
@@ -320,7 +331,7 @@ export function RecordChooseSteps({
               }
               className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
             >
-              {isEditing ? '保存修改' : '写入记录'}
+              {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
             </button>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button
@@ -334,7 +345,7 @@ export function RecordChooseSteps({
                 }
                 className="btn-secondary min-h-10 px-2 py-2 text-xs"
               >
-                加入草稿继续编辑
+                {t('modal.addToDraftContinue')}
               </button>
               <button
                 type="button"
@@ -346,7 +357,7 @@ export function RecordChooseSteps({
                 }
                 className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
               >
-                返回选择
+                {t('chooseSteps.backToChoose')}
               </button>
             </div>
           </>
@@ -378,7 +389,7 @@ export function RecordChooseSteps({
           }
           className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
-          返回选择
+          {t('chooseSteps.backToChoose')}
         </button>
       </div>
     )
@@ -408,19 +419,19 @@ export function RecordChooseSteps({
                 {recordPicker === 'choose-role'
                   ? chooseRoleGainAbility &&
                     chooseRoleInPlayFollowUp === 'holder-drunk'
-                    ? '点选角色后将自动追加获得能力；若该角色当前在场，同步追加对应玩家醉酒'
+                    ? t('chooseSteps.chainGainWithDrunk')
                     : chooseRoleGainAbility
-                      ? '点选角色后，将自动追加「获得了该角色的能力」'
+                      ? t('chooseSteps.chainGainAbility')
                       : chooseRoleInPlayFollowUp === 'holder-poison-and-death'
-                        ? '条件生效：仅当所选角色在场时，自动追加对应玩家中毒并死亡'
-                        : '条件生效：仅当所选角色在场时，自动追加对应玩家醉酒'
+                        ? t('chooseSteps.chainInPlayPoisonDeath')
+                        : t('chooseSteps.chainInPlayDrunk')
                   : choosePlayerRoleFollowUp === 'actor-died-on-wrong-guess'
-                    ? '条件生效：若所选角色与目标当前角色不一致，将自动追加自己死亡'
+                    ? t('chooseSteps.chainWrongGuessDeath')
                     : choosePlayerRoleFollowUp === 'target-role-change'
                       ? choosePlayerRoleCondition?.kind === 'role-not-in-play'
-                        ? '条件生效：仅当所选角色「不在场」时，自动追加角色变化并同步圆桌'
-                        : '点选角色后，将自动追加「所选玩家现在是该角色」并同步圆桌'
-                      : '点选角色后，将自动追加「所选玩家疯狂了：自己是该角色」'}
+                        ? t('chooseSteps.chainTargetRoleConditional')
+                        : t('chooseSteps.chainTargetRole')
+                      : t('chooseSteps.chainTargetMadRole')}
               </p>
               {((recordPicker === 'choose-role' && chooseRoleCondition) ||
                 (recordPicker === 'choose-player-role-role' &&
@@ -437,9 +448,7 @@ export function RecordChooseSteps({
                     }
                     className="size-3.5 accent-[var(--accent)]"
                   />
-                  <span>
-                    按圆桌状态自动判定条件并追加效果（受干扰时可取消勾选）
-                  </span>
+                  <span>{t('chooseSteps.autoEvalCheck')}</span>
                 </label>
               )}
             </div>
@@ -447,14 +456,14 @@ export function RecordChooseSteps({
           {match.script.roles.length > 0 ? (
             <>
               <label className="mb-2.5 block text-xs">
-                <span className="sr-only">搜索剧本角色</span>
+                <span className="sr-only">{t('chooseSteps.searchRolesSr')}</span>
                 <input
                   type="search"
                   enterKeyHint="search"
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="搜索角色名…"
+                  placeholder={t('chooseSteps.searchRolesPlaceholder')}
                   value={pending.roleChangeQuery}
                   onChange={(e) =>
                     dispatch({
@@ -482,7 +491,7 @@ export function RecordChooseSteps({
                   return (
                     <div key={faction}>
                       <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                        {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
+                        {getFactionLabel(faction as RoleDef['faction'], locale)}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {list.map((role) => {
@@ -503,12 +512,12 @@ export function RecordChooseSteps({
                               <RoleChip role={role} />
                               {isInPlay && (
                                 <span className="rounded bg-[var(--bg-elevated)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] ring-1 ring-[var(--line)]">
-                                  在场
+                                  {t('chooseSteps.inPlayTag')}
                                 </span>
                               )}
                               {isTargetActual && (
                                 <span className="rounded bg-[var(--good)]/15 px-1 py-0.5 text-[10px] leading-none text-[var(--good)] ring-1 ring-[var(--good)]/45">
-                                  当前
+                                  {t('chooseSteps.currentTag')}
                                 </span>
                               )}
                             </button>
@@ -520,14 +529,16 @@ export function RecordChooseSteps({
                 })}
                 {groupedScriptRoles.length === 0 && (
                   <p className="text-xs text-[var(--ink-muted)]">
-                    没有匹配「{pending.roleChangeQuery.trim()}」的角色
+                    {t('chooseSteps.noMatchRole', {
+                      query: pending.roleChangeQuery.trim(),
+                    })}
                   </p>
                 )}
               </div>
             </>
           ) : (
             <p className="text-xs text-[var(--ink-muted)]">
-              当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+              {t('chooseSteps.emptyScriptRoles')}
             </p>
           )}
         </div>
@@ -542,8 +553,8 @@ export function RecordChooseSteps({
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
           {recordPicker === 'choose-player-role-role'
-            ? '返回玩家列表'
-            : '返回选择'}
+            ? t('chooseSteps.backToPlayers')
+            : t('chooseSteps.backToChoose')}
         </button>
       </div>
     )
@@ -552,7 +563,7 @@ export function RecordChooseSteps({
   return (
     <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
       <label className="block text-xs text-[var(--ink-muted)]">
-        选择内容（自动拼接在「选择了」后，支持 @角色、&amp;玩家，划选文字可上色）
+        {t('chooseSteps.customChooseLabel')}
         <RoleMentionInput
           className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
           rows={2}
@@ -562,8 +573,8 @@ export function RecordChooseSteps({
           }
           roles={match.script.roles}
           players={activePhasePlayers}
-          placeholder="例如：发动自身能力并指定…"
-          aria-label="自定义选择内容"
+          placeholder={t('chooseSteps.customChoosePlaceholder')}
+          aria-label={t('chooseSteps.customChooseAria')}
         />
       </label>
       <button
@@ -574,7 +585,7 @@ export function RecordChooseSteps({
         }
         className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
       >
-        {isEditing ? '保存修改' : '写入记录'}
+        {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
       </button>
       <div className="mt-2 grid grid-cols-2 gap-2">
         <button
@@ -585,7 +596,7 @@ export function RecordChooseSteps({
           }
           className="btn-secondary min-h-10 px-2 py-2 text-xs"
         >
-          加入草稿继续编辑
+          {t('modal.addToDraftContinue')}
         </button>
         <button
           type="button"
@@ -594,7 +605,7 @@ export function RecordChooseSteps({
           }
           className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
         >
-          返回选择
+          {t('chooseSteps.backToChoose')}
         </button>
       </div>
     </div>

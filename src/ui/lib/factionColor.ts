@@ -1,4 +1,5 @@
 import type { FactionId } from '@/domain'
+import { getCurrentLocale, tStatic, type AppLocale } from '@/i18n'
 
 export const FACTION_LABEL: Record<FactionId, string> = {
   townsfolk: '镇民',
@@ -9,6 +10,14 @@ export const FACTION_LABEL: Record<FactionId, string> = {
   fabled: '传奇',
   loric: 'Loric',
   unknown: '未知',
+}
+
+/** Resolve localized display label for a character faction. */
+export function getFactionLabel(
+  faction: FactionId,
+  locale?: AppLocale,
+): string {
+  return tStatic(`common:faction.${faction}`, undefined, locale ?? getCurrentLocale())
 }
 
 /** Deep mineral manuscript inks calibrated for crisp legibility on pale vellum. */

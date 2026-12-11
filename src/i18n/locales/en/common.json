@@ -1,0 +1,94 @@
+{
+  "app": {
+    "title": "BOTC Replay Player",
+    "shortTitle": "BOTC Replay Player",
+    "documentTitle": "BOTC Replay Player",
+    "brandEyebrow": "STORYTELLER GRIMOIRE",
+    "openingSubtitle": "RAVENSWOOD GRIMOIRE · STORYTELLER LOG",
+    "openingCue": "CLICK ANYWHERE · OPEN THE GRIMOIRE",
+    "localSaveBadge": "Local Save",
+    "localSaveTitle": "Data is saved locally in your browser"
+  },
+  "nav": {
+    "ariaLabel": "Primary navigation",
+    "matches": "Matches",
+    "stats": "Stats",
+    "settings": "Settings",
+    "back": "← Back",
+    "backToList": "Back to Matches"
+  },
+  "loading": {
+    "generic": "Loading…",
+    "stats": "Loading Stats…",
+    "admin": "Loading Admin Console…"
+  },
+  "actions": {
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "close": "Close",
+    "save": "Save",
+    "delete": "Delete",
+    "edit": "Edit",
+    "reset": "Reset",
+    "clear": "Clear",
+    "preview": "Preview"
+  },
+  "locale": {
+    "label": "Language",
+    "ariaLabel": "Switch interface language",
+    "zh": "中",
+    "en": "EN",
+    "zhFull": "简体中文",
+    "enFull": "English"
+  },
+  "faction": {
+    "townsfolk": "Townsfolk",
+    "outsider": "Outsider",
+    "minion": "Minion",
+    "demon": "Demon",
+    "traveler": "Traveler",
+    "fabled": "Fabled",
+    "loric": "Loric",
+    "unknown": "Unknown"
+  },
+  "status": {
+    "poisoned": "Poisoned",
+    "drunk": "Drunk",
+    "mad": "Mad",
+    "dead": "Dead",
+    "alive": "Alive"
+  },
+  "phase": {
+    "setup": "Setup",
+    "night": "Night {{index}}",
+    "day": "Day {{index}}",
+    "end": "End"
+  },
+  "outcomeBadge": {
+    "good": "Good Wins",
+    "evil": "Evil Wins",
+    "draw": "Draw",
+    "custom": "{{label}} Wins",
+    "ended": "Ended",
+    "noPlayers": "No Players",
+    "ongoing": "In Progress"
+  },
+  "announcement": {
+    "bell": "Notices",
+    "centerTitle": "Notices & Changelog",
+    "centerAria": "Notices",
+    "centerUnreadAria": "Notices ({{count}} unread)",
+    "closeCenter": "Close Notices",
+    "bannerAria": "Announcement banner",
+    "viewDetail": "Details",
+    "dismissBanner": "Dismiss banner",
+    "empty": "No announcements in this category.",
+    "pinned": "Pinned",
+    "filterAll": "All",
+    "kind": {
+      "changelog": "Changelog",
+      "maintenance": "Maintenance",
+      "notice": "Notice"
+    }
+  }
+}

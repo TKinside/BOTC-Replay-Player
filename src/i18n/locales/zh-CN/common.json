@@ -1,0 +1,94 @@
+{
+  "app": {
+    "title": "《血染钟楼复盘器》",
+    "shortTitle": "血染钟楼复盘器",
+    "documentTitle": "《血染钟楼复盘器》",
+    "brandEyebrow": "BOTC REPLAY PLAYER",
+    "openingSubtitle": "RAVENSWOOD GRIMOIRE · BOTC REPLAY",
+    "openingCue": "点击任意位置 · 翻开魔典",
+    "localSaveBadge": "本地保存",
+    "localSaveTitle": "数据保存在本机浏览器"
+  },
+  "nav": {
+    "ariaLabel": "主导航",
+    "matches": "对局列表",
+    "stats": "对局统计",
+    "settings": "设置",
+    "back": "← 返回",
+    "backToList": "返回对局列表"
+  },
+  "loading": {
+    "generic": "加载中…",
+    "stats": "正在加载统计中心…",
+    "admin": "正在加载管理后台…"
+  },
+  "actions": {
+    "confirm": "确认",
+    "cancel": "取消",
+    "close": "关闭",
+    "save": "保存",
+    "delete": "删除",
+    "edit": "编辑",
+    "reset": "重置",
+    "clear": "清空",
+    "preview": "预览"
+  },
+  "locale": {
+    "label": "语言",
+    "ariaLabel": "切换界面语言",
+    "zh": "中",
+    "en": "EN",
+    "zhFull": "简体中文",
+    "enFull": "English"
+  },
+  "faction": {
+    "townsfolk": "镇民",
+    "outsider": "外来者",
+    "minion": "爪牙",
+    "demon": "恶魔",
+    "traveler": "旅人",
+    "fabled": "传奇角色",
+    "loric": "奇遇角色",
+    "unknown": "未知"
+  },
+  "status": {
+    "poisoned": "中毒",
+    "drunk": "醉酒",
+    "mad": "疯狂",
+    "dead": "死亡",
+    "alive": "存活"
+  },
+  "phase": {
+    "setup": "准备阶段",
+    "night": "第 {{index}} 夜",
+    "day": "第 {{index}} 天",
+    "end": "终局"
+  },
+  "outcomeBadge": {
+    "good": "善良阵营胜",
+    "evil": "邪恶阵营胜",
+    "draw": "本局平局",
+    "custom": "{{label}}胜",
+    "ended": "已结束",
+    "noPlayers": "未添加玩家",
+    "ongoing": "进行中"
+  },
+  "announcement": {
+    "bell": "公告",
+    "centerTitle": "公告与更新日志",
+    "centerAria": "公告中心",
+    "centerUnreadAria": "公告中心（{{count}} 条未读）",
+    "closeCenter": "关闭公告中心",
+    "bannerAria": "系统公告横幅",
+    "viewDetail": "查看详情",
+    "dismissBanner": "关闭此横幅",
+    "empty": "当前分类下暂无公告。",
+    "pinned": "置顶",
+    "filterAll": "全部",
+    "kind": {
+      "changelog": "更新日志",
+      "maintenance": "停机维护",
+      "notice": "普通通知"
+    }
+  }
+}

@@ -1,4 +1,5 @@
 import { LayoutGroup, motion } from 'motion/react'
+import { useLocale } from '../../hooks/useLocale'
 import {
   SETTINGS_SECTIONS,
   type SettingsSectionId,
@@ -23,26 +24,27 @@ export function SettingsNavRail({
   motionOn: boolean
   onResetAll: () => void
 }) {
+  const { t } = useLocale()
   return (
     <aside
-      aria-label="设置分类导航"
+      aria-label={t('settings:rail.ariaLabel')}
       className="grimoire-sheet relative p-3 xl:sticky xl:top-5"
     >
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-3">
         <div className="flex items-center justify-between border-b border-[var(--line)]/80 px-2 pb-2">
           <span className="font-manuscript text-xs font-semibold tracking-[0.08em] text-[var(--brass)]">
-            分类
+            {t('settings:rail.heading')}
           </span>
           <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-            {SETTINGS_SECTIONS.length} 项
+            {t('settings:rail.count', { count: SETTINGS_SECTIONS.length })}
           </span>
         </div>
 
         <LayoutGroup id="settings-category-nav">
           <div
             role="tablist"
-            aria-label="设置分组"
+            aria-label={t('settings:rail.tablistAria')}
             className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:grid-cols-1"
           >
             {SETTINGS_SECTIONS.map((sec) => {
@@ -81,18 +83,18 @@ export function SettingsNavRail({
 
                   <span className="relative z-10 flex w-full items-center justify-between gap-2 text-xs font-semibold">
                     <span className={active ? 'text-[var(--accent)]' : undefined}>
-                      {sec.label}
+                      {t(`settings:sections.${sec.id}.label`)}
                     </span>
                     {showConflict ? (
                       <span
-                        title="存在快捷键冲突"
+                        title={t('settings:rail.conflictBadgeTitle')}
                         className="rounded-[2px] border border-[#B45309]/45 bg-[#FEF3C7] px-1.5 py-0.2 text-[10px] font-medium text-[#92400E] tabular-nums"
                       >
                         {shortcutConflictCount}
                       </span>
                     ) : showCustomDot ? (
                       <span
-                        title="已自定义建局默认"
+                        title={t('settings:rail.customDotTitle')}
                         aria-hidden="true"
                         className="size-1.5 rotate-45 bg-[var(--brass)]"
                       />
@@ -114,7 +116,7 @@ export function SettingsNavRail({
             onClick={onResetAll}
             className="btn-ghost min-h-8 w-full justify-center border border-[var(--line)]/75 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)]"
           >
-            恢复全部默认设置
+            {t('settings:rail.resetAll')}
           </button>
         </div>
       </div>

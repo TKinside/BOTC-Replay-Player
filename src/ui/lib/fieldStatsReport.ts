@@ -1,4 +1,5 @@
 import type { FactionId, Match } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   defaultAlignmentForFaction,
   parseLogText,
@@ -12,7 +13,7 @@ import {
   type EffectivePlayer,
   type PlayerTimeline,
 } from '@/lib/playerTimeline'
-import { FACTION_LABEL } from './factionColor'
+import { getFactionLabel } from './factionColor'
 
 function resolveEffectivePlayers(
   match: Match,
@@ -89,14 +90,18 @@ function namesForAlignment(
 export function buildFieldStatsReport(
   match: Match,
   players?: readonly EffectivePlayer[],
+  locale: AppLocale = getCurrentLocale(),
 ): string {
+  const isEn = locale === 'en'
   const effective = resolveEffectivePlayers(match, players)
   const total = effective.length
-  if (total === 0) return '场上尚无玩家。'
+  if (total === 0) return isEn ? 'No players in play yet.' : '场上尚无玩家。'
 
   const assigned = effective.filter((p) => p.roleId).length
   const lines: string[] = [
-    `场上 ${total} 人，已指派 ${assigned} 人，未指派 ${total - assigned} 人。`,
+    isEn
+      ? `${total} players in play (${assigned} assigned, ${total - assigned} unassigned). `
+      : `场上 ${total} 人，已指派 ${assigned} 人，未指派 ${total - assigned} 人。`,
   ]
 
   for (const faction of [
@@ -108,16 +113,22 @@ export function buildFieldStatsReport(
     const refs = refsForFactions(match, [faction], effective)
     if (refs.length === 0) continue
     lines.push(
-      `${FACTION_LABEL[faction]}（${refs.length}人）：${refs.join('、')}。`,
+      isEn
+        ? `${getFactionLabel(faction, locale)} (${refs.length}): ${refs.join(', ')}. `
+        : `${getFactionLabel(faction, locale)}（${refs.length}人）：${refs.join('、')}。`,
     )
   }
 
   const travelers = refsForFactions(match, ['traveler'], effective)
   if (travelers.length > 0) {
-    lines.push(`旅人（${travelers.length}人）：${travelers.join('、')}。`)
+    lines.push(
+      isEn
+        ? `${getFactionLabel('traveler', locale)} (${travelers.length}): ${travelers.join(', ')}. `
+        : `旅人（${travelers.length}人）：${travelers.join('、')}。`,
+    )
   }
 
-  return lines.join('')
+  return lines.join('').trimEnd()
 }
 
 export function townsfolkNames(
@@ -224,7 +235,7 @@ export function extractLifeStateChanges(
   const changes: LifeStateChange[] = []
 
   const plainText = event.text ? stripTextColorMarkup(event.text) : ''
-  if (plainText && !plainText.trim().startsWith('昨晚')) {
+  if (plainText && !/^(?:昨晚|last\s+night\b)/i.test(plainText.trim())) {
     const segments = parseLogText(plainText, ctx)
     const clauses = resolveSubjectClauses(segments, ctx.roles, ctx.players)
 
@@ -234,14 +245,16 @@ export function extractLifeStateChanges(
       const trimmed = clause.predicateText.replace(/^\s+/, '')
       if (!trimmed) continue
 
-      // Substitute death: `@#p1代替@#p2死亡(了)`
+      // Substitute death: `@#p1代替@#p2死亡(了)` or `@#p1 died instead of @#p2`
       const afterPlayer = segments[clause.predicateSegIndex + 1]
       const afterText = segments[clause.predicateSegIndex + 2]
       if (
-        trimmed === '代替' &&
-        afterPlayer?.kind === 'player' &&
-        afterText?.kind === 'text' &&
-        afterText.value.replace(/^\s+/, '').startsWith('死亡')
+        (trimmed === '代替' &&
+          afterPlayer?.kind === 'player' &&
+          afterText?.kind === 'text' &&
+          afterText.value.replace(/^\s+/, '').startsWith('死亡')) ||
+        (/^died\s+(?:instead\s+of|in\s+place\s+of)\s*$/i.test(trimmed) &&
+          afterPlayer?.kind === 'player')
       ) {
         for (const pid of clause.playerIds) {
           changes.push({ playerId: pid, alive: false })
@@ -249,15 +262,24 @@ export function extractLifeStateChanges(
         continue
       }
 
-      const sentence = trimmed.split(/[。！？\n]/)[0] ?? trimmed
+      const sentence = trimmed.split(/[。！？.!?\n]/)[0] ?? trimmed
       const head = sentence.split(/[，,；;]/)[0] ?? sentence
-      const executedNoDeath = /^被处决\s*[，,]?\s*但/.test(trimmed)
+      const executedNoDeath =
+        /^被处决\s*[，,]?\s*但/.test(trimmed) ||
+        /^(?:was\s+)?executed\b[^.!\n]*(?:but\s+did\s+not\s+die|did\s+not\s+die|survived)/i.test(
+          trimmed,
+        )
       if (
         !executedNoDeath &&
-        !/(?:不会死亡|没有死亡|未死亡|免于死亡|未死)/.test(head)
+        !/(?:不会死亡|没有死亡|未死亡|免于死亡|未死|\bdid\s+not\s+die\b|\bwould\s+not\s+die\b|\bcannot\s+die\b|\bimmune\s+to\s+death\b|\bsurvived\b)/i.test(
+          head,
+        )
       ) {
         if (
           /^(?:再次|又)?(?:死亡了|死于处决了?|被处决了?|死亡(?:$|[\s：:(（]))/.test(
+            head,
+          ) ||
+          /^(?:to\s+die\b|(?:again\s+)?(?:died|was\s+executed(?:\s+and\s+died)?|executed\s+and\s+died)(?:$|[\s.,;:(!?]))/i.test(
             head,
           )
         ) {
@@ -266,7 +288,12 @@ export function extractLifeStateChanges(
           }
           continue
         }
-        if (/^(?:再次|又)?复活/.test(head)) {
+        if (
+          /^(?:再次|又)?复活/.test(head) ||
+          /^(?:to\s+be\s+(?:resurrected|revived)\b|(?:was\s+)?(?:resurrected|revived)(?:\s+again)?(?:$|[\s.,;:(!?]))/i.test(
+            head,
+          )
+        ) {
           for (const pid of clause.playerIds) {
             changes.push({ playerId: pid, alive: true })
           }
@@ -420,14 +447,16 @@ export function extractPhaseVotedPlayerIds(
 
     const rawText = event.text ? stripTextColorMarkup(event.text).trim() : ''
     if (!rawText) continue
-    // Ignore previously inserted「今日投票玩家…」summary lines to avoid circular self-counting.
-    if (/^今日投票玩家/.test(rawText)) continue
+    // Ignore previously inserted「今日投票玩家…」/ "Today's voters..." summary lines.
+    if (/^(?:今日投票玩家|today['’]?s\s+voters?\b|voted\s+today\b)/i.test(rawText)) {
+      continue
+    }
 
     const players =
       timeline.playersBeforeEvent.get(event.id) ?? timeline.initialPlayers
 
-    // Parse inline nomination voter lists: `投票：@#p1、@#p2` (up to closing paren or sentence break)
-    const voterListRe = /投票[：:]\s*([^）)。（。\n]+)/g
+    // Parse inline nomination voter lists: `投票：@#p1、@#p2` or `voters: @#p1, @#p2`
+    const voterListRe = /(?:投票|voters?)[：:]\s*([^）)。（。\n]+)/gi
     for (const m of rawText.matchAll(voterListRe)) {
       const listChunk = m[1]
       if (!listChunk) continue
@@ -442,7 +471,7 @@ export function extractPhaseVotedPlayerIds(
       }
     }
 
-    // Parse standalone non-claimed `投了票` clauses
+    // Parse standalone non-claimed `投了票` / `voted` clauses
     const segs = parseLogText(rawText, {
       roles: match.script.roles,
       players,
@@ -451,7 +480,7 @@ export function extractPhaseVotedPlayerIds(
     for (const clause of clauses) {
       if (clause.isClaimedAction) continue
       const head = clause.predicateText.replace(/^\s+/, '')
-      if (/^投了票(?:$|[，,。；;！!？?\s（(])/.test(head)) {
+      if (/^(?:投了票|voted)(?:$|[，,。；;！!？?.\s（(])/i.test(head)) {
         for (const pid of clause.playerIds) {
           if (validPlayerIds.has(pid)) votedIds.add(pid)
         }
@@ -470,7 +499,9 @@ export function extractPhaseVotedPlayerIds(
 export function buildTodayVotesReport(
   voterIds: readonly string[],
   match: Match,
+  locale: AppLocale = getCurrentLocale(),
 ): string {
+  const isEn = locale === 'en'
   const picked = new Set(voterIds)
   const orderedRefs = match.players
     .slice()
@@ -479,9 +510,11 @@ export function buildTodayVotesReport(
     .map((p) => playerMentionToken(p.id))
 
   if (orderedRefs.length === 0) {
-    return '今日无人投票'
+    return isEn ? 'No one voted today' : '今日无人投票'
   }
-  return `今日投票玩家（共${orderedRefs.length}人）：${orderedRefs.join('、')}`
+  return isEn
+    ? `Today’s voters (${orderedRefs.length}): ${orderedRefs.join(', ')}`
+    : `今日投票玩家（共${orderedRefs.length}人）：${orderedRefs.join('、')}`
 }
 
 export type FieldStatsReportOptionId =
@@ -523,11 +556,44 @@ export const FIELD_STATS_REPORT_OPTIONS: FieldStatsReportOption[] = [
   },
 ]
 
+export const FIELD_STATS_REPORT_OPTIONS_EN: FieldStatsReportOption[] = [
+  {
+    id: 'last-night-death-revive',
+    label: 'Report last night’s deaths & revivals',
+  },
+  {
+    id: 'alive-count',
+    label: 'Report current alive player count',
+  },
+  {
+    id: 'alive-players',
+    label: 'List currently alive players',
+  },
+  {
+    id: 'today-votes',
+    label: 'Today’s voters (recorded this phase)',
+  },
+  {
+    id: 'faction-summary',
+    label: 'Summarize seats & faction counts',
+  },
+]
+
+export function getFieldStatsReportOptions(
+  locale: AppLocale = getCurrentLocale(),
+): FieldStatsReportOption[] {
+  return locale === 'en'
+    ? FIELD_STATS_REPORT_OPTIONS_EN
+    : FIELD_STATS_REPORT_OPTIONS
+}
+
 /** Summarize deaths and revivals from the most recent night phase up to `currentPhaseId`. */
 export function buildLastNightDeathReviveReport(
   match: Match,
   currentPhaseId?: string,
+  locale: AppLocale = getCurrentLocale(),
 ): string {
+  const isEn = locale === 'en'
   const curIdx = currentPhaseId
     ? match.phases.findIndex((p) => p.id === currentPhaseId)
     : match.phases.length - 1
@@ -543,7 +609,9 @@ export function buildLastNightDeathReviveReport(
   }
 
   if (!targetNightPhase) {
-    return '尚未经历夜晚阶段，暂无昨夜死亡/复活情况'
+    return isEn
+      ? 'No night phase recorded yet; no last-night deaths or revivals'
+      : '尚未经历夜晚阶段，暂无昨夜死亡/复活情况'
   }
 
   const timeline = derivePlayerTimeline(match)
@@ -572,6 +640,19 @@ export function buildLastNightDeathReviveReport(
   const diedRefs = diedIds.map(playerMentionToken)
   const revivedRefs = revivedIds.map(playerMentionToken)
 
+  if (isEn) {
+    if (diedRefs.length === 0 && revivedRefs.length === 0) {
+      return 'Last night was peaceful; no one died'
+    }
+    if (diedRefs.length > 0 && revivedRefs.length === 0) {
+      return `Last night, ${diedRefs.join(', ')} died`
+    }
+    if (diedRefs.length === 0 && revivedRefs.length > 0) {
+      return `Last night, no one died and ${revivedRefs.join(', ')} came back to life`
+    }
+    return `Last night, ${diedRefs.join(', ')} died, and ${revivedRefs.join(', ')} came back to life`
+  }
+
   if (diedRefs.length === 0 && revivedRefs.length === 0) {
     return '昨晚平安夜，无人死亡'
   }
@@ -588,13 +669,24 @@ export function buildLastNightDeathReviveReport(
 export function buildAliveCountReport(
   match: Match,
   currentPhaseId?: string,
+  locale: AppLocale = getCurrentLocale(),
 ): string {
+  const isEn = locale === 'en'
   const total = match.players.length
-  if (total === 0) return '当前场上尚无玩家'
+  if (total === 0) {
+    return isEn ? 'No players in play yet' : '当前场上尚无玩家'
+  }
 
   const aliveIds = deriveAlivePlayerIds(match, currentPhaseId)
   const aliveCount = aliveIds.size
   const deadCount = total - aliveCount
+
+  if (isEn) {
+    if (deadCount === 0) {
+      return `${aliveCount} alive players in play (all alive)`
+    }
+    return `${aliveCount} alive players in play (${total} total, ${deadCount} dead)`
+  }
 
   if (deadCount === 0) {
     return `当前场上共有 ${aliveCount} 名玩家存活（全员存活）`
@@ -606,9 +698,13 @@ export function buildAliveCountReport(
 export function buildAlivePlayersListReport(
   match: Match,
   currentPhaseId?: string,
+  locale: AppLocale = getCurrentLocale(),
 ): string {
+  const isEn = locale === 'en'
   const sorted = match.players.slice().sort((a, b) => a.seatIndex - b.seatIndex)
-  if (sorted.length === 0) return '当前场上尚无玩家'
+  if (sorted.length === 0) {
+    return isEn ? 'No players in play yet' : '当前场上尚无玩家'
+  }
 
   const aliveIds = deriveAlivePlayerIds(match, currentPhaseId)
   const aliveRefs = sorted
@@ -616,9 +712,11 @@ export function buildAlivePlayersListReport(
     .map((p) => playerMentionToken(p.id))
 
   if (aliveRefs.length === 0) {
-    return '当前场上已无存活玩家'
+    return isEn ? 'No alive players remain' : '当前场上已无存活玩家'
   }
-  return `当前场上存活玩家（${aliveRefs.length}人）：${aliveRefs.join('、')}`
+  return isEn
+    ? `Alive players (${aliveRefs.length}): ${aliveRefs.join(', ')}`
+    : `当前场上存活玩家（${aliveRefs.length}人）：${aliveRefs.join('、')}`
 }
 
 /** Build the log snippet for a「插入场上信息统计报告」sub-option. */
@@ -627,20 +725,22 @@ export function composeFieldStatsReportOption(
   match: Match,
   currentPhaseId?: string,
   players?: readonly EffectivePlayer[],
+  locale: AppLocale = getCurrentLocale(),
 ): string {
   switch (optionId) {
     case 'last-night-death-revive':
-      return buildLastNightDeathReviveReport(match, currentPhaseId)
+      return buildLastNightDeathReviveReport(match, currentPhaseId, locale)
     case 'alive-count':
-      return buildAliveCountReport(match, currentPhaseId)
+      return buildAliveCountReport(match, currentPhaseId, locale)
     case 'alive-players':
-      return buildAlivePlayersListReport(match, currentPhaseId)
+      return buildAlivePlayersListReport(match, currentPhaseId, locale)
     case 'today-votes':
       return buildTodayVotesReport(
         extractPhaseVotedPlayerIds(match, currentPhaseId),
         match,
+        locale,
       )
     case 'faction-summary':
-      return buildFieldStatsReport(match, players)
+      return buildFieldStatsReport(match, players, locale)
   }
 }

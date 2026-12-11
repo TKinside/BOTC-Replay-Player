@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { Match } from '@/domain'
+import { setAppLocale } from '@/i18n'
 import {
   buildAliveCountReport,
   buildAlivePlayersListReport,
@@ -407,5 +408,46 @@ describe('fieldStatsReport', () => {
     expect(composeFieldStatsReportOption('today-votes', match, 'd2')).toBe(
       '今日无人投票',
     )
+  })
+})
+
+describe('fieldStatsReport English support', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('extracts EN deaths/votes and formats English field summary reports cleanly', () => {
+    setAppLocale('en', { persist: false })
+    const match = sampleMatch()
+    match.events = [
+      {
+        id: 'en-d',
+        phaseId: 'n1',
+        typeId: 'custom',
+        text: '@#p2 died.',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'en-v',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: '@#p1 nominated @#p3, 2 votes (voters: @#p1, @#p3).',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+    ]
+
+    const lastNight = buildLastNightDeathReviveReport(match, 'd1', 'en')
+    expect(lastNight).toContain('Last night')
+    expect(lastNight).toContain('@#p2')
+
+    const votes = composeFieldStatsReportOption('today-votes', match, 'd1', undefined, 'en')
+    expect(votes).toContain('Today’s voters')
+    expect(votes).toContain('@#p1')
+    expect(votes).toContain('@#p3')
+
+    const alive = buildAliveCountReport(match, 'en')
+    expect(alive).toMatch(/Alive players|alive/i)
   })
 })

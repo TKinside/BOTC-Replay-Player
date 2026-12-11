@@ -1,10 +1,13 @@
 import type { Match, Phase, RoleDef } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { findRecentExecutedPlayerId } from './abilitySuggestions'
 import { resolveSeatRoles } from './cognitiveOverride'
 import { parseLogText, stripTextColorMarkup } from './customTextCompose'
+import { CLAIM_PREFIX_TAG, CLAIM_PREFIX_TAG_EN } from './logSubjectParse'
 import { computeTableNightOrderRanks } from './nightOrder'
 import type { PlayerStatusSyncResult } from './playerStatusSync'
 import type { EffectivePlayer } from './playerTimeline'
+import { localizeRoleName } from './roleLocalization'
 import { lookupWikiRole } from './wikiRoleIndex'
 
 export type TruthPrefillPayload =
@@ -36,13 +39,14 @@ export interface TruthComputeContext {
   allPlayers: readonly EffectivePlayer[]
   liveStatusSync?: PlayerStatusSyncResult
   selectedTargetIds?: readonly string[]
+  locale?: AppLocale
 }
 
 function canonicalRoleKey(
   role: Pick<RoleDef, 'id' | 'name'> | undefined,
 ): string {
   if (!role) return ''
-  const wiki = lookupWikiRole(role)
+  const wiki = lookupWikiRole(role, 'zh-CN')
   if (wiki?.id) return wiki.id.toLowerCase()
   return role.id.toLowerCase().replace(/[^a-z0-9]/g, '')
 }
@@ -65,7 +69,7 @@ function resolveTrueFaction(
   const role = resolveTrueRole(player, roles)
   if (!role) return undefined
   if (role.faction && role.faction !== 'unknown') return role.faction
-  return lookupWikiRole(role)?.faction
+  return lookupWikiRole(role, 'zh-CN')?.faction
 }
 
 function resolveTrueAlignment(
@@ -98,25 +102,39 @@ export function detectInterferenceWarnings(input: {
   allPlayers: readonly EffectivePlayer[]
   roles: readonly RoleDef[]
   liveStatusSync?: PlayerStatusSyncResult
+  locale?: AppLocale
 }): string[] {
+  const lng = input.locale ?? getCurrentLocale()
+  const isEn = lng === 'en'
   const warnings: string[] = []
   const actorStatus = input.liveStatusSync?.byPlayerId.get(input.actorPlayer.id)
   if (actorStatus?.conditions.includes('poisoned')) {
-    warnings.push('自身当前中毒：可给出错误信息')
+    warnings.push(
+      isEn ? 'Currently poisoned: false info allowed' : '自身当前中毒：可给出错误信息',
+    )
   }
   if (actorStatus?.conditions.includes('drunk')) {
-    warnings.push('自身当前醉酒：可给出错误信息')
+    warnings.push(
+      isEn ? 'Currently drunk: false info allowed' : '自身当前醉酒：可给出错误信息',
+    )
   }
   if (input.actorPlayer.cognitiveOverrideRoleId) {
     const overRole = input.roles.find(
       (r) => r.id === input.actorPlayer.cognitiveOverrideRoleId,
     )
+    const overName = overRole
+      ? localizeRoleName(overRole, lng)
+      : isEn
+        ? 'Override Role'
+        : '认知覆盖角色'
     warnings.push(
-      `真实角色为「${overRole?.name ?? '认知覆盖角色'}」：无真能力，可按需给出信息`,
+      isEn
+        ? `True role is "${overName}": has no real ability; give arbitrary info`
+        : `真实角色为「${overName}」：无真能力，可按需给出信息`,
     )
   }
 
-  const actorFaction = lookupWikiRole(input.actorRole)?.faction
+  const actorFaction = lookupWikiRole(input.actorRole, 'zh-CN')?.faction
   let hasVortox = false
   let hasSpy = false
   let hasRecluse = false
@@ -129,13 +147,25 @@ export function detectInterferenceWarnings(input: {
   }
 
   if (hasVortox && (!actorFaction || actorFaction === 'townsfolk')) {
-    warnings.push('场上有「涡流」：镇民信息必须为假')
+    warnings.push(
+      isEn
+        ? 'Vortox in play: Townsfolk info must be false'
+        : '场上有「涡流」：镇民信息必须为假',
+    )
   }
   if (hasSpy) {
-    warnings.push('场上有「间谍」：可能被探测为善良/镇民/外来者')
+    warnings.push(
+      isEn
+        ? 'Spy in play: may register as Good / Townsfolk / Outsider'
+        : '场上有「间谍」：可能被探测为善良/镇民/外来者',
+    )
   }
   if (hasRecluse) {
-    warnings.push('场上有「陌客」：可能被探测为邪恶/爪牙/恶魔')
+    warnings.push(
+      isEn
+        ? 'Recluse in play: may register as Evil / Minion / Demon'
+        : '场上有「陌客」：可能被探测为邪恶/爪牙/恶魔',
+    )
   }
   return warnings
 }
@@ -176,15 +206,26 @@ function collectDayVotersAndNominators(
     }
 
     const plain = ev.text ? stripTextColorMarkup(ev.text) : ''
-    if (!plain || plain.includes('【声称】')) continue
+    if (
+      !plain ||
+      plain.includes(CLAIM_PREFIX_TAG) ||
+      plain.includes(CLAIM_PREFIX_TAG_EN)
+    ) {
+      continue
+    }
     const segments = parseLogText(plain, { roles: match.script.roles, players })
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i]
       const next = segments[i + 1]
       if (seg?.kind !== 'player' || next?.kind !== 'text') continue
       const tail = next.value.replace(/^\s+/, '')
-      if (/^提名了/.test(tail)) nominatorIds.add(seg.player.id)
-      if (/^(?:参与了?投票|投票了|投了|投给了)/.test(tail)) {
+      if (/^提名了/.test(tail) || /^nominated\b/i.test(tail)) {
+        nominatorIds.add(seg.player.id)
+      }
+      if (
+        /^(?:参与了?投票|投票了|投了|投给了)/.test(tail) ||
+        /^(?:voted\b|cast\b)/i.test(tail)
+      ) {
         voterIds.add(seg.player.id)
       }
     }
@@ -226,13 +267,15 @@ function formatRoster(
   players: readonly EffectivePlayer[],
   roles: readonly RoleDef[],
   showSeatNumbers?: boolean,
+  locale: AppLocale = 'zh-CN',
 ): string {
   return players
     .map((p) => {
       const r = resolveTrueRole(p, roles)
-      return `${seatLabel(p, showSeatNumbers)}(${r?.name ?? '?'})`
+      const rName = r ? localizeRoleName(r, locale) : '?'
+      return `${seatLabel(p, showSeatNumbers)}(${rName})`
     })
-    .join('、')
+    .join(locale === 'en' ? ', ' : '、')
 }
 
 function computeInfoRosterHint(
@@ -240,7 +283,9 @@ function computeInfoRosterHint(
   base: { roleId: string; roleName: string; interferenceWarnings: string[] },
   sorted: readonly EffectivePlayer[],
   ctx: TruthComputeContext,
+  locale: AppLocale,
 ): AbilityTruthHint | null {
+  const isEn = locale === 'en'
   const { match, actorPlayer } = ctx
   const roles = match.script.roles
   const showSeat = match.settings.showSeatNumbers
@@ -250,8 +295,20 @@ function computeInfoRosterHint(
     const tf = others.filter((p) => resolveTrueFaction(p, roles) === 'townsfolk')
     return {
       ...base,
-      summary: tf.length > 0 ? `在场真镇民（${tf.length} 位）` : '场上暂无其他真镇民',
-      detail: tf.length > 0 ? formatRoster(tf, roles, showSeat) : '请核对座位角色指派',
+      summary:
+        tf.length > 0
+          ? isEn
+            ? `True Townsfolk in play (${tf.length})`
+            : `在场真镇民（${tf.length} 位）`
+          : isEn
+            ? 'No other true Townsfolk found'
+            : '场上暂无其他真镇民',
+      detail:
+        tf.length > 0
+          ? formatRoster(tf, roles, showSeat, locale)
+          : isEn
+            ? 'Check seat role assignments'
+            : '请核对座位角色指派',
     }
   }
   if (roleKey === 'librarian') {
@@ -260,52 +317,105 @@ function computeInfoRosterHint(
       ...base,
       summary:
         outsiders.length > 0
-          ? `在场真外来者（${outsiders.length} 位）`
-          : '场上没有外来者（0）',
+          ? isEn
+            ? `True Outsiders in play (${outsiders.length})`
+            : `在场真外来者（${outsiders.length} 位）`
+          : isEn
+            ? 'No Outsiders in play (0)'
+            : '场上没有外来者（0）',
       detail:
         outsiders.length > 0
-          ? formatRoster(outsiders, roles, showSeat)
-          : '首夜可直接记录「得知了：场上没有外来者」',
+          ? formatRoster(outsiders, roles, showSeat, locale)
+          : isEn
+            ? 'First night: log "No Outsiders in play"'
+            : '首夜可直接记录「得知了：场上没有外来者」',
     }
   }
   if (roleKey === 'investigator') {
     const minions = others.filter((p) => resolveTrueFaction(p, roles) === 'minion')
     return {
       ...base,
-      summary: minions.length > 0 ? `在场真爪牙（${minions.length} 位）` : '场上暂无在场爪牙',
-      detail: minions.length > 0 ? formatRoster(minions, roles, showSeat) : '请核对座位角色指派',
+      summary:
+        minions.length > 0
+          ? isEn
+            ? `True Minions in play (${minions.length})`
+            : `在场真爪牙（${minions.length} 位）`
+          : isEn
+            ? 'No Minions found in play'
+            : '场上暂无在场爪牙',
+      detail:
+        minions.length > 0
+          ? formatRoster(minions, roles, showSeat, locale)
+          : isEn
+            ? 'Check seat role assignments'
+            : '请核对座位角色指派',
     }
   }
   if (roleKey === 'grandmother') {
     const good = others.filter((p) => resolveTrueAlignment(p, roles) === 'good')
     return {
       ...base,
-      summary: good.length > 0 ? `可选善良孙子候选（${good.length} 位）` : '暂无善良候选',
-      detail: good.length > 0 ? formatRoster(good, roles, showSeat) : undefined,
+      summary:
+        good.length > 0
+          ? isEn
+            ? `Eligible Good Grandchild (${good.length})`
+            : `可选善良孙子候选（${good.length} 位）`
+          : isEn
+            ? 'No Good candidates found'
+            : '暂无善良候选',
+      detail:
+        good.length > 0
+          ? formatRoster(good, roles, showSeat, locale)
+          : undefined,
     }
   }
   if (roleKey === 'noble' || roleKey === 'bountyhunter') {
     const evils = others.filter((p) => resolveTrueAlignment(p, roles) === 'evil')
     return {
       ...base,
-      summary: evils.length > 0 ? `在场邪恶玩家（${evils.length} 位）` : '暂无邪恶玩家',
-      detail: evils.length > 0 ? formatRoster(evils, roles, showSeat) : undefined,
+      summary:
+        evils.length > 0
+          ? isEn
+            ? `Evil players in play (${evils.length})`
+            : `在场邪恶玩家（${evils.length} 位）`
+          : isEn
+            ? 'No Evil players found'
+            : '暂无邪恶玩家',
+      detail:
+        evils.length > 0
+          ? formatRoster(evils, roles, showSeat, locale)
+          : undefined,
     }
   }
   if (roleKey === 'knight') {
     const nonDemons = others.filter((p) => resolveTrueFaction(p, roles) !== 'demon')
     return {
       ...base,
-      summary: `非恶魔玩家共 ${nonDemons.length} 位`,
-      detail: nonDemons.length > 0 ? formatRoster(nonDemons.slice(0, 6), roles, showSeat) : undefined,
+      summary: isEn
+        ? `Non-Demon players (${nonDemons.length})`
+        : `非恶魔玩家共 ${nonDemons.length} 位`,
+      detail:
+        nonDemons.length > 0
+          ? formatRoster(nonDemons.slice(0, 6), roles, showSeat, locale)
+          : undefined,
     }
   }
   if (roleKey === 'steward') {
     const good = others.filter((p) => resolveTrueAlignment(p, roles) === 'good')
     return {
       ...base,
-      summary: good.length > 0 ? `可选善良玩家（${good.length} 位）` : '暂无善良玩家',
-      detail: good.length > 0 ? formatRoster(good, roles, showSeat) : undefined,
+      summary:
+        good.length > 0
+          ? isEn
+            ? `Eligible Good players (${good.length})`
+            : `可选善良玩家（${good.length} 位）`
+          : isEn
+            ? 'No Good players found'
+            : '暂无善良玩家',
+      detail:
+        good.length > 0
+          ? formatRoster(good, roles, showSeat, locale)
+          : undefined,
     }
   }
   if (roleKey === 'choirboy' || roleKey === 'king') {
@@ -316,12 +426,18 @@ function computeInfoRosterHint(
       summary:
         roleKey === 'choirboy'
           ? demons.length > 0
-            ? `在场恶魔：${formatRoster(demons, roles, showSeat)}`
-            : '场上暂无恶魔'
-          : `在世其他玩家（${aliveList.length} 位）`,
+            ? isEn
+              ? `Demon in play: ${formatRoster(demons, roles, showSeat, locale)}`
+              : `在场恶魔：${formatRoster(demons, roles, showSeat, locale)}`
+            : isEn
+              ? 'No Demon found in play'
+              : '场上暂无恶魔'
+          : isEn
+            ? `Other alive players (${aliveList.length})`
+            : `在世其他玩家（${aliveList.length} 位）`,
       detail:
         roleKey === 'king' && aliveList.length > 0
-          ? formatRoster(aliveList.slice(0, 6), roles, showSeat)
+          ? formatRoster(aliveList.slice(0, 6), roles, showSeat, locale)
           : undefined,
     }
   }
@@ -331,7 +447,9 @@ function computeInfoRosterHint(
     const evilCount = alive.filter((p) => resolveTrueAlignment(p, roles) === 'evil').length
     return {
       ...base,
-      summary: `当前存活阵营对比：善良 ${goodCount} 人 · 邪恶 ${evilCount} 人`,
+      summary: isEn
+        ? `Alive alignment balance: ${goodCount} Good · ${evilCount} Evil`
+        : `当前存活阵营对比：善良 ${goodCount} 人 · 邪恶 ${evilCount} 人`,
     }
   }
   return null
@@ -343,7 +461,11 @@ function computeInfoRosterHint(
  */
 export function computeRoleTruthHint(
   ctx: TruthComputeContext,
+  localeOverride?: AppLocale,
 ): AbilityTruthHint | null {
+  const locale = localeOverride ?? ctx.locale ?? getCurrentLocale()
+  const isEn = locale === 'en'
+  const sep = isEn ? ', ' : '、'
   const roleKey = canonicalRoleKey(ctx.actorRole)
   if (!roleKey) return null
 
@@ -356,10 +478,14 @@ export function computeRoleTruthHint(
     allPlayers: sorted,
     roles,
     liveStatusSync: ctx.liveStatusSync,
+    locale,
   })
   const base = {
     roleId: ctx.actorRole.id,
-    roleName: ctx.actorRole.name,
+    roleName: localizeRoleName(
+      { id: ctx.actorRole.id, name: ctx.actorRole.name },
+      locale,
+    ),
     interferenceWarnings,
   }
 
@@ -380,9 +506,17 @@ export function computeRoleTruthHint(
     }
     return {
       ...base,
-      summary: `魔典真值：相邻邪恶玩家对数为 ${pairs}`,
-      detail: '已按圆桌首尾相连计算真实邪恶邻座对数',
-      prefill: { kind: 'number', value: String(pairs), suffix: '对相邻邪恶玩家' },
+      summary: isEn
+        ? `Grimoire Truth: ${pairs} ${pairs === 1 ? 'pair' : 'pairs'} of Evil neighbors`
+        : `魔典真值：相邻邪恶玩家对数为 ${pairs}`,
+      detail: isEn
+        ? 'Counted around the full circular table'
+        : '已按圆桌首尾相连计算真实邪恶邻座对数',
+      prefill: {
+        kind: 'number',
+        value: String(pairs),
+        suffix: isEn ? 'pairs of evil neighbors' : '对相邻邪恶玩家',
+      },
     }
   }
 
@@ -390,18 +524,35 @@ export function computeRoleTruthHint(
   if (roleKey === 'empath') {
     const neighbors = findAliveNeighbors(sorted, ctx.actorPlayer.id, ctx.liveStatusSync)
     if (!neighbors) {
-      return { ...base, summary: '存活玩家不足 3 人，无法组成左右邻座' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'Fewer than 3 alive players to form neighbors'
+          : '存活玩家不足 3 人，无法组成左右邻座',
+      }
     }
     const evilList = neighbors.filter((p) => resolveTrueAlignment(p, roles) === 'evil')
     return {
       ...base,
-      summary: `魔典真值：存活邻座邪恶人数为 ${evilList.length}`,
-      detail: `当前邻座：${neighbors.map((n) => seatLabel(n, showSeat)).join('、')}${
-        evilList.length > 0
-          ? `（邪恶：${evilList.map((e) => seatLabel(e, showSeat)).join('、')}）`
-          : '（均为善良）'
-      }`,
-      prefill: { kind: 'number', value: String(evilList.length), suffix: '名邪恶玩家' },
+      summary: isEn
+        ? `Grimoire Truth: ${evilList.length} Evil alive neighbor(s)`
+        : `魔典真值：存活邻座邪恶人数为 ${evilList.length}`,
+      detail: isEn
+        ? `Alive neighbors: ${neighbors.map((n) => seatLabel(n, showSeat)).join(sep)}${
+            evilList.length > 0
+              ? ` (Evil: ${evilList.map((e) => seatLabel(e, showSeat)).join(sep)})`
+              : ' (Both Good)'
+          }`
+        : `当前邻座：${neighbors.map((n) => seatLabel(n, showSeat)).join(sep)}${
+            evilList.length > 0
+              ? `（邪恶：${evilList.map((e) => seatLabel(e, showSeat)).join(sep)}）`
+              : '（均为善良）'
+          }`,
+      prefill: {
+        kind: 'number',
+        value: String(evilList.length),
+        suffix: isEn ? 'evil players' : '名邪恶玩家',
+      },
     }
   }
 
@@ -411,7 +562,12 @@ export function computeRoleTruthHint(
     const demons = sorted.filter((p) => resolveTrueFaction(p, roles) === 'demon')
     const minions = sorted.filter((p) => resolveTrueFaction(p, roles) === 'minion')
     if (demons.length === 0 || minions.length === 0 || n === 0) {
-      return { ...base, summary: '场上尚缺恶魔或爪牙指派，暂无法计算步数距离' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'Assign both Demon and Minion to compute distance'
+          : '场上尚缺恶魔或爪牙指派，暂无法计算步数距离',
+      }
     }
     let minSteps = Infinity
     for (const d of demons) {
@@ -425,8 +581,14 @@ export function computeRoleTruthHint(
     }
     return {
       ...base,
-      summary: `魔典真值：恶魔与最近爪牙距离为 ${minSteps} 步`,
-      prefill: { kind: 'number', value: String(minSteps), suffix: '步（恶魔与爪牙距离）' },
+      summary: isEn
+        ? `Grimoire Truth: ${minSteps} step(s) from Demon to nearest Minion`
+        : `魔典真值：恶魔与最近爪牙距离为 ${minSteps} 步`,
+      prefill: {
+        kind: 'number',
+        value: String(minSteps),
+        suffix: isEn ? 'steps (Demon to Minion)' : '步（恶魔与爪牙距离）',
+      },
     }
   }
 
@@ -439,12 +601,20 @@ export function computeRoleTruthHint(
     )
     return {
       ...base,
-      summary: `魔典真值：已死亡邪恶玩家共 ${deadEvil.length} 名`,
+      summary: isEn
+        ? `Grimoire Truth: ${deadEvil.length} dead Evil player(s)`
+        : `魔典真值：已死亡邪恶玩家共 ${deadEvil.length} 名`,
       detail:
         deadEvil.length > 0
-          ? `死亡邪恶：${formatRoster(deadEvil, roles, showSeat)}`
-          : '当前暂无死亡的邪恶玩家',
-      prefill: { kind: 'number', value: String(deadEvil.length), suffix: '名死亡邪恶玩家' },
+          ? `${isEn ? 'Dead Evil: ' : '死亡邪恶：'}${formatRoster(deadEvil, roles, showSeat, locale)}`
+          : isEn
+            ? 'No dead Evil players currently'
+            : '当前暂无死亡的邪恶玩家',
+      prefill: {
+        kind: 'number',
+        value: String(deadEvil.length),
+        suffix: isEn ? 'dead evil players' : '名死亡邪恶玩家',
+      },
     }
   }
 
@@ -455,7 +625,10 @@ export function computeRoleTruthHint(
       (p) => p.id !== ctx.actorPlayer.id && resolveTrueAlignment(p, roles) === 'evil',
     )
     if (actorIdx < 0 || evils.length === 0) {
-      return { ...base, summary: '场上暂未检测到邪恶玩家' }
+      return {
+        ...base,
+        summary: isEn ? 'No Evil players detected' : '场上暂未检测到邪恶玩家',
+      }
     }
     const n = sorted.length
     let minCw = Infinity
@@ -467,13 +640,21 @@ export function computeRoleTruthHint(
       if (cw > 0 && cw < minCw) minCw = cw
       if (ccw > 0 && ccw < minCcw) minCcw = ccw
     }
-    const dir =
-      minCw === minCcw
+    const dir = isEn
+      ? minCw === minCcw
+        ? `equidistant (${minCw} steps each)`
+        : minCw < minCcw
+          ? `Clockwise is closer (${minCw} vs ${minCcw} steps)`
+          : `Counter-clockwise is closer (${minCcw} vs ${minCw} steps)`
+      : minCw === minCcw
         ? `顺时针与逆时针等距（各 ${minCw} 步）`
         : minCw < minCcw
           ? `顺时针方向更近（${minCw} 步 vs ${minCcw} 步）`
           : `逆时针方向更近（${minCcw} 步 vs ${minCw} 步）`
-    return { ...base, summary: `魔典真值：最近邪恶玩家${dir}` }
+    return {
+      ...base,
+      summary: isEn ? `Grimoire Truth: nearest Evil — ${dir}` : `魔典真值：最近邪恶玩家${dir}`,
+    }
   }
 
   // 6. Mathematician
@@ -488,10 +669,14 @@ export function computeRoleTruthHint(
     })
     return {
       ...base,
-      summary: `场上当前处于毒/醉/认知覆盖人数：${abnormal.length}（仅供核对失灵数）`,
+      summary: isEn
+        ? `Poisoned / Drunk / Override seats: ${abnormal.length} (for reference)`
+        : `场上当前处于毒/醉/认知覆盖人数：${abnormal.length}（仅供核对失灵数）`,
       detail:
         abnormal.length > 0
-          ? `受影响座位：${formatRoster(abnormal, roles, showSeat)}；具体数值取决于当晚能力实际是否因异常失灵`
+          ? isEn
+            ? `Affected seats: ${formatRoster(abnormal, roles, showSeat, locale)}; check actual malfunctions since dusk`
+            : `受影响座位：${formatRoster(abnormal, roles, showSeat, locale)}；具体数值取决于当晚能力实际是否因异常失灵`
           : undefined,
     }
   }
@@ -500,7 +685,12 @@ export function computeRoleTruthHint(
   if (roleKey === 'flowergirl') {
     const dayId = findReferenceDayPhaseId(ctx.match, ctx.phase)
     if (!dayId) {
-      return { ...base, summary: '尚未经历白天阶段，暂无投票记录可核对' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'No Day phase recorded yet to check votes'
+          : '尚未经历白天阶段，暂无投票记录可核对',
+      }
     }
     const { voterIds } = collectDayVotersAndNominators(ctx.match, dayId, sorted)
     const demonVoters = sorted.filter(
@@ -509,13 +699,23 @@ export function computeRoleTruthHint(
     const voted = demonVoters.length > 0
     return {
       ...base,
-      summary: voted
-        ? `魔典真值：上个白天恶魔投过票（「是」）`
-        : `魔典真值：上个白天未发现恶魔投票（「否」）`,
+      summary: isEn
+        ? voted
+          ? 'Grimoire Truth: Demon voted today ("Yes")'
+          : 'Grimoire Truth: No Demon vote logged today ("No")'
+        : voted
+          ? '魔典真值：上个白天恶魔投过票（「是」）'
+          : '魔典真值：上个白天未发现恶魔投票（「否」）',
       detail: voted
-        ? `投票恶魔：${formatRoster(demonVoters, roles, showSeat)}`
-        : `已记录投票人数：${voterIds.size} 人`,
-      prefill: { kind: 'yes-no', yesNo: voted ? 'yes' : 'no', note: '今天有恶魔投票' },
+        ? `${isEn ? 'Demon voter(s): ' : '投票恶魔：'}${formatRoster(demonVoters, roles, showSeat, locale)}`
+        : isEn
+          ? `Logged voters: ${voterIds.size}`
+          : `已记录投票人数：${voterIds.size} 人`,
+      prefill: {
+        kind: 'yes-no',
+        yesNo: voted ? 'yes' : 'no',
+        note: isEn ? 'a Demon voted today' : '今天有恶魔投票',
+      },
     }
   }
 
@@ -523,7 +723,12 @@ export function computeRoleTruthHint(
   if (roleKey === 'towncrier') {
     const dayId = findReferenceDayPhaseId(ctx.match, ctx.phase)
     if (!dayId) {
-      return { ...base, summary: '尚未经历白天阶段，暂无提名记录可核对' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'No Day phase recorded yet to check nominations'
+          : '尚未经历白天阶段，暂无提名记录可核对',
+      }
     }
     const { nominatorIds } = collectDayVotersAndNominators(ctx.match, dayId, sorted)
     const minionNoms = sorted.filter(
@@ -532,13 +737,23 @@ export function computeRoleTruthHint(
     const nominated = minionNoms.length > 0
     return {
       ...base,
-      summary: nominated
-        ? `魔典真值：上个白天有爪牙发起过提名（「是」）`
-        : `魔典真值：上个白天未发现爪牙发起提名（「否」）`,
+      summary: isEn
+        ? nominated
+          ? 'Grimoire Truth: A Minion nominated today ("Yes")'
+          : 'Grimoire Truth: No Minion nomination logged ("No")'
+        : nominated
+          ? '魔典真值：上个白天有爪牙发起过提名（「是」）'
+          : '魔典真值：上个白天未发现爪牙发起提名（「否」）',
       detail: nominated
-        ? `发起提名爪牙：${formatRoster(minionNoms, roles, showSeat)}`
-        : `已记录提名人数：${nominatorIds.size} 人`,
-      prefill: { kind: 'yes-no', yesNo: nominated ? 'yes' : 'no', note: '今天有爪牙提名' },
+        ? `${isEn ? 'Minion nominator(s): ' : '发起提名爪牙：'}${formatRoster(minionNoms, roles, showSeat, locale)}`
+        : isEn
+          ? `Logged nominators: ${nominatorIds.size}`
+          : `已记录提名人数：${nominatorIds.size} 人`,
+      prefill: {
+        kind: 'yes-no',
+        yesNo: nominated ? 'yes' : 'no',
+        note: isEn ? 'a Minion nominated today' : '今天有爪牙提名',
+      },
     }
   }
 
@@ -546,15 +761,24 @@ export function computeRoleTruthHint(
   if (roleKey === 'tealady') {
     const neighbors = findAliveNeighbors(sorted, ctx.actorPlayer.id, ctx.liveStatusSync)
     if (!neighbors) {
-      return { ...base, summary: '存活玩家不足 3 人，无法组成左右邻座' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'Fewer than 3 alive players to form neighbors'
+          : '存活玩家不足 3 人，无法组成左右邻座',
+      }
     }
     const allGood = neighbors.every((n) => resolveTrueAlignment(n, roles) === 'good')
     return {
       ...base,
-      summary: allGood
-        ? '魔典真值：存活左右邻座均为善良（免死生效）'
-        : '魔典真值：存活邻座含邪恶或阵营未定（免死未生效）',
-      detail: `当前邻座：${formatRoster(neighbors, roles, showSeat)}`,
+      summary: isEn
+        ? allGood
+          ? 'Grimoire Truth: Both alive neighbors are Good (protected)'
+          : 'Grimoire Truth: Alive neighbors include Evil/unknown (not protected)'
+        : allGood
+          ? '魔典真值：存活左右邻座均为善良（免死生效）'
+          : '魔典真值：存活邻座含邪恶或阵营未定（免死未生效）',
+      detail: `${isEn ? 'Alive neighbors: ' : '当前邻座：'}${formatRoster(neighbors, roles, showSeat, locale)}`,
     }
   }
 
@@ -567,21 +791,33 @@ export function computeRoleTruthHint(
       const demons = sorted.filter((p) => resolveTrueFaction(p, roles) === 'demon')
       return {
         ...base,
-        summary: '选择 2 名玩家后将自动核对是否含恶魔',
+        summary: isEn
+          ? 'Pick 2 players to auto-check for Demon'
+          : '选择 2 名玩家后将自动核对是否含恶魔',
         detail:
           demons.length > 0
-            ? `在场恶魔：${formatRoster(demons, roles, showSeat)}（请另留意红鲱鱼玩家）`
-            : '请另留意红鲱鱼玩家',
+            ? isEn
+              ? `Demon(s) in play: ${formatRoster(demons, roles, showSeat, locale)} (also note Red Herring)`
+              : `在场恶魔：${formatRoster(demons, roles, showSeat, locale)}（请另留意红鲱鱼玩家）`
+            : isEn
+              ? 'Note the Red Herring player'
+              : '请另留意红鲱鱼玩家',
       }
     }
     const hitDemons = picked.filter((p) => resolveTrueFaction(p, roles) === 'demon')
     const hasDemon = hitDemons.length > 0
     return {
       ...base,
-      summary: hasDemon
-        ? `魔典真值：所选含恶魔（建议填「是」）`
-        : `魔典真值：所选不含恶魔（若均非红鲱鱼则填「否」）`,
-      detail: `${hasDemon ? `命中：${formatRoster(hitDemons, roles, showSeat)} · ` : ''}若所选包含占卜师宿敌（红鲱鱼），同样应返回「是」`,
+      summary: isEn
+        ? hasDemon
+          ? 'Grimoire Truth: Selection includes a Demon (Yes)'
+          : 'Grimoire Truth: No Demon in selection (No unless Red Herring)'
+        : hasDemon
+          ? '魔典真值：所选含恶魔（建议填「是」）'
+          : '魔典真值：所选不含恶魔（若均非红鲱鱼则填「否」）',
+      detail: isEn
+        ? `${hasDemon ? `Matched: ${formatRoster(hitDemons, roles, showSeat, locale)} · ` : ''}Also return Yes if the Red Herring is selected`
+        : `${hasDemon ? `命中：${formatRoster(hitDemons, roles, showSeat, locale)} · ` : ''}若所选包含占卜师宿敌（红鲱鱼），同样应返回「是」`,
       prefill: { kind: 'yes-no', yesNo: hasDemon ? 'yes' : 'no' },
     }
   }
@@ -593,21 +829,47 @@ export function computeRoleTruthHint(
       .map((id) => sorted.find((p) => p.id === id))
       .filter((p): p is EffectivePlayer => Boolean(p))
     if (picked.length < 2) {
-      return { ...base, summary: '选择 2 名其他玩家后将自动比对双方阵营' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'Pick 2 other players to compare alignments'
+          : '选择 2 名其他玩家后将自动比对双方阵营',
+      }
     }
     const a1 = resolveTrueAlignment(picked[0]!, roles)
     const a2 = resolveTrueAlignment(picked[1]!, roles)
     if (!a1 || !a2) {
-      return { ...base, summary: '所选玩家阵营未定，无法比对同异' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'Selected player alignment is undetermined'
+          : '所选玩家阵营未定，无法比对同异',
+      }
     }
     const same = a1 === a2
     return {
       ...base,
-      summary: same
-        ? `魔典真值：两人阵营相同（「是」）`
-        : `魔典真值：两人阵营不同（「否」）`,
-      detail: `${seatLabel(picked[0]!, showSeat)}(${a1 === 'good' ? '善' : '恶'}) vs ${seatLabel(picked[1]!, showSeat)}(${a2 === 'good' ? '善' : '恶'})`,
-      prefill: { kind: 'yes-no', yesNo: same ? 'yes' : 'no', note: same ? '阵营相同' : '阵营不同' },
+      summary: isEn
+        ? same
+          ? 'Grimoire Truth: Same alignment ("Yes")'
+          : 'Grimoire Truth: Different alignments ("No")'
+        : same
+          ? '魔典真值：两人阵营相同（「是」）'
+          : '魔典真值：两人阵营不同（「否」）',
+      detail: isEn
+        ? `${seatLabel(picked[0]!, showSeat)} (${a1 === 'good' ? 'Good' : 'Evil'}) vs ${seatLabel(picked[1]!, showSeat)} (${a2 === 'good' ? 'Good' : 'Evil'})`
+        : `${seatLabel(picked[0]!, showSeat)}(${a1 === 'good' ? '善' : '恶'}) vs ${seatLabel(picked[1]!, showSeat)}(${a2 === 'good' ? '善' : '恶'})`,
+      prefill: {
+        kind: 'yes-no',
+        yesNo: same ? 'yes' : 'no',
+        note: isEn
+          ? same
+            ? 'same alignment'
+            : 'different alignment'
+          : same
+            ? '阵营相同'
+            : '阵营不同',
+      },
     }
   }
 
@@ -617,7 +879,12 @@ export function computeRoleTruthHint(
       .map((id) => sorted.find((p) => p.id === id))
       .filter((p): p is EffectivePlayer => Boolean(p))
     if (picked.length === 0) {
-      return { ...base, summary: '选择 2 名存活玩家后将按本夜顺位统计唤醒人数' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'Pick 2 alive players to count who woke tonight'
+          : '选择 2 名存活玩家后将按本夜顺位统计唤醒人数',
+      }
     }
     const ranks = computeTableNightOrderRanks(
       sorted,
@@ -633,12 +900,24 @@ export function computeRoleTruthHint(
     })
     return {
       ...base,
-      summary: `魔典真值：本夜因自身能力唤醒 ${waking.length} 名（共查 ${picked.length} 名）`,
+      summary: isEn
+        ? `Grimoire Truth: ${waking.length} of ${picked.length} woke tonight due to their ability`
+        : `魔典真值：本夜因自身能力唤醒 ${waking.length} 名（共查 ${picked.length} 名）`,
       detail:
         waking.length > 0
-          ? `本夜唤醒：${formatRoster(waking, roles, showSeat)}（注意：酒鬼等按所认知角色顺位判定）`
-          : '所选玩家今晚均不在夜序中被自身能力唤醒',
-      prefill: { kind: 'number', value: String(waking.length), suffix: '名玩家因自身能力被唤醒' },
+          ? isEn
+            ? `Woke tonight: ${formatRoster(waking, roles, showSeat, locale)} (Drunk/override uses perceived role order)`
+            : `本夜唤醒：${formatRoster(waking, roles, showSeat, locale)}（注意：酒鬼等按所认知角色顺位判定）`
+          : isEn
+            ? 'Neither selected player wakes tonight due to their ability'
+            : '所选玩家今晚均不在夜序中被自身能力唤醒',
+      prefill: {
+        kind: 'number',
+        value: String(waking.length),
+        suffix: isEn
+          ? 'players woken by their ability'
+          : '名玩家因自身能力被唤醒',
+      },
     }
   }
 
@@ -647,14 +926,26 @@ export function computeRoleTruthHint(
     const execId = findRecentExecutedPlayerId(ctx.match, ctx.phase.id, sorted)
     const execPlayer = execId ? sorted.find((p) => p.id === execId) : undefined
     if (!execPlayer) {
-      return { ...base, summary: '当前阶段前暂无死于处决的玩家记录' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'No player executed by vote prior to this phase'
+          : '当前阶段前暂无死于处决的玩家记录',
+      }
     }
     const trueRole = resolveTrueRole(execPlayer, roles)
+    const trueRoleObj = trueRole
+      ? localizeRoleName(trueRole, locale)
+      : isEn
+        ? 'Unknown'
+        : '未知'
     const align = resolveTrueAlignment(execPlayer, roles)
     if (roleKey === 'undertaker') {
       return {
         ...base,
-        summary: `今日死于处决：${seatLabel(execPlayer, showSeat)} → 真实角色「${trueRole?.name ?? '未知'}」`,
+        summary: isEn
+          ? `Executed today: ${seatLabel(execPlayer, showSeat)} → True role "${trueRoleObj}"`
+          : `今日死于处决：${seatLabel(execPlayer, showSeat)} → 真实角色「${trueRoleObj}」`,
         ...(trueRole
           ? {
               prefill: {
@@ -666,15 +957,26 @@ export function computeRoleTruthHint(
           : {}),
       }
     }
+    const localizedAbility = trueRole
+      ? isEn
+        ? lookupWikiRole(trueRole, 'en')?.ability ?? trueRole.ability
+        : trueRole.ability
+      : undefined
     return {
       ...base,
-      summary: `食人族承接参考：今日处决 ${seatLabel(execPlayer, showSeat)}（${trueRole?.name ?? '未知'} · ${
-        align === 'evil' ? '邪恶阵营 → 食人族中毒！' : '善良阵营'
-      }）`,
+      summary: isEn
+        ? `Cannibal check: ${seatLabel(execPlayer, showSeat)} (${trueRoleObj} · ${
+            align === 'evil' ? 'Evil → Cannibal is poisoned!' : 'Good'
+          })`
+        : `食人族承接参考：今日处决 ${seatLabel(execPlayer, showSeat)}（${trueRoleObj} · ${
+            align === 'evil' ? '邪恶阵营 → 食人族中毒！' : '善良阵营'
+          }）`,
       detail:
         align === 'evil'
-          ? '注意：由于死于处决者属于邪恶阵营，食人族现在中毒（直至下位善良玩家死于处决）'
-          : trueRole?.ability,
+          ? isEn
+            ? 'Note: Executed player is Evil, so Cannibal is poisoned until a Good player dies by execution'
+            : '注意：由于死于处决者属于邪恶阵营，食人族现在中毒（直至下位善良玩家死于处决）'
+          : localizedAbility,
     }
   }
 
@@ -683,18 +985,35 @@ export function computeRoleTruthHint(
     const targetId = ctx.selectedTargetIds?.[0]
     const target = targetId ? sorted.find((p) => p.id === targetId) : undefined
     if (!target) {
-      return { ...base, summary: '选择 1 名其他玩家后将提示其真实角色与对立假角色建议' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'Pick 1 other player to view true role & bluff suggestion'
+          : '选择 1 名其他玩家后将提示其真实角色与对立假角色建议',
+      }
     }
     const trueRole = resolveTrueRole(target, roles)
     const align = resolveTrueAlignment(target, roles)
     if (!trueRole) {
-      return { ...base, summary: `目标「${seatLabel(target, showSeat)}」尚未指派角色` }
+      return {
+        ...base,
+        summary: isEn
+          ? `Target "${seatLabel(target, showSeat)}" has no role assigned`
+          : `目标「${seatLabel(target, showSeat)}」尚未指派角色`,
+      }
     }
-    const oppositeHint =
-      align === 'evil' ? '再搭配 1 个善良（镇民/外来者）假角色' : '再搭配 1 个邪恶（爪牙/恶魔）假角色'
+    const oppositeHint = isEn
+      ? align === 'evil'
+        ? 'Pair with 1 Good (Townsfolk / Outsider) false role'
+        : 'Pair with 1 Evil (Minion / Demon) false role'
+      : align === 'evil'
+        ? '再搭配 1 个善良（镇民/外来者）假角色'
+        : '再搭配 1 个邪恶（爪牙/恶魔）假角色'
     return {
       ...base,
-      summary: `魔典真值：${seatLabel(target, showSeat)} 的真实角色为「${trueRole.name}」`,
+      summary: isEn
+        ? `Grimoire Truth: ${seatLabel(target, showSeat)} is truly "${localizeRoleName(trueRole, locale)}"`
+        : `魔典真值：${seatLabel(target, showSeat)} 的真实角色为「${localizeRoleName(trueRole, locale)}」`,
       detail: oppositeHint,
       prefill: { kind: 'roles', roleIds: [trueRole.id] },
     }
@@ -705,12 +1024,24 @@ export function computeRoleTruthHint(
     const targetId = ctx.selectedTargetIds?.[0]
     const target = targetId ? sorted.find((p) => p.id === targetId) : undefined
     if (!target) {
-      return { ...base, summary: '选择 1 名玩家后将提示其真实角色供一键填入' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'Pick 1 player to reveal their true role'
+          : '选择 1 名玩家后将提示其真实角色供一键填入',
+      }
     }
     const trueRole = resolveTrueRole(target, roles)
+    const trueName = trueRole
+      ? localizeRoleName(trueRole, locale)
+      : isEn
+        ? 'Unknown'
+        : '未知'
     return {
       ...base,
-      summary: `魔典真值：${seatLabel(target, showSeat)} 的真实角色为「${trueRole?.name ?? '未知'}」`,
+      summary: isEn
+        ? `Grimoire Truth: ${seatLabel(target, showSeat)} is truly "${trueName}"`
+        : `魔典真值：${seatLabel(target, showSeat)} 的真实角色为「${trueName}」`,
       ...(trueRole
         ? {
             prefill: {
@@ -728,19 +1059,33 @@ export function computeRoleTruthHint(
     const targetId = ctx.selectedTargetIds?.[0]
     const target = targetId ? sorted.find((p) => p.id === targetId) : undefined
     if (!target) {
-      return { ...base, summary: '选择 1 名玩家后将直接提示其真实阵营（留意醉酒村夫）' }
+      return {
+        ...base,
+        summary: isEn
+          ? 'Pick 1 player to reveal true alignment (check drunk Idiot)'
+          : '选择 1 名玩家后将直接提示其真实阵营（留意醉酒村夫）',
+      }
     }
     const align = resolveTrueAlignment(target, roles)
     if (!align) {
-      return { ...base, summary: `目标「${seatLabel(target, showSeat)}」阵营尚未确定` }
+      return {
+        ...base,
+        summary: isEn
+          ? `Alignment of "${seatLabel(target, showSeat)}" is undetermined`
+          : `目标「${seatLabel(target, showSeat)}」阵营尚未确定`,
+      }
     }
     return {
       ...base,
-      summary: `魔典真值：${seatLabel(target, showSeat)} 为「${align === 'good' ? '善良' : '邪恶'}」阵营`,
-      detail: '若本局有多名村夫，请核对说书人指定的醉酒村夫',
+      summary: isEn
+        ? `Grimoire Truth: ${seatLabel(target, showSeat)} is ${align === 'good' ? 'Good' : 'Evil'}`
+        : `魔典真值：${seatLabel(target, showSeat)} 为「${align === 'good' ? '善良' : '邪恶'}」阵营`,
+      detail: isEn
+        ? 'If multiple Village Idiots are in play, verify which one is Drunk'
+        : '若本局有多名村夫，请核对说书人指定的醉酒村夫',
       prefill: { kind: 'alignment', alignment: align, targetPlayerId: target.id },
     }
   }
 
-  return computeInfoRosterHint(roleKey, base, sorted, ctx)
+  return computeInfoRosterHint(roleKey, base, sorted, ctx, locale)
 }

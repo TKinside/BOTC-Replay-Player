@@ -1,3 +1,5 @@
+import { getCurrentLocale, type AppLocale } from '@/i18n'
+
 export type AnnouncementKind = 'changelog' | 'maintenance' | 'notice'
 
 export type AnnouncementStatus = 'draft' | 'published'
@@ -58,6 +60,19 @@ export const ANNOUNCEMENT_KIND_LABEL: Readonly<Record<AnnouncementKind, string>>
   changelog: '更新日志',
   maintenance: '停机维护',
   notice: '普通通知',
+}
+
+export function getAnnouncementKindLabel(
+  kind: AnnouncementKind,
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
+  if (lng === 'en') {
+    if (kind === 'changelog') return 'Changelog'
+    if (kind === 'maintenance') return 'Maintenance'
+    return 'Notice'
+  }
+  return ANNOUNCEMENT_KIND_LABEL[kind]
 }
 
 export const EMPTY_TIPTAP_DOC: TiptapDoc = {

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setAppLocale } from '@/i18n'
 import {
   describePlayerNameFormat,
   formatNumberedPlayerName,
@@ -81,5 +82,31 @@ describe('quickAddPlayers', () => {
         suffix: '',
       }),
     ).toBe(`${'A'.repeat(MAX_PLAYER_NAME_AFFIX_LENGTH)}1`)
+  })
+})
+
+describe('quickAddPlayers English mode', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('generates Player X / Seat X / #X names and avoids collisions when locale is en', () => {
+    setAppLocale('en', { persist: false })
+    expect(nextNumberedPlayerName([])).toBe('Player 1')
+    expect(generateNumberedPlayerNames([], 3)).toEqual([
+      'Player 1',
+      'Player 2',
+      'Player 3',
+    ])
+    expect(generateNumberedPlayerNames(['Player 1', 'Player 5'], 2)).toEqual([
+      'Player 6',
+      'Player 7',
+    ])
+    expect(previewPlayerNames({ template: 'player-x' }, 2)).toEqual([
+      'Seat 1',
+      'Seat 2',
+    ])
+    expect(previewPlayerNames({ template: 'x-hao' }, 2)).toEqual(['#1', '#2'])
+    expect(describePlayerNameFormat({ template: 'player-x' })).toBe('Seat X')
   })
 })

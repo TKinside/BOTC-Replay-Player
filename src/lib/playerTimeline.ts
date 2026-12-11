@@ -1,4 +1,5 @@
 import type { Match, RoleDef } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   customAlignmentName,
   defaultAlignmentForFaction,
@@ -10,12 +11,15 @@ import {
   type PlayerWithAlignment,
 } from './customTextCompose'
 import {
+  CLAIM_PREFIX_TAG,
+  CLAIM_PREFIX_TAG_EN,
   collectPlayerGroupRange,
   isClaimedClauseText,
   PLAYER_GROUP_LABELS,
   resolveGroupLabelMemberIds,
   resolveSubjectClauses,
 } from './logSubjectParse'
+import { getRoleMentionSearchNames, localizeRoleName } from './roleLocalization'
 
 export type ClaimedRole = {
   roleId: string
@@ -52,6 +56,7 @@ export function gainedAbilityKey(ability: GainedAbility): string {
 export function resolveGainedAbilityTags(
   gainedAbilities: readonly GainedAbility[] | undefined,
   roles: readonly RoleDef[],
+  locale?: AppLocale,
 ): GainedAbilityDisplayTag[] {
   if (!gainedAbilities || gainedAbilities.length === 0) return []
   const roleById = new Map(roles.map((r) => [r.id, r]))
@@ -65,13 +70,16 @@ export function resolveGainedAbilityTags(
       const role = roleById.get(item.roleId)
       tags.push({
         key,
-        label: role?.name ?? item.roleName,
+        label: role ? localizeRoleName(role, locale) : item.roleName,
         role,
       })
     } else {
       tags.push({
         key,
-        label: '自定义能力',
+        label:
+          (locale ?? getCurrentLocale()) === 'en'
+            ? 'Custom ability'
+            : '自定义能力',
       })
     }
   }
@@ -145,8 +153,13 @@ export function previewCustomAlignmentColor(
 ): string {
   const normalized = normalizeCustomAlignmentLabel(label)
   if (!normalized) return CUSTOM_ALIGNMENT_COLOR_VARS[0]
-  if (normalized === '善良阵营') return 'var(--good)'
-  if (normalized === '邪恶阵营') return 'var(--evil)'
+  const lower = normalized.toLowerCase()
+  if (normalized === '善良阵营' || lower === 'good' || lower === 'good team') {
+    return 'var(--good)'
+  }
+  if (normalized === '邪恶阵营' || lower === 'evil' || lower === 'evil team') {
+    return 'var(--evil)'
+  }
   const existing = existingColors.get(normalized)
   if (existing) return existing
   const index = existingColors.size
@@ -170,25 +183,68 @@ export type PlayerTimeline = {
 
 const CHANGE_PREFIX = '现在是'
 const GAIN_PREFIX = '获得了'
+const EN_GAIN_PREFIX_RE = /\bgained\s+(?:the\s+|a\s+)?/i
 const CLAIM_SELF_PREFIX = '声称自己是'
-const SENTENCE_BREAK_RE = /[。，；！？\n]/
-const HARD_SENTENCE_BREAK_RE = /[。；！？\n]/
+const EN_CLAIM_SELF_PREFIX_RE = /^(?:claimed\s+to\s+be|claimed\s+role|claimed)\s+/i
+const SENTENCE_BREAK_RE = /[。，,；;！？!?\n]/
+const HARD_SENTENCE_BREAK_RE = /[。；;！？!?\n]/
 
 function alignmentFromCustomLabel(raw: string): PlayerAlignment | undefined {
-  const normalized = normalizeCustomAlignmentLabel(raw)
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const lower = trimmed.toLowerCase()
+  if (lower === 'good' || lower === 'good team' || trimmed === '善良阵营') {
+    return 'good'
+  }
+  if (lower === 'evil' || lower === 'evil team' || trimmed === '邪恶阵营') {
+    return 'evil'
+  }
+  const normalized = normalizeCustomAlignmentLabel(trimmed)
   if (!normalized) return undefined
   if (normalized === '善良阵营') return 'good'
   if (normalized === '邪恶阵营') return 'evil'
   return `custom:${normalized}`
 }
 
+function buildRoleSearchIndex(
+  roles: readonly RoleDef[],
+): Array<{ name: string; role: RoleDef }> {
+  const entries: Array<{ name: string; role: RoleDef }> = []
+  const seen = new Set<string>()
+  for (const role of roles) {
+    for (const candidate of getRoleMentionSearchNames(role)) {
+      const trimmed = candidate.trim()
+      if (!trimmed) continue
+      const key = `${role.id}::${trimmed}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      entries.push({ name: trimmed, role })
+    }
+  }
+  entries.sort((a, b) => b.name.length - a.name.length)
+  return entries
+}
+
 function matchLeadingRole(
   text: string,
-  rolesByNameLen: readonly RoleDef[],
-): RoleDef | undefined {
+  roleEntries: readonly { name: string; role: RoleDef }[],
+): { role: RoleDef; matchedLength: number } | undefined {
   const trimmed = text.replace(/^\s+/, '')
   if (!trimmed) return undefined
-  return rolesByNameLen.find((r) => trimmed.startsWith(r.name))
+  for (const entry of roleEntries) {
+    if (/[A-Za-z]/.test(entry.name)) {
+      if (
+        trimmed.slice(0, entry.name.length).toLowerCase() ===
+          entry.name.toLowerCase() &&
+        !/[A-Za-z0-9]/.test(trimmed[entry.name.length] ?? '')
+      ) {
+        return { role: entry.role, matchedLength: entry.name.length }
+      }
+    } else if (trimmed.startsWith(entry.name)) {
+      return { role: entry.role, matchedLength: entry.name.length }
+    }
+  }
+  return undefined
 }
 
 type ParsedRoleChangeResult = Omit<PlayerStateChange, 'playerId'> & {
@@ -198,21 +254,22 @@ type ParsedRoleChangeResult = Omit<PlayerStateChange, 'playerId'> & {
   remainingText?: string
 }
 
-const PERCEIVED_CLAUSE_RE = /^[（(]\s*以为自己是\s*/
+const PERCEIVED_CLAUSE_RE =
+  /^(?:[（(]\s*以为自己是\s*|[（(]\s*(?:thinks?|believes?)\s+(?:they\s+are|s?he\s+is)\s+)/i
 
 function parseChangeAfterPrefix(
   afterRaw: string,
   nextSegmentRole: RoleDef | undefined,
-  rolesByNameLen: readonly RoleDef[],
+  roleEntries: readonly { name: string; role: RoleDef }[],
 ): ParsedRoleChangeResult | null {
   const after = afterRaw.replace(/^\s+/, '')
 
-  // Case 1: `@#p1现在是@沉思者。` (role segment immediately follows `现在是`)
+  // Case 1: `@#p1现在是@沉思者。` or `@#p1 became @Washerwoman.`
   if (after.length === 0 && nextSegmentRole) {
     return { roleId: nextSegmentRole.id, usedNextRoleSegment: true }
   }
 
-  // Case 2: `现在是善良阵营的@角色` / `现在是邪恶阵营的@角色` (or plain role name)
+  // Case 2: `现在是善良阵营的@角色` / `现在是邪恶阵营的@角色` / `turned Good/Evil ...`
   if (after.startsWith('善良阵营的') || after.startsWith('邪恶阵营的')) {
     const alignment: PlayerAlignment = after.startsWith('善良阵营的')
       ? 'good'
@@ -221,13 +278,38 @@ function parseChangeAfterPrefix(
     if (rest.trim().length === 0 && nextSegmentRole) {
       return { roleId: nextSegmentRole.id, alignment, usedNextRoleSegment: true }
     }
-    const plainRole = matchLeadingRole(rest, rolesByNameLen)
-    if (plainRole) {
+    const plainHit = matchLeadingRole(rest, roleEntries)
+    if (plainHit) {
       const restTrimmed = rest.replace(/^\s+/, '')
       return {
-        roleId: plainRole.id,
+        roleId: plainHit.role.id,
         alignment,
-        remainingText: restTrimmed.slice(plainRole.name.length),
+        remainingText: restTrimmed.slice(plainHit.matchedLength),
+      }
+    }
+    return { alignment }
+  }
+
+  // English alignment + optional role: `Good @Role` / `Evil`
+  const enAlignMatch = after.match(
+    /^(good(?:\s+team)?|evil(?:\s+team)?)(?:(?:\s+and\s+(?:is\s+now|became)\s*|\s+)(.*))?$/i,
+  )
+  if (enAlignMatch) {
+    const alignment: PlayerAlignment = enAlignMatch[1]!.toLowerCase().startsWith('good')
+      ? 'good'
+      : 'evil'
+    const rest = (enAlignMatch[2] ?? '').replace(/^\s+/, '')
+    if (!rest && nextSegmentRole) {
+      return { roleId: nextSegmentRole.id, alignment, usedNextRoleSegment: true }
+    }
+    if (rest) {
+      const plainHit = matchLeadingRole(rest, roleEntries)
+      if (plainHit) {
+        return {
+          roleId: plainHit.role.id,
+          alignment,
+          remainingText: rest.slice(plainHit.matchedLength),
+        }
       }
     }
     return { alignment }
@@ -241,7 +323,7 @@ function parseChangeAfterPrefix(
     return { alignment: 'evil' }
   }
 
-  // Case 4: Custom alignment + `@角色` (e.g. `现在是中立阵营的@酒鬼`)
+  // Case 4: Custom alignment + `@角色` (e.g. `现在是中立阵营的@酒鬼` or `custom ...`)
   if (nextSegmentRole && after.endsWith('的')) {
     const prefix = after.slice(0, -1).trim()
     if (prefix.length > 0 && !SENTENCE_BREAK_RE.test(prefix)) {
@@ -250,12 +332,12 @@ function parseChangeAfterPrefix(
     }
   }
 
-  // Case 5: Plain role name without `@` (e.g. `现在是沉思者。`)
-  const directRole = matchLeadingRole(after, rolesByNameLen)
-  if (directRole) {
+  // Case 5: Plain role name without `@` (e.g. `现在是沉思者。` or `became Imp.`)
+  const directHit = matchLeadingRole(after, roleEntries)
+  if (directHit) {
     return {
-      roleId: directRole.id,
-      remainingText: after.slice(directRole.name.length),
+      roleId: directHit.role.id,
+      remainingText: after.slice(directHit.matchedLength),
     }
   }
 
@@ -265,20 +347,20 @@ function parseChangeAfterPrefix(
     const prefix = after.slice(0, deIndex).trim()
     if (prefix.length > 0 && !SENTENCE_BREAK_RE.test(prefix)) {
       const restAfterDe = after.slice(deIndex + 1)
-      const roleAfterDe = matchLeadingRole(restAfterDe, rolesByNameLen)
-      if (roleAfterDe) {
+      const hitAfterDe = matchLeadingRole(restAfterDe, roleEntries)
+      if (hitAfterDe) {
         const restTrimmed = restAfterDe.replace(/^\s+/, '')
         return {
-          roleId: roleAfterDe.id,
+          roleId: hitAfterDe.role.id,
           alignment: alignmentFromCustomLabel(prefix),
-          remainingText: restTrimmed.slice(roleAfterDe.name.length),
+          remainingText: restTrimmed.slice(hitAfterDe.matchedLength),
         }
       }
     }
   }
 
-  // Case 7: Custom alignment only (e.g. `现在是中立阵营。`)
-  const customOnly = after.match(/^([^。，；！？\n]+?阵营)/)
+  // Case 7: Custom alignment only (e.g. `现在是中立阵营。` or `Custom Cult team.`)
+  const customOnly = after.match(/^([^。，,；;！？!?\n]+?(?:阵营|\b(?:team|faction)))/i)
   if (customOnly?.[1]) {
     const alignment = alignmentFromCustomLabel(customOnly[1])
     if (alignment) return { alignment }
@@ -287,15 +369,10 @@ function parseChangeAfterPrefix(
   return null
 }
 
-/**
- * Resolve an optional trailing `（以为自己是@认知角色）` cognitive-override clause.
- * When present, the already-parsed role becomes `cognitiveOverrideRoleId` and
- * the perceived role becomes `roleId` (main disc).
- */
 function resolvePerceivedRoleFromFollowing(
   trailingText: string,
   followingSegment: ReturnType<typeof parseLogText>[number] | undefined,
-  rolesByNameLen: readonly RoleDef[],
+  roleEntries: readonly { name: string; role: RoleDef }[],
 ): RoleDef | undefined {
   const match = trailingText.match(PERCEIVED_CLAUSE_RE)
   if (!match) return undefined
@@ -303,25 +380,29 @@ function resolvePerceivedRoleFromFollowing(
   if (afterLead.trim().length === 0 && followingSegment?.kind === 'role') {
     return followingSegment.role
   }
-  return matchLeadingRole(afterLead, rolesByNameLen)
+  return matchLeadingRole(afterLead, roleEntries)?.role
 }
 
 function parseGainedAbilityAt(
   segments: ReturnType<typeof parseLogText>,
   segIdx: number,
   afterGainRaw: string,
-  rolesByNameLen: readonly RoleDef[],
+  roleEntries: readonly { name: string; role: RoleDef }[],
 ): GainedAbility | null {
   const after = afterGainRaw.replace(/^\s+/, '')
 
-  // Case 1: `获得了@角色的能力` / `获得了@角色能力` (role segment right after `获得了`)
+  // Case 1: `获得了@角色的能力` / `获得了@角色能力` / `gained the @Role ability`
   if (after.length === 0) {
     const nextSeg = segments[segIdx + 1]
     if (nextSeg?.kind === 'role') {
       const afterRoleSeg = segments[segIdx + 2]
       const afterRoleText =
         afterRoleSeg?.kind === 'text' ? afterRoleSeg.value.replace(/^\s+/, '') : ''
-      if (afterRoleText.startsWith('的能力') || afterRoleText.startsWith('能力')) {
+      if (
+        afterRoleText.startsWith('的能力') ||
+        afterRoleText.startsWith('能力') ||
+        /^(?:(?:'s|’s)\s+)?ability\b/i.test(afterRoleText)
+      ) {
         return {
           kind: 'role',
           roleId: nextSeg.role.id,
@@ -357,19 +438,42 @@ function parseGainedAbilityAt(
     }
   }
 
-  const trimmedClause = clause.trim()
-  if (!trimmedClause || !trimmedClause.endsWith('能力')) return null
+  const trimmedClause = clause.trim().replace(/[.。!！?？]+$/, '').trim()
+  if (
+    !trimmedClause ||
+    (!trimmedClause.endsWith('能力') &&
+      !/\bability$/i.test(trimmedClause) &&
+      !/^(?:the\s+|an?\s+)?ability\b/i.test(trimmedClause))
+  ) {
+    return null
+  }
 
-  // Plain-text script role name: `获得了投毒者的能力`
+  // Plain-text script role name: `获得了投毒者的能力` or `gained Poisoner ability`
   if (trimmedClause.endsWith('的能力')) {
     const roleCandidate = trimmedClause.slice(0, -'的能力'.length).trim()
     if (roleCandidate.length > 0) {
-      const exactRole = rolesByNameLen.find((r) => r.name === roleCandidate)
-      if (exactRole) {
+      const exactEntry = roleEntries.find((e) => e.name === roleCandidate)
+      if (exactEntry) {
         return {
           kind: 'role',
-          roleId: exactRole.id,
-          roleName: exactRole.name,
+          roleId: exactEntry.role.id,
+          roleName: exactEntry.role.name,
+        }
+      }
+    }
+  }
+  const enAbilityMatch = trimmedClause.match(/^(?:the\s+)?(.+?)(?:'s|’s)?\s+ability$/i)
+  if (enAbilityMatch?.[1]) {
+    const candidate = enAbilityMatch[1].trim().toLowerCase()
+    if (candidate && candidate !== 'custom' && candidate !== 'a custom') {
+      const exactEntry = roleEntries.find(
+        (e) => e.name.toLowerCase() === candidate,
+      )
+      if (exactEntry) {
+        return {
+          kind: 'role',
+          roleId: exactEntry.role.id,
+          roleName: exactEntry.role.name,
         }
       }
     }
@@ -381,7 +485,7 @@ function parseGainedAbilityAt(
 function parseClaimedRoleAt(
   afterClaimRaw: string,
   nextSegmentRole: RoleDef | undefined,
-  rolesByNameLen: readonly RoleDef[],
+  roleEntries: readonly { name: string; role: RoleDef }[],
 ): ClaimedRole | null {
   const after = afterClaimRaw.replace(/^\s+/, '')
   if (after.length === 0 && nextSegmentRole) {
@@ -390,11 +494,11 @@ function parseClaimedRoleAt(
       roleName: nextSegmentRole.name,
     }
   }
-  const plainRole = matchLeadingRole(after, rolesByNameLen)
-  if (plainRole) {
+  const hit = matchLeadingRole(after, roleEntries)
+  if (hit) {
     return {
-      roleId: plainRole.id,
-      roleName: plainRole.name,
+      roleId: hit.role.id,
+      roleName: hit.role.name,
     }
   }
   return null
@@ -415,38 +519,58 @@ export function extractPlayerStateChanges(
   },
 ): PlayerStateChange[] {
   const plainText = stripTextColorMarkup(text)
-  const hasRoleChange = Boolean(plainText && plainText.includes(CHANGE_PREFIX))
-  const hasGainAbility = Boolean(plainText && plainText.includes(GAIN_PREFIX))
-  const hasClaimRole = Boolean(plainText && plainText.includes(CLAIM_SELF_PREFIX))
-  if (!hasRoleChange && !hasGainAbility && !hasClaimRole) return []
+  const enInlineChangePrefixRe =
+    /^(?:now\s+is|is\s+now|became(?:\s+a|\s+an)?|changed\s+role\s+to|turned\s+into|turned)\s+/i
+  const enHasAnyChangeRe =
+    /\b(?:now\s+is|is\s+now|became(?:\s+a|\s+an)?|changed\s+role\s+to|turned\s+into|turned)\s+/i
 
-  const rolesByNameLen = ctx.roles
-    .filter((r) => r.name.trim().length > 0)
-    .slice()
-    .sort((a, b) => b.name.length - a.name.length)
+  const hasAnyRoleChange = Boolean(
+    plainText &&
+      (plainText.includes(CHANGE_PREFIX) || enHasAnyChangeRe.test(plainText)),
+  )
+  const hasGainAbility = Boolean(
+    plainText &&
+      (plainText.includes(GAIN_PREFIX) || EN_GAIN_PREFIX_RE.test(plainText)),
+  )
+  const hasClaimRole = Boolean(
+    plainText &&
+      (plainText.includes(CLAIM_SELF_PREFIX) ||
+        /\bclaimed\b/i.test(plainText)),
+  )
+  if (!hasAnyRoleChange && !hasGainAbility && !hasClaimRole) return []
+
+  const roleEntries = buildRoleSearchIndex(ctx.roles)
 
   const segments = parseLogText(plainText, ctx)
   const changes: PlayerStateChange[] = []
   const clauses =
-    hasRoleChange || hasClaimRole
+    hasAnyRoleChange || hasClaimRole
       ? resolveSubjectClauses(segments, ctx.roles, ctx.players)
       : []
 
-  // 1. Role / alignment changes (`现在是...`), skipping `【声称】` clauses
-  if (hasRoleChange) {
+  // 1. Role / alignment changes (`现在是...` or `became ...` / `turned ...`), skipping `【声称】`/`[Claimed]`
+  if (hasAnyRoleChange) {
     for (const clause of clauses) {
       if (clause.isClaimedAction) continue
       const trimmed = clause.predicateText.replace(/^\s+/, '')
-      if (!trimmed.startsWith(CHANGE_PREFIX)) continue
+      let afterPrefix: string | null = null
+      if (trimmed.startsWith(CHANGE_PREFIX)) {
+        afterPrefix = trimmed.slice(CHANGE_PREFIX.length)
+      } else {
+        const enMatch = trimmed.match(enInlineChangePrefixRe)
+        if (enMatch) {
+          afterPrefix = trimmed.slice(enMatch[0].length)
+        }
+      }
+      if (afterPrefix === null) continue
 
-      const afterPrefix = trimmed.slice(CHANGE_PREFIX.length)
       const afterNext = segments[clause.nextSegIndex]
       const nextRole = afterNext?.kind === 'role' ? afterNext.role : undefined
 
       const parsed = parseChangeAfterPrefix(
         afterPrefix,
         nextRole,
-        rolesByNameLen,
+        roleEntries,
       )
       if (!parsed) continue
 
@@ -461,14 +585,14 @@ export function extractPlayerStateChanges(
             perceived = resolvePerceivedRoleFromFollowing(
               trailingSeg.value.replace(/^\s+/, ''),
               segments[clause.nextSegIndex + 2],
-              rolesByNameLen,
+              roleEntries,
             )
           }
         } else if (parsed.remainingText) {
           perceived = resolvePerceivedRoleFromFollowing(
             parsed.remainingText.replace(/^\s+/, ''),
             segments[clause.nextSegIndex],
-            rolesByNameLen,
+            roleEntries,
           )
         }
 
@@ -489,17 +613,25 @@ export function extractPlayerStateChanges(
     }
   }
 
-  // 2. Claimed roles (`声称自己是@角色` / `声称自己是角色`), ignoring `【声称】` action clauses
+  // 2. Claimed roles (`声称自己是@角色` / `claimed @Role` / `claimed to be @Role`), ignoring `【声称】`/`[Claimed]`
   if (hasClaimRole) {
     for (const clause of clauses) {
       if (clause.isClaimedAction) continue
       const trimmed = clause.predicateText.replace(/^\s+/, '')
-      if (!trimmed.startsWith(CLAIM_SELF_PREFIX)) continue
+      let afterPrefix: string | null = null
+      if (trimmed.startsWith(CLAIM_SELF_PREFIX)) {
+        afterPrefix = trimmed.slice(CLAIM_SELF_PREFIX.length)
+      } else {
+        const enMatch = trimmed.match(EN_CLAIM_SELF_PREFIX_RE)
+        if (enMatch) {
+          afterPrefix = trimmed.slice(enMatch[0].length)
+        }
+      }
+      if (afterPrefix === null) continue
 
-      const afterPrefix = trimmed.slice(CLAIM_SELF_PREFIX.length)
       const afterNext = segments[clause.nextSegIndex]
       const nextRole = afterNext?.kind === 'role' ? afterNext.role : undefined
-      const claimedRole = parseClaimedRoleAt(afterPrefix, nextRole, rolesByNameLen)
+      const claimedRole = parseClaimedRoleAt(afterPrefix, nextRole, roleEntries)
       if (!claimedRole) continue
 
       for (const pid of clause.playerIds) {
@@ -511,9 +643,9 @@ export function extractPlayerStateChanges(
     }
   }
 
-  // 3. Gained abilities (`获得了@角色的能力`, `选择了@角色，获得了@角色的能力`, `获得了...能力`),
-  // supporting multi-player, group labels, cause unwrapping, and strict `【声称】` isolation.
+  // 3. Gained abilities (`获得了@角色的能力` / `gained the @Role ability`), supporting groups & `[Claimed]` isolation.
   if (hasGainAbility) {
+    const connectorRe = /^(?:[、和与及]|\s*(?:和|与|,|and|&)\s*)$/i
     let sentenceSubjectIds: string[] = []
     let afterClauseBreak = true
     let sentenceClaimed = false
@@ -526,15 +658,13 @@ export function extractPlayerStateChanges(
         const nextSeg = segments[i + 1]
         const prevSeg = i > 0 ? segments[i - 1] : undefined
         const prevIsConnector =
-          prevSeg?.kind === 'text' &&
-          /^(?:[、和与及]|\s*和\s*|\s*与\s*)$/.test(prevSeg.value)
+          prevSeg?.kind === 'text' && connectorRe.test(prevSeg.value)
 
         if (!prevIsConnector && (afterClauseBreak || sentenceSubjectIds.length === 0)) {
-          // Wait until last player of connector chain to gather full multi-player group.
           const isChainContinuation =
             nextSeg?.kind === 'text' &&
             segments[i + 2]?.kind === 'player' &&
-            /^(?:[、和与及]|\s*和\s*|\s*与\s*)$/.test(nextSeg.value)
+            connectorRe.test(nextSeg.value)
           if (!isChainContinuation) {
             const { playerIds } = collectPlayerGroupRange(segments, i)
             sentenceSubjectIds = playerIds
@@ -544,7 +674,7 @@ export function extractPlayerStateChanges(
           const isChainContinuation =
             nextSeg?.kind === 'text' &&
             segments[i + 2]?.kind === 'player' &&
-            /^(?:[、和与及]|\s*和\s*|\s*与\s*)$/.test(nextSeg.value)
+            connectorRe.test(nextSeg.value)
           if (!isChainContinuation && (afterClauseBreak || sentenceSubjectIds.length <= 1)) {
             const { playerIds } = collectPlayerGroupRange(segments, i)
             sentenceSubjectIds = playerIds
@@ -552,17 +682,22 @@ export function extractPlayerStateChanges(
           }
         }
 
-        // Skip cause player in `因@#pX的能力...` and flag `【声称】` sentences.
         if (nextSeg?.kind === 'text') {
           const nextTrimmed = nextSeg.value.replace(/^\s+/, '')
           const afterCauseTextSeg = segments[i + 3]
           if (isClaimedClauseText(nextTrimmed)) {
             sentenceClaimed = true
           } else if (
-            nextTrimmed.replace(/^）|^\)/, '').trim() === '因' &&
+            (nextTrimmed.replace(/^）|^\)/, '').trim() === '因' ||
+              /^(?:due to|from)\s*$/i.test(
+                nextTrimmed.replace(/^）|^\)/, '').trim(),
+              )) &&
             segments[i + 2]?.kind === 'player' &&
             afterCauseTextSeg?.kind === 'text' &&
-            afterCauseTextSeg.value.replace(/^\s+/, '').startsWith('的能力')
+            (afterCauseTextSeg.value.replace(/^\s+/, '').startsWith('的能力') ||
+              /^(?:'s|’s)\s+ability\b/i.test(
+                afterCauseTextSeg.value.replace(/^\s+/, ''),
+              ))
           ) {
             skipCausePlayerSegIdx = i + 2
           }
@@ -575,7 +710,8 @@ export function extractPlayerStateChanges(
       for (const label of PLAYER_GROUP_LABELS) {
         if (val.includes(label)) {
           const nextIsParensPlayers =
-            val.includes(`${label}（`) && segments[i + 1]?.kind === 'player'
+            (val.includes(`${label}（`) || val.includes(`${label}(`)) &&
+            segments[i + 1]?.kind === 'player'
           if (!nextIsParensPlayers) {
             const memberIds = resolveGroupLabelMemberIds(
               label,
@@ -590,21 +726,39 @@ export function extractPlayerStateChanges(
         }
       }
 
-      if (val.includes('【声称】')) {
+      if (val.includes(CLAIM_PREFIX_TAG) || val.includes(CLAIM_PREFIX_TAG_EN)) {
         sentenceClaimed = true
+      }
+
+      const findNextGainHit = (
+        pos: number,
+      ): { index: number; len: number } | null => {
+        const zhIdx = val.indexOf(GAIN_PREFIX, pos)
+        const sliceAfter = val.slice(pos)
+        const enMatch = EN_GAIN_PREFIX_RE.exec(sliceAfter)
+        const enIdx = enMatch ? pos + enMatch.index : -1
+        if (zhIdx === -1 && enIdx === -1) return null
+        if (zhIdx !== -1 && (enIdx === -1 || zhIdx <= enIdx)) {
+          return { index: zhIdx, len: GAIN_PREFIX.length }
+        }
+        return { index: enIdx, len: enMatch![0].length }
       }
 
       let searchPos = 0
       while (searchPos < val.length) {
-        const hitIdx = val.indexOf(GAIN_PREFIX, searchPos)
-        if (hitIdx === -1) break
+        const hit = findNextGainHit(searchPos)
+        if (!hit) break
 
-        const beforeHit = val.slice(0, hitIdx)
-        const hardBreakBefore = beforeHit.search(/[。；！？\n][^。；！？\n]*$/)
+        const beforeHit = val.slice(0, hit.index)
+        const hardBreakBefore = beforeHit.search(/[。；;！？!?\n][^。；;！？!?\n]*$/)
         const localBefore =
           hardBreakBefore === -1 ? beforeHit : beforeHit.slice(hardBreakBefore + 1)
 
-        if (!sentenceClaimed && !localBefore.includes('【声称】')) {
+        if (
+          !sentenceClaimed &&
+          !localBefore.includes(CLAIM_PREFIX_TAG) &&
+          !localBefore.includes(CLAIM_PREFIX_TAG_EN)
+        ) {
           const prevSeg = i > 0 ? segments[i - 1] : undefined
           let subjectIds: string[] = []
           if (beforeHit.trim().length === 0 && prevSeg?.kind === 'player') {
@@ -621,12 +775,12 @@ export function extractPlayerStateChanges(
           }
 
           if (subjectIds.length > 0) {
-            const afterGain = val.slice(hitIdx + GAIN_PREFIX.length)
+            const afterGain = val.slice(hit.index + hit.len)
             const ability = parseGainedAbilityAt(
               segments,
               i,
               afterGain,
-              rolesByNameLen,
+              roleEntries,
             )
             if (ability) {
               for (const sid of subjectIds) {
@@ -639,7 +793,7 @@ export function extractPlayerStateChanges(
           }
         }
 
-        searchPos = hitIdx + GAIN_PREFIX.length
+        searchPos = hit.index + hit.len
       }
 
       if (HARD_SENTENCE_BREAK_RE.test(val)) {

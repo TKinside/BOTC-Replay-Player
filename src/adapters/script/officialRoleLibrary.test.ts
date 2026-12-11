@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setAppLocale } from '@/i18n'
 import { WIKI_ROLE_INDEX } from '@/lib/wikiRoleIndex'
 import { cleanRoleId } from './normalize'
 import { officialRoleLibrary } from './officialRoleLibrary'
@@ -49,5 +50,30 @@ describe('OfficialRoleLibrary', () => {
     const allRoles = officialRoleLibrary.listSync()
     expect(allRoles).toHaveLength(94)
     expect(allRoles.every((r) => wikiIds.has(cleanRoleId(r.id)))).toBe(true)
+  })
+})
+
+describe('OfficialRoleLibrary bilingual support', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('returns official English edition titles and localized roles when locale is en', () => {
+    setAppLocale('en', { persist: false })
+    const editions = officialRoleLibrary.listEditions('en')
+    expect(editions.map((e) => e.name)).toEqual([
+      'Trouble Brewing',
+      'Bad Moon Rising',
+      'Sects & Violets',
+      'No Greater Joy',
+      'Laissez un Faire',
+    ])
+
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'en')
+    expect(tb.name).toBe('Trouble Brewing')
+    expect(tb.roles.find((r) => r.id === 'soldier')?.name).toBe('Soldier')
+    expect(tb.roles.find((r) => r.id === 'washerwoman')?.name).toBe('Washerwoman')
+    expect(officialRoleLibrary.getRoleSync('pithag', 'en')?.name).toBe('Pit-Hag')
+    expect(officialRoleLibrary.getRoleSync('leviathan', 'en')?.name).toBe('Leviathan')
   })
 })

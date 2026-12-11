@@ -1,4 +1,6 @@
 import type { EventImageAttachment, Match, RoleDef } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
+import { localizeRoleName } from '@/lib/roleLocalization'
 import type {
   LongImageExporter,
   LongImageExportOptions,
@@ -137,12 +139,14 @@ export class HtmlLongImageExporter implements LongImageExporter {
     match: Match,
     options?: LongImageExportOptions,
   ): Promise<Blob> {
+    const locale = options?.locale ?? getCurrentLocale()
+    const isEn = locale === 'en'
     if (options?.signal?.aborted) {
-      throw new Error('已取消长图导出')
+      throw new Error(isEn ? 'Export canceled' : '已取消长图导出')
     }
     const style = normalizeLongImageStyle(options?.style)
     if (typeof document === 'undefined') {
-      const doc = buildExportDocument(match, style)
+      const doc = buildExportDocument(match, style, locale)
       return new Blob(
         [
           `${doc.scriptName}\n${doc.seats.map((s) => `${s.seatIndex + 1}. ${s.name}`).join('\n')}`,
@@ -159,11 +163,12 @@ export class HtmlLongImageExporter implements LongImageExporter {
       }
     }
 
-    const doc = buildExportDocument(match, style)
+    const doc = buildExportDocument(match, style, locale)
     const [assets] = await Promise.all([
       preloadExportAssets(doc, {
         onProgress: report,
         signal: options?.signal,
+        locale,
       }),
       doc.style.storytellerName.trim().length > 0
         ? ensureSignatureFontsLoaded(doc.style.storytellerName)
@@ -171,9 +176,12 @@ export class HtmlLongImageExporter implements LongImageExporter {
     ])
     try {
       if (options?.signal?.aborted) {
-        throw new Error('已取消长图导出')
+        throw new Error(isEn ? 'Export canceled' : '已取消长图导出')
       }
-      report({ stage: 'render', label: '正在绘制复盘长图…' })
+      report({
+        stage: 'render',
+        label: isEn ? 'Rendering replay image...' : '正在绘制复盘长图…',
+      })
       // Yield a frame so the browser can paint the updated progress status before synchronous Canvas draw.
       await delayMs(0)
       const canvas = renderExportDocumentToCanvas(
@@ -183,15 +191,18 @@ export class HtmlLongImageExporter implements LongImageExporter {
       )
 
       if (options?.signal?.aborted) {
-        throw new Error('已取消长图导出')
+        throw new Error(isEn ? 'Export canceled' : '已取消长图导出')
       }
-      report({ stage: 'encode', label: '正在生成 PNG 图片…' })
+      report({
+        stage: 'encode',
+        label: isEn ? 'Encoding PNG...' : '正在生成 PNG 图片…',
+      })
       await delayMs(0)
       try {
-        return await canvasToPngBlob(canvas, options?.signal)
+        return await canvasToPngBlob(canvas, options?.signal, locale)
       } catch (primaryErr) {
         if (options?.signal?.aborted) {
-          throw new Error('已取消长图导出')
+          throw new Error(isEn ? 'Export canceled' : '已取消长图导出')
         }
         // Retry once at 1x resolution if high-DPI canvas encoding hit browser memory/GPU limits.
         const fallbackCanvas = renderExportDocumentToCanvas(doc, assets, 1)
@@ -201,10 +212,12 @@ export class HtmlLongImageExporter implements LongImageExporter {
         ) {
           report({
             stage: 'encode',
-            label: '画布较大，正在以标准分辨率重试生成 PNG…',
+            label: isEn
+              ? 'Canvas is large; retrying PNG at 1x resolution...'
+              : '画布较大，正在以标准分辨率重试生成 PNG…',
           })
           await delayMs(0)
-          return await canvasToPngBlob(fallbackCanvas, options?.signal)
+          return await canvasToPngBlob(fallbackCanvas, options?.signal, locale)
         }
         throw primaryErr
       }
@@ -260,7 +273,10 @@ export function buildExportLines(match: Match): DrawLine[] {
 
   for (const phase of doc.phases) {
     lines.push({
-      text: `${phase.zhLabel} ${phase.enLabel}`,
+      text:
+        phase.enLabel && phase.enLabel !== phase.zhLabel
+          ? `${phase.zhLabel} ${phase.enLabel}`
+          : phase.zhLabel,
       size: 20,
       weight: 500,
       color: EXPORT_PALETTE.phaseTitle,
@@ -279,7 +295,10 @@ export function buildExportLines(match: Match): DrawLine[] {
       }
       if (event.images.length > 0) {
         lines.push({
-          text: `[图片 ×${event.images.length}]`,
+          text:
+            doc.locale === 'en'
+              ? `[Images ×${event.images.length}]`
+              : `[图片 ×${event.images.length}]`,
           size: 13,
           color: EXPORT_PALETTE.mutedText,
           gapAfter: 8,
@@ -959,8 +978,10 @@ async function preloadExportAssets(
   options?: {
     onProgress?: (progress: LongImageExportProgress) => void
     signal?: AbortSignal
+    locale?: AppLocale
   },
 ): Promise<LoadedAssets> {
+  const isEn = (options?.locale ?? doc.locale) === 'en'
   const ctx: AssetLoadContext = {
     objectUrls: [],
     deadlineAt: Date.now() + PRELOAD_TOTAL_BUDGET_MS,
@@ -1004,14 +1025,18 @@ async function preloadExportAssets(
       stage: 'assets',
       loaded: completedTasks,
       total: totalTasks,
-      label: `正在加载图标与图片 (${completedTasks}/${totalTasks})…`,
+      label: isEn
+        ? `Loading icons & images (${completedTasks}/${totalTasks})...`
+        : `正在加载图标与图片 (${completedTasks}/${totalTasks})…`,
     })
   }
   options?.onProgress?.({
     stage: 'assets',
     loaded: 0,
     total: totalTasks,
-    label: `正在加载图标与图片 (0/${totalTasks})…`,
+    label: isEn
+      ? `Loading icons & images (0/${totalTasks})...`
+      : `正在加载图标与图片 (0/${totalTasks})…`,
   })
 
   const [discBg, overrideDiscBg, logoImg, roleEntries, eventImageEntries] =
@@ -1122,6 +1147,17 @@ function layoutEventImages(
   return { boxes, totalHeight: y }
 }
 
+const WRAP_TOKEN_RE =
+  /\n|[ \t]+|[A-Za-z0-9_@#''’()[\]\-]+[.,:;!?]*|./gu
+
+/**
+ * Split text into wrap units: ASCII words stay atomic for clean English
+ * word-boundary wrapping, while CJK characters remain individually wrappable.
+ */
+export function tokenizeForWrap(text: string): string[] {
+  return text.match(WRAP_TOKEN_RE) ?? []
+}
+
 export function wrapRichRuns(
   ctx: CanvasRenderingContext2D,
   runs: readonly ExportInlineRun[],
@@ -1151,18 +1187,13 @@ export function wrapRichRuns(
     currentWidth = 0
   }
 
-  const pushTextChunk = (
-    text: string,
+  const appendChars = (
+    raw: string,
     color: string,
     bold?: boolean,
     strikethrough?: boolean,
   ) => {
-    setBodyFont(bold)
-    for (const ch of text) {
-      if (ch === '\n') {
-        flushLine()
-        continue
-      }
+    for (const ch of raw) {
       const w = ctx.measureText(ch).width
       if (currentPieces.length > 0 && currentWidth + w > maxWidth) {
         flushLine()
@@ -1170,6 +1201,43 @@ export function wrapRichRuns(
       currentPieces.push({
         kind: 'text',
         text: ch,
+        color,
+        ...(bold ? { bold: true } : {}),
+        ...(strikethrough ? { strikethrough: true } : {}),
+        width: w,
+      })
+      currentWidth += w
+    }
+  }
+
+  const pushTextChunk = (
+    text: string,
+    color: string,
+    bold?: boolean,
+    strikethrough?: boolean,
+  ) => {
+    setBodyFont(bold)
+    for (const token of tokenizeForWrap(text)) {
+      if (token === '\n') {
+        flushLine()
+        continue
+      }
+      const isSpace = /^[ \t]+$/.test(token)
+      if (currentPieces.length === 0 && isSpace) {
+        continue
+      }
+      const w = ctx.measureText(token).width
+      if (currentPieces.length > 0 && currentWidth + w > maxWidth) {
+        flushLine()
+        if (isSpace) continue
+      }
+      if (currentPieces.length === 0 && w > maxWidth && [...token].length > 1) {
+        appendChars(token, color, bold, strikethrough)
+        continue
+      }
+      currentPieces.push({
+        kind: 'text',
+        text: token,
         color,
         ...(bold ? { bold: true } : {}),
         ...(strikethrough ? { strikethrough: true } : {}),
@@ -1189,39 +1257,74 @@ export function wrapRichRuns(
     const isDead = run.kind === 'player' && Boolean(run.dead)
     const showShroud = isDead && run.showShroud !== false
     const role = run.hideIcon ? undefined : run.role
-    const chars = [...run.label]
     if (showShroud || role) {
       const shroudW = showShroud ? inlineShroudW + INLINE_SHROUD_GAP : 0
       const iconW = role ? metrics.inlineIconSize + INLINE_ICON_GAP : 0
-      const firstChar = chars[0] ?? ''
-      const firstW = firstChar ? ctx.measureText(firstChar).width : 0
-      // Keep the shroud and role icon glued to the first character of the name.
-      if (
-        currentPieces.length > 0 &&
-        currentWidth + shroudW + iconW + firstW > maxWidth
-      ) {
-        flushLine()
-      }
-      if (showShroud) {
-        currentPieces.push({ kind: 'shroud', width: shroudW })
-        currentWidth += shroudW
-      }
-      if (role) {
-        currentPieces.push({ kind: 'icon', role, width: iconW })
-        currentWidth += iconW
-      }
-      if (firstChar) {
-        currentPieces.push({
-          kind: 'text',
-          text: firstChar,
-          color: run.color,
-          ...(isDead ? { strikethrough: true } : {}),
-          width: firstW,
-        })
-        currentWidth += firstW
-      }
-      if (chars.length > 1) {
-        pushTextChunk(chars.slice(1).join(''), run.color, false, isDead)
+      const tokens = tokenizeForWrap(run.label)
+      const firstToken = tokens[0] ?? ''
+      const firstTokenW = firstToken ? ctx.measureText(firstToken).width : 0
+      const glueWholeFirstToken =
+        Boolean(firstToken) && shroudW + iconW + firstTokenW <= maxWidth
+
+      if (glueWholeFirstToken) {
+        if (
+          currentPieces.length > 0 &&
+          currentWidth + shroudW + iconW + firstTokenW > maxWidth
+        ) {
+          flushLine()
+        }
+        if (showShroud) {
+          currentPieces.push({ kind: 'shroud', width: shroudW })
+          currentWidth += shroudW
+        }
+        if (role) {
+          currentPieces.push({ kind: 'icon', role, width: iconW })
+          currentWidth += iconW
+        }
+        if (firstToken) {
+          currentPieces.push({
+            kind: 'text',
+            text: firstToken,
+            color: run.color,
+            ...(isDead ? { strikethrough: true } : {}),
+            width: firstTokenW,
+          })
+          currentWidth += firstTokenW
+        }
+        if (tokens.length > 1) {
+          pushTextChunk(tokens.slice(1).join(''), run.color, false, isDead)
+        }
+      } else {
+        const chars = [...run.label]
+        const firstChar = chars[0] ?? ''
+        const firstW = firstChar ? ctx.measureText(firstChar).width : 0
+        if (
+          currentPieces.length > 0 &&
+          currentWidth + shroudW + iconW + firstW > maxWidth
+        ) {
+          flushLine()
+        }
+        if (showShroud) {
+          currentPieces.push({ kind: 'shroud', width: shroudW })
+          currentWidth += shroudW
+        }
+        if (role) {
+          currentPieces.push({ kind: 'icon', role, width: iconW })
+          currentWidth += iconW
+        }
+        if (firstChar) {
+          currentPieces.push({
+            kind: 'text',
+            text: firstChar,
+            color: run.color,
+            ...(isDead ? { strikethrough: true } : {}),
+            width: firstW,
+          })
+          currentWidth += firstW
+        }
+        if (chars.length > 1) {
+          appendChars(chars.slice(1).join(''), run.color, false, isDead)
+        }
       }
     } else {
       pushTextChunk(run.label, run.color, false, isDead)
@@ -1341,7 +1444,10 @@ function renderExportDocumentToCanvas(
 ): HTMLCanvasElement {
   const measureCanvas = document.createElement('canvas')
   const measureCtx = measureCanvas.getContext('2d')
-  if (!measureCtx) throw new Error('Canvas 不可用')
+  const isEn = doc.locale === 'en'
+  if (!measureCtx) {
+    throw new Error(isEn ? 'Canvas is unavailable' : 'Canvas 不可用')
+  }
 
   const metrics = getExportMetrics(doc.style)
   const hasSignature = doc.style.storytellerName.trim().length > 0
@@ -1367,7 +1473,9 @@ function renderExportDocumentToCanvas(
   canvas.height = Math.ceil(totalHeight * scale)
 
   const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas 不可用')
+  if (!ctx) {
+    throw new Error(isEn ? 'Canvas is unavailable' : 'Canvas 不可用')
+  }
   ctx.scale(scale, scale)
 
   // Fill entire background first
@@ -1385,7 +1493,10 @@ function renderExportDocumentToCanvas(
   }
 
   // 3. Optional low-opacity tiled watermark across phase bands only
-  const watermarkLabel = resolveWatermarkText(doc.style.watermarkText)
+  const watermarkLabel = resolveWatermarkText(
+    doc.style.watermarkText,
+    doc.locale,
+  )
   if (hasTiled) {
     drawTiledWatermark(
       ctx,
@@ -1478,6 +1589,7 @@ function drawRoundTableHeader(
       cy,
       Math.round(220 * tableScale),
       doc.palette,
+      doc.locale,
     )
   }
 
@@ -1558,7 +1670,9 @@ function drawRoundTableHeader(
         ctx.restore()
       } else {
         const label =
-          seat.role?.name?.slice(0, 1) ?? String(seat.seatIndex + 1)
+          (seat.role
+            ? localizeRoleName(seat.role, doc.locale).slice(0, 1)
+            : undefined) ?? String(seat.seatIndex + 1)
         ctx.font = `600 ${Math.round(discDiameter * 0.36)}px ${FONT_STACK}`
         ctx.fillStyle = '#3a2f28'
         ctx.textAlign = 'center'
@@ -1686,6 +1800,7 @@ function drawRoundTableHeader(
       height,
       metrics.padX,
       doc.palette,
+      doc.locale,
     )
   }
 }
@@ -1697,6 +1812,7 @@ function drawStorytellerSignature(
   height: number,
   padX: number,
   palette: ExportPalette,
+  locale: AppLocale = 'zh-CN',
 ) {
   const rightX = width - Math.round(padX * 0.9)
   const bottomY = height - 13
@@ -1715,7 +1831,7 @@ function drawStorytellerSignature(
   const nameWidth = ctx.measureText(safeName).width
 
   ctx.font = `500 10px ${FONT_STACK}`
-  const labelText = 'Storyteller · 说书人'
+  const labelText = locale === 'en' ? 'Storyteller' : 'Storyteller · 说书人'
   const labelWidth = ctx.measureText(labelText).width
   const ruleWidth = Math.max(labelWidth, Math.min(nameWidth + 10, maxNameW), 88)
 
@@ -1752,8 +1868,10 @@ function drawCenterScriptTitleFallback(
   cy: number,
   maxWidth: number,
   palette: ExportPalette,
+  locale: AppLocale = 'zh-CN',
 ) {
-  const cleanTitle = title.trim() || '未命名脚本'
+  const cleanTitle =
+    title.trim() || (locale === 'en' ? 'Untitled Script' : '未命名脚本')
   const fontSize = cleanTitle.length <= 6 ? 32 : cleanTitle.length <= 10 ? 26 : 22
   ctx.save()
   ctx.font = `700 ${fontSize}px ${FONT_STACK}`
@@ -1795,7 +1913,7 @@ function drawPhaseBand(
   ctx.fillStyle = doc.palette.phaseTitle
   ctx.fillText(mp.phase.zhLabel, metrics.padX, baselineY)
 
-  if (doc.style.showPhaseEnLabel) {
+  if (doc.style.showPhaseEnLabel && mp.phase.enLabel !== mp.phase.zhLabel) {
     const zhWidth = ctx.measureText(mp.phase.zhLabel).width
     ctx.font = `400 ${metrics.phaseSubtitleSize}px ${FONT_STACK}`
     ctx.fillStyle = doc.palette.phaseSubtitle
@@ -1812,7 +1930,7 @@ function drawPhaseBand(
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(
-      '本阶段暂无记录。',
+      doc.locale === 'en' ? 'No entries in this phase.' : '本阶段暂无记录。',
       metrics.padX,
       cursorY + metrics.bodyLineHeight / 2,
     )
@@ -2136,12 +2254,28 @@ function wrapSimpleText(
   if (ctx.measureText(text).width <= maxWidth) return [text]
   const rows: string[] = []
   let current = ''
-  for (const ch of text) {
-    if (current && ctx.measureText(current + ch).width > maxWidth) {
+  for (const token of tokenizeForWrap(text)) {
+    if (token === '\n') {
+      if (current) rows.push(current)
+      current = ''
+      continue
+    }
+    const isSpace = /^[ \t]+$/.test(token)
+    if (!current && isSpace) continue
+    if (current && ctx.measureText(current + token).width > maxWidth) {
       rows.push(current)
-      current = ch
+      current = isSpace ? '' : token
+    } else if (!current && ctx.measureText(token).width > maxWidth && [...token].length > 1) {
+      for (const ch of token) {
+        if (current && ctx.measureText(current + ch).width > maxWidth) {
+          rows.push(current)
+          current = ch
+        } else {
+          current += ch
+        }
+      }
     } else {
-      current += ch
+      current += token
     }
   }
   if (current) rows.push(current)
@@ -2176,14 +2310,17 @@ function tryDataUrlFallback(canvas: HTMLCanvasElement): Blob | null {
 function canvasToPngBlob(
   canvas: HTMLCanvasElement,
   signal?: AbortSignal,
+  locale: AppLocale = 'zh-CN',
 ): Promise<Blob> {
+  const isEn = locale === 'en'
+  const canceledMsg = isEn ? 'Export canceled' : '已取消长图导出'
   if (signal?.aborted) {
-    return Promise.reject(new Error('已取消长图导出'))
+    return Promise.reject(new Error(canceledMsg))
   }
 
   return new Promise((resolve, reject) => {
     let settled = false
-    const onAbort = () => finishReject(new Error('已取消长图导出'))
+    const onAbort = () => finishReject(new Error(canceledMsg))
     const cleanup = () => {
       clearTimeout(timer)
       signal?.removeEventListener('abort', onAbort)
@@ -2207,7 +2344,11 @@ function canvasToPngBlob(
         finishResolve(fallback)
       } else {
         finishReject(
-          new Error('长图编码超时（记录或附图较多），请重试或分阶段导出'),
+          new Error(
+            isEn
+              ? 'PNG encoding timed out (too many logs or images); please retry or export per phase'
+              : '长图编码超时（记录或附图较多），请重试或分阶段导出',
+          ),
         )
       }
     }, CANVAS_ENCODE_TIMEOUT_MS)
@@ -2218,7 +2359,15 @@ function canvasToPngBlob(
       if (typeof canvas.toBlob !== 'function') {
         const fallback = tryDataUrlFallback(canvas)
         if (fallback) finishResolve(fallback)
-        else finishReject(new Error('长图导出失败：当前浏览器不支持画布导出'))
+        else {
+          finishReject(
+            new Error(
+              isEn
+                ? 'Export failed: Canvas export is not supported in this browser'
+                : '长图导出失败：当前浏览器不支持画布导出',
+            ),
+          )
+        }
         return
       }
       canvas.toBlob((blob) => {
@@ -2230,17 +2379,29 @@ function canvasToPngBlob(
         if (fallback) {
           finishResolve(fallback)
         } else {
-          finishReject(new Error('长图导出失败：无法生成图片'))
+          finishReject(
+            new Error(
+              isEn
+                ? 'Export failed: unable to generate image'
+                : '长图导出失败：无法生成图片',
+            ),
+          )
         }
       }, 'image/png')
     } catch (e) {
-      const message =
-        e instanceof Error ? e.message : '长图导出失败：画布无法导出'
+      const fallbackMsg = isEn
+        ? 'Export failed: Canvas could not be exported'
+        : '长图导出失败：画布无法导出'
+      const message = e instanceof Error ? e.message : fallbackMsg
       finishReject(
         new Error(
           message.includes('Tainted') || message.includes('tainted')
-            ? '长图导出失败：画布被跨域资源污染，请刷新后重试'
-            : `长图导出失败：${message}`,
+            ? isEn
+              ? 'Export failed: Canvas was tainted by cross-origin assets; please refresh and retry'
+              : '长图导出失败：画布被跨域资源污染，请刷新后重试'
+            : isEn
+              ? `Export failed: ${message}`
+              : `长图导出失败：${message}`,
         ),
       )
     }

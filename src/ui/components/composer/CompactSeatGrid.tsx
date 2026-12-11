@@ -2,6 +2,8 @@ import type { Match } from '@/domain'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { localizeRoleName } from '@/lib/roleLocalization'
+import { useLocale } from '../../hooks/useLocale'
 
 interface CompactSeatGridProps {
   match: Match
@@ -24,10 +26,12 @@ export function CompactSeatGrid({
   onSelect,
   maxHeightClass = 'max-h-60',
 }: CompactSeatGridProps) {
+  const { locale, t } = useLocale()
+
   if (players.length === 0) {
     return (
       <p className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-3 text-xs text-[var(--ink-muted)]">
-        当前圆桌尚无玩家，请先在「圆桌」添加玩家
+        {t('composer:compactGrid.noPlayers')}
       </p>
     )
   }
@@ -69,8 +73,10 @@ export function CompactSeatGrid({
                 {p.name}
               </span>
               <span className="block truncate text-[10px] text-[var(--ink-muted)]">
-                {role?.name ?? '未指派'}
-                {dead ? ' · 死' : ''}
+                {role
+                  ? localizeRoleName(role, locale)
+                  : t('composer:compactGrid.unassigned')}
+                {dead ? t('composer:compactGrid.deadShort') : ''}
               </span>
             </span>
             {showQuickDigits && idx < 9 && (

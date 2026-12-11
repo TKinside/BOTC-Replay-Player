@@ -5,6 +5,7 @@ import {
   type TiptapMark,
   type TiptapNode,
 } from '@/lib/announcementContent'
+import { useLocale } from '../../hooks/useLocale'
 
 interface TiptapJsonViewProps {
   doc: TiptapDoc
@@ -62,7 +63,11 @@ function renderInlineNodes(
   })
 }
 
-function renderBlockNode(node: TiptapNode, key: string): ReactNode {
+function renderBlockNode(
+  node: TiptapNode,
+  key: string,
+  fallbackImageAlt: string,
+): ReactNode {
   if (node.type === 'paragraph') {
     const children = renderInlineNodes(node.content, key)
     return (
@@ -105,7 +110,7 @@ function renderBlockNode(node: TiptapNode, key: string): ReactNode {
         className="my-1.5 list-disc space-y-1 pl-5 text-sm leading-relaxed text-[var(--ink)]"
       >
         {(node.content ?? []).map((item, idx) =>
-          renderBlockNode(item, `${key}-li-${idx}`),
+          renderBlockNode(item, `${key}-li-${idx}`, fallbackImageAlt),
         )}
       </ul>
     )
@@ -118,7 +123,7 @@ function renderBlockNode(node: TiptapNode, key: string): ReactNode {
         className="my-1.5 list-decimal space-y-1 pl-5 text-sm leading-relaxed text-[var(--ink)]"
       >
         {(node.content ?? []).map((item, idx) =>
-          renderBlockNode(item, `${key}-li-${idx}`),
+          renderBlockNode(item, `${key}-li-${idx}`, fallbackImageAlt),
         )}
       </ol>
     )
@@ -128,7 +133,7 @@ function renderBlockNode(node: TiptapNode, key: string): ReactNode {
     return (
       <li key={key}>
         {(node.content ?? []).map((child, idx) =>
-          renderBlockNode(child, `${key}-b-${idx}`),
+          renderBlockNode(child, `${key}-b-${idx}`, fallbackImageAlt),
         )}
       </li>
     )
@@ -140,7 +145,7 @@ function renderBlockNode(node: TiptapNode, key: string): ReactNode {
     const alt =
       typeof node.attrs?.alt === 'string' && node.attrs.alt
         ? node.attrs.alt
-        : '公告配图'
+        : fallbackImageAlt
     return (
       <figure
         key={key}
@@ -161,18 +166,25 @@ function renderBlockNode(node: TiptapNode, key: string): ReactNode {
 
 /** Strict allowlist renderer for stored Tiptap JSON announcement documents. */
 export function TiptapJsonView({ doc, className }: TiptapJsonViewProps) {
+  const { locale } = useLocale()
   const cleanDoc = sanitizeTiptapDoc(doc)
   const blocks = cleanDoc.content ?? []
+  const fallbackImageAlt =
+    locale === 'en' ? 'Announcement image' : '公告配图'
 
   if (blocks.length === 0) {
     return (
-      <p className="text-xs italic text-[var(--ink-muted)]">（暂无正文内容）</p>
+      <p className="text-xs italic text-[var(--ink-muted)]">
+        {locale === 'en' ? '(No content)' : '（暂无正文内容）'}
+      </p>
     )
   }
 
   return (
     <div className={className}>
-      {blocks.map((node, idx) => renderBlockNode(node, `b-${idx}`))}
+      {blocks.map((node, idx) =>
+        renderBlockNode(node, `b-${idx}`, fallbackImageAlt),
+      )}
     </div>
   )
 }

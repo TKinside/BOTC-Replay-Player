@@ -1,0 +1,48 @@
+{
+  "panel": {
+    "title": "Long-Image Export"
+  },
+  "header": {
+    "title": "Replay Long-Image Export",
+    "summary": "{{script}} · {{seats}} players · {{events}} entries",
+    "attachments": " · {{count}} images",
+    "storyteller": " · ST {{name}}"
+  },
+  "actions": {
+    "cancel": "Cancel",
+    "exportingFallback": "Generating image...",
+    "exportPng": "Export PNG",
+    "resetDefaults": "Reset to Defaults",
+    "globalSettings": "Global Defaults →",
+    "manualSave": "Save Image"
+  },
+  "controls": {
+    "storytellerLabel": "Storyteller",
+    "storytellerPlaceholder": "Optional signature (leave blank to hide)",
+    "widthLabel": "Width",
+    "widthAria": "Export width",
+    "scaleLabel": "Scale",
+    "scaleAria": "Export scale",
+    "themeLabel": "Theme",
+    "themeAria": "Long-image theme",
+    "themeClassic": "Classic",
+    "themeParchment": "Parchment",
+    "watermarkLabel": "Watermark",
+    "watermarkAria": "Watermark style",
+    "watermarkNone": "Off",
+    "watermarkFooter": "Footer",
+    "watermarkTiled": "Tiled",
+    "watermarkBoth": "Footer & Tiled",
+    "watermarkTextAria": "Watermark text"
+  },
+  "result": {
+    "readyPrefix": "PNG ready ({{size}}). If download did not start automatically, save it here:"
+  },
+  "preview": {
+    "tableAria": "Long-image seating preview",
+    "logAria": "Long-image log preview",
+    "storytellerBadge": "Storyteller",
+    "emptyPhase": "No entries in this phase.",
+    "imageAlt": "Replay attachment"
+  }
+}

@@ -6,6 +6,7 @@ import {
   type ShorthandNominateVoterMode,
   type ShorthandParseResult,
 } from '@/lib/shorthandLogParser'
+import { useLocale } from '../hooks/useLocale'
 import { EventLogText } from './EventLogText'
 import { GrimoireDialog } from './motion/GrimoireDialog'
 
@@ -28,6 +29,15 @@ const EXAMPLE_CHIPS = [
   { label: '昨夜死活', text: '/昨夜' },
 ] as const
 
+const EXAMPLE_CHIPS_EN = [
+  { label: 'Choose+Learn', text: '3 choose 5 7 learn 1' },
+  { label: 'Nom+Votes', text: '3 nom 5 4 votes' },
+  { label: 'Poison', text: '2 poison 5' },
+  { label: 'Claim', text: '3 claim Washerwoman' },
+  { label: 'Execute', text: '5 exec' },
+  { label: 'Last Night', text: '/lastnight' },
+] as const
+
 export function QuickShorthandBar({
   open,
   match,
@@ -37,9 +47,11 @@ export function QuickShorthandBar({
   onClose,
   onCommit,
 }: QuickShorthandBarProps) {
+  const { locale, isEn, t } = useLocale()
   const [input, setInput] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const exampleChips = isEn ? EXAMPLE_CHIPS_EN : EXAMPLE_CHIPS
 
   useEffect(() => {
     if (!open) return
@@ -53,8 +65,9 @@ export function QuickShorthandBar({
     () =>
       parseShorthandLogInput(input, match, {
         nominateVoterMode,
+        locale,
       }),
-    [input, match, nominateVoterMode],
+    [input, locale, match, nominateVoterMode],
   )
 
   async function handleSubmit() {
@@ -81,26 +94,26 @@ export function QuickShorthandBar({
       zIndexClass="z-[42]"
       backdropTestId="quick-shorthand-backdrop"
       testId="quick-shorthand-dialog"
-      ariaLabel="单行速记"
+      ariaLabel={t('composer:shorthand.ariaLabel')}
       onBackdropClick={onClose}
       panelClassName="w-full max-w-xl border-[var(--brass)]/70 p-3.5"
     >
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="font-manuscript text-sm font-semibold text-[var(--accent)]">
-              单行速记
+              {t('composer:shorthand.title')}
             </span>
             <span className="truncate rounded border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)]">
-              写入至「{phaseLabel}」
+              {t('composer:shorthand.writeToPhase', { phase: phaseLabel })}
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs"
-            aria-label="关闭速记栏"
+            aria-label={t('composer:shorthand.closeAria')}
           >
-            关闭 (Esc)
+            {t('composer:shorthand.closeEsc')}
           </button>
         </div>
 
@@ -125,8 +138,8 @@ export function QuickShorthandBar({
                 onClose()
               }
             }}
-            placeholder="例：3 选 5 7 得知 1 · 三号提名五号四票 · 2 毒 5 · 或语音直说…"
-            aria-label="单行速记输入框"
+            placeholder={t('composer:shorthand.placeholder')}
+            aria-label={t('composer:shorthand.inputAria')}
             className="min-h-11 min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--accent)] focus:outline-none sm:text-sm"
           />
           <button
@@ -135,13 +148,17 @@ export function QuickShorthandBar({
             disabled={!parsed || submitting}
             className="btn-primary min-h-11 shrink-0 px-3.5 py-2 text-sm"
           >
-            {parsed?.kind === 'command' ? '执行' : '写入'}
+            {parsed?.kind === 'command'
+              ? t('composer:shorthand.exec')
+              : t('composer:shorthand.write')}
           </button>
         </form>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-[var(--ink-muted)]">示例：</span>
-          {EXAMPLE_CHIPS.map((chip) => (
+          <span className="text-[11px] text-[var(--ink-muted)]">
+            {t('composer:shorthand.examples')}
+          </span>
+          {exampleChips.map((chip) => (
             <button
               key={chip.label}
               type="button"
@@ -166,7 +183,7 @@ export function QuickShorthandBar({
                 {parsed.summary}
               </span>
               <span className="hidden text-[11px] text-[var(--ink-muted)] sm:inline">
-                Enter 立即写入并继续下一条
+                {t('composer:shorthand.enterSubmitHint')}
               </span>
             </div>
             {parsed.kind === 'event' ? (
@@ -179,7 +196,12 @@ export function QuickShorthandBar({
               </div>
             ) : (
               <p className="text-xs text-[var(--ink-muted)]">
-                按 Enter 触发「{parsed.summary.replace(/^快捷(?:生成|打开|执行)：/, '')}」
+                {t('composer:shorthand.enterCommandHint', {
+                  summary: parsed.summary.replace(
+                    /^(?:快捷(?:生成|打开|执行)|Quick(?:\s+command)?)[：:]\s*/i,
+                    '',
+                  ),
+                })}
               </p>
             )}
           </div>

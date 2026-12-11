@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   normalizeCustomAlignmentLabel,
   stripTextColorMarkup,
@@ -38,6 +39,26 @@ export const PLAYER_RECORD_ACTIONS: PlayerRecordAction[] = [
   { id: 'gain-ability', label: '获得能力', tag: '通用' },
   { id: 'custom', label: '自定义', tag: '通用' },
 ]
+
+export const PLAYER_RECORD_ACTIONS_EN: PlayerRecordAction[] = [
+  { id: 'choose', label: 'Choose', tag: 'Ability' },
+  { id: 'learn', label: 'Learn', tag: 'Ability' },
+  { id: 'nominate-execute', label: 'Nominate / Execute', tag: 'General' },
+  { id: 'poison-drunk', label: 'Status (Poisoned / Drunk / Mad)', tag: 'General' },
+  { id: 'death-revive', label: 'Death / No Death / Resurrect', tag: 'General' },
+  { id: 'role-change', label: 'Role / Alignment Change', tag: 'General' },
+  { id: 'claim-role', label: 'Claim Own Role', tag: 'General' },
+  { id: 'gain-ability', label: 'Gain Ability', tag: 'General' },
+  { id: 'custom', label: 'Custom', tag: 'General' },
+]
+
+export function getPlayerRecordActions(
+  locale?: AppLocale,
+): PlayerRecordAction[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? PLAYER_RECORD_ACTIONS_EN
+    : PLAYER_RECORD_ACTIONS
+}
 
 /** Compact monochrome glyphs used in pickers and event log lines. */
 export function PlayerActionIcon({
@@ -212,36 +233,121 @@ export const NOMINATE_EXECUTE_OPTIONS: NominateExecuteOption[] = [
   },
 ]
 
+export const NOMINATE_EXECUTE_OPTIONS_EN: NominateExecuteOption[] = [
+  {
+    id: 'nominate-player-with-votes',
+    label: 'Nominate Player (with vote count)',
+    needsTargetPlayer: true,
+    needsVoteCount: true,
+  },
+  {
+    id: 'nominate-player-no-votes',
+    label: 'Nominate Player (no vote count)',
+    needsTargetPlayer: true,
+  },
+  {
+    id: 'nominate-storyteller',
+    label: 'Nominate Storyteller (Atheist)',
+    needsTargetPlayer: false,
+    needsVoteCount: true,
+  },
+  { id: 'voted', label: 'Voted', needsTargetPlayer: false },
+  {
+    id: 'executed-simple',
+    label: 'Executed (simple log)',
+    needsTargetPlayer: false,
+  },
+]
+
+export function getNominateExecuteOptions(
+  locale?: AppLocale,
+): NominateExecuteOption[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? NOMINATE_EXECUTE_OPTIONS_EN
+    : NOMINATE_EXECUTE_OPTIONS
+}
+
 function formatActionPrefix(prefix?: string): string {
   return prefix?.trim() ?? ''
 }
 
-function formatCauseWithEr(causePlayerName?: string): string {
+function formatCauseWithEr(
+  causePlayerName?: string,
+  locale: AppLocale = 'zh-CN',
+): string {
   const cause = causePlayerName?.trim()
-  return cause ? `因${cause}的能力而` : ''
+  if (!cause) return ''
+  return locale === 'en' ? `due to ${cause}'s ability, ` : `因${cause}的能力而`
 }
 
-function formatCauseBase(causePlayerName?: string): string {
+function formatCauseBase(
+  causePlayerName?: string,
+  locale: AppLocale = 'zh-CN',
+): string {
   const cause = causePlayerName?.trim()
-  return cause ? `因${cause}的能力` : ''
+  if (!cause) return ''
+  return locale === 'en' ? `due to ${cause}'s ability, ` : `因${cause}的能力`
+}
+
+function joinEnActorPrefix(actor: string, prefix: string): string {
+  return [actor, prefix].filter(Boolean).join(' ')
 }
 
 /** Build the draft snippet for a 提名/处决 sub-option. */
-export function composeNominateExecuteSnippet(input: {
-  actorName: string
-  optionId: NominateExecuteOptionId
-  targetName?: string
-  votes?: number
-  voterNames?: readonly string[]
-  causePlayerName?: string
-  actionPrefix?: string
-}): string {
+export function composeNominateExecuteSnippet(
+  input: {
+    actorName: string
+    optionId: NominateExecuteOptionId
+    targetName?: string
+    votes?: number
+    voterNames?: readonly string[]
+    causePlayerName?: string
+    actionPrefix?: string
+  },
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
+  const isEn = lng === 'en'
   const actor = input.actorName.trim()
   const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
   const cause = input.causePlayerName?.trim()
   const voters = (input.voterNames ?? [])
     .map((v) => v.trim())
     .filter((v) => v.length > 0)
+
+  if (isEn) {
+    const lead = joinEnActorPrefix(actor, prefix)
+    const head = lead ? `${lead} ` : ''
+    const voterSuffix = voters.length > 0 ? `, voters: ${voters.join(', ')}` : ''
+    switch (input.optionId) {
+      case 'nominate-player-with-votes': {
+        const target = input.targetName?.trim() || '?'
+        const votes =
+          typeof input.votes === 'number' && Number.isFinite(input.votes)
+            ? Math.trunc(input.votes)
+            : 0
+        return `${head}nominated ${target} (${votes} ${votes === 1 ? 'vote' : 'votes'}${voterSuffix})`
+      }
+      case 'nominate-player-no-votes': {
+        const target = input.targetName?.trim() || '?'
+        return `${head}nominated ${target}`
+      }
+      case 'nominate-storyteller': {
+        const votes =
+          typeof input.votes === 'number' && Number.isFinite(input.votes)
+            ? Math.trunc(input.votes)
+            : 0
+        return `${head}nominated the Storyteller (${votes} ${votes === 1 ? 'vote' : 'votes'}${voterSuffix})`
+      }
+      case 'voted':
+        return `${head}voted`
+      case 'executed-simple':
+        return cause
+          ? `${head}due to ${cause}'s ability, was executed`
+          : `${head}was executed`
+    }
+  }
+
   const voterSuffix =
     voters.length > 0 ? `，投票：${voters.join('、')}` : ''
 
@@ -330,6 +436,28 @@ export const STATUS_ANOMALY_OPTIONS: StatusAnomalyOption[] = [
   },
 ]
 
+export const STATUS_ANOMALY_OPTIONS_EN: StatusAnomalyOption[] = [
+  { id: 'poisoned', label: 'Poisoned', group: 'apply' },
+  { id: 'drunk', label: 'Drunk', group: 'apply' },
+  {
+    id: 'mad',
+    label: 'Mad',
+    group: 'apply',
+    hint: 'Simple madness / Mad as role / Player is Evil / Custom',
+    opensMadnessMenu: true,
+  },
+  { id: 'recover-poison', label: 'Healthy (no longer poisoned)', group: 'recover' },
+  { id: 'recover-drunk', label: 'Sobered up (no longer drunk)', group: 'recover' },
+  { id: 'recover-mad', label: 'Recovered (no longer mad)', group: 'recover' },
+  {
+    id: 'custom-status',
+    label: 'Custom Status',
+    group: 'custom',
+    hint: 'Other status tag (e.g. charmed, protected)',
+    needsCustomText: true,
+  },
+]
+
 export const STATUS_ANOMALY_GROUPS: StatusAnomalyGroup[] = [
   {
     id: 'apply',
@@ -348,16 +476,77 @@ export const STATUS_ANOMALY_GROUPS: StatusAnomalyGroup[] = [
   },
 ]
 
+export const STATUS_ANOMALY_GROUPS_EN: StatusAnomalyGroup[] = [
+  {
+    id: 'apply',
+    label: 'Apply Status',
+    options: STATUS_ANOMALY_OPTIONS_EN.filter((o) => o.group === 'apply'),
+  },
+  {
+    id: 'recover',
+    label: 'Recover Status',
+    options: STATUS_ANOMALY_OPTIONS_EN.filter((o) => o.group === 'recover'),
+  },
+  {
+    id: 'custom',
+    label: 'Other Status',
+    options: STATUS_ANOMALY_OPTIONS_EN.filter((o) => o.group === 'custom'),
+  },
+]
+
+export function getStatusAnomalyOptions(
+  locale?: AppLocale,
+): StatusAnomalyOption[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? STATUS_ANOMALY_OPTIONS_EN
+    : STATUS_ANOMALY_OPTIONS
+}
+
+export function getStatusAnomalyGroups(
+  locale?: AppLocale,
+): StatusAnomalyGroup[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? STATUS_ANOMALY_GROUPS_EN
+    : STATUS_ANOMALY_GROUPS
+}
+
 /** Build the draft snippet for a 状态异常 sub-option. */
-export function composeStatusAnomalySnippet(input: {
-  actorName: string
-  optionId: StatusAnomalyOptionId
-  customText?: string
-  causePlayerName?: string
-  actionPrefix?: string
-}): string {
+export function composeStatusAnomalySnippet(
+  input: {
+    actorName: string
+    optionId: StatusAnomalyOptionId
+    customText?: string
+    causePlayerName?: string
+    actionPrefix?: string
+  },
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
   const actor = input.actorName.trim()
   const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
+  if (lng === 'en') {
+    const lead = joinEnActorPrefix(actor, prefix)
+    const head = lead ? `${lead} ` : ''
+    const causeEn = formatCauseWithEr(input.causePlayerName, 'en')
+    switch (input.optionId) {
+      case 'poisoned':
+        return `${head}${causeEn}became poisoned`
+      case 'drunk':
+        return `${head}${causeEn}became drunk`
+      case 'mad':
+        return `${head}${causeEn}became mad`
+      case 'recover-poison':
+        return `${head}${causeEn}is no longer poisoned`
+      case 'recover-drunk':
+        return `${head}${causeEn}sobered up`
+      case 'recover-mad':
+        return `${head}${causeEn}is no longer mad`
+      case 'custom-status': {
+        const custom = input.customText?.trim() || ''
+        return `${head}${causeEn}${custom}`.trim()
+      }
+    }
+  }
   const causeEr = formatCauseWithEr(input.causePlayerName)
   switch (input.optionId) {
     case 'poisoned':
@@ -451,6 +640,41 @@ export const DEATH_REVIVE_OPTIONS: DeathReviveOption[] = [
   },
 ]
 
+export const DEATH_REVIVE_OPTIONS_EN: DeathReviveOption[] = [
+  { id: 'died', categoryId: 'death', label: 'Died', needsTargetPlayer: false },
+  {
+    id: 'died-by-execution',
+    categoryId: 'death',
+    label: 'Died by Execution',
+    needsTargetPlayer: false,
+  },
+  {
+    id: 'died-for-player',
+    categoryId: 'death',
+    label: 'Died Instead of Another Player',
+    needsTargetPlayer: true,
+    targetPrompt: 'Died in place of whom? — Select a player',
+  },
+  {
+    id: 'no-death',
+    categoryId: 'no-death',
+    label: 'Did Not Die',
+    needsTargetPlayer: false,
+  },
+  {
+    id: 'executed-no-death-simple',
+    categoryId: 'no-death',
+    label: 'Executed, but Did Not Die',
+    needsTargetPlayer: false,
+  },
+  {
+    id: 'revived',
+    categoryId: 'revive',
+    label: 'Resurrected',
+    needsTargetPlayer: false,
+  },
+]
+
 export const DEATH_REVIVE_CATEGORIES: DeathReviveCategory[] = [
   {
     id: 'death',
@@ -469,17 +693,78 @@ export const DEATH_REVIVE_CATEGORIES: DeathReviveCategory[] = [
   },
 ]
 
+export const DEATH_REVIVE_CATEGORIES_EN: DeathReviveCategory[] = [
+  {
+    id: 'death',
+    label: 'Death',
+    options: DEATH_REVIVE_OPTIONS_EN.filter((o) => o.categoryId === 'death'),
+  },
+  {
+    id: 'no-death',
+    label: 'No Death / Executed Safely',
+    options: DEATH_REVIVE_OPTIONS_EN.filter((o) => o.categoryId === 'no-death'),
+  },
+  {
+    id: 'revive',
+    label: 'Resurrect',
+    options: DEATH_REVIVE_OPTIONS_EN.filter((o) => o.categoryId === 'revive'),
+  },
+]
+
+export function getDeathReviveOptions(
+  locale?: AppLocale,
+): DeathReviveOption[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? DEATH_REVIVE_OPTIONS_EN
+    : DEATH_REVIVE_OPTIONS
+}
+
+export function getDeathReviveCategories(
+  locale?: AppLocale,
+): DeathReviveCategory[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? DEATH_REVIVE_CATEGORIES_EN
+    : DEATH_REVIVE_CATEGORIES
+}
+
 /** Build the draft snippet for a 死亡/不会死亡/复活 sub-option. */
-export function composeDeathReviveSnippet(input: {
-  actorName: string
-  optionId: DeathReviveOptionId
-  targetName?: string
-  causePlayerName?: string
-  actionPrefix?: string
-}): string {
+export function composeDeathReviveSnippet(
+  input: {
+    actorName: string
+    optionId: DeathReviveOptionId
+    targetName?: string
+    causePlayerName?: string
+    actionPrefix?: string
+  },
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
   const actor = input.actorName.trim()
   const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
   const cause = input.causePlayerName?.trim()
+  if (lng === 'en') {
+    const lead = joinEnActorPrefix(actor, prefix)
+    const head = lead ? `${lead} ` : ''
+    const causeEn = formatCauseWithEr(cause, 'en')
+    switch (input.optionId) {
+      case 'died':
+        return `${head}${causeEn}died`
+      case 'died-by-execution':
+        return `${head}${causeEn}died by execution`
+      case 'died-for-player': {
+        const target = input.targetName?.trim() || '?'
+        return `${head}${causeEn}died instead of ${target}`
+      }
+      case 'no-death':
+        return `${head}${causeEn}did not die`
+      case 'executed-no-death-simple':
+        return cause
+          ? `${head}was executed, but due to ${cause}'s ability did not die`
+          : `${head}was executed, but did not die`
+      case 'revived':
+        return `${head}${causeEn}was resurrected`
+    }
+  }
   const causeEr = formatCauseWithEr(cause)
   switch (input.optionId) {
     case 'died':
@@ -543,6 +828,28 @@ export const ROLE_CHANGE_OPTIONS: RoleChangeOption[] = [
   },
 ]
 
+export const ROLE_CHANGE_OPTIONS_EN: RoleChangeOption[] = [
+  { id: 'role-only', label: 'Role Changed', needsRole: true, needsAlignment: false },
+  {
+    id: 'alignment-only',
+    label: 'Alignment Changed',
+    needsRole: false,
+    needsAlignment: true,
+  },
+  {
+    id: 'role-and-alignment',
+    label: 'Role & Alignment Changed',
+    needsRole: true,
+    needsAlignment: true,
+  },
+]
+
+export function getRoleChangeOptions(locale?: AppLocale): RoleChangeOption[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? ROLE_CHANGE_OPTIONS_EN
+    : ROLE_CHANGE_OPTIONS
+}
+
 /** Alignment choices for「(阵营变化)」and「(角色和阵营都变化)」. */
 export type AlignmentChangeOptionId = 'good' | 'evil' | 'custom'
 
@@ -559,46 +866,96 @@ export const ALIGNMENT_CHANGE_OPTIONS: AlignmentChangeOption[] = [
   { id: 'custom', label: '自定义阵营', needsCustomText: true },
 ]
 
+export const ALIGNMENT_CHANGE_OPTIONS_EN: AlignmentChangeOption[] = [
+  { id: 'good', label: 'Good' },
+  { id: 'evil', label: 'Evil' },
+  { id: 'custom', label: 'Custom Alignment', needsCustomText: true },
+]
+
+export function getAlignmentChangeOptions(
+  locale?: AppLocale,
+): AlignmentChangeOption[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? ALIGNMENT_CHANGE_OPTIONS_EN
+    : ALIGNMENT_CHANGE_OPTIONS
+}
+
 function resolveAlignmentLabel(
   alignmentId?: AlignmentChangeOptionId,
   customAlignment?: string,
+  locale: AppLocale = 'zh-CN',
 ): string {
   switch (alignmentId) {
     case 'good':
-      return '善良阵营'
+      return locale === 'en' ? 'Good' : '善良阵营'
     case 'evil':
-      return '邪恶阵营'
+      return locale === 'en' ? 'Evil' : '邪恶阵营'
     case 'custom':
-      return normalizeCustomAlignmentLabel(customAlignment ?? '') || '?'
+      return normalizeCustomAlignmentLabel(customAlignment ?? '', locale) || '?'
     default:
       return '?'
   }
 }
 
 /** Build the draft snippet for a 角色/阵营发生变化 sub-option. */
-export function composeRoleChangeSnippet(input: {
-  actorName: string
-  optionId: RoleChangeOptionId
-  roleName?: string
-  /** Optional cognitive-override actual role (e.g. `@酒鬼`); roleName is the perceived role. */
-  overrideRoleName?: string
-  alignmentId?: AlignmentChangeOptionId
-  customAlignment?: string
-  causePlayerName?: string
-  actionPrefix?: string
-}): string {
+export function composeRoleChangeSnippet(
+  input: {
+    actorName: string
+    optionId: RoleChangeOptionId
+    roleName?: string
+    /** Optional cognitive-override actual role (e.g. `@酒鬼`); roleName is the perceived role. */
+    overrideRoleName?: string
+    alignmentId?: AlignmentChangeOptionId
+    customAlignment?: string
+    causePlayerName?: string
+    actionPrefix?: string
+  },
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
   const actor = input.actorName.trim()
   const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
-  const causeBase = formatCauseBase(input.causePlayerName)
   const formatRolePart = () => {
     const role = input.roleName?.trim() || '?'
     const override = input.overrideRoleName?.trim()
     if (override && override !== role) {
-      return `${override}（以为自己是${role}）`
+      return lng === 'en'
+        ? `${override} (thinks they are ${role})`
+        : `${override}（以为自己是${role}）`
     }
     return role
   }
 
+  if (lng === 'en') {
+    const lead = joinEnActorPrefix(actor, prefix)
+    const head = lead ? `${lead} ` : ''
+    const causeEn = formatCauseBase(input.causePlayerName, 'en')
+    switch (input.optionId) {
+      case 'role-only':
+        return `${head}${causeEn}became ${formatRolePart()}`
+      case 'alignment-only': {
+        const alignment = resolveAlignmentLabel(
+          input.alignmentId,
+          input.customAlignment,
+          'en',
+        )
+        return `${head}${causeEn}became ${alignment}`
+      }
+      case 'role-and-alignment': {
+        const alignment = resolveAlignmentLabel(
+          input.alignmentId,
+          input.customAlignment,
+          'en',
+        )
+        if (input.alignmentId === 'custom') {
+          return `${head}${causeEn}became ${alignment} ${formatRolePart()}`
+        }
+        return `${head}${causeEn}became ${alignment} ${formatRolePart()}`
+      }
+    }
+  }
+
+  const causeBase = formatCauseBase(input.causePlayerName)
   switch (input.optionId) {
     case 'role-only': {
       return `${actor}${prefix}${causeBase}现在是${formatRolePart()}`
@@ -621,35 +978,62 @@ export function composeRoleChangeSnippet(input: {
 }
 
 /** Build the draft snippet for「声称自己的角色」. */
-export function composeClaimRoleSnippet(input: {
-  actorName: string
-  roleName?: string
-  customClaim?: string
-  actionPrefix?: string
-}): string {
+export function composeClaimRoleSnippet(
+  input: {
+    actorName: string
+    roleName?: string
+    customClaim?: string
+    actionPrefix?: string
+  },
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
   const actor = input.actorName.trim()
   const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
   const role = input.roleName?.trim()
-  if (role) return `${actor}${prefix}声称自己是${role}`
   const custom = (input.customClaim?.trim() ?? '').replace(/^自己是/, '')
+  if (lng === 'en') {
+    const lead = joinEnActorPrefix(actor, prefix)
+    const head = lead ? `${lead} ` : ''
+    if (role) return `${head}claimed to be ${role}`
+    if (custom) return `${head}claimed to be ${custom}`
+    return `${head}claimed their role`
+  }
+  if (role) return `${actor}${prefix}声称自己是${role}`
   if (custom) return `${actor}${prefix}声称自己是${custom}`
   return `${actor}${prefix}声称了自己的角色`
 }
 
 /** Build the draft snippet for「获得了能力」. */
-export function composeGainAbilitySnippet(input: {
-  actorName: string
-  roleName?: string
-  customAbility?: string
-  causePlayerName?: string
-  actionPrefix?: string
-}): string {
+export function composeGainAbilitySnippet(
+  input: {
+    actorName: string
+    roleName?: string
+    customAbility?: string
+    causePlayerName?: string
+    actionPrefix?: string
+  },
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
   const actor = input.actorName.trim()
   const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
-  const causeBase = formatCauseBase(input.causePlayerName)
   const role = input.roleName?.trim()
-  if (role) return `${actor}${prefix}${causeBase}获得了${role}的能力`
   const custom = input.customAbility?.trim()
+  if (lng === 'en') {
+    const lead = joinEnActorPrefix(actor, prefix)
+    const head = lead ? `${lead} ` : ''
+    const causeEn = formatCauseBase(input.causePlayerName, 'en')
+    if (role) return `${head}${causeEn}gained the ${role} ability`
+    if (custom) {
+      return /\bability$/i.test(custom)
+        ? `${head}${causeEn}gained ${custom}`
+        : `${head}${causeEn}gained the ${custom} ability`
+    }
+    return `${head}${causeEn}gained an ability`
+  }
+  const causeBase = formatCauseBase(input.causePlayerName)
+  if (role) return `${actor}${prefix}${causeBase}获得了${role}的能力`
   if (custom) {
     return custom.endsWith('能力')
       ? `${actor}${prefix}${causeBase}获得了${custom}`
@@ -687,22 +1071,69 @@ export const MADNESS_OPTIONS: MadnessOption[] = [
   { id: 'mad-custom', label: '自定义疯狂内容', needsCustomText: true },
 ]
 
+export const MADNESS_OPTIONS_EN: MadnessOption[] = [
+  { id: 'mad-simple', label: 'Mad' },
+  { id: 'mad-about-role', label: 'Mad that they are a role', needsRole: true },
+  {
+    id: 'mad-player-evil',
+    label: 'Mad that a player is Evil',
+    needsTargetPlayer: true,
+  },
+  { id: 'recover-mad', label: 'Recovered (no longer mad)' },
+  { id: 'mad-custom', label: 'Custom Madness', needsCustomText: true },
+]
+
+export function getMadnessOptions(locale?: AppLocale): MadnessOption[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? MADNESS_OPTIONS_EN
+    : MADNESS_OPTIONS
+}
+
 function stripLeadingColon(text: string): string {
   return text.replace(/^[：:]\s*/, '')
 }
 
 /** Build the draft snippet for a 疯狂 sub-option. */
-export function composeMadnessSnippet(input: {
-  actorName: string
-  optionId: MadnessOptionId
-  roleName?: string
-  targetName?: string
-  customText?: string
-  causePlayerName?: string
-  actionPrefix?: string
-}): string {
+export function composeMadnessSnippet(
+  input: {
+    actorName: string
+    optionId: MadnessOptionId
+    roleName?: string
+    targetName?: string
+    customText?: string
+    causePlayerName?: string
+    actionPrefix?: string
+  },
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
   const actor = input.actorName.trim()
   const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
+  if (lng === 'en') {
+    const lead = joinEnActorPrefix(actor, prefix)
+    const head = lead ? `${lead} ` : ''
+    const causeEn = formatCauseWithEr(input.causePlayerName, 'en')
+    switch (input.optionId) {
+      case 'mad-simple':
+        return `${head}${causeEn}became mad`
+      case 'mad-about-role': {
+        const role = input.roleName?.trim() || '?'
+        return `${head}${causeEn}became mad: claims to be ${role}`
+      }
+      case 'mad-player-evil': {
+        const target = input.targetName?.trim() || '?'
+        return `${head}${causeEn}became mad: ${target} is Evil`
+      }
+      case 'recover-mad':
+        return `${head}${causeEn}is no longer mad`
+      case 'mad-custom': {
+        const custom = stripLeadingColon(input.customText?.trim() || '')
+        return custom
+          ? `${head}${causeEn}became mad: ${custom}`
+          : `${head}${causeEn}became mad`
+      }
+    }
+  }
   const causeEr = formatCauseWithEr(input.causePlayerName)
   switch (input.optionId) {
     case 'mad-simple':
@@ -769,22 +1200,89 @@ export const CHOOSE_OPTIONS: ChooseOption[] = [
   },
 ]
 
+export const CHOOSE_OPTIONS_EN: ChooseOption[] = [
+  {
+    id: 'choose-players',
+    label: 'Choose Players (multi-select)',
+    hint: 'e.g. Poisoner, Monk, Fortune Teller, Imp, Chambermaid',
+  },
+  {
+    id: 'choose-role',
+    label: 'Choose a Role',
+    hint: 'e.g. Philosopher, Courtier, Engineer, Exorcist',
+  },
+  {
+    id: 'choose-player-and-role',
+    label: 'Choose Player & Role',
+    hint: 'e.g. Pit-Hag, Cerenovus, Gambler',
+  },
+  {
+    id: 'choose-no-one',
+    label: 'Chose No One',
+    hint: 'Declined ability or chose no target',
+  },
+  {
+    id: 'choose-custom',
+    label: 'Custom Choice',
+    hint: 'Free text with @Role and &Player mentions',
+  },
+]
+
+export function getChooseOptions(locale?: AppLocale): ChooseOption[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? CHOOSE_OPTIONS_EN
+    : CHOOSE_OPTIONS
+}
+
 /** Build the draft snippet for a「选择」sub-option. */
-export function composeChooseSnippet(input: {
-  actorName: string
-  optionId: ChooseOptionId
-  targetNames?: readonly string[]
-  roleName?: string
-  note?: string
-  customText?: string
-  actionPrefix?: string
-}): string {
+export function composeChooseSnippet(
+  input: {
+    actorName: string
+    optionId: ChooseOptionId
+    targetNames?: readonly string[]
+    roleName?: string
+    note?: string
+    customText?: string
+    actionPrefix?: string
+  },
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
   const actor = input.actorName.trim()
   const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
   const targets = (input.targetNames ?? [])
     .map((t) => t.trim())
     .filter((t) => t.length > 0)
   const note = input.note?.trim() ?? ''
+
+  if (lng === 'en') {
+    const lead = joinEnActorPrefix(actor, prefix)
+    const head = lead ? `${lead} ` : ''
+    switch (input.optionId) {
+      case 'choose-players': {
+        const targetStr = targets.length > 0 ? targets.join(', ') : '?'
+        if (!note) return `${head}chose ${targetStr}`
+        return /^[.,;:!?(\["']/.test(note)
+          ? `${head}chose ${targetStr} ${note}`
+          : `${head}chose ${targetStr}, ${note}`
+      }
+      case 'choose-role': {
+        const role = input.roleName?.trim() || '?'
+        return `${head}chose ${role}`
+      }
+      case 'choose-player-and-role': {
+        const target = targets[0] || '?'
+        const role = input.roleName?.trim() || '?'
+        return `${head}chose ${target} and ${role}`
+      }
+      case 'choose-no-one':
+        return `${head}chose no one`
+      case 'choose-custom': {
+        const custom = input.customText?.trim() || ''
+        return custom ? `${head}chose ${custom}` : `${head}made a choice`
+      }
+    }
+  }
 
   switch (input.optionId) {
     case 'choose-players': {
@@ -875,6 +1373,55 @@ export const LEARN_OPTIONS: LearnOption[] = [
   },
 ]
 
+export const LEARN_OPTIONS_EN: LearnOption[] = [
+  {
+    id: 'learn-number',
+    label: 'Learned a Number (0 / 1 / 2…)',
+    hint: 'e.g. Empath, Chef, Clockmaker, Mathematician, Chambermaid',
+  },
+  {
+    id: 'learn-yes-no',
+    label: 'Learned "Yes" or "No"',
+    hint: 'e.g. Fortune Teller, Flowergirl, Town Crier, Artist',
+  },
+  {
+    id: 'learn-player-is-role',
+    label: 'Learned a Player Is a Role',
+    hint: 'e.g. Undertaker, Ravenkeeper, Grandmother',
+  },
+  {
+    id: 'learn-two-players-role',
+    label: 'Learned 1 of 2 Players Is a Role',
+    hint: 'e.g. Washerwoman, Librarian, Investigator',
+  },
+  {
+    id: 'learn-players',
+    label: 'Learned Players (multi-select)',
+    hint: 'e.g. Noble, Bounty Hunter, Balloonist',
+  },
+  {
+    id: 'learn-roles',
+    label: 'Learned Roles (multi-select)',
+    hint: 'e.g. Dreamer, King, Amnesiac',
+  },
+  {
+    id: 'learn-alignment',
+    label: 'Learned Alignment (Good / Evil)',
+    hint: 'Learned alignment of a player or target',
+  },
+  {
+    id: 'learn-custom',
+    label: 'Custom Learned Info',
+    hint: 'Free text with @Role and &Player mentions',
+  },
+]
+
+export function getLearnOptions(locale?: AppLocale): LearnOption[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? LEARN_OPTIONS_EN
+    : LEARN_OPTIONS
+}
+
 export const LEARN_NUMBER_SUFFIX_PRESETS: readonly string[] = [
   '',
   '名邪恶玩家',
@@ -884,6 +1431,17 @@ export const LEARN_NUMBER_SUFFIX_PRESETS: readonly string[] = [
   '名玩家能力运作异常',
   '名玩家因自身能力被唤醒',
   '个猜测正确的角色',
+]
+
+export const LEARN_NUMBER_SUFFIX_PRESETS_EN: readonly string[] = [
+  '',
+  'evil players',
+  'dead evil players',
+  'pairs of evil neighbors',
+  'steps (Demon to Minion)',
+  'malfunctioning players',
+  'players woken by their ability',
+  'correct guesses',
 ]
 
 export const LEARN_YES_NO_NOTE_PRESETS: readonly string[] = [
@@ -897,6 +1455,17 @@ export const LEARN_YES_NO_NOTE_PRESETS: readonly string[] = [
   '公开声明正确',
 ]
 
+export const LEARN_YES_NO_NOTE_PRESETS_EN: readonly string[] = [
+  'a Demon among them',
+  'a Demon voted today',
+  'a Minion nominated today',
+  'same alignment',
+  'different alignment',
+  'non-Townsfolk died today',
+  'affected by evil ability',
+  'public statement true',
+]
+
 export const LEARN_PLAYERS_NOTE_PRESETS: readonly string[] = [
   '善良玩家',
   '邪恶玩家',
@@ -908,6 +1477,17 @@ export const LEARN_PLAYERS_NOTE_PRESETS: readonly string[] = [
   '同阵营玩家',
 ]
 
+export const LEARN_PLAYERS_NOTE_PRESETS_EN: readonly string[] = [
+  'Good players',
+  'Evil players',
+  'not the Demon',
+  '1 of them is Evil',
+  '1 of them is the Drunk',
+  'recommended to talk to',
+  'different character types',
+  'same alignment',
+]
+
 export const LEARN_ROLES_NOTE_PRESETS: readonly string[] = [
   '在场',
   '不在场',
@@ -915,6 +1495,15 @@ export const LEARN_ROLES_NOTE_PRESETS: readonly string[] = [
   '在场存活',
   '之一是该玩家角色',
   '其中有2个在场',
+]
+
+export const LEARN_ROLES_NOTE_PRESETS_EN: readonly string[] = [
+  'in play',
+  'not in play',
+  'Demon bluffs',
+  'in play & alive',
+  'one is this player',
+  '2 of them in play',
 ]
 
 export const CHOOSE_NOTE_PRESETS: readonly string[] = [
@@ -932,20 +1521,79 @@ export const CHOOSE_NOTE_PRESETS: readonly string[] = [
   '交换座位',
 ]
 
+export const CHOOSE_NOTE_PRESETS_EN: readonly string[] = [
+  'protected',
+  'safe from execution',
+  'as Master',
+  'cursed',
+  'guarded',
+  'vote counts as 3',
+  'vote counts negatively',
+  'checked word',
+  'shown identity',
+  'mad that target is Evil',
+  'ability restored until dusk',
+  'swapped seats',
+]
+
+export function getLearnNumberSuffixPresets(
+  locale?: AppLocale,
+): readonly string[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? LEARN_NUMBER_SUFFIX_PRESETS_EN
+    : LEARN_NUMBER_SUFFIX_PRESETS
+}
+
+export function getLearnYesNoNotePresets(
+  locale?: AppLocale,
+): readonly string[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? LEARN_YES_NO_NOTE_PRESETS_EN
+    : LEARN_YES_NO_NOTE_PRESETS
+}
+
+export function getLearnPlayersNotePresets(
+  locale?: AppLocale,
+): readonly string[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? LEARN_PLAYERS_NOTE_PRESETS_EN
+    : LEARN_PLAYERS_NOTE_PRESETS
+}
+
+export function getLearnRolesNotePresets(
+  locale?: AppLocale,
+): readonly string[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? LEARN_ROLES_NOTE_PRESETS_EN
+    : LEARN_ROLES_NOTE_PRESETS
+}
+
+export function getChooseNotePresets(
+  locale?: AppLocale,
+): readonly string[] {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? CHOOSE_NOTE_PRESETS_EN
+    : CHOOSE_NOTE_PRESETS
+}
+
 /** Build the draft snippet for a「得知」sub-option. */
-export function composeLearnSnippet(input: {
-  actorName: string
-  optionId: LearnOptionId
-  numberValue?: number | string
-  numberSuffix?: string
-  yesNo?: 'yes' | 'no'
-  targetNames?: readonly string[]
-  roleNames?: readonly string[]
-  alignment?: 'good' | 'evil'
-  note?: string
-  customText?: string
-  actionPrefix?: string
-}): string {
+export function composeLearnSnippet(
+  input: {
+    actorName: string
+    optionId: LearnOptionId
+    numberValue?: number | string
+    numberSuffix?: string
+    yesNo?: 'yes' | 'no'
+    targetNames?: readonly string[]
+    roleNames?: readonly string[]
+    alignment?: 'good' | 'evil'
+    note?: string
+    customText?: string
+    actionPrefix?: string
+  },
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
   const actor = input.actorName.trim()
   const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
   const targets = (input.targetNames ?? [])
@@ -955,6 +1603,65 @@ export function composeLearnSnippet(input: {
     .map((r) => r.trim())
     .filter((r) => r.length > 0)
   const note = input.note?.trim() ?? ''
+
+  if (lng === 'en') {
+    const lead = joinEnActorPrefix(actor, prefix)
+    const head = lead ? `${lead} ` : ''
+    switch (input.optionId) {
+      case 'learn-number': {
+        const raw =
+          typeof input.numberValue === 'number'
+            ? String(Math.max(0, Math.floor(input.numberValue)))
+            : (input.numberValue?.trim() ?? '0')
+        const numStr = raw.length > 0 ? raw : '0'
+        const suffix = input.numberSuffix?.trim() ?? ''
+        if (!suffix) return `${head}learned a number: ${numStr}`
+        return `${head}learned: ${numStr} ${suffix}`
+      }
+      case 'learn-yes-no': {
+        const word = input.yesNo === 'no' ? 'No' : 'Yes'
+        return note
+          ? `${head}learned: "${word}" (${note})`
+          : `${head}learned: "${word}"`
+      }
+      case 'learn-player-is-role': {
+        const target = targets[0] || '?'
+        const role = roles[0] || '?'
+        return `${head}learned: ${target} is ${role}`
+      }
+      case 'learn-two-players-role': {
+        const p1 = targets[0] || '?'
+        const p2 = targets[1] || '?'
+        const role = roles[0] || '?'
+        return `${head}learned: one of ${p1} or ${p2} is ${role}`
+      }
+      case 'learn-players': {
+        const targetStr = targets.length > 0 ? targets.join(', ') : '?'
+        return note
+          ? `${head}learned: ${targetStr} (${note})`
+          : `${head}learned: ${targetStr}`
+      }
+      case 'learn-roles': {
+        const roleStr = roles.length > 0 ? roles.join(', ') : '?'
+        return note
+          ? `${head}learned: ${roleStr} (${note})`
+          : `${head}learned: ${roleStr}`
+      }
+      case 'learn-alignment': {
+        const alignLabel = input.alignment === 'evil' ? 'Evil' : 'Good'
+        const target = targets[0]
+        return target
+          ? `${head}learned: ${target} is ${alignLabel}`
+          : `${head}learned: ${alignLabel}`
+      }
+      case 'learn-custom': {
+        const custom = stripLeadingColon(input.customText?.trim() || '')
+        return custom
+          ? `${head}learned: ${custom}`
+          : `${head}learned information`
+      }
+    }
+  }
 
   switch (input.optionId) {
     case 'learn-number': {
@@ -1014,10 +1721,14 @@ export function composeLearnSnippet(input: {
 
 /**
  * Append a snippet onto an existing record draft, automatically inserting a
- * Chinese comma「，」between two independent clauses when neither side already
+ * comma between two independent clauses when neither side already
  * has boundary punctuation.
  */
-export function appendRecordSnippet(current: string, snippet: string): string {
+export function appendRecordSnippet(
+  current: string,
+  snippet: string,
+  locale?: AppLocale,
+): string {
   const trimmed = current.trim()
   const next = snippet.trim()
   if (!trimmed) return next
@@ -1028,13 +1739,15 @@ export function appendRecordSnippet(current: string, snippet: string): string {
   ) {
     return `${trimmed}${next}`
   }
-  return `${trimmed}，${next}`
+  const lng = locale ?? getCurrentLocale()
+  return lng === 'en' ? `${trimmed}, ${next}` : `${trimmed}，${next}`
 }
 
-/** Finalize a record draft with optional Chinese period terminator. */
+/** Finalize a record draft with optional period terminator. */
 export function formatRecordFinalText(
   raw: string,
   endWithPeriod: boolean,
+  locale?: AppLocale,
 ): string {
   const trimmed = raw.trim()
   if (!trimmed) return ''
@@ -1042,7 +1755,9 @@ export function formatRecordFinalText(
     endWithPeriod &&
     !/[。.!！？?…]$/.test(stripTextColorMarkup(trimmed).trim())
   ) {
-    return `${trimmed}。`
+    return (locale ?? getCurrentLocale()) === 'en'
+      ? `${trimmed}.`
+      : `${trimmed}。`
   }
   return trimmed
 }

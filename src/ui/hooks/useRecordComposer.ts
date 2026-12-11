@@ -31,6 +31,7 @@ import {
 } from '@/lib/imageAttachments'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { PlayerTimeline } from '@/lib/playerTimeline'
+import { lookupWikiRole } from '@/lib/wikiRoleIndex'
 import { CustomTextActionRegistry } from '@/registries'
 import {
   formatGroupActorLabel,
@@ -38,14 +39,15 @@ import {
 } from '../lib/groupRecordActions'
 import {
   appendRecordSnippet,
-  CHOOSE_NOTE_PRESETS,
   formatRecordFinalText,
-  LEARN_NUMBER_SUFFIX_PRESETS,
-  LEARN_PLAYERS_NOTE_PRESETS,
-  LEARN_ROLES_NOTE_PRESETS,
-  LEARN_YES_NO_NOTE_PRESETS,
+  getChooseNotePresets,
+  getLearnNumberSuffixPresets,
+  getLearnPlayersNotePresets,
+  getLearnRolesNotePresets,
+  getLearnYesNoNotePresets,
   mergeRecordIcons,
 } from '../lib/playerRecordActions'
+import { useLocale } from './useLocale'
 import type { NominateVoterRecordMode } from '../lib/recordFlowHistory'
 import {
   computeLiveStepPreview,
@@ -120,6 +122,7 @@ export function useRecordComposer({
   onUpdateEvent,
   onEventUpdated,
 }: UseRecordComposerOptions) {
+  const { locale, t } = useLocale()
   const [state, setState] = useState<RecordComposerState>(INITIAL_COMPOSER_STATE)
   const stateRef = useRef<RecordComposerState>(state)
 
@@ -206,7 +209,9 @@ export function useRecordComposer({
         dispatch({
           type: 'FINISH_IMAGE_UPLOAD',
           added: [],
-          error: `单条记录最多可附 ${MAX_EVENT_IMAGES} 张图片`,
+          error: t('composer:composerHook.maxImagesError', {
+            max: MAX_EVENT_IMAGES,
+          }),
         })
         return
       }
@@ -219,18 +224,24 @@ export function useRecordComposer({
         try {
           added.push(await compressImageFileToAttachment(file))
         } catch (err) {
-          errors.push(err instanceof Error ? err.message : '图片读取失败')
+          errors.push(
+            err instanceof Error
+              ? err.message
+              : t('composer:composerHook.imageReadFailed'),
+          )
         }
       }
       let error: string | null = null
       if (errors.length > 0) {
         error = errors[0] ?? null
       } else if (truncated) {
-        error = `超出上限，已保留前 ${MAX_EVENT_IMAGES} 张图片`
+        error = t('composer:composerHook.truncatedImagesError', {
+          max: MAX_EVENT_IMAGES,
+        })
       }
       dispatch({ type: 'FINISH_IMAGE_UPLOAD', added, error })
     },
-    [dispatch],
+    [dispatch, t],
   )
 
   const sortedPlayers = useMemo(
@@ -263,20 +274,23 @@ export function useRecordComposer({
             activePhasePlayers,
             state.session.lockedActorGroupId,
           ),
+          locale,
         ),
       ]
     }
     if (state.session?.lockedActorPlayerId) {
-      return [resolveActorOrTargetMention(state.session.lockedActorPlayerId)]
+      return [resolveActorOrTargetMention(state.session.lockedActorPlayerId, locale)]
     }
     if (
       state.session?.lockedActorPlayerIds &&
       state.session.lockedActorPlayerIds.length > 0
     ) {
-      return state.session.lockedActorPlayerIds.map(resolveActorOrTargetMention)
+      return state.session.lockedActorPlayerIds.map((id) =>
+        resolveActorOrTargetMention(id, locale),
+      )
     }
-    return state.actorIds.map(resolveActorOrTargetMention)
-  }, [state.session, state.actorIds, match, activePhasePlayers])
+    return state.actorIds.map((id) => resolveActorOrTargetMention(id, locale))
+  }, [state.session, state.actorIds, match, activePhasePlayers, locale])
 
   const composedCustomPreview = useMemo(() => {
     if (state.session?.mode !== 'custom') return ''
@@ -290,23 +304,33 @@ export function useRecordComposer({
     if (lockedIds) {
       const trimmedBody = state.text.trim()
       if (!trimmedBody) return ''
-      const snippet = composeCustomTextLog({
-        actorNames: lockedIds.map(resolveActorOrTargetMention),
-        text: trimmedBody,
-      })
+      const snippet = composeCustomTextLog(
+        {
+          actorNames: lockedIds.map((id) =>
+            resolveActorOrTargetMention(id, locale),
+          ),
+          text: trimmedBody,
+        },
+        locale,
+      )
       const existingDraft = state.session.returnRecordDraft?.text.trim()
       return existingDraft
-        ? appendRecordSnippet(existingDraft, snippet)
+        ? appendRecordSnippet(existingDraft, snippet, locale)
         : snippet
     }
-    return composeCustomTextLog({
-      actorNames: customActorMentions,
-      actionId: state.actionId,
-      customActionText: state.customActionText,
-      customActionColor: state.customActionColor,
-      targetNames: state.targetIds.map(resolveActorOrTargetMention),
-      text: state.text,
-    })
+    return composeCustomTextLog(
+      {
+        actorNames: customActorMentions,
+        actionId: state.actionId,
+        customActionText: state.customActionText,
+        customActionColor: state.customActionColor,
+        targetNames: state.targetIds.map((id) =>
+          resolveActorOrTargetMention(id, locale),
+        ),
+        text: state.text,
+      },
+      locale,
+    )
   }, [
     state.session,
     customActorMentions,
@@ -315,11 +339,12 @@ export function useRecordComposer({
     state.customActionColor,
     state.targetIds,
     state.text,
+    locale,
   ])
 
   const finalCustomPreview = useMemo(
-    () => formatRecordFinalText(composedCustomPreview, state.endWithPeriod),
-    [composedCustomPreview, state.endWithPeriod],
+    () => formatRecordFinalText(composedCustomPreview, state.endWithPeriod, locale),
+    [composedCustomPreview, state.endWithPeriod, locale],
   )
 
   const pendingPlayer = state.pending.pendingPlayerId
@@ -328,8 +353,8 @@ export function useRecordComposer({
 
   const pendingPlayerResolved = useMemo(() => {
     if (!pendingPlayer) return undefined
-    return resolveSeatRoles(pendingPlayer, match.script.roles)
-  }, [pendingPlayer, match.script.roles])
+    return resolveSeatRoles(pendingPlayer, match.script.roles, locale)
+  }, [pendingPlayer, match.script.roles, locale])
 
   const pendingPlayerEffectiveRole =
     pendingPlayerResolved?.mainRole ?? pendingPlayerResolved?.overrideRole
@@ -414,6 +439,7 @@ export function useRecordComposer({
         actorOverrideRoleName: pendingPlayerResolved?.overrideRole?.name,
         alreadyUsedOnceAbility,
         scriptRoles: match.script.roles,
+        locale,
       },
     )
   }, [
@@ -426,6 +452,7 @@ export function useRecordComposer({
     match,
     state.session,
     activePhasePlayers,
+    locale,
   ])
 
   const pendingTruthHint = useMemo<AbilityTruthHint | null>(() => {
@@ -445,15 +472,18 @@ export function useRecordComposer({
           : state.pending.learnAlignmentTargetId
             ? [state.pending.learnAlignmentTargetId]
             : undefined
-    return computeRoleTruthHint({
-      match,
-      phase: activePhaseObj,
-      actorPlayer: pendingPlayer,
-      actorRole: pendingPlayerEffectiveRole,
-      allPlayers: activePhasePlayers,
-      liveStatusSync: effectiveLiveStatusSync,
-      selectedTargetIds,
-    })
+    return computeRoleTruthHint(
+      {
+        match,
+        phase: activePhaseObj,
+        actorPlayer: pendingPlayer,
+        actorRole: pendingPlayerEffectiveRole,
+        allPlayers: activePhasePlayers,
+        liveStatusSync: effectiveLiveStatusSync,
+        selectedTargetIds,
+      },
+      locale,
+    )
   }, [
     pendingPlayer,
     pendingPlayerEffectiveRole,
@@ -465,6 +495,7 @@ export function useRecordComposer({
     match,
     activePhasePlayers,
     effectiveLiveStatusSync,
+    locale,
   ])
 
   const activeSubject = useMemo(
@@ -503,6 +534,7 @@ export function useRecordComposer({
     const rawReport = inferAbilitySuggestionReport(activeRole, {
       recentExecutedPlayerId,
       recentExecutedPlayerName: recentExecutedPlayer?.name,
+      locale,
     })
     return {
       activeRole,
@@ -519,6 +551,7 @@ export function useRecordComposer({
     pendingPlayer,
     match,
     activePhasePlayers,
+    locale,
   ])
 
   const chooseConditionEval = useMemo(() => {
@@ -546,9 +579,17 @@ export function useRecordComposer({
     return ids
   }, [sortedPlayers])
 
+  const canonicalAbilityText = useMemo(() => {
+    if (!pendingPlayerEffectiveRole) return pendingAbilityReport.abilityText
+    return (
+      lookupWikiRole(pendingPlayerEffectiveRole, 'zh-CN')?.ability ??
+      pendingAbilityReport.abilityText
+    )
+  }, [pendingPlayerEffectiveRole, pendingAbilityReport.abilityText])
+
   const roleQuickNotes = useMemo(
-    () => inferRoleQuickNotes(pendingAbilityReport.abilityText),
-    [pendingAbilityReport.abilityText],
+    () => inferRoleQuickNotes(canonicalAbilityText, locale),
+    [canonicalAbilityText, locale],
   )
 
   const effectiveSuggestedNumberSuffix =
@@ -557,31 +598,37 @@ export function useRecordComposer({
   const learnNumberSuffixChips = useMemo(
     () =>
       prioritizePresets(
-        LEARN_NUMBER_SUFFIX_PRESETS,
+        getLearnNumberSuffixPresets(locale),
         effectiveSuggestedNumberSuffix,
       ),
-    [effectiveSuggestedNumberSuffix],
+    [effectiveSuggestedNumberSuffix, locale],
   )
 
   const quickNotePresets = useMemo<ComposerQuickNotePresets>(
     () => ({
       suggestedNumberSuffix: effectiveSuggestedNumberSuffix,
-      yesNo: prioritizePresets(LEARN_YES_NO_NOTE_PRESETS, roleQuickNotes.yesNoNote),
+      yesNo: prioritizePresets(
+        getLearnYesNoNotePresets(locale),
+        roleQuickNotes.yesNoNote,
+      ),
       yesNoSuggested: roleQuickNotes.yesNoNote ?? null,
       learnPlayers: prioritizePresets(
-        LEARN_PLAYERS_NOTE_PRESETS,
+        getLearnPlayersNotePresets(locale),
         roleQuickNotes.learnPlayersNote,
       ),
       learnPlayersSuggested: roleQuickNotes.learnPlayersNote ?? null,
       learnRoles: prioritizePresets(
-        LEARN_ROLES_NOTE_PRESETS,
+        getLearnRolesNotePresets(locale),
         roleQuickNotes.learnRolesNote,
       ),
       learnRolesSuggested: roleQuickNotes.learnRolesNote ?? null,
-      choose: prioritizePresets(CHOOSE_NOTE_PRESETS, roleQuickNotes.chooseNote),
+      choose: prioritizePresets(
+        getChooseNotePresets(locale),
+        roleQuickNotes.chooseNote,
+      ),
       chooseSuggested: roleQuickNotes.chooseNote ?? null,
     }),
-    [effectiveSuggestedNumberSuffix, roleQuickNotes],
+    [effectiveSuggestedNumberSuffix, roleQuickNotes, locale],
   )
 
   const liveStepPreview = useMemo(

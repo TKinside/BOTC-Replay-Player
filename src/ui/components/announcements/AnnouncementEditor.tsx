@@ -6,6 +6,7 @@ import {
   isSafeLinkHref,
   type TiptapDoc,
 } from '@/lib/announcementContent'
+import { useLocale } from '@/ui/hooks/useLocale'
 import { compressAndUploadAnnouncementImage } from '@/ui/lib/announcementApi'
 import { TiptapJsonView } from './TiptapJsonView'
 
@@ -22,6 +23,7 @@ export function AnnouncementEditor({
   value,
   onChange,
 }: AnnouncementEditorProps) {
+  const { t } = useLocale()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -53,7 +55,9 @@ export function AnnouncementEditor({
         editor.chain().focus().setImage({ src: uploaded.url }).run()
       }
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : '图片上传失败')
+      setUploadError(
+        err instanceof Error ? err.message : t('admin:editor.uploadFailed'),
+      )
     } finally {
       setUploading(false)
     }
@@ -135,7 +139,7 @@ export function AnnouncementEditor({
       return
     }
     if (!isSafeLinkHref(trimmed)) {
-      setLinkError('请输入以 http:// 或 https:// 开头的完整链接')
+      setLinkError(t('admin:editor.invalidLink'))
       return
     }
     editor
@@ -197,7 +201,7 @@ export function AnnouncementEditor({
             onClick={() => editor?.chain().focus().toggleBold().run()}
             className={toolbarBtnClass(Boolean(editor?.isActive('bold')))}
           >
-            加粗
+            {t('admin:editor.bold')}
           </button>
           <button
             type="button"
@@ -205,7 +209,7 @@ export function AnnouncementEditor({
             onClick={() => editor?.chain().focus().toggleBulletList().run()}
             className={toolbarBtnClass(Boolean(editor?.isActive('bulletList')))}
           >
-            无序列表
+            {t('admin:editor.bulletList')}
           </button>
           <button
             type="button"
@@ -215,7 +219,7 @@ export function AnnouncementEditor({
               Boolean(editor?.isActive('orderedList')),
             )}
           >
-            有序列表
+            {t('admin:editor.orderedList')}
           </button>
           <button
             type="button"
@@ -225,7 +229,7 @@ export function AnnouncementEditor({
               Boolean(editor?.isActive('link')) || linkPopoverOpen,
             )}
           >
-            链接
+            {t('admin:editor.link')}
           </button>
           <button
             type="button"
@@ -233,7 +237,7 @@ export function AnnouncementEditor({
             onClick={() => fileInputRef.current?.click()}
             className="btn-secondary min-h-7 px-2 py-1 text-xs"
           >
-            {uploading ? '上传中…' : '上传图片'}
+            {uploading ? t('admin:editor.uploading') : t('admin:editor.uploadImage')}
           </button>
           <input
             ref={fileInputRef}
@@ -257,7 +261,7 @@ export function AnnouncementEditor({
           onClick={() => setShowPreview((prev) => !prev)}
           className="btn-secondary min-h-7 px-2.5 py-1 text-xs"
         >
-          {showPreview ? '返回编辑' : '实时预览'}
+          {showPreview ? t('admin:editor.backToEdit') : t('admin:editor.preview')}
         </button>
       </div>
 
@@ -281,14 +285,14 @@ export function AnnouncementEditor({
             onClick={applyLink}
             className="btn-primary px-2.5 py-1 text-xs"
           >
-            应用链接
+            {t('admin:editor.applyLink')}
           </button>
           <button
             type="button"
             onClick={clearLink}
             className="btn-ghost px-2 py-1 text-xs"
           >
-            清除链接
+            {t('admin:editor.clearLink')}
           </button>
           {linkError ? (
             <span className="w-full text-xs text-[var(--danger)]">
@@ -315,7 +319,7 @@ export function AnnouncementEditor({
       </div>
 
       <div className="border-t border-[var(--line)]/70 bg-[var(--bg-panel)]/60 px-3 py-1.5 text-[11px] text-[var(--ink-muted)]">
-        支持直接粘贴或拖拽图片进正文（自动压缩至 ≤ 2MB；仅保留标题、加粗、列表与 http(s) 链接）。
+        {t('admin:editor.footerHint')}
       </div>
     </div>
   )

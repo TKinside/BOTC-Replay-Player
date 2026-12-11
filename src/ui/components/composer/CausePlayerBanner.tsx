@@ -2,6 +2,7 @@ import { useState, type Dispatch } from 'react'
 import type { Match } from '@/domain'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { useLocale } from '../../hooks/useLocale'
 import {
   playerOptionLabel,
   type RecordComposerAction,
@@ -27,6 +28,7 @@ export function CausePlayerBanner({
   dispatch,
   note,
 }: CausePlayerBannerProps) {
+  const { t } = useLocale()
   const [expanded, setExpanded] = useState(false)
   const selectedCause = causePlayerId
     ? sortedPlayers.find((p) => p.id === causePlayerId)
@@ -39,13 +41,17 @@ export function CausePlayerBanner({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="min-w-0 flex-1">
-          <span className="text-[var(--ink-muted)]">因某玩家的能力（可选）：</span>
+          <span className="text-[var(--ink-muted)]">
+            {t('composer:causeBanner.label')}
+          </span>
           {selectedCause ? (
             <span className="font-medium text-[var(--accent-soft)]">
               {playerOptionLabel(match, selectedCause)}
             </span>
           ) : (
-            <span className="text-[var(--ink-muted)]/85">未指定（直接记录）</span>
+            <span className="text-[var(--ink-muted)]/85">
+              {t('composer:causeBanner.none')}
+            </span>
           )}
           {note && (
             <span className="ml-1.5 text-[11px] text-[var(--ink-muted)]">
@@ -63,7 +69,7 @@ export function CausePlayerBanner({
               }}
               className="btn-ghost min-h-7 px-1.5 text-[11px] text-[var(--ink-muted)]"
             >
-              清除
+              {t('composer:causeBanner.clear')}
             </button>
           )}
           <button
@@ -71,7 +77,11 @@ export function CausePlayerBanner({
             onClick={() => setExpanded((prev) => !prev)}
             className="btn-secondary min-h-7 px-2 py-0.5 text-[11px]"
           >
-            {expanded ? '收起' : selectedCause ? '更换' : '选择玩家'}
+            {expanded
+              ? t('composer:causeBanner.collapse')
+              : selectedCause
+                ? t('composer:causeBanner.change')
+                : t('composer:causeBanner.pickPlayer')}
           </button>
         </div>
       </div>
@@ -112,7 +122,7 @@ export function CausePlayerBanner({
                 </span>
                 {selected && (
                   <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
-                    已选
+                    {t('composer:causeBanner.selected')}
                   </span>
                 )}
               </button>
@@ -120,7 +130,7 @@ export function CausePlayerBanner({
           })}
           {sortedPlayers.length === 0 && (
             <p className="col-span-full text-xs text-[var(--ink-muted)]">
-              当前圆桌尚无玩家
+              {t('composer:causeBanner.noPlayers')}
             </p>
           )}
         </div>

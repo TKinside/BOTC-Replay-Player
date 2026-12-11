@@ -11,6 +11,7 @@ import {
   type WatermarkMode,
 } from '@/lib/exportStyle'
 import { SIGNATURE_FONT_STACK } from '@/adapters/export/signatureFont'
+import { useLocale } from '../../hooks/useLocale'
 import type { AppSettings } from '../../lib/appSettings'
 import { ShroudBadge } from '../ShroudBadge'
 import {
@@ -20,49 +21,25 @@ import {
 
 export const STORYTELLER_SAMPLE_NAME = '甘竹豆豉鲮鱼 · tKinside'
 
-const EXPORT_THEME_OPTIONS: ReadonlyArray<{
-  value: ExportTheme
-  label: string
-  description: string
-}> = [
-  {
-    value: 'classic',
-    label: '经典白灰',
-    description: '白灰日夜底色',
-  },
-  {
-    value: 'parchment',
-    label: '古卷羊皮纸',
-    description: '暖纸手稿配色',
-  },
+const EXPORT_THEME_VALUES: readonly ExportTheme[] = ['classic', 'parchment']
+
+const WATERMARK_MODE_VALUES: readonly WatermarkMode[] = [
+  'none',
+  'footer',
+  'tiled',
+  'both',
 ]
 
-const WATERMARK_MODE_OPTIONS: ReadonlyArray<{
-  value: WatermarkMode
-  label: string
-}> = [
-  { value: 'none', label: '关闭' },
-  { value: 'footer', label: '底部落款' },
-  { value: 'tiled', label: '斜向水印' },
-  { value: 'both', label: '落款 + 水印' },
+const LOG_DENSITY_VALUES: readonly LogDensity[] = [
+  'compact',
+  'standard',
+  'relaxed',
 ]
 
-const LOG_DENSITY_OPTIONS: ReadonlyArray<{
-  value: LogDensity
-  label: string
-}> = [
-  { value: 'compact', label: '紧凑' },
-  { value: 'standard', label: '标准' },
-  { value: 'relaxed', label: '宽松' },
-]
-
-const DEATH_MARKER_STYLE_OPTIONS: ReadonlyArray<{
-  value: DeathMarkerStyle
-  label: string
-}> = [
-  { value: 'shroud-and-strike', label: '帷幕 + 删除线' },
-  { value: 'strike-only', label: '仅删除线' },
-  { value: 'none', label: '隐藏' },
+const DEATH_MARKER_STYLE_VALUES: readonly DeathMarkerStyle[] = [
+  'shroud-and-strike',
+  'strike-only',
+  'none',
 ]
 
 function RadioGroupRow<T extends string | number>({
@@ -111,31 +88,36 @@ function ExportDimensionsBlock({
   settings: AppSettings
   onUpdate: (patch: Partial<AppSettings>) => void
 }) {
+  const { t } = useLocale()
   const widthItems = EXPORT_WIDTH_OPTIONS.map((w) => ({
     value: w,
-    label: w === 640 ? '640px 紧凑' : w === 960 ? '960px 宽版' : '720px 标准',
+    label: t(`settings:exportStyle.widthLabels.${w}`),
   }))
   const scaleItems = EXPORT_SCALE_OPTIONS.map((s) => ({
     value: s,
-    label: s === 1 ? '1x 标准' : s === 3 ? '3x 超清' : '2x 高清',
+    label: t(`settings:exportStyle.scaleLabels.${s}`),
   }))
 
   return (
     <div className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-medium text-[var(--ink)]">
-          长图尺寸与清晰度
+          {t('settings:exportStyle.dimensionsTitle')}
         </h4>
         <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs text-[var(--crystal)] tabular-nums">
-          输出宽约 {settings.exportWidth * settings.exportScale}px
+          {t('settings:exportStyle.outputWidth', {
+            px: settings.exportWidth * settings.exportScale,
+          })}
         </span>
       </div>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <div>
-          <span className="block text-xs text-[var(--ink-muted)]">版面宽度</span>
+          <span className="block text-xs text-[var(--ink-muted)]">
+            {t('settings:exportStyle.boardWidth')}
+          </span>
           <RadioGroupRow
-            ariaLabel="长图版面宽度"
+            ariaLabel={t('settings:exportStyle.boardWidthAria')}
             items={widthItems}
             selected={settings.exportWidth}
             testIdPrefix="setting-export-width"
@@ -143,9 +125,11 @@ function ExportDimensionsBlock({
           />
         </div>
         <div>
-          <span className="block text-xs text-[var(--ink-muted)]">清晰度倍率</span>
+          <span className="block text-xs text-[var(--ink-muted)]">
+            {t('settings:exportStyle.scaleLabel')}
+          </span>
           <RadioGroupRow
-            ariaLabel="长图清晰度倍率"
+            ariaLabel={t('settings:exportStyle.scaleAria')}
             items={scaleItems}
             selected={settings.exportScale}
             testIdPrefix="setting-export-scale"
@@ -164,25 +148,28 @@ function ExportThemeBlock({
   exportTheme: ExportTheme
   onChange: (theme: ExportTheme) => void
 }) {
+  const { t } = useLocale()
   return (
     <div className="p-4">
-      <h4 className="text-sm font-medium text-[var(--ink)]">长图配色主题</h4>
+      <h4 className="text-sm font-medium text-[var(--ink)]">
+        {t('settings:exportStyle.themeTitle')}
+      </h4>
       <div
         role="radiogroup"
-        aria-label="长图配色主题"
+        aria-label={t('settings:exportStyle.themeAria')}
         className="mt-3 grid gap-2.5 sm:grid-cols-2"
       >
-        {EXPORT_THEME_OPTIONS.map((opt) => {
-          const selected = exportTheme === opt.value
-          const pal = getExportPalette(opt.value)
+        {EXPORT_THEME_VALUES.map((themeId) => {
+          const selected = exportTheme === themeId
+          const pal = getExportPalette(themeId)
           return (
             <button
-              key={opt.value}
+              key={themeId}
               type="button"
               role="radio"
               aria-checked={selected}
-              data-testid={`setting-export-theme-${opt.value}`}
-              onClick={() => onChange(opt.value)}
+              data-testid={`setting-export-theme-${themeId}`}
+              onClick={() => onChange(themeId)}
               className={`rounded-[2px] border px-3.5 py-2.5 text-left transition-colors ${
                 selected
                   ? 'border-[var(--accent)] bg-[var(--bg-elevated)] shadow-xs'
@@ -191,7 +178,7 @@ function ExportThemeBlock({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-[var(--ink)]">
-                  {opt.label}
+                  {t(`settings:exportStyle.themes.${themeId}.label`)}
                 </span>
                 <span className="flex items-center gap-1" aria-hidden="true">
                   <span
@@ -209,7 +196,7 @@ function ExportThemeBlock({
                 </span>
               </div>
               <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
-                {opt.description}
+                {t(`settings:exportStyle.themes.${themeId}.desc`)}
               </p>
             </button>
           )
@@ -226,6 +213,7 @@ function StorytellerSignatureBlock({
   settings: AppSettings
   onUpdate: (patch: Partial<AppSettings>) => void
 }) {
+  const { t } = useLocale()
   const palette = getExportPalette(settings.exportTheme)
   const display = settings.storytellerName.trim() || STORYTELLER_SAMPLE_NAME
 
@@ -237,17 +225,19 @@ function StorytellerSignatureBlock({
             htmlFor="setting-storyteller-name"
             className="block text-sm font-medium text-[var(--ink)]"
           >
-            说书人署名
+            {t('settings:exportStyle.signatureTitle')}
           </label>
           <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-muted)]">
-            圆桌右下角签名，留空隐藏
+            {t('settings:exportStyle.signatureDesc')}
           </p>
           <input
             id="setting-storyteller-name"
             type="text"
             data-testid="setting-storyteller-name"
             maxLength={MAX_STORYTELLER_NAME_LENGTH}
-            placeholder={`如：${STORYTELLER_SAMPLE_NAME}（留空隐藏）`}
+            placeholder={t('settings:exportStyle.signaturePlaceholder', {
+              sample: STORYTELLER_SAMPLE_NAME,
+            })}
             value={settings.storytellerName}
             onChange={(e) =>
               onUpdate({
@@ -269,7 +259,7 @@ function StorytellerSignatureBlock({
             className="text-[10px] font-medium tracking-[0.06em]"
             style={{ color: palette.signatureLabel }}
           >
-            Storyteller · 说书人
+            {t('settings:exportStyle.signatureBadgeLabel')}
           </span>
           <span
             aria-hidden="true"
@@ -301,25 +291,30 @@ function ExportWatermarkBlock({
   settings: AppSettings
   onUpdate: (patch: Partial<AppSettings>) => void
 }) {
+  const { locale, t } = useLocale()
+  const watermarkFallback =
+    locale === 'en' ? 'Generated by BOTC Replay Player' : DEFAULT_WATERMARK_TEXT
   return (
     <div className="p-4">
-      <h4 className="text-sm font-medium text-[var(--ink)]">水印与落款</h4>
+      <h4 className="text-sm font-medium text-[var(--ink)]">
+        {t('settings:exportStyle.watermarkTitle')}
+      </h4>
 
       <div
         role="radiogroup"
-        aria-label="水印显示模式"
+        aria-label={t('settings:exportStyle.watermarkAria')}
         className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
       >
-        {WATERMARK_MODE_OPTIONS.map((opt) => {
-          const selected = settings.watermarkMode === opt.value
+        {WATERMARK_MODE_VALUES.map((mode) => {
+          const selected = settings.watermarkMode === mode
           return (
             <button
-              key={opt.value}
+              key={mode}
               type="button"
               role="radio"
               aria-checked={selected}
-              data-testid={`setting-watermark-mode-${opt.value}`}
-              onClick={() => onUpdate({ watermarkMode: opt.value })}
+              data-testid={`setting-watermark-mode-${mode}`}
+              onClick={() => onUpdate({ watermarkMode: mode })}
               className={`rounded-[2px] border px-3 py-2 text-left transition-colors ${
                 selected
                   ? 'border-[var(--accent)] bg-[var(--bg-elevated)] shadow-xs'
@@ -328,7 +323,7 @@ function ExportWatermarkBlock({
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-xs font-semibold text-[var(--ink)]">
-                  {opt.label}
+                  {t(`settings:exportStyle.watermarkModes.${mode}`)}
                 </span>
                 {selected ? (
                   <span className="size-1.5 rotate-45 bg-[var(--accent)]" />
@@ -341,12 +336,12 @@ function ExportWatermarkBlock({
 
       {settings.watermarkMode !== 'none' && (
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
-          自定义水印 / 落款文案
+          {t('settings:exportStyle.watermarkCustomLabel')}
           <input
             type="text"
             data-testid="setting-watermark-text"
             maxLength={MAX_WATERMARK_TEXT_LENGTH}
-            placeholder={DEFAULT_WATERMARK_TEXT}
+            placeholder={watermarkFallback}
             value={settings.watermarkText}
             onChange={(e) =>
               onUpdate({
@@ -362,6 +357,7 @@ function ExportWatermarkBlock({
 }
 
 function LogStylePreviewBox({ settings }: { settings: AppSettings }) {
+  const { locale, t } = useLocale()
   const palette = getExportPalette(settings.exportTheme)
   const densityClass =
     settings.logDensity === 'compact'
@@ -381,15 +377,15 @@ function LogStylePreviewBox({ settings }: { settings: AppSettings }) {
           className="font-manuscript text-base font-semibold"
           style={{ color: palette.phaseTitle }}
         >
-          第 1 夜
+          {t('settings:exportStyle.previewPhase')}
         </span>
-        {settings.showPhaseEnLabel && (
+        {locale === 'zh-CN' && settings.showPhaseEnLabel && (
           <span className="text-xs" style={{ color: palette.phaseSubtitle }}>
             Night 1
           </span>
         )}
         <span className="ml-auto text-[11px] text-[var(--ink-muted)]">
-          样式样例预览
+          {t('settings:exportStyle.previewCaption')}
         </span>
       </div>
       <p
@@ -402,12 +398,12 @@ function LogStylePreviewBox({ settings }: { settings: AppSettings }) {
               aria-hidden="true"
               className="inline-flex size-4 items-center justify-center rounded-full border border-[var(--line-ornament)] bg-[#efe4cc] text-[10px] text-[#3a2f28]"
             >
-              恶
+              {t('settings:exportStyle.previewImpGlyph')}
             </span>
           )}
-          <span>小果(小恶魔)</span>
+          <span>{t('settings:exportStyle.previewImp')}</span>
         </span>
-        <span>攻击了</span>
+        <span>{t('settings:exportStyle.previewAction')}</span>
         <span className="inline-flex items-center gap-0.5 font-medium text-[var(--good)]">
           {settings.deathMarkerStyle === 'shroud-and-strike' && (
             <ShroudBadge size="inline" className="shrink-0" />
@@ -417,7 +413,7 @@ function LogStylePreviewBox({ settings }: { settings: AppSettings }) {
               aria-hidden="true"
               className="inline-flex size-4 items-center justify-center rounded-full border border-[var(--line-ornament)] bg-[#efe4cc] text-[10px] text-[#3a2f28]"
             >
-              洗
+              {t('settings:exportStyle.previewVictimGlyph')}
             </span>
           )}
           <span
@@ -427,15 +423,15 @@ function LogStylePreviewBox({ settings }: { settings: AppSettings }) {
                 : undefined
             }
           >
-            阿徒(洗衣妇)
+            {t('settings:exportStyle.previewVictim')}
           </span>
           {settings.showPlayerStatusTags && (
             <span className="text-[0.88em] text-[#525866]">
-              [<span className="text-[#15803d]">中毒</span>]
+              [<span className="text-[#15803d]">{t('settings:exportStyle.previewPoison')}</span>]
             </span>
           )}
         </span>
-        <span>。</span>
+        <span>{t('settings:exportStyle.previewEnd')}</span>
       </p>
     </div>
   )
@@ -503,23 +499,35 @@ function LogStyleDisplayBlock({
   settings: AppSettings
   onUpdate: (patch: Partial<AppSettings>) => void
 }) {
+  const { t } = useLocale()
+  const densityOptions = LOG_DENSITY_VALUES.map((v) => ({
+    value: v,
+    label: t(`settings:exportStyle.densities.${v}`),
+  }))
+  const deathStyleOptions = DEATH_MARKER_STYLE_VALUES.map((v) => ({
+    value: v,
+    label: t(`settings:exportStyle.deathStyles.${v}`),
+  }))
+
   return (
     <div className="p-4">
-      <h4 className="text-sm font-medium text-[var(--ink)]">日志展示风格</h4>
+      <h4 className="text-sm font-medium text-[var(--ink)]">
+        {t('settings:exportStyle.logStyleTitle')}
+      </h4>
 
       <div className="mt-3 grid gap-4 lg:grid-cols-2">
         <LogCardRadioGroup
-          title="排版密度"
-          ariaLabel="日志排版密度"
-          options={LOG_DENSITY_OPTIONS}
+          title={t('settings:exportStyle.densityTitle')}
+          ariaLabel={t('settings:exportStyle.densityAria')}
+          options={densityOptions}
           selected={settings.logDensity}
           testIdPrefix="setting-log-density"
           onSelect={(logDensity) => onUpdate({ logDensity })}
         />
         <LogCardRadioGroup
-          title="死亡标记风格"
-          ariaLabel="死亡标记风格"
-          options={DEATH_MARKER_STYLE_OPTIONS}
+          title={t('settings:exportStyle.deathStyleTitle')}
+          ariaLabel={t('settings:exportStyle.deathStyleAria')}
+          options={deathStyleOptions}
           selected={settings.deathMarkerStyle}
           testIdPrefix="setting-death-marker"
           onSelect={(deathMarkerStyle) => onUpdate({ deathMarkerStyle })}
@@ -529,27 +537,27 @@ function LogStyleDisplayBlock({
       <div className="mt-4 divide-y divide-[var(--line)]/70 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/50">
         <SettingSwitchRow
           id="setting-show-phase-en"
-          title="显示阶段英文副标题"
+          title={t('settings:exportStyle.showPhaseEnTitle')}
           checked={settings.showPhaseEnLabel}
-          srLabel="显示阶段英文副标题"
+          srLabel={t('settings:exportStyle.showPhaseEnTitle')}
           onToggle={() =>
             onUpdate({ showPhaseEnLabel: !settings.showPhaseEnLabel })
           }
         />
         <SettingSwitchRow
           id="setting-show-inline-icons"
-          title="显示行内角色图标"
+          title={t('settings:exportStyle.showInlineIconsTitle')}
           checked={settings.showInlineRoleIcons}
-          srLabel="显示行内角色图标"
+          srLabel={t('settings:exportStyle.showInlineIconsTitle')}
           onToggle={() =>
             onUpdate({ showInlineRoleIcons: !settings.showInlineRoleIcons })
           }
         />
         <SettingSwitchRow
           id="setting-show-status-tags"
-          title="显示状态与获能标签"
+          title={t('settings:exportStyle.showStatusTagsTitle')}
           checked={settings.showPlayerStatusTags}
-          srLabel="显示状态与获能标签"
+          srLabel={t('settings:exportStyle.showStatusTagsTitle')}
           onToggle={() =>
             onUpdate({ showPlayerStatusTags: !settings.showPlayerStatusTags })
           }
@@ -568,12 +576,13 @@ export function ExportStyleSettingsPanel({
   settings: AppSettings
   onUpdate: (patch: Partial<AppSettings>) => void
 }) {
+  const { t } = useLocale()
   return (
     <SettingsSectionFrame
       id="export-style"
       testId="settings-export-style-section"
       headingId="settings-export-style-heading"
-      title="导出与日志"
+      title={t('settings:exportStyle.title')}
     >
       <div className="mt-4 divide-y divide-[var(--line)] rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40">
         <ExportDimensionsBlock settings={settings} onUpdate={onUpdate} />

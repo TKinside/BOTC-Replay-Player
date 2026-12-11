@@ -14,11 +14,13 @@ import {
   resolveGainedAbilityTags,
   type GainedAbilityDisplayTag,
 } from '@/lib/playerTimeline'
+import { localizeRoleName } from '@/lib/roleLocalization'
 import type { ColoredStatusTag, StatusColorSpec } from '@/lib/statusColors'
 import {
   normalizeLogDisplayStyle,
   type LogDisplayStyleConfig,
 } from '@/lib/exportStyle'
+import { useLocale } from '../hooks/useLocale'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { RoleIcon } from './RoleIcon'
 import { ShroudBadge } from './ShroudBadge'
@@ -109,6 +111,7 @@ export function EventLogText({
   iconSize?: number
   displayStyle?: Partial<LogDisplayStyleConfig>
 }) {
+  const { locale, t } = useLocale()
   const style = normalizeLogDisplayStyle(displayStyle)
   const segments = parseLogText(text, { roles, players })
   return (
@@ -130,15 +133,16 @@ export function EventLogText({
         }
         if (seg.kind === 'role') {
           const color = toParchmentMentionInk(logMentionColor(seg.role.faction))
+          const roleDisplayName = localizeRoleName(seg.role, locale)
           if (!style.showInlineRoleIcons) {
             return (
               <span
                 key={`r-${i}-${seg.role.id}`}
                 className="font-medium"
                 style={color ? { color } : undefined}
-                title={seg.role.name}
+                title={roleDisplayName}
               >
-                {seg.role.name}
+                {roleDisplayName}
               </span>
             )
           }
@@ -147,10 +151,10 @@ export function EventLogText({
               key={`r-${i}-${seg.role.id}`}
               className="inline-flex items-center gap-0.5 align-middle font-medium"
               style={color ? { color } : undefined}
-              title={seg.role.name}
+              title={roleDisplayName}
             >
               <RoleIcon role={seg.role} size={iconSize} className="mx-px" />
-              <span>{seg.role.name}</span>
+              <span>{roleDisplayName}</span>
             </span>
           )
         }
@@ -169,14 +173,14 @@ export function EventLogText({
         const isDead = rawDead && style.deathMarkerStyle !== 'none'
         const showShroud = isDead && style.deathMarkerStyle === 'shroud-and-strike'
         const gainedAbilityTags = style.showPlayerStatusTags
-          ? resolveGainedAbilityTags(seg.player.gainedAbilities, roles)
+          ? resolveGainedAbilityTags(seg.player.gainedAbilities, roles, locale)
           : []
         const gainedAbilitySummary =
           gainedAbilityTags.length > 0
             ? `【${gainedAbilityTags.map((t) => t.label).join(' ')}】`
             : ''
         const statusTags = style.showPlayerStatusTags
-          ? formatPlayerStatusTags(liveStatus, customStatusColors)
+          ? formatPlayerStatusTags(liveStatus, customStatusColors, locale)
           : []
         const statusSummary =
           statusTags.length > 0
@@ -196,7 +200,7 @@ export function EventLogText({
             )
           }
           const plainTitle = `${seg.player.name}${gainedAbilitySummary}${
-            isDead ? ' · 已死亡' : ''
+            isDead ? t('composer:logText.deadTag') : ''
           }${statusSummary ? ` ${statusSummary}` : ''}`
           return (
             <span
@@ -217,9 +221,14 @@ export function EventLogText({
             </span>
           )
         }
-        const label = formatPlayerPlain(seg.player, seg.role, seg.overrideRole)
+        const label = formatPlayerPlain(
+          seg.player,
+          seg.role,
+          seg.overrideRole,
+          locale,
+        )
         const fullTitle = `${label}${gainedAbilitySummary}${
-          isDead ? ' · 已死亡' : ''
+          isDead ? t('composer:logText.deadTag') : ''
         }${statusSummary ? ` ${statusSummary}` : ''}`
         return (
           <span

@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import type { EventImageAttachment } from '@/domain'
 import { MAX_EVENT_IMAGES } from '@/lib/imageAttachments'
+import { useLocale } from '../hooks/useLocale'
 
 interface ImageAttachmentPickerProps {
   images: readonly EventImageAttachment[]
@@ -19,6 +20,7 @@ export function ImageAttachmentPicker({
   onRemove,
   compact = false,
 }: ImageAttachmentPickerProps) {
+  const { t } = useLocale()
   const inputId = useId()
   const remaining = Math.max(0, MAX_EVENT_IMAGES - images.length)
 
@@ -32,7 +34,9 @@ export function ImageAttachmentPicker({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-[var(--ink-muted)]">
-          {compact ? '附图（可选，导出长图时同步显示）' : '选择要插入日志的图片'}
+          {compact
+            ? t('editor:imagePicker.compactLabel')
+            : t('editor:imagePicker.fullLabel')}
           <span className="ml-1 opacity-80">
             ({images.length}/{MAX_EVENT_IMAGES})
           </span>
@@ -43,7 +47,11 @@ export function ImageAttachmentPicker({
             remaining === 0 || uploading ? 'pointer-events-none opacity-50' : ''
           }`}
         >
-          {uploading ? '处理中…' : images.length > 0 ? '继续添加图片' : '选择图片'}
+          {uploading
+            ? t('editor:imagePicker.uploadingBtn')
+            : images.length > 0
+              ? t('editor:imagePicker.addMoreBtn')
+              : t('editor:imagePicker.pickBtn')}
           <input
             id={inputId}
             type="file"
@@ -65,10 +73,12 @@ export function ImageAttachmentPicker({
           className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/50 px-4 py-5 text-center transition-colors hover:border-[var(--accent-soft)]"
         >
           <span className="text-sm font-medium text-[var(--ink)]">
-            {uploading ? '正在压缩并读取图片…' : '点击选择本地图片'}
+            {uploading
+              ? t('editor:imagePicker.dropUploading')
+              : t('editor:imagePicker.dropPrompt')}
           </span>
           <span className="text-xs text-[var(--ink-muted)]">
-            支持 PNG / JPG / WebP，单条最多 {MAX_EVENT_IMAGES} 张，导出长图时将原样排入对应阶段
+            {t('editor:imagePicker.dropHint', { max: MAX_EVENT_IMAGES })}
           </span>
         </label>
       )}
@@ -92,14 +102,14 @@ export function ImageAttachmentPicker({
             >
               <img
                 src={img.dataUrl}
-                alt={img.caption ?? `附图 ${idx + 1}`}
+                alt={img.caption ?? t('editor:imagePicker.alt', { index: idx + 1 })}
                 className="max-h-40 w-full object-contain bg-black/5"
               />
               <button
                 type="button"
                 onClick={() => onRemove(img.id)}
                 className="absolute top-1.5 right-1.5 inline-flex size-6 items-center justify-center rounded-full bg-black/70 text-xs font-medium text-white shadow touch-manipulation hover:bg-black/85"
-                aria-label={`移除附图 ${idx + 1}`}
+                aria-label={t('editor:imagePicker.removeAria', { index: idx + 1 })}
               >
                 ×
               </button>

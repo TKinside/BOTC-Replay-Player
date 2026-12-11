@@ -1,3 +1,5 @@
+import { useLocale } from '../hooks/useLocale'
+
 /**
  * Pure-vector Gothic swallowtail death shroud badge inspired by Townsquare's
  * classic draped black shroud, scaled cleanly for both status cards and seating tokens.
@@ -5,12 +7,15 @@
 export function ShroudBadge({
   size = 'sm',
   className = '',
-  title = '已死亡（帷幕标记）',
+  title,
 }: {
   size?: 'inline' | 'sm' | 'md' | 'xs'
   className?: string
   title?: string
 }) {
+  const { locale } = useLocale()
+  const resolvedTitle =
+    title ?? (locale === 'en' ? 'Dead (Shroud)' : '已死亡（帷幕标记）')
   const dims =
     size === 'inline'
       ? { w: 11, h: 16 }
@@ -29,7 +34,7 @@ export function ShroudBadge({
     <svg
       data-testid="shroud-badge"
       role="img"
-      aria-label={title}
+      aria-label={resolvedTitle}
       width={dims.w}
       height={dims.h}
       viewBox="0 0 36 52"

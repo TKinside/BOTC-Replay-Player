@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { TROUBLE_BREWING_ROLES } from '@/adapters/script/officialRoles/troubleBrewing'
 import type { Match, RoleDef } from '@/domain'
+import { setAppLocale } from '@/i18n'
 import { deriveLivePlayerStatuses } from './playerStatusSync'
 import { derivePlayerTimeline } from './playerTimeline'
 import { WIKI_ROLE_INDEX } from './wikiRoleIndex'
@@ -397,5 +398,49 @@ describe('computeRoleTruthHint — core numeric & info roles', () => {
       allPlayers: timeline.latestPlayers,
     })
     expect(lib?.summary).toContain('在场真外来者（1 位）')
+  })
+})
+
+describe('abilityTruthHelper English support', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('produces English truth hints and interference warnings when locale is en', () => {
+    setAppLocale('en', { persist: false })
+    const match = makeMatch([
+      { id: 'p1', name: 'Seat 1', roleId: 'empath', overrideId: 'drunk' },
+      { id: 'p2', name: 'Seat 2', roleId: 'imp' },
+      { id: 'p3', name: 'Seat 3', roleId: 'oracle' },
+      { id: 'p4', name: 'Seat 4', roleId: 'spy' },
+    ])
+    const timeline = derivePlayerTimeline(match)
+    const live = deriveLivePlayerStatuses(match, timeline)
+
+    const warnings = detectInterferenceWarnings({
+      actorPlayer: timeline.latestPlayers[0]!,
+      actorRole: makeRole('empath'),
+      allPlayers: timeline.latestPlayers,
+      roles: match.script.roles,
+      liveStatusSync: live,
+    })
+    expect(
+      warnings.some((w) => /Drunk/i.test(w) && /no real ability/i.test(w)),
+    ).toBe(true)
+
+    const empathHint = computeRoleTruthHint({
+      match,
+      phase: match.phases[0]!,
+      actorPlayer: timeline.latestPlayers[0]!,
+      actorRole: makeRole('empath'),
+      allPlayers: timeline.latestPlayers,
+      liveStatusSync: live,
+    })
+    expect(empathHint?.prefill).toEqual({
+      kind: 'number',
+      value: '2',
+      suffix: 'evil players',
+    })
+    expect(empathHint?.summary).toMatch(/Evil/i)
   })
 })

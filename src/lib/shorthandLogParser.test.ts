@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { officialRoleLibrary } from '@/adapters/script'
 import { createEmptyMatch } from '@/application/createEmptyMatch'
 import type { Match } from '@/domain'
+import { setAppLocale } from '@/i18n'
 import { deriveLivePlayerStatuses } from './playerStatusSync'
 import { derivePlayerTimeline } from './playerTimeline'
 import { parseShorthandLogInput } from './shorthandLogParser'
@@ -215,6 +216,76 @@ describe('shorthandLogParser', () => {
     if (res?.kind === 'event') {
       expect(res.matchedKind).toBe('custom-fallback')
       expect(res.text).toBe('@#p3私聊@#p5说自己不是恶魔。')
+    }
+  })
+})
+
+describe('shorthandLogParser English support', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('parses English quick commands and shorthand actions cleanly under locale en', () => {
+    setAppLocale('en', { persist: false })
+    const base = createEmptyMatch({
+      title: 'EN Shorthand Test',
+      script: officialRoleLibrary.buildTroubleBrewingSnapshot('en'),
+    })
+    const match: Match = {
+      ...base,
+      players: [
+        { id: 'p1', seatIndex: 0, name: 'Alice', roleId: 'washerwoman' },
+        { id: 'p2', seatIndex: 1, name: 'Bob', roleId: 'poisoner' },
+        { id: 'p3', seatIndex: 2, name: 'Carol', roleId: 'fortuneteller' },
+        { id: 'p4', seatIndex: 3, name: 'Dave', roleId: 'empath' },
+        { id: 'p5', seatIndex: 4, name: 'Eve', roleId: 'chef' },
+        { id: 'p6', seatIndex: 5, name: 'Frank', roleId: 'imp' },
+      ],
+    }
+
+    expect(parseShorthandLogInput('/lastnight', match)?.kind).toBe('command')
+    expect(parseShorthandLogInput('/next', match)?.kind).toBe('command')
+
+    const ft = parseShorthandLogInput('3 choose 5 6 yes', match)
+    expect(ft?.kind).toBe('event')
+    if (ft?.kind === 'event') {
+      expect(ft.actorPlayerIds).toEqual(['p3'])
+      expect(ft.targetPlayerIds).toEqual(['p5', 'p6'])
+      expect(ft.text).toContain('chose')
+      expect(ft.text).toContain('Yes')
+    }
+
+    const poison = parseShorthandLogInput('2 poison 5', match)
+    expect(poison?.kind).toBe('event')
+    if (poison?.kind === 'event') {
+      const sync = deriveLivePlayerStatuses({
+        ...match,
+        events: [
+          {
+            id: 'e1',
+            typeId: 'custom',
+            phaseId: match.phases[0]!.id,
+            at: match.createdAt,
+            text: poison.text,
+            actorPlayerIds: poison.actorPlayerIds,
+            targetPlayerIds: poison.targetPlayerIds,
+            payload: poison.payload ?? {},
+          },
+        ],
+      })
+      expect(sync.byPlayerId.get('p5')?.conditions).toContain('poisoned')
+    }
+
+    const claim = parseShorthandLogInput('3 claim Washerwoman', match)
+    expect(claim?.kind).toBe('event')
+    if (claim?.kind === 'event') {
+      expect(claim.text).toContain('@Washerwoman')
+    }
+
+    const win = parseShorthandLogInput('good wins', match)
+    expect(win?.kind).toBe('event')
+    if (win?.kind === 'event') {
+      expect(win.text).toContain('Good team wins')
     }
   })
 })

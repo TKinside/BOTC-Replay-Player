@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { RoleDef } from '@/domain'
 import type { Player } from '@/domain'
+import { setAppLocale } from '@/i18n'
 import { CUSTOM_TEXT_ACTIONS } from '@/registries'
 import {
   activeComposerMentionAt,
@@ -19,6 +20,7 @@ import {
   hasTextColorInRange,
   insertMention,
   insertPlayerMention,
+  normalizeCustomAlignmentLabel,
   normalizeTextColorHex,
   parseLogText,
   parseRoleMentions,
@@ -780,6 +782,56 @@ describe('multi-actor and custom action composition', () => {
         text: '保持沉默',
       }),
     ).toBe('A保持沉默')
+  })
+})
+
+describe('customTextCompose English & bilingual mentions', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('composes English custom text actions and expands bilingual mentions', () => {
+    setAppLocale('en', { persist: false })
+    const composed = composeCustomTextLog(
+      {
+        actorName: 'Alice',
+        actionId: 'poison',
+        targetNames: ['Bob'],
+      },
+      'en',
+    )
+    expect(composed).toBe('Alice caused Bob to become poisoned')
+
+    const customColon = composeCustomTextLog(
+      {
+        actorName: '@#p1',
+        actionId: 'learn',
+        text: '1 evil neighbor',
+      },
+      'en',
+    )
+    expect(customColon).toBe('@#p1 learned: 1 evil neighbor')
+
+    const parsedCross = parseLogText('@Washerwoman checked 阿徒', {
+      roles: [{ id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'official' }],
+      players: [{ id: 'p1', name: '阿徒', roleId: 'washerwoman', seatIndex: 0 }],
+    })
+    expect(parsedCross.some((s) => s.kind === 'role' && s.role.id === 'washerwoman')).toBe(
+      true,
+    )
+    expect(
+      expandLogTextPlain(
+        '@#p1 checked @洗衣妇',
+        {
+          roles: [{ id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'official' }],
+          players: [{ id: 'p1', name: 'Alice', roleId: 'washerwoman', seatIndex: 0 }],
+        },
+        'en',
+      ),
+    ).toBe('Alice(Washerwoman) checked Washerwoman')
+
+    expect(normalizeCustomAlignmentLabel('Neutral', 'en')).toBe('Neutral')
+    expect(normalizeCustomAlignmentLabel('good team', 'en')).toBe('Good')
   })
 })
 

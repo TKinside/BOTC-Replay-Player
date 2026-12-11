@@ -8,21 +8,22 @@ import {
   type PlayerTimeline,
 } from '@/lib/playerTimeline'
 import { normalizeCustomAlignmentLabel } from '@/lib/customTextCompose'
-import { FACTION_LABEL } from '../../lib/factionColor'
-import { FIELD_STATS_REPORT_OPTIONS } from '../../lib/fieldStatsReport'
+import { useLocale } from '../../hooks/useLocale'
+import { getFactionLabel } from '../../lib/factionColor'
+import { getFieldStatsReportOptions } from '../../lib/fieldStatsReport'
 import {
-  ANNOUNCE_WINNER_OPTIONS,
+  getAnnounceWinnerOptions,
   getGroupEntity,
-  GROUP_SUB_ACTIONS,
+  getGroupSubActions,
+  getStorytellerActionCategories,
   groupEntitySelectValue,
   isPlayerGroupId,
-  STORYTELLER_ACTION_CATEGORIES,
   type GroupEntityId,
   type GroupSubAction,
   type GroupSubActionIconId,
 } from '../../lib/groupRecordActions'
 import {
-  PLAYER_RECORD_ACTIONS,
+  getPlayerRecordActions,
   PlayerActionIcon,
 } from '../../lib/playerRecordActions'
 import {
@@ -224,11 +225,21 @@ function StorytellerRecipientBar({
   showSeatNumbers: boolean
   onChange: (next: string | null) => void
 }) {
+  const { t } = useLocale('composer')
   const presets: { label: string; value: string | null }[] = [
-    { label: '泛指玩家', value: null },
-    { label: '恶魔', value: groupEntitySelectValue('demons') },
-    { label: '爪牙', value: groupEntitySelectValue('minions') },
-    { label: '全体', value: groupEntitySelectValue('all-players') },
+    { label: t('groupSteps.recipientGeneric'), value: null },
+    {
+      label: t('groupSteps.recipientDemons'),
+      value: groupEntitySelectValue('demons'),
+    },
+    {
+      label: t('groupSteps.recipientMinions'),
+      value: groupEntitySelectValue('minions'),
+    },
+    {
+      label: t('groupSteps.recipientAll'),
+      value: groupEntitySelectValue('all-players'),
+    },
   ]
   const isPreset = presets.some((p) => p.value === recipient)
   const specificPlayerValue = recipient && !isPreset ? recipient : ''
@@ -239,7 +250,7 @@ function StorytellerRecipientBar({
       className="flex flex-wrap items-center gap-1 rounded-md border border-[var(--line)]/85 bg-[var(--bg-elevated)]/75 px-2 py-1.5 text-[11px]"
     >
       <span className="mr-0.5 shrink-0 font-medium text-[var(--ink-muted)]">
-        告知对象：
+        {t('groupSteps.recipientLabel')}
       </span>
       {presets.map((preset) => {
         const active = recipient === preset.value
@@ -261,7 +272,7 @@ function StorytellerRecipientBar({
       })}
       {sortedPlayers.length > 0 && (
         <select
-          aria-label="指定被告知的具体玩家"
+          aria-label={t('groupSteps.recipientAria')}
           data-testid="st-recipient-player-select"
           value={specificPlayerValue}
           onChange={(e) => onChange(e.target.value || null)}
@@ -271,7 +282,7 @@ function StorytellerRecipientBar({
               : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
           }`}
         >
-          <option value="">指定座位…</option>
+          <option value="">{t('groupSteps.pickSeatOption')}</option>
           {sortedPlayers.map((p) => (
             <option key={p.id} value={p.id}>
               {showSeatNumbers ? `${p.seatIndex + 1}.${p.name}` : p.name}
@@ -357,21 +368,28 @@ export function RecordGroupSteps({
   groupedScriptRoles,
   showQuickDigits = false,
 }: Props) {
+  const { locale, t } = useLocale('composer')
   const { pending, recordPicker } = state
   const isEditing = Boolean(state.session?.editingEventId)
   const pendingGroup = pending.pendingGroupId
-    ? getGroupEntity(pending.pendingGroupId)
+    ? getGroupEntity(pending.pendingGroupId, locale)
     : undefined
+  const groupActions = pending.pendingGroupId
+    ? getGroupSubActions(pending.pendingGroupId, locale)
+    : []
   const pendingGroupParentAction =
     pending.pendingGroupId && pending.pendingGroupParentActionId
-      ? GROUP_SUB_ACTIONS[pending.pendingGroupId]?.find(
-          (a) => a.id === pending.pendingGroupParentActionId,
-        )
+      ? groupActions.find((a) => a.id === pending.pendingGroupParentActionId)
       : undefined
   const pendingGroupAction = findActiveGroupSubAction(
     pending.pendingGroupId,
     pending.pendingGroupActionId,
+    locale,
   )
+  const storytellerCategories = getStorytellerActionCategories(locale)
+  const playerRecordActions = getPlayerRecordActions(locale)
+  const announceWinnerOptions = getAnnounceWinnerOptions(locale)
+  const fieldStatsOptions = getFieldStatsReportOptions(locale)
 
   const handleRecipientChange = (recipient: string | null) => {
     dispatch({ type: 'SET_GROUP_RECIPIENT', recipient })
@@ -383,9 +401,9 @@ export function RecordGroupSteps({
 
   if (recordPicker === 'group-menu' && pendingGroup) {
     if (pendingGroup.id === 'storyteller') {
-      const allActions = GROUP_SUB_ACTIONS.storyteller
+      const allActions = getGroupSubActions('storyteller', locale)
       const quickIndexById = new Map<string, number>()
-      for (const category of STORYTELLER_ACTION_CATEGORIES) {
+      for (const category of storytellerCategories) {
         if (category.id === 'custom') continue
         for (const opt of allActions) {
           if (opt.category === category.id) {
@@ -396,7 +414,7 @@ export function RecordGroupSteps({
 
       return (
         <div className="flex flex-col gap-3">
-          {STORYTELLER_ACTION_CATEGORIES.map((category) => {
+          {storytellerCategories.map((category) => {
             const items = allActions.filter((a) => a.category === category.id)
             if (items.length === 0) return null
 
@@ -473,7 +491,7 @@ export function RecordGroupSteps({
             onClick={() => dispatch({ type: 'SWITCH_TO_ROOT_PICKER' })}
             className="btn-secondary min-h-10 w-full px-3 py-2 text-xs text-[var(--ink-muted)]"
           >
-            返回对象选择
+            {t('groupSteps.backToSubjects')}
           </button>
         </div>
       )
@@ -481,16 +499,14 @@ export function RecordGroupSteps({
 
     const showMembersHeader = isPlayerGroupId(pendingGroup.id)
     const groupSpecificActions = showMembersHeader
-      ? (GROUP_SUB_ACTIONS[pendingGroup.id] ?? []).filter(
-          (a) => a.kind !== 'custom-composer',
-        )
-      : (GROUP_SUB_ACTIONS[pendingGroup.id] ?? [])
+      ? groupActions.filter((a) => a.kind !== 'custom-composer')
+      : groupActions
 
     return (
       <div className="flex flex-col gap-3">
         {showMembersHeader && (
           <div className="rounded-md border border-[var(--line)] bg-[var(--bg-elevated)]/75 px-3 py-2 text-xs text-[var(--ink-muted)]">
-            <span>包含玩家：</span>
+            <span>{t('groupSteps.includedPlayers')}</span>
             {(() => {
               const tokens = memberTokensForGroup(
                 match,
@@ -498,11 +514,11 @@ export function RecordGroupSteps({
                 pendingGroup.id as GroupEntityId,
               )
               if (tokens.length === 0) {
-                return <span>暂无符合条件玩家</span>
+                return <span>{t('groupSteps.noMatchingPlayers')}</span>
               }
               return (
                 <EventLogText
-                  text={tokens.join('、')}
+                  text={tokens.join(locale === 'en' ? ', ' : '、')}
                   roles={match.script.roles}
                   players={activePhasePlayers}
                 />
@@ -514,7 +530,7 @@ export function RecordGroupSteps({
         {groupSpecificActions.length > 0 && (
           <section className="flex flex-col gap-1.5">
             <p className="px-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
-              群体专属动作
+              {t('groupSteps.groupExclusiveActions')}
             </p>
             <div className="grid grid-cols-2 gap-1.5">
               {groupSpecificActions.map((opt, i) => (
@@ -535,10 +551,10 @@ export function RecordGroupSteps({
         {showMembersHeader && (
           <section className="flex flex-col gap-1.5">
             <p className="px-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
-              通用记录（同步群体成员状态）
+              {t('groupSteps.groupUniversalActions')}
             </p>
             <div className="grid grid-cols-2 gap-1.5">
-              {PLAYER_RECORD_ACTIONS.map((opt) => (
+              {playerRecordActions.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
@@ -567,7 +583,7 @@ export function RecordGroupSteps({
           onClick={() => dispatch({ type: 'SWITCH_TO_ROOT_PICKER' })}
           className="btn-secondary min-h-10 w-full px-3 py-2 text-xs text-[var(--ink-muted)]"
         >
-          返回对象选择
+          {t('groupSteps.backToSubjects')}
         </button>
       </div>
     )
@@ -601,7 +617,7 @@ export function RecordGroupSteps({
           }
           className="btn-secondary min-h-10 w-full px-3 py-2 text-xs text-[var(--ink-muted)]"
         >
-          返回{pendingGroup.label}
+          {t('groupSteps.backToEntity', { label: pendingGroup.label })}
         </button>
       </div>
     )
@@ -638,7 +654,9 @@ export function RecordGroupSteps({
           }
           className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
-          返回{pendingGroupParentAction?.label ?? pendingGroup.label}
+          {t('groupSteps.backToEntity', {
+            label: pendingGroupParentAction?.label ?? pendingGroup.label,
+          })}
         </button>
       </div>
     )
@@ -660,14 +678,14 @@ export function RecordGroupSteps({
             {match.script.roles.length > 0 ? (
               <>
                 <label className="mb-2.5 block text-xs">
-                  <span className="sr-only">搜索剧本角色</span>
+                  <span className="sr-only">{t('groupSteps.searchRolesSr')}</span>
                   <input
                     type="search"
                     enterKeyHint="search"
                     autoComplete="off"
                     autoCorrect="off"
                     spellCheck={false}
-                    placeholder="搜索角色名…"
+                    placeholder={t('groupSteps.searchRolesPlaceholder')}
                     value={pending.roleChangeQuery}
                     onChange={(e) =>
                       dispatch({
@@ -682,7 +700,7 @@ export function RecordGroupSteps({
                   {groupedScriptRoles.map(([faction, list]) => (
                     <div key={faction}>
                       <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                        {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
+                        {getFactionLabel(faction as RoleDef['faction'], locale)}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {list.map((role) => (
@@ -702,14 +720,16 @@ export function RecordGroupSteps({
                   ))}
                   {groupedScriptRoles.length === 0 && (
                     <p className="text-xs text-[var(--ink-muted)]">
-                      没有匹配「{pending.roleChangeQuery.trim()}」的角色
+                      {t('groupSteps.noMatchRole', {
+                        query: pending.roleChangeQuery.trim(),
+                      })}
                     </p>
                   )}
                 </div>
               </>
             ) : (
               <p className="text-xs text-[var(--ink-muted)]">
-                当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+                {t('groupSteps.emptyScriptRoles')}
               </p>
             )}
           </div>
@@ -722,8 +742,10 @@ export function RecordGroupSteps({
             className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
           >
             {pendingGroupAction?.kind === 'pick-player-then-role'
-              ? '返回玩家列表'
-              : `返回${pendingGroupParentAction?.label ?? pendingGroup.label}`}
+              ? t('groupSteps.backToPlayers')
+              : t('groupSteps.backToEntity', {
+                  label: pendingGroupParentAction?.label ?? pendingGroup.label,
+                })}
           </button>
         </div>
       </div>
@@ -752,7 +774,10 @@ export function RecordGroupSteps({
             <>
               <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
                 <span>
-                  已选 {pending.pendingGroupRoleIds.length} / {maxRoles} 个角色
+                  {t('groupSteps.selectedRolesCount', {
+                    count: pending.pendingGroupRoleIds.length,
+                    max: maxRoles,
+                  })}
                 </span>
                 {pending.pendingGroupRoleIds.length > 0 && (
                   <button
@@ -760,19 +785,19 @@ export function RecordGroupSteps({
                     onClick={() => dispatch({ type: 'CLEAR_GROUP_MULTI_ROLES' })}
                     className="text-[var(--accent-soft)] touch-manipulation"
                   >
-                    清空已选
+                    {t('groupSteps.clearSelection')}
                   </button>
                 )}
               </div>
               <label className="mb-2.5 block text-xs">
-                <span className="sr-only">搜索剧本角色</span>
+                <span className="sr-only">{t('groupSteps.searchRolesSr')}</span>
                 <input
                   type="search"
                   enterKeyHint="search"
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="搜索角色名…"
+                  placeholder={t('groupSteps.searchRolesPlaceholder')}
                   value={pending.roleChangeQuery}
                   onChange={(e) =>
                     dispatch({
@@ -787,7 +812,7 @@ export function RecordGroupSteps({
                 {groupedScriptRoles.map(([faction, list]) => (
                   <div key={faction}>
                     <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                      {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
+                      {getFactionLabel(faction as RoleDef['faction'], locale)}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {list.map((role) => {
@@ -827,7 +852,7 @@ export function RecordGroupSteps({
             </>
           ) : (
             <p className="text-xs text-[var(--ink-muted)]">
-              当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+              {t('groupSteps.emptyScriptRoles')}
             </p>
           )}
           <button
@@ -841,7 +866,7 @@ export function RecordGroupSteps({
             }
             className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
           >
-            {isEditing ? '保存修改' : '写入记录'}
+            {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
           </button>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button
@@ -855,7 +880,7 @@ export function RecordGroupSteps({
               }
               className="btn-secondary min-h-10 px-2 py-2 text-xs"
             >
-              加入草稿继续编辑
+              {t('modal.addToDraftContinue')}
             </button>
             <button
               type="button"
@@ -868,7 +893,7 @@ export function RecordGroupSteps({
               }
               className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
             >
-              返回{pendingGroup.label}
+              {t('groupSteps.backToEntity', { label: pendingGroup.label })}
             </button>
           </div>
         </div>
@@ -880,7 +905,7 @@ export function RecordGroupSteps({
   if (recordPicker === 'global-announce-winner') {
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {ANNOUNCE_WINNER_OPTIONS.map((opt, i) => (
+        {announceWinnerOptions.map((opt, i) => (
           <button
             key={opt.id}
             type="button"
@@ -901,7 +926,7 @@ export function RecordGroupSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回对象选择
+          {t('groupSteps.backToSubjects')}
         </button>
       </div>
     )
@@ -911,12 +936,12 @@ export function RecordGroupSteps({
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <label className="block text-xs text-[var(--ink-muted)]">
-          自定义获胜阵营（末尾自动补全「阵营」）
+          {t('groupSteps.customWinnerLabel')}
           <input
             type="text"
             autoFocus
             className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-            placeholder="例如：中立（自动记为中立阵营获胜）"
+            placeholder={t('groupSteps.customWinnerPlaceholder')}
             value={pending.customWinnerText}
             onChange={(e) =>
               dispatch({ type: 'SET_CUSTOM_WINNER_TEXT', value: e.target.value })
@@ -934,7 +959,7 @@ export function RecordGroupSteps({
         </label>
         {pending.customWinnerText.trim() && (
           <p className="mt-2 flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-            <span>将记为</span>
+            <span>{t('groupSteps.willLogAs')}</span>
             <span
               className="inline-flex items-center gap-1 font-medium"
               style={{
@@ -954,7 +979,12 @@ export function RecordGroupSteps({
                   ),
                 }}
               />
-              {normalizeCustomAlignmentLabel(pending.customWinnerText)}获胜
+              {t('groupSteps.customWinnerPreview', {
+                label: normalizeCustomAlignmentLabel(
+                  pending.customWinnerText,
+                  locale,
+                ),
+              })}
             </span>
           </p>
         )}
@@ -966,7 +996,7 @@ export function RecordGroupSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -977,7 +1007,7 @@ export function RecordGroupSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -986,7 +1016,7 @@ export function RecordGroupSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            返回宣布胜负
+            {t('groupSteps.backToWinner')}
           </button>
         </div>
       </div>
@@ -1000,8 +1030,10 @@ export function RecordGroupSteps({
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>
-            自动统计 {pending.todayVotesAutoIds.length} 人 · 已勾选{' '}
-            {pending.todayVotesSelectedIds.length} 人
+            {t('groupSteps.todayVotesSummary', {
+              auto: pending.todayVotesAutoIds.length,
+              selected: pending.todayVotesSelectedIds.length,
+            })}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -1009,7 +1041,7 @@ export function RecordGroupSteps({
               onClick={() => dispatch({ type: 'RESET_TODAY_VOTES_TO_AUTO' })}
               className="text-[var(--accent-soft)] underline-offset-2 hover:underline touch-manipulation"
             >
-              恢复自动统计
+              {t('groupSteps.resetTodayVotes')}
             </button>
             {sortedPlayers.length > 0 && (
               <button
@@ -1017,7 +1049,7 @@ export function RecordGroupSteps({
                 onClick={() => dispatch({ type: 'SELECT_ALL_TODAY_VOTES' })}
                 className="text-[var(--ink-muted)] hover:text-[var(--ink)] touch-manipulation"
               >
-                全选
+                {t('groupSteps.selectAll')}
               </button>
             )}
             {pending.todayVotesSelectedIds.length > 0 && (
@@ -1026,7 +1058,7 @@ export function RecordGroupSteps({
                 onClick={() => dispatch({ type: 'CLEAR_TODAY_VOTES' })}
                 className="text-[var(--ink-muted)] hover:text-[var(--ink)] touch-manipulation"
               >
-                清空
+                {t('groupSteps.clear')}
               </button>
             )}
           </div>
@@ -1068,12 +1100,12 @@ export function RecordGroupSteps({
                       className="truncate"
                       style={color ? { color } : undefined}
                     >
-                      {playerOptionLabel(match, p)}
+                      {playerOptionLabel(match, p, locale)}
                     </span>
                   </span>
                   {isAuto && (
                     <span className="shrink-0 text-[10px] font-medium text-[var(--brass)]">
-                      已记录
+                      {t('groupSteps.loggedBadge')}
                     </span>
                   )}
                 </label>
@@ -1082,7 +1114,7 @@ export function RecordGroupSteps({
           </div>
         ) : (
           <p className="py-2 text-xs text-[var(--ink-muted)]">
-            当前圆桌尚无玩家，请先在「圆桌」添加玩家
+            {t('groupSteps.noPlayersTable')}
           </p>
         )}
 
@@ -1093,7 +1125,7 @@ export function RecordGroupSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -1103,7 +1135,7 @@ export function RecordGroupSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -1115,7 +1147,7 @@ export function RecordGroupSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            返回信息统计报告
+            {t('groupSteps.backToStatsReport')}
           </button>
         </div>
       </div>
@@ -1124,7 +1156,7 @@ export function RecordGroupSteps({
 
   return (
     <div className="overflow-hidden rounded-md border border-[var(--line)]">
-      {FIELD_STATS_REPORT_OPTIONS.map((opt, i) => (
+      {fieldStatsOptions.map((opt, i) => (
         <button
           key={opt.id}
           type="button"
@@ -1158,7 +1190,7 @@ export function RecordGroupSteps({
         }
         className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
       >
-        返回对象选择
+        {t('groupSteps.backToSubjects')}
       </button>
     </div>
   )

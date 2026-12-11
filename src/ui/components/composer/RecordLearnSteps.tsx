@@ -4,8 +4,11 @@ import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import type { ComposerQuickNotePresets } from '../../hooks/useRecordComposer'
-import { FACTION_LABEL } from '../../lib/factionColor'
-import { LEARN_OPTIONS } from '../../lib/playerRecordActions'
+import { useLocale } from '../../hooks/useLocale'
+import type { AppLocale } from '@/i18n'
+import { localizeRoleName } from '@/lib/roleLocalization'
+import { getFactionLabel } from '../../lib/factionColor'
+import { getLearnOptions } from '../../lib/playerRecordActions'
 import {
   playerOptionLabel,
   type RecordComposerAction,
@@ -37,6 +40,8 @@ function resolveTruthPrefillAction(
   activePhasePlayers: readonly EffectivePlayer[],
   roles: readonly RoleDef[],
   dispatch: Dispatch<RecordComposerAction>,
+  locale: AppLocale,
+  t: ReturnType<typeof useLocale<'composer'>>['t'],
 ): { label: string; apply: () => void } | undefined {
   const prefill = hint?.prefill
   if (!prefill) return undefined
@@ -44,8 +49,11 @@ function resolveTruthPrefillAction(
   if (recordPicker === 'learn-number' && prefill.kind === 'number') {
     return {
       label: prefill.suffix
-        ? `一键填入 ${prefill.value}${prefill.suffix}`
-        : `一键填入 ${prefill.value}`,
+        ? t('learnSteps.prefillNumber', {
+            value: prefill.value,
+            suffix: prefill.suffix,
+          })
+        : t('learnSteps.prefillNumberOnly', { value: prefill.value }),
       apply: () => {
         dispatch({ type: 'SET_LEARN_NUMBER_VALUE', value: prefill.value })
         if (prefill.suffix) {
@@ -57,7 +65,10 @@ function resolveTruthPrefillAction(
 
   if (recordPicker === 'learn-yes-no' && prefill.kind === 'yes-no') {
     return {
-      label: `一键记为「${prefill.yesNo === 'yes' ? '是' : '否'}」`,
+      label:
+        prefill.yesNo === 'yes'
+          ? t('learnSteps.prefillYes')
+          : t('learnSteps.prefillNo'),
       apply: () => {
         if (prefill.note !== undefined) {
           dispatch({ type: 'SET_LEARN_YES_NO_NOTE', value: prefill.note })
@@ -76,7 +87,10 @@ function resolveTruthPrefillAction(
     const role = roles.find((r) => r.id === prefill.roleId)
     if (!target || !role) return undefined
     return {
-      label: `一键填入 ${target.name} 为「${role.name}」`,
+      label: t('learnSteps.prefillPlayerIsRole', {
+        player: target.name,
+        role: localizeRoleName(role, locale),
+      }),
       apply: () => {
         if (recordPicker === 'learn-player-is-role-target') {
           dispatch({ type: 'PICK_LEARN_PLAYER_IS_ROLE_TARGET', target })
@@ -87,11 +101,18 @@ function resolveTruthPrefillAction(
   }
 
   if (recordPicker === 'learn-roles' && prefill.kind === 'roles' && prefill.roleIds.length > 0) {
+    const sep = locale === 'en' ? ', ' : '、'
     const roleNames = prefill.roleIds
-      .map((id) => roles.find((r) => r.id === id)?.name)
+      .map((id) => {
+        const found = roles.find((r) => r.id === id)
+        return found ? localizeRoleName(found, locale) : undefined
+      })
       .filter((name): name is string => Boolean(name))
     return {
-      label: roleNames.length > 0 ? `一键填入 ${roleNames.join('、')}` : '一键填入建议角色',
+      label:
+        roleNames.length > 0
+          ? t('learnSteps.prefillRoles', { roles: roleNames.join(sep) })
+          : t('learnSteps.prefillRolesFallback'),
       apply: () => dispatch({ type: 'SET_LEARN_ROLE_IDS', roleIds: prefill.roleIds }),
     }
   }
@@ -102,7 +123,7 @@ function resolveTruthPrefillAction(
     prefill.playerIds.length > 0
   ) {
     return {
-      label: `一键选中 ${prefill.playerIds.length} 名玩家`,
+      label: t('learnSteps.prefillPlayers', { count: prefill.playerIds.length }),
       apply: () =>
         dispatch({ type: 'SET_LEARN_PLAYER_IDS', playerIds: prefill.playerIds }),
     }
@@ -110,7 +131,10 @@ function resolveTruthPrefillAction(
 
   if (recordPicker === 'learn-alignment' && prefill.kind === 'alignment') {
     return {
-      label: `一键记为「${prefill.alignment === 'good' ? '善良' : '邪恶'}阵营」`,
+      label:
+        prefill.alignment === 'good'
+          ? t('learnSteps.prefillGood')
+          : t('learnSteps.prefillEvil'),
       apply: () => {
         if (prefill.targetPlayerId) {
           dispatch({
@@ -139,15 +163,19 @@ export function RecordLearnSteps({
   quickNotePresets,
   showQuickDigits = false,
 }: Props) {
+  const { locale, t } = useLocale('composer')
   const { pending, abilityChain, recordPicker } = state
   const isEditing = Boolean(state.session?.editingEventId)
   const { chainOmitActor, suggestedNumberSuffix } = abilityChain
+  const learnOptions = getLearnOptions(locale)
   const truthPrefill = resolveTruthPrefillAction(
     recordPicker,
     pendingTruthHint,
     activePhasePlayers,
     match.script.roles,
     dispatch,
+    locale,
+    t,
   )
   const truthBanner = pendingTruthHint ? (
     <div className="mb-2.5">
@@ -163,7 +191,7 @@ export function RecordLearnSteps({
   if (recordPicker === 'learn') {
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)]">
-        {LEARN_OPTIONS.map((opt, i) => (
+        {learnOptions.map((opt, i) => (
           <button
             key={opt.id}
             type="button"
@@ -203,7 +231,7 @@ export function RecordLearnSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          返回动作选择
+          {t('learnSteps.backToActions')}
         </button>
       </div>
     )
@@ -214,7 +242,7 @@ export function RecordLearnSteps({
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         <label className="block text-xs text-[var(--ink-muted)]">
-          数字
+          {t('learnSteps.numberLabel')}
           <input
             type="number"
             min={0}
@@ -245,11 +273,11 @@ export function RecordLearnSteps({
           ))}
         </div>
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
-          单位 / 说明（可选）
+          {t('learnSteps.suffixLabel')}
           <input
             type="text"
             className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-            placeholder="留空则直接记为「得知了一个数字：0」"
+            placeholder={t('learnSteps.numberPlaceholder')}
             value={pending.learnNumberSuffix}
             onChange={(e) =>
               dispatch({ type: 'SET_LEARN_NUMBER_SUFFIX', value: e.target.value })
@@ -277,7 +305,7 @@ export function RecordLearnSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -288,7 +316,7 @@ export function RecordLearnSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -297,7 +325,9 @@ export function RecordLearnSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            {chainOmitActor ? '返回上一步' : '返回得知'}
+            {chainOmitActor
+              ? t('learnSteps.backPrevStep')
+              : t('learnSteps.backToLearn')}
           </button>
         </div>
       </div>
@@ -309,11 +339,11 @@ export function RecordLearnSteps({
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         <label className="block text-xs text-[var(--ink-muted)]">
-          补充说明（可选，如「其中有恶魔」「今天有玩家死亡」）
+          {t('learnSteps.yesNoNoteLabel')}
           <input
             type="text"
             className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-            placeholder="留空则直接记为「得知了：「是」/「否」」"
+            placeholder={t('learnSteps.yesNoNotePlaceholder')}
             value={pending.learnYesNoNote}
             onChange={(e) =>
               dispatch({ type: 'SET_LEARN_YES_NO_NOTE', value: e.target.value })
@@ -342,7 +372,7 @@ export function RecordLearnSteps({
             }
             className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--good)] touch-manipulation"
           >
-            得知「是」
+            {t('learnSteps.learnYesBtn')}
           </button>
           <button
             type="button"
@@ -351,7 +381,7 @@ export function RecordLearnSteps({
             }
             className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--evil)] touch-manipulation"
           >
-            得知「否」
+            {t('learnSteps.learnNoBtn')}
           </button>
         </div>
         <button
@@ -361,7 +391,9 @@ export function RecordLearnSteps({
           }
           className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
         >
-          {chainOmitActor ? '返回上一步' : '返回得知'}
+          {chainOmitActor
+            ? t('learnSteps.backPrevStep')
+            : t('learnSteps.backToLearn')}
         </button>
       </div>
     )
@@ -398,7 +430,7 @@ export function RecordLearnSteps({
           }
           className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
-          返回得知
+          {t('learnSteps.backToLearn')}
         </button>
       </div>
     )
@@ -409,14 +441,18 @@ export function RecordLearnSteps({
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-          <span>点选两名玩家（{pending.learnPlayerIds.length} / 2）</span>
+          <span>
+            {t('learnSteps.pickTwoTargets', {
+              count: pending.learnPlayerIds.length,
+            })}
+          </span>
           {pending.learnPlayerIds.length > 0 && (
             <button
               type="button"
               onClick={() => dispatch({ type: 'CLEAR_LEARN_PLAYERS' })}
               className="text-[var(--accent-soft)] touch-manipulation"
             >
-              清空已选
+              {t('learnSteps.clearSelection')}
             </button>
           )}
         </div>
@@ -440,10 +476,12 @@ export function RecordLearnSteps({
                     : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)]'
                 }`}
               >
-                <span className="truncate">{playerOptionLabel(match, p)}</span>
+                <span className="truncate">
+                  {playerOptionLabel(match, p, locale)}
+                </span>
                 {selected && (
                   <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
-                    已选
+                    {t('learnSteps.selected')}
                   </span>
                 )}
               </button>
@@ -460,7 +498,7 @@ export function RecordLearnSteps({
           }
           className="mt-2.5 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
         >
-          返回得知
+          {t('learnSteps.backToLearn')}
         </button>
       </div>
     )
@@ -477,14 +515,14 @@ export function RecordLearnSteps({
           {match.script.roles.length > 0 ? (
             <>
               <label className="mb-2.5 block text-xs">
-                <span className="sr-only">搜索剧本角色</span>
+                <span className="sr-only">{t('learnSteps.searchRolesSr')}</span>
                 <input
                   type="search"
                   enterKeyHint="search"
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="搜索角色名…"
+                  placeholder={t('learnSteps.searchRolesPlaceholder')}
                   value={pending.roleChangeQuery}
                   onChange={(e) =>
                     dispatch({
@@ -499,7 +537,7 @@ export function RecordLearnSteps({
                 {groupedScriptRoles.map(([faction, list]) => (
                   <div key={faction}>
                     <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                      {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
+                      {getFactionLabel(faction as RoleDef['faction'], locale)}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {list.map((role) => (
@@ -525,14 +563,16 @@ export function RecordLearnSteps({
                 ))}
                 {groupedScriptRoles.length === 0 && (
                   <p className="text-xs text-[var(--ink-muted)]">
-                    没有匹配「{pending.roleChangeQuery.trim()}」的角色
+                    {t('learnSteps.noMatchRole', {
+                      query: pending.roleChangeQuery.trim(),
+                    })}
                   </p>
                 )}
               </div>
             </>
           ) : (
             <p className="text-xs text-[var(--ink-muted)]">
-              当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+              {t('learnSteps.emptyScriptRoles')}
             </p>
           )}
         </div>
@@ -546,7 +586,9 @@ export function RecordLearnSteps({
           }
           className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
-          {chainOmitActor ? '返回上一步' : '返回玩家列表'}
+          {chainOmitActor
+            ? t('learnSteps.backPrevStep')
+            : t('learnSteps.backToPlayerList')}
         </button>
       </div>
     )
@@ -557,14 +599,18 @@ export function RecordLearnSteps({
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-          <span>已选 {pending.learnPlayerIds.length} 名玩家</span>
+          <span>
+            {t('learnSteps.selectedPlayersCount', {
+              count: pending.learnPlayerIds.length,
+            })}
+          </span>
           {pending.learnPlayerIds.length > 0 && (
             <button
               type="button"
               onClick={() => dispatch({ type: 'CLEAR_LEARN_PLAYERS' })}
               className="text-[var(--accent-soft)] touch-manipulation"
             >
-              清空已选
+              {t('learnSteps.clearSelection')}
             </button>
           )}
         </div>
@@ -585,10 +631,12 @@ export function RecordLearnSteps({
                     : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)]'
                 }`}
               >
-                <span className="truncate">{playerOptionLabel(match, p)}</span>
+                <span className="truncate">
+                  {playerOptionLabel(match, p, locale)}
+                </span>
                 {selected && (
                   <span className="shrink-0 text-[10px] text-[var(--accent-soft)]">
-                    已选
+                    {t('learnSteps.selected')}
                   </span>
                 )}
               </button>
@@ -596,11 +644,11 @@ export function RecordLearnSteps({
           })}
         </div>
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
-          补充说明（可选，如「在场」「为红罗刹」）
+          {t('learnSteps.playersNoteLabel')}
           <input
             type="text"
             className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-            placeholder="留空则直接记为「得知了：…」"
+            placeholder={t('learnSteps.playersNotePlaceholder')}
             value={pending.learnNoteText}
             onChange={(e) =>
               dispatch({ type: 'SET_LEARN_NOTE_TEXT', value: e.target.value })
@@ -629,7 +677,7 @@ export function RecordLearnSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -640,7 +688,7 @@ export function RecordLearnSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -649,7 +697,7 @@ export function RecordLearnSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            返回得知
+            {t('learnSteps.backToLearn')}
           </button>
         </div>
       </div>
@@ -663,26 +711,30 @@ export function RecordLearnSteps({
         {match.script.roles.length > 0 ? (
           <>
             <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-              <span>已选 {pending.learnRoleIds.length} 个角色</span>
+              <span>
+                {t('learnSteps.selectedRolesCount', {
+                  count: pending.learnRoleIds.length,
+                })}
+              </span>
               {pending.learnRoleIds.length > 0 && (
                 <button
                   type="button"
                   onClick={() => dispatch({ type: 'CLEAR_LEARN_ROLES' })}
                   className="text-[var(--accent-soft)] touch-manipulation"
                 >
-                  清空已选
+                  {t('learnSteps.clearSelection')}
                 </button>
               )}
             </div>
             <label className="mb-2.5 block text-xs">
-              <span className="sr-only">搜索剧本角色</span>
+              <span className="sr-only">{t('learnSteps.searchRolesSr')}</span>
               <input
                 type="search"
                 enterKeyHint="search"
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
-                placeholder="搜索角色名…"
+                placeholder={t('learnSteps.searchRolesPlaceholder')}
                 value={pending.roleChangeQuery}
                 onChange={(e) =>
                   dispatch({
@@ -697,7 +749,7 @@ export function RecordLearnSteps({
               {groupedScriptRoles.map(([faction, list]) => (
                 <div key={faction}>
                   <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                    {FACTION_LABEL[faction as RoleDef['faction']] ?? faction}
+                    {getFactionLabel(faction as RoleDef['faction'], locale)}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {list.map((role) => {
@@ -727,15 +779,15 @@ export function RecordLearnSteps({
           </>
         ) : (
           <p className="text-xs text-[var(--ink-muted)]">
-            当前脚本没有角色 — 请先在「圆桌」导入脚本 JSON
+            {t('learnSteps.emptyScriptRoles')}
           </p>
         )}
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
-          补充说明（可选，如「不在场」「为恶魔伪装」）
+          {t('learnSteps.rolesNoteLabel')}
           <input
             type="text"
             className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-            placeholder="留空则直接记为「得知了：…」"
+            placeholder={t('learnSteps.rolesNotePlaceholder')}
             value={pending.learnNoteText}
             onChange={(e) =>
               dispatch({ type: 'SET_LEARN_NOTE_TEXT', value: e.target.value })
@@ -764,7 +816,7 @@ export function RecordLearnSteps({
           }
           className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
         >
-          {isEditing ? '保存修改' : '写入记录'}
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
         </button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
@@ -775,7 +827,7 @@ export function RecordLearnSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs"
           >
-            加入草稿继续编辑
+            {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
@@ -784,7 +836,9 @@ export function RecordLearnSteps({
             }
             className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
           >
-            {chainOmitActor ? '返回上一步' : '返回得知'}
+            {chainOmitActor
+              ? t('learnSteps.backPrevStep')
+              : t('learnSteps.backToLearn')}
           </button>
         </div>
       </div>
@@ -796,7 +850,7 @@ export function RecordLearnSteps({
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         <label className="block text-xs text-[var(--ink-muted)]">
-          对应玩家（可选，留空则记为「得知了：善良/邪恶阵营」）
+          {t('learnSteps.alignmentTargetLabel')}
           <select
             className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1.5 text-base text-[var(--ink)] sm:text-sm"
             value={pending.learnAlignmentTargetId}
@@ -807,10 +861,10 @@ export function RecordLearnSteps({
               })
             }
           >
-            <option value="">（不指定玩家）</option>
+            <option value="">{t('learnSteps.noSpecificPlayer')}</option>
             {sortedPlayers.map((p) => (
               <option key={p.id} value={p.id}>
-                {playerOptionLabel(match, p)}
+                {playerOptionLabel(match, p, locale)}
               </option>
             ))}
           </select>
@@ -823,7 +877,7 @@ export function RecordLearnSteps({
             }
             className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--good)] touch-manipulation"
           >
-            善良阵营
+            {t('learnSteps.goodAlignment')}
           </button>
           <button
             type="button"
@@ -832,7 +886,7 @@ export function RecordLearnSteps({
             }
             className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--evil)] touch-manipulation"
           >
-            邪恶阵营
+            {t('learnSteps.evilAlignment')}
           </button>
         </div>
         <button
@@ -842,7 +896,9 @@ export function RecordLearnSteps({
           }
           className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
         >
-          {chainOmitActor ? '返回上一步' : '返回得知'}
+          {chainOmitActor
+            ? t('learnSteps.backPrevStep')
+            : t('learnSteps.backToLearn')}
         </button>
       </div>
     )
@@ -851,7 +907,7 @@ export function RecordLearnSteps({
   return (
     <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
       <label className="block text-xs text-[var(--ink-muted)]">
-        得知内容（自动拼接在「得知了：」后，支持 @角色、&amp;玩家，划选文字可上色）
+        {t('learnSteps.customLearnLabel')}
         <RoleMentionInput
           className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
           rows={2}
@@ -861,8 +917,8 @@ export function RecordLearnSteps({
           }
           roles={match.script.roles}
           players={activePhasePlayers}
-          placeholder="例如：场上没有外来者…"
-          aria-label="自定义得知内容"
+          placeholder={t('learnSteps.customLearnPlaceholder')}
+          aria-label={t('learnSteps.customLearnAria')}
         />
       </label>
       <button
@@ -873,7 +929,7 @@ export function RecordLearnSteps({
         }
         className="btn-primary mt-3 min-h-11 w-full px-3 py-2 text-sm"
       >
-        {isEditing ? '保存修改' : '写入记录'}
+        {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
       </button>
       <div className="mt-2 grid grid-cols-2 gap-2">
         <button
@@ -884,7 +940,7 @@ export function RecordLearnSteps({
           }
           className="btn-secondary min-h-10 px-2 py-2 text-xs"
         >
-          加入草稿继续编辑
+          {t('modal.addToDraftContinue')}
         </button>
         <button
           type="button"
@@ -893,7 +949,7 @@ export function RecordLearnSteps({
           }
           className="btn-secondary min-h-10 px-2 py-2 text-xs text-[var(--ink-muted)]"
         >
-          返回得知
+          {t('learnSteps.backToLearn')}
         </button>
       </div>
     </div>

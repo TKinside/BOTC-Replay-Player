@@ -16,6 +16,7 @@ import type { EffectivePlayer } from '@/lib/playerTimeline'
 import { stripTextColorMarkup } from '@/lib/customTextCompose'
 import { stripComposerSnapshotFromPayload } from '../lib/eventComposerSnapshot'
 import { formatRecordFinalText } from '../lib/playerRecordActions'
+import { useLocale } from '../hooks/useLocale'
 import { EventLogText } from './EventLogText'
 import { ImageAttachmentPicker } from './ImageAttachmentPicker'
 import { GrimoireDialogSurface } from './motion/GrimoireDialog'
@@ -43,6 +44,7 @@ export function EditEventModal({
   onClose,
   onSave,
 }: EditEventModalProps) {
+  const { locale, t } = useLocale()
   const titleId = useId()
   const isPresent = useIsPresent()
   const initialText = event.text ?? ''
@@ -58,8 +60,8 @@ export function EditEventModal({
   const [imageError, setImageError] = useState<string | null>(null)
 
   const finalPreview = useMemo(
-    () => formatRecordFinalText(draftText, endWithPeriod),
-    [draftText, endWithPeriod],
+    () => formatRecordFinalText(draftText, endWithPeriod, locale),
+    [draftText, endWithPeriod, locale],
   )
 
   const canSave =
@@ -78,7 +80,9 @@ export function EditEventModal({
     if (!files || files.length === 0) return
     const remaining = Math.max(0, MAX_EVENT_IMAGES - images.length)
     if (remaining <= 0) {
-      setImageError(`单条记录最多可附 ${MAX_EVENT_IMAGES} 张图片`)
+      setImageError(
+        t('composer:editEvent.maxImagesError', { max: MAX_EVENT_IMAGES }),
+      )
       return
     }
     const picked = Array.from(files).slice(0, remaining)
@@ -91,7 +95,11 @@ export function EditEventModal({
       try {
         added.push(await compressImageFileToAttachment(file))
       } catch (err) {
-        errors.push(err instanceof Error ? err.message : '图片读取失败')
+        errors.push(
+          err instanceof Error
+            ? err.message
+            : t('composer:editEvent.imageReadFailed'),
+        )
       }
     }
     if (added.length > 0) {
@@ -100,7 +108,9 @@ export function EditEventModal({
     if (errors.length > 0) {
       setImageError(errors[0])
     } else if (truncated) {
-      setImageError(`超出上限，已保留前 ${MAX_EVENT_IMAGES} 张图片`)
+      setImageError(
+        t('composer:editEvent.truncatedImagesError', { max: MAX_EVENT_IMAGES }),
+      )
     }
     setUploadingImages(false)
   }
@@ -130,7 +140,7 @@ export function EditEventModal({
     >
         <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-2">
           <h3 id={titleId} className="heading-card">
-            编辑记录
+            {t('composer:editEvent.title')}
           </h3>
           <div className="flex shrink-0 items-center gap-1">
             {canSwitchToWizard && onSwitchToWizard ? (
@@ -140,7 +150,7 @@ export function EditEventModal({
                 onClick={onSwitchToWizard}
                 className="btn-ghost min-h-9 px-2 text-xs text-[var(--ink-muted)]"
               >
-                切回向导
+                {t('composer:editEvent.backToWizard')}
               </button>
             ) : (
               onReRecordWithWizard && (
@@ -150,7 +160,7 @@ export function EditEventModal({
                   onClick={onReRecordWithWizard}
                   className="btn-ghost min-h-9 px-2 text-xs text-[var(--ink-muted)]"
                 >
-                  改用向导重录
+                  {t('composer:editEvent.rerecordWizard')}
                 </button>
               )
             )}
@@ -159,13 +169,13 @@ export function EditEventModal({
               onClick={onClose}
               className="btn-ghost min-h-9 px-2.5 text-sm"
             >
-              关闭
+              {t('composer:editEvent.close')}
             </button>
           </div>
         </div>
 
         <label className="block text-xs text-[var(--ink-muted)]">
-          所属阶段
+          {t('composer:editEvent.phaseLabel')}
           <select
             value={phaseId}
             onChange={(e) => setPhaseId(e.target.value)}
@@ -173,16 +183,16 @@ export function EditEventModal({
           >
             {match.phases.map((p) => (
               <option key={p.id} value={p.id}>
-                {formatPhaseLabel(p.kind, p.index)}
+                {formatPhaseLabel(p.kind, p.index, locale)}
               </option>
             ))}
           </select>
         </label>
 
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
-          记录内容
+          {t('composer:editEvent.contentLabel')}
           <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-            （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
+            {t('composer:editEvent.syntaxHint')}
           </span>
           <RoleMentionInput
             autoFocus
@@ -192,8 +202,8 @@ export function EditEventModal({
             onChange={setDraftText}
             roles={match.script.roles}
             players={playersBeforeEvent}
-            placeholder="编辑记录文本… 可用 @角色、&玩家"
-            aria-label="编辑记录内容"
+            placeholder={t('composer:editEvent.placeholder')}
+            aria-label={t('composer:editEvent.contentAria')}
           />
         </label>
 
@@ -204,12 +214,14 @@ export function EditEventModal({
             onChange={(e) => setEndWithPeriod(e.target.checked)}
             className="size-4 accent-[var(--accent)]"
           />
-          句号结尾
+          {t('composer:editEvent.endWithPeriod')}
         </label>
 
         {finalPreview ? (
           <div className="mt-2.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]">
-            <span className="mr-2 text-xs text-[var(--ink-muted)]">预览</span>
+            <span className="mr-2 text-xs text-[var(--ink-muted)]">
+              {t('composer:editEvent.preview')}
+            </span>
             <EventLogText
               text={finalPreview}
               roles={match.script.roles}
@@ -233,7 +245,7 @@ export function EditEventModal({
         </div>
 
         <p className="mt-2.5 text-[11px] leading-relaxed text-[var(--ink-muted)]">
-          保存后，相关玩家的角色与阵营状态会自动按最新记录重新计算。
+          {t('composer:editEvent.recomputeHint')}
         </p>
 
         <div className="mt-4 grid grid-cols-2 gap-2">
@@ -242,7 +254,7 @@ export function EditEventModal({
             onClick={onClose}
             className="btn-secondary min-h-10 px-3 py-2 text-sm"
           >
-            取消
+            {t('composer:editEvent.cancel')}
           </button>
           <button
             type="button"
@@ -250,7 +262,7 @@ export function EditEventModal({
             onClick={handleSave}
             className="btn-primary min-h-10 px-3 py-2 text-sm"
           >
-            保存修改
+            {t('composer:editEvent.saveChanges')}
           </button>
         </div>
     </GrimoireDialogSurface>

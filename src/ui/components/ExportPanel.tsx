@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Match } from '@/domain'
+import { useLocale } from '@/ui/hooks/useLocale'
 import {
   buildExportDocument,
   type ExportInlineRun,
 } from '@/lib/exportLayout'
 import {
   DEFAULT_LONG_IMAGE_STYLE,
-  DEFAULT_WATERMARK_TEXT,
   EXPORT_SCALE_OPTIONS,
   EXPORT_WIDTH_OPTIONS,
   formatExportStyleSummary,
@@ -76,13 +76,14 @@ export function ExportPanel({
   onExportPng,
   onCancelExport,
 }: ExportPanelProps) {
+  const { locale, t } = useLocale('export')
   const effectiveStyle = useMemo(
     () => normalizeLongImageStyle(style ?? DEFAULT_LONG_IMAGE_STYLE),
     [style],
   )
   const doc = useMemo(
-    () => buildExportDocument(match, effectiveStyle),
-    [match, effectiveStyle],
+    () => buildExportDocument(match, effectiveStyle, locale),
+    [match, effectiveStyle, locale],
   )
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
   const [, setFontReadyTick] = useState(0)
@@ -124,7 +125,10 @@ export function ExportPanel({
   const hasTiled =
     effectiveStyle.watermarkMode === 'tiled' ||
     effectiveStyle.watermarkMode === 'both'
-  const watermarkLabel = resolveWatermarkText(effectiveStyle.watermarkText)
+  const watermarkLabel = resolveWatermarkText(
+    effectiveStyle.watermarkText,
+    locale,
+  )
   const tiledWatermarkDataUrl = useMemo(() => {
     if (!hasTiled) return undefined
     const estTextW = Math.max(120, watermarkLabel.length * 16)
@@ -196,12 +200,23 @@ export function ExportPanel({
       <div className="flex flex-col gap-3 rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="text-base font-medium text-[var(--ink)]">复盘长图导出</h3>
+            <h3 className="text-base font-medium text-[var(--ink)]">
+              {t('header.title')}
+            </h3>
             <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-              {doc.scriptName} · {seatCount} 人 · {match.events.length} 条记录
-              {totalImages > 0 ? ` · ${totalImages} 张附图` : ''} ·{' '}
-              {formatExportStyleSummary(effectiveStyle)}
-              {storytellerName ? ` · 说书人 ${storytellerName}` : ''}
+              {t('header.summary', {
+                script: doc.scriptName,
+                seats: seatCount,
+                events: match.events.length,
+              })}
+              {totalImages > 0
+                ? t('header.attachments', { count: totalImages })
+                : ''}
+              {' · '}
+              {formatExportStyleSummary(effectiveStyle, locale)}
+              {storytellerName
+                ? t('header.storyteller', { name: storytellerName })
+                : ''}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -211,7 +226,7 @@ export function ExportPanel({
                 onClick={onCancelExport}
                 className="btn-secondary min-h-11 shrink-0 px-3 py-2 text-xs font-medium touch-manipulation"
               >
-                取消
+                {t('actions.cancel')}
               </button>
             )}
             <button
@@ -220,7 +235,9 @@ export function ExportPanel({
               onClick={onExportPng}
               className="min-h-11 shrink-0 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-60"
             >
-              {busy ? progressLabel || '正在生成长图…' : '导出长图 PNG'}
+              {busy
+                ? progressLabel || t('actions.exportingFallback')
+                : t('actions.exportPng')}
             </button>
           </div>
         </div>
@@ -232,12 +249,12 @@ export function ExportPanel({
           >
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <label className="flex items-center gap-1.5 text-[var(--ink-muted)]">
-                <span className="shrink-0">说书人签名</span>
+                <span className="shrink-0">{t('controls.storytellerLabel')}</span>
                 <input
                   type="text"
                   data-testid="export-storyteller-input"
                   maxLength={MAX_STORYTELLER_NAME_LENGTH}
-                  placeholder="留空不显示（中英签名体）"
+                  placeholder={t('controls.storytellerPlaceholder')}
                   value={effectiveStyle.storytellerName}
                   onChange={(e) =>
                     onChangeStyle({
@@ -252,9 +269,9 @@ export function ExportPanel({
               </label>
 
               <label className="flex items-center gap-1 text-[var(--ink-muted)]">
-                <span>宽度</span>
+                <span>{t('controls.widthLabel')}</span>
                 <select
-                  aria-label="导出宽度"
+                  aria-label={t('controls.widthAria')}
                   data-testid="export-width-select"
                   value={effectiveStyle.exportWidth}
                   onChange={(e) =>
@@ -273,9 +290,9 @@ export function ExportPanel({
               </label>
 
               <label className="flex items-center gap-1 text-[var(--ink-muted)]">
-                <span>清晰度</span>
+                <span>{t('controls.scaleLabel')}</span>
                 <select
-                  aria-label="导出清晰度"
+                  aria-label={t('controls.scaleAria')}
                   data-testid="export-scale-select"
                   value={effectiveStyle.exportScale}
                   onChange={(e) =>
@@ -294,9 +311,9 @@ export function ExportPanel({
               </label>
 
               <label className="flex items-center gap-1 text-[var(--ink-muted)]">
-                <span>配色</span>
+                <span>{t('controls.themeLabel')}</span>
                 <select
-                  aria-label="长图配色"
+                  aria-label={t('controls.themeAria')}
                   data-testid="export-theme-select"
                   value={effectiveStyle.exportTheme}
                   onChange={(e) =>
@@ -306,15 +323,15 @@ export function ExportPanel({
                   }
                   className="min-h-8 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
                 >
-                  <option value="classic">经典白灰</option>
-                  <option value="parchment">古卷羊皮纸</option>
+                  <option value="classic">{t('controls.themeClassic')}</option>
+                  <option value="parchment">{t('controls.themeParchment')}</option>
                 </select>
               </label>
 
               <label className="flex items-center gap-1 text-[var(--ink-muted)]">
-                <span>水印</span>
+                <span>{t('controls.watermarkLabel')}</span>
                 <select
-                  aria-label="水印样式"
+                  aria-label={t('controls.watermarkAria')}
                   data-testid="export-watermark-select"
                   value={effectiveStyle.watermarkMode}
                   onChange={(e) =>
@@ -324,20 +341,20 @@ export function ExportPanel({
                   }
                   className="min-h-8 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
                 >
-                  <option value="none">关闭</option>
-                  <option value="footer">底部落款</option>
-                  <option value="tiled">斜向平铺</option>
-                  <option value="both">落款+平铺</option>
+                  <option value="none">{t('controls.watermarkNone')}</option>
+                  <option value="footer">{t('controls.watermarkFooter')}</option>
+                  <option value="tiled">{t('controls.watermarkTiled')}</option>
+                  <option value="both">{t('controls.watermarkBoth')}</option>
                 </select>
               </label>
 
               {effectiveStyle.watermarkMode !== 'none' && (
                 <input
                   type="text"
-                  aria-label="水印文案"
+                  aria-label={t('controls.watermarkTextAria')}
                   data-testid="export-watermark-input"
                   maxLength={MAX_WATERMARK_TEXT_LENGTH}
-                  placeholder={DEFAULT_WATERMARK_TEXT}
+                  placeholder={resolveWatermarkText('', locale)}
                   value={effectiveStyle.watermarkText}
                   onChange={(e) =>
                     onChangeStyle({
@@ -359,14 +376,14 @@ export function ExportPanel({
                     onClick={onResetOverrides}
                     className="btn-ghost min-h-8 px-2 py-1 text-xs text-[var(--accent-soft)]"
                   >
-                    恢复全局默认
+                    {t('actions.resetDefaults')}
                   </button>
                 )}
                 <Link
                   to="/settings#export-style"
                   className="text-xs font-medium text-[var(--crystal)] underline-offset-2 hover:underline"
                 >
-                  全局默认设置 →
+                  {t('actions.globalSettings')}
                 </Link>
               </div>
             </div>
@@ -385,14 +402,16 @@ export function ExportPanel({
         {!busy && lastExport && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--brass)]/35 bg-[var(--bg-deep)]/60 px-3 py-2 text-xs text-[var(--ink-muted)]">
             <span>
-              已生成 PNG（{formatBytes(lastExport.sizeBytes)}）。如浏览器未自动下载，可点击右侧手动保存：
+              {t('result.readyPrefix', {
+                size: formatBytes(lastExport.sizeBytes),
+              })}
             </span>
             <a
               href={lastExport.url}
               download={lastExport.filename}
               className="font-medium text-[var(--accent)] underline underline-offset-2 hover:opacity-85"
             >
-              手动保存长图
+              {t('actions.manualSave')}
             </a>
           </div>
         )}
@@ -406,7 +425,7 @@ export function ExportPanel({
       >
         {/* Top Round Table Header */}
         <section
-          aria-label="导出长图圆桌预览"
+          aria-label={t('preview.tableAria')}
           className="relative w-full overflow-hidden select-none"
           style={{
             background: `radial-gradient(circle at 50% ${centerTopPct}%, ${doc.palette.tableBgInner}, ${doc.palette.tableBgOuter})`,
@@ -481,7 +500,7 @@ export function ExportPanel({
                 className="text-[10px] font-medium tracking-[0.06em]"
                 style={{ color: doc.palette.signatureLabel }}
               >
-                Storyteller · 说书人
+                {t('preview.storytellerBadge')}
               </span>
               <span
                 aria-hidden="true"
@@ -510,7 +529,7 @@ export function ExportPanel({
 
         {/* Phase Bands */}
         <div
-          aria-label="导出长图日志预览"
+          aria-label={t('preview.logAria')}
           className="relative overflow-hidden"
         >
           {doc.phases.map((phase) => (
@@ -526,7 +545,8 @@ export function ExportPanel({
                 >
                   {phase.zhLabel}
                 </h4>
-                {effectiveStyle.showPhaseEnLabel && (
+                {effectiveStyle.showPhaseEnLabel &&
+                  phase.enLabel !== phase.zhLabel && (
                   <span
                     className="text-sm font-normal"
                     style={{ color: doc.palette.phaseSubtitle }}
@@ -541,7 +561,7 @@ export function ExportPanel({
                   className="text-sm"
                   style={{ color: doc.palette.mutedText }}
                 >
-                  本阶段暂无记录。
+                  {t('preview.emptyPhase')}
                 </p>
               ) : (
                 <ul className={listGapClass}>
@@ -570,7 +590,7 @@ export function ExportPanel({
                             <img
                               key={img.id}
                               src={img.dataUrl}
-                              alt={img.caption || '复盘附图'}
+                              alt={img.caption || t('preview.imageAlt')}
                               className={`rounded-lg border object-contain ${
                                 event.images.length === 1
                                   ? 'max-h-[420px] max-w-full'

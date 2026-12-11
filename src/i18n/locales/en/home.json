@@ -1,0 +1,92 @@
+{
+  "title": "Matches",
+  "matchCount": "{{count}} matches",
+  "searchAria": "Filter matches",
+  "searchPlaceholder": "Search title, script, or player",
+  "statusFilterAria": "Filter by status",
+  "filter": {
+    "all": "All",
+    "ongoing": "Ongoing",
+    "finished": "Ended"
+  },
+  "empty": {
+    "noMatches": "No matching matches",
+    "emptyList": "No matches yet",
+    "resetFilters": "Reset Filters"
+  },
+  "actions": {
+    "newMatch": "+ New Match",
+    "creating": "Creating…",
+    "table": "Grimoire",
+    "log": "Log",
+    "export": "Export",
+    "delete": "Delete"
+  },
+  "card": {
+    "featuredBadge": "Latest",
+    "updatedAt": "Updated {{time}}",
+    "latestLog": "Latest Entry",
+    "noLog": "No entries yet",
+    "unassignedRoles": "Unassigned",
+    "playersCount": "{{count}} players",
+    "playersShort": "{{count}}P",
+    "eventsCount": "{{count}} logs",
+    "eventsShort": "{{count}} logs",
+    "imageAttachmentPreview": "[Image Log]"
+  },
+  "deleteConfirm": {
+    "title": "Delete Match",
+    "description": "Delete \"{{name}}\"? This cannot be undone.",
+    "deleting": "Deleting…"
+  },
+  "errors": {
+    "loadFailed": "Failed to load",
+    "createFailed": "Failed to create",
+    "deleteFailed": "Failed to delete"
+  },
+  "rail": {
+    "ariaLabel": "Storyteller Quick Rail",
+    "newMatchTitle": "New Match",
+    "defaultSettings": "Defaults",
+    "launchScript": "Script",
+    "launchScriptSourceAria": "Launch script source",
+    "tabOfficial": "Official {{count}}",
+    "tabCustom": "Mine {{count}}",
+    "noCustomScripts": "No custom scripts",
+    "goImport": "Import →",
+    "rolesCount": "{{count}} roles",
+    "selectedSummary": "Selected: {{summary}}",
+    "editionWithTravelers": "{{name}} · {{core}} + {{traveler}} Travelers",
+    "editionTeensy": "{{name}} · {{core}} roles (Teensy)",
+    "defaultSeats": "Default Seats",
+    "seatEmpty": "Empty",
+    "seatCount": "{{count}}P",
+    "nameFormat": "Seat Naming",
+    "initialPhase": "Start Phase",
+    "initialPhaseLabels": {
+      "setup-only": "Setup only",
+      "setup-and-night1": "Setup + Night 1",
+      "night1-only": "Night 1 only"
+    },
+    "customDefaults": "Preset: {{summary}}",
+    "adjust": "Edit",
+    "statsSummaryAria": "Match statistics summary",
+    "winRateTitle": "Win Rates",
+    "details": "Stats →",
+    "totalMatches": "Matches",
+    "finishedMatches": "Ended",
+    "players": "Players",
+    "scripts": "Scripts",
+    "goodLine": "Good {{wins}} ({{pct}}%)",
+    "evilLine": "Evil {{wins}} ({{pct}}%)",
+    "noFinished": "No ended matches yet",
+    "quickLinks": "Shortcuts",
+    "myScripts": "Script Library",
+    "myScriptsCount": "{{count}} →",
+    "manageScripts": "Manage →",
+    "backupRestore": "Backup & Restore",
+    "exportStyle": "Export & Style",
+    "openingAnim": "Opening Intro",
+    "motionOff": "Motion Off"
+  }
+}

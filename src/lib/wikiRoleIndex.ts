@@ -1,6 +1,10 @@
 import type { FactionId, RoleDef } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import rawWikiIndex from '../data/wikiRoleIndex.json'
 import rawWikiJinxes from '../data/wikiJinxes.json'
+import rawWikiIndexEn from '../data/wikiRoleIndex.en.json'
+import rawWikiJinxesEn from '../data/wikiJinxes.en.json'
+import rawOfficialScriptsEn from '../data/officialScripts.en.json'
 
 export type WikiRoleTiming =
   | 'first-night'
@@ -71,11 +75,56 @@ export interface WikiJinxDataset {
 export const WIKI_ROLE_INDEX = rawWikiIndex as WikiRoleIndexDataset
 export const WIKI_JINXES = rawWikiJinxes as WikiJinxDataset
 
+interface WikiIndexEnDataset {
+  categories: Record<string, string>
+  editions: Record<string, string>
+  roles: Record<
+    string,
+    {
+      name: string
+      ability?: string
+      reminders?: string[]
+      rulesHighlights?: string[]
+    }
+  >
+}
+
+interface WikiJinxEnDataset {
+  jinxes: Record<
+    string,
+    {
+      roleAId: string
+      roleBId: string
+      roleAName: string
+      roleBName: string
+      rule: string
+    }
+  >
+}
+
+const WIKI_INDEX_EN = rawWikiIndexEn as WikiIndexEnDataset
+const WIKI_JINXES_EN = rawWikiJinxesEn as WikiJinxEnDataset
+const OFFICIAL_ROLES_EN = (
+  rawOfficialScriptsEn as {
+    roles: Record<string, { name: string; ability?: string; reminders?: string[] }>
+  }
+).roles
+
 function normalizeRoleKey(raw: string | undefined): string {
   return (raw ?? '')
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fff]/g, '')
+}
+
+function cleanSingleId(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function cleanPairKey(a: string, b: string): string {
+  const ka = cleanSingleId(a)
+  const kb = cleanSingleId(b)
+  return ka <= kb ? `${ka}::${kb}` : `${kb}::${ka}`
 }
 
 const byId = new Map<string, WikiRoleEntry>()
@@ -98,25 +147,95 @@ for (const entry of WIKI_ROLE_INDEX.roles) {
       }
     }
   }
+  const enOverlay = WIKI_INDEX_EN.roles[idKey] ?? OFFICIAL_ROLES_EN[idKey]
+  if (enOverlay?.name) {
+    const enKey = normalizeRoleKey(enOverlay.name)
+    if (enKey && !byName.has(enKey)) {
+      byName.set(enKey, entry)
+    }
+  }
+}
+
+/** Localize a canonical Chinese Wiki category key for UI display. */
+export function localizeWikiCategory(
+  category: string,
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
+  if (lng !== 'en') return category
+  return WIKI_INDEX_EN.categories[category] ?? category
+}
+
+/** Localize a Chinese Wiki edition label for UI display. */
+export function localizeWikiEdition(
+  edition: string,
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
+  if (lng !== 'en') return edition
+  return WIKI_INDEX_EN.editions[edition] ?? edition
+}
+
+function localizeWikiEntry(
+  entry: WikiRoleEntry,
+  locale?: AppLocale,
+): WikiRoleEntry {
+  const lng = locale ?? getCurrentLocale()
+  if (lng !== 'en') return entry
+
+  const idKey = normalizeRoleKey(entry.id)
+  const overlay = WIKI_INDEX_EN.roles[idKey] ?? OFFICIAL_ROLES_EN[idKey]
+  if (!overlay) {
+    return {
+      ...entry,
+      edition: localizeWikiEdition(entry.edition, 'en'),
+    }
+  }
+
+  let nextMechanics = entry.mechanics
+  if (entry.mechanics) {
+    const enReminders = overlay.reminders
+      ? overlay.reminders.map((label, idx) => ({
+          label,
+          clearAt: entry.mechanics?.reminders?.[idx]?.clearAt ?? ('unknown' as const),
+        }))
+      : entry.mechanics.reminders
+    const wikiEnExtra = WIKI_INDEX_EN.roles[idKey]
+    nextMechanics = {
+      ...entry.mechanics,
+      reminders: enReminders,
+      rulesHighlights:
+        wikiEnExtra?.rulesHighlights ?? entry.mechanics.rulesHighlights,
+    }
+  }
+
+  return {
+    ...entry,
+    name: overlay.name || entry.name,
+    edition: localizeWikiEdition(entry.edition, 'en'),
+    ability: overlay.ability || entry.ability,
+    mechanics: nextMechanics,
+  }
 }
 
 /**
  * Resolve a script RoleDef against the bundled Clocktower Wiki index.
  * Matches by globally unique normalized English ID first (avoiding Chinese
  * translation collisions such as TB `recluse` vs Experimental `hermit`),
- * then falls back to canonical Chinese name and known aliases.
+ * then falls back to canonical Chinese/English name and known aliases.
  */
 export function lookupWikiRole(
   role: Pick<RoleDef, 'id' | 'name'> | undefined,
+  locale?: AppLocale,
 ): WikiRoleEntry | undefined {
   if (!role) return undefined
   const idKey = normalizeRoleKey(role.id)
   if (idKey && byId.has(idKey)) {
-    return byId.get(idKey)
+    return localizeWikiEntry(byId.get(idKey)!, locale)
   }
   const nameKey = normalizeRoleKey(role.name)
   if (nameKey && byName.has(nameKey)) {
-    return byName.get(nameKey)
+    return localizeWikiEntry(byName.get(nameKey)!, locale)
   }
   return undefined
 }
@@ -128,8 +247,10 @@ export function lookupWikiRole(
 export function findMatchJinxes(
   scriptRoles: readonly Pick<RoleDef, 'id' | 'name'>[],
   targetRole?: Pick<RoleDef, 'id' | 'name'>,
+  locale?: AppLocale,
 ): WikiJinxEntry[] {
   if (!targetRole || scriptRoles.length === 0) return []
+  const lng = locale ?? getCurrentLocale()
 
   const targetKeys = new Set<string>()
   const addRoleKeys = (set: Set<string>, role: Pick<RoleDef, 'id' | 'name'>) => {
@@ -137,12 +258,14 @@ export function findMatchJinxes(
     const nameK = normalizeRoleKey(role.name)
     if (idK) set.add(idK)
     if (nameK) set.add(nameK)
-    const wiki = lookupWikiRole(role)
+    const wiki = lookupWikiRole(role, 'zh-CN')
     if (wiki) {
       const wkId = normalizeRoleKey(wiki.id)
       const wkName = normalizeRoleKey(wiki.name)
       if (wkId) set.add(wkId)
       if (wkName) set.add(wkName)
+      const enOver = WIKI_INDEX_EN.roles[wkId] ?? OFFICIAL_ROLES_EN[wkId]
+      if (enOver?.name) set.add(normalizeRoleKey(enOver.name))
     }
   }
 
@@ -174,6 +297,20 @@ export function findMatchJinxes(
     const dedupe = `${aId}:${bId}:${jinx.rule}`
     if (seen.has(dedupe)) continue
     seen.add(dedupe)
+
+    if (lng === 'en') {
+      const enJinx = WIKI_JINXES_EN.jinxes[cleanPairKey(jinx.roleAId, jinx.roleBId)]
+      if (enJinx) {
+        const aIsEnA = cleanSingleId(jinx.roleAId) === cleanSingleId(enJinx.roleAId)
+        matches.push({
+          ...jinx,
+          roleAName: aIsEnA ? enJinx.roleAName : enJinx.roleBName,
+          roleBName: aIsEnA ? enJinx.roleBName : enJinx.roleAName,
+          rule: enJinx.rule,
+        })
+        continue
+      }
+    }
     matches.push(jinx)
   }
 
@@ -182,6 +319,7 @@ export function findMatchJinxes(
 
 /**
  * Fallback mechanics inference for custom/homebrew script roles that are not in the official wiki index.
+ * Supports both Chinese and English ability descriptions.
  */
 export function inferMechanicsFromAbilityText(
   ability: string,
@@ -192,22 +330,38 @@ export function inferMechanicsFromAbilityText(
     if (!timing.includes(t)) timing.push(t)
   }
 
-  if (/在你的首个夜晚|在首个夜晚|首个夜晚[，,：:]/.test(text)) {
+  if (
+    /在你的首个夜晚|在首个夜晚|首个夜晚[，,：:]|You start knowing|On your 1st night|first night/i.test(
+      text,
+    )
+  ) {
     add('first-night')
   }
-  if (/每个夜晚\*|除首个夜晚以外的每个夜晚/.test(text)) {
+  if (
+    /每个夜晚\*|除首个夜晚以外的每个夜晚|Each night\*|Each night except the 1st/i.test(
+      text,
+    )
+  ) {
     add('other-nights')
-  } else if (/每个夜晚/.test(text)) {
+  } else if (/每个夜晚|Each night/i.test(text)) {
     add('every-night')
   }
-  if (/每个白天|拜访说书人|公开猜测|公开选择|在白天/.test(text)) {
+  if (
+    /每个白天|拜访说书人|公开猜测|公开选择|在白天|Each day|visit the Storyteller|publicly|during the day/i.test(
+      text,
+    )
+  ) {
     add('day')
   }
-  if (/当你死亡|如果你死亡|死于处决|被处决死亡/.test(text)) {
+  if (
+    /当你死亡|如果你死亡|死于处决|被处决死亡|when you die|if you die|executed/i.test(
+      text,
+    )
+  ) {
     add('on-death')
-    if (/处决/.test(text)) add('on-execution')
+    if (/处决|execut/i.test(text)) add('on-execution')
   }
-  if (/游戏开始时|设置阶段/.test(text)) {
+  if (/游戏开始时|设置阶段|\[.*[-+]|\bsetup\b/i.test(text)) {
     add('setup')
   }
   if (timing.length === 0) {
@@ -216,7 +370,9 @@ export function inferMechanicsFromAbilityText(
 
   return {
     timing,
-    oncePerGame: /每局游戏限一次|每局限一次|限一次/.test(text),
-    worksWhileDead: /即使你已死亡|当你死亡|死后/.test(text),
+    oncePerGame: /每局游戏限一次|每局限一次|限一次|once per game/i.test(text),
+    worksWhileDead: /即使你已死亡|当你死亡|死后|even if you are dead|while dead/i.test(
+      text,
+    ),
   }
 }

@@ -2,6 +2,7 @@ export { EventTypeRegistry, type EventTypeDef } from './eventTypes'
 export {
   CUSTOM_TEXT_ACTIONS,
   CustomTextActionRegistry,
+  getCustomTextActionLabel,
   type CustomTextActionDef,
 } from './customTextActions'
 export { StatusEffectRegistry } from './statusEffects'

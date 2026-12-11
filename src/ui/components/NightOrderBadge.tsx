@@ -1,4 +1,5 @@
 import type { NightOrderKind } from '@/lib/nightOrder'
+import { useLocale } from '../hooks/useLocale'
 
 interface NightOrderBadgeProps {
   kind: NightOrderKind
@@ -44,9 +45,27 @@ export function NightOrderBadge({
       ? '#F2DCBA'
       : '#EED6A8'
 
-  const loggedSuffix = logged ? '（已记录）' : ''
-  const label = `${isFirst ? `首夜第${rank}` : `次夜第${rank}`}${loggedSuffix}`
-  const title = `${isFirst ? `首夜行动顺位：第 ${rank}` : `次夜行动顺位：第 ${rank}`}${loggedSuffix}`
+  const { locale } = useLocale()
+  const isEn = locale === 'en'
+  const loggedSuffix = logged ? (isEn ? ' (Logged)' : '（已记录）') : ''
+  const label = `${
+    isFirst
+      ? isEn
+        ? `First Night #${rank}`
+        : `首夜第${rank}`
+      : isEn
+        ? `Other Night #${rank}`
+        : `次夜第${rank}`
+  }${loggedSuffix}`
+  const title = `${
+    isFirst
+      ? isEn
+        ? `First Night Order: #${rank}`
+        : `首夜行动顺位：第 ${rank}`
+      : isEn
+        ? `Other Nights Order: #${rank}`
+        : `次夜行动顺位：第 ${rank}`
+  }${loggedSuffix}`
 
   const isTwoDigit = rank >= 10
   const fontSize = Math.max(

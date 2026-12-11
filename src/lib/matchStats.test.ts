@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { Match, RoleDef } from '@/domain'
+import { setAppLocale } from '@/i18n'
 import { computeMatchStats } from './matchStats'
 
 const ROLES: RoleDef[] = [
@@ -179,5 +180,60 @@ describe('computeMatchStats', () => {
     expect(filtered.players).toHaveLength(0) // minGames=2 filters Newbie (1 game)
     expect(filtered.roles).toHaveLength(0)
     expect(filtered.uniquePlayerCount).toBe(1)
+  })
+})
+
+describe('computeMatchStats bilingual support', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('localizes official script/role labels and parses English win, role, and death events', () => {
+    setAppLocale('en', { persist: false })
+    const mEn = makeMatch({
+      id: 'm-en',
+      createdAt: '2026-12-02T10:00:00.000Z',
+      players: [
+        { id: 'e1', seatIndex: 0, name: 'Alice', roleId: 'washerwoman' },
+        { id: 'e2', seatIndex: 1, name: 'Bob', roleId: 'imp' },
+      ],
+      events: [
+        {
+          id: 'ev1',
+          typeId: 'custom',
+          phaseId: 'n1',
+          at: '2026-12-02T10:05:00.000Z',
+          payload: {},
+          text: '@#e1 is now @Philosopher.',
+        },
+        {
+          id: 'ev2',
+          typeId: 'custom',
+          phaseId: 'n1',
+          at: '2026-12-02T10:06:00.000Z',
+          payload: {},
+          text: '@#e2 died.',
+        },
+        {
+          id: 'ev3',
+          typeId: 'announce',
+          phaseId: 'd1',
+          at: '2026-12-02T10:10:00.000Z',
+          payload: {},
+          text: 'Game over, Good team wins.',
+        },
+      ],
+    })
+
+    const summary = computeMatchStats([mEn], { timeRange: 'all', minGames: 1 })
+    expect(summary.goodWins).toBe(1)
+    expect(summary.availableScripts).toEqual(['Trouble Brewing'])
+    const alice = summary.players.find((p) => p.key === 'alice')!
+    expect(alice.wins).toBe(1)
+    expect(alice.history[0]?.changedRole).toBe(true)
+    const washerwomanStats = summary.roles.find((r) => r.roleId === 'washerwoman')!
+    expect(washerwomanStats.role.name).toBe('Washerwoman')
+    const impStats = summary.roles.find((r) => r.roleId === 'imp')!
+    expect(impStats.survivalRate).toBe(0)
   })
 })

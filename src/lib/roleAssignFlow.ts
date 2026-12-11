@@ -1,4 +1,5 @@
 import type { Player, RoleDef } from '@/domain'
+import { getRoleMentionSearchNames } from '@/lib/roleLocalization'
 
 export const ROLE_FACTION_DISPLAY_ORDER = [
   'townsfolk',
@@ -11,7 +12,7 @@ export const ROLE_FACTION_DISPLAY_ORDER = [
   'unknown',
 ] as const
 
-/** Filter script roles by name or id (case-insensitive). */
+/** Filter script roles by name (ZH/EN) or id (case-insensitive). */
 export function filterRolesByQuery(
   roles: readonly RoleDef[],
   query: string,
@@ -19,9 +20,10 @@ export function filterRolesByQuery(
   const q = query.trim().toLowerCase()
   if (!q) return roles.slice()
   return roles.filter((role) => {
-    const name = role.name.toLowerCase()
-    const id = role.id.toLowerCase()
-    return name.includes(q) || id.includes(q)
+    if (role.id.toLowerCase().includes(q)) return true
+    return getRoleMentionSearchNames(role).some((name) =>
+      name.toLowerCase().includes(q),
+    )
   })
 }
 

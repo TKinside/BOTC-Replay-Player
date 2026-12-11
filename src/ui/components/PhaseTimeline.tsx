@@ -15,6 +15,7 @@ import {
   type LogDisplayStyleConfig,
 } from '@/lib/exportStyle'
 import { EventTypeRegistry } from '@/registries'
+import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { countPhaseDeaths } from '../lib/fieldStatsReport'
 import { matchesLogFilter } from '../lib/logToolbarUtils'
@@ -156,6 +157,7 @@ export function PhaseTimeline({
         : 16
   const [draggingEventId, setDraggingEventId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<DragDropTarget | null>(null)
+  const { locale, t } = useLocale('composer')
   const motionOn = useMotionEnabled()
   const timelineScopeId = useId()
   const [expandedOverride, setExpandedOverride] = useState<
@@ -324,7 +326,7 @@ export function PhaseTimeline({
           className="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center"
         >
           <p className="text-xs text-[var(--ink-muted)]">
-            未找到符合条件的日志记录
+            {t('timeline.noMatch')}
           </p>
           {onClearFilter && (
             <button
@@ -332,7 +334,7 @@ export function PhaseTimeline({
               onClick={onClearFilter}
               className="btn-secondary h-8 px-3 text-xs font-medium"
             >
-              清除筛选条件
+              {t('timeline.clearFilter')}
             </button>
           )}
         </div>
@@ -343,8 +345,10 @@ export function PhaseTimeline({
         const isSelected = phase.id === effectiveSelectedPhaseId
         const isExpanded =
           isFiltering || isSelected || Boolean(expandedOverride[phase.id])
-        const zh = formatPhaseLabel(phase.kind, phase.index)
+        const phaseTitle = formatPhaseLabel(phase.kind, phase.index, locale)
         const en = formatPhaseEnLabel(phase.kind, phase.index)
+        const showSecondaryEn =
+          displayStyle.showPhaseEnLabel && en !== phaseTitle
         const striped = index % 2 === 1
         const deathCount = countPhaseDeaths(match, phase.id, timeline)
 
@@ -360,7 +364,7 @@ export function PhaseTimeline({
               if (el) sectionRefs.current.set(phase.id, el)
               else sectionRefs.current.delete(phase.id)
             }}
-            aria-label={zh}
+            aria-label={phaseTitle}
             data-selected={isSelected ? 'true' : 'false'}
             onDragOver={(e) => {
               if (!draggingEventId) return
@@ -415,8 +419,8 @@ export function PhaseTimeline({
                 <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-1">
                   <PhaseIcon kind={phase.kind} />
                   <span className="heading-section">
-                    {zh}
-                    {displayStyle.showPhaseEnLabel && (
+                    {phaseTitle}
+                    {showSecondaryEn && (
                       <>
                         {' '}
                         <span className="font-sans text-sm font-normal text-[var(--ink-muted)]">
@@ -426,8 +430,10 @@ export function PhaseTimeline({
                     )}
                   </span>
                   <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                    {events.length} 条
-                    {deathCount > 0 ? ` · ${deathCount} 死` : ''}
+                    {t('timeline.eventCount', { count: events.length })}
+                    {deathCount > 0
+                      ? t('timeline.deathCountShort', { count: deathCount })
+                      : ''}
                   </span>
                 </div>
               ) : (
@@ -435,7 +441,7 @@ export function PhaseTimeline({
                   type="button"
                   data-testid={`phase-summary-${phase.id}`}
                   aria-expanded={isExpanded}
-                  title="单击展开/收起，双击展开并切换至此阶段"
+                  title={t('timeline.phaseToggleTitle')}
                   onClick={(e) => handleSummaryClick(phase.id, e.detail)}
                   onDoubleClick={() => handleSummaryDoubleClick(phase.id)}
                   className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-[var(--bg-deep)]/50 touch-manipulation select-none"
@@ -443,8 +449,8 @@ export function PhaseTimeline({
                   <span className="flex min-w-0 items-center gap-2">
                     <PhaseIcon kind={phase.kind} />
                     <span className="heading-summary truncate">
-                      {zh}
-                      {displayStyle.showPhaseEnLabel && (
+                      {phaseTitle}
+                      {showSecondaryEn && (
                         <>
                           {' '}
                           <span className="font-sans text-xs font-normal text-[var(--ink-muted)]">
@@ -454,11 +460,11 @@ export function PhaseTimeline({
                       )}
                     </span>
                     <span className="shrink-0 text-xs text-[var(--ink-muted)] tabular-nums">
-                      · {events.length} 条
+                      · {t('timeline.eventCount', { count: events.length })}
                     </span>
                     {deathCount > 0 && (
                       <span className="shrink-0 rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)] tabular-nums">
-                        {deathCount} 死
+                        {t('timeline.deathBadge', { count: deathCount })}
                       </span>
                     )}
                   </span>
@@ -466,7 +472,9 @@ export function PhaseTimeline({
                     aria-hidden
                     className="inline-flex shrink-0 items-center gap-1 text-xs text-[var(--ink-muted)]"
                   >
-                    <span>{isExpanded ? '收起' : '展开'}</span>
+                    <span>
+                      {isExpanded ? t('timeline.collapse') : t('timeline.expand')}
+                    </span>
                     <DisclosureChevronIcon
                       open={isExpanded}
                       motionOn={motionOn}
@@ -482,7 +490,7 @@ export function PhaseTimeline({
                   onClick={() => onSelectPhase(phase.id)}
                   className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs text-[var(--accent-soft)]"
                 >
-                  切至此阶段录入
+                  {t('timeline.enterInPhase')}
                 </button>
               )}
 
@@ -492,7 +500,7 @@ export function PhaseTimeline({
                   onClick={() => onRequestDeletePhase(phase.id)}
                   className="btn-ghost-danger min-h-8 shrink-0 px-2 py-1 text-xs text-[var(--danger)]"
                 >
-                  删除本阶段
+                  {t('timeline.deletePhase')}
                 </button>
               )}
             </div>
@@ -507,11 +515,11 @@ export function PhaseTimeline({
                 {events.length === 0 &&
                   (draggingEventId ? (
                     <p className="rounded-md border border-dashed border-[var(--accent)]/50 bg-[var(--accent)]/5 px-3 py-2 text-center text-xs text-[var(--accent-soft)]">
-                      松手可将记录移至「{zh}」
+                      {t('timeline.dropHere', { phase: phaseTitle })}
                     </p>
                   ) : (
                     <p className="px-1 py-1 text-xs text-[var(--ink-muted)]">
-                      暂无记录
+                      {t('timeline.emptyPhase')}
                     </p>
                   ))}
                 <ul
@@ -540,9 +548,8 @@ export function PhaseTimeline({
                         dropTarget.index === events.length
                       const badgeLabel =
                         !event.text && eventImages.length > 0
-                          ? '图片'
-                          : (EventTypeRegistry.get(event.typeId)?.label ??
-                            event.typeId)
+                          ? t('timeline.imageAltFallback')
+                          : EventTypeRegistry.getLabel(event.typeId, locale)
                       return (
                         <motion.li
                           key={event.id}
@@ -662,7 +669,7 @@ export function PhaseTimeline({
                           )}
                           <span
                             aria-hidden="true"
-                            title="按住拖动调整顺序"
+                            title={t('timeline.dragHandleTitle')}
                             className="mt-0.5 inline-flex shrink-0 select-none text-[var(--ink-muted)]/60"
                           >
                             <DragGripIcon className="size-3.5" />
@@ -712,11 +719,18 @@ export function PhaseTimeline({
                                     type="button"
                                     onClick={() => onOpenLightbox(img)}
                                     className="relative overflow-hidden rounded-md border border-[var(--line)] bg-black/5 text-left transition-opacity hover:opacity-95 touch-manipulation"
-                                    aria-label={`查看大图 ${imgIdx + 1}`}
+                                    aria-label={t('timeline.viewLargeImage', {
+                                      index: imgIdx + 1,
+                                    })}
                                   >
                                     <img
                                       src={img.dataUrl}
-                                      alt={img.caption ?? `日志附图 ${imgIdx + 1}`}
+                                      alt={
+                                        img.caption ??
+                                        t('timeline.imageCaptionAlt', {
+                                          index: imgIdx + 1,
+                                        })
+                                      }
                                       className="max-h-44 w-full object-contain"
                                     />
                                   </button>
@@ -729,17 +743,17 @@ export function PhaseTimeline({
                               type="button"
                               onClick={() => onEditEvent(event.id)}
                               className="btn-ghost min-h-8 shrink-0 px-2 text-xs text-[var(--accent-soft)]"
-                              aria-label="编辑这条记录"
+                              aria-label={t('timeline.editEventAria')}
                             >
-                              编辑
+                              {t('timeline.edit')}
                             </button>
                             <button
                               type="button"
                               onClick={() => onRequestDeleteEvent(event.id)}
                               className="btn-ghost-danger min-h-8 shrink-0 px-2 text-xs text-[var(--danger)]"
-                              aria-label="删除这条记录"
+                              aria-label={t('timeline.deleteEventAria')}
                             >
-                              删除
+                              {t('timeline.delete')}
                             </button>
                           </div>
                         </div>

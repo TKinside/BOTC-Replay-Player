@@ -13,6 +13,7 @@ import type {
   ClaimedAbilityContext,
   ComposerQuickNotePresets,
 } from '../hooks/useRecordComposer'
+import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import {
   DIALOG_MOTION_TOKENS,
@@ -127,6 +128,7 @@ export function PhaseComposer({
   onCancelEdit,
   onClose,
 }: PhaseComposerProps) {
+  const { locale, t } = useLocale('composer')
   const { session, recordPicker } = state
   const isEditing = Boolean(session?.editingEventId)
   const isPresent = useIsPresent()
@@ -250,11 +252,16 @@ export function PhaseComposer({
     state,
     { match, activePhasePlayers },
     activePhase,
+    locale,
   )
-  const promptText = getComposerPromptText(state, {
-    match,
-    activePhasePlayers,
-  })
+  const promptText = getComposerPromptText(
+    state,
+    {
+      match,
+      activePhasePlayers,
+    },
+    locale,
+  )
 
   const isGroupOrGlobalStep =
     recordPicker === 'group-menu' ||
@@ -307,12 +314,12 @@ export function PhaseComposer({
           <div className="min-w-0 flex-1">
             <h3 id="phase-composer-title" className="heading-card">
               {isEditing
-                ? '编辑记录'
+                ? t('modal.editTitle')
                 : session.mode === 'image'
-                  ? '添加图片'
+                  ? t('modal.addImageTitle')
                   : session.mode === 'custom'
-                    ? '添加自定义文本'
-                    : '添加记录'}
+                    ? t('modal.addCustomTitle')
+                    : t('modal.title')}
             </h3>
             <p className="mt-0.5 truncate text-xs text-[var(--ink-muted)]">
               {subtitle}
@@ -326,7 +333,7 @@ export function PhaseComposer({
                 onClick={onSwitchToRawEdit}
                 className="btn-ghost min-h-9 shrink-0 px-2 text-xs text-[var(--ink-muted)]"
               >
-                切纯文本
+                {t('modal.switchPlainText')}
               </button>
             )}
             {isEditing && onCancelEdit && (
@@ -336,7 +343,7 @@ export function PhaseComposer({
                 onClick={onCancelEdit}
                 className="btn-ghost min-h-9 shrink-0 px-2 text-xs text-[var(--ink-muted)]"
               >
-                取消
+                {t('modal.cancel')}
               </button>
             )}
             <button
@@ -345,23 +352,23 @@ export function PhaseComposer({
               title={
                 isEditing
                   ? autoCommitOnClose
-                    ? '关闭并保存修改'
-                    : '关闭'
+                    ? t('modal.closeAndSave')
+                    : t('modal.close')
                   : autoCommitOnClose
-                    ? '关闭并自动写入已填写内容'
-                    : '关闭'
+                    ? t('modal.closeAndAutoCommit')
+                    : t('modal.close')
               }
               className="btn-ghost min-h-9 shrink-0 px-2 text-sm"
-              aria-label="关闭"
+              aria-label={t('modal.close')}
             >
-              关闭
+              {t('modal.close')}
             </button>
           </div>
         </div>
 
         {isEditing && (
           <label className="mt-2 flex items-center gap-2 text-xs text-[var(--ink-muted)]">
-            <span className="shrink-0">所属阶段</span>
+            <span className="shrink-0">{t('modal.phaseLabel')}</span>
             <select
               data-testid="composer-edit-phase-select"
               value={session.phaseId}
@@ -375,7 +382,7 @@ export function PhaseComposer({
             >
               {match.phases.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {formatPhaseLabel(p.kind, p.index)}
+                  {formatPhaseLabel(p.kind, p.index, locale)}
                 </option>
               ))}
             </select>
@@ -389,17 +396,21 @@ export function PhaseComposer({
           >
             <div className="min-w-0 flex-1">
               <span className="font-medium text-[var(--accent)]">
-                夜序连录 · {nightProgress.loggedCount}/
-                {nightProgress.totalAliveCount}
+                {t('modal.nightGuidedProgress', {
+                  logged: nightProgress.loggedCount,
+                  total: nightProgress.totalAliveCount,
+                })}
               </span>
               {nightProgress.nextActor ? (
                 <span className="ml-1.5 truncate text-[var(--ink-muted)]">
-                  下一位：{nightProgress.nextActor.player.seatIndex + 1}.
-                  {nightProgress.nextActor.player.name}
+                  {t('modal.nextActor', {
+                    seat: nightProgress.nextActor.player.seatIndex + 1,
+                    name: nightProgress.nextActor.player.name,
+                  })}
                 </span>
               ) : (
                 <span className="ml-1.5 text-[var(--good)]">
-                  本夜存活顺位已全部处理
+                  {t('modal.nightGuidedDone')}
                 </span>
               )}
             </div>
@@ -416,7 +427,9 @@ export function PhaseComposer({
                       : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink-muted)]'
                   }`}
                 >
-                  {nightGuidedAutoAdvance ? '✓ 写完跳下一位' : '写完不自动跳'}
+                  {nightGuidedAutoAdvance
+                    ? t('modal.autoAdvanceOn')
+                    : t('modal.autoAdvanceOff')}
                 </button>
               )}
               {onSkipNightActor && nightProgress.actors.length > 1 && (
@@ -426,7 +439,7 @@ export function PhaseComposer({
                   onClick={onSkipNightActor}
                   className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--ink)] hover:border-[var(--brass)] touch-manipulation"
                 >
-                  跳过此位
+                  {t('modal.skipActor')}
                 </button>
               )}
               {onFinishNightToDay && (
@@ -436,7 +449,7 @@ export function PhaseComposer({
                   onClick={onFinishNightToDay}
                   className="rounded border border-[var(--brass)]/60 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink)] hover:border-[var(--brass)] touch-manipulation"
                 >
-                  进白天 ›
+                  {t('modal.enterDay')}
                 </button>
               )}
             </div>
@@ -448,7 +461,7 @@ export function PhaseComposer({
         {session.mode === 'record' ? (
           <>
             <div className="block text-xs text-[var(--ink-muted)]">
-              记录内容
+              {t('modal.recordContentLabel')}
               <div
                 className="mt-1 min-h-[4rem] w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base leading-snug text-[var(--ink)] sm:text-sm"
                 aria-live="polite"
@@ -466,6 +479,7 @@ export function PhaseComposer({
                       text={formatRecordFinalText(
                         previewText,
                         state.endWithPeriod,
+                        locale,
                       )}
                       roles={match.script.roles}
                       players={activePhasePlayers}
@@ -473,7 +487,7 @@ export function PhaseComposer({
                   </span>
                 ) : (
                   <span className="text-[var(--ink-muted)]">
-                    请选择或输入记录内容…
+                    {t('modal.contentPlaceholder')}
                   </span>
                 )}
               </div>
@@ -490,7 +504,7 @@ export function PhaseComposer({
                 }
                 className="size-4 accent-[var(--accent)]"
               />
-              句号结尾
+              {t('modal.endWithPeriod')}
             </label>
 
             <p className="mt-2.5 mb-2 text-xs text-[var(--ink-muted)]">
@@ -592,7 +606,7 @@ export function PhaseComposer({
           }}
           className="btn-secondary min-h-10 px-3 py-1.5 text-xs text-[var(--ink)]"
         >
-          返回上步
+          {t('modal.backStep')}
         </button>
         {!isEditing && nightGuidedActive && onSkipNightActor && (
           <button
@@ -600,7 +614,7 @@ export function PhaseComposer({
             onClick={onSkipNightActor}
             className="btn-secondary min-h-10 px-3 py-1.5 text-xs text-[var(--ink)]"
           >
-            跳过此位
+            {t('modal.skipActor')}
           </button>
         )}
         {isEditing && onCancelEdit && (
@@ -609,7 +623,7 @@ export function PhaseComposer({
             onClick={onCancelEdit}
             className="btn-secondary min-h-10 px-3 py-1.5 text-xs text-[var(--ink)]"
           >
-            取消
+            {t('modal.cancel')}
           </button>
         )}
         <button
@@ -619,11 +633,11 @@ export function PhaseComposer({
         >
           {isEditing
             ? autoCommitOnClose
-              ? '保存并关闭'
-              : '关闭'
+              ? t('modal.saveAndClose')
+              : t('modal.close')
             : autoCommitOnClose
-              ? '写入并关闭'
-              : '关闭'}
+              ? t('modal.commitAndClose')
+              : t('modal.close')}
         </button>
       </div>
     </GrimoireDialogSurface>
@@ -640,7 +654,12 @@ function findBackButton(container: HTMLElement): HTMLButtonElement | null {
   )
   for (let i = buttons.length - 1; i >= 0; i -= 1) {
     const label = buttons[i]?.textContent?.trim() ?? ''
-    if (label.startsWith('返回')) {
+    if (
+      label.startsWith('返回') ||
+      label === 'Back' ||
+      label.startsWith('Back to ') ||
+      label === 'Previous Step'
+    ) {
       return buttons[i]!
     }
   }

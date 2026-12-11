@@ -9,9 +9,14 @@ import {
   exportScriptSnapshotToTownsquareJson,
   extractScriptSummary,
 } from '@/lib/customScriptLibrary'
+import {
+  getRoleMentionSearchNames,
+  localizeScriptRoles,
+} from '@/lib/roleLocalization'
 import { groupRolesByFaction } from '@/lib/roleAssignFlow'
+import { useLocale } from '../../hooks/useLocale'
 import { downloadTextFile } from '../../lib/fileDownload'
-import { FACTION_LABEL } from '../../lib/factionColor'
+import { getFactionLabel } from '../../lib/factionColor'
 import { PinStarIcon } from '../DraftingIcons'
 import { RoleChip } from '../RoleChip'
 import { ScriptLogoThumb } from '../ScriptLogoThumb'
@@ -27,6 +32,7 @@ function SettingsPasteScriptBox({
   onSubmit: (text: string) => Promise<void>
   onCancel: () => void
 }) {
+  const { t } = useLocale()
   const [text, setText] = useState('')
   return (
     <div className="mt-3 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-3">
@@ -35,7 +41,7 @@ function SettingsPasteScriptBox({
         data-testid="settings-script-paste-input"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="粘贴 Townsquare Script JSON 数组文本…"
+        placeholder={t('settings:scripts.pastePlaceholder')}
         className="w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
       />
       <div className="mt-2 flex items-center justify-end gap-2">
@@ -44,7 +50,7 @@ function SettingsPasteScriptBox({
           onClick={onCancel}
           className="btn-ghost min-h-8 px-2.5 text-xs"
         >
-          取消
+          {t('common:actions.cancel')}
         </button>
         <button
           type="button"
@@ -53,7 +59,7 @@ function SettingsPasteScriptBox({
           onClick={() => void onSubmit(text)}
           className="btn-primary min-h-8 px-3 text-xs"
         >
-          解析并保存至剧本库
+          {t('settings:scripts.pasteSubmit')}
         </button>
       </div>
     </div>
@@ -71,6 +77,7 @@ function SettingsCustomScriptCard({
   onRename: (id: string, nextName: string) => Promise<void>
   onRequestDelete: (script: SavedCustomScript) => void
 }) {
+  const { locale, t } = useLocale()
   const [renaming, setRenaming] = useState(false)
   const [draftName, setDraftName] = useState(script.name)
   const [expanded, setExpanded] = useState(false)
@@ -80,8 +87,11 @@ function SettingsCustomScriptCard({
     [script.snapshot.roles],
   )
   const groupedRoles = useMemo(
-    () => (expanded ? groupRolesByFaction(script.snapshot.roles) : []),
-    [expanded, script.snapshot.roles],
+    () =>
+      expanded
+        ? groupRolesByFaction(localizeScriptRoles(script.snapshot.roles, locale))
+        : [],
+    [expanded, script.snapshot.roles, locale],
   )
   const summary = extractScriptSummary(script.snapshot)
 
@@ -126,11 +136,11 @@ function SettingsCustomScriptCard({
                       setRenaming(false)
                     }
                   }}
-                  aria-label="编辑剧本名称"
+                  aria-label={t('settings:scripts.editNameAria')}
                   className="min-h-8 min-w-[12rem] flex-1 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none"
                 />
                 <button type="submit" className="btn-primary min-h-8 px-2.5 text-xs">
-                  保存
+                  {t('common:actions.save')}
                 </button>
                 <button
                   type="button"
@@ -140,14 +150,14 @@ function SettingsCustomScriptCard({
                   }}
                   className="btn-ghost min-h-8 px-2 text-xs"
                 >
-                  取消
+                  {t('common:actions.cancel')}
                 </button>
               </form>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 {script.pinned ? (
                   <span
-                    title="常用置顶"
+                    title={t('settings:scripts.pinnedTitle')}
                     className="inline-flex items-center text-[var(--brass)]"
                   >
                     <PinStarIcon filled className="size-3" />
@@ -157,9 +167,15 @@ function SettingsCustomScriptCard({
                   {script.name}
                 </h4>
                 <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                  {counts.townsfolk} 镇 / {counts.outsider} 外 / {counts.minion}{' '}
-                  爪 / {counts.demon} 魔
-                  {counts.traveler > 0 ? ` · ${counts.traveler} 旅` : ''}
+                  {t('settings:scripts.countsLine', {
+                    t: counts.townsfolk,
+                    o: counts.outsider,
+                    m: counts.minion,
+                    d: counts.demon,
+                  })}
+                  {counts.traveler > 0
+                    ? t('settings:scripts.countsTraveler', { tr: counts.traveler })
+                    : ''}
                 </span>
               </div>
             )}
@@ -182,7 +198,11 @@ function SettingsCustomScriptCard({
               filled={Boolean(script.pinned)}
               className="size-3 text-[var(--brass)]"
             />
-            <span>{script.pinned ? '已置顶' : '置顶'}</span>
+            <span>
+              {script.pinned
+                ? t('settings:scripts.pinned')
+                : t('settings:scripts.pin')}
+            </span>
           </button>
           <button
             type="button"
@@ -191,7 +211,9 @@ function SettingsCustomScriptCard({
             onClick={() => setExpanded((v) => !v)}
             className="btn-ghost min-h-8 px-2 text-[11px]"
           >
-            {expanded ? '收起角色' : '预览角色'}
+            {expanded
+              ? t('settings:scripts.collapseRoles')
+              : t('settings:scripts.expandRoles')}
           </button>
           <button
             type="button"
@@ -202,7 +224,7 @@ function SettingsCustomScriptCard({
             }}
             className="btn-ghost min-h-8 px-2 text-[11px]"
           >
-            重命名
+            {t('settings:scripts.rename')}
           </button>
           <button
             type="button"
@@ -218,7 +240,7 @@ function SettingsCustomScriptCard({
             }
             className="btn-ghost min-h-8 px-2 text-[11px]"
           >
-            导出 JSON
+            {t('settings:scripts.exportJson')}
           </button>
           <button
             type="button"
@@ -226,7 +248,7 @@ function SettingsCustomScriptCard({
             onClick={() => onRequestDelete(script)}
             className="btn-ghost-danger min-h-8 px-2 text-[11px] text-[var(--danger)]"
           >
-            删除
+            {t('common:actions.delete')}
           </button>
         </div>
       </div>
@@ -236,7 +258,7 @@ function SettingsCustomScriptCard({
           {groupedRoles.map(([faction, list]) => (
             <div key={faction} className="space-y-1.5">
               <p className="text-[11px] font-medium text-[var(--ink-muted)]">
-                {FACTION_LABEL[faction as FactionId] ?? faction}（{list.length}）
+                {getFactionLabel(faction as FactionId, locale)} ({list.length})
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {list.map((role) => (
@@ -252,10 +274,14 @@ function SettingsCustomScriptCard({
 }
 
 function OfficialCatalogReadonlyGrid() {
-  const editions = useMemo(() => officialRoleLibrary.listEditions(), [])
+  const { locale, t } = useLocale()
+  const editions = useMemo(
+    () => officialRoleLibrary.listEditions(locale),
+    [locale],
+  )
   return (
     <div className="mt-6 border-t border-[var(--line)]/80 pt-5">
-      <h4 className="heading-card">官方内置剧本（5 套）</h4>
+      <h4 className="heading-card">{t('settings:scripts.officialHeading')}</h4>
       <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {editions.map((ed) => (
           <div
@@ -270,8 +296,13 @@ function OfficialCatalogReadonlyGrid() {
                 </span>
                 <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
                   {ed.travelerCount > 0
-                    ? `${ed.coreRoleCount} 核心 + ${ed.travelerCount} 旅`
-                    : `${ed.coreRoleCount} 角色 · 小型`}
+                    ? t('settings:scripts.officialWithTravelers', {
+                        core: ed.coreRoleCount,
+                        traveler: ed.travelerCount,
+                      })
+                    : t('settings:scripts.officialTeensy', {
+                        core: ed.coreRoleCount,
+                      })}
                 </span>
               </div>
               <p className="mt-1 line-clamp-2 text-xs text-[var(--ink-muted)]">
@@ -303,6 +334,7 @@ export function ScriptLibrarySettingsPanel({
   onRename: (id: string, nextName: string) => Promise<void>
   onDelete: (id: string) => Promise<void>
 }) {
+  const { locale, t } = useLocale()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [pasteOpen, setPasteOpen] = useState(false)
@@ -321,7 +353,11 @@ export function ScriptLibrarySettingsPanel({
     return scripts.filter(
       (s) =>
         s.name.toLowerCase().includes(q) ||
-        s.snapshot.roles.some((r) => r.name.toLowerCase().includes(q)),
+        s.snapshot.roles.some((r) =>
+          getRoleMentionSearchNames(r).some((name) =>
+            name.toLowerCase().includes(q),
+          ),
+        ),
     )
   }, [scripts, query])
 
@@ -335,7 +371,7 @@ export function ScriptLibrarySettingsPanel({
       for (const file of Array.from(files)) {
         const res = await onImportJson(await file.text())
         if (!res.parse.ok) {
-          errors.push(`${file.name}: ${res.parse.errors.join('；')}`)
+          errors.push(`${file.name}: ${res.parse.errors.join('; ')}`)
         } else if (res.replaced) {
           updated += 1
         } else {
@@ -346,10 +382,18 @@ export function ScriptLibrarySettingsPanel({
         setFeedback({ text: errors.join('\n'), error: true })
       } else {
         const parts: string[] = []
-        if (added > 0) parts.push(`新增 ${added} 套`)
-        if (updated > 0) parts.push(`覆盖更新 ${updated} 套`)
-        if (errors.length > 0) parts.push(`失败 ${errors.length} 个`)
-        setFeedback({ text: `导入完成：${parts.join('，')}。` })
+        if (added > 0) parts.push(t('settings:scripts.importResultAdded', { count: added }))
+        if (updated > 0) {
+          parts.push(t('settings:scripts.importResultUpdated', { count: updated }))
+        }
+        if (errors.length > 0) {
+          parts.push(t('settings:scripts.importResultFailed', { count: errors.length }))
+        }
+        setFeedback({
+          text: t('settings:scripts.importDone', {
+            parts: parts.join(locale === 'en' ? ', ' : '，'),
+          }),
+        })
       }
     } finally {
       setBusy(false)
@@ -362,14 +406,14 @@ export function ScriptLibrarySettingsPanel({
     try {
       const res = await onImportJson(text)
       if (!res.parse.ok) {
-        setFeedback({ text: res.parse.errors.join('；'), error: true })
+        setFeedback({ text: res.parse.errors.join('; '), error: true })
         return
       }
       setPasteOpen(false)
       setFeedback({
         text: res.replaced
-          ? `已覆盖更新同名剧本「${res.script?.name}」。`
-          : `已添加「${res.script?.name}」至我的剧本库。`,
+          ? t('settings:scripts.pasteReplaced', { name: res.script?.name ?? '' })
+          : t('settings:scripts.pasteAdded', { name: res.script?.name ?? '' }),
       })
     } finally {
       setBusy(false)
@@ -392,7 +436,7 @@ export function ScriptLibrarySettingsPanel({
     <SettingsSectionFrame
       id="script-library"
       headingId="settings-scripts-heading"
-      title="剧本库"
+      title={t('settings:scripts.title')}
       headerAction={
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -402,7 +446,7 @@ export function ScriptLibrarySettingsPanel({
             onClick={() => fileInputRef.current?.click()}
             className="btn-primary min-h-9 px-3 text-xs"
           >
-            {busy ? '处理中…' : '+ 导入剧本 (.json)'}
+            {busy ? t('settings:scripts.uploading') : t('settings:scripts.uploadBtn')}
           </button>
           <input
             ref={fileInputRef}
@@ -425,7 +469,7 @@ export function ScriptLibrarySettingsPanel({
             onClick={() => setPasteOpen((v) => !v)}
             className="btn-secondary min-h-9 px-3 text-xs"
           >
-            {pasteOpen ? '收起粘贴框' : '粘贴 JSON'}
+            {pasteOpen ? t('settings:scripts.pasteOpen') : t('settings:scripts.pasteClosed')}
           </button>
         </div>
       }
@@ -459,18 +503,18 @@ export function ScriptLibrarySettingsPanel({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索我的剧本或角色名…"
-              aria-label="筛选个人剧本库"
+              placeholder={t('settings:scripts.searchPlaceholder')}
+              aria-label={t('settings:scripts.searchAria')}
               className="min-h-8 w-full max-w-xs rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
             />
             <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-              共 {scripts.length} 套常用剧本
+              {t('settings:scripts.totalCount', { count: scripts.length })}
             </span>
           </div>
 
           {filtered.length === 0 ? (
             <p className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-4 py-6 text-center text-xs text-[var(--ink-muted)]">
-              未找到匹配「{query}」的剧本
+              {t('settings:scripts.noMatch', { query })}
             </p>
           ) : (
             <div className="flex flex-col gap-2.5">
@@ -489,7 +533,7 @@ export function ScriptLibrarySettingsPanel({
       ) : (
         <div className="mt-4 rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-4 py-7 text-center">
           <p className="font-manuscript text-sm text-[var(--ink)]">
-            暂无自制剧本
+            {t('settings:scripts.empty')}
           </p>
         </div>
       )}
@@ -499,13 +543,18 @@ export function ScriptLibrarySettingsPanel({
       <GrimoireConfirmDialog
         open={pendingDeleteScript !== null}
         dialogKey="delete-custom-script-confirm"
-        title="移除剧本"
+        title={t('settings:scripts.deleteTitle')}
         description={
           pendingDeleteScript
-            ? `确认从「我的剧本库」移除「${pendingDeleteScript.name}」？不会影响已有对局。`
+            ? t('settings:scripts.deleteDesc', { name: pendingDeleteScript.name })
             : ''
         }
-        confirmLabel={deletingScript ? '移除中…' : '确认移除'}
+        confirmLabel={
+          deletingScript
+            ? t('settings:scripts.deleting')
+            : t('settings:scripts.deleteConfirm')
+        }
+        cancelLabel={t('common:actions.cancel')}
         busy={deletingScript}
         testId="delete-script-confirm-dialog"
         onCancel={() => setPendingDeleteScript(null)}

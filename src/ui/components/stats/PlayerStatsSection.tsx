@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import type { PlayerStatRow } from '@/lib/matchStats'
+import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { DIALOG_MOTION_TOKENS } from '../../lib/dialogMotion'
 import {
@@ -34,6 +35,7 @@ export function PlayerStatsSection({
   players,
   minGames,
 }: PlayerStatsSectionProps) {
+  const { locale, t } = useLocale()
   const motionOn = useMotionEnabled()
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<PlayerSortKey>('games')
@@ -70,31 +72,31 @@ export function PlayerStatsSection({
 
   return (
     <section
-      aria-label="玩家生涯榜"
+      aria-label={t('stats:players.ariaLabel')}
       className="grimoire-sheet relative overflow-hidden p-4 sm:p-5"
     >
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-4">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <h2 className="heading-section">玩家</h2>
+          <h2 className="heading-section">{t('stats:players.title')}</h2>
 
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索玩家"
-              aria-label="搜索玩家昵称"
+              placeholder={t('stats:players.searchPlaceholder')}
+              aria-label={t('stats:players.searchAria')}
               className="min-h-9 w-44 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)]"
             />
             <div className="inline-flex flex-wrap gap-1">
               {(
                 [
-                  ['games', '场次'],
-                  ['winRate', '总胜率'],
-                  ['goodWinRate', '善良胜率'],
-                  ['evilWinRate', '邪恶胜率'],
-                  ['survivalRate', '存活率'],
+                  ['games', t('stats:players.sortGames')],
+                  ['winRate', t('stats:players.sortWinRate')],
+                  ['goodWinRate', t('stats:players.sortGoodWinRate')],
+                  ['evilWinRate', t('stats:players.sortEvilWinRate')],
+                  ['survivalRate', t('stats:players.sortSurvivalRate')],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -119,21 +121,21 @@ export function PlayerStatsSection({
         {visiblePlayers.length === 0 ? (
           <p className="rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
             {players.length === 0 && minGames > 1
-              ? `当前没有满足「至少 ${minGames} 局」的玩家，可放宽上方局数门槛。`
-              : '暂无符合条件的玩家统计。'}
+              ? t('stats:players.emptyMinGames', { count: minGames })
+              : t('stats:players.empty')}
           </p>
         ) : (
           <div className="overflow-x-auto rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]">
             <table className="w-full min-w-[44rem] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[var(--line)] bg-[var(--bg-deep)]/65 text-[var(--ink-muted)]">
-                  <th className="px-3 py-2.5 font-medium">玩家</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium">场次</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium">总胜率</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium">善良胜率</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium">邪恶胜率</th>
-                  <th className="px-2.5 py-2.5 text-right font-medium">存活率</th>
-                  <th className="px-3 py-2.5 font-medium">常用角色</th>
+                  <th className="px-3 py-2.5 font-medium">{t('stats:players.colPlayer')}</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium">{t('stats:players.colGames')}</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium">{t('stats:players.colWinRate')}</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium">{t('stats:players.colGoodWinRate')}</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium">{t('stats:players.colEvilWinRate')}</th>
+                  <th className="px-2.5 py-2.5 text-right font-medium">{t('stats:players.colSurvivalRate')}</th>
+                  <th className="px-3 py-2.5 font-medium">{t('stats:players.colTopRoles')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--line)]/65 tabular-nums">
@@ -166,10 +168,14 @@ export function PlayerStatsSection({
                             </span>
                             {row.aliasesUsed.length > 1 && (
                               <span
-                                title={`归并自：${row.aliasesUsed.join('、')}`}
+                                title={t('stats:players.mergedFrom', {
+                                  names: row.aliasesUsed.join(locale === 'en' ? ', ' : '、'),
+                                })}
                                 className="rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] text-[var(--ink-muted)]"
                               >
-                                +{row.aliasesUsed.length - 1} 名
+                                {t('stats:players.mergedMore', {
+                                  count: row.aliasesUsed.length - 1,
+                                })}
                               </span>
                             )}
                           </div>
@@ -178,7 +184,7 @@ export function PlayerStatsSection({
                           {row.games}
                           {row.ongoing > 0 && (
                             <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
-                              ({row.ongoing}未结)
+                              {t('stats:players.ongoingCount', { count: row.ongoing })}
                             </span>
                           )}
                         </td>
@@ -232,7 +238,7 @@ export function PlayerStatsSection({
                               ))
                             ) : (
                               <span className="text-[11px] text-[var(--ink-muted)]">
-                                未指派角色
+                                {t('stats:players.unassigned')}
                               </span>
                             )}
                           </div>
@@ -261,7 +267,9 @@ export function PlayerStatsSection({
 }
 
 function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
+  const { locale, t } = useLocale()
   const motionOn = useMotionEnabled()
+  const colon = locale === 'en' ? ': ' : '：'
   const radarOption = useMemo<EChartsCoreOption>(() => {
     const overallVal =
       player.winRate !== null ? Math.round(player.winRate * 100) : 0
@@ -273,19 +281,22 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
     const attendanceVal = Math.round(player.attendanceRate * 100)
 
     const detailLines = [
-      `综合胜率：${formatPct(player.winRate, 1)} (${player.wins}/${player.decidedGames})`,
-      `善良胜率：${
+      `${t('stats:players.radarOverall')}${colon}${formatPct(player.winRate, 1)} (${player.wins}/${player.decidedGames})`,
+      `${t('stats:players.radarGood')}${colon}${
         player.goodDecided > 0
           ? `${formatPct(player.goodWinRate, 1)} (${player.goodWins}/${player.goodDecided})`
-          : '暂无该阵营记录'
+          : t('stats:players.radarNoFaction')
       }`,
-      `邪恶胜率：${
+      `${t('stats:players.radarEvil')}${colon}${
         player.evilDecided > 0
           ? `${formatPct(player.evilWinRate, 1)} (${player.evilWins}/${player.evilDecided})`
-          : '暂无该阵营记录'
+          : t('stats:players.radarNoFaction')
       }`,
-      `终局存活：${formatPct(player.survivalRate, 1)} (${player.survivalCount}/${player.games})`,
-      `出勤活跃：${formatPct(player.attendanceRate, 1)} (${player.games} 局)`,
+      `${t('stats:players.radarSurvival')}${colon}${formatPct(player.survivalRate, 1)} (${player.survivalCount}/${player.games})`,
+      `${t('stats:players.radarAttendance')}${colon}${t('stats:players.radarAttendanceVal', {
+        pct: formatPct(player.attendanceRate, 1),
+        games: player.games,
+      })}`,
     ]
 
     return {
@@ -294,7 +305,7 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
         trigger: 'item',
         formatter: () =>
           [
-            `<div style="font-weight:600;margin-bottom:4px;">${player.displayName} · 五维统计</div>`,
+            `<div style="font-weight:600;margin-bottom:4px;">${t('stats:players.radarHeading', { name: player.displayName })}</div>`,
             ...detailLines.map((line) => `<div>${line}</div>`),
           ].join(''),
       },
@@ -302,11 +313,11 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
         radius: '64%',
         center: ['50%', '52%'],
         indicator: [
-          { name: '综合胜率', max: 100 },
-          { name: '善良胜率', max: 100 },
-          { name: '邪恶胜率', max: 100 },
-          { name: '终局存活', max: 100 },
-          { name: '出勤活跃', max: 100 },
+          { name: t('stats:players.radarOverall'), max: 100 },
+          { name: t('stats:players.radarGood'), max: 100 },
+          { name: t('stats:players.radarEvil'), max: 100 },
+          { name: t('stats:players.radarSurvival'), max: 100 },
+          { name: t('stats:players.radarAttendance'), max: 100 },
         ],
         axisName: { color: GRIMOIRE_CHART_PALETTE.ink, fontSize: 11 },
         splitArea: {
@@ -339,15 +350,15 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
         },
       ],
     }
-  }, [player])
+  }, [player, t, colon])
 
   const missingAlignmentHint =
     player.goodDecided === 0 && player.evilDecided === 0
-      ? '暂无善恶阵营已完结局记录'
+      ? t('stats:players.missingBothAlignments')
       : player.goodDecided === 0
-        ? '暂无善良阵营记录（雷达图善良维度按 0 占位）'
+        ? t('stats:players.missingGoodAlignment')
         : player.evilDecided === 0
-          ? '暂无邪恶阵营记录（雷达图邪恶维度按 0 占位）'
+          ? t('stats:players.missingEvilAlignment')
           : null
 
   return (
@@ -366,12 +377,12 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
     >
       <div className="rounded border border-[var(--line)] bg-[var(--bg-panel)] p-3">
         <p className="mb-1 text-xs font-medium text-[var(--ink)]">
-          五维能力图谱
+          {t('stats:players.radarChartTitle')}
         </p>
         <EChartBox
           option={radarOption}
           height={220}
-          ariaLabel={`${player.displayName}五维能力雷达图`}
+          ariaLabel={t('stats:players.radarChartAria', { name: player.displayName })}
         />
         {missingAlignmentHint && (
           <p className="mt-1 text-center text-[11px] text-[var(--ink-muted)]">
@@ -383,7 +394,7 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
       <div className="flex min-w-0 flex-col gap-3">
         <div className="rounded border border-[var(--line)] bg-[var(--bg-panel)] p-3">
           <p className="mb-2 text-xs font-medium text-[var(--ink)]">
-            全部扮演角色（按开局真实角色，共 {player.allRoles.length} 个）
+            {t('stats:players.allPlayedRoles', { count: player.allRoles.length })}
           </p>
           {player.allRoles.length > 0 ? (
             <div className="flex flex-wrap gap-1.5">
@@ -400,19 +411,24 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
                     {r.role.name}
                   </span>
                   <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                    {r.games} 局 · 胜率 {formatPct(r.winRate)}
+                    {t('stats:players.roleRecordItem', {
+                      games: r.games,
+                      winRate: formatPct(r.winRate),
+                    })}
                   </span>
                 </span>
               ))}
             </div>
           ) : (
-            <p className="text-xs text-[var(--ink-muted)]">暂无已指派角色记录</p>
+            <p className="text-xs text-[var(--ink-muted)]">
+              {t('stats:players.noAssignedRoles')}
+            </p>
           )}
         </div>
 
         <div className="rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] p-3">
           <p className="mb-2 text-xs font-medium text-[var(--ink)]">
-            历史对局明细（{player.history.length} 场）
+            {t('stats:players.historyHeading', { count: player.history.length })}
           </p>
           <ul className="flex max-h-56 flex-col gap-1.5 overflow-y-auto pr-0.5">
             {player.history.map((item) => (
@@ -431,12 +447,12 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
                     }`}
                   >
                     {item.result === 'win'
-                      ? '胜'
+                      ? t('stats:players.resultWin')
                       : item.result === 'loss'
-                        ? '负'
+                        ? t('stats:players.resultLoss')
                         : item.result === 'draw'
-                          ? '平'
-                          : '未结'}
+                          ? t('stats:players.resultDraw')
+                          : t('stats:players.resultOngoing')}
                   </span>
                   <span className="font-medium text-[var(--ink)]">
                     {item.title}
@@ -476,8 +492,12 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
                           : 'text-[var(--ink-muted)]'
                     }`}
                   >
-                    终局：{item.finalAlignmentLabel}
-                    {item.survived ? ' · 存活' : ' · 死亡'}
+                    {t('stats:players.finalPrefix', {
+                      alignment: item.finalAlignmentLabel,
+                    })}
+                    {item.survived
+                      ? t('stats:players.survivedSuffix')
+                      : t('stats:players.deadSuffix')}
                   </span>
                 </div>
 
@@ -485,7 +505,7 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
                   to={`/matches/${item.matchId}`}
                   className="shrink-0 text-[11px] font-medium text-[var(--accent-soft)] hover:underline"
                 >
-                  查看复盘 →
+                  {t('stats:players.viewMatch')}
                 </Link>
               </li>
             ))}

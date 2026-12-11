@@ -3,17 +3,18 @@ import type { Match } from '@/domain'
 import {
   CUSTOM_ACTION_DEFAULT_COLOR,
   CUSTOM_ACTION_OPTION_ID,
+  getTextColorPresets,
   normalizeTextColorHex,
   resolvePlayerMentionColor,
-  TEXT_COLOR_PRESETS,
 } from '@/lib/customTextCompose'
 import { resolveSeatRoles } from '@/lib/cognitiveOverride'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
-import type { CustomTextActionDef } from '@/registries'
+import { getCustomTextActionLabel, type CustomTextActionDef } from '@/registries'
+import { useLocale } from '../../hooks/useLocale'
 import {
   formatGroupActorLabel,
   getGroupEntity,
-  GROUP_ENTITY_OPTIONS,
+  getGroupEntityOptions,
   groupEntitySelectValue,
 } from '../../lib/groupRecordActions'
 import { formatRecordFinalText } from '../../lib/playerRecordActions'
@@ -51,10 +52,13 @@ export function CustomAndImageComposer({
   finalCustomPreview,
   onSelectDraftImages,
 }: Props) {
+  const { locale, t } = useLocale('composer')
   const { session } = state
   const [showQuickMultiActor, setShowQuickMultiActor] = useState(false)
   if (!session) return null
   const isEditing = Boolean(session.editingEventId)
+  const groupEntityOptions = getGroupEntityOptions(locale)
+  const textColorPresets = getTextColorPresets(locale)
 
   if (session.mode === 'image') {
     return (
@@ -68,9 +72,9 @@ export function CustomAndImageComposer({
         />
 
         <label className="block text-xs text-[var(--ink-muted)]">
-          图片说明（可选）
+          {t('customAndImage.imageNoteLabel')}
           <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-            （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
+            {t('customAndImage.syntaxHint')}
           </span>
           <RoleMentionInput
             className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
@@ -79,8 +83,8 @@ export function CustomAndImageComposer({
             onChange={(val) => dispatch({ type: 'SET_TEXT', text: val })}
             roles={match.script.roles}
             players={activePhasePlayers}
-            placeholder="可补充一句说明，留空则仅插入图片… 可用 @角色、&玩家"
-            aria-label="图片说明"
+            placeholder={t('customAndImage.imagePlaceholder')}
+            aria-label={t('customAndImage.imageNoteAria')}
           />
         </label>
 
@@ -96,14 +100,16 @@ export function CustomAndImageComposer({
             }
             className="size-4 accent-[var(--accent)]"
           />
-          句号结尾
+          {t('modal.endWithPeriod')}
         </label>
 
         {state.text.trim() ? (
           <p className="rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]">
-            <span className="mr-2 text-xs text-[var(--ink-muted)]">预览</span>
+            <span className="mr-2 text-xs text-[var(--ink-muted)]">
+              {t('customAndImage.preview')}
+            </span>
             <EventLogText
-              text={formatRecordFinalText(state.text, state.endWithPeriod)}
+              text={formatRecordFinalText(state.text, state.endWithPeriod, locale)}
               roles={match.script.roles}
               players={activePhasePlayers}
             />
@@ -116,7 +122,7 @@ export function CustomAndImageComposer({
           className="btn-primary mt-1 min-h-11 w-full px-3 py-2 text-sm"
           onClick={() => dispatch({ type: 'SUBMIT_COMPOSER' })}
         >
-          {isEditing ? '保存修改' : '写入图片记录'}
+          {isEditing ? t('modal.saveChanges') : t('customAndImage.writeImage')}
         </button>
       </div>
     )
@@ -152,7 +158,9 @@ export function CustomAndImageComposer({
           lockedActorPlayer.alignmentColor,
         )
       : undefined
-    const backLabel = isMultiPlayerLockedCustom ? '返回多选动作' : '返回动作选择'
+    const backLabel = isMultiPlayerLockedCustom
+      ? t('customAndImage.backToMultiActions')
+      : t('customAndImage.backToActions')
     const backAction = isMultiPlayerLockedCustom
       ? () => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_MULTI_PLAYER' })
       : () => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_PLAYER' })
@@ -160,12 +168,16 @@ export function CustomAndImageComposer({
       <div className="flex flex-col gap-3">
         <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
           {lockedActorPlayer
-            ? `行动者已固定为「${playerLogLabel(match, lockedActorPlayer)}」，直接填写记录文本即可。`
-            : `行动者已固定为「已选 ${lockedMultiActors.length} 名玩家」，直接填写记录文本即可。`}
+            ? t('customAndImage.lockedSingleHint', {
+                label: playerLogLabel(match, lockedActorPlayer, locale),
+              })
+            : t('customAndImage.lockedMultiHint', {
+                count: lockedMultiActors.length,
+              })}
         </p>
 
         <div className="text-xs text-[var(--ink-muted)]">
-          <span>行动者</span>
+          <span>{t('customAndImage.actorLabel')}</span>
           <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
             {lockedActorPlayer ? (
               <span className="flex min-w-0 items-center gap-1.5 font-medium">
@@ -174,7 +186,7 @@ export function CustomAndImageComposer({
                   className="truncate"
                   style={lockedColor ? { color: lockedColor } : undefined}
                 >
-                  {playerOptionLabel(match, lockedActorPlayer)}
+                  {playerOptionLabel(match, lockedActorPlayer, locale)}
                 </span>
               </span>
             ) : (
@@ -182,22 +194,22 @@ export function CustomAndImageComposer({
                 <EventLogText
                   text={lockedMultiActors
                     .map((p) => `@#${p.id}`)
-                    .join('、')}
+                    .join(locale === 'en' ? ', ' : '、')}
                   roles={match.script.roles}
                   players={activePhasePlayers}
                 />
               </span>
             )}
             <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
-              已固定
+              {t('customAndImage.lockedBadge')}
             </span>
           </div>
         </div>
 
         <label className="block text-xs text-[var(--ink-muted)]">
-          文本
+          {t('customAndImage.textLabel')}
           <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-            （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
+            {t('customAndImage.syntaxHint')}
           </span>
           <RoleMentionInput
             autoFocus
@@ -207,8 +219,8 @@ export function CustomAndImageComposer({
             onChange={(val) => dispatch({ type: 'SET_TEXT', text: val })}
             roles={match.script.roles}
             players={activePhasePlayers}
-            placeholder="直接续写记录内容… 例如：与 &某玩家 私聊并声称自己是 @洗衣妇"
-            aria-label="玩家自定义文本"
+            placeholder={t('customAndImage.lockedTextPlaceholder')}
+            aria-label={t('customAndImage.playerCustomAria')}
           />
         </label>
 
@@ -224,7 +236,7 @@ export function CustomAndImageComposer({
             }
             className="size-4 accent-[var(--accent)]"
           />
-          句号结尾
+          {t('modal.endWithPeriod')}
         </label>
 
         {finalCustomPreview ? (
@@ -232,7 +244,9 @@ export function CustomAndImageComposer({
             data-testid="custom-text-preview"
             className="rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]"
           >
-            <span className="mr-2 text-xs text-[var(--ink-muted)]">预览</span>
+            <span className="mr-2 text-xs text-[var(--ink-muted)]">
+              {t('customAndImage.preview')}
+            </span>
             <EventLogText
               text={finalCustomPreview}
               roles={match.script.roles}
@@ -259,7 +273,7 @@ export function CustomAndImageComposer({
           className="btn-primary mt-1 min-h-11 w-full px-3 py-2 text-sm"
           onClick={() => dispatch({ type: 'SUBMIT_COMPOSER' })}
         >
-          {isEditing ? '保存修改' : '写入文本'}
+          {isEditing ? t('modal.saveChanges') : t('customAndImage.writeText')}
         </button>
 
         {(session.returnToPlayerId || session.returnToMultiPlayerIds?.length) && (
@@ -281,11 +295,11 @@ export function CustomAndImageComposer({
         <div className="text-xs text-[var(--ink-muted)]">
           {session.lockedActorGroupId ? (
             <>
-              <span>行动者</span>
+              <span>{t('customAndImage.actorLabel')}</span>
               <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
                 <span
                   className={`min-w-0 font-medium ${toneClass(
-                    getGroupEntity(session.lockedActorGroupId).tone,
+                    getGroupEntity(session.lockedActorGroupId, locale).tone,
                   )}`}
                 >
                   <EventLogText
@@ -296,20 +310,21 @@ export function CustomAndImageComposer({
                         activePhasePlayers,
                         session.lockedActorGroupId,
                       ),
+                      locale,
                     )}
                     roles={match.script.roles}
                     players={activePhasePlayers}
                   />
                 </span>
                 <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
-                  已固定
+                  {t('customAndImage.lockedBadge')}
                 </span>
               </div>
             </>
           ) : (
             <>
               <div className="mb-1 flex items-center justify-between gap-2">
-                <span>行动者</span>
+                <span>{t('customAndImage.actorLabel')}</span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -321,14 +336,14 @@ export function CustomAndImageComposer({
                         : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
                     }`}
                   >
-                    快速勾选多人
+                    {t('customAndImage.quickPickMulti')}
                   </button>
                   <button
                     type="button"
                     onClick={() => dispatch({ type: 'ADD_ACTOR_SLOT' })}
                     className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation"
-                    aria-label="添加行动者"
-                    title="添加行动者"
+                    aria-label={t('customAndImage.addActorAria')}
+                    title={t('customAndImage.addActorAria')}
                   >
                     +
                   </button>
@@ -345,8 +360,8 @@ export function CustomAndImageComposer({
                       })
                     }
                     className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation disabled:opacity-40"
-                    aria-label="移除当前行动者"
-                    title="移除当前行动者"
+                    aria-label={t('customAndImage.removeCurrentActorAria')}
+                    title={t('customAndImage.removeCurrentActorAria')}
                   >
                     −
                   </button>
@@ -359,11 +374,11 @@ export function CustomAndImageComposer({
                 >
                   <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
                     <span>
-                      勾选多名玩家将同步填入下方行动者（已选{' '}
-                      {state.actorIds.filter((id) =>
-                        sortedPlayers.some((p) => p.id === id),
-                      ).length}{' '}
-                      人）
+                      {t('customAndImage.multiActorSyncHint', {
+                        count: state.actorIds.filter((id) =>
+                          sortedPlayers.some((p) => p.id === id),
+                        ).length,
+                      })}
                     </span>
                     <button
                       type="button"
@@ -372,7 +387,7 @@ export function CustomAndImageComposer({
                       }
                       className="text-[var(--accent-soft)] hover:underline"
                     >
-                      清空
+                      {t('customAndImage.clear')}
                     </button>
                   </div>
                   <div className="grid max-h-40 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
@@ -409,7 +424,7 @@ export function CustomAndImageComposer({
                             className="size-3.5 shrink-0 accent-[var(--accent)]"
                           />
                           <span className="truncate">
-                            {playerOptionLabel(match, p)}
+                            {playerOptionLabel(match, p, locale)}
                           </span>
                         </label>
                       )
@@ -419,7 +434,7 @@ export function CustomAndImageComposer({
               )}
               {state.actorIds.length === 0 ? (
                 <p className="rounded-md border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-2 py-2 text-[var(--ink-muted)]">
-                  无行动者槽 — 点 + 添加，或仅写文本
+                  {t('customAndImage.noActorSlot')}
                 </p>
               ) : (
                 <ul className="flex flex-col gap-1.5">
@@ -444,11 +459,13 @@ export function CustomAndImageComposer({
                             actorId: e.target.value,
                           })
                         }
-                        aria-label={`行动者 ${index + 1}`}
+                        aria-label={t('customAndImage.actorSlotAria', {
+                          index: index + 1,
+                        })}
                       >
-                        <option value="">（无）</option>
-                        <optgroup label="群体 / 说书人">
-                          {GROUP_ENTITY_OPTIONS.map((g) => (
+                        <option value="">{t('customAndImage.emptyOption')}</option>
+                        <optgroup label={t('customAndImage.groupOrSt')}>
+                          {groupEntityOptions.map((g) => (
                             <option
                               key={g.id}
                               value={groupEntitySelectValue(g.id)}
@@ -457,10 +474,10 @@ export function CustomAndImageComposer({
                             </option>
                           ))}
                         </optgroup>
-                        <optgroup label="玩家座位">
+                        <optgroup label={t('customAndImage.playerSeats')}>
                           {sortedPlayers.map((p) => (
                             <option key={p.id} value={p.id}>
-                              {playerOptionLabel(match, p)}
+                              {playerOptionLabel(match, p, locale)}
                             </option>
                           ))}
                         </optgroup>
@@ -471,9 +488,11 @@ export function CustomAndImageComposer({
                           dispatch({ type: 'REMOVE_ACTOR_SLOT', index })
                         }
                         className="min-h-11 shrink-0 rounded-md border border-[var(--line)] px-2 text-xs text-[var(--ink-muted)] touch-manipulation"
-                        aria-label={`移除行动者 ${index + 1}`}
+                        aria-label={t('customAndImage.removeActorAria', {
+                          index: index + 1,
+                        })}
                       >
-                        移除
+                        {t('customAndImage.remove')}
                       </button>
                     </li>
                   ))}
@@ -485,29 +504,31 @@ export function CustomAndImageComposer({
 
         <div className="text-xs text-[var(--ink-muted)]">
           <label className="block">
-            行动
+            {t('customAndImage.actionLabel')}
             <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
               {state.actionId === CUSTOM_ACTION_OPTION_ID
-                ? '（默认黄色字体，按原文拼接）'
+                ? t('customAndImage.actionCustomHint')
                 : state.actionId === 'private-chat'
-                  ? '（选择下方「目标」自动替换到 X 位置）'
-                  : '（预览与写入时自动补全「了」与标点）'}
+                  ? t('customAndImage.actionPlaceholderHint')
+                  : t('customAndImage.actionAutoHint')}
             </span>
             <select
-              aria-label="行动"
+              aria-label={t('customAndImage.actionLabel')}
               className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
               value={state.actionId}
               onChange={(e) =>
                 dispatch({ type: 'SET_ACTION_ID', actionId: e.target.value })
               }
             >
-              <option value="">（无）</option>
+              <option value="">{t('customAndImage.emptyOption')}</option>
               {customTextActions.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.label}
+                  {getCustomTextActionLabel(a, locale)}
                 </option>
               ))}
-              <option value={CUSTOM_ACTION_OPTION_ID}>自定义行动…</option>
+              <option value={CUSTOM_ACTION_OPTION_ID}>
+                {t('customAndImage.customActionOption')}
+              </option>
             </select>
           </label>
           {state.actionId === CUSTOM_ACTION_OPTION_ID && (
@@ -521,8 +542,8 @@ export function CustomAndImageComposer({
                     value: e.target.value,
                   })
                 }
-                placeholder="输入自定义行动，如：私聊了、交换座位、发动技能…"
-                aria-label="自定义行动内容"
+                placeholder={t('customAndImage.customActionPlaceholder')}
+                aria-label={t('customAndImage.customActionAria')}
                 className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base font-medium sm:text-sm"
                 style={
                   state.customActionColor
@@ -532,12 +553,12 @@ export function CustomAndImageComposer({
               />
               <div className="mt-1.5 flex flex-wrap items-center gap-1">
                 <span className="mr-0.5 text-[11px] text-[var(--ink-muted)]">
-                  字色
+                  {t('customAndImage.fontColor')}
                 </span>
                 <button
                   type="button"
-                  title="默认黄色"
-                  aria-label="默认黄色"
+                  title={t('customAndImage.defaultYellow')}
+                  aria-label={t('customAndImage.defaultYellow')}
                   aria-pressed={
                     state.customActionColor === CUSTOM_ACTION_DEFAULT_COLOR
                   }
@@ -554,7 +575,7 @@ export function CustomAndImageComposer({
                   }`}
                   style={{ backgroundColor: CUSTOM_ACTION_DEFAULT_COLOR }}
                 />
-                {TEXT_COLOR_PRESETS.filter(
+                {textColorPresets.filter(
                   (p) => p.hex !== CUSTOM_ACTION_DEFAULT_COLOR,
                 ).map((preset) => {
                   const active = state.customActionColor === preset.hex
@@ -563,7 +584,9 @@ export function CustomAndImageComposer({
                       key={preset.hex}
                       type="button"
                       title={preset.label}
-                      aria-label={`行动字色设为${preset.label}`}
+                      aria-label={t('customAndImage.setActionColorAria', {
+                        label: preset.label,
+                      })}
                       aria-pressed={active}
                       onClick={() =>
                         dispatch({
@@ -582,11 +605,11 @@ export function CustomAndImageComposer({
                 })}
                 <label
                   className="ml-0.5 inline-flex h-5 cursor-pointer items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 text-[11px] text-[var(--ink)] hover:border-[var(--brass)]"
-                  title="自定义行动字色"
+                  title={t('customAndImage.customActionColorTitle')}
                 >
                   <input
                     type="color"
-                    aria-label="自定义行动字体颜色"
+                    aria-label={t('customAndImage.customActionColorAria')}
                     value={
                       state.customActionColor || CUSTOM_ACTION_DEFAULT_COLOR
                     }
@@ -601,7 +624,7 @@ export function CustomAndImageComposer({
                     }}
                     className="size-3 cursor-pointer border-0 bg-transparent p-0"
                   />
-                  <span>自选</span>
+                  <span>{t('customAndImage.pickSelf')}</span>
                 </label>
                 {state.customActionColor && (
                   <button
@@ -611,7 +634,7 @@ export function CustomAndImageComposer({
                     }
                     className="inline-flex h-5 items-center rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink)] touch-manipulation"
                   >
-                    默认黑
+                    {t('customAndImage.defaultInk')}
                   </button>
                 )}
               </div>
@@ -621,14 +644,14 @@ export function CustomAndImageComposer({
 
         <div className="text-xs text-[var(--ink-muted)]">
           <div className="mb-1 flex items-center justify-between gap-2">
-            <span>目标</span>
+            <span>{t('customAndImage.targetLabel')}</span>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => dispatch({ type: 'ADD_TARGET_SLOT' })}
                 className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation"
-                aria-label="添加目标"
-                title="添加目标"
+                aria-label={t('customAndImage.addTargetAria')}
+                title={t('customAndImage.addTargetAria')}
               >
                 +
               </button>
@@ -645,8 +668,8 @@ export function CustomAndImageComposer({
                   })
                 }
                 className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation disabled:opacity-40"
-                aria-label="移除当前目标"
-                title="移除当前目标"
+                aria-label={t('customAndImage.removeCurrentTargetAria')}
+                title={t('customAndImage.removeCurrentTargetAria')}
               >
                 −
               </button>
@@ -654,7 +677,7 @@ export function CustomAndImageComposer({
           </div>
           {state.targetIds.length === 0 ? (
             <p className="rounded-md border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-2 py-2 text-[var(--ink-muted)]">
-              无目标槽 — 点 + 添加，或仅写文本
+              {t('customAndImage.noTargetSlot')}
             </p>
           ) : (
             <ul className="flex flex-col gap-1.5">
@@ -679,20 +702,22 @@ export function CustomAndImageComposer({
                         playerId: e.target.value,
                       })
                     }
-                    aria-label={`目标 ${index + 1}`}
+                    aria-label={t('customAndImage.targetSlotAria', {
+                      index: index + 1,
+                    })}
                   >
-                    <option value="">（无）</option>
-                    <optgroup label="群体 / 说书人">
-                      {GROUP_ENTITY_OPTIONS.map((g) => (
+                    <option value="">{t('customAndImage.emptyOption')}</option>
+                    <optgroup label={t('customAndImage.groupOrSt')}>
+                      {groupEntityOptions.map((g) => (
                         <option key={g.id} value={groupEntitySelectValue(g.id)}>
                           {g.label}
                         </option>
                       ))}
                     </optgroup>
-                    <optgroup label="玩家座位">
+                    <optgroup label={t('customAndImage.playerSeats')}>
                       {sortedPlayers.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {playerOptionLabel(match, p)}
+                          {playerOptionLabel(match, p, locale)}
                         </option>
                       ))}
                     </optgroup>
@@ -703,9 +728,11 @@ export function CustomAndImageComposer({
                       dispatch({ type: 'REMOVE_TARGET_SLOT', index })
                     }
                     className="min-h-11 shrink-0 rounded-md border border-[var(--line)] px-2 text-xs text-[var(--ink-muted)] touch-manipulation"
-                    aria-label={`移除目标 ${index + 1}`}
+                    aria-label={t('customAndImage.removeTargetAria', {
+                      index: index + 1,
+                    })}
                   >
-                    移除
+                    {t('customAndImage.remove')}
                   </button>
                 </li>
               ))}
@@ -715,9 +742,9 @@ export function CustomAndImageComposer({
       </div>
 
       <label className="mt-2 block text-xs text-[var(--ink-muted)]">
-        文本
+        {t('customAndImage.textLabel')}
         <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
-          （输入 @ 引用角色，&amp; 引用玩家，划选文字可上色）
+          {t('customAndImage.syntaxHint')}
         </span>
         <RoleMentionInput
           className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
@@ -726,8 +753,8 @@ export function CustomAndImageComposer({
           onChange={(val) => dispatch({ type: 'SET_TEXT', text: val })}
           roles={match.script.roles}
           players={activePhasePlayers}
-          placeholder="写下本阶段备注… 可用 @角色、&玩家"
-          aria-label="自定义文本"
+          placeholder={t('customAndImage.customTextPlaceholder')}
+          aria-label={t('customAndImage.customTextAria')}
         />
       </label>
 
@@ -743,7 +770,7 @@ export function CustomAndImageComposer({
           }
           className="size-4 accent-[var(--accent)]"
         />
-        句号结尾
+        {t('modal.endWithPeriod')}
       </label>
 
       {finalCustomPreview ? (
@@ -751,7 +778,9 @@ export function CustomAndImageComposer({
           data-testid="custom-text-preview"
           className="mt-2 rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]"
         >
-          <span className="mr-2 text-xs text-[var(--ink-muted)]">预览</span>
+          <span className="mr-2 text-xs text-[var(--ink-muted)]">
+            {t('customAndImage.preview')}
+          </span>
           <EventLogText
             text={finalCustomPreview}
             roles={match.script.roles}
@@ -780,7 +809,7 @@ export function CustomAndImageComposer({
         className="btn-primary mt-4 min-h-11 w-full px-3 py-2 text-sm"
         onClick={() => dispatch({ type: 'SUBMIT_COMPOSER' })}
       >
-        {isEditing ? '保存修改' : '写入文本'}
+        {isEditing ? t('modal.saveChanges') : t('customAndImage.writeText')}
       </button>
 
       {session.returnToGroup && (
@@ -789,7 +818,7 @@ export function CustomAndImageComposer({
           onClick={() => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_GROUP' })}
           className="btn-secondary mt-2 min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
-          返回上一级
+          {t('customAndImage.backPrev')}
         </button>
       )}
 
@@ -799,7 +828,7 @@ export function CustomAndImageComposer({
           onClick={() => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_PLAYER' })}
           className="btn-secondary mt-2 min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
-          返回动作选择
+          {t('customAndImage.backToActions')}
         </button>
       )}
     </>

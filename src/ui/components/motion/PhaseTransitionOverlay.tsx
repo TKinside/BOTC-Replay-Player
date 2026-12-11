@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
+import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { MOTION_EASE, motionExitTransition } from '../../lib/motionPrefs'
 import {
@@ -67,6 +68,7 @@ export function PhaseTransitionOverlay({
   transition,
   onComplete,
 }: PhaseTransitionOverlayProps) {
+  const { t } = useLocale()
   const motionOn = useMotionEnabled()
   const activeId = motionOn ? transition?.id : undefined
 
@@ -130,7 +132,7 @@ export function PhaseTransitionOverlay({
               >
                 <PhaseStampIcon isToDay={isToDay} />
                 <span className="font-manuscript whitespace-nowrap">
-                  {transition.label} · {isToDay ? '晨晓' : '入夜'}
+                  {transition.label} · {t(isToDay ? 'editor:phaseOverlay.dawn' : 'editor:phaseOverlay.night')}
                 </span>
               </motion.span>
             </AnimatePresence>

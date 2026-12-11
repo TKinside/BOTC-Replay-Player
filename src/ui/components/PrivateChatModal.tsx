@@ -4,6 +4,8 @@ import { formatPhaseLabel, type Match, type Phase } from '@/domain'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { localizeRoleName } from '@/lib/roleLocalization'
+import { useLocale } from '../hooks/useLocale'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { isEditableEventTarget } from '../lib/logShortcuts'
 import { buildPrivateChatEventInput } from '../lib/logToolbarUtils'
@@ -23,9 +25,12 @@ interface PrivateChatModalProps {
   onClose: () => void
 }
 
-function participantOrdinalLabel(index: number): string {
-  if (index === 0) return '甲'
-  if (index === 1) return '乙'
+function participantOrdinalLabel(
+  index: number,
+  locale: 'zh-CN' | 'en',
+): string {
+  if (index === 0) return locale === 'en' ? 'A' : '甲'
+  if (index === 1) return locale === 'en' ? 'B' : '乙'
   return String(index + 1)
 }
 
@@ -44,6 +49,7 @@ export function PrivateChatModal({
   onCommit,
   onClose,
 }: PrivateChatModalProps) {
+  const { locale, t } = useLocale()
   const isPresent = useIsPresent()
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [content, setContent] = useState('')
@@ -190,17 +196,19 @@ export function PrivateChatModal({
               id="private-chat-modal-title"
               className="heading-card truncate"
             >
-              记录私聊内容
+              {t('composer:privateChat.title')}
             </h3>
             <span className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)]">
-              {formatPhaseLabel(phase.kind, phase.index)}
+              {formatPhaseLabel(phase.kind, phase.index, locale)}
             </span>
             {loggedBatchCount > 0 && (
               <span
                 data-testid="private-chat-batch-toast"
                 className="shrink-0 rounded border border-[var(--good)]/35 bg-[var(--good)]/10 px-2 py-0.5 text-[11px] font-medium text-[var(--good)] tabular-nums"
               >
-                已录入 {loggedBatchCount} 组
+                {t('composer:privateChat.loggedBatchCount', {
+                  count: loggedBatchCount,
+                })}
               </span>
             )}
           </div>
@@ -213,16 +221,20 @@ export function PrivateChatModal({
                 onClick={onClose}
                 className="btn-ghost h-8 shrink-0 px-2 text-xs text-[var(--ink-muted)]"
               >
-                放弃
+                {t('composer:privateChat.discard')}
               </button>
             )}
             <button
               type="button"
               onClick={handleRequestClose}
-              title={autoCommitOnClose ? '关闭并自动写入已选私聊内容' : '关闭'}
+              title={
+                autoCommitOnClose
+                  ? t('composer:privateChat.closeAndAutoCommit')
+                  : t('composer:privateChat.close')
+              }
               className="btn-ghost h-8 shrink-0 px-2.5 text-xs"
             >
-              关闭
+              {t('composer:privateChat.close')}
             </button>
           </div>
         </div>
@@ -233,7 +245,7 @@ export function PrivateChatModal({
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-[var(--ink)]">
-                私聊双方（点击下方座位选择，至少 2 人）
+                {t('composer:privateChat.participantsLabel')}
               </span>
               {selectedIds.length > 0 && (
                 <button
@@ -241,7 +253,7 @@ export function PrivateChatModal({
                   onClick={() => setSelectedIds([])}
                   className="text-[11px] text-[var(--ink-muted)] underline-offset-2 hover:text-[var(--ink)] hover:underline"
                 >
-                  清空已选
+                  {t('composer:privateChat.clearSelection')}
                 </button>
               )}
             </div>
@@ -250,13 +262,13 @@ export function PrivateChatModal({
               {selectedIds.length === 0 ? (
                 <>
                   <span className="rounded border border-dashed border-[var(--line-ornament)] px-2 py-0.5 text-xs text-[var(--ink-muted)]">
-                    甲 · 待点选
+                    {t('composer:privateChat.slotAWaiting')}
                   </span>
                   <span aria-hidden className="text-xs text-[var(--ink-muted)]">
                     ↔
                   </span>
                   <span className="rounded border border-dashed border-[var(--line-ornament)] px-2 py-0.5 text-xs text-[var(--ink-muted)]">
-                    乙 · 待点选
+                    {t('composer:privateChat.slotBWaiting')}
                   </span>
                 </>
               ) : (
@@ -274,7 +286,7 @@ export function PrivateChatModal({
                         className="inline-flex items-center gap-1 rounded border border-[var(--accent)]/40 bg-[var(--bg-elevated)] px-2 py-0.5 text-xs font-medium"
                       >
                         <span className="rounded bg-[var(--accent)]/15 px-1 text-[10px] font-semibold text-[var(--accent)]">
-                          {participantOrdinalLabel(idx)}
+                          {participantOrdinalLabel(idx, locale)}
                         </span>
                         <span style={color ? { color } : undefined}>
                           {match.settings.showSeatNumbers
@@ -283,7 +295,9 @@ export function PrivateChatModal({
                         </span>
                         <button
                           type="button"
-                          aria-label={`移除 ${p.name}`}
+                          aria-label={t('composer:privateChat.removeAria', {
+                            name: p.name,
+                          })}
                           onClick={() => toggleParticipant(pid)}
                           className="ml-0.5 inline-flex size-4 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-black/10 hover:text-[var(--ink)]"
                         >
@@ -298,7 +312,7 @@ export function PrivateChatModal({
                         ↔
                       </span>
                       <span className="rounded border border-dashed border-[var(--line-ornament)] px-2 py-0.5 text-xs text-[var(--ink-muted)]">
-                        乙 · 请再选 1 位玩家
+                        {t('composer:privateChat.slotBNeedMore')}
                       </span>
                     </>
                   )}
@@ -310,7 +324,7 @@ export function PrivateChatModal({
           {/* Seat selection grid */}
           {sortedPlayers.length === 0 ? (
             <p className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-3 text-xs text-[var(--ink-muted)]">
-              当前圆桌尚无玩家，请先在「圆桌」添加玩家
+              {t('composer:privateChat.emptyTable')}
             </p>
           ) : (
             <div
@@ -351,13 +365,15 @@ export function PrivateChatModal({
                         {p.name}
                       </span>
                       <span className="block truncate text-[10px] text-[var(--ink-muted)]">
-                        {role?.name ?? '未指派'}
-                        {dead ? ' · 死' : ''}
+                        {role
+                          ? localizeRoleName(role, locale)
+                          : t('composer:privateChat.unassigned')}
+                        {dead ? t('composer:privateChat.deadShort') : ''}
                       </span>
                     </span>
                     {isSelected ? (
                       <span className="inline-flex size-5 shrink-0 items-center justify-center rounded bg-[var(--accent)] text-[10px] font-bold text-[#fbf8f0]">
-                        {participantOrdinalLabel(selectedIndex)}
+                        {participantOrdinalLabel(selectedIndex, locale)}
                       </span>
                     ) : (
                       enableQuickPickDigits &&
@@ -380,7 +396,7 @@ export function PrivateChatModal({
                 htmlFor="private-chat-content-input"
                 className="text-xs font-medium text-[var(--ink)]"
               >
-                私聊内容（可选 · 支持 @角色 / &玩家 与划选着色）
+                {t('composer:privateChat.contentLabel')}
               </label>
               {selectedIds.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1">
@@ -393,7 +409,9 @@ export function PrivateChatModal({
                         type="button"
                         onClick={() => appendMentionToken(pid)}
                         className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-0.5 text-[11px] text-[var(--ink)] transition hover:border-[var(--brass)]"
-                        title={`在正文中插入 ${p.name} 引用`}
+                        title={t('composer:privateChat.insertPlayerRefTitle', {
+                          name: p.name,
+                        })}
                       >
                         + {p.seatIndex + 1}.{p.name}
                       </button>
@@ -410,8 +428,8 @@ export function PrivateChatModal({
               roles={match.script.roles}
               players={sortedPlayers}
               rows={3}
-              aria-label="私聊内容"
-              placeholder="例如：交换首夜信息，1号声称洗衣妇…"
+              aria-label={t('composer:privateChat.contentAria')}
+              placeholder={t('composer:privateChat.contentPlaceholder')}
               className="block w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base leading-relaxed text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 transition-colors focus:border-[var(--brass)] focus:outline-none sm:text-sm"
             />
           </div>
@@ -423,7 +441,7 @@ export function PrivateChatModal({
               className="rounded-md border border-[var(--line-ornament)]/60 bg-[var(--bg-panel)] px-3 py-2 text-xs leading-relaxed text-[var(--ink)]"
             >
               <span className="mr-1.5 text-[10px] font-medium text-[var(--ink-muted)]">
-                日志预览
+                {t('composer:privateChat.preview')}
               </span>
               <EventLogText
                 text={previewInput.text}
@@ -437,7 +455,7 @@ export function PrivateChatModal({
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
           <span className="hidden text-[11px] text-[var(--ink-muted)] sm:inline">
-            Ctrl+Enter 写入 · Ctrl+Shift+Enter 连录下一组
+            {t('composer:privateChat.shortcutHint')}
           </span>
           <div className="ml-auto flex items-center gap-2">
             <button
@@ -447,7 +465,7 @@ export function PrivateChatModal({
               onClick={() => void submitEntry(true)}
               className="btn-secondary h-8 px-3 text-xs font-medium"
             >
-              提交并录下一组
+              {t('composer:privateChat.commitAndNext')}
             </button>
             <button
               type="button"
@@ -456,7 +474,7 @@ export function PrivateChatModal({
               onClick={() => void submitEntry(false)}
               className="btn-primary h-8 px-3.5 text-xs font-medium"
             >
-              写入日志
+              {t('composer:privateChat.commit')}
             </button>
           </div>
         </div>

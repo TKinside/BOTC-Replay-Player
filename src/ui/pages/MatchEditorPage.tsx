@@ -11,8 +11,10 @@ import {
   countUnassignedPlayers,
   findNextUnassignedPlayer,
 } from '@/lib/roleAssignFlow'
+import { localizeScriptName } from '@/lib/roleLocalization'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useCustomScripts } from '../hooks/useCustomScripts'
+import { useLocale } from '../hooks/useLocale'
 import { useMatch } from '../hooks/useMatch'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
@@ -63,6 +65,7 @@ function parseInitialEditorTab(raw: string | null): Tab {
 export function MatchEditorPage() {
   const { matchId } = useParams()
   const [searchParams] = useSearchParams()
+  const { locale, t } = useLocale()
   const { settings } = useAppSettings()
   const {
     scripts: customScripts,
@@ -168,20 +171,24 @@ export function MatchEditorPage() {
   }, [match])
 
   if (loading) {
-    return <p className="text-sm text-[var(--ink-muted)]">加载对局…</p>
+    return <p className="text-sm text-[var(--ink-muted)]">{t('editor:page.loading')}</p>
   }
 
   if (error || !match) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-sm text-[var(--danger)]">{error ?? '对局不存在'}</p>
+        <p className="text-sm text-[var(--danger)]">
+          {error ?? t('editor:page.notFound')}
+        </p>
         <Link to="/" className="text-sm text-[var(--accent-soft)]">
-          ← 返回列表
+          {t('editor:page.backToList')}
         </Link>
       </div>
     )
   }
 
+  const localizedScriptName = localizeScriptName(match.script, locale)
+  const displayMatchTitle = match.title || localizedScriptName
   const service = getMatchService()
 
   function run(action: (current: Match) => Promise<Match>): Promise<Match | undefined> {
@@ -196,7 +203,8 @@ export function MatchEditorPage() {
         update(next)
         return next
       } catch (e) {
-        const message = e instanceof Error ? e.message : '操作失败'
+        const message =
+          e instanceof Error ? e.message : t('editor:page.actionFailed')
         console.error('[MatchEditor]', message, e)
         setStatus(message)
         return undefined
@@ -212,11 +220,11 @@ export function MatchEditorPage() {
     const current = matchRef.current ?? match
     if (!current) return
     if (current.players.length === 0) {
-      setStatus('圆桌尚无玩家，请先在下方添加玩家')
+      setStatus(t('editor:page.noPlayersForBatch'))
       return
     }
     if (current.script.roles.length === 0) {
-      setStatus('当前脚本暂无角色，请先导入脚本 JSON')
+      setStatus(t('editor:page.noRolesForBatch'))
       return
     }
     assignedInBatchRef.current.clear()
@@ -224,7 +232,7 @@ export function MatchEditorPage() {
     if (!first) {
       setBatchAssignMode(false)
       setSelectedPlayerId(undefined)
-      setStatus('全部玩家都已指派角色')
+      setStatus(t('editor:page.allAssigned'))
       return
     }
     setStatus(null)
@@ -265,7 +273,7 @@ export function MatchEditorPage() {
       assignedInBatchRef.current.clear()
       setBatchAssignMode(false)
       setSelectedPlayerId(undefined)
-      setStatus('全部玩家都已指派角色')
+      setStatus(t('editor:page.allAssigned'))
     }
   }
 
@@ -306,7 +314,7 @@ export function MatchEditorPage() {
     exportAbortRef.current = controller
 
     setExporting(true)
-    setExportProgress('正在准备导出…')
+    setExportProgress(t('editor:page.preparingExport'))
     setExportError(null)
     setStatus(null)
 
@@ -321,13 +329,14 @@ export function MatchEditorPage() {
         signal: controller.signal,
         onProgress: (p) => setExportProgress(p.label),
         style: effectiveExportStyle,
+        locale,
       })
       const url = URL.createObjectURL(blob)
       if (lastExportUrlRef.current) {
         URL.revokeObjectURL(lastExportUrlRef.current)
       }
       lastExportUrlRef.current = url
-      const filename = `${current.script.name}-${current.id}.png`
+      const filename = `${localizeScriptName(current.script, locale)}-${current.id}.png`
       setLastExport({ url, filename, sizeBytes: blob.size })
 
       const a = document.createElement('a')
@@ -338,13 +347,13 @@ export function MatchEditorPage() {
       a.click()
       a.remove()
 
-      setStatus('长图已导出（昵称原样保留）')
+      setStatus(t('editor:page.exportSuccess'))
     } catch (e) {
       const message = timedOut
-        ? '长图导出超时，请稍后重试'
+        ? t('editor:page.exportTimeout')
         : e instanceof Error
           ? e.message
-          : '导出失败'
+          : t('editor:page.exportFailed')
       console.error('[MatchEditor] export', message, e)
       setExportError(message)
       setStatus(message)
@@ -368,30 +377,33 @@ export function MatchEditorPage() {
               onClick={(e) => pageTransition(e, '/')}
               className="text-xs font-medium text-[var(--accent-soft)] underline-offset-2 hover:underline"
             >
-              ← 返回对局列表
+              {t('editor:page.backToListFull')}
             </Link>
             <span aria-hidden="true" className="text-[var(--line)]">
               |
             </span>
             <h2 className="heading-card max-w-[18rem] truncate sm:max-w-[24rem]">
-              {match.title || match.script.name}
+              {displayMatchTitle}
             </h2>
             <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)]/70 px-2 py-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
-              {match.script.name} · {match.players.length} 人
+              {t('editor:page.playerCountBadge', {
+                scriptName: localizedScriptName,
+                count: match.players.length,
+              })}
             </span>
-            <OutcomeStampBadge status={resolveMatchStatusBadge(match)} />
+            <OutcomeStampBadge status={resolveMatchStatusBadge(match, locale)} />
           </div>
 
           <LayoutGroup id="grimoire-editor-tabs">
             <nav
-              aria-label="对局工作台切换"
+              aria-label={t('editor:page.workspaceTabsAria')}
               className="flex flex-wrap items-center gap-1"
             >
               {(
                 [
-                  ['table', '圆桌'],
-                  ['log', '编写日志'],
-                  ['export', '长图导出'],
+                  ['table', t('editor:tabs.table')],
+                  ['log', t('editor:tabs.log')],
+                  ['export', t('editor:tabs.export')],
                 ] as const
               ).map(([id, label]) => {
                 const active = tab === id
@@ -435,9 +447,9 @@ export function MatchEditorPage() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-              <span className="shrink-0">胜负</span>
+              <span className="shrink-0">{t('editor:page.outcomeLabel')}</span>
               <select
-                aria-label="对局胜负"
+                aria-label={t('editor:page.outcomeAria')}
                 disabled={busy}
                 value={outcomeSelectValue}
                 onChange={(e) => {
@@ -464,7 +476,7 @@ export function MatchEditorPage() {
                     if (val === 'draw') {
                       return service.setOutcome(
                         current,
-                        { winner: 'other', note: '平局' },
+                        { winner: 'other', note: t('editor:page.outcomeDraw') },
                         'manual',
                       )
                     }
@@ -478,31 +490,37 @@ export function MatchEditorPage() {
                 className="min-h-8 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
               >
                 <option value="auto">
-                  自动（
-                  {resolvedOutcome
-                    ? resolvedOutcome.kind === 'good'
-                      ? '善良阵营胜'
-                      : resolvedOutcome.kind === 'evil'
-                        ? '邪恶阵营胜'
-                        : resolvedOutcome.note || '已结束'
-                    : '未结'}
-                  ）
+                  {t('editor:page.outcomeAutoPrefix', {
+                    label: resolvedOutcome
+                      ? resolvedOutcome.kind === 'good'
+                        ? t('editor:page.outcomeGood')
+                        : resolvedOutcome.kind === 'evil'
+                          ? t('editor:page.outcomeEvil')
+                          : resolvedOutcome.note || t('editor:page.outcomeEnded')
+                      : t('editor:page.outcomeUnset'),
+                  })}
                 </option>
-                <option value="good">善良阵营胜</option>
-                <option value="evil">邪恶阵营胜</option>
-                <option value="draw">平局</option>
-                <option value="ongoing">进行中（手动）</option>
+                <option value="good">{t('editor:page.outcomeGood')}</option>
+                <option value="evil">{t('editor:page.outcomeEvil')}</option>
+                <option value="draw">{t('editor:page.outcomeDraw')}</option>
+                <option value="ongoing">
+                  {t('editor:page.outcomeOngoingManual')}
+                </option>
                 {outcomeSelectValue === 'custom' && resolvedOutcome && (
                   <option value="custom">
-                    {resolvedOutcome.note || '自定义'}（手动）
+                    {t('editor:page.outcomeCustomManual', {
+                      label: resolvedOutcome.note || t('editor:page.outcomeEnded'),
+                    })}
                   </option>
                 )}
               </select>
             </label>
 
             <span className="hidden truncate text-[11px] text-[var(--ink-muted)] tabular-nums xl:inline">
-              已自动保存 · {new Date(match.updatedAt).toLocaleTimeString()} ·{' '}
-              {match.events.length} 条记录
+              {t('editor:page.autosaveMeta', {
+                time: new Date(match.updatedAt).toLocaleTimeString(),
+                count: match.events.length,
+              })}
             </span>
           </div>
         </div>
@@ -532,10 +550,10 @@ export function MatchEditorPage() {
             <button
               type="button"
               onClick={() => setStatus(null)}
-              aria-label="关闭提示"
+              aria-label={t('editor:page.closeBannerAria')}
               className="btn-ghost min-h-7 shrink-0 px-2 text-xs"
             >
-              关闭
+              {t('editor:page.closeBanner')}
             </button>
           </motion.div>
         ) : null}
@@ -563,7 +581,7 @@ export function MatchEditorPage() {
                     onClick={() => setScriptLibraryOpen(true)}
                     className="btn-secondary min-h-9 px-3 py-1.5 text-xs font-medium leading-none shadow-xs"
                   >
-                    剧本库
+                    {t('editor:page.scriptLibraryBtn')}
                   </button>
                   {match.script.origin.kind === 'townsquare-json'
                     ? (() => {
@@ -583,8 +601,12 @@ export function MatchEditorPage() {
                                   await saveScriptToLibrary(match.script)
                                 setStatus(
                                   replaced
-                                    ? `已更新剧本库中的「${script.name}」`
-                                    : `已收藏「${script.name}」至我的剧本库`,
+                                    ? t('editor:page.updatedInLibrary', {
+                                        name: script.name,
+                                      })
+                                    : t('editor:page.savedToLibrary', {
+                                        name: script.name,
+                                      }),
                                 )
                               })()
                             }}
@@ -594,7 +616,11 @@ export function MatchEditorPage() {
                               filled={isSaved}
                               className="size-3.5 text-[var(--brass)]"
                             />
-                            <span>{isSaved ? '更新剧本库' : '收藏至剧本库'}</span>
+                            <span>
+                              {isSaved
+                                ? t('editor:page.updateLibraryBtn')
+                                : t('editor:page.saveToLibraryBtn')}
+                            </span>
                           </button>
                         )
                       })()
@@ -609,20 +635,22 @@ export function MatchEditorPage() {
                   className="btn-secondary min-h-9 px-3 py-1.5 text-xs font-medium leading-none shadow-xs"
                 >
                   {match.players.length > 0 && unassignedCount > 0
-                    ? `批量指派角色（余 ${unassignedCount}）`
-                    : '批量指派角色'}
+                    ? t('editor:page.batchAssignRemaining', {
+                        count: unassignedCount,
+                      })
+                    : t('editor:page.batchAssign')}
                 </button>
               }
               onImportJson={async (text) => {
                 const current = matchRef.current
                 if (!current) {
-                  return { summary: '对局未加载', failed: true }
+                  return { summary: t('editor:page.matchNotLoaded'), failed: true }
                 }
                 const { match: next, parse } =
                   await service.importScriptIntoMatch(current, text)
                 if (!parse.ok) {
                   return {
-                    summary: '脚本 JSON 无法解析',
+                    summary: t('editor:page.invalidScriptJson'),
                     warnings: parse.errors,
                     failed: true,
                   }
@@ -632,7 +660,10 @@ export function MatchEditorPage() {
                   update(next)
                 }
                 return {
-                  summary: `已导入「${parse.snapshot.name}」（${parse.snapshot.roles.length} 角色）`,
+                  summary: t('editor:page.importedScript', {
+                    name: localizeScriptName(parse.snapshot, locale),
+                    count: parse.snapshot.roles.length,
+                  }),
                   warnings:
                     parse.warnings.length > 0 ? parse.warnings : undefined,
                 }
@@ -649,12 +680,16 @@ export function MatchEditorPage() {
             </ScriptJsonImport>
 
             <div className="grimoire-sheet flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[var(--ink-muted)]">
-              <span>
-                点击座位编辑 · Tab 跳至下一空位
-              </span>
+              <span>{t('editor:page.tableHint')}</span>
               <span className="tabular-nums">
-                {match.players.length} 位玩家 ·{' '}
-                {unassignedCount > 0 ? `待指派 ${unassignedCount}` : '已全部指派'}
+                {unassignedCount > 0
+                  ? t('editor:page.tableCountUnassigned', {
+                      count: match.players.length,
+                      unassigned: unassignedCount,
+                    })
+                  : t('editor:page.tableCountAllAssigned', {
+                      count: match.players.length,
+                    })}
               </span>
             </div>
           </div>
@@ -666,10 +701,12 @@ export function MatchEditorPage() {
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="heading-section flex items-center gap-2">
                     <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
-                    添加玩家
+                    {t('editor:page.addPlayersTitle')}
                   </h3>
                   <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                    当前 {match.players.length} 人
+                    {t('editor:page.currentCount', {
+                      count: match.players.length,
+                    })}
                   </span>
                 </div>
                 <DraftingRuleDivider className="my-3" />
@@ -687,7 +724,11 @@ export function MatchEditorPage() {
                   onAddBatch={(names) => {
                     void run(async (current) => {
                       const next = await service.addPlayers(current, names)
-                      setStatus(`已加入 ${names.length} 名玩家`)
+                      setStatus(
+                        t('editor:page.addedBatchStatus', {
+                          count: names.length,
+                        }),
+                      )
                       return next
                     })
                   }}
@@ -701,18 +742,22 @@ export function MatchEditorPage() {
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="heading-card flex items-center gap-1.5">
                     <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
-                    指派进度
+                    {t('editor:page.assignProgressTitle')}
                   </h3>
                   <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                    角色库 {match.script.roles.length} 项
+                    {t('editor:page.roleLibraryCount', {
+                      count: match.script.roles.length,
+                    })}
                   </span>
                 </div>
                 <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
                   {match.players.length === 0
-                    ? '尚未添加玩家'
+                    ? t('editor:page.noPlayersYet')
                     : unassignedCount > 0
-                      ? `待指派 ${unassignedCount} 人`
-                      : '已全部指派'}
+                      ? t('editor:page.remainingUnassigned', {
+                          count: unassignedCount,
+                        })
+                      : t('editor:page.assignedComplete')}
                 </p>
                 {match.players.length > 0 && (
                   <>
@@ -746,8 +791,10 @@ export function MatchEditorPage() {
                       className="btn-secondary mt-1 min-h-9 w-full px-3 py-1.5 text-xs font-medium"
                     >
                       {unassignedCount > 0
-                        ? `指派剩余 ${unassignedCount} 人`
-                        : '批量指派角色'}
+                        ? t('editor:page.assignRemainingBtn', {
+                            count: unassignedCount,
+                          })
+                        : t('editor:page.batchAssign')}
                     </button>
                   </>
                 )}
@@ -886,7 +933,11 @@ export function MatchEditorPage() {
             }),
           )
           if (next) {
-            setStatus(`已切换至官方剧本「${next.script.name}」`)
+            setStatus(
+              t('editor:page.switchedOfficial', {
+                name: localizeScriptName(next.script, locale),
+              }),
+            )
           }
         }}
         onSelectCustom={async (script, clearIncompatibleRoles) => {
@@ -897,7 +948,11 @@ export function MatchEditorPage() {
           )
           if (next) {
             void markCustomScriptUsed(script.id)
-            setStatus(`已切换至剧本「${next.script.name}」`)
+            setStatus(
+              t('editor:page.switchedCustom', {
+                name: localizeScriptName(next.script, locale),
+              }),
+            )
           }
         }}
         onImportCustomJson={importCustomScriptJson}

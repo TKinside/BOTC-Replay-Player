@@ -9,6 +9,7 @@ import {
   isHostCircuitOpen,
   isSameOriginOrData,
   normalizeExportImageUrl,
+  tokenizeForWrap,
   warmExportLogoCache,
   wrapRichRuns,
 } from './longImageExporter'
@@ -812,5 +813,173 @@ describe('script logo parallel CORS/proxy race & pre-warm cache', () => {
     const blob = await pending
     expect(blob).not.toBeNull()
     expect(await blob!.text()).toBe('warmed-logo')
+  })
+})
+
+describe('longImageExporter English & word-boundary wrapping support', () => {
+  it('localizes script, roles, phases, muted reports, and rich runs for locale en', () => {
+    const match = sampleMatch({
+      script: {
+        origin: { kind: 'official-library', editionId: 'tb' },
+        id: 'tb',
+        name: '暗流涌动',
+        roles: [
+          {
+            id: 'washerwoman',
+            name: '洗衣妇',
+            faction: 'townsfolk',
+            source: 'official',
+          },
+          {
+            id: 'imp',
+            name: '小恶魔',
+            faction: 'demon',
+            source: 'official',
+          },
+        ],
+      },
+      events: [
+        {
+          id: 'en-e1',
+          typeId: 'custom',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:05:00.000Z',
+          text: '@#p1 became poisoned. @#p1 gained the ability to check a player each night.',
+          payload: {},
+        },
+        {
+          id: 'en-e2',
+          typeId: 'custom',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:06:00.000Z',
+          text: '@#p2 chose @#p1 with @洗衣妇.',
+          payload: {},
+        },
+      ],
+    })
+
+    const doc = buildExportDocument(match, undefined, 'en')
+    expect(doc.locale).toBe('en')
+    expect(doc.scriptName).toBe('Trouble Brewing')
+    expect(doc.seats[0]?.role?.name).toBe('Washerwoman')
+    expect(doc.seats[1]?.role?.name).toBe('Imp')
+
+    const night = doc.phases.find((p) => p.id === 'night-1')!
+    expect(night.zhLabel).toBe('Night 1')
+    expect(night.enLabel).toBe('Night 1')
+
+    const e2 = night.events.find((e) => e.id === 'en-e2')!
+    expect(e2.plainText).toBe(
+      '小果(Imp) chose 阿徒(Washerwoman) with Washerwoman.',
+    )
+    const p1Run = e2.runs.find(
+      (r) => r.kind === 'player' && r.player.id === 'p1',
+    )
+    expect(p1Run).toMatchObject({
+      kind: 'player',
+      label: '阿徒(Washerwoman)',
+      statusLabels: ['Poisoned'],
+      gainedAbilityTags: [{ label: 'Custom ability' }],
+    })
+
+    expect(isMutedReportLine('Last night, no one died.')).toBe(true)
+    expect(isMutedReportLine('Today’s voters (2): Alice, Bob')).toBe(true)
+    const hlRuns = buildEventRichRuns(
+      'Storyteller announced Good team wins.',
+      { roles: [], players: [] },
+      new Map(),
+      undefined,
+      undefined,
+      { locale: 'en' },
+    )
+    expect(hlRuns.find((r) => runText(r) === 'Storyteller')?.color).toBe(
+      EXPORT_PALETTE.goodBlue,
+    )
+    expect(hlRuns.find((r) => runText(r) === 'Good team')?.color).toBe(
+      EXPORT_PALETTE.goodBlue,
+    )
+  })
+
+  it('wraps English text at word boundaries and glues role icons to player tokens while keeping CJK char-by-char', () => {
+    const mockCtx = {
+      font: '',
+      measureText: (s: string) => ({ width: [...s].length * 10 }),
+    } as unknown as CanvasRenderingContext2D
+
+    expect(tokenizeForWrap('Alice(Washerwoman) checked Bob.')).toEqual([
+      'Alice(Washerwoman)',
+      ' ',
+      'checked',
+      ' ',
+      'Bob.',
+    ])
+
+    const enLines = wrapRichRuns(
+      mockCtx,
+      [
+        {
+          kind: 'text',
+          text: 'Washerwoman learned Alice chose Imp',
+          color: EXPORT_PALETTE.bodyText,
+        },
+      ],
+      190,
+    )
+    const renderedLines = enLines.map((line) =>
+      line.pieces
+        .map((p) => (p.kind === 'text' ? p.text : ''))
+        .join(''),
+    )
+    expect(renderedLines).toEqual([
+      'Washerwoman learned',
+      'Alice chose Imp',
+    ])
+
+    const gluedLines = wrapRichRuns(
+      mockCtx,
+      [
+        {
+          kind: 'text',
+          text: 'Tonight ',
+          color: EXPORT_PALETTE.bodyText,
+        },
+        {
+          kind: 'player',
+          player: { id: 'p1', name: 'Alice', roleId: 'washerwoman', seatIndex: 0 },
+          role: {
+            id: 'washerwoman',
+            name: 'Washerwoman',
+            faction: 'townsfolk',
+            source: 'official',
+          },
+          label: 'Alice(Washerwoman)',
+          color: EXPORT_PALETTE.goodBlue,
+        },
+      ],
+      260,
+    )
+    expect(gluedLines).toHaveLength(2)
+    expect(gluedLines[1]?.pieces[0]?.kind).toBe('icon')
+    expect(
+      gluedLines[1]?.pieces
+        .map((p) => (p.kind === 'text' ? p.text : ''))
+        .join(''),
+    ).toBe('Alice(Washerwoman)')
+
+    const zhLines = wrapRichRuns(
+      mockCtx,
+      [
+        {
+          kind: 'text',
+          text: '阿徒选择了小果并且毒害了她',
+          color: EXPORT_PALETTE.bodyText,
+        },
+      ],
+      60,
+    )
+    expect(zhLines.length).toBe(3)
+    expect(
+      zhLines.map((l) => l.pieces.map((p) => (p.kind === 'text' ? p.text : '')).join('')),
+    ).toEqual(['阿徒选择了小', '果并且毒害了', '她'])
   })
 })

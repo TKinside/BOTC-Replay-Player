@@ -1,11 +1,16 @@
 import type { GameEvent, Match, RoleDef, StatusPatch } from '@/domain'
+import { getCurrentLocale } from '@/i18n'
 import {
   CUSTOM_ACTION_DEFAULT_COLOR,
   playerMentionToken,
 } from '@/lib/customTextCompose'
 import { readEventImages } from '@/lib/imageAttachments'
-import { CLAIM_PREFIX_TAG } from '@/lib/logSubjectParse'
+import {
+  CLAIM_PREFIX_TAG,
+  CLAIM_PREFIX_TAG_EN,
+} from '@/lib/logSubjectParse'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { getRoleMentionSearchNames } from '@/lib/roleLocalization'
 import type {
   ShorthandLearnMeta,
   ShorthandNominateVoterMode,
@@ -86,7 +91,8 @@ const DEFAULT_ABILITY_CHAIN: AbilityChainState = {
 }
 
 const PLAYER_TOKEN_REGEX = /^@#([A-Za-z0-9_-]+)$/
-const PLAYER_LIST_TOKEN_REGEX = /^(?:@#[A-Za-z0-9_-]+(?:、@#[A-Za-z0-9_-]+)*)$/
+const PLAYER_LIST_TOKEN_REGEX =
+  /^(?:@#[A-Za-z0-9_-]+(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+|、)@#[A-Za-z0-9_-]+)*)$/i
 
 function isRecordObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -650,7 +656,14 @@ function mapLearnMetaToSnapshotFields(learn: ShorthandLearnMeta): {
         picker: 'learn-yes-no',
         pending: {
           pendingLearnOptionId: 'learn-yes-no',
-          learnYesNoNote: learn.yesNo === 'no' ? '否' : '是',
+          learnYesNoNote:
+            learn.yesNo === 'no'
+              ? getCurrentLocale() === 'en'
+                ? 'No'
+                : '否'
+              : getCurrentLocale() === 'en'
+                ? 'Yes'
+                : '是',
         },
       }
     case 'player-is-role':
@@ -858,19 +871,29 @@ function parsePlayerTokenList(
   validPlayerIds: ReadonlySet<string>,
 ): string[] | null {
   if (!PLAYER_LIST_TOKEN_REGEX.test(raw.trim())) return null
-  const parts = raw.trim().split('、')
+  const parts = raw
+    .trim()
+    .split(/(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+|、)/i)
   const ids: string[] = []
   for (const part of parts) {
-    const m = part.match(PLAYER_TOKEN_REGEX)
+    const m = part.trim().match(PLAYER_TOKEN_REGEX)
     if (!m || !validPlayerIds.has(m[1]!)) return null
     ids.push(m[1]!)
   }
   return ids
 }
 
-function findRoleByName(roles: readonly RoleDef[], rawName: string): RoleDef | undefined {
+function findRoleByName(
+  roles: readonly RoleDef[],
+  rawName: string,
+): RoleDef | undefined {
   const clean = rawName.replace(/^@/, '').trim()
-  return roles.find((r) => r.name === clean)
+  if (!clean) return undefined
+  const lower = clean.toLowerCase()
+  return roles.find((r) => {
+    const names = getRoleMentionSearchNames(r)
+    return names.some((n) => n === clean || n.toLowerCase() === lower)
+  })
 }
 
 function parseLearnTextClause(
@@ -879,77 +902,99 @@ function parseLearnTextClause(
   roles: readonly RoleDef[],
 ): ShorthandLearnMeta | null {
   // Number without suffix
-  const numOnly = clauseRaw.match(/^得知了一个数字：(\d+)$/)
+  const numOnly = clauseRaw.match(
+    /^(?:得知了一个数字：|learned a number:\s*)(\d+)$/i,
+  )
   if (numOnly) {
     return { kind: 'number', numberValue: numOnly[1]!, numberSuffix: '' }
   }
 
   // Yes / No
-  const yesNo = clauseRaw.match(/^得知了：「(是|否)」(?:（([^）]+)）)?$/)
+  const yesNo = clauseRaw.match(
+    /^(?:得知了：「(是|否)」(?:（([^）]+)）)?|learned:\s*"(Yes|No)"(?:\s*\(([^)]+)\))?)$/i,
+  )
   if (yesNo) {
+    const ans = (yesNo[1] ?? yesNo[3] ?? '').toLowerCase()
     return {
       kind: 'yes-no',
-      yesNo: yesNo[1] === '否' ? 'no' : 'yes',
+      yesNo: ans === '否' || ans === 'no' ? 'no' : 'yes',
     }
   }
 
   // Number with suffix (starts with digits after colon)
-  const numWithSuffix = clauseRaw.match(/^得知了：(\d+)([^\s].*)$/)
+  const numWithSuffix = clauseRaw.match(
+    /^(?:得知了：(\d+)([^\s].*)|learned:\s*(\d+)\s*(.+))$/i,
+  )
   if (numWithSuffix) {
-    return {
-      kind: 'number',
-      numberValue: numWithSuffix[1]!,
-      numberSuffix: numWithSuffix[2]!,
+    const numberValue = numWithSuffix[1] ?? numWithSuffix[3] ?? ''
+    const numberSuffix = (numWithSuffix[2] ?? numWithSuffix[4] ?? '').trim()
+    if (numberValue && numberSuffix) {
+      return {
+        kind: 'number',
+        numberValue,
+        numberSuffix,
+      }
     }
   }
 
   // Two players one of whom is @Role
   const twoPlayersRole = clauseRaw.match(
-    /^得知了：(@#[A-Za-z0-9_-]+)和(@#[A-Za-z0-9_-]+)之一是@(.+)$/,
+    /^(?:得知了：(@#[A-Za-z0-9_-]+)和(@#[A-Za-z0-9_-]+)之一是@(.+)|learned:\s*(@#[A-Za-z0-9_-]+)\s+and\s+(@#[A-Za-z0-9_-]+)\s*(?:—|--|-|,)\s*(?:1|one)\s+is\s+@(.+))$/i,
   )
   if (twoPlayersRole) {
-    const p1 = twoPlayersRole[1]!.slice(2)
-    const p2 = twoPlayersRole[2]!.slice(2)
-    const role = findRoleByName(roles, twoPlayersRole[3]!)
-    if (validPlayerIds.has(p1) && validPlayerIds.has(p2) && role) {
-      return {
-        kind: 'two-players-role',
-        targetIds: [p1, p2],
-        roleId: role.id,
+    const rawP1 = twoPlayersRole[1] ?? twoPlayersRole[4]
+    const rawP2 = twoPlayersRole[2] ?? twoPlayersRole[5]
+    const rawRole = twoPlayersRole[3] ?? twoPlayersRole[6]
+    if (rawP1 && rawP2 && rawRole) {
+      const p1 = rawP1.slice(2)
+      const p2 = rawP2.slice(2)
+      const role = findRoleByName(roles, rawRole)
+      if (validPlayerIds.has(p1) && validPlayerIds.has(p2) && role) {
+        return {
+          kind: 'two-players-role',
+          targetIds: [p1, p2],
+          roleId: role.id,
+        }
       }
     }
   }
 
   // Single player alignment / role
-  const playerIs = clauseRaw.match(/^得知了：(@#[A-Za-z0-9_-]+)是(.+)$/)
+  const playerIs = clauseRaw.match(
+    /^(?:得知了：(@#[A-Za-z0-9_-]+)是(.+)|learned:\s*(@#[A-Za-z0-9_-]+)\s+is\s+(.+))$/i,
+  )
   if (playerIs) {
-    const pid = playerIs[1]!.slice(2)
-    if (validPlayerIds.has(pid)) {
-      const val = playerIs[2]!.trim()
-      if (val === '善良阵营') {
-        return { kind: 'alignment', targetId: pid, alignment: 'good' }
-      }
-      if (val === '邪恶阵营') {
-        return { kind: 'alignment', targetId: pid, alignment: 'evil' }
-      }
-      const role = findRoleByName(roles, val)
-      if (role) {
-        return { kind: 'player-is-role', targetId: pid, roleId: role.id }
+    const rawP = playerIs[1] ?? playerIs[3]
+    const rawVal = playerIs[2] ?? playerIs[4]
+    if (rawP && rawVal) {
+      const pid = rawP.slice(2)
+      if (validPlayerIds.has(pid)) {
+        const val = rawVal.trim()
+        if (val === '善良阵营' || /^good(?:\s+alignment)?$/i.test(val)) {
+          return { kind: 'alignment', targetId: pid, alignment: 'good' }
+        }
+        if (val === '邪恶阵营' || /^evil(?:\s+alignment)?$/i.test(val)) {
+          return { kind: 'alignment', targetId: pid, alignment: 'evil' }
+        }
+        const role = findRoleByName(roles, val)
+        if (role) {
+          return { kind: 'player-is-role', targetId: pid, roleId: role.id }
+        }
       }
     }
   }
 
   // Alignment only
-  if (clauseRaw === '得知了：善良阵营') {
+  if (/^(?:得知了：善良阵营|learned:\s*good(?:\s+alignment)?)$/i.test(clauseRaw)) {
     return { kind: 'alignment', alignment: 'good' }
   }
-  if (clauseRaw === '得知了：邪恶阵营') {
+  if (/^(?:得知了：邪恶阵营|learned:\s*evil(?:\s+alignment)?)$/i.test(clauseRaw)) {
     return { kind: 'alignment', alignment: 'evil' }
   }
 
   // Players list
   const playersMatch = clauseRaw.match(
-    /^得知了：(@#[A-Za-z0-9_-]+(?:、@#[A-Za-z0-9_-]+)*)(?:（([^）]+)）)?$/,
+    /^(?:得知了：|learned:\s*)(@#[A-Za-z0-9_-]+(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+|、)@#[A-Za-z0-9_-]+)*)(?:（([^）]+)）|\s*\(([^)]+)\))?$/i,
   )
   if (playersMatch) {
     const ids = parsePlayerTokenList(playersMatch[1]!, validPlayerIds)
@@ -960,17 +1005,18 @@ function parseLearnTextClause(
 
   // Roles list
   const rolesMatch = clauseRaw.match(
-    /^得知了：(@[^、（）]+(?:、@[^、（）]+)*)(?:（([^）]+)）)?$/,
+    /^(?:得知了：|learned:\s*)(@[^、,（）()\n]+(?:(?:、|\s*,\s*)@[^、,（）()\n]+)*)(?:（([^）]+)）|\s*\(([^)]+)\))?$/i,
   )
   if (rolesMatch) {
-    const roleTokens = rolesMatch[1]!.split('、')
+    const roleTokens = rolesMatch[1]!.split(/(?:、|\s*,\s*)/)
     const matchedIds: string[] = []
     for (const token of roleTokens) {
-      if (!token.startsWith('@') || token.startsWith('@#')) {
+      const cleanToken = token.trim()
+      if (!cleanToken.startsWith('@') || cleanToken.startsWith('@#')) {
         matchedIds.length = 0
         break
       }
-      const r = findRoleByName(roles, token.slice(1))
+      const r = findRoleByName(roles, cleanToken.slice(1))
       if (!r) {
         matchedIds.length = 0
         break
@@ -1025,17 +1071,21 @@ export function inferComposerSnapshotFromEvent(
   const roles = match.script.roles
 
   const actorMatch = stripped.match(
-    /^(@#[A-Za-z0-9_-]+(?:、@#[A-Za-z0-9_-]+)*)(【声称】|一起)?(.+)$/,
+    /^(@#[A-Za-z0-9_-]+(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+|、)@#[A-Za-z0-9_-]+)*)(?:\s*(?:(【声称】|一起)|(\[Claimed\]|together\b)\s+))?(.+)$/i,
   )
   if (!actorMatch) return null
 
   const actorIds = parsePlayerTokenList(actorMatch[1]!, validPlayerIds)
   if (!actorIds || actorIds.length === 0) return null
 
-  const prefixTag = actorMatch[2] ?? ''
-  const claimActionMode = prefixTag === CLAIM_PREFIX_TAG
-  const togetherMode = prefixTag === '一起' ? 'on' : 'auto'
-  const rest = actorMatch[3]!.trim()
+  const prefixTag = (actorMatch[2] ?? actorMatch[3] ?? '').trim()
+  const claimActionMode =
+    prefixTag === CLAIM_PREFIX_TAG || prefixTag === CLAIM_PREFIX_TAG_EN
+  const togetherMode =
+    prefixTag === '一起' || prefixTag.toLowerCase() === 'together'
+      ? 'on'
+      : 'auto'
+  const rest = actorMatch[4]!.trim()
 
   const singleActorId = actorIds.length === 1 ? actorIds[0] : undefined
   const multiActorIds = actorIds.length > 1 ? actorIds : undefined
@@ -1047,44 +1097,58 @@ export function inferComposerSnapshotFromEvent(
     togetherMode: togetherMode as 'auto' | 'on',
   }
 
-  // 1. Choose player AND role (Figure 1 flow: `选择了@#p2和@角色`)
+  // 1. Choose player AND role (`选择了@#p2和@角色` / `chose @#p2 and @Role`)
   const choosePlayerRoleMatch = rest.match(
-    /^选择了(@#[A-Za-z0-9_-]+)和(@[^、，。（）]+)$/,
+    /^(?:选择了(@#[A-Za-z0-9_-]+)和(@[^、，。（）]+)|chose\s+(@#[A-Za-z0-9_-]+)\s+and\s+(@[^,().]+))$/i,
   )
   if (choosePlayerRoleMatch) {
-    const targetId = choosePlayerRoleMatch[1]!.slice(2)
-    const role = findRoleByName(roles, choosePlayerRoleMatch[2]!.slice(1))
-    if (validPlayerIds.has(targetId) && role) {
-      return makeBaseSnapshot({
-        ...common,
-        recordPicker: 'choose-player-role-role',
-        pending: {
-          pendingChooseOptionId: 'choose-player-and-role',
-          choosePlayerIds: [targetId],
-        },
-      })
+    const rawTarget = choosePlayerRoleMatch[1] ?? choosePlayerRoleMatch[3]
+    const rawRole = choosePlayerRoleMatch[2] ?? choosePlayerRoleMatch[4]
+    if (rawTarget && rawRole) {
+      const targetId = rawTarget.slice(2)
+      const role = findRoleByName(roles, rawRole.slice(1))
+      if (validPlayerIds.has(targetId) && role) {
+        return makeBaseSnapshot({
+          ...common,
+          recordPicker: 'choose-player-role-role',
+          pending: {
+            pendingChooseOptionId: 'choose-player-and-role',
+            choosePlayerIds: [targetId],
+          },
+        })
+      }
     }
   }
 
-  // 2. Choose + Learn compound (`选择了@#p1、@#p2，得知了...`)
+  // 2. Choose + Learn compound (`选择了@#p1、@#p2，得知了...` / `chose @#p1, @#p2, learned...`)
   const chooseLearnMatch = rest.match(
-    /^选择了(@#[A-Za-z0-9_-]+(?:、@#[A-Za-z0-9_-]+)*)(?:（([^）]+)）)?，(得知了.*)$/,
+    /^(?:选择了(@#[A-Za-z0-9_-]+(?:、@#[A-Za-z0-9_-]+)*)(?:（([^）]+)）)?，(得知了.*)|chose\s+(@#[A-Za-z0-9_-]+(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+)@#[A-Za-z0-9_-]+)*)(?:\s*\(([^)]+)\))?,\s*(learned\b.*))$/i,
   )
   if (chooseLearnMatch) {
-    const targetIds = parsePlayerTokenList(chooseLearnMatch[1]!, validPlayerIds)
+    const isEnClause = Boolean(chooseLearnMatch[4])
+    const targetListRaw = chooseLearnMatch[1] ?? chooseLearnMatch[4]!
+    const noteRaw = chooseLearnMatch[2] ?? chooseLearnMatch[5]
+    const learnClauseRaw = chooseLearnMatch[3] ?? chooseLearnMatch[6]!
+    const targetIds = parsePlayerTokenList(targetListRaw, validPlayerIds)
     const learnMeta = parseLearnTextClause(
-      chooseLearnMatch[3]!,
+      learnClauseRaw,
       validPlayerIds,
       roles,
     )
     if (targetIds && targetIds.length > 0 && learnMeta) {
       const mapped = mapLearnMetaToSnapshotFields(learnMeta)
-      const chooseSnippet = composeChooseSnippet({
-        actorName: actorIds.map(playerMentionToken).join('、'),
-        optionId: 'choose-players',
-        targetNames: targetIds.map(playerMentionToken),
-        note: chooseLearnMatch[2],
-      })
+      const locale = isEnClause ? 'en' : 'zh-CN'
+      const chooseSnippet = composeChooseSnippet(
+        {
+          actorName: actorIds
+            .map(playerMentionToken)
+            .join(isEnClause ? ', ' : '、'),
+          optionId: 'choose-players',
+          targetNames: targetIds.map(playerMentionToken),
+          note: noteRaw,
+        },
+        locale,
+      )
       const chooseHistory: RecordFlowSnapshot = {
         prevText: '',
         prevDraftIcons: [],
@@ -1095,7 +1159,7 @@ export function inferComposerSnapshotFromEvent(
           pendingMultiPlayerIds: multiActorIds ?? [],
           pendingChooseOptionId: 'choose-players',
           choosePlayerIds: targetIds,
-          chooseNoteText: chooseLearnMatch[2] ?? '',
+          chooseNoteText: noteRaw ?? '',
         }),
       }
       return makeBaseSnapshot({
@@ -1110,33 +1174,40 @@ export function inferComposerSnapshotFromEvent(
     }
   }
 
-  // 3. Choose players (+ optional note or side-effect clause) (Figure 2 flow)
+  // 3. Choose players (+ optional note or side-effect clause)
   const choosePlayersMatch = rest.match(
-    /^选择了(@#[A-Za-z0-9_-]+(?:、@#[A-Za-z0-9_-]+)*)(?:（([^）]+)）)?(?:，(.+))?$/,
+    /^(?:选择了(@#[A-Za-z0-9_-]+(?:、@#[A-Za-z0-9_-]+)*)(?:（([^）]+)）)?(?:，(.+))?|chose\s+(@#[A-Za-z0-9_-]+(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+)@#[A-Za-z0-9_-]+)*)(?:\s*\(([^)]+)\))?(?:,\s*(.+))?)$/i,
   )
   if (choosePlayersMatch) {
-    const targetIds = parsePlayerTokenList(choosePlayersMatch[1]!, validPlayerIds)
+    const rawTargets = choosePlayersMatch[1] ?? choosePlayersMatch[4]!
+    const rawNote = choosePlayersMatch[2] ?? choosePlayersMatch[5]
+    const rawTrailing = choosePlayersMatch[3] ?? choosePlayersMatch[6]
+    const targetIds = parsePlayerTokenList(rawTargets, validPlayerIds)
     if (targetIds && targetIds.length > 0) {
-      let note = choosePlayersMatch[2] ? `（${choosePlayersMatch[2]}）` : ''
+      let note = rawNote
+        ? choosePlayersMatch[2]
+          ? `（${rawNote}）`
+          : `(${rawNote})`
+        : ''
       let followUpKind:
         | 'target-poisoned'
         | 'target-drunk'
         | 'target-died'
         | 'target-revived'
         | null = null
-      const trailing = choosePlayersMatch[3]?.trim() ?? ''
+      const trailing = rawTrailing?.trim() ?? ''
       if (trailing) {
         const effMatch = trailing.match(
-          /^(@#[A-Za-z0-9_-]+(?:、@#[A-Za-z0-9_-]+)*)(中毒了|醉酒了|死亡了|复活了)$/,
+          /^(@#[A-Za-z0-9_-]+(?:(?:\s*,\s*|、)@#[A-Za-z0-9_-]+)*)\s*(中毒了|醉酒了|死亡了|复活了|became poisoned|became drunk|died|(?:was|were) resurrected)$/i,
         )
         if (effMatch) {
-          const effVerb = effMatch[2]
+          const effVerb = effMatch[2]!.toLowerCase()
           followUpKind =
-            effVerb === '中毒了'
+            effVerb === '中毒了' || effVerb === 'became poisoned'
               ? 'target-poisoned'
-              : effVerb === '醉酒了'
+              : effVerb === '醉酒了' || effVerb === 'became drunk'
                 ? 'target-drunk'
-                : effVerb === '死亡了'
+                : effVerb === '死亡了' || effVerb === 'died'
                   ? 'target-died'
                   : 'target-revived'
         } else if (!note) {
@@ -1160,14 +1231,16 @@ export function inferComposerSnapshotFromEvent(
   }
 
   // 4. Choose role / choose no one
-  if (rest === '没有选择任何玩家') {
+  if (rest === '没有选择任何玩家' || /^chose no players?$/i.test(rest)) {
     return makeBaseSnapshot({
       ...common,
       recordPicker: 'choose',
       pending: { pendingChooseOptionId: 'choose-no-one' },
     })
   }
-  const chooseRoleMatch = rest.match(/^选择了(@[^#、，。（）]+)$/)
+  const chooseRoleMatch = rest.match(
+    /^(?:选择了|chose\s+)(@[^#、，,。（）()\n]+)$/i,
+  )
   if (chooseRoleMatch) {
     const role = findRoleByName(roles, chooseRoleMatch[1]!.slice(1))
     if (role) {
@@ -1181,18 +1254,21 @@ export function inferComposerSnapshotFromEvent(
 
   // 5. Nomination (+ optional votes + optional voters from text or payload)
   const nomMatch = rest.match(
-    /^提名了(@#[A-Za-z0-9_-]+|说书人)(?:（(-?\d+)票(?:，投票：(@#[A-Za-z0-9_-]+(?:、@#[A-Za-z0-9_-]+)*))?）)?$/,
+    /^(?:提名了(@#[A-Za-z0-9_-]+|说书人)(?:（(-?\d+)票(?:，投票：(@#[A-Za-z0-9_-]+(?:、@#[A-Za-z0-9_-]+)*))?）)?|nominated\s+(@#[A-Za-z0-9_-]+|the\s+Storyteller)(?:\s*\((-?\d+)\s+votes?(?:,\s*voters?:\s*(@#[A-Za-z0-9_-]+(?:(?:\s*,\s*|、)@#[A-Za-z0-9_-]+)*))?\))?)$/i,
   )
   if (nomMatch) {
-    const rawTarget = nomMatch[1]!
-    const isSt = rawTarget === '说书人'
+    const rawTarget = (nomMatch[1] ?? nomMatch[4])!
+    const rawVotes = nomMatch[2] ?? nomMatch[5]
+    const rawVoters = nomMatch[3] ?? nomMatch[6]
+    const isSt =
+      rawTarget === '说书人' || rawTarget.toLowerCase() === 'the storyteller'
     const targetId = !isSt ? rawTarget.slice(2) : undefined
     if (isSt || (targetId && validPlayerIds.has(targetId))) {
       const payloadVotes = Array.isArray(event.payload?.voteRecords)
         ? (event.payload.voteRecords as PhaseVoteRecord[])[0]
         : undefined
-      const textVoters = nomMatch[3]
-        ? parsePlayerTokenList(nomMatch[3], validPlayerIds) ?? []
+      const textVoters = rawVoters
+        ? parsePlayerTokenList(rawVoters, validPlayerIds) ?? []
         : []
       const payloadVoters = payloadVotes
         ? payloadVotes.voterIds.filter((id) => validPlayerIds.has(id))
@@ -1205,7 +1281,7 @@ export function inferComposerSnapshotFromEvent(
             ? 'stats-only'
             : 'none'
 
-      if (nomMatch[2] === undefined && !isSt) {
+      if (rawVotes === undefined && !isSt) {
         return makeBaseSnapshot({
           ...common,
           recordPicker: 'nominate-target',
@@ -1223,7 +1299,7 @@ export function inferComposerSnapshotFromEvent(
             ? 'nominate-storyteller'
             : 'nominate-player-with-votes',
           pendingNominateTargetId: targetId ?? null,
-          nominateVoteCount: nomMatch[2] ?? String(payloadVotes?.votes ?? 0),
+          nominateVoteCount: rawVotes ?? String(payloadVotes?.votes ?? 0),
           nominateVoteCountManual: true,
           nominateVoterMode: voterMode,
           nominateVoterIds: voterIds,
@@ -1233,7 +1309,7 @@ export function inferComposerSnapshotFromEvent(
   }
 
   // 6. Direct learn
-  if (rest.startsWith('得知了')) {
+  if (rest.startsWith('得知了') || /^learned(?:\s*:|\s+a\s+number:)/i.test(rest)) {
     const learnMeta = parseLearnTextClause(rest, validPlayerIds, roles)
     if (learnMeta) {
       const mapped = mapLearnMetaToSnapshotFields(learnMeta)
@@ -1247,15 +1323,20 @@ export function inferComposerSnapshotFromEvent(
 
   // 7. Death / Revive / Execution
   const causeDiedExec = rest.match(
-    /^(?:因(@#[A-Za-z0-9_-]+)的能力(?:而)?)?(死亡了|死于处决|复活了|不会死亡|被处决了|被处决，但(?:因(@#[A-Za-z0-9_-]+)的能力)?不会死亡)$/,
+    /^(?:(?:因(@#[A-Za-z0-9_-]+)的能力(?:而)?)|due to (@#[A-Za-z0-9_-]+)'s ability,\s*)?(死亡了|死于处决|复活了|不会死亡|被处决了|被处决，但(?:因(@#[A-Za-z0-9_-]+)的能力)?不会死亡|died|died by execution|was executed and died|was resurrected|cannot die|was executed|was executed, but (?:due to (@#[A-Za-z0-9_-]+)'s ability,\s*)?did not die)$/i,
   )
   if (causeDiedExec) {
-    const rawCause = causeDiedExec[1] ?? causeDiedExec[3]
+    const rawCause =
+      causeDiedExec[1] ??
+      causeDiedExec[2] ??
+      causeDiedExec[4] ??
+      causeDiedExec[5]
     const causeId = rawCause ? rawCause.slice(2) : null
     const pendingCausePlayerId =
       causeId && validPlayerIds.has(causeId) ? causeId : null
-    const phrase = causeDiedExec[2]!
-    if (phrase === '被处决了') {
+    const phrase = causeDiedExec[3]!
+    const phraseLower = phrase.toLowerCase()
+    if (phrase === '被处决了' || phraseLower === 'was executed') {
       return makeBaseSnapshot({
         ...common,
         recordPicker: 'nominate-execute',
@@ -1266,19 +1347,23 @@ export function inferComposerSnapshotFromEvent(
       })
     }
     const categoryId =
-      phrase === '复活了'
+      phrase === '复活了' || phraseLower === 'was resurrected'
         ? 'revive'
-        : phrase.includes('不会死亡')
+        : phrase.includes('不会死亡') ||
+            phraseLower.includes('cannot die') ||
+            phraseLower.includes('did not die')
           ? 'no-death'
           : 'death'
     const optionId =
-      phrase === '死亡了'
+      phrase === '死亡了' || phraseLower === 'died'
         ? 'died'
-        : phrase === '死于处决'
+        : phrase === '死于处决' ||
+            phraseLower === 'died by execution' ||
+            phraseLower === 'was executed and died'
           ? 'died-by-execution'
-          : phrase === '复活了'
+          : phrase === '复活了' || phraseLower === 'was resurrected'
             ? 'revived'
-            : phrase === '不会死亡'
+            : phrase === '不会死亡' || phraseLower === 'cannot die'
               ? 'no-death'
               : 'executed-no-death-simple'
     return makeBaseSnapshot({
@@ -1294,10 +1379,11 @@ export function inferComposerSnapshotFromEvent(
 
   // 8. Status anomaly & madness
   const statusMatch = rest.match(
-    /^(?:因(@#[A-Za-z0-9_-]+)的能力而)?(中毒了|醉酒了|疯狂了|恢复健康了（不再中毒）|恢复清醒了（不再醉酒）|恢复正常了（不再疯狂）)$/,
+    /^(?:(?:因(@#[A-Za-z0-9_-]+)的能力而)|due to (@#[A-Za-z0-9_-]+)'s ability,\s*)?(中毒了|醉酒了|疯狂了|恢复健康了（不再中毒）|恢复清醒了（不再醉酒）|恢复正常了（不再疯狂）|became poisoned|became drunk|became mad|is no longer poisoned|recovered from poison|is no longer drunk|sobered up|is no longer mad|recovered from madness)$/i,
   )
   if (statusMatch) {
-    const causeId = statusMatch[1] ? statusMatch[1].slice(2) : null
+    const rawCause = statusMatch[1] ?? statusMatch[2]
+    const causeId = rawCause ? rawCause.slice(2) : null
     const pendingCausePlayerId =
       causeId && validPlayerIds.has(causeId) ? causeId : null
     const mapOption: Record<
@@ -1310,23 +1396,36 @@ export function inferComposerSnapshotFromEvent(
       '恢复健康了（不再中毒）': 'recover-poison',
       '恢复清醒了（不再醉酒）': 'recover-drunk',
       '恢复正常了（不再疯狂）': 'recover-mad',
+      'became poisoned': 'poisoned',
+      'became drunk': 'drunk',
+      'became mad': 'mad',
+      'is no longer poisoned': 'recover-poison',
+      'recovered from poison': 'recover-poison',
+      'is no longer drunk': 'recover-drunk',
+      'sobered up': 'recover-drunk',
+      'is no longer mad': 'recover-mad',
+      'recovered from madness': 'recover-mad',
     }
     return makeBaseSnapshot({
       ...common,
       recordPicker: 'status-anomaly',
       pending: {
         pendingCausePlayerId,
-        pendingStatusOptionId: mapOption[statusMatch[2]!] ?? null,
+        pendingStatusOptionId:
+          mapOption[statusMatch[3]!] ??
+          mapOption[statusMatch[3]!.toLowerCase()] ??
+          null,
       },
     })
   }
 
   const madRoleMatch = rest.match(
-    /^(?:因(@#[A-Za-z0-9_-]+)的能力而)?疯狂了：自己是@(.+)$/,
+    /^(?:(?:因(@#[A-Za-z0-9_-]+)的能力而)|due to (@#[A-Za-z0-9_-]+)'s ability,\s*)?(?:疯狂了：自己是|became mad about being )@(.+)$/i,
   )
   if (madRoleMatch) {
-    const causeId = madRoleMatch[1] ? madRoleMatch[1].slice(2) : null
-    const role = findRoleByName(roles, madRoleMatch[2]!)
+    const rawCause = madRoleMatch[1] ?? madRoleMatch[2]
+    const causeId = rawCause ? rawCause.slice(2) : null
+    const role = findRoleByName(roles, madRoleMatch[3]!)
     if (role) {
       return makeBaseSnapshot({
         ...common,
@@ -1341,11 +1440,13 @@ export function inferComposerSnapshotFromEvent(
   }
 
   const madTargetMatch = rest.match(
-    /^(?:因(@#[A-Za-z0-9_-]+)的能力而)?疯狂了：(@#[A-Za-z0-9_-]+)是邪恶的$/,
+    /^(?:(?:因(@#[A-Za-z0-9_-]+)的能力而)|due to (@#[A-Za-z0-9_-]+)'s ability,\s*)?(?:疯狂了：(@#[A-Za-z0-9_-]+)是邪恶的|became mad that (@#[A-Za-z0-9_-]+) is Evil)$/i,
   )
   if (madTargetMatch) {
-    const causeId = madTargetMatch[1] ? madTargetMatch[1].slice(2) : null
-    const targetId = madTargetMatch[2]!.slice(2)
+    const rawCause = madTargetMatch[1] ?? madTargetMatch[2]
+    const rawTarget = (madTargetMatch[3] ?? madTargetMatch[4])!
+    const causeId = rawCause ? rawCause.slice(2) : null
+    const targetId = rawTarget.slice(2)
     if (validPlayerIds.has(targetId)) {
       return makeBaseSnapshot({
         ...common,
@@ -1360,7 +1461,9 @@ export function inferComposerSnapshotFromEvent(
   }
 
   // 9. Claim role
-  const claimMatch = rest.match(/^声称自己是(@[^#、。（）]+)$/)
+  const claimMatch = rest.match(
+    /^(?:声称自己是|claimed to be )(@[^#、,。（）()\n]+)$/i,
+  )
   if (claimMatch) {
     const role = findRoleByName(roles, claimMatch[1]!.slice(1))
     if (role) {
@@ -1373,11 +1476,12 @@ export function inferComposerSnapshotFromEvent(
 
   // 10. Role / Alignment Change & Gain Ability
   const roleChangeMatch = rest.match(
-    /^(?:因(@#[A-Za-z0-9_-]+)的能力)?现在是@([^#、。（）]+)$/,
+    /^(?:(?:因(@#[A-Za-z0-9_-]+)的能力)|due to (@#[A-Za-z0-9_-]+)'s ability,\s*)?(?:现在是|became )@([^#、,。（）()\n]+)$/i,
   )
   if (roleChangeMatch) {
-    const causeId = roleChangeMatch[1] ? roleChangeMatch[1].slice(2) : null
-    const role = findRoleByName(roles, roleChangeMatch[2]!)
+    const rawCause = roleChangeMatch[1] ?? roleChangeMatch[2]
+    const causeId = rawCause ? rawCause.slice(2) : null
+    const role = findRoleByName(roles, roleChangeMatch[3]!)
     if (role) {
       return makeBaseSnapshot({
         ...common,
@@ -1393,10 +1497,12 @@ export function inferComposerSnapshotFromEvent(
   }
 
   const alignChangeMatch = rest.match(
-    /^(?:因(@#[A-Za-z0-9_-]+)的能力)?现在是(善良阵营|邪恶阵营)$/,
+    /^(?:(?:因(@#[A-Za-z0-9_-]+)的能力)|due to (@#[A-Za-z0-9_-]+)'s ability,\s*)?(?:现在是(善良阵营|邪恶阵营)|became (Good|Evil))$/i,
   )
   if (alignChangeMatch) {
-    const causeId = alignChangeMatch[1] ? alignChangeMatch[1].slice(2) : null
+    const rawCause = alignChangeMatch[1] ?? alignChangeMatch[2]
+    const causeId = rawCause ? rawCause.slice(2) : null
+    const alignRaw = (alignChangeMatch[3] ?? alignChangeMatch[4] ?? '').toLowerCase()
     return makeBaseSnapshot({
       ...common,
       recordPicker: 'role-change-alignment',
@@ -1405,17 +1511,19 @@ export function inferComposerSnapshotFromEvent(
           causeId && validPlayerIds.has(causeId) ? causeId : null,
         pendingRoleChangeOptionId: 'alignment-only',
         pendingAlignmentOptionId:
-          alignChangeMatch[2] === '邪恶阵营' ? 'evil' : 'good',
+          alignRaw === '邪恶阵营' || alignRaw === 'evil' ? 'evil' : 'good',
       },
     })
   }
 
   const gainMatch = rest.match(
-    /^(?:因(@#[A-Za-z0-9_-]+)的能力)?获得了@([^#、。（）]+)的能力$/,
+    /^(?:(?:因(@#[A-Za-z0-9_-]+)的能力)|due to (@#[A-Za-z0-9_-]+)'s ability,\s*)?(?:获得了@([^#、。（）]+)的能力|gained @([^#、,。（）()\n]+?)'s ability|gained the ability of @([^#、,。（）()\n]+))$/i,
   )
   if (gainMatch) {
-    const causeId = gainMatch[1] ? gainMatch[1].slice(2) : null
-    const role = findRoleByName(roles, gainMatch[2]!)
+    const rawCause = gainMatch[1] ?? gainMatch[2]
+    const rawRole = gainMatch[3] ?? gainMatch[4] ?? gainMatch[5]
+    const causeId = rawCause ? rawCause.slice(2) : null
+    const role = rawRole ? findRoleByName(roles, rawRole) : undefined
     if (role) {
       return makeBaseSnapshot({
         ...common,

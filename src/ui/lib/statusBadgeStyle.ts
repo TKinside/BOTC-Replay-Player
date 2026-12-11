@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react'
+import { type AppLocale } from '@/i18n'
 import {
   BUILTIN_CONDITION_LABELS,
+  getBuiltinConditionLabel,
   type BuiltinConditionId,
   formatPlayerStatusTags,
   type PlayerLiveStatus,
@@ -37,6 +39,38 @@ export function statusColorToActiveButtonStyle(
   }
 }
 
+export function getBuiltinConditionToggles(
+  locale?: AppLocale,
+): ReadonlyArray<{
+  id: BuiltinConditionId
+  label: string
+  color: StatusColorSpec
+  activeStyle: CSSProperties
+}> {
+  return [
+    {
+      id: 'poisoned',
+      label: getBuiltinConditionLabel('poisoned', locale),
+      color: BUILTIN_STATUS_COLORS.poisoned,
+      activeStyle: statusColorToActiveButtonStyle(
+        BUILTIN_STATUS_COLORS.poisoned,
+      ),
+    },
+    {
+      id: 'drunk',
+      label: getBuiltinConditionLabel('drunk', locale),
+      color: BUILTIN_STATUS_COLORS.drunk,
+      activeStyle: statusColorToActiveButtonStyle(BUILTIN_STATUS_COLORS.drunk),
+    },
+    {
+      id: 'mad',
+      label: getBuiltinConditionLabel('mad', locale),
+      color: BUILTIN_STATUS_COLORS.mad,
+      activeStyle: statusColorToActiveButtonStyle(BUILTIN_STATUS_COLORS.mad),
+    },
+  ]
+}
+
 export const BUILTIN_CONDITION_TOGGLES: ReadonlyArray<{
   id: BuiltinConditionId
   label: string
@@ -67,12 +101,15 @@ export const BUILTIN_CONDITION_TOGGLES: ReadonlyArray<{
 export function buildStatusPillItems(
   status?: PlayerLiveStatus,
   customStatusColors?: ReadonlyMap<string, StatusColorSpec>,
+  locale?: AppLocale,
 ): StatusPillItem[] {
-  return formatPlayerStatusTags(status, customStatusColors).map((tag) => ({
-    key: tag.key,
-    label: tag.label,
-    color: tag.color,
-    pillStyle: statusColorToPillStyle(tag.color),
-    activeButtonStyle: statusColorToActiveButtonStyle(tag.color),
-  }))
+  return formatPlayerStatusTags(status, customStatusColors, locale).map(
+    (tag) => ({
+      key: tag.key,
+      label: tag.label,
+      color: tag.color,
+      pillStyle: statusColorToPillStyle(tag.color),
+      activeButtonStyle: statusColorToActiveButtonStyle(tag.color),
+    }),
+  )
 }

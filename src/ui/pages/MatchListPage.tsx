@@ -5,8 +5,10 @@ import type { Match } from '@/domain'
 import { getMatchService } from '@/application'
 import { computeMatchStats } from '@/lib/matchStats'
 import { generateNumberedPlayerNames } from '@/lib/quickAddPlayers'
+import { localizeScriptName } from '@/lib/roleLocalization'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useCustomScripts } from '../hooks/useCustomScripts'
+import { useLocale } from '../hooks/useLocale'
 import { getPlayerNameFormatConfig } from '../lib/appSettings'
 import { loadPlayerAliases } from '../lib/playerAliasStorage'
 import {
@@ -35,11 +37,11 @@ import {
 
 const STATUS_FILTER_OPTIONS: readonly {
   id: MatchStatusFilter
-  label: string
+  labelKey: 'filter.all' | 'filter.ongoing' | 'filter.finished'
 }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'ongoing', label: '进行中' },
-  { id: 'finished', label: '已完结' },
+  { id: 'all', labelKey: 'filter.all' },
+  { id: 'ongoing', labelKey: 'filter.ongoing' },
+  { id: 'finished', labelKey: 'filter.finished' },
 ]
 
 function MatchArchiveToolbar({
@@ -57,6 +59,7 @@ function MatchArchiveToolbar({
   counts: MatchStatusCounts
   motionOn: boolean
 }) {
+  const { t } = useLocale()
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="relative flex-1 sm:max-w-xs">
@@ -65,8 +68,8 @@ function MatchArchiveToolbar({
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
           data-testid="home-search-input"
-          aria-label="筛选对局"
-          placeholder="搜索对局、剧本或玩家"
+          aria-label={t('home:searchAria')}
+          placeholder={t('home:searchPlaceholder')}
           className="min-h-9 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-1.5 pr-12 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
         />
         {searchQuery ? (
@@ -75,7 +78,7 @@ function MatchArchiveToolbar({
             onClick={() => onSearchChange('')}
             className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-[2px] px-1.5 py-0.5 text-[11px] text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
           >
-            清空
+            {t('common:actions.clear')}
           </button>
         ) : null}
       </div>
@@ -83,7 +86,7 @@ function MatchArchiveToolbar({
       <LayoutGroup id="home-status-filter">
         <div
           role="tablist"
-          aria-label="对局状态筛选"
+          aria-label={t('home:statusFilterAria')}
           className="inline-flex w-full shrink-0 items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 p-0.5 sm:w-auto"
         >
           {STATUS_FILTER_OPTIONS.map((opt) => {
@@ -113,7 +116,7 @@ function MatchArchiveToolbar({
                   />
                 ) : null}
                 <span className="relative z-10 inline-flex items-center gap-1 whitespace-nowrap">
-                  <span>{opt.label}</span>
+                  <span>{t(`home:${opt.labelKey}`)}</span>
                   <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
                     {count}
                   </span>
@@ -138,12 +141,13 @@ function MatchListEmptyState({
   onCreateMatch: () => void
   onResetFilters: () => void
 }) {
+  const { t } = useLocale()
   return (
     <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
       <TarotCornerBrackets ornate />
       <DraftingClocktowerCrest className="relative z-10 mx-auto mb-3 size-9 text-[var(--brass)] opacity-75" />
       <p className="font-manuscript relative z-10 text-base text-[var(--ink)]">
-        {hasAnyMatches ? '无匹配对局' : '暂无对局'}
+        {hasAnyMatches ? t('home:empty.noMatches') : t('home:empty.emptyList')}
       </p>
       <div className="relative z-10 mt-4 flex justify-center">
         {hasAnyMatches ? (
@@ -152,7 +156,7 @@ function MatchListEmptyState({
             onClick={onResetFilters}
             className="btn-secondary min-h-9 px-4 text-xs"
           >
-            重置筛选
+            {t('home:empty.resetFilters')}
           </button>
         ) : (
           <button
@@ -161,7 +165,7 @@ function MatchListEmptyState({
             onClick={onCreateMatch}
             className="btn-primary min-h-10 px-5 text-xs"
           >
-            {creating ? '创建中…' : '+ 新建对局'}
+            {creating ? t('home:actions.creating') : t('home:actions.newMatch')}
           </button>
         )}
       </div>
@@ -170,6 +174,7 @@ function MatchListEmptyState({
 }
 
 export function MatchListPage() {
+  const { locale, t } = useLocale()
   const navigate = useNavigate()
   const pageTransition = usePageTransition()
   const motionOn = useMotionEnabled()
@@ -201,11 +206,11 @@ export function MatchListPage() {
     try {
       setMatches(await getMatchService().list())
     } catch (e) {
-      setError(e instanceof Error ? e.message : '加载失败')
+      setError(e instanceof Error ? e.message : t('home:errors.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     let cancelled = false
@@ -214,7 +219,7 @@ export function MatchListPage() {
         const list = await getMatchService().list()
         if (!cancelled) setMatches(list)
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : '加载失败')
+        if (!cancelled) setError(e instanceof Error ? e.message : t('home:errors.loadFailed'))
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -222,7 +227,7 @@ export function MatchListPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [t])
 
   async function createMatch() {
     setCreating(true)
@@ -262,7 +267,7 @@ export function MatchListPage() {
       }
       navigate(`/matches/${match.id}`)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '创建失败')
+      setError(e instanceof Error ? e.message : t('home:errors.createFailed'))
       setCreating(false)
     }
   }
@@ -276,7 +281,7 @@ export function MatchListPage() {
       setPendingDeleteMatch(null)
       await reload()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '删除失败')
+      setError(e instanceof Error ? e.message : t('home:errors.deleteFailed'))
     } finally {
       setDeletingMatch(false)
     }
@@ -304,9 +309,9 @@ export function MatchListPage() {
       <section className="flex min-w-0 flex-col gap-4">
         <header className="pt-1">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="heading-page">对局列表</h2>
+            <h2 className="heading-page">{t('home:title')}</h2>
             <span className="font-manuscript text-xs tracking-[0.08em] text-[var(--brass)] tabular-nums">
-              {matches.length} 局
+              {t('home:matchCount', { count: matches.length })}
             </span>
           </div>
         </header>
@@ -330,7 +335,7 @@ export function MatchListPage() {
 
         {loading ? (
           <p className="py-10 text-center text-sm text-[var(--ink-muted)]">
-            加载中…
+            {t('common:loading.generic')}
           </p>
         ) : filteredMatches.length === 0 ? (
           <MatchListEmptyState
@@ -391,13 +396,22 @@ export function MatchListPage() {
       <GrimoireConfirmDialog
         open={pendingDeleteMatch !== null}
         dialogKey="delete-match-confirm"
-        title="删除对局"
+        title={t('home:deleteConfirm.title')}
         description={
           pendingDeleteMatch
-            ? `确定删除对局「${pendingDeleteMatch.title || pendingDeleteMatch.script.name}」？此操作不可撤销。`
+            ? t('home:deleteConfirm.description', {
+                name:
+                  pendingDeleteMatch.title ||
+                  localizeScriptName(pendingDeleteMatch.script, locale),
+              })
             : ''
         }
-        confirmLabel={deletingMatch ? '删除中…' : '删除对局'}
+        confirmLabel={
+          deletingMatch
+            ? t('home:deleteConfirm.deleting')
+            : t('home:deleteConfirm.title')
+        }
+        cancelLabel={t('common:actions.cancel')}
         busy={deletingMatch}
         testId="delete-match-confirm-dialog"
         onCancel={() => setPendingDeleteMatch(null)}

@@ -5,6 +5,7 @@ import type {
   PhaseKind,
   RoleDef,
 } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   formatPhaseEnLabel,
   formatPhaseLabel,
@@ -30,6 +31,11 @@ import {
   resolveGainedAbilityTags,
 } from './playerTimeline'
 import { readEventImages } from './imageAttachments'
+import {
+  localizeRoleDef,
+  localizeScriptName,
+  localizeScriptRoles,
+} from './roleLocalization'
 import {
   CLASSIC_EXPORT_PALETTE,
   getExportPalette,
@@ -97,6 +103,7 @@ export interface ExportPhaseSection {
 }
 
 export interface ExportDocument {
+  locale: AppLocale
   scriptName: string
   scriptAuthor?: string
   logoUrl?: string
@@ -167,7 +174,17 @@ export function isMutedReportLine(text: string): boolean {
     trimmed.startsWith('当前场上存活玩家') ||
     trimmed.startsWith('当前场上已无存活玩家') ||
     trimmed.startsWith('尚未经历夜晚阶段') ||
-    trimmed.startsWith('场上 ')
+    trimmed.startsWith('场上 ') ||
+    trimmed.startsWith('Last night') ||
+    trimmed.startsWith('Currently ') ||
+    trimmed.startsWith('Alive players') ||
+    trimmed.startsWith('No players are currently alive') ||
+    trimmed.startsWith('No night phase') ||
+    trimmed.startsWith('On table:') ||
+    trimmed.startsWith('Today’s voters') ||
+    trimmed.startsWith("Today's voters") ||
+    trimmed.startsWith("Today's votes") ||
+    trimmed.startsWith('No nominations')
   )
 }
 
@@ -183,6 +200,11 @@ function splitHighlightedPlainText(
     { word: '说书人', color: palette.goodBlue },
     { word: '善良阵营', color: palette.goodBlue },
     { word: '邪恶阵营', color: palette.evilRed },
+    { word: 'Storyteller', color: palette.goodBlue },
+    { word: 'Good team', color: palette.goodBlue },
+    { word: 'Evil team', color: palette.evilRed },
+    { word: 'Good alignment', color: palette.goodBlue },
+    { word: 'Evil alignment', color: palette.evilRed },
   ]
   for (const [label, color] of customAlignmentColors.entries()) {
     if (label.trim().length > 0) {
@@ -231,9 +253,11 @@ export function buildEventRichRuns(
   options?: {
     palette?: ExportPalette
     displayStyle?: Partial<LogDisplayStyleConfig>
+    locale?: AppLocale
   },
 ): ExportInlineRun[] {
   if (!text) return []
+  const locale = options?.locale ?? getCurrentLocale()
   const palette = options?.palette ?? EXPORT_PALETTE
   const displayStyle = normalizeLogDisplayStyle(options?.displayStyle)
   const mutedBase = isMutedReportLine(text)
@@ -268,17 +292,21 @@ export function buildEventRichRuns(
         exportFactionColor(seg.role.faction, palette),
         palette,
       )
+      const locRole = localizeRoleDef(seg.role, locale)
       runs.push({
         kind: 'role',
-        role: seg.role,
-        label: seg.role.name,
+        role: locRole,
+        label: locRole.name,
         color,
         ...(!displayStyle.showInlineRoleIcons ? { hideIcon: true } : {}),
       })
       continue
     }
     // player mention
-    const displayRole = seg.role ?? seg.overrideRole
+    const displayRoleRaw = seg.role ?? seg.overrideRole
+    const displayRole = displayRoleRaw
+      ? localizeRoleDef(displayRoleRaw, locale)
+      : undefined
     const trueRole = seg.overrideRole ?? seg.role
     const resolved = resolvePlayerMentionColor(
       trueRole,
@@ -292,7 +320,7 @@ export function buildEventRichRuns(
     const hideShroud =
       effectiveDead && displayStyle.deathMarkerStyle === 'strike-only'
     const gainedAbilityTags = displayStyle.showPlayerStatusTags
-      ? resolveGainedAbilityTags(seg.player.gainedAbilities, ctx.roles).map(
+      ? resolveGainedAbilityTags(seg.player.gainedAbilities, ctx.roles, locale).map(
           (tag) => ({
             label: tag.label,
             color: tag.role
@@ -306,7 +334,7 @@ export function buildEventRichRuns(
         )
       : []
     const coloredTags = displayStyle.showPlayerStatusTags
-      ? formatPlayerStatusTags(liveStatus, customStatusColors)
+      ? formatPlayerStatusTags(liveStatus, customStatusColors, locale)
       : []
     const statusLabels = coloredTags.map((t) => t.label)
     const statusTags = coloredTags.map((t) => ({
@@ -317,7 +345,7 @@ export function buildEventRichRuns(
       kind: 'player',
       player: seg.player,
       role: displayRole,
-      label: formatPlayerPlain(seg.player, seg.role, seg.overrideRole),
+      label: formatPlayerPlain(seg.player, seg.role, seg.overrideRole, locale),
       color,
       ...(effectiveDead ? { dead: true } : {}),
       ...(hideShroud ? { showShroud: false } : {}),
@@ -334,11 +362,14 @@ export function buildEventRichRuns(
 export function buildExportDocument(
   match: Match,
   styleOverride?: Partial<LongImageStyleConfig>,
+  locale: AppLocale = getCurrentLocale(),
 ): ExportDocument {
   const style = normalizeLongImageStyle(styleOverride)
   const palette = getExportPalette(style.exportTheme)
   const timeline = derivePlayerTimeline(match)
   const statusSync = deriveLivePlayerStatuses(match, timeline)
+  const localizedRoles = localizeScriptRoles(match.script.roles, locale)
+  const localizedRoleById = new Map(localizedRoles.map((r) => [r.id, r]))
   const sortedInitial = timeline.initialPlayers
     .slice()
     .sort((a, b) => a.seatIndex - b.seatIndex)
@@ -348,11 +379,9 @@ export function buildExportDocument(
     playerId: player.id,
     seatIndex: player.seatIndex,
     name: player.name,
-    role: player.roleId
-      ? match.script.roles.find((r) => r.id === player.roleId)
-      : undefined,
+    role: player.roleId ? localizedRoleById.get(player.roleId) : undefined,
     overrideRole: player.cognitiveOverrideRoleId
-      ? match.script.roles.find((r) => r.id === player.cognitiveOverrideRoleId)
+      ? localizedRoleById.get(player.cognitiveOverrideRoleId)
       : undefined,
     angle: (Math.PI * 2 * i) / seatCount - Math.PI / 2,
   }))
@@ -379,14 +408,14 @@ export function buildExportDocument(
       return {
         id: event.id,
         text: displayText,
-        plainText: expandLogTextPlain(displayText, ctx),
+        plainText: expandLogTextPlain(displayText, ctx, locale),
         runs: buildEventRichRuns(
           displayText,
           ctx,
           timeline.customAlignmentColors,
           statusSync.statusBeforeEvent.get(event.id),
           statusSync.customStatusColors,
-          { palette, displayStyle: style },
+          { palette, displayStyle: style, locale },
         ),
         images,
         mutedBase: isMutedReportLine(displayText),
@@ -396,7 +425,7 @@ export function buildExportDocument(
     phases.push({
       id: phase.id,
       kind: phase.kind,
-      zhLabel: formatPhaseLabel(phase.kind, phase.index),
+      zhLabel: formatPhaseLabel(phase.kind, phase.index, locale),
       enLabel: formatPhaseEnLabel(phase.kind, phase.index),
       background:
         phase.kind === 'night'
@@ -407,7 +436,8 @@ export function buildExportDocument(
   }
 
   return {
-    scriptName: match.script.name,
+    locale,
+    scriptName: localizeScriptName(match.script, locale),
     scriptAuthor: match.script.author,
     logoUrl: resolveScriptLogoUrl(match.script),
     seats,

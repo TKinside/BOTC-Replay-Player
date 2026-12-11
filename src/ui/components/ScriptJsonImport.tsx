@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocale } from '../hooks/useLocale'
 import { GrimoireDialog } from './motion/GrimoireDialog'
 
 export type ScriptImportFeedback = {
@@ -32,6 +33,7 @@ export function ScriptJsonImport({
   headerActions,
   children,
 }: Props) {
+  const { t } = useLocale()
   const [feedback, setFeedback] = useState<ScriptImportFeedback | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -59,7 +61,7 @@ export function ScriptJsonImport({
       setFeedback(await onImportJson(text))
     } catch (e) {
       setFeedback({
-        summary: e instanceof Error ? e.message : '导入失败',
+        summary: e instanceof Error ? e.message : t('editor:scriptImport.importFailed'),
         failed: true,
       })
     } finally {
@@ -75,8 +77,8 @@ export function ScriptJsonImport({
           <button
             type="button"
             disabled={disabled || busy}
-            aria-label="导入脚本 JSON 文件"
-            title="选择 .json 脚本文件"
+            aria-label={t('editor:scriptImport.importJsonAria')}
+            title={t('editor:scriptImport.importJsonTitle')}
             onClick={() => {
               setFeedback(null)
               setDetailOpen(false)
@@ -84,7 +86,9 @@ export function ScriptJsonImport({
             }}
             className="btn-secondary min-h-9 px-3 py-1.5 text-xs font-medium leading-none shadow-xs"
           >
-            {busy ? '导入中…' : '导入剧本 JSON'}
+            {busy
+              ? t('editor:scriptImport.importing')
+              : t('editor:scriptImport.importJson')}
           </button>
           <input
             ref={fileRef}
@@ -110,12 +114,18 @@ export function ScriptJsonImport({
               }`}
               aria-label={
                 feedback?.failed
-                  ? '查看导入错误'
-                  : `查看导入提示（${warningCount} 条）`
+                  ? t('editor:scriptImport.viewErrorsAria')
+                  : t('editor:scriptImport.viewWarningsAria', { count: warningCount })
               }
               title={feedback?.summary}
             >
-              {feedback?.failed ? `失败·${warningCount || '看'}` : `提示·${warningCount}`}
+              {feedback?.failed
+                ? t('editor:scriptImport.chipFail', {
+                    detail: String(
+                      warningCount || t('editor:scriptImport.chipFailView'),
+                    ),
+                  })
+                : t('editor:scriptImport.chipTip', { count: warningCount })}
             </button>
           )}
         </div>
@@ -152,7 +162,9 @@ export function ScriptJsonImport({
             <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
               <div className="min-w-0">
                 <h3 id="import-tip-title" className="heading-card">
-                  {feedback.failed ? '导入失败' : '导入提示'}
+                  {feedback.failed
+                    ? t('editor:scriptImport.dialogFail')
+                    : t('editor:scriptImport.dialogTip')}
                 </h3>
                 <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
                   {feedback.summary}
@@ -162,9 +174,9 @@ export function ScriptJsonImport({
                 type="button"
                 onClick={() => setDetailOpen(false)}
                 className="btn-ghost min-h-10 shrink-0 px-2 text-sm"
-                aria-label="关闭"
+                aria-label={t('editor:scriptImport.close')}
               >
-                关闭
+                {t('editor:scriptImport.close')}
               </button>
             </div>
             <div className="max-h-[min(60dvh,28rem)] overflow-y-auto overscroll-contain px-4 py-3">

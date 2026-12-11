@@ -1,0 +1,48 @@
+{
+  "panel": {
+    "title": "长图导出"
+  },
+  "header": {
+    "title": "复盘长图导出",
+    "summary": "{{script}} · {{seats}} 人 · {{events}} 条记录",
+    "attachments": " · {{count}} 张附图",
+    "storyteller": " · 说书人 {{name}}"
+  },
+  "actions": {
+    "cancel": "取消",
+    "exportingFallback": "正在生成长图…",
+    "exportPng": "导出长图 PNG",
+    "resetDefaults": "恢复全局默认",
+    "globalSettings": "全局默认设置 →",
+    "manualSave": "手动保存长图"
+  },
+  "controls": {
+    "storytellerLabel": "说书人签名",
+    "storytellerPlaceholder": "留空不显示（中英签名体）",
+    "widthLabel": "宽度",
+    "widthAria": "导出宽度",
+    "scaleLabel": "清晰度",
+    "scaleAria": "导出清晰度",
+    "themeLabel": "配色",
+    "themeAria": "长图配色",
+    "themeClassic": "经典白灰",
+    "themeParchment": "古卷羊皮纸",
+    "watermarkLabel": "水印",
+    "watermarkAria": "水印样式",
+    "watermarkNone": "关闭",
+    "watermarkFooter": "底部落款",
+    "watermarkTiled": "斜向平铺",
+    "watermarkBoth": "落款+平铺",
+    "watermarkTextAria": "水印文案"
+  },
+  "result": {
+    "readyPrefix": "已生成 PNG（{{size}}）。如浏览器未自动下载，可点击右侧手动保存："
+  },
+  "preview": {
+    "tableAria": "导出长图圆桌预览",
+    "logAria": "导出长图日志预览",
+    "storytellerBadge": "Storyteller · 说书人",
+    "emptyPhase": "本阶段暂无记录。",
+    "imageAlt": "复盘附图"
+  }
+}

@@ -15,16 +15,18 @@ import {
   clearTextColorInRange,
   filterPlayersForMention,
   filterRolesForMention,
+  getTextColorPresets,
   hasTextColorInRange,
   insertMention,
   insertPlayerMention,
   normalizeTextColorHex,
   resolvePlayerMentionColor,
   stripTextColorMarkup,
-  TEXT_COLOR_PRESETS,
   type PlayerWithAlignment,
 } from '@/lib/customTextCompose'
-import { FACTION_LABEL } from '../lib/factionColor'
+import { localizeRoleName } from '@/lib/roleLocalization'
+import { useLocale } from '../hooks/useLocale'
+import { getFactionLabel } from '../lib/factionColor'
 import { RoleIcon } from './RoleIcon'
 
 type Props = {
@@ -62,6 +64,8 @@ export function RoleMentionInput({
   autoFocus,
   'aria-label': ariaLabel,
 }: Props) {
+  const { locale, t } = useLocale()
+  const colorPresets = getTextColorPresets(locale)
   const listId = useId()
   const taRef = useRef<HTMLTextAreaElement>(null)
   const colorInputRef = useRef<HTMLInputElement>(null)
@@ -74,7 +78,7 @@ export function RoleMentionInput({
   const [focused, setFocused] = useState(Boolean(autoFocus))
   const [customPickerActive, setCustomPickerActive] = useState(false)
   const [customColorHex, setCustomColorHex] = useState(
-    TEXT_COLOR_PRESETS[0]!.hex,
+    colorPresets[0]!.hex,
   )
   const [dismissedKey, setDismissedKey] = useState<string | null>(null)
   const [highlight, setHighlight] = useState(0)
@@ -192,7 +196,7 @@ export function RoleMentionInput({
   function applySuggestion(item: MentionSuggestion) {
     const next =
       item.kind === 'role'
-        ? insertMention(value, cursor, item.role.name)
+        ? insertMention(value, cursor, localizeRoleName(item.role, locale))
         : insertPlayerMention(value, cursor, item.player.name)
     const nextSel = { start: next.cursor, end: next.cursor }
     if (next.value === value) {
@@ -330,7 +334,7 @@ export function RoleMentionInput({
             ref={colorBarRef}
             data-testid="text-color-toolbar"
             role="toolbar"
-            aria-label="文字划选着色"
+            aria-label={t('composer:mentionInput.colorBarAria')}
             className="fixed z-[60] flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-md"
             onMouseDown={(e) => {
               e.preventDefault()
@@ -339,9 +343,9 @@ export function RoleMentionInput({
             onClick={(e) => e.stopPropagation()}
           >
             <span className="text-[11px] text-[var(--ink-muted)] select-none">
-              字体色
+              {t('composer:mentionInput.textColorLabel')}
             </span>
-            {TEXT_COLOR_PRESETS.map((preset) => {
+            {colorPresets.map((preset) => {
               const isActive = currentSpanColor === preset.hex
               return (
                 <button
@@ -349,7 +353,9 @@ export function RoleMentionInput({
                   type="button"
                   data-testid={`text-color-preset-${preset.hex}`}
                   title={`${preset.label} (${preset.hex})`}
-                  aria-label={`设为${preset.label}`}
+                  aria-label={t('composer:mentionInput.setColorAria', {
+                    label: preset.label,
+                  })}
                   aria-pressed={isActive}
                   className={`size-5 shrink-0 rounded-full border transition hover:scale-110 touch-manipulation ${
                     isActive
@@ -372,8 +378,8 @@ export function RoleMentionInput({
             <button
               type="button"
               data-testid="text-color-custom-btn"
-              title="自定义颜色"
-              aria-label="自定义颜色"
+              title={t('composer:mentionInput.customColorTitle')}
+              aria-label={t('composer:mentionInput.customColorTitle')}
               className="inline-flex h-6 items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 text-[11px] font-medium text-[var(--ink)] transition hover:border-[var(--brass)] touch-manipulation"
               onMouseDown={(e) => {
                 e.preventDefault()
@@ -390,14 +396,14 @@ export function RoleMentionInput({
                   backgroundColor: currentSpanColor ?? customColorHex,
                 }}
               />
-              <span>自定义</span>
+              <span>{t('composer:mentionInput.customColor')}</span>
             </button>
             <input
               ref={colorInputRef}
               data-testid="text-color-custom-input"
               type="color"
               tabIndex={-1}
-              aria-label="自定义字体颜色值"
+              aria-label={t('composer:mentionInput.customColorValueAria')}
               value={currentSpanColor ?? customColorHex}
               className="pointer-events-none absolute h-0 w-0 opacity-0"
               onFocus={() => {
@@ -421,7 +427,7 @@ export function RoleMentionInput({
               <button
                 type="button"
                 data-testid="text-color-clear"
-                title="清除选中文字的颜色"
+                title={t('composer:mentionInput.clearColorTitle')}
                 className="inline-flex h-6 items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] touch-manipulation"
                 onMouseDown={(e) => {
                   e.preventDefault()
@@ -429,7 +435,7 @@ export function RoleMentionInput({
                   clearSelectedColor()
                 }}
               >
-                去色
+                {t('composer:mentionInput.clearColor')}
               </button>
             )}
           </div>,
@@ -442,7 +448,11 @@ export function RoleMentionInput({
             ref={mentionListRef}
             id={listId}
             role="listbox"
-            aria-label={active?.kind === 'player' ? '引用玩家' : '引用角色'}
+            aria-label={
+              active?.kind === 'player'
+                ? t('composer:mentionInput.pickerPlayerAria')
+                : t('composer:mentionInput.pickerRoleAria')
+            }
             className="fixed z-[60] max-h-48 overflow-y-auto rounded-md border border-[var(--line)] bg-[var(--bg-panel)] py-1 shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >
@@ -470,9 +480,11 @@ export function RoleMentionInput({
                       onMouseEnter={() => setHighlight(i)}
                     >
                       <RoleIcon role={role} size={20} />
-                      <span className="min-w-0 flex-1 truncate">{role.name}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        {localizeRoleName(role, locale)}
+                      </span>
                       <span className="shrink-0 text-[10px] text-[var(--ink-muted)]">
-                        {FACTION_LABEL[role.faction] ?? role.faction}
+                        {getFactionLabel(role.faction, locale)}
                       </span>
                     </button>
                   </li>
@@ -506,7 +518,9 @@ export function RoleMentionInput({
                     onMouseEnter={() => setHighlight(i)}
                   >
                     <span className="w-7 shrink-0 text-xs tabular-nums text-[var(--ink-muted)]">
-                      {player.seatIndex + 1}号
+                      {t('composer:mentionInput.seatBadge', {
+                        seat: player.seatIndex + 1,
+                      })}
                     </span>
                     {role ? (
                       <RoleIcon role={role} size={20} />
@@ -525,7 +539,9 @@ export function RoleMentionInput({
                       {player.name}
                     </span>
                     <span className="shrink-0 text-[10px] text-[var(--ink-muted)]">
-                      {role ? role.name : '未分配'}
+                      {role
+                        ? localizeRoleName(role, locale)
+                        : t('composer:mentionInput.unassigned')}
                     </span>
                   </button>
                 </li>

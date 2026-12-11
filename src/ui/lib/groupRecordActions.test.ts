@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setAppLocale } from '@/i18n'
 import { composeCustomTextLog } from '@/lib/customTextCompose'
 import {
   ANNOUNCE_WINNER_OPTIONS,
   composeAnnounceWinnerSnippet,
   composeGroupSubActionSnippet,
   formatGroupActorLabel,
+  getGroupEntityOptions,
+  getGroupSubActions,
+  getStorytellerActionCategories,
   GLOBAL_RECORD_ACTIONS,
   GROUP_ENTITY_OPTIONS,
   GROUP_SUB_ACTIONS,
@@ -342,5 +346,44 @@ describe('GLOBAL_RECORD_ACTIONS & composeAnnounceWinnerSnippet', () => {
     expect(composeAnnounceWinnerSnippet({ optionId: 'draw' })).toBe(
       '游戏结束，本局平局',
     )
+  })
+})
+
+describe('groupRecordActions English support', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('provides localized English options and composes English group snippets', () => {
+    setAppLocale('en', { persist: false })
+    expect(getGroupEntityOptions('en').map((g) => g.label)).toContain(
+      'Storyteller',
+    )
+    expect(getStorytellerActionCategories('en').length).toBeGreaterThan(0)
+
+    const demonAction = getGroupSubActions('demons', 'en').find(
+      (a) => a.id === 'demons-three-bluffs',
+    )!
+    expect(
+      composeGroupSubActionSnippet(
+        {
+          groupId: 'demons',
+          actionId: demonAction.id,
+          roleMentions: ['@Washerwoman', '@Empath'],
+          actorMemberTokens: ['@#p5'],
+        },
+        'en',
+      ),
+    ).toBe('Demons (@#p5) learned 3 Demon bluffs: @Washerwoman, @Empath')
+
+    expect(
+      composeAnnounceWinnerSnippet({ optionId: 'good-wins' }, 'en'),
+    ).toBe('Game over, Good wins')
+    expect(
+      composeAnnounceWinnerSnippet(
+        { optionId: 'custom-wins', customAlignment: 'Neutral' },
+        'en',
+      ),
+    ).toBe('Game over, Neutral wins')
   })
 })

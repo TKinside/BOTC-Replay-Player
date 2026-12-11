@@ -1,3 +1,4 @@
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   normalizeCustomAlignmentLabel,
   playerMentionToken,
@@ -40,6 +41,23 @@ export const GROUP_ENTITY_OPTIONS: GroupEntityDef[] = [
   { id: 'storyteller', label: '说书人', tone: 'neutral' },
 ]
 
+export const GROUP_ENTITY_OPTIONS_EN: GroupEntityDef[] = [
+  { id: 'all-players', label: 'All players', tone: 'neutral' },
+  { id: 'townsfolk', label: 'Townsfolk', tone: 'good' },
+  { id: 'minions', label: 'Minions', tone: 'evil', hint: 'Lil’ Monsta & group acts' },
+  { id: 'outsiders', label: 'Outsiders', tone: 'good' },
+  { id: 'demons', label: 'Demons', tone: 'evil' },
+  { id: 'good-players', label: 'Good players', tone: 'good' },
+  { id: 'evil-players', label: 'Evil players', tone: 'evil' },
+  { id: 'storyteller', label: 'Storyteller', tone: 'neutral' },
+]
+
+export function getGroupEntityOptions(
+  locale: AppLocale = getCurrentLocale(),
+): GroupEntityDef[] {
+  return locale === 'en' ? GROUP_ENTITY_OPTIONS_EN : GROUP_ENTITY_OPTIONS
+}
+
 export const GROUP_ENTITY_VALUE_PREFIX = 'group:'
 
 export function groupEntitySelectValue(id: GroupEntityId): string {
@@ -55,10 +73,12 @@ export function parseGroupEntitySelectValue(
   return hit ? hit.id : null
 }
 
-export function getGroupEntity(id: GroupEntityId): GroupEntityDef {
-  return (
-    GROUP_ENTITY_OPTIONS.find((g) => g.id === id) ?? GROUP_ENTITY_OPTIONS[0]!
-  )
+export function getGroupEntity(
+  id: GroupEntityId,
+  locale: AppLocale = getCurrentLocale(),
+): GroupEntityDef {
+  const list = getGroupEntityOptions(locale)
+  return list.find((g) => g.id === id) ?? list[0]!
 }
 
 /** The 4 faction-based groups whose log entries list their included players. */
@@ -96,25 +116,31 @@ export function isPlayerGroupId(id: GroupEntityId): boolean {
 export function formatGroupActorLabel(
   groupId: GroupEntityId,
   memberTokens?: readonly string[],
+  locale: AppLocale = getCurrentLocale(),
 ): string {
-  const base = getGroupEntity(groupId).label
+  const base = getGroupEntity(groupId, locale).label
   if (!isFactionGroupId(groupId)) return base
   const clean = (memberTokens ?? []).map((t) => t.trim()).filter(Boolean)
   if (clean.length === 0) return base
-  return `${base}（${clean.join('、')}）`
+  return locale === 'en'
+    ? `${base} (${clean.join(', ')})`
+    : `${base}（${clean.join('、')}）`
 }
 
 /**
  * Convert an actor/target `<select>` value into its log string token:
- * - `group:<id>` -> group display label (e.g. `爪牙们`, `说书人`)
+ * - `group:<id>` -> group display label (e.g. `爪牙们` / `Minions`)
  * - `<playerId>` -> `@#<playerId>` mention token
  * - `''` -> `''`
  */
-export function resolveActorOrTargetMention(value: string): string {
+export function resolveActorOrTargetMention(
+  value: string,
+  locale: AppLocale = getCurrentLocale(),
+): string {
   const trimmed = value.trim()
   if (!trimmed) return ''
   const groupId = parseGroupEntitySelectValue(trimmed)
-  if (groupId) return getGroupEntity(groupId).label
+  if (groupId) return getGroupEntity(groupId, locale).label
   return playerMentionToken(trimmed)
 }
 
@@ -156,6 +182,41 @@ export const STORYTELLER_ACTION_CATEGORIES: readonly {
     description: '自定义说书人事件',
   },
 ]
+
+export const STORYTELLER_ACTION_CATEGORIES_EN: readonly {
+  id: StorytellerActionCategoryId
+  label: string
+  description: string
+}[] = [
+  {
+    id: 'inform',
+    label: 'Inform & Reveal',
+    description: 'First-night Grimoire info & role reveals',
+  },
+  {
+    id: 'ruling',
+    label: 'Rulings & Status Sync',
+    description: 'Auto-sync life state & anomaly pills on circle',
+  },
+  {
+    id: 'setup-roles',
+    label: 'Setup & Role Changes',
+    description: 'Fabled, Travelers & in-play role adjustments',
+  },
+  {
+    id: 'custom',
+    label: 'Freeform Entry',
+    description: 'Custom Storyteller log event',
+  },
+]
+
+export function getStorytellerActionCategories(
+  locale: AppLocale = getCurrentLocale(),
+) {
+  return locale === 'en'
+    ? STORYTELLER_ACTION_CATEGORIES_EN
+    : STORYTELLER_ACTION_CATEGORIES
+}
 
 export type GroupSubActionIconId =
   | 'bluffs'
@@ -648,94 +709,385 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
   ],
 }
 
+const GROUP_SUB_ACTION_EN_COPY: Record<
+  string,
+  {
+    label: string
+    hint?: string
+    playerPrompt?: string
+    rolePrompt?: string
+  }
+> = {
+  'all-player-is-role': {
+    label: 'Learned a player’s role',
+    hint: 'Pick player and script role',
+    playerPrompt: 'Which player? — Pick player',
+    rolePrompt: 'Which role is that player? — Pick script role',
+  },
+  'all-custom': {
+    label: 'Custom',
+    hint: 'Freeform group log entry',
+  },
+  'minions-babysit': {
+    label: 'Agreed who babysits Lil’ Monsta',
+    hint: 'Designate Lil’ Monsta holder',
+    playerPrompt: 'Who babysits Lil’ Monsta? — Pick player',
+  },
+  'minions-learn-together': {
+    label: 'Learned together',
+    hint: 'In-play role or custom',
+  },
+  'minions-learn-role-in-play': {
+    label: 'A role is in play',
+    hint: 'Pick script role',
+    rolePrompt: 'Learned which role is in play? — Pick script role',
+  },
+  'minions-learn-custom': {
+    label: 'Custom',
+    hint: 'Custom "learned" phrasing',
+  },
+  'minions-custom': {
+    label: 'Custom',
+    hint: 'Freeform Minions action',
+  },
+  'townsfolk-player-is-role': {
+    label: 'Learned a player’s role',
+    hint: 'Pick player and script role',
+    playerPrompt: 'Which player? — Pick player',
+    rolePrompt: 'Which role is that player? — Pick script role',
+  },
+  'townsfolk-role-in-play': {
+    label: 'Learned a role is in play',
+    hint: 'Pick script role',
+    rolePrompt: 'Learned which role is in play? — Pick script role',
+  },
+  'townsfolk-custom': {
+    label: 'Custom',
+    hint: 'Freeform Townsfolk action',
+  },
+  'outsiders-player-is-role': {
+    label: 'Learned a player’s role',
+    hint: 'Pick player and script role',
+    playerPrompt: 'Which player? — Pick player',
+    rolePrompt: 'Which role is that player? — Pick script role',
+  },
+  'outsiders-role-in-play': {
+    label: 'Learned a role is in play',
+    hint: 'Pick script role',
+    rolePrompt: 'Learned which role is in play? — Pick script role',
+  },
+  'outsiders-custom': {
+    label: 'Custom',
+    hint: 'Freeform Outsiders action',
+  },
+  'demons-three-bluffs': {
+    label: 'Learned 3 Demon bluffs',
+    hint: 'Out-of-play bluffs · max 3 roles',
+    rolePrompt: 'Select not-in-play roles (up to 3)',
+  },
+  'demons-which-minions': {
+    label: 'Learned who the Minions are',
+    hint: 'Auto-list active Minions',
+  },
+  'demons-role-in-play': {
+    label: 'Learned a role is in play',
+    hint: 'Pick script role',
+    rolePrompt: 'Learned which role is in play? — Pick script role',
+  },
+  'demons-custom': {
+    label: 'Custom',
+    hint: 'Freeform Demons action',
+  },
+  'good-player-is-role': {
+    label: 'Learned a player’s role',
+    hint: 'Pick player and script role',
+    playerPrompt: 'Which player? — Pick player',
+    rolePrompt: 'Which role is that player? — Pick script role',
+  },
+  'good-role-in-play': {
+    label: 'Learned a role is in play',
+    hint: 'Pick script role',
+    rolePrompt: 'Learned which role is in play? — Pick script role',
+  },
+  'good-custom': {
+    label: 'Custom',
+    hint: 'Freeform Good group action',
+  },
+  'evil-recognize': {
+    label: 'Met and recognized each other',
+    hint: 'First-night Demon & Minion recognition',
+  },
+  'evil-player-is-role': {
+    label: 'Learned a player’s role',
+    hint: 'Pick player and script role',
+    playerPrompt: 'Which player? — Pick player',
+    rolePrompt: 'Which role is that player? — Pick script role',
+  },
+  'evil-role-in-play': {
+    label: 'Learned a role is in play',
+    hint: 'Pick script role',
+    rolePrompt: 'Learned which role is in play? — Pick script role',
+  },
+  'evil-custom': {
+    label: 'Custom',
+    hint: 'Freeform Evil group action',
+  },
+  'st-three-out': {
+    label: 'Show 3 not-in-play roles',
+    hint: 'Grimoire bluffs · max 3 roles',
+    rolePrompt: 'Select not-in-play roles shown (up to 3)',
+  },
+  'st-which-minions': {
+    label: 'Show Minion list',
+    hint: 'Auto-list active Minions',
+  },
+  'st-player-is-role': {
+    label: 'Inform a player’s role',
+    hint: 'Pick player then role',
+    playerPrompt: 'Which player is shown? — Pick player',
+    rolePrompt: 'Which role is that player? — Pick script role',
+  },
+  'st-role-in-play': {
+    label: 'Inform a role is in play',
+    hint: 'Pick script role',
+    rolePrompt: 'Inform which role is in play? — Pick script role',
+  },
+  'st-execute-player': {
+    label: 'Execute player directly',
+    hint: 'e.g. Madness break or ruling',
+    playerPrompt: 'Execute which player? — Pick player',
+  },
+  'st-kill-player': {
+    label: 'Kill player',
+    hint: 'Ability or rule death',
+    playerPrompt: 'Kill which player? — Pick player',
+  },
+  'st-revive-player': {
+    label: 'Resurrect player',
+    hint: 'Remove death shroud',
+    playerPrompt: 'Resurrect which player? — Pick player',
+  },
+  'st-make-mad': {
+    label: 'Make player mad',
+    hint: 'Sync Mad badge on circle',
+    playerPrompt: 'Make which player mad? — Pick player',
+  },
+  'st-make-poisoned': {
+    label: 'Poison player',
+    hint: 'Sync Poisoned badge on circle',
+    playerPrompt: 'Poison which player? — Pick player',
+  },
+  'st-make-drunk': {
+    label: 'Make player drunk',
+    hint: 'Sync Drunk badge on circle',
+    playerPrompt: 'Make which player drunk? — Pick player',
+  },
+  'st-clear-status': {
+    label: 'Clear anomalies',
+    hint: 'Remove Poisoned / Drunk / Mad',
+    playerPrompt: 'Clear anomalies for which player? — Pick player',
+  },
+  'st-pick-one': {
+    label: 'Choose 1 player',
+    hint: 'Ruling target',
+    playerPrompt: 'Chose which player? — Pick player',
+  },
+  'st-added-role': {
+    label: 'Add role / Fabled',
+    hint: 'Add Traveler or Fabled character',
+    rolePrompt: 'Added which character? — Pick script role',
+  },
+  'st-removed-role': {
+    label: 'Remove role / Fabled',
+    hint: 'Remove in-play or Fabled character',
+    rolePrompt: 'Removed which character? — Pick script role',
+  },
+  'st-pretend-role': {
+    label: 'Pretend a role is in play',
+    hint: 'e.g. Atheist / Amnesiac',
+    rolePrompt: 'Pretend which role is in play? — Pick script role',
+  },
+  'st-exile-player': {
+    label: 'Exile Traveler',
+    hint: 'Exile from play & place shroud',
+    playerPrompt: 'Exile which player? — Pick player',
+  },
+  'st-custom': {
+    label: 'Custom Storyteller log',
+    hint: 'Freeform verb, targets & @/& mentions',
+  },
+}
+
+function localizeGroupSubAction(
+  action: GroupSubAction,
+  locale: AppLocale,
+): GroupSubAction {
+  if (locale !== 'en') return action
+  const copy = GROUP_SUB_ACTION_EN_COPY[action.id]
+  return {
+    ...action,
+    ...(copy ?? {}),
+    ...(action.children
+      ? { children: action.children.map((c) => localizeGroupSubAction(c, locale)) }
+      : {}),
+  }
+}
+
+export function getGroupSubActions(
+  groupId: GroupEntityId,
+  locale: AppLocale = getCurrentLocale(),
+): GroupSubAction[] {
+  const list = GROUP_SUB_ACTIONS[groupId] ?? []
+  return locale === 'en'
+    ? list.map((a) => localizeGroupSubAction(a, locale))
+    : list
+}
+
 /** Compose the log snippet for a group or storyteller sub-action. */
-export function composeGroupSubActionSnippet(input: {
-  groupId: GroupEntityId
-  actionId: string
-  /** Member player tokens for 镇民们 / 爪牙们 / 外来者们 / 恶魔们. */
-  actorMemberTokens?: readonly string[]
-  /** Optional recipient mention/group label for Storyteller inform actions (defaults to 玩家). */
-  recipientToken?: string
-  playerToken?: string
-  roleMention?: string
-  roleMentions?: readonly string[]
-  minionTokens?: readonly string[]
-}): string {
-  const actor = formatGroupActorLabel(input.groupId, input.actorMemberTokens)
-  const recipient = input.recipientToken?.trim() || '玩家'
+export function composeGroupSubActionSnippet(
+  input: {
+    groupId: GroupEntityId
+    actionId: string
+    /** Member player tokens for 镇民们 / 爪牙们 / 外来者们 / 恶魔们. */
+    actorMemberTokens?: readonly string[]
+    /** Optional recipient mention/group label for Storyteller inform actions (defaults to 玩家 / player). */
+    recipientToken?: string
+    playerToken?: string
+    roleMention?: string
+    roleMentions?: readonly string[]
+    minionTokens?: readonly string[]
+  },
+  locale: AppLocale = getCurrentLocale(),
+): string {
+  const isEn = locale === 'en'
+  const actor = formatGroupActorLabel(
+    input.groupId,
+    input.actorMemberTokens,
+    locale,
+  )
+  const recipient = input.recipientToken?.trim() || (isEn ? 'the player' : '玩家')
   const player = input.playerToken?.trim() || '?'
   const role = input.roleMention?.trim() || '?'
   const roles = (input.roleMentions ?? []).filter((r) => r.trim().length > 0)
   const minions = (input.minionTokens ?? []).filter((m) => m.trim().length > 0)
+  const sep = isEn ? ', ' : '、'
 
   switch (input.actionId) {
     case 'minions-babysit':
-      return `${actor}一起决定了由${player}照顾小怪宝`
+      return isEn
+        ? `${actor} together chose ${player} to babysit Lil’ Monsta`
+        : `${actor}一起决定了由${player}照顾小怪宝`
     case 'minions-learn-role-in-play':
-      return `${actor}一起得知了：${role}在场`
+      return isEn
+        ? `${actor} together learned: ${role} is in play`
+        : `${actor}一起得知了：${role}在场`
 
     case 'all-player-is-role':
     case 'townsfolk-player-is-role':
     case 'outsiders-player-is-role':
     case 'good-player-is-role':
     case 'evil-player-is-role':
-      return `${actor}得知了：${player}是${role}`
+      return isEn
+        ? `${actor} learned: ${player} is ${role}`
+        : `${actor}得知了：${player}是${role}`
 
     case 'townsfolk-role-in-play':
     case 'outsiders-role-in-play':
     case 'demons-role-in-play':
     case 'good-role-in-play':
     case 'evil-role-in-play':
-      return `${actor}得知了：${role}在场`
+      return isEn
+        ? `${actor} learned: ${role} is in play`
+        : `${actor}得知了：${role}在场`
 
     case 'demons-three-bluffs':
+      if (isEn) {
+        return roles.length > 0
+          ? `${actor} learned 3 Demon bluffs: ${roles.join(sep)}`
+          : `${actor} learned 3 Demon bluffs`
+      }
       return roles.length > 0
-        ? `${actor}得知了3个不在场角色：${roles.join('、')}`
+        ? `${actor}得知了3个不在场角色：${roles.join(sep)}`
         : `${actor}得知了3个不在场角色`
     case 'demons-which-minions':
+      if (isEn) {
+        return minions.length > 0
+          ? `${actor} learned the Minions are: ${minions.join(sep)}`
+          : `${actor} learned which players are Minions`
+      }
       return minions.length > 0
-        ? `${actor}得知了爪牙是：${minions.join('、')}`
+        ? `${actor}得知了爪牙是：${minions.join(sep)}`
         : `${actor}得知了哪些玩家是爪牙`
 
     case 'evil-recognize':
-      return `${actor}互相确认了身份`
+      return isEn
+        ? `${actor} met and recognized each other`
+        : `${actor}互相确认了身份`
 
     case 'st-three-out':
+      if (isEn) {
+        return roles.length > 0
+          ? `${actor} showed ${recipient} 3 not-in-play roles: ${roles.join(sep)}`
+          : `${actor} showed ${recipient} 3 not-in-play roles`
+      }
       return roles.length > 0
-        ? `${actor}告知了${recipient}3个不在场角色：${roles.join('、')}`
+        ? `${actor}告知了${recipient}3个不在场角色：${roles.join(sep)}`
         : `${actor}告知了${recipient}3个不在场角色`
     case 'st-which-minions':
+      if (isEn) {
+        return minions.length > 0
+          ? `${actor} told ${recipient}: Minions are ${minions.join(sep)}`
+          : `${actor} told ${recipient} who the Minions are`
+      }
       return minions.length > 0
-        ? `${actor}告知了${recipient}：爪牙是${minions.join('、')}`
+        ? `${actor}告知了${recipient}：爪牙是${minions.join(sep)}`
         : `${actor}告知了${recipient}：哪些玩家是爪牙`
     case 'st-player-is-role':
-      return `${actor}告知了${recipient}：${player}是${role}`
+      return isEn
+        ? `${actor} told ${recipient}: ${player} is ${role}`
+        : `${actor}告知了${recipient}：${player}是${role}`
     case 'st-role-in-play':
-      return `${actor}告知了${recipient}：${role}在场`
+      return isEn
+        ? `${actor} told ${recipient}: ${role} is in play`
+        : `${actor}告知了${recipient}：${role}在场`
     case 'st-execute-player':
-      return `${actor}处决了${player}`
+      return isEn ? `${actor} executed ${player}` : `${actor}处决了${player}`
     case 'st-kill-player':
-      return `${actor}使${player}死亡了`
+      return isEn
+        ? `${actor} caused ${player} to die`
+        : `${actor}使${player}死亡了`
     case 'st-revive-player':
-      return `${actor}使${player}复活了`
+      return isEn
+        ? `${actor} caused ${player} to be resurrected`
+        : `${actor}使${player}复活了`
     case 'st-make-poisoned':
-      return `${actor}使${player}中毒了`
+      return isEn
+        ? `${actor} caused ${player} to become poisoned`
+        : `${actor}使${player}中毒了`
     case 'st-make-drunk':
-      return `${actor}使${player}醉酒了`
+      return isEn
+        ? `${actor} caused ${player} to become drunk`
+        : `${actor}使${player}醉酒了`
     case 'st-clear-status':
-      return `${actor}解除了${player}的异常状态`
+      return isEn
+        ? `${actor} cleared anomalies for ${player}`
+        : `${actor}解除了${player}的异常状态`
     case 'st-added-role':
-      return `${actor}加入了${role}`
+      return isEn ? `${actor} added ${role}` : `${actor}加入了${role}`
     case 'st-removed-role':
-      return `${actor}移除了${role}`
+      return isEn ? `${actor} removed ${role}` : `${actor}移除了${role}`
     case 'st-pretend-role':
-      return `${actor}假装${role}在场`
+      return isEn
+        ? `${actor} pretended ${role} is in play`
+        : `${actor}假装${role}在场`
     case 'st-exile-player':
-      return `${actor}流放了${player}`
+      return isEn ? `${actor} exiled ${player}` : `${actor}流放了${player}`
     case 'st-pick-one':
-      return `${actor}选择了${player}`
+      return isEn ? `${actor} chose ${player}` : `${actor}选择了${player}`
     case 'st-make-mad':
-      return `${actor}使${player}疯狂了`
+      return isEn
+        ? `${actor} caused ${player} to become mad`
+        : `${actor}使${player}疯狂了`
 
     default:
       return actor
@@ -775,6 +1127,30 @@ export const GLOBAL_RECORD_ACTIONS: GlobalRecordActionDef[] = [
   },
 ]
 
+export const GLOBAL_RECORD_ACTIONS_EN: GlobalRecordActionDef[] = [
+  {
+    id: 'announce-winner',
+    label: 'Declare Winner',
+    hint: 'Good / Evil / Custom alignment / Draw',
+  },
+  {
+    id: 'field-stats-report',
+    label: 'Insert Field Summary',
+    hint: 'Last night / Alive count / Alive roster / Votes / Factions',
+  },
+  {
+    id: 'global-announcement',
+    label: 'Global Note / Special Event',
+    hint: 'Freeform phase-wide announcement',
+  },
+]
+
+export function getGlobalRecordActions(
+  locale: AppLocale = getCurrentLocale(),
+): GlobalRecordActionDef[] {
+  return locale === 'en' ? GLOBAL_RECORD_ACTIONS_EN : GLOBAL_RECORD_ACTIONS
+}
+
 export type AnnounceWinnerOptionId =
   | 'good-wins'
   | 'evil-wins'
@@ -800,20 +1176,48 @@ export const ANNOUNCE_WINNER_OPTIONS: AnnounceWinnerOption[] = [
   { id: 'draw', label: '平局 / 游戏终止', tone: 'neutral' },
 ]
 
-export function composeAnnounceWinnerSnippet(input: {
-  optionId: AnnounceWinnerOptionId
-  customAlignment?: string
-}): string {
+export const ANNOUNCE_WINNER_OPTIONS_EN: AnnounceWinnerOption[] = [
+  { id: 'good-wins', label: 'Good Wins', tone: 'good' },
+  { id: 'evil-wins', label: 'Evil Wins', tone: 'evil' },
+  {
+    id: 'custom-wins',
+    label: 'Custom Faction Wins',
+    tone: 'neutral',
+    needsCustomText: true,
+  },
+  { id: 'draw', label: 'Draw / Game Ended', tone: 'neutral' },
+]
+
+export function getAnnounceWinnerOptions(
+  locale: AppLocale = getCurrentLocale(),
+): AnnounceWinnerOption[] {
+  return locale === 'en' ? ANNOUNCE_WINNER_OPTIONS_EN : ANNOUNCE_WINNER_OPTIONS
+}
+
+export function composeAnnounceWinnerSnippet(
+  input: {
+    optionId: AnnounceWinnerOptionId
+    customAlignment?: string
+  },
+  locale: AppLocale = getCurrentLocale(),
+): string {
+  const isEn = locale === 'en'
   switch (input.optionId) {
     case 'good-wins':
-      return '游戏结束，善良阵营获胜'
+      return isEn ? 'Game over, Good wins' : '游戏结束，善良阵营获胜'
     case 'evil-wins':
-      return '游戏结束，邪恶阵营获胜'
+      return isEn ? 'Game over, Evil wins' : '游戏结束，邪恶阵营获胜'
     case 'custom-wins': {
-      const label = normalizeCustomAlignmentLabel(input.customAlignment ?? '')
+      const label = normalizeCustomAlignmentLabel(
+        input.customAlignment ?? '',
+        locale,
+      )
+      if (isEn) {
+        return label ? `Game over, ${label} wins` : 'Game over'
+      }
       return label ? `游戏结束，${label}获胜` : '游戏结束'
     }
     case 'draw':
-      return '游戏结束，本局平局'
+      return isEn ? 'Game over, match ended in a draw' : '游戏结束，本局平局'
   }
 }

@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { ScriptStatRow } from '@/lib/matchStats'
+import { useLocale } from '../../hooks/useLocale'
 import {
   formatPct,
   GRIMOIRE_CHART_PALETTE,
@@ -21,6 +22,7 @@ export function ScriptStatsSection({
   selectedScript,
   onToggleScriptFilter,
 }: ScriptStatsSectionProps) {
+  const { t } = useLocale()
   const chartScripts = useMemo(() => scripts.slice(0, 8), [scripts])
 
   const barOption = useMemo<EChartsCoreOption>(() => {
@@ -40,9 +42,9 @@ export function ScriptStatsSection({
           if (!row) return ''
           return [
             `<div style="font-weight:600;margin-bottom:4px;">${row.scriptName}</div>`,
-            `<div>总开局：<b>${row.games}</b>（已完结 ${row.finishedGames}）</div>`,
-            `<div>善良胜：<b>${row.goodWins}</b>（${formatPct(row.goodWinRate, 1)}）</div>`,
-            `<div>邪恶胜：<b>${row.evilWins}</b>（${formatPct(row.evilWinRate, 1)}）</div>`,
+            `<div>${t('stats:scripts.tooltipTotal', { total: row.games, finished: row.finishedGames })}</div>`,
+            `<div>${t('stats:scripts.tooltipGood', { wins: row.goodWins, pct: formatPct(row.goodWinRate, 1) })}</div>`,
+            `<div>${t('stats:scripts.tooltipEvil', { wins: row.evilWins, pct: formatPct(row.evilWinRate, 1) })}</div>`,
           ].join('')
         },
       },
@@ -72,7 +74,7 @@ export function ScriptStatsSection({
       },
       series: [
         {
-          name: '善良胜场',
+          name: t('stats:scripts.goodWinsSeries'),
           type: 'bar',
           barMaxWidth: 26,
           data: chartScripts.map((s) => s.goodWins),
@@ -82,7 +84,7 @@ export function ScriptStatsSection({
           },
         },
         {
-          name: '邪恶胜场',
+          name: t('stats:scripts.evilWinsSeries'),
           type: 'bar',
           barMaxWidth: 26,
           data: chartScripts.map((s) => s.evilWins),
@@ -93,42 +95,42 @@ export function ScriptStatsSection({
         },
       ],
     }
-  }, [chartScripts])
+  }, [chartScripts, t])
 
   return (
     <section
-      aria-label="剧本维统计"
+      aria-label={t('stats:scripts.ariaLabel')}
       className="grimoire-sheet relative overflow-hidden p-4 sm:p-5"
     >
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="heading-section">剧本</h2>
+          <h2 className="heading-section">{t('stats:scripts.title')}</h2>
           {selectedScript && (
             <button
               type="button"
               onClick={() => onToggleScriptFilter(selectedScript)}
               className="btn-ghost px-2 py-1 text-xs text-[var(--accent-soft)]"
             >
-              清除剧本筛选：{selectedScript} ×
+              {t('stats:scripts.clearFilter', { name: selectedScript })}
             </button>
           )}
         </div>
 
         {scripts.length === 0 ? (
           <p className="rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
-            当前筛选条件下暂无剧本数据。
+            {t('stats:scripts.empty')}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:items-start">
             <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
               <p className="mb-1 text-xs font-medium text-[var(--ink-muted)]">
-                各剧本善恶胜场对比（Top {chartScripts.length}）
+                {t('stats:scripts.barTitle', { count: chartScripts.length })}
               </p>
               <EChartBox
                 option={barOption}
                 height={240}
-                ariaLabel="剧本善恶胜场对比柱状图"
+                ariaLabel={t('stats:scripts.barAria')}
               />
             </div>
 
@@ -136,12 +138,12 @@ export function ScriptStatsSection({
               <table className="w-full min-w-[34rem] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-[var(--line)] bg-[var(--bg-deep)]/65 text-[var(--ink-muted)]">
-                    <th className="px-3 py-2 font-medium">剧本</th>
-                    <th className="px-2.5 py-2 font-medium text-right">局数</th>
-                    <th className="px-2.5 py-2 font-medium text-right">善良胜率</th>
-                    <th className="px-2.5 py-2 font-medium text-right">邪恶胜率</th>
-                    <th className="px-2.5 py-2 font-medium text-right">均人数</th>
-                    <th className="px-2.5 py-2 font-medium text-right">均夜/天</th>
+                    <th className="px-3 py-2 font-medium">{t('stats:scripts.colScript')}</th>
+                    <th className="px-2.5 py-2 font-medium text-right">{t('stats:scripts.colGames')}</th>
+                    <th className="px-2.5 py-2 font-medium text-right">{t('stats:scripts.colGoodWinRate')}</th>
+                    <th className="px-2.5 py-2 font-medium text-right">{t('stats:scripts.colEvilWinRate')}</th>
+                    <th className="px-2.5 py-2 font-medium text-right">{t('stats:scripts.colAvgPlayers')}</th>
+                    <th className="px-2.5 py-2 font-medium text-right">{t('stats:scripts.colAvgDuration')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--line)]/60 tabular-nums">
@@ -161,7 +163,7 @@ export function ScriptStatsSection({
                           <span>{row.scriptName}</span>
                           {row.ongoing > 0 && (
                             <span className="ml-1.5 text-[10px] font-normal text-[var(--ink-muted)]">
-                              ({row.ongoing} 进行中)
+                              {t('stats:scripts.ongoing', { count: row.ongoing })}
                             </span>
                           )}
                         </td>

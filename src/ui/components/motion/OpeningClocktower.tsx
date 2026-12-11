@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type MutableRefObject } from 'react'
 import { motion } from 'motion/react'
+import { useTranslation } from 'react-i18next'
 import {
   OPENING_EXIT_DURATION_MS,
   canEnterFromOpening,
@@ -147,6 +148,7 @@ function CornerDraftingMarks() {
  * wide-tracked title across expanding 1px rules, then settles for click-to-enter.
  */
 export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps) {
+  const { t } = useTranslation('common')
   const [phase, setPhase] = useState<OpeningPhase>('playing')
   const [beat, setBeat] = useState<OpeningBeat>('tower')
   const phaseRef = useRef<OpeningPhase>('playing')
@@ -205,8 +207,8 @@ export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps)
                 <span className="op-band-rule" />
                 <span className="op-band-diamond" />
               </div>
-              <h2 className="op-title font-manuscript">血染钟楼复盘器</h2>
-              <p className="op-subtitle">RAVENSWOOD GRIMOIRE · BOTC REPLAY</p>
+              <h2 className="op-title font-manuscript">{t('app.shortTitle')}</h2>
+              <p className="op-subtitle">{t('app.openingSubtitle')}</p>
               <div className="op-title-band-line" aria-hidden="true">
                 <span className="op-band-diamond is-brass" />
                 <span className="op-band-rule" />
@@ -218,7 +220,7 @@ export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps)
       </div>
 
       <p className="op-enter-cue" data-testid="opening-enter-cue">
-        点击任意位置 · 翻开魔典
+        {t('app.openingCue')}
       </p>
     </div>
   )

@@ -4,6 +4,7 @@ import {
   previewPlayerNames,
   type PlayerNameTemplate,
 } from '@/lib/quickAddPlayers'
+import { useLocale } from '../../hooks/useLocale'
 import {
   getPlayerNameFormatConfig,
   SEAT_COUNT_PRESETS,
@@ -12,37 +13,17 @@ import {
 } from '../../lib/appSettings'
 import { SettingsSectionFrame } from './SettingsPrimitives'
 
-const INITIAL_PHASE_OPTIONS: ReadonlyArray<{
-  value: InitialPhaseMode
-  label: string
-  description: string
-}> = [
-  {
-    value: 'setup-only',
-    label: '仅准备阶段',
-    description: '开局停留在准备阶段',
-  },
-  {
-    value: 'setup-and-night1',
-    label: '准备 + 第 1 夜',
-    description: '建局即含第 1 夜',
-  },
-  {
-    value: 'night1-only',
-    label: '直接第 1 夜',
-    description: '跳过准备阶段',
-  },
+const INITIAL_PHASE_VALUES: readonly InitialPhaseMode[] = [
+  'setup-only',
+  'setup-and-night1',
+  'night1-only',
 ]
 
-const PLAYER_NAME_TEMPLATE_OPTIONS: ReadonlyArray<{
-  value: PlayerNameTemplate
-  label: string
-  sample: string
-}> = [
-  { value: 'x-hao-player', label: 'X号玩家', sample: '1号玩家、2号玩家…' },
-  { value: 'x-hao', label: 'X号', sample: '1号、2号…' },
-  { value: 'player-x', label: '玩家X', sample: '玩家1、玩家2…' },
-  { value: 'custom', label: '自定义前缀/后缀', sample: '如 座位1、P1…' },
+const PLAYER_NAME_TEMPLATE_VALUES: readonly PlayerNameTemplate[] = [
+  'x-hao-player',
+  'x-hao',
+  'player-x',
+  'custom',
 ]
 
 function DefaultSeatCountBlock({
@@ -52,26 +33,27 @@ function DefaultSeatCountBlock({
   defaultSeatCount: number
   onChange: (count: number) => void
 }) {
+  const { t } = useLocale()
   return (
     <div className="p-4">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="min-w-0">
           <h4 className="text-sm font-medium text-[var(--ink)]">
-            默认座位数
+            {t('settings:seating.seatCountTitle')}
           </h4>
           <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-muted)]">
-            0 为空桌
+            {t('settings:seating.seatCountDesc')}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-            <span>人数</span>
+            <span>{t('settings:seating.seatCountUnit')}</span>
             <input
               type="number"
               min={0}
               max={MAX_QUICK_ADD_BATCH}
               inputMode="numeric"
-              aria-label="新建对局默认座次人数"
+              aria-label={t('settings:seating.seatCountAria')}
               data-testid="setting-default-seat-count-input"
               value={defaultSeatCount}
               onChange={(e) => {
@@ -102,7 +84,9 @@ function DefaultSeatCountBlock({
                   : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
               }`}
             >
-              {preset === 0 ? '不预填 (0)' : `${preset} 人`}
+              {preset === 0
+                ? t('settings:seating.seatPresetZero')
+                : t('settings:seating.seatPresetN', { count: preset })}
             </button>
           )
         })}
@@ -118,36 +102,43 @@ function DefaultPlayerNamingBlock({
   settings: AppSettings
   onUpdate: (patch: Partial<AppSettings>) => void
 }) {
+  const { locale, t } = useLocale()
   const format = getPlayerNameFormatConfig(settings)
 
   return (
     <div className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-medium text-[var(--ink)]">默认昵称格式</h4>
+        <h4 className="text-sm font-medium text-[var(--ink)]">
+          {t('settings:seating.nameFormatTitle')}
+        </h4>
         <span
           data-testid="setting-name-preview"
           className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs text-[var(--crystal)]"
         >
-          预览：{previewPlayerNames(format, 3).join('、')}
+          {t('settings:seating.namePreview', {
+            names: previewPlayerNames(format, 3, locale).join(
+              locale === 'en' ? ', ' : '、',
+            ),
+          })}
         </span>
       </div>
 
       <div
         role="radiogroup"
-        aria-label="默认玩家命名格式"
+        aria-label={t('settings:seating.nameFormatAria')}
         className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
       >
-        {PLAYER_NAME_TEMPLATE_OPTIONS.map((opt) => {
-          const selected = settings.defaultPlayerNameTemplate === opt.value
+        {PLAYER_NAME_TEMPLATE_VALUES.map((tpl) => {
+          const selected = settings.defaultPlayerNameTemplate === tpl
           return (
             <button
-              key={opt.value}
+              key={tpl}
               type="button"
               role="radio"
               aria-checked={selected}
-              data-testid={`setting-name-template-${opt.value}`}
+              data-testid={`setting-name-template-${tpl}`}
               onClick={() =>
-                onUpdate({ defaultPlayerNameTemplate: opt.value })
+                onUpdate({ defaultPlayerNameTemplate: tpl })
               }
               className={`rounded-[2px] border px-3 py-2 text-left transition-colors ${
                 selected
@@ -157,13 +148,15 @@ function DefaultPlayerNamingBlock({
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-xs font-semibold text-[var(--ink)]">
-                  {opt.label}
+                  {t(`settings:seating.templates.${tpl}.label`)}
                 </span>
                 {selected ? (
                   <span className="size-1.5 rotate-45 bg-[var(--accent)]" />
                 ) : null}
               </div>
-              <p className="mt-1 text-[11px] text-[var(--ink-muted)]">{opt.sample}</p>
+              <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
+                {t(`settings:seating.templates.${tpl}.sample`)}
+              </p>
             </button>
           )
         })}
@@ -172,12 +165,12 @@ function DefaultPlayerNamingBlock({
       {settings.defaultPlayerNameTemplate === 'custom' && (
         <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
           <label className="block text-xs text-[var(--ink-muted)]">
-            自定义前缀（如「座位」「P」）
+            {t('settings:seating.prefixLabel')}
             <input
               type="text"
               maxLength={MAX_PLAYER_NAME_AFFIX_LENGTH}
               data-testid="setting-name-prefix"
-              placeholder="留空则无前缀"
+              placeholder={t('settings:seating.prefixPlaceholder')}
               value={settings.defaultPlayerNamePrefix}
               onChange={(e) =>
                 onUpdate({
@@ -191,12 +184,12 @@ function DefaultPlayerNamingBlock({
             />
           </label>
           <label className="block text-xs text-[var(--ink-muted)]">
-            自定义后缀（如「号位」「席」）
+            {t('settings:seating.suffixLabel')}
             <input
               type="text"
               maxLength={MAX_PLAYER_NAME_AFFIX_LENGTH}
               data-testid="setting-name-suffix"
-              placeholder="前后缀均留空时回退 X号玩家"
+              placeholder={t('settings:seating.suffixPlaceholder')}
               value={settings.defaultPlayerNameSuffix}
               onChange={(e) =>
                 onUpdate({
@@ -222,24 +215,27 @@ function InitialPhaseBlock({
   initialPhaseMode: InitialPhaseMode
   onChange: (mode: InitialPhaseMode) => void
 }) {
+  const { t } = useLocale()
   return (
     <div className="p-4">
-      <h4 className="text-sm font-medium text-[var(--ink)]">初始阶段</h4>
+      <h4 className="text-sm font-medium text-[var(--ink)]">
+        {t('settings:seating.initialPhaseTitle')}
+      </h4>
       <div
         role="radiogroup"
-        aria-label="新局起始阶段"
+        aria-label={t('settings:seating.initialPhaseAria')}
         className="mt-3 grid gap-2.5 sm:grid-cols-3"
       >
-        {INITIAL_PHASE_OPTIONS.map((opt) => {
-          const selected = initialPhaseMode === opt.value
+        {INITIAL_PHASE_VALUES.map((val) => {
+          const selected = initialPhaseMode === val
           return (
             <button
-              key={opt.value}
+              key={val}
               type="button"
               role="radio"
               aria-checked={selected}
-              data-testid={`setting-initial-phase-${opt.value}`}
-              onClick={() => onChange(opt.value)}
+              data-testid={`setting-initial-phase-${val}`}
+              onClick={() => onChange(val)}
               className={`rounded-[2px] border px-3.5 py-2.5 text-left transition-colors ${
                 selected
                   ? 'border-[var(--accent)] bg-[var(--bg-elevated)] shadow-xs'
@@ -248,14 +244,14 @@ function InitialPhaseBlock({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-[var(--ink)]">
-                  {opt.label}
+                  {t(`settings:seating.phases.${val}.label`)}
                 </span>
                 {selected ? (
                   <span className="size-1.5 rotate-45 bg-[var(--accent)]" />
                 ) : null}
               </div>
               <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
-                {opt.description}
+                {t(`settings:seating.phases.${val}.desc`)}
               </p>
             </button>
           )
@@ -272,12 +268,13 @@ export function SeatingDefaultsPanel({
   settings: AppSettings
   onUpdate: (patch: Partial<AppSettings>) => void
 }) {
+  const { t } = useLocale()
   return (
     <SettingsSectionFrame
       id="seating-defaults"
       testId="settings-seating-section"
       headingId="settings-seating-heading"
-      title="圆桌与阶段"
+      title={t('settings:seating.title')}
     >
       <div className="mt-4 divide-y divide-[var(--line)]/70 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45">
         <DefaultSeatCountBlock

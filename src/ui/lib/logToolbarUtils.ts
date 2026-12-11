@@ -1,4 +1,5 @@
 import type { GameEvent, Match, Phase } from '@/domain'
+import { getCurrentLocale } from '@/i18n'
 import {
   composeCustomTextLog,
   expandLogTextPlain,
@@ -54,11 +55,28 @@ export function matchesLogFilter(input: {
 
   const rawText = event.text ?? ''
   if (rawText.toLowerCase().includes(normalizedQuery)) return true
-  const expanded = expandLogTextPlain(rawText, {
-    roles: match.script.roles,
-    players,
-  })
-  return expanded.toLowerCase().includes(normalizedQuery)
+  const locale = getCurrentLocale()
+  const expanded = expandLogTextPlain(
+    rawText,
+    {
+      roles: match.script.roles,
+      players,
+    },
+    locale,
+  )
+  if (expanded.toLowerCase().includes(normalizedQuery)) return true
+  if (locale === 'en') {
+    const expandedZh = expandLogTextPlain(
+      rawText,
+      {
+        roles: match.script.roles,
+        players,
+      },
+      'zh-CN',
+    )
+    return expandedZh.toLowerCase().includes(normalizedQuery)
+  }
+  return false
 }
 
 const LEADING_PUNCT_RE = /^[，。；：、,.!！?？]/
@@ -88,20 +106,27 @@ export function buildPrivateChatEventInput(input: {
   const firstId = uniqueIds[0]!
   const restIds = uniqueIds.slice(1)
 
+  const locale = getCurrentLocale()
+  const isEn = locale === 'en'
   const trimmed = input.content.trim()
   const plainTrimmed = stripTextColorMarkup(trimmed)
   const body = trimmed
     ? LEADING_PUNCT_RE.test(plainTrimmed)
       ? trimmed
-      : `：${trimmed}`
+      : isEn
+        ? `: ${trimmed}`
+        : `：${trimmed}`
     : ''
 
-  const composed = composeCustomTextLog({
-    actorName: playerMentionToken(firstId),
-    actionId: 'private-chat',
-    targetNames: restIds.map(playerMentionToken),
-    text: body,
-  }).trim()
+  const composed = composeCustomTextLog(
+    {
+      actorName: playerMentionToken(firstId),
+      actionId: 'private-chat',
+      targetNames: restIds.map(playerMentionToken),
+      text: body,
+    },
+    locale,
+  ).trim()
 
   if (!composed) return null
 
@@ -109,7 +134,7 @@ export function buildPrivateChatEventInput(input: {
   const plainComposed = stripTextColorMarkup(composed)
   const finalText =
     endWithPeriod && !ENDING_PUNCT_RE.test(plainComposed)
-      ? `${composed}。`
+      ? `${composed}${isEn ? '.' : '。'}`
       : composed
 
   const snapshot = captureComposerSnapshot({

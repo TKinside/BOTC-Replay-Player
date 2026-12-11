@@ -16,6 +16,7 @@ import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import type { ShorthandParseResult } from '@/lib/shorthandLogParser'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useLocale } from '../hooks/useLocale'
 import { getLogDisplayStyleConfig } from '../lib/appSettings'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { useRecordComposer } from '../hooks/useRecordComposer'
@@ -89,6 +90,7 @@ export function EventLogPanel({
   onUpdateStatusOverrides,
   onRecordEvent,
 }: EventLogPanelProps) {
+  const { locale, t } = useLocale('composer')
   const { settings, updateSettings } = useAppSettings()
   const logDisplayStyle = useMemo(
     () => getLogDisplayStyleConfig(settings),
@@ -136,23 +138,26 @@ export function EventLogPanel({
     [],
   )
 
-  const pushUndoEntry = useCallback((eventId: string, previewText: string) => {
-    const cleanPreview = previewText.trim() || '新日志记录'
-    setUndoStack((prev) => [
-      { eventId, preview: cleanPreview },
-      ...prev.filter((item) => item.eventId !== eventId).slice(0, 4),
-    ])
-    setUndoToast({ eventId, preview: cleanPreview })
-    if (undoTimerRef.current !== null && typeof window !== 'undefined') {
-      window.clearTimeout(undoTimerRef.current)
-    }
-    if (typeof window !== 'undefined') {
-      undoTimerRef.current = window.setTimeout(() => {
-        undoTimerRef.current = null
-        setUndoToast(null)
-      }, UNDO_TOAST_MS)
-    }
-  }, [])
+  const pushUndoEntry = useCallback(
+    (eventId: string, previewText: string) => {
+      const cleanPreview = previewText.trim() || t('logPanel.newLogFallback')
+      setUndoStack((prev) => [
+        { eventId, preview: cleanPreview },
+        ...prev.filter((item) => item.eventId !== eventId).slice(0, 4),
+      ])
+      setUndoToast({ eventId, preview: cleanPreview })
+      if (undoTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(undoTimerRef.current)
+      }
+      if (typeof window !== 'undefined') {
+        undoTimerRef.current = window.setTimeout(() => {
+          undoTimerRef.current = null
+          setUndoToast(null)
+        }, UNDO_TOAST_MS)
+      }
+    },
+    [t],
+  )
 
   useEffect(() => {
     return () => {
@@ -326,7 +331,10 @@ export function EventLogPanel({
     onUpdateEvent,
     onEventCommitted: ({ input, event }) => {
       if (event) {
-        pushUndoEntry(event.id, event.text ?? input.text ?? '图片记录')
+        pushUndoEntry(
+          event.id,
+          event.text ?? input.text ?? t('logPanel.imageLogFallback'),
+        )
       }
       const phase = selectedPhaseRef.current
       if (
@@ -774,21 +782,31 @@ export function EventLogPanel({
 
   const pickFieldLabel = !composer
     ? selectedPhase
-      ? `点选记录至「${formatPhaseLabel(selectedPhase.kind, selectedPhase.index)}」`
-      : '点选记录玩家动作'
+      ? t('logPanel.pickFieldToPhase', {
+          phase: formatPhaseLabel(
+            selectedPhase.kind,
+            selectedPhase.index,
+            locale,
+          ),
+        })
+      : t('logPanel.pickFieldAction')
     : composer.mode === 'record'
-      ? '点选选择玩家动作'
+      ? t('logPanel.pickFieldPlayerAction')
       : composer.mode === 'image'
-        ? '正在添加图片'
+        ? t('logPanel.addingImage')
         : isPlayerLockedCustom
-          ? '点选插入 &玩家引用'
+          ? t('logPanel.insertPlayerRef')
           : composerState.pickField === 'actor' && !isActorLocked
             ? composerState.actorIds.length === 0
-              ? '点选填入行动者（先点 + 添加）'
-              : `点选填入行动者 ${composerState.actorSlotIndex + 1}`
+              ? t('logPanel.fillActorAddHint')
+              : t('logPanel.fillActorSlot', {
+                  index: composerState.actorSlotIndex + 1,
+                })
             : composerState.targetIds.length === 0
-              ? '点选填入目标（先点 + 添加）'
-              : `点选填入目标 ${composerState.targetSlotIndex + 1}`
+              ? t('logPanel.fillTargetAddHint')
+              : t('logPanel.fillTargetSlot', {
+                  index: composerState.targetSlotIndex + 1,
+                })
 
   const selectedPhaseEventCount = effectiveSelectedPhaseId
     ? match.events.filter((e) => e.phaseId === effectiveSelectedPhaseId).length
@@ -975,7 +993,7 @@ export function EventLogPanel({
         backdropTestId="mobile-seating-sheet-backdrop"
         panelId="mobile-seating-drawer"
         testId="mobile-seating-sheet"
-        ariaLabel="圆桌状态抽屉"
+        ariaLabel={t('logPanel.seatingDrawerAria')}
         onBackdropClick={() => setMobileSeatingOpen(false)}
         panelClassName="flex max-h-[82dvh] w-full flex-col border-b-0 border-x-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
@@ -1028,8 +1046,10 @@ export function EventLogPanel({
                     className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--accent)]/55 bg-[var(--accent)]/[0.08] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--accent)] touch-manipulation"
                   >
                     <span className="truncate">
-                      下一位：{nightProgress.nextActor.player.seatIndex + 1}.
-                      {nightProgress.nextActor.player.name}
+                      {t('desk.nextActorBtn', {
+                        seat: nightProgress.nextActor.player.seatIndex + 1,
+                        name: nightProgress.nextActor.player.name,
+                      })}
                     </span>
                     <span className="shrink-0">
                       {nightProgress.loggedCount}/{nightProgress.totalAliveCount}{' '}
@@ -1046,7 +1066,9 @@ export function EventLogPanel({
                     }}
                     className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--good)]/45 bg-[var(--good)]/10 px-2.5 py-1 text-left text-[11px] font-medium text-[var(--good)] touch-manipulation"
                   >
-                    <span className="truncate">本夜顺位已录完 · 进白天</span>
+                    <span className="truncate">
+                      {t('logPanel.nightCompleteNextDay')}
+                    </span>
                     <span aria-hidden>›</span>
                   </button>
                 )
@@ -1066,7 +1088,7 @@ export function EventLogPanel({
                     }}
                     className="min-h-8 flex-1 rounded-md border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] touch-manipulation"
                   >
-                    昨夜死活
+                    {t('logPanel.quickLastNight')}
                   </button>
                   <button
                     type="button"
@@ -1082,7 +1104,7 @@ export function EventLogPanel({
                     }}
                     className="min-h-8 flex-1 rounded-md border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] touch-manipulation"
                   >
-                    今日投票
+                    {t('logPanel.quickTodayVotes')}
                   </button>
                 </>
               ) : (
@@ -1094,7 +1116,7 @@ export function EventLogPanel({
                   }}
                   className="min-h-8 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--ink)] touch-manipulation"
                 >
-                  开始第 1 夜 ›
+                  {t('logPanel.startNight1')}
                 </button>
               )}
 
@@ -1107,7 +1129,7 @@ export function EventLogPanel({
                 }}
                 className="min-h-8 shrink-0 rounded-md border border-[var(--brass)]/70 bg-[var(--bg-panel)] px-3 py-1 text-[11px] font-medium text-[var(--ink)] touch-manipulation"
               >
-                速记
+                {t('logPanel.shorthandBtn')}
               </button>
             </div>
           )}
@@ -1115,19 +1137,21 @@ export function EventLogPanel({
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <select
-                aria-label="当前录入阶段"
+                aria-label={t('logPanel.phaseSelectAria')}
                 value={effectiveSelectedPhaseId ?? ''}
                 onChange={(e) => setSelectedPhaseId(e.target.value)}
                 className="min-h-9 min-w-0 max-w-[11.5rem] truncate rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
               >
                 {match.phases.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {formatPhaseLabel(p.kind, p.index)}
+                    {formatPhaseLabel(p.kind, p.index, locale)}
                   </option>
                 ))}
               </select>
               <span className="shrink-0 text-[11px] text-[var(--ink-muted)] tabular-nums">
-                {selectedPhaseEventCount} 条
+                {t('logPanel.phaseCountShort', {
+                  count: selectedPhaseEventCount,
+                })}
               </span>
             </div>
 
@@ -1164,7 +1188,11 @@ export function EventLogPanel({
                 <circle cx="4.8" cy="12.5" r="1.2" fill="currentColor" />
                 <circle cx="2.8" cy="6.2" r="1.2" fill="currentColor" />
               </svg>
-              <span>{mobileSeatingOpen ? '收起圆桌' : '圆桌状态'}</span>
+              <span>
+                {mobileSeatingOpen
+                  ? t('logPanel.collapseTable')
+                  : t('logPanel.tableStatusBtn')}
+              </span>
               <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
                 {alivePlayerCount}/{timeline.latestPlayers.length}
               </span>
@@ -1174,9 +1202,13 @@ export function EventLogPanel({
           <div className="grid grid-cols-4 gap-1.5">
             {(
               [
-                ['record', '记录', '记录'],
-                ['custom', '自定义', '自定义文本'],
-                ['image', '图片', '图片'],
+                [
+                  'record',
+                  t('logPanel.modeRecordShort'),
+                  t('logPanel.modeRecordShort'),
+                ],
+                ['custom', t('logPanel.modeCustomShort'), t('logPanel.modeCustom')],
+                ['image', t('logPanel.modeImageShort'), t('logPanel.modeImageShort')],
               ] as const
             ).map(([mode, shortLabel, ariaLabel]) => (
               <button
@@ -1204,7 +1236,7 @@ export function EventLogPanel({
               onClick={onAdvancePhase}
               className="btn-primary min-h-10 px-1.5 py-1.5 text-xs font-medium whitespace-nowrap"
             >
-              下一阶段
+              {t('logPanel.nextPhase')}
             </button>
           </div>
         </div>
@@ -1294,8 +1326,8 @@ export function EventLogPanel({
         activePhasePlayers={timeline.latestPlayers}
         phaseLabel={
           selectedPhase
-            ? formatPhaseLabel(selectedPhase.kind, selectedPhase.index)
-            : '当前阶段'
+            ? formatPhaseLabel(selectedPhase.kind, selectedPhase.index, locale)
+            : t('logPanel.currentPhaseFallback')
         }
         nominateVoterMode={settings.lastNominateVoterMode}
         onClose={() => setShorthandOpen(false)}
@@ -1323,7 +1355,16 @@ export function EventLogPanel({
             className="fixed bottom-36 left-1/2 z-[45] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 overflow-hidden rounded-[2px] border border-[var(--brass)] bg-[var(--ink)] px-3.5 py-2 text-xs text-[#fbf8f0] shadow-md lg:bottom-5"
           >
             <span className="min-w-0 flex-1 truncate">
-              已写入：{expandLogTextPlain(undoToast.preview, { roles: match.script.roles, players: timeline.latestPlayers })}
+              {t('logPanel.undoToast', {
+                preview: expandLogTextPlain(
+                  undoToast.preview,
+                  {
+                    roles: match.script.roles,
+                    players: timeline.latestPlayers,
+                  },
+                  locale,
+                ),
+              })}
             </span>
             <button
               type="button"
@@ -1331,7 +1372,7 @@ export function EventLogPanel({
               onClick={handleUndoLatest}
               className="shrink-0 rounded border border-[#fbf8f0]/35 bg-white/10 px-2.5 py-1 text-xs font-medium text-[#fbf8f0] transition hover:bg-white/20 touch-manipulation"
             >
-              撤销
+              {t('logPanel.undo')}
             </button>
             {motionOn && (
               <motion.span
@@ -1402,7 +1443,7 @@ export function EventLogPanel({
         {pendingDeleteEvent ? (
           <>
             <h3 id="delete-event-dialog-title" className="heading-card">
-              确认删除这条记录？
+              {t('logPanel.confirmDeleteEventTitle')}
             </h3>
             {(pendingDeleteEvent.text ||
               readEventImages(pendingDeleteEvent).length > 0) && (
@@ -1419,13 +1460,15 @@ export function EventLogPanel({
                 ) : null}
                 {readEventImages(pendingDeleteEvent).length > 0 && (
                   <p className="text-xs text-[var(--ink-muted)]">
-                    含 {readEventImages(pendingDeleteEvent).length} 张附图
+                    {t('logPanel.imageCountBadge', {
+                      count: readEventImages(pendingDeleteEvent).length,
+                    })}
                   </p>
                 )}
               </div>
             )}
             <p className="mt-2.5 text-xs leading-relaxed text-[var(--ink-muted)]">
-              删除后无法撤销，相关玩家的角色与阵营状态会按剩余记录重新计算。
+              {t('logPanel.deleteEventWarn')}
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button
@@ -1433,7 +1476,7 @@ export function EventLogPanel({
                 onClick={() => setPendingDeleteEventId(null)}
                 className="btn-secondary min-h-10 px-3 py-2 text-sm"
               >
-                取消
+                {t('modal.cancel')}
               </button>
               <button
                 type="button"
@@ -1444,7 +1487,7 @@ export function EventLogPanel({
                 }}
                 className="btn-danger min-h-10 px-3 py-2 text-sm"
               >
-                确认删除
+                {t('logPanel.confirmDelete')}
               </button>
             </div>
           </>
@@ -1463,12 +1506,20 @@ export function EventLogPanel({
         {pendingDeletePhase ? (
           <>
             <h3 id="delete-phase-dialog-title" className="heading-card">
-              确认删除「{formatPhaseLabel(pendingDeletePhase.kind, pendingDeletePhase.index)}」？
+              {t('logPanel.confirmDeletePhaseTitle', {
+                phase: formatPhaseLabel(
+                  pendingDeletePhase.kind,
+                  pendingDeletePhase.index,
+                  locale,
+                ),
+              })}
             </h3>
             <p className="mt-2.5 text-xs leading-relaxed text-[var(--ink-muted)]">
               {pendingDeletePhaseEventCount > 0
-                ? `该阶段包含 ${pendingDeletePhaseEventCount} 条记录，删除后将一并清除且无法撤销。`
-                : '删除后无法撤销，将回到上一个游戏阶段。'}
+                ? t('logPanel.deletePhaseHasEvents', {
+                    count: pendingDeletePhaseEventCount,
+                  })
+                : t('logPanel.deletePhaseEmpty')}
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button
@@ -1476,7 +1527,7 @@ export function EventLogPanel({
                 onClick={() => setPendingDeletePhaseId(null)}
                 className="btn-secondary min-h-10 px-3 py-2 text-sm"
               >
-                取消
+                {t('modal.cancel')}
               </button>
               <button
                 type="button"
@@ -1487,7 +1538,7 @@ export function EventLogPanel({
                 }}
                 className="btn-danger min-h-10 px-3 py-2 text-sm"
               >
-                确认删除
+                {t('logPanel.confirmDelete')}
               </button>
             </div>
           </>
@@ -1500,7 +1551,7 @@ export function EventLogPanel({
         variant="lightbox"
         zIndexClass="z-50"
         barePanel
-        ariaLabel="图片预览"
+        ariaLabel={t('logPanel.lightboxAria')}
         onBackdropClick={() => setLightboxImage(null)}
         panelClassName="relative flex max-h-[90dvh] max-w-[92vw] flex-col items-center gap-3 outline-none"
       >
@@ -1508,7 +1559,7 @@ export function EventLogPanel({
           <>
             <img
               src={lightboxImage.dataUrl}
-              alt={lightboxImage.caption ?? '日志附图大图'}
+              alt={lightboxImage.caption ?? t('logPanel.lightboxAlt')}
               className="max-h-[80dvh] max-w-full rounded border border-white/15 bg-black/20 object-contain shadow-lg"
             />
             <button
@@ -1516,7 +1567,7 @@ export function EventLogPanel({
               onClick={() => setLightboxImage(null)}
               className="min-h-10 rounded border border-white/20 bg-black/60 px-4 py-1.5 text-sm text-white touch-manipulation hover:bg-black/80"
             >
-              关闭预览
+              {t('logPanel.closePreview')}
             </button>
           </>
         ) : null}
@@ -1535,7 +1586,10 @@ export function EventLogPanel({
             onCommit={async (input) => {
               const saved = await onRecordEvent(input)
               if (saved) {
-                pushUndoEntry(saved.id, saved.text ?? input.text ?? '私聊记录')
+                pushUndoEntry(
+                  saved.id,
+                  saved.text ?? input.text ?? t('logPanel.privateChatFallback'),
+                )
               }
             }}
             onClose={() => setPrivateChatOpen(false)}

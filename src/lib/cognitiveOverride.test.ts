@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { RoleDef } from '@/domain'
+import { setAppLocale } from '@/i18n'
 import { officialRoleLibrary } from '@/adapters/script/officialRoleLibrary'
 import { parseTownsquareScriptText } from '@/adapters/script/townsquareJson'
 import {
@@ -199,5 +200,27 @@ describe('cognitiveOverride detection & resolution', () => {
     expect(doc.seats[1]?.role?.id).toBe('librarian')
     expect(doc.seats[1]?.overrideRole?.id).toBe('marionette')
     expect(doc.phases[0]?.events[0]?.plainText).toBe('肥猫(图书管理员/酒鬼)现在是小恶魔。')
+  })
+})
+
+describe('cognitiveOverride English support', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('detects "You think you are" English ability text and resolves EN role labels', () => {
+    setAppLocale('en', { persist: false })
+    const tb = officialRoleLibrary.buildTroubleBrewingSnapshot('en')
+    const detected = listCognitiveOverrideRoles(tb.roles)
+    expect(detected.map((r) => r.id)).toEqual(['drunk'])
+    expect(detected[0]?.name).toBe('Drunk')
+
+    const customEn = makeRole({
+      id: 'marionette',
+      name: 'Marionette',
+      faction: 'minion',
+      ability: 'You think you are a good character, but you are not.',
+    })
+    expect(isCognitiveOverrideRole(customEn)).toBe(true)
   })
 })

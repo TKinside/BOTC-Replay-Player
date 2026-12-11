@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { formatPhaseLabel, type Match, type Phase } from '@/domain'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { formatShortcutLabel, LOG_SHORTCUT_META, type LogShortcutMap } from '../lib/logShortcuts'
 import {
@@ -220,6 +221,7 @@ export function LogCommandDesk({
   shortcutHelpOpen,
   onToggleShortcutHelp,
 }: LogCommandDeskProps) {
+  const { locale, t } = useLocale(['composer', 'settings'])
   const motionOn = useMotionEnabled()
   const tone = resolvePhaseAccentTone(selectedPhase?.kind)
   const majorityVotes = computeMajorityVotes(alivePlayerCount)
@@ -268,8 +270,8 @@ export function LogCommandDesk({
               <button
                 type="button"
                 data-testid="toolbar-phase-prev"
-                aria-label="切换到上一阶段"
-                title="切换到上一阶段"
+                aria-label={t('desk.prevPhaseAria')}
+                title={t('desk.prevPhaseAria')}
                 disabled={!canStepPrev}
                 onClick={() => {
                   if (canStepPrev) {
@@ -295,14 +297,14 @@ export function LogCommandDesk({
               <label className="relative flex h-8 items-center gap-1.5 pl-2 pr-1">
                 <PhaseStepperIcon tone={tone} motionOn={motionOn} />
                 <select
-                  aria-label="当前录入阶段"
+                  aria-label={t('desk.phaseSelectAria')}
                   value={effectiveSelectedPhaseId ?? ''}
                   onChange={(e) => onSelectPhase(e.target.value)}
                   className="h-7 cursor-pointer bg-transparent pr-1 text-xs font-semibold text-[var(--ink)] focus:outline-none"
                 >
                   {match.phases.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {formatPhaseLabel(p.kind, p.index)}
+                      {formatPhaseLabel(p.kind, p.index, locale)}
                     </option>
                   ))}
                 </select>
@@ -311,8 +313,8 @@ export function LogCommandDesk({
               <button
                 type="button"
                 data-testid="toolbar-phase-next"
-                aria-label="切换到下一已创建阶段"
-                title="切换到下一已创建阶段"
+                aria-label={t('desk.nextPhaseAria')}
+                title={t('desk.nextPhaseAria')}
                 disabled={!canStepNext}
                 onClick={() => {
                   if (canStepNext) {
@@ -342,7 +344,7 @@ export function LogCommandDesk({
               className="flex h-8 shrink-0 items-center gap-2 border-l border-[var(--line)]/80 pl-2.5 text-xs text-[var(--ink-muted)]"
             >
               <span className="inline-flex items-center gap-1">
-                <span>存活</span>
+                <span>{t('desk.aliveStat')}</span>
                 <RollingMetric
                   value={alivePlayerCount}
                   motionOn={motionOn}
@@ -353,7 +355,7 @@ export function LogCommandDesk({
 
               {selectedPhase?.kind === 'night' && nightProgress ? (
                 <span className="inline-flex items-center gap-1.5 border-l border-[var(--line)]/70 pl-2">
-                  <span>夜序</span>
+                  <span>{t('desk.nightOrderStat')}</span>
                   <RollingMetric
                     value={nightLogged}
                     motionOn={motionOn}
@@ -384,13 +386,13 @@ export function LogCommandDesk({
               ) : (
                 alivePlayerCount > 0 && (
                   <span className="inline-flex items-center gap-1 border-l border-[var(--line)]/70 pl-2">
-                    <span>过半</span>
+                    <span>{t('desk.majorityStat')}</span>
                     <RollingMetric
                       value={majorityVotes}
                       motionOn={motionOn}
                       className="font-semibold text-[var(--ink)]"
                     />
-                    <span>票</span>
+                    <span>{t('desk.votesUnit')}</span>
                   </span>
                 )
               )}
@@ -411,7 +413,7 @@ export function LogCommandDesk({
                   onClick={() => onOpenQuickFieldStats('faction-summary')}
                   className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
                 >
-                  阵营汇总
+                  {t('desk.factionSummary')}
                 </button>
               )}
 
@@ -425,7 +427,7 @@ export function LogCommandDesk({
                     }
                     className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
                   >
-                    昨夜死活
+                    {t('desk.lastNight')}
                   </button>
                   <button
                     type="button"
@@ -433,7 +435,7 @@ export function LogCommandDesk({
                     onClick={() => onOpenQuickFieldStats('today-votes')}
                     className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
                   >
-                    今日投票
+                    {t('desk.todayVotes')}
                   </button>
                   <button
                     type="button"
@@ -441,7 +443,7 @@ export function LogCommandDesk({
                     onClick={onOpenQuickAnnounceWinner}
                     className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
                   >
-                    宣布胜负
+                    {t('desk.announceWinner')}
                   </button>
                 </>
               )}
@@ -457,21 +459,26 @@ export function LogCommandDesk({
                           onOpenNightNext(nightProgress.nextActor!.player.id)
                         }
                         className="inline-flex h-8 max-w-[11rem] items-center gap-1 rounded-md border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-2.5 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)]/[0.14]"
-                        title={`记录下一位：${nightProgress.nextActor.player.seatIndex + 1}.${nightProgress.nextActor.player.name}`}
+                        title={t('desk.nextActorTitle', {
+                          seat: nightProgress.nextActor.player.seatIndex + 1,
+                          name: nightProgress.nextActor.player.name,
+                        })}
                       >
                         <span className="truncate">
-                          下一位：{nightProgress.nextActor.player.seatIndex + 1}.
-                          {nightProgress.nextActor.player.name}
+                          {t('desk.nextActorBtn', {
+                            seat: nightProgress.nextActor.player.seatIndex + 1,
+                            name: nightProgress.nextActor.player.name,
+                          })}
                         </span>
                       </button>
                       <button
                         type="button"
                         data-testid="desktop-night-skip-btn"
                         onClick={onSkipNightNext}
-                        title="跳过当前顺位，指针移至下一位"
+                        title={t('desk.skipTitle')}
                         className="btn-ghost h-8 px-2 text-[11px] font-medium"
                       >
-                        跳过
+                        {t('desk.skip')}
                       </button>
                     </>
                   ) : nightProgress.allAliveDone ? (
@@ -481,7 +488,7 @@ export function LogCommandDesk({
                       onClick={onAdvancePhase}
                       className="inline-flex h-8 items-center rounded-md border border-[var(--good)]/50 bg-[var(--good)]/10 px-2.5 text-[11px] font-medium text-[var(--good)] transition-colors hover:bg-[var(--good)]/20"
                     >
-                      本夜已录完 · 进白天 ›
+                      {t('desk.nightDoneAdvance')}
                     </button>
                   ) : null}
                 </>
@@ -496,7 +503,7 @@ export function LogCommandDesk({
             className="btn-primary relative h-8 shrink-0 px-3 text-xs"
           >
             <span className="relative z-10 inline-flex items-center gap-1">
-              <span>下一阶段</span>
+              <span>{t('desk.nextPhase')}</span>
               {shortcuts.advancePhase && (
                 <kbd className="rounded border border-white/30 bg-white/15 px-1 py-0.5 text-[10px] leading-none text-[#fbf8f0]">
                   {formatShortcutLabel(shortcuts.advancePhase, isMac)}
@@ -512,14 +519,13 @@ export function LogCommandDesk({
         {/* Tier 2: Writing Actions + Right-Aligned Persistent Utility Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* 速记 */}
             <button
               type="button"
               data-testid="desktop-shorthand-btn"
               disabled={!targetPhaseId}
               onClick={onOpenShorthand}
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)] disabled:opacity-50"
-              title="唤起单行速记栏"
+              title={t('desk.shorthandTitle')}
             >
               <svg
                 aria-hidden="true"
@@ -533,7 +539,7 @@ export function LogCommandDesk({
               >
                 <path d="M9.2 1.8 4 8.8h4l-1.2 5.4L12 7.2H8l1.2-5.4Z" />
               </svg>
-              <span>速记</span>
+              <span>{t('desk.shorthand')}</span>
               {shortcuts.openShorthand && (
                 <kbd className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)]">
                   {formatShortcutLabel(shortcuts.openShorthand, isMac)}
@@ -541,7 +547,6 @@ export function LogCommandDesk({
               )}
             </button>
 
-            {/* 记录 */}
             <button
               type="button"
               disabled={!targetPhaseId}
@@ -560,7 +565,7 @@ export function LogCommandDesk({
               >
                 <path d="M8 3.5v9M3.5 8h9" />
               </svg>
-              <span>记录</span>
+              <span>{t('desk.record')}</span>
               {shortcuts.openRecord && (
                 <kbd className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)]">
                   {formatShortcutLabel(shortcuts.openRecord, isMac)}
@@ -568,14 +573,13 @@ export function LogCommandDesk({
               )}
             </button>
 
-            {/* 私聊内容 */}
             <button
               type="button"
               data-testid="desktop-private-chat-btn"
               disabled={!targetPhaseId}
               onClick={onOpenPrivateChat}
               className="btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium"
-              title="快速记录两名玩家私聊内容"
+              title={t('desk.privateChatTitle')}
             >
               <svg
                 aria-hidden="true"
@@ -590,10 +594,9 @@ export function LogCommandDesk({
                 <path d="M2.2 4.2A1.7 1.7 0 0 1 3.9 2.5h5.2a1.7 1.7 0 0 1 1.7 1.7v3.2a1.7 1.7 0 0 1-1.7 1.7H5.7l-2.3 1.7V9.1A1.7 1.7 0 0 1 2.2 7.4V4.2Z" />
                 <path d="M11 6.2h1.4a1.5 1.5 0 0 1 1.5 1.5v2.7a1.5 1.5 0 0 1-1.5 1.5v1.5l-1.9-1.5H7.2" />
               </svg>
-              <span>私聊</span>
+              <span>{t('desk.privateChat')}</span>
             </button>
 
-            {/* 自定义 */}
             <button
               type="button"
               disabled={!targetPhaseId}
@@ -612,7 +615,7 @@ export function LogCommandDesk({
               >
                 <path d="m11.4 2.5 2.1 2.1-7.6 7.6-2.8.7.7-2.8 7.6-7.6Z" />
               </svg>
-              <span>自定义</span>
+              <span>{t('desk.custom')}</span>
               {shortcuts.openCustom && (
                 <kbd className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)]">
                   {formatShortcutLabel(shortcuts.openCustom, isMac)}
@@ -620,7 +623,6 @@ export function LogCommandDesk({
               )}
             </button>
 
-            {/* 图片 */}
             <button
               type="button"
               disabled={!targetPhaseId}
@@ -641,7 +643,7 @@ export function LogCommandDesk({
                 <circle cx="5.6" cy="6" r="1.1" />
                 <path d="m3 12 3.4-3.3 2.3 2.1 1.9-1.8 2.4 3" />
               </svg>
-              <span>图片</span>
+              <span>{t('desk.image')}</span>
               {shortcuts.openImage && (
                 <kbd className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)]">
                   {formatShortcutLabel(shortcuts.openImage, isMac)}
@@ -660,17 +662,21 @@ export function LogCommandDesk({
               onClick={onUndoLatest}
               aria-label={
                 canUndo
-                  ? `撤销上一条：${latestUndoPreview ?? '新日志记录'}`
-                  : '暂无可撤销的刚录入记录'
+                  ? t('desk.undoTitle', {
+                      preview: latestUndoPreview ?? t('logPanel.newLogFallback'),
+                    })
+                  : t('desk.undoEmpty')
               }
               title={
                 canUndo
-                  ? `撤销上一条：${latestUndoPreview ?? '新日志记录'}${
+                  ? `${t('desk.undoTitle', {
+                      preview: latestUndoPreview ?? t('logPanel.newLogFallback'),
+                    })}${
                       shortcuts.undoLastEvent
                         ? ` (${formatShortcutLabel(shortcuts.undoLastEvent, isMac)})`
                         : ''
                     }`
-                  : '暂无可撤销的刚录入记录'
+                  : t('desk.undoEmpty')
               }
               className="btn-ghost inline-flex size-8 items-center justify-center rounded-md text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-35 disabled:cursor-not-allowed"
             >
@@ -694,8 +700,8 @@ export function LogCommandDesk({
               type="button"
               data-testid="toolbar-search-toggle"
               aria-expanded={filterOpen}
-              aria-label="搜索或按玩家筛选日志"
-              title="搜索关键词或按玩家筛选日志"
+              aria-label={t('desk.searchFilterAria')}
+              title={t('desk.searchFilterTitle')}
               onClick={onToggleFilterOpen}
               className={`relative inline-flex size-8 items-center justify-center rounded-md border transition-colors ${
                 filterOpen || hasActiveFilter
@@ -730,9 +736,11 @@ export function LogCommandDesk({
               data-testid="toolbar-toggle-expand-all"
               disabled={!canToggleExpandAll}
               aria-pressed={allPhasesExpanded}
-              aria-label={allPhasesExpanded ? '收起非当前阶段' : '全部展开所有阶段'}
+              aria-label={
+                allPhasesExpanded ? t('desk.collapseOther') : t('desk.expandAll')
+              }
               title={
-                allPhasesExpanded ? '收起非当前阶段' : '全部展开所有阶段'
+                allPhasesExpanded ? t('desk.collapseOther') : t('desk.expandAll')
               }
               onClick={onToggleExpandAll}
               className={`inline-flex size-8 items-center justify-center rounded-md border transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
@@ -770,8 +778,8 @@ export function LogCommandDesk({
               type="button"
               data-testid="shortcut-cheatsheet-btn"
               aria-expanded={shortcutHelpOpen}
-              aria-label="查看快捷键速查"
-              title="查看快捷键速查"
+              aria-label={t('desk.shortcutsAria')}
+              title={t('desk.shortcutsAria')}
               onClick={onToggleShortcutHelp}
               className={`inline-flex size-8 items-center justify-center rounded-md border text-xs font-semibold transition-colors ${
                 shortcutHelpOpen
@@ -838,7 +846,7 @@ export function LogCommandDesk({
                     data-testid="toolbar-log-search-input"
                     value={filterQuery}
                     onChange={(e) => onChangeFilterQuery(e.target.value)}
-                    placeholder="搜索日志关键词、玩家名或角色名…"
+                    placeholder={t('desk.searchPlaceholder')}
                     className="h-8 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] pl-8 pr-2.5 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
                   />
                 </div>
@@ -848,8 +856,13 @@ export function LogCommandDesk({
                   className="shrink-0 text-[11px] text-[var(--ink-muted)] tabular-nums"
                 >
                   {hasActiveFilter
-                    ? `命中 ${filteredMatchCount} / ${totalEventCount} 条`
-                    : `共 ${totalEventCount} 条`}
+                    ? t('desk.filterMatchedCount', {
+                        matched: filteredMatchCount,
+                        total: totalEventCount,
+                      })
+                    : t('desk.filterTotalCount', {
+                        total: totalEventCount,
+                      })}
                 </span>
 
                 {hasActiveFilter && (
@@ -862,7 +875,7 @@ export function LogCommandDesk({
                     }}
                     className="btn-ghost h-8 shrink-0 px-2 text-xs text-[var(--accent)]"
                   >
-                    清除筛选
+                    {t('desk.clearFilter')}
                   </button>
                 )}
 
@@ -871,7 +884,7 @@ export function LogCommandDesk({
                   onClick={onToggleFilterOpen}
                   className="btn-ghost h-8 shrink-0 px-2 text-xs"
                 >
-                  收起
+                  {t('desk.collapse')}
                 </button>
               </div>
 
@@ -887,7 +900,7 @@ export function LogCommandDesk({
                         : 'border-[var(--line)] bg-[var(--bg-deep)]/65 text-[var(--ink-muted)] hover:text-[var(--ink)]'
                     }`}
                   >
-                    全部玩家
+                    {t('desk.allPlayers')}
                   </button>
                   {sortedPlayers.map((p) => {
                     const active = filterPlayerId === p.id
@@ -935,13 +948,13 @@ export function LogCommandDesk({
             >
               <div className="mb-2 flex items-center justify-between border-b border-[var(--line)] pb-1.5">
                 <span className="font-semibold text-[var(--ink)]">
-                  日志快捷键速查
+                  {t('desk.shortcutsTitle')}
                 </span>
                 <Link
                   to="/settings"
                   className="text-[11px] font-medium text-[var(--accent)] underline-offset-2 hover:underline"
                 >
-                  自定义键位 →
+                  {t('desk.customizeShortcuts')}
                 </Link>
               </div>
               <ul className="space-y-1">
@@ -951,7 +964,7 @@ export function LogCommandDesk({
                     className="flex items-center justify-between gap-2 text-[11px]"
                   >
                     <span className="truncate text-[var(--ink-muted)]">
-                      {item.label}
+                      {t(`settings:shortcuts.items.${item.id}.label`)}
                     </span>
                     <kbd className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink)]">
                       {formatShortcutLabel(shortcuts[item.id], isMac)}
@@ -961,7 +974,7 @@ export function LogCommandDesk({
                 {enableQuickPickDigits && (
                   <li className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="truncate text-[var(--ink-muted)]">
-                      弹窗列表/选人速选
+                      {t('desk.modalNavLabel')}
                     </span>
                     <kbd className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink)]">
                       1-9

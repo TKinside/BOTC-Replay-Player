@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ANNOUNCEMENT_KIND_LABEL,
   EMPTY_TIPTAP_DOC,
   resolveAnnouncementLifecycle,
   type AnnouncementInputPayload,
@@ -11,6 +10,7 @@ import {
   type AnnouncementStatus,
   type TiptapDoc,
 } from '@/lib/announcementContent'
+import { useLocale } from '../hooks/useLocale'
 import { AnnouncementEditor } from '../components/announcements/AnnouncementEditor'
 import { TiptapJsonView } from '../components/announcements/TiptapJsonView'
 import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
@@ -44,24 +44,22 @@ function localDatetimeInputToIso(value: string): string | null {
   return new Date(ms).toISOString()
 }
 
-function formatShortTime(iso: string | null): string {
-  if (!iso) return '不限'
+function formatShortTime(
+  iso: string | null,
+  locale: string,
+  unlimitedLabel: string,
+  invalidLabel: string,
+): string {
+  if (!iso) return unlimitedLabel
   const ms = Date.parse(iso)
-  if (!Number.isFinite(ms)) return '无效时间'
-  return new Intl.DateTimeFormat('zh-CN', {
+  if (!Number.isFinite(ms)) return invalidLabel
+  return new Intl.DateTimeFormat(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(ms))
-}
-
-const LIFECYCLE_LABEL: Readonly<Record<AnnouncementLifecycle, string>> = {
-  active: '生效中',
-  draft: '草稿',
-  scheduled: '待生效',
-  expired: '已过期',
 }
 
 function getLifecycleClass(lifecycle: AnnouncementLifecycle): string {
@@ -127,6 +125,7 @@ type AdminFilter = 'all' | AnnouncementLifecycle
 
 /** Lazy-loaded announcement management console at `/admin`. */
 export function AdminPage() {
+  const { locale, t } = useLocale()
   const [session, setSession] = useState<AdminSessionResponse | null>(null)
   const [sessionLoading, setSessionLoading] = useState(true)
 
@@ -157,11 +156,11 @@ export function AdminPage() {
         setSession((prev) => (prev ? { ...prev, authenticated: false } : prev))
         return
       }
-      setListError(err instanceof Error ? err.message : '加载公告失败')
+      setListError(err instanceof Error ? err.message : t('admin:errLoad'))
     } finally {
       setListLoading(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     let cancelled = false
@@ -189,7 +188,7 @@ export function AdminPage() {
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
     if (!password) {
-      setLoginError('请输入管理员密码')
+      setLoginError(t('admin:loginMissingPwd'))
       return
     }
     setLoginBusy(true)
@@ -200,7 +199,7 @@ export function AdminPage() {
       setSession({ available: true, configured: true, authenticated: true })
       await loadAdminData()
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : '登录失败')
+      setLoginError(err instanceof Error ? err.message : t('admin:loginFailed'))
     } finally {
       setLoginBusy(false)
     }
@@ -222,13 +221,13 @@ export function AdminPage() {
     if (!draft) return
     const cleanTitle = draft.title.trim()
     if (!cleanTitle) {
-      setFormError('请填写公告标题')
+      setFormError(t('admin:errMissingTitle'))
       return
     }
     const startsAt = localDatetimeInputToIso(draft.startsAtInput)
     const endsAt = localDatetimeInputToIso(draft.endsAtInput)
     if (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
-      setFormError('失效时间必须晚于生效时间')
+      setFormError(t('admin:errEndBeforeStart'))
       return
     }
 
@@ -261,7 +260,7 @@ export function AdminPage() {
         setDraft(null)
         return
       }
-      setFormError(err instanceof Error ? err.message : '保存公告失败')
+      setFormError(err instanceof Error ? err.message : t('admin:errSave'))
     } finally {
       setSaving(false)
     }
@@ -282,7 +281,7 @@ export function AdminPage() {
         setSession((prev) => (prev ? { ...prev, authenticated: false } : prev))
         return
       }
-      setListError(err instanceof Error ? err.message : '删除公告失败')
+      setListError(err instanceof Error ? err.message : t('admin:errDelete'))
     } finally {
       setDeletingItem(false)
     }
@@ -291,7 +290,7 @@ export function AdminPage() {
   if (sessionLoading) {
     return (
       <p className="py-12 text-center text-sm text-[var(--ink-muted)]">
-        正在验证管理员会话…
+        {t('admin:checkingSession')}
       </p>
     )
   }
@@ -304,14 +303,13 @@ export function AdminPage() {
           className="grimoire-card relative p-6 text-center"
         >
           <TarotCornerBrackets className="z-10" />
-          <h2 className="heading-section">公告后台仅在自托管服务器可用</h2>
+          <h2 className="heading-section">{t('admin:unavailableTitle')}</h2>
           <p className="mt-2 text-sm text-[var(--ink-muted)]">
-            当前站点运行在纯静态托管环境，未挂载持久化数据库与公告管理接口。
-            如需在线发布公告，请按自托管部署说明运行 Express 服务并配置管理员密码。
+            {t('admin:unavailableDesc')}
           </p>
           <div className="mt-5">
             <Link to="/" className="btn-secondary px-4 py-2 text-xs">
-              返回对局列表
+              {t('common:nav.backToList')}
             </Link>
           </div>
         </div>
@@ -324,13 +322,13 @@ export function AdminPage() {
       <div className="mx-auto my-8 w-full max-w-lg">
         <div className="grimoire-card relative p-6">
           <TarotCornerBrackets className="z-10" />
-          <h2 className="heading-section">管理员密码尚未配置</h2>
+          <h2 className="heading-section">{t('admin:notConfiguredTitle')}</h2>
           <p className="mt-2 text-sm text-[var(--ink-muted)]">
-            请先在服务器运行以下命令生成密码哈希，并写入环境变量{' '}
+            {t('admin:notConfiguredDescPre')}{' '}
             <code className="rounded bg-[var(--bg-panel)] px-1.5 py-0.5 text-xs">
               ADMIN_PASSWORD_HASH
             </code>{' '}
-            后重启服务：
+            {t('admin:notConfiguredDescPost')}
           </p>
           <pre className="mt-3 overflow-x-auto rounded border border-[var(--line)] bg-[var(--bg-panel)] p-3 text-xs text-[var(--ink)]">
             node scripts/hashAdminPassword.mjs
@@ -346,11 +344,11 @@ export function AdminPage() {
         <div className="grimoire-card relative p-6">
           <TarotCornerBrackets className="z-10" />
           <p className="font-manuscript text-xs tracking-[0.08em] text-[var(--brass)]">
-            自托管站点管理
+            {t('admin:loginEyebrow')}
           </p>
-          <h2 className="heading-section mt-1">公告后台登录</h2>
+          <h2 className="heading-section mt-1">{t('admin:loginTitle')}</h2>
           <p className="mt-1 text-xs text-[var(--ink-muted)]">
-            请输入管理员密码。连续失败 5 次后将触发 15 分钟冷却限制。
+            {t('admin:loginHint')}
           </p>
 
           <form onSubmit={handleLogin} className="mt-4 space-y-3">
@@ -359,7 +357,7 @@ export function AdminPage() {
                 htmlFor="admin-password"
                 className="mb-1 block text-xs font-medium text-[var(--ink)]"
               >
-                管理员密码
+                {t('admin:passwordLabel')}
               </label>
               <input
                 id="admin-password"
@@ -369,7 +367,7 @@ export function AdminPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--brass)]"
-                placeholder="请输入密码"
+                placeholder={t('admin:passwordPlaceholder')}
               />
             </div>
 
@@ -388,7 +386,7 @@ export function AdminPage() {
               data-testid="admin-login-submit"
               className="btn-primary w-full px-4 py-2 text-sm"
             >
-              {loginBusy ? '验证中…' : '登录后台'}
+              {loginBusy ? t('admin:loginBusy') : t('admin:loginSubmit')}
             </button>
           </form>
         </div>
@@ -401,9 +399,9 @@ export function AdminPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-manuscript text-xs tracking-[0.08em] text-[var(--brass)]">
-            站点通知 · 更新日志 · 维护窗口
+            {t('admin:eyebrow')}
           </p>
-          <h2 className="heading-page mt-0.5">公告管理后台</h2>
+          <h2 className="heading-page mt-0.5">{t('admin:title')}</h2>
         </div>
 
         <div className="flex items-center gap-2">
@@ -417,7 +415,7 @@ export function AdminPage() {
               }}
               className="btn-primary px-3.5 py-2 text-xs"
             >
-              新建公告
+              {t('admin:createBtn')}
             </button>
           ) : null}
           <button
@@ -426,7 +424,7 @@ export function AdminPage() {
             onClick={handleLogout}
             className="btn-secondary px-3 py-2 text-xs"
           >
-            退出登录
+            {t('admin:logoutBtn')}
           </button>
         </div>
       </div>
@@ -439,21 +437,21 @@ export function AdminPage() {
           <TarotCornerBrackets className="z-10" />
           <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
             <h3 className="heading-card">
-              {draft.id ? '编辑公告' : '新建公告'}
+              {draft.id ? t('admin:editHeading') : t('admin:createHeading')}
             </h3>
             <button
               type="button"
               onClick={() => setDraft(null)}
               className="btn-ghost px-2.5 py-1 text-xs"
             >
-              返回列表
+              {t('admin:backToList')}
             </button>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-[var(--ink)]">
-                标题（必填，≤ 120 字）
+                {t('admin:fieldTitle')}
               </label>
               <input
                 type="text"
@@ -463,14 +461,14 @@ export function AdminPage() {
                 onChange={(e) =>
                   setDraft({ ...draft, title: e.target.value })
                 }
-                placeholder="例如：v1.4.0 更新日志或停机维护通知"
+                placeholder={t('admin:fieldTitlePlaceholder')}
                 className="w-full rounded border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-1.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--brass)]"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ink)]">
-                公告类型
+                {t('admin:fieldKind')}
               </label>
               <select
                 data-testid="admin-kind-select"
@@ -483,15 +481,15 @@ export function AdminPage() {
                 }
                 className="w-full rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--brass)]"
               >
-                <option value="changelog">更新日志</option>
-                <option value="maintenance">停机维护</option>
-                <option value="notice">普通通知</option>
+                <option value="changelog">{t('common:announcement.kind.changelog')}</option>
+                <option value="maintenance">{t('common:announcement.kind.maintenance')}</option>
+                <option value="notice">{t('common:announcement.kind.notice')}</option>
               </select>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ink)]">
-                版本号（可选）
+                {t('admin:fieldVersion')}
               </label>
               <input
                 type="text"
@@ -501,14 +499,14 @@ export function AdminPage() {
                 onChange={(e) =>
                   setDraft({ ...draft, version: e.target.value })
                 }
-                placeholder="例如：v1.4.0"
+                placeholder={t('admin:fieldVersionPlaceholder')}
                 className="w-full rounded border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-1.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--brass)]"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ink)]">
-                发布状态
+                {t('admin:fieldStatus')}
               </label>
               <select
                 data-testid="admin-status-select"
@@ -521,14 +519,14 @@ export function AdminPage() {
                 }
                 className="w-full rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--brass)]"
               >
-                <option value="published">已发布</option>
-                <option value="draft">草稿</option>
+                <option value="published">{t('admin:statusPublished')}</option>
+                <option value="draft">{t('admin:statusDraft')}</option>
               </select>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ink)]">
-                生效时间（留空则立即生效）
+                {t('admin:fieldStarts')}
               </label>
               <input
                 type="datetime-local"
@@ -543,7 +541,7 @@ export function AdminPage() {
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--ink)]">
-                失效时间（留空则长期生效）
+                {t('admin:fieldEnds')}
               </label>
               <input
                 type="datetime-local"
@@ -566,7 +564,7 @@ export function AdminPage() {
                     setDraft({ ...draft, showBanner: e.target.checked })
                   }
                 />
-                同时在顶栏横幅显示
+                {t('admin:showBanner')}
               </label>
               <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--ink)]">
                 <input
@@ -577,14 +575,14 @@ export function AdminPage() {
                     setDraft({ ...draft, pinned: e.target.checked })
                   }
                 />
-                置顶公告
+                {t('admin:pinned')}
               </label>
             </div>
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-[var(--ink)]">
-              公告正文
+              {t('admin:fieldBody')}
             </label>
             <AnnouncementEditor
               key={draft.instanceKey}
@@ -607,7 +605,7 @@ export function AdminPage() {
               onClick={() => setDraft(null)}
               className="btn-secondary px-4 py-2 text-xs"
             >
-              取消
+              {t('common:actions.cancel')}
             </button>
             <button
               type="submit"
@@ -615,7 +613,7 @@ export function AdminPage() {
               data-testid="admin-save-btn"
               className="btn-primary px-5 py-2 text-xs"
             >
-              {saving ? '保存中…' : '保存公告'}
+              {saving ? t('admin:saving') : t('admin:saveBtn')}
             </button>
           </div>
         </form>
@@ -624,11 +622,11 @@ export function AdminPage() {
           <div className="flex flex-wrap gap-1.5">
             {(
               [
-                ['all', '全部'],
-                ['active', '生效中'],
-                ['draft', '草稿'],
-                ['scheduled', '待生效'],
-                ['expired', '已过期'],
+                ['all', t('admin:filterAll')],
+                ['active', t('admin:lifecycle.active')],
+                ['draft', t('admin:lifecycle.draft')],
+                ['scheduled', t('admin:lifecycle.scheduled')],
+                ['expired', t('admin:lifecycle.expired')],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -654,11 +652,11 @@ export function AdminPage() {
 
           {listLoading ? (
             <p className="py-10 text-center text-sm text-[var(--ink-muted)]">
-              正在加载公告列表…
+              {t('admin:listLoading')}
             </p>
           ) : filteredItems.length === 0 ? (
             <div className="grimoire-card px-6 py-10 text-center text-sm text-[var(--ink-muted)]">
-              暂无符合条件的公告，点击右上角「新建公告」开始创建。
+              {t('admin:listEmpty')}
             </div>
           ) : (
             <div className="space-y-3">
@@ -676,10 +674,10 @@ export function AdminPage() {
                           <span
                             className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${getLifecycleClass(lifecycle)}`}
                           >
-                            {LIFECYCLE_LABEL[lifecycle]}
+                            {t(`admin:lifecycle.${lifecycle}`)}
                           </span>
                           <span className="rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[11px] text-[var(--ink)]">
-                            {ANNOUNCEMENT_KIND_LABEL[item.kind]}
+                            {t(`common:announcement.kind.${item.kind}`)}
                           </span>
                           {item.version ? (
                             <span className="rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink)]">
@@ -688,12 +686,12 @@ export function AdminPage() {
                           ) : null}
                           {item.showBanner ? (
                             <span className="rounded border border-[var(--crystal)]/35 bg-[#E6EDF2] px-1.5 py-0.5 text-[11px] text-[var(--crystal)]">
-                              顶栏横幅
+                              {t('admin:badgeBanner')}
                             </span>
                           ) : null}
                           {item.pinned ? (
                             <span className="rounded border border-[var(--brass)]/40 bg-[#F4ECE0] px-1.5 py-0.5 text-[11px] text-[var(--brass)]">
-                              置顶
+                              {t('admin:badgePinned')}
                             </span>
                           ) : null}
                         </div>
@@ -702,9 +700,26 @@ export function AdminPage() {
                           {item.title}
                         </h3>
                         <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
-                          生效窗口：{formatShortTime(item.startsAt)} ~{' '}
-                          {formatShortTime(item.endsAt)} · 更新于{' '}
-                          {formatShortTime(item.updatedAt)}
+                          {t('admin:windowInfo', {
+                            starts: formatShortTime(
+                              item.startsAt,
+                              locale,
+                              t('admin:unlimited'),
+                              t('admin:invalidTime'),
+                            ),
+                            ends: formatShortTime(
+                              item.endsAt,
+                              locale,
+                              t('admin:unlimited'),
+                              t('admin:invalidTime'),
+                            ),
+                            updated: formatShortTime(
+                              item.updatedAt,
+                              locale,
+                              t('admin:unlimited'),
+                              t('admin:invalidTime'),
+                            ),
+                          })}
                         </p>
                       </div>
 
@@ -717,14 +732,14 @@ export function AdminPage() {
                           }}
                           className="btn-secondary px-2.5 py-1 text-xs"
                         >
-                          编辑
+                          {t('common:actions.edit')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setPendingDeleteItem(item)}
                           className="btn-ghost-danger px-2.5 py-1 text-xs"
                         >
-                          删除
+                          {t('common:actions.delete')}
                         </button>
                       </div>
                     </div>
@@ -743,13 +758,14 @@ export function AdminPage() {
       <GrimoireConfirmDialog
         open={pendingDeleteItem !== null}
         dialogKey="delete-announcement-confirm"
-        title="删除公告"
+        title={t('admin:deleteTitle')}
         description={
           pendingDeleteItem
-            ? `确认删除公告「${pendingDeleteItem.title}」？此操作不可撤销。`
+            ? t('admin:deleteDesc', { title: pendingDeleteItem.title })
             : ''
         }
-        confirmLabel={deletingItem ? '删除中…' : '删除公告'}
+        confirmLabel={deletingItem ? t('admin:deleting') : t('admin:deleteTitle')}
+        cancelLabel={t('common:actions.cancel')}
         busy={deletingItem}
         testId="delete-announcement-confirm-dialog"
         onCancel={() => setPendingDeleteItem(null)}

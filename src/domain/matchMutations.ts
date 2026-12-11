@@ -6,6 +6,7 @@ import type {
   Player,
   ScriptSnapshot,
 } from './types'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { touchMatch } from './reduce'
 import { OUTCOME_SOURCE_META_KEY, syncMatchOutcome } from './matchOutcome'
 
@@ -28,9 +29,15 @@ export function createPlayer(
   }
 }
 
-export function addPlayer(match: Match, name: string): Match {
+export function addPlayer(
+  match: Match,
+  name: string,
+  locale?: AppLocale,
+): Match {
   const seatIndex = match.players.length
-  const player = createPlayer(name.trim() || `玩家${seatIndex + 1}`, seatIndex)
+  const lng = locale ?? getCurrentLocale()
+  const fallback = lng === 'en' ? `Player ${seatIndex + 1}` : `玩家${seatIndex + 1}`
+  const player = createPlayer(name.trim() || fallback, seatIndex)
   return touchMatch({
     ...match,
     players: [...match.players, player],
@@ -108,7 +115,13 @@ export function assignCognitiveOverrideRole(
   return updatePlayer(match, playerId, { cognitiveOverrideRoleId })
 }
 
-export function formatPhaseLabel(kind: PhaseKind, index: number): string {
+export function formatPhaseLabel(
+  kind: PhaseKind,
+  index: number,
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
+  if (lng === 'en') return formatPhaseEnLabel(kind, index)
   if (kind === 'setup') return '准备阶段'
   if (kind === 'end') return '终局'
   if (kind === 'night') return `第 ${index} 夜`
@@ -191,7 +204,9 @@ export interface ScriptSwitchAnalysis {
 export function analyzeScriptSwitch(
   match: Match,
   nextScript: ScriptSnapshot,
+  locale?: AppLocale,
 ): ScriptSwitchAnalysis {
+  const lng = locale ?? getCurrentLocale()
   const nextIds = new Set(nextScript.roles.map((r) => r.id))
   const currentNameById = new Map(
     match.script.roles.map((r) => [r.id, r.name]),
@@ -221,7 +236,9 @@ export function analyzeScriptSwitch(
         const label =
           currentNameById.get(player.cognitiveOverrideRoleId) ??
           player.cognitiveOverrideRoleId
-        lostRoleNames.push(`${label}（真实角色）`)
+        lostRoleNames.push(
+          lng === 'en' ? `${label} (true role)` : `${label}（真实角色）`,
+        )
       }
     }
 

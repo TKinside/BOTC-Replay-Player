@@ -1,0 +1,92 @@
+{
+  "title": "对局列表",
+  "matchCount": "{{count}} 局",
+  "searchAria": "筛选对局",
+  "searchPlaceholder": "搜索对局、剧本或玩家",
+  "statusFilterAria": "对局状态筛选",
+  "filter": {
+    "all": "全部",
+    "ongoing": "进行中",
+    "finished": "已完结"
+  },
+  "empty": {
+    "noMatches": "无匹配对局",
+    "emptyList": "暂无对局",
+    "resetFilters": "重置筛选"
+  },
+  "actions": {
+    "newMatch": "+ 新建对局",
+    "creating": "创建中…",
+    "table": "圆桌",
+    "log": "编写日志",
+    "export": "长图导出",
+    "delete": "删除"
+  },
+  "card": {
+    "featuredBadge": "最近对局",
+    "updatedAt": "更新于 {{time}}",
+    "latestLog": "最新记录",
+    "noLog": "暂无记录",
+    "unassignedRoles": "未指派角色",
+    "playersCount": "{{count}} 位玩家",
+    "playersShort": "{{count}} 人",
+    "eventsCount": "{{count}} 条记录",
+    "eventsShort": "{{count}} 条",
+    "imageAttachmentPreview": "［附图记录］"
+  },
+  "deleteConfirm": {
+    "title": "删除对局",
+    "description": "确定删除对局「{{name}}」？此操作不可撤销。",
+    "deleting": "删除中…"
+  },
+  "errors": {
+    "loadFailed": "加载失败",
+    "createFailed": "创建失败",
+    "deleteFailed": "删除失败"
+  },
+  "rail": {
+    "ariaLabel": "说书人快捷工具栏",
+    "newMatchTitle": "新建对局",
+    "defaultSettings": "默认设置",
+    "launchScript": "开局剧本",
+    "launchScriptSourceAria": "开局剧本来源",
+    "tabOfficial": "官方 {{count}}",
+    "tabCustom": "我的 {{count}}",
+    "noCustomScripts": "暂无自制剧本",
+    "goImport": "去导入 →",
+    "rolesCount": "{{count}} 角色",
+    "selectedSummary": "已选：{{summary}}",
+    "editionWithTravelers": "{{name}} · {{core}}核心 + {{traveler}}旅行者",
+    "editionTeensy": "{{name}} · {{core}} 角色（小型）",
+    "defaultSeats": "默认座次",
+    "seatEmpty": "空桌",
+    "seatCount": "{{count}} 人",
+    "nameFormat": "昵称格式",
+    "initialPhase": "初始阶段",
+    "initialPhaseLabels": {
+      "setup-only": "仅准备阶段",
+      "setup-and-night1": "准备 + 第 1 夜",
+      "night1-only": "直接第 1 夜"
+    },
+    "customDefaults": "默认：{{summary}}",
+    "adjust": "调整",
+    "statsSummaryAria": "对局统计摘要",
+    "winRateTitle": "胜率统计",
+    "details": "详情 →",
+    "totalMatches": "总对局",
+    "finishedMatches": "已完结",
+    "players": "玩家",
+    "scripts": "剧本",
+    "goodLine": "善良 {{wins}} ({{pct}}%)",
+    "evilLine": "邪恶 {{wins}} ({{pct}}%)",
+    "noFinished": "暂无已完结对局",
+    "quickLinks": "快捷入口",
+    "myScripts": "我的剧本库",
+    "myScriptsCount": "{{count}} 套 →",
+    "manageScripts": "管理 →",
+    "backupRestore": "备份与恢复",
+    "exportStyle": "导出与日志",
+    "openingAnim": "开场动画",
+    "motionOff": "动效已关"
+  }
+}

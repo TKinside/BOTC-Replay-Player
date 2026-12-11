@@ -30,6 +30,7 @@ import {
 } from '@/lib/playerStatusSync'
 import type { StatusColorSpec } from '@/lib/statusColors'
 import { toParchmentMentionInk } from '../lib/factionColor'
+import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { DIALOG_MOTION_TOKENS } from '../lib/dialogMotion'
 import {
@@ -40,8 +41,8 @@ import {
 } from '../lib/motionPrefs'
 import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
 import {
-  BUILTIN_CONDITION_TOGGLES,
   buildStatusPillItems,
+  getBuiltinConditionToggles,
 } from '../lib/statusBadgeStyle'
 import {
   getDefaultSeatingViewMode,
@@ -98,6 +99,7 @@ export function SeatingStatusPanel({
   nightProgress,
   onSelectNightActor,
 }: Props) {
+  const { t } = useLocale()
   const [panelMode, setPanelMode] = useState<StatusPanelMode>('realtime')
 
   const fallbackTimeline = useMemo(
@@ -128,14 +130,14 @@ export function SeatingStatusPanel({
   if (latestSorted.length === 0) {
     return (
       <div className="rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-3 py-4 text-center text-xs text-[var(--ink-muted)]">
-        <p>圆桌尚无玩家 — 请先到「圆桌」加人并指派角色</p>
+        <p>{t('editor:seatingStatus.emptyPrompt')}</p>
         {variant === 'sheet' && onCloseSheet && (
           <button
             type="button"
             onClick={onCloseSheet}
             className="btn-secondary mt-3 min-h-9 px-3 py-1.5 text-xs"
           >
-            收起圆桌
+            {t('editor:seatingStatus.collapseCircle')}
           </button>
         )}
       </div>
@@ -154,12 +156,26 @@ export function SeatingStatusPanel({
     >
       <StatusPanelCard
         match={match}
-        title={isRealtime ? '圆桌状态（实时）' : '圆桌状态（开局）'}
-        ariaLabel={isRealtime ? '实时圆桌状态' : '开局圆桌状态'}
+        title={
+          isRealtime
+            ? t('editor:seatingStatus.titleRealtime')
+            : t('editor:seatingStatus.titleInitial')
+        }
+        ariaLabel={
+          isRealtime
+            ? t('editor:seatingStatus.ariaRealtime')
+            : t('editor:seatingStatus.ariaInitial')
+        }
         caption={
           isRealtime
-            ? `${latestSorted.length} 人 · ${pickFieldLabel}`
-            : `${initialSorted.length} 人 · 开局指派 · ${pickFieldLabel}`
+            ? t('editor:seatingStatus.captionRealtime', {
+                count: latestSorted.length,
+                field: pickFieldLabel,
+              })
+            : t('editor:seatingStatus.captionInitial', {
+                count: initialSorted.length,
+                field: pickFieldLabel,
+              })
         }
         players={isRealtime ? latestSorted : initialSorted}
         statusSync={isRealtime ? statusSync : undefined}
@@ -213,6 +229,7 @@ function StatusPanelCard({
   nightProgress?: NightGuidedProgress | null
   onSelectNightActor?: (playerId: string) => void
 }) {
+  const { locale, t } = useLocale()
   const [syncedPhaseId, setSyncedPhaseId] = useState<string | undefined>(
     selectedPhase?.id,
   )
@@ -308,7 +325,7 @@ function StatusPanelCard({
             <LayoutGroup id={`seating-view-${panelUid}`}>
               <div
                 role="group"
-                aria-label="切换圆桌或列表显示"
+                aria-label={t('editor:seatingStatus.displayModeAria')}
                 className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 p-0.5 text-[11px]"
               >
                 <button
@@ -346,7 +363,9 @@ function StatusPanelCard({
                     <circle cx="4.9" cy="12.3" r="1.2" fill="currentColor" />
                     <circle cx="3" cy="6.4" r="1.2" fill="currentColor" />
                   </svg>
-                  <span className="relative z-10">圆桌</span>
+                  <span className="relative z-10">
+                    {t('editor:seatingStatus.viewCircle')}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -383,7 +402,9 @@ function StatusPanelCard({
                       strokeLinecap="round"
                     />
                   </svg>
-                  <span className="relative z-10">列表</span>
+                  <span className="relative z-10">
+                    {t('editor:seatingStatus.viewList')}
+                  </span>
                 </button>
               </div>
             </LayoutGroup>
@@ -391,7 +412,7 @@ function StatusPanelCard({
             <LayoutGroup id={`seating-mode-${panelUid}`}>
               <div
                 role="group"
-                aria-label="切换圆桌状态视图"
+                aria-label={t('editor:seatingStatus.statusModeAria')}
                 className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 p-0.5 text-[11px]"
               >
                 <button
@@ -413,7 +434,9 @@ function StatusPanelCard({
                       transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
                     />
                   )}
-                  <span className="relative z-10">实时</span>
+                  <span className="relative z-10">
+                    {t('editor:seatingStatus.modeRealtime')}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -434,7 +457,9 @@ function StatusPanelCard({
                       transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
                     />
                   )}
-                  <span className="relative z-10">开局</span>
+                  <span className="relative z-10">
+                    {t('editor:seatingStatus.modeInitial')}
+                  </span>
                 </button>
               </div>
             </LayoutGroup>
@@ -444,10 +469,10 @@ function StatusPanelCard({
                 type="button"
                 onClick={onCloseSheet}
                 data-testid="mobile-seating-sheet-close"
-                aria-label="收起圆桌状态"
+                aria-label={t('editor:seatingStatus.collapseAria')}
                 className="btn-ghost min-h-9 shrink-0 px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
               >
-                收起
+                {t('editor:seatingStatus.collapse')}
               </button>
             )}
           </div>
@@ -459,7 +484,7 @@ function StatusPanelCard({
             Boolean(statusSync && onUpdateStatusOverrides) &&
             !isSheet && (
               <span className="hidden shrink-0 text-[10px] text-[var(--ink-muted)]/85 sm:inline">
-                右键座位改状态
+                {t('editor:seatingStatus.rightClickHint')}
               </span>
             )}
         </div>
@@ -471,7 +496,7 @@ function StatusPanelCard({
             <LayoutGroup id={`seating-night-${panelUid}`}>
               <div
                 role="group"
-                aria-label="筛选夜晚行动顺位"
+                aria-label={t('editor:seatingStatus.nightFilterAria')}
                 className="inline-flex items-center gap-0.5 rounded border border-[var(--line)] bg-[var(--bg-deep)]/85 p-0.5 text-[11px]"
               >
                 <button
@@ -493,7 +518,9 @@ function StatusPanelCard({
                       transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
                     />
                   )}
-                  <span className="relative z-10">全部</span>
+                  <span className="relative z-10">
+                    {t('editor:seatingStatus.nightAll')}
+                  </span>
                 </button>
                 {nightOrder.hasAnyFirstNight && (
                   <button
@@ -526,7 +553,9 @@ function StatusPanelCard({
                           : 'text-[var(--accent)]'
                       }`}
                     />
-                    <span className="relative z-10">首夜</span>
+                    <span className="relative z-10">
+                      {t('editor:seatingStatus.nightFirst')}
+                    </span>
                     <span className="relative z-10 text-[10px] opacity-85 tabular-nums">
                       {firstActors.length}
                     </span>
@@ -563,7 +592,9 @@ function StatusPanelCard({
                           : 'text-[var(--crystal)]'
                       }`}
                     />
-                    <span className="relative z-10">次夜</span>
+                    <span className="relative z-10">
+                      {t('editor:seatingStatus.nightOther')}
+                    </span>
                     <span className="relative z-10 text-[10px] opacity-85 tabular-nums">
                       {otherActors.length}
                     </span>
@@ -573,10 +604,10 @@ function StatusPanelCard({
             </LayoutGroup>
             <span className="text-[10px] text-[var(--ink-muted)]">
               {effectiveNightFocus !== 'all'
-                ? '点顺位或座位记录'
+                ? t('editor:seatingStatus.nightHintClick')
                 : viewMode === 'circle'
-                  ? '切首/次夜显夜序牌'
-                  : '左首夜 · 右次夜'}
+                  ? t('editor:seatingStatus.nightHintToggle')
+                  : t('editor:seatingStatus.nightHintDual')}
             </span>
           </div>
 
@@ -593,6 +624,7 @@ function StatusPanelCard({
                 const { seatRoleLabel } = resolveSeatRoles(
                   player,
                   match.script.roles,
+                  locale,
                 )
                 const progressItem =
                   nightProgress?.nightKind === effectiveNightFocus
@@ -623,7 +655,16 @@ function StatusPanelCard({
                               ? 'border-dashed border-[var(--line)] text-[var(--ink-muted)] opacity-70 hover:bg-[var(--bg-elevated)]'
                               : 'border-transparent text-[var(--ink)] hover:bg-[var(--bg-elevated)]'
                       }`}
-                      title={`${player.seatIndex + 1}. ${player.name}（${seatRoleLabel}）${isLogged ? ' · 已记录' : isNext ? ' · 下一位待唤醒' : ''}`}
+                      title={t('editor:seatingStatus.nightTileTitle', {
+                        seat: player.seatIndex + 1,
+                        name: player.name,
+                        role: seatRoleLabel,
+                        suffix: isLogged
+                          ? t('editor:seatingStatus.nightTileLogged')
+                          : isNext
+                            ? t('editor:seatingStatus.nightTileNext')
+                            : '',
+                      })}
                     >
                       {isNext && (
                         <motion.span
@@ -659,7 +700,7 @@ function StatusPanelCard({
                         </span>
                         {isLogged && (
                           <span
-                            aria-label="已记录"
+                            aria-label={t('editor:seatingStatus.loggedAria')}
                             className="text-[10px] font-bold text-[var(--good)]"
                           >
                             ✓
@@ -667,7 +708,7 @@ function StatusPanelCard({
                         )}
                         {isNext && !isLogged && (
                           <span className="rounded bg-[var(--accent)] px-1 py-0.2 text-[9px] font-medium text-[#fbf8f0]">
-                            下一位
+                            {t('editor:seatingStatus.nextActor')}
                           </span>
                         )}
                       </span>
@@ -695,7 +736,10 @@ function StatusPanelCard({
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="truncate text-xs font-medium text-[var(--ink)]">
-              状态管理：{managingPlayer.seatIndex + 1}. {managingPlayer.name}
+              {t('editor:seatingStatus.manageTitle', {
+                seat: managingPlayer.seatIndex + 1,
+                name: managingPlayer.name,
+              })}
             </span>
             <div className="flex shrink-0 items-center gap-1.5">
               {managingStatus?.hasManualOverride && (
@@ -709,7 +753,7 @@ function StatusPanelCard({
                   }
                   className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)] touch-manipulation"
                 >
-                  恢复同步
+                  {t('editor:seatingStatus.resetSync')}
                 </button>
               )}
               <button
@@ -721,7 +765,7 @@ function StatusPanelCard({
                 }}
                 className="btn-ghost px-1.5 py-0.5 text-[10px]"
               >
-                收起
+                {t('editor:seatingStatus.collapse')}
               </button>
             </div>
           </div>
@@ -748,10 +792,14 @@ function StatusPanelCard({
               }`}
             >
               <ShroudBadge size="xs" />
-              <span>{managingStatus?.dead ? '已挂帷幕' : '死亡帷幕'}</span>
+              <span>
+                {managingStatus?.dead
+                  ? t('editor:seatingStatus.shroudPlaced')
+                  : t('editor:seatingStatus.deathShroud')}
+              </span>
             </button>
 
-            {BUILTIN_CONDITION_TOGGLES.map((cond) => {
+            {getBuiltinConditionToggles(locale).map((cond) => {
               const active = Boolean(
                 managingStatus?.conditions.includes(cond.id),
               )
@@ -806,7 +854,7 @@ function StatusPanelCard({
               data-testid="seat-status-custom-input"
               value={customInput}
               onChange={(e) => setCustomInput(e.target.value)}
-              placeholder="输入自定义状态（如：被迷住、红罗刹）…"
+              placeholder={t('editor:seatingStatus.customStatusPlaceholder')}
               className="min-w-0 flex-1 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
             />
             <button
@@ -815,7 +863,7 @@ function StatusPanelCard({
               disabled={!customInput.trim()}
               className="btn-secondary shrink-0 px-2.5 py-1 text-xs font-medium"
             >
-              添加
+              {t('editor:seatingStatus.add')}
             </button>
           </form>
         </div>
@@ -994,10 +1042,12 @@ function SeatStatusChip({
   onToggleManage?: () => void
   onRemoveStatus?: (statusKey: string) => void
 }) {
+  const { locale, t } = useLocale()
   const motionOn = useMotionEnabled()
   const { mainRole, overrideRole, trueRole, seatRoleLabel } = resolveSeatRoles(
     player,
     match.script.roles,
+    locale,
   )
   const alignmentColor = toParchmentMentionInk(
     resolvePlayerMentionColor(
@@ -1008,7 +1058,7 @@ function SeatStatusChip({
   )
   const customAlignLabel = customAlignmentName(player.alignment)
   const dead = Boolean(liveStatus?.dead)
-  const pillItems = buildStatusPillItems(liveStatus, customStatusColors)
+  const pillItems = buildStatusPillItems(liveStatus, customStatusColors, locale)
 
   const hasNightSlots = reserveFirstNightSlot || reserveOtherNightSlot
 
@@ -1135,11 +1185,13 @@ function SeatStatusChip({
               type="button"
               data-testid={`seat-status-manage-${player.id}`}
               aria-expanded={managing}
-              aria-label={`管理 ${player.name} 的状态`}
+              aria-label={t('editor:seatingStatus.manageAria', {
+                name: player.name,
+              })}
               title={
                 liveStatus?.hasManualOverride
-                  ? '管理状态（含手动调整）'
-                  : '管理状态 / 生死帷幕'
+                  ? t('editor:seatingStatus.manageTipManual')
+                  : t('editor:seatingStatus.manageTip')
               }
               onClick={onToggleManage}
               className={`relative mr-1.5 inline-flex size-6 shrink-0 items-center justify-center rounded border text-[var(--ink-muted)] transition touch-manipulation ${
@@ -1201,7 +1253,9 @@ function SeatStatusChip({
                   {onRemoveStatus && (
                     <button
                       type="button"
-                      aria-label={`移除 ${item.label}`}
+                      aria-label={t('editor:seatingStatus.removePillAria', {
+                        label: item.label,
+                      })}
                       onClick={() => onRemoveStatus(item.key)}
                       className="ml-0.5 inline-flex size-3 shrink-0 items-center justify-center rounded-full opacity-70 hover:bg-black/10 hover:opacity-100 touch-manipulation"
                     >

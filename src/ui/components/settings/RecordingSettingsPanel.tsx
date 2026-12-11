@@ -1,4 +1,5 @@
 import type { AppSettings } from '../../lib/appSettings'
+import { useLocale } from '../../hooks/useLocale'
 import {
   SettingSwitchRow,
   SettingsSectionFrame,
@@ -13,27 +14,28 @@ export function RecordingSettingsPanel({
   onUpdate: (patch: Partial<AppSettings>) => void
   onReset: () => void
 }) {
+  const { t } = useLocale()
   return (
     <SettingsSectionFrame
       headingId="settings-recording-heading"
-      title="记录录入"
+      title={t('settings:recording.title')}
       headerAction={
         <button
           type="button"
           onClick={onReset}
           className="btn-ghost min-h-9 px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
         >
-          恢复默认
+          {t('settings:recording.resetDefault')}
         </button>
       }
     >
       <div className="mt-4 divide-y divide-[var(--line)]/70 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45">
         <SettingSwitchRow
           id="setting-auto-commit-record"
-          title="关闭弹窗时自动写入"
-          description="有内容时关闭不丢失"
+          title={t('settings:recording.autoCommitTitle')}
+          description={t('settings:recording.autoCommitDesc')}
           checked={settings.autoCommitRecordOnClose}
-          srLabel="切换关闭添加记录时自动写入记录"
+          srLabel={t('settings:recording.autoCommitSr')}
           onToggle={() =>
             onUpdate({
               autoCommitRecordOnClose: !settings.autoCommitRecordOnClose,
@@ -42,9 +44,9 @@ export function RecordingSettingsPanel({
         />
         <SettingSwitchRow
           id="setting-night-guided-advance"
-          title="夜序写完自动跳下一位"
+          title={t('settings:recording.nightAdvanceTitle')}
           checked={settings.nightGuidedAutoAdvance}
-          srLabel="切换夜序顺位写完自动跳下一位"
+          srLabel={t('settings:recording.nightAdvanceSr')}
           onToggle={() =>
             onUpdate({
               nightGuidedAutoAdvance: !settings.nightGuidedAutoAdvance,
@@ -53,9 +55,9 @@ export function RecordingSettingsPanel({
         />
         <SettingSwitchRow
           id="setting-quick-pick-digits"
-          title="弹窗数字键 1–9 速选"
+          title={t('settings:recording.quickPickTitle')}
           checked={settings.enableQuickPickDigits}
-          srLabel="切换桌面弹窗数字键 1–9 速选"
+          srLabel={t('settings:recording.quickPickSr')}
           onToggle={() =>
             onUpdate({
               enableQuickPickDigits: !settings.enableQuickPickDigits,

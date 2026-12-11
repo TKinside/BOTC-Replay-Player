@@ -1,5 +1,7 @@
 import { resolveMatchOutcome, type Match } from '@/domain'
+import { getCurrentLocale, tStatic, type AppLocale } from '@/i18n'
 import { expandLogTextPlain, stripTextColorMarkup } from '@/lib/customTextCompose'
+import { getRoleMentionSearchNames, localizeScriptName } from '@/lib/roleLocalization'
 
 /**
  * Pure filtering, status counting, phase summary, and log-snippet extraction
@@ -44,21 +46,32 @@ function matchesSearchQuery(match: Match, normalizedQuery: string): boolean {
   if (!normalizedQuery) return true
   if ((match.title ?? '').toLowerCase().includes(normalizedQuery)) return true
   if (match.script.name.toLowerCase().includes(normalizedQuery)) return true
+  if (
+    localizeScriptName(match.script, 'zh-CN').toLowerCase().includes(normalizedQuery) ||
+    localizeScriptName(match.script, 'en').toLowerCase().includes(normalizedQuery)
+  ) {
+    return true
+  }
 
-  const roleById = new Map(
-    match.script.roles.map((role) => [role.id, role.name.toLowerCase()]),
+  const roleNamesById = new Map(
+    match.script.roles.map((role) => [
+      role.id,
+      getRoleMentionSearchNames(role).map((n) => n.toLowerCase()),
+    ]),
   )
   return match.players.some((player) => {
     if (player.name.toLowerCase().includes(normalizedQuery)) return true
     if (
       player.roleId &&
-      roleById.get(player.roleId)?.includes(normalizedQuery)
+      roleNamesById.get(player.roleId)?.some((n) => n.includes(normalizedQuery))
     ) {
       return true
     }
     if (
       player.cognitiveOverrideRoleId &&
-      roleById.get(player.cognitiveOverrideRoleId)?.includes(normalizedQuery)
+      roleNamesById
+        .get(player.cognitiveOverrideRoleId)
+        ?.some((n) => n.includes(normalizedQuery))
     ) {
       return true
     }
@@ -80,39 +93,64 @@ export function filterMatches(
   })
 }
 
-function formatFallbackPhaseLabel(phase: Match['phases'][number]): string {
-  if (phase.label) return phase.label
-  if (phase.kind === 'setup') return '准备阶段'
-  if (phase.kind === 'night') return `第 ${phase.index} 夜`
-  if (phase.kind === 'day') return `第 ${phase.index} 天`
-  return '结束阶段'
+const STANDARD_PHASE_LABEL_RE =
+  /^(?:准备阶段|终局|结束阶段|第\s*\d+\s*[夜天]|Setup|End|Night\s+\d+|Day\s+\d+)$/i
+
+function formatFallbackPhaseLabel(
+  phase: Match['phases'][number],
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
+  if (phase.label && !STANDARD_PHASE_LABEL_RE.test(phase.label.trim())) {
+    return phase.label
+  }
+  if (phase.kind === 'setup') return tStatic('common:phase.setup', undefined, lng)
+  if (phase.kind === 'night') {
+    return tStatic('common:phase.night', { index: phase.index }, lng)
+  }
+  if (phase.kind === 'day') {
+    return tStatic('common:phase.day', { index: phase.index }, lng)
+  }
+  return tStatic('common:phase.end', undefined, lng)
 }
 
 /** Resolves the latest non-empty phase label, falling back to the final phase. */
-export function resolveCurrentPhaseLabel(match: Match): string {
-  if (match.phases.length === 0) return '准备阶段'
+export function resolveCurrentPhaseLabel(
+  match: Match,
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
+  if (match.phases.length === 0) {
+    return tStatic('common:phase.setup', undefined, lng)
+  }
   const populatedPhaseIds = new Set(match.events.map((ev) => ev.phaseId))
   for (let i = match.phases.length - 1; i >= 0; i -= 1) {
     const phase = match.phases[i]!
-    if (populatedPhaseIds.has(phase.id)) return formatFallbackPhaseLabel(phase)
+    if (populatedPhaseIds.has(phase.id)) return formatFallbackPhaseLabel(phase, lng)
   }
   const tail = match.phases[match.phases.length - 1]
-  return tail ? formatFallbackPhaseLabel(tail) : '准备阶段'
+  return tail
+    ? formatFallbackPhaseLabel(tail, lng)
+    : tStatic('common:phase.setup', undefined, lng)
 }
 
 /**
- * Extracts a clean single-line plain Chinese summary of the latest log entry
+ * Extracts a clean single-line plain summary of the latest log entry
  * without leaking `@#id` tokens or inline `[#HEX|...]` color tags.
  */
 export function extractLatestLogPreview(
   match: Match,
   maxChars = 96,
+  locale?: AppLocale,
 ): string | null {
+  const lng = locale ?? getCurrentLocale()
   for (let i = match.events.length - 1; i >= 0; i -= 1) {
     const ev = match.events[i]!
     const rawText = (ev.text ?? '').trim()
     if (!rawText) {
-      if (ev.images && ev.images.length > 0) return '［附图记录］'
+      if (ev.images && ev.images.length > 0) {
+        return tStatic('home:card.imageAttachmentPreview', undefined, lng)
+      }
       continue
     }
     const expanded = stripTextColorMarkup(
@@ -124,7 +162,9 @@ export function extractLatestLogPreview(
       .replace(/\s+/g, ' ')
       .trim()
     if (!expanded) {
-      if (ev.images && ev.images.length > 0) return '［附图记录］'
+      if (ev.images && ev.images.length > 0) {
+        return tStatic('home:card.imageAttachmentPreview', undefined, lng)
+      }
       continue
     }
     if (expanded.length <= maxChars) return expanded

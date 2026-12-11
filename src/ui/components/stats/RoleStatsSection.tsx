@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
 import type { FactionId } from '@/domain'
 import type { RoleStatRow } from '@/lib/matchStats'
+import { getRoleMentionSearchNames } from '@/lib/roleLocalization'
+import { useLocale } from '../../hooks/useLocale'
 import { formatPct } from '../../lib/echartsSetup'
-import { FACTION_COLOR, FACTION_LABEL } from '../../lib/factionColor'
+import { FACTION_COLOR, getFactionLabel } from '../../lib/factionColor'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { RoleIcon } from '../RoleIcon'
 
@@ -14,17 +16,18 @@ interface RoleStatsSectionProps {
   minGames: number
 }
 
-const FACTION_TABS: { id: FactionFilter; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'townsfolk', label: '镇民' },
-  { id: 'outsider', label: '外来者' },
-  { id: 'minion', label: '爪牙' },
-  { id: 'demon', label: '恶魔' },
-  { id: 'traveler', label: '旅人' },
+const FACTION_TAB_IDS: readonly FactionFilter[] = [
+  'all',
+  'townsfolk',
+  'outsider',
+  'minion',
+  'demon',
+  'traveler',
 ]
 
 /** Role appearance & win/survival leaderboard strictly honoring untouched RoleIcon discs. */
 export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
+  const { locale, t } = useLocale()
   const [faction, setFaction] = useState<FactionFilter>('all')
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<RoleSortKey>('games')
@@ -42,7 +45,14 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
     const q = query.trim().toLowerCase()
     const filtered = roles.filter((row) => {
       if (faction !== 'all' && row.role.faction !== faction) return false
-      if (q && !row.role.name.toLowerCase().includes(q)) return false
+      if (
+        q &&
+        !getRoleMentionSearchNames(row.role).some((name) =>
+          name.toLowerCase().includes(q),
+        )
+      ) {
+        return false
+      }
       return true
     })
 
@@ -66,29 +76,29 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
 
   return (
     <section
-      aria-label="角色出场与胜率榜"
+      aria-label={t('stats:roles.ariaLabel')}
       className="grimoire-sheet relative overflow-hidden p-4 sm:p-5"
     >
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-4">
         <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
-          <h2 className="heading-section">角色</h2>
+          <h2 className="heading-section">{t('stats:roles.title')}</h2>
 
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索角色"
-              aria-label="搜索角色名称"
+              placeholder={t('stats:roles.searchPlaceholder')}
+              aria-label={t('stats:roles.searchAria')}
               className="min-h-9 w-40 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)]"
             />
             <div className="inline-flex gap-1">
               {(
                 [
-                  ['games', '出场'],
-                  ['winRate', '胜率'],
-                  ['survivalRate', '存活率'],
+                  ['games', t('stats:roles.sortGames')],
+                  ['winRate', t('stats:roles.sortWinRate')],
+                  ['survivalRate', t('stats:roles.sortSurvivalRate')],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -112,28 +122,32 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
 
         <div
           role="group"
-          aria-label="按阵营筛选角色"
+          aria-label={t('stats:roles.filterAria')}
           className="flex flex-wrap gap-1.5"
         >
-          {FACTION_TABS.map((tab) => {
+          {FACTION_TAB_IDS.map((tabId) => {
             const count =
-              tab.id === 'all'
+              tabId === 'all'
                 ? roles.length
-                : (countsByFaction.get(tab.id) ?? 0)
-            const active = faction === tab.id
+                : (countsByFaction.get(tabId) ?? 0)
+            const active = faction === tabId
+            const label =
+              tabId === 'all'
+                ? t('stats:roles.filterAll')
+                : getFactionLabel(tabId, locale)
             return (
               <button
-                key={tab.id}
+                key={tabId}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setFaction(tab.id)}
+                onClick={() => setFaction(tabId)}
                 className={`min-h-8 rounded-[2px] border px-3 py-1 text-xs transition-colors touch-manipulation ${
                   active
                     ? 'border-[var(--brass)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-xs'
                     : 'border-[var(--line)] bg-[var(--bg-deep)]/60 text-[var(--ink-muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                {tab.label}
+                {label}
                 <span className="ml-1 text-[10px] opacity-75 tabular-nums">
                   {count}
                 </span>
@@ -145,8 +159,8 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
         {visibleRoles.length === 0 ? (
           <p className="rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
             {roles.length === 0 && minGames > 1
-              ? `当前没有出场达到 ${minGames} 局的角色，可放宽上方局数门槛。`
-              : '暂无符合条件的角色统计。'}
+              ? t('stats:roles.emptyMinGames', { count: minGames })
+              : t('stats:roles.empty')}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -169,14 +183,14 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
                         {row.role.name}
                       </span>
                       <span className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
-                        {FACTION_LABEL[row.role.faction]}
+                        {getFactionLabel(row.role.faction, locale)}
                       </span>
                     </div>
 
                     <div className="mt-1 flex items-center justify-between text-xs text-[var(--ink-muted)] tabular-nums">
-                      <span>出场 {row.games} 次</span>
+                      <span>{t('stats:roles.appearances', { count: row.games })}</span>
                       <span>
-                        胜率{' '}
+                        {t('stats:roles.winRate')}{' '}
                         <strong className="text-[var(--ink)]">
                           {formatPct(row.winRate)}
                         </strong>
@@ -186,7 +200,9 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
                           </span>
                         )}
                       </span>
-                      <span>存活 {formatPct(row.survivalRate)}</span>
+                      <span>
+                        {t('stats:roles.survival', { pct: formatPct(row.survivalRate) })}
+                      </span>
                     </div>
 
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-deep)]">
@@ -203,10 +219,10 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
 
                     {row.topPlayers.length > 0 && (
                       <p className="mt-1.5 truncate text-[11px] text-[var(--ink-muted)]">
-                        常驻玩家：
+                        {t('stats:roles.frequentPlayers')}
                         {row.topPlayers
                           .map((tp) => `${tp.displayName}(${tp.count})`)
-                          .join('、')}
+                          .join(locale === 'en' ? ', ' : '、')}
                       </p>
                     )}
                   </div>

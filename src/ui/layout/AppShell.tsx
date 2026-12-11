@@ -26,6 +26,7 @@ import {
   markAnnouncementsRead,
   pickActiveBanner,
 } from '../lib/announcementReadState'
+import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import {
   usePageTransition,
@@ -40,10 +41,61 @@ import {
 } from '../lib/motionPrefs'
 
 const TOP_NAV_ITEMS = [
-  { to: '/', label: '对局列表', end: true },
-  { to: '/stats', label: '对局统计', end: false },
-  { to: '/settings', label: '设置', end: false },
+  { to: '/', labelKey: 'nav.matches' as const, end: true },
+  { to: '/stats', labelKey: 'nav.stats' as const, end: false },
+  { to: '/settings', labelKey: 'nav.settings' as const, end: false },
 ] as const
+
+function LocaleSegmentedToggle({
+  motionOn,
+}: {
+  motionOn: boolean
+}) {
+  const { locale, setLocale, t } = useLocale()
+  const items = [
+    { id: 'zh-CN' as const, short: t('locale.zh'), full: t('locale.zhFull'), testId: 'locale-toggle-zh' },
+    { id: 'en' as const, short: t('locale.en'), full: t('locale.enFull'), testId: 'locale-toggle-en' },
+  ]
+  return (
+    <LayoutGroup id="grimoire-locale-toggle">
+      <div
+        role="group"
+        aria-label={t('locale.ariaLabel')}
+        data-testid="locale-toggle"
+        className="inline-flex shrink-0 items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/90 p-0.5 text-[11px]"
+      >
+        {items.map((opt) => {
+          const active = locale === opt.id
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={active}
+              aria-label={opt.full}
+              data-testid={opt.testId}
+              onClick={() => setLocale(opt.id)}
+              className={`relative min-h-7 px-2 py-0.5 font-medium transition-colors touch-manipulation ${
+                active
+                  ? 'text-[var(--accent)]'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              {active ? (
+                <motion.span
+                  layoutId="grimoire-locale-pill"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)] shadow-2xs"
+                  transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                />
+              ) : null}
+              <span className="relative z-10 whitespace-nowrap">{opt.short}</span>
+            </button>
+          )
+        })}
+      </div>
+    </LayoutGroup>
+  )
+}
 
 /**
  * Single-theme Storyteller's Vellum Grimoire shell:
@@ -51,6 +103,7 @@ const TOP_NAV_ITEMS = [
  * flanked by subtle wide-screen celestial constellation wings.
  */
 export function AppShell() {
+  const { t } = useLocale()
   const location = useLocation()
   const motionOn = useMotionEnabled()
   const pageTransition = usePageTransition()
@@ -147,16 +200,16 @@ export function AppShell() {
             />
             <div className="flex flex-col">
               <span className="font-manuscript hidden text-[10px] tracking-[0.24em] text-[var(--ink-muted)] uppercase sm:inline">
-                BOTC Replay Player
+                {t('app.brandEyebrow')}
               </span>
               <h1 className="font-manuscript whitespace-nowrap text-base font-semibold tracking-tight text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:text-xl">
-                《血染钟楼复盘器》
+                {t('app.title')}
               </h1>
             </div>
           </Link>
 
           <LayoutGroup id="grimoire-top-nav">
-            <nav aria-label="主导航" className="flex shrink-0 items-center gap-0.5 sm:gap-4">
+            <nav aria-label={t('nav.ariaLabel')} className="flex shrink-0 items-center gap-0.5 sm:gap-4">
               {TOP_NAV_ITEMS.map((item) => (
                 <NavLink
                   key={item.to}
@@ -173,7 +226,7 @@ export function AppShell() {
                 >
                   {({ isActive }) => (
                     <>
-                      {item.label}
+                      {t(item.labelKey)}
                       {isActive ? (
                         <motion.span
                           layoutId="grimoire-top-nav-indicator"
@@ -193,25 +246,20 @@ export function AppShell() {
             </nav>
           </LayoutGroup>
 
-          <div
-            className={
-              announcementsAvailable
-                ? 'flex shrink-0 items-center gap-2 text-right text-xs text-[var(--ink-muted)]'
-                : 'hidden shrink-0 text-right text-xs text-[var(--ink-muted)] md:block'
-            }
-          >
+          <div className="flex shrink-0 items-center gap-2 text-right text-xs text-[var(--ink-muted)]">
             {announcementsAvailable ? (
               <AnnouncementBellButton
                 unreadCount={unreadCount}
                 onClick={() => openCenter(null)}
               />
             ) : null}
+            <LocaleSegmentedToggle motionOn={motionOn} />
             <span
-              title="数据保存在本机浏览器"
+              title={t('app.localSaveTitle')}
               className="hidden items-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 px-2.5 py-1 text-[11px] text-[var(--ink-muted)] md:inline-flex"
             >
               <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
-              本地保存
+              {t('app.localSaveBadge')}
             </span>
           </div>
         </div>
@@ -256,7 +304,7 @@ export function AppShell() {
       <footer className="relative z-[1] border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70">
         <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-3 text-xs text-[var(--ink-muted)] sm:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-manuscript">《血染钟楼复盘器》</span>
+            <span className="font-manuscript">{t('app.title')}</span>
             {siteInfo.icpBeian ? (
               <a
                 href="https://beian.miit.gov.cn/"

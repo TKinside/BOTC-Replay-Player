@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { LayoutGroup, motion, useIsPresent } from 'motion/react'
-import {
-  ANNOUNCEMENT_KIND_LABEL,
-  type AnnouncementItem,
-  type AnnouncementKind,
-} from '@/lib/announcementContent'
+import type { AnnouncementItem, AnnouncementKind } from '@/lib/announcementContent'
+import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
 import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
@@ -20,14 +17,18 @@ export function AnnouncementBellButton({
   unreadCount,
   onClick,
 }: AnnouncementBellButtonProps) {
+  const { t } = useLocale()
   const hasUnread = unreadCount > 0
+  const label = hasUnread
+    ? t('common:announcement.centerUnreadAria', { count: unreadCount })
+    : t('common:announcement.centerAria')
   return (
     <button
       type="button"
       onClick={onClick}
       data-testid="announcement-bell"
-      aria-label={hasUnread ? `公告中心（${unreadCount} 条未读）` : '公告中心'}
-      title={hasUnread ? `公告中心（${unreadCount} 条未读）` : '公告中心'}
+      aria-label={label}
+      title={label}
       className="btn-secondary relative min-h-9 px-2.5 py-1.5 text-xs"
     >
       <svg
@@ -43,7 +44,7 @@ export function AnnouncementBellButton({
         <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
         <path d="M13.73 21a2 2 0 0 1-3.46 0" />
       </svg>
-      <span className="hidden sm:inline">公告</span>
+      <span className="hidden sm:inline">{t('common:announcement.bell')}</span>
       {hasUnread ? (
         <span
           data-testid="announcement-unread-dot"
@@ -64,18 +65,18 @@ interface AnnouncementCenterModalProps {
 
 type FilterTab = 'all' | AnnouncementKind
 
-const FILTER_TABS: readonly { id: FilterTab; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'changelog', label: '更新日志' },
-  { id: 'maintenance', label: '停机维护' },
-  { id: 'notice', label: '普通通知' },
+const FILTER_TAB_IDS: readonly FilterTab[] = [
+  'all',
+  'changelog',
+  'maintenance',
+  'notice',
 ]
 
-function formatAnnouncementTime(iso: string | null): string {
+function formatAnnouncementTime(iso: string | null, locale: string): string {
   if (!iso) return ''
   const ms = Date.parse(iso)
   if (!Number.isFinite(ms)) return ''
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -100,6 +101,7 @@ export function AnnouncementCenterModal({
   focusAnnouncementId,
   onClose,
 }: AnnouncementCenterModalProps) {
+  const { locale, t } = useLocale()
   const [filter, setFilter] = useState<FilterTab>('all')
   const isPresent = useIsPresent()
   const motionOn = useMotionEnabled()
@@ -129,28 +131,32 @@ export function AnnouncementCenterModal({
     >
       <div className="mb-3 flex items-center justify-between gap-3">
         <h3 id="announcement-center-title" className="heading-card">
-          公告与更新日志
+          {t('common:announcement.centerTitle')}
         </h3>
         <button
           type="button"
           onClick={onClose}
           data-testid="announcement-center-close"
           className="btn-ghost min-h-9 shrink-0 px-2.5 text-xs"
-          aria-label="关闭公告中心"
+          aria-label={t('common:announcement.closeCenter')}
         >
-          关闭
+          {t('common:actions.close')}
         </button>
       </div>
 
       <LayoutGroup id="announcement-filter-tabs">
         <div className="mb-3 flex flex-wrap gap-1 border-b border-[var(--line)] pb-2.5">
-          {FILTER_TABS.map((tab) => {
-            const active = filter === tab.id
+          {FILTER_TAB_IDS.map((tabId) => {
+            const active = filter === tabId
+            const label =
+              tabId === 'all'
+                ? t('common:announcement.filterAll')
+                : t(`common:announcement.kind.${tabId}`)
             return (
               <button
-                key={tab.id}
+                key={tabId}
                 type="button"
-                onClick={() => setFilter(tab.id)}
+                onClick={() => setFilter(tabId)}
                 className={`relative rounded-[2px] px-2.5 py-1 text-xs font-medium transition-colors touch-manipulation ${
                   active
                     ? 'text-[var(--accent)]'
@@ -166,7 +172,7 @@ export function AnnouncementCenterModal({
                     transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
                   />
                 )}
-                <span className="relative z-10">{tab.label}</span>
+                <span className="relative z-10">{label}</span>
               </button>
             )
           })}
@@ -176,13 +182,14 @@ export function AnnouncementCenterModal({
         <div className="flex-1 space-y-3 overflow-y-auto pr-1">
           {filteredItems.length === 0 ? (
             <div className="grimoire-card px-4 py-8 text-center text-sm text-[var(--ink-muted)]">
-              当前分类下暂无公告。
+              {t('common:announcement.empty')}
             </div>
           ) : (
             filteredItems.map((item) => {
               const isFocused = focusAnnouncementId === item.id
               const publishTime = formatAnnouncementTime(
                 item.startsAt ?? item.createdAt,
+                locale,
               )
               return (
                 <article
@@ -199,7 +206,7 @@ export function AnnouncementCenterModal({
                       <span
                         className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${getKindBadgeClass(item.kind)}`}
                       >
-                        {ANNOUNCEMENT_KIND_LABEL[item.kind]}
+                        {t(`common:announcement.kind.${item.kind}`)}
                       </span>
                       {item.version ? (
                         <span className="rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink)]">
@@ -208,7 +215,7 @@ export function AnnouncementCenterModal({
                       ) : null}
                       {item.pinned ? (
                         <span className="rounded border border-[var(--brass)]/40 bg-[#F4ECE0] px-1.5 py-0.5 text-[11px] font-medium text-[var(--brass)]">
-                          置顶
+                          {t('common:announcement.pinned')}
                         </span>
                       ) : null}
                     </div>

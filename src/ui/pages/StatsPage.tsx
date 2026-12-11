@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { getMatchService } from '@/application'
+import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
 import type { Match, } from '@/domain'
@@ -35,11 +36,14 @@ import {
 
 type StatsViewTab = 'overview' | 'players' | 'scripts' | 'roles'
 
-const STATS_TAB_ITEMS: ReadonlyArray<{ id: StatsViewTab; label: string }> = [
-  { id: 'overview', label: '总览' },
-  { id: 'players', label: '玩家' },
-  { id: 'scripts', label: '剧本' },
-  { id: 'roles', label: '角色' },
+const STATS_TAB_ITEMS: ReadonlyArray<{
+  id: StatsViewTab
+  labelKey: 'tabs.overview' | 'tabs.players' | 'tabs.scripts' | 'tabs.roles'
+}> = [
+  { id: 'overview', labelKey: 'tabs.overview' },
+  { id: 'players', labelKey: 'tabs.players' },
+  { id: 'scripts', labelKey: 'tabs.scripts' },
+  { id: 'roles', labelKey: 'tabs.roles' },
 ]
 
 function StatsFilterRuler({
@@ -65,6 +69,7 @@ function StatsFilterRuler({
   onResetFilters: () => void
   onOpenAliases: () => void
 }) {
+  const { t } = useLocale()
   const hasFilters = scriptName !== '' || timeRange !== 'all' || minGames > 1
 
   return (
@@ -74,14 +79,16 @@ function StatsFilterRuler({
     >
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-          <span className="shrink-0">剧本</span>
+          <span className="shrink-0">{t('stats:filters.script')}</span>
           <select
-            aria-label="筛选剧本"
+            aria-label={t('stats:filters.scriptAria')}
             value={scriptName}
             onChange={(e) => onScriptChange(e.target.value)}
             className="min-h-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-1 text-xs font-medium text-[var(--ink)]"
           >
-            <option value="">全部剧本 ({availableScripts.length})</option>
+            <option value="">
+              {t('stats:filters.allScripts', { count: availableScripts.length })}
+            </option>
             {availableScripts.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -91,32 +98,32 @@ function StatsFilterRuler({
         </label>
 
         <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-          <span className="shrink-0">时间</span>
+          <span className="shrink-0">{t('stats:filters.time')}</span>
           <select
-            aria-label="筛选时间范围"
+            aria-label={t('stats:filters.timeAria')}
             value={timeRange}
             onChange={(e) => onTimeRangeChange(e.target.value as StatsTimeRange)}
             className="min-h-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-1 text-xs font-medium text-[var(--ink)]"
           >
-            <option value="all">全部时间</option>
-            <option value="30d">近 30 天</option>
-            <option value="90d">近 90 天</option>
-            <option value="year">今年内</option>
+            <option value="all">{t('stats:filters.timeAll')}</option>
+            <option value="30d">{t('stats:filters.time30d')}</option>
+            <option value="90d">{t('stats:filters.time90d')}</option>
+            <option value="year">{t('stats:filters.timeYear')}</option>
           </select>
         </label>
 
         <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-          <span className="shrink-0">最少局数</span>
+          <span className="shrink-0">{t('stats:filters.minGames')}</span>
           <select
-            aria-label="筛选最低局数门槛"
+            aria-label={t('stats:filters.minGamesAria')}
             value={minGames}
             onChange={(e) => onMinGamesChange(Number(e.target.value))}
             className="min-h-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-1 text-xs font-medium text-[var(--ink)]"
           >
-            <option value={1}>不限</option>
-            <option value={2}>至少 2 局</option>
-            <option value={3}>至少 3 局</option>
-            <option value={5}>至少 5 局</option>
+            <option value={1}>{t('stats:filters.minAny')}</option>
+            <option value={2}>{t('stats:filters.minAtLeast', { count: 2 })}</option>
+            <option value={3}>{t('stats:filters.minAtLeast', { count: 3 })}</option>
+            <option value={5}>{t('stats:filters.minAtLeast', { count: 5 })}</option>
           </select>
         </label>
 
@@ -127,7 +134,7 @@ function StatsFilterRuler({
             onClick={onResetFilters}
             className="btn-ghost min-h-8 border border-[var(--line)]/80 px-2.5 text-xs text-[var(--accent-soft)] hover:text-[var(--accent)]"
           >
-            重置筛选
+            {t('stats:filters.reset')}
           </button>
         ) : null}
       </div>
@@ -137,7 +144,7 @@ function StatsFilterRuler({
         onClick={onOpenAliases}
         className="btn-secondary min-h-9 px-3 py-1.5 text-xs"
       >
-        玩家别名合并
+        {t('stats:filters.aliases')}
         {aliasCount > 0 && (
           <span className="ml-1.5 rounded-[2px] bg-[var(--accent)] px-1.5 py-0.5 text-[10px] text-[#fbf8f0] tabular-nums">
             {aliasCount}
@@ -159,6 +166,7 @@ function StatsSegmentedTabBar({
   motionOn: boolean
   onSelectTab: (tab: StatsViewTab) => void
 }) {
+  const { t } = useLocale()
   const counts: Record<StatsViewTab, number | null> = {
     overview: null,
     players: summary.players.length,
@@ -170,7 +178,7 @@ function StatsSegmentedTabBar({
     <LayoutGroup id="stats-view-tabs">
       <div
         role="tablist"
-        aria-label="统计数据维度切换"
+        aria-label={t('stats:tabs.ariaLabel')}
         className="inline-flex w-full flex-wrap items-center gap-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 p-1 sm:w-auto sm:flex-nowrap"
       >
         {STATS_TAB_ITEMS.map((item) => {
@@ -200,7 +208,7 @@ function StatsSegmentedTabBar({
                 />
               ) : null}
               <span className="relative z-10 inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
-                <span>{item.label}</span>
+                <span>{t(`stats:${item.labelKey}`)}</span>
                 {count !== null ? (
                   <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
                     {count}
@@ -217,6 +225,7 @@ function StatsSegmentedTabBar({
 
 /** Cross-match statistics center page (`/stats`), lazy-loaded from App router. */
 export function StatsPage() {
+  const { locale, t } = useLocale()
   const pageTransition = usePageTransition()
   const motionOn = useMotionEnabled()
   const [matches, setMatches] = useState<Match[]>([])
@@ -240,7 +249,7 @@ export function StatsPage() {
         if (!cancelled) setMatches(list)
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : '加载对局数据失败')
+          setError(e instanceof Error ? e.message : t('stats:loadFailed'))
         }
       } finally {
         if (!cancelled) setLoading(false)
@@ -249,7 +258,7 @@ export function StatsPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [t])
 
   const summary = useMemo(
     () =>
@@ -261,8 +270,9 @@ export function StatsPage() {
           minGames,
         },
         aliasMap,
+        locale,
       ),
-    [matches, scriptName, timeRange, minGames, aliasMap],
+    [matches, scriptName, timeRange, minGames, aliasMap, locale],
   )
   const aliasCount = Object.keys(aliasMap).length
 
@@ -275,7 +285,7 @@ export function StatsPage() {
     <div className="flex flex-col gap-5">
       <header className="flex flex-col justify-between gap-3 pt-1 sm:flex-row sm:items-end">
         <div className="min-w-0">
-          <h2 className="heading-page">对局统计</h2>
+          <h2 className="heading-page">{t('stats:title')}</h2>
         </div>
 
         <Link
@@ -283,7 +293,7 @@ export function StatsPage() {
           onClick={(e) => pageTransition(e, '/')}
           className="btn-secondary min-h-9 shrink-0 px-3.5 py-1.5 text-xs"
         >
-          ← 返回
+          {t('common:nav.back')}
         </Link>
       </header>
 
@@ -297,7 +307,7 @@ export function StatsPage() {
 
       {loading ? (
         <p className="py-12 text-center text-sm text-[var(--ink-muted)]">
-          加载中…
+          {t('common:loading.generic')}
         </p>
       ) : matches.length === 0 ? (
         <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
@@ -305,14 +315,14 @@ export function StatsPage() {
           <div className="relative z-10 flex flex-col items-center gap-3">
             <DraftingClocktowerCrest className="size-9 text-[var(--brass)] opacity-75" />
             <p className="font-manuscript text-base text-[var(--ink)]">
-              暂无对局
+              {t('stats:empty')}
             </p>
             <Link
               to="/"
               onClick={(e) => pageTransition(e, '/')}
               className="btn-primary mt-1 px-4 py-2 text-xs"
             >
-              返回列表
+              {t('stats:backToList')}
             </Link>
           </div>
         </div>

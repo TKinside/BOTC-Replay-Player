@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import type { MatchImportConflictMode } from '@/lib/matchBackup'
+import { useLocale } from '../../hooks/useLocale'
 import { SettingsSectionFrame } from './SettingsPrimitives'
 
 export function BackupSettingsPanel({
@@ -29,13 +30,14 @@ export function BackupSettingsPanel({
   onMergePrefsChange: (checked: boolean) => void
   onImportFile: (file: File) => void
 }) {
+  const { t } = useLocale()
   const importInputRef = useRef<HTMLInputElement | null>(null)
 
   return (
     <SettingsSectionFrame
       headingId="settings-backup-heading"
-      title="备份与恢复"
-      description="跨域名或换设备时导出恢复"
+      title={t('settings:backup.title')}
+      description={t('settings:backup.description')}
       headerAction={
         <button
           type="button"
@@ -44,7 +46,7 @@ export function BackupSettingsPanel({
           onClick={onExportBackup}
           className="btn-primary min-h-10 shrink-0 px-4 py-2 text-xs"
         >
-          {backupBusy ? '处理中…' : '导出备份 (.json)'}
+          {backupBusy ? t('settings:backup.busy') : t('settings:backup.exportBtn')}
         </button>
       }
     >
@@ -52,14 +54,18 @@ export function BackupSettingsPanel({
         data-testid="backup-summary-count"
         className="mt-2 inline-flex items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] tabular-nums"
       >
-        {matchCount ?? '…'} 场对局 · {customScriptCount} 套剧本 · {aliasCount} 条别名
+        {t('settings:backup.summaryCount', {
+          matches: matchCount ?? '…',
+          scripts: customScriptCount,
+          aliases: aliasCount,
+        })}
       </p>
 
       <div className="mt-4 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-1.5 text-xs text-[var(--ink)]">
-              <span>冲突策略：</span>
+              <span>{t('settings:backup.conflictLabel')}</span>
               <select
                 data-testid="backup-import-mode"
                 value={importMode}
@@ -68,8 +74,8 @@ export function BackupSettingsPanel({
                 }
                 className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
               >
-                <option value="skip">跳过同 ID 已存在对局（推荐）</option>
-                <option value="overwrite">覆盖同 ID 对局</option>
+                <option value="skip">{t('settings:backup.modeSkip')}</option>
+                <option value="overwrite">{t('settings:backup.modeOverwrite')}</option>
               </select>
             </label>
 
@@ -80,7 +86,7 @@ export function BackupSettingsPanel({
                 checked={mergePrefs}
                 onChange={(e) => onMergePrefsChange(e.target.checked)}
               />
-              同时合并玩家别名与偏好设置
+              {t('settings:backup.mergePrefs')}
             </label>
           </div>
 
@@ -92,7 +98,7 @@ export function BackupSettingsPanel({
               onClick={() => importInputRef.current?.click()}
               className="btn-secondary min-h-9 px-3.5 py-1.5 text-xs"
             >
-              导入备份…
+              {t('settings:backup.importBtn')}
             </button>
             <input
               ref={importInputRef}

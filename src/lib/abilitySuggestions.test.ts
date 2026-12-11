@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { Match, RoleDef } from '@/domain'
+import { setAppLocale } from '@/i18n'
 import { TROUBLE_BREWING_ROLES } from '@/adapters/script/officialRoles/troubleBrewing'
 import {
   evaluateAbilityCondition,
@@ -1164,6 +1165,30 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
     expect(inferRoleQuickNotes(getWikiRoleDef('devilsadvocate').ability).chooseNote).toBe('保护其免于被处决')
     expect(inferRoleQuickNotes(getWikiRoleDef('bureaucrat').ability).chooseNote).toBe('投票算作三票')
     expect(inferRoleQuickNotes(getWikiRoleDef('thief').ability).chooseNote).toBe('投票算作负数')
+  })
+})
+
+describe('abilitySuggestions English localization', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('produces English suggestions, role names, suffixes, and quick notes when locale is en', () => {
+    setAppLocale('en', { persist: false })
+    expect(inferNumberSuffix(getWikiRoleDef('oracle').ability, 'en')).toBe(
+      'dead evil players',
+    )
+    expect(inferRoleQuickNotes(getWikiRoleDef('fortuneteller').ability, 'en').yesNoNote).toBe(
+      'a Demon among them',
+    )
+
+    const report = inferAbilitySuggestionReport(
+      getWikiRoleDef('washerwoman'),
+      { phaseKind: 'night', phaseIndex: 1 },
+    )
+    expect(report.suggestions.length).toBeGreaterThan(0)
+    expect(report.suggestions[0]?.label).not.toMatch(/[\u4e00-\u9fff]/)
+    expect(report.abilityText).not.toMatch(/[\u4e00-\u9fff]/)
   })
 })
 

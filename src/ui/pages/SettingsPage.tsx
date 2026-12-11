@@ -15,6 +15,7 @@ import {
 } from '@/lib/matchBackup'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useCustomScripts } from '../hooks/useCustomScripts'
+import { useLocale } from '../hooks/useLocale'
 import {
   hasCustomNewMatchDefaults,
   type AppSettings,
@@ -231,6 +232,7 @@ function ActiveSettingsSectionBody({
 
 /** Top-level application settings page (`/settings`). */
 export function SettingsPage() {
+  const { locale, t } = useLocale()
   const { settings, updateSettings, resetSettings } = useAppSettings()
   const {
     scripts: customScripts,
@@ -380,10 +382,16 @@ export function SettingsPage() {
       setMatchCount(matches.length)
       setAliasCount(Object.keys(playerAliases).length)
       setBackupStatus(
-        `已导出 ${matches.length} 场对局、${scripts.length} 套自定义剧本与 ${Object.keys(playerAliases).length} 条别名规则。`,
+        t('settings:backup.exportedMsg', {
+          matches: matches.length,
+          scripts: scripts.length,
+          aliases: Object.keys(playerAliases).length,
+        }),
       )
     } catch (err) {
-      setBackupError(err instanceof Error ? err.message : '导出备份失败')
+      setBackupError(
+        err instanceof Error ? err.message : t('settings:backup.exportFailed'),
+      )
     } finally {
       setBackupBusy(false)
     }
@@ -429,19 +437,32 @@ export function SettingsPage() {
       }
       await refreshCounts()
       const parts = [
-        `新增 ${result.addedCount} 局`,
-        `覆盖 ${result.overwrittenCount} 局`,
-        `跳过 ${result.skippedCount} 局`,
+        t('settings:backup.importAdded', { count: result.addedCount }),
+        t('settings:backup.importOverwritten', {
+          count: result.overwrittenCount,
+        }),
+        t('settings:backup.importSkipped', { count: result.skippedCount }),
       ]
       if (scriptResult) {
         parts.push(
-          `剧本 +${scriptResult.addedCount}/覆${scriptResult.overwrittenCount}`,
+          t('settings:backup.importScripts', {
+            added: scriptResult.addedCount,
+            overwritten: scriptResult.overwrittenCount,
+          }),
         )
       }
-      if (mergePrefs && aliasAdded > 0) parts.push(`合并 ${aliasAdded} 条别名`)
-      setBackupStatus(`导入完成：${parts.join('，')}。`)
+      if (mergePrefs && aliasAdded > 0) {
+        parts.push(t('settings:backup.importAliases', { count: aliasAdded }))
+      }
+      setBackupStatus(
+        t('settings:backup.importDone', {
+          parts: parts.join(locale === 'en' ? ', ' : '，'),
+        }),
+      )
     } catch (err) {
-      setBackupError(err instanceof Error ? err.message : '导入备份失败')
+      setBackupError(
+        err instanceof Error ? err.message : t('settings:backup.importFailed'),
+      )
     } finally {
       setBackupBusy(false)
     }
@@ -451,7 +472,7 @@ export function SettingsPage() {
     <div className="flex flex-col gap-5">
       <header className="flex flex-col justify-between gap-3 pt-1 sm:flex-row sm:items-end">
         <div className="min-w-0">
-          <h2 className="heading-page">设置</h2>
+          <h2 className="heading-page">{t('settings:title')}</h2>
         </div>
 
         <Link
@@ -459,7 +480,7 @@ export function SettingsPage() {
           onClick={(e) => pageTransition(e, '/')}
           className="btn-secondary min-h-9 shrink-0 px-3.5 py-1.5 text-xs"
         >
-          ← 返回
+          {t('common:nav.back')}
         </Link>
       </header>
 

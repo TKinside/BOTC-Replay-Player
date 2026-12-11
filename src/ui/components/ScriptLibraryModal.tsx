@@ -17,6 +17,7 @@ import {
   exportScriptSnapshotToTownsquareJson,
   extractScriptSummary,
 } from '@/lib/customScriptLibrary'
+import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { downloadTextFile } from '../lib/fileDownload'
 import {
@@ -80,10 +81,16 @@ function OfficialEditionCard({
   disabled?: boolean
   onPick: (edition: OfficialEdition) => void
 }) {
+  const { t } = useLocale()
   const countText =
     edition.travelerCount > 0
-      ? `${edition.coreRoleCount} 核心 + ${edition.travelerCount} 旅行者`
-      : `${edition.coreRoleCount} 角色 · 小型剧本`
+      ? t('editor:scriptLibrary.editionRolesMeta', {
+          core: edition.coreRoleCount,
+          traveler: edition.travelerCount,
+        })
+      : t('editor:scriptLibrary.teensyMeta', {
+          core: edition.coreRoleCount,
+        })
 
   return (
     <button
@@ -105,7 +112,7 @@ function OfficialEditionCard({
           </span>
           {isCurrent ? (
             <span className="rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
-              当前使用
+              {t('editor:scriptLibrary.currentInUse')}
             </span>
           ) : (
             <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
@@ -138,6 +145,7 @@ function CustomScriptItem({
   onRename: (id: string, nextName: string) => void
   onDelete: (id: string) => void
 }) {
+  const { t } = useLocale()
   const [renaming, setRenaming] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [draftName, setDraftName] = useState(script.name)
@@ -186,11 +194,11 @@ function CustomScriptItem({
                     setRenaming(false)
                   }
                 }}
-                aria-label="新剧本名称"
+                aria-label={t('editor:scriptLibrary.newNameAria')}
                 className="min-h-8 flex-1 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none"
               />
               <button type="submit" className="btn-primary min-h-8 px-2.5 text-xs">
-                保存
+                {t('editor:scriptLibrary.save')}
               </button>
               <button
                 type="button"
@@ -200,7 +208,7 @@ function CustomScriptItem({
                 }}
                 className="btn-ghost min-h-8 px-2 text-xs"
               >
-                取消
+                {t('editor:scriptLibrary.cancel')}
               </button>
             </form>
           ) : (
@@ -208,7 +216,7 @@ function CustomScriptItem({
               <div className="flex min-w-0 items-center gap-1.5">
                 {script.pinned ? (
                   <span
-                    title="已置顶常用"
+                    title={t('editor:scriptLibrary.pinnedTitle')}
                     className="inline-flex items-center text-[var(--brass)]"
                   >
                     <PinStarIcon filled className="size-3" />
@@ -219,12 +227,14 @@ function CustomScriptItem({
                 </span>
                 {isCurrent ? (
                   <span className="rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
-                    当前使用
+                    {t('editor:scriptLibrary.currentInUse')}
                   </span>
                 ) : null}
               </div>
               <span className="shrink-0 text-[11px] text-[var(--ink-muted)] tabular-nums">
-                {script.snapshot.roles.length} 角色
+                {t('editor:scriptLibrary.roleCount', {
+                  count: script.snapshot.roles.length,
+                })}
               </span>
             </div>
           )}
@@ -252,7 +262,11 @@ function CustomScriptItem({
               filled={Boolean(script.pinned)}
               className="size-3 text-[var(--brass)]"
             />
-            <span>{script.pinned ? '已置顶' : '置顶'}</span>
+            <span>
+              {script.pinned
+                ? t('editor:scriptLibrary.pinned')
+                : t('editor:scriptLibrary.pin')}
+            </span>
           </button>
           <button
             type="button"
@@ -264,7 +278,7 @@ function CustomScriptItem({
             }}
             className="btn-ghost min-h-8 px-2 text-[11px]"
           >
-            重命名
+            {t('editor:scriptLibrary.rename')}
           </button>
           <button
             type="button"
@@ -280,7 +294,7 @@ function CustomScriptItem({
             }
             className="btn-ghost min-h-8 px-2 text-[11px]"
           >
-            导出 JSON
+            {t('editor:scriptLibrary.exportJson')}
           </button>
           <AnimatePresence mode="popLayout" initial={false}>
             {confirmingDelete ? (
@@ -303,7 +317,7 @@ function CustomScriptItem({
                   }}
                   className="btn-danger min-h-8 px-2 text-[11px]"
                 >
-                  确认移除
+                  {t('editor:scriptLibrary.confirmRemove')}
                 </button>
                 <button
                   type="button"
@@ -312,7 +326,7 @@ function CustomScriptItem({
                   onClick={() => setConfirmingDelete(false)}
                   className="btn-ghost min-h-8 px-1.5 text-[11px]"
                 >
-                  取消
+                  {t('editor:scriptLibrary.cancel')}
                 </button>
               </motion.span>
             ) : (
@@ -329,7 +343,7 @@ function CustomScriptItem({
                 onClick={() => setConfirmingDelete(true)}
                 className="btn-ghost-danger min-h-8 px-2 text-[11px] text-[var(--danger)]"
               >
-                删除
+                {t('editor:scriptLibrary.delete')}
               </motion.button>
             )}
           </AnimatePresence>
@@ -342,7 +356,7 @@ function CustomScriptItem({
           onClick={() => onPick(script)}
           className="btn-secondary min-h-8 px-3 text-xs font-medium"
         >
-          选用此剧本
+          {t('editor:scriptLibrary.selectScript')}
         </button>
       </div>
     </div>
@@ -362,6 +376,7 @@ function SwitchConflictConfirmView({
   onBack: () => void
   onConfirm: () => void
 }) {
+  const { t } = useLocale()
   return (
     <div
       data-testid="script-switch-conflict-panel"
@@ -369,14 +384,19 @@ function SwitchConflictConfirmView({
     >
       <div className="rounded-[2px] border border-[var(--accent)]/40 bg-[var(--accent)]/[0.06] px-3 py-2.5">
         <p className="text-xs font-semibold text-[var(--accent)]">
-          检测到不兼容的已指派角色
+          {t('editor:scriptLibrary.conflictTitle')}
         </p>
         <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
-          即将切换至「<strong className="text-[var(--ink)]">{targetName}</strong>
-          」。以下 {analysis.incompatibleSeats.length} 个座位的角色不在新剧本内，确认切换后将清空这些座位的旧角色；
+          {t('editor:scriptLibrary.conflictBodyPrefix')}
+          <strong className="text-[var(--ink)]">{targetName}</strong>
+          {t('editor:scriptLibrary.conflictBodyMiddle', {
+            count: analysis.incompatibleSeats.length,
+          })}
           {analysis.keptAssignedCount > 0
-            ? `其余 ${analysis.keptAssignedCount} 位玩家的共有角色与全部日志会完整保留。`
-            : '所有玩家座位与历史日志均会完整保留。'}
+            ? t('editor:scriptLibrary.conflictKept', {
+                count: analysis.keptAssignedCount,
+              })
+            : t('editor:scriptLibrary.conflictAllKept')}
         </p>
       </div>
 
@@ -403,7 +423,7 @@ function SwitchConflictConfirmView({
           onClick={onBack}
           className="btn-secondary min-h-9 px-3 text-xs"
         >
-          返回重选
+          {t('editor:scriptLibrary.backToPick')}
         </button>
         <button
           type="button"
@@ -412,7 +432,9 @@ function SwitchConflictConfirmView({
           onClick={onConfirm}
           className="btn-primary min-h-9 px-4 text-xs"
         >
-          {busy ? '切换中…' : '确认切换剧本'}
+          {busy
+            ? t('editor:scriptLibrary.switching')
+            : t('editor:scriptLibrary.confirmSwitch')}
         </button>
       </div>
     </div>
@@ -428,6 +450,7 @@ function ScriptPasteBox({
   onSubmitJson: (text: string) => Promise<void>
   onCancel: () => void
 }) {
+  const { t } = useLocale()
   const [text, setText] = useState('')
   return (
     <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-3">
@@ -436,7 +459,7 @@ function ScriptPasteBox({
         data-testid="script-library-paste-input"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="在此粘贴 Townsquare Script JSON 数组文本（需包含 _meta 名称与角色列表）…"
+        placeholder={t('editor:scriptLibrary.pastePlaceholder')}
         className="w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
       />
       <div className="mt-2 flex items-center justify-end gap-2">
@@ -445,7 +468,7 @@ function ScriptPasteBox({
           onClick={onCancel}
           className="btn-ghost min-h-8 px-2.5 text-xs"
         >
-          取消
+          {t('editor:scriptLibrary.cancel')}
         </button>
         <button
           type="button"
@@ -454,7 +477,7 @@ function ScriptPasteBox({
           onClick={() => void onSubmitJson(text)}
           className="btn-primary min-h-8 px-3 text-xs"
         >
-          解析并加入剧本库
+          {t('editor:scriptLibrary.parseAndAdd')}
         </button>
       </div>
     </div>
@@ -475,6 +498,7 @@ export function ScriptLibraryModal({
   onRenameCustom,
   onDeleteCustom,
 }: ScriptLibraryModalProps) {
+  const { locale, t } = useLocale()
   const titleId = useId()
   const motionOn = useMotionEnabled()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -535,7 +559,10 @@ export function ScriptLibraryModal({
     }
   }, [open])
 
-  const editions = useMemo(() => officialRoleLibrary.listEditions(), [])
+  const editions = useMemo(
+    () => officialRoleLibrary.listEditions(locale),
+    [locale],
+  )
   const standardEditions = useMemo(
     () => editions.filter((e) => e.category === 'standard'),
     [editions],
@@ -550,8 +577,8 @@ export function ScriptLibraryModal({
       : undefined
 
   async function handlePickOfficial(edition: OfficialEdition) {
-    const snapshot = officialRoleLibrary.buildEditionSnapshot(edition.id)
-    const analysis = analyzeScriptSwitch(match, snapshot)
+    const snapshot = officialRoleLibrary.buildEditionSnapshot(edition.id, locale)
+    const analysis = analyzeScriptSwitch(match, snapshot, locale)
     if (analysis.hasConflicts) {
       setPendingSwitch({ kind: 'official', edition, snapshot, analysis })
       return
@@ -561,7 +588,7 @@ export function ScriptLibraryModal({
   }
 
   async function handlePickCustom(script: SavedCustomScript) {
-    const analysis = analyzeScriptSwitch(match, script.snapshot)
+    const analysis = analyzeScriptSwitch(match, script.snapshot, locale)
     if (analysis.hasConflicts) {
       setPendingSwitch({
         kind: 'custom',
@@ -609,10 +636,22 @@ export function ScriptLibraryModal({
         setFeedback({ text: errors.join('\n'), error: true })
       } else {
         const parts: string[] = []
-        if (added > 0) parts.push(`新增 ${added} 套`)
-        if (updated > 0) parts.push(`覆盖更新 ${updated} 套`)
-        if (errors.length > 0) parts.push(`失败 ${errors.length} 个`)
-        setFeedback({ text: `个人剧本库：${parts.join(' · ')}` })
+        if (added > 0) {
+          parts.push(t('editor:scriptLibrary.batchAdded', { count: added }))
+        }
+        if (updated > 0) {
+          parts.push(t('editor:scriptLibrary.batchUpdated', { count: updated }))
+        }
+        if (errors.length > 0) {
+          parts.push(
+            t('editor:scriptLibrary.batchErrors', { count: errors.length }),
+          )
+        }
+        setFeedback({
+          text: t('editor:scriptLibrary.batchSummary', {
+            summary: parts.join(' · '),
+          }),
+        })
       }
     } finally {
       setUploading(false)
@@ -632,8 +671,12 @@ export function ScriptLibraryModal({
       setActiveTab('custom')
       setFeedback({
         text: res.replaced
-          ? `已覆盖更新同名剧本「${res.script?.name}」`
-          : `已添加「${res.script?.name}」至我的剧本库`,
+          ? t('editor:scriptLibrary.updatedNamed', {
+              name: res.script?.name ?? '',
+            })
+          : t('editor:scriptLibrary.addedNamed', {
+              name: res.script?.name ?? '',
+            }),
       })
     } finally {
       setUploading(false)
@@ -697,7 +740,7 @@ export function ScriptLibraryModal({
           >
             <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
               <h3 id={titleId} className="heading-card min-w-0">
-                剧本库
+                {t('editor:scriptLibrary.title')}
               </h3>
               <button
                 ref={closeBtnRef}
@@ -706,7 +749,7 @@ export function ScriptLibraryModal({
                 onClick={onClose}
                 className="btn-ghost min-h-9 shrink-0 px-2.5 text-xs"
               >
-                关闭
+                {t('editor:scriptLibrary.close')}
               </button>
             </div>
 
@@ -728,13 +771,23 @@ export function ScriptLibraryModal({
                   <LayoutGroup id="script-library-modal-tabs">
                     <div
                       role="tablist"
-                      aria-label="剧本来源分类"
+                      aria-label={t('editor:scriptLibrary.categoryAria')}
                       className="inline-flex rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5 text-xs"
                     >
                       {(
                         [
-                          ['official', `官方剧本 (${editions.length})`],
-                          ['custom', `我的剧本库 (${customScripts.length})`],
+                          [
+                            'official',
+                            t('editor:scriptLibrary.officialTab', {
+                              count: editions.length,
+                            }),
+                          ],
+                          [
+                            'custom',
+                            t('editor:scriptLibrary.customTab', {
+                              count: customScripts.length,
+                            }),
+                          ],
                         ] as const
                       ).map(([id, label]) => {
                         const active = activeTab === id
@@ -779,7 +832,9 @@ export function ScriptLibraryModal({
                       onClick={() => fileInputRef.current?.click()}
                       className="btn-secondary min-h-8 px-2.5 text-xs"
                     >
-                      {uploading ? '处理中…' : '+ 添加剧本 (.json)'}
+                      {uploading
+                        ? t('editor:scriptLibrary.uploading')
+                        : t('editor:scriptLibrary.addScriptBtn')}
                     </button>
                     <input
                       ref={fileInputRef}
@@ -802,7 +857,9 @@ export function ScriptLibraryModal({
                       onClick={() => setPasteOpen((v) => !v)}
                       className="btn-ghost min-h-8 border border-[var(--line)]/75 px-2.5 text-xs"
                     >
-                      {pasteOpen ? '收起粘贴框' : '粘贴 JSON'}
+                      {pasteOpen
+                        ? t('editor:scriptLibrary.collapsePaste')
+                        : t('editor:scriptLibrary.pasteJson')}
                     </button>
                   </div>
                 </div>
@@ -833,7 +890,7 @@ export function ScriptLibraryModal({
                     <div className="space-y-4">
                       <section className="space-y-2">
                         <h4 className="text-xs font-semibold tracking-wider text-[var(--ink-muted)]">
-                          标准官方剧本
+                          {t('editor:scriptLibrary.officialStandardSection')}
                         </h4>
                         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                           {standardEditions.map((ed) => (
@@ -850,7 +907,7 @@ export function ScriptLibraryModal({
 
                       <section className="space-y-2">
                         <h4 className="text-xs font-semibold tracking-wider text-[var(--ink-muted)]">
-                          官方小型剧本（Teensyville）
+                          {t('editor:scriptLibrary.officialTeensySection')}
                         </h4>
                         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                           {teensyEditions.map((ed) => (
@@ -868,7 +925,7 @@ export function ScriptLibraryModal({
                   ) : customScripts.length === 0 ? (
                     <div className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-4 py-8 text-center">
                       <p className="font-manuscript text-sm text-[var(--ink)]">
-                        暂无自制剧本
+                        {t('editor:scriptLibrary.emptyCustom')}
                       </p>
                     </div>
                   ) : (

@@ -8,10 +8,13 @@ export interface LongImageExportProgress {
   total?: number
 }
 
+import type { AppLocale } from '@/i18n'
+
 export interface LongImageExportOptions {
   onProgress?: (progress: LongImageExportProgress) => void
   signal?: AbortSignal
   style?: Partial<LongImageStyleConfig>
+  locale?: AppLocale
 }
 
 /**

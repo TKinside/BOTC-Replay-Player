@@ -1,0 +1,264 @@
+{
+  "title": "Settings",
+  "rail": {
+    "ariaLabel": "Settings navigation",
+    "heading": "Sections",
+    "count": "{{count}}",
+    "tablistAria": "Settings sections",
+    "conflictBadgeTitle": "Shortcut conflict detected",
+    "customDotTitle": "Custom match defaults active",
+    "resetAll": "Reset All Settings"
+  },
+  "sections": {
+    "recording": {
+      "label": "Recording",
+      "shortDesc": "Auto-commit, night flow, digit keys"
+    },
+    "motion": {
+      "label": "Language & Motion",
+      "shortDesc": "Language, motion level, opening intro"
+    },
+    "shortcuts": {
+      "label": "Shortcuts",
+      "shortDesc": "Desktop keybindings"
+    },
+    "scripts": {
+      "label": "Script Library",
+      "shortDesc": "Custom scripts & official catalog"
+    },
+    "backup": {
+      "label": "Backup & Restore",
+      "shortDesc": "Export & import JSON backup"
+    },
+    "seating": {
+      "label": "Table & Phases",
+      "shortDesc": "Default seats, naming & start phase"
+    },
+    "export-style": {
+      "label": "Export & Log Style",
+      "shortDesc": "Image size, signature & density"
+    }
+  },
+  "recording": {
+    "title": "Recording",
+    "resetDefault": "Reset",
+    "autoCommitTitle": "Auto-commit on modal close",
+    "autoCommitDesc": "Saves drafted text instead of discarding it",
+    "autoCommitSr": "Toggle auto-commit on modal close",
+    "nightAdvanceTitle": "Auto-advance in Night Order",
+    "nightAdvanceSr": "Toggle auto-advance to next actor in night order",
+    "quickPickTitle": "Number keys 1–9 quick pick",
+    "quickPickSr": "Toggle number keys 1 to 9 quick pick in modals"
+  },
+  "motion": {
+    "title": "Language & Motion",
+    "description": "Narrative mode disables ambient particles",
+    "languageTitle": "Interface Language",
+    "languageDesc": "Applies to UI labels, official scripts, and newly recorded logs",
+    "levelAria": "Motion intensity",
+    "levels": {
+      "immersive": "Immersive",
+      "narrative": "Narrative",
+      "off": "Off"
+    },
+    "osReducedNotice": "System \"Reduce Motion\" is enabled; all animations are disabled.",
+    "openingTitle": "Opening Intro Animation",
+    "openingDesc": "Plays once per browser session",
+    "openingSr": "Toggle opening intro animation",
+    "openingPreviewTitle": "Preview Opening Intro",
+    "openingPreviewBtn": "Preview"
+  },
+  "shortcuts": {
+    "title": "Shortcuts",
+    "description": "Click a binding and press keys; Esc cancels",
+    "resetDefault": "Reset",
+    "conflictAlert": "Shortcut conflict in the same scope ({{combos}}). Rebind or clear one to avoid ambiguity.",
+    "scopePage": "Log Page",
+    "scopeComposer": "Composer",
+    "pressKey": "Press key…",
+    "clearAria": "Clear shortcut for {{label}}",
+    "clear": "Clear",
+    "items": {
+      "openShorthand": {
+        "label": "Quick Shorthand Bar",
+        "description": "Open single-line shorthand bar at top (also Ctrl/⌘ + K)"
+      },
+      "quickNightNext": {
+        "label": "Next Night Actor / Night Deaths",
+        "description": "Night: jump to next waking role; Day: generate night deaths & survivors"
+      },
+      "openRecord": {
+        "label": "Open Log Composer",
+        "description": "Open the step-by-step log composer for the current phase"
+      },
+      "openCustom": {
+        "label": "Open Custom Text",
+        "description": "Open the custom text entry modal for the current phase"
+      },
+      "openImage": {
+        "label": "Open Image Entry",
+        "description": "Open the image attachment modal for the current phase"
+      },
+      "advancePhase": {
+        "label": "Next Phase",
+        "description": "Advance immediately to the next game phase (Night ↔ Day)"
+      },
+      "undoLastEvent": {
+        "label": "Undo Last Entry",
+        "description": "Undo the most recent log entry when not typing in an input"
+      },
+      "commitRecord": {
+        "label": "Save Entry in Modal",
+        "description": "Commit draft inside Record / Custom / Image modal (works in inputs)"
+      },
+      "stepBack": {
+        "label": "Previous Step",
+        "description": "Return to previous composer step when not focused on an input"
+      },
+      "skipNightActor": {
+        "label": "Skip Night Actor",
+        "description": "Skip current role during guided night logging and advance to next"
+      }
+    }
+  },
+  "scripts": {
+    "title": "Script Library",
+    "uploadBtn": "+ Import Script (.json)",
+    "uploading": "Working…",
+    "pasteOpen": "Hide JSON Box",
+    "pasteClosed": "Paste JSON",
+    "pastePlaceholder": "Paste Townsquare Script JSON array…",
+    "pasteSubmit": "Parse & Save to Library",
+    "searchPlaceholder": "Search custom scripts or roles…",
+    "searchAria": "Filter custom script library",
+    "totalCount": "{{count}} saved scripts",
+    "noMatch": "No scripts match \"{{query}}\"",
+    "empty": "No custom scripts yet",
+    "editNameAria": "Edit script name",
+    "pinnedTitle": "Pinned",
+    "pinned": "Pinned",
+    "pin": "Pin",
+    "collapseRoles": "Hide Roles",
+    "expandRoles": "Roles",
+    "rename": "Rename",
+    "exportJson": "Export JSON",
+    "countsLine": "{{t}} TF / {{o}} Out / {{m}} Min / {{d}} Dem",
+    "countsTraveler": " · {{tr}} Trav",
+    "officialHeading": "Built-in Official Scripts (5)",
+    "officialWithTravelers": "{{core}} Core + {{traveler}} Trav",
+    "officialTeensy": "{{core}} Roles · Teensy",
+    "importResultAdded": "Added {{count}}",
+    "importResultUpdated": "Updated {{count}}",
+    "importResultFailed": "Failed {{count}}",
+    "importDone": "Import complete: {{parts}}.",
+    "pasteReplaced": "Updated existing script \"{{name}}\".",
+    "pasteAdded": "Added \"{{name}}\" to library.",
+    "deleteTitle": "Remove Script",
+    "deleteDesc": "Remove \"{{name}}\" from your library? Existing matches are unaffected.",
+    "deleting": "Removing…",
+    "deleteConfirm": "Remove"
+  },
+  "backup": {
+    "title": "Backup & Restore",
+    "description": "Export or restore across domains and devices",
+    "exportBtn": "Export Backup (.json)",
+    "busy": "Working…",
+    "summaryCount": "{{matches}} matches · {{scripts}} scripts · {{aliases}} aliases",
+    "conflictLabel": "On conflict:",
+    "modeSkip": "Skip existing match IDs (Recommended)",
+    "modeOverwrite": "Overwrite existing match IDs",
+    "mergePrefs": "Also merge player aliases & preferences",
+    "importBtn": "Import Backup…",
+    "exportedMsg": "Exported {{matches}} matches, {{scripts}} scripts, and {{aliases}} alias rules.",
+    "exportFailed": "Backup export failed",
+    "importAdded": "added {{count}}",
+    "importOverwritten": "overwritten {{count}}",
+    "importSkipped": "skipped {{count}}",
+    "importScripts": "scripts +{{added}}/updated {{overwritten}}",
+    "importAliases": "merged {{count}} aliases",
+    "importDone": "Import complete: {{parts}}.",
+    "importFailed": "Backup import failed"
+  },
+  "seating": {
+    "title": "Table & Phases",
+    "seatCountTitle": "Default Seat Count",
+    "seatCountDesc": "0 creates an empty table",
+    "seatCountUnit": "Seats",
+    "seatCountAria": "Default seat count for new matches",
+    "seatPresetZero": "Empty (0)",
+    "seatPresetN": "{{count}}P",
+    "nameFormatTitle": "Default Seat Naming",
+    "nameFormatAria": "Default seat naming format",
+    "namePreview": "Preview: {{names}}",
+    "templates": {
+      "x-hao-player": { "label": "Player X (CN)", "sample": "Player 1, Player 2…" },
+      "x-hao": { "label": "Seat X", "sample": "Seat 1, Seat 2…" },
+      "player-x": { "label": "Player X", "sample": "Player 1, Player 2…" },
+      "custom": { "label": "Custom Prefix / Suffix", "sample": "e.g. Seat 1, P1…" }
+    },
+    "prefixLabel": "Custom Prefix (e.g. \"Seat \", \"P\")",
+    "prefixPlaceholder": "Leave blank for none",
+    "suffixLabel": "Custom Suffix",
+    "suffixPlaceholder": "Falls back to default if both blank",
+    "initialPhaseTitle": "Initial Phase",
+    "initialPhaseAria": "Initial phase for new matches",
+    "phases": {
+      "setup-only": { "label": "Setup Only", "desc": "Start at Setup phase" },
+      "setup-and-night1": { "label": "Setup + Night 1", "desc": "Pre-create Night 1" },
+      "night1-only": { "label": "Night 1 Only", "desc": "Skip Setup phase" }
+    }
+  },
+  "exportStyle": {
+    "title": "Export & Log Style",
+    "dimensionsTitle": "Image Width & Resolution",
+    "outputWidth": "Output width ~{{px}}px",
+    "boardWidth": "Canvas Width",
+    "boardWidthAria": "Export canvas width",
+    "scaleLabel": "Scale",
+    "scaleAria": "Export resolution scale",
+    "widthLabels": { "640": "640px Compact", "720": "720px Standard", "960": "960px Wide" },
+    "scaleLabels": { "1": "1x Std", "2": "2x HD", "3": "3x Ultra" },
+    "themeTitle": "Export Theme",
+    "themeAria": "Export color theme",
+    "themes": {
+      "classic": { "label": "Classic Slate", "desc": "Crisp white/gray bands" },
+      "parchment": { "label": "Vellum Grimoire", "desc": "Warm parchment manuscript" }
+    },
+    "signatureTitle": "Storyteller Signature",
+    "signatureDesc": "Bottom-right table signature (blank to hide)",
+    "signaturePlaceholder": "e.g. {{sample}} (blank to hide)",
+    "signatureBadgeLabel": "Storyteller · ST",
+    "watermarkTitle": "Watermark & Footer",
+    "watermarkAria": "Watermark display mode",
+    "watermarkModes": {
+      "none": "Off",
+      "footer": "Footer",
+      "tiled": "Tiled",
+      "both": "Footer + Tiled"
+    },
+    "watermarkCustomLabel": "Custom Watermark Text",
+    "logStyleTitle": "Log Display Style",
+    "densityTitle": "Density",
+    "densityAria": "Log spacing density",
+    "densities": { "compact": "Compact", "standard": "Standard", "relaxed": "Relaxed" },
+    "deathStyleTitle": "Death Marker",
+    "deathStyleAria": "Death marker style",
+    "deathStyles": {
+      "shroud-and-strike": "Shroud + Strike",
+      "strike-only": "Strike Only",
+      "none": "Hidden"
+    },
+    "showPhaseEnTitle": "Show English phase subtitle",
+    "showInlineIconsTitle": "Show inline role icons",
+    "showStatusTagsTitle": "Show status & gained ability tags",
+    "previewPhase": "Night 1",
+    "previewCaption": "Live Preview",
+    "previewImp": "Morgan(Imp)",
+    "previewAction": "attacked",
+    "previewVictim": "Alice(Washerwoman)",
+    "previewImpGlyph": "I",
+    "previewVictimGlyph": "W",
+    "previewPoison": "Poisoned",
+    "previewEnd": "."
+  }
+}

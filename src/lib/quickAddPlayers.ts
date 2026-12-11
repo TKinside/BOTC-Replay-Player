@@ -1,3 +1,5 @@
+import { getCurrentLocale, type AppLocale } from '@/i18n'
+
 export type PlayerNameTemplate = 'x-hao-player' | 'x-hao' | 'player-x' | 'custom'
 
 export interface PlayerNameFormatConfig {
@@ -26,15 +28,22 @@ export function normalizePlayerNameAffix(raw: unknown): string {
 
 export function resolvePlayerNameAffixes(
   config?: PlayerNameFormatConfig,
+  locale?: AppLocale,
 ): { prefix: string; suffix: string } {
+  const lng = locale ?? getCurrentLocale()
   const template = config?.template ?? 'x-hao-player'
-  if (template === 'x-hao') return { prefix: '', suffix: '号' }
-  if (template === 'player-x') return { prefix: '玩家', suffix: '' }
   if (template === 'custom') {
     const prefix = normalizePlayerNameAffix(config?.prefix)
     const suffix = normalizePlayerNameAffix(config?.suffix)
     if (prefix || suffix) return { prefix, suffix }
   }
+  if (lng === 'en') {
+    if (template === 'x-hao') return { prefix: '#', suffix: '' }
+    if (template === 'player-x') return { prefix: 'Seat ', suffix: '' }
+    return { prefix: 'Player ', suffix: '' }
+  }
+  if (template === 'x-hao') return { prefix: '', suffix: '号' }
+  if (template === 'player-x') return { prefix: '玩家', suffix: '' }
   return { prefix: '', suffix: '号玩家' }
 }
 
@@ -42,8 +51,9 @@ export function resolvePlayerNameAffixes(
 export function formatNumberedPlayerName(
   index: number,
   config?: PlayerNameFormatConfig,
+  locale?: AppLocale,
 ): string {
-  const { prefix, suffix } = resolvePlayerNameAffixes(config)
+  const { prefix, suffix } = resolvePlayerNameAffixes(config, locale)
   return `${prefix}${index}${suffix}`
 }
 
@@ -51,16 +61,20 @@ export function formatNumberedPlayerName(
 export function previewPlayerNames(
   config?: PlayerNameFormatConfig,
   count = 3,
+  locale?: AppLocale,
 ): string[] {
   const safeCount = Math.max(0, Math.min(MAX_QUICK_ADD_BATCH, Math.floor(count)))
   return Array.from({ length: safeCount }, (_, i) =>
-    formatNumberedPlayerName(i + 1, config),
+    formatNumberedPlayerName(i + 1, config, locale),
   )
 }
 
-/** Human-readable compact pattern label (e.g. X号玩家 / X号 / 玩家X / 座位X). */
-export function describePlayerNameFormat(config?: PlayerNameFormatConfig): string {
-  const { prefix, suffix } = resolvePlayerNameAffixes(config)
+/** Human-readable compact pattern label (e.g. X号玩家 / Player X / Seat X). */
+export function describePlayerNameFormat(
+  config?: PlayerNameFormatConfig,
+  locale?: AppLocale,
+): string {
+  const { prefix, suffix } = resolvePlayerNameAffixes(config, locale)
   return `${prefix}X${suffix}`
 }
 
@@ -72,6 +86,7 @@ export function generateNumberedPlayerNames(
   existingNames: readonly string[],
   count: number,
   config?: PlayerNameFormatConfig,
+  locale?: AppLocale,
 ): string[] {
   const safeCount = Math.min(
     MAX_QUICK_ADD_BATCH,
@@ -79,18 +94,19 @@ export function generateNumberedPlayerNames(
   )
   if (safeCount === 0) return []
 
-  const { prefix, suffix } = resolvePlayerNameAffixes(config)
+  const { prefix, suffix } = resolvePlayerNameAffixes(config, locale)
   const activeRe = new RegExp(
     `^${escapeRegExp(prefix)}(\\d+)${escapeRegExp(suffix)}$`,
   )
-  const legacyRe = /^(\d+)号玩家$/
+  const legacyRe = /^(?:(\d+)号玩家|(?:Player|Seat)\s+(\d+)|#(\d+))$/i
 
   const used = new Set(existingNames.map((n) => n.trim()).filter(Boolean))
   let maxNumber = existingNames.length
   for (const name of used) {
     const m = activeRe.exec(name) ?? legacyRe.exec(name)
-    if (m) {
-      const n = Number.parseInt(m[1]!, 10)
+    const matchedDigits = m?.[1] ?? m?.[2] ?? m?.[3]
+    if (matchedDigits) {
+      const n = Number.parseInt(matchedDigits, 10)
       if (Number.isFinite(n) && n > maxNumber) {
         maxNumber = n
       }
@@ -112,9 +128,10 @@ export function generateNumberedPlayerNames(
 export function nextNumberedPlayerName(
   existingNames: readonly string[],
   config?: PlayerNameFormatConfig,
+  locale?: AppLocale,
 ): string {
   return (
-    generateNumberedPlayerNames(existingNames, 1, config)[0] ??
-    formatNumberedPlayerName(1, config)
+    generateNumberedPlayerNames(existingNames, 1, config, locale)[0] ??
+    formatNumberedPlayerName(1, config, locale)
   )
 }

@@ -1,4 +1,5 @@
 import type { RoleDef } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   defaultAlignmentForFaction,
   type LogTextSegment,
@@ -6,8 +7,15 @@ import {
 } from './customTextCompose'
 
 export const CLAIM_PREFIX_TAG = '【声称】'
+export const CLAIM_PREFIX_TAG_EN = '[Claimed]'
 
-export const PLAYER_GROUP_LABELS = [
+export function getClaimPrefixTag(locale?: AppLocale): string {
+  return (locale ?? getCurrentLocale()) === 'en'
+    ? CLAIM_PREFIX_TAG_EN
+    : CLAIM_PREFIX_TAG
+}
+
+export const PLAYER_GROUP_LABELS_ZH = [
   '全体玩家',
   '镇民们',
   '外来者们',
@@ -17,14 +25,33 @@ export const PLAYER_GROUP_LABELS = [
   '邪恶玩家',
 ] as const
 
+export const PLAYER_GROUP_LABELS_EN = [
+  'All players',
+  'Townsfolk',
+  'Outsiders',
+  'Minions',
+  'Demons',
+  'Good players',
+  'Evil players',
+] as const
+
+export const PLAYER_GROUP_LABELS = [
+  ...PLAYER_GROUP_LABELS_ZH,
+  ...PLAYER_GROUP_LABELS_EN,
+] as const
+
 export type PlayerGroupLabel = (typeof PLAYER_GROUP_LABELS)[number]
 
-const PLAYER_LIST_CONNECTOR_RE = /^(?:[、和与及]|\s*和\s*|\s*与\s*)$/
-const TOGETHER_PREFIX_RE = /^(?:一起|共同)\s*/
+const PLAYER_LIST_CONNECTOR_RE = /^(?:[、和与及]|\s*(?:和|与|,|and|&)\s*)$/i
+const TOGETHER_PREFIX_RE = /^(?:(?:一起|共同)\s*|(?:together|jointly)\s+)/i
 const CLAUSE_BOUNDARY_BEFORE_RE = /(?:^|[，,。；;！!？?\n\s：:（(])$/
 
 export function isClaimedClauseText(text: string): boolean {
-  return text.replace(/^\s+/, '').startsWith(CLAIM_PREFIX_TAG)
+  const trimmed = text.replace(/^\s+/, '')
+  return (
+    trimmed.startsWith(CLAIM_PREFIX_TAG) ||
+    trimmed.startsWith(CLAIM_PREFIX_TAG_EN)
+  )
 }
 
 export function stripOptionalTogetherPrefix(text: string): string {
@@ -99,7 +126,7 @@ function playerEffectiveAlignment(
   return defaultAlignmentForFaction(playerTrueRoleFaction(player, roles))
 }
 
-/** Resolve all seated player IDs belonging to a Chinese player-group label. */
+/** Resolve all seated player IDs belonging to a Chinese or English player-group label. */
 export function resolveGroupLabelMemberIds(
   groupLabel: string,
   players: readonly PlayerWithAlignment[],
@@ -108,28 +135,35 @@ export function resolveGroupLabelMemberIds(
   const sorted = players.slice().sort((a, b) => a.seatIndex - b.seatIndex)
   switch (groupLabel) {
     case '全体玩家':
+    case 'All players':
       return sorted.map((p) => p.id)
     case '镇民们':
+    case 'Townsfolk':
       return sorted
         .filter((p) => playerTrueRoleFaction(p, roles) === 'townsfolk')
         .map((p) => p.id)
     case '外来者们':
+    case 'Outsiders':
       return sorted
         .filter((p) => playerTrueRoleFaction(p, roles) === 'outsider')
         .map((p) => p.id)
     case '爪牙们':
+    case 'Minions':
       return sorted
         .filter((p) => playerTrueRoleFaction(p, roles) === 'minion')
         .map((p) => p.id)
     case '恶魔们':
+    case 'Demons':
       return sorted
         .filter((p) => playerTrueRoleFaction(p, roles) === 'demon')
         .map((p) => p.id)
     case '善良玩家':
+    case 'Good players':
       return sorted
         .filter((p) => playerEffectiveAlignment(p, roles) === 'good')
         .map((p) => p.id)
     case '邪恶玩家':
+    case 'Evil players':
       return sorted
         .filter((p) => playerEffectiveAlignment(p, roles) === 'evil')
         .map((p) => p.id)
@@ -178,7 +212,7 @@ function unwrapCauseAndPrefix(
   }
 
   const withoutTogether = trimmed.replace(TOGETHER_PREFIX_RE, '')
-  if (withoutTogether === '因') {
+  if (withoutTogether === '因' || /^(?:due to|from)\s*$/i.test(withoutTogether)) {
     const causeSeg = segments[predicateSegIdx + 1]
     const afterCauseSeg = segments[predicateSegIdx + 2]
     if (causeSeg?.kind === 'player' && afterCauseSeg?.kind === 'text') {
@@ -223,6 +257,26 @@ function unwrapCauseAndPrefix(
           consumedUpToSegIndex: predicateSegIdx + 1,
         }
       }
+      const enAbilityMatch = tail.match(/^(?:'s|’s)\s+ability(?:,|\s)*(.*)$/i)
+      if (enAbilityMatch) {
+        const unwrapped = (enAbilityMatch[1] ?? '').replace(/^\s+/, '')
+        const subSeg = segments[predicateSegIdx + 3]
+        const afterSubSeg = segments[predicateSegIdx + 4]
+        const isSubstituteDeath =
+          /^died\s+(?:instead\s+of|in\s+place\s+of)\s*$/i.test(unwrapped) &&
+          subSeg?.kind === 'player' &&
+          (!afterSubSeg || afterSubSeg.kind === 'text')
+        return {
+          predicateText: unwrapped,
+          predicateSegIndex: predicateSegIdx + 2,
+          nextSegIndex: predicateSegIdx + 3,
+          causePlayerId: causeSeg.player.id,
+          isClaimedAction: false,
+          consumedUpToSegIndex: isSubstituteDeath
+            ? predicateSegIdx + 3
+            : predicateSegIdx + 1,
+        }
+      }
     }
   }
 
@@ -234,6 +288,19 @@ function unwrapCauseAndPrefix(
       afterSubSeg?.kind === 'text' &&
       afterSubSeg.value.replace(/^\s+/, '').startsWith('死亡')
     ) {
+      return {
+        predicateText: withoutTogether,
+        predicateSegIndex: predicateSegIdx,
+        nextSegIndex: predicateSegIdx + 1,
+        isClaimedAction: false,
+        consumedUpToSegIndex: predicateSegIdx + 1,
+      }
+    }
+  }
+
+  if (/^died\s+(?:instead\s+of|in\s+place\s+of)\s*$/i.test(withoutTogether)) {
+    const subSeg = segments[predicateSegIdx + 1]
+    if (subSeg?.kind === 'player') {
       return {
         predicateText: withoutTogether,
         predicateSegIndex: predicateSegIdx,

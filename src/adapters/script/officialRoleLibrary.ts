@@ -1,5 +1,10 @@
 import type { RoleDef, ScriptSnapshot } from '@/domain'
 import type { RoleCatalog } from '@/ports'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
+import {
+  getOfficialEditionEnglishMeta,
+  localizeRoleDef,
+} from '@/lib/roleLocalization'
 import { cleanRoleId } from './normalize'
 import {
   OFFICIAL_SCRIPTS_DATASET,
@@ -57,40 +62,76 @@ const EDITIONS: OfficialEdition[] = OFFICIAL_SCRIPTS_DATASET.editions.map((ed) =
 
 const EDITION_BY_ID = new Map(EDITIONS.map((e) => [e.id, e]))
 
+function localizeOfficialEdition(
+  ed: OfficialEdition,
+  locale?: AppLocale,
+): OfficialEdition {
+  const lng = locale ?? getCurrentLocale()
+  if (lng === 'en') {
+    const en = getOfficialEditionEnglishMeta(ed.id)
+    if (en) {
+      return {
+        ...ed,
+        name: en.name,
+        author: en.author || ed.author,
+        summary: en.summary || ed.summary,
+        description: en.description || ed.description,
+        roleIds: [...ed.roleIds],
+      }
+    }
+  }
+  return { ...ed, roleIds: [...ed.roleIds] }
+}
+
 /**
  * OfficialRoleLibrary — built-in catalog for all 5 official scripts (TB, BMR,
  * S&V, No Greater Joy, Laissez un Faire) and role lookup when importing custom JSON.
  */
 export class OfficialRoleLibrary implements RoleCatalog {
-  async listRoles(): Promise<RoleDef[]> {
-    return ALL_OFFICIAL.map((r) => ({ ...r }))
+  async listRoles(locale?: AppLocale): Promise<RoleDef[]> {
+    const lng = locale ?? getCurrentLocale()
+    return ALL_OFFICIAL.map((r) => localizeRoleDef({ ...r }, lng))
   }
 
-  async getRole(id: string): Promise<RoleDef | undefined> {
-    return BY_ID.get(cleanRoleId(id))
+  async getRole(id: string, locale?: AppLocale): Promise<RoleDef | undefined> {
+    const found = BY_ID.get(cleanRoleId(id))
+    return found ? localizeRoleDef({ ...found }, locale) : undefined
   }
 
-  getRoleSync(id: string): RoleDef | undefined {
-    return BY_ID.get(cleanRoleId(id))
+  getRoleSync(id: string, locale?: AppLocale): RoleDef | undefined {
+    const found = BY_ID.get(cleanRoleId(id))
+    return found ? localizeRoleDef({ ...found }, locale) : undefined
   }
 
-  listSync(): RoleDef[] {
-    return ALL_OFFICIAL.map((r) => ({ ...r }))
+  listSync(locale?: AppLocale): RoleDef[] {
+    const lng = locale ?? getCurrentLocale()
+    return ALL_OFFICIAL.map((r) => localizeRoleDef({ ...r }, lng))
   }
 
-  listEditions(): OfficialEdition[] {
-    return EDITIONS.map((e) => ({ ...e, roleIds: [...e.roleIds] }))
+  listEditions(locale?: AppLocale): OfficialEdition[] {
+    const lng = locale ?? getCurrentLocale()
+    return EDITIONS.map((e) => localizeOfficialEdition(e, lng))
   }
 
-  getEdition(editionId: OfficialEditionId): OfficialEdition | undefined {
+  getEdition(
+    editionId: OfficialEditionId,
+    locale?: AppLocale,
+  ): OfficialEdition | undefined {
     const ed = EDITION_BY_ID.get(editionId)
-    return ed ? { ...ed, roleIds: [...ed.roleIds] } : undefined
+    return ed ? localizeOfficialEdition(ed, locale) : undefined
   }
 
   /** Build a frozen ScriptSnapshot for any of the 5 built-in official editions. */
-  buildEditionSnapshot(editionId: OfficialEditionId): ScriptSnapshot {
-    const ed = EDITION_BY_ID.get(editionId) ?? EDITIONS[0]!
-    const roles = (EDITIONS_ROLES_MAP.get(ed.id) ?? []).map((r) => ({ ...r }))
+  buildEditionSnapshot(
+    editionId: OfficialEditionId,
+    locale?: AppLocale,
+  ): ScriptSnapshot {
+    const lng = locale ?? getCurrentLocale()
+    const rawEd = EDITION_BY_ID.get(editionId) ?? EDITIONS[0]!
+    const ed = localizeOfficialEdition(rawEd, lng)
+    const roles = (EDITIONS_ROLES_MAP.get(ed.id) ?? []).map((r) =>
+      localizeRoleDef({ ...r }, lng),
+    )
     const travelerIds = roles
       .filter((r) => r.faction === 'traveler')
       .map((r) => r.id)
@@ -112,8 +153,8 @@ export class OfficialRoleLibrary implements RoleCatalog {
   }
 
   /** Frozen TB / 暗流涌动 script snapshot (compat alias). */
-  buildTroubleBrewingSnapshot(): ScriptSnapshot {
-    return this.buildEditionSnapshot('tb')
+  buildTroubleBrewingSnapshot(locale?: AppLocale): ScriptSnapshot {
+    return this.buildEditionSnapshot('tb', locale)
   }
 }
 

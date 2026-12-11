@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setAppLocale } from '@/i18n'
 import {
   OUTCOME_SOURCE_META_KEY,
   deriveMatchOutcomeFromEvents,
@@ -215,5 +216,44 @@ describe('domain/matchOutcome', () => {
     const restored = setMatchOutcome(manualOngoing, undefined)
     expect(restored.meta?.[OUTCOME_SOURCE_META_KEY]).toBeUndefined()
     expect(resolveMatchOutcome(restored)?.kind).toBe('good')
+  })
+})
+
+describe('domain/matchOutcome English victory parsing', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('parses English victory announcements and guards conditional rule text', () => {
+    expect(parseVictoryOutcomeFromText('Game over, Good team wins.')).toEqual({
+      winner: 'good',
+      kind: 'good',
+    })
+    expect(parseVictoryOutcomeFromText('Evil team wins.')).toEqual({
+      winner: 'evil',
+      kind: 'evil',
+    })
+    expect(parseVictoryOutcomeFromText('Game over, Cult alignment wins.')).toEqual({
+      winner: 'other',
+      kind: 'custom',
+      customLabel: 'Cult alignment',
+      note: 'Cult alignment',
+    })
+    expect(parseVictoryOutcomeFromText('Game over, draw.')).toEqual({
+      winner: 'other',
+      kind: 'draw',
+      note: '平局',
+    })
+    expect(parseVictoryOutcomeFromText('Game over.')).toEqual({
+      winner: 'other',
+      kind: 'ended',
+      note: '已结束',
+    })
+    expect(
+      parseVictoryOutcomeFromText('If only 3 players live, your team wins.'),
+    ).toBeNull()
+    expect(
+      parseVictoryOutcomeFromText('Good team cannot win right now.'),
+    ).toBeNull()
   })
 })
