@@ -1,0 +1,849 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
+import {
+  analyzeScriptSwitch,
+  type Match,
+  type SavedCustomScript,
+  type ScriptSnapshot,
+  type ScriptSwitchAnalysis,
+} from '@/domain'
+import {
+  officialRoleLibrary,
+  type OfficialEdition,
+  type OfficialEditionId,
+  type TownsquareParseOutcome,
+} from '@/adapters/script'
+import {
+  exportScriptSnapshotToTownsquareJson,
+  extractScriptSummary,
+} from '@/lib/customScriptLibrary'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { downloadTextFile } from '../lib/fileDownload'
+import {
+  MOTION_EASE,
+  MOTION_SPRINGS,
+  motionExitTransition,
+  motionSpring,
+} from '../lib/motionPrefs'
+import { ScriptLogoThumb } from './ScriptLogoThumb'
+
+type LibraryTab = 'official' | 'custom'
+
+type PendingSwitchTarget =
+  | {
+      kind: 'official'
+      edition: OfficialEdition
+      snapshot: ScriptSnapshot
+      analysis: ScriptSwitchAnalysis
+    }
+  | {
+      kind: 'custom'
+      script: SavedCustomScript
+      snapshot: ScriptSnapshot
+      analysis: ScriptSwitchAnalysis
+    }
+
+interface ScriptLibraryModalProps {
+  open: boolean
+  match: Match
+  customScripts: readonly SavedCustomScript[]
+  busy?: boolean
+  onClose: () => void
+  onSelectOfficial: (
+    editionId: OfficialEditionId,
+    clearIncompatibleRoles: boolean,
+  ) => Promise<void>
+  onSelectCustom: (
+    script: SavedCustomScript,
+    clearIncompatibleRoles: boolean,
+  ) => Promise<void>
+  onImportCustomJson: (text: string) => Promise<{
+    script?: SavedCustomScript
+    replaced?: boolean
+    parse: TownsquareParseOutcome
+  }>
+  onTogglePin: (id: string) => Promise<void>
+  onRenameCustom: (id: string, nextName: string) => Promise<void>
+  onDeleteCustom: (id: string) => Promise<void>
+}
+
+function OfficialEditionCard({
+  edition,
+  isCurrent,
+  disabled,
+  onPick,
+}: {
+  edition: OfficialEdition
+  isCurrent: boolean
+  disabled?: boolean
+  onPick: (edition: OfficialEdition) => void
+}) {
+  const countText =
+    edition.travelerCount > 0
+      ? `${edition.coreRoleCount} 核心 + ${edition.travelerCount} 旅行者`
+      : `${edition.coreRoleCount} 角色 · 小型剧本`
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      data-testid={`script-library-official-${edition.id}`}
+      onClick={() => onPick(edition)}
+      className={`grimoire-sheet flex items-start gap-3 p-3 text-left transition-colors touch-manipulation ${
+        isCurrent
+          ? 'border-[var(--brass)] bg-[var(--bg-panel)]'
+          : 'hover:border-[var(--brass)]/75 hover:bg-[var(--bg-panel)]/70'
+      }`}
+    >
+      <ScriptLogoThumb logoUrl={edition.logoUrl} name={edition.name} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="font-manuscript text-sm font-semibold text-[var(--ink)]">
+            {edition.name}
+          </span>
+          {isCurrent ? (
+            <span className="rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+              当前使用
+            </span>
+          ) : (
+            <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+              {countText}
+            </span>
+          )}
+        </div>
+        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--ink-muted)]">
+          {edition.summary}
+        </p>
+      </div>
+    </button>
+  )
+}
+
+function CustomScriptItem({
+  script,
+  isCurrent,
+  disabled,
+  onPick,
+  onTogglePin,
+  onRename,
+  onDelete,
+}: {
+  script: SavedCustomScript
+  isCurrent: boolean
+  disabled?: boolean
+  onPick: (script: SavedCustomScript) => void
+  onTogglePin: (id: string) => void
+  onRename: (id: string, nextName: string) => void
+  onDelete: (id: string) => void
+}) {
+  const [renaming, setRenaming] = useState(false)
+  const [draftName, setDraftName] = useState(script.name)
+  const summary = extractScriptSummary(script.snapshot)
+
+  function submitRename() {
+    const clean = draftName.trim()
+    setRenaming(false)
+    if (clean && clean !== script.name) {
+      onRename(script.id, clean)
+    } else {
+      setDraftName(script.name)
+    }
+  }
+
+  return (
+    <div
+      data-testid={`script-library-custom-${script.id}`}
+      className={`grimoire-sheet flex flex-col gap-2.5 p-3 transition-colors ${
+        isCurrent ? 'border-[var(--brass)] bg-[var(--bg-panel)]' : ''
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <ScriptLogoThumb
+          logoUrl={script.snapshot.logoUrl}
+          name={script.name}
+        />
+        <div className="min-w-0 flex-1">
+          {renaming ? (
+            <form
+              className="flex items-center gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault()
+                submitRename()
+              }}
+            >
+              <input
+                type="text"
+                autoFocus
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    setDraftName(script.name)
+                    setRenaming(false)
+                  }
+                }}
+                aria-label="新剧本名称"
+                className="min-h-8 flex-1 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none"
+              />
+              <button type="submit" className="btn-primary min-h-8 px-2.5 text-xs">
+                保存
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftName(script.name)
+                  setRenaming(false)
+                }}
+                className="btn-ghost min-h-8 px-2 text-xs"
+              >
+                取消
+              </button>
+            </form>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                {script.pinned ? (
+                  <span
+                    title="已置顶常用"
+                    className="text-xs text-[var(--brass)]"
+                  >
+                    ★
+                  </span>
+                ) : null}
+                <span className="font-manuscript truncate text-sm font-semibold text-[var(--ink)]">
+                  {script.name}
+                </span>
+                {isCurrent ? (
+                  <span className="rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                    当前使用
+                  </span>
+                ) : null}
+              </div>
+              <span className="shrink-0 text-[11px] text-[var(--ink-muted)] tabular-nums">
+                {script.snapshot.roles.length} 角色
+              </span>
+            </div>
+          )}
+          {summary ? (
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--ink-muted)]">
+              {summary}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)]/65 pt-2">
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            disabled={disabled}
+            aria-pressed={Boolean(script.pinned)}
+            onClick={() => onTogglePin(script.id)}
+            className="btn-ghost min-h-8 px-2 text-[11px]"
+          >
+            {script.pinned ? '★ 已置顶' : '☆ 置顶'}
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              setDraftName(script.name)
+              setRenaming(true)
+            }}
+            className="btn-ghost min-h-8 px-2 text-[11px]"
+          >
+            重命名
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() =>
+              downloadTextFile(
+                `${script.name}.json`,
+                exportScriptSnapshotToTownsquareJson(
+                  script.snapshot,
+                  script.rawJson,
+                ),
+              )
+            }
+            className="btn-ghost min-h-8 px-2 text-[11px]"
+          >
+            导出 JSON
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              if (confirm(`从「我的剧本库」移除「${script.name}」？不会影响已有对局。`)) {
+                onDelete(script.id)
+              }
+            }}
+            className="btn-ghost-danger min-h-8 px-2 text-[11px] text-[var(--danger)]"
+          >
+            删除
+          </button>
+        </div>
+
+        <button
+          type="button"
+          disabled={disabled}
+          data-testid={`script-library-apply-${script.id}`}
+          onClick={() => onPick(script)}
+          className="btn-secondary min-h-8 px-3 text-xs font-medium"
+        >
+          选用此剧本
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function SwitchConflictConfirmView({
+  targetName,
+  analysis,
+  busy,
+  onBack,
+  onConfirm,
+}: {
+  targetName: string
+  analysis: ScriptSwitchAnalysis
+  busy?: boolean
+  onBack: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <div
+      data-testid="script-switch-conflict-panel"
+      className="flex flex-col gap-3 px-4 py-4"
+    >
+      <div className="rounded-[2px] border border-[var(--accent)]/40 bg-[var(--accent)]/[0.06] px-3 py-2.5">
+        <p className="text-xs font-semibold text-[var(--accent)]">
+          检测到不兼容的已指派角色
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
+          即将切换至「<strong className="text-[var(--ink)]">{targetName}</strong>
+          」。以下 {analysis.incompatibleSeats.length} 个座位的角色不在新剧本内，确认切换后将清空这些座位的旧角色；
+          {analysis.keptAssignedCount > 0
+            ? `其余 ${analysis.keptAssignedCount} 位玩家的共有角色与全部日志会完整保留。`
+            : '所有玩家座位与历史日志均会完整保留。'}
+        </p>
+      </div>
+
+      <ul className="max-h-56 divide-y divide-[var(--line)]/70 overflow-y-auto rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]">
+        {analysis.incompatibleSeats.map((seat) => (
+          <li
+            key={seat.playerId}
+            className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+          >
+            <span className="font-medium text-[var(--ink)]">
+              {seat.seatIndex + 1}. {seat.playerName}
+            </span>
+            <span className="text-[var(--accent)]">
+              {seat.lostRoleNames.join(' / ')}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onBack}
+          className="btn-secondary min-h-9 px-3 text-xs"
+        >
+          返回重选
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          data-testid="script-switch-confirm-btn"
+          onClick={onConfirm}
+          className="btn-primary min-h-9 px-4 text-xs"
+        >
+          {busy ? '切换中…' : '确认切换剧本'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function ScriptPasteBox({
+  busy,
+  onSubmitJson,
+  onCancel,
+}: {
+  busy?: boolean
+  onSubmitJson: (text: string) => Promise<void>
+  onCancel: () => void
+}) {
+  const [text, setText] = useState('')
+  return (
+    <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-3">
+      <textarea
+        rows={4}
+        data-testid="script-library-paste-input"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="在此粘贴 Townsquare Script JSON 数组文本（需包含 _meta 名称与角色列表）…"
+        className="w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+      />
+      <div className="mt-2 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="btn-ghost min-h-8 px-2.5 text-xs"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          disabled={busy || !text.trim()}
+          data-testid="script-library-paste-submit"
+          onClick={() => void onSubmitJson(text)}
+          className="btn-primary min-h-8 px-3 text-xs"
+        >
+          解析并加入剧本库
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** Unified script picker modal with 5 official editions, personal library, and conflict guard. */
+export function ScriptLibraryModal({
+  open,
+  match,
+  customScripts,
+  busy = false,
+  onClose,
+  onSelectOfficial,
+  onSelectCustom,
+  onImportCustomJson,
+  onTogglePin,
+  onRenameCustom,
+  onDeleteCustom,
+}: ScriptLibraryModalProps) {
+  const titleId = useId()
+  const motionOn = useMotionEnabled()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const closeBtnRef = useRef<HTMLButtonElement>(null)
+  const onCloseRef = useRef(onClose)
+
+  const [syncedOpen, setSyncedOpen] = useState(open)
+  const [activeTab, setActiveTab] = useState<LibraryTab>('official')
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [pendingSwitch, setPendingSwitch] =
+    useState<PendingSwitchTarget | null>(null)
+  const [feedback, setFeedback] = useState<{
+    text: string
+    error?: boolean
+  } | null>(null)
+  const [uploading, setUploading] = useState(false)
+
+  if (open !== syncedOpen) {
+    setSyncedOpen(open)
+    if (open) {
+      setPendingSwitch(null)
+      setPasteOpen(false)
+      setFeedback(null)
+      setActiveTab(
+        match.script.origin.kind === 'townsquare-json' &&
+          customScripts.length > 0
+          ? 'custom'
+          : 'official',
+      )
+    }
+  }
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    if (!open) return
+    const prevActive = document.activeElement as HTMLElement | null
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    const focusTarget = closeBtnRef.current ?? panelRef.current
+    focusTarget?.focus()
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        onCloseRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onKey)
+      prevActive?.focus?.()
+    }
+  }, [open])
+
+  const editions = useMemo(() => officialRoleLibrary.listEditions(), [])
+  const standardEditions = useMemo(
+    () => editions.filter((e) => e.category === 'standard'),
+    [editions],
+  )
+  const teensyEditions = useMemo(
+    () => editions.filter((e) => e.category === 'teensyville'),
+    [editions],
+  )
+  const currentEditionId =
+    match.script.origin.kind === 'official-library'
+      ? match.script.origin.editionId
+      : undefined
+
+  async function handlePickOfficial(edition: OfficialEdition) {
+    const snapshot = officialRoleLibrary.buildEditionSnapshot(edition.id)
+    const analysis = analyzeScriptSwitch(match, snapshot)
+    if (analysis.hasConflicts) {
+      setPendingSwitch({ kind: 'official', edition, snapshot, analysis })
+      return
+    }
+    await onSelectOfficial(edition.id, false)
+    onClose()
+  }
+
+  async function handlePickCustom(script: SavedCustomScript) {
+    const analysis = analyzeScriptSwitch(match, script.snapshot)
+    if (analysis.hasConflicts) {
+      setPendingSwitch({
+        kind: 'custom',
+        script,
+        snapshot: script.snapshot,
+        analysis,
+      })
+      return
+    }
+    await onSelectCustom(script, false)
+    onClose()
+  }
+
+  async function handleConfirmPendingSwitch() {
+    if (!pendingSwitch) return
+    if (pendingSwitch.kind === 'official') {
+      await onSelectOfficial(pendingSwitch.edition.id, true)
+    } else {
+      await onSelectCustom(pendingSwitch.script, true)
+    }
+    setPendingSwitch(null)
+    onClose()
+  }
+
+  async function handleUploadFiles(files: FileList) {
+    setUploading(true)
+    setFeedback(null)
+    let added = 0
+    let updated = 0
+    const errors: string[] = []
+    try {
+      for (const file of Array.from(files)) {
+        const text = await file.text()
+        const res = await onImportCustomJson(text)
+        if (!res.parse.ok) {
+          errors.push(`${file.name}: ${res.parse.errors.join('；')}`)
+        } else if (res.replaced) {
+          updated += 1
+        } else {
+          added += 1
+        }
+      }
+      setActiveTab('custom')
+      if (errors.length > 0 && added === 0 && updated === 0) {
+        setFeedback({ text: errors.join('\n'), error: true })
+      } else {
+        const parts: string[] = []
+        if (added > 0) parts.push(`新增 ${added} 套`)
+        if (updated > 0) parts.push(`覆盖更新 ${updated} 套`)
+        if (errors.length > 0) parts.push(`失败 ${errors.length} 个`)
+        setFeedback({ text: `个人剧本库：${parts.join(' · ')}` })
+      }
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  async function handlePasteSubmit(text: string) {
+    setUploading(true)
+    setFeedback(null)
+    try {
+      const res = await onImportCustomJson(text)
+      if (!res.parse.ok) {
+        setFeedback({ text: res.parse.errors.join('；'), error: true })
+        return
+      }
+      setPasteOpen(false)
+      setActiveTab('custom')
+      setFeedback({
+        text: res.replaced
+          ? `已覆盖更新同名剧本「${res.script?.name}」`
+          : `已添加「${res.script?.name}」至我的剧本库`,
+      })
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  return (
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="script-library-backdrop"
+          data-testid="script-library-modal"
+          data-motion-managed="true"
+          role="presentation"
+          initial={{ opacity: 0, pointerEvents: 'auto' }}
+          animate={{ opacity: 1, pointerEvents: 'auto' }}
+          exit={{
+            opacity: 0,
+            pointerEvents: 'none',
+            transition: motionExitTransition(motionOn, 0.15),
+          }}
+          transition={{ duration: motionOn ? 0.2 : 0, ease: MOTION_EASE }}
+          style={{ background: 'var(--overlay)' }}
+          onClick={onClose}
+          className="fixed inset-0 z-40 flex items-end justify-center p-2 sm:items-center sm:p-4"
+        >
+          <motion.div
+            ref={panelRef}
+            data-motion-managed="true"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            tabIndex={-1}
+            initial={motionOn ? { opacity: 0, scale: 0.97, y: 8 } : false}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={
+              motionOn
+                ? {
+                    opacity: 0,
+                    scale: 0.98,
+                    y: 4,
+                    transition: motionExitTransition(motionOn, 0.15),
+                  }
+                : undefined
+            }
+            transition={{ duration: motionOn ? 0.2 : 0, ease: MOTION_EASE }}
+            onClick={(e) => e.stopPropagation()}
+            className="grimoire-sheet flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden shadow-xl outline-none"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
+              <div className="min-w-0">
+                <h3 id={titleId} className="heading-card">
+                  剧本库
+                </h3>
+                <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+                  内置 5 套官方剧本与个人常用剧本库；切换时会保护共有角色与日志
+                </p>
+              </div>
+              <button
+                ref={closeBtnRef}
+                type="button"
+                data-testid="script-library-close-btn"
+                onClick={onClose}
+                className="btn-ghost min-h-9 shrink-0 px-2.5 text-xs"
+              >
+                关闭
+              </button>
+            </div>
+
+            {pendingSwitch ? (
+              <SwitchConflictConfirmView
+                targetName={
+                  pendingSwitch.kind === 'official'
+                    ? pendingSwitch.edition.name
+                    : pendingSwitch.script.name
+                }
+                analysis={pendingSwitch.analysis}
+                busy={busy}
+                onBack={() => setPendingSwitch(null)}
+                onConfirm={() => void handleConfirmPendingSwitch()}
+              />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)]/75 bg-[var(--bg-elevated)] px-4 py-2.5">
+                  <LayoutGroup id="script-library-modal-tabs">
+                    <div
+                      role="tablist"
+                      aria-label="剧本来源分类"
+                      className="inline-flex rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5 text-xs"
+                    >
+                      {(
+                        [
+                          ['official', `官方剧本 (${editions.length})`],
+                          ['custom', `我的剧本库 (${customScripts.length})`],
+                        ] as const
+                      ).map(([id, label]) => {
+                        const active = activeTab === id
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            data-testid={`script-library-tab-${id}`}
+                            onClick={() => setActiveTab(id)}
+                            className={`relative px-3 py-1 transition-colors touch-manipulation ${
+                              active
+                                ? 'font-semibold text-[var(--ink)]'
+                                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                            }`}
+                          >
+                            {active ? (
+                              <motion.span
+                                layoutId="script-library-modal-pill"
+                                layoutDependency={activeTab}
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)]"
+                                transition={motionSpring(
+                                  motionOn,
+                                  MOTION_SPRINGS.smooth,
+                                )}
+                              />
+                            ) : null}
+                            <span className="relative z-10">{label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </LayoutGroup>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busy || uploading}
+                      data-testid="script-library-upload-btn"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="btn-secondary min-h-8 px-2.5 text-xs"
+                    >
+                      {uploading ? '处理中…' : '+ 添加剧本 (.json)'}
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      accept="application/json,.json"
+                      className="hidden"
+                      onChange={(e) => {
+                        const files = e.target.files
+                        if (files && files.length > 0) {
+                          void handleUploadFiles(files)
+                        }
+                        e.target.value = ''
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || uploading}
+                      data-testid="script-library-paste-toggle"
+                      onClick={() => setPasteOpen((v) => !v)}
+                      className="btn-ghost min-h-8 border border-[var(--line)]/75 px-2.5 text-xs"
+                    >
+                      {pasteOpen ? '收起粘贴框' : '粘贴 JSON'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
+                  {feedback ? (
+                    <p
+                      role="status"
+                      className={`rounded-[2px] border px-3 py-2 text-xs whitespace-pre-wrap ${
+                        feedback.error
+                          ? 'border-[var(--danger)]/35 bg-[#F4E6E3] text-[var(--danger)]'
+                          : 'border-[var(--brass)]/45 bg-[var(--bg-panel)] text-[var(--ink)]'
+                      }`}
+                    >
+                      {feedback.text}
+                    </p>
+                  ) : null}
+
+                  {pasteOpen ? (
+                    <ScriptPasteBox
+                      busy={busy || uploading}
+                      onSubmitJson={handlePasteSubmit}
+                      onCancel={() => setPasteOpen(false)}
+                    />
+                  ) : null}
+
+                  {activeTab === 'official' ? (
+                    <div className="space-y-4">
+                      <section className="space-y-2">
+                        <h4 className="text-xs font-semibold tracking-wider text-[var(--ink-muted)]">
+                          标准官方剧本
+                        </h4>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                          {standardEditions.map((ed) => (
+                            <OfficialEditionCard
+                              key={ed.id}
+                              edition={ed}
+                              isCurrent={currentEditionId === ed.id}
+                              disabled={busy}
+                              onPick={(item) => void handlePickOfficial(item)}
+                            />
+                          ))}
+                        </div>
+                      </section>
+
+                      <section className="space-y-2">
+                        <h4 className="text-xs font-semibold tracking-wider text-[var(--ink-muted)]">
+                          官方小型剧本（Teensyville）
+                        </h4>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                          {teensyEditions.map((ed) => (
+                            <OfficialEditionCard
+                              key={ed.id}
+                              edition={ed}
+                              isCurrent={currentEditionId === ed.id}
+                              disabled={busy}
+                              onPick={(item) => void handlePickOfficial(item)}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    </div>
+                  ) : customScripts.length === 0 ? (
+                    <div className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-4 py-8 text-center">
+                      <p className="font-manuscript text-sm text-[var(--ink)]">
+                        个人剧本库尚为空
+                      </p>
+                      <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                        点击上方「+ 添加剧本 (.json)」或「粘贴 JSON」，保存高频常玩剧本，下次开局直接选用；同名导入会自动覆盖更新。
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {customScripts.map((script) => (
+                        <CustomScriptItem
+                          key={script.id}
+                          script={script}
+                          isCurrent={
+                            match.script.origin.kind !== 'official-library' &&
+                            match.script.name === script.name
+                          }
+                          disabled={busy}
+                          onPick={(item) => void handlePickCustom(item)}
+                          onTogglePin={(id) => void onTogglePin(id)}
+                          onRename={(id, nextName) =>
+                            void onRenameCustom(id, nextName)
+                          }
+                          onDelete={(id) => void onDeleteCustom(id)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  )
+}

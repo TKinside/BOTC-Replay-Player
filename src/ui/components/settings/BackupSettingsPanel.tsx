@@ -5,6 +5,7 @@ import { SettingsSectionFrame } from './SettingsPrimitives'
 export function BackupSettingsPanel({
   matchCount,
   aliasCount,
+  customScriptCount,
   backupBusy,
   importMode,
   mergePrefs,
@@ -17,6 +18,7 @@ export function BackupSettingsPanel({
 }: {
   matchCount: number | null
   aliasCount: number
+  customScriptCount: number
   backupBusy: boolean
   importMode: MatchImportConflictMode
   mergePrefs: boolean
@@ -50,7 +52,7 @@ export function BackupSettingsPanel({
         data-testid="backup-summary-count"
         className="mt-2 inline-flex items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] tabular-nums"
       >
-        当前本地保存 {matchCount ?? '…'} 场对局 · {aliasCount} 条玩家别名规则
+        当前本地保存 {matchCount ?? '…'} 场对局 · {customScriptCount} 套自定义剧本 · {aliasCount} 条玩家别名规则
       </p>
 
       <div className="mt-4 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45 p-4">

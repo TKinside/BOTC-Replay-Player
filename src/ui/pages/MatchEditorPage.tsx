@@ -12,6 +12,7 @@ import {
   findNextUnassignedPlayer,
 } from '@/lib/roleAssignFlow'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useMatch } from '../hooks/useMatch'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
@@ -34,6 +35,7 @@ import {
 } from '../components/GrimoireOrnaments'
 import { SeatingCircle } from '../components/SeatingCircle'
 import { ScriptJsonImport } from '../components/ScriptJsonImport'
+import { ScriptLibraryModal } from '../components/ScriptLibraryModal'
 import { AddPlayersPanel } from '../components/AddPlayersPanel'
 import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
@@ -55,6 +57,15 @@ export function MatchEditorPage() {
   const { matchId } = useParams()
   const [searchParams] = useSearchParams()
   const { settings } = useAppSettings()
+  const {
+    scripts: customScripts,
+    importFromJsonText: importCustomScriptJson,
+    saveFromSnapshot: saveScriptToLibrary,
+    renameScript: renameCustomScript,
+    togglePin: togglePinCustomScript,
+    markUsed: markCustomScriptUsed,
+    deleteScript: deleteCustomScript,
+  } = useCustomScripts()
   const motionOn = useMotionEnabled()
   const pageTransition = usePageTransition()
   const { match, loading, error, update } = useMatch(matchId)
@@ -80,6 +91,7 @@ export function MatchEditorPage() {
   const exportAbortRef = useRef<AbortController | null>(null)
   const lastExportUrlRef = useRef<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
+  const [scriptLibraryOpen, setScriptLibraryOpen] = useState(false)
   const [styleOverridesMatchId, setStyleOverridesMatchId] = useState(matchId)
   const [exportStyleOverrides, setExportStyleOverrides] = useState<
     Partial<LongImageStyleConfig>
@@ -511,6 +523,47 @@ export function MatchEditorPage() {
           <div className="flex min-w-0 flex-col gap-3">
             <ScriptJsonImport
               disabled={busy}
+              leadingActions={
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    data-testid="open-script-library-btn"
+                    onClick={() => setScriptLibraryOpen(true)}
+                    className="btn-secondary min-h-9 px-3 py-1.5 text-xs font-medium leading-none shadow-xs"
+                  >
+                    剧本库
+                  </button>
+                  {match.script.origin.kind === 'townsquare-json' ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      data-testid="save-current-script-btn"
+                      onClick={() => {
+                        void (async () => {
+                          const { script, replaced } = await saveScriptToLibrary(
+                            match.script,
+                          )
+                          setStatus(
+                            replaced
+                              ? `已更新剧本库中的「${script.name}」`
+                              : `已收藏「${script.name}」至我的剧本库`,
+                          )
+                        })()
+                      }}
+                      className="btn-secondary min-h-9 border-[var(--brass)]/65 px-2.5 py-1.5 text-xs font-medium leading-none text-[var(--accent)] shadow-xs"
+                    >
+                      {customScripts.some(
+                        (s) =>
+                          s.name.trim().toLowerCase() ===
+                          match.script.name.trim().toLowerCase(),
+                      )
+                        ? '★ 更新剧本库'
+                        : '★ 收藏至剧本库'}
+                    </button>
+                  ) : null}
+                </>
+              }
               headerActions={
                 <button
                   type="button"
@@ -756,6 +809,44 @@ export function MatchEditorPage() {
           onCancelExport={cancelExport}
         />
       )}
+      <ScriptLibraryModal
+        open={scriptLibraryOpen}
+        match={match}
+        customScripts={customScripts}
+        busy={busy}
+        onClose={() => setScriptLibraryOpen(false)}
+        onSelectOfficial={async (editionId, clearIncompatibleRoles) => {
+          const next = await run((current) =>
+            service.applyOfficialEdition(current, editionId, {
+              clearIncompatibleRoles,
+            }),
+          )
+          if (next) {
+            setStatus(`已切换至官方剧本「${next.script.name}」`)
+          }
+        }}
+        onSelectCustom={async (script, clearIncompatibleRoles) => {
+          const next = await run((current) =>
+            service.setScriptSnapshot(current, script.snapshot, {
+              clearIncompatibleRoles,
+            }),
+          )
+          if (next) {
+            void markCustomScriptUsed(script.id)
+            setStatus(`已切换至剧本「${next.script.name}」`)
+          }
+        }}
+        onImportCustomJson={importCustomScriptJson}
+        onTogglePin={async (id) => {
+          await togglePinCustomScript(id)
+        }}
+        onRenameCustom={async (id, nextName) => {
+          await renameCustomScript(id, nextName)
+        }}
+        onDeleteCustom={async (id) => {
+          await deleteCustomScript(id)
+        }}
+      />
       </div>
     </div>
   )

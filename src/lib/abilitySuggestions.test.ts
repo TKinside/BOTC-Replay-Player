@@ -113,15 +113,15 @@ describe('inferAbilitySuggestions — Trouble Brewing coverage', () => {
     })
   })
 
-  it('殡仪员 recommends learn-player-is-role and auto-links recent executed player', () => {
-    const noCtx = inferAbilitySuggestions(getTbRole('殡仪员'))
+  it('送葬者 recommends learn-player-is-role and auto-links recent executed player', () => {
+    const noCtx = inferAbilitySuggestions(getTbRole('送葬者'))
     expect(noCtx[0]?.action).toEqual({
       kind: 'learn-player-is-role',
       prefillTargetPlayerId: undefined,
     })
     expect(noCtx[0]?.badge).toBe('直达')
 
-    const withCtx = inferAbilitySuggestions(getTbRole('殡仪员'), {
+    const withCtx = inferAbilitySuggestions(getTbRole('送葬者'), {
       recentExecutedPlayerId: 'p4',
       recentExecutedPlayerName: '老白',
     })
@@ -151,8 +151,8 @@ describe('inferAbilitySuggestions — Trouble Brewing coverage', () => {
     })
   })
 
-  it('杀手 recommends conditional target-died (恶魔), while 小恶魔 recommends unconditional target-died', () => {
-    const slayer = inferAbilitySuggestions(getTbRole('杀手'))
+  it('猎手 recommends conditional target-died (恶魔), while 小恶魔 recommends unconditional target-died', () => {
+    const slayer = inferAbilitySuggestions(getTbRole('猎手'))
     expect(slayer[0]?.badge).toBe('条件生效')
     expect(slayer[0]?.action).toEqual({
       kind: 'choose-players',
@@ -209,7 +209,7 @@ describe('inferAbilitySuggestions — Trouble Brewing coverage', () => {
   it('passive roles with no active record pattern return empty list', () => {
     expect(inferAbilitySuggestions(getTbRole('士兵'))).toEqual([])
     expect(inferAbilitySuggestions(getTbRole('男爵'))).toEqual([])
-    expect(inferAbilitySuggestions(getTbRole('隐士'))).toEqual([])
+    expect(inferAbilitySuggestions(getTbRole('陌客'))).toEqual([])
     expect(inferAbilitySuggestions(undefined)).toEqual([])
   })
 })
@@ -877,7 +877,7 @@ describe('context-aware Phase 1 suggestions (timing, death, once-per-game, impai
     expect(n2.secondarySuggestions.length).toBeGreaterThan(0)
     expect(n2.secondarySuggestions[0]?.relevanceReason).toBe('首夜专属')
 
-    const slayer = getTbRole('杀手')
+    const slayer = getTbRole('猎手')
     const slayerNight = inferAbilitySuggestionReport(slayer, {
       phaseKind: 'night',
       phaseIndex: 2,
@@ -965,7 +965,7 @@ describe('context-aware Phase 1 suggestions (timing, death, once-per-game, impai
     expect(hasPlayerUsedOnceAbility(sampleMatch, 'd2', 'p1')).toBe(true)
     expect(hasPlayerUsedOnceAbility(sampleMatch, 'd2', 'p1', 'ev-slay')).toBe(false)
 
-    const slayer = getTbRole('杀手')
+    const slayer = getTbRole('猎手')
     const poisoner = getTbRole('投毒者')
     const report = inferPlayerAbilitySuggestionReport(slayer, [poisoner], {
       phaseKind: 'night',

@@ -1,35 +1,69 @@
 import type { RoleDef, ScriptSnapshot } from '@/domain'
 import type { RoleCatalog } from '@/ports'
 import { cleanRoleId } from './normalize'
-import { TROUBLE_BREWING_ROLES } from './officialRoles/troubleBrewing'
-import { TRAVELER_ROLES } from './officialRoles/travelers'
+import {
+  OFFICIAL_SCRIPTS_DATASET,
+  toOfficialRoleDef,
+  type OfficialEditionCategory,
+  type OfficialEditionId,
+} from './officialScriptsData'
+
+export type { OfficialEditionCategory, OfficialEditionId }
 
 export interface OfficialEdition {
-  id: string
+  id: OfficialEditionId
   name: string
-  /** Roles frozen into a new match of this edition (no travelers by default). */
+  category: OfficialEditionCategory
+  author: string
+  logoUrl: string
+  summary: string
+  description: string
+  coreRoleCount: number
+  travelerCount: number
   roleIds: string[]
 }
 
-const ALL_OFFICIAL: RoleDef[] = [...TROUBLE_BREWING_ROLES, ...TRAVELER_ROLES]
+const EDITIONS_ROLES_MAP = new Map<OfficialEditionId, RoleDef[]>()
+const ALL_OFFICIAL: RoleDef[] = []
+const BY_ID = new Map<string, RoleDef>()
 
-const BY_ID = new Map(ALL_OFFICIAL.map((r) => [r.id, r]))
+for (const ed of OFFICIAL_SCRIPTS_DATASET.editions) {
+  const mappedRoles = ed.roles.map(toOfficialRoleDef)
+  EDITIONS_ROLES_MAP.set(ed.id, mappedRoles)
+  for (const role of mappedRoles) {
+    if (!BY_ID.has(role.id)) {
+      BY_ID.set(role.id, role)
+      ALL_OFFICIAL.push(role)
+    }
+  }
+}
 
-const EDITIONS: OfficialEdition[] = [
-  {
-    id: 'tb',
-    name: '暗流涌动',
-    roleIds: TROUBLE_BREWING_ROLES.map((r) => r.id),
-  },
-]
+const EDITIONS: OfficialEdition[] = OFFICIAL_SCRIPTS_DATASET.editions.map((ed) => {
+  const roles = EDITIONS_ROLES_MAP.get(ed.id) ?? []
+  const travelerCount = roles.filter((r) => r.faction === 'traveler').length
+  return {
+    id: ed.id,
+    name: ed.name,
+    category: ed.category,
+    author: ed.author,
+    logoUrl: ed.logoUrl,
+    summary: ed.summary,
+    description: ed.description,
+    coreRoleCount: roles.length - travelerCount,
+    travelerCount,
+    roleIds: roles.map((r) => r.id),
+  }
+})
+
+const EDITION_BY_ID = new Map(EDITIONS.map((e) => [e.id, e]))
 
 /**
- * OfficialRoleLibrary — built-in catalog for no-JSON manual assignment
- * and for completing known ids when importing townsquare Script JSON.
+ * OfficialRoleLibrary — built-in catalog for all 5 official scripts (TB, BMR,
+ * S&V, No Greater Joy, Laissez un Faire) and role lookup when importing custom JSON.
  */
 export class OfficialRoleLibrary implements RoleCatalog {
   async listRoles(): Promise<RoleDef[]> {
-    return [...ALL_OFFICIAL]
+    return ALL_OFFICIAL.map((r) => ({ ...r }))
   }
 
   async getRole(id: string): Promise<RoleDef | undefined> {
@@ -41,26 +75,45 @@ export class OfficialRoleLibrary implements RoleCatalog {
   }
 
   listSync(): RoleDef[] {
-    return [...ALL_OFFICIAL]
+    return ALL_OFFICIAL.map((r) => ({ ...r }))
   }
 
   listEditions(): OfficialEdition[] {
     return EDITIONS.map((e) => ({ ...e, roleIds: [...e.roleIds] }))
   }
 
-  /** Frozen TB / 暗流涌动 script snapshot (core cast; travelers stay in catalog). */
-  buildTroubleBrewingSnapshot(): ScriptSnapshot {
+  getEdition(editionId: OfficialEditionId): OfficialEdition | undefined {
+    const ed = EDITION_BY_ID.get(editionId)
+    return ed ? { ...ed, roleIds: [...ed.roleIds] } : undefined
+  }
+
+  /** Build a frozen ScriptSnapshot for any of the 5 built-in official editions. */
+  buildEditionSnapshot(editionId: OfficialEditionId): ScriptSnapshot {
+    const ed = EDITION_BY_ID.get(editionId) ?? EDITIONS[0]!
+    const roles = (EDITIONS_ROLES_MAP.get(ed.id) ?? []).map((r) => ({ ...r }))
+    const travelerIds = roles
+      .filter((r) => r.faction === 'traveler')
+      .map((r) => r.id)
     return {
-      origin: { kind: 'official-library', editionId: 'tb' },
-      id: 'tb',
-      name: '暗流涌动',
-      author: 'The Pandemonium Institute',
-      roles: TROUBLE_BREWING_ROLES.map((r) => ({ ...r })),
+      origin: { kind: 'official-library', editionId: ed.id },
+      id: ed.id,
+      name: ed.name,
+      author: ed.author,
+      logoUrl: ed.logoUrl,
+      roles,
       meta: {
-        edition: 'tb',
-        travelerIds: TRAVELER_ROLES.map((r) => r.id),
+        edition: ed.id,
+        category: ed.category,
+        logo: ed.logoUrl,
+        description: ed.description,
+        travelerIds,
       },
     }
+  }
+
+  /** Frozen TB / 暗流涌动 script snapshot (compat alias). */
+  buildTroubleBrewingSnapshot(): ScriptSnapshot {
+    return this.buildEditionSnapshot('tb')
   }
 }
 

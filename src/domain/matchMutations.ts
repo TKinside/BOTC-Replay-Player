@@ -171,8 +171,102 @@ export function removePhase(match: Match, phaseId: string): Match {
   )
 }
 
-export function setScript(match: Match, script: ScriptSnapshot): Match {
-  return touchMatch({ ...match, script })
+export interface ScriptSwitchConflictSeat {
+  playerId: string
+  seatIndex: number
+  playerName: string
+  lostRoleNames: string[]
+}
+
+export interface ScriptSwitchAnalysis {
+  incompatibleSeats: ScriptSwitchConflictSeat[]
+  /** Number of players retaining at least one compatible assigned role. */
+  keptAssignedCount: number
+  hasConflicts: boolean
+}
+
+/**
+ * Inspect whether switching to `nextScript` would drop any already-assigned roles.
+ */
+export function analyzeScriptSwitch(
+  match: Match,
+  nextScript: ScriptSnapshot,
+): ScriptSwitchAnalysis {
+  const nextIds = new Set(nextScript.roles.map((r) => r.id))
+  const currentNameById = new Map(
+    match.script.roles.map((r) => [r.id, r.name]),
+  )
+  const incompatibleSeats: ScriptSwitchConflictSeat[] = []
+  let keptAssignedCount = 0
+
+  const ordered = match.players
+    .slice()
+    .sort((a, b) => a.seatIndex - b.seatIndex)
+
+  for (const player of ordered) {
+    const lostRoleNames: string[] = []
+    let keptAny = false
+
+    if (player.roleId) {
+      if (nextIds.has(player.roleId)) {
+        keptAny = true
+      } else {
+        lostRoleNames.push(currentNameById.get(player.roleId) ?? player.roleId)
+      }
+    }
+    if (player.cognitiveOverrideRoleId) {
+      if (nextIds.has(player.cognitiveOverrideRoleId)) {
+        keptAny = true
+      } else {
+        const label =
+          currentNameById.get(player.cognitiveOverrideRoleId) ??
+          player.cognitiveOverrideRoleId
+        lostRoleNames.push(`${label}（真实角色）`)
+      }
+    }
+
+    if (keptAny) keptAssignedCount += 1
+    if (lostRoleNames.length > 0) {
+      incompatibleSeats.push({
+        playerId: player.id,
+        seatIndex: player.seatIndex,
+        playerName: player.name,
+        lostRoleNames,
+      })
+    }
+  }
+
+  return {
+    incompatibleSeats,
+    keptAssignedCount,
+    hasConflicts: incompatibleSeats.length > 0,
+  }
+}
+
+export function setScript(
+  match: Match,
+  script: ScriptSnapshot,
+  options?: { clearIncompatibleRoles?: boolean },
+): Match {
+  if (!options?.clearIncompatibleRoles) {
+    return touchMatch({ ...match, script })
+  }
+  const nextIds = new Set(script.roles.map((r) => r.id))
+  const nextPlayers = match.players.map((p) => {
+    const roleId = p.roleId && nextIds.has(p.roleId) ? p.roleId : undefined
+    const cognitiveOverrideRoleId =
+      p.cognitiveOverrideRoleId && nextIds.has(p.cognitiveOverrideRoleId)
+        ? p.cognitiveOverrideRoleId
+        : undefined
+    if (
+      roleId === p.roleId &&
+      cognitiveOverrideRoleId === p.cognitiveOverrideRoleId
+    ) {
+      return p
+    }
+    return { ...p, roleId, cognitiveOverrideRoleId }
+  })
+  return touchMatch({ ...match, script, players: nextPlayers })
 }
 
 /** Persist pruned manual status overrides into `match.meta.playerStatusOverrides` without altering SchemaVersion. */

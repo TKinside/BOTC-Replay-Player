@@ -7,6 +7,7 @@ export type SettingsSectionId =
   | 'recording'
   | 'motion'
   | 'shortcuts'
+  | 'scripts'
   | 'backup'
   | 'seating'
   | 'export-style'
@@ -38,6 +39,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
     hash: '#settings-shortcuts-section',
   },
   {
+    id: 'scripts',
+    label: '剧本库',
+    shortDesc: '管理个人常用剧本与内置官方目录',
+    hash: '#script-library',
+  },
+  {
     id: 'backup',
     label: '备份与恢复',
     shortDesc: '导出与导入全部对局与设置',
@@ -66,6 +73,10 @@ const HASH_ALIAS_MAP: Readonly<Record<string, SettingsSectionId>> = {
   shortcuts: 'shortcuts',
   'settings-shortcuts-heading': 'shortcuts',
   'settings-shortcuts-section': 'shortcuts',
+  scripts: 'scripts',
+  'script-library': 'scripts',
+  'settings-scripts-heading': 'scripts',
+  'settings-scripts-section': 'scripts',
   backup: 'backup',
   'settings-backup-heading': 'backup',
   seating: 'seating',

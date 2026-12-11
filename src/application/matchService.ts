@@ -33,6 +33,7 @@ import type {
 import {
   officialRoleLibrary,
   parseTownsquareScriptText,
+  type OfficialEditionId,
   type TownsquareParseOutcome,
 } from '@/adapters/script'
 import {
@@ -62,7 +63,8 @@ export class MatchService {
     return this.repo.getMatch(id)
   }
 
-  async createTroubleBrewing(
+  async createFromOfficialEdition(
+    editionId: OfficialEditionId,
     title?: string,
     options?: Pick<
       CreateEmptyMatchOptions,
@@ -71,12 +73,40 @@ export class MatchService {
   ): Promise<Match> {
     const match = createEmptyMatch({
       title,
-      script: officialRoleLibrary.buildTroubleBrewingSnapshot(),
+      script: officialRoleLibrary.buildEditionSnapshot(editionId),
       initialSeatNames: options?.initialSeatNames,
       initialPhaseMode: options?.initialPhaseMode,
     })
     await this.repo.saveMatch(match)
     return match
+  }
+
+  async createFromScriptSnapshot(
+    script: ScriptSnapshot,
+    title?: string,
+    options?: Pick<
+      CreateEmptyMatchOptions,
+      'initialSeatNames' | 'initialPhaseMode'
+    >,
+  ): Promise<Match> {
+    const match = createEmptyMatch({
+      title,
+      script,
+      initialSeatNames: options?.initialSeatNames,
+      initialPhaseMode: options?.initialPhaseMode,
+    })
+    await this.repo.saveMatch(match)
+    return match
+  }
+
+  async createTroubleBrewing(
+    title?: string,
+    options?: Pick<
+      CreateEmptyMatchOptions,
+      'initialSeatNames' | 'initialPhaseMode'
+    >,
+  ): Promise<Match> {
+    return this.createFromOfficialEdition('tb', title, options)
   }
 
   async createFromScriptJson(
@@ -127,14 +157,30 @@ export class MatchService {
     return { match: next, parse }
   }
 
-  async applyOfficialTroubleBrewing(match: Match): Promise<Match> {
+  async applyOfficialEdition(
+    match: Match,
+    editionId: OfficialEditionId,
+    options?: { clearIncompatibleRoles?: boolean },
+  ): Promise<Match> {
     return this.save(
-      setScript(match, officialRoleLibrary.buildTroubleBrewingSnapshot()),
+      setScript(
+        match,
+        officialRoleLibrary.buildEditionSnapshot(editionId),
+        options,
+      ),
     )
   }
 
-  async setScriptSnapshot(match: Match, script: ScriptSnapshot): Promise<Match> {
-    return this.save(setScript(match, script))
+  async applyOfficialTroubleBrewing(match: Match): Promise<Match> {
+    return this.applyOfficialEdition(match, 'tb')
+  }
+
+  async setScriptSnapshot(
+    match: Match,
+    script: ScriptSnapshot,
+    options?: { clearIncompatibleRoles?: boolean },
+  ): Promise<Match> {
+    return this.save(setScript(match, script, options))
   }
 
   async addPlayer(match: Match, name: string): Promise<Match> {

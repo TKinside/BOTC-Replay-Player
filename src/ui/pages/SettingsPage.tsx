@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { getMatchService } from '@/application'
+import { getCustomScriptService, getMatchService } from '@/application'
+import type { SavedCustomScript } from '@/domain'
+import type { TownsquareParseOutcome } from '@/adapters/script'
 import { ensureSignatureFontsLoaded } from '@/adapters/export/signatureFont'
 import {
   buildBackupPayload,
@@ -12,6 +14,7 @@ import {
   type MatchImportConflictMode,
 } from '@/lib/matchBackup'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useCustomScripts } from '../hooks/useCustomScripts'
 import {
   hasCustomNewMatchDefaults,
   type AppSettings,
@@ -43,6 +46,7 @@ import { SettingsNavRail } from '../components/settings/SettingsNavRail'
 import { RecordingSettingsPanel } from '../components/settings/RecordingSettingsPanel'
 import { MotionSettingsPanel } from '../components/settings/MotionSettingsPanel'
 import { ShortcutsSettingsPanel } from '../components/settings/ShortcutsSettingsPanel'
+import { ScriptLibrarySettingsPanel } from '../components/settings/ScriptLibrarySettingsPanel'
 import { BackupSettingsPanel } from '../components/settings/BackupSettingsPanel'
 import { SeatingDefaultsPanel } from '../components/settings/SeatingDefaultsPanel'
 import {
@@ -109,6 +113,7 @@ function ActiveSettingsSectionBody({
   shortcutConflicts,
   conflictedActionIds,
   capturingActionId,
+  customScripts,
   matchCount,
   aliasCount,
   backupBusy,
@@ -119,6 +124,10 @@ function ActiveSettingsSectionBody({
   onUpdate,
   onReset,
   onSetCapturing,
+  onImportCustomScriptJson,
+  onTogglePinScript,
+  onRenameScript,
+  onDeleteScript,
   onExportBackup,
   onImportModeChange,
   onMergePrefsChange,
@@ -132,6 +141,7 @@ function ActiveSettingsSectionBody({
   shortcutConflicts: ReturnType<typeof detectShortcutConflicts>
   conflictedActionIds: ReadonlySet<LogShortcutActionId>
   capturingActionId: LogShortcutActionId | null
+  customScripts: readonly SavedCustomScript[]
   matchCount: number | null
   aliasCount: number
   backupBusy: boolean
@@ -142,6 +152,14 @@ function ActiveSettingsSectionBody({
   onUpdate: (patch: Partial<AppSettings>) => void
   onReset: () => void
   onSetCapturing: (id: LogShortcutActionId | null) => void
+  onImportCustomScriptJson: (text: string) => Promise<{
+    script?: SavedCustomScript
+    replaced?: boolean
+    parse: TownsquareParseOutcome
+  }>
+  onTogglePinScript: (id: string) => Promise<void>
+  onRenameScript: (id: string, nextName: string) => Promise<void>
+  onDeleteScript: (id: string) => Promise<void>
   onExportBackup: () => void
   onImportModeChange: (mode: MatchImportConflictMode) => void
   onMergePrefsChange: (checked: boolean) => void
@@ -177,11 +195,22 @@ function ActiveSettingsSectionBody({
           onUpdate={onUpdate}
         />
       )
+    case 'scripts':
+      return (
+        <ScriptLibrarySettingsPanel
+          scripts={customScripts}
+          onImportJson={onImportCustomScriptJson}
+          onTogglePin={onTogglePinScript}
+          onRename={onRenameScript}
+          onDelete={onDeleteScript}
+        />
+      )
     case 'backup':
       return (
         <BackupSettingsPanel
           matchCount={matchCount}
           aliasCount={aliasCount}
+          customScriptCount={customScripts.length}
           backupBusy={backupBusy}
           importMode={importMode}
           mergePrefs={mergePrefs}
@@ -203,6 +232,13 @@ function ActiveSettingsSectionBody({
 /** Top-level application settings page (`/settings`). */
 export function SettingsPage() {
   const { settings, updateSettings, resetSettings } = useAppSettings()
+  const {
+    scripts: customScripts,
+    importFromJsonText: importCustomScriptJson,
+    togglePin: togglePinCustomScript,
+    renameScript: renameCustomScript,
+    deleteScript: deleteCustomScript,
+  } = useCustomScripts()
   const effectiveMotionLevel = useMotionLevel()
   const motionOn = useMotionEnabled()
   const pageTransition = usePageTransition()
@@ -319,11 +355,13 @@ export function SettingsPage() {
     setBackupStatus(null)
     try {
       const matches = await getMatchService().list()
+      const scripts = await getCustomScriptService().list()
       const playerAliases = loadPlayerAliases()
       const payload = buildBackupPayload({
         matches,
         playerAliases,
         appSettings: settings,
+        customScripts: scripts,
       })
       const blob = new Blob([serializeBackupPayload(payload)], {
         type: 'application/json',
@@ -342,7 +380,7 @@ export function SettingsPage() {
       setMatchCount(matches.length)
       setAliasCount(Object.keys(playerAliases).length)
       setBackupStatus(
-        `已导出 ${matches.length} 场对局与 ${Object.keys(playerAliases).length} 条别名规则。`,
+        `已导出 ${matches.length} 场对局、${scripts.length} 套自定义剧本与 ${Object.keys(playerAliases).length} 条别名规则。`,
       )
     } catch (err) {
       setBackupError(err instanceof Error ? err.message : '导出备份失败')
@@ -365,6 +403,15 @@ export function SettingsPage() {
         parsed.value.matches,
         importMode,
       )
+      let scriptResult:
+        | { addedCount: number; overwrittenCount: number; skippedCount: number }
+        | undefined
+      if (parsed.value.customScripts && parsed.value.customScripts.length > 0) {
+        scriptResult = await getCustomScriptService().importBackupScripts(
+          parsed.value.customScripts,
+          importMode,
+        )
+      }
       let aliasAdded = 0
       if (mergePrefs) {
         if (parsed.value.playerAliases) {
@@ -386,6 +433,11 @@ export function SettingsPage() {
         `覆盖 ${result.overwrittenCount} 局`,
         `跳过 ${result.skippedCount} 局`,
       ]
+      if (scriptResult) {
+        parts.push(
+          `剧本 +${scriptResult.addedCount}/覆${scriptResult.overwrittenCount}`,
+        )
+      }
       if (mergePrefs && aliasAdded > 0) parts.push(`合并 ${aliasAdded} 条别名`)
       setBackupStatus(`导入完成：${parts.join('，')}。`)
     } catch (err) {
@@ -430,6 +482,7 @@ export function SettingsPage() {
           }}
           shortcutConflictCount={shortcutConflicts.length}
           hasCustomSeatingDefaults={hasCustomNewMatchDefaults(settings)}
+          customScriptCount={customScripts.length}
           motionOn={motionOn}
           onResetAll={() => {
             setCapturingActionId(null)
@@ -455,6 +508,7 @@ export function SettingsPage() {
             shortcutConflicts={shortcutConflicts}
             conflictedActionIds={conflictedActionIds}
             capturingActionId={capturingActionId}
+            customScripts={customScripts}
             matchCount={matchCount}
             aliasCount={aliasCount}
             backupBusy={backupBusy}
@@ -465,6 +519,16 @@ export function SettingsPage() {
             onUpdate={updateSettings}
             onReset={() => resetSettings()}
             onSetCapturing={setCapturingActionId}
+            onImportCustomScriptJson={importCustomScriptJson}
+            onTogglePinScript={async (id) => {
+              await togglePinCustomScript(id)
+            }}
+            onRenameScript={async (id, nextName) => {
+              await renameCustomScript(id, nextName)
+            }}
+            onDeleteScript={async (id) => {
+              await deleteCustomScript(id)
+            }}
             onExportBackup={() => void handleExportBackup()}
             onImportModeChange={setImportMode}
             onMergePrefsChange={setMergePrefs}

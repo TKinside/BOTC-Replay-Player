@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest'
+import type { SavedCustomScript, ScriptSnapshot } from '@/domain'
+import {
+  countScriptFactions,
+  exportScriptSnapshotToTownsquareJson,
+  extractScriptSummary,
+  normalizeScriptNameKey,
+  planCustomScriptImport,
+  sortSavedCustomScripts,
+} from './customScriptLibrary'
+
+function makeSavedScript(
+  id: string,
+  name: string,
+  opts: Partial<SavedCustomScript> = {},
+): SavedCustomScript {
+  const snapshot: ScriptSnapshot = opts.snapshot ?? {
+    origin: { kind: 'townsquare-json' },
+    id: id,
+    name,
+    roles: [
+      { id: 'clockmaker', name: '钟表匠', faction: 'townsfolk', source: 'official' },
+      { id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' },
+    ],
+  }
+  return {
+    id,
+    name,
+    pinned: opts.pinned ?? false,
+    createdAt: opts.createdAt ?? '2026-12-01T00:00:00.000Z',
+    updatedAt: opts.updatedAt ?? '2026-12-01T00:00:00.000Z',
+    lastUsedAt: opts.lastUsedAt,
+    rawJson: opts.rawJson,
+    snapshot,
+  }
+}
+
+describe('customScriptLibrary', () => {
+  it('sorts pinned scripts first, then most recently used or updated', () => {
+    const a = makeSavedScript('s1', '常规本', {
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    })
+    const b = makeSavedScript('s2', '最近游玩本', {
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      lastUsedAt: '2026-12-05T00:00:00.000Z',
+    })
+    const c = makeSavedScript('s3', '置顶老本', {
+      pinned: true,
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    })
+    expect(sortSavedCustomScripts([a, b, c]).map((s) => s.id)).toEqual([
+      's3',
+      's2',
+      's1',
+    ])
+    expect(normalizeScriptNameKey('  Test Script  ')).toBe('test script')
+  })
+
+  it('counts factions, strips HTML description, and exports Townsquare JSON cleanly', () => {
+    const snap: ScriptSnapshot = {
+      origin: { kind: 'townsquare-json' },
+      id: 'demo',
+      name: '新命名剧本',
+      author: '说书人',
+      logoUrl: 'https://example.com/logo.png',
+      roles: [
+        { id: 'clockmaker', name: '钟表匠', faction: 'townsfolk', source: 'official' },
+        { id: 'mutant', name: '畸形秀演员', faction: 'outsider', source: 'official' },
+        { id: 'witch', name: '女巫', faction: 'minion', source: 'official' },
+        { id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' },
+      ],
+      meta: { description: '第一句介绍。<br><br>第二句介绍。' },
+    }
+    expect(extractScriptSummary(snap)).toBe('第一句介绍。 第二句介绍。')
+    expect(countScriptFactions(snap.roles)).toEqual({
+      townsfolk: 1,
+      outsider: 1,
+      minion: 1,
+      demon: 1,
+      traveler: 0,
+      other: 0,
+    })
+
+    const exported = JSON.parse(exportScriptSnapshotToTownsquareJson(snap))
+    expect(exported[0]).toMatchObject({
+      id: '_meta',
+      name: '新命名剧本',
+      logo: 'https://example.com/logo.png',
+    })
+    expect(exported).toHaveLength(5)
+  })
+
+  it('plans backup script imports under skip and overwrite modes by id or name', () => {
+    const existing = [
+      makeSavedScript('s1', '常玩剧本A', { pinned: true }),
+    ]
+    const incoming = [
+      makeSavedScript('s-other', ' 常玩剧本A ', { updatedAt: '2026-12-10T00:00:00.000Z' }),
+      makeSavedScript('s2', '新增剧本B'),
+    ]
+
+    const skip = planCustomScriptImport(existing, incoming, 'skip')
+    expect(skip).toMatchObject({
+      addedCount: 1,
+      overwrittenCount: 0,
+      skippedCount: 1,
+    })
+
+    const overwrite = planCustomScriptImport(existing, incoming, 'overwrite')
+    expect(overwrite).toMatchObject({
+      addedCount: 1,
+      overwrittenCount: 1,
+      skippedCount: 0,
+    })
+    expect(overwrite.toSave[0]?.id).toBe('s1')
+    expect(overwrite.toSave[0]?.pinned).toBe(true)
+  })
+})

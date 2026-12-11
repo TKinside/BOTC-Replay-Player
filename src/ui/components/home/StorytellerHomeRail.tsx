@@ -1,5 +1,11 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { motion } from 'motion/react'
+import { LayoutGroup, motion } from 'motion/react'
+import type { SavedCustomScript } from '@/domain'
+import {
+  officialRoleLibrary,
+  type OfficialEditionId,
+} from '@/adapters/script'
 import type { MatchStatsSummary } from '@/lib/matchStats'
 import { describePlayerNameFormat } from '@/lib/quickAddPlayers'
 import {
@@ -14,6 +20,10 @@ import {
 } from '../../lib/motionPrefs'
 import { requestOpeningPlayback } from '../../lib/openingIntro'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
+
+export type HomeLaunchScriptChoice =
+  | { kind: 'official'; editionId: OfficialEditionId }
+  | { kind: 'custom'; scriptId: string }
 
 type PageTransitionHandler = (
   e: React.MouseEvent<HTMLAnchorElement>,
@@ -44,14 +54,218 @@ function buildCustomDefaultsSummary(settings: AppSettings): string {
   return parts.join(' · ')
 }
 
+function HomeScriptSelector({
+  selectedScript,
+  onSelectScript,
+  customScripts,
+  motionOn,
+  pageTransition,
+}: {
+  selectedScript: HomeLaunchScriptChoice
+  onSelectScript: (next: HomeLaunchScriptChoice) => void
+  customScripts: readonly SavedCustomScript[]
+  motionOn: boolean
+  pageTransition: PageTransitionHandler
+}) {
+  const [sourceTab, setSourceTab] = useState<'official' | 'custom'>(() =>
+    selectedScript.kind === 'custom' && customScripts.length > 0
+      ? 'custom'
+      : 'official',
+  )
+  const editions = officialRoleLibrary.listEditions()
+  const standardEditions = editions.filter((e) => e.category === 'standard')
+  const teensyEditions = editions.filter((e) => e.category === 'teensyville')
+
+  const activeCustom =
+    selectedScript.kind === 'custom'
+      ? customScripts.find((s) => s.id === selectedScript.scriptId)
+      : undefined
+  const activeEdition =
+    selectedScript.kind === 'official'
+      ? officialRoleLibrary.getEdition(selectedScript.editionId)
+      : undefined
+  const summaryLabel = activeCustom
+    ? `${activeCustom.name} · ${activeCustom.snapshot.roles.length} 角色`
+    : activeEdition
+      ? activeEdition.travelerCount > 0
+        ? `${activeEdition.name} · ${activeEdition.coreRoleCount}核心 + ${activeEdition.travelerCount}旅行者`
+        : `${activeEdition.name} · ${activeEdition.coreRoleCount} 角色（小型）`
+      : '暗流涌动'
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium text-[var(--ink-muted)]">
+          开局剧本
+        </span>
+        <LayoutGroup id="home-script-source">
+          <div
+            role="tablist"
+            aria-label="开局剧本来源"
+            className="inline-flex rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5 text-[11px]"
+          >
+            {(
+              [
+                ['official', `官方 ${editions.length}`],
+                ['custom', `我的 ${customScripts.length}`],
+              ] as const
+            ).map(([tabId, label]) => {
+              const active = sourceTab === tabId
+              return (
+                <button
+                  key={tabId}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`home-script-tab-${tabId}`}
+                  onClick={() => setSourceTab(tabId)}
+                  className={`relative px-2 py-0.5 transition-colors touch-manipulation ${
+                    active
+                      ? 'font-semibold text-[var(--ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="home-script-source-pill"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)]"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    />
+                  ) : null}
+                  <span className="relative z-10 tabular-nums">{label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </LayoutGroup>
+      </div>
+
+      {sourceTab === 'official' ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
+            {standardEditions.map((ed) => {
+              const active =
+                selectedScript.kind === 'official' &&
+                selectedScript.editionId === ed.id
+              return (
+                <button
+                  key={ed.id}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`home-official-script-${ed.id}`}
+                  onClick={() =>
+                    onSelectScript({ kind: 'official', editionId: ed.id })
+                  }
+                  className={`min-h-8 truncate rounded-[2px] border px-2 py-1 text-center text-xs transition-colors touch-manipulation ${
+                    active
+                      ? 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--accent)]'
+                      : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]/65'
+                  }`}
+                >
+                  {ed.name}
+                </button>
+              )
+            })}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {teensyEditions.map((ed) => {
+              const active =
+                selectedScript.kind === 'official' &&
+                selectedScript.editionId === ed.id
+              return (
+                <button
+                  key={ed.id}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`home-official-script-${ed.id}`}
+                  onClick={() =>
+                    onSelectScript({ kind: 'official', editionId: ed.id })
+                  }
+                  className={`min-h-8 truncate rounded-[2px] border px-2 py-1 text-center text-xs transition-colors touch-manipulation ${
+                    active
+                      ? 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--accent)]'
+                      : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]/65'
+                  }`}
+                >
+                  {ed.name}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ) : customScripts.length === 0 ? (
+        <div className="flex flex-col items-center gap-1.5 rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)]/70 px-3 py-3 text-center">
+          <p className="text-[11px] text-[var(--ink-muted)]">
+            尚未收藏自定义剧本
+          </p>
+          <Link
+            to="/settings#script-library"
+            onClick={(e) => pageTransition(e, '/settings#script-library')}
+            className="text-[11px] font-medium text-[var(--accent)] underline-offset-2 hover:underline"
+          >
+            前往设置导入常用剧本 →
+          </Link>
+        </div>
+      ) : (
+        <div className="flex max-h-36 flex-col gap-1 overflow-y-auto pr-0.5">
+          {customScripts.map((script) => {
+            const active =
+              selectedScript.kind === 'custom' &&
+              selectedScript.scriptId === script.id
+            return (
+              <button
+                key={script.id}
+                type="button"
+                aria-pressed={active}
+                data-testid={`home-custom-script-${script.id}`}
+                onClick={() =>
+                  onSelectScript({ kind: 'custom', scriptId: script.id })
+                }
+                className={`flex min-h-8 items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1 text-left text-xs transition-colors touch-manipulation ${
+                  active
+                    ? 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--accent)]'
+                    : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]/65'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-1">
+                  {script.pinned ? (
+                    <span className="text-[10px] text-[var(--brass)]">★</span>
+                  ) : null}
+                  <span className="truncate">{script.name}</span>
+                </span>
+                <span className="shrink-0 text-[10px] text-[var(--ink-muted)] tabular-nums">
+                  {script.snapshot.roles.length} 角色
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      <p className="truncate text-[11px] text-[var(--ink-muted)] tabular-nums">
+        已选：{summaryLabel}
+      </p>
+    </div>
+  )
+}
+
 function NewMatchDeskCard({
   settings,
   creating,
+  selectedScript,
+  onSelectScript,
+  customScripts,
+  motionOn,
   onCreateMatch,
   pageTransition,
 }: {
   settings: AppSettings
   creating: boolean
+  selectedScript: HomeLaunchScriptChoice
+  onSelectScript: (next: HomeLaunchScriptChoice) => void
+  customScripts: readonly SavedCustomScript[]
+  motionOn: boolean
   onCreateMatch: () => void
   pageTransition: PageTransitionHandler
 }) {
@@ -81,6 +295,14 @@ function NewMatchDeskCard({
             调整预设
           </Link>
         </div>
+
+        <HomeScriptSelector
+          selectedScript={selectedScript}
+          onSelectScript={onSelectScript}
+          customScripts={customScripts}
+          motionOn={motionOn}
+          pageTransition={pageTransition}
+        />
 
         <button
           type="button"
@@ -229,9 +451,11 @@ function CareerRulerCard({
 
 function QuickUtilitiesCard({
   motionOn,
+  customScriptCount,
   pageTransition,
 }: {
   motionOn: boolean
+  customScriptCount: number
   pageTransition: PageTransitionHandler
 }) {
   return (
@@ -243,6 +467,16 @@ function QuickUtilitiesCard({
           说书人工具
         </h3>
         <div className="flex flex-col divide-y divide-[var(--line)]/75 text-xs">
+          <Link
+            to="/settings#script-library"
+            onClick={(e) => pageTransition(e, '/settings#script-library')}
+            className="flex min-h-9 items-center justify-between py-1.5 text-[var(--ink)] transition-colors hover:text-[var(--accent)] touch-manipulation"
+          >
+            <span>我的剧本库</span>
+            <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+              {customScriptCount > 0 ? `${customScriptCount} 套 →` : '管理 →'}
+            </span>
+          </Link>
           <Link
             to="/settings#settings-backup-heading"
             onClick={(e) => pageTransition(e, '/settings#settings-backup-heading')}
@@ -280,6 +514,9 @@ function QuickUtilitiesCard({
 export function StorytellerHomeRail({
   settings,
   creating,
+  selectedScript,
+  onSelectScript,
+  customScripts,
   summaryStats,
   motionOn,
   onCreateMatch,
@@ -287,6 +524,9 @@ export function StorytellerHomeRail({
 }: {
   settings: AppSettings
   creating: boolean
+  selectedScript: HomeLaunchScriptChoice
+  onSelectScript: (next: HomeLaunchScriptChoice) => void
+  customScripts: readonly SavedCustomScript[]
   summaryStats: MatchStatsSummary
   motionOn: boolean
   onCreateMatch: () => void
@@ -300,6 +540,10 @@ export function StorytellerHomeRail({
       <NewMatchDeskCard
         settings={settings}
         creating={creating}
+        selectedScript={selectedScript}
+        onSelectScript={onSelectScript}
+        customScripts={customScripts}
+        motionOn={motionOn}
         onCreateMatch={onCreateMatch}
         pageTransition={pageTransition}
       />
@@ -310,6 +554,7 @@ export function StorytellerHomeRail({
       />
       <QuickUtilitiesCard
         motionOn={motionOn}
+        customScriptCount={customScripts.length}
         pageTransition={pageTransition}
       />
     </aside>

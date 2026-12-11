@@ -2,6 +2,7 @@ export {
   TownsquareScriptAdapter,
   parseTownsquareScript,
   parseTownsquareScriptText,
+  resolveScriptLogoUrl,
   type TownsquareScriptInput,
   type TownsquareParseOutcome,
   type TownsquareParseResult,
@@ -15,6 +16,8 @@ export {
   OfficialRoleLibrary,
   officialRoleLibrary,
   type OfficialEdition,
+  type OfficialEditionId,
+  type OfficialEditionCategory,
 } from './officialRoleLibrary'
 
 export {

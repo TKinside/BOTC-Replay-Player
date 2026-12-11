@@ -1,0 +1,1299 @@
+{
+  "editions": [
+    {
+      "id": "tb",
+      "name": "暗流涌动",
+      "category": "standard",
+      "author": "The Pandemonium Institute",
+      "logoUrl": "https://oss.gstonegames.com/static/image/team/202206/c_5935045915561_5940ef2d.jpg",
+      "summary": "乌云在鸦木布拉夫的天空中翻滚着，让这个沉睡中的小镇和迷信的居民们笼罩在不祥的阴影之中。刚洗过的衣物在屋舍间的细绳上诡异地起舞。烟囱向外吐出滚滚的浓烟。 坩埚在角落里悄悄地冒着泡，混杂着奇异的…",
+      "description": "乌云在鸦木布拉夫的天空中翻滚着，让这个沉睡中的小镇和迷信的居民们笼罩在不祥的阴影之中。刚洗过的衣物在屋舍间的细绳上诡异地起舞。烟囱向外吐出滚滚的浓烟。\n\n坩埚在角落里悄悄地冒着泡，混杂着奇异的气味从窗户和门缝中飘散开来。一股不寻常的秋日暖风环绕着藤蔓覆盖的墙壁，向那些敢于行走在鹅卵石街道上的人们发出不祥的低语。\n\n当远处的地平线上雷声响起时，焦虑的母亲们把玩耍中的孩子唤回家中。然而，如果你再仔细聆听，仍然可以听见近处森林里的诡异回声。远处一座隐约可见的修道院里，有人影在一道道门洞间穿行。\n\n只有那些读懂迹象的人，才能明白，有什么正在……\n\n暗流涌动。",
+      "roles": [
+        {
+          "id": "washerwoman",
+          "name": "洗衣妇",
+          "faction": "townsfolk",
+          "ability": "在你的首个夜晚，你会得知两名玩家和一个镇民角色：这两名玩家之一是该角色。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/washerwoman.png",
+          "firstNight": 32,
+          "reminders": [
+            "镇民",
+            "错误"
+          ],
+          "firstNightReminder": "展示那个镇民角色标记。指向被你标记“镇民”和“错误”的两名玩家。"
+        },
+        {
+          "id": "librarian",
+          "name": "图书管理员",
+          "faction": "townsfolk",
+          "ability": "在你的首个夜晚，你会得知两名玩家和一个外来者角色：这两名玩家之一是该角色（或者你会得知没有外来者在场）。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/librarian.png",
+          "firstNight": 33,
+          "reminders": [
+            "外来者",
+            "错误"
+          ],
+          "firstNightReminder": "展示那个外来者角色标记。指向被你标记“外来者”和“错误”的两名玩家。"
+        },
+        {
+          "id": "investigator",
+          "name": "调查员",
+          "faction": "townsfolk",
+          "ability": "在你的首个夜晚，你会得知两名玩家和一个爪牙角色：这两名玩家之一是该角色（或者你会得知没有爪牙在场）。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/investigator.png",
+          "firstNight": 34,
+          "reminders": [
+            "爪牙",
+            "错误"
+          ],
+          "firstNightReminder": "展示那个爪牙角色标记。指向被你标记“爪牙”和“错误”的两名玩家。"
+        },
+        {
+          "id": "chef",
+          "name": "厨师",
+          "faction": "townsfolk",
+          "ability": "在你的首个夜晚，你会得知场上邻座的邪恶玩家有多少对。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/chef.png",
+          "firstNight": 35,
+          "firstNightReminder": "给他展示数字手势来告诉他场上邻座邪恶玩家有多少对。"
+        },
+        {
+          "id": "empath",
+          "name": "共情者",
+          "faction": "townsfolk",
+          "ability": "每个夜晚，你会得知与你邻近的两名存活的玩家中邪恶玩家的数量。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/empath.png",
+          "firstNight": 36,
+          "otherNight": 53,
+          "firstNightReminder": "给他展示数字手势来告诉他与他邻近的存活玩家有几人是邪恶的。",
+          "otherNightReminder": "给他展示数字手势来告诉他与他邻近的存活玩家有几人是邪恶的。"
+        },
+        {
+          "id": "fortuneteller",
+          "name": "占卜师",
+          "faction": "townsfolk",
+          "ability": "每个夜晚，你要选择两名玩家：你会得知他们之中是否有恶魔。会有一名善良玩家始终被你的能力当作恶魔。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/fortune_teller.png",
+          "firstNight": 37,
+          "otherNight": 54,
+          "reminders": [
+            "干扰项"
+          ],
+          "firstNightReminder": "让占卜师选择两名玩家。如果其中有恶魔或“干扰项”，点头示意，否则摇头。",
+          "otherNightReminder": "让占卜师选择两名玩家。如果其中有恶魔或“干扰项”，点头示意，否则摇头。"
+        },
+        {
+          "id": "undertaker",
+          "name": "送葬者",
+          "faction": "townsfolk",
+          "ability": "每个夜晚*，你会得知今天白天死于处决的玩家的角色。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/undertaker.png",
+          "otherNight": 56,
+          "reminders": [
+            "死于今日"
+          ],
+          "otherNightReminder": "如果有玩家今天白天死于处决，唤醒送葬者并对他展示那名玩家的角色标记。"
+        },
+        {
+          "id": "monk",
+          "name": "僧侣",
+          "faction": "townsfolk",
+          "ability": "每个夜晚*，你要选择除你以外的一名玩家：当晚恶魔的负面能力对他无效。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/monk.png",
+          "otherNight": 13,
+          "reminders": [
+            "保护"
+          ],
+          "otherNightReminder": "让僧侣选择除自己外的一名玩家。标记那名玩家被保护。"
+        },
+        {
+          "id": "ravenkeeper",
+          "name": "守鸦人",
+          "faction": "townsfolk",
+          "ability": "如果你在夜晚死亡，你会被唤醒，然后你要选择一名玩家：你会得知他的角色。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/ravenkeeper.png",
+          "otherNight": 42,
+          "otherNightReminder": "如果守鸦人今晚死亡，唤醒他并让他选择一名玩家。对他展示那名玩家的角色标记。"
+        },
+        {
+          "id": "virgin",
+          "name": "贞洁者",
+          "faction": "townsfolk",
+          "ability": "当你首次被提名时，如果提名你的玩家是镇民，他立刻被处决。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/virgin.png",
+          "reminders": [
+            "失去能力"
+          ]
+        },
+        {
+          "id": "slayer",
+          "name": "猎手",
+          "faction": "townsfolk",
+          "ability": "每局游戏限一次，你可以在白天时公开选择一名玩家：如果他是恶魔，他死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/slayer.png",
+          "reminders": [
+            "失去能力"
+          ]
+        },
+        {
+          "id": "soldier",
+          "name": "士兵",
+          "faction": "townsfolk",
+          "ability": "恶魔的负面能力对你无效。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/soldier.png"
+        },
+        {
+          "id": "mayor",
+          "name": "镇长",
+          "faction": "townsfolk",
+          "ability": "如果只有三名玩家存活且白天没有人被处决，你的阵营获胜。如果你在夜晚即将死亡，可能会有一名其他玩家代替你死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/mayor.png"
+        },
+        {
+          "id": "butler",
+          "name": "管家",
+          "faction": "outsider",
+          "ability": "每个夜晚，你要选择除你以外的一名玩家：明天白天，只有他投票时你才能投票。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/butler.png",
+          "firstNight": 38,
+          "otherNight": 55,
+          "reminders": [
+            "主人"
+          ],
+          "firstNightReminder": "让管家选择一名玩家。标记那名玩家为他的主人。",
+          "otherNightReminder": "让管家选择一名玩家。标记那名玩家为他的主人。"
+        },
+        {
+          "id": "drunk",
+          "name": "酒鬼",
+          "faction": "outsider",
+          "ability": "你不知道你是酒鬼。你以为你是一个镇民角色，但其实你不是。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/drunk.png",
+          "remindersGlobal": [
+            "是酒鬼"
+          ],
+          "setup": true
+        },
+        {
+          "id": "recluse",
+          "name": "陌客",
+          "faction": "outsider",
+          "ability": "你可能会被当作邪恶阵营、爪牙角色或恶魔角色，即使你已死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/recluse.png"
+        },
+        {
+          "id": "saint",
+          "name": "圣徒",
+          "faction": "outsider",
+          "ability": "如果你死于处决，你的阵营落败。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/saint.png"
+        },
+        {
+          "id": "poisoner",
+          "name": "投毒者",
+          "faction": "minion",
+          "ability": "每个夜晚，你要选择一名玩家：他在当晚和明天白天中毒。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/poisoner.png",
+          "firstNight": 17,
+          "otherNight": 8,
+          "reminders": [
+            "中毒"
+          ],
+          "firstNightReminder": "让投毒者选择一名玩家。标记那名玩家中毒。",
+          "otherNightReminder": "让投毒者选择一名玩家。标记那名玩家中毒。"
+        },
+        {
+          "id": "spy",
+          "name": "间谍",
+          "faction": "minion",
+          "ability": "每个夜晚，你能查看魔典。你可能会被当作善良阵营、镇民角色或外来者角色，即使你已死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/spy.png",
+          "firstNight": 48,
+          "otherNight": 68,
+          "firstNightReminder": "将魔典展示给间谍，他想看多久就看多久。",
+          "otherNightReminder": "将魔典展示给间谍，他想看多久就看多久。"
+        },
+        {
+          "id": "scarletwoman",
+          "name": "红唇女郎",
+          "faction": "minion",
+          "ability": "如果大于等于五名玩家存活时（旅行者不计算在内）恶魔死亡，你变成那个恶魔。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/scarlet_woman.png",
+          "otherNight": 20,
+          "remindersGlobal": [
+            "是恶魔"
+          ],
+          "otherNightReminder": "如果红唇女郎今天变成了小恶魔，对她展示“你是”信息标记，和小恶魔角色标记。"
+        },
+        {
+          "id": "baron",
+          "name": "男爵",
+          "faction": "minion",
+          "ability": "会有额外的外来者在场。[+2 外来者]",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/baron.png",
+          "setup": true
+        },
+        {
+          "id": "imp",
+          "name": "小恶魔",
+          "faction": "demon",
+          "ability": "每个夜晚*，你要选择一名玩家：他死亡。如果你以这种方式自杀，一名爪牙会变成小恶魔。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/imp.png",
+          "otherNight": 24,
+          "reminders": [
+            "死亡"
+          ],
+          "otherNightReminder": "让小恶魔选择一名玩家。标记那名玩家死亡。如果小恶魔选择了自己：用一个备用的小恶魔标记替换一个存活的爪牙角色标记。让原来的小恶魔重新入睡。唤醒新的小恶魔。对他展示“你是”信息标记，和小恶魔角色标记。"
+        },
+        {
+          "id": "beggar",
+          "name": "乞丐",
+          "faction": "traveler",
+          "ability": "你只能使用投票标记投票。死亡的玩家可以将他的投票标记给你，如果他这么做，你会得知他的阵营。你不会中毒和醉酒。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/beggar.png"
+        },
+        {
+          "id": "scapegoat",
+          "name": "替罪羊",
+          "faction": "traveler",
+          "ability": "如果你的阵营的一名玩家被处决，你可能会代替他被处决。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/scapegoat.png"
+        },
+        {
+          "id": "gunslinger",
+          "name": "枪手",
+          "faction": "traveler",
+          "ability": "每个白天，当首次投票被统计后，你可以选择一名刚投过票的玩家：他死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/gunslinger.png"
+        },
+        {
+          "id": "thief",
+          "name": "窃贼",
+          "faction": "traveler",
+          "ability": "每个夜晚，你要选择除你以外的一名玩家：明天白天他的投票会被算作负数。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/thief.png",
+          "firstNight": 1,
+          "otherNight": 1,
+          "reminders": [
+            "负票"
+          ],
+          "firstNightReminder": "窃贼指向一名玩家。将负票标记放在那名玩家旁。",
+          "otherNightReminder": "窃贼指向一名玩家。将负票标记放在那名玩家旁。"
+        },
+        {
+          "id": "bureaucrat",
+          "name": "官员",
+          "faction": "traveler",
+          "ability": "每个夜晚，你要选择除你以外的一名玩家：明天白天，他的投票算作三票。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/bureaucrat.png",
+          "firstNight": 1,
+          "otherNight": 1,
+          "reminders": [
+            "3票"
+          ],
+          "firstNightReminder": "官员指向一名玩家。将3票标记放在那名玩家旁。",
+          "otherNightReminder": "官员指向一名玩家。将3票标记放在那名玩家旁。"
+        }
+      ]
+    },
+    {
+      "id": "bmr",
+      "name": "黯月初升",
+      "category": "standard",
+      "author": "The Pandemonium Institute",
+      "logoUrl": "https://oss.gstonegames.com/static/image/team/202206/c_1745145915561_f3303786.jpg",
+      "summary": "冬日的暮色渐近，太阳被盘陀的天际线所吞噬，橙红的枫叶被黑色斑点逐渐侵蚀，森林无声地期待着雪花将至。 小镇边缘的岩隙深处传来阵阵饿狼的嚎叫，受惊的鸦群从舒适的栖身之处四散而逃。旅行者们匆匆步入…",
+      "description": "冬日的暮色渐近，太阳被盘陀的天际线所吞噬，橙红的枫叶被黑色斑点逐渐侵蚀，森林无声地期待着雪花将至。\n\n小镇边缘的岩隙深处传来阵阵饿狼的嚎叫，受惊的鸦群从舒适的栖身之处四散而逃。旅行者们匆匆步入旅店，试图回避渐增的刺骨寒意。众人靠着温热的茶水、悠扬的乐曲和浓烈的麦酒来暖和身子，却浑然不觉一双双怪异而邪恶的眼睛正向他们悄然逼近。\n\n众生皆知，今夜将有……\n\n黯月初升。",
+      "roles": [
+        {
+          "id": "grandmother",
+          "name": "祖母",
+          "faction": "townsfolk",
+          "ability": "在你的首个夜晚，你会得知一名善良玩家和他的角色。如果恶魔杀死了他，你也会死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/grandmother.png",
+          "firstNight": 39,
+          "otherNight": 50,
+          "reminders": [
+            "孙子",
+            "死亡"
+          ],
+          "firstNightReminder": "指向她的孙子玩家，并展示该玩家的角色标记。",
+          "otherNightReminder": "如果孙子被恶魔杀死，祖母也会一同死亡。标记祖母死亡。"
+        },
+        {
+          "id": "sailor",
+          "name": "水手",
+          "faction": "townsfolk",
+          "ability": "每个夜晚，你要选择一名存活的玩家：你或他之一会醉酒直到下个黄昏。你不会死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/sailor.png",
+          "firstNight": 10,
+          "otherNight": 4,
+          "reminders": [
+            "醉酒"
+          ],
+          "firstNightReminder": "让水手选择一名存活玩家。标记那名玩家或水手醉酒。",
+          "otherNightReminder": "让水手选择一名存活玩家。标记那名玩家或水手醉酒。"
+        },
+        {
+          "id": "chambermaid",
+          "name": "侍女",
+          "faction": "townsfolk",
+          "ability": "每个夜晚，你要选择除你以外的两名存活的玩家：你会得知他们中有几人在当晚因其自身能力而被唤醒。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/chambermaid.png",
+          "firstNight": 50,
+          "otherNight": 70,
+          "firstNightReminder": "让侍女选择除自己外的两名存活玩家。给她展示数字手势来告诉她这些玩家中有几人因自身能力被唤醒。",
+          "otherNightReminder": "让侍女选择除自己外的两名存活玩家。给她展示数字手势来告诉她这些玩家中有几人因自身能力被唤醒。"
+        },
+        {
+          "id": "exorcist",
+          "name": "驱魔人",
+          "faction": "townsfolk",
+          "ability": "每个夜晚*，你要选择一名玩家（与上个夜晚不同）：如果你选中了恶魔，他会得知你是驱魔人，但他当晚不会因其自身能力而被唤醒。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/exorcist.png",
+          "otherNight": 22,
+          "reminders": [
+            "被选择"
+          ],
+          "otherNightReminder": "让驱魔人选择一名玩家，不能是上一夜他选择过的玩家。让驱魔人重新入睡。如果驱魔人选中了恶魔：唤醒恶魔。展示“该角色的能力对你生效”信息标记和驱魔人角色标记。指向驱魔人玩家。"
+        },
+        {
+          "id": "innkeeper",
+          "name": "旅店老板",
+          "faction": "townsfolk",
+          "ability": "每个夜晚*，你要选择两名玩家：他们当晚不会死亡，但其中一人会醉酒到下个黄昏。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/innkeeper.png",
+          "otherNight": 9,
+          "reminders": [
+            "不会死亡",
+            "醉酒"
+          ],
+          "otherNightReminder": "让旅店老板选择两名玩家。标记这两名玩家不会死亡，并标记其中一人醉酒。"
+        },
+        {
+          "id": "gambler",
+          "name": "赌徒",
+          "faction": "townsfolk",
+          "ability": "每个夜晚*，你要选择一名玩家并猜测他的角色：如果你猜错了，你会死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/gambler.png",
+          "otherNight": 11,
+          "reminders": [
+            "死亡"
+          ],
+          "otherNightReminder": "让赌徒选择一名玩家和一个角色。如果赌徒猜错了，标记赌徒死亡。"
+        },
+        {
+          "id": "gossip",
+          "name": "造谣者",
+          "faction": "townsfolk",
+          "ability": "每个白天，你可以公开发表一个声明。如果该声明正确，在当晚会有一名玩家死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/gossip.png",
+          "otherNight": 47,
+          "reminders": [
+            "死亡"
+          ],
+          "otherNightReminder": "如果白天的声明为真，会有一名玩家死亡，并由说书人来选择一名玩家，标记该玩家死亡。"
+        },
+        {
+          "id": "courtier",
+          "name": "侍臣",
+          "faction": "townsfolk",
+          "ability": "每局游戏限一次，在夜晚时，你可以选择一个角色：如果该角色在场，该角色之一从当晚开始醉酒三天三夜。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/courtier.png",
+          "firstNight": 19,
+          "otherNight": 10,
+          "reminders": [
+            "醉酒1",
+            "醉酒2",
+            "醉酒3",
+            "失去能力"
+          ],
+          "firstNightReminder": "侍臣可以选择一个角色。如果他这么做了，标记侍臣失去能力，标记被选择的角色所对应的玩家醉酒。之后的夜晚无需再唤醒侍臣。",
+          "otherNightReminder": "侍臣可以选择一个角色。如果他这么做了，标记侍臣失去能力，标记被选择的角色所对应的玩家醉酒。之后的夜晚无需再唤醒侍臣。"
+        },
+        {
+          "id": "professor",
+          "name": "教授",
+          "faction": "townsfolk",
+          "ability": "每局游戏限一次，在夜晚时*，你可以选择一名死亡的玩家：如果他是镇民，你会将他起死回生。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/professor.png",
+          "otherNight": 45,
+          "reminders": [
+            "复活",
+            "失去能力"
+          ],
+          "otherNightReminder": "教授可以选择一名死亡玩家。如果他这么做了，标记教授失去能力，然后如果那名玩家是镇民，标记那名玩家被复活。之后的夜晚无需再唤醒教授。"
+        },
+        {
+          "id": "minstrel",
+          "name": "吟游诗人",
+          "faction": "townsfolk",
+          "ability": "当一名爪牙死于处决时，除了你和旅行者以外的所有其他玩家醉酒直到明天黄昏。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/minstrel.png",
+          "reminders": [
+            "全员醉酒"
+          ]
+        },
+        {
+          "id": "tealady",
+          "name": "茶艺师",
+          "faction": "townsfolk",
+          "ability": "如果与你邻近的两名存活的玩家是善良的，他们不会死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/tea_lady.png",
+          "reminders": [
+            "不会死亡"
+          ]
+        },
+        {
+          "id": "pacifist",
+          "name": "和平主义者",
+          "faction": "townsfolk",
+          "ability": "被处决的善良玩家可能不会死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/pacifist.png"
+        },
+        {
+          "id": "fool",
+          "name": "弄臣",
+          "faction": "townsfolk",
+          "ability": "当你首次将要死亡时，你不会死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/fool.png",
+          "reminders": [
+            "失去能力"
+          ]
+        },
+        {
+          "id": "tinker",
+          "name": "修补匠",
+          "faction": "outsider",
+          "ability": "你随时可能死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/tinker.png",
+          "otherNight": 48,
+          "reminders": [
+            "死亡"
+          ],
+          "otherNightReminder": "修补匠可能会死亡。如果说书人选择让修补匠死亡，放置死亡标记。"
+        },
+        {
+          "id": "moonchild",
+          "name": "月之子",
+          "faction": "outsider",
+          "ability": "当你得知你死亡时，你要公开选择一名存活的玩家。如果他是善良的，在当晚他会死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/moonchild.png",
+          "otherNight": 49,
+          "reminders": [
+            "死亡"
+          ],
+          "otherNightReminder": "如果月之子在白天触发了死亡能力并选择了一名善良玩家，该玩家死亡。标记那名玩家死亡。"
+        },
+        {
+          "id": "goon",
+          "name": "莽夫",
+          "faction": "outsider",
+          "ability": "每个夜晚，首个使用其自身能力选择了你的玩家会醉酒直到下个黄昏。你会转变为他的阵营。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/goon.png",
+          "reminders": [
+            "醉酒"
+          ]
+        },
+        {
+          "id": "lunatic",
+          "name": "疯子",
+          "faction": "outsider",
+          "ability": "你以为你是一个恶魔，但其实你不是。恶魔知道你是疯子以及你在每个夜晚选择了哪些玩家。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/lunatic.png",
+          "firstNight": 7,
+          "otherNight": 21,
+          "remindersGlobal": [
+            "被选择",
+            "是疯子"
+          ],
+          "firstNightReminder": "如果有七名或更多玩家，唤醒疯子：展示“他们是你的爪牙”信息标记。指向任意对应数量的玩家。展示“这些角色不在场”信息标记。展示三个善良角色。让疯子重新入睡。唤醒恶魔。展示“你是”信息标记和恶魔角色标记。展示“这名玩家是”信息标记和疯子角色标记，然后指向疯子玩家。",
+          "otherNightReminder": "做任何需要做的事情来模拟一位恶魔的行动。让疯子重新入睡。唤醒恶魔。对恶魔展示疯子角色标记，并指向疯子玩家，随后是疯子的攻击目标。"
+        },
+        {
+          "id": "godfather",
+          "name": "教父",
+          "faction": "minion",
+          "ability": "在你的首个夜晚，你会得知有哪些外来者角色在场。如果有外来者在白天死亡，你会在当晚被唤醒并且你要选择一名玩家：他死亡。[-1或+1外来者]",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/godfather.png",
+          "firstNight": 21,
+          "otherNight": 38,
+          "reminders": [
+            "死于今日",
+            "死亡"
+          ],
+          "firstNightReminder": "对他展示所有在场的外来者标记。",
+          "otherNightReminder": "如果有外来者在今天白天死亡，让教父选择一名玩家。标记那名玩家死亡。",
+          "setup": true
+        },
+        {
+          "id": "devilsadvocate",
+          "name": "魔鬼代言人",
+          "faction": "minion",
+          "ability": "每个夜晚，你要选择一名存活的玩家（与上个夜晚不同）：如果明天白天他被处决，他不会死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/devils_advocate.png",
+          "firstNight": 22,
+          "otherNight": 14,
+          "reminders": [
+            "处决不死"
+          ],
+          "firstNightReminder": "让魔鬼代言人选择一名存活玩家。标记那名玩家处决不死。",
+          "otherNightReminder": "让魔鬼代言人选择一名存活玩家，不能是上一夜他选择过的玩家。标记那名玩家处决不死。"
+        },
+        {
+          "id": "assassin",
+          "name": "刺客",
+          "faction": "minion",
+          "ability": "每局游戏限一次，在夜晚时*，你可以选择一名玩家：他死亡，即使因为任何原因让他不会死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/assassin.png",
+          "otherNight": 37,
+          "reminders": [
+            "死亡",
+            "失去能力"
+          ],
+          "otherNightReminder": "刺客可以选择一名玩家。如果他这么做了，标记那名玩家死亡，且刺客失去能力，之后的夜晚无需再唤醒刺客。"
+        },
+        {
+          "id": "mastermind",
+          "name": "主谋",
+          "faction": "minion",
+          "ability": "如果恶魔因为死于处决而因此导致游戏结束时，再额外进行一个夜晚和一个白天。在那个白天如果有玩家被处决，他的阵营落败。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/mastermind.png"
+        },
+        {
+          "id": "zombuul",
+          "name": "僵怖",
+          "faction": "demon",
+          "ability": "每个夜晚*，如果今天白天没有人死亡，你会被唤醒并要选择一名玩家：他死亡。当你首次死亡后，你仍存活，但会被当作死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/zombuul.png",
+          "otherNight": 25,
+          "reminders": [
+            "死亡",
+            "死于今日"
+          ],
+          "otherNightReminder": "如果今天白天没有人死亡，让僵怖选择一名玩家。标记那名玩家死亡。"
+        },
+        {
+          "id": "pukka",
+          "name": "普卡",
+          "faction": "demon",
+          "ability": "每个夜晚，你要选择一名玩家：他中毒。上个因你的能力中毒的玩家会死亡并恢复健康。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/pukka.png",
+          "firstNight": 28,
+          "otherNight": 26,
+          "reminders": [
+            "死亡",
+            "中毒"
+          ],
+          "firstNightReminder": "让普卡选择一名玩家。标记那名玩家中毒。",
+          "otherNightReminder": "让普卡选择一名玩家。标记那名玩家中毒。上一个因普卡中毒的玩家死亡，随后恢复健康。"
+        },
+        {
+          "id": "shabaloth",
+          "name": "沙巴洛斯",
+          "faction": "demon",
+          "ability": "每个夜晚*，你要选择两名玩家：他们死亡。你的上个夜晚选择过的且当前死亡的玩家可能会被你反刍。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/shabaloth.png",
+          "otherNight": 27,
+          "reminders": [
+            "死亡",
+            "复活"
+          ],
+          "otherNightReminder": "上一夜被沙巴洛斯选择且当前已死亡的玩家之一可能被反刍，如果被反刍，标记那名玩家被复活。让沙巴洛斯选择两名玩家。标记这两名玩家死亡。"
+        },
+        {
+          "id": "po",
+          "name": "珀",
+          "faction": "demon",
+          "ability": "每个夜晚*，你可以选择一名玩家：他死亡。如果你上次选择时没有选择任何玩家，当晚你要选择三名玩家：他们死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/po.png",
+          "otherNight": 28,
+          "reminders": [
+            "死亡",
+            "攻击三次"
+          ],
+          "otherNightReminder": "珀可以选择一名玩家；或如果上一次他被唤醒时未做选择，让他选择三名玩家。标记这些玩家死亡。"
+        },
+        {
+          "id": "voudon",
+          "name": "巫毒师",
+          "faction": "traveler",
+          "ability": "只有你和死亡的玩家可以投票，且投票不需要使用投票标记。忽略票数需要过半的要求。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/voudon.png"
+        },
+        {
+          "id": "bishop",
+          "name": "主教",
+          "faction": "traveler",
+          "ability": "只有说书人可以发起提名。每个白天说书人至少要提名一名你对立阵营的玩家。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/bishop.png",
+          "reminders": [
+            "提名善良方",
+            "提名邪恶方"
+          ]
+        },
+        {
+          "id": "judge",
+          "name": "法官",
+          "faction": "traveler",
+          "ability": "每局游戏限一次，如果其他玩家发起了提名，你可以选择让本次提名直接执行处决或让投票无效。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/judge.png",
+          "reminders": [
+            "失去能力"
+          ]
+        },
+        {
+          "id": "matron",
+          "name": "女舍监",
+          "faction": "traveler",
+          "ability": "每个白天，你可以选择至多三对玩家交换座位。玩家不能离开座位私聊。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/matron.png"
+        },
+        {
+          "id": "apprentice",
+          "name": "学徒",
+          "faction": "traveler",
+          "ability": "在你的首个夜晚，如果你是善良的，你会获得一个镇民角色的能力；如果你是邪恶的，你会获得一个爪牙角色的能力。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/apprentice.png",
+          "firstNight": 1,
+          "reminders": [
+            "是学徒"
+          ],
+          "firstNightReminder": "对学徒展示一个镇民或爪牙标记。在魔典中，用那个角色标记代替学徒标记，并在一旁标识该玩家是学徒。"
+        }
+      ]
+    },
+    {
+      "id": "snv",
+      "name": "梦殒春宵",
+      "category": "standard",
+      "author": "The Pandemonium Institute",
+      "logoUrl": "https://oss.gstonegames.com/static/image/team/202206/c_3135245915561_027cd2ad.jpg",
+      "summary": "生机勃勃的春天已然过去，温暖迷人的夏天悄然来临。园丁在公园和窗栏上精心培育，让百花齐放，一望无际。鸟儿在歌唱，艺术家们拿起了画笔，哲学家在熙熙攘攘的酒馆里思索人生的终极奥秘，城镇周围搭建起老…",
+      "description": "生机勃勃的春天已然过去，温暖迷人的夏天悄然来临。园丁在公园和窗栏上精心培育，让百花齐放，一望无际。鸟儿在歌唱，艺术家们拿起了画笔，哲学家在熙熙攘攘的酒馆里思索人生的终极奥秘，城镇周围搭建起老旧的帐篷预示着马戏团即将开启。\n\n在人们沉湎于纸醉金迷和灯红酒绿时，黑暗势力却悄然崛起。女巫和异教徒们潜藏在郊区的宏伟遗迹之间，在地下洞穴中密谋着渗透城镇，而那在宴会中狂欢的鸦木布拉夫居民们却浑然不知。\n\n良辰已至……\n\n梦殒春宵。",
+      "roles": [
+        {
+          "id": "clockmaker",
+          "name": "钟表匠",
+          "faction": "townsfolk",
+          "ability": "在你的首个夜晚，你会得知恶魔与爪牙之间最近的距离。（邻座的玩家距离为1）",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/clockmaker.png",
+          "firstNight": 40,
+          "firstNightReminder": "给他展示数字手势来告诉他恶魔与爪牙之间最近的距离。"
+        },
+        {
+          "id": "dreamer",
+          "name": "筑梦师",
+          "faction": "townsfolk",
+          "ability": "每个夜晚，你要选择除你及旅行者以外的一名玩家：你会得知一个善良角色和一个邪恶角色，该玩家是其中一个角色。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/dreamer.png",
+          "firstNight": 41,
+          "otherNight": 57,
+          "firstNightReminder": "让筑梦师指向一名玩家。对他展示善良和邪恶的角色标记各一个，其中一个是属于该玩家的角色。",
+          "otherNightReminder": "让筑梦师指向一名玩家。对他展示善良和邪恶的角色标记各一个，其中一个是属于该玩家的角色。"
+        },
+        {
+          "id": "snakecharmer",
+          "name": "舞蛇人",
+          "faction": "townsfolk",
+          "ability": "每个夜晚，你要选择一名存活的玩家：如果你选中了恶魔，你和他交换角色和阵营，然后他中毒。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/snake_charmer.png",
+          "firstNight": 20,
+          "otherNight": 12,
+          "reminders": [
+            "中毒"
+          ],
+          "firstNightReminder": "让舞蛇人选择一名玩家。如果舞蛇人选中了恶魔：展示“你是”信息标记和恶魔角色标记。用拇指向下代表他阵营变为邪恶。在魔典中交换舞蛇人和恶魔的角色标记。让原来的舞蛇人重新入睡。唤醒原来的恶魔。对老恶魔展示“你是”信息标记和舞蛇人角色标记，并用拇指向上代表他阵营变为善良。",
+          "otherNightReminder": "让舞蛇人选择一名玩家。如果舞蛇人选中了恶魔：展示“你是”信息标记和恶魔角色标记。用拇指向下代表他阵营变为邪恶。在魔典中交换舞蛇人和恶魔的角色标记。让原来的舞蛇人重新入睡。唤醒原来的恶魔。对老恶魔展示“你是”信息标记和舞蛇人角色标记，并用拇指向上代表他阵营变为善良。"
+        },
+        {
+          "id": "mathematician",
+          "name": "数学家",
+          "faction": "townsfolk",
+          "ability": "每个夜晚，你会得知有多少名玩家的能力因为其他角色的能力而未正常生效。(从上个黎明到你被唤醒时）",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/mathematician.png",
+          "firstNight": 51,
+          "otherNight": 71,
+          "reminders": [
+            "未正常生效"
+          ],
+          "firstNightReminder": "给他展示数字手势来告诉他在首个夜晚里有多少玩家的角色能力受他人影响而未正常生效。",
+          "otherNightReminder": "给他展示数字手势来告诉他从上个黎明到数学家醒来前有多少玩家的角色能力受他人影响而未正常生效。"
+        },
+        {
+          "id": "flowergirl",
+          "name": "卖花女孩",
+          "faction": "townsfolk",
+          "ability": "每个夜晚*，你会得知在今天白天时是否有恶魔投过票。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/flowergirl.png",
+          "otherNight": 58,
+          "reminders": [
+            "恶魔未投票",
+            "恶魔已投票"
+          ],
+          "otherNightReminder": "对她点头或摇头来示意今天白天是否有恶魔投过票。"
+        },
+        {
+          "id": "towncrier",
+          "name": "城镇公告员",
+          "faction": "townsfolk",
+          "ability": "每个夜晚*，你会得知在今天白天时是否有爪牙发起过提名。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/town_crier.png",
+          "otherNight": 59,
+          "reminders": [
+            "爪牙未提名",
+            "爪牙已提名"
+          ],
+          "otherNightReminder": "对他点头或摇头示意今天白天是否有爪牙发起过提名。"
+        },
+        {
+          "id": "oracle",
+          "name": "神谕者",
+          "faction": "townsfolk",
+          "ability": "每个夜晚*，你会得知有多少名死亡的玩家是邪恶的。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/oracle.png",
+          "otherNight": 60,
+          "otherNightReminder": "给他展示数字手势来告诉他当前已死亡的玩家中有多少玩家是邪恶的。"
+        },
+        {
+          "id": "savant",
+          "name": "博学者",
+          "faction": "townsfolk",
+          "ability": "每个白天，你可以私下拜访说书人以得知两条信息：一个是正确的，一个是错误的。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/savant.png"
+        },
+        {
+          "id": "seamstress",
+          "name": "女裁缝",
+          "faction": "townsfolk",
+          "ability": "每局游戏限一次，在夜晚时，你可以选择除你以外的两名玩家：你会得知他们是否为同一阵营。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/seamstress.png",
+          "firstNight": 42,
+          "otherNight": 61,
+          "reminders": [
+            "失去能力"
+          ],
+          "firstNightReminder": "女裁缝可以选择除自己以外的两名玩家。如果她这么做了，对她点头或摇头示意这两名玩家是否为同一阵营，随后标记女裁缝失去能力。之后的夜晚无需再唤醒女裁缝。",
+          "otherNightReminder": "女裁缝可以选择除自己以外的两名玩家。如果她这么做了，对她点头或摇头示意这两名玩家是否为同一阵营，随后标记女裁缝失去能力。之后的夜晚无需再唤醒女裁缝。"
+        },
+        {
+          "id": "philosopher",
+          "name": "哲学家",
+          "faction": "townsfolk",
+          "ability": "每局游戏限一次，在夜晚时，你可以选择一个善良角色：你获得该角色的能力。如果这个角色在场，他醉酒。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/philosopher.png",
+          "firstNight": 2,
+          "otherNight": 2,
+          "reminders": [
+            "醉酒"
+          ],
+          "remindersGlobal": [
+            "是哲学家"
+          ],
+          "firstNightReminder": "哲学家可以选择一个角色。如果选择的角色不在场，将哲学家的角色标题替换成对应角色，并标记“是哲学家”，否则标记该角色对应的玩家醉酒。从现在开始，你需要以哲学家获得能力的那种角色的行动方式来唤醒哲学家。",
+          "otherNightReminder": "哲学家可以选择一个角色。如果选择的角色不在场，将哲学家的角色标题替换成对应角色，并标记“是哲学家”，否则标记该角色对应的玩家醉酒。从现在开始，你需要以哲学家获得能力的那种角色的行动方式来唤醒哲学家。"
+        },
+        {
+          "id": "artist",
+          "name": "艺术家",
+          "faction": "townsfolk",
+          "ability": "每局游戏限一次，在白天时，你可以私下询问说书人一个是非问题，你会得知该问题的答案。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/artist.png",
+          "reminders": [
+            "失去能力"
+          ]
+        },
+        {
+          "id": "juggler",
+          "name": "杂耍艺人",
+          "faction": "townsfolk",
+          "ability": "在你的首个白天，你可以公开猜测任意玩家的角色最多五次。在当晚，你会得知猜测正确的角色数量。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/juggler.png",
+          "otherNight": 62,
+          "reminders": [
+            "猜测正确"
+          ],
+          "otherNightReminder": "给他展示数字手势来告诉他他当天白天猜测正确的次数。"
+        },
+        {
+          "id": "sage",
+          "name": "贤者",
+          "faction": "townsfolk",
+          "ability": "如果恶魔杀死了你，在当晚你会被唤醒并得知两名玩家，其中一名是杀死你的那个恶魔。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/sage.png",
+          "otherNight": 43,
+          "otherNightReminder": "如果恶魔杀死了贤者，唤醒贤者并指向两名玩家，其中一名玩家是杀死他的恶魔。"
+        },
+        {
+          "id": "mutant",
+          "name": "畸形秀演员",
+          "faction": "outsider",
+          "ability": "如果你“疯狂”地证明自己是外来者，你可能被处决。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/mutant.png"
+        },
+        {
+          "id": "sweetheart",
+          "name": "心上人",
+          "faction": "outsider",
+          "ability": "当你死亡时，会有一名玩家开始醉酒。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/sweetheart.png",
+          "otherNight": 41,
+          "reminders": [
+            "醉酒"
+          ],
+          "otherNightReminder": "如果心上人死亡，会有一名玩家立刻醉酒。如果你还没有让这件事情发生，那么现在为任意一位玩家放置醉酒标记。"
+        },
+        {
+          "id": "barber",
+          "name": "理发师",
+          "faction": "outsider",
+          "ability": "如果你死亡，在当晚恶魔可以选择两名玩家（不能选择其他恶魔）交换角色。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/barber.png",
+          "otherNight": 40,
+          "reminders": [
+            "今晚理发"
+          ],
+          "otherNightReminder": "如果理发师今天死亡了，唤醒恶魔并展示“该角色的效果对你生效”信息标记和理发师角色标记。如果恶魔选择了两名玩家，将这两名玩家分别独自唤醒。对他们展示“你是”信息标记和他们的新角色标记。"
+        },
+        {
+          "id": "klutz",
+          "name": "呆瓜",
+          "faction": "outsider",
+          "ability": "当你得知你死亡时，你要公开选择一名存活的玩家：如果他是邪恶的，你的阵营落败。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/klutz.png"
+        },
+        {
+          "id": "eviltwin",
+          "name": "镜像双子",
+          "faction": "minion",
+          "ability": "你与一名对立阵营的玩家互相知道对方是什么角色。如果其中善良玩家被处决，邪恶阵营获胜。如果你们都存活，善良阵营无法获胜。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/evil_twin.png",
+          "firstNight": 23,
+          "reminders": [
+            "对立双子"
+          ],
+          "firstNightReminder": "唤醒镜像双子和他的对立双子，让他们进行眼神接触。对镜像双子展示对立双子的角色标记，并对对立双子展示镜像双子的角色标记。"
+        },
+        {
+          "id": "witch",
+          "name": "女巫",
+          "faction": "minion",
+          "ability": "每个夜晚，你要选择一名玩家：如果他明天白天发起提名，他死亡。如果只有三名存活的玩家，你失去此能力。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/witch.png",
+          "firstNight": 24,
+          "otherNight": 15,
+          "reminders": [
+            "被诅咒"
+          ],
+          "firstNightReminder": "让女巫选择一名玩家。标记那名玩家被诅咒。",
+          "otherNightReminder": "让女巫选择一名玩家。标记那名玩家被诅咒。"
+        },
+        {
+          "id": "cerenovus",
+          "name": "洗脑师",
+          "faction": "minion",
+          "ability": "每个夜晚，你要选择一名玩家和一个善良角色。他明天白天和夜晚需要“疯狂”地证明自己是这个角色，不然他可能被处决。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/cerenovus.png",
+          "firstNight": 25,
+          "otherNight": 16,
+          "reminders": [
+            "疯狂"
+          ],
+          "firstNightReminder": "让洗脑师选择一名玩家和一个善良角色。标记那名玩家疯狂。让洗脑师重新入睡。唤醒洗脑师的目标。对这名玩家展示“该角色的能力对你生效”信息标记，洗脑师角色标记，该玩家需要疯狂证明的角色标记。",
+          "otherNightReminder": "让洗脑师选择一名玩家和一个善良角色。标记那名玩家疯狂。让洗脑师重新入睡。唤醒洗脑师的目标。对这名玩家展示“该角色的能力对你生效”信息标记，洗脑师角色标记，该玩家需要疯狂证明的角色标记。"
+        },
+        {
+          "id": "pithag",
+          "name": "麻脸巫婆",
+          "faction": "minion",
+          "ability": "每个夜晚*，你要选择一名玩家和一个角色，如果该角色不在场，他变成该角色。如果因此创造了一个恶魔，当晚的死亡由说书人决定。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/pit-hag.png",
+          "otherNight": 17,
+          "otherNightReminder": "让麻脸巫婆选择一名玩家和一个角色。如果她选择的角色不在场：让麻脸巫婆重新入睡。唤醒她的目标玩家。对该玩家展示“你是”信息标记和他的新角色标记。"
+        },
+        {
+          "id": "fanggu",
+          "name": "方古",
+          "faction": "demon",
+          "ability": "每个夜晚*，你要选择一名玩家：他死亡。被该能力杀死的外来者改为变成邪恶的方古且你代替他死亡，但每局游戏仅能成功转化一次。[+1外来者]",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/fang_gu.png",
+          "otherNight": 29,
+          "reminders": [
+            "死亡"
+          ],
+          "remindersGlobal": [
+            "限一次"
+          ],
+          "otherNightReminder": "让方古选择一名玩家。标记那名玩家死亡。如果他选择了外来者，且“首次”标记未放置在魔典中：用备用的方古角色标记替换那名外来者的角色标记。让方古重新入睡。唤醒方古的目标玩家。对该玩家展示“你是”信息标记和方古角色标记，并用拇指向下代表他阵营变为邪恶。将“首次”标记放置在魔典中。标记原本的方古玩家死亡，且他选择的玩家不会被标记为死亡。",
+          "setup": true
+        },
+        {
+          "id": "vigormortis",
+          "name": "亡骨魔",
+          "faction": "demon",
+          "ability": "每个夜晚*，你要选择一名玩家：他死亡。被你杀死的爪牙保留他的能力，且与他邻近的两名镇民之一中毒。[-1外来者]",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/vigormortis.png",
+          "otherNight": 32,
+          "reminders": [
+            "死亡",
+            "保留能力",
+            "中毒"
+          ],
+          "otherNightReminder": "让亡骨魔选择一名玩家。标记那名玩家死亡。如果该玩家是爪牙，标记该玩家保留能力，并标记与该玩家邻近的镇民玩家之一中毒。",
+          "setup": true
+        },
+        {
+          "id": "nodashii",
+          "name": "诺-达鲺",
+          "faction": "demon",
+          "ability": "每个夜晚*，你要选择一名玩家：他死亡。与你邻近的两名镇民中毒。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/no_dashii.png",
+          "otherNight": 30,
+          "reminders": [
+            "死亡",
+            "中毒"
+          ],
+          "otherNightReminder": "让诺-达鲺选择一名玩家。标记那名玩家死亡。"
+        },
+        {
+          "id": "vortox",
+          "name": "涡流",
+          "faction": "demon",
+          "ability": "每个夜晚*，你要选择一名玩家：他死亡。镇民玩家的能力都会产生错误信息。如果白天没人被处决，邪恶阵营获胜。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/vortox.png",
+          "otherNight": 31,
+          "reminders": [
+            "死亡"
+          ],
+          "otherNightReminder": "让涡流选择一名玩家。标记那名玩家死亡。"
+        },
+        {
+          "id": "deviant",
+          "name": "怪咖",
+          "faction": "traveler",
+          "ability": "如果你表现得很有趣，当天你不能被流放。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/deviant.png"
+        },
+        {
+          "id": "bonecollector",
+          "name": "集骨者",
+          "faction": "traveler",
+          "ability": "每局游戏限一次，在夜晚时*，你可以选择一名死亡的玩家：他重新获得能力直到下个黄昏。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/bone_collector.png",
+          "otherNight": 1,
+          "reminders": [
+            "重获能力",
+            "失去能力"
+          ],
+          "otherNightReminder": "集骨者选择不使用能力，或指向一名死亡玩家。放置恢复能力标记提示，并且该玩家当晚可能会因此醒来并使用能力。"
+        },
+        {
+          "id": "butcher",
+          "name": "屠夫",
+          "faction": "traveler",
+          "ability": "每个白天，首次处决后，你可以再次发起提名。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/butcher.png"
+        },
+        {
+          "id": "harlot",
+          "name": "流莺",
+          "faction": "traveler",
+          "ability": "每个夜晚*，你要选择一名存活的玩家：如果他同意，你会得知他的角色，但是你们两个可能同时死亡。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/harlot.png",
+          "otherNight": 1,
+          "reminders": [
+            "死亡"
+          ],
+          "otherNightReminder": "流莺选择一名玩家，将其唤醒，那名玩家选择同意或拒绝。如果同意，将他的角色标记展示给流莺看。然后说书人可以决定两名玩家是否会一起死去。"
+        },
+        {
+          "id": "barista",
+          "name": "咖啡师",
+          "faction": "traveler",
+          "ability": "每个夜晚，直至下个黄昏，由说书人二选一：1）一名玩家解除并免受醉酒和中毒影响，且会得知正确信息；2）一名玩家的能力可以生效两次。该玩家会得知是哪个效果。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/barista.png",
+          "firstNight": 1,
+          "otherNight": 1,
+          "reminders": [
+            "清醒且健康",
+            "行动两次"
+          ],
+          "firstNightReminder": "说书人选择一名玩家唤醒，并告诉他触发了咖啡师的什么效果。",
+          "otherNightReminder": "说书人选择一名玩家唤醒，并告诉他触发了咖啡师的什么效果。"
+        }
+      ]
+    },
+    {
+      "id": "ngj",
+      "name": "无上愉悦",
+      "category": "teensyville",
+      "author": "The Pandemonium Institute",
+      "logoUrl": "https://oss.gstonegames.com/static/image/team/202206/c_1054345915561_8466a4e3.jpg",
+      "summary": "《无上愉悦》是官方的第一个小型剧本，也是官方的第一个成型作品，作为一个巧妙运用简单角色进行游戏理念传达的小型剧本，《无上愉悦》设计得非常成功。",
+      "description": "《无上愉悦》是官方的第一个小型剧本，也是官方的第一个成型作品，作为一个巧妙运用简单角色进行游戏理念传达的小型剧本，《无上愉悦》设计得非常成功。",
+      "roles": [
+        {
+          "id": "investigator",
+          "name": "调查员",
+          "faction": "townsfolk",
+          "ability": "在你的首个夜晚，你会得知两名玩家和一个爪牙角色：这两名玩家之一是该角色（或者你会得知没有爪牙在场）。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/investigator.png",
+          "firstNight": 34,
+          "reminders": [
+            "爪牙",
+            "错误"
+          ],
+          "firstNightReminder": "展示那个爪牙角色标记。指向被你标记“爪牙”和“错误”的两名玩家。"
+        },
+        {
+          "id": "empath",
+          "name": "共情者",
+          "faction": "townsfolk",
+          "ability": "每个夜晚，你会得知与你邻近的两名存活的玩家中邪恶玩家的数量。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/empath.png",
+          "firstNight": 36,
+          "otherNight": 53,
+          "firstNightReminder": "给他展示数字手势来告诉他与他邻近的存活玩家有几人是邪恶的。",
+          "otherNightReminder": "给他展示数字手势来告诉他与他邻近的存活玩家有几人是邪恶的。"
+        },
+        {
+          "id": "chambermaid",
+          "name": "侍女",
+          "faction": "townsfolk",
+          "ability": "每个夜晚，你要选择除你以外的两名存活的玩家：你会得知他们中有几人在当晚因其自身能力而被唤醒。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/chambermaid.png",
+          "firstNight": 50,
+          "otherNight": 70,
+          "firstNightReminder": "让侍女选择除自己外的两名存活玩家。给她展示数字手势来告诉她这些玩家中有几人因自身能力被唤醒。",
+          "otherNightReminder": "让侍女选择除自己外的两名存活玩家。给她展示数字手势来告诉她这些玩家中有几人因自身能力被唤醒。"
+        },
+        {
+          "id": "clockmaker",
+          "name": "钟表匠",
+          "faction": "townsfolk",
+          "ability": "在你的首个夜晚，你会得知恶魔与爪牙之间最近的距离。（邻座的玩家距离为1）",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/clockmaker.png",
+          "firstNight": 40,
+          "firstNightReminder": "给他展示数字手势来告诉他恶魔与爪牙之间最近的距离。"
+        },
+        {
+          "id": "artist",
+          "name": "艺术家",
+          "faction": "townsfolk",
+          "ability": "每局游戏限一次，在白天时，你可以私下询问说书人一个是非问题，你会得知该问题的答案。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/artist.png",
+          "reminders": [
+            "失去能力"
+          ]
+        },
+        {
+          "id": "sage",
+          "name": "贤者",
+          "faction": "townsfolk",
+          "ability": "如果恶魔杀死了你，在当晚你会被唤醒并得知两名玩家，其中一名是杀死你的那个恶魔。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/sage.png",
+          "otherNight": 43,
+          "otherNightReminder": "如果恶魔杀死了贤者，唤醒贤者并指向两名玩家，其中一名玩家是杀死他的恶魔。"
+        },
+        {
+          "id": "drunk",
+          "name": "酒鬼",
+          "faction": "outsider",
+          "ability": "你不知道你是酒鬼。你以为你是一个镇民角色，但其实你不是。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/drunk.png",
+          "remindersGlobal": [
+            "是酒鬼"
+          ],
+          "setup": true
+        },
+        {
+          "id": "klutz",
+          "name": "呆瓜",
+          "faction": "outsider",
+          "ability": "当你得知你死亡时，你要公开选择一名存活的玩家：如果他是邪恶的，你的阵营落败。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/klutz.png"
+        },
+        {
+          "id": "scarletwoman",
+          "name": "红唇女郎",
+          "faction": "minion",
+          "ability": "如果大于等于五名玩家存活时（旅行者不计算在内）恶魔死亡，你变成那个恶魔。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/scarlet_woman.png",
+          "otherNight": 20,
+          "remindersGlobal": [
+            "是恶魔"
+          ],
+          "otherNightReminder": "如果红唇女郎今天变成了小恶魔，对她展示“你是”信息标记，和小恶魔角色标记。"
+        },
+        {
+          "id": "baron",
+          "name": "男爵",
+          "faction": "minion",
+          "ability": "会有额外的外来者在场。[+2 外来者]",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/baron.png",
+          "setup": true
+        },
+        {
+          "id": "imp",
+          "name": "小恶魔",
+          "faction": "demon",
+          "ability": "每个夜晚*，你要选择一名玩家：他死亡。如果你以这种方式自杀，一名爪牙会变成小恶魔。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/imp.png",
+          "otherNight": 24,
+          "reminders": [
+            "死亡"
+          ],
+          "otherNightReminder": "让小恶魔选择一名玩家。标记那名玩家死亡。如果小恶魔选择了自己：用一个备用的小恶魔标记替换一个存活的爪牙角色标记。让原来的小恶魔重新入睡。唤醒新的小恶魔。对他展示“你是”信息标记，和小恶魔角色标记。"
+        }
+      ]
+    },
+    {
+      "id": "luf",
+      "name": "窃窃私语",
+      "category": "teensyville",
+      "author": "The Pandemonium Institute",
+      "logoUrl": "https://oss.gstonegames.com/static/image/team/202206/c_8013445915561_50d8c906.jpg",
+      "summary": "来自于官方第四个大型剧本《游园惊梦》的利维坦虽然早就被设计了出来，但是却因为后续剧本的长期测试而难以在测试人员之外的玩家群体中带来乐趣。因此在一个闲暇的午后，几位设计师闲聊时决定要为利维坦这…",
+      "description": "来自于官方第四个大型剧本《游园惊梦》的利维坦虽然早就被设计了出来，但是却因为后续剧本的长期测试而难以在测试人员之外的玩家群体中带来乐趣。因此在一个闲暇的午后，几位设计师闲聊时决定要为利维坦这个有趣的恶魔设计一个专门的小型剧本，经过一段时间的测试和修改，这个逻辑缜密，受人喜爱的小型剧本就诞生了。\n\n一开始此剧本的难度被定为5级，不过随着《凶宅魅影》的逐渐完善，Steven直言没有一个剧本能比我的《凶宅》难，于是《窃窃私语》的难度便下调为了4级。",
+      "roles": [
+        {
+          "id": "savant",
+          "name": "博学者",
+          "faction": "townsfolk",
+          "ability": "每个白天，你可以私下询问说书人以得知两条信息：一个是正确的，一个是错误的。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/savant.png"
+        },
+        {
+          "id": "artist",
+          "name": "艺术家",
+          "faction": "townsfolk",
+          "ability": "每局游戏限一次，在白天时，你可以私下询问说书人一个是非问题，你会得知该问题的答案。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/artist.png",
+          "reminders": [
+            "失去能力"
+          ]
+        },
+        {
+          "id": "balloonist",
+          "name": "气球驾驶员",
+          "faction": "townsfolk",
+          "ability": "每个夜晚，你会得知一名不同角色类型的玩家，直到场上所有的角色类型你都得知过一次。[+1 外来者]",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/balloonist.png",
+          "firstNight": 44,
+          "otherNight": 63,
+          "reminders": [
+            "得知镇民",
+            "得知外来者",
+            "得知爪牙",
+            "得知恶魔",
+            "得知旅行者"
+          ],
+          "firstNightReminder": "选择一种角色类型，并告知其一个符合该类型的玩家。在该玩家旁边标记已被知晓。",
+          "otherNightReminder": "选择一种尚未被气球驾驶员知晓的角色类型，并告知其一个符合该类型的玩家。在该玩家旁边标记已被知晓。如果所有类型均已被知晓或无该种类型，气球驾驶员不会醒来。",
+          "setup": true
+        },
+        {
+          "id": "amnesiac",
+          "name": "失忆者",
+          "faction": "townsfolk",
+          "ability": "你不知道你的能力是什么。每个白天你可以找说书人猜测一次，你会得知你的猜测有多准确。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/amnesiac.png",
+          "firstNight": 12,
+          "otherNight": 5,
+          "reminders": [
+            "？"
+          ],
+          "firstNightReminder": "决定失忆者的能力。如果失忆者的能力会让他在今晚醒来：唤醒他并执行其能力。",
+          "otherNightReminder": "如果失忆者的能力会让他在今晚醒来：唤醒他并执行其能力。"
+        },
+        {
+          "id": "fisherman",
+          "name": "渔夫",
+          "faction": "townsfolk",
+          "ability": "每局游戏限一次，在白天时，你可以让说书人给你一些能帮助你的阵营获胜的建议。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/fisherman.png",
+          "reminders": [
+            "失去能力"
+          ]
+        },
+        {
+          "id": "cannibal",
+          "name": "食人族",
+          "faction": "townsfolk",
+          "ability": "你拥有上个死于处决的玩家的能力。如果该玩家属于邪恶阵营，你中毒直到下个善良玩家死于处决。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/cannibal.png",
+          "reminders": [
+            "中毒",
+            "死于处决"
+          ]
+        },
+        {
+          "id": "lunatic",
+          "name": "疯子",
+          "faction": "outsider",
+          "ability": "你以为你是一个恶魔，但其实你不是。恶魔知道你是疯子以及你在每个夜晚选择了哪些玩家。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/lunatic.png",
+          "firstNight": 7,
+          "otherNight": 21,
+          "remindersGlobal": [
+            "被选择",
+            "是疯子"
+          ],
+          "firstNightReminder": "如果有七名或更多玩家，唤醒疯子：展示“他们是你的爪牙”信息标记。指向任意对应数量的玩家。展示“这些角色不在场”信息标记。展示三个善良角色。让疯子重新入睡。唤醒恶魔。展示“你是”信息标记和恶魔角色标记。展示“这名玩家是”信息标记和疯子角色标记，然后指向疯子玩家。",
+          "otherNightReminder": "做任何需要做的事情来模拟一位恶魔的行动。让疯子重新入睡。唤醒恶魔。对恶魔展示疯子角色标记，并指向疯子玩家，随后是疯子的攻击目标。"
+        },
+        {
+          "id": "mutant",
+          "name": "畸形秀演员",
+          "faction": "outsider",
+          "ability": "如果你“疯狂”地证明自己是外来者，你可能被处决。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/mutant.png"
+        },
+        {
+          "id": "widow",
+          "name": "寡妇",
+          "faction": "minion",
+          "ability": "在你的首个夜晚，你能查看魔典并选择一名玩家：他中毒。随后，始终会有一名善良玩家知道寡妇在场。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/widow.png",
+          "firstNight": 18,
+          "reminders": [
+            "中毒"
+          ],
+          "remindersGlobal": [
+            "被知晓"
+          ],
+          "firstNightReminder": "给寡妇展示魔典，她想看多久就看多久。等她看完后，让她指向一个玩家。那个玩家中毒。唤醒一名善良玩家，告诉他场上有寡妇。"
+        },
+        {
+          "id": "goblin",
+          "name": "哥布林",
+          "faction": "minion",
+          "ability": "如果你在被提名后公开声明自己是哥布林且在那个白天被处决，你的阵营获胜。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/goblin.png",
+          "reminders": [
+            "已公开声明"
+          ]
+        },
+        {
+          "id": "leviathan",
+          "name": "利维坦",
+          "faction": "demon",
+          "ability": "如果多于一名善良玩家被处决，邪恶阵营获胜。所有玩家都知道利维坦在场。在第五个白天结束时，邪恶阵营获胜。",
+          "imageUrl": "https://oss.gstonegames.com/data_file/clocktower/role_icon/leviathan.png",
+          "firstNight": 53,
+          "otherNight": 73,
+          "reminders": [
+            "第一天",
+            "第二天",
+            "第三天",
+            "第四天",
+            "第五天",
+            "善良被处决"
+          ],
+          "firstNightReminder": "放置利维坦的第一天标记，宣告利维坦在场，现在是第一天。",
+          "otherNightReminder": "将利维坦的标记转换到下一天。"
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Match } from '@/domain'
+import type { Match, SavedCustomScript } from '@/domain'
 import { StubLongImageExporter } from '@/adapters/export'
 import { officialRoleLibrary } from '@/adapters/script'
 import { createEmptyMatch } from '@/application/createEmptyMatch'
@@ -64,10 +64,26 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
   it('round-trips backup payload with matches, aliases, and appSettings', () => {
     const m1 = makeSampleMatch('m-1', '首局暗流', '2026-12-05T12:00:00.000Z')
     const m2 = makeSampleMatch('m-2', '次局暗流', '2026-12-06T12:00:00.000Z')
+    const customScripts: SavedCustomScript[] = [
+      {
+        id: 'script-1',
+        name: '常玩自定义本',
+        pinned: true,
+        createdAt: '2026-12-05T08:00:00.000Z',
+        updatedAt: '2026-12-05T08:00:00.000Z',
+        snapshot: {
+          origin: { kind: 'townsquare-json' },
+          id: 'custom-1',
+          name: '常玩自定义本',
+          roles: [{ id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' }],
+        },
+      },
+    ]
 
     const payload = buildBackupPayload({
       matches: [m1, m2],
       playerAliases: { 'jack ': '杰克', '': 'ignored' },
+      customScripts,
       appSettings: {
         autoCommitRecordOnClose: false,
         nightGuidedAutoAdvance: false,
@@ -106,6 +122,9 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
     if (parsed.ok) {
       expect(parsed.value.matches.map((m) => m.id)).toEqual(['m-1', 'm-2'])
       expect(parsed.value.playerAliases).toEqual({ 'jack ': '杰克' })
+      expect(parsed.value.customScripts?.map((s) => s.name)).toEqual([
+        '常玩自定义本',
+      ])
       expect(parsed.value.appSettings).toEqual({
         autoCommitRecordOnClose: false,
         nightGuidedAutoAdvance: false,

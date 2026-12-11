@@ -45,6 +45,19 @@ export interface ScriptSnapshot {
   meta?: Record<string, unknown>
 }
 
+/** User-saved custom script persisted in the personal script library. */
+export interface SavedCustomScript {
+  id: string
+  name: string
+  pinned?: boolean
+  createdAt: string
+  updatedAt: string
+  lastUsedAt?: string
+  /** Optional original raw JSON text for lossless single-script export. */
+  rawJson?: string
+  snapshot: ScriptSnapshot
+}
+
 export interface MatchSettings {
   showPrepPhase: boolean
   showSeatNumbers: boolean

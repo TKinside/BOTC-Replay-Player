@@ -13,11 +13,14 @@ import {
   addPlayer,
   addPlayers,
   advancePhase,
+  analyzeScriptSwitch,
+  assignCognitiveOverrideRole,
   assignRole,
   formatPhaseEnLabel,
   formatPhaseLabel,
   parsePlayerNames,
   removePhase,
+  setScript,
 } from './matchMutations'
 import type { Match } from './types'
 
@@ -465,6 +468,69 @@ describe('domain/matchMutations', () => {
     const removedByPhase = removePhase(match, 'day-1')
     expect(removedByPhase.outcome).toBeUndefined()
     expect(reduceMatch(removedByPhase).winner).toBeUndefined()
+  })
+
+  it('analyzeScriptSwitch and setScript preserve shared roles and clear only incompatible ones', () => {
+    let match = emptyMatch()
+    match = {
+      ...match,
+      players: [],
+      script: {
+        origin: { kind: 'official-library', editionId: 'snv' },
+        id: 'snv',
+        name: '梦殒春宵',
+        roles: [
+          { id: 'clockmaker', name: '钟表匠', faction: 'townsfolk', source: 'official' },
+          { id: 'artist', name: '艺术家', faction: 'townsfolk', source: 'official' },
+          { id: 'mutant', name: '畸形秀演员', faction: 'outsider', source: 'official' },
+          { id: 'philosopher', name: '哲学家', faction: 'townsfolk', source: 'official' },
+          { id: 'vortox', name: '涡流', faction: 'demon', source: 'official' },
+        ],
+      },
+    }
+    match = addPlayers(match, ['一号', '二号', '三号'])
+    const [p1, p2, p3] = match.players
+    match = assignRole(match, p1!.id, 'artist')
+    match = assignRole(match, p2!.id, 'clockmaker')
+    match = assignRole(match, p3!.id, 'vortox')
+    match = assignCognitiveOverrideRole(match, p3!.id, 'mutant')
+
+    const lufScript: Match['script'] = {
+      origin: { kind: 'official-library', editionId: 'luf' },
+      id: 'luf',
+      name: '窃窃私语',
+      roles: [
+        { id: 'artist', name: '艺术家', faction: 'townsfolk', source: 'official' },
+        { id: 'mutant', name: '畸形秀演员', faction: 'outsider', source: 'official' },
+        { id: 'leviathan', name: '利维坦', faction: 'demon', source: 'official' },
+      ],
+    }
+
+    const analysis = analyzeScriptSwitch(match, lufScript)
+    expect(analysis.hasConflicts).toBe(true)
+    expect(analysis.keptAssignedCount).toBe(2)
+    expect(analysis.incompatibleSeats).toEqual([
+      {
+        playerId: p2!.id,
+        seatIndex: 1,
+        playerName: '二号',
+        lostRoleNames: ['钟表匠'],
+      },
+      {
+        playerId: p3!.id,
+        seatIndex: 2,
+        playerName: '三号',
+        lostRoleNames: ['涡流'],
+      },
+    ])
+
+    const updated = setScript(match, lufScript, { clearIncompatibleRoles: true })
+    expect(updated.players.find((p) => p.id === p1!.id)?.roleId).toBe('artist')
+    expect(updated.players.find((p) => p.id === p2!.id)?.roleId).toBeUndefined()
+    expect(updated.players.find((p) => p.id === p3!.id)?.roleId).toBeUndefined()
+    expect(
+      updated.players.find((p) => p.id === p3!.id)?.cognitiveOverrideRoleId,
+    ).toBe('mutant')
   })
 })
 

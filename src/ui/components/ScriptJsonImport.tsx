@@ -12,7 +12,9 @@ export type ScriptImportFeedback = {
 type Props = {
   disabled?: boolean
   onImportJson: (text: string) => Promise<ScriptImportFeedback>
-  /** Optional extra toolbar controls shown beside 「导入」. */
+  /** Optional leading actions shown beside 「导入剧本 JSON」. */
+  leadingActions?: ReactNode
+  /** Optional extra toolbar controls shown on the right side. */
   headerActions?: ReactNode
   /** Seating circle (or other table content) below the import control. */
   children: ReactNode
@@ -25,6 +27,7 @@ type Props = {
 export function ScriptJsonImport({
   disabled,
   onImportJson,
+  leadingActions,
   headerActions,
   children,
 }: Props) {
@@ -67,6 +70,7 @@ export function ScriptJsonImport({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
+          {leadingActions}
           <button
             type="button"
             disabled={disabled || busy}

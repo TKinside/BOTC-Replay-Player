@@ -11,6 +11,7 @@ export function SettingsNavRail({
   onSelectSection,
   shortcutConflictCount,
   hasCustomSeatingDefaults,
+  customScriptCount,
   motionOn,
   onResetAll,
 }: {
@@ -18,6 +19,7 @@ export function SettingsNavRail({
   onSelectSection: (id: SettingsSectionId) => void
   shortcutConflictCount: number
   hasCustomSeatingDefaults: boolean
+  customScriptCount: number
   motionOn: boolean
   onResetAll: () => void
 }) {
@@ -94,6 +96,10 @@ export function SettingsNavRail({
                         aria-hidden="true"
                         className="size-1.5 rotate-45 bg-[var(--brass)]"
                       />
+                    ) : sec.id === 'scripts' && customScriptCount > 0 ? (
+                      <span className="text-[10px] font-medium text-[var(--ink-muted)] tabular-nums">
+                        {customScriptCount}
+                      </span>
                     ) : null}
                   </span>
                   <span className="relative z-10 mt-0.5 hidden text-[11px] leading-tight text-[var(--ink-muted)] xl:block">

@@ -1,4 +1,4 @@
-import type { Match } from '@/domain'
+import type { Match, SavedCustomScript } from '@/domain'
 import {
   normalizeDeathMarkerStyle,
   normalizeExportScale,
@@ -52,6 +52,7 @@ export interface BotcBackupPayload {
   matches: Match[]
   playerAliases?: Record<string, string>
   appSettings?: BackupAppSettings
+  customScripts?: SavedCustomScript[]
 }
 
 export type MatchImportConflictMode = 'skip' | 'overwrite'
@@ -86,6 +87,19 @@ function isValidMatchShape(raw: unknown): raw is Match {
     !Array.isArray(raw.phases) ||
     !Array.isArray(raw.events)
   ) {
+    return false
+  }
+  return true
+}
+
+function isValidSavedCustomScriptShape(raw: unknown): raw is SavedCustomScript {
+  if (!isPlainObject(raw)) return false
+  if (typeof raw.id !== 'string' || raw.id.trim().length === 0) return false
+  if (typeof raw.name !== 'string' || raw.name.trim().length === 0) return false
+  if (typeof raw.createdAt !== 'string' || typeof raw.updatedAt !== 'string') {
+    return false
+  }
+  if (!isPlainObject(raw.snapshot) || !Array.isArray(raw.snapshot.roles)) {
     return false
   }
   return true
@@ -229,6 +243,7 @@ export function buildBackupPayload(input: {
   matches: readonly Match[]
   playerAliases?: Readonly<Record<string, string>>
   appSettings?: BackupAppSettings
+  customScripts?: readonly SavedCustomScript[]
   exportedAt?: string
 }): BotcBackupPayload {
   const aliasEntries = input.playerAliases
@@ -249,6 +264,9 @@ export function buildBackupPayload(input: {
   const cleanSettings = sanitizeBackupAppSettings(input.appSettings)
   if (cleanSettings) {
     payload.appSettings = cleanSettings
+  }
+  if (input.customScripts && input.customScripts.length > 0) {
+    payload.customScripts = [...input.customScripts]
   }
   return payload
 }
@@ -329,6 +347,14 @@ export function parseBackupPayload(rawText: string): BackupParseResult {
 
   const appSettings = sanitizeBackupAppSettings(parsed.appSettings)
 
+  let customScripts: SavedCustomScript[] | undefined
+  if (Array.isArray(parsed.customScripts)) {
+    const cleaned = parsed.customScripts.filter(isValidSavedCustomScriptShape)
+    if (cleaned.length > 0) {
+      customScripts = cleaned
+    }
+  }
+
   const exportedAt =
     typeof parsed.exportedAt === 'string' && parsed.exportedAt.trim()
       ? parsed.exportedAt
@@ -343,6 +369,7 @@ export function parseBackupPayload(rawText: string): BackupParseResult {
       matches: deduplicated,
       ...(playerAliases ? { playerAliases } : {}),
       ...(appSettings ? { appSettings } : {}),
+      ...(customScripts ? { customScripts } : {}),
     },
   }
 }

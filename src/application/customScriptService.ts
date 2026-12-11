@@ -1,0 +1,174 @@
+import type { SavedCustomScript, ScriptSnapshot } from '@/domain'
+import type { CustomScriptRepository } from '@/ports'
+import {
+  parseTownsquareScriptText,
+  type TownsquareParseOutcome,
+} from '@/adapters/script'
+import {
+  normalizeScriptNameKey,
+  planCustomScriptImport,
+  sortSavedCustomScripts,
+} from '@/lib/customScriptLibrary'
+import type { MatchImportConflictMode } from '@/lib/matchBackup'
+import { newId, nowIso } from './ids'
+
+export class CustomScriptService {
+  private readonly listeners = new Set<() => void>()
+
+  constructor(private readonly repo: CustomScriptRepository) {}
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private emitChange() {
+    for (const listener of this.listeners) {
+      listener()
+    }
+  }
+
+  async list(): Promise<SavedCustomScript[]> {
+    const all = await this.repo.listScripts()
+    return sortSavedCustomScripts(all)
+  }
+
+  async importFromJsonText(text: string): Promise<{
+    script?: SavedCustomScript
+    replaced?: boolean
+    parse: TownsquareParseOutcome
+  }> {
+    const parse = parseTownsquareScriptText(text)
+    if (!parse.ok) return { parse }
+    const { script, replaced } = await this.upsertSnapshot(parse.snapshot, {
+      rawJson: text,
+    })
+    return { script, replaced, parse }
+  }
+
+  async saveFromSnapshot(
+    snapshot: ScriptSnapshot,
+    customName?: string,
+  ): Promise<{ script: SavedCustomScript; replaced: boolean }> {
+    const trimmed = customName?.trim()
+    const nextSnapshot: ScriptSnapshot = trimmed
+      ? { ...snapshot, name: trimmed }
+      : snapshot
+    return this.upsertSnapshot(nextSnapshot)
+  }
+
+  private async upsertSnapshot(
+    snapshot: ScriptSnapshot,
+    options?: { rawJson?: string },
+  ): Promise<{ script: SavedCustomScript; replaced: boolean }> {
+    const all = await this.repo.listScripts()
+    const nameKey = normalizeScriptNameKey(snapshot.name)
+    const existing = nameKey
+      ? all.find((s) => normalizeScriptNameKey(s.name) === nameKey)
+      : undefined
+    const at = nowIso()
+    const cleanName = snapshot.name.trim() || '未命名剧本'
+    const normalizedSnapshot: ScriptSnapshot = {
+      ...snapshot,
+      origin:
+        snapshot.origin.kind === 'official-library'
+          ? { kind: 'townsquare-json' }
+          : snapshot.origin,
+      name: cleanName,
+    }
+
+    const record: SavedCustomScript = existing
+      ? {
+          ...existing,
+          name: cleanName,
+          updatedAt: at,
+          rawJson: options?.rawJson ?? existing.rawJson,
+          snapshot: normalizedSnapshot,
+        }
+      : {
+          id: newId('script'),
+          name: cleanName,
+          pinned: false,
+          createdAt: at,
+          updatedAt: at,
+          rawJson: options?.rawJson,
+          snapshot: normalizedSnapshot,
+        }
+
+    await this.repo.saveScript(record)
+    this.emitChange()
+    return { script: record, replaced: Boolean(existing) }
+  }
+
+  async rename(id: string, nextName: string): Promise<SavedCustomScript | undefined> {
+    const existing = await this.repo.getScript(id)
+    const trimmed = nextName.trim()
+    if (!existing || !trimmed) return existing
+    const updated: SavedCustomScript = {
+      ...existing,
+      name: trimmed,
+      updatedAt: nowIso(),
+      snapshot: {
+        ...existing.snapshot,
+        name: trimmed,
+      },
+    }
+    await this.repo.saveScript(updated)
+    this.emitChange()
+    return updated
+  }
+
+  async togglePin(id: string): Promise<SavedCustomScript | undefined> {
+    const existing = await this.repo.getScript(id)
+    if (!existing) return undefined
+    const updated: SavedCustomScript = {
+      ...existing,
+      pinned: !existing.pinned,
+      updatedAt: nowIso(),
+    }
+    await this.repo.saveScript(updated)
+    this.emitChange()
+    return updated
+  }
+
+  async markUsed(id: string): Promise<void> {
+    const existing = await this.repo.getScript(id)
+    if (!existing) return
+    const updated: SavedCustomScript = {
+      ...existing,
+      lastUsedAt: nowIso(),
+    }
+    await this.repo.saveScript(updated)
+    this.emitChange()
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.repo.deleteScript(id)
+    this.emitChange()
+  }
+
+  async importBackupScripts(
+    scripts: readonly SavedCustomScript[],
+    mode: MatchImportConflictMode,
+  ): Promise<{
+    addedCount: number
+    overwrittenCount: number
+    skippedCount: number
+  }> {
+    const existing = await this.repo.listScripts()
+    const plan = planCustomScriptImport(existing, scripts, mode)
+    for (const item of plan.toSave) {
+      await this.repo.saveScript(item)
+    }
+    if (plan.toSave.length > 0) {
+      this.emitChange()
+    }
+    return {
+      addedCount: plan.addedCount,
+      overwrittenCount: plan.overwrittenCount,
+      skippedCount: plan.skippedCount,
+    }
+  }
+}

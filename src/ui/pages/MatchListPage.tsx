@@ -6,6 +6,7 @@ import { getMatchService } from '@/application'
 import { computeMatchStats } from '@/lib/matchStats'
 import { generateNumberedPlayerNames } from '@/lib/quickAddPlayers'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useCustomScripts } from '../hooks/useCustomScripts'
 import { getPlayerNameFormatConfig } from '../lib/appSettings'
 import { loadPlayerAliases } from '../lib/playerAliasStorage'
 import {
@@ -25,7 +26,10 @@ import {
   CompactMatchCard,
   FeaturedMatchCard,
 } from '../components/home/MatchArchiveCards'
-import { StorytellerHomeRail } from '../components/home/StorytellerHomeRail'
+import {
+  StorytellerHomeRail,
+  type HomeLaunchScriptChoice,
+} from '../components/home/StorytellerHomeRail'
 
 const STATUS_FILTER_OPTIONS: readonly {
   id: MatchStatusFilter
@@ -141,7 +145,7 @@ function MatchListEmptyState({
       <p className="relative z-10 mt-1.5 text-xs text-[var(--ink-muted)]">
         {hasAnyMatches
           ? '可清空关键词或切换全部状态查看已有记录。'
-          : '点击新建对局创建首份复盘，进入圆桌后可在左上角导入剧本 JSON。'}
+          : '可在右侧选择内置官方剧本或个人剧本库开局，进入圆桌后也可随时切换或导入 JSON。'}
       </p>
       <div className="relative z-10 mt-4 flex justify-center">
         {hasAnyMatches ? (
@@ -172,12 +176,23 @@ export function MatchListPage() {
   const pageTransition = usePageTransition()
   const motionOn = useMotionEnabled()
   const { settings } = useAppSettings()
+  const { scripts: customScripts, markUsed } = useCustomScripts()
   const [matches, setMatches] = useState<Match[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<MatchStatusFilter>('all')
+  const [selectedScript, setSelectedScript] = useState<HomeLaunchScriptChoice>({
+    kind: 'official',
+    editionId: 'tb',
+  })
+
+  const effectiveSelectedScript: HomeLaunchScriptChoice =
+    selectedScript.kind === 'custom' &&
+    !customScripts.some((s) => s.id === selectedScript.scriptId)
+      ? { kind: 'official', editionId: 'tb' }
+      : selectedScript
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -216,10 +231,33 @@ export function MatchListPage() {
         settings.defaultSeatCount > 0
           ? generateNumberedPlayerNames([], settings.defaultSeatCount, nameFormat)
           : undefined
-      const match = await getMatchService().createTroubleBrewing(undefined, {
+      const matchOptions = {
         initialSeatNames,
         initialPhaseMode: settings.initialPhaseMode,
-      })
+      }
+      const chosenCustom =
+        effectiveSelectedScript.kind === 'custom'
+          ? customScripts.find((s) => s.id === effectiveSelectedScript.scriptId)
+          : undefined
+      let match: Match
+      if (chosenCustom) {
+        match = await getMatchService().createFromScriptSnapshot(
+          chosenCustom.snapshot,
+          undefined,
+          matchOptions,
+        )
+        void markUsed(chosenCustom.id)
+      } else {
+        const editionId =
+          effectiveSelectedScript.kind === 'official'
+            ? effectiveSelectedScript.editionId
+            : 'tb'
+        match = await getMatchService().createFromOfficialEdition(
+          editionId,
+          undefined,
+          matchOptions,
+        )
+      }
       navigate(`/matches/${match.id}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : '创建失败')
@@ -333,6 +371,9 @@ export function MatchListPage() {
       <StorytellerHomeRail
         settings={settings}
         creating={creating}
+        selectedScript={effectiveSelectedScript}
+        onSelectScript={setSelectedScript}
+        customScripts={customScripts}
         summaryStats={summaryStats}
         motionOn={motionOn}
         onCreateMatch={() => void createMatch()}

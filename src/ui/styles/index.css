@@ -414,12 +414,12 @@ html[data-motion='off'] .grimoire-sheet-interactive::after {
   }
 }
 
-/* Dialog panels and their fixed backdrops fade/rise in on mount. */
-html:not([data-motion='off']) [aria-modal='true'] {
+/* Dialog panels and their fixed backdrops fade/rise in on mount (skip Motion-managed modals). */
+html:not([data-motion='off']) [aria-modal='true']:not([data-motion-managed='true']) {
   animation: grimoire-dialog-in 220ms var(--motion-ease) both;
 }
 
-html:not([data-motion='off']) .fixed:has(> [aria-modal='true']) {
+html:not([data-motion='off']) .fixed:not([data-motion-managed='true']):has(> [aria-modal='true']:not([data-motion-managed='true'])) {
   animation: grimoire-backdrop-in 180ms ease-out both;
 }
 
