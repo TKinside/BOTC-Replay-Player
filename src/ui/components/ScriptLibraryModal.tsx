@@ -25,6 +25,7 @@ import {
   motionExitTransition,
   motionSpring,
 } from '../lib/motionPrefs'
+import { DIALOG_MOTION_TOKENS } from '../lib/dialogMotion'
 import { ScriptLogoThumb } from './ScriptLogoThumb'
 
 type LibraryTab = 'official' | 'custom'
@@ -603,9 +604,15 @@ export function ScriptLibraryModal({
           exit={{
             opacity: 0,
             pointerEvents: 'none',
-            transition: motionExitTransition(motionOn, 0.15),
+            transition: motionExitTransition(
+              motionOn,
+              DIALOG_MOTION_TOKENS.backdropExit,
+            ),
           }}
-          transition={{ duration: motionOn ? 0.2 : 0, ease: MOTION_EASE }}
+          transition={{
+            duration: motionOn ? DIALOG_MOTION_TOKENS.backdropEnter : 0,
+            ease: MOTION_EASE,
+          }}
           style={{ background: 'var(--overlay)' }}
           onClick={onClose}
           className="fixed inset-0 z-40 flex items-end justify-center p-2 sm:items-center sm:p-4"
@@ -617,21 +624,27 @@ export function ScriptLibraryModal({
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
-            initial={motionOn ? { opacity: 0, scale: 0.97, y: 8 } : false}
+            initial={motionOn ? { opacity: 0, scale: 0.975, y: 6 } : false}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={
               motionOn
                 ? {
                     opacity: 0,
-                    scale: 0.98,
+                    scale: 0.985,
                     y: 4,
-                    transition: motionExitTransition(motionOn, 0.15),
+                    transition: motionExitTransition(
+                      motionOn,
+                      DIALOG_MOTION_TOKENS.panelExit.center,
+                    ),
                   }
                 : undefined
             }
-            transition={{ duration: motionOn ? 0.2 : 0, ease: MOTION_EASE }}
+            transition={{
+              duration: motionOn ? DIALOG_MOTION_TOKENS.panelEnter.center : 0,
+              ease: MOTION_EASE,
+            }}
             onClick={(e) => e.stopPropagation()}
-            className="grimoire-sheet flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden shadow-xl outline-none"
+            className="grimoire-sheet flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden shadow-lg outline-none"
           >
             <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
               <h3 id={titleId} className="heading-card min-w-0">

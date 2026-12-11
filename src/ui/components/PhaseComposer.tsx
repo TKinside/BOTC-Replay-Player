@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch } from 'react'
-import { animate } from 'motion/react'
+import { animate, useIsPresent } from 'motion/react'
 import { formatPhaseLabel, type Match, type Phase, type RoleDef } from '@/domain'
 import type {
   AbilitySuggestionReport,
@@ -14,7 +14,11 @@ import type {
   ComposerQuickNotePresets,
 } from '../hooks/useRecordComposer'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
-import { MOTION_DURATION, MOTION_EASE } from '../lib/motionPrefs'
+import {
+  DIALOG_MOTION_TOKENS,
+  resolveStepSlideDirection,
+} from '../lib/dialogMotion'
+import { MOTION_EASE } from '../lib/motionPrefs'
 import {
   isEditableEventTarget,
   matchesShortcutEvent,
@@ -40,6 +44,7 @@ import { RecordGroupSteps } from './composer/RecordGroupSteps'
 import { RecordLearnSteps } from './composer/RecordLearnSteps'
 import { RecordPlayerSteps } from './composer/RecordPlayerSteps'
 import { EventLogText } from './EventLogText'
+import { GrimoireDialogSurface } from './motion/GrimoireDialog'
 
 export interface PhaseComposerProps {
   match: Match
@@ -124,25 +129,40 @@ export function PhaseComposer({
 }: PhaseComposerProps) {
   const { session, recordPicker } = state
   const isEditing = Boolean(session?.editingEventId)
+  const isPresent = useIsPresent()
   const dialogRef = useRef<HTMLDivElement>(null)
   const stepRef = useRef<HTMLDivElement>(null)
-  const prevStepKeyRef = useRef<string | null>(null)
+  const prevStepMetaRef = useRef<{ key: string | null; depth: number }>({
+    key: null,
+    depth: state.recordStepHistory.length,
+  })
   const motionOn = useMotionEnabled()
   const stepKey = session ? `${session.mode}:${recordPicker}` : null
+  const stepDepth = state.recordStepHistory.length
 
-  // Horizontal page-turn on wizard step change. Animates in place (no remount),
-  // so step-local state and keyboard focus are preserved and input is never blocked.
+  // Directional horizontal page-turn on wizard step change (forward +x, back -x).
+  // Animates in place (no remount), preserving local focus and clearing transforms afterwards.
   useEffect(() => {
-    const prevKey = prevStepKeyRef.current
-    prevStepKeyRef.current = stepKey
+    const prev = prevStepMetaRef.current
+    prevStepMetaRef.current = { key: stepKey, depth: stepDepth }
     const el = stepRef.current
-    if (!motionOn || !el || prevKey === null || stepKey === null || prevKey === stepKey) {
+    if (
+      !motionOn ||
+      !el ||
+      prev.key === null ||
+      stepKey === null ||
+      prev.key === stepKey
+    ) {
       return
     }
+    const dir = resolveStepSlideDirection(prev.depth, stepDepth)
     const controls = animate(
       el,
-      { opacity: [0, 1], x: [12, 0] },
-      { duration: MOTION_DURATION.feedback + 0.02, ease: MOTION_EASE },
+      {
+        opacity: [0, 1],
+        x: [dir * DIALOG_MOTION_TOKENS.stepSlideOffsetPx, 0],
+      },
+      { duration: DIALOG_MOTION_TOKENS.stepSlideDuration, ease: MOTION_EASE },
     )
     controls.then(() => {
       // Clear residual transform so fixed-position descendants keep the viewport as containing block.
@@ -150,10 +170,10 @@ export function PhaseComposer({
       el.style.opacity = ''
     })
     return () => controls.stop()
-  }, [stepKey, motionOn])
+  }, [stepKey, stepDepth, motionOn])
 
   useEffect(() => {
-    if (!session) return
+    if (!session || !isPresent) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return
 
@@ -217,6 +237,7 @@ export function PhaseComposer({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
     session,
+    isPresent,
     shortcuts,
     enableQuickPickDigits,
     nightGuidedActive,
@@ -268,14 +289,14 @@ export function PhaseComposer({
     recordPicker === 'learn-custom'
 
   return (
-    <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="phase-composer-title"
-      data-testid="phase-composer-dialog"
-      className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-[var(--line)] bg-[var(--bg-panel)] shadow-xl sm:max-h-[90dvh] sm:max-w-lg sm:rounded-xl"
-      onClick={(e) => e.stopPropagation()}
+    <GrimoireDialogSurface
+      variant="sheet"
+      zIndexClass="z-40"
+      panelRef={dialogRef}
+      ariaLabelledBy="phase-composer-title"
+      testId="phase-composer-dialog"
+      onBackdropClick={onClose}
+      panelClassName="flex max-h-[92dvh] w-full flex-col overflow-hidden sm:max-h-[90dvh] sm:max-w-lg"
     >
       <div className="shrink-0 px-4 pt-2.5 pb-2 sm:pt-4">
         <div
@@ -605,7 +626,7 @@ export function PhaseComposer({
               : '关闭'}
         </button>
       </div>
-    </div>
+    </GrimoireDialogSurface>
   )
 }
 

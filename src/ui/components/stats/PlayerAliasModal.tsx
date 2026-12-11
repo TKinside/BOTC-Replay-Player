@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { useIsPresent } from 'motion/react'
 import {
   normalizePlayerNameKey,
   sanitizeAliasMap,
 } from '../../lib/playerAliasStorage'
+import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
 
 interface PlayerAliasModalProps {
   aliasMap: Readonly<Record<string, string>>
@@ -21,17 +23,19 @@ export function PlayerAliasModal({
   onSaveAliases,
   onClose,
 }: PlayerAliasModalProps) {
+  const isPresent = useIsPresent()
   const [sourceName, setSourceName] = useState('')
   const [targetName, setTargetName] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!isPresent) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, isPresent])
 
   const entries = Object.entries(aliasMap).sort((a, b) =>
     a[0].localeCompare(b[0], 'zh-Hans-CN'),
@@ -62,37 +66,31 @@ export function PlayerAliasModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-3"
-      style={{ background: 'var(--overlay)' }}
-      role="presentation"
-      onClick={onClose}
+    <GrimoireDialogSurface
+      variant="center"
+      zIndexClass="z-40"
+      ariaLabelledBy="player-alias-modal-title"
+      onBackdropClick={onClose}
+      panelClassName="max-h-[90dvh] w-full max-w-lg overflow-y-auto p-4"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="player-alias-modal-title"
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--bg-panel)] p-4 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h3 id="player-alias-modal-title" className="heading-card">
-            玩家别名合并
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn-ghost min-h-9 shrink-0 px-2 text-xs"
-            aria-label="关闭"
-          >
-            关闭
-          </button>
-        </div>
-
-        <form
-          onSubmit={handleAddRule}
-          className="rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3"
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h3 id="player-alias-modal-title" className="heading-card">
+          玩家别名合并
+        </h3>
+        <button
+          type="button"
+          onClick={onClose}
+          className="btn-ghost min-h-9 shrink-0 px-2 text-xs"
+          aria-label="关闭"
         >
+          关闭
+        </button>
+      </div>
+
+      <form
+        onSubmit={handleAddRule}
+        className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] p-3"
+      >
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <label className="block text-xs text-[var(--ink-muted)]">
               原昵称（待合并）
@@ -195,7 +193,6 @@ export function PlayerAliasModal({
             </ul>
           )}
         </div>
-      </div>
-    </div>
+    </GrimoireDialogSurface>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { LayoutGroup, motion } from 'motion/react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { getMatchService } from '@/application'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
@@ -374,14 +374,17 @@ export function StatsPage() {
         </>
       )}
 
-      {aliasModalOpen && (
-        <PlayerAliasModal
-          aliasMap={aliasMap}
-          observedNames={summary.allObservedPlayerNames}
-          onSaveAliases={handleSaveAliases}
-          onClose={() => setAliasModalOpen(false)}
-        />
-      )}
+      <AnimatePresence>
+        {aliasModalOpen ? (
+          <PlayerAliasModal
+            key="player-alias-shell"
+            aliasMap={aliasMap}
+            observedNames={summary.allObservedPlayerNames}
+            onSaveAliases={handleSaveAliases}
+            onClose={() => setAliasModalOpen(false)}
+          />
+        ) : null}
+      </AnimatePresence>
     </div>
   )
 }

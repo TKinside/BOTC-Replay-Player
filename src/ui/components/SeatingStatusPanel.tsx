@@ -31,7 +31,13 @@ import {
 import type { StatusColorSpec } from '@/lib/statusColors'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
-import { MOTION_EASE } from '../lib/motionPrefs'
+import { DIALOG_MOTION_TOKENS } from '../lib/dialogMotion'
+import {
+  MOTION_EASE,
+  MOTION_SPRINGS,
+  motionSpring,
+  motionTransition,
+} from '../lib/motionPrefs'
 import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
 import {
   BUILTIN_CONDITION_TOGGLES,
@@ -299,99 +305,139 @@ function StatusPanelCard({
           <h3 className="heading-card shrink-0">{title}</h3>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <div
-              role="group"
-              aria-label="切换圆桌或列表显示"
-              className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 text-[11px]"
-            >
-              <button
-                type="button"
-                data-testid="seating-view-circle"
-                onClick={() => setViewMode('circle')}
-                aria-pressed={viewMode === 'circle'}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 transition-colors touch-manipulation ${
-                  viewMode === 'circle'
-                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
+            <LayoutGroup id={`seating-view-${panelUid}`}>
+              <div
+                role="group"
+                aria-label="切换圆桌或列表显示"
+                className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 p-0.5 text-[11px]"
               >
-                <svg
-                  aria-hidden="true"
-                  width="11"
-                  height="11"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  className="shrink-0"
+                <button
+                  type="button"
+                  data-testid="seating-view-circle"
+                  onClick={() => setViewMode('circle')}
+                  aria-pressed={viewMode === 'circle'}
+                  className={`relative inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                    viewMode === 'circle'
+                      ? 'font-medium text-[var(--ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
                 >
-                  <circle cx="8" cy="8" r="5.3" stroke="currentColor" strokeWidth="1.4" />
-                  <circle cx="8" cy="2.7" r="1.2" fill="currentColor" />
-                  <circle cx="13" cy="6.4" r="1.2" fill="currentColor" />
-                  <circle cx="11.1" cy="12.3" r="1.2" fill="currentColor" />
-                  <circle cx="4.9" cy="12.3" r="1.2" fill="currentColor" />
-                  <circle cx="3" cy="6.4" r="1.2" fill="currentColor" />
-                </svg>
-                <span>圆桌</span>
-              </button>
-              <button
-                type="button"
-                data-testid="seating-view-list"
-                onClick={() => setViewMode('list')}
-                aria-pressed={viewMode === 'list'}
-                className={`inline-flex items-center gap-1 border-l border-[var(--line)] px-2 py-0.5 transition-colors touch-manipulation ${
-                  viewMode === 'list'
-                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                <svg
-                  aria-hidden="true"
-                  width="11"
-                  height="11"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  className="shrink-0"
+                  {viewMode === 'circle' && (
+                    <motion.span
+                      layoutId={`seating-view-pill-${panelUid}`}
+                      layoutDependency={viewMode}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    />
+                  )}
+                  <svg
+                    aria-hidden="true"
+                    width="11"
+                    height="11"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    className="relative z-10 shrink-0"
+                  >
+                    <circle cx="8" cy="8" r="5.3" stroke="currentColor" strokeWidth="1.4" />
+                    <circle cx="8" cy="2.7" r="1.2" fill="currentColor" />
+                    <circle cx="13" cy="6.4" r="1.2" fill="currentColor" />
+                    <circle cx="11.1" cy="12.3" r="1.2" fill="currentColor" />
+                    <circle cx="4.9" cy="12.3" r="1.2" fill="currentColor" />
+                    <circle cx="3" cy="6.4" r="1.2" fill="currentColor" />
+                  </svg>
+                  <span className="relative z-10">圆桌</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="seating-view-list"
+                  onClick={() => setViewMode('list')}
+                  aria-pressed={viewMode === 'list'}
+                  className={`relative inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                    viewMode === 'list'
+                      ? 'font-medium text-[var(--ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
                 >
-                  <path
-                    d="M3 4.5h10M3 8h10M3 11.5h10"
-                    stroke="currentColor"
-                    strokeWidth="1.45"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <span>列表</span>
-              </button>
-            </div>
+                  {viewMode === 'list' && (
+                    <motion.span
+                      layoutId={`seating-view-pill-${panelUid}`}
+                      layoutDependency={viewMode}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    />
+                  )}
+                  <svg
+                    aria-hidden="true"
+                    width="11"
+                    height="11"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    className="relative z-10 shrink-0"
+                  >
+                    <path
+                      d="M3 4.5h10M3 8h10M3 11.5h10"
+                      stroke="currentColor"
+                      strokeWidth="1.45"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span className="relative z-10">列表</span>
+                </button>
+              </div>
+            </LayoutGroup>
 
-            <div
-              role="group"
-              aria-label="切换圆桌状态视图"
-              className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] text-[11px]"
-            >
-              <button
-                type="button"
-                onClick={() => onChangePanelMode('realtime')}
-                aria-pressed={panelMode === 'realtime'}
-                className={`px-2 py-0.5 touch-manipulation ${
-                  panelMode === 'realtime'
-                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
-                    : 'text-[var(--ink-muted)]'
-                }`}
+            <LayoutGroup id={`seating-mode-${panelUid}`}>
+              <div
+                role="group"
+                aria-label="切换圆桌状态视图"
+                className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 p-0.5 text-[11px]"
               >
-                实时
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangePanelMode('initial')}
-                aria-pressed={panelMode === 'initial'}
-                className={`border-l border-[var(--line)] px-2 py-0.5 touch-manipulation ${
-                  panelMode === 'initial'
-                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
-                    : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                开局
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => onChangePanelMode('realtime')}
+                  aria-pressed={panelMode === 'realtime'}
+                  className={`relative rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                    panelMode === 'realtime'
+                      ? 'font-medium text-[var(--ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {panelMode === 'realtime' && (
+                    <motion.span
+                      layoutId={`seating-mode-pill-${panelUid}`}
+                      layoutDependency={panelMode}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    />
+                  )}
+                  <span className="relative z-10">实时</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangePanelMode('initial')}
+                  aria-pressed={panelMode === 'initial'}
+                  className={`relative rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                    panelMode === 'initial'
+                      ? 'font-medium text-[var(--ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {panelMode === 'initial' && (
+                    <motion.span
+                      layoutId={`seating-mode-pill-${panelUid}`}
+                      layoutDependency={panelMode}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    />
+                  )}
+                  <span className="relative z-10">开局</span>
+                </button>
+              </div>
+            </LayoutGroup>
 
             {isSheet && onCloseSheet && (
               <button
@@ -422,80 +468,109 @@ function StatusPanelCard({
       {hasAnyNightOrder && (
         <div className="mb-2 space-y-1.5">
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5 px-0.5">
-            <div
-              role="group"
-              aria-label="筛选夜晚行动顺位"
-              className="inline-flex items-center gap-0.5 rounded border border-[var(--line)] bg-[var(--bg-deep)]/85 p-0.5 text-[11px]"
-            >
-              <button
-                type="button"
-                onClick={() => setNightFocus('all')}
-                aria-pressed={effectiveNightFocus === 'all'}
-                className={`whitespace-nowrap rounded px-2 py-0.5 transition-colors touch-manipulation ${
-                  effectiveNightFocus === 'all'
-                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-xs'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
+            <LayoutGroup id={`seating-night-${panelUid}`}>
+              <div
+                role="group"
+                aria-label="筛选夜晚行动顺位"
+                className="inline-flex items-center gap-0.5 rounded border border-[var(--line)] bg-[var(--bg-deep)]/85 p-0.5 text-[11px]"
               >
-                全部
-              </button>
-              {nightOrder.hasAnyFirstNight && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setNightFocus((cur) => (cur === 'first' ? 'all' : 'first'))
-                  }
-                  aria-pressed={effectiveNightFocus === 'first'}
-                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-2 py-0.5 transition-colors touch-manipulation ${
-                    effectiveNightFocus === 'first'
-                      ? 'bg-[var(--accent)] font-medium text-[#fbf8f0] shadow-xs'
+                  onClick={() => setNightFocus('all')}
+                  aria-pressed={effectiveNightFocus === 'all'}
+                  className={`relative whitespace-nowrap rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                    effectiveNightFocus === 'all'
+                      ? 'font-medium text-[var(--ink)]'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <NightOrderCrestIcon
-                    kind="first"
-                    size={13}
-                    className={
+                  {effectiveNightFocus === 'all' && (
+                    <motion.span
+                      layoutId={`seating-night-pill-${panelUid}`}
+                      layoutDependency={effectiveNightFocus}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)] shadow-xs"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    />
+                  )}
+                  <span className="relative z-10">全部</span>
+                </button>
+                {nightOrder.hasAnyFirstNight && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNightFocus((cur) => (cur === 'first' ? 'all' : 'first'))
+                    }
+                    aria-pressed={effectiveNightFocus === 'first'}
+                    className={`relative inline-flex items-center gap-1 whitespace-nowrap rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
                       effectiveNightFocus === 'first'
-                        ? 'text-[#fbf8f0]'
-                        : 'text-[var(--accent)]'
+                        ? 'font-medium text-[#fbf8f0]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {effectiveNightFocus === 'first' && (
+                      <motion.span
+                        layoutId={`seating-night-pill-${panelUid}`}
+                        layoutDependency={effectiveNightFocus}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--accent)] shadow-xs"
+                        transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                      />
+                    )}
+                    <NightOrderCrestIcon
+                      kind="first"
+                      size={13}
+                      className={`relative z-10 ${
+                        effectiveNightFocus === 'first'
+                          ? 'text-[#fbf8f0]'
+                          : 'text-[var(--accent)]'
+                      }`}
+                    />
+                    <span className="relative z-10">首夜</span>
+                    <span className="relative z-10 text-[10px] opacity-85 tabular-nums">
+                      {firstActors.length}
+                    </span>
+                  </button>
+                )}
+                {nightOrder.hasAnyOtherNight && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNightFocus((cur) => (cur === 'other' ? 'all' : 'other'))
                     }
-                  />
-                  <span>首夜</span>
-                  <span className="text-[10px] opacity-85 tabular-nums">
-                    {firstActors.length}
-                  </span>
-                </button>
-              )}
-              {nightOrder.hasAnyOtherNight && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setNightFocus((cur) => (cur === 'other' ? 'all' : 'other'))
-                  }
-                  aria-pressed={effectiveNightFocus === 'other'}
-                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-2 py-0.5 transition-colors touch-manipulation ${
-                    effectiveNightFocus === 'other'
-                      ? 'bg-[var(--crystal)] font-medium text-[#fbf8f0] shadow-xs'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  <NightOrderCrestIcon
-                    kind="other"
-                    size={13}
-                    className={
+                    aria-pressed={effectiveNightFocus === 'other'}
+                    className={`relative inline-flex items-center gap-1 whitespace-nowrap rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
                       effectiveNightFocus === 'other'
-                        ? 'text-[#fbf8f0]'
-                        : 'text-[var(--crystal)]'
-                    }
-                  />
-                  <span>次夜</span>
-                  <span className="text-[10px] opacity-85 tabular-nums">
-                    {otherActors.length}
-                  </span>
-                </button>
-              )}
-            </div>
+                        ? 'font-medium text-[#fbf8f0]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {effectiveNightFocus === 'other' && (
+                      <motion.span
+                        layoutId={`seating-night-pill-${panelUid}`}
+                        layoutDependency={effectiveNightFocus}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--crystal)] shadow-xs"
+                        transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                      />
+                    )}
+                    <NightOrderCrestIcon
+                      kind="other"
+                      size={13}
+                      className={`relative z-10 ${
+                        effectiveNightFocus === 'other'
+                          ? 'text-[#fbf8f0]'
+                          : 'text-[var(--crystal)]'
+                      }`}
+                    />
+                    <span className="relative z-10">次夜</span>
+                    <span className="relative z-10 text-[10px] opacity-85 tabular-nums">
+                      {otherActors.length}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </LayoutGroup>
             <span className="text-[10px] text-[var(--ink-muted)]">
               {effectiveNightFocus !== 'all'
                 ? '点顺位或座位记录'
@@ -747,8 +822,19 @@ function StatusPanelCard({
       )}
 
       {viewMode === 'circle' ? (
-        <div
+        <motion.div
+          key="seating-circle-view"
           data-testid="seating-circle-view"
+          initial={
+            motionOn
+              ? { opacity: 0, y: DIALOG_MOTION_TOKENS.viewFadeOffsetPx }
+              : false
+          }
+          animate={{ opacity: 1, y: 0 }}
+          transition={motionTransition(
+            motionOn,
+            DIALOG_MOTION_TOKENS.viewFadeDuration,
+          )}
           className={
             isSheet
               ? 'relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2'
@@ -777,10 +863,21 @@ function StatusPanelCard({
                 : undefined
             }
           />
-        </div>
+        </motion.div>
       ) : (
-        <ul
+        <motion.ul
+          key="seating-list-view"
           data-testid="seating-list-view"
+          initial={
+            motionOn
+              ? { opacity: 0, y: DIALOG_MOTION_TOKENS.viewFadeOffsetPx }
+              : false
+          }
+          animate={{ opacity: 1, y: 0 }}
+          transition={motionTransition(
+            motionOn,
+            DIALOG_MOTION_TOKENS.viewFadeDuration,
+          )}
           className={
             isSheet
               ? 'relative z-10 grid min-h-0 flex-1 grid-cols-2 content-start gap-1.5 overflow-y-auto overscroll-contain pb-2 pr-0.5'
@@ -849,7 +946,7 @@ function StatusPanelCard({
               />
             )
           })}
-        </ul>
+        </motion.ul>
       )}
       </LayoutGroup>
     </section>

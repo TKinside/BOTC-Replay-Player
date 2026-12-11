@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { LayoutGroup, motion } from 'motion/react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   OUTCOME_SOURCE_META_KEY,
   resolveMatchOutcome,
@@ -17,6 +17,7 @@ import { useMatch } from '../hooks/useMatch'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
 import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
+import { computeAssignProgressRatio } from '../lib/dialogMotion'
 import {
   resolveEditorTabDirection,
   type TransitionDirection,
@@ -678,31 +679,57 @@ export function MatchEditorPage() {
                       : '已全部指派'}
                 </p>
                 {match.players.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={startBatchRoleAssign}
-                    className="btn-secondary mt-1 min-h-9 w-full px-3 py-1.5 text-xs font-medium"
-                  >
-                    {unassignedCount > 0
-                      ? `指派剩余 ${unassignedCount} 人`
-                      : '批量指派角色'}
-                  </button>
+                  <>
+                    <div
+                      aria-hidden="true"
+                      data-testid="assign-progress-bar"
+                      className="h-0.5 w-full overflow-hidden bg-[var(--line)]/70"
+                    >
+                      <motion.div
+                        className="h-full origin-left"
+                        style={{
+                          backgroundColor:
+                            unassignedCount === 0
+                              ? 'var(--brass)'
+                              : 'var(--crystal)',
+                        }}
+                        initial={false}
+                        animate={{
+                          scaleX: computeAssignProgressRatio(
+                            match.players.length - unassignedCount,
+                            match.players.length,
+                          ),
+                        }}
+                        transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={startBatchRoleAssign}
+                      className="btn-secondary mt-1 min-h-9 w-full px-3 py-1.5 text-xs font-medium"
+                    >
+                      {unassignedCount > 0
+                        ? `指派剩余 ${unassignedCount} 人`
+                        : '批量指派角色'}
+                    </button>
+                  </>
                 )}
               </div>
             </section>
           </aside>
 
-          {selectedPlayer && (
-            <PlayerEditor
-              key={selectedPlayer.id}
-              match={match}
-              player={selectedPlayer}
-              batchMode={batchAssignMode}
-              batchRemainingCount={unassignedCount}
-              onClose={handleClosePlayerEditor}
-              onCompleteAssign={handleCompleteRoleAssign}
-              onSkipSeat={handleSkipBatchSeat}
+          <AnimatePresence>
+            {selectedPlayer ? (
+              <PlayerEditor
+                key="player-editor-shell"
+                match={match}
+                player={selectedPlayer}
+                batchMode={batchAssignMode}
+                batchRemainingCount={unassignedCount}
+                onClose={handleClosePlayerEditor}
+                onCompleteAssign={handleCompleteRoleAssign}
+                onSkipSeat={handleSkipBatchSeat}
               onRename={(playerId, name) =>
                 void run((current) =>
                   service.updatePlayer(current, playerId, { name }),
@@ -754,7 +781,8 @@ export function MatchEditorPage() {
                 })
               }
             />
-          )}
+            ) : null}
+          </AnimatePresence>
         </div>
       )}
 

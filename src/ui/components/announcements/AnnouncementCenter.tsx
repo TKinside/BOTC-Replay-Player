@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
+import { LayoutGroup, motion, useIsPresent } from 'motion/react'
 import {
   ANNOUNCEMENT_KIND_LABEL,
   type AnnouncementItem,
   type AnnouncementKind,
 } from '@/lib/announcementContent'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
+import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
+import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
 import { TiptapJsonView } from './TiptapJsonView'
 
 interface AnnouncementBellButtonProps {
@@ -97,14 +101,17 @@ export function AnnouncementCenterModal({
   onClose,
 }: AnnouncementCenterModalProps) {
   const [filter, setFilter] = useState<FilterTab>('all')
+  const isPresent = useIsPresent()
+  const motionOn = useMotionEnabled()
 
   useEffect(() => {
+    if (!isPresent) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [onClose, isPresent])
 
   const filteredItems = useMemo(() => {
     if (filter === 'all') return items
@@ -112,36 +119,31 @@ export function AnnouncementCenterModal({
   }, [items, filter])
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-3"
-      style={{ background: 'var(--overlay)' }}
-      role="presentation"
-      onClick={onClose}
+    <GrimoireDialogSurface
+      variant="center"
+      zIndexClass="z-40"
+      ariaLabelledBy="announcement-center-title"
+      testId="announcement-center-modal"
+      onBackdropClick={onClose}
+      panelClassName="flex max-h-[90dvh] w-full max-w-2xl flex-col p-4"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="announcement-center-title"
-        data-testid="announcement-center-modal"
-        className="flex max-h-[90dvh] w-full max-w-2xl flex-col rounded-xl border border-[var(--line)] bg-[var(--bg-panel)] p-4 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h3 id="announcement-center-title" className="heading-card">
-            公告与更新日志
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            data-testid="announcement-center-close"
-            className="btn-ghost min-h-9 shrink-0 px-2.5 text-xs"
-            aria-label="关闭公告中心"
-          >
-            关闭
-          </button>
-        </div>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h3 id="announcement-center-title" className="heading-card">
+          公告与更新日志
+        </h3>
+        <button
+          type="button"
+          onClick={onClose}
+          data-testid="announcement-center-close"
+          className="btn-ghost min-h-9 shrink-0 px-2.5 text-xs"
+          aria-label="关闭公告中心"
+        >
+          关闭
+        </button>
+      </div>
 
-        <div className="mb-3 flex flex-wrap gap-1.5 border-b border-[var(--line)] pb-2.5">
+      <LayoutGroup id="announcement-filter-tabs">
+        <div className="mb-3 flex flex-wrap gap-1 border-b border-[var(--line)] pb-2.5">
           {FILTER_TABS.map((tab) => {
             const active = filter === tab.id
             return (
@@ -149,17 +151,27 @@ export function AnnouncementCenterModal({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilter(tab.id)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`relative rounded-[2px] px-2.5 py-1 text-xs font-medium transition-colors touch-manipulation ${
                   active
-                    ? 'border border-[var(--brass)] bg-[var(--bg-elevated)] text-[var(--accent)] shadow-2xs'
-                    : 'border border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-[var(--ink)]'
+                    ? 'text-[var(--accent)]'
+                    : 'text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-[var(--ink)]'
                 }`}
               >
-                {tab.label}
+                {active && (
+                  <motion.span
+                    layoutId="announcement-filter-pill"
+                    layoutDependency={filter}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)]"
+                    transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                  />
+                )}
+                <span className="relative z-10">{tab.label}</span>
               </button>
             )
           })}
         </div>
+      </LayoutGroup>
 
         <div className="flex-1 space-y-3 overflow-y-auto pr-1">
           {filteredItems.length === 0 ? (
@@ -217,7 +229,6 @@ export function AnnouncementCenterModal({
             })
           )}
         </div>
-      </div>
-    </div>
+    </GrimoireDialogSurface>
   )
 }

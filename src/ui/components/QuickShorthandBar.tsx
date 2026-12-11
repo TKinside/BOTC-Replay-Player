@@ -7,6 +7,7 @@ import {
   type ShorthandParseResult,
 } from '@/lib/shorthandLogParser'
 import { EventLogText } from './EventLogText'
+import { GrimoireDialog } from './motion/GrimoireDialog'
 
 interface QuickShorthandBarProps {
   open: boolean
@@ -56,8 +57,6 @@ export function QuickShorthandBar({
     [input, match, nominateVoterMode],
   )
 
-  if (!open) return null
-
   async function handleSubmit() {
     if (!parsed || submitting) return
     setSubmitting(true)
@@ -75,21 +74,17 @@ export function QuickShorthandBar({
   }
 
   return (
-    <div
-      data-testid="quick-shorthand-backdrop"
-      className="fixed inset-0 z-[42] flex items-start justify-center px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:pt-20"
-      style={{ background: 'var(--overlay)' }}
-      role="presentation"
-      onClick={onClose}
+    <GrimoireDialog
+      open={open}
+      dialogKey="quick-shorthand-dialog"
+      variant="top"
+      zIndexClass="z-[42]"
+      backdropTestId="quick-shorthand-backdrop"
+      testId="quick-shorthand-dialog"
+      ariaLabel="单行速记"
+      onBackdropClick={onClose}
+      panelClassName="w-full max-w-xl border-[var(--brass)]/70 p-3.5"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="单行速记"
-        data-testid="quick-shorthand-dialog"
-        className="w-full max-w-xl rounded-xl border border-[var(--brass)]/70 bg-[var(--bg-panel)] p-3.5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="font-manuscript text-sm font-semibold text-[var(--accent)]">
@@ -189,7 +184,6 @@ export function QuickShorthandBar({
             )}
           </div>
         )}
-      </div>
-    </div>
+    </GrimoireDialog>
   )
 }

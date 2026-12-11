@@ -931,7 +931,7 @@ export function LogCommandDesk({
                   : undefined
               }
               transition={{ duration: 0.16, ease: MOTION_EASE }}
-              className="absolute top-full right-0 z-30 mt-2 w-80 rounded-xl border border-[var(--brass)]/65 bg-[var(--bg-panel)] p-3 text-xs shadow-xl"
+              className="grimoire-sheet absolute top-full right-0 z-30 mt-2 w-80 border-[var(--brass)]/65 p-3 text-xs shadow-lg"
             >
               <div className="mb-2 flex items-center justify-between border-b border-[var(--line)] pb-1.5">
                 <span className="font-semibold text-[var(--ink)]">

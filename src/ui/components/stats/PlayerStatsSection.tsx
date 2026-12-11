@@ -1,6 +1,9 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { motion } from 'motion/react'
 import type { PlayerStatRow } from '@/lib/matchStats'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
+import { DIALOG_MOTION_TOKENS } from '../../lib/dialogMotion'
 import {
   formatPct,
   GRIMOIRE_CHART_PALETTE,
@@ -8,6 +11,7 @@ import {
   type EChartsCoreOption,
 } from '../../lib/echartsSetup'
 import { FACTION_COLOR } from '../../lib/factionColor'
+import { motionTransition } from '../../lib/motionPrefs'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { RoleIcon } from '../RoleIcon'
 import { EChartBox } from './EChartBox'
@@ -29,6 +33,7 @@ export function PlayerStatsSection({
   players,
   minGames,
 }: PlayerStatsSectionProps) {
+  const motionOn = useMotionEnabled()
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<PlayerSortKey>('games')
   const [sortAsc, setSortAsc] = useState(false)
@@ -150,12 +155,14 @@ export function PlayerStatsSection({
                       >
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-1.5">
-                            <span
+                            <motion.span
                               aria-hidden="true"
-                              className="text-[10px] text-[var(--ink-muted)]"
+                              animate={{ rotate: isOpen ? 90 : 0 }}
+                              transition={motionTransition(motionOn, 0.16)}
+                              className="inline-block text-[10px] text-[var(--ink-muted)]"
                             >
-                              {isOpen ? '▾' : '▸'}
-                            </span>
+                              ▸
+                            </motion.span>
                             <span className="font-medium text-[var(--ink)]">
                               {row.displayName}
                             </span>
@@ -256,6 +263,7 @@ export function PlayerStatsSection({
 }
 
 function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
+  const motionOn = useMotionEnabled()
   const radarOption = useMemo<EChartsCoreOption>(() => {
     const overallVal =
       player.winRate !== null ? Math.round(player.winRate * 100) : 0
@@ -345,8 +353,20 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
           : null
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start">
-      <div className="rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] p-3">
+    <motion.div
+      initial={
+        motionOn
+          ? { opacity: 0, y: -DIALOG_MOTION_TOKENS.drawerRevealOffsetPx }
+          : false
+      }
+      animate={{ opacity: 1, y: 0 }}
+      transition={motionTransition(
+        motionOn,
+        DIALOG_MOTION_TOKENS.drawerRevealDuration,
+      )}
+      className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start"
+    >
+      <div className="rounded border border-[var(--line)] bg-[var(--bg-panel)] p-3">
         <p className="mb-1 text-xs font-medium text-[var(--ink)]">
           五维能力图谱
         </p>
@@ -363,7 +383,7 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
       </div>
 
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] p-3">
+        <div className="rounded border border-[var(--line)] bg-[var(--bg-panel)] p-3">
           <p className="mb-2 text-xs font-medium text-[var(--ink)]">
             全部扮演角色（按开局真实角色，共 {player.allRoles.length} 个）
           </p>
@@ -474,6 +494,6 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
           </ul>
         </div>
       </div>
-    </div>
+    </motion.div>
   )
 }

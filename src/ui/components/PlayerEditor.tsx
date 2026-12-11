@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { animate, useIsPresent } from 'motion/react'
 import type { Match, Player, RoleDef } from '@/domain'
 import {
   listCognitiveOverrideRoles,
@@ -13,7 +14,14 @@ import {
   shouldAutoFocusRoleSearch,
   shouldShowRoleSearchKeyboardGuide,
 } from '@/lib/roleAssignFlow'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
+import {
+  DIALOG_MOTION_TOKENS,
+  resolveSeatStepDirection,
+} from '../lib/dialogMotion'
 import { FACTION_LABEL } from '../lib/factionColor'
+import { MOTION_EASE } from '../lib/motionPrefs'
+import { GrimoireDialogSurface } from './motion/GrimoireDialog'
 import { RoleChip } from './RoleChip'
 import { RoleIcon } from './RoleIcon'
 
@@ -67,10 +75,18 @@ export function PlayerEditor({
 }: PlayerEditorProps) {
   const titleId = useId()
   const overrideCheckboxId = useId()
+  const isPresent = useIsPresent()
+  const motionOn = useMotionEnabled()
   const panelRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const onCloseRef = useRef(onClose)
+  const prevSeatRef = useRef<{ id: string; seatIndex: number }>({
+    id: player.id,
+    seatIndex: player.seatIndex,
+  })
   const roleButtonRefs = useRef(new Map<string, HTMLButtonElement | null>())
+  const [syncedPlayerId, setSyncedPlayerId] = useState(player.id)
   const [nameDraft, setNameDraft] = useState(player.name)
   const [roleQuery, setRoleQuery] = useState('')
   const [isSearchFocused, setIsSearchFocused] = useState(false)
@@ -78,6 +94,15 @@ export function PlayerEditor({
   const [isCognitiveOverride, setIsCognitiveOverride] = useState(
     Boolean(player.cognitiveOverrideRoleId),
   )
+
+  if (syncedPlayerId !== player.id) {
+    setSyncedPlayerId(player.id)
+    setNameDraft(player.name)
+    setRoleQuery('')
+    setIsSearchFocused(false)
+    setActiveMatchIndex(0)
+    setIsCognitiveOverride(Boolean(player.cognitiveOverrideRoleId))
+  }
 
   const cognitiveOverrideRoles = useMemo(
     () => listCognitiveOverrideRoles(match.script.roles),
@@ -113,22 +138,52 @@ export function PlayerEditor({
   }, [onClose])
 
   useEffect(() => {
+    if (!isPresent) return
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCloseRef.current()
     }
     window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [isPresent])
+
+  useEffect(() => {
+    if (!isPresent) return
     if (searchInputRef.current && canAutoFocusRoleSearch()) {
       searchInputRef.current.focus()
     } else {
       panelRef.current?.focus({ preventScroll: true })
     }
-    return () => {
-      document.body.style.overflow = prev
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [])
+  }, [player.id, isPresent])
+
+  useEffect(() => {
+    const prev = prevSeatRef.current
+    if (prev.id === player.id) return
+    const dir = resolveSeatStepDirection(prev.seatIndex, player.seatIndex)
+    prevSeatRef.current = { id: player.id, seatIndex: player.seatIndex }
+
+    const el = bodyRef.current
+    if (!el) return
+    el.scrollTop = 0
+    if (!motionOn) return
+    const controls = animate(
+      el,
+      {
+        opacity: [0, 1],
+        x: [dir * DIALOG_MOTION_TOKENS.stepSlideOffsetPx, 0],
+      },
+      { duration: DIALOG_MOTION_TOKENS.stepSlideDuration, ease: MOTION_EASE },
+    )
+    controls.then(() => {
+      el.style.transform = ''
+      el.style.opacity = ''
+    })
+    return () => controls.stop()
+  }, [player.id, player.seatIndex, motionOn])
 
   function handleRoleQueryChange(nextQuery: string) {
     setRoleQuery(nextQuery)
@@ -209,26 +264,17 @@ export function PlayerEditor({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
-      role="presentation"
+    <GrimoireDialogSurface
+      variant="sheet"
+      zIndexClass="z-50"
+      backdropClassName="p-0 sm:p-4"
+      panelRef={panelRef}
+      ariaLabelledBy={titleId}
+      tabIndex={-1}
+      onBackdropClick={onClose}
+      panelClassName="relative z-10 flex max-h-[min(88dvh,42rem)] w-full max-w-lg flex-col bg-[var(--bg-elevated)]"
     >
-      <button
-        type="button"
-        aria-label="点击关闭编辑面板"
-        className="absolute inset-0"
-        style={{ background: 'var(--overlay)' }}
-        onClick={onClose}
-      />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="relative z-10 flex max-h-[min(88dvh,42rem)] w-full max-w-lg flex-col rounded-t-xl border border-[var(--line)] bg-[var(--bg-elevated)] shadow-xl outline-none sm:mx-4 sm:rounded-lg"
-      >
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-rail)]/55 px-4 py-3">
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-rail)]/55 px-4 py-3">
           <div className="min-w-0">
             <h3 id={titleId} className="heading-card truncate">
               座位 {player.seatIndex + 1} · {nameDraft || player.name}
@@ -260,11 +306,14 @@ export function PlayerEditor({
           </div>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-3">
+        <div
+          ref={bodyRef}
+          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-3"
+        >
           <label className="block text-sm">
             <span className="mb-1 block text-[var(--ink-muted)]">昵称</span>
             <input
-              className="min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base sm:text-sm"
+              className="min-h-11 w-full rounded border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base sm:text-sm"
               value={nameDraft}
               autoComplete="off"
               onChange={(e) => {
@@ -288,7 +337,7 @@ export function PlayerEditor({
             </div>
 
             {/* Cognitive-override toggle & auto-detected「你以为」role selector */}
-            <div className="mb-3 rounded-lg border border-[var(--line)] bg-[var(--bg-deep)]/80 px-3 py-2.5">
+            <div className="mb-3 rounded border border-[var(--line)] bg-[var(--bg-deep)]/80 px-3 py-2.5">
               <label
                 htmlFor={overrideCheckboxId}
                 className="flex cursor-pointer items-center gap-2.5 select-none"
@@ -310,7 +359,7 @@ export function PlayerEditor({
               {overrideChecked && (
                 <div className="mt-3 flex flex-col gap-3 border-t border-[var(--line)] pt-3">
                   {/* Combined dual-disc live preview */}
-                  <div className="flex items-center gap-3 rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2">
+                  <div className="flex items-center gap-3 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2">
                     <div className="shrink-0 pr-1 pb-0.5">
                       <RoleIcon
                         role={mainRole}
@@ -355,7 +404,7 @@ export function PlayerEditor({
                               type="button"
                               aria-pressed={active}
                               onClick={() => handleSelectOverrideRole(role.id)}
-                              className={`inline-flex min-h-10 items-center gap-1.5 rounded-md border px-2 py-1 text-xs touch-manipulation transition ${
+                              className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-2 py-1 text-xs touch-manipulation transition-colors ${
                                 active
                                   ? 'border-[#6D3F8C]/70 bg-[#6D3F8C]/10 font-medium text-[var(--ink)]'
                                   : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)] hover:border-[#6D3F8C]/50'
@@ -406,7 +455,7 @@ export function PlayerEditor({
                     onBlur={() => setIsSearchFocused(false)}
                     onChange={(e) => handleRoleQueryChange(e.target.value)}
                     onKeyDown={handleSearchKeyDown}
-                    className="min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base sm:text-sm"
+                    className="min-h-11 w-full rounded border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base sm:text-sm"
                   />
                 </label>
                 {showKeyboardGuide && activeMatchedRole && (
@@ -467,7 +516,7 @@ export function PlayerEditor({
                               isKeyboardActive ? 'true' : undefined
                             }
                             onClick={() => handleAssignMainRole(role.id)}
-                            className={`min-h-10 rounded-md border px-0.5 py-0.5 touch-manipulation transition ${
+                            className={`min-h-10 rounded border px-0.5 py-0.5 touch-manipulation transition-colors ${
                               isKeyboardActive
                                 ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] ring-2 ring-[var(--accent-soft)]/50'
                                 : isAssigned
@@ -506,7 +555,6 @@ export function PlayerEditor({
             移除此座位
           </button>
         </footer>
-      </div>
-    </div>
+    </GrimoireDialogSurface>
   )
 }

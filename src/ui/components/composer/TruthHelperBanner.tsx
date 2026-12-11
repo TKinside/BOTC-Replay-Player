@@ -22,7 +22,7 @@ export function TruthHelperBanner({
   return (
     <div
       data-testid="ability-truth-helper"
-      className="rounded-xl border border-[rgba(53,83,107,0.28)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink)]"
+      className="rounded border border-[rgba(53,83,107,0.28)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink)]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
@@ -40,7 +40,7 @@ export function TruthHelperBanner({
             type="button"
             data-testid="truth-prefill-btn"
             onClick={onApplyPrefill}
-            className="rounded-lg border border-[var(--crystal)] bg-[rgba(53,83,107,0.08)] px-2.5 py-1 text-[11px] font-medium text-[var(--crystal)] transition-colors hover:bg-[rgba(53,83,107,0.16)]"
+            className="rounded border border-[var(--crystal)] bg-[rgba(53,83,107,0.08)] px-2.5 py-1 text-[11px] font-medium text-[var(--crystal)] transition-colors hover:bg-[rgba(53,83,107,0.16)]"
           >
             {prefillLabel}
           </button>
@@ -60,7 +60,7 @@ export function TruthHelperBanner({
       {hint.interferenceWarnings.length > 0 ? (
         <div
           data-testid="truth-interference-warnings"
-          className="mt-1.5 flex flex-col gap-1 rounded-lg border border-[#D9A441]/50 bg-[#FEF6E6] px-2.5 py-1.5 text-[11px] text-[#7A4A0B]"
+          className="mt-1.5 flex flex-col gap-1 rounded border border-[#D9A441]/50 bg-[#FEF6E6] px-2.5 py-1.5 text-[11px] text-[#7A4A0B]"
         >
           {hint.interferenceWarnings.map((warning) => (
             <div key={warning} className="leading-snug">

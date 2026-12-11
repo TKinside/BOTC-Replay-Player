@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { motion } from 'motion/react'
+import { useIsPresent } from 'motion/react'
 import { formatPhaseLabel, type Match, type Phase } from '@/domain'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
-import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { isEditableEventTarget } from '../lib/logShortcuts'
 import { buildPrivateChatEventInput } from '../lib/logToolbarUtils'
-import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
 import type { RecordEventInput } from '../lib/recordComposerMachine'
 import { EventLogText } from './EventLogText'
+import { GrimoireDialogSurface } from './motion/GrimoireDialog'
 import { RoleMentionInput } from './RoleMentionInput'
 
 interface PrivateChatModalProps {
@@ -45,7 +44,7 @@ export function PrivateChatModal({
   onCommit,
   onClose,
 }: PrivateChatModalProps) {
-  const motionOn = useMotionEnabled()
+  const isPresent = useIsPresent()
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [content, setContent] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -138,6 +137,7 @@ export function PrivateChatModal({
   })
 
   useEffect(() => {
+    if (!isPresent) return
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return
       if (e.key === 'Escape') {
@@ -164,7 +164,7 @@ export function PrivateChatModal({
     return () => {
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [])
+  }, [isPresent])
 
   function handleModalKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && previewInput) {
@@ -174,24 +174,15 @@ export function PrivateChatModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-3"
-      style={{ background: 'var(--overlay)' }}
-      role="presentation"
-      onClick={handleRequestClose}
+    <GrimoireDialogSurface
+      variant="sheet"
+      zIndexClass="z-40"
+      ariaLabelledBy="private-chat-modal-title"
+      testId="private-chat-modal"
+      onBackdropClick={handleRequestClose}
+      onPanelKeyDown={handleModalKeyDown}
+      panelClassName="flex max-h-[88dvh] w-full flex-col overflow-hidden sm:max-w-xl"
     >
-      <motion.div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="private-chat-modal-title"
-        data-testid="private-chat-modal"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={handleModalKeyDown}
-        initial={motionOn ? { opacity: 0, y: 8, scale: 0.985 } : false}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={motionTransition(motionOn, MOTION_DURATION.enter)}
-        className="grimoire-card flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-2xl sm:max-w-xl sm:rounded-lg shadow-2xl"
-      >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
@@ -469,7 +460,6 @@ export function PrivateChatModal({
             </button>
           </div>
         </div>
-      </motion.div>
-    </div>
+    </GrimoireDialogSurface>
   )
 }

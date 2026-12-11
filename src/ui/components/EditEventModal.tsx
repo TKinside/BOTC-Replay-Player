@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react'
+import { useIsPresent } from 'motion/react'
 import type {
   EventImageAttachment,
   GameEvent,
@@ -17,6 +18,7 @@ import { stripComposerSnapshotFromPayload } from '../lib/eventComposerSnapshot'
 import { formatRecordFinalText } from '../lib/playerRecordActions'
 import { EventLogText } from './EventLogText'
 import { ImageAttachmentPicker } from './ImageAttachmentPicker'
+import { GrimoireDialogSurface } from './motion/GrimoireDialog'
 import { RoleMentionInput } from './RoleMentionInput'
 
 interface EditEventModalProps {
@@ -42,6 +44,7 @@ export function EditEventModal({
   onSave,
 }: EditEventModalProps) {
   const titleId = useId()
+  const isPresent = useIsPresent()
   const initialText = event.text ?? ''
   const [draftText, setDraftText] = useState(initialText)
   const [phaseId, setPhaseId] = useState(event.phaseId)
@@ -63,12 +66,13 @@ export function EditEventModal({
     !uploadingImages && (finalPreview.length > 0 || images.length > 0)
 
   useEffect(() => {
+    if (!isPresent) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, isPresent])
 
   async function handleSelectImages(files: FileList | null) {
     if (!files || files.length === 0) return
@@ -116,19 +120,14 @@ export function EditEventModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center p-3 sm:items-center"
-      style={{ background: 'var(--overlay)' }}
-      role="presentation"
-      onClick={onClose}
+    <GrimoireDialogSurface
+      variant="sheet"
+      zIndexClass="z-50"
+      backdropClassName="p-3"
+      ariaLabelledBy={titleId}
+      onBackdropClick={onClose}
+      panelClassName="max-h-[90dvh] w-full max-w-md overflow-y-auto bg-[var(--bg-elevated)] p-4"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-4 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-2">
           <h3 id={titleId} className="heading-card">
             编辑记录
@@ -254,7 +253,6 @@ export function EditEventModal({
             保存修改
           </button>
         </div>
-      </div>
-    </div>
+    </GrimoireDialogSurface>
   )
 }

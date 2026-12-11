@@ -279,13 +279,16 @@ export function AppShell() {
         </div>
       </footer>
 
-      {announcementsAvailable && centerOpen ? (
-        <AnnouncementCenterModal
-          items={announcements}
-          focusAnnouncementId={focusAnnouncementId}
-          onClose={() => setCenterOpen(false)}
-        />
-      ) : null}
+      <AnimatePresence>
+        {announcementsAvailable && centerOpen ? (
+          <AnnouncementCenterModal
+            key="announcement-center-shell"
+            items={announcements}
+            focusAnnouncementId={focusAnnouncementId}
+            onClose={() => setCenterOpen(false)}
+          />
+        ) : null}
+      </AnimatePresence>
 
       {opening.run !== null ? (
         <OpeningClocktower

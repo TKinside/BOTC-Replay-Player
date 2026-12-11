@@ -31,7 +31,8 @@ import {
 } from '../lib/logShortcuts'
 import { matchesLogFilter } from '../lib/logToolbarUtils'
 import { computeNightGuidedProgress } from '../lib/nightGuidedFlow'
-import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
+import { MOTION_DURATION, motionExitTransition, motionTransition } from '../lib/motionPrefs'
+import { DIALOG_MOTION_TOKENS } from '../lib/dialogMotion'
 import { resolveAdvancePhaseTransition } from '../lib/narrativeMotion'
 import {
   resolveSelectedPhaseId,
@@ -45,6 +46,7 @@ import { PhaseTimeline } from './PhaseTimeline'
 import { PrivateChatModal } from './PrivateChatModal'
 import { QuickShorthandBar } from './QuickShorthandBar'
 import { SeatingStatusPanel } from './SeatingStatusPanel'
+import { GrimoireDialog } from './motion/GrimoireDialog'
 import {
   PhaseTransitionOverlay,
   type PhaseTransitionState,
@@ -964,51 +966,45 @@ export function EventLogPanel({
       </div>
 
       {/* Mobile expandable floating bottom sheet for 圆桌状态 */}
-      {mobileSeatingOpen && (
+      <GrimoireDialog
+        open={mobileSeatingOpen}
+        dialogKey="mobile-seating-drawer"
+        variant="sheet"
+        zIndexClass="z-[35]"
+        backdropClassName="lg:hidden"
+        backdropTestId="mobile-seating-sheet-backdrop"
+        panelId="mobile-seating-drawer"
+        testId="mobile-seating-sheet"
+        ariaLabel="圆桌状态抽屉"
+        onBackdropClick={() => setMobileSeatingOpen(false)}
+        panelClassName="flex max-h-[82dvh] w-full flex-col border-b-0 border-x-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      >
         <div
-          data-testid="mobile-seating-sheet-backdrop"
-          className="fixed inset-0 z-[35] flex items-end justify-center lg:hidden"
-          style={{ background: 'var(--overlay)' }}
-          role="presentation"
-          onClick={() => setMobileSeatingOpen(false)}
-        >
-          <div
-            id="mobile-seating-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="圆桌状态抽屉"
-            data-testid="mobile-seating-sheet"
-            className="flex max-h-[82dvh] w-full flex-col rounded-t-2xl border-t border-[var(--line)] bg-[var(--bg-panel)] px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div
-              aria-hidden="true"
-              className="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-[var(--line)]"
-            />
-            <SeatingStatusPanel
-              match={match}
-              variant="sheet"
-              onCloseSheet={() => setMobileSeatingOpen(false)}
-              effectivePlayers={timeline.latestPlayers}
-              initialPlayers={timeline.initialPlayers}
-              selectedPlayerId={selectedPlayerId || undefined}
-              onUpdateStatusOverrides={onUpdateStatusOverrides}
-              pickFieldLabel={pickFieldLabel}
-              selectedPhase={selectedPhase}
-              nightProgress={nightProgress}
-              onSelectNightActor={(playerId) => {
-                setMobileSeatingOpen(false)
-                openNightActorGuided(playerId)
-              }}
-              onSelectPlayer={(playerId) => {
-                setMobileSeatingOpen(false)
-                setNightGuidedActive(false)
-                handleSeatClick(playerId)
-              }}
-            />
-          </div>
-        </div>
-      )}
+          aria-hidden="true"
+          className="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-[var(--line)]"
+        />
+        <SeatingStatusPanel
+          match={match}
+          variant="sheet"
+          onCloseSheet={() => setMobileSeatingOpen(false)}
+          effectivePlayers={timeline.latestPlayers}
+          initialPlayers={timeline.initialPlayers}
+          selectedPlayerId={selectedPlayerId || undefined}
+          onUpdateStatusOverrides={onUpdateStatusOverrides}
+          pickFieldLabel={pickFieldLabel}
+          selectedPhase={selectedPhase}
+          nightProgress={nightProgress}
+          onSelectNightActor={(playerId) => {
+            setMobileSeatingOpen(false)
+            openNightActorGuided(playerId)
+          }}
+          onSelectPlayer={(playerId) => {
+            setMobileSeatingOpen(false)
+            setNightGuidedActive(false)
+            handleSeatClick(playerId)
+          }}
+        />
+      </GrimoireDialog>
 
       {/* Mobile thumb-zone fixed bottom action dock + floating 圆桌状态 trigger */}
       <div
@@ -1214,20 +1210,10 @@ export function EventLogPanel({
         </div>
       </div>
 
-      {composer && activePhase && (
-        <div
-          className="fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-3"
-          style={{ background: 'var(--overlay)' }}
-          role="presentation"
-          onClick={() => {
-            setNightGuidedActive(false)
-            dispatch({
-              type: 'CLOSE_COMPOSER',
-              autoCommit: settings.autoCommitRecordOnClose,
-            })
-          }}
-        >
+      <AnimatePresence>
+        {composer && activePhase ? (
           <PhaseComposer
+            key="phase-composer-shell"
             match={match}
             activePhase={activePhase}
             timeline={timeline}
@@ -1299,8 +1285,8 @@ export function EventLogPanel({
               })
             }}
           />
-        </div>
-      )}
+        ) : null}
+      </AnimatePresence>
 
       <QuickShorthandBar
         open={shorthandOpen}
@@ -1323,11 +1309,18 @@ export function EventLogPanel({
             data-testid="log-undo-toast"
             role="status"
             aria-live="polite"
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 12 }}
+            exit={{
+              opacity: 0,
+              y: 10,
+              transition: motionExitTransition(
+                motionOn,
+                DIALOG_MOTION_TOKENS.backdropExit,
+              ),
+            }}
             transition={motionTransition(motionOn, MOTION_DURATION.enter)}
-            className="fixed bottom-36 left-1/2 z-[45] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 overflow-hidden rounded-lg border border-[var(--brass)] bg-[var(--ink)] px-3.5 py-2 text-xs text-[#fbf8f0] shadow-xl lg:bottom-5"
+            className="fixed bottom-36 left-1/2 z-[45] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 overflow-hidden rounded-[2px] border border-[var(--brass)] bg-[var(--ink)] px-3.5 py-2 text-xs text-[#fbf8f0] shadow-md lg:bottom-5"
           >
             <span className="min-w-0 flex-1 truncate">
               已写入：{expandLogTextPlain(undoToast.preview, { roles: match.script.roles, players: timeline.latestPlayers })}
@@ -1355,69 +1348,65 @@ export function EventLogPanel({
         )}
       </AnimatePresence>
 
-      {editingEvent && (
-        <EditEventModal
-          key={editingEvent.id}
-          match={match}
-          event={editingEvent}
-          playersBeforeEvent={
-            timeline.playersBeforeEvent.get(editingEvent.id) ??
-            timeline.initialPlayers
-          }
-          canSwitchToWizard={Boolean(editingEventResolved)}
-          onSwitchToWizard={
-            editingEventResolved
-              ? () => {
-                  setEditingEventId(null)
-                  setNightGuidedActive(false)
-                  dispatch({
-                    type: 'OPEN_EDIT_EVENT',
-                    restoredState: editingEventResolved.state,
-                  })
-                }
-              : undefined
-          }
-          onReRecordWithWizard={() => {
-            const target = editingEvent
-            setEditingEventId(null)
-            setNightGuidedActive(false)
-            dispatch({
-              type: 'OPEN_RE_RECORD_EVENT',
-              event: target,
-              anchorPlayerId: target.actorPlayerIds?.[0],
-            })
-          }}
-          onClose={() => setEditingEventId(null)}
-          onSave={(eventId, patch) => {
-            onUpdateEvent(eventId, patch)
-            setEditingEventId(null)
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {editingEvent ? (
+          <EditEventModal
+            key={editingEvent.id}
+            match={match}
+            event={editingEvent}
+            playersBeforeEvent={
+              timeline.playersBeforeEvent.get(editingEvent.id) ??
+              timeline.initialPlayers
+            }
+            canSwitchToWizard={Boolean(editingEventResolved)}
+            onSwitchToWizard={
+              editingEventResolved
+                ? () => {
+                    setEditingEventId(null)
+                    setNightGuidedActive(false)
+                    dispatch({
+                      type: 'OPEN_EDIT_EVENT',
+                      restoredState: editingEventResolved.state,
+                    })
+                  }
+                : undefined
+            }
+            onReRecordWithWizard={() => {
+              const target = editingEvent
+              setEditingEventId(null)
+              setNightGuidedActive(false)
+              dispatch({
+                type: 'OPEN_RE_RECORD_EVENT',
+                event: target,
+                anchorPlayerId: target.actorPlayerIds?.[0],
+              })
+            }}
+            onClose={() => setEditingEventId(null)}
+            onSave={(eventId, patch) => {
+              onUpdateEvent(eventId, patch)
+              setEditingEventId(null)
+            }}
+          />
+        ) : null}
+      </AnimatePresence>
 
-      {pendingDeleteEvent && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center p-3 sm:items-center"
-          style={{ background: 'var(--overlay)' }}
-          role="presentation"
-          onClick={() => setPendingDeleteEventId(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-event-dialog-title"
-            className="w-full max-w-sm rounded-xl border border-[var(--line)] bg-[var(--bg-panel)] p-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3
-              id="delete-event-dialog-title"
-              className="heading-card"
-            >
+      <GrimoireDialog
+        open={Boolean(pendingDeleteEvent)}
+        dialogKey="delete-event-dialog"
+        variant="center"
+        zIndexClass="z-50"
+        ariaLabelledBy="delete-event-dialog-title"
+        onBackdropClick={() => setPendingDeleteEventId(null)}
+        panelClassName="w-full max-w-sm p-4"
+      >
+        {pendingDeleteEvent ? (
+          <>
+            <h3 id="delete-event-dialog-title" className="heading-card">
               确认删除这条记录？
             </h3>
             {(pendingDeleteEvent.text ||
               readEventImages(pendingDeleteEvent).length > 0) && (
-              <div className="mt-2.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/60 px-3 py-2 text-sm leading-snug text-[var(--ink)]">
+              <div className="mt-2.5 rounded border border-[var(--line)] bg-[var(--bg-deep)]/60 px-3 py-2 text-sm leading-snug text-[var(--ink)]">
                 {pendingDeleteEvent.text ? (
                   <EventLogText
                     text={pendingDeleteEvent.text}
@@ -1458,28 +1447,22 @@ export function EventLogPanel({
                 确认删除
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        ) : null}
+      </GrimoireDialog>
 
-      {pendingDeletePhase && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center p-3 sm:items-center"
-          style={{ background: 'var(--overlay)' }}
-          role="presentation"
-          onClick={() => setPendingDeletePhaseId(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-phase-dialog-title"
-            className="w-full max-w-sm rounded-xl border border-[var(--line)] bg-[var(--bg-panel)] p-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3
-              id="delete-phase-dialog-title"
-              className="heading-card"
-            >
+      <GrimoireDialog
+        open={Boolean(pendingDeletePhase)}
+        dialogKey="delete-phase-dialog"
+        variant="center"
+        zIndexClass="z-50"
+        ariaLabelledBy="delete-phase-dialog-title"
+        onBackdropClick={() => setPendingDeletePhaseId(null)}
+        panelClassName="w-full max-w-sm p-4"
+      >
+        {pendingDeletePhase ? (
+          <>
+            <h3 id="delete-phase-dialog-title" className="heading-card">
               确认删除「{formatPhaseLabel(pendingDeletePhase.kind, pendingDeletePhase.index)}」？
             </h3>
             <p className="mt-2.5 text-xs leading-relaxed text-[var(--ink-muted)]">
@@ -1507,57 +1490,58 @@ export function EventLogPanel({
                 确认删除
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        ) : null}
+      </GrimoireDialog>
 
-      {lightboxImage && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ background: 'rgba(15, 17, 21, 0.82)' }}
-          role="presentation"
-          onClick={() => setLightboxImage(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="图片预览"
-            className="relative flex max-h-[90dvh] max-w-[92vw] flex-col items-center gap-3"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <GrimoireDialog
+        open={Boolean(lightboxImage)}
+        dialogKey="event-lightbox-dialog"
+        variant="lightbox"
+        zIndexClass="z-50"
+        barePanel
+        ariaLabel="图片预览"
+        onBackdropClick={() => setLightboxImage(null)}
+        panelClassName="relative flex max-h-[90dvh] max-w-[92vw] flex-col items-center gap-3 outline-none"
+      >
+        {lightboxImage ? (
+          <>
             <img
               src={lightboxImage.dataUrl}
               alt={lightboxImage.caption ?? '日志附图大图'}
-              className="max-h-[80dvh] max-w-full rounded-lg bg-black/20 object-contain shadow-2xl"
+              className="max-h-[80dvh] max-w-full rounded border border-white/15 bg-black/20 object-contain shadow-lg"
             />
             <button
               type="button"
               onClick={() => setLightboxImage(null)}
-              className="min-h-10 rounded-md border border-white/20 bg-black/60 px-4 py-1.5 text-sm text-white touch-manipulation hover:bg-black/80"
+              className="min-h-10 rounded border border-white/20 bg-black/60 px-4 py-1.5 text-sm text-white touch-manipulation hover:bg-black/80"
             >
               关闭预览
             </button>
-          </div>
-        </div>
-      )}
+          </>
+        ) : null}
+      </GrimoireDialog>
 
-      {privateChatOpen && targetPhase && (
-        <PrivateChatModal
-          match={match}
-          phase={targetPhase}
-          players={sortedPlayers}
-          liveStatusSync={liveStatusSync}
-          enableQuickPickDigits={settings.enableQuickPickDigits}
-          autoCommitOnClose={settings.autoCommitRecordOnClose}
-          onCommit={async (input) => {
-            const saved = await onRecordEvent(input)
-            if (saved) {
-              pushUndoEntry(saved.id, saved.text ?? input.text ?? '私聊记录')
-            }
-          }}
-          onClose={() => setPrivateChatOpen(false)}
-        />
-      )}
+      <AnimatePresence>
+        {privateChatOpen && targetPhase ? (
+          <PrivateChatModal
+            key="private-chat-shell"
+            match={match}
+            phase={targetPhase}
+            players={sortedPlayers}
+            liveStatusSync={liveStatusSync}
+            enableQuickPickDigits={settings.enableQuickPickDigits}
+            autoCommitOnClose={settings.autoCommitRecordOnClose}
+            onCommit={async (input) => {
+              const saved = await onRecordEvent(input)
+              if (saved) {
+                pushUndoEntry(saved.id, saved.text ?? input.text ?? '私聊记录')
+              }
+            }}
+            onClose={() => setPrivateChatOpen(false)}
+          />
+        ) : null}
+      </AnimatePresence>
 
       <PhaseTransitionOverlay
         transition={motionOn ? phaseTransition : null}

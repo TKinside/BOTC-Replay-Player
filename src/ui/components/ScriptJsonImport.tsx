@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { GrimoireDialog } from './motion/GrimoireDialog'
 
 export type ScriptImportFeedback = {
   /** One-line result for the chip / status. */
@@ -137,26 +138,20 @@ export function ScriptJsonImport({
         </p>
       )}
 
-      {detailOpen && feedback && (
-        <div
-          className="fixed inset-0 z-40 flex items-end justify-center p-3 sm:items-center"
-          style={{ background: 'var(--overlay)' }}
-          role="presentation"
-          onClick={() => setDetailOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="import-tip-title"
-            className="max-h-[80dvh] w-full max-w-md overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--bg-panel)] shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <GrimoireDialog
+        open={Boolean(detailOpen && feedback)}
+        dialogKey="script-import-detail-dialog"
+        variant="center"
+        zIndexClass="z-40"
+        ariaLabelledBy="import-tip-title"
+        onBackdropClick={() => setDetailOpen(false)}
+        panelClassName="max-h-[80dvh] w-full max-w-md overflow-hidden"
+      >
+        {feedback ? (
+          <>
             <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
               <div className="min-w-0">
-                <h3
-                  id="import-tip-title"
-                  className="heading-card"
-                >
+                <h3 id="import-tip-title" className="heading-card">
                   {feedback.failed ? '导入失败' : '导入提示'}
                 </h3>
                 <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
@@ -185,9 +180,9 @@ export function ScriptJsonImport({
                 </p>
               )}
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        ) : null}
+      </GrimoireDialog>
     </div>
   )
 }
