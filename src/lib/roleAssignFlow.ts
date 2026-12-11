@@ -132,3 +132,34 @@ export function findNextUnassignedPlayer<
   }
   return unassigned[0]
 }
+
+export interface RoleSearchFocusCapabilities {
+  /** Matches `(hover: hover) and (pointer: fine)`. */
+  hasFineHoverPointer: boolean
+  /** Matches `(pointer: coarse)`. */
+  hasCoarsePointer: boolean
+}
+
+/**
+ * Decide whether opening PlayerEditor (or selecting a cognitive-override role)
+ * should automatically focus the role search input.
+ * Only desktop-like fine hover pointers auto-focus; touch/coarse pointers stay
+ * unfocused so mobile virtual keyboards do not cover the role list.
+ */
+export function shouldAutoFocusRoleSearch(
+  capabilities: RoleSearchFocusCapabilities,
+): boolean {
+  return capabilities.hasFineHoverPointer && !capabilities.hasCoarsePointer
+}
+
+/**
+ * Decide whether the Enter/Tab shortcut hint and first-match ring highlight
+ * should be shown in the role list.
+ * Visible only while the search input is focused or contains a non-empty query.
+ */
+export function shouldShowRoleSearchKeyboardGuide(input: {
+  isSearchFocused: boolean
+  roleQuery: string
+}): boolean {
+  return input.isSearchFocused || input.roleQuery.trim().length > 0
+}

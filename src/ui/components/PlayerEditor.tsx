@@ -10,10 +10,23 @@ import {
   flattenGroupedRoles,
   groupRolesByFaction,
   shouldAutoCloseAfterRoleAssign,
+  shouldAutoFocusRoleSearch,
+  shouldShowRoleSearchKeyboardGuide,
 } from '@/lib/roleAssignFlow'
 import { FACTION_LABEL } from '../lib/factionColor'
 import { RoleChip } from './RoleChip'
 import { RoleIcon } from './RoleIcon'
+
+function canAutoFocusRoleSearch(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return shouldAutoFocusRoleSearch({
+    hasFineHoverPointer: window.matchMedia('(hover: hover) and (pointer: fine)')
+      .matches,
+    hasCoarsePointer: window.matchMedia('(pointer: coarse)').matches,
+  })
+}
 
 interface PlayerEditorProps {
   match: Match
@@ -60,6 +73,7 @@ export function PlayerEditor({
   const roleButtonRefs = useRef(new Map<string, HTMLButtonElement | null>())
   const [nameDraft, setNameDraft] = useState(player.name)
   const [roleQuery, setRoleQuery] = useState('')
+  const [isSearchFocused, setIsSearchFocused] = useState(false)
   const [activeMatchIndex, setActiveMatchIndex] = useState(0)
   const [isCognitiveOverride, setIsCognitiveOverride] = useState(
     Boolean(player.cognitiveOverrideRoleId),
@@ -89,6 +103,10 @@ export function PlayerEditor({
   const hasAnyRoles = match.script.roles.length > 0
   const overrideChecked =
     isCognitiveOverride || Boolean(player.cognitiveOverrideRoleId)
+  const showKeyboardGuide = shouldShowRoleSearchKeyboardGuide({
+    isSearchFocused,
+    roleQuery,
+  })
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -101,10 +119,10 @@ export function PlayerEditor({
       if (e.key === 'Escape') onCloseRef.current()
     }
     window.addEventListener('keydown', onKey)
-    if (searchInputRef.current) {
+    if (searchInputRef.current && canAutoFocusRoleSearch()) {
       searchInputRef.current.focus()
     } else {
-      panelRef.current?.focus()
+      panelRef.current?.focus({ preventScroll: true })
     }
     return () => {
       document.body.style.overflow = prev
@@ -127,6 +145,8 @@ export function PlayerEditor({
       })
     ) {
       onCompleteAssign?.(player.id)
+    } else if (!canAutoFocusRoleSearch()) {
+      searchInputRef.current?.blur()
     }
   }
 
@@ -143,8 +163,10 @@ export function PlayerEditor({
       })
     ) {
       onCompleteAssign?.(player.id)
-    } else {
+    } else if (canAutoFocusRoleSearch()) {
       searchInputRef.current?.focus()
+    } else {
+      searchInputRef.current?.blur()
     }
   }
 
@@ -380,12 +402,14 @@ export function PlayerEditor({
                       overrideChecked ? '搜索认知角色名…' : '搜索角色名…'
                     }
                     value={roleQuery}
+                    onFocus={() => setIsSearchFocused(true)}
+                    onBlur={() => setIsSearchFocused(false)}
                     onChange={(e) => handleRoleQueryChange(e.target.value)}
                     onKeyDown={handleSearchKeyDown}
                     className="min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base sm:text-sm"
                   />
                 </label>
-                {activeMatchedRole && (
+                {showKeyboardGuide && activeMatchedRole && (
                   <p className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
                     <span>
                       回车指派「
@@ -429,6 +453,7 @@ export function PlayerEditor({
                       {list.map((role) => {
                         const isAssigned = player.roleId === role.id
                         const isKeyboardActive =
+                          showKeyboardGuide &&
                           activeMatchedRole?.id === role.id
                         return (
                           <button

@@ -8,6 +8,8 @@ import {
   flattenGroupedRoles,
   groupRolesByFaction,
   shouldAutoCloseAfterRoleAssign,
+  shouldAutoFocusRoleSearch,
+  shouldShowRoleSearchKeyboardGuide,
 } from './roleAssignFlow'
 
 function role(id: string, name: string, faction: RoleDef['faction']): RoleDef {
@@ -106,5 +108,72 @@ describe('roleAssignFlow', () => {
     const allAssigned = [seat('p1', 0, 'chef'), seat('p2', 1, 'imp')]
     expect(countUnassignedPlayers(allAssigned)).toBe(0)
     expect(findNextUnassignedPlayer(allAssigned)).toBeUndefined()
+  })
+
+  it('auto-focuses role search only for fine hover pointers without coarse pointers', () => {
+    expect(
+      shouldAutoFocusRoleSearch({
+        hasFineHoverPointer: true,
+        hasCoarsePointer: false,
+      }),
+    ).toBe(true)
+
+    expect(
+      shouldAutoFocusRoleSearch({
+        hasFineHoverPointer: false,
+        hasCoarsePointer: true,
+      }),
+    ).toBe(false)
+
+    expect(
+      shouldAutoFocusRoleSearch({
+        hasFineHoverPointer: true,
+        hasCoarsePointer: true,
+      }),
+    ).toBe(false)
+
+    expect(
+      shouldAutoFocusRoleSearch({
+        hasFineHoverPointer: false,
+        hasCoarsePointer: false,
+      }),
+    ).toBe(false)
+  })
+
+  it('shows keyboard guide only when search is focused or query is non-empty', () => {
+    expect(
+      shouldShowRoleSearchKeyboardGuide({
+        isSearchFocused: false,
+        roleQuery: '',
+      }),
+    ).toBe(false)
+
+    expect(
+      shouldShowRoleSearchKeyboardGuide({
+        isSearchFocused: false,
+        roleQuery: '   ',
+      }),
+    ).toBe(false)
+
+    expect(
+      shouldShowRoleSearchKeyboardGuide({
+        isSearchFocused: true,
+        roleQuery: '',
+      }),
+    ).toBe(true)
+
+    expect(
+      shouldShowRoleSearchKeyboardGuide({
+        isSearchFocused: false,
+        roleQuery: '洗衣',
+      }),
+    ).toBe(true)
+
+    expect(
+      shouldShowRoleSearchKeyboardGuide({
+        isSearchFocused: true,
+        roleQuery: '洗衣',
+      }),
+    ).toBe(true)
   })
 })
