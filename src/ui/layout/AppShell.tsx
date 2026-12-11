@@ -7,7 +7,10 @@ import {
   AnnouncementCenterModal,
 } from '../components/announcements/AnnouncementCenter'
 import { AnnouncementBanner } from '../components/announcements/AnnouncementBanner'
-import { WideMarginConstellations } from '../components/GrimoireOrnaments'
+import {
+  DraftingClocktowerCrest,
+  WideMarginConstellations,
+} from '../components/GrimoireOrnaments'
 import { AmbientAtmosphere } from '../components/motion/AmbientAtmosphere'
 import { OpeningClocktower } from '../components/motion/OpeningClocktower'
 import {
@@ -29,7 +32,12 @@ import {
   usePageTransitionSettle,
 } from '../hooks/usePageTransition'
 import { useOpeningPlayback } from '../hooks/useOpeningPlayback'
-import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
+import {
+  MOTION_DURATION,
+  MOTION_SPRINGS,
+  motionSpring,
+  motionTransition,
+} from '../lib/motionPrefs'
 
 const TOP_NAV_ITEMS = [
   { to: '/', label: '对局列表', end: true },
@@ -119,25 +127,28 @@ export function AppShell() {
       <WideMarginConstellations />
       <AmbientAtmosphere />
 
-      <div className="grimoire-frieze relative z-10 h-3.5 w-full shrink-0" aria-hidden="true" />
+      <div className="grimoire-frieze relative z-10 h-2.5 w-full shrink-0" aria-hidden="true" />
 
-      <header className="relative z-10 border-b border-[var(--line)] bg-[var(--bg-elevated)]/92 backdrop-blur-xs">
-        <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
+      <header className="relative z-10 border-b border-[var(--line)] bg-[var(--bg-elevated)]/94 shadow-[inset_0_-1px_0_rgb(207_196_174_/_0.42)] backdrop-blur-xs">
+        <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
           <Link
             to="/"
             onClick={(e) => pageTransition(e, '/')}
-            className="group flex shrink-0 flex-col touch-manipulation"
+            className="group flex shrink-0 items-center gap-2.5 touch-manipulation"
           >
-            <span className="font-manuscript hidden text-[11px] tracking-[0.22em] text-[var(--ink-muted)] uppercase sm:inline">
-              BOTC Replay Player
-            </span>
-            <h1 className="font-manuscript whitespace-nowrap text-base font-semibold tracking-tight text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:text-2xl">
-              《血染钟楼复盘器》
-            </h1>
+            <DraftingClocktowerCrest className="size-7 text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:size-8" />
+            <div className="flex flex-col">
+              <span className="font-manuscript hidden text-[10px] tracking-[0.24em] text-[var(--ink-muted)] uppercase sm:inline">
+                BOTC Replay Player
+              </span>
+              <h1 className="font-manuscript whitespace-nowrap text-base font-semibold tracking-tight text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:text-xl">
+                《血染钟楼复盘器》
+              </h1>
+            </div>
           </Link>
 
           <LayoutGroup id="grimoire-top-nav">
-            <nav aria-label="主导航" className="flex shrink-0 items-center gap-0.5 sm:gap-3">
+            <nav aria-label="主导航" className="flex shrink-0 items-center gap-0.5 sm:gap-4">
               {TOP_NAV_ITEMS.map((item) => (
                 <NavLink
                   key={item.to}
@@ -145,7 +156,7 @@ export function AppShell() {
                   end={item.end}
                   onClick={(e) => pageTransition(e, item.to)}
                   className={({ isActive }) =>
-                    `font-manuscript relative min-h-9 shrink-0 whitespace-nowrap px-2 py-1.5 text-xs tracking-[0.06em] transition-colors sm:px-2.5 sm:text-sm sm:tracking-[0.1em] ${
+                    `font-manuscript relative min-h-9 shrink-0 whitespace-nowrap px-2.5 py-1.5 text-xs tracking-[0.08em] transition-colors sm:px-3 sm:text-sm sm:tracking-[0.1em] ${
                       isActive
                         ? 'font-semibold text-[var(--accent)]'
                         : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -160,12 +171,12 @@ export function AppShell() {
                           layoutId="grimoire-top-nav-indicator"
                           data-testid="top-nav-indicator"
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-[var(--brass)]"
-                          transition={motionTransition(
-                            motionOn,
-                            MOTION_DURATION.enter,
-                          )}
-                        />
+                          className="pointer-events-none absolute inset-x-1.5 bottom-0 flex items-center justify-center"
+                          transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                        >
+                          <span className="h-[1.5px] w-full bg-[var(--brass)]" />
+                          <span className="absolute size-1.5 rotate-45 bg-[var(--accent)]" />
+                        </motion.span>
                       ) : null}
                     </>
                   )}
@@ -177,7 +188,7 @@ export function AppShell() {
           <div
             className={
               announcementsAvailable
-                ? 'flex shrink-0 items-center gap-2.5 text-right text-xs text-[var(--ink-muted)]'
+                ? 'flex shrink-0 items-center gap-2 text-right text-xs text-[var(--ink-muted)]'
                 : 'hidden shrink-0 text-right text-xs text-[var(--ink-muted)] md:block'
             }
           >
@@ -187,8 +198,12 @@ export function AppShell() {
                 onClick={() => openCenter(null)}
               />
             ) : null}
-            <span className="hidden whitespace-nowrap md:inline">
-              本地存储 · IndexedDB 离线保存
+            <span
+              title="数据保存在当前浏览器 IndexedDB，刷新不丢失"
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 px-2.5 py-1 text-[11px] text-[var(--ink-muted)] md:inline-flex"
+            >
+              <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
+              本地离线 · IndexedDB
             </span>
           </div>
         </div>
@@ -261,7 +276,7 @@ export function AppShell() {
               )
             ) : null}
           </div>
-          <span className="hidden sm:inline">本地存储 · IndexedDB 离线保存</span>
+          <span className="hidden sm:inline">纯本地运行 · 数据留存于当前浏览器</span>
         </div>
       </footer>
 

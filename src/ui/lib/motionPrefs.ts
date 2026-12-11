@@ -22,11 +22,31 @@ export const MOTION_LEVEL_LABEL: Record<MotionLevel, string> = {
 
 /** Single easing curve shared by every interaction animation. */
 export const MOTION_EASE = [0.22, 1, 0.36, 1] as const
+/** Fast-start exponential deceleration for hero/editorial entrances. */
+export const MOTION_EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const
+/** Crisp accelerating ease for exits (20-30% faster than entrances). */
+export const MOTION_EASE_IN = [0.4, 0, 1, 1] as const
+
+/** Spring presets aligned with web-motion-engineering standards. */
+export const MOTION_SPRINGS = {
+  /** Tactile buttons, toggles, and instant actions with near-zero overshoot. */
+  snappy: { type: 'spring', stiffness: 450, damping: 32, mass: 0.8 },
+  /** Shared layoutId tab indicators, segmented pills, and list reflows. */
+  smooth: { type: 'spring', stiffness: 320, damping: 30, mass: 1 },
+  /** Larger drawers, rails, and detail disclosures. */
+  gentle: { type: 'spring', stiffness: 240, damping: 28, mass: 1 },
+  /** Ceremonial needle/blueprint detents (opening visual only). */
+  mechanical: { type: 'spring', stiffness: 380, damping: 24, mass: 0.9 },
+} as const
+
+export type MotionSpringPreset =
+  (typeof MOTION_SPRINGS)[keyof typeof MOTION_SPRINGS]
 
 /** Duration tokens in seconds. */
 export const MOTION_DURATION = {
   feedback: 0.16,
   enter: 0.24,
+  exit: 0.15,
   page: 0.28,
   stagger: 0.05,
   countUp: 0.8,
@@ -78,4 +98,23 @@ export function motionTransition(
     delay: enabled ? delay : 0,
     ease: MOTION_EASE,
   }
+}
+
+/** Builds a crisp accelerating exit transition (faster than entrance), or 0 duration when off. */
+export function motionExitTransition(
+  enabled: boolean,
+  duration: number = MOTION_DURATION.exit,
+): { duration: number; ease: typeof MOTION_EASE_IN } {
+  return {
+    duration: enabled ? duration : 0,
+    ease: MOTION_EASE_IN,
+  }
+}
+
+/** Returns a spring preset when motion is enabled, or an instant 0-duration fallback. */
+export function motionSpring(
+  enabled: boolean,
+  spring: MotionSpringPreset = MOTION_SPRINGS.smooth,
+): MotionSpringPreset | { duration: 0 } {
+  return enabled ? spring : { duration: 0 }
 }

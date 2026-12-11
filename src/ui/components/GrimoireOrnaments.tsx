@@ -299,3 +299,66 @@ function ConstellationWing({
     </div>
   )
 }
+
+/**
+ * Miniature 1px copperplate Big Ben clock-dial & slender spire crest for the
+ * shared AppShell masthead, echoing the opening blueprint aesthetic.
+ */
+export function DraftingClocktowerCrest({
+  className = 'size-7 text-[var(--ink)]',
+}: {
+  className?: string
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={`pointer-events-none shrink-0 select-none ${className}`}
+      fill="none"
+      viewBox="0 0 28 28"
+    >
+      {/* Outer calibrated dial rings */}
+      <circle cx="14" cy="15.5" r="10.2" stroke="currentColor" strokeWidth="0.75" strokeOpacity="0.45" />
+      <circle cx="14" cy="15.5" r="7.2" stroke="var(--brass)" strokeWidth="0.85" strokeOpacity="0.75" />
+      {/* Slender spire crown */}
+      <path d="M14 1.5 L15.8 6 L12.2 6 Z" stroke="currentColor" strokeWidth="0.75" strokeOpacity="0.8" />
+      <line x1="14" y1="0.8" x2="14" y2="15.5" stroke="currentColor" strokeWidth="0.6" strokeOpacity="0.32" />
+      {/* Horizontal and diagonal drafting axes */}
+      <line x1="2.2" y1="15.5" x2="25.8" y2="15.5" stroke="currentColor" strokeWidth="0.55" strokeOpacity="0.28" />
+      <line x1="6.8" y1="8.3" x2="21.2" y2="22.7" stroke="var(--brass)" strokeWidth="0.5" strokeOpacity="0.35" />
+      <line x1="21.2" y1="8.3" x2="6.8" y2="22.7" stroke="var(--brass)" strokeWidth="0.5" strokeOpacity="0.35" />
+      {/* Cardinal tick marks */}
+      <line x1="14" y1="7" x2="14" y2="9.4" stroke="var(--accent)" strokeWidth="0.9" />
+      <line x1="14" y1="21.6" x2="14" y2="24" stroke="currentColor" strokeWidth="0.75" strokeOpacity="0.7" />
+      <line x1="5.5" y1="15.5" x2="7.9" y2="15.5" stroke="currentColor" strokeWidth="0.75" strokeOpacity="0.7" />
+      <line x1="20.1" y1="15.5" x2="22.5" y2="15.5" stroke="currentColor" strokeWidth="0.75" strokeOpacity="0.7" />
+      {/* Clock hands & solid diamond axle */}
+      <line x1="14" y1="15.5" x2="14" y2="10.8" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+      <line x1="14" y1="15.5" x2="17.8" y2="13.8" stroke="var(--accent)" strokeWidth="1" strokeLinecap="round" />
+      <polygon points="14,13.9 15.6,15.5 14,17.1 12.4,15.5" fill="var(--accent)" />
+    </svg>
+  )
+}
+
+/**
+ * Crisp 1px architectural drafting rule with center diamond fiducial & tick stops.
+ */
+export function DraftingRuleDivider({
+  className = '',
+}: {
+  className?: string
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none flex items-center gap-2 ${className}`}
+    >
+      <span className="h-2.5 w-px bg-[var(--line-ornament)]/75" />
+      <div className="h-px flex-1 bg-[var(--line)]" />
+      <span className="h-1.5 w-px bg-[var(--brass)]/65" />
+      <span className="size-1.5 rotate-45 bg-[var(--brass)]/80" />
+      <span className="h-1.5 w-px bg-[var(--brass)]/65" />
+      <div className="h-px flex-1 bg-[var(--line)]" />
+      <span className="h-2.5 w-px bg-[var(--line-ornament)]/75" />
+    </div>
+  )
+}

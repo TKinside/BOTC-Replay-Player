@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { LayoutGroup, motion } from 'motion/react'
 import {
   OUTCOME_SOURCE_META_KEY,
@@ -47,8 +47,14 @@ import { resolveMatchStatusBadge } from '../lib/matchStatusBadge'
 
 type Tab = 'table' | 'log' | 'export'
 
+function parseInitialEditorTab(raw: string | null): Tab {
+  if (raw === 'log' || raw === 'export' || raw === 'table') return raw
+  return 'table'
+}
+
 export function MatchEditorPage() {
   const { matchId } = useParams()
+  const [searchParams] = useSearchParams()
   const { settings } = useAppSettings()
   const motionOn = useMotionEnabled()
   const pageTransition = usePageTransition()
@@ -60,7 +66,10 @@ export function MatchEditorPage() {
   const [tabState, setTabState] = useState<{
     active: Tab
     dir: TransitionDirection
-  }>({ active: 'table', dir: 'none' })
+  }>(() => ({
+    active: parseInitialEditorTab(searchParams.get('tab')),
+    dir: 'none',
+  }))
   const tab = tabState.active
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | undefined>()
   const [batchAssignMode, setBatchAssignMode] = useState(false)
@@ -80,6 +89,10 @@ export function MatchEditorPage() {
   if (styleOverridesMatchId !== matchId) {
     setStyleOverridesMatchId(matchId)
     setExportStyleOverrides({})
+    setTabState({
+      active: parseInitialEditorTab(searchParams.get('tab')),
+      dir: 'none',
+    })
   }
 
   const globalExportStyle = useMemo(
