@@ -21,9 +21,11 @@ export interface OutcomeStampTheme {
 /** Durations (in seconds) for narrative animation sequences. */
 export const NARRATIVE_DURATION = {
   shroudDrop: 0.72,
-  phaseTransition: 0.82,
+  phaseTransition: 0.62,
+  phaseStampEnter: 0.2,
+  phaseStampExit: 0.15,
   inkReveal: 0.45,
-  inkHighlight: 1.25,
+  inkHighlight: 0.75,
   outcomeStamp: 0.52,
 } as const
 
@@ -47,6 +49,41 @@ export function resolvePhaseTransitionDirection(
   if (nextKind === 'day') return 'to-day'
   if (nextKind === 'night') return 'to-night'
   return null
+}
+
+/**
+ * Triggers a day/night stamp ONLY when advancing into a newly appended phase,
+ * never when browsing existing history phases or falling back after phase deletion.
+ */
+export function resolveAdvancePhaseTransition(input: {
+  prevPhaseKind?: PhaseKind
+  nextPhase?: { id: string; kind: PhaseKind }
+  knownPhaseIds: readonly string[]
+  phases: readonly { id: string; kind: PhaseKind }[]
+}): PhaseTransitionDirection | null {
+  const { prevPhaseKind, nextPhase, knownPhaseIds, phases } = input
+  if (!nextPhase || knownPhaseIds.includes(nextPhase.id)) {
+    return null
+  }
+  const idx = phases.findIndex((p) => p.id === nextPhase.id)
+  const originKind = idx > 0 ? phases[idx - 1]?.kind : prevPhaseKind
+  return resolvePhaseTransitionDirection(originKind, nextPhase.kind)
+}
+
+/**
+ * Returns only newly inserted event IDs that were absent from `knownEventIds`.
+ */
+export function diffFreshEventIds(
+  knownEventIds: ReadonlySet<string>,
+  currentEventIds: readonly string[],
+): Set<string> {
+  const added = new Set<string>()
+  for (const id of currentEventIds) {
+    if (!knownEventIds.has(id)) {
+      added.add(id)
+    }
+  }
+  return added
 }
 
 /** Returns true only when the match has reached a concluded/outcome-stamped state. */

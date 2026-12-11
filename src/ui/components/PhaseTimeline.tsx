@@ -19,7 +19,10 @@ import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { countPhaseDeaths } from '../lib/fieldStatsReport'
 import { matchesLogFilter } from '../lib/logToolbarUtils'
 import { MOTION_DURATION, MOTION_EASE, motionTransition } from '../lib/motionPrefs'
-import { NARRATIVE_DURATION } from '../lib/narrativeMotion'
+import {
+  diffFreshEventIds,
+  NARRATIVE_DURATION,
+} from '../lib/narrativeMotion'
 import { PlayerActionIcon } from '../lib/playerRecordActions'
 import { readLogIcons } from '../lib/recordComposerMachine'
 import { EventLogText } from './EventLogText'
@@ -60,22 +63,49 @@ export interface PhaseTimelineProps {
 function PhaseIcon({ kind }: { kind: Phase['kind'] }) {
   if (kind === 'night') {
     return (
-      <span aria-hidden className="text-lg leading-none text-[var(--ink-muted)]">
-        ◐
-      </span>
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 16 16"
+        className="size-4 shrink-0 text-[var(--crystal)]"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M11.6 3.2A5.2 5.2 0 1 0 13.3 11a4.2 4.2 0 0 1-1.7-7.8Z" />
+      </svg>
     )
   }
   if (kind === 'day') {
     return (
-      <span aria-hidden className="text-lg leading-none text-[var(--ink-muted)]">
-        ☀
-      </span>
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 16 16"
+        className="size-4 shrink-0 text-[var(--brass)]"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      >
+        <circle cx="8" cy="8" r="3" />
+        <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
+      </svg>
     )
   }
   return (
-    <span aria-hidden className="text-lg leading-none text-[var(--ink-muted)]">
-      ⇪
-    </span>
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      className="size-4 shrink-0 text-[var(--ink-muted)]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M3 3.5h10M3 8h6M3 12.5h8" />
+    </svg>
   )
 }
 
@@ -124,8 +154,50 @@ export function PhaseTimeline({
     Record<string, boolean>
   >({})
   const [syncedExpandSeq, setSyncedExpandSeq] = useState(0)
+  const [eventTrack, setEventTrack] = useState<{
+    matchId: string
+    selectedPhaseId?: string
+    knownIds: Set<string>
+    freshIds: Set<string>
+  }>(() => ({
+    matchId: match.id,
+    selectedPhaseId: effectiveSelectedPhaseId,
+    knownIds: new Set(match.events.map((e) => e.id)),
+    freshIds: new Set(),
+  }))
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const sectionRefs = useRef<Map<string, HTMLElement>>(new Map())
+
+  if (match.id !== eventTrack.matchId) {
+    setEventTrack({
+      matchId: match.id,
+      selectedPhaseId: effectiveSelectedPhaseId,
+      knownIds: new Set(match.events.map((e) => e.id)),
+      freshIds: new Set(),
+    })
+  } else {
+    const currentEventIds = match.events.map((e) => e.id)
+    const added = diffFreshEventIds(eventTrack.knownIds, currentEventIds)
+    if (added.size > 0) {
+      const nextKnown = new Set(eventTrack.knownIds)
+      for (const id of currentEventIds) {
+        nextKnown.add(id)
+      }
+      setEventTrack({
+        matchId: match.id,
+        selectedPhaseId: effectiveSelectedPhaseId,
+        knownIds: nextKnown,
+        freshIds: added,
+      })
+    } else if (effectiveSelectedPhaseId !== eventTrack.selectedPhaseId) {
+      setEventTrack({
+        matchId: match.id,
+        selectedPhaseId: effectiveSelectedPhaseId,
+        knownIds: eventTrack.knownIds,
+        freshIds: new Set(),
+      })
+    }
+  }
 
   if (expandAllSignal && expandAllSignal.seq !== syncedExpandSeq) {
     setSyncedExpandSeq(expandAllSignal.seq)
@@ -134,6 +206,9 @@ export function PhaseTimeline({
         ? Object.fromEntries(eventsByPhase.map(({ phase }) => [phase.id, true]))
         : {},
     )
+    if (eventTrack.freshIds.size > 0) {
+      setEventTrack((cur) => ({ ...cur, freshIds: new Set() }))
+    }
   }
 
   const isFiltering = Boolean(filterQuery.trim() || filterPlayerId)
@@ -180,6 +255,9 @@ export function PhaseTimeline({
   }
 
   function togglePhaseExpand(phaseId: string) {
+    if (eventTrack.freshIds.size > 0) {
+      setEventTrack((cur) => ({ ...cur, freshIds: new Set() }))
+    }
     setExpandedOverride((cur) => ({ ...cur, [phaseId]: !cur[phaseId] }))
   }
 
@@ -230,7 +308,7 @@ export function PhaseTimeline({
   }
 
   return (
-    <div className="grimoire-card relative overflow-hidden">
+    <div className="grimoire-sheet relative overflow-hidden">
       <TarotCornerBrackets className="z-10" />
       {isFiltering && filteredSections.length === 0 && (
         <div
@@ -342,7 +420,7 @@ export function PhaseTimeline({
                   title="单击展开/收起，双击展开并切换至此阶段"
                   onClick={(e) => handleSummaryClick(phase.id, e.detail)}
                   onDoubleClick={() => handleSummaryDoubleClick(phase.id)}
-                  className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-1 text-left transition hover:bg-[var(--bg-deep)]/50 touch-manipulation select-none"
+                  className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-[var(--bg-deep)]/50 touch-manipulation select-none"
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <PhaseIcon kind={phase.kind} />
@@ -396,18 +474,12 @@ export function PhaseTimeline({
               )}
             </div>
 
-            <AnimatePresence initial={false}>
             {isExpanded && (
               <motion.div
-                key="phase-body"
-                initial={{ height: 0, opacity: 0, overflow: 'hidden' }}
-                animate={{
-                  height: 'auto',
-                  opacity: 1,
-                  transitionEnd: { overflow: 'visible' },
-                }}
-                exit={{ height: 0, opacity: 0, overflow: 'hidden' }}
-                transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+                key={`phase-body-${phase.id}`}
+                initial={motionOn ? { opacity: 0, y: -3 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                transition={motionTransition(motionOn, 0.16)}
               >
                 {events.length === 0 &&
                   (draggingEventId ? (
@@ -428,6 +500,7 @@ export function PhaseTimeline({
                 >
                   <AnimatePresence initial={false} mode="popLayout">
                     {events.map((event, eventIdx) => {
+                      const isFreshEvent = eventTrack.freshIds.has(event.id)
                       const icons = readLogIcons(event.payload)
                       const eventImages = readEventImages(event)
                       const isDragging = draggingEventId === event.id
@@ -452,31 +525,19 @@ export function PhaseTimeline({
                           key={event.id}
                           layout="position"
                           initial={
-                            motionOn
-                              ? { opacity: 0, filter: 'blur(3px)', y: 4 }
+                            motionOn && isFreshEvent
+                              ? { opacity: 0, y: 4 }
                               : false
                           }
-                          animate={{
-                            opacity: 1,
-                            filter: 'blur(0px)',
-                            y: 0,
-                            transitionEnd: { filter: 'none' },
-                          }}
-                          exit={{ opacity: 0, x: -12 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, x: -10 }}
                           transition={{
                             layout: motionTransition(
                               motionOn,
                               MOTION_DURATION.enter,
                             ),
-                            opacity: motionTransition(
-                              motionOn,
-                              NARRATIVE_DURATION.inkReveal,
-                            ),
-                            filter: motionTransition(
-                              motionOn,
-                              NARRATIVE_DURATION.inkReveal,
-                            ),
-                            y: motionTransition(motionOn, 0.32),
+                            opacity: motionTransition(motionOn, 0.18),
+                            y: motionTransition(motionOn, 0.18),
                           }}
                         >
                         <div
@@ -543,19 +604,13 @@ export function PhaseTimeline({
                               : ''
                           }`}
                         >
-                          {motionOn && (
+                          {motionOn && isFreshEvent && (
                             <motion.span
                               aria-hidden="true"
                               data-testid="event-ink-highlight"
-                              className="pointer-events-none absolute inset-0 rounded-md ring-1 ring-inset ring-[var(--brass)]"
-                              initial={{
-                                opacity: 0.95,
-                                backgroundColor: 'rgba(156, 122, 60, 0.14)',
-                              }}
-                              animate={{
-                                opacity: 0,
-                                backgroundColor: 'rgba(156, 122, 60, 0)',
-                              }}
+                              className="pointer-events-none absolute inset-0 rounded-md bg-[var(--brass)]/[0.12] ring-1 ring-inset ring-[var(--brass)]/75"
+                              initial={{ opacity: 1 }}
+                              animate={{ opacity: 0 }}
                               transition={{
                                 duration: NARRATIVE_DURATION.inkHighlight,
                                 ease: MOTION_EASE,
@@ -664,7 +719,6 @@ export function PhaseTimeline({
                 </ul>
               </motion.div>
             )}
-            </AnimatePresence>
           </section>
         )
       })}

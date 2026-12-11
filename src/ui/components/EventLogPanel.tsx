@@ -32,7 +32,7 @@ import {
 import { matchesLogFilter } from '../lib/logToolbarUtils'
 import { computeNightGuidedProgress } from '../lib/nightGuidedFlow'
 import { MOTION_DURATION, motionTransition } from '../lib/motionPrefs'
-import { resolvePhaseTransitionDirection } from '../lib/narrativeMotion'
+import { resolveAdvancePhaseTransition } from '../lib/narrativeMotion'
 import {
   resolveSelectedPhaseId,
   syncSelectedPhaseAfterListChange,
@@ -200,10 +200,12 @@ export function EventLogPanel({
     matchId: string
     phaseId?: string
     phaseKind?: Phase['kind']
+    knownPhaseIds: readonly string[]
   }>(() => ({
     matchId: match.id,
     phaseId: selectedPhase?.id,
     phaseKind: selectedPhase?.kind,
+    knownPhaseIds: match.phases.map((p) => p.id),
   }))
   const [phaseTransition, setPhaseTransition] =
     useState<PhaseTransitionState | null>(null)
@@ -214,17 +216,21 @@ export function EventLogPanel({
       matchId: match.id,
       phaseId: selectedPhase?.id,
       phaseKind: selectedPhase?.kind,
+      knownPhaseIds: match.phases.map((p) => p.id),
     })
     setPhaseTransition(null)
   } else if (selectedPhase?.id !== phaseTrack.phaseId) {
-    const direction = resolvePhaseTransitionDirection(
-      phaseTrack.phaseKind,
-      selectedPhase?.kind,
-    )
+    const direction = resolveAdvancePhaseTransition({
+      prevPhaseKind: phaseTrack.phaseKind,
+      nextPhase: selectedPhase,
+      knownPhaseIds: phaseTrack.knownPhaseIds,
+      phases: match.phases,
+    })
     setPhaseTrack({
       matchId: match.id,
       phaseId: selectedPhase?.id,
       phaseKind: selectedPhase?.kind,
+      knownPhaseIds: match.phases.map((p) => p.id),
     })
     if (motionOn && direction && selectedPhase) {
       const nextSeq = transitionSeq + 1

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { formatPhaseLabel, type Match, type Phase } from '@/domain'
@@ -10,7 +10,12 @@ import {
   resolvePhaseAccentTone,
   type PhaseAccentTone,
 } from '../lib/logToolbarUtils'
-import { MOTION_DURATION, MOTION_EASE, motionTransition } from '../lib/motionPrefs'
+import {
+  MOTION_DURATION,
+  MOTION_EASE,
+  motionExitTransition,
+  motionTransition,
+} from '../lib/motionPrefs'
 import type { NightGuidedProgress } from '../lib/nightGuidedFlow'
 
 interface LogCommandDeskProps {
@@ -54,7 +59,7 @@ interface LogCommandDeskProps {
   onToggleShortcutHelp: () => void
 }
 
-function PhaseStepperIcon({ tone }: { tone: PhaseAccentTone }) {
+function PhaseStepperIconGlyph({ tone }: { tone: PhaseAccentTone }) {
   if (tone === 'night') {
     return (
       <svg
@@ -100,6 +105,44 @@ function PhaseStepperIcon({ tone }: { tone: PhaseAccentTone }) {
     >
       <path d="M3 3.5h10M3 8h6M3 12.5h8" />
     </svg>
+  )
+}
+
+function PhaseStepperIcon({
+  tone,
+  motionOn,
+}: {
+  tone: PhaseAccentTone
+  motionOn: boolean
+}) {
+  if (!motionOn) {
+    return (
+      <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
+        <PhaseStepperIconGlyph tone={tone} />
+      </span>
+    )
+  }
+  const tilt = tone === 'night' ? -24 : 24
+  return (
+    <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={tone}
+          initial={{ opacity: 0, rotate: tilt, scale: 0.85 }}
+          animate={{ opacity: 1, rotate: 0, scale: 1 }}
+          exit={{
+            opacity: 0,
+            rotate: -tilt,
+            scale: 0.85,
+            transition: motionExitTransition(motionOn, 0.13),
+          }}
+          transition={{ duration: 0.18, ease: MOTION_EASE }}
+          className="inline-flex items-center justify-center"
+        >
+          <PhaseStepperIconGlyph tone={tone} />
+        </motion.span>
+      </AnimatePresence>
+    </span>
   )
 }
 
@@ -189,39 +232,6 @@ export function LogCommandDesk({
   const canStepNext =
     currentPhaseIndex >= 0 && currentPhaseIndex < match.phases.length - 1
 
-  const isNightDone = Boolean(
-    selectedPhase?.kind === 'night' && nightProgress?.allAliveDone,
-  )
-  const [doneTrack, setDoneTrack] = useState<{
-    phaseId?: string
-    wasDone: boolean
-    seq: number
-  }>(() => ({
-    phaseId: selectedPhase?.id,
-    wasDone: isNightDone,
-    seq: 0,
-  }))
-
-  if (selectedPhase?.id !== doneTrack.phaseId) {
-    setDoneTrack({
-      phaseId: selectedPhase?.id,
-      wasDone: isNightDone,
-      seq: isNightDone ? doneTrack.seq + 1 : doneTrack.seq,
-    })
-  } else if (isNightDone && !doneTrack.wasDone) {
-    setDoneTrack({
-      phaseId: selectedPhase?.id,
-      wasDone: true,
-      seq: doneTrack.seq + 1,
-    })
-  } else if (!isNightDone && doneTrack.wasDone) {
-    setDoneTrack({
-      phaseId: selectedPhase?.id,
-      wasDone: false,
-      seq: doneTrack.seq,
-    })
-  }
-
   const nightTotal = nightProgress?.totalAliveCount ?? 0
   const nightLogged = nightProgress?.loggedCount ?? 0
   const nightRatio = nightTotal > 0 ? Math.min(1, nightLogged / nightTotal) : 0
@@ -239,14 +249,14 @@ export function LogCommandDesk({
       data-testid="log-composer-toolbar"
       className="mb-4 hidden flex-col lg:sticky lg:top-14 lg:z-20 lg:flex"
     >
-      <div className="grimoire-card relative overflow-visible">
+      <div className="grimoire-sheet relative overflow-visible">
         {/* Top 2px contextual day/night/setup ribbon */}
         <div
           aria-hidden="true"
-          className="h-[2px] w-full overflow-hidden rounded-t-[3px]"
+          className="h-[2px] w-full overflow-hidden rounded-t-[1px]"
         >
           <div
-            className={`size-full transition-colors duration-300 ${ribbonColorClass}`}
+            className={`size-full transition-colors duration-200 ${ribbonColorClass}`}
           />
         </div>
 
@@ -266,7 +276,7 @@ export function LogCommandDesk({
                     onSelectPhase(match.phases[currentPhaseIndex - 1]!.id)
                   }
                 }}
-                className="inline-flex h-8 w-7 items-center justify-center border-r border-[var(--line)]/70 text-[var(--ink-muted)] transition hover:text-[var(--ink)] disabled:opacity-35 disabled:cursor-not-allowed"
+                className="inline-flex h-8 w-7 items-center justify-center border-r border-[var(--line)]/70 text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)] disabled:opacity-35 disabled:cursor-not-allowed"
               >
                 <svg
                   aria-hidden="true"
@@ -283,7 +293,7 @@ export function LogCommandDesk({
               </button>
 
               <label className="relative flex h-8 items-center gap-1.5 pl-2 pr-1">
-                <PhaseStepperIcon tone={tone} />
+                <PhaseStepperIcon tone={tone} motionOn={motionOn} />
                 <select
                   aria-label="当前录入阶段"
                   value={effectiveSelectedPhaseId ?? ''}
@@ -309,7 +319,7 @@ export function LogCommandDesk({
                     onSelectPhase(match.phases[currentPhaseIndex + 1]!.id)
                   }
                 }}
-                className="inline-flex h-8 w-7 items-center justify-center border-l border-[var(--line)]/70 text-[var(--ink-muted)] transition hover:text-[var(--ink)] disabled:opacity-35 disabled:cursor-not-allowed"
+                className="inline-flex h-8 w-7 items-center justify-center border-l border-[var(--line)]/70 text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)] disabled:opacity-35 disabled:cursor-not-allowed"
               >
                 <svg
                   aria-hidden="true"
@@ -386,118 +396,105 @@ export function LogCommandDesk({
               )}
             </div>
 
-            {/* Phase contextual presets */}
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={selectedPhase?.kind ?? 'none'}
-                initial={motionOn ? { opacity: 0, y: 4 } : false}
-                animate={{ opacity: 1, y: 0 }}
-                exit={motionOn ? { opacity: 0, y: -4 } : undefined}
-                transition={{ duration: 0.16, ease: MOTION_EASE }}
-                className="flex flex-wrap items-center gap-1 border-l border-[var(--line)]/80 pl-2"
-              >
-                {selectedPhase?.kind === 'setup' && targetPhaseId && (
+            {/* Phase contextual presets (in-place crisp swap without mode="wait" gap) */}
+            <motion.div
+              key={selectedPhase?.kind ?? 'none'}
+              initial={motionOn ? { opacity: 0, y: 2 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              transition={motionTransition(motionOn, 0.16)}
+              className="flex flex-wrap items-center gap-1 border-l border-[var(--line)]/80 pl-2"
+            >
+              {selectedPhase?.kind === 'setup' && targetPhaseId && (
+                <button
+                  type="button"
+                  data-testid="quick-faction-summary-btn"
+                  onClick={() => onOpenQuickFieldStats('faction-summary')}
+                  className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
+                >
+                  阵营汇总
+                </button>
+              )}
+
+              {selectedPhase?.kind === 'day' && targetPhaseId && (
+                <>
                   <button
                     type="button"
-                    data-testid="quick-faction-summary-btn"
-                    onClick={() => onOpenQuickFieldStats('faction-summary')}
+                    data-testid="quick-last-night-btn"
+                    onClick={() =>
+                      onOpenQuickFieldStats('last-night-death-revive')
+                    }
                     className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
                   >
-                    阵营汇总
+                    昨夜死活
                   </button>
-                )}
+                  <button
+                    type="button"
+                    data-testid="quick-today-votes-btn"
+                    onClick={() => onOpenQuickFieldStats('today-votes')}
+                    className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
+                  >
+                    今日投票
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="quick-announce-winner-btn"
+                    onClick={onOpenQuickAnnounceWinner}
+                    className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
+                  >
+                    宣布胜负
+                  </button>
+                </>
+              )}
 
-                {selectedPhase?.kind === 'day' && targetPhaseId && (
-                  <>
-                    <button
-                      type="button"
-                      data-testid="quick-last-night-btn"
-                      onClick={() =>
-                        onOpenQuickFieldStats('last-night-death-revive')
-                      }
-                      className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
-                    >
-                      昨夜死活
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="quick-today-votes-btn"
-                      onClick={() => onOpenQuickFieldStats('today-votes')}
-                      className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
-                    >
-                      今日投票
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="quick-announce-winner-btn"
-                      onClick={onOpenQuickAnnounceWinner}
-                      className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
-                    >
-                      宣布胜负
-                    </button>
-                  </>
-                )}
-
-                {selectedPhase?.kind === 'night' && nightProgress && (
-                  <>
-                    {nightProgress.nextActor ? (
-                      <>
-                        <button
-                          type="button"
-                          data-testid="desktop-night-next-btn"
-                          onClick={() =>
-                            onOpenNightNext(nightProgress.nextActor!.player.id)
-                          }
-                          className="inline-flex h-8 max-w-[11rem] items-center gap-1 rounded-md border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-2.5 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)]/[0.14]"
-                          title={`记录下一位：${nightProgress.nextActor.player.seatIndex + 1}.${nightProgress.nextActor.player.name}`}
-                        >
-                          <span className="truncate">
-                            下一位：{nightProgress.nextActor.player.seatIndex + 1}.
-                            {nightProgress.nextActor.player.name}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="desktop-night-skip-btn"
-                          onClick={onSkipNightNext}
-                          title="跳过当前顺位，指针移至下一位"
-                          className="btn-ghost h-8 px-2 text-[11px] font-medium"
-                        >
-                          跳过
-                        </button>
-                      </>
-                    ) : nightProgress.allAliveDone ? (
+              {selectedPhase?.kind === 'night' && nightProgress && (
+                <>
+                  {nightProgress.nextActor ? (
+                    <>
                       <button
                         type="button"
-                        data-testid="desktop-night-done-btn"
-                        onClick={onAdvancePhase}
-                        className="inline-flex h-8 items-center rounded-md border border-[var(--good)]/50 bg-[var(--good)]/10 px-2.5 text-[11px] font-medium text-[var(--good)] transition-colors hover:bg-[var(--good)]/20"
+                        data-testid="desktop-night-next-btn"
+                        onClick={() =>
+                          onOpenNightNext(nightProgress.nextActor!.player.id)
+                        }
+                        className="inline-flex h-8 max-w-[11rem] items-center gap-1 rounded-md border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-2.5 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)]/[0.14]"
+                        title={`记录下一位：${nightProgress.nextActor.player.seatIndex + 1}.${nightProgress.nextActor.player.name}`}
                       >
-                        本夜已录完 · 进白天 ›
+                        <span className="truncate">
+                          下一位：{nightProgress.nextActor.player.seatIndex + 1}.
+                          {nightProgress.nextActor.player.name}
+                        </span>
                       </button>
-                    ) : null}
-                  </>
-                )}
-              </motion.div>
-            </AnimatePresence>
+                      <button
+                        type="button"
+                        data-testid="desktop-night-skip-btn"
+                        onClick={onSkipNightNext}
+                        title="跳过当前顺位，指针移至下一位"
+                        className="btn-ghost h-8 px-2 text-[11px] font-medium"
+                      >
+                        跳过
+                      </button>
+                    </>
+                  ) : nightProgress.allAliveDone ? (
+                    <button
+                      type="button"
+                      data-testid="desktop-night-done-btn"
+                      onClick={onAdvancePhase}
+                      className="inline-flex h-8 items-center rounded-md border border-[var(--good)]/50 bg-[var(--good)]/10 px-2.5 text-[11px] font-medium text-[var(--good)] transition-colors hover:bg-[var(--good)]/20"
+                    >
+                      本夜已录完 · 进白天 ›
+                    </button>
+                  ) : null}
+                </>
+              )}
+            </motion.div>
           </div>
 
           <button
             type="button"
             data-testid="toolbar-advance-phase-btn"
             onClick={onAdvancePhase}
-            className="btn-primary relative h-8 shrink-0 overflow-hidden px-3 text-xs"
+            className="btn-primary relative h-8 shrink-0 px-3 text-xs"
           >
-            {motionOn && doneTrack.seq > 0 && isNightDone && (
-              <motion.span
-                key={`shimmer-${doneTrack.seq}`}
-                aria-hidden="true"
-                initial={{ x: '-120%', opacity: 0.9 }}
-                animate={{ x: '220%', opacity: 0 }}
-                transition={{ duration: 0.85, ease: MOTION_EASE }}
-                className="pointer-events-none absolute inset-y-0 left-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-[#FBF8F0]/45 to-transparent"
-              />
-            )}
             <span className="relative z-10 inline-flex items-center gap-1">
               <span>下一阶段</span>
               {shortcuts.advancePhase && (

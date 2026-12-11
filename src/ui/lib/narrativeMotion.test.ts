@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  diffFreshEventIds,
   getOutcomeStampTheme,
   isConcludedOutcomeKind,
+  resolveAdvancePhaseTransition,
   resolvePhaseTransitionDirection,
 } from './narrativeMotion'
 import type { MatchStatusBadge } from './matchStatusBadge'
@@ -23,6 +25,73 @@ describe('narrativeMotion', () => {
       expect(resolvePhaseTransitionDirection('night', 'setup')).toBeNull()
       expect(resolvePhaseTransitionDirection('day', 'setup')).toBeNull()
       expect(resolvePhaseTransitionDirection('day', 'end')).toBeNull()
+    })
+  })
+
+  describe('resolveAdvancePhaseTransition', () => {
+    const setup = { id: 'p-setup', kind: 'setup' as const }
+    const night1 = { id: 'p-n1', kind: 'night' as const }
+    const day1 = { id: 'p-d1', kind: 'day' as const }
+    const night2 = { id: 'p-n2', kind: 'night' as const }
+
+    it('returns direction only when moving into a newly appended day/night phase', () => {
+      expect(
+        resolveAdvancePhaseTransition({
+          prevPhaseKind: 'setup',
+          nextPhase: night1,
+          knownPhaseIds: ['p-setup'],
+          phases: [setup, night1],
+        }),
+      ).toBe('to-night')
+
+      expect(
+        resolveAdvancePhaseTransition({
+          prevPhaseKind: 'night',
+          nextPhase: day1,
+          knownPhaseIds: ['p-setup', 'p-n1'],
+          phases: [setup, night1, day1],
+        }),
+      ).toBe('to-day')
+
+      expect(
+        resolveAdvancePhaseTransition({
+          prevPhaseKind: 'setup',
+          nextPhase: night2,
+          knownPhaseIds: ['p-setup', 'p-n1', 'p-d1'],
+          phases: [setup, night1, day1, night2],
+        }),
+      ).toBe('to-night')
+    })
+
+    it('returns null when browsing existing phases or falling back after deletion', () => {
+      expect(
+        resolveAdvancePhaseTransition({
+          prevPhaseKind: 'night',
+          nextPhase: day1,
+          knownPhaseIds: ['p-setup', 'p-n1', 'p-d1'],
+          phases: [setup, night1, day1],
+        }),
+      ).toBeNull()
+
+      expect(
+        resolveAdvancePhaseTransition({
+          prevPhaseKind: 'night',
+          nextPhase: day1,
+          knownPhaseIds: ['p-setup', 'p-n1', 'p-d1', 'p-n2'],
+          phases: [setup, night1, day1],
+        }),
+      ).toBeNull()
+    })
+  })
+
+  describe('diffFreshEventIds', () => {
+    it('returns only newly added IDs and stays empty on reorder or removal', () => {
+      const known = new Set(['e1', 'e2', 'e3'])
+      expect(diffFreshEventIds(known, ['e1', 'e2', 'e3']).size).toBe(0)
+      expect(diffFreshEventIds(known, ['e3', 'e1']).size).toBe(0)
+
+      const added = diffFreshEventIds(known, ['e1', 'e2', 'e3', 'e4'])
+      expect(Array.from(added)).toEqual(['e4'])
     })
   })
 

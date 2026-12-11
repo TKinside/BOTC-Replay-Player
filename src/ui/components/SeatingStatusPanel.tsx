@@ -287,7 +287,7 @@ function StatusPanelCard({
       className={
         isSheet
           ? 'relative flex min-h-0 flex-1 flex-col overflow-hidden'
-          : 'grimoire-card relative shrink-0 overflow-hidden px-2.5 py-2.5 lg:flex lg:max-h-[calc(100dvh-4.5rem)] lg:flex-col lg:px-3.5 lg:py-3'
+          : 'grimoire-sheet relative shrink-0 overflow-hidden px-2.5 py-2.5 lg:flex lg:max-h-[calc(100dvh-4.5rem)] lg:flex-col lg:px-3.5 lg:py-3'
       }
     >
       {!isSheet && <TarotCornerBrackets />}
