@@ -93,6 +93,8 @@ export interface AppSettings {
   watermarkText: string
   /** Default storyteller signature displayed at bottom-right of round table. */
   storytellerName: string
+  /** Whether to show script author (`by XXX`) centered below script logo/title on long image. */
+  showScriptAuthor: boolean
   /** Shared typography & spacing density for log timeline and long image. */
   logDensity: LogDensity
   /** Whether to show muted English phase subtitle (e.g. Night 1 / Day 1). */
@@ -124,6 +126,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   watermarkMode: DEFAULT_LONG_IMAGE_STYLE.watermarkMode,
   watermarkText: DEFAULT_LONG_IMAGE_STYLE.watermarkText,
   storytellerName: DEFAULT_LONG_IMAGE_STYLE.storytellerName,
+  showScriptAuthor: DEFAULT_LONG_IMAGE_STYLE.showScriptAuthor,
   logDensity: DEFAULT_LONG_IMAGE_STYLE.logDensity,
   showPhaseEnLabel: DEFAULT_LONG_IMAGE_STYLE.showPhaseEnLabel,
   showInlineRoleIcons: DEFAULT_LONG_IMAGE_STYLE.showInlineRoleIcons,
@@ -229,6 +232,7 @@ export function getLongImageStyleConfig(
     watermarkMode: settings.watermarkMode,
     watermarkText: settings.watermarkText,
     storytellerName: settings.storytellerName,
+    showScriptAuthor: settings.showScriptAuthor,
   }
 }
 
@@ -297,6 +301,10 @@ function normalizeAppSettings(raw: unknown): AppSettings {
     watermarkMode: normalizeWatermarkMode(obj.watermarkMode),
     watermarkText: normalizeWatermarkText(obj.watermarkText),
     storytellerName: normalizeStorytellerName(obj.storytellerName),
+    showScriptAuthor:
+      typeof obj.showScriptAuthor === 'boolean'
+        ? obj.showScriptAuthor
+        : DEFAULT_APP_SETTINGS.showScriptAuthor,
     logDensity: normalizeLogDensity(obj.logDensity),
     showPhaseEnLabel:
       typeof obj.showPhaseEnLabel === 'boolean'

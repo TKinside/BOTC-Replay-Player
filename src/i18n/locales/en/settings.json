@@ -228,6 +228,8 @@
     "signatureDesc": "Bottom-right table signature (blank to hide)",
     "signaturePlaceholder": "e.g. {{sample}} (blank to hide)",
     "signatureBadgeLabel": "Storyteller · ST",
+    "showScriptAuthorTitle": "Show script author on long image",
+    "showScriptAuthorDesc": "Reads script JSON author; can be overridden or toggled per match",
     "watermarkTitle": "Watermark & Footer",
     "watermarkAria": "Watermark display mode",
     "watermarkModes": {

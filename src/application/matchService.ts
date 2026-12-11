@@ -13,6 +13,7 @@ import {
   type MoveEventDirection,
   type UpdateEventPatch,
   removePlayer as domainRemovePlayer,
+  setMatchCustomScriptAuthor,
   setMatchOutcome,
   setScript,
   touchMatch,
@@ -239,6 +240,15 @@ export class MatchService {
     source: 'manual' | 'log' = 'manual',
   ): Promise<Match> {
     return this.save(setMatchOutcome(match, outcome, source))
+  }
+
+  async setCustomScriptAuthor(
+    match: Match,
+    author: string | undefined,
+  ): Promise<Match> {
+    const next = setMatchCustomScriptAuthor(match, author)
+    if (next === match) return match
+    return this.save(next)
   }
 
   async advancePhase(match: Match): Promise<Match> {

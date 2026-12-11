@@ -38,6 +38,7 @@ export interface BackupAppSettings {
   watermarkMode?: WatermarkMode
   watermarkText?: string
   storytellerName?: string
+  showScriptAuthor?: boolean
   logDensity?: LogDensity
   showPhaseEnLabel?: boolean
   showInlineRoleIcons?: boolean
@@ -200,6 +201,9 @@ function sanitizeBackupAppSettings(raw: unknown): BackupAppSettings | undefined 
   }
   if (typeof raw.storytellerName === 'string') {
     out.storytellerName = normalizeStorytellerName(raw.storytellerName)
+  }
+  if (typeof raw.showScriptAuthor === 'boolean') {
+    out.showScriptAuthor = raw.showScriptAuthor
   }
   if (
     raw.logDensity === 'compact' ||

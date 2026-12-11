@@ -11,6 +11,53 @@ import { touchMatch } from './reduce'
 import { OUTCOME_SOURCE_META_KEY, syncMatchOutcome } from './matchOutcome'
 
 export const PLAYER_STATUS_OVERRIDES_META_KEY = 'playerStatusOverrides'
+export const CUSTOM_SCRIPT_AUTHOR_META_KEY = 'customScriptAuthor'
+const MAX_MATCH_SCRIPT_AUTHOR_LENGTH = 36
+
+/** Read per-match custom script author override stored in `match.meta`. */
+export function readMatchCustomScriptAuthor(
+  match: Pick<Match, 'meta'>,
+): string {
+  const raw = match.meta?.[CUSTOM_SCRIPT_AUTHOR_META_KEY]
+  if (typeof raw !== 'string') return ''
+  return raw
+    .replace(/\r?\n/g, ' ')
+    .trim()
+    .slice(0, MAX_MATCH_SCRIPT_AUTHOR_LENGTH)
+}
+
+/**
+ * Set or clear per-match custom script author override in `match.meta`
+ * without mutating the underlying `match.script.author`.
+ */
+export function setMatchCustomScriptAuthor(
+  match: Match,
+  rawAuthor: string | undefined,
+): Match {
+  const clean =
+    typeof rawAuthor === 'string'
+      ? rawAuthor
+          .replace(/\r?\n/g, ' ')
+          .trim()
+          .slice(0, MAX_MATCH_SCRIPT_AUTHOR_LENGTH)
+      : ''
+  const existing = readMatchCustomScriptAuthor(match)
+  const hasKey =
+    match.meta !== undefined && CUSTOM_SCRIPT_AUTHOR_META_KEY in match.meta
+  if (clean === existing && (clean.length > 0 || !hasKey)) {
+    return match
+  }
+  const nextMeta = { ...(match.meta ?? {}) }
+  if (!clean) {
+    delete nextMeta[CUSTOM_SCRIPT_AUTHOR_META_KEY]
+  } else {
+    nextMeta[CUSTOM_SCRIPT_AUTHOR_META_KEY] = clean
+  }
+  return touchMatch({
+    ...match,
+    meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+  })
+}
 
 function newId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`
@@ -260,13 +307,23 @@ export function analyzeScriptSwitch(
   }
 }
 
+function stripCustomScriptAuthorMeta(
+  meta: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!meta || !(CUSTOM_SCRIPT_AUTHOR_META_KEY in meta)) return meta
+  const nextMeta = { ...meta }
+  delete nextMeta[CUSTOM_SCRIPT_AUTHOR_META_KEY]
+  return Object.keys(nextMeta).length > 0 ? nextMeta : undefined
+}
+
 export function setScript(
   match: Match,
   script: ScriptSnapshot,
   options?: { clearIncompatibleRoles?: boolean },
 ): Match {
+  const nextMeta = stripCustomScriptAuthorMeta(match.meta)
   if (!options?.clearIncompatibleRoles) {
-    return touchMatch({ ...match, script })
+    return touchMatch({ ...match, script, meta: nextMeta })
   }
   const nextIds = new Set(script.roles.map((r) => r.id))
   const nextPlayers = match.players.map((p) => {
@@ -283,7 +340,7 @@ export function setScript(
     }
     return { ...p, roleId, cognitiveOverrideRoleId }
   })
-  return touchMatch({ ...match, script, players: nextPlayers })
+  return touchMatch({ ...match, script, meta: nextMeta, players: nextPlayers })
 }
 
 /** Persist pruned manual status overrides into `match.meta.playerStatusOverrides` without altering SchemaVersion. */

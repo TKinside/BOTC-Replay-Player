@@ -28,6 +28,30 @@ export interface ParseTownsquareOptions {
 
 export { cleanRoleId, mapTeamToFaction }
 
+function extractStringField(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+/**
+ * Resolve the script author from `script.author` or legacy `_meta` fields
+ * (`author`, `creator`, `designer`).
+ */
+export function resolveScriptAuthor(
+  script: Pick<ScriptSnapshot, 'author' | 'meta'>,
+): string | undefined {
+  const direct = extractStringField(script.author)
+  if (direct) return direct
+  const meta = script.meta
+  if (!meta) return undefined
+  for (const key of ['author', 'creator', 'designer']) {
+    const hit = extractStringField(meta[key])
+    if (hit) return hit
+  }
+  return undefined
+}
+
 function extractImageUrlField(value: unknown): string | undefined {
   if (typeof value === 'string') {
     const trimmed = value.trim()
@@ -162,7 +186,10 @@ export function parseTownsquareScript(
       const obj = entry as Record<string, unknown>
       if (obj.id === '_meta') {
         if (typeof obj.name === 'string' && obj.name.trim()) name = obj.name
-        if (typeof obj.author === 'string') author = obj.author
+        author =
+          extractStringField(obj.author) ??
+          extractStringField(obj.creator) ??
+          extractStringField(obj.designer)
         meta = { ...obj }
         continue
       }

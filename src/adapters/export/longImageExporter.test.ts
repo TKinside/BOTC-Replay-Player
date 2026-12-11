@@ -20,7 +20,12 @@ import {
   isMutedReportLine,
   type ExportInlineRun,
 } from '@/lib/exportLayout'
-import type { Match } from '@/domain'
+import {
+  setMatchCustomScriptAuthor,
+  setScript,
+  type Match,
+} from '@/domain'
+import { DEFAULT_LONG_IMAGE_STYLE } from '@/lib/exportStyle'
 import { customStatusKey } from '@/lib/playerStatusSync'
 import { BUILTIN_STATUS_COLORS } from '@/lib/statusColors'
 
@@ -981,5 +986,47 @@ describe('longImageExporter English & word-boundary wrapping support', () => {
     expect(
       zhLines.map((l) => l.pieces.map((p) => (p.kind === 'text' ? p.text : '')).join('')),
     ).toEqual(['阿徒选择了小', '果并且毒害了', '她'])
+  })
+
+  it('resolves scriptAuthor with per-match custom override priority, includes by-line in plain export, and clears override on script switch', () => {
+    const base = sampleMatch({
+      script: {
+        ...sampleMatch().script,
+        author: 'The Pandemonium Institute',
+      },
+    })
+    const docDefault = buildExportDocument(base)
+    expect(docDefault.scriptAuthor).toBe('The Pandemonium Institute')
+    expect(buildExportLines(base).map((l) => l.text)).toContain(
+      'by The Pandemonium Institute',
+    )
+
+    const withCustom = setMatchCustomScriptAuthor(base, '  自定义作者  ')
+    expect(withCustom.script.author).toBe('The Pandemonium Institute')
+    const docCustom = buildExportDocument(withCustom)
+    expect(docCustom.scriptAuthor).toBe('自定义作者')
+    expect(buildExportLines(withCustom).map((l) => l.text)).toContain(
+      'by 自定义作者',
+    )
+
+    const cleared = setMatchCustomScriptAuthor(withCustom, '   ')
+    expect(buildExportDocument(cleared).scriptAuthor).toBe(
+      'The Pandemonium Institute',
+    )
+
+    const switched = setScript(withCustom, {
+      ...base.script,
+      id: 'bmr',
+      name: '黯月初升',
+      author: 'Official BMR',
+    })
+    expect(buildExportDocument(switched).scriptAuthor).toBe('Official BMR')
+
+    const hiddenDoc = buildExportDocument(withCustom, {
+      ...DEFAULT_LONG_IMAGE_STYLE,
+      showScriptAuthor: false,
+    })
+    expect(hiddenDoc.style.showScriptAuthor).toBe(false)
+    expect(hiddenDoc.scriptAuthor).toBe('自定义作者')
   })
 })

@@ -591,6 +591,18 @@ export function ExportStyleSettingsPanel({
           onChange={(exportTheme) => onUpdate({ exportTheme })}
         />
         <StorytellerSignatureBlock settings={settings} onUpdate={onUpdate} />
+        <div className="bg-[var(--bg-panel)]/35">
+          <SettingSwitchRow
+            id="setting-show-script-author"
+            title={t('settings:exportStyle.showScriptAuthorTitle')}
+            description={t('settings:exportStyle.showScriptAuthorDesc')}
+            checked={settings.showScriptAuthor}
+            srLabel={t('settings:exportStyle.showScriptAuthorTitle')}
+            onToggle={() =>
+              onUpdate({ showScriptAuthor: !settings.showScriptAuthor })
+            }
+          />
+        </div>
         <ExportWatermarkBlock settings={settings} onUpdate={onUpdate} />
         <LogStyleDisplayBlock settings={settings} onUpdate={onUpdate} />
       </div>

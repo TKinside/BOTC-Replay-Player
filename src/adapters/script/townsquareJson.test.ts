@@ -4,6 +4,7 @@ import {
   mapTeamToFaction,
   parseTownsquareScript,
   parseTownsquareScriptText,
+  resolveScriptAuthor,
   resolveScriptLogoUrl,
 } from './townsquareJson'
 import type { RoleDef } from '@/domain'
@@ -219,5 +220,35 @@ describe('TownsquareScriptAdapter', () => {
   it('parseText handles invalid JSON', () => {
     const result = parseTownsquareScriptText('{nope')
     expect(result.ok).toBe(false)
+  })
+
+  it('extracts and resolves script author from _meta (author/creator/designer) and handles whitespace', () => {
+    const withAuthor = parseTownsquareScript(
+      [
+        { id: '_meta', name: '作者本', author: '  说书人阿流  ' },
+        'washerwoman',
+      ],
+      { resolveOfficial },
+    )
+    expect(withAuthor.ok).toBe(true)
+    if (!withAuthor.ok) return
+    expect(withAuthor.snapshot.author).toBe('说书人阿流')
+    expect(resolveScriptAuthor(withAuthor.snapshot)).toBe('说书人阿流')
+
+    expect(
+      resolveScriptAuthor({
+        author: '   ',
+        meta: { creator: '  Creator A  ' },
+      }),
+    ).toBe('Creator A')
+    expect(
+      resolveScriptAuthor({
+        author: undefined,
+        meta: { designer: 'Designer B' },
+      }),
+    ).toBe('Designer B')
+    expect(
+      resolveScriptAuthor({ author: '   ', meta: { author: '' } }),
+    ).toBeUndefined()
   })
 })

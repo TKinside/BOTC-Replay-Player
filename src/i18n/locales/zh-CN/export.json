@@ -19,6 +19,10 @@
   "controls": {
     "storytellerLabel": "说书人签名",
     "storytellerPlaceholder": "留空不显示（中英签名体）",
+    "showAuthorLabel": "显示剧本作者",
+    "authorLabel": "剧本作者",
+    "authorPlaceholderFallback": "输入作者名（可选）",
+    "authorPlaceholderFromScript": "默认：{{author}}",
     "widthLabel": "宽度",
     "widthAria": "导出宽度",
     "scaleLabel": "清晰度",

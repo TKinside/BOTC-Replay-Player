@@ -8,9 +8,11 @@ import {
   getExportMetrics,
   getExportPalette,
   hasNonDefaultExportStyle,
+  MAX_SCRIPT_AUTHOR_LENGTH,
   MAX_STORYTELLER_NAME_LENGTH,
   MAX_WATERMARK_TEXT_LENGTH,
   normalizeLongImageStyle,
+  normalizeScriptAuthor,
   PARCHMENT_EXPORT_PALETTE,
   resolveWatermarkText,
 } from './exportStyle'
@@ -24,6 +26,7 @@ describe('exportStyle', () => {
       watermarkMode: 'none',
       watermarkText: '',
       storytellerName: '',
+      showScriptAuthor: true,
       logDensity: 'standard',
       showPhaseEnLabel: true,
       showInlineRoleIcons: true,
@@ -93,9 +96,27 @@ describe('exportStyle', () => {
     expect(normalized.watermarkMode).toBe('none')
     expect(normalized.watermarkText.length).toBe(MAX_WATERMARK_TEXT_LENGTH)
     expect(normalized.storytellerName.length).toBe(MAX_STORYTELLER_NAME_LENGTH)
+    expect(normalized.showScriptAuthor).toBe(true)
     expect(normalized.logDensity).toBe('standard')
     expect(normalized.deathMarkerStyle).toBe('shroud-and-strike')
     expect(normalized.showPhaseEnLabel).toBe(true)
+
+    expect(
+      normalizeLongImageStyle({ showScriptAuthor: false }).showScriptAuthor,
+    ).toBe(false)
+    expect(
+      hasNonDefaultExportStyle({
+        ...DEFAULT_LONG_IMAGE_STYLE,
+        showScriptAuthor: false,
+      }),
+    ).toBe(true)
+
+    const longAuthor = 'Author'.repeat(10)
+    expect(normalizeScriptAuthor(`  ${longAuthor}\r\n`).length).toBe(
+      MAX_SCRIPT_AUTHOR_LENGTH,
+    )
+    expect(normalizeScriptAuthor('  张三\n李四  ')).toBe('张三 李四')
+    expect(normalizeScriptAuthor(123)).toBe('')
 
     expect(resolveWatermarkText('')).toBe(DEFAULT_WATERMARK_TEXT)
     expect(resolveWatermarkText('   \n  ')).toBe(DEFAULT_WATERMARK_TEXT)

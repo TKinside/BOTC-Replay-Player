@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import type { Match } from '@/domain'
+import {
+  CUSTOM_SCRIPT_AUTHOR_META_KEY,
+  readMatchCustomScriptAuthor,
+  type Match,
+} from '@/domain'
+import { resolveScriptAuthor } from '@/adapters/script/townsquareJson'
 import { useLocale } from '@/ui/hooks/useLocale'
 import {
   buildExportDocument,
@@ -11,9 +16,11 @@ import {
   EXPORT_SCALE_OPTIONS,
   EXPORT_WIDTH_OPTIONS,
   formatExportStyleSummary,
+  MAX_SCRIPT_AUTHOR_LENGTH,
   MAX_STORYTELLER_NAME_LENGTH,
   MAX_WATERMARK_TEXT_LENGTH,
   normalizeLongImageStyle,
+  normalizeScriptAuthor,
   resolveWatermarkText,
   type ExportPalette,
   type ExportScale,
@@ -45,6 +52,7 @@ interface ExportPanelProps {
   style?: LongImageStyleConfig
   hasOverrides?: boolean
   onChangeStyle?: (patch: Partial<LongImageStyleConfig>) => void
+  onChangeScriptAuthor?: (author: string) => void | Promise<unknown>
   onResetOverrides?: () => void
   onExportPng: () => void
   onCancelExport?: () => void
@@ -72,6 +80,7 @@ export function ExportPanel({
   style,
   hasOverrides = false,
   onChangeStyle,
+  onChangeScriptAuthor,
   onResetOverrides,
   onExportPng,
   onCancelExport,
@@ -81,9 +90,67 @@ export function ExportPanel({
     () => normalizeLongImageStyle(style ?? DEFAULT_LONG_IMAGE_STYLE),
     [style],
   )
+  const persistedCustomAuthor = readMatchCustomScriptAuthor(match)
+  const detectedScriptAuthor = resolveScriptAuthor(match.script) ?? ''
+  const matchScriptKey = `${match.id}:${match.script.id}`
+  const [authorSyncState, setAuthorSyncState] = useState({
+    key: matchScriptKey,
+    persisted: persistedCustomAuthor,
+  })
+  const [authorDraft, setAuthorDraft] = useState(persistedCustomAuthor)
+  if (authorSyncState.key !== matchScriptKey) {
+    setAuthorSyncState({ key: matchScriptKey, persisted: persistedCustomAuthor })
+    setAuthorDraft(persistedCustomAuthor)
+  } else if (authorSyncState.persisted !== persistedCustomAuthor) {
+    const wasSyncedToPrevious =
+      normalizeScriptAuthor(authorDraft) === authorSyncState.persisted
+    setAuthorSyncState({ key: matchScriptKey, persisted: persistedCustomAuthor })
+    if (wasSyncedToPrevious) {
+      setAuthorDraft(persistedCustomAuthor)
+    }
+  }
+
+  const authorSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    return () => {
+      if (authorSaveTimerRef.current !== null) {
+        clearTimeout(authorSaveTimerRef.current)
+      }
+    }
+  }, [])
+
+  function flushAuthorSave(draftOverride?: string) {
+    if (authorSaveTimerRef.current !== null) {
+      clearTimeout(authorSaveTimerRef.current)
+      authorSaveTimerRef.current = null
+    }
+    if (!onChangeScriptAuthor) return
+    const nextAuthor = normalizeScriptAuthor(
+      draftOverride !== undefined ? draftOverride : authorDraft,
+    )
+    if (nextAuthor !== persistedCustomAuthor) {
+      void onChangeScriptAuthor(nextAuthor)
+    }
+  }
+
+  const previewMatch = useMemo(() => {
+    const normalized = normalizeScriptAuthor(authorDraft)
+    if (normalized === persistedCustomAuthor) return match
+    const nextMeta = { ...(match.meta ?? {}) }
+    if (normalized) {
+      nextMeta[CUSTOM_SCRIPT_AUTHOR_META_KEY] = normalized
+    } else {
+      delete nextMeta[CUSTOM_SCRIPT_AUTHOR_META_KEY]
+    }
+    return {
+      ...match,
+      meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+    }
+  }, [match, authorDraft, persistedCustomAuthor])
+
   const doc = useMemo(
-    () => buildExportDocument(match, effectiveStyle, locale),
-    [match, effectiveStyle, locale],
+    () => buildExportDocument(previewMatch, effectiveStyle, locale),
+    [previewMatch, effectiveStyle, locale],
   )
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
   const [, setFontReadyTick] = useState(0)
@@ -232,7 +299,10 @@ export function ExportPanel({
             <button
               type="button"
               disabled={busy}
-              onClick={onExportPng}
+              onClick={() => {
+                flushAuthorSave()
+                onExportPng()
+              }}
               className="min-h-11 shrink-0 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-60"
             >
               {busy
@@ -267,6 +337,54 @@ export function ExportPanel({
                   className="min-h-8 w-44 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
                 />
               </label>
+
+              <label className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 select-none text-[var(--ink-muted)]">
+                <input
+                  type="checkbox"
+                  data-testid="export-show-author-toggle"
+                  checked={effectiveStyle.showScriptAuthor}
+                  onChange={(e) =>
+                    onChangeStyle({ showScriptAuthor: e.target.checked })
+                  }
+                  className="size-3.5 shrink-0 accent-[var(--accent)]"
+                />
+                <span>{t('controls.showAuthorLabel')}</span>
+              </label>
+
+              {effectiveStyle.showScriptAuthor && onChangeScriptAuthor && (
+                <label className="flex items-center gap-1.5 text-[var(--ink-muted)]">
+                  <span className="shrink-0">{t('controls.authorLabel')}</span>
+                  <input
+                    type="text"
+                    data-testid="export-script-author-input"
+                    maxLength={MAX_SCRIPT_AUTHOR_LENGTH}
+                    placeholder={
+                      detectedScriptAuthor
+                        ? t('controls.authorPlaceholderFromScript', {
+                            author: detectedScriptAuthor,
+                          })
+                        : t('controls.authorPlaceholderFallback')
+                    }
+                    value={authorDraft}
+                    onChange={(e) => {
+                      const next = e.target.value.slice(
+                        0,
+                        MAX_SCRIPT_AUTHOR_LENGTH,
+                      )
+                      setAuthorDraft(next)
+                      if (authorSaveTimerRef.current !== null) {
+                        clearTimeout(authorSaveTimerRef.current)
+                      }
+                      authorSaveTimerRef.current = setTimeout(() => {
+                        authorSaveTimerRef.current = null
+                        void onChangeScriptAuthor(normalizeScriptAuthor(next))
+                      }, 220)
+                    }}
+                    onBlur={(e) => flushAuthorSave(e.target.value)}
+                    className="min-h-8 w-44 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
+                  />
+                </label>
+              )}
 
               <label className="flex items-center gap-1 text-[var(--ink-muted)]">
                 <span>{t('controls.widthLabel')}</span>
@@ -433,27 +551,53 @@ export function ExportPanel({
             minHeight: seatCount === 0 ? 200 : 340,
           }}
         >
-          {/* Center Script Logo or Script Name Fallback */}
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-12">
-            {showLogoImage && doc.logoUrl ? (
-              <img
-                src={doc.logoUrl}
-                alt={doc.scriptName}
-                referrerPolicy="no-referrer"
-                onError={() => setLogoFailedUrl(doc.logoUrl ?? null)}
-                className="max-h-[34%] max-w-[38%] object-contain drop-shadow-[0_3px_10px_rgba(0,0,0,0.55)]"
-              />
-            ) : (
-              <div
-                className="max-w-[36%] text-center text-xl font-bold leading-snug tracking-wide sm:text-2xl"
-                style={{
-                  color: doc.palette.tableLogoFallback,
-                  textShadow: '0 2px 10px rgba(0,0,0,0.65)',
-                }}
-              >
-                {doc.scriptName}
-              </div>
-            )}
+          {/* Center Script Logo or Script Name Fallback + Optional Centered Author (`by XXX`) */}
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-12">
+            {(() => {
+              const displayScriptAuthor =
+                effectiveStyle.showScriptAuthor && doc.scriptAuthor?.trim()
+                  ? doc.scriptAuthor.trim()
+                  : ''
+              return (
+                <>
+                  {showLogoImage && doc.logoUrl ? (
+                    <img
+                      src={doc.logoUrl}
+                      alt={doc.scriptName}
+                      referrerPolicy="no-referrer"
+                      onError={() => setLogoFailedUrl(doc.logoUrl ?? null)}
+                      className={`${
+                        displayScriptAuthor
+                          ? 'max-h-[29%] max-w-[36%]'
+                          : 'max-h-[34%] max-w-[38%]'
+                      } object-contain drop-shadow-[0_3px_10px_rgba(0,0,0,0.55)]`}
+                    />
+                  ) : (
+                    <div
+                      className="max-w-[36%] text-center text-xl font-bold leading-snug tracking-wide sm:text-2xl"
+                      style={{
+                        color: doc.palette.tableLogoFallback,
+                        textShadow: '0 2px 10px rgba(0,0,0,0.65)',
+                      }}
+                    >
+                      {doc.scriptName}
+                    </div>
+                  )}
+                  {displayScriptAuthor && (
+                    <p
+                      data-testid="export-script-author"
+                      className="mt-1.5 max-w-[38%] truncate text-center text-xs font-medium italic tracking-wide"
+                      style={{
+                        color: doc.palette.signatureLabel,
+                        textShadow: '0 1px 6px rgba(0, 0, 0, 0.72)',
+                      }}
+                    >
+                      by {displayScriptAuthor}
+                    </p>
+                  )}
+                </>
+              )
+            })()}
           </div>
 
           {/* Circular Player Tokens */}

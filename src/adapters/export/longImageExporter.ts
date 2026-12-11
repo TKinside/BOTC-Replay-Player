@@ -261,6 +261,14 @@ export function buildExportLines(match: Match): DrawLine[] {
       gapAfter: 10,
     },
   ]
+  if (doc.style.showScriptAuthor && doc.scriptAuthor?.trim()) {
+    lines.push({
+      text: `by ${doc.scriptAuthor.trim()}`,
+      size: 13,
+      color: EXPORT_PALETTE.mutedText,
+      gapAfter: 8,
+    })
+  }
 
   for (const seat of doc.seats) {
     lines.push({
@@ -1558,10 +1566,30 @@ function drawRoundTableHeader(
   ctx.fillStyle = bgGrad
   ctx.fillRect(0, 0, width, height)
 
-  // Draw center script logo OR script name fallback
+  // Draw center script logo OR script name fallback + optional centered script author (`by XXX`)
+  const displayAuthor =
+    doc.style.showScriptAuthor && doc.scriptAuthor?.trim()
+      ? doc.scriptAuthor.trim()
+      : ''
+  const authorText = displayAuthor ? `by ${displayAuthor}` : ''
+  const authorFontSize = Math.round(
+    12 * (width === 640 ? 0.92 : width === 960 ? 1.12 : 1),
+  )
+  const authorGap = Math.round(8 * tableScale)
+  const authorMaxW = Math.round(
+    (doc.seats.length <= 6 ? 195 : 215) * tableScale,
+  )
+
   if (assets.logoImg) {
     const maxW = (doc.seats.length <= 6 ? 210 : 225) * tableScale
-    const maxH = (doc.seats.length <= 6 ? 130 : 145) * tableScale
+    const maxH =
+      (authorText
+        ? doc.seats.length <= 6
+          ? 112
+          : 126
+        : doc.seats.length <= 6
+          ? 130
+          : 145) * tableScale
     const scale = Math.min(
       maxW / assets.logoImg.naturalWidth,
       maxH / assets.logoImg.naturalHeight,
@@ -1569,6 +1597,8 @@ function drawRoundTableHeader(
     )
     const drawW = assets.logoImg.naturalWidth * scale
     const drawH = assets.logoImg.naturalHeight * scale
+    const totalH = drawH + (authorText ? authorGap + authorFontSize : 0)
+    const logoTop = cy - totalH / 2
     ctx.save()
     ctx.shadowColor = 'rgba(0, 0, 0, 0.55)'
     ctx.shadowBlur = 12
@@ -1576,11 +1606,22 @@ function drawRoundTableHeader(
     ctx.drawImage(
       assets.logoImg,
       cx - drawW / 2,
-      cy - drawH / 2,
+      logoTop,
       drawW,
       drawH,
     )
     ctx.restore()
+    if (authorText) {
+      drawCenterScriptAuthor(
+        ctx,
+        authorText,
+        cx,
+        logoTop + drawH + authorGap + authorFontSize / 2,
+        authorMaxW,
+        authorFontSize,
+        doc.palette,
+      )
+    }
   } else {
     drawCenterScriptTitleFallback(
       ctx,
@@ -1590,6 +1631,14 @@ function drawRoundTableHeader(
       Math.round(220 * tableScale),
       doc.palette,
       doc.locale,
+      authorText
+        ? {
+            text: authorText,
+            fontSize: authorFontSize,
+            gap: authorGap,
+            maxWidth: authorMaxW,
+          }
+        : undefined,
     )
   }
 
@@ -1861,6 +1910,28 @@ function drawStorytellerSignature(
   ctx.restore()
 }
 
+function drawCenterScriptAuthor(
+  ctx: CanvasRenderingContext2D,
+  authorText: string,
+  cx: number,
+  cy: number,
+  maxWidth: number,
+  fontSize: number,
+  palette: ExportPalette,
+) {
+  ctx.save()
+  ctx.font = `italic 500 ${fontSize}px ${FONT_STACK}`
+  ctx.fillStyle = palette.signatureLabel
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)'
+  ctx.shadowBlur = 5
+  ctx.shadowOffsetY = 1
+  const safeText = truncateToWidth(ctx, authorText, maxWidth)
+  ctx.fillText(safeText, cx, cy)
+  ctx.restore()
+}
+
 function drawCenterScriptTitleFallback(
   ctx: CanvasRenderingContext2D,
   title: string,
@@ -1869,6 +1940,12 @@ function drawCenterScriptTitleFallback(
   maxWidth: number,
   palette: ExportPalette,
   locale: AppLocale = 'zh-CN',
+  authorLine?: {
+    text: string
+    fontSize: number
+    gap: number
+    maxWidth: number
+  },
 ) {
   const cleanTitle =
     title.trim() || (locale === 'en' ? 'Untitled Script' : '未命名脚本')
@@ -1884,11 +1961,32 @@ function drawCenterScriptTitleFallback(
 
   const rows = wrapSimpleText(ctx, cleanTitle, maxWidth).slice(0, 3)
   const lh = Math.round(fontSize * 1.32)
-  const startY = cy - ((rows.length - 1) * lh) / 2
+  const titleBlockH = Math.max(lh, rows.length * lh)
+  const totalH =
+    titleBlockH + (authorLine ? authorLine.gap + authorLine.fontSize : 0)
+  const firstRowCenterY = cy - totalH / 2 + lh / 2
   rows.forEach((row, idx) => {
-    ctx.fillText(row, cx, startY + idx * lh)
+    ctx.fillText(row, cx, firstRowCenterY + idx * lh)
   })
   ctx.restore()
+
+  if (authorLine) {
+    const authorCenterY =
+      firstRowCenterY +
+      (rows.length - 1) * lh +
+      lh / 2 +
+      authorLine.gap +
+      authorLine.fontSize / 2
+    drawCenterScriptAuthor(
+      ctx,
+      authorLine.text,
+      cx,
+      authorCenterY,
+      authorLine.maxWidth,
+      authorLine.fontSize,
+      palette,
+    )
+  }
 }
 
 function drawPhaseBand(

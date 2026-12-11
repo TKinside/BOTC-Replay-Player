@@ -228,6 +228,8 @@
     "signatureDesc": "圆桌右下角签名，留空隐藏",
     "signaturePlaceholder": "如：{{sample}}（留空隐藏）",
     "signatureBadgeLabel": "Storyteller · 说书人",
+    "showScriptAuthorTitle": "在长图圆桌中央显示剧本作者",
+    "showScriptAuthorDesc": "读取剧本 JSON 作者名，长图页可单局自定义或关闭",
     "watermarkTitle": "水印与落款",
     "watermarkAria": "水印显示模式",
     "watermarkModes": {

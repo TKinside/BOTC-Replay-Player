@@ -19,6 +19,10 @@
   "controls": {
     "storytellerLabel": "Storyteller",
     "storytellerPlaceholder": "Optional signature (leave blank to hide)",
+    "showAuthorLabel": "Show script author",
+    "authorLabel": "Script author",
+    "authorPlaceholderFallback": "Enter author (optional)",
+    "authorPlaceholderFromScript": "Default: {{author}}",
     "widthLabel": "Width",
     "widthAria": "Export width",
     "scaleLabel": "Scale",

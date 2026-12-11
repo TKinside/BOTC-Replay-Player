@@ -9,8 +9,12 @@ import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   formatPhaseEnLabel,
   formatPhaseLabel,
+  readMatchCustomScriptAuthor,
 } from '@/domain'
-import { resolveScriptLogoUrl } from '@/adapters/script/townsquareJson'
+import {
+  resolveScriptAuthor,
+  resolveScriptLogoUrl,
+} from '@/adapters/script/townsquareJson'
 import {
   expandLogTextPlain,
   formatPlayerPlain,
@@ -435,10 +439,13 @@ export function buildExportDocument(
     })
   }
 
+  const customAuthor = readMatchCustomScriptAuthor(match)
+  const resolvedAuthor = customAuthor || resolveScriptAuthor(match.script)
+
   return {
     locale,
     scriptName: localizeScriptName(match.script, locale),
-    scriptAuthor: match.script.author,
+    scriptAuthor: resolvedAuthor?.trim() || undefined,
     logoUrl: resolveScriptLogoUrl(match.script),
     seats,
     phases,

@@ -306,8 +306,6 @@ export function MatchEditorPage() {
 
   async function exportImage() {
     if (exporting) return
-    const current = matchRef.current ?? match
-    if (!current) return
 
     exportAbortRef.current?.abort()
     const controller = new AbortController()
@@ -319,12 +317,19 @@ export function MatchEditorPage() {
     setStatus(null)
 
     let timedOut = false
-    const outerTimeout = window.setTimeout(() => {
-      timedOut = true
-      controller.abort()
-    }, 40_000)
+    let outerTimeout: number | undefined
 
     try {
+      await runQueueRef.current.catch(() => undefined)
+      if (controller.signal.aborted) return
+      const current = matchRef.current ?? match
+      if (!current) return
+
+      outerTimeout = window.setTimeout(() => {
+        timedOut = true
+        controller.abort()
+      }, 40_000)
+
       const blob = await service.exportLongImage(current, {
         signal: controller.signal,
         onProgress: (p) => setExportProgress(p.label),
@@ -914,6 +919,9 @@ export function MatchEditorPage() {
           hasOverrides={Object.keys(exportStyleOverrides).length > 0}
           onChangeStyle={(patch) =>
             setExportStyleOverrides((prev) => ({ ...prev, ...patch }))
+          }
+          onChangeScriptAuthor={(author) =>
+            run((current) => service.setCustomScriptAuthor(current, author))
           }
           onResetOverrides={() => setExportStyleOverrides({})}
           onExportPng={() => void exportImage()}
