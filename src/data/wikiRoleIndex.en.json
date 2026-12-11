@@ -1,0 +1,1478 @@
+{
+  "source": "wiki.bloodontheclocktower.com + bra1n/townsquare",
+  "generatedAt": "2026-12-11",
+  "roleCount": 156,
+  "categories": {
+    "拜访说书人": "Visit Storyteller",
+    "保护": "Protection",
+    "暴露角色": "Reveal Character",
+    "持续检测型能力": "Ongoing Info",
+    "处决": "Execution",
+    "额外死亡": "Extra Death",
+    "疯狂": "Madness",
+    "复活": "Resurrection",
+    "更换选择目标": "Target Swap",
+    "公开触发能力": "Public Trigger",
+    "获得能力": "Gain Ability",
+    "获取信息": "Information",
+    "互动干扰": "Misregistration",
+    "回溯型能力": "Retrospective",
+    "进场能力": "Setup / Entry",
+    "角色变化": "Character Change",
+    "邻近": "Neighbors",
+    "免死": "Death Immunity",
+    "能力效果干扰": "Droison / Interference",
+    "认知覆盖": "Cognitive Override",
+    "设置调整": "Setup Modification",
+    "死后能力保留": "Works While Dead",
+    "死亡触发能力": "On Death",
+    "特殊胜利失败条件": "Win / Loss Condition",
+    "提名": "Nomination",
+    "投票": "Voting",
+    "限次能力": "Limited Use",
+    "影响": "Affects Others",
+    "阵营转变": "Alignment Change",
+    "中毒": "Poisoning",
+    "醉酒": "Drunkenness"
+  },
+  "editions": {
+    "实验性角色": "Experimental",
+    "角色列表": "Characters",
+    "暗流涌动": "Trouble Brewing",
+    "黯月初升": "Bad Moon Rising",
+    "梦殒春宵": "Sects & Violets",
+    "华灯初上": "Huadeng (CN)",
+    "山雨欲来": "Shanyu (CN)",
+    "按牛涌动": "Community Variant"
+  },
+  "roles": {
+    "acrobat": {
+      "name": "Acrobat",
+      "ability": "Each night*, if either good living neighbour is drunk or poisoned, you die.",
+      "reminders": [
+        "Dead"
+      ]
+    },
+    "alchemist": {
+      "name": "Alchemist",
+      "ability": "You have a not-in-play Minion ability.",
+      "rulesHighlights": [
+        "The Alchemist's ability is usually that of a not-in-play Minion, but can duplicate an in-play Minion ability.",
+        "The Alchemist learns which ability this is on the first night.",
+        "They are still a good Townsfolk. They win when good wins, and lose when good loses. They register as good and as the Alchemist.",
+        "The Alchemist does not wake to learn who the other Minions are or who the Demon is, like Minions do."
+      ]
+    },
+    "alhadikhia": {
+      "name": "Al-Hadikhia",
+      "ability": "Each night*, choose 3 players (all players learn who): each silently chooses to live or die, but if all live, all die.",
+      "reminders": [
+        "1",
+        "2",
+        "3",
+        "Chose death",
+        "Chose life"
+      ],
+      "rulesHighlights": [
+        "The Al-Hadikhia may choose three players per night. Everyone learns which three were chosen. Each player makes their choice before the next player is revealed.",
+        "All players must be silent when the Al-Hadikhia acts at night. This period lasts from when the Storyteller first declares that a player has been chosen, until the Storyteller says that it ends.",
+        "If the Al-Hadikhia chooses no one, no announcement is made and nobody dies to the Al-Hadikhia tonight.",
+        "At night, the Storyteller asks players out loud if they choose to live. If they nod their head, they live. If they shake their head, they die. Players may be brought back to life this way."
+      ]
+    },
+    "alsaahir": {
+      "name": "Alsaahir",
+      "ability": "Each day, if you publicly guess which players are Minion(s) and which are Demon(s), good wins.",
+      "rulesHighlights": [
+        "The Alsaahir's guesses need to be public, and they need to be during the day. They don't have to guess every day.",
+        "Other players may pretend to be the Alsaahir and make a guess. Like the Juggler or the Gossip, the Storyteller will briefly pretend that player is the Alsaahir.",
+        "If the Alsaahir guesses the Demon player as the Demon, and the Minion players as Minions, the game ends immediately. The Alsaahir must guess all Demon and Minion players.",
+        "The Alsaahir doesn't need to guess specific minion characters, nor specific Demon characters."
+      ]
+    },
+    "amnesiac": {
+      "name": "Amnesiac",
+      "ability": "You do not know what your ability is. Each day, privately guess what it is: you learn how accurate you are.",
+      "reminders": [
+        "?"
+      ]
+    },
+    "apprentice": {
+      "name": "Apprentice",
+      "ability": "On your 1st night, you gain a Townsfolk ability (if good), or a Minion ability (if evil).",
+      "reminders": [
+        "Is the Apprentice"
+      ]
+    },
+    "artist": {
+      "name": "Artist",
+      "ability": "Once per game, during the day, privately ask the Storyteller any yes/no question.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "assassin": {
+      "name": "Assassin",
+      "ability": "Once per game, at night*, choose a player: they die, even if for some reason they could not.",
+      "reminders": [
+        "Dead",
+        "No ability"
+      ]
+    },
+    "atheist": {
+      "name": "Atheist",
+      "ability": "The Storyteller can break the game rules & if executed, good wins, even if you are dead. [No evil characters]",
+      "rulesHighlights": [
+        "With the Atheist in play, there are no evil players—no Minions and no Demons.",
+        "Good wins if the Storyteller is executed. Any living player may nominate the Storyteller, and the Storyteller is executed if 50% or more of the living players vote.",
+        "If the Atheist is not in play and the Storyteller is executed, evil wins.",
+        "Good loses if just two players are alive."
+      ]
+    },
+    "balloonist": {
+      "name": "Balloonist",
+      "ability": "Each night, you learn 1 player of each character type, until there are no more types to learn. [+1 Outsider]",
+      "reminders": [
+        "Seen Townsfolk",
+        "Seen Outsider",
+        "Seen Minion",
+        "Seen Demon",
+        "Seen Traveller"
+      ],
+      "rulesHighlights": [
+        "Each time the Balloonist learns a player, the player must have a different character type to the previously shown player.",
+        "The Balloonist does not learn the character type of the player they learn.",
+        "The shown player can be alive or dead.",
+        "The shown player can be good or evil."
+      ]
+    },
+    "banshee": {
+      "name": "Banshee",
+      "ability": "\"If the Demon kills you, all players learn this. From now on, you may nominate twice per day and vote twice per nomination.”",
+      "rulesHighlights": [
+        "When alive, the Banshee nominates and votes as normal.",
+        "When dead, they may nominate twice per day, even though dead players may normally not nominate at all.",
+        "When dead, they may vote for any nomination they wish and do not need a vote token to do so. They may vote twice for the same nomination.",
+        "The Banshee only gains these powers if they were killed by the Demon. Dying by execution or to a non-Demon ability does not count."
+      ]
+    },
+    "barber": {
+      "name": "Barber",
+      "ability": "If you died today or tonight, the Demon may choose 2 players (not another Demon) to swap characters.",
+      "reminders": [
+        "Haircuts tonight"
+      ]
+    },
+    "barista": {
+      "name": "Barista",
+      "ability": "Each night, until dusk, 1) a player becomes sober, healthy and gets true info, or 2) their ability works twice. They learn which.",
+      "reminders": [
+        "Sober & Healthy",
+        "Ability twice"
+      ]
+    },
+    "baron": {
+      "name": "Baron",
+      "ability": "There are extra Outsiders in play. [+2 Outsiders]",
+      "rulesHighlights": [
+        "This change happens during setup, and it does not revert if the Baron dies. A change in characters during setup, regardless of what happens during the game, is shown on character sheets and tokens in square brackets at the end of a character's description—like [this].",
+        "The added Outsiders always replace Townsfolk, not other character types."
+      ]
+    },
+    "beggar": {
+      "name": "Beggar",
+      "ability": "You must use a vote token to vote. Dead players may choose to give you theirs. If so, you learn their alignment. You are sober & healthy."
+    },
+    "bishop": {
+      "name": "Bishop",
+      "ability": "Only the Storyteller can nominate. At least 1 opposite player must be nominated each day.",
+      "reminders": [
+        "Nominate good",
+        "Nominate evil"
+      ]
+    },
+    "boffin": {
+      "name": "Boffin",
+      "ability": "The Demon (even if drunk or poisoned) has a not-in-play good character's ability. You both know which.",
+      "rulesHighlights": [
+        "While the Boffin is alive, the Demon has a single Townsfolk ability or Outsider ability.",
+        "If the Demon is drunk or poisoned, the Demon keeps this good ability. If the Boffin is drunk or poisoned, the Demon temporarily loses this good ability.",
+        "If the Demon dies and has an ability that functions while dead, such as the Sweetheart, the Demon keeps this ability.",
+        "If a new Demon is created, such as via a Scarlet Woman or a Barber, this new Demon has an ability from the Boffin. This ability may be different to the previous Demon's ability."
+      ]
+    },
+    "bonecollector": {
+      "name": "Bone Collector",
+      "ability": "Once per game, at night, choose a dead player: they regain their ability until dusk.",
+      "reminders": [
+        "No ability",
+        "Has ability"
+      ]
+    },
+    "boomdandy": {
+      "name": "Boomdandy",
+      "ability": "If you are executed, all but 3 players die. 1 minute later, the player with the most players pointing at them dies.",
+      "rulesHighlights": [
+        "If the Boomdandy is executed, the Storyteller kills other players, one at a time, until only three are left alive.",
+        "The Demon will be one of the remaining three players (otherwise, the game would be over).",
+        "Afterward, there is no further nomination or execution today. Instead, the Storyteller counts down from ten and all players point at the player they want to die. When the countdown ends, the Storyteller counts the number of fingers pointed at each player. If it is a tie, the day ends (and evil probably wins due to the Demon killing that night).",
+        "Even dead players who have no vote token may point."
+      ]
+    },
+    "bountyhunter": {
+      "name": "Bounty Hunter",
+      "ability": "You start knowing 1 evil player. If the player you know dies, you learn another evil player tonight. [1 Townsfolk is evil]",
+      "reminders": [
+        "Known"
+      ],
+      "rulesHighlights": [
+        "The Bounty Hunter starts knowing one evil player. When that player dies, they learn another evil player.",
+        "The Bounty Hunter only learns the evil player, not their character.",
+        "If the Bounty Hunter is drunk or poisoned when they should learn a new player, the Storyteller may show them a good player. When the recently shown player dies, the Bounty Hunter learns a new player that night.",
+        "The Bounty Hunter cannot learn the same evil player twice."
+      ]
+    },
+    "bureaucrat": {
+      "name": "Bureaucrat",
+      "ability": "Each night, choose a player (not yourself): their vote counts as 3 votes tomorrow.",
+      "reminders": [
+        "3 votes"
+      ]
+    },
+    "butcher": {
+      "name": "Butcher",
+      "ability": "Each day, after the 1st execution, you may nominate again."
+    },
+    "butler": {
+      "name": "Butler",
+      "ability": "Each night, choose a player (not yourself): tomorrow, you may only vote if they are voting too.",
+      "reminders": [
+        "Master"
+      ],
+      "rulesHighlights": [
+        "Each night, the Butler chooses a player to be their Master. This may be the same player as last night or a different one.",
+        "If the Master has their hand raised to vote, or if the Master's vote has already been counted, the Butler may raise their hand to vote.",
+        "If the Master has their hand down, signaling that they are not voting, or if the Master lowers their hand before their vote is tallied, the Butler must lower their hand too.",
+        "It is not the Storyteller's responsibility to monitor the Butler. They're responsible for their own voting. Deliberately voting when they shouldn't is considered cheating."
+      ]
+    },
+    "cacklejack": {
+      "name": "Cacklejack",
+      "ability": "Each day, choose a player: a different player changes character tonight.",
+      "rulesHighlights": [
+        "The Storyteller chooses one player to change character each night. This player can be evil or good, dead or alive.",
+        "The Storyteller also chooses which character they become. This may be an in-play or a not-in-play character.",
+        "Each day, the Cacklejack chooses a player that is immune - the Storyteller must choose a different player to change character that night.",
+        "The Cacklejack may choose publicly or privately, but must choose during the day."
+      ]
+    },
+    "cannibal": {
+      "name": "Cannibal",
+      "ability": "You have the ability of the recently killed executee. If they are evil, you are poisoned until a good player dies by execution.",
+      "reminders": [
+        "Poisoned",
+        "Died today"
+      ],
+      "rulesHighlights": [
+        "If a good player dies by execution, the Cannibal gains that player's ability. If an evil player dies by execution, the Cannibal only thinks that they gain an ability, since the Cannibal is poisoned. The Storyteller may be lying to them.",
+        "Each time a player dies by execution, the Cannibal loses the ability of the previous player.",
+        "Executing a dead player won't grant the Cannibal an ability. Executing a living player who doesn't die won't grant the Cannibal an ability. A player must be executed and die for the Cannibal to gain their ability.",
+        "The Cannibal is not told which ability they have gained. They must figure that out for themselves."
+      ]
+    },
+    "cerenovus": {
+      "name": "Cerenovus",
+      "ability": "Each night, choose a player & a good character: they are “mad” they are this character tomorrow, or might be executed.",
+      "reminders": [
+        "Mad"
+      ],
+      "rulesHighlights": [
+        "The Cerenovus chooses Townsfolk or Outsiders that players are mad about being. They must try to convince the group that they actually are this character tomorrow, or else die.",
+        "Simply hinting is not enough to avoid death. The player must make a decent effort to convince the group. Mad players are never literally forced to say things they don't want to—but if the Storyteller doesn't hear them make an effort, they pay the price.",
+        "Mad evil players might be executed this way, but \"might\" means you can choose not to, to prevent evil from winning by this strategy.",
+        "Like the Mutant, an execution penalty counts as the one execution allowed per day."
+      ]
+    },
+    "chambermaid": {
+      "name": "Chambermaid",
+      "ability": "Each night, choose 2 alive players (not yourself): you learn how many woke tonight due to their ability.",
+      "rulesHighlights": [
+        "Each night, the Chambermaid chooses two players and learns if they woke tonight. They must choose alive players, and may not choose themself. This does not detect which of those players woke, only how many.",
+        "This ability only detects characters who woke in order to use their ability. It does not detect characters who woke for any other reason—such as if the Storyteller woke a Minion to let them know who the Demon is, woke the Demon to give them their starting Demon info, woke a player due to the ability of a different character, or woke someone accidentally.",
+        "If the character woke on a previous night but not this night, they are not detected by the Chambermaid.",
+        "Players that woke tonight due to their ability but are drunk or poisoned still count as having woke tonight."
+      ]
+    },
+    "chef": {
+      "name": "Chef",
+      "ability": "You start knowing how many pairs of evil players there are."
+    },
+    "choirboy": {
+      "name": "Choirboy",
+      "ability": "If the Demon kills the King, you learn which player is the Demon. [+ the King]"
+    },
+    "clockmaker": {
+      "name": "Clockmaker",
+      "ability": "You start knowing how many steps from the Demon to its nearest Minion.",
+      "rulesHighlights": [
+        "The Clockmaker only learns this on the first night.",
+        "The distance is the number of seated players, starting from the player next to the Demon and ending at the nearest Minion, either clockwise or counterclockwise."
+      ]
+    },
+    "courtier": {
+      "name": "Courtier",
+      "ability": "Once per game, at night, choose a character: they are drunk for 3 nights & 3 days.",
+      "reminders": [
+        "Drunk 3",
+        "Drunk 2",
+        "Drunk 1",
+        "No ability"
+      ],
+      "rulesHighlights": [
+        "Once per game, the Courtier chooses a character to be drunk for three nights and three days, starting immediately.",
+        "The Courtier does not learn if they were successful or not, so they might choose a character that is not in play.",
+        "The Courtier chooses a character, not a player. The Courtier player may need to be reminded of this. Evil players bluffing as the Courtier may also need to be reminded.",
+        "If the drunk or poisoned Courtier chooses a character, that character is not drunk, even if the Courtier later becomes sober and healthy. If the Courtier made a character drunk, but the Courtier becomes drunk or poisoned, the player they made drunk becomes sober again. If the Courtier becomes sober and healthy again before the three nights and three days have ended, that player becomes drunk yet again."
+      ]
+    },
+    "cultleader": {
+      "name": "Cult Leader",
+      "ability": "Each night, you become the alignment of an alive neighbour. If all good players choose to join your cult, your team wins.",
+      "rulesHighlights": [
+        "At the end of each night, the Cult Leader becomes the alignment of a living neighbor.",
+        "Once per day, the Cult Leader may publicly choose to form a cult. If all good players vote to join the cult, the game ends immediately and the Cult Leader's team wins.",
+        "The Cult Leader may form a cult at any point in the day.",
+        "Voting to join a cult does not require a vote token."
+      ]
+    },
+    "damsel": {
+      "name": "Damsel",
+      "ability": "All Minions know you are in play. If a Minion publicly guesses you (once), your team loses.",
+      "reminders": [
+        "Guess used"
+      ],
+      "rulesHighlights": [
+        "If a Minion guesses that you are the Damsel, and does so publicly (so that all players know that they are a Minion), evil wins.",
+        "No matter how many Minions are in play, they only get one guess, total. If a Minion makes a guess and is wrong, future guesses by this Minion or by other Minions don't count.",
+        "If the Demon pretends to be a Minion making a guess, that doesn't count as a guess. Minions may still make a guess and win.",
+        "Minions may make a guess at any time."
+      ]
+    },
+    "deviant": {
+      "name": "Deviant",
+      "ability": "If you were funny today, you cannot die by exile."
+    },
+    "devilsadvocate": {
+      "name": "Devil's Advocate",
+      "ability": "Each night, choose a living player (different to last night): if executed tomorrow, they don't die.",
+      "reminders": [
+        "Survives execution"
+      ]
+    },
+    "dreamer": {
+      "name": "Dreamer",
+      "ability": "Each night, choose a player (not yourself or Travellers): you learn 1 good and 1 evil character, 1 of which is correct."
+    },
+    "drunk": {
+      "name": "Drunk",
+      "ability": "You do not know you are the Drunk. You think you are a Townsfolk character, but you are not.",
+      "rulesHighlights": [
+        "During setup, the Drunk's token does not go in the bag. Instead, a Townsfolk character token goes in the bag, and the player who draws that token is secretly the Drunk for the whole game. The Storyteller knows. The player does not.",
+        "The Drunk has no ability. Whenever their Townsfolk ability would affect the game in some way, it doesn't. However, the Storyteller pretends that the player is the Townsfolk they think they are. If that character would wake at night, the Drunk wakes to act as if they are that Townsfolk. If that Townsfolk would gain information, the Storyteller may give them false information instead—and the Storyteller is encouraged to do so."
+      ]
+    },
+    "empath": {
+      "name": "Empath",
+      "ability": "Each night, you learn how many of your 2 alive neighbours are evil."
+    },
+    "engineer": {
+      "name": "Engineer",
+      "ability": "Once per game, at night, choose which Minions or which Demon is in play.",
+      "reminders": [
+        "No ability"
+      ],
+      "rulesHighlights": [
+        "The Engineer can choose which Minion characters are in play, or which Demon is in play, but not both.",
+        "When the Engineer creates new in-play characters, the Demon player remains the Demon, and the Minion players remain Minions. The number of evil players stays the same.",
+        "If the Engineer tries to create an in-play character, that character stays as the same player. The Engineer doesn't learn this, and may not use their ability again.",
+        "If creating Minions, the Engineer chooses the same number of Minions that should be in play for the number of players (see the Traveller sheet or the setup sheet)."
+      ]
+    },
+    "eviltwin": {
+      "name": "Evil Twin",
+      "ability": "You & an opposing player know each other. If the good player is executed, evil wins. Good can't win if you both live.",
+      "reminders": [
+        "Twin"
+      ],
+      "rulesHighlights": [
+        "The Evil Twin is paired with a good player, chosen by the Storyteller, called the Good Twin.",
+        "On the first night, the Evil Twin and Good Twin both wake, make eye contact, and learn each other's character.",
+        "If the Good Twin is executed, evil wins. If the Evil Twin is executed, the game continues. A dead Evil Twin has no ability, so evil doesn't win if the Good Twin is later executed.",
+        "Good cannot win while both twins are alive. Even if the Demon is killed, the game continues. Good will need to kill the Evil Twin as well as the Demon to win."
+      ]
+    },
+    "exorcist": {
+      "name": "Exorcist",
+      "ability": "Each night*, choose a player (different to last night): the Demon, if chosen, learns who you are then doesn't wake tonight.",
+      "reminders": [
+        "Chosen"
+      ],
+      "rulesHighlights": [
+        "Each night, the Exorcist chooses a player. If they choose a player who is not the Demon, the Demon may still attack. If they choose the Demon, the Demon does not wake tonight, so does not choose players to attack tonight. The Demon learns that they cannot attack and who the Exorcist is.",
+        "Any other Demon abilities still function—such as the Zombuul staying alive if killed, the Pukka killing a player they attacked on a previous night, or the Shabaloth regurgitating a player.",
+        "The Exorcist may not choose the same player two nights in a row."
+      ]
+    },
+    "fanggu": {
+      "name": "Fang Gu",
+      "ability": "Each night*, choose a player: they die. The 1st Outsider this kills becomes an evil Fang Gu & you die instead. [+1 Outsider]",
+      "reminders": [
+        "Dead",
+        "Once"
+      ],
+      "rulesHighlights": [
+        "The first time a Fang Gu attacks and kills an Outsider, the Fang Gu dies, and the Outsider becomes a Fang Gu and turns evil.",
+        "This can only happen once per game. If the new Fang Gu attacks an Outsider, the Outsider dies as normal.",
+        "The new Fang Gu counts as the Demon, and good wins if they die. They do not learn which players are Minions.",
+        "There is an extra Outsider in play."
+      ]
+    },
+    "farmer": {
+      "name": "Farmer",
+      "ability": "If you die at night, an alive good player becomes a Farmer.",
+      "rulesHighlights": [
+        "If a Farmer dies at night, another player becomes a Farmer too.",
+        "Only players that are good can become Farmers this way.",
+        "If this new Farmer also dies at night, another Farmer is created.",
+        "Farmers that die during the day, such as by execution, do not create more Farmers."
+      ]
+    },
+    "fearmonger": {
+      "name": "Fearmonger",
+      "ability": "Each night, choose a player. If you nominate & execute them, their team loses. All players know if you choose a new player.",
+      "reminders": [
+        "Fear"
+      ],
+      "rulesHighlights": [
+        "During the first night, when the Fearmonger selects a player, all players learn this.",
+        "During other nights, each time the Fearmonger selects a new player, all players learn this. If the Fearmonger selects the same player as previously, the players learn nothing.",
+        "The players only learn that the Fearmonger has acted, not which player was selected.",
+        "If the Fearmonger nominates their chosen player, and that nomination results in their execution, the chosen player loses, their team loses, and the game ends."
+      ]
+    },
+    "fisherman": {
+      "name": "Fisherman",
+      "ability": "Once per game, during the day, visit the Storyteller for some advice to help you win.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "flowergirl": {
+      "name": "Flowergirl",
+      "ability": "Each night*, you learn if a Demon voted today.",
+      "reminders": [
+        "Demon voted",
+        "Demon not voted"
+      ]
+    },
+    "fool": {
+      "name": "Fool",
+      "ability": "The first time you die, you don't.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "fortuneteller": {
+      "name": "Fortune Teller",
+      "ability": "Each night, choose 2 players: you learn if either is a Demon. There is a good player that registers as a Demon to you.",
+      "reminders": [
+        "Red herring"
+      ]
+    },
+    "gambler": {
+      "name": "Gambler",
+      "ability": "Each night*, choose a player & guess their character: if you guess wrong, you die.",
+      "reminders": [
+        "Dead"
+      ]
+    },
+    "gangster": {
+      "name": "Gangster",
+      "ability": "Once per day, you may choose to kill an alive neighbour, if your other alive neighbour agrees."
+    },
+    "general": {
+      "name": "General",
+      "ability": "Each night, you learn which alignment the Storyteller believes is winning: good, evil, or neither."
+    },
+    "gnome": {
+      "name": "Gnome",
+      "ability": "All players start knowing a player of your alignment. You may choose to kill anyone who nominates them.",
+      "rulesHighlights": [
+        "The Gnome starts as the same alignment as one other player - their \"amigo\". The Storyteller publicly announces which player this is.",
+        "When their amigo is nominated, it is the Gnome's responsibility to speak up. The Storyteller may not prompt them to use their ability.",
+        "If their amigo changes alignment, the Gnome's alignment does not change.",
+        "The Gnome may use their ability any number of times over the course of the game, including zero. Their amigo may still only be nominated once per day."
+      ]
+    },
+    "goblin": {
+      "name": "Goblin",
+      "ability": "If you publicly claim to be the Goblin when nominated & are executed that day, your team wins.",
+      "reminders": [
+        "Claimed"
+      ],
+      "rulesHighlights": [
+        "If the Goblin is executed, evil wins.",
+        "...but for this to happen the Goblin needs to tell the group that they are the Goblin when they are nominated, but before votes happen, and to do so in a way that everyone hears. The good players need to know the risk.",
+        "If the Goblin is executed without telling the group that they are the Goblin when nominated, the Goblin dies and the game continues as normal.",
+        "The Goblin must have claimed to be the Goblin today for their ability to work. Telling the group yesterday, or even every previous day, doesn't count."
+      ]
+    },
+    "godfather": {
+      "name": "Godfather",
+      "ability": "You start knowing which Outsiders are in play. If 1 died today, choose a player tonight: they die. [−1 or +1 Outsider]",
+      "reminders": [
+        "Died today",
+        "Dead"
+      ],
+      "rulesHighlights": [
+        "Whenever an Outsider is executed and dies, the Godfather chooses one player to die that night.",
+        "The Godfather only kills if an Outsider dies during the day. Outsiders that die at night don't count.",
+        "If the Godfather is in play, this adds or removes one Outsider from play.",
+        "At the start of the game, the Godfather learns which Outsiders are in play."
+      ]
+    },
+    "golem": {
+      "name": "Golem",
+      "ability": "You may only nominate once per game. When you do, if the nominee is not the Demon, they die.",
+      "reminders": [
+        "Can not nominate"
+      ]
+    },
+    "goon": {
+      "name": "Goon",
+      "ability": "Each night, the 1st player to choose you with their ability is drunk until dusk. You become their alignment.",
+      "reminders": [
+        "Drunk"
+      ],
+      "rulesHighlights": [
+        "Each night, the first time a player wakes to use their ability and chooses the Goon, that player becomes drunk immediately. Their ability does not work tonight, nor the next day.",
+        "Later on the same night, if another player wakes to use their ability and chooses the Goon, their ability works as normal.",
+        "The Goon cannot make a player drunk unless the player chose the Goon. The Storyteller choosing the Goon due to an ability, such as the Grandmother's, doesn’t count.",
+        "As soon as the Goon makes a player drunk, the Goon changes alignment to match theirs. The Goon still changes alignment, and makes the player drunk, if the player choosing the Goon was already drunk or poisoned."
+      ]
+    },
+    "gossip": {
+      "name": "Gossip",
+      "ability": "Each day, you may make a public statement. Tonight, if it was true, a player dies.",
+      "reminders": [
+        "Dead"
+      ]
+    },
+    "grandmother": {
+      "name": "Grandmother",
+      "ability": "You start knowing a good player & their character. If the Demon kills them, you die too.",
+      "reminders": [
+        "Grandchild"
+      ],
+      "rulesHighlights": [
+        "During the first night, the Grandmother learns their Grandchild—a good player who is a Townsfolk or Outsider. The Grandchild does not learn that they have a Grandmother.",
+        "If the Demon kills the Grandchild, the Grandmother dies too. If the Grandchild dies by any other means—such as execution, or another type of death at night—the Grandmother does not also die."
+      ]
+    },
+    "gunslinger": {
+      "name": "Gunslinger",
+      "ability": "Each day, after the 1st vote has been tallied, you may choose a player that voted: they die."
+    },
+    "harlot": {
+      "name": "Harlot",
+      "ability": "Each night*, choose a living player: if they agree, you learn their character, but you both might die.",
+      "reminders": [
+        "Dead"
+      ]
+    },
+    "harpy": {
+      "name": "Harpy",
+      "ability": "Each night, choose 2 players: tomorrow, the 1st player is mad that the 2nd is evil, or one or both might die.",
+      "rulesHighlights": [
+        "At night, the Harpy player chooses one player at a time, not two at once.",
+        "A player chosen by the Harpy is affected by the ability until the Harpy acts on the following night.",
+        "If the Storyteller decides to kill players with the Harpy ability, the Storyteller can kill either player, or both players.",
+        "The Harpy can choose a dead player. If so, the Storyteller can kill just the living player, since dead players cannot die again."
+      ]
+    },
+    "hatter": {
+      "name": "Hatter",
+      "ability": "If you died today or tonight, the Minion & Demon players may choose new Minion & Demon characters to be.",
+      "rulesHighlights": [
+        "Each evil character may choose to become any character of the same type as their current character.",
+        "They may choose not to change characters.",
+        "If a player becomes a new character, they gain the new ability, even if it was a \"you start knowing\" ability or a once per game ability that had already been used.",
+        "Once a player has changed character, their previous character ability has no further effect on the game."
+      ]
+    },
+    "heretic": {
+      "name": "Heretic",
+      "ability": "Whoever wins, loses & whoever loses, wins, even if you are dead.",
+      "rulesHighlights": [
+        "If the game ends due to the good team winning, then all good players lose, and all evil players win.",
+        "If the game ends due to the evil team winning, then all evil players lose, and all good players win.",
+        "The Heretic's ability applies to all victory conditions, including the game ending due to just two players being alive, the Demon dying, or an ability ending the game.",
+        "The Heretic's ability functions even when the Heretic is dead, but not when the Heretic is drunk or poisoned."
+      ]
+    },
+    "hermit": {
+      "name": "Hermit",
+      "ability": "You have all Outsider abilities. [-0 or -1 Outsider]",
+      "rulesHighlights": [
+        "The Hermit has the abilities of all the other Outsiders on the script, all at once. They do not have the abilities of Outsiders that are not on the script.",
+        "If a custom script has more than 4 Outsiders, the Hermit has all these Outsider abilities.",
+        "If one of the Outsider abilities continues after death, such as the Recluse's, the Hermit keeps that ability when they die, but does not keep their other Outsider abilities.",
+        "A Hermit with the Drunk ability does not know that they are the Hermit, and their other Outsider abilities function as normal. A Hermit with the Recluse ability can register as a different character etc."
+      ]
+    },
+    "highpriestess": {
+      "name": "High Priestess",
+      "ability": "Each night, learn which player the Storyteller believes you should talk to most.",
+      "rulesHighlights": [
+        "The High Priestess can be shown the same player multiple times in a row, or a different player every night.",
+        "The shown player can be alive or dead.",
+        "The shown player can be good or evil.",
+        "There are no official criteria that determine which player the Storyteller must show to the High Priestess. It is up to the Storyteller's judgement as to what they think will most benefit the High Priestess and the good team in general. It could be because the player has important information that has not been revealed yet. Or because the player is evil and has a bluff that doesn't make sense. Or because the player is trustworthy and needs to be trusted more. Or because the player is good but on the wrong track and needs to be corrected. Or something new."
+      ]
+    },
+    "huntsman": {
+      "name": "Huntsman",
+      "ability": "Once per game, at night, choose a living player: the Damsel, if chosen, becomes a not-in-play Townsfolk. [+the Damsel]",
+      "reminders": [
+        "No ability"
+      ],
+      "rulesHighlights": [
+        "The Damsel can be in play without the Huntsman. During the setup phase, if the Huntsman is in play and the Damsel isn't, the Damsel is added. If a Damsel is already in play, the Huntsman doesn't add a second Damsel.",
+        "If the Huntsman correctly chooses the Damsel at night, the Damsel becomes a not-in-play Townsfolk immediately. The Storyteller chooses which Townsfolk character, and the Damsel learns which one.",
+        "When the Damsel becomes a Townsfolk, they gain that Townsfolk ability and lose the Damsel ability.",
+        "The Huntsman gets one guess, and makes it at night."
+      ]
+    },
+    "imp": {
+      "name": "Imp",
+      "ability": "Each night*, choose a player: they die. If you kill yourself this way, a Minion becomes the Imp.",
+      "reminders": [
+        "Dead"
+      ]
+    },
+    "innkeeper": {
+      "name": "Innkeeper",
+      "ability": "Each night*, choose 2 players: they can't die tonight, but 1 is drunk until dusk.",
+      "reminders": [
+        "Protected",
+        "Drunk"
+      ],
+      "rulesHighlights": [
+        "The Innkeeper, like the Monk, makes players safe from being killed by the Demon. They are also safe from death caused by Outsiders, Minions, Townsfolk, and Travellers.",
+        "The Innkeeper only protects players at night, not the day.",
+        "One of the two players that the Innkeeper chooses becomes drunk for tonight and the next day. This player may be good or evil, but will almost always be good, depending how your game is going. An Innkeeper that chooses themself might become drunk, which means they have no ability and may die tonight—and the other player they chose to protect isn’t safe either."
+      ]
+    },
+    "investigator": {
+      "name": "Investigator",
+      "ability": "You start knowing that 1 of 2 players is a particular Minion.",
+      "reminders": [
+        "Minion",
+        "Wrong"
+      ],
+      "rulesHighlights": [
+        "During the first night, the Investigator learns that one of two players is a specific Minion.",
+        "They learn this only once and then learn nothing more."
+      ]
+    },
+    "judge": {
+      "name": "Judge",
+      "ability": "Once per game, if another player nominated, you may choose to force the current execution to pass or fail.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "juggler": {
+      "name": "Juggler",
+      "ability": "On your 1st day, publicly guess up to 5 players' characters. That night, you learn how many you got correct.",
+      "reminders": [
+        "Correct"
+      ],
+      "rulesHighlights": [
+        "On the first day, they may guess which players are which characters. That night, the Juggler learns how many guesses they got right...if they are not killed beforehand.",
+        "They must make their guesses publicly, so everyone hears what is guessed. They may guess zero characters, or up to five characters, and these characters and players may be different or the same.",
+        "If the Juggler made their guesses while drunk or poisoned, but is sober and healthy when their ability triggers that night, then the Storyteller still gives them true information."
+      ]
+    },
+    "kazali": {
+      "name": "Kazali",
+      "ability": "Each night*, choose a player: they die. [You choose which players are which Minions. -? to +? Outsiders]",
+      "rulesHighlights": [
+        "If a Kazali is created mid game, the Kazali does not choose new Minion players.",
+        "The Storyteller can give the Minions' original good characters as bluffs to the Demon, since they are not in play.",
+        "The Kazali acts at a time that is technically both during setup and during the first night.",
+        "The Storyteller may keep the Kazali awake, or put the Kazali to sleep, when waking the Minions to tell them which Minion that they are."
+      ]
+    },
+    "king": {
+      "name": "King",
+      "ability": "Each night, if the dead outnumber the living, you learn 1 alive character. The Demon knows who you are.",
+      "rulesHighlights": [
+        "The King gains this ability after a few nights have passed—once the dead players equal or outnumber the living.",
+        "At the start of the game, the Demon learns who the King is. If a King is created mid-game, the Demon learns who the King is that night.",
+        "The King may not survive long enough to use their ability. Once the number of dead players is equal to or greater than the number of alive players, the King learns one alive character each night.",
+        "The King may learn good or evil characters, and may even learn the same character more than once."
+      ]
+    },
+    "klutz": {
+      "name": "Klutz",
+      "ability": "When you learn that you died, publicly choose 1 alive player: if they are evil, your team loses."
+    },
+    "knight": {
+      "name": "Knight",
+      "ability": "You start knowing 2 players that are not the Demon.",
+      "rulesHighlights": [
+        "On the first night, the Knight learns two players who are not the Demon.",
+        "On subsequent nights, they learn nothing more.",
+        "The Knight can learn Townsfolk, Outsiders or even Minions but does not learn which character type they are."
+      ]
+    },
+    "legion": {
+      "name": "Legion",
+      "ability": "Each night*, a player might die. Executions fail if only evil voted. You register as a Minion too. [Most players are Legion]",
+      "reminders": [
+        "Dead",
+        "About to die"
+      ],
+      "rulesHighlights": [
+        "The recommended number of good and evil players is the reverse of the normal. For example, for a 10-player game, there are roughly seven Legion and three good players.",
+        "The players that are not Legion may be Townsfolk or Outsiders, in any combination.",
+        "If at least one good player voted for the nomination, and that player is \"about to die\", then the execution happens as normal. If only evil players vote for a nomination, the vote tally for that nominee is zero.",
+        "Each Legion registers as a Minion as well as a Demon."
+      ]
+    },
+    "leviathan": {
+      "name": "Leviathan",
+      "ability": "If more than 1 good player is executed, you win. All players know you are in play. After day 5, evil wins.",
+      "reminders": [
+        "Day 1",
+        "Day 2",
+        "Day 3",
+        "Day 4",
+        "Day 5",
+        "Good player executed"
+      ],
+      "rulesHighlights": [
+        "All players know the Leviathan is in play, even if the Leviathan is created mid-game.",
+        "Any number of evil players may be executed, but if more than one good player is executed, evil wins. It doesn't matter which characters were executed, only the alignment of the player at the time they were executed.",
+        "When the fifth day ends and night begins, if the Leviathan is still alive, evil wins.",
+        "All types of execution count, even if the player doesn't die. A player executed due to the Virgin, or due to revealing that they are the Mutant, is still executed. An executed player who lives due to the Pacifist is still executed."
+      ]
+    },
+    "librarian": {
+      "name": "Librarian",
+      "ability": "You start knowing that 1 of 2 players is a particular Outsider. (Or that zero are in play.)",
+      "reminders": [
+        "Outsider",
+        "Wrong"
+      ]
+    },
+    "lilmonsta": {
+      "name": "Lil' Monsta",
+      "ability": "Each night, Minions choose who babysits Lil' Monsta's token & \"is the Demon\". A player dies each night*. [+1 Minion]",
+      "rulesHighlights": [
+        "Each night, all Minions wake together and decide amongst themselves who babysits the Lil' Monsta. The Minions decide by pointing to a player, or otherwise make it obvious they have reached a decision. If they cannot reach a unanimous decision, the Storyteller decides.",
+        "If the Storyteller thinks it is funny, they may give this player the Lil' Monsta token, which they will need to hide in a pocket, under their hat, or somewhere appropriate. Players may not request that others empty their pockets.",
+        "The player with the Lil' Monsta token \"is the Demon\". Good wins if they die. They register as a Demon for characters like the Fortune Teller etc.",
+        "If a good player babysits Lil' Monsta, they \"are the Demon\" but they remain good. A dead player babysitting Lil' Monsta ends the game because the Demon \"is dead\"."
+      ]
+    },
+    "lleech": {
+      "name": "Lleech",
+      "ability": "Each night*, choose a player: they die. You start by choosing an alive player: they are poisoned - you die if & only if they die.",
+      "reminders": [
+        "Dead",
+        "Poisoned"
+      ],
+      "rulesHighlights": [
+        "On the first night, the Lleech chooses a player, who is poisoned for the rest of the game.",
+        "If this player is alive, the Lleech cannot die. If the Lleech is executed, the Storyteller tells the group that the player lives, but not why.",
+        "If the player that the Lleech chose dies, the Lleech dies as well. If this means that only one or two players are left alive, good still wins, because the Demon is dead.",
+        "From the second night onwards, players that the Lleech attacks die but are not poisoned."
+      ]
+    },
+    "lordoftyphon": {
+      "name": "Lord of Typhon",
+      "ability": "Each night*, choose a player: they die. [Evil characters are in a line. You are in the middle. +1 Minion. -? to +? Outsiders]",
+      "rulesHighlights": [
+        "All evil characters sit next to each other in a continuous line.",
+        "All evil characters must be in the line at setup.",
+        "Evil Travellers and Evil Townsfolk may be part of the line, but do not have to be.",
+        "The Lord of Typhon must have an evil character on both sides. They cannot sit at the end of the line of evil characters."
+      ]
+    },
+    "lunatic": {
+      "name": "Lunatic",
+      "ability": "You think you are a Demon, but you are not. The Demon knows who you are & who you choose at night.",
+      "reminders": [
+        "Attack 1",
+        "Attack 2",
+        "Attack 3"
+      ],
+      "rulesHighlights": [
+        "Much like the Drunk, the Lunatic does not know their real character or real alignment. They are woken each night to attack as if they were the Demon that is in play, but their choices have no effect because they have no Demon ability.",
+        "The Lunatic wakes during the first night to learn three bluffs and the appropriate number of Minions, but this information may be wrong.",
+        "The real Demon knows which players the Lunatic chose to attack each night."
+      ]
+    },
+    "lycanthrope": {
+      "name": "Lycanthrope",
+      "ability": "Each night*, choose a living player: if good, they die, but they are the only player that can die tonight.",
+      "reminders": [
+        "Dead"
+      ]
+    },
+    "magician": {
+      "name": "Magician",
+      "ability": "The Demon thinks you are a Minion. Minions think you are a Demon.",
+      "rulesHighlights": [
+        "On the first night, instead of learning which player is the Demon, the Minions are told that both players—the Demon and the Magician—are the Demon.",
+        "On the first night, the Demon learns that the Magician player is one of its Minions.",
+        "The Magician does not wake to learn anything.",
+        "The Storyteller can point to the Magician and the evil players in any order, so that the evil players won't know which player is the Magician."
+      ]
+    },
+    "marionette": {
+      "name": "Marionette",
+      "ability": "You think you are a good character but you are not. The Demon knows who you are. [You neighbour the Demon]",
+      "rulesHighlights": [
+        "The Marionette draws either a Townsfolk or an Outsider token from the bag, but is secretly the Marionette.",
+        "The Marionette neighbors the Demon. There are no players sitting in between the Marionette and the Demon.",
+        "The Demon knows which player is the Marionette.",
+        "On the first night, the Marionette does not wake to learn the other evil players, and the other Minions do not learn the Marionette."
+      ]
+    },
+    "mastermind": {
+      "name": "Mastermind",
+      "ability": "If the Demon dies by execution (ending the game), play for 1 more day. If a player is then executed, their team loses.",
+      "rulesHighlights": [
+        "If the Demon dies by execution, the game continues. The players do not learn that the Demon died. The following day, if a good player is executed—whether or not they die from it—then evil wins. If an evil player is executed or nobody is executed, then the good team wins.",
+        "A dead Demon does not get to attack. They lose their ability, as normal. During this extra night and day, other characters' abilities function as normal.",
+        "If the Demon dies and just two players are left alive, the game still continues for another day—evil does not win from two players being alive, and good did not win by killing the Demon. The Mastermind ability says \"play for one more day,\" and abilities override standard game rules."
+      ]
+    },
+    "mathematician": {
+      "name": "Mathematician",
+      "ability": "Each night, you learn how many players’ abilities worked abnormally (since dawn) due to another character's ability.",
+      "reminders": [
+        "Abnormal"
+      ],
+      "rulesHighlights": [
+        "When an ability does not work in the intended way due to another character's interference, the Mathematician will learn that it happened. They'll learn that something went wrong if a piece of information was false but was supposed to be true, or if an ability should have worked but didn't, due to another character.",
+        "The Mathematician does not learn which players this happened to, only how many times it happened.",
+        "The Mathematician does not detect their own ability failing.",
+        "The Mathematician does not detect drunkenness or poisoning itself, but does detect when drunk or poisoned players' abilities did not work as intended. The Recluse registering as evil to the Chef, and the poisoned Soldier dying from the Imp's attack, would each be detected. The poisoned Empath getting true information would not."
+      ]
+    },
+    "matron": {
+      "name": "Matron",
+      "ability": "Each day, you may choose up to 3 sets of 2 players to swap seats. Players may not leave their seats to talk in private."
+    },
+    "mayor": {
+      "name": "Mayor",
+      "ability": "If only 3 players live & no execution occurs, your team wins. If you die at night, another player might die instead.",
+      "rulesHighlights": [
+        "To survive, the Mayor sometimes \"accidentally\" gets someone else killed. If the Mayor is attacked and would die, the Storyteller may choose that a different player dies. Nobody learns how they died at night, just that they died.",
+        "If there are just three players alive at the end of the day, and no execution occurred that day, then the game ends and good wins.",
+        "Travellers count as players for the Mayor's victory, so must be exiled first. Remember that exiles are not executions.",
+        "Fabled don't count as players for the Mayor's victory, as the Storyteller isn't a player."
+      ]
+    },
+    "mezepheles": {
+      "name": "Mezepheles",
+      "ability": "You start knowing a secret word. The 1st good player to say this word becomes evil that night.",
+      "reminders": [
+        "Turns evil",
+        "No ability"
+      ]
+    },
+    "minstrel": {
+      "name": "Minstrel",
+      "ability": "When a Minion dies by execution, all other players (except Travellers) are drunk until dusk tomorrow.",
+      "reminders": [
+        "Everyone drunk"
+      ],
+      "rulesHighlights": [
+        "If a Minion is executed and dies, all players (except the Minstrel) become drunk immediately and stay drunk all through the night and all the following day. Townsfolk, Outsiders, Minions, and even Demons become drunk, but not Travellers. This doesn't happen if a Minion died at night.",
+        "If a dead Minion is executed, the Minstrel ability does not trigger—a dead character cannot die again! If a Minion is executed but does not die, the Minstrel's ability does not trigger. If the Minstrel is drunk or poisoned when a Minion dies by execution, the Minstrel ability does not trigger."
+      ]
+    },
+    "monk": {
+      "name": "Monk",
+      "ability": "Each night*, choose a player (not yourself): they are safe from the Demon tonight.",
+      "reminders": [
+        "Protected"
+      ],
+      "rulesHighlights": [
+        "Each night except the first, the Monk may choose to protect any player except themself.",
+        "If the Demon attacks a player who has been protected by the Monk, then that player does not die. The Demon does not get to attack another player—there is simply no death tonight.",
+        "The Monk does not protect against the Demon nominating and executing someone."
+      ]
+    },
+    "moonchild": {
+      "name": "Moonchild",
+      "ability": "When you learn that you died, publicly choose 1 alive player. Tonight, if it was a good player, they die.",
+      "reminders": [
+        "Dead"
+      ]
+    },
+    "mutant": {
+      "name": "Mutant",
+      "ability": "If you are “mad” about being an Outsider, you might be executed."
+    },
+    "nightwatchman": {
+      "name": "Nightwatchman",
+      "ability": "Once per game, at night, choose a player: they learn who you are.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "noble": {
+      "name": "Noble",
+      "ability": "You start knowing 3 players, 1 and only 1 of which is evil.",
+      "reminders": [
+        "Seen"
+      ]
+    },
+    "nodashii": {
+      "name": "No Dashii",
+      "ability": "Each night*, choose a player: they die. Your 2 Townsfolk neighbours are poisoned.",
+      "reminders": [
+        "Dead",
+        "Poisoned"
+      ]
+    },
+    "ogre": {
+      "name": "Ogre",
+      "ability": "On your 1st night, choose a player (not yourself): you become their alignment (you don't know which) even if drunk or poisoned.",
+      "rulesHighlights": [
+        "The Ogre's chosen player does not change, even if the Ogre is drunk or poisoned when they chose.",
+        "The Ogre becomes the same alignment as their chosen player immediately on the first night, even if the Ogre is drunk or poisoned.",
+        "The Ogre is not told their alignment at the beginning of the game.",
+        "If the Ogre changes alignment by other means, the Ogre learns their new alignment, as normal."
+      ]
+    },
+    "ojo": {
+      "name": "Ojo",
+      "ability": "Each night*, choose a character: they die. If they are not in play, the Storyteller chooses who dies.",
+      "rulesHighlights": [
+        "Unlike other Demons, the Ojo must choose a character, not a player. The Storyteller may need to remind the player of this. We recommend that all players have their character sheet handy during the night phase.",
+        "The Ojo can kill evil characters, if they wish.",
+        "If there are multiple copies of a particular character in play, and the Ojo chooses that character to die, only one of those characters dies.",
+        "If the Ojo chooses a character that is not in play, the Storyteller will almost always kill a living good player. It is possible, but uncommon, for the Storyteller to choose a dead player or an evil player to die."
+      ]
+    },
+    "oracle": {
+      "name": "Oracle",
+      "ability": "Each night*, you learn how many dead players are evil."
+    },
+    "organgrinder": {
+      "name": "Organ Grinder",
+      "ability": "All players keep their eyes closed when voting and the vote tally is secret. Each night, choose if you are drunk until dusk.",
+      "rulesHighlights": [
+        "When a player is nominated, players vote with eyes closed.",
+        "The Storyteller does not count the votes out loud, and does not reveal how many players voted once voting is complete.",
+        "The Storyteller doesn't reveal which player is \"about to die\".",
+        "After nominations have closed, the Storyteller reveals which player is executed, as normal."
+      ]
+    },
+    "pacifist": {
+      "name": "Pacifist",
+      "ability": "Executed good players might not die."
+    },
+    "philosopher": {
+      "name": "Philosopher",
+      "ability": "Once per game, at night, choose a good character: gain that ability. If this character is in play, they are drunk.",
+      "reminders": [
+        "Drunk",
+        "Is the Philosopher"
+      ],
+      "rulesHighlights": [
+        "They can do this once per game. When they do so, they gain that character's ability. They do not become that character.",
+        "They may want to wait a while to choose. If the Philosopher chooses a character that is already in play, the player of that character becomes drunk. If the Philosopher then dies or becomes drunk or poisoned, the player they are making drunk becomes sober again.",
+        "If the Philosopher chose a character that was not in play at the time but is in play now, that character is drunk.",
+        "If the Philosopher gains an ability that works at night, they wake when that character would wake. If this ability is used on the first night only, they use it tonight."
+      ]
+    },
+    "pithag": {
+      "name": "Pit-Hag",
+      "ability": "Each night*, choose a player & a character they become (if not-in-play). If a Demon is made, deaths tonight are arbitrary.",
+      "rulesHighlights": [
+        "Each night, the Pit-Hag chooses a player and a character to turn that player into.",
+        "They can't create duplicate characters. If the character is already in play, nothing happens."
+      ]
+    },
+    "pixie": {
+      "name": "Pixie",
+      "ability": "You start knowing 1 in-play Townsfolk. If you were mad that you were this character, you gain their ability when they die.",
+      "reminders": [
+        "Mad",
+        "Has ability"
+      ]
+    },
+    "plaguedoctor": {
+      "name": "Plague Doctor",
+      "ability": "When you die, the Storyteller gains a Minion ability.",
+      "rulesHighlights": [
+        "The Storyteller chooses which Minion ability is gained.",
+        "This ability is in effect for the rest of the game.",
+        "Nothing else changes for the Storyteller – they don't become evil, they don't become a player, they are not a legitimate player to be targeted by other abilities, and they cannot vote or nominate.",
+        "If the Plague Doctor is drunk or poisoned when they die, the Storyteller doesn't gain a Minion ability, even when the Plague Doctor becomes sober and healthy."
+      ]
+    },
+    "po": {
+      "name": "Po",
+      "ability": "Each night*, you may choose a player: they die. If your last choice was no-one, choose 3 players tonight.",
+      "reminders": [
+        "Dead",
+        "3 attacks"
+      ]
+    },
+    "poisoner": {
+      "name": "Poisoner",
+      "ability": "Each night, choose a player: they are poisoned tonight and tomorrow day.",
+      "reminders": [
+        "Poisoned"
+      ]
+    },
+    "politician": {
+      "name": "Politician",
+      "ability": "If you were the player most responsible for your team losing, you change alignment & win, even if dead.",
+      "rulesHighlights": [
+        "When the game ends, if the Politician was responsible for good losing, then the Politician turns evil and wins too.",
+        "The player needs to be very influential when determining who wins. Simply spreading false information or voting for good players is usually not enough – they need to be the player that was more responsible for the good team losing than any other good player, and preferably more responsible than any one evil player too. The Storyteller is the judge of whether the Politician's actions qualify.",
+        "The Politician may still win with the good team, as normal.",
+        "A drunk or poisoned Politician can not change teams."
+      ]
+    },
+    "poppygrower": {
+      "name": "Poppy Grower",
+      "ability": "Minions & Demons do not know each other. If you die, they learn who each other are that night.",
+      "reminders": [
+        "Evil wakes"
+      ],
+      "rulesHighlights": [
+        "The Demon still learns three not-in-play characters that are safe to bluff as.",
+        "If the Poppy Grower dies, the Demon and Minions learn who each other are, as though it were the first night again.",
+        "If the Poppy Grower becomes drunk or poisoned, Demons and Minions do not suddenly learn who each other are. If the Poppy Grower is drunk or poisoned when they die, Demons and Minions do not learn who each other are, since the Poppy Grower has no ability that night.",
+        "An evil Traveller still learns which player is the Demon when that Traveller enters play."
+      ]
+    },
+    "preacher": {
+      "name": "Preacher",
+      "ability": "Each night, choose a player: a Minion, if chosen, learns this. All chosen Minions have no ability.",
+      "reminders": [
+        "At a sermon"
+      ],
+      "rulesHighlights": [
+        "If the Preacher chooses a Minion, that Minion is woken to learn that they have been preached, and can no longer act while the Preacher is alive, sober, and healthy.",
+        "If the Preacher chooses a player who is not a Minion, nothing happens.",
+        "The Preacher may choose dead players.",
+        "If the Preacher is drunk or poisoned at the time they choose a player, that player is not affected by the Preacher's ability."
+      ]
+    },
+    "princess": {
+      "name": "Princess",
+      "ability": "On your 1st day, if you nominated & executed a player, the Demon doesn't kill tonight.",
+      "rulesHighlights": [
+        "For the Princess ability to work, the player that the Princess nominated must be the one executed. Players executed but nominated by others don't count.",
+        "The executed player does not have to die for the Princess ability to work.",
+        "Exiles don’t count for the Princess ability.",
+        "If the Princess is drunk during the day, then sober at night, they prevent the Demon from killing. If the Princess is sober during the day, but drunk at night, they do not."
+      ]
+    },
+    "professor": {
+      "name": "Professor",
+      "ability": "Once per game, at night*, choose a dead player: if they are a Townsfolk, they are resurrected.",
+      "reminders": [
+        "Alive",
+        "No ability"
+      ]
+    },
+    "psychopath": {
+      "name": "Psychopath",
+      "ability": "Each day, before nominations, you may publicly choose a player: they die. If executed, you only die if you lose roshambo.",
+      "rulesHighlights": [
+        "During the day, if the Psychopath declares that they are the Psychopath and publicly chooses a player, that player dies. This can only be done once per day, and only before the Storyteller has called for nominations.",
+        "The Psychopath does not need to use this ability if they don't want to.",
+        "The Psychopath can be nominated and voted for normally. If the Psychopath is executed, they might not die. They play Roshambo (Paper-Rock-Scissors) with the player that nominated them. The nominator needs to win for the Psychopath to die. Drawing or losing means the Psychopath lives.",
+        "If the Psychopath is executed, this still counts as the one execution for the day. No more players may be nominated or executed today."
+      ]
+    },
+    "pukka": {
+      "name": "Pukka",
+      "ability": "Each night, choose a player: they are poisoned. The previously poisoned player dies then becomes healthy.",
+      "reminders": [
+        "Poisoned",
+        "Dead"
+      ],
+      "rulesHighlights": [
+        "When the Pukka attacks, their victim is poisoned immediately. The next night, just after the Pukka attacks again, that player dies.",
+        "Unlike other Demons, the Pukka acts during the first night.",
+        "The Exorcist prevents the Pukka from waking to poison a player. The Innkeeper prevents the Pukka from killing a poisoned player, then that player is no longer poisoned.",
+        "If the Pukka is drunk and chooses a player, that player does not become poisoned, so does not die the following night."
+      ]
+    },
+    "puzzlemaster": {
+      "name": "Puzzlemaster",
+      "ability": "1 player is drunk, even if you die. If you guess (once) who it is, learn the Demon player, but guess wrong & get false info.",
+      "reminders": [
+        "Drunk",
+        "Guess used"
+      ]
+    },
+    "ravenkeeper": {
+      "name": "Ravenkeeper",
+      "ability": "If you die at night, you are woken to choose a player: you learn their character.",
+      "rulesHighlights": [
+        "The Ravenkeeper is woken on the night that they die, and chooses a player immediately.",
+        "The Ravenkeeper may choose a dead player if they wish."
+      ]
+    },
+    "recluse": {
+      "name": "Recluse",
+      "ability": "You might register as evil & as a Minion or Demon, even if dead.",
+      "rulesHighlights": [
+        "Whenever the Recluse's alignment is detected, the Storyteller chooses whether the Recluse registers as good or evil.",
+        "Whenever the Recluse is targeted by an ability that affects specific Minions or Demons, the Storyteller chooses whether the Recluse registers as that specific Minion or Demon.",
+        "The Recluse may register as either good or evil, or as an Outsider, Minion, or Demon, at different parts of the same night. The Storyteller chooses whatever is most interesting.",
+        "A Recluse that registers as a particular Minion or Demon does not have this character's ability. For example, a Recluse that registers as a Poisoner does not wake at night and cannot poison a player."
+      ]
+    },
+    "riot": {
+      "name": "Riot",
+      "ability": "Nominees die, but may nominate again immediately (on day 3, they must). After day 3, evil wins. [All Minions are Riot]",
+      "rulesHighlights": [
+        "On the 3rd day, each player that is nominated dies immediately. Even though they are dead, they nominate again.",
+        "The player that was nominated must nominate again immediately or lose their chance to do so. The Storyteller counts down \"3... 2... 1...\" to let the player know how long they have to nominate, should they wish to. If they don't, the Storyteller nominates instead.",
+        "The good team wins if all Riot players are dead. If the last Riot dies and only two players are alive, they do not nominate, and the good team wins.",
+        "If nobody nominates on the 3rd day, the Storyteller makes the 1st nomination instead."
+      ]
+    },
+    "sage": {
+      "name": "Sage",
+      "ability": "If the Demon kills you, you learn that it is 1 of 2 players.",
+      "rulesHighlights": [
+        "The Sage only gets this information when killed by a Demon attack. Being executed does not count."
+      ]
+    },
+    "sailor": {
+      "name": "Sailor",
+      "ability": "Each night, choose an alive player: either you or they are drunk until dusk. You can't die.",
+      "reminders": [
+        "Drunk"
+      ]
+    },
+    "saint": {
+      "name": "Saint",
+      "ability": "If you die by execution, your team loses."
+    },
+    "savant": {
+      "name": "Savant",
+      "ability": "Each day, you may visit the Storyteller to learn 2 things in private: 1 is true & 1 is false."
+    },
+    "scapegoat": {
+      "name": "Scapegoat",
+      "ability": "If a player of your alignment is executed, you might be executed instead."
+    },
+    "scarletwoman": {
+      "name": "Scarlet Woman",
+      "ability": "If there are 5 or more players alive & the Demon dies, you become the Demon. (Travellers don’t count)",
+      "reminders": [
+        "Demon"
+      ],
+      "rulesHighlights": [
+        "If there are five or more players just before the Demon dies—that is, four or more players left alive after the Demon dies—then the Scarlet Woman immediately becomes the Demon, and the game continues as if nothing happened.",
+        "Travellers do not count as players when seeing if the Scarlet Woman's ability triggers.",
+        "If less than five players are alive when the Demon is executed, then the game ends and good wins.",
+        "If five or more players are alive when the Imp kills themself at night, the Scarlet Woman must become the new Imp."
+      ]
+    },
+    "seamstress": {
+      "name": "Seamstress",
+      "ability": "Once per game, at night, choose 2 players (not yourself): you learn if they are the same alignment.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "shabaloth": {
+      "name": "Shabaloth",
+      "ability": "Each night*, choose 2 players: they die. A dead player you chose last night might be regurgitated.",
+      "reminders": [
+        "Dead",
+        "Alive"
+      ]
+    },
+    "shugenja": {
+      "name": "Shugenja",
+      "ability": "You start knowing if your closest evil player is clockwise or anti-clockwise. If equidistant, this info is arbitrary.",
+      "rulesHighlights": [
+        "The closest evil player is the player with the smallest number of steps from the Shugenja to the evil player.",
+        "If the evil players are 'equidistant', that means that the closest evil player clockwise is the same number of steps away from the Shugenja as the closest evil player anti-clockwise.",
+        "If the evil players are equidistant, the storyteller gives 'arbitrary' information to the Shugenja. This means that the Storyteller chooses whether to tell the Shugenja that the closest evil player is clockwise or anti-clockwise.",
+        "The Shugenja doesn't know whether their information is arbitrary or not."
+      ]
+    },
+    "slayer": {
+      "name": "Slayer",
+      "ability": "Once per game, during the day, publicly choose a player: if they are the Demon, they die.",
+      "reminders": [
+        "No ability"
+      ],
+      "rulesHighlights": [
+        "The Slayer can choose to use their ability at any time during the day, and must declare to everyone when they're using it. If the Slayer chooses the Demon, the Demon dies immediately. Otherwise, nothing happens.",
+        "The players do not learn the identity of the dead player. After all, it may have been the Recluse!",
+        "A Slayer that uses their ability while poisoned or drunk may not use it again.",
+        "The Slayer will want to choose an alive player. Even if the Slayer chooses a dead Imp, nothing happens, because a dead player can't die again."
+      ]
+    },
+    "snakecharmer": {
+      "name": "Snake Charmer",
+      "ability": "Each night, choose an alive player: a chosen Demon swaps characters & alignments with you & is then poisoned.",
+      "reminders": [
+        "Poisoned"
+      ]
+    },
+    "snitch": {
+      "name": "Snitch",
+      "ability": "Minions start knowing 3 not-in-play characters."
+    },
+    "soldier": {
+      "name": "Soldier",
+      "ability": "You are safe from the Demon.",
+      "rulesHighlights": [
+        "The Soldier cannot die from the Demon's ability. So, if the Imp attacks the Soldier at night, nothing happens. Nobody dies. The Imp does not get to choose another player to attack instead.",
+        "The Soldier can still die by execution, even if the nominator was the Demon. The Soldier is protected from the Demon's ability to kill, not the actions of the Demon player."
+      ]
+    },
+    "spy": {
+      "name": "Spy",
+      "ability": "Each night, you see the Grimoire. You might register as good & as a Townsfolk or Outsider, even if dead.",
+      "rulesHighlights": [
+        "If any character has an ability that would detect or affect a good player, then the Spy might register as good to that character. If any character has an ability that detects Townsfolk or Outsiders, then the Spy might register as a specific Townsfolk or Outsider to that player. It is the Storyteller's choice as to what the Spy registers as, even as many characters or both alignments during the same night.",
+        "A Spy that registers as a particular Townsfolk or Outsider does not have this character's ability. For example, a Spy that registers as a Slayer cannot slay the Demon."
+      ]
+    },
+    "steward": {
+      "name": "Steward",
+      "ability": "You start knowing 1 good player.",
+      "rulesHighlights": [
+        "The Steward learns a player, but not their character.",
+        "The Steward learns their information on the first night of the game.",
+        "If created mid-game, then the Steward learns their information that night instead."
+      ]
+    },
+    "summoner": {
+      "name": "Summoner",
+      "ability": "You get 3 bluffs. On the 3rd night, choose a player: they become an evil Demon of your choice. [No Demon]",
+      "rulesHighlights": [
+        "The Summoner may choose any player to become the Demon, even themselves.",
+        "The new Demon does not learn which players are Minions, or vice versa. The evil players will need to talk amongst themselves to figure this out.",
+        "Even though there is no Demon in play for two days, the game does not end. However, if the Summoner becomes unable to create a Demon (due to dying, becoming drunk on night 3 etc.) good wins.",
+        "The newly created Demon acts on the same night that it is created."
+      ]
+    },
+    "sweetheart": {
+      "name": "Sweetheart",
+      "ability": "When you die, 1 player is drunk from now on.",
+      "reminders": [
+        "Drunk"
+      ]
+    },
+    "tealady": {
+      "name": "Tea Lady",
+      "ability": "If both your alive neighbours are good, they can't die.",
+      "reminders": [
+        "Can not die"
+      ]
+    },
+    "thief": {
+      "name": "Thief",
+      "ability": "Each night, choose a player (not yourself): their vote counts negatively tomorrow.",
+      "reminders": [
+        "Negative vote"
+      ]
+    },
+    "tinker": {
+      "name": "Tinker",
+      "ability": "You might die at any time.",
+      "reminders": [
+        "Dead"
+      ]
+    },
+    "towncrier": {
+      "name": "Town Crier",
+      "ability": "Each night*, you learn if a Minion nominated today.",
+      "reminders": [
+        "Minions not nominated",
+        "Minion nominated"
+      ]
+    },
+    "undertaker": {
+      "name": "Undertaker",
+      "ability": "Each night*, you learn which character died by execution today.",
+      "reminders": [
+        "Executed"
+      ]
+    },
+    "vigormortis": {
+      "name": "Vigormortis",
+      "ability": "Each night*, choose a player: they die. Minions you kill keep their ability & poison 1 Townsfolk neighbour. [−1 Outsider]",
+      "reminders": [
+        "Dead",
+        "Has ability",
+        "Poisoned"
+      ],
+      "rulesHighlights": [
+        "Every time the Vigormortis kills a Minion, they die but keep their ability for as long as the Vigormortis remains alive. The Witch, Cerenovus, and Pit-Hag still act each night.",
+        "Somewhat like the No Dashii, the dead Minion's closest clockwise or closest counterclockwise Townsfolk becomes poisoned, even if they are dead. If the Vigormortis dies or otherwise loses their ability, then those players become healthy again. One Townsfolk per Minion will always be poisoned this way, as neighboring Outsiders, Minions, or Travellers are skipped. The Storyteller chooses which of the two Townsfolk is poisoned.",
+        "All Minions killed by the Vigormortis keep their ability and poison a Townsfolk, not just the most recent.",
+        "If a dead Minion becomes a non-Minion character, they no longer poison a Townsfolk and have no ability. If a dead Minion becomes drunk or poisoned, they lose their ability until they become sober and healthy again."
+      ]
+    },
+    "villageidiot": {
+      "name": "Village Idiot",
+      "ability": "Each night, choose a player: you learn their alignment. [+0 to +2 Village Idiots. 1 of the extras is drunk]",
+      "rulesHighlights": [
+        "The Village Idiot that is drunk is chosen by the Storyteller during the game setup.",
+        "There may be one, two, or three Village Idiots in play, irrespective of the number of players.",
+        "If there is only one Village Idiot in play, they are sober.",
+        "The drunk Village Idiot may get true information."
+      ]
+    },
+    "virgin": {
+      "name": "Virgin",
+      "ability": "The 1st time you are nominated, if the nominator is a Townsfolk, they are executed immediately.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "vizier": {
+      "name": "Vizier",
+      "ability": "All players know you are the Vizier. You cannot die during the day. If good voted, you may choose to execute immediately.",
+      "rulesHighlights": [
+        "On the first day, all players learn that the Vizier is in play, and which player it is.",
+        "During the day, the Vizier cannot die by any means.",
+        "After a vote is tallied, if the Vizier chooses to execute the nominee (and at least one good player voted), they are executed immediately. This counts as the 1 execution allowed each day.",
+        "After a vote is tallied, if the Vizier chooses to execute the nominee (and no good players voted), nothing happens."
+      ]
+    },
+    "vortox": {
+      "name": "Vortox",
+      "ability": "Each night*, choose a player: they die. Townsfolk abilities yield false info. Each day, if no-one is executed, evil wins.",
+      "reminders": [
+        "Dead"
+      ],
+      "rulesHighlights": [
+        "Anytime a Townsfolk player gets information from their ability, they get false information. Even if they are drunk or poisoned, it must be false.",
+        "The Vortox does not affect information gained by other means, such as when the Storyteller explains the rules, or when a player's character or alignment changes.",
+        "When night falls, if nobody was executed today, evil wins. Exiling a Traveller does not count."
+      ]
+    },
+    "voudon": {
+      "name": "Voudon",
+      "ability": "Only you and the dead can vote. They don't need a vote token to do so. A 50% majority is not required."
+    },
+    "washerwoman": {
+      "name": "Washerwoman",
+      "ability": "You start knowing that 1 of 2 players is a particular Townsfolk.",
+      "reminders": [
+        "Townsfolk",
+        "Wrong"
+      ]
+    },
+    "widow": {
+      "name": "Widow",
+      "ability": "On your 1st night, look at the Grimoire and choose a player: they are poisoned. 1 good player knows a Widow is in play.",
+      "reminders": [
+        "Poisoned"
+      ],
+      "rulesHighlights": [
+        "The Widow acts on their first night only, poisoning one player.",
+        "The player that the Widow poisons is poisoned until the Widow dies.",
+        "On the same night that the Widow acts, one good player learns that the Widow is in play, but not which player is the Widow, and not which player is poisoned."
+      ]
+    },
+    "witch": {
+      "name": "Witch",
+      "ability": "Each night, choose a player: if they nominate tomorrow, they die. If just 3 players live, you lose this ability.",
+      "reminders": [
+        "Cursed"
+      ]
+    },
+    "wizard": {
+      "name": "Wizard",
+      "ability": "Once per game, choose to make a wish. If granted, it might have a price & leave a clue as to its nature.",
+      "rulesHighlights": [
+        "This wish is limited only by the player's imagination. It can be anything at all. The Wizard can write their wish on their phone and wake at night to show the Storyteller, or talk with the Storyteller in private during the day. The Wizard could even make a wish publicly if they are feeling foolish.",
+        "If the Storyteller tells the group that the Wizard has made a wish, they need not do so immediately, and can do so at any point later on.",
+        "Many wishes have a price. The price changes the game in some way, or changes the wish in some way. It can be anything at all, and is decided by the Storyteller. The Storyteller may or may not tell the Wizard what the price is. The purpose of the price is to rebalance a wish that is unfair for the good team on a mechanical level.",
+        "Many wishes leave a clue. The clue can be anything at all, is decided by the Storyteller, and is declared publicly. The purpose of a clue is to rebalance a wish that is unfair to the good team on an informational level."
+      ]
+    },
+    "wraith": {
+      "name": "Wraith",
+      "ability": "You may choose to open your eyes at night. You wake when other evil players do.",
+      "rulesHighlights": [
+        "The Wraith may open their eyes at any point during the night, for as long or as short a time as they wish.",
+        "They may open their eyes fully, or just peek.",
+        "The Storyteller wakes the Wraith when other evil players also wake, such as when the Demon kills a player, an evil Traveller uses their ability, or a Cult Leader learns that they are evil.",
+        "When several players have their eyes open at once, they may communicate if they wish."
+      ]
+    },
+    "xaan": {
+      "name": "Xaan",
+      "ability": "On night X, all Townsfolk are poisoned until dusk. [X Outsiders]",
+      "rulesHighlights": [
+        "The Xaan poisons all Townsfolk players for one night then one day. The night that this happens equals the number of Outsiders in play. For example, if there are 2 Outsiders, the Xaan poisons on night 2.",
+        "There can be any number of Outsiders in play, but usually 1 to 4. This can be the normal number of Outsiders if the Xaan was not in play, or something different. This overrides other characters that add or remove Outsiders, such as the Baron.",
+        "If the number of Outsiders changes during the game, the Xaan poisons on the night corresponding to the number of Outsiders during setup.",
+        "The Xaan needs to be alive in order to poison."
+      ]
+    },
+    "yaggababble": {
+      "name": "Yaggababble",
+      "ability": "You start knowing a secret phrase. For each time you said it publicly today, a player might die.",
+      "rulesHighlights": [
+        "The phrase that the Yaggababble says can be any length, but is usually 2 to 5 words long.",
+        "If the Yaggababble says this phrase, the Storyteller may kill a player any time afterwards, until dawn.",
+        "The Yaggababble may say this phrase as a standalone sentence, or part of another sentence.",
+        "The Yaggababble may say this phrase multiple times per day. If so, the Storyteller may kill multiple players."
+      ]
+    },
+    "zealot": {
+      "name": "Zealot",
+      "ability": "If there are 5 or more players alive, you must vote for every nomination.",
+      "rulesHighlights": [
+        "If there are 5 or more players alive, the Zealot must vote for every nomination. If there are 4 or fewer players alive, the Zealot can choose whether they vote or not.",
+        "Travellers count as alive players.",
+        "The Zealot can vote like a normal dead player when dead.",
+        "The Zealot does not need to vote for exiles."
+      ]
+    },
+    "zombuul": {
+      "name": "Zombuul",
+      "ability": "Each night*, if no-one died today, choose a player: they die. The 1st time you die, you live but register as dead.",
+      "reminders": [
+        "Died today",
+        "Dead"
+      ],
+      "rulesHighlights": [
+        "When the Zombuul would die for any reason, they actually don't die, but the Storyteller acts as if they died. The second time the Zombuul dies, they die for real and good wins.",
+        "The seemingly dead Zombuul counts as a dead player in almost every way. The player's life token on the Town Square flips to indicate their death. The next time they vote, they lose their vote token. They cannot nominate, they may vote with the Voudon, they're not an alive neighbor for the Tea Lady, and so on. The only differences are that the game continues, the Zombuul still attacks, and the game continues if just two other players are alive.",
+        "The Zombuul only wakes at night to attack if nobody died that day. If a dead player is executed, the player can't die again, so the Zombuul would still wake.",
+        "If a drunk or poisoned Zombuul dies, good wins. If a \"dead\" Zombuul becomes drunk or poisoned, do not announce that the player is alive."
+      ]
+    }
+  }
+}

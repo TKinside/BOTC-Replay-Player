@@ -1,0 +1,1085 @@
+{
+  "source": "wiki.bloodontheclocktower.com + bra1n/townsquare",
+  "generatedAt": "2026-12-11",
+  "jinxCount": 154,
+  "jinxes": {
+    "chambermaid::mathematician": {
+      "roleAId": "chambermaid",
+      "roleBId": "mathematician",
+      "roleAName": "Chambermaid",
+      "roleBName": "Mathematician",
+      "rule": "The Chambermaid can detect if the Mathematician will wake tonight."
+    },
+    "butler::cannibal": {
+      "roleAId": "butler",
+      "roleBId": "cannibal",
+      "roleAName": "Butler",
+      "roleBName": "Cannibal",
+      "rule": "If the Cannibal gains the Butler ability, the Cannibal learns this."
+    },
+    "lunatic::mathematician": {
+      "roleAId": "lunatic",
+      "roleBId": "mathematician",
+      "roleAName": "Lunatic",
+      "roleBName": "Mathematician",
+      "rule": "The Mathematician learns if the Lunatic attacks a different player than the real Demon attacked."
+    },
+    "heretic::pithag": {
+      "roleAId": "heretic",
+      "roleBId": "pithag",
+      "roleAName": "Heretic",
+      "roleBName": "Pit-Hag",
+      "rule": "Only 1 jinxed character can be in play."
+    },
+    "damsel::pithag": {
+      "roleAId": "damsel",
+      "roleBId": "pithag",
+      "roleAName": "Damsel",
+      "roleBName": "Pit-Hag",
+      "rule": "If a Pit-Hag creates a Damsel, the Storyteller chooses which player it is."
+    },
+    "pithag::politician": {
+      "roleAId": "pithag",
+      "roleBId": "politician",
+      "roleAName": "Pit-Hag",
+      "roleBName": "Politician",
+      "rule": "If the Pit-Hag turns an evil player into the Politician, they can't turn good due to their own ability."
+    },
+    "cerenovus::goblin": {
+      "roleAId": "cerenovus",
+      "roleBId": "goblin",
+      "roleAName": "Cerenovus",
+      "roleBName": "Goblin",
+      "rule": "The Cerenovus may choose to make a player mad that they are the Goblin."
+    },
+    "leviathan::soldier": {
+      "roleAId": "leviathan",
+      "roleBId": "soldier",
+      "roleAName": "Leviathan",
+      "roleBName": "Soldier",
+      "rule": "If the Leviathan nominates and executes the Soldier, good wins."
+    },
+    "leviathan::monk": {
+      "roleAId": "leviathan",
+      "roleBId": "monk",
+      "roleAName": "Leviathan",
+      "roleBName": "Monk",
+      "rule": "If the Leviathan nominates and executes the Monk-protected player, good wins."
+    },
+    "innkeeper::leviathan": {
+      "roleAId": "innkeeper",
+      "roleBId": "leviathan",
+      "roleAName": "Innkeeper",
+      "roleBName": "Leviathan",
+      "rule": "If the Leviathan nominates and executes an Innkeeper-protected player, good wins."
+    },
+    "leviathan::ravenkeeper": {
+      "roleAId": "leviathan",
+      "roleBId": "ravenkeeper",
+      "roleAName": "Leviathan",
+      "roleBName": "Ravenkeeper",
+      "rule": "Each night*, the Leviathan chooses an alive player (different to previous nights): a chosen Ravenkeeper uses their ability but does not die."
+    },
+    "leviathan::sage": {
+      "roleAId": "leviathan",
+      "roleBId": "sage",
+      "roleAName": "Leviathan",
+      "roleBName": "Sage",
+      "rule": "Each night*, the Leviathan chooses an alive good player (different to previous nights): a chosen Sage uses their ability but does not die."
+    },
+    "farmer::leviathan": {
+      "roleAId": "farmer",
+      "roleBId": "leviathan",
+      "roleAName": "Farmer",
+      "roleBName": "Leviathan",
+      "rule": "Each night*, the Leviathan chooses an alive good player (different to previous nights): a chosen Farmer uses their ability but does not die."
+    },
+    "leviathan::mayor": {
+      "roleAId": "leviathan",
+      "roleBId": "mayor",
+      "roleAName": "Leviathan",
+      "roleBName": "Mayor",
+      "rule": "If the Leviathan and the Mayor are alive on day 5 & no execution occurs, good wins."
+    },
+    "alhadikhia::scarletwoman": {
+      "roleAId": "alhadikhia",
+      "roleBId": "scarletwoman",
+      "roleAName": "Al-Hadikhia",
+      "roleBName": "Scarlet Woman",
+      "rule": "If there would be two Demons, one of which was the Scarlet Woman, the Scarlet Woman becomes the Scarlet Woman again."
+    },
+    "alhadikhia::mastermind": {
+      "roleAId": "alhadikhia",
+      "roleBId": "mastermind",
+      "roleAName": "Al-Hadikhia",
+      "roleBName": "Mastermind",
+      "rule": "If the Al-Hadikhia dies by execution, and the Mastermind is alive, the Al-Hadikhia chooses 3 good players tonight: if all 3 choose to live, evil wins. Otherwise, good wins."
+    },
+    "lilmonsta::poppygrower": {
+      "roleAId": "lilmonsta",
+      "roleBId": "poppygrower",
+      "roleAName": "Lil' Monsta",
+      "roleBName": "Poppy Grower",
+      "rule": "If Lil' Monsta & the Poppy Grower are alive, Minions wake one by one, until one of them chooses to take the Lil' Monsta token."
+    },
+    "lilmonsta::magician": {
+      "roleAId": "lilmonsta",
+      "roleBId": "magician",
+      "roleAName": "Lil' Monsta",
+      "roleBName": "Magician",
+      "rule": "If the Magician is alive, the Storyteller chooses which Minion babysits Lil' Monsta."
+    },
+    "lilmonsta::scarletwoman": {
+      "roleAId": "lilmonsta",
+      "roleBId": "scarletwoman",
+      "roleAName": "Lil' Monsta",
+      "roleBName": "Scarlet Woman",
+      "rule": "If Lil' Monsta dies with 5 or more players alive, the Scarlet Woman babysits Lil' Monsta for the rest of the game."
+    },
+    "gambler::lycanthrope": {
+      "roleAId": "gambler",
+      "roleBId": "lycanthrope",
+      "roleAName": "Gambler",
+      "roleBName": "Lycanthrope",
+      "rule": "If the Lycanthrope is alive and the Gambler kills themself at night, no other players can die tonight."
+    },
+    "engineer::legion": {
+      "roleAId": "engineer",
+      "roleBId": "legion",
+      "roleAName": "Engineer",
+      "roleBName": "Legion",
+      "rule": "If Legion is created, all evil players become Legion. If Legion is in play, the Engineer starts knowing this but has no ability."
+    },
+    "legion::preacher": {
+      "roleAId": "legion",
+      "roleBId": "preacher",
+      "roleAName": "Legion",
+      "roleBName": "Preacher",
+      "rule": "If the Preacher chooses Legion, Legion keeps their ability, but the Preacher might learn they are Legion."
+    },
+    "fanggu::scarletwoman": {
+      "roleAId": "fanggu",
+      "roleBId": "scarletwoman",
+      "roleAName": "Fang Gu",
+      "roleBName": "Scarlet Woman",
+      "rule": "If there would be two Demons, one of which was the Scarlet Woman, the Scarlet Woman remains the Scarlet Woman."
+    },
+    "magician::spy": {
+      "roleAId": "magician",
+      "roleBId": "spy",
+      "roleAName": "Magician",
+      "roleBName": "Spy",
+      "rule": "When the Spy sees the Grimoire, the Demon and Magician's character tokens are removed."
+    },
+    "alchemist::spy": {
+      "roleAId": "alchemist",
+      "roleBId": "spy",
+      "roleAName": "Alchemist",
+      "roleBName": "Spy",
+      "rule": "An Alchemist-Spy has no Spy ability & a Spy is in play. After each execution, a living Alchemist-Spy may publicly guess a living player as the Spy. If correct, the Demon must choose the Spy tonight."
+    },
+    "poppygrower::spy": {
+      "roleAId": "poppygrower",
+      "roleBId": "spy",
+      "roleAName": "Poppy Grower",
+      "roleBName": "Spy",
+      "rule": "If the Poppy Grower has their ability, the Spy does not see the Grimoire."
+    },
+    "damsel::spy": {
+      "roleAId": "damsel",
+      "roleBId": "spy",
+      "roleAName": "Damsel",
+      "roleBName": "Spy",
+      "rule": "If the Spy is (or has been) in play, the Damsel is poisoned."
+    },
+    "heretic::spy": {
+      "roleAId": "heretic",
+      "roleBId": "spy",
+      "roleAName": "Heretic",
+      "roleBName": "Spy",
+      "rule": "Only 1 jinxed character can be in play."
+    },
+    "magician::widow": {
+      "roleAId": "magician",
+      "roleBId": "widow",
+      "roleAName": "Magician",
+      "roleBName": "Widow",
+      "rule": "When the Widow sees the Grimoire, the Demon and Magician's character tokens are removed."
+    },
+    "poppygrower::widow": {
+      "roleAId": "poppygrower",
+      "roleBId": "widow",
+      "roleAName": "Poppy Grower",
+      "roleBName": "Widow",
+      "rule": "If the Poppy Grower has their ability, the Widow does not see the Grimoire."
+    },
+    "alchemist::widow": {
+      "roleAId": "alchemist",
+      "roleBId": "widow",
+      "roleAName": "Alchemist",
+      "roleBName": "Widow",
+      "rule": "An Alchemist-Widow has no Widow ability & a Widow is in play. After each execution, a living Alchemist-Widow may publicly guess a living player as the Widow. If correct, the Demon must choose the Widow tonight."
+    },
+    "damsel::widow": {
+      "roleAId": "damsel",
+      "roleBId": "widow",
+      "roleAName": "Damsel",
+      "roleBName": "Widow",
+      "rule": "If the Widow is (or has been) in play, the Damsel is poisoned."
+    },
+    "heretic::widow": {
+      "roleAId": "heretic",
+      "roleBId": "widow",
+      "roleAName": "Heretic",
+      "roleBName": "Widow",
+      "rule": "Only 1 jinxed character can be in play."
+    },
+    "godfather::heretic": {
+      "roleAId": "godfather",
+      "roleBId": "heretic",
+      "roleAName": "Godfather",
+      "roleBName": "Heretic",
+      "rule": "Only 1 jinxed character can be in play."
+    },
+    "baron::heretic": {
+      "roleAId": "baron",
+      "roleBId": "heretic",
+      "roleAName": "Baron",
+      "roleBName": "Heretic",
+      "rule": "Only 1 jinxed character can be in play."
+    },
+    "lilmonsta::marionette": {
+      "roleAId": "lilmonsta",
+      "roleBId": "marionette",
+      "roleAName": "Lil' Monsta",
+      "roleBName": "Marionette",
+      "rule": "If there would be a Marionette in play, they enter play after the Demon & must start as their neighbor."
+    },
+    "marionette::poppygrower": {
+      "roleAId": "marionette",
+      "roleBId": "poppygrower",
+      "roleAName": "Marionette",
+      "roleBName": "Poppy Grower",
+      "rule": "When the Poppy Grower dies, the Demon learns the Marionette but the Marionette learns nothing."
+    },
+    "marionette::snitch": {
+      "roleAId": "marionette",
+      "roleBId": "snitch",
+      "roleAName": "Marionette",
+      "roleBName": "Snitch",
+      "rule": "The Marionette does not learn 3 not in-play characters. The Demon learns an extra 3 instead."
+    },
+    "balloonist::marionette": {
+      "roleAId": "balloonist",
+      "roleBId": "marionette",
+      "roleAName": "Balloonist",
+      "roleBName": "Marionette",
+      "rule": "If the Marionette thinks that they are the Balloonist, an Outsider might have been added during setup."
+    },
+    "damsel::marionette": {
+      "roleAId": "damsel",
+      "roleBId": "marionette",
+      "roleAName": "Damsel",
+      "roleBName": "Marionette",
+      "rule": "The Marionette does not learn that a Damsel is in play."
+    },
+    "huntsman::marionette": {
+      "roleAId": "huntsman",
+      "roleBId": "marionette",
+      "roleAName": "Huntsman",
+      "roleBName": "Marionette",
+      "rule": "If the Marionette thinks that they are the Huntsman, the Damsel was added during setup."
+    },
+    "engineer::riot": {
+      "roleAId": "engineer",
+      "roleBId": "riot",
+      "roleAName": "Engineer",
+      "roleBName": "Riot",
+      "rule": "Riot and the Engineer can not both be in play at the start of the game. \nIf the Engineer creates Riot, the evil players become Riot."
+    },
+    "golem::riot": {
+      "roleAId": "golem",
+      "roleBId": "riot",
+      "roleAName": "Golem",
+      "roleBName": "Riot",
+      "rule": "If The Golem nominates Riot, the Riot player does not die."
+    },
+    "riot::snitch": {
+      "roleAId": "riot",
+      "roleBId": "snitch",
+      "roleAName": "Riot",
+      "roleBName": "Snitch",
+      "rule": "If the Snitch is in play, each Riot player gets an extra 3 bluffs."
+    },
+    "riot::saint": {
+      "roleAId": "riot",
+      "roleBId": "saint",
+      "roleAName": "Riot",
+      "roleBName": "Saint",
+      "rule": "If a good player nominates and kills the Saint, the Saint's team loses."
+    },
+    "butler::riot": {
+      "roleAId": "butler",
+      "roleBId": "riot",
+      "roleAName": "Butler",
+      "roleBName": "Riot",
+      "rule": "The Butler can not nominate their master."
+    },
+    "pithag::riot": {
+      "roleAId": "pithag",
+      "roleBId": "riot",
+      "roleAName": "Pit-Hag",
+      "roleBName": "Riot",
+      "rule": "If the Pit-Hag creates Riot, all evil players become Riot. \nIf the Pit-Hag creates Riot after day 3, the game continues for one more day."
+    },
+    "mayor::riot": {
+      "roleAId": "mayor",
+      "roleBId": "riot",
+      "roleAName": "Mayor",
+      "roleBName": "Riot",
+      "rule": "The Mayor may choose to stop the riot. If they do so when only 1 Riot is alive, good wins. Otherwise, evil wins."
+    },
+    "monk::riot": {
+      "roleAId": "monk",
+      "roleBId": "riot",
+      "roleAName": "Monk",
+      "roleBName": "Riot",
+      "rule": "If Riot nominates and executes the Monk-protected player, good wins."
+    },
+    "farmer::riot": {
+      "roleAId": "farmer",
+      "roleBId": "riot",
+      "roleAName": "Farmer",
+      "roleBName": "Riot",
+      "rule": "Each night*, Riot chooses an alive good player (different to previous nights): a chosen Farmer uses their ability but does not die."
+    },
+    "innkeeper::riot": {
+      "roleAId": "innkeeper",
+      "roleBId": "riot",
+      "roleAName": "Innkeeper",
+      "roleBName": "Riot",
+      "rule": "If Riot nominates and executes an Innkeeper-protected player, good wins."
+    },
+    "riot::sage": {
+      "roleAId": "riot",
+      "roleBId": "sage",
+      "roleAName": "Riot",
+      "roleBName": "Sage",
+      "rule": "Each night*, Riot chooses an alive good player (different to previous nights): a chosen Sage uses their ability but does not die."
+    },
+    "ravenkeeper::riot": {
+      "roleAId": "ravenkeeper",
+      "roleBId": "riot",
+      "roleAName": "Ravenkeeper",
+      "roleBName": "Riot",
+      "rule": "Each night*, Riot chooses an alive good player (different to previous nights): a chosen Ravenkeeper uses their ability but does not die."
+    },
+    "riot::soldier": {
+      "roleAId": "riot",
+      "roleBId": "soldier",
+      "roleAName": "Riot",
+      "roleBName": "Soldier",
+      "rule": "If Riot nominates and executes the Soldier, good wins."
+    },
+    "grandmother::riot": {
+      "roleAId": "grandmother",
+      "roleBId": "riot",
+      "roleAName": "Grandmother",
+      "roleBName": "Riot",
+      "rule": "If Riot is in play and the Grandchild dies by execution, evil wins."
+    },
+    "king::riot": {
+      "roleAId": "king",
+      "roleBId": "riot",
+      "roleAName": "King",
+      "roleBName": "Riot",
+      "rule": "If Riot is in play, and at least 1 player is dead, the King learns an alive character each night."
+    },
+    "exorcist::riot": {
+      "roleAId": "exorcist",
+      "roleBId": "riot",
+      "roleAName": "Exorcist",
+      "roleBName": "Riot",
+      "rule": "If Riot nominates and executes the Exorcist-chosen player, good wins."
+    },
+    "minstrel::riot": {
+      "roleAId": "minstrel",
+      "roleBId": "riot",
+      "roleAName": "Minstrel",
+      "roleBName": "Riot",
+      "rule": "Only 1 jinxed character can be in play."
+    },
+    "flowergirl::riot": {
+      "roleAId": "flowergirl",
+      "roleBId": "riot",
+      "roleAName": "Flowergirl",
+      "roleBName": "Riot",
+      "rule": "Only 1 jinxed character can be in play."
+    },
+    "riot::undertaker": {
+      "roleAId": "riot",
+      "roleBId": "undertaker",
+      "roleAName": "Riot",
+      "roleBName": "Undertaker",
+      "rule": "Players that die by nomination register as being executed to the Undertaker."
+    },
+    "cannibal::riot": {
+      "roleAId": "cannibal",
+      "roleBId": "riot",
+      "roleAName": "Cannibal",
+      "roleBName": "Riot",
+      "rule": "Players that die by nomination register as being executed to the Cannibal."
+    },
+    "pacifist::riot": {
+      "roleAId": "pacifist",
+      "roleBId": "riot",
+      "roleAName": "Pacifist",
+      "roleBName": "Riot",
+      "rule": "Players that die by nomination register as being executed to the Pacifist."
+    },
+    "devilsadvocate::riot": {
+      "roleAId": "devilsadvocate",
+      "roleBId": "riot",
+      "roleAName": "Devil's Advocate",
+      "roleBName": "Riot",
+      "rule": "Players that die by nomination register as being executed to the Devil's Advocate."
+    },
+    "investigator::riot": {
+      "roleAId": "investigator",
+      "roleBId": "riot",
+      "roleAName": "Investigator",
+      "roleBName": "Riot",
+      "rule": "Riot registers as a Minion to the Investigator."
+    },
+    "clockmaker::riot": {
+      "roleAId": "clockmaker",
+      "roleBId": "riot",
+      "roleAName": "Clockmaker",
+      "roleBName": "Riot",
+      "rule": "Riot registers as a Minion to the Clockmaker."
+    },
+    "riot::towncrier": {
+      "roleAId": "riot",
+      "roleBId": "towncrier",
+      "roleAName": "Riot",
+      "roleBName": "Town Crier",
+      "rule": "Riot registers as a Minion to the Town Crier."
+    },
+    "damsel::riot": {
+      "roleAId": "damsel",
+      "roleBId": "riot",
+      "roleAName": "Damsel",
+      "roleBName": "Riot",
+      "rule": "Riot registers as a Minion to the Damsel."
+    },
+    "preacher::riot": {
+      "roleAId": "preacher",
+      "roleBId": "riot",
+      "roleAName": "Preacher",
+      "roleBName": "Riot",
+      "rule": "Riot registers as a Minion to the Preacher."
+    },
+    "lleech::mastermind": {
+      "roleAId": "lleech",
+      "roleBId": "mastermind",
+      "roleAName": "Lleech",
+      "roleBName": "Mastermind",
+      "rule": "If the Mastermind is alive and the Lleech host dies by execution, the Lleech lives but loses their ability."
+    },
+    "lleech::slayer": {
+      "roleAId": "lleech",
+      "roleBId": "slayer",
+      "roleAName": "Lleech",
+      "roleBName": "Slayer",
+      "rule": "If the Slayer slays the Lleech host, the host dies."
+    },
+    "heretic::lleech": {
+      "roleAId": "heretic",
+      "roleBId": "lleech",
+      "roleAName": "Heretic",
+      "roleBName": "Lleech",
+      "rule": "Only 1 jinxed character can be in play."
+    },
+    "investigator::vizier": {
+      "roleAId": "investigator",
+      "roleBId": "vizier",
+      "roleAName": "Investigator",
+      "roleBName": "Vizier",
+      "rule": "The Storyteller doesn't declare the Vizier is in play."
+    },
+    "butler::organgrinder": {
+      "roleAId": "butler",
+      "roleBId": "organgrinder",
+      "roleAName": "Butler",
+      "roleBName": "Organ Grinder",
+      "rule": "If the Organ Grinder is causing eyes closed voting, the Butler may raise their hand to vote but their vote is only counted if their master voted too."
+    },
+    "ogre::recluse": {
+      "roleAId": "ogre",
+      "roleBId": "recluse",
+      "roleAName": "Ogre",
+      "roleBName": "Recluse",
+      "rule": "If the Recluse registers as evil to the Ogre, the Ogre learns that they are evil."
+    },
+    "recluse::sage": {
+      "roleAId": "recluse",
+      "roleBId": "sage",
+      "roleAName": "Recluse",
+      "roleBName": "Sage",
+      "rule": "The Recluse might register as the Demon to the Sage."
+    },
+    "boffin::drunk": {
+      "roleAId": "boffin",
+      "roleBId": "drunk",
+      "roleAName": "Boffin",
+      "roleBName": "Drunk",
+      "rule": "The Demon cannot have the Drunk ability."
+    },
+    "drunk::mathematician": {
+      "roleAId": "drunk",
+      "roleBId": "mathematician",
+      "roleAName": "Drunk",
+      "roleBName": "Mathematician",
+      "rule": "The Mathematician learns if the Drunk's ability yielded false info or failed to work properly."
+    },
+    "ogre::spy": {
+      "roleAId": "ogre",
+      "roleBId": "spy",
+      "roleAName": "Ogre",
+      "roleBName": "Spy",
+      "rule": "The Spy registers as evil to the Ogre."
+    },
+    "plaguedoctor::spy": {
+      "roleAId": "plaguedoctor",
+      "roleBId": "spy",
+      "roleAName": "Plague Doctor",
+      "roleBName": "Spy",
+      "rule": "If the Storyteller would gain the Spy ability, a Minion gains it, and learns this."
+    },
+    "baron::plaguedoctor": {
+      "roleAId": "baron",
+      "roleBId": "plaguedoctor",
+      "roleAName": "Baron",
+      "roleBName": "Plague Doctor",
+      "rule": "If the Storyteller would gain the Baron ability, up to two players become Outsiders."
+    },
+    "plaguedoctor::scarletwoman": {
+      "roleAId": "plaguedoctor",
+      "roleBId": "scarletwoman",
+      "roleAName": "Plague Doctor",
+      "roleBName": "Scarlet Woman",
+      "rule": "If the Storyteller would gain the Scarlet Woman ability, a Minion gains it, and learns this."
+    },
+    "clockmaker::summoner": {
+      "roleAId": "clockmaker",
+      "roleBId": "summoner",
+      "roleAName": "Clockmaker",
+      "roleBName": "Summoner",
+      "rule": "The Summoner registers as the Demon to the Clockmaker."
+    },
+    "alchemist::organgrinder": {
+      "roleAId": "alchemist",
+      "roleBId": "organgrinder",
+      "roleAName": "Alchemist",
+      "roleBName": "Organ Grinder",
+      "rule": "If the Alchemist has the Organ Grinder ability, the Organ Grinder is in play. If both are sober, both are drunk."
+    },
+    "alsaahir::vizier": {
+      "roleAId": "alsaahir",
+      "roleBId": "vizier",
+      "roleAName": "Alsaahir",
+      "roleBName": "Vizier",
+      "rule": "The Storyteller doesn't declare the Vizier is in play."
+    },
+    "courtier::vizier": {
+      "roleAId": "courtier",
+      "roleBId": "vizier",
+      "roleAName": "Courtier",
+      "roleBName": "Vizier",
+      "rule": "If the Vizier loses their ability, they learn this, and cannot die during the day."
+    },
+    "fearmonger::vizier": {
+      "roleAId": "fearmonger",
+      "roleBId": "vizier",
+      "roleAName": "Fearmonger",
+      "roleBName": "Vizier",
+      "rule": "The Vizier wakes with the Fearmonger, learns who they choose and cannot choose to immediately execute that player."
+    },
+    "lilmonsta::vizier": {
+      "roleAId": "lilmonsta",
+      "roleBId": "vizier",
+      "roleAName": "Lil' Monsta",
+      "roleBName": "Vizier",
+      "rule": "If the Vizier is babysitting Lil' Monsta, they die when executed."
+    },
+    "magician::vizier": {
+      "roleAId": "magician",
+      "roleBId": "vizier",
+      "roleAName": "Magician",
+      "roleBName": "Vizier",
+      "rule": "If the Vizier is in play, the Magician has no ability but is immune to the Vizier's ability."
+    },
+    "politician::vizier": {
+      "roleAId": "politician",
+      "roleBId": "vizier",
+      "roleAName": "Politician",
+      "roleBName": "Vizier",
+      "rule": "The Politician might register as evil to the Vizier."
+    },
+    "preacher::vizier": {
+      "roleAId": "preacher",
+      "roleBId": "vizier",
+      "roleAName": "Preacher",
+      "roleBName": "Vizier",
+      "rule": "If the Vizier loses their ability, they learn this, and cannot die during the day."
+    },
+    "vizier::zealot": {
+      "roleAId": "vizier",
+      "roleBId": "zealot",
+      "roleAName": "Vizier",
+      "roleBName": "Zealot",
+      "rule": "The Zealot might register as evil to the Vizier."
+    },
+    "boomdandy::plaguedoctor": {
+      "roleAId": "boomdandy",
+      "roleBId": "plaguedoctor",
+      "roleAName": "Boomdandy",
+      "roleBName": "Plague Doctor",
+      "rule": "If the Storyteller would gain the Boomdandy ability, a player becomes the Boomdandy."
+    },
+    "eviltwin::plaguedoctor": {
+      "roleAId": "eviltwin",
+      "roleBId": "plaguedoctor",
+      "roleAName": "Evil Twin",
+      "roleBName": "Plague Doctor",
+      "rule": "If the Storyteller would gain the Evil Twin ability, a player becomes the Evil Twin."
+    },
+    "fearmonger::plaguedoctor": {
+      "roleAId": "fearmonger",
+      "roleBId": "plaguedoctor",
+      "roleAName": "Fearmonger",
+      "roleBName": "Plague Doctor",
+      "rule": "If the Storyteller would gain the Fearmonger ability, a Minion gains it, and learns this."
+    },
+    "goblin::plaguedoctor": {
+      "roleAId": "goblin",
+      "roleBId": "plaguedoctor",
+      "roleAName": "Goblin",
+      "roleBName": "Plague Doctor",
+      "rule": "If the Storyteller would gain the Goblin ability, a Minion gains it, and learns this."
+    },
+    "marionette::plaguedoctor": {
+      "roleAId": "marionette",
+      "roleBId": "plaguedoctor",
+      "roleAName": "Marionette",
+      "roleBName": "Plague Doctor",
+      "rule": "If the Storyteller would gain the Marionette ability, one of the Demon's good neighbors becomes the Marionette."
+    },
+    "plaguedoctor::wraith": {
+      "roleAId": "plaguedoctor",
+      "roleBId": "wraith",
+      "roleAName": "Plague Doctor",
+      "roleBName": "Wraith",
+      "rule": "If the Storyteller would gain the Wraith ability, a Minion gains it, and learns this."
+    },
+    "hatter::legion": {
+      "roleAId": "hatter",
+      "roleBId": "legion",
+      "roleAName": "Hatter",
+      "roleBName": "Legion",
+      "rule": "If Legion is created, all evil players become Legion. If Legion is in play, the Hatter has no ability."
+    },
+    "hatter::leviathan": {
+      "roleAId": "hatter",
+      "roleBId": "leviathan",
+      "roleAName": "Hatter",
+      "roleBName": "Leviathan",
+      "rule": "The Leviathan cannot enter play after day 5."
+    },
+    "hatter::lilmonsta": {
+      "roleAId": "hatter",
+      "roleBId": "lilmonsta",
+      "roleAName": "Hatter",
+      "roleBName": "Lil' Monsta",
+      "rule": "If the Hatter dies & the Demon chooses Lil' Monsta, they also choose a Minion to become."
+    },
+    "hatter::summoner": {
+      "roleAId": "hatter",
+      "roleBId": "summoner",
+      "roleAName": "Hatter",
+      "roleBName": "Summoner",
+      "rule": "If the Summoner creates a second living Demon, deaths tonight are arbitrary."
+    },
+    "bountyhunter::kazali": {
+      "roleAId": "bountyhunter",
+      "roleBId": "kazali",
+      "roleAName": "Bounty Hunter",
+      "roleBName": "Kazali",
+      "rule": "If the Kazali turns the Bounty Hunter into a Minion, an evil Townsfolk is not created."
+    },
+    "kazali::marionette": {
+      "roleAId": "kazali",
+      "roleBId": "marionette",
+      "roleAName": "Kazali",
+      "roleBName": "Marionette",
+      "rule": "If there would be a Marionette in play, they enter play after the Demon & must start as their neighbor."
+    },
+    "kazali::summoner": {
+      "roleAId": "kazali",
+      "roleBId": "summoner",
+      "roleAName": "Kazali",
+      "roleBName": "Summoner",
+      "rule": "If the Summoner creates a second living Demon, deaths tonight are arbitrary."
+    },
+    "boffin::villageidiot": {
+      "roleAId": "boffin",
+      "roleBId": "villageidiot",
+      "roleAName": "Boffin",
+      "roleBName": "Village Idiot",
+      "rule": "If there is a spare token, the Boffin can give the Demon the Village Idiot ability."
+    },
+    "pithag::villageidiot": {
+      "roleAId": "pithag",
+      "roleBId": "villageidiot",
+      "roleAName": "Pit-Hag",
+      "roleBName": "Village Idiot",
+      "rule": "If there is a spare token, the Pit-Hag can create an extra Village Idiot. If so, the drunk Village Idiot might change."
+    },
+    "exorcist::yaggababble": {
+      "roleAId": "exorcist",
+      "roleBId": "yaggababble",
+      "roleAName": "Exorcist",
+      "roleBName": "Yaggababble",
+      "rule": "If the Exorcist chooses the Yaggababble, the Yaggababble does not kill tonight."
+    },
+    "alchemist::summoner": {
+      "roleAId": "alchemist",
+      "roleBId": "summoner",
+      "roleAName": "Alchemist",
+      "roleBName": "Summoner",
+      "rule": "The Alchemist-Summoner does not get bluffs, and chooses which Demon but not which player. If they die before this happens, evil wins. [No Demon]"
+    },
+    "courtier::summoner": {
+      "roleAId": "courtier",
+      "roleBId": "summoner",
+      "roleAName": "Courtier",
+      "roleBName": "Summoner",
+      "rule": "If the living Summoner has no ability, the Storyteller has the Summoner ability."
+    },
+    "engineer::summoner": {
+      "roleAId": "engineer",
+      "roleBId": "summoner",
+      "roleAName": "Engineer",
+      "roleBName": "Summoner",
+      "rule": "If the living Summoner is removed from play, the Storyteller has the Summoner ability."
+    },
+    "legion::summoner": {
+      "roleAId": "legion",
+      "roleBId": "summoner",
+      "roleAName": "Legion",
+      "roleBName": "Summoner",
+      "rule": "If Legion is summoned, all evil players become Legion."
+    },
+    "lordoftyphon::summoner": {
+      "roleAId": "lordoftyphon",
+      "roleBId": "summoner",
+      "roleAName": "Lord of Typhon",
+      "roleBName": "Summoner",
+      "rule": "If a Lord of Typhon is summoned, they must neighbor a Minion & their other neighbor becomes an evil Minion."
+    },
+    "marionette::summoner": {
+      "roleAId": "marionette",
+      "roleBId": "summoner",
+      "roleAName": "Marionette",
+      "roleBName": "Summoner",
+      "rule": "If there would be a Marionette in play, they enter play after the Demon & must start as their neighbor."
+    },
+    "pithag::summoner": {
+      "roleAId": "pithag",
+      "roleBId": "summoner",
+      "roleAName": "Pit-Hag",
+      "roleBName": "Summoner",
+      "rule": "If the Summoner creates a second living Demon, deaths tonight are arbitrary."
+    },
+    "poppygrower::summoner": {
+      "roleAId": "poppygrower",
+      "roleBId": "summoner",
+      "roleAName": "Poppy Grower",
+      "roleBName": "Summoner",
+      "rule": "If the Poppy Grower is alive on the 3rd night, the Summoner chooses which Demon but not which player."
+    },
+    "preacher::summoner": {
+      "roleAId": "preacher",
+      "roleBId": "summoner",
+      "roleAName": "Preacher",
+      "roleBName": "Summoner",
+      "rule": "If the living Summoner has no ability, the Storyteller has the Summoner ability."
+    },
+    "pukka::summoner": {
+      "roleAId": "pukka",
+      "roleBId": "summoner",
+      "roleAName": "Pukka",
+      "roleBName": "Summoner",
+      "rule": "The Summoner may summon a Pukka on the 2nd night instead of the 3rd."
+    },
+    "summoner::zombuul": {
+      "roleAId": "summoner",
+      "roleBId": "zombuul",
+      "roleAName": "Summoner",
+      "roleBName": "Zombuul",
+      "rule": "If the Summoner summons a dead player into the Zombuul, the Zombuul has already \"died once\"."
+    },
+    "banshee::leviathan": {
+      "roleAId": "banshee",
+      "roleBId": "leviathan",
+      "roleAName": "Banshee",
+      "roleBName": "Leviathan",
+      "rule": "Each night*, the Leviathan chooses an alive good player (different to previous nights): a chosen Banshee dies & gains their ability."
+    },
+    "banshee::riot": {
+      "roleAId": "banshee",
+      "roleBId": "riot",
+      "roleAName": "Banshee",
+      "roleBName": "Riot",
+      "rule": "Each night*, Riot chooses an alive good player (different to previous nights): a chosen Banshee dies & gains their ability."
+    },
+    "banshee::vortox": {
+      "roleAId": "banshee",
+      "roleBId": "vortox",
+      "roleAName": "Banshee",
+      "roleBName": "Vortox",
+      "rule": "If the Vortox kills the Banshee, all players learn that the Banshee has died."
+    },
+    "boffin::ogre": {
+      "roleAId": "boffin",
+      "roleBId": "ogre",
+      "roleAName": "Boffin",
+      "roleBName": "Ogre",
+      "rule": "The Demon cannot have the Ogre ability."
+    },
+    "ogre::pithag": {
+      "roleAId": "ogre",
+      "roleBId": "pithag",
+      "roleAName": "Ogre",
+      "roleBName": "Pit-Hag",
+      "rule": "If the Pit-Hag turns an evil player into the Ogre, they can't turn good due to their own ability."
+    },
+    "cannibal::zealot": {
+      "roleAId": "cannibal",
+      "roleBId": "zealot",
+      "roleAName": "Cannibal",
+      "roleBName": "Zealot",
+      "rule": "If the Cannibal gains the Zealot ability, the Cannibal learns this."
+    },
+    "legion::zealot": {
+      "roleAId": "legion",
+      "roleBId": "zealot",
+      "roleAName": "Legion",
+      "roleBName": "Zealot",
+      "rule": "The Zealot might register as evil to Legion."
+    },
+    "alchemist::boffin": {
+      "roleAId": "alchemist",
+      "roleBId": "boffin",
+      "roleAName": "Alchemist",
+      "roleBName": "Boffin",
+      "rule": "If the Alchemist has the Boffin ability, the Alchemist does not learn what ability the Demon has."
+    },
+    "boffin::cultleader": {
+      "roleAId": "boffin",
+      "roleBId": "cultleader",
+      "roleAName": "Boffin",
+      "roleBName": "Cult Leader",
+      "rule": "If the Demon has the Cult Leader ability, they can't turn good due to this ability."
+    },
+    "boffin::goon": {
+      "roleAId": "boffin",
+      "roleBId": "goon",
+      "roleAName": "Boffin",
+      "roleBName": "Goon",
+      "rule": "If the Demon has the Goon ability, they can’t turn good due to this ability."
+    },
+    "boffin::heretic": {
+      "roleAId": "boffin",
+      "roleBId": "heretic",
+      "roleAName": "Boffin",
+      "roleBName": "Heretic",
+      "rule": "The Demon cannot have the Heretic ability."
+    },
+    "boffin::politician": {
+      "roleAId": "boffin",
+      "roleBId": "politician",
+      "roleAName": "Boffin",
+      "roleBName": "Politician",
+      "rule": "The Demon cannot have the Politician ability."
+    },
+    "alhadikhia::princess": {
+      "roleAId": "alhadikhia",
+      "roleBId": "princess",
+      "roleAName": "Al-Hadikhia",
+      "roleBName": "Princess",
+      "rule": "If the Princess nominated & executed a player on their 1st day, no one dies to the Al-Hadikhia tonight."
+    },
+    "cannibal::princess": {
+      "roleAId": "cannibal",
+      "roleBId": "princess",
+      "roleAName": "Cannibal",
+      "roleBName": "Princess",
+      "rule": "If the Cannibal nominated, executed, & killed the Princess today, the Demon doesn't kill tonight."
+    },
+    "alchemist::wraith": {
+      "roleAId": "alchemist",
+      "roleBId": "wraith",
+      "roleAName": "Alchemist",
+      "roleBName": "Wraith",
+      "rule": "An Alchemist-Wraith has no Wraith ability & a Wraith is in play. After each execution, a living Alchemist-Wraith may publicly guess a living player as the Wraith. If correct, the Demon must choose the Wraith tonight."
+    },
+    "magician::wraith": {
+      "roleAId": "magician",
+      "roleBId": "wraith",
+      "roleAName": "Magician",
+      "roleBName": "Wraith",
+      "rule": "After each execution, the living Magician may publicly guess a living player as the Wraith. If correct, the Demon must choose the Wraith tonight."
+    },
+    "marionette::mathematician": {
+      "roleAId": "marionette",
+      "roleBId": "mathematician",
+      "roleAName": "Marionette",
+      "roleBName": "Mathematician",
+      "rule": "The Mathematician learns if the Marionette's ability yielded false info or failed to work properly."
+    },
+    "bountyhunter::philosopher": {
+      "roleAId": "bountyhunter",
+      "roleBId": "philosopher",
+      "roleAName": "Bounty Hunter",
+      "roleBName": "Philosopher",
+      "rule": "If the Philosopher gains the Bounty Hunter ability, a Townsfolk might turn evil."
+    },
+    "cannibal::juggler": {
+      "roleAId": "cannibal",
+      "roleBId": "juggler",
+      "roleAName": "Cannibal",
+      "roleBName": "Juggler",
+      "rule": "If the Juggler guesses on their first day and dies by execution, tonight the living Cannibal learns how many guesses the Juggler got correct."
+    },
+    "cultleader::pithag": {
+      "roleAId": "cultleader",
+      "roleBId": "pithag",
+      "roleAName": "Cult Leader",
+      "roleBName": "Pit-Hag",
+      "rule": "If the Pit-Hag turns an evil player into the Cult Leader, they can't turn good due to their own ability."
+    },
+    "goon::pithag": {
+      "roleAId": "goon",
+      "roleBId": "pithag",
+      "roleAName": "Goon",
+      "roleBName": "Pit-Hag",
+      "rule": "If the Pit-Hag turns an evil player into the Goon, they can't turn good due to their own ability."
+    },
+    "leviathan::pithag": {
+      "roleAId": "leviathan",
+      "roleBId": "pithag",
+      "roleAName": "Leviathan",
+      "roleBName": "Pit-Hag",
+      "rule": "The Leviathan cannot enter play after day 5."
+    },
+    "mastermind::vigormortis": {
+      "roleAId": "mastermind",
+      "roleBId": "vigormortis",
+      "roleAName": "Mastermind",
+      "roleBName": "Vigormortis",
+      "rule": "A Mastermind that has their ability keeps it if the Vigormortis dies."
+    },
+    "grandmother::leviathan": {
+      "roleAId": "grandmother",
+      "roleBId": "leviathan",
+      "roleAName": "Grandmother",
+      "roleBName": "Leviathan",
+      "rule": "If the Leviathan is in play and the Grandchild dies by execution, evil wins."
+    },
+    "exorcist::leviathan": {
+      "roleAId": "exorcist",
+      "roleBId": "leviathan",
+      "roleAName": "Exorcist",
+      "roleBName": "Leviathan",
+      "rule": "If the Leviathan nominates and executes the Exorcist-chosen player, good wins."
+    },
+    "legion::minstrel": {
+      "roleAId": "legion",
+      "roleBId": "minstrel",
+      "roleAName": "Legion",
+      "roleBName": "Minstrel",
+      "rule": "If Legion died by execution today, Legion keeps their ability, but the Minstrel might learn they are Legion."
+    },
+    "alchemist::mastermind": {
+      "roleAId": "alchemist",
+      "roleBId": "mastermind",
+      "roleAName": "Alchemist",
+      "roleBName": "Mastermind",
+      "rule": "An Alchemist-Mastermind has no Mastermind ability & the Mastermind is not-in-play."
+    },
+    "alchemist::marionette": {
+      "roleAId": "alchemist",
+      "roleBId": "marionette",
+      "roleAName": "Alchemist",
+      "roleBName": "Marionette",
+      "rule": "An Alchemist-Marionette has no Marionette ability & the Marionette is in play."
+    },
+    "atheist::riot": {
+      "roleAId": "atheist",
+      "roleBId": "riot",
+      "roleAName": "Atheist",
+      "roleBName": "Riot",
+      "rule": "During a riot, if the Storyteller is nominated, players vote. If they are \"about to die\", the game ends. If not, they nominate again."
+    },
+    "king::leviathan": {
+      "roleAId": "king",
+      "roleBId": "leviathan",
+      "roleAName": "King",
+      "roleBName": "Leviathan",
+      "rule": "If the Leviathan is in play, and at least 1 player is dead, the King learns an alive character each night."
+    },
+    "legion::magician": {
+      "roleAId": "legion",
+      "roleBId": "magician",
+      "roleAName": "Legion",
+      "roleBName": "Magician",
+      "rule": "If the Magician is in play, during the Demon info step, Legion wake in separate groups. Each group learns which players are good, but does not learn the Magician."
+    },
+    "magician::marionette": {
+      "roleAId": "magician",
+      "roleBId": "marionette",
+      "roleAName": "Magician",
+      "roleBName": "Marionette",
+      "rule": "If the Magician is alive, the Demon doesn't know which neighbor is the Marionette."
+    },
+    "legion::politician": {
+      "roleAId": "legion",
+      "roleBId": "politician",
+      "roleAName": "Legion",
+      "roleBName": "Politician",
+      "rule": "The Politician might register as evil to Legion."
+    },
+    "lilmonsta::psychopath": {
+      "roleAId": "lilmonsta",
+      "roleBId": "psychopath",
+      "roleAName": "Lil' Monsta",
+      "roleBName": "Psychopath",
+      "rule": "If the Psychopath is babysitting Lil' Monsta, they die when executed."
+    },
+    "cannibal::qutler": {
+      "roleAId": "cannibal",
+      "roleBId": "qutler",
+      "roleAName": "Cannibal",
+      "roleBName": "Qutler",
+      "rule": "If the Cannibal gains the Qutler ability, the Cannibal learns this."
+    },
+    "organgrinder::qutler": {
+      "roleAId": "organgrinder",
+      "roleBId": "qutler",
+      "roleAName": "Organ Grinder",
+      "roleBName": "Qutler",
+      "rule": "If the Organ Grinder is causing eyes closed voting, the Qutler may raise their hand to vote but their vote is only counted if their master voted too."
+    }
+  }
+}

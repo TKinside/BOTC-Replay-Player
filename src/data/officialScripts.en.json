@@ -1,0 +1,746 @@
+{
+  "source": "bra1n/townsquare + TPI",
+  "generatedAt": "2026-12-11",
+  "editionCount": 5,
+  "roleCount": 94,
+  "editions": {
+    "tb": {
+      "name": "Trouble Brewing",
+      "author": "The Pandemonium Institute",
+      "summary": "Clouds roll in over Ravenswood Bluff, engulfing this sleepy town and its superstitious inhabitants in foreboding shadow. Freshly-washed c…",
+      "description": "Clouds roll in over Ravenswood Bluff, engulfing this sleepy town and its superstitious inhabitants in foreboding shadow. Freshly-washed clothes dance eerily on lines strung between cottages. Chimneys cough plumes of smoke into the air. Exotic scents waft through cracks in windows and under doors, as hidden cauldrons lay bubbling. An unusually warm Autumn breeze wraps around vine-covered walls and whispers ominously to those brave enough to walk the cobbled streets.\n\nAnxious mothers call their children home from play, as thunder begins to clap on the horizon. If you listen more closely, however, noises stranger still can be heard echoing from the neighbouring forest. Under the watchful eye of a looming monastery, silhouetted figures skip from doorway to doorway. Those who can read the signs know there is... Trouble Brewing."
+    },
+    "bmr": {
+      "name": "Bad Moon Rising",
+      "author": "The Pandemonium Institute",
+      "summary": "The sun is swallowed by a jagged horizon as another winter's day surrenders to the night. Flecks of orange and red decay into deeper brow…",
+      "description": "The sun is swallowed by a jagged horizon as another winter's day surrenders to the night. Flecks of orange and red decay into deeper browns, the forest transforming in silent anticipation of the coming snow.\n\nRavenous wolves howl from the bowels of a rocky crevasse beyond the town borders, sending birds scattering from their cozy rooks. Travelers hurry into the inn, seeking shelter from the gathering chill. They warm themselves with hot tea, sweet strains of music and hearty ale, unaware that strange and nefarious eyes stalk them from the ruins of this once great city.\n\nTonight, even the livestock know there is a... Bad Moon Rising."
+    },
+    "snv": {
+      "name": "Sects & Violets",
+      "author": "The Pandemonium Institute",
+      "summary": "Vibrant spring gives way to a warm and inviting summer. Flowers of every description blossom as far as the eye can see, tenderly nurtured…",
+      "description": "Vibrant spring gives way to a warm and inviting summer. Flowers of every description blossom as far as the eye can see, tenderly nurtured in public gardens and window boxes overlooking the lavish promenade. Birds sing, artists paint and philosophers ponder life's greatest mysteries inside a bustling tavern as a circus pitches its endearingly ragged tent on the edge of town.\n\nAs the townsfolk bask in frivolity and mischief, indulging themselves in fine entertainment and even finer wine, dark and clandestine forces are assembling. Witches and cults lurk in majestic ruins on the fringes of the community, hosting secret meetings in underground caves and malevolently plotting the downfall of Ravenswood Bluff and its revelers.\n\nThe time is ripe for... Sects & Violets."
+    },
+    "ngj": {
+      "name": "No Greater Joy",
+      "author": "The Pandemonium Institute",
+      "summary": "The Pandemonium Institute’s flagship Teensyville script for 5–6 players, distilling core Blood on the Clocktower deduction with straightforward characters.",
+      "description": "No Greater Joy is an official Teensyville script created by The Pandemonium Institute for 5–6 players. Designed as an accessible entry point to fast, intimate games, it blends classic information gathering, deception, and a single Drunk or Baron twist."
+    },
+    "luf": {
+      "name": "Laissez un Faire",
+      "author": "The Pandemonium Institute",
+      "summary": "An official Teensyville script showcasing the Leviathan Demon—where executions count strictly and every day builds toward a tense endgame.",
+      "description": "Laissez un Faire is an official 5–6 player Teensyville script by The Pandemonium Institute centered around the Leviathan Demon, turning nominations, public claims, and patient deduction into a five-day countdown."
+    }
+  },
+  "roles": {
+    "washerwoman": {
+      "name": "Washerwoman",
+      "ability": "You start knowing that 1 of 2 players is a particular Townsfolk.",
+      "reminders": [
+        "Townsfolk",
+        "Wrong"
+      ],
+      "firstNightReminder": "Show the character token of a Townsfolk in play. Point to two players, one of which is that character."
+    },
+    "librarian": {
+      "name": "Librarian",
+      "ability": "You start knowing that 1 of 2 players is a particular Outsider. (Or that zero are in play.)",
+      "reminders": [
+        "Outsider",
+        "Wrong"
+      ],
+      "firstNightReminder": "Show the character token of an Outsider in play. Point to two players, one of which is that character."
+    },
+    "investigator": {
+      "name": "Investigator",
+      "ability": "You start knowing that 1 of 2 players is a particular Minion.",
+      "reminders": [
+        "Minion",
+        "Wrong"
+      ],
+      "firstNightReminder": "Show the character token of a Minion in play. Point to two players, one of which is that character."
+    },
+    "chef": {
+      "name": "Chef",
+      "ability": "You start knowing how many pairs of evil players there are.",
+      "firstNightReminder": "Show the finger signal (0, 1, 2, …) for the number of pairs of neighbouring evil players."
+    },
+    "empath": {
+      "name": "Empath",
+      "ability": "Each night, you learn how many of your 2 alive neighbours are evil.",
+      "firstNightReminder": "Show the finger signal (0, 1, 2) for the number of evil alive neighbours of the Empath.",
+      "otherNightReminder": "Show the finger signal (0, 1, 2) for the number of evil neighbours."
+    },
+    "fortuneteller": {
+      "name": "Fortune Teller",
+      "ability": "Each night, choose 2 players: you learn if either is a Demon. There is a good player that registers as a Demon to you.",
+      "reminders": [
+        "Red herring"
+      ],
+      "firstNightReminder": "The Fortune Teller points to two players. Give the head signal (nod yes, shake no) for whether one of those players is the Demon. ",
+      "otherNightReminder": "The Fortune Teller points to two players. Show the head signal (nod 'yes', shake 'no') for whether one of those players is the Demon."
+    },
+    "undertaker": {
+      "name": "Undertaker",
+      "ability": "Each night*, you learn which character died by execution today.",
+      "reminders": [
+        "Executed"
+      ],
+      "otherNightReminder": "If a player was executed today: Show that player’s character token."
+    },
+    "monk": {
+      "name": "Monk",
+      "ability": "Each night*, choose a player (not yourself): they are safe from the Demon tonight.",
+      "reminders": [
+        "Protected"
+      ],
+      "otherNightReminder": "The previously protected player is no longer protected. The Monk points to a player not themself. Mark that player 'Protected'."
+    },
+    "ravenkeeper": {
+      "name": "Ravenkeeper",
+      "ability": "If you die at night, you are woken to choose a player: you learn their character.",
+      "otherNightReminder": "If the Ravenkeeper died tonight: The Ravenkeeper points to a player. Show that player’s character token."
+    },
+    "virgin": {
+      "name": "Virgin",
+      "ability": "The 1st time you are nominated, if the nominator is a Townsfolk, they are executed immediately.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "slayer": {
+      "name": "Slayer",
+      "ability": "Once per game, during the day, publicly choose a player: if they are the Demon, they die.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "soldier": {
+      "name": "Soldier",
+      "ability": "You are safe from the Demon."
+    },
+    "mayor": {
+      "name": "Mayor",
+      "ability": "If only 3 players live & no execution occurs, your team wins. If you die at night, another player might die instead."
+    },
+    "butler": {
+      "name": "Butler",
+      "ability": "Each night, choose a player (not yourself): tomorrow, you may only vote if they are voting too.",
+      "reminders": [
+        "Master"
+      ],
+      "firstNightReminder": "The Butler points to a player. Mark that player as 'Master'.",
+      "otherNightReminder": "The Butler points to a player. Mark that player as 'Master'."
+    },
+    "drunk": {
+      "name": "Drunk",
+      "ability": "You do not know you are the Drunk. You think you are a Townsfolk character, but you are not.",
+      "remindersGlobal": [
+        "Drunk"
+      ]
+    },
+    "recluse": {
+      "name": "Recluse",
+      "ability": "You might register as evil & as a Minion or Demon, even if dead."
+    },
+    "saint": {
+      "name": "Saint",
+      "ability": "If you die by execution, your team loses."
+    },
+    "poisoner": {
+      "name": "Poisoner",
+      "ability": "Each night, choose a player: they are poisoned tonight and tomorrow day.",
+      "reminders": [
+        "Poisoned"
+      ],
+      "firstNightReminder": "The Poisoner points to a player. That player is poisoned.",
+      "otherNightReminder": "The previously poisoned player is no longer poisoned. The Poisoner points to a player. That player is poisoned."
+    },
+    "spy": {
+      "name": "Spy",
+      "ability": "Each night, you see the Grimoire. You might register as good & as a Townsfolk or Outsider, even if dead.",
+      "firstNightReminder": "Show the Grimoire to the Spy for as long as they need.",
+      "otherNightReminder": "Show the Grimoire to the Spy for as long as they need."
+    },
+    "scarletwoman": {
+      "name": "Scarlet Woman",
+      "ability": "If there are 5 or more players alive & the Demon dies, you become the Demon. (Travellers don’t count)",
+      "reminders": [
+        "Demon"
+      ],
+      "otherNightReminder": "If the Scarlet Woman became the Demon today: Show the 'You are' card, then the demon token."
+    },
+    "baron": {
+      "name": "Baron",
+      "ability": "There are extra Outsiders in play. [+2 Outsiders]"
+    },
+    "imp": {
+      "name": "Imp",
+      "ability": "Each night*, choose a player: they die. If you kill yourself this way, a Minion becomes the Imp.",
+      "reminders": [
+        "Dead"
+      ],
+      "otherNightReminder": "The Imp points to a player. That player dies. If the Imp chose themselves: Replace the character of 1 alive minion with a spare Imp token. Show the 'You are' card, then the Imp token."
+    },
+    "beggar": {
+      "name": "Beggar",
+      "ability": "You must use a vote token to vote. Dead players may choose to give you theirs. If so, you learn their alignment. You are sober & healthy."
+    },
+    "scapegoat": {
+      "name": "Scapegoat",
+      "ability": "If a player of your alignment is executed, you might be executed instead."
+    },
+    "gunslinger": {
+      "name": "Gunslinger",
+      "ability": "Each day, after the 1st vote has been tallied, you may choose a player that voted: they die."
+    },
+    "thief": {
+      "name": "Thief",
+      "ability": "Each night, choose a player (not yourself): their vote counts negatively tomorrow.",
+      "reminders": [
+        "Negative vote"
+      ],
+      "firstNightReminder": "The Thief points to a player. Put the Thief's 'Negative vote' reminder by the chosen player's character token.",
+      "otherNightReminder": "The Thief points to a player. Put the Thief's 'Negative vote' reminder by the chosen player's character token."
+    },
+    "bureaucrat": {
+      "name": "Bureaucrat",
+      "ability": "Each night, choose a player (not yourself): their vote counts as 3 votes tomorrow.",
+      "reminders": [
+        "3 votes"
+      ],
+      "firstNightReminder": "The Bureaucrat points to a player. Put the Bureaucrat's '3 votes' reminder by the chosen player's character token.",
+      "otherNightReminder": "The Bureaucrat points to a player. Put the Bureaucrat's '3 votes' reminder by the chosen player's character token."
+    },
+    "grandmother": {
+      "name": "Grandmother",
+      "ability": "You start knowing a good player & their character. If the Demon kills them, you die too.",
+      "reminders": [
+        "Grandchild"
+      ],
+      "firstNightReminder": "Show the marked character token. Point to the marked player.",
+      "otherNightReminder": "If the Grandmother’s grandchild was killed by the Demon tonight: The Grandmother dies."
+    },
+    "sailor": {
+      "name": "Sailor",
+      "ability": "Each night, choose an alive player: either you or they are drunk until dusk. You can't die.",
+      "reminders": [
+        "Drunk"
+      ],
+      "firstNightReminder": "The Sailor points to a living player. Either the Sailor, or the chosen player, is drunk.",
+      "otherNightReminder": "The previously drunk player is no longer drunk. The Sailor points to a living player. Either the Sailor, or the chosen player, is drunk."
+    },
+    "chambermaid": {
+      "name": "Chambermaid",
+      "ability": "Each night, choose 2 alive players (not yourself): you learn how many woke tonight due to their ability.",
+      "firstNightReminder": "The Chambermaid points to two players. Show the number signal (0, 1, 2, …) for how many of those players wake tonight for their ability.",
+      "otherNightReminder": "The Chambermaid points to two players. Show the number signal (0, 1, 2, …) for how many of those players wake tonight for their ability."
+    },
+    "exorcist": {
+      "name": "Exorcist",
+      "ability": "Each night*, choose a player (different to last night): the Demon, if chosen, learns who you are then doesn't wake tonight.",
+      "reminders": [
+        "Chosen"
+      ],
+      "otherNightReminder": "The Exorcist points to a player, different from the previous night. If that player is the Demon: Wake the Demon. Show the Exorcist token. Point to the Exorcist. The Demon does not act tonight."
+    },
+    "innkeeper": {
+      "name": "Innkeeper",
+      "ability": "Each night*, choose 2 players: they can't die tonight, but 1 is drunk until dusk.",
+      "reminders": [
+        "Protected",
+        "Drunk"
+      ],
+      "otherNightReminder": "The previously protected and drunk players lose those markers. The Innkeeper points to two players. Those players are protected. One is drunk."
+    },
+    "gambler": {
+      "name": "Gambler",
+      "ability": "Each night*, choose a player & guess their character: if you guess wrong, you die.",
+      "reminders": [
+        "Dead"
+      ],
+      "otherNightReminder": "The Gambler points to a player, and a character on their sheet. If incorrect, the Gambler dies."
+    },
+    "gossip": {
+      "name": "Gossip",
+      "ability": "Each day, you may make a public statement. Tonight, if it was true, a player dies.",
+      "reminders": [
+        "Dead"
+      ],
+      "otherNightReminder": "If the Gossip’s public statement was true: Choose a player not protected from dying tonight. That player dies."
+    },
+    "courtier": {
+      "name": "Courtier",
+      "ability": "Once per game, at night, choose a character: they are drunk for 3 nights & 3 days.",
+      "reminders": [
+        "Drunk 3",
+        "Drunk 2",
+        "Drunk 1",
+        "No ability"
+      ],
+      "firstNightReminder": "The Courtier either shows a 'no' head signal, or points to a character on the sheet. If the Courtier used their ability: If that character is in play, that player is drunk.",
+      "otherNightReminder": "Reduce the remaining number of days the marked player is poisoned. If the Courtier has not yet used their ability: The Courtier either shows a 'no' head signal, or points to a character on the sheet. If the Courtier used their ability: If that character is in play, that player is drunk."
+    },
+    "professor": {
+      "name": "Professor",
+      "ability": "Once per game, at night*, choose a dead player: if they are a Townsfolk, they are resurrected.",
+      "reminders": [
+        "Alive",
+        "No ability"
+      ],
+      "otherNightReminder": "If the Professor has not used their ability: The Professor either shakes their head no, or points to a player. If that player is a Townsfolk, they are now alive."
+    },
+    "minstrel": {
+      "name": "Minstrel",
+      "ability": "When a Minion dies by execution, all other players (except Travellers) are drunk until dusk tomorrow.",
+      "reminders": [
+        "Everyone drunk"
+      ]
+    },
+    "tealady": {
+      "name": "Tea Lady",
+      "ability": "If both your alive neighbours are good, they can't die.",
+      "reminders": [
+        "Can not die"
+      ]
+    },
+    "pacifist": {
+      "name": "Pacifist",
+      "ability": "Executed good players might not die."
+    },
+    "fool": {
+      "name": "Fool",
+      "ability": "The first time you die, you don't.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "tinker": {
+      "name": "Tinker",
+      "ability": "You might die at any time.",
+      "reminders": [
+        "Dead"
+      ],
+      "otherNightReminder": "The Tinker might die."
+    },
+    "moonchild": {
+      "name": "Moonchild",
+      "ability": "When you learn that you died, publicly choose 1 alive player. Tonight, if it was a good player, they die.",
+      "reminders": [
+        "Dead"
+      ],
+      "otherNightReminder": "If the Moonchild used their ability to target a player today: If that player is good, they die."
+    },
+    "goon": {
+      "name": "Goon",
+      "ability": "Each night, the 1st player to choose you with their ability is drunk until dusk. You become their alignment.",
+      "reminders": [
+        "Drunk"
+      ]
+    },
+    "lunatic": {
+      "name": "Lunatic",
+      "ability": "You think you are a Demon, but you are not. The Demon knows who you are & who you choose at night.",
+      "reminders": [
+        "Attack 1",
+        "Attack 2",
+        "Attack 3"
+      ],
+      "firstNightReminder": "If 7 or more players: Show the Lunatic a number of arbitrary 'Minions', players equal to the number of Minions in play. Show 3 character tokens of arbitrary good characters. If the token received by the Lunatic is a Demon that would wake tonight: Allow the Lunatic to do the Demon actions. Place their 'attack' markers. Wake the Demon. Show the Demon’s real character token. Show them the Lunatic player. If the Lunatic attacked players: Show the real demon each marked player. Remove any Lunatic 'attack' markers.",
+      "otherNightReminder": "Allow the Lunatic to do the actions of the Demon. Place their 'attack' markers. If the Lunatic selected players: Wake the Demon. Show the 'attack' marker, then point to each marked player. Remove any Lunatic 'attack' markers."
+    },
+    "godfather": {
+      "name": "Godfather",
+      "ability": "You start knowing which Outsiders are in play. If 1 died today, choose a player tonight: they die. [−1 or +1 Outsider]",
+      "reminders": [
+        "Died today",
+        "Dead"
+      ],
+      "firstNightReminder": "Show each of the Outsider tokens in play.",
+      "otherNightReminder": "If an Outsider died today: The Godfather points to a player. That player dies."
+    },
+    "devilsadvocate": {
+      "name": "Devil's Advocate",
+      "ability": "Each night, choose a living player (different to last night): if executed tomorrow, they don't die.",
+      "reminders": [
+        "Survives execution"
+      ],
+      "firstNightReminder": "The Devil’s Advocate points to a living player. That player survives execution tomorrow.",
+      "otherNightReminder": "The Devil’s Advocate points to a living player, different from the previous night. That player survives execution tomorrow."
+    },
+    "assassin": {
+      "name": "Assassin",
+      "ability": "Once per game, at night*, choose a player: they die, even if for some reason they could not.",
+      "reminders": [
+        "Dead",
+        "No ability"
+      ],
+      "otherNightReminder": "If the Assassin has not yet used their ability: The Assassin either shows the 'no' head signal, or points to a player. That player dies."
+    },
+    "mastermind": {
+      "name": "Mastermind",
+      "ability": "If the Demon dies by execution (ending the game), play for 1 more day. If a player is then executed, their team loses."
+    },
+    "zombuul": {
+      "name": "Zombuul",
+      "ability": "Each night*, if no-one died today, choose a player: they die. The 1st time you die, you live but register as dead.",
+      "reminders": [
+        "Died today",
+        "Dead"
+      ],
+      "otherNightReminder": "If no-one died during the day: The Zombuul points to a player. That player dies."
+    },
+    "pukka": {
+      "name": "Pukka",
+      "ability": "Each night, choose a player: they are poisoned. The previously poisoned player dies then becomes healthy.",
+      "reminders": [
+        "Poisoned",
+        "Dead"
+      ],
+      "firstNightReminder": "The Pukka points to a player. That player is poisoned.",
+      "otherNightReminder": "The Pukka points to a player. That player is poisoned. The previously poisoned player dies. "
+    },
+    "shabaloth": {
+      "name": "Shabaloth",
+      "ability": "Each night*, choose 2 players: they die. A dead player you chose last night might be regurgitated.",
+      "reminders": [
+        "Dead",
+        "Alive"
+      ],
+      "otherNightReminder": "One player that the Shabaloth chose the previous night might be resurrected. The Shabaloth points to two players. Those players die."
+    },
+    "po": {
+      "name": "Po",
+      "ability": "Each night*, you may choose a player: they die. If your last choice was no-one, choose 3 players tonight.",
+      "reminders": [
+        "Dead",
+        "3 attacks"
+      ],
+      "otherNightReminder": "If the Po chose no-one the previous night: The Po points to three players. Otherwise: The Po either shows the 'no' head signal , or points to a player. Chosen players die"
+    },
+    "voudon": {
+      "name": "Voudon",
+      "ability": "Only you and the dead can vote. They don't need a vote token to do so. A 50% majority is not required."
+    },
+    "bishop": {
+      "name": "Bishop",
+      "ability": "Only the Storyteller can nominate. At least 1 opposite player must be nominated each day.",
+      "reminders": [
+        "Nominate good",
+        "Nominate evil"
+      ]
+    },
+    "judge": {
+      "name": "Judge",
+      "ability": "Once per game, if another player nominated, you may choose to force the current execution to pass or fail.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "matron": {
+      "name": "Matron",
+      "ability": "Each day, you may choose up to 3 sets of 2 players to swap seats. Players may not leave their seats to talk in private."
+    },
+    "apprentice": {
+      "name": "Apprentice",
+      "ability": "On your 1st night, you gain a Townsfolk ability (if good), or a Minion ability (if evil).",
+      "reminders": [
+        "Is the Apprentice"
+      ],
+      "firstNightReminder": "Show the Apprentice the 'You are' card, then a Townsfolk or Minion token. In the Grimoire, replace the Apprentice token with that character token, and put the Apprentice's 'Is the Apprentice' reminder by that character token."
+    },
+    "clockmaker": {
+      "name": "Clockmaker",
+      "ability": "You start knowing how many steps from the Demon to its nearest Minion.",
+      "firstNightReminder": "Show the hand signal for the number (1, 2, 3, etc.) of places from Demon to closest Minion."
+    },
+    "dreamer": {
+      "name": "Dreamer",
+      "ability": "Each night, choose a player (not yourself or Travellers): you learn 1 good and 1 evil character, 1 of which is correct.",
+      "firstNightReminder": "The Dreamer points to a player. Show 1 good and 1 evil character token; one of these is correct.",
+      "otherNightReminder": "The Dreamer points to a player. Show 1 good and 1 evil character token; one of these is correct."
+    },
+    "snakecharmer": {
+      "name": "Snake Charmer",
+      "ability": "Each night, choose an alive player: a chosen Demon swaps characters & alignments with you & is then poisoned.",
+      "reminders": [
+        "Poisoned"
+      ],
+      "firstNightReminder": "The Snake Charmer points to a player. If that player is the Demon: swap the Demon and Snake Charmer character and alignments. Wake each player to inform them of their new role and alignment. The new Snake Charmer is poisoned.",
+      "otherNightReminder": "The Snake Charmer points to a player. If that player is the Demon: swap the Demon and Snake Charmer character and alignments. Wake each player to inform them of their new role and alignment. The new Snake Charmer is poisoned."
+    },
+    "mathematician": {
+      "name": "Mathematician",
+      "ability": "Each night, you learn how many players’ abilities worked abnormally (since dawn) due to another character's ability.",
+      "reminders": [
+        "Abnormal"
+      ],
+      "firstNightReminder": "Show the hand signal for the number (0, 1, 2, etc.) of players whose ability malfunctioned due to other abilities.",
+      "otherNightReminder": "Show the hand signal for the number (0, 1, 2, etc.) of players whose ability malfunctioned due to other abilities."
+    },
+    "flowergirl": {
+      "name": "Flowergirl",
+      "ability": "Each night*, you learn if a Demon voted today.",
+      "reminders": [
+        "Demon voted",
+        "Demon not voted"
+      ],
+      "otherNightReminder": "Nod 'yes' or shake head 'no' for whether the Demon voted today. Place the 'Demon not voted' marker (remove 'Demon voted', if any)."
+    },
+    "towncrier": {
+      "name": "Town Crier",
+      "ability": "Each night*, you learn if a Minion nominated today.",
+      "reminders": [
+        "Minions not nominated",
+        "Minion nominated"
+      ],
+      "otherNightReminder": "Nod 'yes' or shake head 'no' for whether a Minion nominated today. Place the 'Minion not nominated' marker (remove 'Minion nominated', if any)."
+    },
+    "oracle": {
+      "name": "Oracle",
+      "ability": "Each night*, you learn how many dead players are evil.",
+      "otherNightReminder": "Show the hand signal for the number (0, 1, 2, etc.) of dead evil players."
+    },
+    "savant": {
+      "name": "Savant",
+      "ability": "Each day, you may visit the Storyteller to learn 2 things in private: 1 is true & 1 is false."
+    },
+    "seamstress": {
+      "name": "Seamstress",
+      "ability": "Once per game, at night, choose 2 players (not yourself): you learn if they are the same alignment.",
+      "reminders": [
+        "No ability"
+      ],
+      "firstNightReminder": "The Seamstress either shows a 'no' head signal, or points to two other players. If the Seamstress chose players , nod 'yes' or shake 'no' for whether they are of same alignment.",
+      "otherNightReminder": "If the Seamstress has not yet used their ability: the Seamstress either shows a 'no' head signal, or points to two other players. If the Seamstress chose players , nod 'yes' or shake 'no' for whether they are of same alignment."
+    },
+    "philosopher": {
+      "name": "Philosopher",
+      "ability": "Once per game, at night, choose a good character: gain that ability. If this character is in play, they are drunk.",
+      "reminders": [
+        "Drunk",
+        "Is the Philosopher"
+      ],
+      "firstNightReminder": "The Philosopher either shows a 'no' head signal, or points to a good character on their sheet. If they chose a character: Swap the out-of-play character token with the Philosopher token and add the 'Is the Philosopher' reminder. If the character is in play, place the drunk marker by that player.",
+      "otherNightReminder": "If the Philosopher has not used their ability: the Philosopher either shows a 'no' head signal, or points to a good character on their sheet. If they chose a character: Swap the out-of-play character token with the Philosopher token and add the 'Is the Philosopher' reminder. If the character is in play, place the drunk marker by that player."
+    },
+    "artist": {
+      "name": "Artist",
+      "ability": "Once per game, during the day, privately ask the Storyteller any yes/no question.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "juggler": {
+      "name": "Juggler",
+      "ability": "On your 1st day, publicly guess up to 5 players' characters. That night, you learn how many you got correct.",
+      "reminders": [
+        "Correct"
+      ],
+      "otherNightReminder": "If today was the Juggler’s first day: Show the hand signal for the number (0, 1, 2, etc.) of 'Correct' markers. Remove markers."
+    },
+    "sage": {
+      "name": "Sage",
+      "ability": "If the Demon kills you, you learn that it is 1 of 2 players.",
+      "otherNightReminder": "If the Sage was killed by a Demon: Point to two players, one of which is that Demon."
+    },
+    "mutant": {
+      "name": "Mutant",
+      "ability": "If you are “mad” about being an Outsider, you might be executed."
+    },
+    "sweetheart": {
+      "name": "Sweetheart",
+      "ability": "When you die, 1 player is drunk from now on.",
+      "reminders": [
+        "Drunk"
+      ],
+      "otherNightReminder": "Choose a player that is drunk."
+    },
+    "barber": {
+      "name": "Barber",
+      "ability": "If you died today or tonight, the Demon may choose 2 players (not another Demon) to swap characters.",
+      "reminders": [
+        "Haircuts tonight"
+      ],
+      "otherNightReminder": "If the Barber died today: Wake the Demon. Show the 'This character selected you' card, then Barber token. The Demon either shows a 'no' head signal, or points to 2 players. If they chose players: Swap the character tokens. Wake each player. Show 'You are', then their new character token."
+    },
+    "klutz": {
+      "name": "Klutz",
+      "ability": "When you learn that you died, publicly choose 1 alive player: if they are evil, your team loses."
+    },
+    "eviltwin": {
+      "name": "Evil Twin",
+      "ability": "You & an opposing player know each other. If the good player is executed, evil wins. Good can't win if you both live.",
+      "reminders": [
+        "Twin"
+      ],
+      "firstNightReminder": "Wake the Evil Twin and their twin. Confirm that they have acknowledged each other. Point to the Evil Twin. Show their Evil Twin token to the twin player. Point to the twin. Show their character token to the Evil Twin player."
+    },
+    "witch": {
+      "name": "Witch",
+      "ability": "Each night, choose a player: if they nominate tomorrow, they die. If just 3 players live, you lose this ability.",
+      "reminders": [
+        "Cursed"
+      ],
+      "firstNightReminder": "The Witch points to a player. If that player nominates tomorrow they die immediately.",
+      "otherNightReminder": "If there are 4 or more players alive: The Witch points to a player. If that player nominates tomorrow they die immediately."
+    },
+    "cerenovus": {
+      "name": "Cerenovus",
+      "ability": "Each night, choose a player & a good character: they are “mad” they are this character tomorrow, or might be executed.",
+      "reminders": [
+        "Mad"
+      ],
+      "firstNightReminder": "The Cerenovus points to a player, then to a character on their sheet. Wake that player. Show the 'This character selected you' card, then the Cerenovus token. Show the selected character token. If the player is not mad about being that character tomorrow, they can be executed.",
+      "otherNightReminder": "The Cerenovus points to a player, then to a character on their sheet. Wake that player. Show the 'This character selected you' card, then the Cerenovus token. Show the selected character token. If the player is not mad about being that character tomorrow, they can be executed."
+    },
+    "pithag": {
+      "name": "Pit-Hag",
+      "ability": "Each night*, choose a player & a character they become (if not-in-play). If a Demon is made, deaths tonight are arbitrary.",
+      "otherNightReminder": "The Pit-Hag points to a player and a character on the sheet. If this character is not in play, wake that player and show them the 'You are' card and the relevant character token. If the character is in play, nothing happens."
+    },
+    "fanggu": {
+      "name": "Fang Gu",
+      "ability": "Each night*, choose a player: they die. The 1st Outsider this kills becomes an evil Fang Gu & you die instead. [+1 Outsider]",
+      "reminders": [
+        "Dead",
+        "Once"
+      ],
+      "otherNightReminder": "The Fang Gu points to a player. That player dies. Or, if that player was an Outsider and there are no other Fang Gu in play: The Fang Gu dies instead of the chosen player. The chosen player is now an evil Fang Gu. Wake the new Fang Gu. Show the 'You are' card, then the Fang Gu token. Show the 'You are' card, then the thumb-down 'evil' hand sign."
+    },
+    "vigormortis": {
+      "name": "Vigormortis",
+      "ability": "Each night*, choose a player: they die. Minions you kill keep their ability & poison 1 Townsfolk neighbour. [−1 Outsider]",
+      "reminders": [
+        "Dead",
+        "Has ability",
+        "Poisoned"
+      ],
+      "otherNightReminder": "The Vigormortis points to a player. That player dies. If a Minion, they keep their ability and one of their Townsfolk neighbours is poisoned."
+    },
+    "nodashii": {
+      "name": "No Dashii",
+      "ability": "Each night*, choose a player: they die. Your 2 Townsfolk neighbours are poisoned.",
+      "reminders": [
+        "Dead",
+        "Poisoned"
+      ],
+      "otherNightReminder": "The No Dashii points to a player. That player dies."
+    },
+    "vortox": {
+      "name": "Vortox",
+      "ability": "Each night*, choose a player: they die. Townsfolk abilities yield false info. Each day, if no-one is executed, evil wins.",
+      "reminders": [
+        "Dead"
+      ],
+      "otherNightReminder": "The Vortox points to a player. That player dies."
+    },
+    "deviant": {
+      "name": "Deviant",
+      "ability": "If you were funny today, you cannot die by exile."
+    },
+    "bonecollector": {
+      "name": "Bone Collector",
+      "ability": "Once per game, at night, choose a dead player: they regain their ability until dusk.",
+      "reminders": [
+        "No ability",
+        "Has ability"
+      ],
+      "otherNightReminder": "The Bone Collector either shakes their head no or points at any dead player. If they pointed at any dead player, put the Bone Collector's 'Has Ability' reminder by the chosen player's character token. (They may need to be woken tonight to use it.)"
+    },
+    "butcher": {
+      "name": "Butcher",
+      "ability": "Each day, after the 1st execution, you may nominate again."
+    },
+    "harlot": {
+      "name": "Harlot",
+      "ability": "Each night*, choose a living player: if they agree, you learn their character, but you both might die.",
+      "reminders": [
+        "Dead"
+      ],
+      "otherNightReminder": "The Harlot points at any player. Then, put the Harlot to sleep. Wake the chosen player, show them the 'This character selected you' token, then the Harlot token. That player either nods their head yes or shakes their head no. If they nodded their head yes, wake the Harlot and show them the chosen player's character token. Then, you may decide that both players die."
+    },
+    "barista": {
+      "name": "Barista",
+      "ability": "Each night, until dusk, 1) a player becomes sober, healthy and gets true info, or 2) their ability works twice. They learn which.",
+      "reminders": [
+        "Sober & Healthy",
+        "Ability twice"
+      ],
+      "firstNightReminder": "Choose a player, wake them and tell them which Barista power is affecting them. Treat them accordingly (sober/healthy/true info or activate their ability twice).",
+      "otherNightReminder": "Choose a player, wake them and tell them which Barista power is affecting them. Treat them accordingly (sober/healthy/true info or activate their ability twice)."
+    },
+    "balloonist": {
+      "name": "Balloonist",
+      "ability": "Each night, you learn 1 player of each character type, until there are no more types to learn. [+1 Outsider]",
+      "reminders": [
+        "Seen Townsfolk",
+        "Seen Outsider",
+        "Seen Minion",
+        "Seen Demon",
+        "Seen Traveller"
+      ],
+      "firstNightReminder": "Choose a character type. Point to a player whose character is of that type. Place the Balloonist's Seen reminder next to that character.",
+      "otherNightReminder": "Choose a character type that does not yet have a Seen reminder next to a character of that type. Point to a player whose character is of that type, if there are any. Place the Balloonist's Seen reminder next to that character."
+    },
+    "amnesiac": {
+      "name": "Amnesiac",
+      "ability": "You do not know what your ability is. Each day, privately guess what it is: you learn how accurate you are.",
+      "reminders": [
+        "?"
+      ],
+      "firstNightReminder": "Decide the Amnesiac's entire ability. If the Amnesiac's ability causes them to wake tonight: Wake the Amnesiac and run their ability.",
+      "otherNightReminder": "If the Amnesiac's ability causes them to wake tonight: Wake the Amnesiac and run their ability."
+    },
+    "fisherman": {
+      "name": "Fisherman",
+      "ability": "Once per game, during the day, visit the Storyteller for some advice to help you win.",
+      "reminders": [
+        "No ability"
+      ]
+    },
+    "cannibal": {
+      "name": "Cannibal",
+      "ability": "You have the ability of the recently killed executee. If they are evil, you are poisoned until a good player dies by execution.",
+      "reminders": [
+        "Poisoned",
+        "Died today"
+      ]
+    },
+    "widow": {
+      "name": "Widow",
+      "ability": "On your 1st night, look at the Grimoire and choose a player: they are poisoned. 1 good player knows a Widow is in play.",
+      "reminders": [
+        "Poisoned"
+      ],
+      "remindersGlobal": [
+        "Knows"
+      ],
+      "firstNightReminder": "Show the Grimoire to the Widow for as long as they need. The Widow points to a player. That player is poisoned. Wake a good player. Show the 'These characters are in play' card, then the Widow character token."
+    },
+    "goblin": {
+      "name": "Goblin",
+      "ability": "If you publicly claim to be the Goblin when nominated & are executed that day, your team wins.",
+      "reminders": [
+        "Claimed"
+      ]
+    },
+    "leviathan": {
+      "name": "Leviathan",
+      "ability": "If more than 1 good player is executed, you win. All players know you are in play. After day 5, evil wins.",
+      "reminders": [
+        "Day 1",
+        "Day 2",
+        "Day 3",
+        "Day 4",
+        "Day 5",
+        "Good player executed"
+      ],
+      "firstNightReminder": "Place the Leviathan 'Day 1' marker. Announce 'The Leviathan is in play; this is Day 1.'",
+      "otherNightReminder": "Change the Leviathan Day reminder for the next day."
+    }
+  }
+}

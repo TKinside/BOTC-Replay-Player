@@ -24,6 +24,6 @@ dist-ssr
 *.sw?
 
 # Self-hosted announcement database & uploads
-data/
+/data/
 .env
 !.env.example
