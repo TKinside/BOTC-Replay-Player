@@ -12,6 +12,7 @@ import {
 } from '../../lib/echartsSetup'
 import { FACTION_COLOR } from '../../lib/factionColor'
 import { motionTransition } from '../../lib/motionPrefs'
+import { DisclosureChevronIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { RoleIcon } from '../RoleIcon'
 import { EChartBox } from './EChartBox'
@@ -155,14 +156,11 @@ export function PlayerStatsSection({
                       >
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-1.5">
-                            <motion.span
-                              aria-hidden="true"
-                              animate={{ rotate: isOpen ? 90 : 0 }}
-                              transition={motionTransition(motionOn, 0.16)}
-                              className="inline-block text-[10px] text-[var(--ink-muted)]"
-                            >
-                              ▸
-                            </motion.span>
+                            <DisclosureChevronIcon
+                              open={isOpen}
+                              motionOn={motionOn}
+                              className="size-3 text-[var(--ink-muted)]"
+                            />
                             <span className="font-medium text-[var(--ink)]">
                               {row.displayName}
                             </span>

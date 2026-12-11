@@ -19,7 +19,9 @@ import {
   motionSpring,
 } from '../../lib/motionPrefs'
 import { requestOpeningPlayback } from '../../lib/openingIntro'
+import { PinStarIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
+import { CountUp } from '../stats/CountUp'
 
 export type HomeLaunchScriptChoice =
   | { kind: 'official'; editionId: OfficialEditionId }
@@ -230,7 +232,10 @@ function HomeScriptSelector({
               >
                 <span className="flex min-w-0 items-center gap-1">
                   {script.pinned ? (
-                    <span className="text-[10px] text-[var(--brass)]">★</span>
+                    <PinStarIcon
+                      filled
+                      className="size-3 shrink-0 text-[var(--brass)]"
+                    />
                   ) : null}
                   <span className="truncate">{script.name}</span>
                 </span>
@@ -387,25 +392,25 @@ function CareerRulerCard({
           <div className="bg-[var(--bg-panel)]/75 px-3 py-2">
             <p className="text-[11px] text-[var(--ink-muted)]">总对局</p>
             <p className="font-manuscript text-base font-semibold text-[var(--ink)] tabular-nums">
-              {summaryStats.totalMatches}
+              <CountUp value={summaryStats.totalMatches} />
             </p>
           </div>
           <div className="bg-[var(--bg-panel)]/75 px-3 py-2">
             <p className="text-[11px] text-[var(--ink-muted)]">已完结</p>
             <p className="font-manuscript text-base font-semibold text-[var(--ink)] tabular-nums">
-              {summaryStats.finishedMatches}
+              <CountUp value={summaryStats.finishedMatches} />
             </p>
           </div>
           <div className="bg-[var(--bg-panel)]/75 px-3 py-2">
             <p className="text-[11px] text-[var(--ink-muted)]">玩家</p>
             <p className="font-manuscript text-base font-semibold text-[var(--ink)] tabular-nums">
-              {summaryStats.uniquePlayerCount}
+              <CountUp value={summaryStats.uniquePlayerCount} />
             </p>
           </div>
           <div className="bg-[var(--bg-panel)]/75 px-3 py-2">
             <p className="text-[11px] text-[var(--ink-muted)]">剧本</p>
             <p className="font-manuscript text-base font-semibold text-[var(--ink)] tabular-nums">
-              {summaryStats.uniqueScriptCount}
+              <CountUp value={summaryStats.uniqueScriptCount} />
             </p>
           </div>
         </div>

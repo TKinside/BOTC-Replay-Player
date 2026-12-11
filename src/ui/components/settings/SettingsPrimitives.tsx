@@ -1,4 +1,7 @@
 import type { ReactNode } from 'react'
+import { motion } from 'motion/react'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
+import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 
 export function SettingsSectionFrame({
@@ -63,6 +66,7 @@ export function SettingSwitchRow({
   srLabel: string
   onToggle: () => void
 }) {
+  const motionOn = useMotionEnabled()
   return (
     <div className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
       <div className="min-w-0">
@@ -97,11 +101,12 @@ export function SettingSwitchRow({
           }`}
         >
           <span className="sr-only">{srLabel}</span>
-          <span
+          <motion.span
             aria-hidden="true"
-            className={`pointer-events-none inline-block size-5 rounded-full bg-[var(--bg-elevated)] shadow-xs transition-transform ${
-              checked ? 'translate-x-6' : 'translate-x-1'
-            }`}
+            initial={false}
+            animate={{ x: checked ? 20 : 0 }}
+            transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+            className="pointer-events-none absolute top-1/2 left-[3px] -mt-2.5 inline-block size-5 rounded-full bg-[var(--bg-elevated)] shadow-xs"
           />
         </button>
       </div>

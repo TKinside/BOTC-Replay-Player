@@ -1,4 +1,5 @@
 import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
+import { AlertTriangleIcon } from '../DraftingIcons'
 
 export interface TruthHelperBannerProps {
   hint: AbilityTruthHint | null | undefined
@@ -63,8 +64,9 @@ export function TruthHelperBanner({
           className="mt-1.5 flex flex-col gap-1 rounded border border-[#D9A441]/50 bg-[#FEF6E6] px-2.5 py-1.5 text-[11px] text-[#7A4A0B]"
         >
           {hint.interferenceWarnings.map((warning) => (
-            <div key={warning} className="leading-snug">
-              ⚠ {warning}
+            <div key={warning} className="flex items-start gap-1.5 leading-snug">
+              <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
+              <span>{warning}</span>
             </div>
           ))}
         </div>

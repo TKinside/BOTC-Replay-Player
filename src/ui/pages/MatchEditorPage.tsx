@@ -16,7 +16,12 @@ import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useMatch } from '../hooks/useMatch'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
-import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
+import {
+  MOTION_SPRINGS,
+  motionExitTransition,
+  motionSpring,
+  motionTransition,
+} from '../lib/motionPrefs'
 import { computeAssignProgressRatio } from '../lib/dialogMotion'
 import {
   resolveEditorTabDirection,
@@ -30,6 +35,7 @@ import {
   normalizeLongImageStyle,
   type LongImageStyleConfig,
 } from '@/lib/exportStyle'
+import { PinStarIcon } from '../components/DraftingIcons'
 import {
   DraftingRuleDivider,
   TarotCornerBrackets,
@@ -502,14 +508,38 @@ export function MatchEditorPage() {
         </div>
       </div>
 
-      {status && (
-        <p
-          role="alert"
-          className="rounded border border-[var(--brass)]/45 bg-[var(--bg-elevated)] px-3 py-2 text-sm whitespace-pre-wrap text-[var(--accent-soft)]"
-        >
-          {status}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {status ? (
+          <motion.div
+            key={status}
+            role="alert"
+            data-testid="editor-status-banner"
+            initial={motionOn ? { opacity: 0, y: -4 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={
+              motionOn
+                ? {
+                    opacity: 0,
+                    y: -4,
+                    transition: motionExitTransition(true, 0.12),
+                  }
+                : { opacity: 0 }
+            }
+            transition={motionTransition(motionOn, 0.18)}
+            className="grimoire-sheet flex items-center justify-between gap-2 border-l-[3px] border-l-[var(--brass)] px-3 py-2 text-sm text-[var(--accent-soft)]"
+          >
+            <span className="min-w-0 flex-1 whitespace-pre-wrap">{status}</span>
+            <button
+              type="button"
+              onClick={() => setStatus(null)}
+              aria-label="关闭提示"
+              className="btn-ghost min-h-7 shrink-0 px-2 text-xs"
+            >
+              关闭
+            </button>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       <div
         key={tab}
@@ -535,34 +565,40 @@ export function MatchEditorPage() {
                   >
                     剧本库
                   </button>
-                  {match.script.origin.kind === 'townsquare-json' ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      data-testid="save-current-script-btn"
-                      onClick={() => {
-                        void (async () => {
-                          const { script, replaced } = await saveScriptToLibrary(
-                            match.script,
-                          )
-                          setStatus(
-                            replaced
-                              ? `已更新剧本库中的「${script.name}」`
-                              : `已收藏「${script.name}」至我的剧本库`,
-                          )
-                        })()
-                      }}
-                      className="btn-secondary min-h-9 border-[var(--brass)]/65 px-2.5 py-1.5 text-xs font-medium leading-none text-[var(--accent)] shadow-xs"
-                    >
-                      {customScripts.some(
-                        (s) =>
-                          s.name.trim().toLowerCase() ===
-                          match.script.name.trim().toLowerCase(),
-                      )
-                        ? '★ 更新剧本库'
-                        : '★ 收藏至剧本库'}
-                    </button>
-                  ) : null}
+                  {match.script.origin.kind === 'townsquare-json'
+                    ? (() => {
+                        const isSaved = customScripts.some(
+                          (s) =>
+                            s.name.trim().toLowerCase() ===
+                            match.script.name.trim().toLowerCase(),
+                        )
+                        return (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            data-testid="save-current-script-btn"
+                            onClick={() => {
+                              void (async () => {
+                                const { script, replaced } =
+                                  await saveScriptToLibrary(match.script)
+                                setStatus(
+                                  replaced
+                                    ? `已更新剧本库中的「${script.name}」`
+                                    : `已收藏「${script.name}」至我的剧本库`,
+                                )
+                              })()
+                            }}
+                            className="btn-secondary min-h-9 border-[var(--brass)]/65 px-2.5 py-1.5 text-xs font-medium leading-none text-[var(--accent)] shadow-xs"
+                          >
+                            <PinStarIcon
+                              filled={isSaved}
+                              className="size-3.5 text-[var(--brass)]"
+                            />
+                            <span>{isSaved ? '更新剧本库' : '收藏至剧本库'}</span>
+                          </button>
+                        )
+                      })()
+                    : null}
                 </>
               }
               headerActions={

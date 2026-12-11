@@ -69,6 +69,7 @@ export function AppShell() {
   const [focusAnnouncementId, setFocusAnnouncementId] = useState<string | null>(
     null,
   )
+  const [brandHovered, setBrandHovered] = useState(false)
 
   useEffect(() => {
     let activeController: AbortController | null = null
@@ -134,9 +135,16 @@ export function AppShell() {
           <Link
             to="/"
             onClick={(e) => pageTransition(e, '/')}
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse') setBrandHovered(true)
+            }}
+            onPointerLeave={() => setBrandHovered(false)}
             className="group flex shrink-0 items-center gap-2.5 touch-manipulation"
           >
-            <DraftingClocktowerCrest className="size-7 text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:size-8" />
+            <DraftingClocktowerCrest
+              hovered={brandHovered}
+              className="size-7 text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:size-8"
+            />
             <div className="flex flex-col">
               <span className="font-manuscript hidden text-[10px] tracking-[0.24em] text-[var(--ink-muted)] uppercase sm:inline">
                 BOTC Replay Player

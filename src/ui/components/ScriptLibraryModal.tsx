@@ -26,6 +26,7 @@ import {
   motionSpring,
 } from '../lib/motionPrefs'
 import { DIALOG_MOTION_TOKENS } from '../lib/dialogMotion'
+import { PinStarIcon } from './DraftingIcons'
 import { ScriptLogoThumb } from './ScriptLogoThumb'
 
 type LibraryTab = 'official' | 'custom'
@@ -138,6 +139,7 @@ function CustomScriptItem({
   onDelete: (id: string) => void
 }) {
   const [renaming, setRenaming] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [draftName, setDraftName] = useState(script.name)
   const summary = extractScriptSummary(script.snapshot)
 
@@ -207,9 +209,9 @@ function CustomScriptItem({
                 {script.pinned ? (
                   <span
                     title="已置顶常用"
-                    className="text-xs text-[var(--brass)]"
+                    className="inline-flex items-center text-[var(--brass)]"
                   >
-                    ★
+                    <PinStarIcon filled className="size-3" />
                   </span>
                 ) : null}
                 <span className="font-manuscript truncate text-sm font-semibold text-[var(--ink)]">
@@ -240,15 +242,23 @@ function CustomScriptItem({
             type="button"
             disabled={disabled}
             aria-pressed={Boolean(script.pinned)}
-            onClick={() => onTogglePin(script.id)}
+            onClick={() => {
+              setConfirmingDelete(false)
+              onTogglePin(script.id)
+            }}
             className="btn-ghost min-h-8 px-2 text-[11px]"
           >
-            {script.pinned ? '★ 已置顶' : '☆ 置顶'}
+            <PinStarIcon
+              filled={Boolean(script.pinned)}
+              className="size-3 text-[var(--brass)]"
+            />
+            <span>{script.pinned ? '已置顶' : '置顶'}</span>
           </button>
           <button
             type="button"
             disabled={disabled}
             onClick={() => {
+              setConfirmingDelete(false)
               setDraftName(script.name)
               setRenaming(true)
             }}
@@ -272,18 +282,57 @@ function CustomScriptItem({
           >
             导出 JSON
           </button>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => {
-              if (confirm(`从「我的剧本库」移除「${script.name}」？不会影响已有对局。`)) {
-                onDelete(script.id)
-              }
-            }}
-            className="btn-ghost-danger min-h-8 px-2 text-[11px] text-[var(--danger)]"
-          >
-            删除
-          </button>
+          <AnimatePresence mode="popLayout" initial={false}>
+            {confirmingDelete ? (
+              <motion.span
+                key="confirm"
+                layout="position"
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.12 }}
+                className="inline-flex items-center gap-1"
+              >
+                <button
+                  type="button"
+                  disabled={disabled}
+                  data-testid={`script-library-confirm-delete-${script.id}`}
+                  onClick={() => {
+                    setConfirmingDelete(false)
+                    onDelete(script.id)
+                  }}
+                  className="btn-danger min-h-8 px-2 text-[11px]"
+                >
+                  确认移除
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  data-testid={`script-library-cancel-delete-${script.id}`}
+                  onClick={() => setConfirmingDelete(false)}
+                  className="btn-ghost min-h-8 px-1.5 text-[11px]"
+                >
+                  取消
+                </button>
+              </motion.span>
+            ) : (
+              <motion.button
+                key="delete"
+                type="button"
+                layout="position"
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.12 }}
+                disabled={disabled}
+                data-testid={`script-library-delete-${script.id}`}
+                onClick={() => setConfirmingDelete(true)}
+                className="btn-ghost-danger min-h-8 px-2 text-[11px] text-[var(--danger)]"
+              >
+                删除
+              </motion.button>
+            )}
+          </AnimatePresence>
         </div>
 
         <button

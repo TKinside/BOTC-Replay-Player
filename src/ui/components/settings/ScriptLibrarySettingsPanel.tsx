@@ -12,8 +12,10 @@ import {
 import { groupRolesByFaction } from '@/lib/roleAssignFlow'
 import { downloadTextFile } from '../../lib/fileDownload'
 import { FACTION_LABEL } from '../../lib/factionColor'
+import { PinStarIcon } from '../DraftingIcons'
 import { RoleChip } from '../RoleChip'
 import { ScriptLogoThumb } from '../ScriptLogoThumb'
+import { GrimoireConfirmDialog } from '../motion/GrimoireConfirmDialog'
 import { SettingsSectionFrame } from './SettingsPrimitives'
 
 function SettingsPasteScriptBox({
@@ -62,12 +64,12 @@ function SettingsCustomScriptCard({
   script,
   onTogglePin,
   onRename,
-  onDelete,
+  onRequestDelete,
 }: {
   script: SavedCustomScript
   onTogglePin: (id: string) => Promise<void>
   onRename: (id: string, nextName: string) => Promise<void>
-  onDelete: (id: string) => Promise<void>
+  onRequestDelete: (script: SavedCustomScript) => void
 }) {
   const [renaming, setRenaming] = useState(false)
   const [draftName, setDraftName] = useState(script.name)
@@ -146,9 +148,9 @@ function SettingsCustomScriptCard({
                 {script.pinned ? (
                   <span
                     title="常用置顶"
-                    className="text-xs text-[var(--brass)]"
+                    className="inline-flex items-center text-[var(--brass)]"
                   >
-                    ★
+                    <PinStarIcon filled className="size-3" />
                   </span>
                 ) : null}
                 <h4 className="font-manuscript text-sm font-semibold text-[var(--ink)]">
@@ -176,7 +178,11 @@ function SettingsCustomScriptCard({
             onClick={() => void onTogglePin(script.id)}
             className="btn-ghost min-h-8 px-2 text-[11px]"
           >
-            {script.pinned ? '★ 已置顶' : '☆ 置顶'}
+            <PinStarIcon
+              filled={Boolean(script.pinned)}
+              className="size-3 text-[var(--brass)]"
+            />
+            <span>{script.pinned ? '已置顶' : '置顶'}</span>
           </button>
           <button
             type="button"
@@ -217,11 +223,7 @@ function SettingsCustomScriptCard({
           <button
             type="button"
             data-testid={`settings-script-delete-${script.id}`}
-            onClick={() => {
-              if (confirm(`确认从「我的剧本库」删除「${script.name}」？`)) {
-                void onDelete(script.id)
-              }
-            }}
+            onClick={() => onRequestDelete(script)}
             className="btn-ghost-danger min-h-8 px-2 text-[11px] text-[var(--danger)]"
           >
             删除
@@ -305,6 +307,9 @@ export function ScriptLibrarySettingsPanel({
   const [query, setQuery] = useState('')
   const [pasteOpen, setPasteOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [pendingDeleteScript, setPendingDeleteScript] =
+    useState<SavedCustomScript | null>(null)
+  const [deletingScript, setDeletingScript] = useState(false)
   const [feedback, setFeedback] = useState<{
     text: string
     error?: boolean
@@ -368,6 +373,18 @@ export function ScriptLibrarySettingsPanel({
       })
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function confirmDeleteScript() {
+    if (!pendingDeleteScript || deletingScript) return
+    const target = pendingDeleteScript
+    setDeletingScript(true)
+    try {
+      await onDelete(target.id)
+      setPendingDeleteScript(null)
+    } finally {
+      setDeletingScript(false)
     }
   }
 
@@ -463,7 +480,7 @@ export function ScriptLibrarySettingsPanel({
                   script={script}
                   onTogglePin={onTogglePin}
                   onRename={onRename}
-                  onDelete={onDelete}
+                  onRequestDelete={(target) => setPendingDeleteScript(target)}
                 />
               ))}
             </div>
@@ -478,6 +495,22 @@ export function ScriptLibrarySettingsPanel({
       )}
 
       <OfficialCatalogReadonlyGrid />
+
+      <GrimoireConfirmDialog
+        open={pendingDeleteScript !== null}
+        dialogKey="delete-custom-script-confirm"
+        title="移除剧本"
+        description={
+          pendingDeleteScript
+            ? `确认从「我的剧本库」移除「${pendingDeleteScript.name}」？不会影响已有对局。`
+            : ''
+        }
+        confirmLabel={deletingScript ? '移除中…' : '确认移除'}
+        busy={deletingScript}
+        testId="delete-script-confirm-dialog"
+        onCancel={() => setPendingDeleteScript(null)}
+        onConfirm={() => void confirmDeleteScript()}
+      />
     </SettingsSectionFrame>
   )
 }

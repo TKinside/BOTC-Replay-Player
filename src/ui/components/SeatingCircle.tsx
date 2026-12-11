@@ -1,5 +1,5 @@
-import { useMemo, useState, type CSSProperties } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useId, useMemo, useState, type CSSProperties } from 'react'
+import { AnimatePresence, LayoutGroup, animate, motion, useMotionValue } from 'motion/react'
 import { type Match, type Player, type RoleDef } from '@/domain'
 import { resolveScriptLogoUrl } from '@/adapters/script/townsquareJson'
 import {
@@ -18,8 +18,9 @@ import type { EffectivePlayer } from '@/lib/playerTimeline'
 import type { StatusColorSpec } from '@/lib/statusColors'
 import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.jpg'
 import { toParchmentMentionInk } from '../lib/factionColor'
+import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
-import { MOTION_EASE } from '../lib/motionPrefs'
+import { MOTION_EASE, MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
 import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
 import type { NightGuidedProgress } from '../lib/nightGuidedFlow'
 import {
@@ -114,6 +115,11 @@ export function SeatingCircle({
   }, [nightFocus, nightProgress])
 
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
+  const selectionScopeId = useId()
+  const selectionLayoutId =
+    !embedded && !compact
+      ? `seating-select-frame-${selectionScopeId}`
+      : undefined
   const scriptLogoUrl = resolveScriptLogoUrl(match.script)
   const showLogoImage = Boolean(
     scriptLogoUrl && logoFailedUrl !== scriptLogoUrl,
@@ -152,56 +158,59 @@ export function SeatingCircle({
           centerSizeClass={geometry.centerSizeClass}
         />
 
-        {players.map((player, i) => {
-          const angle = (Math.PI * 2 * i) / n - Math.PI / 2
-          const x = 50 + geometry.radius * Math.cos(angle)
-          const y = 50 + geometry.radius * Math.sin(angle)
-          const { mainRole, overrideRole, trueRole, seatRoleLabel } =
-            resolveSeatRoles(player, match.script.roles)
-          const rankEntry = nightOrder?.byPlayerId.get(player.id)
-          const activeNightRank =
-            nightFocus === 'first'
-              ? rankEntry?.firstNightRank
-              : nightFocus === 'other'
-                ? rankEntry?.otherNightRank
-                : undefined
-          const actsInFocusedNight =
-            nightFocus === 'all' || activeNightRank !== undefined
-          const progressItem = progressByPlayerId?.get(player.id)
-
-          return (
-            <SeatToken
-              key={player.id}
-              player={player}
-              role={mainRole}
-              overrideRole={overrideRole}
-              trueRole={trueRole}
-              roleLabel={seatRoleLabel}
-              liveStatus={statusByPlayer?.get(player.id)}
-              customStatusColors={activeStatusSync?.customStatusColors}
-              selected={player.id === selectedPlayerId}
-              managing={managingPlayerId === player.id}
-              showSeat={match.settings.showSeatNumbers}
-              tokenWidth={geometry.tokenWidth}
-              iconSize={geometry.iconSize}
-              compactText={geometry.compactText}
-              badgeSize={geometry.badgeSize}
-              nightFocus={nightFocus}
-              activeNightRank={activeNightRank}
-              dimmedByNightFilter={nightFocus !== 'all' && !actsInFocusedNight}
-              isNextNightActor={Boolean(nextActorId && player.id === nextActorId)}
-              isLoggedNightActor={Boolean(progressItem?.logged)}
-              nextHighlightLayoutId={nextHighlightLayoutId}
-              style={{ left: `${x}%`, top: `${y}%` }}
-              onClick={() => onSelectPlayer(player.id)}
-              onToggleManage={
-                onToggleManagePlayer
-                  ? () => onToggleManagePlayer(player.id)
+        <LayoutGroup id={`seating-select-${selectionScopeId}`}>
+          {players.map((player, i) => {
+            const angle = (Math.PI * 2 * i) / n - Math.PI / 2
+            const x = 50 + geometry.radius * Math.cos(angle)
+            const y = 50 + geometry.radius * Math.sin(angle)
+            const { mainRole, overrideRole, trueRole, seatRoleLabel } =
+              resolveSeatRoles(player, match.script.roles)
+            const rankEntry = nightOrder?.byPlayerId.get(player.id)
+            const activeNightRank =
+              nightFocus === 'first'
+                ? rankEntry?.firstNightRank
+                : nightFocus === 'other'
+                  ? rankEntry?.otherNightRank
                   : undefined
-              }
-            />
-          )
-        })}
+            const actsInFocusedNight =
+              nightFocus === 'all' || activeNightRank !== undefined
+            const progressItem = progressByPlayerId?.get(player.id)
+
+            return (
+              <SeatToken
+                key={player.id}
+                player={player}
+                role={mainRole}
+                overrideRole={overrideRole}
+                trueRole={trueRole}
+                roleLabel={seatRoleLabel}
+                liveStatus={statusByPlayer?.get(player.id)}
+                customStatusColors={activeStatusSync?.customStatusColors}
+                selected={player.id === selectedPlayerId}
+                managing={managingPlayerId === player.id}
+                showSeat={match.settings.showSeatNumbers}
+                tokenWidth={geometry.tokenWidth}
+                iconSize={geometry.iconSize}
+                compactText={geometry.compactText}
+                badgeSize={geometry.badgeSize}
+                nightFocus={nightFocus}
+                activeNightRank={activeNightRank}
+                dimmedByNightFilter={nightFocus !== 'all' && !actsInFocusedNight}
+                isNextNightActor={Boolean(nextActorId && player.id === nextActorId)}
+                isLoggedNightActor={Boolean(progressItem?.logged)}
+                nextHighlightLayoutId={nextHighlightLayoutId}
+                selectionLayoutId={selectionLayoutId}
+                style={{ left: `${x}%`, top: `${y}%` }}
+                onClick={() => onSelectPlayer(player.id)}
+                onToggleManage={
+                  onToggleManagePlayer
+                    ? () => onToggleManagePlayer(player.id)
+                    : undefined
+                }
+              />
+            )
+          })}
+        </LayoutGroup>
 
         {players.length === 0 && (
           <p className="font-manuscript absolute inset-x-0 bottom-5 text-center text-xs text-[var(--ink-muted)]">
@@ -214,30 +223,66 @@ export function SeatingCircle({
 }
 
 function AstrolabeBackdrop() {
+  const flags = useAmbientRuntime()
+  const outerRot = useMotionValue(0)
+  const innerRot = useMotionValue(0)
+
+  useEffect(() => {
+    if (!flags.runConstellations) return
+    const ctrlOuter = animate(outerRot, outerRot.get() + 360, {
+      duration: 240,
+      repeat: Infinity,
+      ease: 'linear',
+    })
+    const ctrlInner = animate(innerRot, innerRot.get() - 360, {
+      duration: 300,
+      repeat: Infinity,
+      ease: 'linear',
+    })
+    return () => {
+      ctrlOuter.stop()
+      ctrlInner.stop()
+    }
+  }, [flags.runConstellations, outerRot, innerRot])
+
   return (
     <svg
       aria-hidden="true"
+      data-testid="round-table-astrolabe"
+      data-astrolabe-active={flags.runConstellations ? 'true' : 'false'}
       className="pointer-events-none absolute inset-0 size-full text-[var(--brass)] opacity-[0.14] select-none"
       fill="none"
       viewBox="0 0 800 800"
     >
-      <circle
-        cx="400"
-        cy="400"
-        r="360"
-        stroke="currentColor"
-        strokeDasharray="2 7"
-        strokeWidth="1.1"
-      />
+      <g transform="translate(400 400)">
+        <motion.g style={{ rotate: outerRot }}>
+          <g transform="translate(-400 -400)">
+            <circle
+              cx="400"
+              cy="400"
+              r="360"
+              stroke="currentColor"
+              strokeDasharray="2 7"
+              strokeWidth="1.1"
+            />
+          </g>
+        </motion.g>
+      </g>
       <circle cx="400" cy="400" r="342" stroke="currentColor" strokeWidth="1.2" />
-      <circle
-        cx="400"
-        cy="400"
-        r="298"
-        stroke="currentColor"
-        strokeDasharray="7 5"
-        strokeWidth="1"
-      />
+      <g transform="translate(400 400)">
+        <motion.g style={{ rotate: innerRot }}>
+          <g transform="translate(-400 -400)">
+            <circle
+              cx="400"
+              cy="400"
+              r="298"
+              stroke="currentColor"
+              strokeDasharray="7 5"
+              strokeWidth="1"
+            />
+          </g>
+        </motion.g>
+      </g>
       <circle cx="400" cy="400" r="228" stroke="currentColor" strokeWidth="0.85" />
       <circle
         cx="400"
@@ -419,6 +464,7 @@ function SeatToken({
   isNextNightActor,
   isLoggedNightActor,
   nextHighlightLayoutId,
+  selectionLayoutId,
   style,
   onClick,
   onToggleManage,
@@ -443,6 +489,7 @@ function SeatToken({
   isNextNightActor: boolean
   isLoggedNightActor: boolean
   nextHighlightLayoutId?: string
+  selectionLayoutId?: string
   style: CSSProperties
   onClick: () => void
   onToggleManage?: () => void
@@ -509,6 +556,16 @@ function SeatToken({
         />
       )}
 
+      {selected && selectionLayoutId && (
+        <motion.span
+          layoutId={selectionLayoutId}
+          data-testid="seat-selected-frame"
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-[2px] z-0 rounded-[5px] border-2 border-[var(--brass)] bg-[var(--brass)]/[0.06] ring-1 ring-[var(--brass)]/30"
+          transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+        />
+      )}
+
       <button
         type="button"
         onClick={onClick}
@@ -517,7 +574,9 @@ function SeatToken({
         // Selection = outer container border only. Keep RoleIcon parchment disc untouched.
         className={`relative z-10 flex w-full flex-col items-center gap-0.5 rounded border bg-[var(--bg-elevated)]/92 px-1 py-1 text-center shadow-xs transition active:scale-95 ${
           selected
-            ? 'border-[var(--brass)] ring-2 ring-[var(--brass)]/35 shadow-sm'
+            ? selectionLayoutId
+              ? 'border-[var(--brass)] shadow-sm'
+              : 'border-[var(--brass)] ring-2 ring-[var(--brass)]/35 shadow-sm'
             : managing
               ? 'border-[var(--brass)] ring-1 ring-[var(--brass)]/45 shadow-xs'
               : 'border-[var(--line)] hover:border-[var(--line-ornament)]'

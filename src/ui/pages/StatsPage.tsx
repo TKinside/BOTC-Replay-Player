@@ -20,6 +20,7 @@ import {
   savePlayerAliases,
 } from '../lib/playerAliasStorage'
 import {
+  DraftingClocktowerCrest,
   DraftingRuleDivider,
   TarotCornerBrackets,
 } from '../components/GrimoireOrnaments'
@@ -302,6 +303,7 @@ export function StatsPage() {
         <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
           <TarotCornerBrackets ornate />
           <div className="relative z-10 flex flex-col items-center gap-3">
+            <DraftingClocktowerCrest className="size-9 text-[var(--brass)] opacity-75" />
             <p className="font-manuscript text-base text-[var(--ink)]">
               暂无对局
             </p>

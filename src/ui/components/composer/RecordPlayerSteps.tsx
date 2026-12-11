@@ -18,6 +18,7 @@ import {
   type PlayerTimeline,
 } from '@/lib/playerTimeline'
 import type { ClaimedAbilityContext } from '../../hooks/useRecordComposer'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { FACTION_LABEL } from '../../lib/factionColor'
 import {
   GLOBAL_RECORD_ACTIONS,
@@ -43,6 +44,7 @@ import {
 } from '../../lib/recordComposerMachine'
 import type { MultiPlayerTogetherMode, NominateVoterRecordMode } from '../../lib/recordFlowHistory'
 import { EventLogText } from '../EventLogText'
+import { AlertTriangleIcon, DisclosureChevronIcon } from '../DraftingIcons'
 import { ImageAttachmentPicker } from '../ImageAttachmentPicker'
 import { RoleChip } from '../RoleChip'
 import { RoleIcon } from '../RoleIcon'
@@ -154,6 +156,7 @@ export function RecordPlayerSteps({
   onRememberNominateVoterMode,
   onSelectDraftImages,
 }: Props) {
+  const motionOn = useMotionEnabled()
   const { pending, recordPicker } = state
   const isEditing = Boolean(state.session?.editingEventId)
   const actorHeading = activeSubject?.displayLabel ?? '玩家'
@@ -2190,9 +2193,14 @@ export function RecordPlayerSteps({
                           cur === activeRoleScopeKey ? null : activeRoleScopeKey,
                         )
                       }
-                      className="rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-medium text-[var(--crystal)] transition-colors hover:bg-[var(--bg-deep)]/60"
+                      className="inline-flex items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-medium text-[var(--crystal)] transition-colors hover:bg-[var(--bg-deep)]/60"
                     >
-                      百科速查 {isWikiExpanded ? '▾' : '▸'}
+                      <span>百科速查</span>
+                      <DisclosureChevronIcon
+                        open={isWikiExpanded}
+                        motionOn={motionOn}
+                        className="size-2.5"
+                      />
                     </button>
                   )}
                 </div>
@@ -2227,7 +2235,10 @@ export function RecordPlayerSteps({
                 data-testid="ability-impairment-banner"
                 className="border-b border-[#D9A441]/45 bg-[#FEF6E6] px-3 py-2 text-[11px] leading-relaxed text-[#7A4A0B]"
               >
-                <span className="font-semibold">⚠ 状态提示：</span>
+                <span className="mr-1 inline-flex items-center gap-1 align-middle font-semibold">
+                  <AlertTriangleIcon className="size-3.5" />
+                  <span>状态提示：</span>
+                </span>
                 {impairment.summary}
               </div>
             )}
@@ -2348,7 +2359,11 @@ export function RecordPlayerSteps({
                   <span>
                     其他时机 / 已用完动作（{secondarySuggestions.length}）
                   </span>
-                  <span>{isSecondaryExpanded ? '▾' : '▸'}</span>
+                  <DisclosureChevronIcon
+                    open={isSecondaryExpanded}
+                    motionOn={motionOn}
+                    className="size-3"
+                  />
                 </button>
                 {isSecondaryExpanded && (
                   <div className="border-t border-[var(--line)]/60 bg-[var(--bg-deep)]/25">

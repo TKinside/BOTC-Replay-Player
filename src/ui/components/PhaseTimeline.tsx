@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type {
   EventImageAttachment,
   GameEvent,
@@ -18,13 +18,20 @@ import { EventTypeRegistry } from '@/registries'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { countPhaseDeaths } from '../lib/fieldStatsReport'
 import { matchesLogFilter } from '../lib/logToolbarUtils'
-import { MOTION_DURATION, MOTION_EASE, motionTransition } from '../lib/motionPrefs'
+import {
+  MOTION_DURATION,
+  MOTION_EASE,
+  MOTION_SPRINGS,
+  motionSpring,
+  motionTransition,
+} from '../lib/motionPrefs'
 import {
   diffFreshEventIds,
   NARRATIVE_DURATION,
 } from '../lib/narrativeMotion'
 import { PlayerActionIcon } from '../lib/playerRecordActions'
 import { readLogIcons } from '../lib/recordComposerMachine'
+import { DisclosureChevronIcon, DragGripIcon } from './DraftingIcons'
 import { EventLogText } from './EventLogText'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 
@@ -150,6 +157,7 @@ export function PhaseTimeline({
   const [draggingEventId, setDraggingEventId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<DragDropTarget | null>(null)
   const motionOn = useMotionEnabled()
+  const timelineScopeId = useId()
   const [expandedOverride, setExpandedOverride] = useState<
     Record<string, boolean>
   >({})
@@ -329,7 +337,8 @@ export function PhaseTimeline({
           )}
         </div>
       )}
-      {filteredSections.map(({ phase, events }, index) => {
+      <LayoutGroup id={`phase-timeline-${timelineScopeId}`}>
+        {filteredSections.map(({ phase, events }, index) => {
         const isLast = phase.id === lastPhaseId
         const isSelected = phase.id === effectiveSelectedPhaseId
         const isExpanded =
@@ -378,20 +387,29 @@ export function PhaseTimeline({
               setDropTarget(null)
               onReorderEvent(id, phase.id, targetIdx)
             }}
-            className={`border-b border-l-[3px] border-b-[var(--line)] transition-colors last:border-b-0 ${
+            className={`relative border-b border-l-[3px] border-b-[var(--line)] border-l-transparent transition-colors last:border-b-0 ${
               isExpanded ? 'px-4 py-4' : 'px-4 py-2.5'
             } ${
               isSelected
-                ? 'border-l-[var(--accent)] bg-[var(--accent)]/[0.06]'
-                : `border-l-transparent ${
-                    striped ? 'bg-[var(--bg-elevated)]' : 'bg-[var(--bg-panel)]'
-                  }`
+                ? 'bg-[var(--accent)]/[0.06]'
+                : striped
+                  ? 'bg-[var(--bg-elevated)]'
+                  : 'bg-[var(--bg-panel)]'
             } ${
               isPhaseDropEnd && (events.length === 0 || !isExpanded)
                 ? 'ring-2 ring-inset ring-[var(--accent)]/60'
                 : ''
             }`}
           >
+            {isSelected && (
+              <motion.span
+                layoutId={`timeline-active-rail-${timelineScopeId}`}
+                data-testid="timeline-active-rail"
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 -left-[3px] z-10 w-[3px] bg-[var(--accent)]"
+                transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+              />
+            )}
             <div className={isExpanded ? 'mb-3 flex items-center gap-2' : 'flex items-center gap-2'}>
               {isSelected ? (
                 <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-1">
@@ -446,9 +464,14 @@ export function PhaseTimeline({
                   </span>
                   <span
                     aria-hidden
-                    className="shrink-0 text-xs text-[var(--ink-muted)]"
+                    className="inline-flex shrink-0 items-center gap-1 text-xs text-[var(--ink-muted)]"
                   >
-                    {isExpanded ? '收起 ▾' : '展开 ▸'}
+                    <span>{isExpanded ? '收起' : '展开'}</span>
+                    <DisclosureChevronIcon
+                      open={isExpanded}
+                      motionOn={motionOn}
+                      className="size-3"
+                    />
                   </span>
                 </button>
               )}
@@ -598,7 +621,7 @@ export function PhaseTimeline({
                               onReorderEvent(id, phase.id, nextIdx)
                             }
                           }}
-                          className={`group relative flex cursor-grab items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 transition-[color,background-color,opacity,box-shadow] active:cursor-grabbing ${itemDensityClass} ${
+                          className={`group relative flex cursor-grab items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 transition-[color,background-color,opacity] active:cursor-grabbing ${itemDensityClass} ${
                             isDragging
                               ? 'opacity-45 ring-1 ring-dashed ring-[var(--accent)]'
                               : ''
@@ -619,22 +642,30 @@ export function PhaseTimeline({
                           )}
                           {showDropBefore && (
                             <span
-                              aria-hidden
-                              className="pointer-events-none absolute -top-1 left-1 right-1 h-0.5 rounded-full bg-[var(--accent)]"
-                            />
+                              aria-hidden="true"
+                              className="pointer-events-none absolute -top-1 left-1 right-1 flex items-center"
+                            >
+                              <span className="size-1 shrink-0 rotate-45 bg-[var(--accent)]" />
+                              <span className="h-px flex-1 bg-[var(--accent)]" />
+                              <span className="size-1 shrink-0 rotate-45 bg-[var(--accent)]" />
+                            </span>
                           )}
                           {showDropAfter && (
                             <span
-                              aria-hidden
-                              className="pointer-events-none absolute -bottom-1 left-1 right-1 h-0.5 rounded-full bg-[var(--accent)]"
-                            />
+                              aria-hidden="true"
+                              className="pointer-events-none absolute -bottom-1 left-1 right-1 flex items-center"
+                            >
+                              <span className="size-1 shrink-0 rotate-45 bg-[var(--accent)]" />
+                              <span className="h-px flex-1 bg-[var(--accent)]" />
+                              <span className="size-1 shrink-0 rotate-45 bg-[var(--accent)]" />
+                            </span>
                           )}
                           <span
-                            aria-hidden
+                            aria-hidden="true"
                             title="按住拖动调整顺序"
-                            className="mt-0.5 shrink-0 select-none text-xs leading-none tracking-tighter text-[var(--ink-muted)]/60"
+                            className="mt-0.5 inline-flex shrink-0 select-none text-[var(--ink-muted)]/60"
                           >
-                            ⋮⋮
+                            <DragGripIcon className="size-3.5" />
                           </span>
                           <div className="min-w-0 flex-1">
                             <div>
@@ -721,7 +752,8 @@ export function PhaseTimeline({
             )}
           </section>
         )
-      })}
+        })}
+      </LayoutGroup>
     </div>
   )
 }

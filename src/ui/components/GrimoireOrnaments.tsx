@@ -6,6 +6,12 @@
 import { useEffect } from 'react'
 import { animate, motion, useMotionValue } from 'motion/react'
 import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
+import {
+  MOTION_EASE_OUT_EXPO,
+  MOTION_SPRINGS,
+  motionSpring,
+} from '../lib/motionPrefs'
 
 export function TarotCornerBrackets({
   inset = 'inset-1.5',
@@ -306,9 +312,12 @@ function ConstellationWing({
  */
 export function DraftingClocktowerCrest({
   className = 'size-7 text-[var(--ink)]',
+  hovered = false,
 }: {
   className?: string
+  hovered?: boolean
 }) {
+  const motionOn = useMotionEnabled()
   return (
     <svg
       aria-hidden="true"
@@ -331,9 +340,27 @@ export function DraftingClocktowerCrest({
       <line x1="14" y1="21.6" x2="14" y2="24" stroke="currentColor" strokeWidth="0.75" strokeOpacity="0.7" />
       <line x1="5.5" y1="15.5" x2="7.9" y2="15.5" stroke="currentColor" strokeWidth="0.75" strokeOpacity="0.7" />
       <line x1="20.1" y1="15.5" x2="22.5" y2="15.5" stroke="currentColor" strokeWidth="0.75" strokeOpacity="0.7" />
-      {/* Clock hands & solid diamond axle */}
-      <line x1="14" y1="15.5" x2="14" y2="10.8" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
-      <line x1="14" y1="15.5" x2="17.8" y2="13.8" stroke="var(--accent)" strokeWidth="1" strokeLinecap="round" />
+      {/* Clock hands pivoted cleanly around dial center (14, 15.5) */}
+      <g transform="translate(14 15.5)">
+        <motion.g
+          initial={false}
+          animate={{ rotate: hovered && motionOn ? 30 : 0 }}
+          transition={motionSpring(motionOn, MOTION_SPRINGS.mechanical)}
+        >
+          <g transform="translate(-14 -15.5)">
+            <line x1="14" y1="15.5" x2="14" y2="10.8" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+          </g>
+        </motion.g>
+        <motion.g
+          initial={false}
+          animate={{ rotate: hovered && motionOn ? 8 : 0 }}
+          transition={motionSpring(motionOn, MOTION_SPRINGS.mechanical)}
+        >
+          <g transform="translate(-14 -15.5)">
+            <line x1="14" y1="15.5" x2="17.8" y2="13.8" stroke="var(--accent)" strokeWidth="1" strokeLinecap="round" />
+          </g>
+        </motion.g>
+      </g>
       <polygon points="14,13.9 15.6,15.5 14,17.1 12.4,15.5" fill="var(--accent)" />
     </svg>
   )
@@ -347,17 +374,44 @@ export function DraftingRuleDivider({
 }: {
   className?: string
 }) {
+  const motionOn = useMotionEnabled()
   return (
     <div
       aria-hidden="true"
       className={`pointer-events-none flex items-center gap-2 ${className}`}
     >
       <span className="h-2.5 w-px bg-[var(--line-ornament)]/75" />
-      <div className="h-px flex-1 bg-[var(--line)]" />
+      <motion.div
+        initial={motionOn ? { scaleX: 0, opacity: 0.35 } : false}
+        animate={{ scaleX: 1, opacity: 1 }}
+        transition={{
+          duration: motionOn ? 0.32 : 0,
+          ease: MOTION_EASE_OUT_EXPO,
+        }}
+        style={{ transformOrigin: 'right center' }}
+        className="h-px flex-1 bg-[var(--line)]"
+      />
       <span className="h-1.5 w-px bg-[var(--brass)]/65" />
-      <span className="size-1.5 rotate-45 bg-[var(--brass)]/80" />
+      <motion.span
+        initial={motionOn ? { scale: 0.5, opacity: 0 } : false}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{
+          duration: motionOn ? 0.22 : 0,
+          ease: MOTION_EASE_OUT_EXPO,
+        }}
+        className="size-1.5 rotate-45 bg-[var(--brass)]/80"
+      />
       <span className="h-1.5 w-px bg-[var(--brass)]/65" />
-      <div className="h-px flex-1 bg-[var(--line)]" />
+      <motion.div
+        initial={motionOn ? { scaleX: 0, opacity: 0.35 } : false}
+        animate={{ scaleX: 1, opacity: 1 }}
+        transition={{
+          duration: motionOn ? 0.32 : 0,
+          ease: MOTION_EASE_OUT_EXPO,
+        }}
+        style={{ transformOrigin: 'left center' }}
+        className="h-px flex-1 bg-[var(--line)]"
+      />
       <span className="h-2.5 w-px bg-[var(--line-ornament)]/75" />
     </div>
   )

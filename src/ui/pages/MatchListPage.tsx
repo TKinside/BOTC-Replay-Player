@@ -19,9 +19,11 @@ import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
 import {
+  DraftingClocktowerCrest,
   DraftingRuleDivider,
   TarotCornerBrackets,
 } from '../components/GrimoireOrnaments'
+import { GrimoireConfirmDialog } from '../components/motion/GrimoireConfirmDialog'
 import {
   CompactMatchCard,
   FeaturedMatchCard,
@@ -139,6 +141,7 @@ function MatchListEmptyState({
   return (
     <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
       <TarotCornerBrackets ornate />
+      <DraftingClocktowerCrest className="relative z-10 mx-auto mb-3 size-9 text-[var(--brass)] opacity-75" />
       <p className="font-manuscript relative z-10 text-base text-[var(--ink)]">
         {hasAnyMatches ? '无匹配对局' : '暂无对局'}
       </p>
@@ -175,6 +178,10 @@ export function MatchListPage() {
   const [matches, setMatches] = useState<Match[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
+  const [pendingDeleteMatch, setPendingDeleteMatch] = useState<Match | null>(
+    null,
+  )
+  const [deletingMatch, setDeletingMatch] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<MatchStatusFilter>('all')
@@ -260,10 +267,19 @@ export function MatchListPage() {
     }
   }
 
-  async function removeMatch(id: string) {
-    if (!confirm('删除该对局？此操作不可撤销。')) return
-    await getMatchService().delete(id)
-    await reload()
+  async function confirmDeleteMatch() {
+    if (!pendingDeleteMatch || deletingMatch) return
+    const target = pendingDeleteMatch
+    setDeletingMatch(true)
+    try {
+      await getMatchService().delete(target.id)
+      setPendingDeleteMatch(null)
+      await reload()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '删除失败')
+    } finally {
+      setDeletingMatch(false)
+    }
   }
 
   const summaryStats = useMemo(
@@ -335,7 +351,7 @@ export function MatchListPage() {
                   match={featuredMatch}
                   motionOn={motionOn}
                   pageTransition={pageTransition}
-                  onDelete={() => void removeMatch(featuredMatch.id)}
+                  onDelete={() => setPendingDeleteMatch(featuredMatch)}
                 />
               ) : null}
             </AnimatePresence>
@@ -350,7 +366,7 @@ export function MatchListPage() {
                       index={index}
                       motionOn={motionOn}
                       pageTransition={pageTransition}
-                      onDelete={() => void removeMatch(match.id)}
+                      onDelete={() => setPendingDeleteMatch(match)}
                     />
                   ))}
                 </AnimatePresence>
@@ -370,6 +386,22 @@ export function MatchListPage() {
         motionOn={motionOn}
         onCreateMatch={() => void createMatch()}
         pageTransition={pageTransition}
+      />
+
+      <GrimoireConfirmDialog
+        open={pendingDeleteMatch !== null}
+        dialogKey="delete-match-confirm"
+        title="删除对局"
+        description={
+          pendingDeleteMatch
+            ? `确定删除对局「${pendingDeleteMatch.title || pendingDeleteMatch.script.name}」？此操作不可撤销。`
+            : ''
+        }
+        confirmLabel={deletingMatch ? '删除中…' : '删除对局'}
+        busy={deletingMatch}
+        testId="delete-match-confirm-dialog"
+        onCancel={() => setPendingDeleteMatch(null)}
+        onConfirm={() => void confirmDeleteMatch()}
       />
     </div>
   )

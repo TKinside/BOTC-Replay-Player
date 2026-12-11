@@ -14,6 +14,7 @@ import {
 import { AnnouncementEditor } from '../components/announcements/AnnouncementEditor'
 import { TiptapJsonView } from '../components/announcements/TiptapJsonView'
 import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
+import { GrimoireConfirmDialog } from '../components/motion/GrimoireConfirmDialog'
 import {
   adminLogin,
   adminLogout,
@@ -141,6 +142,9 @@ export function AdminPage() {
   const [draft, setDraft] = useState<EditorDraft | null>(null)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [pendingDeleteItem, setPendingDeleteItem] =
+    useState<AnnouncementItem | null>(null)
+  const [deletingItem, setDeletingItem] = useState(false)
 
   const loadAdminData = useCallback(async () => {
     setListLoading(true)
@@ -263,20 +267,24 @@ export function AdminPage() {
     }
   }
 
-  async function handleDelete(item: AnnouncementItem) {
-    if (!confirm(`确认删除公告「${item.title}」？此操作不可撤销。`)) {
-      return
-    }
+  async function confirmDeleteItem() {
+    if (!pendingDeleteItem || deletingItem) return
+    const target = pendingDeleteItem
+    setDeletingItem(true)
     try {
-      await deleteAdminAnnouncement(item.id)
+      await deleteAdminAnnouncement(target.id)
+      setPendingDeleteItem(null)
       await loadAdminData()
       window.dispatchEvent(new Event('botc:announcements-changed'))
     } catch (err) {
+      setPendingDeleteItem(null)
       if (err instanceof AnnouncementApiError && err.status === 401) {
         setSession((prev) => (prev ? { ...prev, authenticated: false } : prev))
         return
       }
       setListError(err instanceof Error ? err.message : '删除公告失败')
+    } finally {
+      setDeletingItem(false)
     }
   }
 
@@ -713,7 +721,7 @@ export function AdminPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleDelete(item)}
+                          onClick={() => setPendingDeleteItem(item)}
                           className="btn-ghost-danger px-2.5 py-1 text-xs"
                         >
                           删除
@@ -731,6 +739,22 @@ export function AdminPage() {
           )}
         </>
       )}
+
+      <GrimoireConfirmDialog
+        open={pendingDeleteItem !== null}
+        dialogKey="delete-announcement-confirm"
+        title="删除公告"
+        description={
+          pendingDeleteItem
+            ? `确认删除公告「${pendingDeleteItem.title}」？此操作不可撤销。`
+            : ''
+        }
+        confirmLabel={deletingItem ? '删除中…' : '删除公告'}
+        busy={deletingItem}
+        testId="delete-announcement-confirm-dialog"
+        onCancel={() => setPendingDeleteItem(null)}
+        onConfirm={() => void confirmDeleteItem()}
+      />
     </div>
   )
 }
