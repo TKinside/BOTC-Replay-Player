@@ -105,6 +105,7 @@ function LocaleSegmentedToggle({
 export function AppShell() {
   const { t } = useLocale()
   const location = useLocation()
+  const isMatchRoute = location.pathname.startsWith('/matches/')
   const motionOn = useMotionEnabled()
   const pageTransition = usePageTransition()
   usePageTransitionSettle(location.pathname)
@@ -181,9 +182,14 @@ export function AppShell() {
       <WideMarginConstellations />
       <AmbientAtmosphere />
 
-      <div className="grimoire-frieze relative z-10 h-2.5 w-full shrink-0" aria-hidden="true" />
+      <div
+        className={`grimoire-frieze relative z-10 h-2.5 w-full shrink-0 ${isMatchRoute ? 'hidden lg:block' : ''}`}
+        aria-hidden="true"
+      />
 
-      <header className="relative z-10 border-b border-[var(--line)] bg-[var(--bg-elevated)]/94 shadow-[inset_0_-1px_0_rgb(207_196_174_/_0.42)] backdrop-blur-xs">
+      <header
+        className={`relative z-10 border-b border-[var(--line)] bg-[var(--bg-elevated)]/94 shadow-[inset_0_-1px_0_rgb(207_196_174_/_0.42)] backdrop-blur-xs ${isMatchRoute ? 'hidden lg:block' : ''}`}
+      >
         <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
           <Link
             to="/"
@@ -286,7 +292,11 @@ export function AppShell() {
 
       <main
         data-page-content
-        className="relative z-20 mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-1 flex-col px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5 sm:px-6 xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35"
+        className={`relative z-20 mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-1 flex-col xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35 ${
+          isMatchRoute
+            ? 'px-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4 lg:px-6 lg:pb-[max(2rem,env(safe-area-inset-bottom))] lg:pt-5'
+            : 'px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:pb-[max(2rem,env(safe-area-inset-bottom))] sm:pt-5'
+        }`}
       >
         {/* Opacity-only fallback fade: a transform here would re-anchor fixed descendants. */}
         <motion.div
@@ -301,7 +311,9 @@ export function AppShell() {
         </motion.div>
       </main>
 
-      <footer className="relative z-[1] border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70">
+      <footer
+        className={`relative z-[1] border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70 ${isMatchRoute ? 'hidden lg:block' : ''}`}
+      >
         <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-3 text-xs text-[var(--ink-muted)] sm:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-manuscript">{t('app.title')}</span>

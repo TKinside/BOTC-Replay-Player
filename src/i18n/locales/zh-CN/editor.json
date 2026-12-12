@@ -55,7 +55,12 @@
     "assignedComplete": "已全部指派",
     "assignRemainingBtn": "指派剩余 {{count}} 人",
     "switchedOfficial": "已切换至官方剧本「{{name}}」",
-    "switchedCustom": "已切换至剧本「{{name}}」"
+    "switchedCustom": "已切换至剧本「{{name}}」",
+    "playerCountOnly": "{{count}} 人",
+    "outcomeMenuAria": "选择对局胜负结果",
+    "outcomeAutoReset": "恢复自动判定（{{label}}）",
+    "addPlayersExpand": "展开加人",
+    "addPlayersCollapse": "收起"
   },
   "addPlayers": {
     "quickAddLabel": "一键快添（默认 {{format}}）",

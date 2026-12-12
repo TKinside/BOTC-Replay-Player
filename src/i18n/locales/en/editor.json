@@ -55,7 +55,12 @@
     "assignedComplete": "All assigned",
     "assignRemainingBtn": "Assign {{count}} Remaining",
     "switchedOfficial": "Switched to official script \"{{name}}\"",
-    "switchedCustom": "Switched to script \"{{name}}\""
+    "switchedCustom": "Switched to script \"{{name}}\"",
+    "playerCountOnly": "{{count}} players",
+    "outcomeMenuAria": "Choose match outcome",
+    "outcomeAutoReset": "Reset to Auto ({{label}})",
+    "addPlayersExpand": "Add Players",
+    "addPlayersCollapse": "Collapse"
   },
   "addPlayers": {
     "quickAddLabel": "Quick Add (default {{format}})",

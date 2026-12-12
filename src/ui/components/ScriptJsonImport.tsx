@@ -70,9 +70,9 @@ export function ScriptJsonImport({
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-col gap-2.5 sm:gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {leadingActions}
           <button
             type="button"
@@ -84,7 +84,7 @@ export function ScriptJsonImport({
               setDetailOpen(false)
               fileRef.current?.click()
             }}
-            className="btn-secondary min-h-9 px-3 py-1.5 text-xs font-medium leading-none shadow-xs"
+            className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
           >
             {busy
               ? t('editor:scriptImport.importing')

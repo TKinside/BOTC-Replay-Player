@@ -36,7 +36,13 @@ import {
   computeNightGuidedProgress,
   computeTableNightViewState,
 } from '../lib/nightGuidedFlow'
-import { MOTION_DURATION, motionExitTransition, motionTransition } from '../lib/motionPrefs'
+import {
+  MOTION_DURATION,
+  MOTION_SPRINGS,
+  motionExitTransition,
+  motionSpring,
+  motionTransition,
+} from '../lib/motionPrefs'
 import { DIALOG_MOTION_TOKENS } from '../lib/dialogMotion'
 import { resolveAdvancePhaseTransition } from '../lib/narrativeMotion'
 import {
@@ -110,6 +116,8 @@ export function EventLogPanel({
   const [lightboxImage, setLightboxImage] =
     useState<EventImageAttachment | null>(null)
   const [mobileSeatingOpen, setMobileSeatingOpen] = useState(false)
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
+  const mobileMoreWrapRef = useRef<HTMLDivElement | null>(null)
   const [shorthandOpen, setShorthandOpen] = useState(false)
   const [privateChatOpen, setPrivateChatOpen] = useState(false)
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
@@ -170,6 +178,27 @@ export function EventLogPanel({
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (!mobileMoreOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        mobileMoreWrapRef.current &&
+        !mobileMoreWrapRef.current.contains(event.target as Node)
+      ) {
+        setMobileMoreOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileMoreOpen(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [mobileMoreOpen])
 
   const eventsByPhase = useMemo(() => {
     return match.phases.map((phase) => ({
@@ -950,7 +979,7 @@ export function EventLogPanel({
     : undefined
 
   return (
-    <div className="flex flex-col gap-0 pb-36 lg:grid lg:grid-cols-[minmax(22rem,25.5rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(27.5rem,30.5rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(33rem,36rem)_minmax(0,1fr)] 2xl:gap-6">
+    <div className="flex flex-col gap-0 pb-24 lg:grid lg:grid-cols-[minmax(22rem,25.5rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(27.5rem,30.5rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(33rem,36rem)_minmax(0,1fr)] 2xl:gap-6">
       {/* Desktop persistent left sidebar for 圆桌状态 */}
       <div className="hidden lg:sticky lg:top-14 lg:z-10 lg:block lg:self-start">
         <SeatingStatusPanel
@@ -1052,6 +1081,84 @@ export function EventLogPanel({
           onToggleShortcutHelp={() => setShortcutHelpOpen((v) => !v)}
         />
 
+        <AnimatePresence initial={false}>
+          {filterOpen ? (
+            <motion.div
+              key="mobile-log-filter-bar"
+              data-testid="mobile-log-filter-bar"
+              initial={motionOn ? { opacity: 0, y: -4 } : false}
+              animate={{ opacity: 1, y: 0, pointerEvents: 'auto' }}
+              exit={
+                motionOn
+                  ? {
+                      opacity: 0,
+                      y: -4,
+                      pointerEvents: 'none',
+                      transition: motionExitTransition(true, 0.14),
+                    }
+                  : { opacity: 0, pointerEvents: 'none' }
+              }
+              transition={motionTransition(motionOn, 0.18)}
+              className="grimoire-sheet mb-2.5 flex flex-col gap-2 p-2.5 lg:hidden"
+            >
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="search"
+                  value={filterQuery}
+                  onChange={(e) => setFilterQuery(e.target.value)}
+                  placeholder={t('desk.searchPlaceholder')}
+                  aria-label={t('desk.searchFilterAria')}
+                  className="min-h-8 min-w-0 flex-1 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
+                />
+                {(filterQuery.trim() || filterPlayerId) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterQuery('')
+                      setFilterPlayerId(null)
+                    }}
+                    className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs text-[var(--accent)]"
+                  >
+                    {t('desk.clearFilter')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFilterOpen(false)}
+                  className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs text-[var(--ink-muted)]"
+                >
+                  {t('desk.collapse')}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <select
+                  aria-label={t('desk.allPlayers')}
+                  value={filterPlayerId ?? ''}
+                  onChange={(e) => setFilterPlayerId(e.target.value || null)}
+                  className="min-h-8 min-w-0 flex-1 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs text-[var(--ink)]"
+                >
+                  <option value="">{t('desk.allPlayers')}</option>
+                  {sortedPlayers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.seatIndex + 1}. {p.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="shrink-0 text-[11px] text-[var(--ink-muted)] tabular-nums">
+                  {filterQuery.trim() || filterPlayerId
+                    ? t('desk.filterMatchedCount', {
+                        matched: filteredMatchCount,
+                        total: match.events.length,
+                      })
+                    : t('desk.filterTotalCount', {
+                        total: match.events.length,
+                      })}
+                </span>
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+
         <PhaseTimeline
           match={match}
           timeline={timeline}
@@ -1120,156 +1227,390 @@ export function EventLogPanel({
         />
       </GrimoireDialog>
 
-      {/* Mobile thumb-zone fixed bottom action dock + floating 圆桌状态 trigger */}
+      {/* Mobile thumb-zone fixed 2-row action dock + spring-animated More tray */}
       <div
+        ref={mobileMoreWrapRef}
         data-testid="mobile-log-dock"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--bg-elevated)]/96 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-6px_22px_rgba(32,24,16,0.09)] backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--bg-elevated)]/96 px-2.5 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] shadow-[0_-6px_22px_rgba(32,24,16,0.09)] backdrop-blur-md lg:hidden"
       >
-        <div className="mx-auto flex max-w-2xl flex-col gap-1.5">
-          {targetPhaseId && (
-            <div
-              data-testid="mobile-phase-quick-strip"
-              className="flex items-center gap-1.5"
-            >
-              {selectedPhase?.kind === 'night' && nightProgress ? (
-                nightProgress.nextActor ? (
-                  <button
-                    type="button"
-                    data-testid="mobile-night-next-btn"
-                    onClick={() =>
-                      openNightActorGuided(nightProgress.nextActor!.player.id, {
-                        slotKey: nightProgress.nextActor!.slotKey,
-                        roleId: nightProgress.nextActor!.roleId,
-                      })
+        <AnimatePresence>
+          {mobileMoreOpen ? (
+            <motion.div
+              id="mobile-more-tray"
+              role="region"
+              aria-label={t('logPanel.moreTrayTitle')}
+              data-testid="mobile-more-tray"
+              style={{ transformOrigin: 'bottom center' }}
+              initial={motionOn ? { opacity: 0, y: 8, scale: 0.98 } : false}
+              animate={{ opacity: 1, y: 0, scale: 1, pointerEvents: 'auto' }}
+              exit={
+                motionOn
+                  ? {
+                      opacity: 0,
+                      y: 6,
+                      scale: 0.98,
+                      pointerEvents: 'none',
+                      transition: motionExitTransition(true, 0.14),
                     }
-                    className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--accent)]/55 bg-[var(--accent)]/[0.08] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--accent)] touch-manipulation"
+                  : { opacity: 0, pointerEvents: 'none' }
+              }
+              transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+              className="absolute inset-x-2.5 bottom-full mx-auto mb-2 flex max-w-2xl flex-col gap-2.5 rounded-[2px] border border-[var(--brass)]/70 bg-[var(--bg-elevated)] p-3 shadow-[inset_0_0_0_1px_rgba(251,248,240,0.72),0_12px_28px_rgba(32,24,16,0.16)]"
+            >
+              {/* Section 1: 录入方式 */}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[10px] font-medium tracking-wider text-[var(--ink-muted)] uppercase">
+                  {t('logPanel.traySectionInput')}
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!targetPhaseId}
+                    data-testid="mobile-tray-custom-btn"
+                    onClick={() => {
+                      if (!targetPhaseId) return
+                      setMobileMoreOpen(false)
+                      setMobileSeatingOpen(false)
+                      setNightGuidedActive(false)
+                      dispatch({
+                        type: 'OPEN_COMPOSER',
+                        phaseId: targetPhaseId,
+                        mode: 'custom',
+                      })
+                    }}
+                    className="btn-secondary min-h-9 px-2 py-1 text-xs font-medium touch-manipulation"
                   >
-                    <span className="truncate">
-                      {nightProgress.nextActor.source === 'gained'
-                        ? t('desk.nextActorWithRoleBtn', {
-                            seat: nightProgress.nextActor.player.seatIndex + 1,
-                            name: nightProgress.nextActor.player.name,
-                            role: localizeRoleName(
-                              nightProgress.nextActor.role,
-                              locale,
-                            ),
-                          })
-                        : t('desk.nextActorBtn', {
-                            seat: nightProgress.nextActor.player.seatIndex + 1,
-                            name: nightProgress.nextActor.player.name,
-                          })}
-                    </span>
-                    <span className="shrink-0">
-                      {nightProgress.loggedCount}/{nightProgress.totalAliveCount}{' '}
-                      ›
-                    </span>
+                    {t('logPanel.modeCustomShort')}
                   </button>
+                  <button
+                    type="button"
+                    disabled={!targetPhaseId}
+                    data-testid="mobile-tray-image-btn"
+                    onClick={() => {
+                      if (!targetPhaseId) return
+                      setMobileMoreOpen(false)
+                      setMobileSeatingOpen(false)
+                      setNightGuidedActive(false)
+                      dispatch({
+                        type: 'OPEN_COMPOSER',
+                        phaseId: targetPhaseId,
+                        mode: 'image',
+                      })
+                    }}
+                    className="btn-secondary min-h-9 px-2 py-1 text-xs font-medium touch-manipulation"
+                  >
+                    {t('logPanel.modeImageShort')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!targetPhaseId}
+                    data-testid="mobile-tray-private-chat-btn"
+                    onClick={() => {
+                      if (!targetPhaseId) return
+                      setMobileMoreOpen(false)
+                      setMobileSeatingOpen(false)
+                      setShortcutHelpOpen(false)
+                      setNightGuidedActive(false)
+                      setPrivateChatOpen(true)
+                    }}
+                    className="btn-secondary min-h-9 px-2 py-1 text-xs font-medium touch-manipulation"
+                  >
+                    {t('desk.privateChat')}
+                  </button>
+                </div>
+              </div>
+
+              {/* Section 2: 阶段快捷 */}
+              <div className="flex flex-col gap-1.5 border-t border-[var(--line)]/75 pt-2">
+                <span className="text-[10px] font-medium tracking-wider text-[var(--ink-muted)] uppercase">
+                  {t('logPanel.traySectionPhase')}
+                </span>
+                {selectedPhase?.kind === 'night' ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      aria-label={t('logPanel.phaseSelectAria')}
+                      value={effectiveSelectedPhaseId ?? ''}
+                      onChange={(e) => {
+                        setSelectedPhaseId(e.target.value)
+                        setMobileMoreOpen(false)
+                      }}
+                      className="min-h-9 min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
+                    >
+                      {match.phases.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {formatPhaseLabel(p.kind, p.index, locale)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!nightProgress?.nextActor}
+                      data-testid="mobile-tray-skip-btn"
+                      onClick={() => {
+                        handleSkipNextActorFromToolbar()
+                        setMobileMoreOpen(false)
+                      }}
+                      className="btn-secondary min-h-9 shrink-0 px-2.5 py-1 text-xs font-medium touch-manipulation disabled:opacity-40"
+                    >
+                      {t('logPanel.skipNightActor')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!targetPhaseId}
+                      data-testid="mobile-tray-winner-btn"
+                      onClick={() => {
+                        if (!targetPhaseId) return
+                        setMobileMoreOpen(false)
+                        setMobileSeatingOpen(false)
+                        setNightGuidedActive(false)
+                        dispatch({
+                          type: 'OPEN_QUICK_ANNOUNCE_WINNER',
+                          phaseId: targetPhaseId,
+                        })
+                      }}
+                      className="btn-secondary min-h-9 shrink-0 px-2.5 py-1 text-xs font-medium text-[var(--accent)] touch-manipulation"
+                    >
+                      {t('desk.announceWinner')}
+                    </button>
+                  </div>
+                ) : selectedPhase?.kind === 'day' ? (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!targetPhaseId}
+                      data-testid="mobile-quick-last-night-btn"
+                      onClick={() => {
+                        if (!targetPhaseId) return
+                        setMobileMoreOpen(false)
+                        setMobileSeatingOpen(false)
+                        setNightGuidedActive(false)
+                        dispatch({
+                          type: 'OPEN_QUICK_FIELD_STATS',
+                          phaseId: targetPhaseId,
+                          optionId: 'last-night-death-revive',
+                        })
+                      }}
+                      className="btn-secondary min-h-9 px-2 py-1 text-xs font-medium touch-manipulation"
+                    >
+                      {t('logPanel.quickLastNight')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!targetPhaseId}
+                      data-testid="mobile-quick-today-votes-btn"
+                      onClick={() => {
+                        if (!targetPhaseId) return
+                        setMobileMoreOpen(false)
+                        setMobileSeatingOpen(false)
+                        setNightGuidedActive(false)
+                        dispatch({
+                          type: 'OPEN_QUICK_FIELD_STATS',
+                          phaseId: targetPhaseId,
+                          optionId: 'today-votes',
+                        })
+                      }}
+                      className="btn-secondary min-h-9 px-2 py-1 text-xs font-medium touch-manipulation"
+                    >
+                      {t('logPanel.quickTodayVotes')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!targetPhaseId}
+                      data-testid="mobile-tray-winner-btn"
+                      onClick={() => {
+                        if (!targetPhaseId) return
+                        setMobileMoreOpen(false)
+                        setMobileSeatingOpen(false)
+                        setNightGuidedActive(false)
+                        dispatch({
+                          type: 'OPEN_QUICK_ANNOUNCE_WINNER',
+                          phaseId: targetPhaseId,
+                        })
+                      }}
+                      className="btn-secondary min-h-9 px-2 py-1 text-xs font-medium text-[var(--accent)] touch-manipulation"
+                    >
+                      {t('desk.announceWinner')}
+                    </button>
+                  </div>
                 ) : (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!targetPhaseId}
+                      data-testid="mobile-tray-faction-btn"
+                      onClick={() => {
+                        if (!targetPhaseId) return
+                        setMobileMoreOpen(false)
+                        setMobileSeatingOpen(false)
+                        setNightGuidedActive(false)
+                        dispatch({
+                          type: 'OPEN_QUICK_FIELD_STATS',
+                          phaseId: targetPhaseId,
+                          optionId: 'faction-summary',
+                        })
+                      }}
+                      className="btn-secondary min-h-9 px-2 py-1 text-xs font-medium touch-manipulation"
+                    >
+                      {t('desk.factionSummary')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMoreOpen(false)
+                        setNightGuidedActive(false)
+                        onAdvancePhase()
+                      }}
+                      className="btn-secondary min-h-9 px-2 py-1 text-xs font-medium text-[var(--accent)] touch-manipulation"
+                    >
+                      {t('logPanel.startNight1')}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Section 3: 日志工具 */}
+              <div className="flex flex-col gap-1.5 border-t border-[var(--line)]/75 pt-2">
+                <span className="text-[10px] font-medium tracking-wider text-[var(--ink-muted)] uppercase">
+                  {t('logPanel.traySectionTools')}
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
-                    data-testid="mobile-night-done-btn"
+                    disabled={!latestUndoEntry}
+                    data-testid="mobile-tray-undo-btn"
                     onClick={() => {
-                      setNightGuidedActive(false)
-                      onAdvancePhase()
+                      handleUndoLatest()
+                      setMobileMoreOpen(false)
                     }}
-                    className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--good)]/45 bg-[var(--good)]/10 px-2.5 py-1 text-left text-[11px] font-medium text-[var(--good)] touch-manipulation"
+                    className="btn-secondary min-h-9 px-2 py-1 text-xs font-medium touch-manipulation disabled:opacity-40"
                   >
-                    <span className="truncate">
-                      {t('logPanel.nightCompleteNextDay')}
-                    </span>
-                    <span aria-hidden>›</span>
-                  </button>
-                )
-              ) : selectedPhase?.kind === 'day' ? (
-                <>
-                  <button
-                    type="button"
-                    data-testid="mobile-quick-last-night-btn"
-                    onClick={() => {
-                      setMobileSeatingOpen(false)
-                      setNightGuidedActive(false)
-                      dispatch({
-                        type: 'OPEN_QUICK_FIELD_STATS',
-                        phaseId: targetPhaseId,
-                        optionId: 'last-night-death-revive',
-                      })
-                    }}
-                    className="min-h-8 flex-1 rounded-md border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] touch-manipulation"
-                  >
-                    {t('logPanel.quickLastNight')}
+                    {t('logPanel.undoBtn')}
                   </button>
                   <button
                     type="button"
-                    data-testid="mobile-quick-today-votes-btn"
+                    data-testid="mobile-tray-filter-btn"
                     onClick={() => {
-                      setMobileSeatingOpen(false)
-                      setNightGuidedActive(false)
-                      dispatch({
-                        type: 'OPEN_QUICK_FIELD_STATS',
-                        phaseId: targetPhaseId,
-                        optionId: 'today-votes',
-                      })
+                      setFilterOpen((v) => !v)
+                      setMobileMoreOpen(false)
                     }}
-                    className="min-h-8 flex-1 rounded-md border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] touch-manipulation"
+                    className={`min-h-9 rounded-md border px-2 py-1 text-xs font-medium transition-colors touch-manipulation ${
+                      filterOpen || filterQuery.trim() || filterPlayerId
+                        ? 'border-[var(--brass)] bg-[var(--brass)]/18 text-[var(--accent)]'
+                        : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)]'
+                    }`}
                   >
-                    {t('logPanel.quickTodayVotes')}
+                    {t('logPanel.filterBtn')}
                   </button>
-                </>
+                  <button
+                    type="button"
+                    disabled={match.phases.length <= 1}
+                    data-testid="mobile-tray-expand-btn"
+                    onClick={() => {
+                      const next = !allPhasesExpanded
+                      setAllPhasesExpanded(next)
+                      setExpandAllSignal((cur) => ({
+                        seq: (cur?.seq ?? 0) + 1,
+                        expanded: next,
+                      }))
+                      setMobileMoreOpen(false)
+                    }}
+                    className="btn-secondary min-h-9 px-2 py-1 text-xs font-medium touch-manipulation disabled:opacity-40"
+                  >
+                    {allPhasesExpanded
+                      ? t('logPanel.collapseOtherPhases')
+                      : t('logPanel.expandAllPhases')}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+
+        <div className="mx-auto flex max-w-2xl flex-col gap-1.5">
+          {/* Row 1: compact contextual night queue OR day/setup phase selector + Seating badge */}
+          <div className="flex items-center justify-between gap-1.5">
+            {selectedPhase?.kind === 'night' && nightProgress ? (
+              nightProgress.nextActor ? (
+                <button
+                  type="button"
+                  data-testid="mobile-night-next-btn"
+                  onClick={() => {
+                    setMobileMoreOpen(false)
+                    openNightActorGuided(nightProgress.nextActor!.player.id, {
+                      slotKey: nightProgress.nextActor!.slotKey,
+                      roleId: nightProgress.nextActor!.roleId,
+                    })
+                  }}
+                  className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--accent)]/55 bg-[var(--accent)]/[0.08] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--accent)] touch-manipulation"
+                >
+                  <span className="truncate">
+                    {nightProgress.nextActor.source === 'gained'
+                      ? t('desk.nextActorWithRoleBtn', {
+                          seat: nightProgress.nextActor.player.seatIndex + 1,
+                          name: nightProgress.nextActor.player.name,
+                          role: localizeRoleName(
+                            nightProgress.nextActor.role,
+                            locale,
+                          ),
+                        })
+                      : t('desk.nextActorBtn', {
+                          seat: nightProgress.nextActor.player.seatIndex + 1,
+                          name: nightProgress.nextActor.player.name,
+                        })}
+                  </span>
+                  <span className="shrink-0 tabular-nums">
+                    {nightProgress.loggedCount}/{nightProgress.totalAliveCount} ›
+                  </span>
+                </button>
               ) : (
                 <button
                   type="button"
+                  data-testid="mobile-night-done-btn"
                   onClick={() => {
+                    setMobileMoreOpen(false)
                     setNightGuidedActive(false)
                     onAdvancePhase()
                   }}
-                  className="min-h-8 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--ink)] touch-manipulation"
+                  className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--good)]/45 bg-[var(--good)]/10 px-2.5 py-1 text-left text-[11px] font-medium text-[var(--good)] touch-manipulation"
                 >
-                  {t('logPanel.startNight1')}
+                  <span className="truncate">
+                    {t('logPanel.nightCompleteNextDay')}
+                  </span>
+                  <span aria-hidden>›</span>
                 </button>
-              )}
-
-              <button
-                type="button"
-                data-testid="mobile-shorthand-btn"
-                onClick={() => {
-                  setMobileSeatingOpen(false)
-                  setShorthandOpen(true)
-                }}
-                className="min-h-8 shrink-0 rounded-md border border-[var(--brass)]/70 bg-[var(--bg-panel)] px-3 py-1 text-[11px] font-medium text-[var(--ink)] touch-manipulation"
-              >
-                {t('logPanel.shorthandBtn')}
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <select
-                aria-label={t('logPanel.phaseSelectAria')}
-                value={effectiveSelectedPhaseId ?? ''}
-                onChange={(e) => setSelectedPhaseId(e.target.value)}
-                className="min-h-9 min-w-0 max-w-[11.5rem] truncate rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
-              >
-                {match.phases.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {formatPhaseLabel(p.kind, p.index, locale)}
-                  </option>
-                ))}
-              </select>
-              <span className="shrink-0 text-[11px] text-[var(--ink-muted)] tabular-nums">
-                {t('logPanel.phaseCountShort', {
-                  count: selectedPhaseEventCount,
-                })}
-              </span>
-            </div>
+              )
+            ) : (
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <select
+                  aria-label={t('logPanel.phaseSelectAria')}
+                  value={effectiveSelectedPhaseId ?? ''}
+                  onChange={(e) => setSelectedPhaseId(e.target.value)}
+                  className="min-h-8 min-w-0 max-w-[11rem] truncate rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
+                >
+                  {match.phases.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {formatPhaseLabel(p.kind, p.index, locale)}
+                    </option>
+                  ))}
+                </select>
+                <span className="shrink-0 text-[11px] text-[var(--ink-muted)] tabular-nums">
+                  {t('logPanel.phaseCountShort', {
+                    count: selectedPhaseEventCount,
+                  })}
+                </span>
+              </div>
+            )}
 
             <button
               type="button"
               data-testid="mobile-seating-toggle"
               aria-expanded={mobileSeatingOpen}
               aria-controls="mobile-seating-drawer"
-              onClick={() => setMobileSeatingOpen((open) => !open)}
-              className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition touch-manipulation ${
+              onClick={() => {
+                setMobileMoreOpen(false)
+                setMobileSeatingOpen((open) => !open)
+              }}
+              className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors touch-manipulation ${
                 mobileSeatingOpen
                   ? 'border-[var(--brass)] bg-[var(--brass)]/18 text-[var(--ink)] shadow-xs'
                   : 'border-[var(--brass)]/65 bg-[var(--bg-panel)] text-[var(--ink)] hover:border-[var(--brass)]'
@@ -1277,8 +1618,8 @@ export function EventLogPanel({
             >
               <svg
                 aria-hidden="true"
-                width="14"
-                height="14"
+                width="13"
+                height="13"
                 viewBox="0 0 16 16"
                 fill="none"
                 className="shrink-0 text-[var(--accent)]"
@@ -1298,51 +1639,84 @@ export function EventLogPanel({
               </svg>
               <span>
                 {mobileSeatingOpen
-                  ? t('logPanel.collapseTable')
-                  : t('logPanel.tableStatusBtn')}
+                  ? t('logPanel.tableCollapseShort')
+                  : t('logPanel.tableToggleShort')}
               </span>
-              <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span className="text-[10px] text-[var(--ink-muted)] tabular-nums">
                 {alivePlayerCount}/{timeline.latestPlayers.length}
               </span>
             </button>
           </div>
 
-          <div className="grid grid-cols-4 gap-1.5">
-            {(
-              [
-                [
-                  'record',
-                  t('logPanel.modeRecordShort'),
-                  t('logPanel.modeRecordShort'),
-                ],
-                ['custom', t('logPanel.modeCustomShort'), t('logPanel.modeCustom')],
-                ['image', t('logPanel.modeImageShort'), t('logPanel.modeImageShort')],
-              ] as const
-            ).map(([mode, shortLabel, ariaLabel]) => (
-              <button
-                key={mode}
-                type="button"
-                aria-label={ariaLabel}
-                disabled={!targetPhaseId}
-                onClick={() => {
-                  if (!targetPhaseId) return
-                  setMobileSeatingOpen(false)
-                  setNightGuidedActive(false)
-                  dispatch({
-                    type: 'OPEN_COMPOSER',
-                    phaseId: targetPhaseId,
-                    mode,
-                  })
-                }}
-                className="btn-secondary min-h-10 px-1.5 py-1.5 text-xs font-medium whitespace-nowrap"
-              >
-                {shortLabel}
-              </button>
-            ))}
+          {/* Row 2: core thumb-zone action buttons */}
+          <div className="grid grid-cols-[1.35fr_0.9fr_0.85fr_1.1fr] gap-1.5">
             <button
               type="button"
-              onClick={onAdvancePhase}
-              className="btn-primary min-h-10 px-1.5 py-1.5 text-xs font-medium whitespace-nowrap"
+              disabled={!targetPhaseId}
+              data-testid="mobile-record-btn"
+              onClick={() => {
+                if (!targetPhaseId) return
+                setMobileMoreOpen(false)
+                setMobileSeatingOpen(false)
+                setNightGuidedActive(false)
+                dispatch({
+                  type: 'OPEN_COMPOSER',
+                  phaseId: targetPhaseId,
+                  mode: 'record',
+                })
+              }}
+              className="btn-secondary min-h-10 border-[var(--brass)]/75 px-2 py-1.5 text-xs font-medium whitespace-nowrap touch-manipulation"
+            >
+              + {t('logPanel.modeRecordShort')}
+            </button>
+            <button
+              type="button"
+              data-testid="mobile-shorthand-btn"
+              onClick={() => {
+                setMobileMoreOpen(false)
+                setMobileSeatingOpen(false)
+                setShorthandOpen(true)
+              }}
+              className="btn-secondary min-h-10 px-1.5 py-1.5 text-xs font-medium whitespace-nowrap touch-manipulation"
+            >
+              {t('logPanel.shorthandBtn')}
+            </button>
+            <button
+              type="button"
+              data-testid="mobile-more-btn"
+              aria-label={t('logPanel.moreAria')}
+              aria-expanded={mobileMoreOpen}
+              aria-controls="mobile-more-tray"
+              onClick={() => {
+                setMobileSeatingOpen(false)
+                setMobileMoreOpen((open) => !open)
+              }}
+              className={`relative inline-flex min-h-10 items-center justify-center gap-1 rounded-md border px-1.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors touch-manipulation ${
+                mobileMoreOpen
+                  ? 'border-[var(--brass)] bg-[var(--brass)]/18 text-[var(--accent)]'
+                  : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]'
+              }`}
+            >
+              <span aria-hidden="true" className="text-[11px] leading-none">
+                ⋯
+              </span>
+              <span>{t('logPanel.more')}</span>
+              {(filterQuery.trim() || filterPlayerId) && (
+                <span
+                  aria-hidden="true"
+                  className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-[var(--accent)]"
+                />
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="mobile-next-phase-btn"
+              onClick={() => {
+                setMobileMoreOpen(false)
+                setNightGuidedActive(false)
+                onAdvancePhase()
+              }}
+              className="btn-primary min-h-10 px-1.5 py-1.5 text-xs font-medium whitespace-nowrap touch-manipulation"
             >
               {t('logPanel.nextPhase')}
             </button>
@@ -1460,7 +1834,7 @@ export function EventLogPanel({
               ),
             }}
             transition={motionTransition(motionOn, MOTION_DURATION.enter)}
-            className="fixed bottom-36 left-1/2 z-[45] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 overflow-hidden rounded-[2px] border border-[var(--brass)] bg-[var(--ink)] px-3.5 py-2 text-xs text-[#fbf8f0] shadow-md lg:bottom-5"
+            className="fixed bottom-[6.25rem] left-1/2 z-[45] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 overflow-hidden rounded-[2px] border border-[var(--brass)] bg-[var(--ink)] px-3.5 py-2 text-xs text-[#fbf8f0] shadow-md lg:bottom-5"
           >
             <span className="min-w-0 flex-1 truncate">
               {t('logPanel.undoToast', {

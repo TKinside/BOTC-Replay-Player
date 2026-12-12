@@ -779,6 +779,22 @@ export function PhaseTimeline({
     }
   }
 
+  const prevSelectedPhaseIdRef = useRef<string | undefined>(effectiveSelectedPhaseId)
+  useEffect(() => {
+    const prev = prevSelectedPhaseIdRef.current
+    prevSelectedPhaseIdRef.current = effectiveSelectedPhaseId
+    if (!effectiveSelectedPhaseId || !prev || prev === effectiveSelectedPhaseId) return
+    if (typeof window === 'undefined' || window.innerWidth >= 1024) return
+    const raf = window.requestAnimationFrame(() => {
+      const el = sectionRefs.current.get(effectiveSelectedPhaseId)
+      el?.scrollIntoView({
+        behavior: motionOn ? 'smooth' : 'auto',
+        block: 'nearest',
+      })
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [effectiveSelectedPhaseId, motionOn])
+
   function clearPendingClick() {
     if (clickTimerRef.current !== null) {
       clearTimeout(clickTimerRef.current)
@@ -910,8 +926,8 @@ export function PhaseTimeline({
             }}
             aria-label={phaseTitle}
             data-selected={isSelected ? 'true' : 'false'}
-            className={`relative border-b border-l-[3px] border-b-[var(--line)] border-l-transparent transition-colors last:border-b-0 ${
-              isExpanded ? 'px-4 py-4' : 'px-4 py-2.5'
+            className={`relative scroll-mt-24 scroll-mb-28 border-b border-l-[3px] border-b-[var(--line)] border-l-transparent transition-colors last:border-b-0 lg:scroll-mt-16 lg:scroll-mb-6 ${
+              isExpanded ? 'px-3 py-3 lg:px-4 lg:py-4' : 'px-3 py-1.5 lg:px-4 lg:py-2.5'
             } ${
               isSelected
                 ? 'bg-[var(--accent)]/[0.06]'
@@ -933,9 +949,9 @@ export function PhaseTimeline({
                 transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
               />
             )}
-            <div className={isExpanded ? 'mb-3 flex items-center gap-2' : 'flex items-center gap-2'}>
+            <div className={isExpanded ? 'mb-2 flex items-center gap-2 lg:mb-3' : 'flex items-center gap-2'}>
               {isSelected ? (
-                <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-1">
+                <div className="flex min-h-8 min-w-0 flex-1 items-center gap-2 px-1 lg:min-h-9">
                   <PhaseIcon kind={phase.kind} />
                   <span className="heading-section">
                     {phaseTitle}
@@ -963,7 +979,7 @@ export function PhaseTimeline({
                   title={t('timeline.phaseToggleTitle')}
                   onClick={(e) => handleSummaryClick(phase.id, e.detail)}
                   onDoubleClick={() => handleSummaryDoubleClick(phase.id)}
-                  className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-[var(--bg-deep)]/50 touch-manipulation select-none"
+                  className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-[var(--bg-deep)]/50 touch-manipulation select-none lg:min-h-9 lg:py-1"
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <PhaseIcon kind={phase.kind} />

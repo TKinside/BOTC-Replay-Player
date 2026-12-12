@@ -102,6 +102,9 @@ export function MatchEditorPage() {
   const lastExportUrlRef = useRef<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [scriptLibraryOpen, setScriptLibraryOpen] = useState(false)
+  const [mobileOutcomeOpen, setMobileOutcomeOpen] = useState(false)
+  const mobileOutcomeMenuRef = useRef<HTMLDivElement | null>(null)
+  const [mobileAddPlayersOverride, setMobileAddPlayersOverride] = useState<boolean | null>(null)
   const [styleOverridesMatchId, setStyleOverridesMatchId] = useState(matchId)
   const [exportStyleOverrides, setExportStyleOverrides] = useState<
     Partial<LongImageStyleConfig>
@@ -132,6 +135,27 @@ export function MatchEditorPage() {
   useEffect(() => {
     matchRef.current = match
   }, [match])
+
+  useEffect(() => {
+    if (!mobileOutcomeOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        mobileOutcomeMenuRef.current &&
+        !mobileOutcomeMenuRef.current.contains(event.target as Node)
+      ) {
+        setMobileOutcomeOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOutcomeOpen(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [mobileOutcomeOpen])
 
   useEffect(() => {
     return () => {
@@ -372,10 +396,215 @@ export function MatchEditorPage() {
     }
   }
 
+  const mobileAddPlayersExpanded =
+    mobileAddPlayersOverride ?? match.players.length === 0
+  const autoOutcomeLabel = resolvedOutcome
+    ? resolvedOutcome.kind === 'good'
+      ? t('editor:page.outcomeGood')
+      : resolvedOutcome.kind === 'evil'
+        ? t('editor:page.outcomeEvil')
+        : resolvedOutcome.note || t('editor:page.outcomeEnded')
+    : t('editor:page.outcomeUnset')
+
+  const handleSelectOutcome = (val: string) => {
+    if (val === 'custom') return
+    void run((current) => {
+      if (val === 'auto') {
+        return service.setOutcome(current, undefined)
+      }
+      if (val === 'good') {
+        return service.setOutcome(current, { winner: 'good' }, 'manual')
+      }
+      if (val === 'evil') {
+        return service.setOutcome(current, { winner: 'evil' }, 'manual')
+      }
+      if (val === 'draw') {
+        return service.setOutcome(
+          current,
+          { winner: 'other', note: t('editor:page.outcomeDraw') },
+          'manual',
+        )
+      }
+      return service.setOutcome(current, { winner: 'unset' }, 'manual')
+    })
+  }
+
   return (
-    <div className="flex flex-col gap-4 lg:gap-5">
-      <div className="grimoire-sheet px-3 py-2 sm:px-4 sm:py-2.5 lg:sticky lg:top-0 lg:z-30">
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+    <div className="flex flex-col gap-3 lg:gap-5">
+      <div className="grimoire-sheet px-2.5 py-2 sm:px-4 sm:py-2.5 lg:sticky lg:top-0 lg:z-30">
+        {/* Mobile (< lg) compact 2-row drafting header */}
+        <div className="flex flex-col lg:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <Link
+                to="/"
+                onClick={(e) => pageTransition(e, '/')}
+                aria-label={t('editor:page.backToListFull')}
+                data-testid="mobile-back-to-list"
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 text-sm text-[var(--accent-soft)] transition-colors hover:bg-[var(--bg-deep)] touch-manipulation"
+              >
+                ←
+              </Link>
+              <h2 className="heading-card min-w-0 truncate text-sm font-semibold">
+                {displayMatchTitle}
+              </h2>
+              <span className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)]/70 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] tabular-nums">
+                {displayMatchTitle.trim() === localizedScriptName.trim()
+                  ? t('editor:page.playerCountOnly', {
+                      count: match.players.length,
+                    })
+                  : t('editor:page.playerCountBadge', {
+                      scriptName: localizedScriptName,
+                      count: match.players.length,
+                    })}
+              </span>
+            </div>
+
+            <div ref={mobileOutcomeMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="mobile-outcome-trigger"
+                aria-label={t('editor:page.outcomeAria')}
+                aria-expanded={mobileOutcomeOpen}
+                aria-haspopup="menu"
+                onClick={() => setMobileOutcomeOpen((v) => !v)}
+                className="inline-flex min-h-8 items-center gap-1 rounded px-0.5 transition-opacity hover:opacity-90 touch-manipulation"
+              >
+                <OutcomeStampBadge status={resolveMatchStatusBadge(match, locale)} />
+                <span
+                  aria-hidden="true"
+                  className="text-[10px] text-[var(--ink-muted)]"
+                >
+                  ▾
+                </span>
+              </button>
+
+              <AnimatePresence>
+                {mobileOutcomeOpen ? (
+                  <motion.div
+                    role="menu"
+                    aria-label={t('editor:page.outcomeMenuAria')}
+                    data-testid="mobile-outcome-menu"
+                    style={{ transformOrigin: 'top right' }}
+                    initial={motionOn ? { opacity: 0, scale: 0.95, y: -4 } : false}
+                    animate={{ opacity: 1, scale: 1, y: 0, pointerEvents: 'auto' }}
+                    exit={
+                      motionOn
+                        ? {
+                            opacity: 0,
+                            scale: 0.96,
+                            y: -4,
+                            pointerEvents: 'none',
+                            transition: motionExitTransition(true, 0.14),
+                          }
+                        : { opacity: 0, pointerEvents: 'none' }
+                    }
+                    transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                    className="absolute right-0 top-full z-40 mt-1.5 w-52 rounded-[2px] border border-[var(--brass)]/70 bg-[var(--bg-elevated)] p-1.5 shadow-[inset_0_0_0_1px_rgba(251,248,240,0.72),0_10px_24px_rgba(32,24,16,0.14)]"
+                  >
+                    {(
+                      [
+                        [
+                          'auto',
+                          t('editor:page.outcomeAutoPrefix', {
+                            label: autoOutcomeLabel,
+                          }),
+                        ],
+                        ['good', t('editor:page.outcomeGood')],
+                        ['evil', t('editor:page.outcomeEvil')],
+                        ['draw', t('editor:page.outcomeDraw')],
+                        ['ongoing', t('editor:page.outcomeOngoingManual')],
+                      ] as const
+                    ).map(([val, label]) => {
+                      const active = outcomeSelectValue === val
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          data-testid={`mobile-outcome-option-${val}`}
+                          onClick={() => {
+                            setMobileOutcomeOpen(false)
+                            handleSelectOutcome(val)
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-left text-xs transition-colors touch-manipulation ${
+                            active
+                              ? 'bg-[var(--bg-deep)] font-semibold text-[var(--accent)]'
+                              : 'text-[var(--ink)] hover:bg-[var(--bg-deep)]/60'
+                          }`}
+                        >
+                          <span className="truncate">{label}</span>
+                          {active ? (
+                            <span aria-hidden="true" className="text-[10px]">
+                              ✓
+                            </span>
+                          ) : null}
+                        </button>
+                      )
+                    })}
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+            </div>
+          </div>
+
+          <LayoutGroup id="grimoire-editor-tabs-mobile">
+            <nav
+              aria-label={t('editor:page.workspaceTabsAria')}
+              className="mt-1.5 grid grid-cols-3 items-center border-t border-[var(--line)]/75 pt-1"
+            >
+              {(
+                [
+                  ['table', t('editor:tabs.table')],
+                  ['log', t('editor:tabs.log')],
+                  ['export', t('editor:tabs.export')],
+                ] as const
+              ).map(([id, label]) => {
+                const active = tab === id
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`mobile-editor-tab-${id}`}
+                    onClick={() => {
+                      setTabState((prev) => ({
+                        active: id,
+                        dir: resolveEditorTabDirection(prev.active, id),
+                      }))
+                      setBatchAssignMode(false)
+                      setSelectedPlayerId(undefined)
+                      setStatus(null)
+                    }}
+                    className={`relative flex min-h-9 items-center justify-center px-2 py-1 text-xs transition-colors touch-manipulation ${
+                      active
+                        ? 'font-semibold text-[var(--ink)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    <span className="whitespace-nowrap">{label}</span>
+                    {active ? (
+                      <motion.span
+                        layoutId="grimoire-editor-tab-indicator-mobile"
+                        data-testid="mobile-editor-tab-indicator"
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-3 bottom-0 flex items-center justify-center"
+                        transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                      >
+                        <span className="h-[1.5px] w-full bg-[var(--brass)]" />
+                        <span className="absolute size-1.5 rotate-45 bg-[var(--accent)]" />
+                      </motion.span>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </nav>
+          </LayoutGroup>
+        </div>
+
+        {/* Desktop (>= lg) single-row header — layout preserved verbatim */}
+        <div className="hidden lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <Link
               to="/"
@@ -457,52 +686,12 @@ export function MatchEditorPage() {
                 aria-label={t('editor:page.outcomeAria')}
                 disabled={busy}
                 value={outcomeSelectValue}
-                onChange={(e) => {
-                  const val = e.target.value
-                  if (val === 'custom') return
-                  void run((current) => {
-                    if (val === 'auto') {
-                      return service.setOutcome(current, undefined)
-                    }
-                    if (val === 'good') {
-                      return service.setOutcome(
-                        current,
-                        { winner: 'good' },
-                        'manual',
-                      )
-                    }
-                    if (val === 'evil') {
-                      return service.setOutcome(
-                        current,
-                        { winner: 'evil' },
-                        'manual',
-                      )
-                    }
-                    if (val === 'draw') {
-                      return service.setOutcome(
-                        current,
-                        { winner: 'other', note: t('editor:page.outcomeDraw') },
-                        'manual',
-                      )
-                    }
-                    return service.setOutcome(
-                      current,
-                      { winner: 'unset' },
-                      'manual',
-                    )
-                  })
-                }}
+                onChange={(e) => handleSelectOutcome(e.target.value)}
                 className="min-h-8 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
               >
                 <option value="auto">
                   {t('editor:page.outcomeAutoPrefix', {
-                    label: resolvedOutcome
-                      ? resolvedOutcome.kind === 'good'
-                        ? t('editor:page.outcomeGood')
-                        : resolvedOutcome.kind === 'evil'
-                          ? t('editor:page.outcomeEvil')
-                          : resolvedOutcome.note || t('editor:page.outcomeEnded')
-                      : t('editor:page.outcomeUnset'),
+                    label: autoOutcomeLabel,
                   })}
                 </option>
                 <option value="good">{t('editor:page.outcomeGood')}</option>
@@ -584,7 +773,7 @@ export function MatchEditorPage() {
                     disabled={busy}
                     data-testid="open-script-library-btn"
                     onClick={() => setScriptLibraryOpen(true)}
-                    className="btn-secondary min-h-9 px-3 py-1.5 text-xs font-medium leading-none shadow-xs"
+                    className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
                   >
                     {t('editor:page.scriptLibraryBtn')}
                   </button>
@@ -615,7 +804,7 @@ export function MatchEditorPage() {
                                 )
                               })()
                             }}
-                            className="btn-secondary min-h-9 border-[var(--brass)]/65 px-2.5 py-1.5 text-xs font-medium leading-none text-[var(--accent)] shadow-xs"
+                            className="btn-secondary min-h-8 shrink-0 border-[var(--brass)]/65 px-2.5 py-1 text-xs font-medium leading-none text-[var(--accent)] shadow-xs sm:min-h-9 sm:py-1.5"
                           >
                             <PinStarIcon
                               filled={isSaved}
@@ -637,7 +826,7 @@ export function MatchEditorPage() {
                   type="button"
                   disabled={busy}
                   onClick={startBatchRoleAssign}
-                  className="btn-secondary min-h-9 px-3 py-1.5 text-xs font-medium leading-none shadow-xs"
+                  className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
                 >
                   {match.players.length > 0 && unassignedCount > 0
                     ? t('editor:page.batchAssignRemaining', {
@@ -699,45 +888,66 @@ export function MatchEditorPage() {
             </div>
           </div>
 
-          <aside className="flex flex-col gap-4 lg:sticky lg:top-16">
-            <section className="grimoire-sheet relative overflow-hidden p-5">
+          <aside className="flex flex-col gap-3 lg:sticky lg:top-16 lg:gap-4">
+            <section className="grimoire-sheet relative overflow-hidden p-3 sm:p-4 lg:p-5">
               <TarotCornerBrackets />
               <div className="relative z-10">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="heading-section flex items-center gap-2">
-                    <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
-                    {t('editor:page.addPlayersTitle')}
-                  </h3>
-                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                    {t('editor:page.currentCount', {
-                      count: match.players.length,
-                    })}
-                  </span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <h3 className="heading-section flex items-center gap-2">
+                      <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
+                      {t('editor:page.addPlayersTitle')}
+                    </h3>
+                    <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                      {t('editor:page.currentCount', {
+                        count: match.players.length,
+                      })}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="mobile-add-players-toggle"
+                    aria-expanded={mobileAddPlayersExpanded}
+                    onClick={() =>
+                      setMobileAddPlayersOverride(!mobileAddPlayersExpanded)
+                    }
+                    className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs font-medium text-[var(--accent-soft)] lg:hidden"
+                  >
+                    {mobileAddPlayersExpanded
+                      ? `${t('editor:page.addPlayersCollapse')} ▴`
+                      : `${t('editor:page.addPlayersExpand')} ▾`}
+                  </button>
                 </div>
-                <DraftingRuleDivider className="my-3" />
-                <AddPlayersPanel
-                  busy={busy}
-                  existingNames={match.players.map((p) => p.name)}
-                  nameFormat={getPlayerNameFormatConfig(settings)}
-                  defaultBatchCount={
-                    settings.defaultSeatCount > 0 ? settings.defaultSeatCount : 8
+                <div
+                  className={
+                    mobileAddPlayersExpanded ? 'block' : 'hidden lg:block'
                   }
-                  onAddOne={(name) => {
-                    // Add only — do not auto-open the seat edit / role modal.
-                    void run((current) => service.addPlayer(current, name))
-                  }}
-                  onAddBatch={(names) => {
-                    void run(async (current) => {
-                      const next = await service.addPlayers(current, names)
-                      setStatus(
-                        t('editor:page.addedBatchStatus', {
-                          count: names.length,
-                        }),
-                      )
-                      return next
-                    })
-                  }}
-                />
+                >
+                  <DraftingRuleDivider className="my-3" />
+                  <AddPlayersPanel
+                    busy={busy}
+                    existingNames={match.players.map((p) => p.name)}
+                    nameFormat={getPlayerNameFormatConfig(settings)}
+                    defaultBatchCount={
+                      settings.defaultSeatCount > 0 ? settings.defaultSeatCount : 8
+                    }
+                    onAddOne={(name) => {
+                      // Add only — do not auto-open the seat edit / role modal.
+                      void run((current) => service.addPlayer(current, name))
+                    }}
+                    onAddBatch={(names) => {
+                      void run(async (current) => {
+                        const next = await service.addPlayers(current, names)
+                        setStatus(
+                          t('editor:page.addedBatchStatus', {
+                            count: names.length,
+                          }),
+                        )
+                        return next
+                      })
+                    }}
+                  />
+                </div>
               </div>
             </section>
 
