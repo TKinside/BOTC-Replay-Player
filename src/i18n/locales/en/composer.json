@@ -311,6 +311,7 @@
     "chainGainWithDrunk": "Logs gaining ability; if that role is in play, marks its holder drunk",
     "chainGainAbility": "Logs choosing role and gaining its ability",
     "chainInPlayPoisonDeath": "Conditional: if chosen role is in play, poisons & kills its holder",
+    "chainInPlayDeath": "Conditional: if chosen role is in play, kills its holder",
     "chainInPlayDrunk": "Conditional: if chosen role is in play, makes its holder drunk",
     "chainWrongGuessDeath": "Conditional: if chosen role differs from target’s true role, kills actor",
     "chainTargetRoleConditional": "Conditional: changes target to chosen role only if not already in play",

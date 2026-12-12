@@ -424,7 +424,9 @@ export function RecordChooseSteps({
                       ? t('chooseSteps.chainGainAbility')
                       : chooseRoleInPlayFollowUp === 'holder-poison-and-death'
                         ? t('chooseSteps.chainInPlayPoisonDeath')
-                        : t('chooseSteps.chainInPlayDrunk')
+                        : chooseRoleInPlayFollowUp === 'holder-death'
+                          ? t('chooseSteps.chainInPlayDeath')
+                          : t('chooseSteps.chainInPlayDrunk')
                   : choosePlayerRoleFollowUp === 'actor-died-on-wrong-guess'
                     ? t('chooseSteps.chainWrongGuessDeath')
                     : choosePlayerRoleFollowUp === 'target-role-change'

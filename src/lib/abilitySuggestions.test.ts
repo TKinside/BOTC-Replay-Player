@@ -1097,10 +1097,28 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
     expect(hp.suggestions[0]?.action.kind).toBe('learn-players')
     expect(hp.suggestions[0]?.label).toBe('得知 1 名推荐交流玩家')
 
-    for (const id of ['choirboy', 'tixingguan', 'gudiao']) {
-      const rep = inferAbilitySuggestionReport(getWikiRoleDef(id))
-      expect(rep.suggestions[0]?.action.kind).toBe('learn-player-is-role')
+    for (const id of ['tixingguan', 'eviltwin']) {
+      const rep = inferAbilitySuggestionReport(getWikiRoleDef(id), {
+        recentExecutedPlayerId: 'p2',
+        recentExecutedPlayerName: '2号玩家',
+      })
+      expect(rep.suggestions[0]?.id).toBe('learn-player-is-role')
+      expect(rep.suggestions[0]?.action).toEqual({
+        kind: 'learn-player-is-role',
+      })
     }
+
+    const cb = inferAbilitySuggestionReport(getWikiRoleDef('choirboy'))
+    expect(cb.suggestions[0]?.action).toEqual({
+      kind: 'learn-players',
+      expectedCount: 1,
+    })
+
+    const gd = inferAbilitySuggestionReport(getWikiRoleDef('gudiao'))
+    expect(gd.suggestions[0]?.action.kind).toBe('learn-roles')
+    expect(gd.suggestions[0]?.action).toEqual({
+      kind: 'learn-roles',
+    })
 
     const vi = inferAbilitySuggestionReport(getWikiRoleDef('villageidiot'))
     expect(vi.suggestions).toHaveLength(1)
@@ -1125,7 +1143,7 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
     const yys = inferAbilitySuggestionReport(getWikiRoleDef('yinyangshi'))
     expect(yys.suggestions[0]?.action).toEqual({
       kind: 'learn-roles',
-      defaultNote: '在场',
+      defaultNote: '其中有2个在场',
     })
 
     const sum = inferAbilitySuggestionReport(getWikiRoleDef('summoner'))
@@ -1296,6 +1314,226 @@ describe('multi-ability focus slot and per-role once-used demotion', () => {
       ],
     }
     expect(hasPlayerUsedOnceAbility(match, 'n2', 'p1')).toBe(false)
+  })
+})
+
+describe('205-role full audit regression & English leak guard', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('fixes Balloonist (气球驾驶员) and Sage (贤者) direct recommendations', () => {
+    const balloonist = inferAbilitySuggestionReport(getWikiRoleDef('balloonist'))
+    expect(balloonist.suggestions[0]?.action).toEqual({
+      kind: 'learn-players',
+      expectedCount: 1,
+    })
+    expect(balloonist.suggestions[0]?.label).toContain('角色类型不同')
+    expect(
+      balloonist.suggestions.some((s) => s.id === 'learn-player-is-role'),
+    ).toBe(false)
+    expect(inferRoleQuickNotes(getWikiRoleDef('balloonist').ability).learnPlayersNote).toBe(
+      '角色类型不同',
+    )
+
+    const sage = inferAbilitySuggestionReport(getWikiRoleDef('sage'))
+    expect(sage.suggestions[0]?.action).toEqual({
+      kind: 'learn-players',
+      expectedCount: 2,
+    })
+    expect(sage.suggestions[0]?.label).toBe('得知 2 名玩家（其中之一是恶魔）')
+    expect(
+      sage.suggestions.some((s) => s.action.kind === 'learn-two-players-role'),
+    ).toBe(false)
+  })
+
+  it('fixes N1 vs N2+ timing for Professor, Assassin, Bone Collector, Summoner, and Fangshi', () => {
+    for (const id of ['professor', 'assassin', 'bonecollector']) {
+      const n1 = inferAbilitySuggestionReport(getWikiRoleDef(id), {
+        phaseKind: 'night',
+        phaseIndex: 1,
+      })
+      expect(n1.primarySuggestions).toHaveLength(0)
+      expect(n1.secondarySuggestions[0]?.relevanceReason).toBe('次夜起生效')
+
+      const n2 = inferAbilitySuggestionReport(getWikiRoleDef(id), {
+        phaseKind: 'night',
+        phaseIndex: 2,
+      })
+      expect(n2.primarySuggestions.length).toBeGreaterThan(0)
+    }
+
+    const sumN1 = inferAbilitySuggestionReport(getWikiRoleDef('summoner'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+    })
+    expect(sumN1.primarySuggestions.map((s) => s.action.kind)).toEqual(['learn-roles'])
+    expect(
+      sumN1.suggestions.some((s) => s.id === 'choose-player-role-change'),
+    ).toBe(true)
+    expect(sumN1.suggestions.some((s) => s.id === 'role-change')).toBe(false)
+
+    const sumN3 = inferAbilitySuggestionReport(getWikiRoleDef('summoner'), {
+      phaseKind: 'night',
+      phaseIndex: 3,
+    })
+    expect(sumN3.primarySuggestions.map((s) => s.id)).toEqual([
+      'choose-player-role-change',
+    ])
+    expect(sumN3.primarySuggestions[0]?.action).toEqual({
+      kind: 'choose-player-and-role',
+      followUp: 'target-role-change',
+    })
+
+    const fangshiN2 = inferAbilitySuggestionReport(getWikiRoleDef('fangshi'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    })
+    expect(fangshiN2.primarySuggestions[0]?.action.kind).toBe('learn-roles')
+  })
+
+  it('covers Ojo, Dianxiaoer, Bingbi, Dianyuzhang, Geling, Organ Grinder, Puzzlemaster, Cult Leader, and Politician', () => {
+    const ojo = inferAbilitySuggestionReport(getWikiRoleDef('ojo'))
+    expect(ojo.suggestions[0]?.badge).toBe('条件生效')
+    expect(ojo.suggestions[0]?.action).toEqual({
+      kind: 'choose-role',
+      gainAbilityAfter: false,
+      inPlayFollowUp: 'holder-death',
+      condition: { kind: 'role-in-play', label: '所选角色在场' },
+    })
+
+    const dianxiaoer = inferAbilitySuggestionReport(getWikiRoleDef('dianxiaoer'))
+    expect(dianxiaoer.suggestions[0]?.label).toBe('得知 2 名善良玩家（含 1 醉酒）')
+    expect(
+      inferRoleQuickNotes(getWikiRoleDef('dianxiaoer').ability).learnPlayersNote,
+    ).toBe('其中有1人醉酒')
+
+    const bingbi = inferAbilitySuggestionReport(getWikiRoleDef('bingbi'))
+    expect(bingbi.suggestions[0]?.label).toBe('得知 1 名玩家（日死善良 / 夜死邪恶）')
+
+    const dianyuzhang = inferAbilitySuggestionReport(getWikiRoleDef('dianyuzhang'))
+    expect(dianyuzhang.suggestions[0]?.id).toBe('choose-players-deferred')
+    expect(dianyuzhang.suggestions[0]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 3,
+    })
+
+    const geling = inferAbilitySuggestionReport(getWikiRoleDef('geling'))
+    expect(geling.suggestions[0]?.id).toBe('choose-players-deferred')
+    expect(geling.suggestions[0]?.timingOverride).toEqual(['day'])
+    expect(geling.suggestions[0]?.action).toEqual({
+      kind: 'choose-players',
+      defaultNote: '作为观众',
+    })
+
+    const organ = inferAbilitySuggestionReport(getWikiRoleDef('organgrinder'))
+    expect(organ.suggestions.map((s) => s.id)).toEqual([
+      'instant-self-drunk',
+      'instant-self-sober',
+    ])
+
+    const puzzle = inferAbilitySuggestionReport(getWikiRoleDef('puzzlemaster'))
+    expect(puzzle.suggestions.map((s) => s.id)).toEqual([
+      'choose-guess-drunk',
+      'learn-players',
+    ])
+    expect(puzzle.suggestions[1]?.action).toEqual({
+      kind: 'learn-players',
+      expectedCount: 1,
+    })
+
+    for (const id of ['cultleader', 'politician']) {
+      const rep = inferAbilitySuggestionReport(getWikiRoleDef(id))
+      expect(rep.suggestions.some((s) => s.id === 'role-change')).toBe(true)
+    }
+  })
+
+  it('eliminates false positives across Snitch, Hatter, gain-ability, and role-change roles', () => {
+    for (const id of ['snitch', 'hatter']) {
+      expect(inferAbilitySuggestionReport(getWikiRoleDef(id)).suggestions).toEqual([])
+    }
+
+    for (const id of [
+      'amnesiac',
+      'barista',
+      'boffin',
+      'bonecollector',
+      'huapi',
+      'plaguedoctor',
+      'wizard',
+    ]) {
+      const rep = inferAbilitySuggestionReport(getWikiRoleDef(id))
+      expect(rep.suggestions.some((s) => s.id === 'gain-ability')).toBe(false)
+    }
+
+    for (const id of [
+      'barber',
+      'bountyhunter',
+      'cacklejack',
+      'engineer',
+      'fanggu',
+      'farmer',
+      'humeiniang',
+      'imp',
+      'kazali',
+      'mezepheles',
+      'riot',
+    ]) {
+      const rep = inferAbilitySuggestionReport(getWikiRoleDef(id))
+      expect(rep.suggestions.some((s) => s.id === 'role-change')).toBe(false)
+    }
+  })
+
+  it('has zero Chinese character leaks across all 205 wiki roles when locale is en', () => {
+    const zhRe = /[\u4e00-\u9fff]/
+    setAppLocale('en', { persist: false })
+    for (const r of WIKI_ROLE_INDEX.roles) {
+      const rep = inferAbilitySuggestionReport(
+        { id: r.id, name: r.name, ability: r.ability },
+        { locale: 'en' },
+      )
+      for (const s of rep.suggestions) {
+        expect(s.label, `${r.id}.${s.id}.label`).not.toMatch(zhRe)
+        expect(s.hint, `${r.id}.${s.id}.hint`).not.toMatch(zhRe)
+        if (s.badge) expect(s.badge, `${r.id}.${s.id}.badge`).not.toMatch(zhRe)
+        if (s.action.kind === 'instant-snippet') {
+          expect(
+            s.action.buildSnippet('@#p1'),
+            `${r.id}.${s.id}.snippet`,
+          ).not.toMatch(zhRe)
+        }
+        if ('defaultNote' in s.action && s.action.defaultNote) {
+          expect(
+            s.action.defaultNote,
+            `${r.id}.${s.id}.defaultNote`,
+          ).not.toMatch(zhRe)
+        }
+        if ('suggestedSuffix' in s.action && s.action.suggestedSuffix) {
+          expect(
+            s.action.suggestedSuffix,
+            `${r.id}.${s.id}.suggestedSuffix`,
+          ).not.toMatch(zhRe)
+        }
+        if (
+          'followUp' in s.action &&
+          s.action.followUp &&
+          typeof s.action.followUp === 'object'
+        ) {
+          if (s.action.followUp.condition?.label) {
+            expect(
+              s.action.followUp.condition.label,
+              `${r.id}.${s.id}.cond.label`,
+            ).not.toMatch(zhRe)
+          }
+          if (s.action.followUp.kind === 'custom-effect') {
+            expect(
+              s.action.followUp.checkboxLabel,
+              `${r.id}.${s.id}.checkboxLabel`,
+            ).not.toMatch(zhRe)
+          }
+        }
+      }
+    }
   })
 })
 

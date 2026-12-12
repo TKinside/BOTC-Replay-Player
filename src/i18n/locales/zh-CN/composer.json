@@ -311,6 +311,7 @@
     "chainGainWithDrunk": "点选角色后将自动追加获得能力；若该角色当前在场，同步追加对应玩家醉酒",
     "chainGainAbility": "点选角色后，将自动追加「获得了该角色的能力」",
     "chainInPlayPoisonDeath": "条件生效：仅当所选角色在场时，自动追加对应玩家中毒并死亡",
+    "chainInPlayDeath": "条件生效：仅当所选角色在场时，自动追加对应玩家死亡",
     "chainInPlayDrunk": "条件生效：仅当所选角色在场时，自动追加对应玩家醉酒",
     "chainWrongGuessDeath": "条件生效：若所选角色与目标当前角色不一致，将自动追加自己死亡",
     "chainTargetRoleConditional": "条件生效：仅当所选角色「不在场」时，自动追加角色变化并同步圆桌",

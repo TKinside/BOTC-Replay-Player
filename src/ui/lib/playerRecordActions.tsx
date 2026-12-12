@@ -1475,6 +1475,8 @@ export const LEARN_PLAYERS_NOTE_PRESETS: readonly string[] = [
   '推荐交流玩家',
   '角色类型不同',
   '同阵营玩家',
+  '是恶魔',
+  '其中之一是恶魔',
 ]
 
 export const LEARN_PLAYERS_NOTE_PRESETS_EN: readonly string[] = [
@@ -1486,6 +1488,8 @@ export const LEARN_PLAYERS_NOTE_PRESETS_EN: readonly string[] = [
   'recommended to talk to',
   'different character types',
   'same alignment',
+  'is the Demon',
+  '1 of them is the Demon',
 ]
 
 export const LEARN_ROLES_NOTE_PRESETS: readonly string[] = [

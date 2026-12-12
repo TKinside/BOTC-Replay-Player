@@ -2553,6 +2553,17 @@ function reduceChooseAction(
                   }),
                 )
                 icons.push('poison-drunk', 'death-revive')
+              } else if (
+                abilityChain.chooseRoleInPlayFollowUp === 'holder-death'
+              ) {
+                snippet = appendRecordSnippet(
+                  snippet,
+                  composeDeathReviveSnippet({
+                    actorName: holderToken,
+                    optionId: 'died',
+                  }),
+                )
+                icons.push('death-revive')
               }
             }
           }

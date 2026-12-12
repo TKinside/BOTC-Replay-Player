@@ -338,7 +338,7 @@ export function inferMechanicsFromAbilityText(
     add('first-night')
   }
   if (
-    /每个夜晚\*|除首个夜晚以外的每个夜晚|Each night\*|Each night except the 1st/i.test(
+    /每个夜晚\*|在夜晚时\*|除首个夜晚以外的每个夜晚|Each night\*|Each night except the 1st/i.test(
       text,
     )
   ) {
