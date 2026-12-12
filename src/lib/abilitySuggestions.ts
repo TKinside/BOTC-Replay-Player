@@ -224,6 +224,10 @@ export type AbilitySuggestion = {
   relevanceReason?: string
   /** Optional per-suggestion timing override for split-phase roles (e.g. 痢蛭 / 教父 / 召唤师). */
   timingOverride?: WikiRoleTiming[]
+  /** Canonical role id that generated this suggestion (set by inferPlayerAbilitySuggestionReport). */
+  sourceRoleId?: string
+  /** True when this suggestion belongs to the currently clicked/guided night slot. */
+  isFocusedSlot?: boolean
   action: AbilitySuggestionAction
 }
 
@@ -248,6 +252,10 @@ export type AbilitySuggestionContext = {
   alreadyUsedOnceAbility?: boolean
   /** Script role pool used to surface matching official/华灯 jinx rules. */
   scriptRoles?: readonly RoleDef[]
+  /** Role id of the currently focused night-order slot (promotes matching suggestions). */
+  focusRoleId?: string
+  /** Optional per-role once-per-game exhaustion flags (overrides global `alreadyUsedOnceAbility`). */
+  usedOnceByRoleId?: ReadonlyMap<string, boolean>
   locale?: AppLocale
 }
 
@@ -690,12 +698,16 @@ export function evaluateAbilityCondition(
   }
 }
 
-const ABILITY_USE_PREDICATE_RE =
+export const ABILITY_USE_PREDICATE_RE =
   /^(?:(?:一起)?(?:选择了|得知了|使用了|发动了|获得了|拜访了说书人|公开猜测|猜了|交换了)|(?:chose\b|learned\b|used\b|gained\b|visited\s+the\s+storyteller\b|guessed\b|swapped\b))/i
 
+export const NEGATED_ABILITY_USE_RE =
+  /(?:^(?:(?:今晚|当晚|今夜|当夜|本夜|本日|今天)?(?:未发动|未使用|未选择|未出手|没有使用|没有发动|没有选择|不出手|放弃|跳过)|(?:决定不|选择不))|\b(?:did\s+not|didn't|chose\s+not|decided\s+not|skipped|declined|passed|no\s+action)\b)/i
+
 /**
- * Scan events up through `upToPhaseId` (excluding `excludeEventId` and 【声称】 claims)
- * to check whether `playerId` has already logged using an active/once-per-game ability.
+ * Scan events up through `upToPhaseId` (excluding `excludeEventId`, 【声称】 claims,
+ * and negated non-use sentences) to check whether `playerId` has already logged using
+ * an active/once-per-game ability.
  */
 export function hasPlayerUsedOnceAbility(
   match: Match,
@@ -741,6 +753,7 @@ export function hasPlayerUsedOnceAbility(
       if (clause.isClaimedAction) continue
       if (!clause.playerIds.includes(playerId)) continue
       const pred = clause.predicateText.replace(/^\s+/, '')
+      if (NEGATED_ABILITY_USE_RE.test(pred)) continue
       if (ABILITY_USE_PREDICATE_RE.test(pred)) {
         return true
       }
@@ -2998,14 +3011,38 @@ export function inferPlayerAbilitySuggestionReport(
   ctx: AbilitySuggestionContext = {},
 ): AbilitySuggestionReport {
   const locale: AppLocale = ctx.locale ?? getCurrentLocale()
-  const base = inferAbilitySuggestionReport(primaryRole, ctx)
-  if (gainedRoles.length === 0) return base
+  const primaryUsedOverride =
+    primaryRole && ctx.usedOnceByRoleId?.has(primaryRole.id)
+      ? ctx.usedOnceByRoleId.get(primaryRole.id)
+      : ctx.alreadyUsedOnceAbility
+  const base = inferAbilitySuggestionReport(primaryRole, {
+    ...ctx,
+    alreadyUsedOnceAbility: primaryUsedOverride,
+  })
+  const focusRoleId = ctx.focusRoleId
+  const tagPrimary = (s: AbilitySuggestion): AbilitySuggestion => ({
+    ...s,
+    sourceRoleId: primaryRole?.id,
+    ...(focusRoleId && primaryRole?.id === focusRoleId
+      ? { isFocusedSlot: true }
+      : {}),
+  })
+  if (gainedRoles.length === 0) {
+    const primarySuggestions = base.primarySuggestions.map(tagPrimary)
+    const secondarySuggestions = base.secondarySuggestions.map(tagPrimary)
+    return {
+      ...base,
+      primarySuggestions,
+      secondarySuggestions,
+      suggestions: [...primarySuggestions, ...secondarySuggestions],
+    }
+  }
 
   const seenRoleIds = new Set<string>()
   if (primaryRole?.id) seenRoleIds.add(primaryRole.id)
 
-  const primaryList: AbilitySuggestion[] = [...base.primarySuggestions]
-  const secondaryList: AbilitySuggestion[] = [...base.secondarySuggestions]
+  const primaryList: AbilitySuggestion[] = base.primarySuggestions.map(tagPrimary)
+  const secondaryList: AbilitySuggestion[] = base.secondarySuggestions.map(tagPrimary)
   const jinxList: WikiJinxEntry[] = [...(base.jinxes ?? [])]
   const seenJinx = new Set(
     jinxList.map((j) => `${j.roleAName}:${j.roleBName}:${j.rule}`),
@@ -3026,9 +3063,12 @@ export function inferPlayerAbilitySuggestionReport(
       { id: gainedRole.id, name: gainedRole.name },
       locale,
     )
+    const gainedUsedOnce = ctx.usedOnceByRoleId?.has(gainedRole.id)
+      ? ctx.usedOnceByRoleId.get(gainedRole.id)
+      : undefined
     const subReport = inferAbilitySuggestionReport(gainedRole, {
       ...ctx,
-      alreadyUsedOnceAbility: undefined,
+      alreadyUsedOnceAbility: gainedUsedOnce,
     })
     if (subReport.suggestions.length > 0 || subReport.abilityText) {
       gainedAbilitySummaries.push({
@@ -3051,20 +3091,38 @@ export function inferPlayerAbilitySuggestionReport(
       }
     }
 
+    const isFocused = Boolean(focusRoleId && gainedRole.id === focusRoleId)
     for (const s of subReport.primarySuggestions) {
       primaryList.push({
         ...s,
         id: `gained:${gainedRole.id}:${s.id}`,
+        sourceRoleId: gainedRole.id,
         sourceRoleName: localizedGainedName,
+        ...(isFocused ? { isFocusedSlot: true } : {}),
       })
     }
     for (const s of subReport.secondarySuggestions) {
       secondaryList.push({
         ...s,
         id: `gained:${gainedRole.id}:${s.id}`,
+        sourceRoleId: gainedRole.id,
         sourceRoleName: localizedGainedName,
+        ...(isFocused ? { isFocusedSlot: true } : {}),
       })
     }
+  }
+
+  if (focusRoleId) {
+    primaryList.sort(
+      (a, b) => (b.isFocusedSlot ? 1 : 0) - (a.isFocusedSlot ? 1 : 0),
+    )
+    secondaryList.sort(
+      (a, b) => (b.isFocusedSlot ? 1 : 0) - (a.isFocusedSlot ? 1 : 0),
+    )
+    gainedAbilitySummaries.sort(
+      (a, b) =>
+        (b.roleId === focusRoleId ? 1 : 0) - (a.roleId === focusRoleId ? 1 : 0),
+    )
   }
 
   return {

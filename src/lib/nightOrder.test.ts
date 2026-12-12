@@ -3,6 +3,7 @@ import type { Player, RoleDef } from '@/domain'
 import {
   computeTableNightOrderRanks,
   getOrderedNightActors,
+  isPureOncePerGameNightRole,
   parseNightOrderNumber,
   resolveRoleNightOrder,
 } from './nightOrder'
@@ -249,5 +250,129 @@ describe('computeTableNightOrderRanks', () => {
     expect(otherActors.map((a) => ({ id: a.player.id, rank: a.rank }))).toEqual(
       [{ id: 'p1', rank: 1 }],
     )
+  })
+
+  it('inserts gained role abilities into unified dense night order while preserving cognitive-override isolation', () => {
+    const extendedRoles: RoleDef[] = [
+      ...roles,
+      {
+        id: 'philosopher',
+        name: '哲学家',
+        faction: 'townsfolk',
+        firstNight: 2,
+        otherNight: 2,
+        ability:
+          '每局游戏限一次，在夜晚时，你可以选择一个善良角色：你获得该角色的能力。 如果这个角色在场，他醉酒。',
+        source: 'official',
+      },
+      {
+        id: 'snakecharmer',
+        name: '舞蛇人',
+        faction: 'townsfolk',
+        firstNight: 20,
+        otherNight: 12,
+        ability:
+          '每个夜晚，你要选择一名存活的玩家：如果你选中了恶魔，你和他交换角色和阵营，然后他中毒。',
+        source: 'official',
+      },
+    ]
+
+    const players = [
+      {
+        id: 'p1',
+        seatIndex: 0,
+        name: 'A',
+        roleId: 'philosopher',
+        gainedAbilities: [
+          { kind: 'role' as const, roleId: 'snakecharmer', roleName: '舞蛇人' },
+        ],
+      },
+      {
+        id: 'p2',
+        seatIndex: 1,
+        name: 'B',
+        roleId: 'imp',
+        gainedAbilities: [
+          { kind: 'role' as const, roleId: 'fortuneteller', roleName: '占卜师' },
+        ],
+      },
+      {
+        id: 'p3',
+        seatIndex: 2,
+        name: 'C',
+        roleId: 'imp',
+        cognitiveOverrideRoleId: 'lunatic',
+        gainedAbilities: [
+          { kind: 'role' as const, roleId: 'fortuneteller', roleName: '占卜师' },
+        ],
+      },
+    ]
+
+    const res = computeTableNightOrderRanks(players, extendedRoles)
+    // First night: philosopher(2) -> snakecharmer(20) -> fortuneteller(37); lunatic main never leaks
+    expect(res.byPlayerId.get('p1')?.firstNightSlots.map((s) => `${s.source}:${s.roleId}:${s.rank}`)).toEqual([
+      'main:philosopher:1',
+      'gained:snakecharmer:2',
+    ])
+    expect(res.byPlayerId.get('p2')?.firstNightSlots.map((s) => `${s.source}:${s.roleId}:${s.rank}`)).toEqual([
+      'gained:fortuneteller:3',
+    ])
+    expect(res.byPlayerId.get('p3')?.firstNightSlots.map((s) => `${s.source}:${s.roleId}:${s.rank}`)).toEqual([
+      'gained:fortuneteller:3',
+    ])
+
+    // Other night: philosopher(2) -> snakecharmer(12) -> imp(24) -> fortuneteller(54)
+    expect(res.byPlayerId.get('p2')?.otherNightSlots.map((s) => `${s.source}:${s.roleId}:${s.rank}`)).toEqual([
+      'main:imp:3',
+      'gained:fortuneteller:4',
+    ])
+
+    const orderedOther = getOrderedNightActors(players, res, 'other')
+    expect(
+      orderedOther.map((a) => `${a.player.id}:${a.source}:${a.roleId}:${a.rank}`),
+    ).toEqual([
+      'p1:main:philosopher:1',
+      'p1:gained:snakecharmer:2',
+      'p2:main:imp:3',
+      'p3:main:imp:3',
+      'p2:gained:fortuneteller:4',
+      'p3:gained:fortuneteller:4',
+    ])
+  })
+})
+
+describe('isPureOncePerGameNightRole', () => {
+  it('detects pure once-per-game night abilities while excluding recurring night roles and daytime once roles', () => {
+    const pureOnceIds = [
+      'philosopher',
+      'courtier',
+      'assassin',
+      'professor',
+      'engineer',
+      'seamstress',
+      'huntsman',
+      'nightwatchman',
+      'bonecollector',
+      'zhen',
+    ]
+    for (const id of pureOnceIds) {
+      expect(isPureOncePerGameNightRole({ id, name: id })).toBe(true)
+    }
+
+    const excludedIds = [
+      'fanggu',
+      'gudiao',
+      'guhuoniao',
+      'zombuul',
+      'shijie',
+      'washerwoman',
+      'imp',
+      'fortuneteller',
+      'slayer',
+      'artist',
+    ]
+    for (const id of excludedIds) {
+      expect(isPureOncePerGameNightRole({ id, name: id })).toBe(false)
+    }
   })
 })

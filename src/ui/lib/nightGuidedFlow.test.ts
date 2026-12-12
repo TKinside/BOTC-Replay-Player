@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { officialRoleLibrary } from '@/adapters/script'
 import { createEmptyMatch } from '@/application/createEmptyMatch'
 import type { Match } from '@/domain'
-import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
+import {
+  deriveLivePlayerStatuses,
+  toggleOnceAbilityOverride,
+} from '@/lib/playerStatusSync'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import {
   collectLoggedPlayerIdsInPhase,
   computeNightGuidedProgress,
+  computeTableNightViewState,
   resolveNightKindForPhase,
 } from './nightGuidedFlow'
 
@@ -96,5 +100,296 @@ describe('nightGuidedFlow', () => {
     expect(n2?.actors.find((a) => a.player.id === 'p1')?.skipped).toBe(true)
     expect(n2?.nextActor?.player.id).toBe('p4')
     expect(n2?.allAliveDone).toBe(false)
+  })
+
+  it('handles Philosopher Night 1 gaining Snake Charmer: dims Philosopher immediately, inserts Snake Charmer, and skips Philosopher in Night 2', () => {
+    const base = createEmptyMatch({
+      title: '哲学家舞蛇人测试',
+      script: officialRoleLibrary.buildEditionSnapshot('snv'),
+    })
+    const setup = base.phases[0]!
+    const n1 = { id: 'ph-n1', kind: 'night' as const, index: 1 }
+    const d1 = { id: 'ph-d1', kind: 'day' as const, index: 1 }
+    const n2 = { id: 'ph-n2', kind: 'night' as const, index: 2 }
+
+    const baseMatch: Match = {
+      ...base,
+      phases: [setup, n1, d1, n2],
+      players: [
+        { id: 'p1', seatIndex: 0, name: '玩家A', roleId: 'philosopher' },
+        { id: 'p2', seatIndex: 1, name: '玩家B', roleId: 'clockmaker' },
+        { id: 'p3', seatIndex: 2, name: '玩家C', roleId: 'vigormortis' },
+      ],
+      events: [
+        {
+          id: 'e-phil-gain',
+          typeId: 'announce',
+          phaseId: 'ph-n1',
+          at: base.createdAt,
+          text: '@#p1选择了@舞蛇人，获得了@舞蛇人的能力。',
+          actorPlayerIds: ['p1'],
+          payload: { nightSlotKey: 'p1::main' },
+        },
+      ],
+    }
+
+    const t1 = derivePlayerTimeline(baseMatch)
+    const s1 = deriveLivePlayerStatuses(baseMatch, t1)
+    const n1Progress = computeNightGuidedProgress({
+      match: baseMatch,
+      phase: n1,
+      players: t1.playersAfterPhase.get('ph-n1')!,
+      liveStatusSync: s1,
+      timeline: t1,
+    })
+
+    // Philosopher slot is exhausted & removed from active strip, while badge stays in allSlotsByPlayerId
+    const p1AllN1 = n1Progress?.allSlotsByPlayerId.get('p1') ?? []
+    expect(
+      p1AllN1.map((s) => `${s.abilityKey}:exhausted=${s.exhausted}:logged=${s.logged}`),
+    ).toEqual([
+      'main:exhausted=true:logged=false',
+      'gained:snakecharmer:exhausted=false:logged=false',
+    ])
+    expect(n1Progress?.actors.map((a) => a.slotKey)).toEqual([
+      'p1::gained:snakecharmer',
+      'p2::main',
+    ])
+    expect(n1Progress?.nextActor?.slotKey).toBe('p1::gained:snakecharmer')
+
+    // Now log Snake Charmer in Night 1 and Clockmaker in Night 1 -> check Night 2
+    const night2Match: Match = {
+      ...baseMatch,
+      events: [
+        ...baseMatch.events,
+        {
+          id: 'e-snake-n1',
+          typeId: 'announce',
+          phaseId: 'ph-n1',
+          at: base.createdAt,
+          text: '@#p1选择了@#p2。',
+          actorPlayerIds: ['p1'],
+          targetPlayerIds: ['p2'],
+          payload: { nightSlotKey: 'p1::gained:snakecharmer' },
+        },
+      ],
+    }
+    const t2 = derivePlayerTimeline(night2Match)
+    const s2 = deriveLivePlayerStatuses(night2Match, t2)
+    const n2Progress = computeNightGuidedProgress({
+      match: night2Match,
+      phase: n2,
+      players: t2.playersAfterPhase.get('ph-n2')!,
+      liveStatusSync: s2,
+      timeline: t2,
+    })
+
+    expect(n2Progress?.actors.map((a) => a.slotKey)).toEqual([
+      'p1::gained:snakecharmer',
+      'p3::main',
+    ])
+    expect(
+      n2Progress?.allSlotsByPlayerId
+        .get('p1')
+        ?.map((s) => `${s.abilityKey}:exhausted=${s.exhausted}`),
+    ).toEqual(['main:exhausted=true', 'gained:snakecharmer:exhausted=false'])
+    expect(n2Progress?.nextActor?.slotKey).toBe('p1::gained:snakecharmer')
+  })
+
+  it('inserts a one-time wake-up slot when Philosopher gains a first-night-only role on Night 2 and exhausts it after use / Night 3', () => {
+    const snv = officialRoleLibrary.buildEditionSnapshot('snv')
+    const washerwoman = officialRoleLibrary.getRoleSync('washerwoman')!
+    const base = createEmptyMatch({
+      title: '次夜获首夜角色测试',
+      script: {
+        ...snv,
+        roles: [...snv.roles, washerwoman],
+      },
+    })
+    const setup = base.phases[0]!
+    const n1 = { id: 'ph-n1', kind: 'night' as const, index: 1 }
+    const d1 = { id: 'ph-d1', kind: 'day' as const, index: 1 }
+    const n2 = { id: 'ph-n2', kind: 'night' as const, index: 2 }
+    const d2 = { id: 'ph-d2', kind: 'day' as const, index: 2 }
+    const n3 = { id: 'ph-n3', kind: 'night' as const, index: 3 }
+
+    const beforeUseMatch: Match = {
+      ...base,
+      phases: [setup, n1, d1, n2, d2, n3],
+      players: [
+        { id: 'p1', seatIndex: 0, name: '玩家A', roleId: 'philosopher' },
+        { id: 'p2', seatIndex: 1, name: '恶魔', roleId: 'vigormortis' },
+      ],
+      events: [
+        {
+          id: 'e-phil-n2',
+          typeId: 'announce',
+          phaseId: 'ph-n2',
+          at: base.createdAt,
+          text: '@#p1选择了@洗衣妇，获得了@洗衣妇的能力。',
+          actorPlayerIds: ['p1'],
+          payload: { nightSlotKey: 'p1::main' },
+        },
+      ],
+    }
+
+    const t1 = derivePlayerTimeline(beforeUseMatch)
+    const s1 = deriveLivePlayerStatuses(beforeUseMatch, t1)
+
+    // Rewinding to Night 1 must NOT show Night 2's gained Washerwoman
+    const n1Progress = computeNightGuidedProgress({
+      match: beforeUseMatch,
+      phase: n1,
+      players: t1.latestPlayers,
+      liveStatusSync: s1,
+      timeline: t1,
+    })
+    expect(n1Progress?.actors.map((a) => a.slotKey)).toEqual(['p1::main'])
+
+    // In Night 2, Philosopher exhausted; Washerwoman is inserted once as nextActor
+    const n2Progress = computeNightGuidedProgress({
+      match: beforeUseMatch,
+      phase: n2,
+      players: t1.playersAfterPhase.get('ph-n2')!,
+      liveStatusSync: s1,
+      timeline: t1,
+    })
+    expect(n2Progress?.actors.map((a) => a.slotKey)).toEqual([
+      'p1::gained:washerwoman',
+      'p2::main',
+    ])
+    expect(n2Progress?.nextActor?.slotKey).toBe('p1::gained:washerwoman')
+
+    // After logging Washerwoman in Night 2, it exhausts and is absent in Night 3
+    const afterUseMatch: Match = {
+      ...beforeUseMatch,
+      events: [
+        ...beforeUseMatch.events,
+        {
+          id: 'e-ww-n2',
+          typeId: 'announce',
+          phaseId: 'ph-n2',
+          at: base.createdAt,
+          text: '@#p1得知了@#p2是@洗衣妇。',
+          actorPlayerIds: ['p1'],
+          payload: { nightSlotKey: 'p1::gained:washerwoman' },
+        },
+      ],
+    }
+    const t2 = derivePlayerTimeline(afterUseMatch)
+    const s2 = deriveLivePlayerStatuses(afterUseMatch, t2)
+    const n3Progress = computeNightGuidedProgress({
+      match: afterUseMatch,
+      phase: n3,
+      players: t2.playersAfterPhase.get('ph-n3')!,
+      liveStatusSync: s2,
+      timeline: t2,
+    })
+    expect(n3Progress?.actors.map((a) => a.slotKey)).toEqual(['p2::main'])
+    expect(
+      n3Progress?.allSlotsByPlayerId
+        .get('p1')
+        ?.every((s) => s.exhausted),
+    ).toBe(true)
+  })
+
+  it('tracks multi-ability Imp + Fortune Teller slots independently without external gain consuming Imp, and respects negated use + manual overrides', () => {
+    const tb = officialRoleLibrary.buildTroubleBrewingSnapshot()
+    const assassin = officialRoleLibrary.getRoleSync('assassin')!
+    const base = createEmptyMatch({
+      title: '多能力同夜与兜底开关测试',
+      script: {
+        ...tb,
+        roles: [...tb.roles, assassin],
+      },
+    })
+    const setup = base.phases[0]!
+    const n1 = { id: 'ph-n1', kind: 'night' as const, index: 1 }
+    const d1 = { id: 'ph-d1', kind: 'day' as const, index: 1 }
+    const n2 = { id: 'ph-n2', kind: 'night' as const, index: 2 }
+
+    const match: Match = {
+      ...base,
+      phases: [setup, n1, d1, n2],
+      players: [
+        { id: 'pB', seatIndex: 0, name: '小恶魔B', roleId: 'imp' },
+        { id: 'pC', seatIndex: 1, name: '科学怪人C', roleId: 'soldier' },
+        { id: 'pD', seatIndex: 2, name: '刺客D', roleId: 'assassin' },
+      ],
+      events: [
+        // External gain in Setup -> should NOT consume Imp in Night 2
+        {
+          id: 'e-boffin',
+          typeId: 'announce',
+          phaseId: setup.id,
+          at: base.createdAt,
+          text: '@#pB（因@#pC的能力）获得了@占卜师的能力。',
+          actorPlayerIds: ['pB'],
+          payload: {},
+        },
+        // Negated use for Assassin in Night 2 -> does NOT exhaust Assassin
+        {
+          id: 'e-assassin-neg',
+          typeId: 'announce',
+          phaseId: 'ph-n2',
+          at: base.createdAt,
+          text: '@#pD今晚未使用能力。',
+          actorPlayerIds: ['pD'],
+          payload: {},
+        },
+        // Imp kills in Night 2 -> marks only pB::main logged, NOT pB::gained:fortuneteller
+        {
+          id: 'e-imp-kill',
+          typeId: 'announce',
+          phaseId: 'ph-n2',
+          at: base.createdAt,
+          text: '@#pB选择了@#pC，@#pC死亡了。',
+          actorPlayerIds: ['pB'],
+          payload: {},
+        },
+      ],
+    }
+
+    const t = derivePlayerTimeline(match)
+    const s = deriveLivePlayerStatuses(match, t)
+    const view = computeTableNightViewState({
+      match,
+      phase: n2,
+      players: t.playersAfterPhase.get('ph-n2')!,
+      liveStatusSync: s,
+      timeline: t,
+    })
+
+    // Assassin was negated -> logged for tonight but NOT exhausted
+    const pDSlot = view.otherSlotsByPlayerId.get('pD')?.[0]
+    expect(pDSlot?.exhausted).toBe(false)
+    expect(pDSlot?.logged).toBe(true)
+
+    // Imp has 2 slots in Night 2: main is logged, gained:fortuneteller is nextActor!
+    const pBSlots = view.otherSlotsByPlayerId.get('pB') ?? []
+    expect(
+      pBSlots.map((slot) => `${slot.abilityKey}:logged=${slot.logged}`),
+    ).toEqual(['main:logged=true', 'gained:fortuneteller:logged=false'])
+    expect(view.progress?.nextActor?.slotKey).toBe('pB::gained:fortuneteller')
+
+    // Manual override toggles Assassin to exhausted without polluting customStatuses
+    const overrides = toggleOnceAbilityOverride(match, 'pD', 'main', false, false)
+    const overriddenMatch: Match = {
+      ...match,
+      meta: { ...(match.meta ?? {}), playerStatusOverrides: overrides },
+    }
+    const sOverridden = deriveLivePlayerStatuses(overriddenMatch, t)
+    expect(sOverridden.byPlayerId.get('pD')?.customStatuses).toEqual([])
+    expect(sOverridden.byPlayerId.get('pD')?.hasManualOverride).toBe(true)
+
+    const n2Overridden = computeNightGuidedProgress({
+      match: overriddenMatch,
+      phase: n2,
+      players: t.playersAfterPhase.get('ph-n2')!,
+      liveStatusSync: sOverridden,
+      timeline: t,
+    })
+    expect(n2Overridden?.allSlotsByPlayerId.get('pD')?.[0]?.exhausted).toBe(true)
+    expect(n2Overridden?.actors.some((a) => a.player.id === 'pD')).toBe(false)
   })
 })

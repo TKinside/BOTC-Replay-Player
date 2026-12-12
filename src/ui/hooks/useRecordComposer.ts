@@ -33,6 +33,7 @@ import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { PlayerTimeline } from '@/lib/playerTimeline'
 import { lookupWikiRole } from '@/lib/wikiRoleIndex'
 import { CustomTextActionRegistry } from '@/registries'
+import { computeTableNightViewState } from '../lib/nightGuidedFlow'
 import {
   formatGroupActorLabel,
   resolveActorOrTargetMention,
@@ -426,6 +427,24 @@ export function useRecordComposer({
             activePhasePlayers,
           )
         : false
+    const usedOnceByRoleId = new Map<string, boolean>()
+    if (pendingPlayer && state.session && !state.session.editingEventId) {
+      const nightView = computeTableNightViewState({
+        match,
+        phase: activePhaseObj,
+        players: activePhasePlayers,
+        liveStatusSync: effectiveLiveStatusSync,
+        timeline,
+      })
+      for (const s of [
+        ...(nightView.firstSlotsByPlayerId.get(pendingPlayer.id) ?? []),
+        ...(nightView.otherSlotsByPlayerId.get(pendingPlayer.id) ?? []),
+      ]) {
+        if (s.isOncePerGame) {
+          usedOnceByRoleId.set(s.roleId, s.exhausted)
+        }
+      }
+    }
     return inferPlayerAbilitySuggestionReport(
       pendingPlayerEffectiveRole,
       pendingPlayerGainedRoles,
@@ -438,6 +457,8 @@ export function useRecordComposer({
         actorConditions: actorStatus?.conditions,
         actorOverrideRoleName: pendingPlayerResolved?.overrideRole?.name,
         alreadyUsedOnceAbility,
+        usedOnceByRoleId: usedOnceByRoleId.size > 0 ? usedOnceByRoleId : undefined,
+        focusRoleId: state.session.focusAbilityRoleId,
         scriptRoles: match.script.roles,
         locale,
       },
@@ -450,6 +471,7 @@ export function useRecordComposer({
     effectiveLiveStatusSync,
     activePhaseObj,
     match,
+    timeline,
     state.session,
     activePhasePlayers,
     locale,

@@ -8,6 +8,7 @@ import type {
 import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer, PlayerTimeline } from '@/lib/playerTimeline'
+import { localizeRoleName } from '@/lib/roleLocalization'
 import type { CustomTextActionDef } from '@/registries'
 import type {
   ClaimedAbilityContext,
@@ -403,10 +404,19 @@ export function PhaseComposer({
               </span>
               {nightProgress.nextActor ? (
                 <span className="ml-1.5 truncate text-[var(--ink-muted)]">
-                  {t('modal.nextActor', {
-                    seat: nightProgress.nextActor.player.seatIndex + 1,
-                    name: nightProgress.nextActor.player.name,
-                  })}
+                  {nightProgress.nextActor.source === 'gained'
+                    ? t('modal.nextActorWithRole', {
+                        seat: nightProgress.nextActor.player.seatIndex + 1,
+                        name: nightProgress.nextActor.player.name,
+                        role: localizeRoleName(
+                          nightProgress.nextActor.role,
+                          locale,
+                        ),
+                      })
+                    : t('modal.nextActor', {
+                        seat: nightProgress.nextActor.player.seatIndex + 1,
+                        name: nightProgress.nextActor.player.name,
+                      })}
                 </span>
               ) : (
                 <span className="ml-1.5 text-[var(--good)]">

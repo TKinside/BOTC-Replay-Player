@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { formatPhaseLabel, type Match, type Phase } from '@/domain'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { localizeRoleName } from '@/lib/roleLocalization'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { formatShortcutLabel, LOG_SHORTCUT_META, type LogShortcutMap } from '../lib/logShortcuts'
@@ -29,7 +30,10 @@ interface LogCommandDeskProps {
   alivePlayerCount: number
   totalPlayerCount: number
   nightProgress?: NightGuidedProgress | null
-  onOpenNightNext: (playerId: string) => void
+  onOpenNightNext: (
+    playerId: string,
+    slot?: { slotKey: string; roleId: string },
+  ) => void
   onSkipNightNext: () => void
   onOpenQuickFieldStats: (
     optionId: 'last-night-death-revive' | 'today-votes' | 'faction-summary',
@@ -456,19 +460,31 @@ export function LogCommandDesk({
                         type="button"
                         data-testid="desktop-night-next-btn"
                         onClick={() =>
-                          onOpenNightNext(nightProgress.nextActor!.player.id)
+                          onOpenNightNext(nightProgress.nextActor!.player.id, {
+                            slotKey: nightProgress.nextActor!.slotKey,
+                            roleId: nightProgress.nextActor!.roleId,
+                          })
                         }
-                        className="inline-flex h-8 max-w-[11rem] items-center gap-1 rounded-md border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-2.5 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)]/[0.14]"
+                        className="inline-flex h-8 max-w-[13.5rem] items-center gap-1 rounded-md border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-2.5 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)]/[0.14]"
                         title={t('desk.nextActorTitle', {
                           seat: nightProgress.nextActor.player.seatIndex + 1,
                           name: nightProgress.nextActor.player.name,
                         })}
                       >
                         <span className="truncate">
-                          {t('desk.nextActorBtn', {
-                            seat: nightProgress.nextActor.player.seatIndex + 1,
-                            name: nightProgress.nextActor.player.name,
-                          })}
+                          {nightProgress.nextActor.source === 'gained'
+                            ? t('desk.nextActorWithRoleBtn', {
+                                seat: nightProgress.nextActor.player.seatIndex + 1,
+                                name: nightProgress.nextActor.player.name,
+                                role: localizeRoleName(
+                                  nightProgress.nextActor.role,
+                                  locale,
+                                ),
+                              })
+                            : t('desk.nextActorBtn', {
+                                seat: nightProgress.nextActor.player.seatIndex + 1,
+                                name: nightProgress.nextActor.player.name,
+                              })}
                         </span>
                       </button>
                       <button

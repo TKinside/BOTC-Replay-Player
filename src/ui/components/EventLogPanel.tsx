@@ -14,6 +14,7 @@ import { expandLogTextPlain } from '@/lib/customTextCompose'
 import { readEventImages } from '@/lib/imageAttachments'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
+import { localizeRoleName } from '@/lib/roleLocalization'
 import type { ShorthandParseResult } from '@/lib/shorthandLogParser'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useLocale } from '../hooks/useLocale'
@@ -31,7 +32,10 @@ import {
   matchesShortcutEvent,
 } from '../lib/logShortcuts'
 import { matchesLogFilter } from '../lib/logToolbarUtils'
-import { computeNightGuidedProgress } from '../lib/nightGuidedFlow'
+import {
+  computeNightGuidedProgress,
+  computeTableNightViewState,
+} from '../lib/nightGuidedFlow'
 import { MOTION_DURATION, motionExitTransition, motionTransition } from '../lib/motionPrefs'
 import { DIALOG_MOTION_TOKENS } from '../lib/dialogMotion'
 import { resolveAdvancePhaseTransition } from '../lib/narrativeMotion'
@@ -260,24 +264,61 @@ export function EventLogPanel({
     [match, timeline],
   )
 
-  const nightProgress = useMemo(() => {
-    if (!selectedPhase) return null
-    const skippedIds = skippedNightActorsByPhase[selectedPhase.id] ?? []
-    return computeNightGuidedProgress({
+  const selectedPhasePlayers = useMemo(
+    () =>
+      (effectiveSelectedPhaseId
+        ? timeline.playersAfterPhase.get(effectiveSelectedPhaseId)
+        : undefined) ?? timeline.latestPlayers,
+    [effectiveSelectedPhaseId, timeline],
+  )
+
+  const selectedPhaseStatusSync = useMemo(() => {
+    if (!effectiveSelectedPhaseId || effectiveSelectedPhaseId === lastPhaseId) {
+      return liveStatusSync
+    }
+    const stopIdx = match.phases.findIndex(
+      (p) => p.id === effectiveSelectedPhaseId,
+    )
+    if (stopIdx < 0 || stopIdx === match.phases.length - 1) {
+      return liveStatusSync
+    }
+    const scopedPhases = match.phases.slice(0, stopIdx + 1)
+    const allowedPhaseIds = new Set(scopedPhases.map((p) => p.id))
+    const scopedMatch: Match = {
+      ...match,
+      phases: scopedPhases,
+      events: match.events.filter((ev) => allowedPhaseIds.has(ev.phaseId)),
+    }
+    return deriveLivePlayerStatuses(scopedMatch)
+  }, [effectiveSelectedPhaseId, lastPhaseId, liveStatusSync, match])
+
+  const nightViewState = useMemo(() => {
+    const skippedKeys = selectedPhase
+      ? skippedNightActorsByPhase[selectedPhase.id] ?? []
+      : []
+    return computeTableNightViewState({
       match,
       phase: selectedPhase,
-      players: timeline.latestPlayers,
-      liveStatusSync,
-      skippedPlayerIds: new Set(skippedIds),
+      players: selectedPhasePlayers,
+      liveStatusSync: selectedPhaseStatusSync,
+      skippedSlotKeys: new Set(skippedKeys),
+      timeline,
     })
-  }, [match, selectedPhase, timeline.latestPlayers, liveStatusSync, skippedNightActorsByPhase])
+  }, [
+    match,
+    selectedPhase,
+    selectedPhasePlayers,
+    selectedPhaseStatusSync,
+    skippedNightActorsByPhase,
+    timeline,
+  ])
+  const nightProgress = nightViewState.progress
 
   const nightGuidedActiveRef = useRef(nightGuidedActive)
   const nightGuidedAutoAdvanceRef = useRef(settings.nightGuidedAutoAdvance)
   const selectedPhaseRef = useRef(selectedPhase)
   const matchRef = useRef(match)
-  const timelineRef = useRef(timeline)
-  const liveStatusSyncRef = useRef(liveStatusSync)
+  const nightProgressRef = useRef(nightProgress)
   const skippedNightRef = useRef(skippedNightActorsByPhase)
 
   useEffect(() => {
@@ -285,16 +326,14 @@ export function EventLogPanel({
     nightGuidedAutoAdvanceRef.current = settings.nightGuidedAutoAdvance
     selectedPhaseRef.current = selectedPhase
     matchRef.current = match
-    timelineRef.current = timeline
-    liveStatusSyncRef.current = liveStatusSync
+    nightProgressRef.current = nightProgress
     skippedNightRef.current = skippedNightActorsByPhase
   }, [
     nightGuidedActive,
     settings.nightGuidedAutoAdvance,
     selectedPhase,
     match,
-    timeline,
-    liveStatusSync,
+    nightProgress,
     skippedNightActorsByPhase,
   ])
 
@@ -342,22 +381,47 @@ export function EventLogPanel({
         nightGuidedAutoAdvanceRef.current &&
         phase?.kind === 'night'
       ) {
-        const extraIds = new Set<string>(
-          event?.actorPlayerIds ?? input.actorPlayerIds ?? [],
+        const curMatch = matchRef.current
+        const effectiveMatch: Match =
+          event && !curMatch.events.some((e) => e.id === event.id)
+            ? { ...curMatch, events: [...curMatch.events, event] }
+            : curMatch
+        const nextTimeline = derivePlayerTimeline(effectiveMatch)
+        const nextPlayers =
+          nextTimeline.playersAfterPhase.get(phase.id) ??
+          nextTimeline.latestPlayers
+        const nextStatusSync = deriveLivePlayerStatuses(
+          effectiveMatch,
+          nextTimeline,
         )
+        const committedSlotKey =
+          typeof event?.payload?.nightSlotKey === 'string'
+            ? event.payload.nightSlotKey
+            : typeof input.payload?.nightSlotKey === 'string'
+              ? input.payload.nightSlotKey
+              : undefined
         const nextProgress = computeNightGuidedProgress({
-          match: matchRef.current,
+          match: effectiveMatch,
           phase,
-          players: timelineRef.current.latestPlayers,
-          liveStatusSync: liveStatusSyncRef.current,
-          skippedPlayerIds: new Set(skippedNightRef.current[phase.id] ?? []),
-          extraLoggedPlayerIds: extraIds,
+          players: nextPlayers,
+          liveStatusSync: nextStatusSync,
+          skippedSlotKeys: new Set(skippedNightRef.current[phase.id] ?? []),
+          extraLoggedSlotKeys: committedSlotKey
+            ? new Set([committedSlotKey])
+            : undefined,
+          extraLoggedPlayerIds:
+            event || committedSlotKey
+              ? undefined
+              : new Set(input.actorPlayerIds ?? []),
+          timeline: nextTimeline,
         })
         if (nextProgress?.nextActor) {
           dispatch({
             type: 'OPEN_PLAYER_DIRECT',
             phaseId: phase.id,
             playerId: nextProgress.nextActor.player.id,
+            focusAbilityRoleId: nextProgress.nextActor.roleId,
+            focusNightSlotKey: nextProgress.nextActor.slotKey,
           })
           return
         }
@@ -478,12 +542,22 @@ export function EventLogPanel({
   }, [match.events, undoStack, onRemoveEvent])
 
   const openNightActorGuided = useCallback(
-    (playerId: string) => {
+    (playerId: string, slot?: { slotKey: string; roleId: string }) => {
       const phaseId = effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
       if (!phaseId) return
       setMobileSeatingOpen(false)
       setNightGuidedActive(true)
-      dispatch({ type: 'OPEN_PLAYER_DIRECT', phaseId, playerId })
+      dispatch({
+        type: 'OPEN_PLAYER_DIRECT',
+        phaseId,
+        playerId,
+        ...(slot
+          ? {
+              focusAbilityRoleId: slot.roleId,
+              focusNightSlotKey: slot.slotKey,
+            }
+          : {}),
+      })
     },
     [effectiveSelectedPhaseId, lastPhaseId, match.phases, dispatch],
   )
@@ -491,14 +565,23 @@ export function EventLogPanel({
   const handleSkipCurrentNightActor = useCallback(() => {
     const phase = selectedPhase
     if (!phase || phase.kind !== 'night') return
-    const currentId =
-      composer?.entryPlayerId ?? composerState.pending.pendingPlayerId
-    const nextSkippedList = currentId
+    const currentSlotKey =
+      composer?.focusNightSlotKey ??
+      nightProgress?.nextActor?.slotKey ??
+      (() => {
+        const pid =
+          composer?.entryPlayerId ?? composerState.pending.pendingPlayerId
+        return pid ? `${pid}::main` : undefined
+      })()
+    const nextSkippedList = currentSlotKey
       ? Array.from(
-          new Set([...(skippedNightActorsByPhase[phase.id] ?? []), currentId]),
+          new Set([
+            ...(skippedNightActorsByPhase[phase.id] ?? []),
+            currentSlotKey,
+          ]),
         )
       : (skippedNightActorsByPhase[phase.id] ?? [])
-    if (currentId) {
+    if (currentSlotKey) {
       setSkippedNightActorsByPhase((prev) => ({
         ...prev,
         [phase.id]: nextSkippedList,
@@ -507,15 +590,18 @@ export function EventLogPanel({
     const nextProgress = computeNightGuidedProgress({
       match,
       phase,
-      players: timeline.latestPlayers,
-      liveStatusSync,
-      skippedPlayerIds: new Set(nextSkippedList),
+      players: selectedPhasePlayers,
+      liveStatusSync: selectedPhaseStatusSync,
+      skippedSlotKeys: new Set(nextSkippedList),
+      timeline,
     })
     if (nextProgress?.nextActor) {
       dispatch({
         type: 'OPEN_PLAYER_DIRECT',
         phaseId: phase.id,
         playerId: nextProgress.nextActor.player.id,
+        focusAbilityRoleId: nextProgress.nextActor.roleId,
+        focusNightSlotKey: nextProgress.nextActor.slotKey,
       })
     } else {
       setNightGuidedActive(false)
@@ -523,25 +609,28 @@ export function EventLogPanel({
     }
   }, [
     selectedPhase,
+    composer?.focusNightSlotKey,
     composer?.entryPlayerId,
     composerState.pending.pendingPlayerId,
+    nightProgress?.nextActor?.slotKey,
     skippedNightActorsByPhase,
     match,
-    timeline.latestPlayers,
-    liveStatusSync,
+    selectedPhasePlayers,
+    selectedPhaseStatusSync,
+    timeline,
     dispatch,
   ])
 
   const handleSkipNextActorFromToolbar = useCallback(() => {
     const phase = selectedPhase
     if (!phase || phase.kind !== 'night') return
-    const nextId = nightProgress?.nextActor?.player.id
-    if (!nextId) return
+    const nextSlotKey = nightProgress?.nextActor?.slotKey
+    if (!nextSlotKey) return
     setSkippedNightActorsByPhase((prev) => ({
       ...prev,
-      [phase.id]: Array.from(new Set([...(prev[phase.id] ?? []), nextId])),
+      [phase.id]: Array.from(new Set([...(prev[phase.id] ?? []), nextSlotKey])),
     }))
-  }, [selectedPhase, nightProgress?.nextActor?.player.id])
+  }, [selectedPhase, nightProgress?.nextActor?.slotKey])
 
   const handleCommitShorthand = useCallback(
     async (parsed: ShorthandParseResult) => {
@@ -743,7 +832,10 @@ export function EventLogPanel({
         e.preventDefault()
         if (selectedPhase?.kind === 'night' && nightProgress) {
           if (nightProgress.nextActor) {
-            openNightActorGuided(nightProgress.nextActor.player.id)
+            openNightActorGuided(nightProgress.nextActor.player.id, {
+              slotKey: nightProgress.nextActor.slotKey,
+              roleId: nightProgress.nextActor.roleId,
+            })
           } else {
             setNightGuidedActive(false)
             onAdvancePhase()
@@ -863,13 +955,15 @@ export function EventLogPanel({
       <div className="hidden lg:sticky lg:top-14 lg:z-10 lg:block lg:self-start">
         <SeatingStatusPanel
           match={match}
-          effectivePlayers={timeline.latestPlayers}
+          effectivePlayers={selectedPhasePlayers}
           initialPlayers={timeline.initialPlayers}
+          phaseStatusSync={selectedPhaseStatusSync}
           selectedPlayerId={selectedPlayerId || undefined}
           onUpdateStatusOverrides={onUpdateStatusOverrides}
           pickFieldLabel={pickFieldLabel}
           selectedPhase={selectedPhase}
           nightProgress={nightProgress}
+          nightViewState={nightViewState}
           onSelectNightActor={openNightActorGuided}
           onSelectPlayer={(playerId) => {
             setNightGuidedActive(false)
@@ -1005,16 +1099,18 @@ export function EventLogPanel({
           match={match}
           variant="sheet"
           onCloseSheet={() => setMobileSeatingOpen(false)}
-          effectivePlayers={timeline.latestPlayers}
+          effectivePlayers={selectedPhasePlayers}
           initialPlayers={timeline.initialPlayers}
+          phaseStatusSync={selectedPhaseStatusSync}
           selectedPlayerId={selectedPlayerId || undefined}
           onUpdateStatusOverrides={onUpdateStatusOverrides}
           pickFieldLabel={pickFieldLabel}
           selectedPhase={selectedPhase}
           nightProgress={nightProgress}
-          onSelectNightActor={(playerId) => {
+          nightViewState={nightViewState}
+          onSelectNightActor={(playerId, slot) => {
             setMobileSeatingOpen(false)
-            openNightActorGuided(playerId)
+            openNightActorGuided(playerId, slot)
           }}
           onSelectPlayer={(playerId) => {
             setMobileSeatingOpen(false)
@@ -1041,15 +1137,27 @@ export function EventLogPanel({
                     type="button"
                     data-testid="mobile-night-next-btn"
                     onClick={() =>
-                      openNightActorGuided(nightProgress.nextActor!.player.id)
+                      openNightActorGuided(nightProgress.nextActor!.player.id, {
+                        slotKey: nightProgress.nextActor!.slotKey,
+                        roleId: nightProgress.nextActor!.roleId,
+                      })
                     }
                     className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--accent)]/55 bg-[var(--accent)]/[0.08] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--accent)] touch-manipulation"
                   >
                     <span className="truncate">
-                      {t('desk.nextActorBtn', {
-                        seat: nightProgress.nextActor.player.seatIndex + 1,
-                        name: nightProgress.nextActor.player.name,
-                      })}
+                      {nightProgress.nextActor.source === 'gained'
+                        ? t('desk.nextActorWithRoleBtn', {
+                            seat: nightProgress.nextActor.player.seatIndex + 1,
+                            name: nightProgress.nextActor.player.name,
+                            role: localizeRoleName(
+                              nightProgress.nextActor.role,
+                              locale,
+                            ),
+                          })
+                        : t('desk.nextActorBtn', {
+                            seat: nightProgress.nextActor.player.seatIndex + 1,
+                            name: nightProgress.nextActor.player.name,
+                          })}
                     </span>
                     <span className="shrink-0">
                       {nightProgress.loggedCount}/{nightProgress.totalAliveCount}{' '}

@@ -66,7 +66,7 @@ function SuggestionActionRow({
   showRelevanceReason: boolean
   onSelect: (s: AbilitySuggestion) => void
 }) {
-  const { locale } = useLocale('composer')
+  const { locale, t } = useLocale('composer')
   return (
     <button
       type="button"
@@ -75,9 +75,14 @@ function SuggestionActionRow({
           ? `gained-ability-suggestion-${suggestion.sourceRoleName}`
           : undefined
       }
+      data-focused-slot={suggestion.isFocusedSlot ? 'true' : undefined}
       onClick={() => onSelect(suggestion)}
       className={`flex min-h-12 w-full items-center gap-2.5 px-3 py-2 text-left touch-manipulation transition hover:bg-[var(--bg-panel)]/70 ${
         hasBorder ? 'border-t border-[var(--line)]/70' : ''
+      } ${
+        suggestion.isFocusedSlot
+          ? 'border-l-2 border-l-[var(--brass)] bg-[var(--brass)]/[0.08]'
+          : ''
       }`}
     >
       <PlayerActionIcon
@@ -99,6 +104,11 @@ function SuggestionActionRow({
           {suggestion.hint}
         </span>
       </span>
+      {suggestion.isFocusedSlot && (
+        <span className="shrink-0 rounded border border-[var(--brass)]/50 bg-[var(--brass)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+          {t('playerSteps.focusedNightSlotTag')}
+        </span>
+      )}
       {showRelevanceReason && suggestion.relevanceReason && (
         <span className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)]/50 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
           {suggestion.relevanceReason}

@@ -10,6 +10,12 @@ interface NightOrderBadgeProps {
   emphasized?: boolean
   /** Mark actor as already logged in the current night phase. */
   logged?: boolean
+  /** Mark once-per-game ability as exhausted (dimmed with slash, no longer wakes). */
+  exhausted?: boolean
+  /** Mark ability as dynamically gained (stacked below main role badge with '+' seal). */
+  gained?: boolean
+  /** Optional localized role name for tooltip/aria-label. */
+  roleLabel?: string
   /** Attach standard data-testid for seating cards. */
   withTestId?: boolean
   className?: string
@@ -27,6 +33,9 @@ export function NightOrderBadge({
   size = 24,
   emphasized = false,
   logged = false,
+  exhausted = false,
+  gained = false,
+  roleLabel,
   withTestId = true,
   className = '',
 }: NightOrderBadgeProps) {
@@ -47,7 +56,25 @@ export function NightOrderBadge({
 
   const { locale } = useLocale()
   const isEn = locale === 'en'
-  const loggedSuffix = logged ? (isEn ? ' (Logged)' : '（已记录）') : ''
+  const showLogged = logged && !exhausted
+  const statusSuffix = exhausted
+    ? isEn
+      ? ' (Once-per-game used — will not wake)'
+      : '（限次已用，不再唤醒）'
+    : showLogged
+      ? isEn
+        ? ' (Logged)'
+        : '（已记录）'
+      : ''
+  const roleSuffix = roleLabel
+    ? isEn
+      ? ` · ${gained ? 'Gained ' : ''}${roleLabel}`
+      : ` · ${gained ? '获能 ' : ''}${roleLabel}`
+    : gained
+      ? isEn
+        ? ' · Gained ability'
+        : ' · 获得能力'
+      : ''
   const label = `${
     isFirst
       ? isEn
@@ -56,7 +83,7 @@ export function NightOrderBadge({
       : isEn
         ? `Other Night #${rank}`
         : `次夜第${rank}`
-  }${loggedSuffix}`
+  }${roleSuffix}${statusSuffix}`
   const title = `${
     isFirst
       ? isEn
@@ -65,7 +92,7 @@ export function NightOrderBadge({
       : isEn
         ? `Other Nights Order: #${rank}`
         : `次夜行动顺位：第 ${rank}`
-  }${loggedSuffix}`
+  }${roleSuffix}${statusSuffix}`
 
   const isTwoDigit = rank >= 10
   const fontSize = Math.max(
@@ -86,7 +113,9 @@ export function NightOrderBadge({
             : 'other-night-rank'
           : undefined
       }
-      data-logged={logged ? 'true' : undefined}
+      data-logged={showLogged ? 'true' : undefined}
+      data-exhausted={exhausted ? 'true' : undefined}
+      data-gained={gained ? 'true' : undefined}
       title={title}
       aria-label={label}
       className={`relative inline-flex shrink-0 select-none items-center justify-center ${className}`}
@@ -94,7 +123,11 @@ export function NightOrderBadge({
     >
       <span
         className={`relative inline-flex size-full items-center justify-center ${
-          logged ? 'opacity-55 saturate-75' : ''
+          exhausted
+            ? 'opacity-40 grayscale'
+            : showLogged
+              ? 'opacity-55 saturate-75'
+              : ''
         }`}
       >
         <svg
@@ -153,6 +186,30 @@ export function NightOrderBadge({
               />
             </>
           )}
+          {exhausted && (
+            <g aria-hidden="true">
+              <line
+                x1="7"
+                y1="29"
+                x2="29"
+                y2="7"
+                stroke="#2B241D"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeOpacity="0.65"
+              />
+              <line
+                x1="7"
+                y1="29"
+                x2="29"
+                y2="7"
+                stroke="#FBF6EC"
+                strokeWidth="1.45"
+                strokeLinecap="round"
+                strokeOpacity="0.95"
+              />
+            </g>
+          )}
         </svg>
         <span
           className={`font-manuscript relative z-10 font-semibold leading-none tabular-nums ${
@@ -160,13 +217,23 @@ export function NightOrderBadge({
           }`}
           style={{
             fontSize,
-            color: emphasized ? '#FFFFFF' : '#FBF6EC',
+            color: emphasized && !exhausted ? '#FFFFFF' : '#FBF6EC',
           }}
         >
           {rank}
         </span>
       </span>
-      {logged && (
+      {gained && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute -bottom-0.5 z-20 flex size-[10px] items-center justify-center rounded-full border border-[#FBF8F0] bg-[var(--brass)] text-[8px] font-bold leading-none text-[#FBF8F0] ${
+            showLogged ? '-left-0.5' : '-right-0.5'
+          }`}
+        >
+          +
+        </span>
+      )}
+      {showLogged && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute -right-0.5 -bottom-0.5 z-20 flex size-[11px] items-center justify-center rounded-full border border-[#FBF8F0] bg-[var(--good)] text-[7px] font-bold leading-none text-white"

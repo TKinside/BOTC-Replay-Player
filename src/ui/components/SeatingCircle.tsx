@@ -15,7 +15,7 @@ import {
   type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
-import { localizeScriptName } from '@/lib/roleLocalization'
+import { localizeRoleName, localizeScriptName } from '@/lib/roleLocalization'
 import type { StatusColorSpec } from '@/lib/statusColors'
 import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.jpg'
 import { toParchmentMentionInk } from '../lib/factionColor'
@@ -24,7 +24,10 @@ import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { MOTION_EASE, MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
 import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
-import type { NightGuidedProgress } from '../lib/nightGuidedFlow'
+import type {
+  NightGuidedProgress,
+  NightGuidedSlotState,
+} from '../lib/nightGuidedFlow'
 import {
   computeSeatingCircleGeometry,
   type SeatingCircleSizeMode,
@@ -55,6 +58,8 @@ interface SeatingCircleProps {
   nightFocus?: 'all' | 'first' | 'other'
   /** Pre-computed table night-order ranks. */
   nightOrder?: TableNightOrderResult
+  /** Pre-computed slot states (including exhausted & gained badges) for the active nightFocus. */
+  nightSlotsByPlayerId?: ReadonlyMap<string, readonly NightGuidedSlotState[]>
   /** Night guided progression to mark logged actors and glide highlight the next actor. */
   nightProgress?: NightGuidedProgress | null
   /** Shared layoutId for the next night actor card ring. */
@@ -75,6 +80,7 @@ export function SeatingCircle({
   embedded = false,
   nightFocus = 'all',
   nightOrder,
+  nightSlotsByPlayerId,
   nightProgress,
   nextHighlightLayoutId,
   managingPlayerId = null,
@@ -106,15 +112,19 @@ export function SeatingCircle({
     statusSyncProp === undefined ? internalStatusSync : statusSyncProp
   const statusByPlayer = activeStatusSync?.byPlayerId
 
+  const nextActorSlotKey =
+    nightFocus !== 'all' && nightProgress?.nightKind === nightFocus
+      ? nightProgress.nextActor?.slotKey
+      : undefined
   const nextActorId =
     nightFocus !== 'all' && nightProgress?.nightKind === nightFocus
       ? nightProgress.nextActor?.player.id
       : undefined
-  const progressByPlayerId = useMemo(() => {
+  const progressSlotsByPlayerId = useMemo(() => {
     if (nightFocus === 'all' || nightProgress?.nightKind !== nightFocus) {
       return null
     }
-    return new Map(nightProgress.actors.map((a) => [a.player.id, a]))
+    return nightProgress.allSlotsByPlayerId
   }, [nightFocus, nightProgress])
 
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
@@ -168,16 +178,46 @@ export function SeatingCircle({
             const y = 50 + geometry.radius * Math.sin(angle)
             const { mainRole, overrideRole, trueRole, seatRoleLabel } =
               resolveSeatRoles(player, match.script.roles, locale)
-            const rankEntry = nightOrder?.byPlayerId.get(player.id)
-            const activeNightRank =
+            const fallbackSlots =
               nightFocus === 'first'
-                ? rankEntry?.firstNightRank
+                ? nightOrder?.byPlayerId.get(player.id)?.firstNightSlots
                 : nightFocus === 'other'
-                  ? rankEntry?.otherNightRank
+                  ? nightOrder?.byPlayerId.get(player.id)?.otherNightSlots
                   : undefined
+            const slotStates =
+              nightFocus === 'all'
+                ? undefined
+                : (nightSlotsByPlayerId?.get(player.id) ??
+                  progressSlotsByPlayerId?.get(player.id))
+            const badgeItems: SeatNightBadgeItem[] =
+              slotStates && slotStates.length > 0
+                ? slotStates.map((s) => ({
+                    key: s.slotKey,
+                    rank: s.rank,
+                    source: s.source,
+                    roleLabel: localizeRoleName(s.role, locale),
+                    logged: s.logged,
+                    exhausted: s.exhausted,
+                    isNext: Boolean(
+                      (nextActorSlotKey && s.slotKey === nextActorSlotKey) ||
+                        s.isNext,
+                    ),
+                  }))
+                : (fallbackSlots ?? []).map((s) => ({
+                    key: s.slotKey,
+                    rank: s.rank,
+                    source: s.source,
+                    roleLabel: localizeRoleName(s.role, locale),
+                    logged: false,
+                    exhausted: false,
+                    isNext: false,
+                  }))
+            const hasActiveSlot = badgeItems.some((b) => !b.exhausted)
             const actsInFocusedNight =
-              nightFocus === 'all' || activeNightRank !== undefined
-            const progressItem = progressByPlayerId?.get(player.id)
+              nightFocus === 'all' || hasActiveSlot
+            const allActiveLogged =
+              hasActiveSlot &&
+              badgeItems.filter((b) => !b.exhausted).every((b) => b.logged)
 
             return (
               <SeatToken
@@ -197,10 +237,10 @@ export function SeatingCircle({
                 compactText={geometry.compactText}
                 badgeSize={geometry.badgeSize}
                 nightFocus={nightFocus}
-                activeNightRank={activeNightRank}
+                nightBadges={badgeItems}
                 dimmedByNightFilter={nightFocus !== 'all' && !actsInFocusedNight}
                 isNextNightActor={Boolean(nextActorId && player.id === nextActorId)}
-                isLoggedNightActor={Boolean(progressItem?.logged)}
+                isLoggedNightActor={allActiveLogged}
                 nextHighlightLayoutId={nextHighlightLayoutId}
                 selectionLayoutId={selectionLayoutId}
                 style={{ left: `${x}%`, top: `${y}%` }}
@@ -447,6 +487,16 @@ function RoundTableCenterpiece({
   )
 }
 
+type SeatNightBadgeItem = {
+  key: string
+  rank: number
+  source: 'main' | 'gained'
+  roleLabel: string
+  logged: boolean
+  exhausted: boolean
+  isNext: boolean
+}
+
 function SeatToken({
   player,
   role,
@@ -463,7 +513,7 @@ function SeatToken({
   compactText,
   badgeSize,
   nightFocus,
-  activeNightRank,
+  nightBadges,
   dimmedByNightFilter,
   isNextNightActor,
   isLoggedNightActor,
@@ -488,7 +538,7 @@ function SeatToken({
   compactText: boolean
   badgeSize: number
   nightFocus: 'all' | 'first' | 'other'
-  activeNightRank?: number
+  nightBadges: readonly SeatNightBadgeItem[]
   dimmedByNightFilter: boolean
   isNextNightActor: boolean
   isLoggedNightActor: boolean
@@ -674,15 +724,26 @@ function SeatToken({
         )}
       </button>
 
-      {nightFocus !== 'all' && activeNightRank !== undefined && (
-        <span className="pointer-events-none absolute -top-2.5 -right-2.5 z-25">
-          <NightOrderBadge
-            kind={nightFocus}
-            rank={activeNightRank}
-            size={badgeSize}
-            emphasized={isNextNightActor}
-            logged={isLoggedNightActor}
-          />
+      {nightFocus !== 'all' && nightBadges.length > 0 && (
+        <span className="pointer-events-none absolute -top-2.5 -right-2.5 z-25 flex flex-col items-center gap-0.5">
+          {nightBadges.map((badge) => (
+            <NightOrderBadge
+              key={badge.key}
+              kind={nightFocus}
+              rank={badge.rank}
+              size={
+                badge.source === 'gained'
+                  ? Math.max(16, Math.round(badgeSize * 0.84))
+                  : badgeSize
+              }
+              emphasized={badge.isNext && !badge.exhausted}
+              logged={badge.logged}
+              exhausted={badge.exhausted}
+              gained={badge.source === 'gained'}
+              roleLabel={badge.roleLabel}
+              withTestId={badge.source === 'main'}
+            />
+          ))}
         </span>
       )}
 

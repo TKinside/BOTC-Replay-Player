@@ -47,6 +47,7 @@ export function getBuiltinConditionLabel(
 
 export const DEAD_STATUS_KEY = 'dead'
 export const CUSTOM_STATUS_PREFIX = 'custom:'
+export const ONCE_USED_STATUS_PREFIX = 'once-used:'
 
 export function customStatusKey(label: string): string {
   return `${CUSTOM_STATUS_PREFIX}${label.trim()}`
@@ -56,6 +57,14 @@ export function parseCustomStatusKey(key: string): string | undefined {
   if (!key.startsWith(CUSTOM_STATUS_PREFIX)) return undefined
   const label = key.slice(CUSTOM_STATUS_PREFIX.length).trim()
   return label || undefined
+}
+
+export function onceUsedStatusKey(abilityKey: string): string {
+  return `${ONCE_USED_STATUS_PREFIX}${abilityKey.trim()}`
+}
+
+export function isOnceUsedStatusKey(key: string): boolean {
+  return key.startsWith(ONCE_USED_STATUS_PREFIX)
 }
 
 export interface PlayerLiveStatus {
@@ -279,6 +288,13 @@ function buildPlayerStatusSnapshot(
     ]
 
     for (const key of orderedKeys) {
+      if (isOnceUsedStatusKey(key)) {
+        if (manualMap[key]) {
+          hasManualOverride = true
+        }
+        continue
+      }
+
       const logActive = activeMap.get(key) ?? false
       const logEventId = lastEventMap.get(key)
       const manual = manualMap[key]
@@ -795,6 +811,38 @@ export function removePlayerStatusOverride(
     false,
     logActive,
     logLastEventId,
+  )
+}
+
+/** Read a manual once-per-game exhaustion override (`undefined` if auto-synced). */
+export function readOnceAbilityOverride(
+  match: Match,
+  playerId: string,
+  abilityKey: string,
+): boolean | undefined {
+  const overrides = readManualPlayerStatusOverrides(match)
+  const entry = overrides[playerId]?.[onceUsedStatusKey(abilityKey)]
+  return entry ? entry.active : undefined
+}
+
+/** Toggle manual once-per-game exhaustion state for a player's ability slot (`main` or `gained:<roleId>`). */
+export function toggleOnceAbilityOverride(
+  match: Match,
+  playerId: string,
+  abilityKey: string,
+  currentExhausted: boolean,
+  autoExhausted: boolean,
+): ManualPlayerStatusOverrides {
+  const overrides = readManualPlayerStatusOverrides(match)
+  const key = onceUsedStatusKey(abilityKey)
+  const nextActive = !currentExhausted
+  return setManualEntry(
+    overrides,
+    playerId,
+    key,
+    nextActive,
+    autoExhausted,
+    undefined,
   )
 }
 

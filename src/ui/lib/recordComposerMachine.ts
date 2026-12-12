@@ -119,6 +119,10 @@ export interface ComposerSession {
   mode: ComposerMode
   /** Anchors single-player record mode so reset/append stay on that player. */
   entryPlayerId?: string
+  /** Role ID of the focused night-order ability slot when opened via Night Guide. */
+  focusAbilityRoleId?: string
+  /** Canonical night-order slot key (`playerId::main` or `playerId::gained:roleId`). */
+  focusNightSlotKey?: string
   /** Locks 行动者 in custom mode to a fixed group/storyteller entity. */
   lockedActorGroupId?: GroupEntityId
   /** Locks 行动者 in custom mode to a fixed player seat. */
@@ -256,7 +260,13 @@ export const INITIAL_COMPOSER_STATE: RecordComposerState = {
 
 export type RecordComposerAction =
   | { type: 'OPEN_COMPOSER'; phaseId: string; mode: ComposerMode }
-  | { type: 'OPEN_PLAYER_DIRECT'; phaseId: string; playerId: string }
+  | {
+      type: 'OPEN_PLAYER_DIRECT'
+      phaseId: string
+      playerId: string
+      focusAbilityRoleId?: string
+      focusNightSlotKey?: string
+    }
   | { type: 'OPEN_EDIT_EVENT'; restoredState: RecordComposerState }
   | {
       type: 'OPEN_RE_RECORD_EVENT'
@@ -1314,6 +1324,15 @@ function commitRecordEvent(
   const payloadObj: Record<string, unknown> = {}
   if (icons.length > 0) payloadObj.logIcons = [...icons]
   if (voteRecords.length > 0) payloadObj.voteRecords = voteRecords
+  if (
+    !state.session.editingEventId &&
+    state.session.focusNightSlotKey &&
+    subjectActors.some((pid) =>
+      state.session!.focusNightSlotKey!.startsWith(`${pid}::`),
+    )
+  ) {
+    payloadObj.nightSlotKey = state.session.focusNightSlotKey
+  }
   const snapshot = captureComposerSnapshot(state)
   if (snapshot) {
     payloadObj[COMPOSER_SNAPSHOT_PAYLOAD_KEY] = snapshot
@@ -1635,6 +1654,15 @@ function reduceSubmitComposer(
         logIcons: mergedIcons,
         ...(snapshot ? { [COMPOSER_SNAPSHOT_PAYLOAD_KEY]: snapshot } : {}),
       }
+      if (
+        !session.editingEventId &&
+        session.focusNightSlotKey &&
+        lockedIds.some((pid) =>
+          session.focusNightSlotKey!.startsWith(`${pid}::`),
+        )
+      ) {
+        payloadObj.nightSlotKey = session.focusNightSlotKey
+      }
       if (session.editingEventId) {
         return {
           state: resetComposerFields(state, { session: null }),
@@ -1707,6 +1735,15 @@ function reduceSubmitComposer(
         ? { customActionText: state.customActionText.trim() }
         : {}),
       ...(snapshot ? { [COMPOSER_SNAPSHOT_PAYLOAD_KEY]: snapshot } : {}),
+    }
+    if (
+      !session.editingEventId &&
+      session.focusNightSlotKey &&
+      filledActorPlayerIds.some((pid) =>
+        session.focusNightSlotKey!.startsWith(`${pid}::`),
+      )
+    ) {
+      payloadObj.nightSlotKey = session.focusNightSlotKey
     }
     if (session.editingEventId) {
       return {
@@ -3888,6 +3925,12 @@ function reduceRecordComposerInner(
           phaseId: action.phaseId,
           mode: 'record',
           entryPlayerId: player.id,
+          ...(action.focusAbilityRoleId
+            ? { focusAbilityRoleId: action.focusAbilityRoleId }
+            : {}),
+          ...(action.focusNightSlotKey
+            ? { focusNightSlotKey: action.focusNightSlotKey }
+            : {}),
         },
         pickField: 'target',
         endWithPeriod: true,

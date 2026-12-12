@@ -2,8 +2,11 @@ import { useId, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { ManualPlayerStatusOverrides, Match, Phase } from '@/domain'
 import {
+  computeTableNightViewState,
   resolveNightKindForPhase,
   type NightGuidedProgress,
+  type NightGuidedSlotState,
+  type TableNightViewState,
 } from '../lib/nightGuidedFlow'
 import {
   customAlignmentName,
@@ -15,15 +18,18 @@ import {
 } from '@/lib/playerTimeline'
 import { resolveSeatRoles } from '@/lib/cognitiveOverride'
 import {
-  computeTableNightOrderRanks,
-  getOrderedNightActors,
+  isPureOncePerGameNightRole,
+  makeNightAbilityKey,
 } from '@/lib/nightOrder'
+import { localizeRoleName } from '@/lib/roleLocalization'
 import {
   addPlayerCustomStatusOverride,
   DEAD_STATUS_KEY,
   deriveLivePlayerStatuses,
+  readOnceAbilityOverride,
   removePlayerStatusOverride,
   resetPlayerStatusOverrides,
+  toggleOnceAbilityOverride,
   togglePlayerStatusOverride,
   type PlayerLiveStatus,
   type PlayerStatusSyncResult,
@@ -61,6 +67,8 @@ type Props = {
   effectivePlayers?: readonly EffectivePlayer[]
   /** Optional pre-computed initial round-table player states from derivePlayerTimeline. */
   initialPlayers?: readonly EffectivePlayer[]
+  /** Optional pre-computed phase-scoped live status sync matching `selectedPhase`. */
+  phaseStatusSync?: PlayerStatusSyncResult
   selectedPlayerId?: string
   onSelectPlayer: (playerId: string) => void
   onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
@@ -74,8 +82,13 @@ type Props = {
   selectedPhase?: Phase
   /** Computed Night-Order completion & next-actor progress for the selected night phase. */
   nightProgress?: NightGuidedProgress | null
-  /** Optional handler invoked when clicking an actor inside the night-order sequence strip. */
-  onSelectNightActor?: (playerId: string) => void
+  /** Full night view state (First + Other + exhausted states) for the selected phase. */
+  nightViewState?: TableNightViewState | null
+  /** Optional handler invoked when clicking an actor/slot inside the night-order sequence strip. */
+  onSelectNightActor?: (
+    playerId: string,
+    slot?: { slotKey: string; roleId: string },
+  ) => void
 }
 
 type StatusPanelMode = 'realtime' | 'initial'
@@ -89,6 +102,7 @@ export function SeatingStatusPanel({
   match,
   effectivePlayers,
   initialPlayers,
+  phaseStatusSync,
   selectedPlayerId,
   onSelectPlayer,
   onUpdateStatusOverrides,
@@ -97,6 +111,7 @@ export function SeatingStatusPanel({
   onCloseSheet,
   selectedPhase,
   nightProgress,
+  nightViewState,
   onSelectNightActor,
 }: Props) {
   const { t } = useLocale()
@@ -123,8 +138,10 @@ export function SeatingStatusPanel({
   }, [initialPlayers, fallbackTimeline, match.players])
 
   const statusSync = useMemo(
-    () => deriveLivePlayerStatuses(match, fallbackTimeline ?? undefined),
-    [match, fallbackTimeline],
+    () =>
+      phaseStatusSync ??
+      deriveLivePlayerStatuses(match, fallbackTimeline ?? undefined),
+    [phaseStatusSync, match, fallbackTimeline],
   )
 
   if (latestSorted.length === 0) {
@@ -188,6 +205,7 @@ export function SeatingStatusPanel({
         onCloseSheet={onCloseSheet}
         selectedPhase={selectedPhase}
         nightProgress={nightProgress}
+        nightViewState={isRealtime ? nightViewState : undefined}
         onSelectNightActor={onSelectNightActor}
       />
     </div>
@@ -210,6 +228,7 @@ function StatusPanelCard({
   onCloseSheet,
   selectedPhase,
   nightProgress,
+  nightViewState: nightViewStateProp,
   onSelectNightActor,
 }: {
   match: Match
@@ -227,7 +246,11 @@ function StatusPanelCard({
   onCloseSheet?: () => void
   selectedPhase?: Phase
   nightProgress?: NightGuidedProgress | null
-  onSelectNightActor?: (playerId: string) => void
+  nightViewState?: TableNightViewState | null
+  onSelectNightActor?: (
+    playerId: string,
+    slot?: { slotKey: string; roleId: string },
+  ) => void
 }) {
   const { locale, t } = useLocale()
   const [syncedPhaseId, setSyncedPhaseId] = useState<string | undefined>(
@@ -250,30 +273,27 @@ function StatusPanelCard({
     setNightFocus(resolveNightKindForPhase(selectedPhase) ?? 'all')
   }
 
-  const nightOrder = useMemo(
+  const nightView = useMemo(
     () =>
-      computeTableNightOrderRanks(
+      nightViewStateProp ??
+      computeTableNightViewState({
+        match,
+        phase: panelMode === 'initial' ? undefined : selectedPhase,
         players,
-        match.script.roles,
-        match.script.meta,
-      ),
-    [players, match.script.roles, match.script.meta],
+        liveStatusSync: statusSync,
+      }),
+    [nightViewStateProp, match, panelMode, selectedPhase, players, statusSync],
   )
-  const firstActors = useMemo(
-    () => getOrderedNightActors(players, nightOrder, 'first'),
-    [players, nightOrder],
-  )
-  const otherActors = useMemo(
-    () => getOrderedNightActors(players, nightOrder, 'other'),
-    [players, nightOrder],
-  )
+  const nightOrder = nightView.tableNightOrder
+  const firstActors = nightView.firstActors
+  const otherActors = nightView.otherActors
 
   const hasAnyNightOrder =
-    nightOrder.hasAnyFirstNight || nightOrder.hasAnyOtherNight
+    nightView.hasAnyFirstNight || nightView.hasAnyOtherNight
   const effectiveNightFocus: NightFocusMode =
-    nightFocus === 'first' && !nightOrder.hasAnyFirstNight
+    nightFocus === 'first' && !nightView.hasAnyFirstNight
       ? 'all'
-      : nightFocus === 'other' && !nightOrder.hasAnyOtherNight
+      : nightFocus === 'other' && !nightView.hasAnyOtherNight
         ? 'all'
         : nightFocus
 
@@ -288,11 +308,15 @@ function StatusPanelCard({
     nightProgress?.nightKind === effectiveNightFocus
       ? nightProgress.nextActor?.player.id
       : undefined
+  const nextActorSlotKey =
+    nightProgress?.nightKind === effectiveNightFocus
+      ? nightProgress.nextActor?.slotKey
+      : undefined
 
   const showFirstSlot =
-    nightOrder.hasAnyFirstNight && effectiveNightFocus !== 'other'
+    nightView.hasAnyFirstNight && effectiveNightFocus !== 'other'
   const showOtherSlot =
-    nightOrder.hasAnyOtherNight && effectiveNightFocus !== 'first'
+    nightView.hasAnyOtherNight && effectiveNightFocus !== 'first'
 
   const managingPlayer =
     statusSync && onUpdateStatusOverrides && managingPlayerId
@@ -301,6 +325,52 @@ function StatusPanelCard({
   const managingStatus = managingPlayer
     ? statusSync?.byPlayerId.get(managingPlayer.id)
     : undefined
+
+  const managingOnceAbilities = (() => {
+    if (!managingPlayer) return []
+    const byAbility = new Map<
+      string,
+      {
+        abilityKey: string
+        roleLabel: string
+        exhausted: boolean
+        autoExhausted: boolean
+      }
+    >()
+    const combinedSlots = [
+      ...(nightView.firstSlotsByPlayerId.get(managingPlayer.id) ?? []),
+      ...(nightView.otherSlotsByPlayerId.get(managingPlayer.id) ?? []),
+    ]
+    for (const slot of combinedSlots) {
+      if (!slot.isOncePerGame || byAbility.has(slot.abilityKey)) continue
+      byAbility.set(slot.abilityKey, {
+        abilityKey: slot.abilityKey,
+        roleLabel: localizeRoleName(slot.role, locale),
+        exhausted: slot.exhausted,
+        autoExhausted: slot.autoExhausted,
+      })
+    }
+    const { mainRole } = resolveSeatRoles(
+      managingPlayer,
+      match.script.roles,
+      locale,
+    )
+    if (
+      mainRole &&
+      isPureOncePerGameNightRole(mainRole) &&
+      !byAbility.has(makeNightAbilityKey('main'))
+    ) {
+      const abilityKey = makeNightAbilityKey('main')
+      const manual = readOnceAbilityOverride(match, managingPlayer.id, abilityKey)
+      byAbility.set(abilityKey, {
+        abilityKey,
+        roleLabel: localizeRoleName(mainRole, locale),
+        exhausted: manual ?? false,
+        autoExhausted: false,
+      })
+    }
+    return Array.from(byAbility.values())
+  })()
 
   const isSheet = variant === 'sheet'
 
@@ -620,31 +690,49 @@ function StatusPanelCard({
                   : 'border-[var(--crystal)]/35 bg-[var(--crystal)]/[0.06]'
               }`}
             >
-              {focusedActors.map(({ player, rank }, idx) => {
+              {focusedActors.map((slot, idx) => {
+                const { player, rank } = slot
                 const { seatRoleLabel } = resolveSeatRoles(
                   player,
                   match.script.roles,
                   locale,
                 )
-                const progressItem =
-                  nightProgress?.nightKind === effectiveNightFocus
-                    ? nightProgress.actors.find((a) => a.player.id === player.id)
-                    : undefined
-                const isLogged = Boolean(progressItem?.logged)
-                const isSkipped = Boolean(progressItem?.skipped)
-                const isDead = Boolean(progressItem?.dead)
-                const isNext = Boolean(progressItem?.isNext)
-                const handlePick = () =>
-                  (onSelectNightActor ?? onSelectPlayer)?.(player.id)
+                const slotRoleName = localizeRoleName(slot.role, locale)
+                const chipRoleLabel =
+                  slot.source === 'gained'
+                    ? `${slotRoleName}${t('editor:seatingStatus.gainedSuffix')}`
+                    : seatRoleLabel
+                const isLogged = Boolean(slot.logged)
+                const isSkipped = Boolean(slot.skipped)
+                const isDead = Boolean(slot.dead)
+                const isNext = Boolean(
+                  (nextActorSlotKey && slot.slotKey === nextActorSlotKey) ||
+                    slot.isNext,
+                )
+                const handlePick = () => {
+                  if (onSelectNightActor) {
+                    onSelectNightActor(player.id, {
+                      slotKey: slot.slotKey,
+                      roleId: slot.roleId,
+                    })
+                  } else {
+                    onSelectPlayer?.(player.id)
+                  }
+                }
                 return (
                   <span
-                    key={player.id}
+                    key={slot.slotKey}
                     className="inline-flex items-center gap-1"
                   >
                     <button
                       type="button"
                       onClick={handlePick}
-                      data-testid={`night-order-actor-${player.id}`}
+                      data-testid={
+                        slot.source === 'main'
+                          ? `night-order-actor-${player.id}`
+                          : `night-order-actor-${player.id}-${slot.roleId}`
+                      }
+                      data-slot-key={slot.slotKey}
                       data-next-actor={isNext ? 'true' : undefined}
                       className={`relative inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] transition-colors active:scale-[0.98] touch-manipulation ${
                         isNext
@@ -658,7 +746,7 @@ function StatusPanelCard({
                       title={t('editor:seatingStatus.nightTileTitle', {
                         seat: player.seatIndex + 1,
                         name: player.name,
-                        role: seatRoleLabel,
+                        role: chipRoleLabel,
                         suffix: isLogged
                           ? t('editor:seatingStatus.nightTileLogged')
                           : isNext
@@ -686,6 +774,8 @@ function StatusPanelCard({
                           kind={effectiveNightFocus}
                           rank={rank}
                           size={20}
+                          gained={slot.source === 'gained'}
+                          roleLabel={slotRoleName}
                           withTestId={false}
                         />
                         <span
@@ -695,8 +785,14 @@ function StatusPanelCard({
                         >
                           {player.seatIndex + 1}.{player.name}
                         </span>
-                        <span className="max-w-[5rem] truncate text-[10px] text-[var(--ink-muted)]">
-                          {seatRoleLabel}
+                        <span
+                          className={`max-w-[6.5rem] truncate text-[10px] ${
+                            slot.source === 'gained'
+                              ? 'font-medium text-[var(--accent-soft)]'
+                              : 'text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          {chipRoleLabel}
                         </span>
                         {isLogged && (
                           <span
@@ -830,6 +926,40 @@ function StatusPanelCard({
                 </button>
               )
             })}
+
+            {managingOnceAbilities.map((onceItem) => (
+              <button
+                key={onceItem.abilityKey}
+                type="button"
+                data-testid={`seat-status-toggle-once-${onceItem.abilityKey}`}
+                aria-pressed={onceItem.exhausted}
+                title={t('editor:seatingStatus.onceToggleTitle')}
+                onClick={() =>
+                  onUpdateStatusOverrides(
+                    toggleOnceAbilityOverride(
+                      match,
+                      managingPlayer.id,
+                      onceItem.abilityKey,
+                      onceItem.exhausted,
+                      onceItem.autoExhausted,
+                    ),
+                  )
+                }
+                className={`rounded border px-2 py-1 text-[11px] transition touch-manipulation ${
+                  onceItem.exhausted
+                    ? 'border-[var(--ink-muted)]/50 bg-[var(--ink-muted)]/15 font-medium text-[var(--ink-muted)] line-through'
+                    : 'border-[var(--brass)]/55 bg-[var(--bg-deep)] text-[var(--ink)] hover:border-[var(--brass)]'
+                }`}
+              >
+                {onceItem.exhausted
+                  ? t('editor:seatingStatus.onceUsedBtn', {
+                      role: onceItem.roleLabel,
+                    })
+                  : t('editor:seatingStatus.onceReadyBtn', {
+                      role: onceItem.roleLabel,
+                    })}
+              </button>
+            ))}
           </div>
 
           <form
@@ -899,6 +1029,13 @@ function StatusPanelCard({
             compact={isSheet}
             nightFocus={effectiveNightFocus}
             nightOrder={nightOrder}
+            nightSlotsByPlayerId={
+              effectiveNightFocus === 'first'
+                ? nightView.firstSlotsByPlayerId
+                : effectiveNightFocus === 'other'
+                  ? nightView.otherSlotsByPlayerId
+                  : undefined
+            }
             nightProgress={nightProgress}
             nextHighlightLayoutId={`night-next-card-${panelUid}`}
             managingPlayerId={managingPlayer?.id ?? null}
@@ -933,19 +1070,15 @@ function StatusPanelCard({
           }
         >
           {players.map((player) => {
-            const rank = nightOrder.byPlayerId.get(player.id)
+            const firstSlots = nightView.firstSlotsByPlayerId.get(player.id) ?? []
+            const otherSlots = nightView.otherSlotsByPlayerId.get(player.id) ?? []
             const actsInFocusedNight =
               effectiveNightFocus === 'all'
                 ? true
                 : effectiveNightFocus === 'first'
-                  ? rank?.firstNightRank !== undefined
-                  : rank?.otherNightRank !== undefined
+                  ? firstSlots.some((s) => !s.exhausted)
+                  : otherSlots.some((s) => !s.exhausted)
             const liveStatus = statusSync?.byPlayerId.get(player.id)
-            const progressItem =
-              effectiveNightFocus !== 'all' &&
-              nightProgress?.nightKind === effectiveNightFocus
-                ? nightProgress.actors.find((a) => a.player.id === player.id)
-                : undefined
             return (
               <SeatStatusChip
                 key={player.id}
@@ -953,14 +1086,13 @@ function StatusPanelCard({
                 player={player}
                 liveStatus={liveStatus}
                 customStatusColors={statusSync?.customStatusColors}
-                firstNightRank={rank?.firstNightRank}
-                otherNightRank={rank?.otherNightRank}
+                firstNightSlots={firstSlots}
+                otherNightSlots={otherSlots}
                 reserveFirstNightSlot={showFirstSlot}
                 reserveOtherNightSlot={showOtherSlot}
                 nightFocus={effectiveNightFocus}
                 dimmedByNightFilter={!actsInFocusedNight}
                 isNextNightActor={Boolean(nextActorId && player.id === nextActorId)}
-                isLoggedNightActor={Boolean(progressItem?.logged)}
                 nextHighlightLayoutId={`night-next-card-${panelUid}`}
                 nextHighlightTone={effectiveNightFocus === 'first' ? 'first' : 'other'}
                 selected={Boolean(onSelectPlayer) && player.id === selectedPlayerId}
@@ -1006,14 +1138,13 @@ function SeatStatusChip({
   player,
   liveStatus,
   customStatusColors,
-  firstNightRank,
-  otherNightRank,
+  firstNightSlots,
+  otherNightSlots,
   reserveFirstNightSlot,
   reserveOtherNightSlot,
   nightFocus,
   dimmedByNightFilter,
   isNextNightActor = false,
-  isLoggedNightActor = false,
   nextHighlightLayoutId,
   nextHighlightTone = 'first',
   selected,
@@ -1026,14 +1157,13 @@ function SeatStatusChip({
   player: EffectivePlayer
   liveStatus?: PlayerLiveStatus
   customStatusColors?: ReadonlyMap<string, StatusColorSpec>
-  firstNightRank?: number
-  otherNightRank?: number
+  firstNightSlots: readonly NightGuidedSlotState[]
+  otherNightSlots: readonly NightGuidedSlotState[]
   reserveFirstNightSlot: boolean
   reserveOtherNightSlot: boolean
   nightFocus: NightFocusMode
   dimmedByNightFilter: boolean
   isNextNightActor?: boolean
-  isLoggedNightActor?: boolean
   nextHighlightLayoutId?: string
   nextHighlightTone?: 'first' | 'other'
   selected: boolean
@@ -1061,26 +1191,35 @@ function SeatStatusChip({
   const pillItems = buildStatusPillItems(liveStatus, customStatusColors, locale)
 
   const hasNightSlots = reserveFirstNightSlot || reserveOtherNightSlot
+  const hasActiveFirst = firstNightSlots.some((s) => !s.exhausted)
+  const hasActiveOther = otherNightSlots.some((s) => !s.exhausted)
 
   const focusHighlightClass =
-    nightFocus === 'first' && firstNightRank !== undefined
+    nightFocus === 'first' && hasActiveFirst
       ? 'border-[var(--accent)]/45 bg-[var(--accent)]/[0.07]'
-      : nightFocus === 'other' && otherNightRank !== undefined
+      : nightFocus === 'other' && hasActiveOther
         ? 'border-[var(--crystal)]/45 bg-[var(--crystal)]/[0.07]'
         : ''
 
   const mainRow = (
     <>
       {reserveFirstNightSlot && (
-        <span className="flex w-7 shrink-0 items-center justify-center">
-          {firstNightRank !== undefined ? (
-            <NightOrderBadge
-              kind="first"
-              rank={firstNightRank}
-              size={26}
-              emphasized={nightFocus === 'first'}
-              logged={nightFocus === 'first' && isLoggedNightActor}
-            />
+        <span className="flex w-7 shrink-0 flex-col items-center justify-center gap-0.5">
+          {firstNightSlots.length > 0 ? (
+            firstNightSlots.map((slot) => (
+              <NightOrderBadge
+                key={slot.slotKey}
+                kind="first"
+                rank={slot.rank}
+                size={slot.source === 'gained' ? 20 : 25}
+                emphasized={nightFocus === 'first' && !slot.exhausted}
+                logged={nightFocus === 'first' && slot.logged}
+                exhausted={slot.exhausted}
+                gained={slot.source === 'gained'}
+                roleLabel={localizeRoleName(slot.role, locale)}
+                withTestId={slot.source === 'main'}
+              />
+            ))
           ) : (
             <span
               aria-hidden="true"
@@ -1121,15 +1260,22 @@ function SeatStatusChip({
           </span>
         </span>
       </span>
-      {reserveOtherNightSlot && otherNightRank !== undefined && (
-        <span className="flex w-7 shrink-0 items-center justify-center">
-          <NightOrderBadge
-            kind="other"
-            rank={otherNightRank}
-            size={26}
-            emphasized={nightFocus === 'other'}
-            logged={nightFocus === 'other' && isLoggedNightActor}
-          />
+      {reserveOtherNightSlot && otherNightSlots.length > 0 && (
+        <span className="flex w-7 shrink-0 flex-col items-center justify-center gap-0.5">
+          {otherNightSlots.map((slot) => (
+            <NightOrderBadge
+              key={slot.slotKey}
+              kind="other"
+              rank={slot.rank}
+              size={slot.source === 'gained' ? 20 : 25}
+              emphasized={nightFocus === 'other' && !slot.exhausted}
+              logged={nightFocus === 'other' && slot.logged}
+              exhausted={slot.exhausted}
+              gained={slot.source === 'gained'}
+              roleLabel={localizeRoleName(slot.role, locale)}
+              withTestId={slot.source === 'main'}
+            />
+          ))}
         </span>
       )}
     </>

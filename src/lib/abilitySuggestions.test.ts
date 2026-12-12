@@ -1232,5 +1232,72 @@ describe('abilitySuggestions English localization', () => {
   })
 })
 
+describe('multi-ability focus slot and per-role once-used demotion', () => {
+  it('promotes focused role suggestions and applies per-role once-per-game exhaustion independently', () => {
+    const usedOnceByRoleId = new Map<string, boolean>([
+      ['philosopher', true],
+      ['snakecharmer', false],
+    ])
+    const report = inferPlayerAbilitySuggestionReport(
+      getWikiRoleDef('philosopher'),
+      [getWikiRoleDef('snakecharmer')],
+      {
+        phaseKind: 'night',
+        phaseIndex: 2,
+        focusRoleId: 'snakecharmer',
+        usedOnceByRoleId,
+      },
+    )
+
+    expect(report.primarySuggestions.length).toBeGreaterThan(0)
+    expect(report.primarySuggestions[0]?.sourceRoleId).toBe('snakecharmer')
+    expect(report.primarySuggestions[0]?.isFocusedSlot).toBe(true)
+    expect(
+      report.secondarySuggestions.some(
+        (s) =>
+          s.sourceRoleId === 'philosopher' && s.relevanceReason === '限次已用',
+      ),
+    ).toBe(true)
+  })
+
+  it('ignores negated ability sentences in hasPlayerUsedOnceAbility', () => {
+    const match = {
+      id: 'm1',
+      title: '否定句测试',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      updatedAt: '2026-12-12T00:00:00.000Z',
+      schemaVersion: 1 as const,
+      perspective: 'storyteller-omniscient' as const,
+      settings: { showSeatNumbers: true, showPrepPhase: true, allowAliases: false },
+      script: {
+        id: 'test-script',
+        name: 'Test',
+        origin: { kind: 'official-library' as const },
+        roles: [getWikiRoleDef('assassin')],
+      },
+      phases: [
+        { id: 'p0', kind: 'setup' as const, index: 0 },
+        { id: 'n1', kind: 'night' as const, index: 1 },
+        { id: 'n2', kind: 'night' as const, index: 2 },
+      ],
+      players: [
+        { id: 'p1', seatIndex: 0, name: '刺客甲', roleId: 'assassin' },
+      ],
+      events: [
+        {
+          id: 'ev1',
+          typeId: 'announce',
+          phaseId: 'n2',
+          at: '2026-12-12T00:00:00.000Z',
+          text: '@#p1今晚未使用能力。',
+          actorPlayerIds: ['p1'],
+          payload: {},
+        },
+      ],
+    }
+    expect(hasPlayerUsedOnceAbility(match, 'n2', 'p1')).toBe(false)
+  })
+})
+
 
 
