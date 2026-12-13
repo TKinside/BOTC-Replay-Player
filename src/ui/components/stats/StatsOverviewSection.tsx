@@ -47,13 +47,13 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
       aria-label={t('stats:kpi.ariaLabel')}
       className="grimoire-sheet overflow-hidden p-px"
     >
-      <div className="grid grid-cols-1 gap-px bg-[var(--line)] sm:grid-cols-2 lg:grid-cols-4">
-        <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
+      <div className="grid grid-cols-2 gap-px bg-[var(--line)] lg:grid-cols-4">
+        <div className="bg-[var(--bg-elevated)] px-3 py-2.5 sm:px-4 sm:py-3.5">
           <p className="text-[11px] text-[var(--ink-muted)]">{t('stats:kpi.totalMatches')}</p>
-          <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
+          <p className="font-manuscript mt-0.5 text-xl font-semibold text-[var(--ink)] tabular-nums sm:mt-1 sm:text-2xl">
             <CountUp value={summary.totalMatches} />
           </p>
-          <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
+          <p className="mt-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums sm:mt-1 sm:text-xs">
             {t('stats:kpi.finishedOngoing', {
               finished: summary.finishedMatches,
               ongoing: summary.ongoingMatches,
@@ -61,15 +61,15 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
           </p>
         </div>
 
-        <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
+        <div className="bg-[var(--bg-elevated)] px-3 py-2.5 sm:px-4 sm:py-3.5">
           <p className="text-[11px] text-[var(--ink-muted)]">{t('stats:kpi.goodEvilWinRate')}</p>
-          <p className="font-manuscript mt-1 text-2xl font-semibold tabular-nums">
+          <p className="font-manuscript mt-0.5 text-xl font-semibold tabular-nums sm:mt-1 sm:text-2xl">
             {goodPct !== null && evilPct !== null ? (
               <>
                 <span className="text-[var(--good)]">
                   <CountUp value={goodPct} />%
                 </span>
-                <span className="mx-1.5 text-base text-[var(--ink-muted)]">/</span>
+                <span className="mx-1 text-sm text-[var(--ink-muted)] sm:mx-1.5 sm:text-base">/</span>
                 <span className="text-[var(--evil)]">
                   <CountUp value={evilPct} />%
                 </span>
@@ -78,7 +78,7 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
               <span className="text-[var(--ink-muted)]">—</span>
             )}
           </p>
-          <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
+          <p className="mt-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums sm:mt-1 sm:text-xs">
             {t('stats:kpi.breakdown', {
               good: summary.goodWins,
               evil: summary.evilWins,
@@ -92,9 +92,9 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
           </p>
         </div>
 
-        <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
+        <div className="bg-[var(--bg-elevated)] px-3 py-2.5 sm:px-4 sm:py-3.5">
           <p className="text-[11px] text-[var(--ink-muted)]">{t('stats:kpi.avgPlayers')}</p>
-          <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
+          <p className="font-manuscript mt-0.5 text-xl font-semibold text-[var(--ink)] tabular-nums sm:mt-1 sm:text-2xl">
             {summary.totalMatches > 0 ? (
               <>
                 <CountUp value={summary.avgPlayers} decimals={1} />
@@ -104,7 +104,7 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
               '—'
             )}
           </p>
-          <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
+          <p className="mt-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums sm:mt-1 sm:text-xs">
             {t('stats:kpi.avgDuration', {
               nights: summary.avgNights.toFixed(1),
               days: summary.avgDays.toFixed(1),
@@ -112,13 +112,13 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
           </p>
         </div>
 
-        <div className="bg-[var(--bg-elevated)] px-4 py-3.5">
+        <div className="bg-[var(--bg-elevated)] px-3 py-2.5 sm:px-4 sm:py-3.5">
           <p className="text-[11px] text-[var(--ink-muted)]">{t('stats:kpi.playersAndScripts')}</p>
-          <p className="font-manuscript mt-1 text-2xl font-semibold text-[var(--ink)] tabular-nums">
+          <p className="font-manuscript mt-0.5 text-xl font-semibold text-[var(--ink)] tabular-nums sm:mt-1 sm:text-2xl">
             <CountUp value={summary.uniquePlayerCount} />
             {playersUnit ? ` ${playersUnit}` : ''}
           </p>
-          <p className="mt-1 text-xs text-[var(--ink-muted)] tabular-nums">
+          <p className="mt-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums sm:mt-1 sm:text-xs">
             {t('stats:kpi.scriptCount', { count: summary.uniqueScriptCount })}
           </p>
         </div>

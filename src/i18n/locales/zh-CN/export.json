@@ -15,7 +15,9 @@
     "resetDefaults": "恢复全局默认",
     "globalSettings": "全局默认设置 →",
     "manualSave": "手动保存长图",
-    "retryMissing": "重试补全并导出"
+    "retryMissing": "重试补全并导出",
+    "styleSettings": "样式设置",
+    "hideStyleSettings": "收起样式"
   },
   "controls": {
     "storytellerLabel": "说书人签名",

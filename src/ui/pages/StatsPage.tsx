@@ -75,16 +75,16 @@ function StatsFilterRuler({
   return (
     <div
       data-testid="stats-filter-bar"
-      className="grimoire-sheet sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+      className="grimoire-sheet flex flex-col gap-2 px-3 py-2.5 sm:sticky sm:top-2 sm:z-20 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-4 sm:py-3"
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+        <label className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--ink-muted)]">
           <span className="shrink-0">{t('stats:filters.script')}</span>
           <select
             aria-label={t('stats:filters.scriptAria')}
             value={scriptName}
             onChange={(e) => onScriptChange(e.target.value)}
-            className="min-h-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-1 text-xs font-medium text-[var(--ink)]"
+            className="min-h-8 min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)] sm:min-h-9 sm:flex-initial sm:px-2.5"
           >
             <option value="">
               {t('stats:filters.allScripts', { count: availableScripts.length })}
@@ -97,13 +97,13 @@ function StatsFilterRuler({
           </select>
         </label>
 
-        <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+        <label className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--ink-muted)]">
           <span className="shrink-0">{t('stats:filters.time')}</span>
           <select
             aria-label={t('stats:filters.timeAria')}
             value={timeRange}
             onChange={(e) => onTimeRangeChange(e.target.value as StatsTimeRange)}
-            className="min-h-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-1 text-xs font-medium text-[var(--ink)]"
+            className="min-h-8 min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)] sm:min-h-9 sm:flex-initial sm:px-2.5"
           >
             <option value="all">{t('stats:filters.timeAll')}</option>
             <option value="30d">{t('stats:filters.time30d')}</option>
@@ -112,13 +112,13 @@ function StatsFilterRuler({
           </select>
         </label>
 
-        <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+        <label className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--ink-muted)]">
           <span className="shrink-0">{t('stats:filters.minGames')}</span>
           <select
             aria-label={t('stats:filters.minGamesAria')}
             value={minGames}
             onChange={(e) => onMinGamesChange(Number(e.target.value))}
-            className="min-h-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-1 text-xs font-medium text-[var(--ink)]"
+            className="min-h-8 min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)] sm:min-h-9 sm:flex-initial sm:px-2.5"
           >
             <option value={1}>{t('stats:filters.minAny')}</option>
             <option value={2}>{t('stats:filters.minAtLeast', { count: 2 })}</option>
@@ -127,12 +127,25 @@ function StatsFilterRuler({
           </select>
         </label>
 
+        <button
+          type="button"
+          onClick={onOpenAliases}
+          className="btn-secondary flex min-h-8 items-center justify-center px-2.5 py-1 text-xs sm:hidden"
+        >
+          <span className="truncate">{t('stats:filters.aliases')}</span>
+          {aliasCount > 0 && (
+            <span className="ml-1.5 shrink-0 rounded-[2px] bg-[var(--accent)] px-1.5 py-0.5 text-[10px] text-[#fbf8f0] tabular-nums">
+              {aliasCount}
+            </span>
+          )}
+        </button>
+
         {hasFilters ? (
           <button
             type="button"
             data-testid="stats-reset-filters-btn"
             onClick={onResetFilters}
-            className="btn-ghost min-h-8 border border-[var(--line)]/80 px-2.5 text-xs text-[var(--accent-soft)] hover:text-[var(--accent)]"
+            className="btn-ghost col-span-2 min-h-8 border border-[var(--line)]/80 px-2.5 text-xs text-[var(--accent-soft)] hover:text-[var(--accent)] sm:col-span-1"
           >
             {t('stats:filters.reset')}
           </button>
@@ -142,7 +155,7 @@ function StatsFilterRuler({
       <button
         type="button"
         onClick={onOpenAliases}
-        className="btn-secondary min-h-9 px-3 py-1.5 text-xs"
+        className="btn-secondary hidden min-h-9 px-3 py-1.5 text-xs sm:inline-flex"
       >
         {t('stats:filters.aliases')}
         {aliasCount > 0 && (
@@ -282,8 +295,8 @@ export function StatsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <header className="flex flex-col justify-between gap-3 pt-1 sm:flex-row sm:items-end">
+    <div className="flex flex-col gap-3.5 sm:gap-5">
+      <header className="flex flex-col justify-between gap-2 pt-0.5 sm:flex-row sm:items-end sm:gap-3 sm:pt-1">
         <div className="min-w-0">
           <h2 className="heading-page">{t('stats:title')}</h2>
         </div>
@@ -291,7 +304,7 @@ export function StatsPage() {
         <Link
           to="/"
           onClick={(e) => pageTransition(e, '/')}
-          className="btn-secondary min-h-9 shrink-0 px-3.5 py-1.5 text-xs"
+          className="btn-secondary hidden min-h-9 shrink-0 px-3.5 py-1.5 text-xs sm:inline-flex"
         >
           {t('common:nav.back')}
         </Link>

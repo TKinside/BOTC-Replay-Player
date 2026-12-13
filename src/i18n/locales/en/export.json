@@ -15,7 +15,9 @@
     "resetDefaults": "Reset to Defaults",
     "globalSettings": "Global Defaults →",
     "manualSave": "Save Image",
-    "retryMissing": "Retry Missing & Export"
+    "retryMissing": "Retry Missing & Export",
+    "styleSettings": "Style",
+    "hideStyleSettings": "Hide Style"
   },
   "controls": {
     "storytellerLabel": "Storyteller",

@@ -156,7 +156,24 @@ export function ExportPanel({
   )
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
   const [, setFontReadyTick] = useState(0)
+  const [mobileStyleOpen, setMobileStyleOpen] = useState(false)
+  const previewFrameRef = useRef<HTMLDivElement | null>(null)
+  const [previewWidth, setPreviewWidth] = useState<number>(
+    effectiveStyle.exportWidth,
+  )
   const showLogoImage = Boolean(doc.logoUrl && logoFailedUrl !== doc.logoUrl)
+
+  useEffect(() => {
+    const el = previewFrameRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      if (el.clientWidth > 0) setPreviewWidth(el.clientWidth)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     const clean = effectiveStyle.storytellerName.trim()
@@ -232,6 +249,19 @@ export function ExportPanel({
   const discSize = Math.round(
     (seatCount <= 12 ? 56 : seatCount <= 15 ? 48 : 42) * discScale,
   )
+  const previewScale = Math.min(1, previewWidth / effectiveStyle.exportWidth)
+  const previewDiscSize =
+    previewScale < 0.99
+      ? Math.max(32, Math.round(discSize * Math.max(0.6, previewScale)))
+      : discSize
+  const previewRadiusPct =
+    previewScale < 0.78 && seatCount > 6 ? radiusPct - 3 : radiusPct
+  const previewMinHeight =
+    seatCount === 0
+      ? previewScale < 0.78
+        ? 170
+        : 200
+      : Math.round(340 * Math.max(0.84, previewScale))
 
   const bandPadClass =
     effectiveStyle.logDensity === 'compact'
@@ -288,12 +318,25 @@ export function ExportPanel({
                 : ''}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onChangeStyle && (
+              <button
+                type="button"
+                data-testid="mobile-export-style-toggle"
+                aria-expanded={mobileStyleOpen}
+                onClick={() => setMobileStyleOpen((v) => !v)}
+                className="btn-secondary min-h-10 shrink-0 px-2.5 py-1.5 text-xs font-medium md:hidden touch-manipulation"
+              >
+                {mobileStyleOpen
+                  ? `${t('actions.hideStyleSettings')} ▴`
+                  : `${t('actions.styleSettings')} ▾`}
+              </button>
+            )}
             {busy && onCancelExport && (
               <button
                 type="button"
                 onClick={onCancelExport}
-                className="btn-secondary min-h-11 shrink-0 px-3 py-2 text-xs font-medium touch-manipulation"
+                className="btn-secondary min-h-10 shrink-0 px-3 py-1.5 text-xs font-medium sm:min-h-11 sm:py-2 touch-manipulation"
               >
                 {t('actions.cancel')}
               </button>
@@ -305,7 +348,7 @@ export function ExportPanel({
                 flushAuthorSave()
                 onExportPng()
               }}
-              className="min-h-11 shrink-0 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white touch-manipulation disabled:opacity-60"
+              className="min-h-10 shrink-0 rounded-md bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white sm:min-h-11 sm:px-4 sm:py-2 sm:text-sm touch-manipulation disabled:opacity-60"
             >
               {busy
                 ? progressLabel || t('actions.exportingFallback')
@@ -317,7 +360,11 @@ export function ExportPanel({
         {onChangeStyle && (
           <div
             data-testid="export-match-style-bar"
-            className="flex flex-col gap-2 border-t border-[var(--line)]/70 pt-2.5"
+            className={
+              mobileStyleOpen
+                ? 'flex flex-col gap-2 border-t border-[var(--line)]/70 pt-2.5'
+                : 'hidden md:flex md:flex-col md:gap-2 md:border-t md:border-[var(--line)]/70 md:pt-2.5'
+            }
           >
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <label className="flex items-center gap-1.5 text-[var(--ink-muted)]">
@@ -579,6 +626,7 @@ export function ExportPanel({
 
       {/* Live preview frame matching exported Canvas 2D proportions & theme */}
       <div
+        ref={previewFrameRef}
         data-testid="export-preview-frame"
         className="mx-auto w-full overflow-hidden rounded-lg border border-[var(--line)] shadow-lg transition-[max-width] duration-200"
         style={{ maxWidth: `${effectiveStyle.exportWidth}px` }}
@@ -590,7 +638,7 @@ export function ExportPanel({
           style={{
             background: `radial-gradient(circle at 50% ${centerTopPct}%, ${doc.palette.tableBgInner}, ${doc.palette.tableBgOuter})`,
             aspectRatio: seatCount === 0 ? '3 / 1' : seatCount <= 12 ? '4 / 3' : '12 / 10',
-            minHeight: seatCount === 0 ? 200 : 340,
+            minHeight: previewMinHeight,
           }}
         >
           {/* Center Script Logo or Script Name Fallback + Optional Centered Author (`by XXX`) */}
@@ -644,23 +692,31 @@ export function ExportPanel({
 
           {/* Circular Player Tokens */}
           {doc.seats.map((seat) => {
-            const leftPct = 50 + radiusPct * Math.cos(seat.angle)
-            const topPct = centerTopPct + radiusPct * Math.sin(seat.angle)
+            const leftPct = 50 + previewRadiusPct * Math.cos(seat.angle)
+            const topPct = centerTopPct + previewRadiusPct * Math.sin(seat.angle)
+            const tokenWidth =
+              previewScale < 0.78
+                ? seatCount <= 12
+                  ? '4.35rem'
+                  : '3.65rem'
+                : seatCount <= 12
+                  ? '5.5rem'
+                  : '4.5rem'
             return (
               <div
                 key={seat.playerId}
-                className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1"
+                className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5 sm:gap-1"
                 style={{
                   left: `${leftPct}%`,
                   top: `${topPct}%`,
-                  width: seatCount <= 12 ? '5.5rem' : '4.5rem',
+                  width: tokenWidth,
                 }}
               >
                 <div className="rounded-full drop-shadow-[0_4px_8px_rgba(0,0,0,0.5)]">
                   <RoleIcon
                     role={seat.role}
                     badgeRole={seat.overrideRole}
-                    size={discSize}
+                    size={previewDiscSize}
                     seatLabel={seat.role ? undefined : seat.seatIndex + 1}
                   />
                 </div>

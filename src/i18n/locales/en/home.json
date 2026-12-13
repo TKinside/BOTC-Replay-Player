@@ -16,6 +16,9 @@
   },
   "actions": {
     "newMatch": "+ New Match",
+    "newMatchShort": "+ New",
+    "changeScript": "Script",
+    "hideScriptPicker": "Hide",
     "creating": "Creating…",
     "table": "Grimoire",
     "log": "Log",

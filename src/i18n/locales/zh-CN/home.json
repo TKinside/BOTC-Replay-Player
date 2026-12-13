@@ -16,6 +16,9 @@
   },
   "actions": {
     "newMatch": "+ 新建对局",
+    "newMatchShort": "+ 新建",
+    "changeScript": "换剧本",
+    "hideScriptPicker": "收起",
     "creating": "创建中…",
     "table": "圆桌",
     "log": "编写日志",

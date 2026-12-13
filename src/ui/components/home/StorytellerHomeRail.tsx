@@ -55,18 +55,40 @@ function buildCustomDefaultsSummary(
   return parts.join(' · ')
 }
 
-function HomeScriptSelector({
+export function resolveSelectedScriptLabel(
+  selectedScript: HomeLaunchScriptChoice,
+  customScripts: readonly SavedCustomScript[],
+  locale: AppLocale,
+): string {
+  if (selectedScript.kind === 'custom') {
+    const chosen = customScripts.find((s) => s.id === selectedScript.scriptId)
+    if (chosen) return chosen.name
+  } else {
+    const edition = officialRoleLibrary.getEdition(
+      selectedScript.editionId,
+      locale,
+    )
+    if (edition) return edition.name
+  }
+  return officialRoleLibrary.getEdition('tb', locale)?.name ?? 'Trouble Brewing'
+}
+
+export function HomeScriptSelector({
   selectedScript,
   onSelectScript,
   customScripts,
   motionOn,
   pageTransition,
+  scopeId = 'home-script-source',
+  testIdPrefix = 'home',
 }: {
   selectedScript: HomeLaunchScriptChoice
   onSelectScript: (next: HomeLaunchScriptChoice) => void
   customScripts: readonly SavedCustomScript[]
   motionOn: boolean
   pageTransition: PageTransitionHandler
+  scopeId?: string
+  testIdPrefix?: string
 }) {
   const { locale, t } = useLocale()
   const [sourceTab, setSourceTab] = useState<'official' | 'custom'>(() =>
@@ -107,7 +129,7 @@ function HomeScriptSelector({
         <span className="text-[11px] font-medium text-[var(--ink-muted)]">
           {t('home:rail.launchScript')}
         </span>
-        <LayoutGroup id="home-script-source">
+        <LayoutGroup id={scopeId}>
           <div
             role="tablist"
             aria-label={t('home:rail.launchScriptSourceAria')}
@@ -126,7 +148,7 @@ function HomeScriptSelector({
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  data-testid={`home-script-tab-${tabId}`}
+                  data-testid={`${testIdPrefix}-script-tab-${tabId}`}
                   onClick={() => setSourceTab(tabId)}
                   className={`relative px-2 py-0.5 transition-colors touch-manipulation ${
                     active
@@ -136,7 +158,7 @@ function HomeScriptSelector({
                 >
                   {active ? (
                     <motion.span
-                      layoutId="home-script-source-pill"
+                      layoutId={`${scopeId}-pill`}
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)]"
                       transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
@@ -163,7 +185,7 @@ function HomeScriptSelector({
                   type="button"
                   aria-pressed={active}
                   title={ed.name}
-                  data-testid={`home-official-script-${ed.id}`}
+                  data-testid={`${testIdPrefix}-official-script-${ed.id}`}
                   onClick={() =>
                     onSelectScript({ kind: 'official', editionId: ed.id })
                   }
@@ -189,7 +211,7 @@ function HomeScriptSelector({
                   type="button"
                   aria-pressed={active}
                   title={ed.name}
-                  data-testid={`home-official-script-${ed.id}`}
+                  data-testid={`${testIdPrefix}-official-script-${ed.id}`}
                   onClick={() =>
                     onSelectScript({ kind: 'official', editionId: ed.id })
                   }
@@ -229,7 +251,7 @@ function HomeScriptSelector({
                 key={script.id}
                 type="button"
                 aria-pressed={active}
-                data-testid={`home-custom-script-${script.id}`}
+                data-testid={`${testIdPrefix}-custom-script-${script.id}`}
                 onClick={() =>
                   onSelectScript({ kind: 'custom', scriptId: script.id })
                 }
@@ -299,7 +321,7 @@ function NewMatchDeskCard({
   )
 
   return (
-    <section className="grimoire-sheet p-4">
+    <section className="grimoire-sheet hidden p-4 xl:block">
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
@@ -479,7 +501,7 @@ function QuickUtilitiesCard({
 }) {
   const { t } = useLocale()
   return (
-    <section className="grimoire-sheet p-4">
+    <section className="grimoire-sheet hidden p-4 xl:block">
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-2">
         <h3 className="heading-card flex items-center gap-1.5">

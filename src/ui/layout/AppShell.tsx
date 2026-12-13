@@ -48,16 +48,20 @@ const TOP_NAV_ITEMS = [
 
 function LocaleSegmentedToggle({
   motionOn,
+  scopeId = 'grimoire-locale-toggle',
+  testIdPrefix = 'locale-toggle',
 }: {
   motionOn: boolean
+  scopeId?: string
+  testIdPrefix?: string
 }) {
   const { locale, setLocale, t } = useLocale()
   const items = [
-    { id: 'zh-CN' as const, short: t('locale.zh'), full: t('locale.zhFull'), testId: 'locale-toggle-zh' },
-    { id: 'en' as const, short: t('locale.en'), full: t('locale.enFull'), testId: 'locale-toggle-en' },
+    { id: 'zh-CN' as const, short: t('locale.zh'), full: t('locale.zhFull'), testId: `${testIdPrefix}-zh` },
+    { id: 'en' as const, short: t('locale.en'), full: t('locale.enFull'), testId: `${testIdPrefix}-en` },
   ]
   return (
-    <LayoutGroup id="grimoire-locale-toggle">
+    <LayoutGroup id={scopeId}>
       <div
         role="group"
         aria-label={t('locale.ariaLabel')}
@@ -82,7 +86,7 @@ function LocaleSegmentedToggle({
             >
               {active ? (
                 <motion.span
-                  layoutId="grimoire-locale-pill"
+                  layoutId={`${scopeId}-pill`}
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)] shadow-2xs"
                   transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
@@ -190,7 +194,82 @@ export function AppShell() {
       <header
         className={`relative z-10 border-b border-[var(--line)] bg-[var(--bg-elevated)]/94 shadow-[inset_0_-1px_0_rgb(207_196_174_/_0.42)] backdrop-blur-xs ${isMatchRoute ? 'hidden lg:block' : ''}`}
       >
-        <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
+        {/* Mobile (< sm) 2-row drafting masthead: Brand + Tools on Row 1, 3-col Nav Ruler on Row 2 */}
+        <div className="flex flex-col sm:hidden">
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <Link
+              to="/"
+              onClick={(e) => pageTransition(e, '/')}
+              className="flex min-w-0 items-center gap-2 touch-manipulation"
+            >
+              <DraftingClocktowerCrest
+                hovered={false}
+                className="size-6 shrink-0 text-[var(--ink)]"
+              />
+              <h1 className="font-manuscript truncate text-[15px] font-semibold tracking-tight text-[var(--ink)]">
+                {t('app.title')}
+              </h1>
+            </Link>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {announcementsAvailable ? (
+                <AnnouncementBellButton
+                  unreadCount={unreadCount}
+                  onClick={() => openCenter(null)}
+                />
+              ) : null}
+              <LocaleSegmentedToggle
+                motionOn={motionOn}
+                scopeId="grimoire-locale-toggle-mobile"
+                testIdPrefix="mobile-locale-toggle"
+              />
+            </div>
+          </div>
+
+          <LayoutGroup id="grimoire-top-nav-mobile">
+            <nav
+              aria-label={t('nav.ariaLabel')}
+              className="grid grid-cols-3 items-center border-t border-[var(--line)]/75 px-1.5"
+            >
+              {TOP_NAV_ITEMS.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  data-testid={`mobile-top-nav-${item.to === '/' ? 'matches' : item.to.slice(1)}`}
+                  onClick={(e) => pageTransition(e, item.to)}
+                  className={({ isActive }) =>
+                    `font-manuscript relative flex min-h-9 items-center justify-center px-1 py-1 text-xs tracking-[0.06em] whitespace-nowrap transition-colors touch-manipulation ${
+                      isActive
+                        ? 'font-semibold text-[var(--accent)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span>{t(item.labelKey)}</span>
+                      {isActive ? (
+                        <motion.span
+                          layoutId="grimoire-top-nav-indicator-mobile"
+                          data-testid="mobile-top-nav-indicator"
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-3 bottom-0 flex items-center justify-center"
+                          transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                        >
+                          <span className="h-[1.5px] w-full bg-[var(--brass)]" />
+                          <span className="absolute size-1.5 rotate-45 bg-[var(--accent)]" />
+                        </motion.span>
+                      ) : null}
+                    </>
+                  )}
+                </NavLink>
+              ))}
+            </nav>
+          </LayoutGroup>
+        </div>
+
+        {/* Desktop & Tablet (>= sm) single-row masthead — layout preserved verbatim */}
+        <div className="mx-auto hidden w-full max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-4 px-6 py-3 sm:flex">
           <Link
             to="/"
             onClick={(e) => pageTransition(e, '/')}
@@ -295,7 +374,7 @@ export function AppShell() {
         className={`relative z-20 mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-1 flex-col xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35 ${
           isMatchRoute
             ? 'px-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4 lg:px-6 lg:pb-[max(2rem,env(safe-area-inset-bottom))] lg:pt-5'
-            : 'px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:pb-[max(2rem,env(safe-area-inset-bottom))] sm:pt-5'
+            : 'px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pb-[max(2rem,env(safe-area-inset-bottom))] sm:pt-5'
         }`}
       >
         {/* Opacity-only fallback fade: a transform here would re-anchor fixed descendants. */}

@@ -469,8 +469,8 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <header className="flex flex-col justify-between gap-3 pt-1 sm:flex-row sm:items-end">
+    <div className="flex flex-col gap-3.5 sm:gap-5">
+      <header className="flex flex-col justify-between gap-2 pt-0.5 sm:flex-row sm:items-end sm:gap-3 sm:pt-1">
         <div className="min-w-0">
           <h2 className="heading-page">{t('settings:title')}</h2>
         </div>
@@ -478,7 +478,7 @@ export function SettingsPage() {
         <Link
           to="/"
           onClick={(e) => pageTransition(e, '/')}
-          className="btn-secondary min-h-9 shrink-0 px-3.5 py-1.5 text-xs"
+          className="btn-secondary hidden min-h-9 shrink-0 px-3.5 py-1.5 text-xs sm:inline-flex"
         >
           {t('common:nav.back')}
         </Link>
@@ -486,7 +486,7 @@ export function SettingsPage() {
 
       <DraftingRuleDivider />
 
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[230px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[230px_minmax(0,1fr)] xl:gap-6">
         <SettingsNavRail
           activeSection={activeSection}
           onSelectSection={(id) => {
@@ -547,6 +547,19 @@ export function SettingsPage() {
             onMergePrefsChange={setMergePrefs}
             onImportFile={(file) => void handleImportFile(file)}
           />
+          <div className="mt-3 flex justify-end xl:hidden">
+            <button
+              type="button"
+              data-testid="mobile-settings-reset-all"
+              onClick={() => {
+                setCapturingActionId(null)
+                resetSettings()
+              }}
+              className="btn-ghost min-h-9 border border-[var(--line)]/85 px-3 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
+            >
+              {t('settings:rail.resetAll')}
+            </button>
+          </div>
         </motion.div>
       </div>
     </div>

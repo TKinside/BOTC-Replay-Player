@@ -17,7 +17,12 @@ import {
   type MatchStatusCounts,
   type MatchStatusFilter,
 } from '../lib/matchListUtils'
-import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
+import {
+  MOTION_SPRINGS,
+  motionExitTransition,
+  motionSpring,
+  motionTransition,
+} from '../lib/motionPrefs'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
 import {
@@ -31,6 +36,8 @@ import {
   FeaturedMatchCard,
 } from '../components/home/MatchArchiveCards'
 import {
+  HomeScriptSelector,
+  resolveSelectedScriptLabel,
   StorytellerHomeRail,
   type HomeLaunchScriptChoice,
 } from '../components/home/StorytellerHomeRail'
@@ -194,6 +201,7 @@ export function MatchListPage() {
     kind: 'official',
     editionId: 'tb',
   })
+  const [mobileScriptPickerOpen, setMobileScriptPickerOpen] = useState(false)
 
   const effectiveSelectedScript: HomeLaunchScriptChoice =
     selectedScript.kind === 'custom' &&
@@ -304,19 +312,104 @@ export function MatchListPage() {
   const featuredMatch = filteredMatches[0] ?? null
   const remainingMatches = filteredMatches.slice(1)
 
+  const selectedScriptLabel = resolveSelectedScriptLabel(
+    effectiveSelectedScript,
+    customScripts,
+    locale,
+  )
+
   return (
-    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <section className="flex min-w-0 flex-col gap-4">
-        <header className="pt-1">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="heading-page">{t('home:title')}</h2>
-            <span className="font-manuscript text-xs tracking-[0.08em] text-[var(--brass)] tabular-nums">
-              {t('home:matchCount', { count: matches.length })}
-            </span>
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px] xl:gap-6">
+      <section className="flex min-w-0 flex-col gap-3 sm:gap-4">
+        <header className="pt-0.5 sm:pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+              <h2 className="heading-page">{t('home:title')}</h2>
+              <span className="font-manuscript text-xs tracking-[0.08em] text-[var(--brass)] tabular-nums">
+                {t('home:matchCount', { count: matches.length })}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={creating}
+              data-testid="mobile-home-new-match-btn"
+              onClick={() => void createMatch()}
+              className="btn-primary min-h-8 shrink-0 px-3 py-1 text-xs shadow-xs xl:hidden touch-manipulation"
+            >
+              {creating ? t('home:actions.creating') : t('home:actions.newMatchShort')}
+            </button>
           </div>
         </header>
 
         <DraftingRuleDivider />
+
+        {/* Mobile/Tablet (< xl) collapsible quick script switcher above match cards */}
+        <div className="grimoire-sheet px-3 py-2 xl:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 text-xs">
+              <span
+                aria-hidden="true"
+                className="size-1.5 shrink-0 rotate-45 bg-[var(--accent)]"
+              />
+              <span className="shrink-0 text-[var(--ink-muted)]">
+                {t('home:rail.launchScript')}
+              </span>
+              <span
+                data-testid="mobile-home-script-label"
+                className="truncate font-semibold text-[var(--ink)]"
+              >
+                {selectedScriptLabel}
+              </span>
+            </div>
+            <button
+              type="button"
+              data-testid="mobile-home-script-toggle"
+              aria-expanded={mobileScriptPickerOpen}
+              onClick={() => setMobileScriptPickerOpen((v) => !v)}
+              className="btn-ghost min-h-7 shrink-0 px-2 py-0.5 text-xs font-medium text-[var(--accent-soft)] touch-manipulation"
+            >
+              {mobileScriptPickerOpen
+                ? `${t('home:actions.hideScriptPicker')} ▴`
+                : `${t('home:actions.changeScript')} ▾`}
+            </button>
+          </div>
+
+          <AnimatePresence initial={false}>
+            {mobileScriptPickerOpen ? (
+              <motion.div
+                key="mobile-home-script-picker"
+                data-testid="mobile-home-script-picker"
+                initial={motionOn ? { opacity: 0, y: -4 } : false}
+                animate={{ opacity: 1, y: 0, pointerEvents: 'auto' }}
+                exit={
+                  motionOn
+                    ? {
+                        opacity: 0,
+                        y: -4,
+                        pointerEvents: 'none',
+                        transition: motionExitTransition(true, 0.14),
+                      }
+                    : { opacity: 0, pointerEvents: 'none' }
+                }
+                transition={motionTransition(motionOn, 0.18)}
+                className="mt-2 border-t border-[var(--line)]/75 pt-2.5"
+              >
+                <HomeScriptSelector
+                  scopeId="home-script-source-mobile"
+                  testIdPrefix="mobile-home"
+                  selectedScript={effectiveSelectedScript}
+                  onSelectScript={(next) => {
+                    setSelectedScript(next)
+                    setMobileScriptPickerOpen(false)
+                  }}
+                  customScripts={customScripts}
+                  motionOn={motionOn}
+                  pageTransition={pageTransition}
+                />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+        </div>
 
         <MatchArchiveToolbar
           searchQuery={searchQuery}
