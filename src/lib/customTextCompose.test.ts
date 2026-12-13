@@ -9,7 +9,6 @@ import {
   activePlayerMentionAt,
   activeTextColorInRange,
   applyTextColorToRange,
-  canBareMatchPlayerName,
   clearTextColorInRange,
   composeCustomTextLog,
   CUSTOM_ACTION_DEFAULT_COLOR,
@@ -253,9 +252,27 @@ describe('parseLogText players', () => {
     ])
   })
 
-  it('matches bare player names in free text', () => {
+  it('does not auto-match bare player names without explicit # or @# prefix', () => {
     const segs = parseLogText('爱丽丝选择鲍勃', { roles, players })
-    expect(segs.map((s) => s.kind)).toEqual(['player', 'text', 'player'])
+    expect(segs).toEqual([{ kind: 'text', value: '爱丽丝选择鲍勃' }])
+
+    const shortNamedPlayers: Player[] = [
+      { id: 'p-pig', seatIndex: 0, name: '猪', roleId: 'washerwoman' },
+      { id: 'p-god', seatIndex: 1, name: '神人', roleId: 'widow' },
+    ]
+    const mixed = parseLogText('猪#神人', { roles, players: shortNamedPlayers })
+    expect(mixed).toEqual([
+      { kind: 'text', value: '猪' },
+      {
+        kind: 'player',
+        player: shortNamedPlayers[1],
+        role: roles[0],
+        raw: '#神人',
+      },
+    ])
+    expect(
+      expandLogTextPlain('猪#神人', { roles, players: shortNamedPlayers }),
+    ).toBe('猪神人(寡妇)')
   })
 
   it('expands tokens to plain name(role) for export', () => {
@@ -280,14 +297,6 @@ describe('compose with player tokens', () => {
     ).toBe(
       `${playerMentionToken('player-a')}选择了${playerMentionToken('player-b')}`,
     )
-  })
-})
-
-describe('canBareMatchPlayerName', () => {
-  it('rejects numeric-only nicknames that would collide in free text', () => {
-    expect(canBareMatchPlayerName('1')).toBe(false)
-    expect(canBareMatchPlayerName('222')).toBe(false)
-    expect(canBareMatchPlayerName('爱丽丝')).toBe(true)
   })
 })
 
@@ -613,7 +622,7 @@ describe('inline custom text coloring', () => {
     expect(normalizeTextColorHex('bad')).toBeNull()
   })
 
-  it('parses [#RRGGBB|...] while keeping @role, #player, @#id, and bare names in their own colors', () => {
+  it('parses [#RRGGBB|...] while keeping @role, #player, and @#id in their own colors and leaving bare names as colored text', () => {
     const raw =
       '这是[#9e2a2b|重点：@#player-a 伪装成 @寡妇 并拉拢 #卡罗 发言]之后的结果。'
     const segs = parseLogText(raw, { roles, players })
@@ -644,6 +653,9 @@ describe('inline custom text coloring', () => {
     expect(expandLogTextPlain(raw, { roles, players })).toBe(
       '这是重点：爱丽丝(洗衣妇) 伪装成 寡妇 并拉拢 卡罗 发言之后的结果。',
     )
+    expect(parseLogText('[#9e2a2b|爱丽丝普通发言]', { roles, players })).toEqual([
+      { kind: 'text', value: '爱丽丝普通发言', color: '#9E2A2B' },
+    ])
   })
 
   it('keeps adjacent colored text merged only when colors match and falls back safely on malformed tags', () => {

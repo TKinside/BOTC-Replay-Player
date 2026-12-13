@@ -609,22 +609,13 @@ function parseInlineTokens(
     i = end
   }
 
-  const withNames: LogTextSegment[] = []
-  for (const seg of mergeAdjacentText(tokenSegments)) {
-    if (seg.kind !== 'text') {
-      withNames.push(seg)
-      continue
-    }
-    withNames.push(
-      ...splitBarePlayerNames(seg.value, seg.color, playersByNameLen, roleById),
-    )
-  }
-  return mergeAdjacentText(withNames)
+  return mergeAdjacentText(tokenSegments)
 }
 
 /**
- * Split log text into plain/colored runs, `@角色名` role mentions, `@#playerId` / `#玩家名`
- * (and legacy `&玩家名`) player mentions, and bare player-name matches (longest name wins).
+ * Split log text into plain/colored runs, `@角色名` role mentions, and explicit
+ * `@#playerId` / `#玩家名` (and legacy `&玩家名`) player mentions. Bare player
+ * names without a sigil remain plain text to avoid accidental false positives.
  */
 export function parseLogText(
   text: string,
@@ -697,60 +688,6 @@ export function parseLogText(
     )
   }
   return mergeAdjacentText(out)
-}
-
-/** Skip bare-name matching for nicknames that collide with digits/short ASCII. */
-export function canBareMatchPlayerName(name: string): boolean {
-  const n = name.trim()
-  if (!n) return false
-  // "1" / "222" would match inside「（5票）」or other numbers — require tokens.
-  if (/^\d+$/.test(n)) return false
-  if (/^[A-Za-z0-9._-]+$/.test(n) && n.length <= 2) return false
-  return true
-}
-
-function splitBarePlayerNames(
-  text: string,
-  color: string | undefined,
-  playersByNameLen: readonly PlayerWithAlignment[],
-  roleById: Map<string, RoleDef>,
-): LogTextSegment[] {
-  const matchable = playersByNameLen.filter((p) =>
-    canBareMatchPlayerName(p.name),
-  )
-  if (!text || matchable.length === 0) {
-    return text ? [makeTextSegment(text, color)] : []
-  }
-  const out: LogTextSegment[] = []
-  let i = 0
-  while (i < text.length) {
-    const rest = text.slice(i)
-    const hit = matchable.find((p) => rest.startsWith(p.name))
-    if (hit) {
-      const role = hit.roleId ? roleById.get(hit.roleId) : undefined
-      const overrideRole = hit.cognitiveOverrideRoleId
-        ? roleById.get(hit.cognitiveOverrideRoleId)
-        : undefined
-      out.push({
-        kind: 'player',
-        player: hit,
-        role,
-        overrideRole,
-        raw: hit.name,
-      })
-      i += hit.name.length
-      continue
-    }
-    // Advance to next possible name start (any char); cheap scan.
-    let next = text.length
-    for (const p of matchable) {
-      const at = text.indexOf(p.name, i + 1)
-      if (at !== -1 && at < next) next = at
-    }
-    out.push(makeTextSegment(text.slice(i, next), color))
-    i = next
-  }
-  return out
 }
 
 function mergeAdjacentText(segments: LogTextSegment[]): LogTextSegment[] {
