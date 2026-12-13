@@ -146,7 +146,11 @@
     "editEventAria": "Edit entry",
     "edit": "Edit",
     "deleteEventAria": "Delete entry",
-    "delete": "Delete"
+    "delete": "Delete",
+    "pinArcAria": "Pin action arc on round table",
+    "unpinArcAria": "Unpin round-table arc",
+    "pinArcTitle": "Pin this entry's arc on the circle",
+    "unpinArcTitle": "Unpin arc (or press Esc)"
   },
   "privateChat": {
     "title": "Log Private Chat",

@@ -16,6 +16,10 @@ import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import { localizeRoleName } from '@/lib/roleLocalization'
 import type { ShorthandParseResult } from '@/lib/shorthandLogParser'
+import {
+  buildSeatingNarrativeArcs,
+  extractEventAstrolabeFocus,
+} from '../lib/astrolabeArcs'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useLocale } from '../hooks/useLocale'
 import { getLogDisplayStyleConfig } from '../lib/appSettings'
@@ -130,6 +134,9 @@ export function EventLogPanel({
   const [filterQuery, setFilterQuery] = useState('')
   const [filterPlayerId, setFilterPlayerId] = useState<string | null>(null)
   const [nightGuidedActive, setNightGuidedActive] = useState(false)
+  const [hoveredArcEventId, setHoveredArcEventId] = useState<string | null>(null)
+  const [pinnedArcEventId, setPinnedArcEventId] = useState<string | null>(null)
+  const [showPhaseWeb, setShowPhaseWeb] = useState(false)
   const [skippedNightActorsByPhase, setSkippedNightActorsByPhase] = useState<
     Record<string, string[]>
   >({})
@@ -801,6 +808,10 @@ export function EventLogPanel({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return
+      if (e.key === 'Escape' && pinnedArcEventId) {
+        setPinnedArcEventId(null)
+        return
+      }
       if (isEditableEventTarget(e.target)) return
 
       const sc = settings.shortcuts
@@ -899,6 +910,7 @@ export function EventLogPanel({
     onAdvancePhase,
     dispatch,
     openNightActorGuided,
+    pinnedArcEventId,
   ])
 
   const pickFieldLabel = !composer
@@ -978,6 +990,58 @@ export function EventLogPanel({
     ? match.phases.find((p) => p.id === targetPhaseId)
     : undefined
 
+  const effectivePinnedArcEventId =
+    pinnedArcEventId && match.events.some((ev) => ev.id === pinnedArcEventId)
+      ? pinnedArcEventId
+      : null
+
+  const activeArcEventId = hoveredArcEventId ?? effectivePinnedArcEventId
+
+  const selectedPhaseEvents = useMemo(
+    () =>
+      effectiveSelectedPhaseId
+        ? match.events.filter((ev) => ev.phaseId === effectiveSelectedPhaseId)
+        : [],
+    [effectiveSelectedPhaseId, match.events],
+  )
+
+  const phaseWebArcCount = useMemo(
+    () =>
+      selectedPhaseEvents.reduce(
+        (sum, ev) =>
+          sum +
+          extractEventAstrolabeFocus(ev, selectedPhasePlayers, match.script.roles)
+            .arcs.length,
+        0,
+      ),
+    [selectedPhaseEvents, selectedPhasePlayers, match.script.roles],
+  )
+
+  const seatingNarrativeArcs = useMemo(
+    () =>
+      buildSeatingNarrativeArcs({
+        phaseEvents: selectedPhaseEvents,
+        allEvents: match.events,
+        activeEventId: activeArcEventId,
+        showPhaseWeb,
+        players: selectedPhasePlayers,
+        roles: match.script.roles,
+      }),
+    [
+      selectedPhaseEvents,
+      match.events,
+      activeArcEventId,
+      showPhaseWeb,
+      selectedPhasePlayers,
+      match.script.roles,
+    ],
+  )
+
+  const handleSelectPhaseAndClearArc = useCallback((phaseId: string) => {
+    setSelectedPhaseId(phaseId)
+    setPinnedArcEventId(null)
+  }, [])
+
   return (
     <div className="flex flex-col gap-0 pb-24 lg:grid lg:grid-cols-[minmax(22rem,25.5rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(27.5rem,30.5rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(33rem,36rem)_minmax(0,1fr)] 2xl:gap-6">
       {/* Desktop persistent left sidebar for 圆桌状态 */}
@@ -993,6 +1057,10 @@ export function EventLogPanel({
           selectedPhase={selectedPhase}
           nightProgress={nightProgress}
           nightViewState={nightViewState}
+          narrativeArcs={seatingNarrativeArcs}
+          showPhaseWeb={showPhaseWeb}
+          phaseWebArcCount={phaseWebArcCount}
+          onTogglePhaseWeb={() => setShowPhaseWeb((v) => !v)}
           onSelectNightActor={openNightActorGuided}
           onSelectPlayer={(playerId) => {
             setNightGuidedActive(false)
@@ -1007,7 +1075,7 @@ export function EventLogPanel({
           selectedPhase={selectedPhase}
           effectiveSelectedPhaseId={effectiveSelectedPhaseId}
           targetPhaseId={targetPhaseId}
-          onSelectPhase={setSelectedPhaseId}
+          onSelectPhase={handleSelectPhaseAndClearArc}
           onAdvancePhase={() => {
             setNightGuidedActive(false)
             onAdvancePhase()
@@ -1171,7 +1239,7 @@ export function EventLogPanel({
           onEditEvent={handleEditEvent}
           onRequestDeleteEvent={setPendingDeleteEventId}
           onRequestDeletePhase={setPendingDeletePhaseId}
-          onSelectPhase={setSelectedPhaseId}
+          onSelectPhase={handleSelectPhaseAndClearArc}
           onOpenLightbox={setLightboxImage}
           expandAllSignal={expandAllSignal}
           filterQuery={filterQuery}
@@ -1181,6 +1249,11 @@ export function EventLogPanel({
             setFilterPlayerId(null)
           }}
           displayStyle={logDisplayStyle}
+          onHoverEvent={setHoveredArcEventId}
+          pinnedArcEventId={effectivePinnedArcEventId}
+          onTogglePinArcEvent={(eventId) =>
+            setPinnedArcEventId((cur) => (cur === eventId ? null : eventId))
+          }
         />
       </div>
 

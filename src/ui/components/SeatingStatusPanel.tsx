@@ -54,6 +54,7 @@ import {
   getDefaultSeatingViewMode,
   type SeatingViewMode,
 } from '../lib/seatingCircleLayout'
+import type { SeatingNarrativeArcs } from '../lib/astrolabeArcs'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { NightOrderBadge, NightOrderCrestIcon } from './NightOrderBadge'
 import { RoleIcon } from './RoleIcon'
@@ -89,6 +90,14 @@ type Props = {
     playerId: string,
     slot?: { slotKey: string; roleId: string },
   ) => void
+  /** Optional 1px astrolabe narrative arcs rendered over the circular table. */
+  narrativeArcs?: SeatingNarrativeArcs | null
+  /** Whether phase-wide action arcs are subtly traced on the circular table. */
+  showPhaseWeb?: boolean
+  /** Total action arcs available in the selected phase. */
+  phaseWebArcCount?: number
+  /** Toggle handler for the phase-wide astrolabe arc tracing switch. */
+  onTogglePhaseWeb?: () => void
 }
 
 type StatusPanelMode = 'realtime' | 'initial'
@@ -113,6 +122,10 @@ export function SeatingStatusPanel({
   nightProgress,
   nightViewState,
   onSelectNightActor,
+  narrativeArcs = null,
+  showPhaseWeb = false,
+  phaseWebArcCount = 0,
+  onTogglePhaseWeb,
 }: Props) {
   const { t } = useLocale()
   const [panelMode, setPanelMode] = useState<StatusPanelMode>('realtime')
@@ -207,6 +220,10 @@ export function SeatingStatusPanel({
         nightProgress={nightProgress}
         nightViewState={isRealtime ? nightViewState : undefined}
         onSelectNightActor={onSelectNightActor}
+        narrativeArcs={narrativeArcs}
+        showPhaseWeb={showPhaseWeb}
+        phaseWebArcCount={phaseWebArcCount}
+        onTogglePhaseWeb={onTogglePhaseWeb}
       />
     </div>
   )
@@ -230,6 +247,10 @@ function StatusPanelCard({
   nightProgress,
   nightViewState: nightViewStateProp,
   onSelectNightActor,
+  narrativeArcs = null,
+  showPhaseWeb = false,
+  phaseWebArcCount = 0,
+  onTogglePhaseWeb,
 }: {
   match: Match
   title: string
@@ -251,6 +272,10 @@ function StatusPanelCard({
     playerId: string,
     slot?: { slotKey: string; roleId: string },
   ) => void
+  narrativeArcs?: SeatingNarrativeArcs | null
+  showPhaseWeb?: boolean
+  phaseWebArcCount?: number
+  onTogglePhaseWeb?: () => void
 }) {
   const { locale, t } = useLocale()
   const [syncedPhaseId, setSyncedPhaseId] = useState<string | undefined>(
@@ -533,6 +558,46 @@ function StatusPanelCard({
                 </button>
               </div>
             </LayoutGroup>
+
+            {viewMode === 'circle' && !isSheet && onTogglePhaseWeb && (
+              <button
+                type="button"
+                data-testid="seating-phase-web-toggle"
+                aria-pressed={showPhaseWeb}
+                aria-label={t('editor:seatingStatus.phaseWebAria')}
+                title={t('editor:seatingStatus.phaseWebTitle')}
+                onClick={onTogglePhaseWeb}
+                className={`inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[11px] transition-colors touch-manipulation ${
+                  showPhaseWeb
+                    ? 'border-[var(--brass)] bg-[var(--bg-elevated)] font-medium text-[var(--accent)] shadow-2xs'
+                    : 'border-[var(--line)] bg-[var(--bg-deep)]/65 text-[var(--ink-muted)] hover:border-[var(--line-ornament)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="11"
+                  height="11"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  className="shrink-0"
+                >
+                  <path
+                    d="M3 11.5Q8 2.5 13 10.5"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinecap="round"
+                  />
+                  <polygon points="3,9.8 4.7,11.5 3,13.2 1.3,11.5" fill="currentColor" />
+                  <circle cx="13" cy="10.5" r="1.4" fill="currentColor" />
+                </svg>
+                <span>{t('editor:seatingStatus.phaseWebLabel')}</span>
+                {phaseWebArcCount > 0 && (
+                  <span className="text-[10px] opacity-75 tabular-nums">
+                    {phaseWebArcCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             {isSheet && onCloseSheet && (
               <button
@@ -1038,6 +1103,7 @@ function StatusPanelCard({
             }
             nightProgress={nightProgress}
             nextHighlightLayoutId={`night-next-card-${panelUid}`}
+            narrativeArcs={narrativeArcs}
             managingPlayerId={managingPlayer?.id ?? null}
             onToggleManagePlayer={
               statusSync && onUpdateStatusOverrides

@@ -29,6 +29,12 @@ import type {
   NightGuidedSlotState,
 } from '../lib/nightGuidedFlow'
 import {
+  ASTROLABE_ARC_HEX,
+  buildAstrolabeArcGeometries,
+  type AstrolabeArcTone,
+  type SeatingNarrativeArcs,
+} from '../lib/astrolabeArcs'
+import {
   computeSeatingCircleGeometry,
   type SeatingCircleSizeMode,
 } from '../lib/seatingCircleLayout'
@@ -68,6 +74,8 @@ interface SeatingCircleProps {
   managingPlayerId?: string | null
   /** Dual-trigger callback (right-click & hover mini button) to toggle status manager. */
   onToggleManagePlayer?: (playerId: string) => void
+  /** Optional 1px astrolabe action arcs & involved seats highlighted from log timeline. */
+  narrativeArcs?: SeatingNarrativeArcs | null
 }
 
 export function SeatingCircle({
@@ -85,6 +93,7 @@ export function SeatingCircle({
   nextHighlightLayoutId,
   managingPlayerId = null,
   onToggleManagePlayer,
+  narrativeArcs = null,
 }: SeatingCircleProps) {
   const { locale, t } = useLocale()
   const players = useMemo(() => {
@@ -171,6 +180,12 @@ export function SeatingCircle({
           centerSizeClass={geometry.centerSizeClass}
         />
 
+        <AstrolabeArcOverlay
+          players={players}
+          radiusPct={geometry.radius}
+          narrativeArcs={narrativeArcs}
+        />
+
         <LayoutGroup id={`seating-select-${selectionScopeId}`}>
           {players.map((player, i) => {
             const angle = (Math.PI * 2 * i) / n - Math.PI / 2
@@ -218,6 +233,14 @@ export function SeatingCircle({
             const allActiveLogged =
               hasActiveSlot &&
               badgeItems.filter((b) => !b.exhausted).every((b) => b.logged)
+            const arcHighlightTone =
+              narrativeArcs && narrativeArcs.involvedPlayerIds.has(player.id)
+                ? narrativeArcs.arcs.find(
+                    (a) =>
+                      a.fromPlayerId === player.id ||
+                      a.toPlayerId === player.id,
+                  )?.tone ?? narrativeArcs.activeTone
+                : null
 
             return (
               <SeatToken
@@ -241,6 +264,7 @@ export function SeatingCircle({
                 dimmedByNightFilter={nightFocus !== 'all' && !actsInFocusedNight}
                 isNextNightActor={Boolean(nextActorId && player.id === nextActorId)}
                 isLoggedNightActor={allActiveLogged}
+                arcHighlightTone={arcHighlightTone}
                 nextHighlightLayoutId={nextHighlightLayoutId}
                 selectionLayoutId={selectionLayoutId}
                 style={{ left: `${x}%`, top: `${y}%` }}
@@ -497,6 +521,104 @@ type SeatNightBadgeItem = {
   isNext: boolean
 }
 
+const ARC_HIGHLIGHT_BORDER: Record<AstrolabeArcTone, string> = {
+  carmine: 'border-[var(--accent)]/85 bg-[var(--accent)]/[0.04]',
+  crystal: 'border-[var(--crystal)]/85 bg-[var(--crystal)]/[0.04]',
+  brass: 'border-[var(--brass)]/85 bg-[var(--brass)]/[0.05]',
+}
+
+function AstrolabeArcOverlay({
+  players,
+  radiusPct,
+  narrativeArcs,
+}: {
+  players: readonly Player[]
+  radiusPct: number
+  narrativeArcs: SeatingNarrativeArcs | null
+}) {
+  const motionOn = useMotionEnabled()
+  const arcs = useMemo(() => {
+    if (!narrativeArcs || narrativeArcs.arcs.length === 0) return []
+    return buildAstrolabeArcGeometries(
+      narrativeArcs.arcs,
+      players,
+      radiusPct,
+      narrativeArcs.activeEventId,
+    )
+  }, [narrativeArcs, players, radiusPct])
+
+  const hasActiveFocus = Boolean(narrativeArcs?.activeEventId)
+
+  return (
+    <svg
+      aria-hidden="true"
+      data-testid="round-table-narrative-arcs"
+      className="pointer-events-none absolute inset-0 z-[5] size-full select-none"
+      fill="none"
+      viewBox="0 0 800 800"
+    >
+      <AnimatePresence initial={false}>
+        {arcs.map((arc) => {
+          const color = ASTROLABE_ARC_HEX[arc.tone]
+          const targetOpacity = arc.emphasized
+            ? 0.9
+            : hasActiveFocus
+              ? 0.13
+              : 0.34
+          const diamond = `${arc.startX},${arc.startY - 5.4} ${arc.startX + 5.4},${arc.startY} ${arc.startX},${arc.startY + 5.4} ${arc.startX - 5.4},${arc.startY}`
+          return (
+            <motion.g
+              key={arc.key}
+              data-testid="round-table-arc-item"
+              data-arc-emphasized={arc.emphasized ? 'true' : 'false'}
+              data-arc-tone={arc.tone}
+              initial={motionOn ? { opacity: 0 } : false}
+              animate={{ opacity: targetOpacity }}
+              exit={{
+                opacity: 0,
+                transition: {
+                  duration: motionOn ? (arc.emphasized ? 0.15 : 0.13) : 0,
+                  ease: [0.4, 0, 1, 1],
+                },
+              }}
+              transition={{
+                duration: motionOn ? (arc.emphasized ? 0.2 : 0.16) : 0,
+                ease: MOTION_EASE,
+              }}
+            >
+              <motion.path
+                d={arc.pathD}
+                stroke={color}
+                strokeWidth={arc.emphasized ? 2 : 1.45}
+                strokeLinecap="round"
+                initial={motionOn ? { pathLength: 0 } : false}
+                animate={{ pathLength: 1 }}
+                transition={{
+                  duration: motionOn ? (arc.emphasized ? 0.22 : 0.18) : 0,
+                  ease: MOTION_EASE,
+                }}
+              />
+              <polygon points={diamond} fill={color} />
+              <motion.path
+                d={arc.arrowD}
+                stroke={color}
+                strokeWidth={arc.emphasized ? 1.9 : 1.4}
+                strokeLinecap="square"
+                initial={motionOn ? { opacity: 0 } : false}
+                animate={{ opacity: 1 }}
+                transition={{
+                  duration: motionOn ? 0.14 : 0,
+                  delay: motionOn && arc.emphasized ? 0.08 : 0,
+                }}
+              />
+            </motion.g>
+          )
+        })}
+      </AnimatePresence>
+    </svg>
+  )
+}
+
 function SeatToken({
   player,
   role,
@@ -517,6 +639,7 @@ function SeatToken({
   dimmedByNightFilter,
   isNextNightActor,
   isLoggedNightActor,
+  arcHighlightTone = null,
   nextHighlightLayoutId,
   selectionLayoutId,
   style,
@@ -542,6 +665,7 @@ function SeatToken({
   dimmedByNightFilter: boolean
   isNextNightActor: boolean
   isLoggedNightActor: boolean
+  arcHighlightTone?: AstrolabeArcTone | null
   nextHighlightLayoutId?: string
   selectionLayoutId?: string
   style: CSSProperties
@@ -623,6 +747,14 @@ function SeatToken({
           aria-hidden="true"
           className="pointer-events-none absolute -inset-[2px] z-0 rounded-[5px] border-2 border-[var(--brass)] bg-[var(--brass)]/[0.06] ring-1 ring-[var(--brass)]/30"
           transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+        />
+      )}
+
+      {!selected && !isNextNightActor && arcHighlightTone && (
+        <span
+          aria-hidden="true"
+          data-testid="seat-arc-highlight"
+          className={`pointer-events-none absolute -inset-[2px] z-0 rounded-[5px] border ${ARC_HIGHLIGHT_BORDER[arcHighlightTone]}`}
         />
       )}
 

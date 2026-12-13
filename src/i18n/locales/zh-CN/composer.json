@@ -146,7 +146,11 @@
     "editEventAria": "编辑这条记录",
     "edit": "编辑",
     "deleteEventAria": "删除这条记录",
-    "delete": "删除"
+    "delete": "删除",
+    "pinArcAria": "在圆桌锁定此条行动连线",
+    "unpinArcAria": "取消锁定圆桌连线",
+    "pinArcTitle": "在圆桌上锁定查看此条连线",
+    "unpinArcTitle": "取消锁定连线（或按 Esc）"
   },
   "privateChat": {
     "title": "记录私聊内容",

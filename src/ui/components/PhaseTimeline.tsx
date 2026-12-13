@@ -52,6 +52,7 @@ import {
 import { DisclosureChevronIcon, DragGripIcon } from './DraftingIcons'
 import { EventLogText } from './EventLogText'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
+import { formatPhaseDraftingCode } from '../lib/astrolabeArcs'
 
 const SINGLE_CLICK_DELAY_MS = 220
 
@@ -132,6 +133,41 @@ export interface PhaseTimelineProps {
   filterPlayerId?: string | null
   onClearFilter?: () => void
   displayStyle?: LogDisplayStyleConfig
+  onHoverEvent?: (eventId: string | null) => void
+  pinnedArcEventId?: string | null
+  onTogglePinArcEvent?: (eventId: string) => void
+}
+
+function PhaseCodeStamp({
+  kind,
+  index,
+  selected,
+}: {
+  kind: Phase['kind']
+  index: number
+  selected: boolean
+}) {
+  const code = formatPhaseDraftingCode(kind, index)
+  const toneClass = selected
+    ? kind === 'night'
+      ? 'border-[var(--crystal)]/55 bg-[var(--crystal)]/10 text-[var(--crystal)]'
+      : kind === 'day'
+        ? 'border-[var(--brass)]/65 bg-[var(--brass)]/12 text-[var(--ink)]'
+        : 'border-[var(--line-ornament)] bg-[var(--bg-elevated)] text-[var(--ink)]'
+    : kind === 'night'
+      ? 'border-[var(--crystal)]/35 bg-[var(--bg-elevated)]/80 text-[var(--crystal)]'
+      : kind === 'day'
+        ? 'border-[var(--brass)]/45 bg-[var(--bg-elevated)]/80 text-[var(--brass)]'
+        : 'border-[var(--line)] bg-[var(--bg-deep)]/70 text-[var(--ink-muted)]'
+  return (
+    <span
+      data-testid="phase-code-stamp"
+      aria-hidden="true"
+      className={`inline-flex h-5 min-w-[1.65rem] shrink-0 items-center justify-center rounded-[2px] border px-1 font-mono text-[10px] font-semibold tracking-wider tabular-nums ${toneClass}`}
+    >
+      {code}
+    </span>
+  )
 }
 
 function PhaseIcon({ kind }: { kind: Phase['kind'] }) {
@@ -202,6 +238,9 @@ export function PhaseTimeline({
   filterPlayerId = null,
   onClearFilter,
   displayStyle = DEFAULT_LOG_DISPLAY_STYLE,
+  onHoverEvent,
+  pinnedArcEventId = null,
+  onTogglePinArcEvent,
 }: PhaseTimelineProps) {
   const listGapClass =
     displayStyle.logDensity === 'compact'
@@ -911,6 +950,12 @@ export function PhaseTimeline({
           displayStyle.showPhaseEnLabel && en !== phaseTitle
         const striped = index % 2 === 1
         const deathCount = countPhaseDeaths(match, phase.id, timeline)
+        const idleBorderClass =
+          phase.kind === 'night'
+            ? 'border-l-[var(--crystal)]/35'
+            : phase.kind === 'day'
+              ? 'border-l-[var(--brass)]/40'
+              : 'border-l-[var(--line)]/70'
 
         const isPhaseDropEnd =
           draggingEventId !== null &&
@@ -926,14 +971,12 @@ export function PhaseTimeline({
             }}
             aria-label={phaseTitle}
             data-selected={isSelected ? 'true' : 'false'}
-            className={`relative scroll-mt-24 scroll-mb-28 border-b border-l-[3px] border-b-[var(--line)] border-l-transparent transition-colors last:border-b-0 lg:scroll-mt-16 lg:scroll-mb-6 ${
+            className={`relative scroll-mt-24 scroll-mb-28 border-b border-l-[3px] border-b-[var(--line)] transition-colors last:border-b-0 lg:scroll-mt-16 lg:scroll-mb-6 ${
               isExpanded ? 'px-3 py-3 lg:px-4 lg:py-4' : 'px-3 py-1.5 lg:px-4 lg:py-2.5'
             } ${
               isSelected
-                ? 'bg-[var(--accent)]/[0.06]'
-                : striped
-                  ? 'bg-[var(--bg-elevated)]'
-                  : 'bg-[var(--bg-panel)]'
+                ? 'border-l-transparent bg-[var(--accent)]/[0.06]'
+                : `${idleBorderClass} ${striped ? 'bg-[var(--bg-elevated)]' : 'bg-[var(--bg-panel)]'}`
             } ${
               isPhaseDropEnd && (events.length === 0 || !isExpanded)
                 ? 'ring-2 ring-inset ring-[var(--accent)]/60'
@@ -951,20 +994,25 @@ export function PhaseTimeline({
             )}
             <div className={isExpanded ? 'mb-2 flex items-center gap-2 lg:mb-3' : 'flex items-center gap-2'}>
               {isSelected ? (
-                <div className="flex min-h-8 min-w-0 flex-1 items-center gap-2 px-1 lg:min-h-9">
+                <div className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 px-1 sm:gap-2 lg:min-h-9">
+                  <PhaseCodeStamp
+                    kind={phase.kind}
+                    index={phase.index}
+                    selected
+                  />
                   <PhaseIcon kind={phase.kind} />
-                  <span className="heading-section">
+                  <span className="heading-section min-w-0 truncate">
                     {phaseTitle}
                     {showSecondaryEn && (
                       <>
                         {' '}
-                        <span className="font-sans text-sm font-normal text-[var(--ink-muted)]">
+                        <span className="hidden font-sans text-sm font-normal text-[var(--ink-muted)] sm:inline">
                           {en}
                         </span>
                       </>
                     )}
                   </span>
-                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                  <span className="shrink-0 whitespace-nowrap text-xs text-[var(--ink-muted)] tabular-nums">
                     {t('timeline.eventCount', { count: events.length })}
                     {deathCount > 0
                       ? t('timeline.deathCountShort', { count: deathCount })
@@ -981,24 +1029,29 @@ export function PhaseTimeline({
                   onDoubleClick={() => handleSummaryDoubleClick(phase.id)}
                   className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-[var(--bg-deep)]/50 touch-manipulation select-none lg:min-h-9 lg:py-1"
                 >
-                  <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+                    <PhaseCodeStamp
+                      kind={phase.kind}
+                      index={phase.index}
+                      selected={false}
+                    />
                     <PhaseIcon kind={phase.kind} />
                     <span className="heading-summary truncate">
                       {phaseTitle}
                       {showSecondaryEn && (
                         <>
                           {' '}
-                          <span className="font-sans text-xs font-normal text-[var(--ink-muted)]">
+                          <span className="hidden font-sans text-xs font-normal text-[var(--ink-muted)] sm:inline">
                             {en}
                           </span>
                         </>
                       )}
                     </span>
-                    <span className="shrink-0 text-xs text-[var(--ink-muted)] tabular-nums">
+                    <span className="shrink-0 whitespace-nowrap text-xs text-[var(--ink-muted)] tabular-nums">
                       · {t('timeline.eventCount', { count: events.length })}
                     </span>
                     {deathCount > 0 && (
-                      <span className="shrink-0 rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)] tabular-nums">
+                      <span className="shrink-0 whitespace-nowrap rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)] tabular-nums">
                         {t('timeline.deathBadge', { count: deathCount })}
                       </span>
                     )}
@@ -1085,6 +1138,7 @@ export function PhaseTimeline({
                         !event.text && eventImages.length > 0
                           ? t('timeline.imageAltFallback')
                           : EventTypeRegistry.getLabel(event.typeId, locale)
+                      const isArcPinned = pinnedArcEventId === event.id
                       return (
                         <motion.li
                           key={event.id}
@@ -1112,6 +1166,17 @@ export function PhaseTimeline({
                           }}
                           data-testid="event-log-item"
                           data-event-id={event.id}
+                          data-arc-pinned={isArcPinned ? 'true' : undefined}
+                          onMouseEnter={
+                            onHoverEvent
+                              ? () => {
+                                  if (!draggingEventId) onHoverEvent(event.id)
+                                }
+                              : undefined
+                          }
+                          onMouseLeave={
+                            onHoverEvent ? () => onHoverEvent(null) : undefined
+                          }
                           onPointerDown={(e) => {
                             if (isFiltering) return
                             if (e.pointerType === 'mouse' && e.button !== 0) {
@@ -1135,7 +1200,9 @@ export function PhaseTimeline({
                           className={`group relative flex cursor-grab items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 transition-[color,background-color,opacity] active:cursor-grabbing ${itemDensityClass} ${
                             isDragging
                               ? 'opacity-45 ring-1 ring-dashed ring-[var(--accent)]'
-                              : ''
+                              : isArcPinned
+                                ? 'bg-[var(--brass)]/[0.08] ring-1 ring-inset ring-[var(--brass)]/70'
+                                : ''
                           }`}
                         >
                           {motionOn && isFreshEvent && (
@@ -1280,6 +1347,51 @@ export function PhaseTimeline({
                             )}
                           </div>
                           <div className="hover-reveal-actions flex shrink-0 items-center gap-0.5">
+                            {onTogglePinArcEvent && (
+                              <button
+                                type="button"
+                                data-testid="event-pin-arc-btn"
+                                aria-pressed={isArcPinned}
+                                aria-label={
+                                  isArcPinned
+                                    ? t('timeline.unpinArcAria')
+                                    : t('timeline.pinArcAria')
+                                }
+                                title={
+                                  isArcPinned
+                                    ? t('timeline.unpinArcTitle')
+                                    : t('timeline.pinArcTitle')
+                                }
+                                onClick={() => onTogglePinArcEvent(event.id)}
+                                className={`btn-ghost hidden min-h-8 shrink-0 items-center justify-center px-1.5 lg:inline-flex ${
+                                  isArcPinned
+                                    ? 'text-[var(--accent)]'
+                                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                                }`}
+                              >
+                                <svg
+                                  aria-hidden="true"
+                                  width="12"
+                                  height="12"
+                                  viewBox="0 0 16 16"
+                                  fill="none"
+                                >
+                                  <path
+                                    d="M3 11.5Q8 2.5 13 10.5"
+                                    stroke="currentColor"
+                                    strokeWidth="1.45"
+                                    strokeLinecap="round"
+                                  />
+                                  <polygon
+                                    points="3,9.7 4.8,11.5 3,13.3 1.2,11.5"
+                                    fill={isArcPinned ? 'currentColor' : 'none'}
+                                    stroke="currentColor"
+                                    strokeWidth="1.1"
+                                  />
+                                  <circle cx="13" cy="10.5" r="1.4" fill="currentColor" />
+                                </svg>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => onEditEvent(event.id)}
