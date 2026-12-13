@@ -49,7 +49,7 @@ async function startServer() {
       const { buffer, contentType } = await fetchProxiedImage(rawUrl)
       res.setHeader('Content-Type', contentType)
       res.setHeader('Content-Length', String(buffer.byteLength))
-      res.setHeader('Cache-Control', 'public, max-age=3600')
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=86400')
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'")
       res.status(200).send(buffer)

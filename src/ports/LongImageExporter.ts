@@ -10,8 +10,17 @@ export interface LongImageExportProgress {
 
 import type { AppLocale } from '@/i18n'
 
+export interface LongImageExportSummary {
+  totalRoleIcons: number
+  loadedRoleIcons: number
+  failedRoleIds: string[]
+  failedRoleNames: string[]
+  logoFailed: boolean
+}
+
 export interface LongImageExportOptions {
   onProgress?: (progress: LongImageExportProgress) => void
+  onComplete?: (summary: LongImageExportSummary) => void
   signal?: AbortSignal
   style?: Partial<LongImageStyleConfig>
   locale?: AppLocale

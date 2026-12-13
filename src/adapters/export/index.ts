@@ -4,4 +4,5 @@ export {
   StubLongImageExporter,
   stubLongImageExporter,
   warmExportLogoCache,
+  warmMatchExportAssets,
 } from './longImageExporter'

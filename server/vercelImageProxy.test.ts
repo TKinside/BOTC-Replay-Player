@@ -41,10 +41,14 @@ describe('Vercel /api/image-proxy handler', () => {
     expect(res.status).toBe(400)
   })
 
-  it('keeps vercel.json SPA rewrite excluding /api/* routes', () => {
+  it('keeps vercel.json pinned to hkg1 and excludes /api/* and /icons/* from SPA rewrite', () => {
     const vercelConfig = JSON.parse(
       fs.readFileSync(path.resolve(process.cwd(), 'vercel.json'), 'utf8'),
-    ) as { rewrites?: Array<{ source: string; destination: string }> }
+    ) as {
+      regions?: string[]
+      rewrites?: Array<{ source: string; destination: string }>
+    }
+    expect(vercelConfig.regions).toEqual(['hkg1'])
     const spaRewrite = vercelConfig.rewrites?.find(
       (r) => r.destination === '/index.html',
     )
@@ -52,16 +56,19 @@ describe('Vercel /api/image-proxy handler', () => {
     const re = new RegExp(`^${spaRewrite!.source}$`)
     expect(re.test('/api/image-proxy')).toBe(false)
     expect(re.test('/api/image-proxy?url=https://example.com/a.png')).toBe(false)
+    expect(re.test('/icons/roles/washerwoman.webp')).toBe(false)
     expect(re.test('/match/abc123')).toBe(true)
     expect(re.test('/')).toBe(true)
   })
 
-  it('uses explicit .js ESM import inside api/_lib so Vercel Node ESM never throws ERR_MODULE_NOT_FOUND', () => {
+  it('uses explicit .js ESM import inside api/_lib and sets 30-day Vercel CDN cache headers', () => {
     const source = fs.readFileSync(
       path.resolve(process.cwd(), 'api/image-proxy.ts'),
       'utf8',
     )
     expect(source).toContain("from './_lib/imageProxy.js'")
     expect(source).not.toContain("from '../server/imageProxy'")
+    expect(source).toContain('Vercel-CDN-Cache-Control')
+    expect(source).toContain('s-maxage=2592000')
   })
 })

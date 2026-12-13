@@ -41,6 +41,8 @@ export interface ExportResultInfo {
   url: string
   filename: string
   sizeBytes: number
+  failedRoleNames?: string[]
+  logoFailed?: boolean
 }
 
 interface ExportPanelProps {
@@ -518,19 +520,59 @@ export function ExportPanel({
         )}
 
         {!busy && lastExport && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--brass)]/35 bg-[var(--bg-deep)]/60 px-3 py-2 text-xs text-[var(--ink-muted)]">
-            <span>
-              {t('result.readyPrefix', {
-                size: formatBytes(lastExport.sizeBytes),
-              })}
-            </span>
-            <a
-              href={lastExport.url}
-              download={lastExport.filename}
-              className="font-medium text-[var(--accent)] underline underline-offset-2 hover:opacity-85"
-            >
-              {t('actions.manualSave')}
-            </a>
+          <div className="flex flex-col gap-2 rounded border border-[var(--brass)]/35 bg-[var(--bg-deep)]/60 px-3 py-2 text-xs text-[var(--ink-muted)]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {t('result.readyPrefix', {
+                  size: formatBytes(lastExport.sizeBytes),
+                })}
+              </span>
+              <a
+                href={lastExport.url}
+                download={lastExport.filename}
+                className="font-medium text-[var(--accent)] underline underline-offset-2 hover:opacity-85"
+              >
+                {t('actions.manualSave')}
+              </a>
+            </div>
+            {((lastExport.failedRoleNames?.length ?? 0) > 0 ||
+              lastExport.logoFailed) && (() => {
+              const failedNames = lastExport.failedRoleNames ?? []
+              const previewNames =
+                failedNames.slice(0, 6).join(locale === 'en' ? ', ' : '、') +
+                (failedNames.length > 6 ? '…' : '')
+              const warningText =
+                lastExport.logoFailed && failedNames.length > 0
+                  ? t('result.missingIconsAndLogoWarning', {
+                      count: failedNames.length,
+                      names: previewNames,
+                    })
+                  : lastExport.logoFailed
+                    ? t('result.missingLogoWarning')
+                    : t('result.missingIconsWarning', {
+                        count: failedNames.length,
+                        names: previewNames,
+                      })
+              return (
+                <div
+                  data-testid="export-missing-icons-notice"
+                  className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--brass)]/25 pt-1.5 text-[11px] text-[var(--accent-soft)]"
+                >
+                  <span className="min-w-0 flex-1">{warningText}</span>
+                  <button
+                    type="button"
+                    data-testid="export-retry-missing-btn"
+                    onClick={() => {
+                      flushAuthorSave()
+                      onExportPng()
+                    }}
+                    className="btn-secondary min-h-7 shrink-0 border-[var(--brass)]/70 px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                  >
+                    {t('actions.retryMissing')}
+                  </button>
+                </div>
+              )
+            })()}
           </div>
         )}
       </div>

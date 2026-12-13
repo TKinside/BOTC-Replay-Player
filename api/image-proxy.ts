@@ -11,7 +11,8 @@ export async function GET(request: Request): Promise<Response> {
       headers: {
         'Content-Type': contentType,
         'Content-Length': String(buffer.byteLength),
-        'Cache-Control': 'public, max-age=3600, s-maxage=3600',
+        'Cache-Control': 'public, max-age=86400, s-maxage=2592000, stale-while-revalidate=86400',
+        'Vercel-CDN-Cache-Control': 'public, max-age=2592000, stale-while-revalidate=86400',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "sandbox; default-src 'none'",
       },

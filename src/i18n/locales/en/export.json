@@ -14,7 +14,8 @@
     "exportPng": "Export PNG",
     "resetDefaults": "Reset to Defaults",
     "globalSettings": "Global Defaults →",
-    "manualSave": "Save Image"
+    "manualSave": "Save Image",
+    "retryMissing": "Retry Missing & Export"
   },
   "controls": {
     "storytellerLabel": "Storyteller",
@@ -40,7 +41,10 @@
     "watermarkTextAria": "Watermark text"
   },
   "result": {
-    "readyPrefix": "PNG ready ({{size}}). If download did not start automatically, save it here:"
+    "readyPrefix": "PNG ready ({{size}}). If download did not start automatically, save it here:",
+    "missingIconsWarning": "{{count}} role icon(s) failed to load (text fallback used): {{names}}",
+    "missingLogoWarning": "Script logo failed to load (title fallback used)",
+    "missingIconsAndLogoWarning": "Script logo and {{count}} role icon(s) failed to load: {{names}}"
   },
   "preview": {
     "tableAria": "Long-image seating preview",

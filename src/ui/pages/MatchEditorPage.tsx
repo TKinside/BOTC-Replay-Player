@@ -7,6 +7,8 @@ import {
   type Match,
 } from '@/domain'
 import { getMatchService } from '@/application'
+import { warmMatchExportAssets } from '@/adapters/export'
+import type { LongImageExportSummary } from '@/ports'
 import {
   countUnassignedPlayers,
   findNextUnassignedPlayer,
@@ -132,9 +134,28 @@ export function MatchEditorPage() {
     [globalExportStyle, exportStyleOverrides],
   )
 
+  const warmAssetSignature = useMemo(() => {
+    if (!match) return ''
+    return [
+      match.id,
+      match.script.id,
+      match.script.logoUrl ?? '',
+      match.events.length,
+      ...match.players.map(
+        (p) => `${p.id}:${p.roleId ?? ''}:${p.cognitiveOverrideRoleId ?? ''}`,
+      ),
+    ].join('|')
+  }, [match])
+
   useEffect(() => {
     matchRef.current = match
   }, [match])
+
+  useEffect(() => {
+    const current = matchRef.current
+    if (!current || !warmAssetSignature) return
+    warmMatchExportAssets(current)
+  }, [warmAssetSignature])
 
   useEffect(() => {
     if (!mobileOutcomeOpen) return
@@ -349,14 +370,18 @@ export function MatchEditorPage() {
       const current = matchRef.current ?? match
       if (!current) return
 
+      let exportSummary: LongImageExportSummary | undefined
       outerTimeout = window.setTimeout(() => {
         timedOut = true
         controller.abort()
-      }, 40_000)
+      }, 55_000)
 
       const blob = await service.exportLongImage(current, {
         signal: controller.signal,
         onProgress: (p) => setExportProgress(p.label),
+        onComplete: (summary) => {
+          exportSummary = summary
+        },
         style: effectiveExportStyle,
         locale,
       })
@@ -366,7 +391,13 @@ export function MatchEditorPage() {
       }
       lastExportUrlRef.current = url
       const filename = `${localizeScriptName(current.script, locale)}-${current.id}.png`
-      setLastExport({ url, filename, sizeBytes: blob.size })
+      setLastExport({
+        url,
+        filename,
+        sizeBytes: blob.size,
+        failedRoleNames: exportSummary?.failedRoleNames,
+        logoFailed: exportSummary?.logoFailed,
+      })
 
       const a = document.createElement('a')
       a.href = url

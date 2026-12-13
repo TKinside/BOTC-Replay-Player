@@ -5,6 +5,7 @@ import type {
   LongImageExporter,
   LongImageExportOptions,
   LongImageExportProgress,
+  LongImageExportSummary,
 } from '@/ports'
 import { compositeIconResolver } from '@/adapters/icons'
 import {
@@ -37,19 +38,26 @@ const FOOTER_HEIGHT = 48
 const MAX_CANVAS_HEIGHT = 16000
 const MAX_CANVAS_AREA = 22_000_000
 const SAME_ORIGIN_TIMEOUT_MS = 2500
-const PROXY_TIMEOUT_MS = 8500
-const DIRECT_CORS_TIMEOUT_MS = 3000
+const PROXY_TIMEOUT_MS = 9000
+const DIRECT_CORS_TIMEOUT_MS = 3500
 const IMG_FALLBACK_TIMEOUT_MS = 2500
-const PRELOAD_TOTAL_BUDGET_MS = 18000
+const PRELOAD_MIN_BUDGET_MS = 20000
+const PRELOAD_MAX_BUDGET_MS = 45000
+const PRELOAD_PER_UNCACHED_ROLE_MS = 2200
+const PRELOAD_BASE_OVERHEAD_MS = 10000
 const LOGO_DIRECT_CORS_TIMEOUT_MS = 7000
 const LOGO_PROXY_TIMEOUT_MS = 16000
 const LOGO_TOTAL_TIMEOUT_MS = 20000
 const LOGO_IMG_FALLBACK_TIMEOUT_MS = 4000
 const LOGO_CACHE_MAX_ENTRIES = 12
-const LOGO_CACHE_TTL_MS = 15 * 60 * 1000
+const ROLE_ICON_CACHE_MAX_ENTRIES = 160
+const EXPORT_ASSET_CACHE_NAME = 'botc-export-assets-v1'
+const ASSET_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const CANVAS_ENCODE_TIMEOUT_MS = 15000
-const ASSET_FETCH_CONCURRENCY = 8
-const HOST_TIMEOUT_CIRCUIT_THRESHOLD = 2
+const ASSET_FETCH_CONCURRENCY = 6
+const WARM_FETCH_CONCURRENCY = 3
+const HOST_TIMEOUT_CIRCUIT_THRESHOLD = 4
+const ROLE_RETRY_BACKOFF_MS = [350, 900] as const
 const INLINE_ICON_GAP = 3
 const INLINE_SHROUD_GAP = 3
 
@@ -84,6 +92,7 @@ type LoadedAssets = {
   overrideDiscBg: HTMLImageElement | null
   logoImg: HTMLImageElement | null
   roleIcons: Map<string, HTMLImageElement | null>
+  expectedRemoteRoles: RoleDef[]
   eventImages: Map<string, HTMLImageElement | null>
   objectUrls: string[]
 }
@@ -198,8 +207,9 @@ export class HtmlLongImageExporter implements LongImageExporter {
         label: isEn ? 'Encoding PNG...' : '正在生成 PNG 图片…',
       })
       await delayMs(0)
+      let pngBlob: Blob
       try {
-        return await canvasToPngBlob(canvas, options?.signal, locale)
+        pngBlob = await canvasToPngBlob(canvas, options?.signal, locale)
       } catch (primaryErr) {
         if (options?.signal?.aborted) {
           throw new Error(isEn ? 'Export canceled' : '已取消长图导出')
@@ -217,10 +227,34 @@ export class HtmlLongImageExporter implements LongImageExporter {
               : '画布较大，正在以标准分辨率重试生成 PNG…',
           })
           await delayMs(0)
-          return await canvasToPngBlob(fallbackCanvas, options?.signal, locale)
+          pngBlob = await canvasToPngBlob(fallbackCanvas, options?.signal, locale)
+        } else {
+          throw primaryErr
         }
-        throw primaryErr
       }
+
+      const failedRoleIds: string[] = []
+      const failedRoleNames: string[] = []
+      for (const role of assets.expectedRemoteRoles) {
+        if (!assets.roleIcons.get(role.id)) {
+          failedRoleIds.push(role.id)
+          failedRoleNames.push(localizeRoleName(role, locale))
+        }
+      }
+      const summary: LongImageExportSummary = {
+        totalRoleIcons: assets.expectedRemoteRoles.length,
+        loadedRoleIcons:
+          assets.expectedRemoteRoles.length - failedRoleIds.length,
+        failedRoleIds,
+        failedRoleNames,
+        logoFailed: Boolean(doc.logoUrl && !assets.logoImg),
+      }
+      try {
+        options?.onComplete?.(summary)
+      } catch {
+        // never let a completion callback break export
+      }
+      return pngBlob
     } finally {
       for (const objectUrl of assets.objectUrls) {
         URL.revokeObjectURL(objectUrl)
@@ -388,6 +422,7 @@ export interface AssetLoadContext {
   signal?: AbortSignal
   urlCache: Map<string, Promise<HTMLImageElement | null>>
   hostTimeouts: Map<string, number>
+  hostSuccesses?: Map<string, number>
 }
 
 export function extractExternalHost(rawUrl: string): string | null {
@@ -403,14 +438,22 @@ export function extractExternalHost(rawUrl: string): string | null {
 export function isHostCircuitOpen(
   hostTimeouts: ReadonlyMap<string, number>,
   host: string | null,
+  hostSuccesses?: ReadonlyMap<string, number>,
 ): boolean {
   if (!host) return false
+  if ((hostSuccesses?.get(host) ?? 0) > 0) return false
   return (hostTimeouts.get(host) ?? 0) >= HOST_TIMEOUT_CIRCUIT_THRESHOLD
 }
 
-function recordHostTimeout(ctx: AssetLoadContext, host: string | null): void {
-  if (!host) return
+function recordHostTimeout(ctx: AssetLoadContext | undefined, host: string | null): void {
+  if (!ctx || !host) return
   ctx.hostTimeouts.set(host, (ctx.hostTimeouts.get(host) ?? 0) + 1)
+}
+
+function recordHostSuccess(ctx: AssetLoadContext | undefined, host: string | null): void {
+  if (!ctx || !host) return
+  ctx.hostSuccesses?.set(host, (ctx.hostSuccesses.get(host) ?? 0) + 1)
+  ctx.hostTimeouts.set(host, 0)
 }
 
 function remainingBudgetMs(ctx: AssetLoadContext): number {
@@ -468,37 +511,98 @@ type FetchBlobOutcome =
   | { kind: 'retryable'; timedOut?: boolean }
   | { kind: 'fatal'; skipFallbacks?: boolean }
 
-type FetchImageOutcome =
-  | { kind: 'ok'; img: HTMLImageElement }
-  | { kind: 'retryable'; timedOut?: boolean }
-  | { kind: 'fatal'; skipFallbacks?: boolean }
+type BlobCacheEntry = { blob: Blob; expiresAt: number }
 
-const logoBlobCache = new Map<string, { blob: Blob; expiresAt: number }>()
+const logoBlobCache = new Map<string, BlobCacheEntry>()
 const inFlightLogoFetches = new Map<string, Promise<Blob | null>>()
+const roleIconBlobCache = new Map<string, BlobCacheEntry>()
+const inFlightRoleIconFetches = new Map<string, Promise<Blob | null>>()
+const missingLocalRoleUrls = new Set<string>()
 
-function getCachedLogoBlob(url: string): Blob | null {
-  const entry = logoBlobCache.get(url)
+function getLruBlob(
+  cache: Map<string, BlobCacheEntry>,
+  url: string,
+): Blob | null {
+  const entry = cache.get(url)
   if (!entry) return null
   if (Date.now() > entry.expiresAt) {
-    logoBlobCache.delete(url)
+    cache.delete(url)
     return null
   }
-  // Refresh LRU order
-  logoBlobCache.delete(url)
-  logoBlobCache.set(url, entry)
+  cache.delete(url)
+  cache.set(url, entry)
   return entry.blob
 }
 
-function setCachedLogoBlob(url: string, blob: Blob): void {
+function setLruBlob(
+  cache: Map<string, BlobCacheEntry>,
+  url: string,
+  blob: Blob,
+  maxEntries: number,
+  ttlMs: number,
+): void {
   if (blob.size <= 0) return
-  if (logoBlobCache.size >= LOGO_CACHE_MAX_ENTRIES) {
-    const oldest = logoBlobCache.keys().next().value
-    if (oldest !== undefined) logoBlobCache.delete(oldest)
+  if (cache.has(url)) {
+    cache.delete(url)
+  } else if (cache.size >= maxEntries) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
   }
-  logoBlobCache.set(url, {
+  cache.set(url, {
     blob,
-    expiresAt: Date.now() + LOGO_CACHE_TTL_MS,
+    expiresAt: Date.now() + ttlMs,
   })
+}
+
+function buildPersistentCacheKey(url: string): string {
+  return `https://botc-cache.local/asset?url=${encodeURIComponent(url)}`
+}
+
+async function readPersistentAssetBlob(url: string): Promise<Blob | null> {
+  if (typeof caches === 'undefined') return null
+  try {
+    const cache = await caches.open(EXPORT_ASSET_CACHE_NAME)
+    const key = buildPersistentCacheKey(url)
+    const match = await cache.match(key)
+    if (!match) return null
+    const cachedAtRaw = match.headers.get('x-botc-cached-at')
+    if (cachedAtRaw) {
+      const cachedAt = Number.parseInt(cachedAtRaw, 10)
+      if (Number.isFinite(cachedAt) && Date.now() - cachedAt > ASSET_CACHE_TTL_MS) {
+        void cache.delete(key).catch(() => false)
+        return null
+      }
+    }
+    const blob = await match.blob()
+    return blob.size > 0 ? blob : null
+  } catch {
+    return null
+  }
+}
+
+async function writePersistentAssetBlob(url: string, blob: Blob): Promise<void> {
+  if (typeof caches === 'undefined' || blob.size <= 0) return
+  try {
+    const cache = await caches.open(EXPORT_ASSET_CACHE_NAME)
+    const key = buildPersistentCacheKey(url)
+    await cache.delete(key).catch(() => false)
+    const existingKeys = await cache.keys()
+    const excess = existingKeys.length - (ROLE_ICON_CACHE_MAX_ENTRIES - 1)
+    for (let i = 0; i < excess; i++) {
+      const oldest = existingKeys[i]
+      if (oldest) await cache.delete(oldest).catch(() => false)
+    }
+    const response = new Response(blob, {
+      status: 200,
+      headers: {
+        'Content-Type': blob.type || 'image/png',
+        'x-botc-cached-at': String(Date.now()),
+      },
+    })
+    await cache.put(key, response)
+  } catch {
+    // Ignore storage quota or private-mode Cache API restrictions
+  }
 }
 
 async function fetchImageBlobWithTimeout(
@@ -525,8 +629,12 @@ async function fetchImageBlobWithTimeout(
       signal: controller.signal,
     })
     if (!response.ok) {
-      // 429/503 may recover quickly; 502/504 mean upstream already failed/timed out on server.
-      if (response.status === 429 || response.status === 503) {
+      // 429/502/503 may recover quickly; 504 means upstream timed out on proxy.
+      if (
+        response.status === 429 ||
+        response.status === 502 ||
+        response.status === 503
+      ) {
         return { kind: 'retryable' }
       }
       if (response.status === 504) {
@@ -561,34 +669,6 @@ async function fetchImageBlobWithTimeout(
     clearTimeout(timer)
     signal?.removeEventListener('abort', onParentAbort)
   }
-}
-
-async function fetchBlobAsHtmlImage(
-  fetchUrl: string,
-  init: RequestInit,
-  ctx: AssetLoadContext,
-  timeoutMs: number,
-): Promise<FetchImageOutcome> {
-  const outcome = await fetchImageBlobWithTimeout(
-    fetchUrl,
-    init,
-    timeoutMs,
-    ctx.signal,
-  )
-  if (outcome.kind !== 'ok') return outcome
-  const objectUrl = URL.createObjectURL(outcome.blob)
-  const decodeTimeout = Math.min(2500, Math.max(500, remainingBudgetMs(ctx)))
-  const img = await loadHtmlImage(objectUrl, {
-    timeoutMs: decodeTimeout,
-    signal: ctx.signal,
-  })
-  if (img) {
-    // Keep the blob URL alive until Canvas rendering & PNG encoding finish.
-    ctx.objectUrls.push(objectUrl)
-    return { kind: 'ok', img }
-  }
-  URL.revokeObjectURL(objectUrl)
-  return { kind: 'fatal' }
 }
 
 function delayMs(ms: number, signal?: AbortSignal): Promise<void> {
@@ -735,19 +815,41 @@ export async function fetchCanvasSafeLogoBlob(
   }
   if (signal?.aborted) return null
 
-  const cached = getCachedLogoBlob(url)
+  const cached = getLruBlob(logoBlobCache, url)
   if (cached) return cached
 
   let shared = inFlightLogoFetches.get(url)
   if (!shared) {
-    shared = runLogoParallelRace(url)
-      .then((blob) => {
-        if (blob) setCachedLogoBlob(url, blob)
-        return blob
-      })
-      .finally(() => {
-        inFlightLogoFetches.delete(url)
-      })
+    const startLogoFetch = async () => {
+      if (typeof caches !== 'undefined') {
+        const persisted = await readPersistentAssetBlob(url)
+        if (persisted) {
+          setLruBlob(
+            logoBlobCache,
+            url,
+            persisted,
+            LOGO_CACHE_MAX_ENTRIES,
+            ASSET_CACHE_TTL_MS,
+          )
+          return persisted
+        }
+      }
+      const fetched = await runLogoParallelRace(url)
+      if (fetched) {
+        setLruBlob(
+          logoBlobCache,
+          url,
+          fetched,
+          LOGO_CACHE_MAX_ENTRIES,
+          ASSET_CACHE_TTL_MS,
+        )
+        void writePersistentAssetBlob(url, fetched)
+      }
+      return fetched
+    }
+    shared = startLogoFetch().finally(() => {
+      inFlightLogoFetches.delete(url)
+    })
     inFlightLogoFetches.set(url, shared)
   }
 
@@ -759,7 +861,7 @@ export function warmExportLogoCache(rawLogoUrl?: string): void {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return
   const url = normalizeExportImageUrl(rawLogoUrl ?? '')
   if (!url || !/^https?:\/\//i.test(url) || isSameOriginOrData(url)) return
-  if (getCachedLogoBlob(url) || inFlightLogoFetches.has(url)) return
+  if (getLruBlob(logoBlobCache, url) || inFlightLogoFetches.has(url)) return
   void fetchCanvasSafeLogoBlob(url).catch(() => null)
 }
 
@@ -767,6 +869,258 @@ export function warmExportLogoCache(rawLogoUrl?: string): void {
 export function clearExportLogoCacheForTest(): void {
   logoBlobCache.clear()
   inFlightLogoFetches.clear()
+}
+
+/** Reset all in-memory export asset caches & local-miss tracker (used by Vitest unit tests). */
+export function clearExportAssetCachesForTest(): void {
+  logoBlobCache.clear()
+  inFlightLogoFetches.clear()
+  roleIconBlobCache.clear()
+  inFlightRoleIconFetches.clear()
+  missingLocalRoleUrls.clear()
+}
+
+async function fetchRoleIconWithRetryInternal(
+  url: string,
+  options: {
+    timeoutMs: number
+    maxRetries: number
+    ctx?: AssetLoadContext
+  },
+): Promise<{ blob: Blob | null; timedOut: boolean; skipFallbacks: boolean }> {
+  if (typeof caches !== 'undefined') {
+    const persisted = await readPersistentAssetBlob(url)
+    if (persisted) {
+      setLruBlob(
+        roleIconBlobCache,
+        url,
+        persisted,
+        ROLE_ICON_CACHE_MAX_ENTRIES,
+        ASSET_CACHE_TTL_MS,
+      )
+      return { blob: persisted, timedOut: false, skipFallbacks: false }
+    }
+  }
+
+  const host = extractExternalHost(url)
+  const proxyUrl = buildImageProxyUrl(url)
+  let proxyTimedOut = false
+
+  for (let attempt = 0; attempt <= options.maxRetries; attempt++) {
+    const attemptBudget = options.ctx
+      ? Math.min(options.timeoutMs, remainingBudgetMs(options.ctx))
+      : options.timeoutMs
+    if (attemptBudget <= 150) {
+      proxyTimedOut = true
+      break
+    }
+    const outcome = await fetchImageBlobWithTimeout(
+      proxyUrl,
+      { credentials: 'same-origin', cache: 'default' },
+      attemptBudget,
+      options.ctx?.signal,
+    )
+    if (outcome.kind === 'ok') {
+      recordHostSuccess(options.ctx, host)
+      setLruBlob(
+        roleIconBlobCache,
+        url,
+        outcome.blob,
+        ROLE_ICON_CACHE_MAX_ENTRIES,
+        ASSET_CACHE_TTL_MS,
+      )
+      void writePersistentAssetBlob(url, outcome.blob)
+      return { blob: outcome.blob, timedOut: false, skipFallbacks: false }
+    }
+    if (outcome.kind === 'fatal') {
+      if (outcome.skipFallbacks) {
+        return { blob: null, timedOut: false, skipFallbacks: true }
+      }
+      break
+    }
+    if (outcome.timedOut) {
+      proxyTimedOut = true
+    }
+    if (attempt < options.maxRetries) {
+      const remaining = options.ctx ? remainingBudgetMs(options.ctx) : Infinity
+      const baseWait = ROLE_RETRY_BACKOFF_MS[attempt] ?? 900
+      const jitter = Math.floor(Math.random() * 120)
+      const waitMs = baseWait + jitter
+      if (remaining > waitMs + 500) {
+        await delayMs(waitMs, options.ctx?.signal)
+      } else {
+        break
+      }
+    }
+  }
+
+  if (options.ctx && remainingBudgetMs(options.ctx) <= 500) {
+    return { blob: null, timedOut: proxyTimedOut, skipFallbacks: false }
+  }
+
+  // Fallback: direct CORS fetch in case the external host allows direct CORS
+  // even when /api/image-proxy hit a transient upstream error or timeout.
+  const directTimeout = options.ctx
+    ? Math.min(DIRECT_CORS_TIMEOUT_MS, remainingBudgetMs(options.ctx))
+    : DIRECT_CORS_TIMEOUT_MS
+  const directOutcome = await fetchImageBlobWithTimeout(
+    url,
+    {
+      mode: 'cors',
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+    },
+    directTimeout,
+    options.ctx?.signal,
+  )
+  if (directOutcome.kind === 'ok') {
+    recordHostSuccess(options.ctx, host)
+    setLruBlob(
+      roleIconBlobCache,
+      url,
+      directOutcome.blob,
+      ROLE_ICON_CACHE_MAX_ENTRIES,
+      ASSET_CACHE_TTL_MS,
+    )
+    void writePersistentAssetBlob(url, directOutcome.blob)
+    return { blob: directOutcome.blob, timedOut: false, skipFallbacks: false }
+  }
+
+  const anyTimedOut = proxyTimedOut || Boolean(directOutcome.kind === 'retryable' && directOutcome.timedOut)
+  if (anyTimedOut) {
+    recordHostTimeout(options.ctx, host)
+  }
+  return {
+    blob: null,
+    timedOut: anyTimedOut,
+    skipFallbacks: directOutcome.kind === 'fatal' && Boolean(directOutcome.skipFallbacks),
+  }
+}
+
+/**
+ * Fetch an external role icon as a canvas-safe `Blob` via `/api/image-proxy`
+ * with exponential-backoff retry, direct-CORS fallback, memory LRU, browser
+ * Cache Storage persistence, and in-flight deduplication.
+ */
+export async function fetchCanvasSafeRoleIconBlob(
+  rawUrl: string,
+  options: {
+    signal?: AbortSignal
+    timeoutMs?: number
+    maxRetries?: number
+    ctx?: AssetLoadContext
+  } = {},
+): Promise<Blob | null> {
+  const url = normalizeExportImageUrl(rawUrl)
+  if (!url || !/^https?:\/\//i.test(url) || isSameOriginOrData(url)) {
+    return null
+  }
+  if (options.signal?.aborted) return null
+
+  const cached = getLruBlob(roleIconBlobCache, url)
+  if (cached) {
+    recordHostSuccess(options.ctx, extractExternalHost(url))
+    return cached
+  }
+
+  const host = extractExternalHost(url)
+  if (
+    options.ctx &&
+    isHostCircuitOpen(options.ctx.hostTimeouts, host, options.ctx.hostSuccesses)
+  ) {
+    return null
+  }
+
+  let shared = inFlightRoleIconFetches.get(url)
+  if (!shared) {
+    shared = fetchRoleIconWithRetryInternal(url, {
+      timeoutMs: options.timeoutMs ?? PROXY_TIMEOUT_MS,
+      maxRetries: options.maxRetries ?? 2,
+      ctx: options.ctx,
+    })
+      .then((res) => res.blob)
+      .finally(() => {
+        inFlightRoleIconFetches.delete(url)
+      })
+    inFlightRoleIconFetches.set(url, shared)
+  }
+
+  return raceWithAbort(shared, options.signal, null)
+}
+
+/** Collect external logo & unique role icon URLs used when exporting a match. */
+export function collectMatchExportAssetUrls(match: Match): {
+  logoUrl?: string
+  roleIconUrls: string[]
+} {
+  const doc = buildExportDocument(match)
+  const uniqueRoles = new Map<string, RoleDef>()
+  for (const seat of doc.seats) {
+    if (seat.role) uniqueRoles.set(seat.role.id, seat.role)
+    if (seat.overrideRole) {
+      uniqueRoles.set(seat.overrideRole.id, seat.overrideRole)
+    }
+  }
+  for (const phase of doc.phases) {
+    for (const event of phase.events) {
+      for (const run of event.runs) {
+        if (run.kind === 'role') uniqueRoles.set(run.role.id, run.role)
+        else if (run.kind === 'player' && run.role) {
+          uniqueRoles.set(run.role.id, run.role)
+        }
+      }
+    }
+  }
+
+  const roleIconUrls: string[] = []
+  const seen = new Set<string>()
+  for (const role of uniqueRoles.values()) {
+    for (const candidate of collectRoleImageCandidates(role)) {
+      if (/^https?:\/\//i.test(candidate) && !isSameOriginOrData(candidate)) {
+        if (!seen.has(candidate)) {
+          seen.add(candidate)
+          roleIconUrls.push(candidate)
+        }
+        break
+      }
+    }
+  }
+  return {
+    logoUrl: doc.logoUrl,
+    roleIconUrls,
+  }
+}
+
+/**
+ * Silently pre-warm the match's script logo and remote role icons in idle time
+ * with low concurrency so Long-Image Export completes with cached blobs.
+ */
+export function warmMatchExportAssets(match: Match): void {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return
+  const { logoUrl, roleIconUrls } = collectMatchExportAssetUrls(match)
+  if (logoUrl) {
+    warmExportLogoCache(logoUrl)
+  }
+  const pending = roleIconUrls.filter(
+    (url) =>
+      !getLruBlob(roleIconBlobCache, url) && !inFlightRoleIconFetches.has(url),
+  )
+  if (pending.length === 0) return
+
+  const startWarm = () => {
+    void mapWithConcurrency(pending, WARM_FETCH_CONCURRENCY, (url) =>
+      fetchCanvasSafeRoleIconBlob(url, { maxRetries: 1 }).catch(() => null),
+    )
+  }
+  const idleWin = window as unknown as {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number
+  }
+  if (typeof idleWin.requestIdleCallback === 'function') {
+    idleWin.requestIdleCallback(startWarm, { timeout: 1500 })
+  } else {
+    window.setTimeout(startWarm, 150)
+  }
 }
 
 async function loadLogoCanvasSafeImage(
@@ -839,101 +1193,65 @@ async function loadCanvasSafeImageUncached(
 
   // 1. Same-origin / data: / blob: images never taint Canvas 2D.
   if (isSameOriginOrData(url)) {
-    return loadHtmlImage(url, {
+    if (missingLocalRoleUrls.has(url)) return null
+    const img = await loadHtmlImage(url, {
       timeoutMs: Math.min(SAME_ORIGIN_TIMEOUT_MS, budget),
       signal: ctx.signal,
     })
+    if (!img && !ctx.signal?.aborted && url.includes('/icons/roles/')) {
+      missingLocalRoleUrls.add(url)
+    }
+    return img
   }
 
   const host = extractExternalHost(url)
-  if (isHostCircuitOpen(ctx.hostTimeouts, host)) {
+  if (isHostCircuitOpen(ctx.hostTimeouts, host, ctx.hostSuccesses)) {
     return null
   }
 
-  // 2. External http(s) URL: prefer our same-origin /api/image-proxy first so
-  //    CDNs lacking Access-Control-Allow-Origin headers (and WAF/hotlink rules)
-  //    load cleanly with zero browser CORS errors.
-  let proxyTimedOut = false
+  // 2. External http(s) URL: use shared resilient proxy + Cache Storage + retry pipeline.
   if (/^https?:\/\//i.test(url)) {
-    const proxyUrl = buildImageProxyUrl(url)
-    const firstBudget = Math.min(PROXY_TIMEOUT_MS, remainingBudgetMs(ctx))
-    const firstOutcome = await fetchBlobAsHtmlImage(
-      proxyUrl,
-      {
-        credentials: 'same-origin',
-        cache: 'default',
-      },
+    const blob = await fetchCanvasSafeRoleIconBlob(url, {
+      signal: ctx.signal,
+      timeoutMs: PROXY_TIMEOUT_MS,
+      maxRetries: 2,
       ctx,
-      firstBudget,
-    )
-    if (firstOutcome.kind === 'ok') return firstOutcome.img
-    if (firstOutcome.kind === 'fatal' && firstOutcome.skipFallbacks) {
-      return null
-    }
-    if (firstOutcome.kind === 'retryable' && firstOutcome.timedOut) {
-      proxyTimedOut = true
-      recordHostTimeout(ctx, host)
-    } else if (
-      firstOutcome.kind === 'retryable' &&
-      remainingBudgetMs(ctx) > 2500
-    ) {
-      await delayMs(250)
-      const retryOutcome = await fetchBlobAsHtmlImage(
-        proxyUrl,
-        {
-          credentials: 'same-origin',
-          cache: 'default',
-        },
-        ctx,
-        Math.min(3500, remainingBudgetMs(ctx)),
-      )
-      if (retryOutcome.kind === 'ok') return retryOutcome.img
-      if (retryOutcome.kind === 'retryable' && retryOutcome.timedOut) {
-        proxyTimedOut = true
-        recordHostTimeout(ctx, host)
+    })
+    if (blob && typeof URL?.createObjectURL === 'function') {
+      const objectUrl = URL.createObjectURL(blob)
+      const decodeTimeout = Math.min(2500, Math.max(500, remainingBudgetMs(ctx)))
+      const img = await loadHtmlImage(objectUrl, {
+        timeoutMs: decodeTimeout,
+        signal: ctx.signal,
+      })
+      if (img) {
+        ctx.objectUrls.push(objectUrl)
+        return img
       }
+      URL.revokeObjectURL(objectUrl)
+      roleIconBlobCache.delete(url)
     }
-  }
-
-  if (remainingBudgetMs(ctx) <= 500 || isHostCircuitOpen(ctx.hostTimeouts, host)) {
-    return null
-  }
-
-  // 3. Fallback: direct CORS fetch with cache:'no-store' to bypass Chromium/Edge's
-  //    non-CORS <img> disk cache when the server proxy cannot reach the host.
-  const directCorsOutcome = await fetchBlobAsHtmlImage(
-    url,
-    {
-      mode: 'cors',
-      cache: 'no-store',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-    },
-    ctx,
-    Math.min(DIRECT_CORS_TIMEOUT_MS, remainingBudgetMs(ctx)),
-  )
-  if (directCorsOutcome.kind === 'ok') return directCorsOutcome.img
-  if (directCorsOutcome.kind === 'retryable' && directCorsOutcome.timedOut) {
-    recordHostTimeout(ctx, host)
-    return null
   }
 
   if (
-    proxyTimedOut ||
     remainingBudgetMs(ctx) <= 600 ||
-    isHostCircuitOpen(ctx.hostTimeouts, host)
+    isHostCircuitOpen(ctx.hostTimeouts, host, ctx.hostSuccesses)
   ) {
     return null
   }
 
-  // 4. Final fallback: CORS-enabled <img> element (some CDNs accept image
+  // 3. Final fallback: CORS-enabled <img> element (some CDNs accept image
   //    navigation headers that differ from Fetch API requests).
-  return loadHtmlImage(url, {
+  const fallbackImg = await loadHtmlImage(url, {
     timeoutMs: Math.min(IMG_FALLBACK_TIMEOUT_MS, remainingBudgetMs(ctx)),
     crossOrigin: 'anonymous',
     referrerPolicy: 'no-referrer',
     signal: ctx.signal,
   })
+  if (fallbackImg) {
+    recordHostSuccess(ctx, host)
+  }
+  return fallbackImg
 }
 
 function loadCanvasSafeImage(
@@ -990,13 +1308,6 @@ async function preloadExportAssets(
   },
 ): Promise<LoadedAssets> {
   const isEn = (options?.locale ?? doc.locale) === 'en'
-  const ctx: AssetLoadContext = {
-    objectUrls: [],
-    deadlineAt: Date.now() + PRELOAD_TOTAL_BUDGET_MS,
-    signal: options?.signal,
-    urlCache: new Map(),
-    hostTimeouts: new Map(),
-  }
 
   const uniqueRoles = new Map<string, RoleDef>()
   for (const seat of doc.seats) {
@@ -1024,6 +1335,37 @@ async function preloadExportAssets(
   }
 
   const rolesList = [...uniqueRoles.values()]
+  const expectedRemoteRoles: RoleDef[] = []
+  let uncachedRemoteRoleCount = 0
+  for (const role of rolesList) {
+    const remoteCandidate = collectRoleImageCandidates(role).find(
+      (candidate) =>
+        /^https?:\/\//i.test(candidate) && !isSameOriginOrData(candidate),
+    )
+    if (remoteCandidate) {
+      expectedRemoteRoles.push(role)
+      if (!getLruBlob(roleIconBlobCache, remoteCandidate)) {
+        uncachedRemoteRoleCount += 1
+      }
+    }
+  }
+
+  const dynamicBudgetMs = Math.min(
+    PRELOAD_MAX_BUDGET_MS,
+    Math.max(
+      PRELOAD_MIN_BUDGET_MS,
+      uncachedRemoteRoleCount * PRELOAD_PER_UNCACHED_ROLE_MS +
+        PRELOAD_BASE_OVERHEAD_MS,
+    ),
+  )
+  const ctx: AssetLoadContext = {
+    objectUrls: [],
+    deadlineAt: Date.now() + dynamicBudgetMs,
+    signal: options?.signal,
+    urlCache: new Map(),
+    hostTimeouts: new Map(),
+    hostSuccesses: new Map(),
+  }
   const totalTasks =
     2 + (doc.logoUrl ? 1 : 0) + rolesList.length + allAttachments.length
   let completedTasks = 0
@@ -1078,6 +1420,7 @@ async function preloadExportAssets(
     overrideDiscBg,
     logoImg,
     roleIcons: new Map(roleEntries),
+    expectedRemoteRoles,
     eventImages: new Map(eventImageEntries),
     objectUrls: ctx.objectUrls,
   }

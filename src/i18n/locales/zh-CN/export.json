@@ -14,7 +14,8 @@
     "exportPng": "导出长图 PNG",
     "resetDefaults": "恢复全局默认",
     "globalSettings": "全局默认设置 →",
-    "manualSave": "手动保存长图"
+    "manualSave": "手动保存长图",
+    "retryMissing": "重试补全并导出"
   },
   "controls": {
     "storytellerLabel": "说书人签名",
@@ -40,7 +41,10 @@
     "watermarkTextAria": "水印文案"
   },
   "result": {
-    "readyPrefix": "已生成 PNG（{{size}}）。如浏览器未自动下载，可点击右侧手动保存："
+    "readyPrefix": "已生成 PNG（{{size}}）。如浏览器未自动下载，可点击右侧手动保存：",
+    "missingIconsWarning": "有 {{count}} 个角色图标因网络暂未加载（已暂用文字占位）：{{names}}",
+    "missingLogoWarning": "剧本 Logo 因网络暂未加载（已暂用剧本名占位）",
+    "missingIconsAndLogoWarning": "剧本 Logo 及 {{count}} 个角色图标因网络暂未加载：{{names}}"
   },
   "preview": {
     "tableAria": "导出长图圆桌预览",

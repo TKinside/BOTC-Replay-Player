@@ -1,16 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildExportLines,
+  clearExportAssetCachesForTest,
   clearExportLogoCacheForTest,
+  collectMatchExportAssetUrls,
   collectRoleImageCandidates,
   computeCanvasScale,
   extractExternalHost,
   fetchCanvasSafeLogoBlob,
+  fetchCanvasSafeRoleIconBlob,
   isHostCircuitOpen,
   isSameOriginOrData,
   normalizeExportImageUrl,
   tokenizeForWrap,
   warmExportLogoCache,
+  warmMatchExportAssets,
   wrapRichRuns,
 } from './longImageExporter'
 import {
@@ -488,11 +492,16 @@ describe('buildExportDocument & buildExportLines', () => {
     expect(extractExternalHost('data:image/png;base64,abc')).toBeNull()
 
     const timeouts = new Map<string, number>()
-    expect(isHostCircuitOpen(timeouts, 'cdn.example.com')).toBe(false)
-    timeouts.set('cdn.example.com', 1)
-    expect(isHostCircuitOpen(timeouts, 'cdn.example.com')).toBe(false)
-    timeouts.set('cdn.example.com', 2)
-    expect(isHostCircuitOpen(timeouts, 'cdn.example.com')).toBe(true)
+    const successes = new Map<string, number>()
+    expect(isHostCircuitOpen(timeouts, 'cdn.example.com', successes)).toBe(false)
+    timeouts.set('cdn.example.com', 3)
+    expect(isHostCircuitOpen(timeouts, 'cdn.example.com', successes)).toBe(false)
+    timeouts.set('cdn.example.com', 4)
+    expect(isHostCircuitOpen(timeouts, 'cdn.example.com', successes)).toBe(true)
+
+    // Once a host succeeds at least once, transient timeouts no longer trip the circuit breaker
+    successes.set('cdn.example.com', 1)
+    expect(isHostCircuitOpen(timeouts, 'cdn.example.com', successes)).toBe(false)
   })
 
   it('wrapRichRuns marks dead player labels with strikethrough alongside shroud without bleeding into tags or trailing text', () => {
@@ -818,6 +827,185 @@ describe('script logo parallel CORS/proxy race & pre-warm cache', () => {
     const blob = await pending
     expect(blob).not.toBeNull()
     expect(await blob!.text()).toBe('warmed-logo')
+  })
+})
+
+describe('role icon resilient proxy retry, Cache Storage persistence & background pre-warm', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearExportAssetCachesForTest()
+  })
+
+  it('retries transient 502/504 responses and persists role icons across in-memory cache clears via Cache Storage', async () => {
+    const store = new Map<string, Response>()
+    const mockCache = {
+      match: vi.fn(async (key: RequestInfo | URL) => {
+        const res = store.get(typeof key === 'string' ? key : key.toString())
+        return res ? res.clone() : undefined
+      }),
+      put: vi.fn(async (key: RequestInfo | URL, res: Response) => {
+        store.set(typeof key === 'string' ? key : key.toString(), res.clone())
+      }),
+      delete: vi.fn(async (key: RequestInfo | URL) =>
+        store.delete(typeof key === 'string' ? key : key.toString()),
+      ),
+      keys: vi.fn(async () =>
+        [...store.keys()].map((url) => ({ url }) as Request),
+      ),
+    }
+    vi.stubGlobal('caches', {
+      open: vi.fn(async () => mockCache),
+    })
+
+    let proxyCalls = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/image-proxy')) {
+        proxyCalls += 1
+        if (proxyCalls === 1) {
+          return Promise.resolve(new Response('bad gateway', { status: 502 }))
+        }
+        return Promise.resolve(
+          new Response(new Blob(['washerwoman-png'], { type: 'image/png' }), {
+            status: 200,
+            headers: { 'content-type': 'image/png' },
+          }),
+        )
+      }
+      return Promise.reject(new TypeError('Unexpected direct fetch'))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const targetUrl = 'https://oss.gstonegames.com/data_file/clocktower/role_icon/washerwoman.png'
+    const first = await fetchCanvasSafeRoleIconBlob(targetUrl, { maxRetries: 2 })
+    expect(first).not.toBeNull()
+    expect(await first!.text()).toBe('washerwoman-png')
+    expect(proxyCalls).toBe(2)
+
+    // Allow fire-and-forget writePersistentAssetBlob microtasks to complete
+    await new Promise((r) => setTimeout(r, 20))
+    expect(store.size).toBe(1)
+
+    // Clear memory caches (simulates page reload) -> must hit persistent Cache Storage with 0 network calls
+    clearExportAssetCachesForTest()
+    const restored = await fetchCanvasSafeRoleIconBlob(targetUrl, { maxRetries: 0 })
+    expect(restored).not.toBeNull()
+    expect(await restored!.text()).toBe('washerwoman-png')
+    expect(proxyCalls).toBe(2)
+  })
+
+  it('collectMatchExportAssetUrls gathers logo, seated, cognitive-override & log-mentioned roles and warmMatchExportAssets deduplicates concurrent fetches', async () => {
+    const match = sampleMatch({
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'tb-warm',
+        name: '暗流涌动',
+        logoUrl: 'https://oss.gstonegames.com/static/image/team/logo.jpg',
+        roles: [
+          {
+            id: 'washerwoman',
+            name: '洗衣妇',
+            faction: 'townsfolk',
+            imageUrl: 'https://oss.gstonegames.com/data_file/clocktower/role_icon/washerwoman.png',
+            source: 'official',
+          },
+          {
+            id: 'drunk',
+            name: '酒鬼',
+            faction: 'outsider',
+            imageUrl: 'https://oss.gstonegames.com/data_file/clocktower/role_icon/drunk.png',
+            source: 'official',
+          },
+          {
+            id: 'imp',
+            name: '小恶魔',
+            faction: 'demon',
+            imageUrl: 'https://oss.gstonegames.com/data_file/clocktower/role_icon/imp.png',
+            source: 'official',
+          },
+          {
+            id: 'monk',
+            name: '僧侣',
+            faction: 'townsfolk',
+            imageUrl: 'https://oss.gstonegames.com/data_file/clocktower/role_icon/monk.png',
+            source: 'official',
+          },
+        ],
+      },
+      players: [
+        {
+          id: 'p1',
+          seatIndex: 0,
+          name: '阿徒',
+          roleId: 'washerwoman',
+          cognitiveOverrideRoleId: 'drunk',
+        },
+        { id: 'p2', seatIndex: 1, name: '小果', roleId: 'imp' },
+      ],
+      events: [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:10:00.000Z',
+          payload: {},
+          text: '说书人提醒注意 @僧侣 。',
+        },
+      ],
+    })
+
+    const collected = collectMatchExportAssetUrls(match)
+    expect(collected.logoUrl).toBe(
+      'https://oss.gstonegames.com/static/image/team/logo.jpg',
+    )
+    expect(collected.roleIconUrls).toEqual([
+      'https://oss.gstonegames.com/data_file/clocktower/role_icon/washerwoman.png',
+      'https://oss.gstonegames.com/data_file/clocktower/role_icon/drunk.png',
+      'https://oss.gstonegames.com/data_file/clocktower/role_icon/imp.png',
+      'https://oss.gstonegames.com/data_file/clocktower/role_icon/monk.png',
+    ])
+
+    const seenProxyUrls: string[] = []
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/image-proxy')) {
+        seenProxyUrls.push(url)
+        return Promise.resolve(
+          new Response(new Blob(['warmed'], { type: 'image/png' }), {
+            status: 200,
+            headers: { 'content-type': 'image/png' },
+          }),
+        )
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('window', {
+      location: {
+        origin: 'https://botc-replay-player.vercel.app',
+        href: 'https://botc-replay-player.vercel.app/',
+        protocol: 'https:',
+      },
+      setTimeout: (cb: () => void) => {
+        cb()
+        return 1
+      },
+    })
+
+    warmMatchExportAssets(match)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(seenProxyUrls).toHaveLength(5)
+
+    // Subsequent fetches hit LRU memory cache with zero additional proxy requests
+    const iconBlob = await fetchCanvasSafeRoleIconBlob(
+      'https://oss.gstonegames.com/data_file/clocktower/role_icon/drunk.png',
+    )
+    expect(await iconBlob!.text()).toBe('warmed')
+    expect(seenProxyUrls).toHaveLength(5)
   })
 })
 

@@ -7,4 +7,5 @@ export type {
   LongImageExporter,
   LongImageExportOptions,
   LongImageExportProgress,
+  LongImageExportSummary,
 } from './LongImageExporter'
