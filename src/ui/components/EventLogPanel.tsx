@@ -388,6 +388,7 @@ export function EventLogPanel({
     pendingPlayer,
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
+    fangGuJumpState,
     pendingTruthHint,
     claimedAbilityContext,
     chooseConditionEval,
@@ -1817,6 +1818,7 @@ export function EventLogPanel({
             pendingPlayer={pendingPlayer}
             pendingPlayerEffectiveRole={pendingPlayerEffectiveRole}
             pendingAbilityReport={pendingAbilityReport}
+            fangGuJumpState={fangGuJumpState}
             pendingTruthHint={pendingTruthHint}
             claimedAbilityContext={claimedAbilityContext}
             chooseConditionEval={chooseConditionEval}
@@ -1878,7 +1880,10 @@ export function EventLogPanel({
       <QuickShorthandBar
         open={shorthandOpen}
         match={match}
-        activePhasePlayers={timeline.latestPlayers}
+        activePhasePlayers={selectedPhasePlayers}
+        phaseId={selectedPhase?.id}
+        liveStatusSync={selectedPhaseStatusSync}
+        timeline={timeline}
         phaseLabel={
           selectedPhase
             ? formatPhaseLabel(selectedPhase.kind, selectedPhase.index, locale)

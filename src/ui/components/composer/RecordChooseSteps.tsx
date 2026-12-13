@@ -3,13 +3,21 @@ import type { Match, RoleDef } from '@/domain'
 import type { ConditionEvaluation } from '@/lib/abilitySuggestions'
 import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
+import {
+  isTrueOutsider,
+  resolveEffectiveTrueRole,
+  type FangGuChooseEffectMode,
+  type FangGuJumpState,
+} from '@/lib/fangGu'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { localizeRoleName } from '@/lib/roleLocalization'
 import type { ComposerQuickNotePresets } from '../../hooks/useRecordComposer'
 import { useLocale } from '../../hooks/useLocale'
 import { getFactionLabel } from '../../lib/factionColor'
 import { getChooseOptions } from '../../lib/playerRecordActions'
 import {
+  isChooseFangGuFollowUp,
   isChooseTargetEffectFollowUp,
   isChooseWizardFollowUp,
   playerOptionLabel,
@@ -32,6 +40,7 @@ interface Props {
   groupedScriptRoles: [string, RoleDef[]][]
   inPlayRoleIds: ReadonlySet<string>
   chooseConditionEval: ConditionEvaluation | null
+  fangGuJumpState?: FangGuJumpState
   pendingTruthHint?: AbilityTruthHint | null
   quickNotePresets?: ComposerQuickNotePresets
   showQuickDigits?: boolean
@@ -47,6 +56,7 @@ export function RecordChooseSteps({
   groupedScriptRoles,
   inPlayRoleIds,
   chooseConditionEval,
+  fangGuJumpState,
   pendingTruthHint,
   quickNotePresets,
   showQuickDigits = false,
@@ -106,8 +116,47 @@ export function RecordChooseSteps({
   }
 
   if (recordPicker === 'choose-players') {
-    const { chooseFollowUp, chooseExpectedCount, chooseSyncTargetEffect } =
-      abilityChain
+    const {
+      chooseFollowUp,
+      chooseExpectedCount,
+      chooseSyncTargetEffect,
+      chooseFangGuMode,
+      chooseSuppressAutoSync,
+    } = abilityChain
+    const isFangGuPanel = !pending.claimActionMode && isChooseFangGuFollowUp(chooseFollowUp)
+    const fangGuJumpUsed = Boolean(fangGuJumpState?.used)
+    const singleTarget =
+      pending.choosePlayerIds.length === 1
+        ? sortedPlayers.find((p) => p.id === pending.choosePlayerIds[0])
+        : undefined
+    const targetTrueRole = resolveEffectiveTrueRole(singleTarget, match.script.roles)
+    const targetRoleLabel = targetTrueRole
+      ? localizeRoleName(targetTrueRole, locale)
+      : ''
+    const targetIsOutsider = isTrueOutsider(singleTarget, match.script.roles)
+    const isDrunkOutsider = Boolean(
+      singleTarget?.cognitiveOverrideRoleId && targetIsOutsider,
+    )
+    const fangGuReason = chooseSuppressAutoSync
+      ? t('chooseSteps.fangGuReasonImpaired')
+      : pending.choosePlayerIds.length === 0
+        ? t('chooseSteps.fangGuReasonPickPrompt')
+        : pending.choosePlayerIds.length > 1
+          ? t('chooseSteps.fangGuReasonPickOne')
+          : targetIsOutsider && !fangGuJumpUsed
+            ? isDrunkOutsider
+              ? t('chooseSteps.fangGuReasonJumpDrunk', { role: targetRoleLabel })
+              : t('chooseSteps.fangGuReasonJumpOutsider', {
+                  role: targetRoleLabel,
+                })
+            : targetIsOutsider && fangGuJumpUsed
+              ? t('chooseSteps.fangGuReasonKillUsed', { role: targetRoleLabel })
+              : t('chooseSteps.fangGuReasonKillNormal')
+    const fangGuModes: readonly { id: FangGuChooseEffectMode; label: string; testId: string }[] = [
+      { id: 'jump', label: t('chooseSteps.fangGuModeJump'), testId: 'fanggu-mode-jump' },
+      { id: 'kill', label: t('chooseSteps.fangGuModeKill'), testId: 'fanggu-mode-kill' },
+      { id: 'none', label: t('chooseSteps.fangGuModeNone'), testId: 'fanggu-mode-none' },
+    ]
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {pendingTruthHint ? (
@@ -187,6 +236,68 @@ export function RecordChooseSteps({
             <p className="mt-0.5 text-[11px] leading-relaxed">
               {t('chooseSteps.conditionHint')}
             </p>
+          </div>
+        )}
+        {isFangGuPanel && (
+          <div
+            data-testid="fanggu-effect-panel"
+            className={`mt-3 rounded-md border px-2.5 py-2 transition-colors ${
+              chooseFangGuMode === 'jump'
+                ? 'border-[var(--accent)]/55 bg-[var(--accent)]/[0.06]'
+                : 'border-[var(--brass)]/45 bg-[var(--bg-elevated)]/80'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+              <span
+                data-testid="fanggu-global-status"
+                className={`font-medium ${
+                  fangGuJumpUsed ? 'text-[var(--ink-muted)]' : 'text-[var(--accent)]'
+                }`}
+              >
+                {fangGuJumpUsed
+                  ? t('chooseSteps.fangGuGlobalUsed')
+                  : t('chooseSteps.fangGuGlobalReady')}
+                {fangGuJumpState?.manualOverride !== undefined
+                  ? t('chooseSteps.fangGuGlobalManualSuffix')
+                  : ''}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] leading-snug text-[var(--ink-muted)]">
+              {fangGuReason}
+            </p>
+            <div
+              role="group"
+              aria-label={t('chooseSteps.fangGuGlobalReady')}
+              className="mt-2 grid grid-cols-3 gap-1.5"
+            >
+              {fangGuModes.map((modeOpt) => {
+                const active = chooseFangGuMode === modeOpt.id
+                const activeClass =
+                  modeOpt.id === 'jump'
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/12 font-semibold text-[var(--accent)]'
+                    : modeOpt.id === 'kill'
+                      ? 'border-[var(--ink)]/60 bg-[var(--bg-panel)] font-semibold text-[var(--ink)]'
+                      : 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--ink)]'
+                return (
+                  <button
+                    key={modeOpt.id}
+                    type="button"
+                    data-testid={modeOpt.testId}
+                    aria-pressed={active}
+                    onClick={() =>
+                      dispatch({ type: 'SET_CHOOSE_FANGGU_MODE', mode: modeOpt.id })
+                    }
+                    className={`min-h-8 rounded border px-2 py-1 text-xs transition-colors touch-manipulation ${
+                      active
+                        ? activeClass
+                        : 'border-[var(--line)] bg-[var(--bg-deep)]/65 text-[var(--ink-muted)] hover:border-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {modeOpt.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
         )}
         {!pending.claimActionMode && isChooseTargetEffectFollowUp(chooseFollowUp) && (

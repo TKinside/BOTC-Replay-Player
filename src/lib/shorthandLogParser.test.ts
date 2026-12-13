@@ -314,4 +314,90 @@ describe('shorthandLogParser English support', () => {
       expect(legacyFallback.text).toContain('@#p2')
     }
   })
+
+  it('auto-detects Fang Gu killing an Outsider (until global jump used or actor impaired)', () => {
+    const base = createEmptyMatch({
+      title: '方古速记测试',
+      script: officialRoleLibrary.buildEditionSnapshot('snv'),
+    })
+    const match: Match = {
+      ...base,
+      players: [
+        { id: 'p1', seatIndex: 0, name: '1号', roleId: 'fanggu' },
+        { id: 'p2', seatIndex: 1, name: '2号', roleId: 'clockmaker' },
+        { id: 'p3', seatIndex: 2, name: '3号', roleId: 'mutant' },
+        { id: 'p4', seatIndex: 3, name: '4号', roleId: 'sweetheart' },
+      ],
+    }
+
+    // 1. Killing non-Outsider -> normal kill
+    const killTownsfolk = parseShorthandLogInput('1 杀 2', match)
+    expect(killTownsfolk?.kind).toBe('event')
+    if (killTownsfolk?.kind === 'event') {
+      expect(killTownsfolk.text).toBe('@#p1选择了@#p2，@#p2死亡了。')
+      expect(killTownsfolk.payload?.fangGuJump).toBeUndefined()
+    }
+
+    // 2. Killing Outsider when unused -> Fang Gu Jump
+    const jump = parseShorthandLogInput('1 杀 3', match)
+    expect(jump?.kind).toBe('event')
+    if (jump?.kind === 'event') {
+      expect(jump.text).toBe(
+        '@#p1选择了@#p3，@#p3现在是邪恶阵营的@方古，@#p1代替@#p3死亡了。',
+      )
+      expect(jump.payload?.fangGuJump).toBe(true)
+    }
+
+    // 3. After conversion occurred, new Fang Gu (p3) killing 2nd Outsider (p4) -> normal kill
+    const afterJumpMatch: Match = {
+      ...match,
+      events: [
+        {
+          id: 'ev-jump',
+          typeId: 'announce',
+          phaseId: match.phases[0]!.id,
+          at: match.createdAt,
+          actorPlayerIds: ['p1'],
+          targetPlayerIds: ['p3'],
+          payload: { fangGuJump: true },
+          text: '@#p1选择了@#p3，@#p3现在是邪恶阵营的@方古，@#p1代替@#p3死亡了。',
+        },
+      ],
+    }
+    const postTimeline = derivePlayerTimeline(afterJumpMatch)
+    const killSecondOutsider = parseShorthandLogInput('3 杀 4', afterJumpMatch, {
+      phaseId: afterJumpMatch.phases[0]!.id,
+      effectivePlayers: postTimeline.latestPlayers,
+      timeline: postTimeline,
+    })
+    expect(killSecondOutsider?.kind).toBe('event')
+    if (killSecondOutsider?.kind === 'event') {
+      expect(killSecondOutsider.text).toBe('@#p3选择了@#p4，@#p4死亡了。')
+      expect(killSecondOutsider.payload?.fangGuJump).toBeUndefined()
+      expect(killSecondOutsider.summary).toContain('方古转化已用')
+    }
+
+    // 4. Poisoned Fang Gu killing Outsider -> normal kill (no automatic jump)
+    const poisonedMatch: Match = {
+      ...match,
+      events: [
+        {
+          id: 'ev-poison',
+          typeId: 'announce',
+          phaseId: match.phases[0]!.id,
+          at: match.createdAt,
+          payload: {},
+          text: '@#p1中毒了。',
+        },
+      ],
+    }
+    const poisonedSync = deriveLivePlayerStatuses(poisonedMatch)
+    const poisonedKill = parseShorthandLogInput('1 杀 3', poisonedMatch, {
+      liveStatusSync: poisonedSync,
+    })
+    expect(poisonedKill?.kind).toBe('event')
+    if (poisonedKill?.kind === 'event') {
+      expect(poisonedKill.payload?.fangGuJump).toBeUndefined()
+    }
+  })
 })

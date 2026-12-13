@@ -1,6 +1,15 @@
 import type { Match, Player, RoleDef, StatusPatch } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { playerMentionToken } from './customTextCompose'
+import {
+  buildFangGuJumpSnippet,
+  deriveGlobalFangGuJumpState,
+  FANG_GU_JUMP_PAYLOAD_KEY,
+  isTrueOutsider,
+  playerHasFangGuAbility,
+} from './fangGu'
+import type { PlayerStatusSyncResult } from './playerStatusSync'
+import type { EffectivePlayer, PlayerTimeline } from './playerTimeline'
 import { getRoleMentionSearchNames, localizeRoleName } from './roleLocalization'
 
 export type ShorthandNominateVoterMode = 'none' | 'show' | 'stats-only'
@@ -40,7 +49,12 @@ export type ShorthandStructuredMeta =
       actorId: string
       targetIds: string[]
       note?: string
-      effect?: 'target-poisoned' | 'target-drunk' | 'target-died' | 'target-revived'
+      effect?:
+        | 'target-poisoned'
+        | 'target-drunk'
+        | 'target-died'
+        | 'target-revived'
+        | 'fanggu-jump'
     }
   | {
       kind: 'choose-no-one'
@@ -783,6 +797,10 @@ export function parseShorthandLogInput(
   options: {
     nominateVoterMode?: ShorthandNominateVoterMode
     locale?: AppLocale
+    phaseId?: string
+    effectivePlayers?: readonly EffectivePlayer[]
+    liveStatusSync?: PlayerStatusSyncResult
+    timeline?: PlayerTimeline
   } = {},
 ): ShorthandParseResult | null {
   const normalized = normalizeInput(rawInput)
@@ -1079,6 +1097,84 @@ export function parseShorthandLogInput(
       if (targets && targets.length > 0) {
         const targetTokens = targets.map((p) => playerMentionToken(p.id))
         const targetIds = targets.map((p) => p.id)
+
+        if (targets.length === 1) {
+          const activePlayers = options.effectivePlayers ?? match.players
+          const actorEffective =
+            activePlayers.find((p) => p.id === actor.id) ?? actor
+          const targetEffective =
+            activePlayers.find((p) => p.id === targets[0]!.id) ?? targets[0]!
+          if (
+            playerHasFangGuAbility(actorEffective, match.script.roles) &&
+            isTrueOutsider(targetEffective, match.script.roles)
+          ) {
+            const jumpState = deriveGlobalFangGuJumpState(match, {
+              upToPhaseId: options.phaseId,
+              timeline: options.timeline,
+            })
+            const actorStatus = options.liveStatusSync?.byPlayerId.get(actor.id)
+            const actorImpaired = Boolean(
+              actorStatus?.conditions.includes('poisoned') ||
+                actorStatus?.conditions.includes('drunk') ||
+                actorEffective.cognitiveOverrideRoleId,
+            )
+            if (!jumpState.used && !actorImpaired) {
+              return {
+                kind: 'event',
+                matchedKind: 'choose-effect',
+                summary: isEn
+                  ? 'Structured · Fang Gu Jump'
+                  : '结构化 · 方古转化外来者',
+                text: ensurePeriod(
+                  buildFangGuJumpSnippet({
+                    actorToken,
+                    targetToken: targetTokens[0]!,
+                    scriptRoles: match.script.roles,
+                    locale,
+                  }),
+                  locale,
+                ),
+                actorPlayerIds: [actor.id],
+                targetPlayerIds: targetIds,
+                payload: {
+                  logIcons: ['choose', 'role-change', 'death-revive'],
+                  [FANG_GU_JUMP_PAYLOAD_KEY]: true,
+                },
+                shorthandMeta: {
+                  kind: 'choose-players',
+                  actorId: actor.id,
+                  targetIds,
+                  effect: 'fanggu-jump',
+                },
+              }
+            }
+            if (jumpState.used) {
+              return {
+                kind: 'event',
+                matchedKind: 'choose-effect',
+                summary: isEn
+                  ? 'Structured · Choose & Kill (Jump used)'
+                  : '结构化 · 选择并击杀（方古转化已用）',
+                text: ensurePeriod(
+                  isEn
+                    ? `${actorToken} chose ${targetTokens.join(', ')}, ${targetTokens.join(', ')} died`
+                    : `${actorToken}选择了${targetTokens.join('、')}，${targetTokens.join('、')}死亡了`,
+                  locale,
+                ),
+                actorPlayerIds: [actor.id],
+                targetPlayerIds: targetIds,
+                payload: { logIcons: ['choose', 'death-revive'] },
+                shorthandMeta: {
+                  kind: 'choose-players',
+                  actorId: actor.id,
+                  targetIds,
+                  effect: 'target-died',
+                },
+              }
+            }
+          }
+        }
+
         return {
           kind: 'event',
           matchedKind: 'choose-effect',

@@ -186,6 +186,8 @@ export interface RecordFlowSnapshot {
   prevDraftStatusPatches?: StatusPatch[]
   /** Optional vote records prior to this step. */
   prevDraftVoteRecords?: PhaseVoteRecord[]
+  /** Optional Fang Gu jump flag prior to this step. */
+  prevDraftFangGuJump?: boolean
   /** Optional serialized abilityChain snapshot prior to this step. */
   abilityChainSnapshot?: Record<string, unknown>
   /** Picker screen active when the step was confirmed. */
@@ -239,6 +241,9 @@ export function pushRecordFlowSnapshot(
             })),
           }
         : {}),
+      ...(snapshot.prevDraftFangGuJump !== undefined
+        ? { prevDraftFangGuJump: snapshot.prevDraftFangGuJump }
+        : {}),
       ...(snapshot.abilityChainSnapshot !== undefined
         ? { abilityChainSnapshot: { ...snapshot.abilityChainSnapshot } }
         : {}),
@@ -271,6 +276,9 @@ export function popRecordFlowSnapshot(
               voterIds: [...v.voterIds],
             })),
           }
+        : {}),
+      ...(top.prevDraftFangGuJump !== undefined
+        ? { prevDraftFangGuJump: top.prevDraftFangGuJump }
         : {}),
       ...(top.abilityChainSnapshot !== undefined
         ? { abilityChainSnapshot: { ...top.abilityChainSnapshot } }

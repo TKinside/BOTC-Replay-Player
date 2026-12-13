@@ -6,6 +6,7 @@ import type {
   ConditionEvaluation,
 } from '@/lib/abilitySuggestions'
 import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
+import type { FangGuJumpState } from '@/lib/fangGu'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { EffectivePlayer, PlayerTimeline } from '@/lib/playerTimeline'
 import { localizeRoleName } from '@/lib/roleLocalization'
@@ -65,6 +66,7 @@ export interface PhaseComposerProps {
   pendingPlayer: EffectivePlayer | undefined
   pendingPlayerEffectiveRole: RoleDef | undefined
   pendingAbilityReport: AbilitySuggestionReport
+  fangGuJumpState?: FangGuJumpState
   pendingTruthHint: AbilityTruthHint | null
   claimedAbilityContext: ClaimedAbilityContext | null
   chooseConditionEval: ConditionEvaluation | null
@@ -106,6 +108,7 @@ export function PhaseComposer({
   pendingPlayer,
   pendingPlayerEffectiveRole,
   pendingAbilityReport,
+  fangGuJumpState,
   pendingTruthHint,
   claimedAbilityContext,
   chooseConditionEval,
@@ -545,6 +548,7 @@ export function PhaseComposer({
                 groupedScriptRoles={groupedScriptRoles}
                 inPlayRoleIds={inPlayRoleIds}
                 chooseConditionEval={chooseConditionEval}
+                fangGuJumpState={fangGuJumpState}
                 pendingTruthHint={pendingTruthHint}
                 quickNotePresets={quickNotePresets}
                 showQuickDigits={enableQuickPickDigits}

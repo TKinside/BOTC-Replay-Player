@@ -344,7 +344,20 @@
     "backToPlayers": "Back to Players",
     "customChooseLabel": "Choice detail (appended after \"chose\", supports @Role, #Player & tint)",
     "customChoosePlaceholder": "e.g. triggered ability on…",
-    "customChooseAria": "Custom choice text"
+    "customChooseAria": "Custom choice text",
+    "fangGuGlobalReady": "Global Fang Gu Jump: Available (once per game)",
+    "fangGuGlobalUsed": "Global Fang Gu Jump: Used",
+    "fangGuGlobalManualSuffix": " · Manual override",
+    "fangGuReasonJumpDrunk": "Target is true Outsider ({{role}}) & global jump available — defaults to Fang Gu Jump (actor dies instead)",
+    "fangGuReasonJumpOutsider": "Target is Outsider ({{role}}) & global jump available — defaults to Fang Gu Jump (actor dies instead)",
+    "fangGuReasonKillUsed": "Global Fang Gu jump already used — Outsider {{role}} defaults to normal kill (overrideable)",
+    "fangGuReasonKillNormal": "Target is not an Outsider — defaults to normal kill",
+    "fangGuReasonPickOne": "Fang Gu Jump applies to a single Outsider target; multiple targets default to kill",
+    "fangGuReasonPickPrompt": "Pick a target player to auto-select Fang Gu Jump or Normal Kill",
+    "fangGuReasonImpaired": "Actor is impaired (poisoned/drunk/override); auto-effects unchecked (overrideable)",
+    "fangGuModeJump": "Fang Gu Jump",
+    "fangGuModeKill": "Target Dies",
+    "fangGuModeNone": "Choose Only"
   },
   "groupSteps": {
     "recipientGeneric": "Generic Player",

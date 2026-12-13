@@ -1495,4 +1495,174 @@ describe('recordComposerMachine', () => {
     )
     expect(committed.commitEvent?.text).toBe('@#p1选择了@#p4，得知了：@#p4是邪恶阵营。')
   })
+
+  it('handles Fang Gu 3-mode auto-switching across quick recommendation, manual choose-players, and edit revert', () => {
+    const baseMatch = createTestMatch()
+    const matchWithFangGu: Match = {
+      ...baseMatch,
+      script: {
+        ...baseMatch.script,
+        roles: [
+          ...baseMatch.script.roles,
+          { id: 'fanggu', name: '方古', faction: 'demon', source: 'official' },
+        ],
+      },
+      players: [
+        { id: 'p1', seatIndex: 0, name: '一号', roleId: 'fanggu' },
+        { id: 'p2', seatIndex: 1, name: '二号', roleId: 'washerwoman' },
+        { id: 'p3', seatIndex: 2, name: '三号', roleId: 'drunk' },
+        { id: 'p4', seatIndex: 3, name: '四号', roleId: 'fortuneteller', cognitiveOverrideRoleId: 'drunk' },
+      ],
+    }
+    const timeline = derivePlayerTimeline(matchWithFangGu)
+    const liveStatusSync = deriveLivePlayerStatuses(matchWithFangGu, timeline)
+    const ctx: RecordComposerContext = {
+      match: matchWithFangGu,
+      activePhasePlayers: timeline.latestPlayers,
+      liveStatusSync,
+      timeline,
+    }
+
+    // 1. Manual 选择 -> 选择玩家 auto-attaches Fang Gu 3-mode selector & detects cognitive-override Drunk p4
+    const jumpDraft = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        {
+          type: 'PICK_PLAYER_ACTION',
+          action: PLAYER_RECORD_ACTIONS.find((a) => a.id === 'choose')!,
+        },
+        {
+          type: 'PICK_CHOOSE_OPTION',
+          option: { id: 'choose-players', label: '选择玩家', hint: '' },
+        },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p4' },
+      ],
+      ctx,
+    )
+    expect(jumpDraft.state.abilityChain.chooseFangGuMode).toBe('jump')
+
+    const committedJump = reduceRecordComposer(
+      jumpDraft.state,
+      { type: 'CONFIRM_CHOOSE_PLAYERS', commitDirectly: true },
+      ctx,
+    )
+    expect(committedJump.commitEvent?.text).toBe(
+      '@#p1选择了@#p4，@#p4现在是邪恶阵营的@方古，@#p1代替@#p4死亡了。',
+    )
+    expect(committedJump.commitEvent?.payload?.fangGuJump).toBe(true)
+
+    // 2. Editing that jump event and switching manually to 'kill' clears payload.fangGuJump
+    const savedJump: GameEvent = {
+      id: 'ev-fg-1',
+      typeId: 'announce',
+      phaseId: 'n1',
+      at: matchWithFangGu.createdAt,
+      text: committedJump.commitEvent!.text,
+      actorPlayerIds: committedJump.commitEvent!.actorPlayerIds,
+      targetPlayerIds: committedJump.commitEvent!.targetPlayerIds,
+      payload: committedJump.commitEvent!.payload ?? {},
+    }
+    const restored = resolveEventEditState(
+      savedJump,
+      matchWithFangGu,
+      timeline.latestPlayers,
+    )!
+    const editedToKill = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_EDIT_EVENT', restoredState: restored.state },
+        { type: 'SET_CHOOSE_FANGGU_MODE', mode: 'kill' },
+        { type: 'CONFIRM_CHOOSE_PLAYERS', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(editedToKill.updateEvent?.patch.text).toBe(
+      '@#p1选择了@#p4，@#p4死亡了。',
+    )
+    expect(editedToKill.updateEvent?.patch.payload?.fangGuJump).toBeUndefined()
+
+    // 3. After an active Fang Gu jump exists, a 2nd Fang Gu choosing Outsider p3 defaults to 'kill'
+    const postJumpMatch: Match = {
+      ...matchWithFangGu,
+      events: [savedJump],
+    }
+    const postTimeline = derivePlayerTimeline(postJumpMatch)
+    const postSync = deriveLivePlayerStatuses(postJumpMatch, postTimeline)
+    const postCtx: RecordComposerContext = {
+      match: postJumpMatch,
+      activePhasePlayers: postTimeline.latestPlayers,
+      liveStatusSync: postSync,
+      timeline: postTimeline,
+    }
+    const secondFangGuPick = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'd1', playerId: 'p4' },
+        {
+          type: 'APPLY_ABILITY_SUGGESTION',
+          suggestion: {
+            id: 'choose-fanggu-kill',
+            label: '选择 1 名玩家',
+            hint: '',
+            icon: 'death-revive',
+            action: {
+              kind: 'choose-players',
+              expectedCount: 1,
+              followUp: { kind: 'fanggu-kill' },
+            },
+          },
+        },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p3' },
+      ],
+      postCtx,
+    )
+    expect(secondFangGuPick.state.abilityChain.chooseFangGuMode).toBe('kill')
+
+    // 4. Impaired (poisoned) Fang Gu defaults to 'none'
+    const poisonedMatch: Match = {
+      ...matchWithFangGu,
+      events: [
+        {
+          id: 'ev-poison',
+          typeId: 'announce',
+          phaseId: 'n1',
+          at: matchWithFangGu.createdAt,
+          text: '@#p1中毒了。',
+          payload: {},
+        },
+      ],
+    }
+    const poisonedTimeline = derivePlayerTimeline(poisonedMatch)
+    const poisonedSync = deriveLivePlayerStatuses(poisonedMatch, poisonedTimeline)
+    const poisonedPick = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        {
+          type: 'APPLY_ABILITY_SUGGESTION',
+          suggestion: {
+            id: 'choose-fanggu-kill',
+            label: '选择 1 名玩家',
+            hint: '',
+            icon: 'death-revive',
+            action: {
+              kind: 'choose-players',
+              expectedCount: 1,
+              followUp: { kind: 'fanggu-kill' },
+            },
+          },
+          suppressSideEffects: true,
+        },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p3' },
+      ],
+      {
+        match: poisonedMatch,
+        activePhasePlayers: poisonedTimeline.latestPlayers,
+        liveStatusSync: poisonedSync,
+        timeline: poisonedTimeline,
+      },
+    )
+    expect(poisonedPick.state.abilityChain.chooseFangGuMode).toBe('none')
+  })
 })

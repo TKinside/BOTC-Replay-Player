@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Match } from '@/domain'
-import type { EffectivePlayer } from '@/lib/playerTimeline'
+import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
+import type { EffectivePlayer, PlayerTimeline } from '@/lib/playerTimeline'
 import {
   parseShorthandLogInput,
   type ShorthandNominateVoterMode,
@@ -14,6 +15,9 @@ interface QuickShorthandBarProps {
   open: boolean
   match: Match
   activePhasePlayers: readonly EffectivePlayer[]
+  phaseId?: string
+  liveStatusSync?: PlayerStatusSyncResult
+  timeline?: PlayerTimeline
   phaseLabel: string
   nominateVoterMode: ShorthandNominateVoterMode
   onClose: () => void
@@ -42,6 +46,9 @@ export function QuickShorthandBar({
   open,
   match,
   activePhasePlayers,
+  phaseId,
+  liveStatusSync,
+  timeline,
   phaseLabel,
   nominateVoterMode,
   onClose,
@@ -66,8 +73,21 @@ export function QuickShorthandBar({
       parseShorthandLogInput(input, match, {
         nominateVoterMode,
         locale,
+        phaseId,
+        effectivePlayers: activePhasePlayers,
+        liveStatusSync,
+        timeline,
       }),
-    [input, locale, match, nominateVoterMode],
+    [
+      input,
+      locale,
+      match,
+      nominateVoterMode,
+      phaseId,
+      activePhasePlayers,
+      liveStatusSync,
+      timeline,
+    ],
   )
 
   async function handleSubmit() {

@@ -857,3 +857,30 @@ export function resetPlayerStatusOverrides(
   delete nextAll[playerId]
   return nextAll
 }
+
+export const GLOBAL_STATUS_OVERRIDE_KEY = '__global__'
+export const FANG_GU_JUMP_USED_KEY = 'fanggu-jump-used'
+
+/** Read manual global Fang Gu conversion override (`undefined` if auto-derived). */
+export function readGlobalFangGuJumpOverride(match: Match): boolean | undefined {
+  const overrides = readManualPlayerStatusOverrides(match)
+  const entry = overrides[GLOBAL_STATUS_OVERRIDE_KEY]?.[FANG_GU_JUMP_USED_KEY]
+  return entry ? entry.active : undefined
+}
+
+/** Toggle the global once-per-game Fang Gu Outsider conversion flag. */
+export function toggleGlobalFangGuJumpOverride(
+  match: Match,
+  currentUsed: boolean,
+  autoUsed: boolean,
+): ManualPlayerStatusOverrides {
+  const overrides = readManualPlayerStatusOverrides(match)
+  return setManualEntry(
+    overrides,
+    GLOBAL_STATUS_OVERRIDE_KEY,
+    FANG_GU_JUMP_USED_KEY,
+    !currentUsed,
+    autoUsed,
+    undefined,
+  )
+}

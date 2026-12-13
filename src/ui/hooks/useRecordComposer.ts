@@ -29,6 +29,10 @@ import {
   compressImageFileToAttachment,
   MAX_EVENT_IMAGES,
 } from '@/lib/imageAttachments'
+import {
+  deriveGlobalFangGuJumpState,
+  type FangGuJumpState,
+} from '@/lib/fangGu'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { PlayerTimeline } from '@/lib/playerTimeline'
 import { lookupWikiRole } from '@/lib/wikiRoleIndex'
@@ -141,10 +145,24 @@ export function useRecordComposer({
     )
   }, [state.session, timeline])
 
+  const effectiveLiveStatusSync = useMemo(() => {
+    if (!liveStatusSync) return undefined
+    const editingId = state.session?.editingEventId
+    if (!editingId) return liveStatusSync
+    const before = liveStatusSync.statusBeforeEvent.get(editingId)
+    if (!before) return liveStatusSync
+    return {
+      ...liveStatusSync,
+      byPlayerId: before,
+    }
+  }, [liveStatusSync, state.session?.editingEventId])
+
   const ctxRef = useRef<RecordComposerContext>({
     match,
     activePhasePlayers,
     defaultNominateVoterMode,
+    liveStatusSync: effectiveLiveStatusSync,
+    timeline,
   })
   const onRecordEventRef = useRef(onRecordEvent)
   const onEventCommittedRef = useRef(onEventCommitted)
@@ -153,7 +171,13 @@ export function useRecordComposer({
 
   useEffect(() => {
     stateRef.current = state
-    ctxRef.current = { match, activePhasePlayers, defaultNominateVoterMode }
+    ctxRef.current = {
+      match,
+      activePhasePlayers,
+      defaultNominateVoterMode,
+      liveStatusSync: effectiveLiveStatusSync,
+      timeline,
+    }
     onRecordEventRef.current = onRecordEvent
     onEventCommittedRef.current = onEventCommitted
     onUpdateEventRef.current = onUpdateEvent
@@ -163,6 +187,8 @@ export function useRecordComposer({
     match,
     activePhasePlayers,
     defaultNominateVoterMode,
+    effectiveLiveStatusSync,
+    timeline,
     onRecordEvent,
     onEventCommitted,
     onUpdateEvent,
@@ -373,24 +399,22 @@ export function useRecordComposer({
     return result
   }, [pendingPlayer, match.script.roles])
 
-  const effectiveLiveStatusSync = useMemo(() => {
-    if (!liveStatusSync) return undefined
-    const editingId = state.session?.editingEventId
-    if (!editingId) return liveStatusSync
-    const before = liveStatusSync.statusBeforeEvent.get(editingId)
-    if (!before) return liveStatusSync
-    return {
-      ...liveStatusSync,
-      byPlayerId: before,
-    }
-  }, [liveStatusSync, state.session?.editingEventId])
-
   const activePhaseObj = useMemo(
     () =>
       state.session
         ? match.phases.find((p) => p.id === state.session?.phaseId)
         : undefined,
     [match.phases, state.session],
+  )
+
+  const fangGuJumpState = useMemo<FangGuJumpState>(
+    () =>
+      deriveGlobalFangGuJumpState(match, {
+        upToPhaseId: state.session?.phaseId,
+        excludeEventId: state.session?.editingEventId,
+        timeline,
+      }),
+    [match, state.session?.phaseId, state.session?.editingEventId, timeline],
   )
 
   const pendingAbilityReport = useMemo<AbilitySuggestionReport>(() => {
@@ -458,6 +482,7 @@ export function useRecordComposer({
         actorOverrideRoleName: pendingPlayerResolved?.overrideRole?.name,
         alreadyUsedOnceAbility,
         usedOnceByRoleId: usedOnceByRoleId.size > 0 ? usedOnceByRoleId : undefined,
+        fangGuJumpUsed: fangGuJumpState.used,
         focusRoleId: state.session.focusAbilityRoleId,
         scriptRoles: match.script.roles,
         locale,
@@ -472,6 +497,7 @@ export function useRecordComposer({
     activePhaseObj,
     match,
     timeline,
+    fangGuJumpState.used,
     state.session,
     activePhasePlayers,
     locale,
@@ -681,6 +707,7 @@ export function useRecordComposer({
     pendingPlayer,
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
+    fangGuJumpState,
     pendingTruthHint,
     claimedAbilityContext,
     chooseConditionEval,

@@ -2,6 +2,7 @@ import type { Match, Phase, RoleDef } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { readRoleAbilityText } from './cognitiveOverride'
 import { parseLogText, stripTextColorMarkup } from './customTextCompose'
+import { isFangGuRole } from './fangGu'
 import {
   CLAIM_PREFIX_TAG,
   CLAIM_PREFIX_TAG_EN,
@@ -76,6 +77,7 @@ export type ChoosePlayersFollowUp =
   | { kind: 'target-died'; condition?: AbilityCondition }
   | { kind: 'target-revived'; condition?: AbilityCondition }
   | { kind: 'actor-died'; condition?: AbilityCondition }
+  | { kind: 'fanggu-kill'; condition?: AbilityCondition }
   | {
       kind: 'custom-effect'
       checkboxLabel: string
@@ -229,6 +231,8 @@ export type AbilitySuggestion = {
   sourceRoleId?: string
   /** True when this suggestion belongs to the currently clicked/guided night slot. */
   isFocusedSlot?: boolean
+  /** Exempt recurring night actions (e.g. Fang Gu kill) from match-wide once-per-game demotion. */
+  exemptFromOnceDemotion?: boolean
   action: AbilitySuggestionAction
 }
 
@@ -257,6 +261,8 @@ export type AbilitySuggestionContext = {
   focusRoleId?: string
   /** Optional per-role once-per-game exhaustion flags (overrides global `alreadyUsedOnceAbility`). */
   usedOnceByRoleId?: ReadonlyMap<string, boolean>
+  /** True once the global Fang Gu Outsider conversion has occurred in this match. */
+  fangGuJumpUsed?: boolean
   locale?: AppLocale
 }
 
@@ -315,8 +321,9 @@ function resolvePlayerRole(
   player: EffectivePlayer,
   roles: readonly RoleDef[],
 ): RoleDef | undefined {
-  if (!player.roleId) return undefined
-  return roles.find((r) => r.id === player.roleId)
+  const trueRoleId = player.cognitiveOverrideRoleId ?? player.roleId
+  if (!trueRoleId) return undefined
+  return roles.find((r) => r.id === trueRoleId)
 }
 
 function resolvePlayerFaction(
@@ -808,7 +815,11 @@ function classifySuggestionRelevance(
     return { ...suggestion, relevance: 'primary' }
   }
 
-  if (mechanics.oncePerGame && ctx.alreadyUsedOnceAbility) {
+  if (
+    mechanics.oncePerGame &&
+    ctx.alreadyUsedOnceAbility &&
+    !suggestion.exemptFromOnceDemotion
+  ) {
     return {
       ...suggestion,
       relevance: 'secondary',
@@ -1617,10 +1628,36 @@ export function inferAbilitySuggestionReport(
     }
   }
 
+  const isFangGu = isFangGuRole(role)
+  if (isFangGu) {
+    push({
+      id: 'choose-fanggu-kill',
+      label: isEn
+        ? 'Choose 1 player (Kill / Outsider Jump)'
+        : '选择 1 名玩家（击杀 / 转化外来者）',
+      hint: ctx.fangGuJumpUsed
+        ? isEn
+          ? 'Global Fang Gu jump already used — defaults to normal kill (overrideable)'
+          : '本局全局方古转化已使用：后续选择外来者按正常击杀处理（可手动切换）'
+        : isEn
+          ? 'Auto-converts the 1st Outsider into an evil Fang Gu (original dies instead); normal kill for others'
+          : '选外来者自动切换为转化邪恶方古且原方古死亡（全局限一次），其余玩家正常击杀',
+      icon: 'death-revive',
+      badge: isEn ? 'Smart 3-Mode' : '智能联动',
+      timingOverride: ['other-nights'],
+      exemptFromOnceDemotion: true,
+      action: {
+        kind: 'choose-players',
+        expectedCount: 1,
+        followUp: { kind: 'fanggu-kill' },
+      },
+    })
+  }
+
   // 3. Sentence-scoped choose-player(s) flows with `如果…` condition awareness
   const isLunaticOverride =
     zhWikiEntry?.id === 'lunatic' || /你以为你是一个恶魔/.test(ability)
-  if (!hasChoosePlayerAndRole && !isLunaticOverride) {
+  if (!hasChoosePlayerAndRole && !isLunaticOverride && !isFangGu) {
     const sentences = ability
       .split(/[。；;]+/)
       .map((s) => s.trim())
@@ -3101,6 +3138,7 @@ export function inferAbilitySuggestionReport(
 
   // 12. Role / alignment change (Scarlet Woman, Snake Charmer, Goon, Cult Leader, Politician, etc.)
   if (
+    !isFangGu &&
     !seen.has('choose-player-role-change') &&
     !seen.has('choose-conditional-swap') &&
     !seen.has('choose-conditional-transform') &&

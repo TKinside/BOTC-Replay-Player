@@ -29,8 +29,19 @@ import {
   getClaimPrefixTag,
   resolveGroupLabelMemberIds,
 } from '@/lib/logSubjectParse'
-import { customStatusKey } from '@/lib/playerStatusSync'
-import type { EffectivePlayer } from '@/lib/playerTimeline'
+import {
+  buildFangGuJumpSnippet,
+  deriveGlobalFangGuJumpState,
+  FANG_GU_JUMP_PAYLOAD_KEY,
+  playerHasFangGuAbility,
+  resolveDefaultFangGuMode,
+  type FangGuChooseEffectMode,
+} from '@/lib/fangGu'
+import {
+  customStatusKey,
+  type PlayerStatusSyncResult,
+} from '@/lib/playerStatusSync'
+import type { EffectivePlayer, PlayerTimeline } from '@/lib/playerTimeline'
 import { localizeRoleName } from '@/lib/roleLocalization'
 import {
   allPlayerRefs,
@@ -168,12 +179,15 @@ export interface RecordComposerContext {
   match: Match
   activePhasePlayers: readonly EffectivePlayer[]
   defaultNominateVoterMode?: NominateVoterRecordMode
+  liveStatusSync?: PlayerStatusSyncResult
+  timeline?: PlayerTimeline
 }
 
 export interface AbilityChainState {
   chooseExpectedCount: number | null
   chooseFollowUp: ChoosePlayersFollowUp | null
   chooseSyncTargetEffect: boolean
+  chooseFangGuMode: FangGuChooseEffectMode
   chooseRoleGainAbility: boolean
   chooseRoleInPlayFollowUp: ChooseRoleInPlayFollowUp | null
   chooseRoleCondition: AbilityCondition | null
@@ -193,6 +207,7 @@ export const INITIAL_ABILITY_CHAIN_STATE: AbilityChainState = {
   chooseExpectedCount: null,
   chooseFollowUp: null,
   chooseSyncTargetEffect: true,
+  chooseFangGuMode: 'kill',
   chooseRoleGainAbility: false,
   chooseRoleInPlayFollowUp: null,
   chooseRoleCondition: null,
@@ -224,6 +239,7 @@ export interface RecordComposerState {
   draftIcons: PlayerRecordActionId[]
   draftStatusPatches: StatusPatch[]
   draftVoteRecords: PhaseVoteRecord[]
+  draftFangGuJump: boolean
   recordStepHistory: RecordFlowSnapshot[]
   draftImages: EventImageAttachment[]
   uploadingImages: boolean
@@ -251,6 +267,7 @@ export const INITIAL_COMPOSER_STATE: RecordComposerState = {
   draftIcons: [],
   draftStatusPatches: [],
   draftVoteRecords: [],
+  draftFangGuJump: false,
   recordStepHistory: [],
   draftImages: [],
   uploadingImages: false,
@@ -353,6 +370,7 @@ export type RecordComposerAction =
   | { type: 'CLEAR_CHOOSE_PLAYERS' }
   | { type: 'SET_CHOOSE_NOTE_TEXT'; value: string }
   | { type: 'SET_CHOOSE_SYNC_TARGET_EFFECT'; checked: boolean }
+  | { type: 'SET_CHOOSE_FANGGU_MODE'; mode: FangGuChooseEffectMode }
   | { type: 'ADVANCE_CHOOSE_FOLLOW_UP' }
   | { type: 'CONFIRM_CHOOSE_PLAYERS'; commitDirectly: boolean }
   | { type: 'PICK_CHOOSE_PLAYER_ROLE_TARGET'; target: Player }
@@ -768,6 +786,26 @@ export function isChooseWizardFollowUp(
   )
 }
 
+export function isChooseFangGuFollowUp(
+  followUp: ChoosePlayersFollowUp | null,
+): followUp is Extract<ChoosePlayersFollowUp, { kind: 'fanggu-kill' }> {
+  return followUp !== null && followUp.kind === 'fanggu-kill'
+}
+
+function isActorImpairedForAutoSync(
+  actor: EffectivePlayer | undefined,
+  liveStatusSync: PlayerStatusSyncResult | undefined,
+): boolean {
+  if (!actor) return false
+  if (actor.cognitiveOverrideRoleId) return true
+  const status = liveStatusSync?.byPlayerId.get(actor.id)
+  if (!status) return false
+  return (
+    status.conditions.includes('poisoned') ||
+    status.conditions.includes('drunk')
+  )
+}
+
 export function isChooseTargetEffectFollowUp(
   followUp: ChoosePlayersFollowUp | null,
 ): followUp is Extract<
@@ -799,8 +837,48 @@ export function buildChoosePlayersSnippet(input: {
   note?: string
   followUp: ChoosePlayersFollowUp | null
   syncTargetEffect: boolean
+  fangGuMode?: FangGuChooseEffectMode
+  scriptRoles?: readonly RoleDef[]
   actionPrefix?: string
-}): { snippet: string; icons: PlayerRecordActionId[] } {
+}): { snippet: string; icons: PlayerRecordActionId[]; isFangGuJump?: boolean } {
+  if (input.followUp?.kind === 'fanggu-kill') {
+    const mode = input.fangGuMode ?? 'kill'
+    if (mode === 'jump' && input.targetIds.length >= 1) {
+      return {
+        snippet: buildFangGuJumpSnippet({
+          actorToken: input.actorToken,
+          targetToken: playerMentionToken(input.targetIds[0]!),
+          scriptRoles: input.scriptRoles ?? [],
+          note: input.note,
+          actionPrefix: input.actionPrefix,
+        }),
+        icons: ['choose', 'role-change', 'death-revive'],
+        isFangGuJump: true,
+      }
+    }
+    let snippet = composeChooseSnippet({
+      actorName: input.actorToken,
+      optionId: 'choose-players',
+      targetNames: input.targetIds.map(playerMentionToken),
+      note: input.note,
+      actionPrefix: input.actionPrefix,
+    })
+    const icons: PlayerRecordActionId[] = ['choose']
+    if (mode === 'kill') {
+      for (const tid of input.targetIds) {
+        snippet = appendRecordSnippet(
+          snippet,
+          composeDeathReviveSnippet({
+            actorName: playerMentionToken(tid),
+            optionId: 'died',
+          }),
+        )
+      }
+      icons.push('death-revive')
+    }
+    return { snippet, icons, isFangGuJump: false }
+  }
+
   let snippet = composeChooseSnippet({
     actorName: input.actorToken,
     optionId: 'choose-players',
@@ -986,6 +1064,8 @@ export function computeLiveStepPreview(
       syncTargetEffect: pending.claimActionMode
         ? false
         : abilityChain.chooseSyncTargetEffect,
+      fangGuMode: pending.claimActionMode ? 'none' : abilityChain.chooseFangGuMode,
+      scriptRoles: match.script.roles,
       actionPrefix: resolveActionPrefix(state, subject, 'active'),
     })
     return { snippet, icon: 'choose' }
@@ -1190,6 +1270,7 @@ function resetComposerFields(
     draftIcons: [],
     draftStatusPatches: [],
     draftVoteRecords: [],
+    draftFangGuJump: false,
     draftImages: [],
     imageUploadError: null,
     uploadingImages: false,
@@ -1209,6 +1290,7 @@ function pushCurrentStep(state: RecordComposerState): RecordFlowSnapshot[] {
     prevDraftIcons: state.draftIcons,
     prevDraftStatusPatches: state.draftStatusPatches,
     prevDraftVoteRecords: state.draftVoteRecords,
+    prevDraftFangGuJump: state.draftFangGuJump,
     abilityChainSnapshot: { ...state.abilityChain },
     picker: state.recordPicker,
     pending: state.pending,
@@ -1233,6 +1315,7 @@ function finishRecordAction(
   openEditor = false,
   statusPatches?: readonly StatusPatch[],
   voteRecords?: readonly PhaseVoteRecord[],
+  isFangGuJump = false,
 ): RecordComposerState {
   const nextHistory = pushCurrentStep(state)
   const nextText = appendRecordSnippet(state.text, snippet)
@@ -1255,6 +1338,7 @@ function finishRecordAction(
       draftIcons: nextIcons,
       draftStatusPatches: nextPatches,
       draftVoteRecords: nextVoteRecords,
+      draftFangGuJump: state.draftFangGuJump || isFangGuJump,
     },
     openEditor,
   )
@@ -1297,6 +1381,7 @@ function commitRecordEvent(
   extraStatusPatches?: readonly StatusPatch[],
   ctx?: RecordComposerContext,
   extraVoteRecords?: readonly PhaseVoteRecord[],
+  extraFangGuJump = false,
 ): RecordComposerTransition {
   if (!state.session) return { state }
   const finalText = formatRecordFinalText(draftText, state.endWithPeriod)
@@ -1324,6 +1409,9 @@ function commitRecordEvent(
   const payloadObj: Record<string, unknown> = {}
   if (icons.length > 0) payloadObj.logIcons = [...icons]
   if (voteRecords.length > 0) payloadObj.voteRecords = voteRecords
+  if (state.draftFangGuJump || extraFangGuJump) {
+    payloadObj[FANG_GU_JUMP_PAYLOAD_KEY] = true
+  }
   if (
     !state.session.editingEventId &&
     state.session.focusNightSlotKey &&
@@ -2278,6 +2366,34 @@ function reduceChooseAction(
         }
       }
       if (opt.id === 'choose-players') {
+        if (
+          !nextBase.pending.claimActionMode &&
+          subject.memberPlayerIds.length === 1
+        ) {
+          const actorEffective = ctx.activePhasePlayers.find(
+            (p) => p.id === subject.memberPlayerIds[0],
+          )
+          if (playerHasFangGuAbility(actorEffective, ctx.match.script.roles)) {
+            const suppress = isActorImpairedForAutoSync(
+              actorEffective,
+              ctx.liveStatusSync,
+            )
+            return {
+              state: {
+                ...nextBase,
+                abilityChain: {
+                  ...nextBase.abilityChain,
+                  chooseExpectedCount: 1,
+                  chooseFollowUp: { kind: 'fanggu-kill' },
+                  chooseFangGuMode: suppress ? 'none' : 'kill',
+                  chooseSyncTargetEffect: !suppress,
+                  chooseSuppressAutoSync: suppress,
+                },
+                recordPicker: 'choose-players',
+              },
+            }
+          }
+        }
         return { state: { ...nextBase, recordPicker: 'choose-players' } }
       }
       if (opt.id === 'choose-role') {
@@ -2298,7 +2414,25 @@ function reduceChooseAction(
         ? pending.choosePlayerIds.filter((id) => id !== action.playerId)
         : [...pending.choosePlayerIds, action.playerId]
       let nextSync = abilityChain.chooseSyncTargetEffect
-      if (abilityChain.chooseFollowUp?.condition && !abilityChain.chooseSuppressAutoSync) {
+      let nextFangGuMode = abilityChain.chooseFangGuMode
+      if (abilityChain.chooseFollowUp?.kind === 'fanggu-kill') {
+        const jumpUsed = deriveGlobalFangGuJumpState(ctx.match, {
+          upToPhaseId: state.session?.phaseId,
+          excludeEventId: state.session?.editingEventId,
+          timeline: ctx.timeline,
+        }).used
+        nextFangGuMode = resolveDefaultFangGuMode({
+          targetIds: nextIds,
+          players: sortedPlayers,
+          roles: ctx.match.script.roles,
+          fangGuJumpUsed: jumpUsed,
+          suppressAutoSync: abilityChain.chooseSuppressAutoSync,
+        })
+        nextSync = nextFangGuMode !== 'none'
+      } else if (
+        abilityChain.chooseFollowUp?.condition &&
+        !abilityChain.chooseSuppressAutoSync
+      ) {
         const nextPlayers = nextIds
           .map((id) => sortedPlayers.find((p) => p.id === id))
           .filter((p): p is EffectivePlayer => Boolean(p))
@@ -2315,7 +2449,11 @@ function reduceChooseAction(
       const nextState: RecordComposerState = {
         ...state,
         pending: { ...pending, choosePlayerIds: nextIds },
-        abilityChain: { ...abilityChain, chooseSyncTargetEffect: nextSync },
+        abilityChain: {
+          ...abilityChain,
+          chooseSyncTargetEffect: nextSync,
+          chooseFangGuMode: nextFangGuMode,
+        },
       }
       if (
         isChooseWizardFollowUp(abilityChain.chooseFollowUp) &&
@@ -2340,9 +2478,18 @@ function reduceChooseAction(
         state: {
           ...state,
           pending: { ...pending, choosePlayerIds: [] },
-          abilityChain: abilityChain.chooseFollowUp?.condition
-            ? { ...abilityChain, chooseSyncTargetEffect: false }
-            : abilityChain,
+          abilityChain:
+            abilityChain.chooseFollowUp?.kind === 'fanggu-kill'
+              ? {
+                  ...abilityChain,
+                  chooseFangGuMode: abilityChain.chooseSuppressAutoSync
+                    ? 'none'
+                    : 'kill',
+                  chooseSyncTargetEffect: !abilityChain.chooseSuppressAutoSync,
+                }
+              : abilityChain.chooseFollowUp?.condition
+                ? { ...abilityChain, chooseSyncTargetEffect: false }
+                : abilityChain,
         },
       }
     case 'SET_CHOOSE_NOTE_TEXT':
@@ -2359,6 +2506,17 @@ function reduceChooseAction(
           },
         },
       }
+    case 'SET_CHOOSE_FANGGU_MODE':
+      return {
+        state: {
+          ...state,
+          abilityChain: {
+            ...abilityChain,
+            chooseFangGuMode: action.mode,
+            chooseSyncTargetEffect: action.mode !== 'none',
+          },
+        },
+      }
     case 'ADVANCE_CHOOSE_FOLLOW_UP':
       return {
         state: advanceChoosePlayersFollowUpState(
@@ -2370,7 +2528,7 @@ function reduceChooseAction(
     case 'CONFIRM_CHOOSE_PLAYERS': {
       const subject = resolveActiveSubject(state, ctx)
       if (!subject || pending.choosePlayerIds.length === 0) return { state }
-      const { snippet, icons } = buildChoosePlayersSnippet({
+      const { snippet, icons, isFangGuJump } = buildChoosePlayersSnippet({
         actorToken: subject.actorToken,
         targetIds: pending.choosePlayerIds,
         note: pending.chooseNoteText.trim() || undefined,
@@ -2378,8 +2536,11 @@ function reduceChooseAction(
         syncTargetEffect: pending.claimActionMode
           ? false
           : abilityChain.chooseSyncTargetEffect,
+        fangGuMode: pending.claimActionMode ? 'none' : abilityChain.chooseFangGuMode,
+        scriptRoles: ctx.match.script.roles,
         actionPrefix: resolveActionPrefix(state, subject, 'active'),
       })
+      const effectiveJump = Boolean(!pending.claimActionMode && isFangGuJump)
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
@@ -2387,9 +2548,21 @@ function reduceChooseAction(
           icons.reduce(mergeRecordIcons, state.draftIcons),
           undefined,
           ctx,
+          undefined,
+          effectiveJump,
         )
       }
-      return { state: finishRecordAction(state, snippet, icons) }
+      return {
+        state: finishRecordAction(
+          state,
+          snippet,
+          icons,
+          false,
+          undefined,
+          undefined,
+          effectiveJump,
+        ),
+      }
     }
     case 'PICK_CHOOSE_PLAYER_ROLE_TARGET':
       return {
@@ -3409,6 +3582,8 @@ function reduceUndoStep(state: RecordComposerState): RecordComposerState {
       popped.snapshot.prevDraftStatusPatches ?? state.draftStatusPatches,
     draftVoteRecords:
       popped.snapshot.prevDraftVoteRecords ?? state.draftVoteRecords,
+    draftFangGuJump:
+      popped.snapshot.prevDraftFangGuJump ?? state.draftFangGuJump,
     editingRawText: false,
     pending: popped.snapshot.pending,
     abilityChain: nextChain,
@@ -3476,6 +3651,12 @@ function reduceAbilitySuggestion(
           chooseExpectedCount: action.expectedCount ?? null,
           chooseFollowUp: action.followUp ?? null,
           chooseSyncTargetEffect: suppressSync ? false : !action.followUp?.condition,
+          chooseFangGuMode:
+            action.followUp?.kind === 'fanggu-kill'
+              ? suppressSync
+                ? 'none'
+                : 'kill'
+              : 'kill',
           chooseSuppressAutoSync: suppressSync,
         },
         recordPicker: 'choose-players',
@@ -4686,6 +4867,7 @@ function reduceRecordComposerInner(
     case 'CLEAR_CHOOSE_PLAYERS':
     case 'SET_CHOOSE_NOTE_TEXT':
     case 'SET_CHOOSE_SYNC_TARGET_EFFECT':
+    case 'SET_CHOOSE_FANGGU_MODE':
     case 'ADVANCE_CHOOSE_FOLLOW_UP':
     case 'CONFIRM_CHOOSE_PLAYERS':
     case 'PICK_CHOOSE_PLAYER_ROLE_TARGET':

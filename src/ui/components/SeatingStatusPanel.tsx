@@ -16,6 +16,10 @@ import {
   derivePlayerTimeline,
   type EffectivePlayer,
 } from '@/lib/playerTimeline'
+import {
+  deriveGlobalFangGuJumpState,
+  playerHasFangGuAbility,
+} from '@/lib/fangGu'
 import { resolveSeatRoles } from '@/lib/cognitiveOverride'
 import {
   isPureOncePerGameNightRole,
@@ -29,6 +33,7 @@ import {
   readOnceAbilityOverride,
   removePlayerStatusOverride,
   resetPlayerStatusOverrides,
+  toggleGlobalFangGuJumpOverride,
   toggleOnceAbilityOverride,
   togglePlayerStatusOverride,
   type PlayerLiveStatus,
@@ -396,6 +401,17 @@ function StatusPanelCard({
     }
     return Array.from(byAbility.values())
   })()
+
+  const fangGuJumpState = useMemo(
+    () =>
+      deriveGlobalFangGuJumpState(match, {
+        upToPhaseId: panelMode === 'initial' ? undefined : selectedPhase?.id,
+      }),
+    [match, panelMode, selectedPhase?.id],
+  )
+  const managingHasFangGu = Boolean(
+    managingPlayer && playerHasFangGuAbility(managingPlayer, match.script.roles),
+  )
 
   const isSheet = variant === 'sheet'
 
@@ -1025,6 +1041,33 @@ function StatusPanelCard({
                     })}
               </button>
             ))}
+
+            {managingHasFangGu && (
+              <button
+                type="button"
+                data-testid="seat-status-toggle-fanggu-jump"
+                aria-pressed={fangGuJumpState.used}
+                title={t('editor:seatingStatus.fangGuJumpToggleTitle')}
+                onClick={() =>
+                  onUpdateStatusOverrides(
+                    toggleGlobalFangGuJumpOverride(
+                      match,
+                      fangGuJumpState.used,
+                      fangGuJumpState.autoUsed,
+                    ),
+                  )
+                }
+                className={`rounded border px-2 py-1 text-[11px] transition touch-manipulation ${
+                  fangGuJumpState.used
+                    ? 'border-[var(--ink-muted)]/50 bg-[var(--ink-muted)]/15 font-medium text-[var(--ink-muted)] line-through'
+                    : 'border-[var(--accent)]/60 bg-[var(--bg-deep)] font-medium text-[var(--accent)] hover:border-[var(--accent)]'
+                }`}
+              >
+                {fangGuJumpState.used
+                  ? t('editor:seatingStatus.fangGuJumpUsedBtn')
+                  : t('editor:seatingStatus.fangGuJumpReadyBtn')}
+              </button>
+            )}
           </div>
 
           <form

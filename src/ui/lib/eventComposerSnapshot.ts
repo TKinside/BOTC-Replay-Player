@@ -1,3 +1,4 @@
+import type { ChoosePlayersFollowUp } from '@/lib/abilitySuggestions'
 import type { GameEvent, Match, RoleDef, StatusPatch } from '@/domain'
 import { getCurrentLocale } from '@/i18n'
 import {
@@ -66,6 +67,7 @@ export interface EventComposerSnapshotV1 {
   draftIcons: PlayerRecordActionId[]
   draftStatusPatches: StatusPatch[]
   draftVoteRecords: PhaseVoteRecord[]
+  draftFangGuJump?: boolean
   recordStepHistory: RecordFlowSnapshot[]
 }
 
@@ -78,6 +80,7 @@ const DEFAULT_ABILITY_CHAIN: AbilityChainState = {
   chooseExpectedCount: null,
   chooseFollowUp: null,
   chooseSyncTargetEffect: true,
+  chooseFangGuMode: 'kill',
   chooseRoleGainAbility: false,
   chooseRoleInPlayFollowUp: null,
   chooseRoleCondition: null,
@@ -156,6 +159,9 @@ function sanitizeHistorySnapshot(
     ...(raw.prevDraftVoteRecords
       ? { prevDraftVoteRecords: cloneVoteRecords(raw.prevDraftVoteRecords) }
       : {}),
+    ...(typeof raw.prevDraftFangGuJump === 'boolean'
+      ? { prevDraftFangGuJump: raw.prevDraftFangGuJump }
+      : {}),
     ...(raw.abilityChainSnapshot
       ? {
           abilityChainSnapshot: cloneSerializableValue({
@@ -230,6 +236,7 @@ export function captureComposerSnapshot(
     draftIcons: [...state.draftIcons],
     draftStatusPatches: cloneStatusPatches(state.draftStatusPatches),
     draftVoteRecords: cloneVoteRecords(state.draftVoteRecords),
+    ...(state.draftFangGuJump ? { draftFangGuJump: true } : {}),
     recordStepHistory: state.recordStepHistory
       .slice(-MAX_HISTORY_IN_SNAPSHOT)
       .map(sanitizeHistorySnapshot),
@@ -481,6 +488,7 @@ export function restoreComposerStateFromSnapshot(
   let targetVoteRecords = cloneVoteRecords(
     rawSnapshot.draftVoteRecords as PhaseVoteRecord[] | undefined,
   )
+  let targetFangGuJump = Boolean(rawSnapshot.draftFangGuJump)
   let targetChain: AbilityChainState = {
     ...DEFAULT_ABILITY_CHAIN,
     ...(isRecordObject(rawSnapshot.abilityChain)
@@ -507,6 +515,9 @@ export function restoreComposerStateFromSnapshot(
       }
       if (popped.snapshot.prevDraftVoteRecords !== undefined) {
         targetVoteRecords = popped.snapshot.prevDraftVoteRecords
+      }
+      if (popped.snapshot.prevDraftFangGuJump !== undefined) {
+        targetFangGuJump = popped.snapshot.prevDraftFangGuJump
       }
       if (popped.snapshot.abilityChainSnapshot) {
         targetChain = {
@@ -603,6 +614,7 @@ export function restoreComposerStateFromSnapshot(
     draftIcons: targetIcons,
     draftStatusPatches: targetPatches,
     draftVoteRecords: targetVoteRecords,
+    draftFangGuJump: targetFangGuJump,
     recordStepHistory: targetHistory,
     draftImages: images,
     uploadingImages: false,
@@ -752,7 +764,12 @@ export function buildSnapshotFromShorthand(
 
   switch (meta.kind) {
     case 'choose-players': {
-      const followUp = meta.effect ? ({ kind: meta.effect } as const) : null
+      const isFangGuJump = meta.effect === 'fanggu-jump'
+      const followUp: ChoosePlayersFollowUp | null = isFangGuJump
+        ? { kind: 'fanggu-kill' }
+        : meta.effect && meta.effect !== 'fanggu-jump'
+          ? { kind: meta.effect }
+          : null
       return makeBaseSnapshot({
         entryPlayerId: meta.actorId,
         recordPicker: 'choose-players',
@@ -763,6 +780,8 @@ export function buildSnapshotFromShorthand(
         },
         abilityChain: {
           chooseFollowUp: followUp,
+          chooseExpectedCount: isFangGuJump ? 1 : null,
+          chooseFangGuMode: isFangGuJump ? 'jump' : 'kill',
           chooseSyncTargetEffect: Boolean(followUp),
         },
       })
@@ -1670,6 +1689,7 @@ export function buildReRecordEditState(
     draftIcons: [],
     draftStatusPatches: [],
     draftVoteRecords: [],
+    draftFangGuJump: false,
     recordStepHistory: [],
     draftImages: images,
     uploadingImages: false,

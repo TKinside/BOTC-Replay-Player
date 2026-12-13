@@ -344,7 +344,20 @@
     "backToPlayers": "返回玩家列表",
     "customChooseLabel": "选择内容（自动拼接在「选择了」后，支持 @角色、#玩家，划选文字可上色）",
     "customChoosePlaceholder": "例如：发动自身能力并指定…",
-    "customChooseAria": "自定义选择内容"
+    "customChooseAria": "自定义选择内容",
+    "fangGuGlobalReady": "全局方古转化：可用（全局每局 1 次）",
+    "fangGuGlobalUsed": "全局方古转化：已使用",
+    "fangGuGlobalManualSuffix": " · 已手动切换",
+    "fangGuReasonJumpDrunk": "所选玩家实际为「{{role}}」（外来者），且全局转化未用 — 默认按方古转化写入（自身死亡、目标变为邪恶方古）",
+    "fangGuReasonJumpOutsider": "所选玩家为外来者「{{role}}」，且全局转化未用 — 默认按方古转化写入（自身死亡、目标变为邪恶方古）",
+    "fangGuReasonKillUsed": "全局方古转化已使用 — 即使选择外来者「{{role}}」也按正常击杀处理（可手动切换）",
+    "fangGuReasonKillNormal": "所选玩家并非外来者 — 按正常击杀处理",
+    "fangGuReasonPickOne": "方古转化仅在单独选择 1 名外来者时生效，多人选择按正常击杀处理",
+    "fangGuReasonPickPrompt": "点选目标玩家后，将自动判定「方古转化」或「目标死亡」",
+    "fangGuReasonImpaired": "行动者受干扰（中毒/醉酒/认知覆盖），已取消自动死亡/转化（可手动切换）",
+    "fangGuModeJump": "方古转化",
+    "fangGuModeKill": "目标死亡",
+    "fangGuModeNone": "仅选择"
   },
   "groupSteps": {
     "recipientGeneric": "泛指玩家",
