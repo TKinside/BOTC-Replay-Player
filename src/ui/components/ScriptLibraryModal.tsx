@@ -28,6 +28,7 @@ import {
 } from '../lib/motionPrefs'
 import { DIALOG_MOTION_TOKENS } from '../lib/dialogMotion'
 import { PinStarIcon } from './DraftingIcons'
+import { DraftingEmptyEmblem } from './DraftingEmptyEmblem'
 import { ScriptLogoThumb } from './ScriptLogoThumb'
 
 type LibraryTab = 'official' | 'custom'
@@ -924,6 +925,10 @@ export function ScriptLibraryModal({
                     </div>
                   ) : customScripts.length === 0 ? (
                     <div className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-4 py-8 text-center">
+                      <DraftingEmptyEmblem
+                        variant="scroll"
+                        className="mx-auto mb-2 size-9 opacity-75"
+                      />
                       <p className="font-manuscript text-sm text-[var(--ink)]">
                         {t('editor:scriptLibrary.emptyCustom')}
                       </p>

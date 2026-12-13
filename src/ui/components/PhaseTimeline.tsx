@@ -50,6 +50,7 @@ import {
   type DragPhaseRect,
 } from '../lib/timelineDrag'
 import { DisclosureChevronIcon, DragGripIcon } from './DraftingIcons'
+import { DraftingEmptyEmblem } from './DraftingEmptyEmblem'
 import { EventLogText } from './EventLogText'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { formatPhaseDraftingCode } from '../lib/astrolabeArcs'
@@ -924,6 +925,7 @@ export function PhaseTimeline({
           data-testid="timeline-filter-empty"
           className="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center"
         >
+          <DraftingEmptyEmblem variant="lens" className="size-9 opacity-75" />
           <p className="text-xs text-[var(--ink-muted)]">
             {t('timeline.noMatch')}
           </p>
@@ -1106,8 +1108,12 @@ export function PhaseTimeline({
                       {t('timeline.dropHere', { phase: phaseTitle })}
                     </p>
                   ) : (
-                    <p className="px-1 py-1 text-xs text-[var(--ink-muted)]">
-                      {t('timeline.emptyPhase')}
+                    <p className="flex items-center gap-1.5 px-1 py-1 text-xs text-[var(--ink-muted)]">
+                      <DraftingEmptyEmblem
+                        variant="scroll"
+                        className="size-4 opacity-70"
+                      />
+                      <span>{t('timeline.emptyPhase')}</span>
                     </p>
                   ))}
                 <ul

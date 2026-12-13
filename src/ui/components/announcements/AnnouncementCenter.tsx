@@ -5,6 +5,7 @@ import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
 import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
+import { DraftingEmptyEmblem } from '../DraftingEmptyEmblem'
 import { TiptapJsonView } from './TiptapJsonView'
 
 interface AnnouncementBellButtonProps {
@@ -182,6 +183,10 @@ export function AnnouncementCenterModal({
         <div className="flex-1 space-y-3 overflow-y-auto pr-1">
           {filteredItems.length === 0 ? (
             <div className="grimoire-card px-4 py-8 text-center text-sm text-[var(--ink-muted)]">
+              <DraftingEmptyEmblem
+                variant="bell"
+                className="mx-auto mb-2 size-9 opacity-75"
+              />
               {t('common:announcement.empty')}
             </div>
           ) : (

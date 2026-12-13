@@ -21,10 +21,10 @@ import {
   savePlayerAliases,
 } from '../lib/playerAliasStorage'
 import {
-  DraftingClocktowerCrest,
   DraftingRuleDivider,
   TarotCornerBrackets,
 } from '../components/GrimoireOrnaments'
+import { DraftingEmptyEmblem } from '../components/DraftingEmptyEmblem'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { PlayerAliasModal } from '../components/stats/PlayerAliasModal'
 import { PlayerStatsSection } from '../components/stats/PlayerStatsSection'
@@ -325,7 +325,7 @@ export function StatsPage() {
         <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
           <TarotCornerBrackets ornate />
           <div className="relative z-10 flex flex-col items-center gap-3">
-            <DraftingClocktowerCrest className="size-9 text-[var(--brass)] opacity-75" />
+            <DraftingEmptyEmblem variant="folio" className="size-11 opacity-80" />
             <p className="font-manuscript text-base text-[var(--ink)]">
               {t('stats:empty')}
             </p>

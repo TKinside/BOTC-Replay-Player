@@ -325,8 +325,14 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
             color: ['rgba(251, 248, 240, 0.75)', 'rgba(239, 232, 216, 0.5)'],
           },
         },
-        axisLine: { lineStyle: { color: GRIMOIRE_CHART_PALETTE.line } },
-        splitLine: { lineStyle: { color: GRIMOIRE_CHART_PALETTE.line } },
+        axisLine: { lineStyle: { color: GRIMOIRE_CHART_PALETTE.line, width: 1 } },
+        splitLine: {
+          lineStyle: {
+            color: GRIMOIRE_CHART_PALETTE.line,
+            width: 1,
+            type: [3, 4],
+          },
+        },
       },
       series: [
         {
@@ -341,9 +347,14 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
                 attendanceVal,
               ],
               name: player.displayName,
-              symbolSize: 5,
-              itemStyle: { color: GRIMOIRE_CHART_PALETTE.crystal },
-              lineStyle: { color: GRIMOIRE_CHART_PALETTE.crystal, width: 2 },
+              symbol: 'diamond',
+              symbolSize: 6,
+              itemStyle: {
+                color: GRIMOIRE_CHART_PALETTE.paper,
+                borderColor: GRIMOIRE_CHART_PALETTE.crystal,
+                borderWidth: 1.5,
+              },
+              lineStyle: { color: GRIMOIRE_CHART_PALETTE.crystal, width: 1.75 },
               areaStyle: { color: GRIMOIRE_CHART_PALETTE.crystalSoft },
             },
           ],

@@ -15,7 +15,9 @@ import {
 import {
   MOTION_DURATION,
   MOTION_EASE,
+  MOTION_SPRINGS,
   motionExitTransition,
+  motionSpring,
   motionTransition,
 } from '../lib/motionPrefs'
 import type { NightGuidedProgress } from '../lib/nightGuidedFlow'
@@ -498,14 +500,40 @@ export function LogCommandDesk({
                       </button>
                     </>
                   ) : nightProgress.allAliveDone ? (
-                    <button
+                    <motion.button
+                      key="night-done-seal-btn"
                       type="button"
                       data-testid="desktop-night-done-btn"
                       onClick={onAdvancePhase}
-                      className="inline-flex h-8 items-center rounded-md border border-[var(--good)]/50 bg-[var(--good)]/10 px-2.5 text-[11px] font-medium text-[var(--good)] transition-colors hover:bg-[var(--good)]/20"
+                      initial={
+                        motionOn ? { opacity: 0, scale: 0.94 } : false
+                      }
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--good)]/50 bg-[var(--good)]/10 px-2.5 text-[11px] font-medium text-[var(--good)] transition-colors hover:bg-[var(--good)]/20"
                     >
-                      {t('desk.nightDoneAdvance')}
-                    </button>
+                      <svg
+                        aria-hidden="true"
+                        data-testid="night-done-seal"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        className="size-3.5 shrink-0"
+                      >
+                        <polygon
+                          points="8,1.5 14.5,8 8,14.5 1.5,8"
+                          stroke="currentColor"
+                          strokeWidth="1.2"
+                        />
+                        <path
+                          d="M5.4 8.1l1.8 1.8 3.6-3.7"
+                          stroke="currentColor"
+                          strokeWidth="1.35"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span>{t('desk.nightDoneAdvance')}</span>
+                    </motion.button>
                   ) : null}
                 </>
               )}

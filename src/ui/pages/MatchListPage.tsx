@@ -26,10 +26,10 @@ import {
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
 import {
-  DraftingClocktowerCrest,
   DraftingRuleDivider,
   TarotCornerBrackets,
 } from '../components/GrimoireOrnaments'
+import { DraftingEmptyEmblem } from '../components/DraftingEmptyEmblem'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { GrimoireConfirmDialog } from '../components/motion/GrimoireConfirmDialog'
 import {
@@ -153,7 +153,10 @@ function MatchListEmptyState({
   return (
     <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
       <TarotCornerBrackets ornate />
-      <DraftingClocktowerCrest className="relative z-10 mx-auto mb-3 size-9 text-[var(--brass)] opacity-75" />
+      <DraftingEmptyEmblem
+        variant={hasAnyMatches ? 'lens' : 'folio'}
+        className="relative z-10 mx-auto mb-3 size-11 opacity-80"
+      />
       <p className="font-manuscript relative z-10 text-base text-[var(--ink)]">
         {hasAnyMatches ? t('home:empty.noMatches') : t('home:empty.emptyList')}
       </p>

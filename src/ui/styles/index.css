@@ -1,5 +1,29 @@
 @import 'tailwindcss';
 
+@font-face {
+  font-family: 'EB Garamond';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../assets/fonts/eb-garamond-latin-400-normal.woff2')
+    format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+2000-206F, U+2160-217F;
+}
+
+@font-face {
+  font-family: 'EB Garamond';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../../assets/fonts/eb-garamond-latin-600-normal.woff2')
+    format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+2000-206F, U+2160-217F;
+}
+
 :root {
   --bg-desk: #dfd6c3;
   --bg-rail: #eae2d0;
@@ -30,8 +54,8 @@
   --align-custom-7: #9a3412;
   --align-custom-8: #3730a3;
   --font-serif:
-    'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', Georgia,
-    serif;
+    'EB Garamond', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC',
+    'STZhongsong', 'FZShuSong-Z01', Georgia, serif;
   --font-sans:
     'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
 
@@ -208,6 +232,12 @@ textarea {
 
 .font-manuscript {
   font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+time {
+  font-variant-numeric: tabular-nums;
 }
 
 .grimoire-card {
@@ -421,6 +451,9 @@ html[data-motion='off'] .grimoire-sheet-interactive::after {
     font-size: 1.5rem;
     line-height: 2rem;
     font-weight: 600;
+    letter-spacing: 0.015em;
+    font-optical-sizing: auto;
+    font-variant-numeric: lining-nums tabular-nums;
     color: var(--ink);
   }
 
@@ -429,6 +462,9 @@ html[data-motion='off'] .grimoire-sheet-interactive::after {
     font-size: 1.125rem;
     line-height: 1.5rem;
     font-weight: 600;
+    letter-spacing: 0.01em;
+    font-optical-sizing: auto;
+    font-variant-numeric: lining-nums tabular-nums;
     color: var(--ink);
   }
 
@@ -437,6 +473,8 @@ html[data-motion='off'] .grimoire-sheet-interactive::after {
     font-size: 0.9375rem;
     line-height: 1.375rem;
     font-weight: 600;
+    font-optical-sizing: auto;
+    font-variant-numeric: lining-nums tabular-nums;
     color: var(--ink);
   }
 
@@ -445,6 +483,8 @@ html[data-motion='off'] .grimoire-sheet-interactive::after {
     font-size: 0.875rem;
     line-height: 1.25rem;
     font-weight: 500;
+    font-optical-sizing: auto;
+    font-variant-numeric: lining-nums tabular-nums;
     color: var(--ink);
   }
 }

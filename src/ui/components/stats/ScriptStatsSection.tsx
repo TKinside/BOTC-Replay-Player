@@ -3,7 +3,12 @@ import type { ScriptStatRow } from '@/lib/matchStats'
 import { useLocale } from '../../hooks/useLocale'
 import {
   formatPct,
+  GRIMOIRE_AXIS_LINE,
+  GRIMOIRE_AXIS_POINTER_SHADOW,
+  GRIMOIRE_AXIS_TICK,
   GRIMOIRE_CHART_PALETTE,
+  GRIMOIRE_LEGEND_STYLE,
+  GRIMOIRE_SPLIT_LINE,
   GRIMOIRE_TOOLTIP_STYLE,
   type EChartsCoreOption,
 } from '../../lib/echartsSetup'
@@ -31,7 +36,7 @@ export function ScriptStatsSection({
       tooltip: {
         ...GRIMOIRE_TOOLTIP_STYLE,
         trigger: 'axis',
-        axisPointer: { type: 'shadow' },
+        axisPointer: GRIMOIRE_AXIS_POINTER_SHADOW,
         formatter: (raw: unknown) => {
           const items = Array.isArray(raw) ? raw : [raw]
           const first = items[0] as { dataIndex?: number } | undefined
@@ -49,15 +54,16 @@ export function ScriptStatsSection({
         },
       },
       legend: {
+        ...GRIMOIRE_LEGEND_STYLE,
         top: 0,
         right: 4,
-        textStyle: { color: GRIMOIRE_CHART_PALETTE.inkMuted, fontSize: 11 },
       },
       grid: { top: 34, right: 16, bottom: 32, left: 40 },
       xAxis: {
         type: 'category',
         data: names,
-        axisLine: { lineStyle: { color: GRIMOIRE_CHART_PALETTE.line } },
+        axisLine: GRIMOIRE_AXIS_LINE,
+        axisTick: GRIMOIRE_AXIS_TICK,
         axisLabel: {
           color: GRIMOIRE_CHART_PALETTE.inkMuted,
           fontSize: 11,
@@ -69,7 +75,7 @@ export function ScriptStatsSection({
       yAxis: {
         type: 'value',
         minInterval: 1,
-        splitLine: { lineStyle: { color: GRIMOIRE_CHART_PALETTE.gridLine } },
+        splitLine: GRIMOIRE_SPLIT_LINE,
         axisLabel: { color: GRIMOIRE_CHART_PALETTE.inkMuted, fontSize: 11 },
       },
       series: [
@@ -80,7 +86,9 @@ export function ScriptStatsSection({
           data: chartScripts.map((s) => s.goodWins),
           itemStyle: {
             color: GRIMOIRE_CHART_PALETTE.good,
-            borderRadius: [3, 3, 0, 0],
+            borderColor: '#1B3F68',
+            borderWidth: 1,
+            borderRadius: [2, 2, 0, 0],
           },
         },
         {
@@ -90,7 +98,9 @@ export function ScriptStatsSection({
           data: chartScripts.map((s) => s.evilWins),
           itemStyle: {
             color: GRIMOIRE_CHART_PALETTE.evil,
-            borderRadius: [3, 3, 0, 0],
+            borderColor: '#772021',
+            borderWidth: 1,
+            borderRadius: [2, 2, 0, 0],
           },
         },
       ],

@@ -4,7 +4,12 @@ import type { MatchStatsSummary, StatsOutcomeKind } from '@/lib/matchStats'
 import { useLocale } from '../../hooks/useLocale'
 import {
   formatPct,
+  GRIMOIRE_AXIS_LINE,
+  GRIMOIRE_AXIS_POINTER_LINE,
+  GRIMOIRE_AXIS_TICK,
   GRIMOIRE_CHART_PALETTE,
+  GRIMOIRE_LEGEND_STYLE,
+  GRIMOIRE_SPLIT_LINE,
   GRIMOIRE_TOOLTIP_STYLE,
   type EChartsCoreOption,
 } from '../../lib/echartsSetup'
@@ -153,6 +158,7 @@ export function StatsOverviewSection({
       tooltip: {
         ...GRIMOIRE_TOOLTIP_STYLE,
         trigger: 'axis',
+        axisPointer: GRIMOIRE_AXIS_POINTER_LINE,
         formatter: (raw: unknown) => {
           const items = Array.isArray(raw) ? raw : [raw]
           const first = items[0] as { dataIndex?: number } | undefined
@@ -170,22 +176,23 @@ export function StatsOverviewSection({
         },
       },
       legend: {
+        ...GRIMOIRE_LEGEND_STYLE,
         top: 0,
         right: 4,
-        textStyle: { color: GRIMOIRE_CHART_PALETTE.inkMuted, fontSize: 11 },
       },
       grid: { top: 34, right: 16, bottom: 26, left: 42 },
       xAxis: {
         type: 'category',
         data: labels,
-        axisLine: { lineStyle: { color: GRIMOIRE_CHART_PALETTE.line } },
+        axisLine: GRIMOIRE_AXIS_LINE,
+        axisTick: GRIMOIRE_AXIS_TICK,
         axisLabel: { color: GRIMOIRE_CHART_PALETTE.inkMuted, fontSize: 11 },
       },
       yAxis: {
         type: 'value',
         min: 0,
         max: 100,
-        splitLine: { lineStyle: { color: GRIMOIRE_CHART_PALETTE.gridLine } },
+        splitLine: GRIMOIRE_SPLIT_LINE,
         axisLabel: {
           color: GRIMOIRE_CHART_PALETTE.inkMuted,
           fontSize: 11,
@@ -196,24 +203,34 @@ export function StatsOverviewSection({
         {
           name: t('stats:overview.goodCumulative'),
           type: 'line',
-          smooth: true,
-          symbolSize: 6,
+          smooth: false,
+          symbol: 'diamond',
+          symbolSize: 7,
           connectNulls: true,
           data: goodSeries,
-          itemStyle: { color: GRIMOIRE_CHART_PALETTE.good },
-          lineStyle: { width: 2.5, color: GRIMOIRE_CHART_PALETTE.good },
-          areaStyle: { color: GRIMOIRE_CHART_PALETTE.goodSoft },
+          itemStyle: {
+            color: GRIMOIRE_CHART_PALETTE.paper,
+            borderColor: GRIMOIRE_CHART_PALETTE.good,
+            borderWidth: 1.5,
+          },
+          lineStyle: { width: 1.75, color: GRIMOIRE_CHART_PALETTE.good },
+          areaStyle: { color: GRIMOIRE_CHART_PALETTE.goodWash },
         },
         {
           name: t('stats:overview.evilCumulative'),
           type: 'line',
-          smooth: true,
-          symbolSize: 6,
+          smooth: false,
+          symbol: 'diamond',
+          symbolSize: 7,
           connectNulls: true,
           data: evilSeries,
-          itemStyle: { color: GRIMOIRE_CHART_PALETTE.evil },
-          lineStyle: { width: 2.5, color: GRIMOIRE_CHART_PALETTE.evil },
-          areaStyle: { color: GRIMOIRE_CHART_PALETTE.evilSoft },
+          itemStyle: {
+            color: GRIMOIRE_CHART_PALETTE.paper,
+            borderColor: GRIMOIRE_CHART_PALETTE.evil,
+            borderWidth: 1.5,
+          },
+          lineStyle: { width: 1.75, color: GRIMOIRE_CHART_PALETTE.evil },
+          areaStyle: { color: GRIMOIRE_CHART_PALETTE.evilWash },
         },
       ],
     }
@@ -250,19 +267,24 @@ export function StatsOverviewSection({
         formatter: t('stats:overview.donutTooltip'),
       },
       legend: {
+        ...GRIMOIRE_LEGEND_STYLE,
         bottom: 0,
-        textStyle: { color: GRIMOIRE_CHART_PALETTE.inkMuted, fontSize: 11 },
       },
       series: [
         {
           name: t('stats:overview.distSeriesName'),
           type: 'pie',
-          radius: ['46%', '72%'],
+          radius: ['48%', '72%'],
           center: ['50%', '45%'],
           avoidLabelOverlap: true,
           itemStyle: {
             borderColor: GRIMOIRE_CHART_PALETTE.paper,
-            borderWidth: 2,
+            borderWidth: 1.5,
+          },
+          labelLine: {
+            length: 10,
+            length2: 8,
+            lineStyle: { color: GRIMOIRE_CHART_PALETTE.line, width: 1 },
           },
           label: {
             show: true,

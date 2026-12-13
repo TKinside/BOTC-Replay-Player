@@ -18,6 +18,7 @@ import { useLocale } from '../../hooks/useLocale'
 import { downloadTextFile } from '../../lib/fileDownload'
 import { getFactionLabel } from '../../lib/factionColor'
 import { PinStarIcon } from '../DraftingIcons'
+import { DraftingEmptyEmblem } from '../DraftingEmptyEmblem'
 import { RoleChip } from '../RoleChip'
 import { ScriptLogoThumb } from '../ScriptLogoThumb'
 import { GrimoireConfirmDialog } from '../motion/GrimoireConfirmDialog'
@@ -532,6 +533,10 @@ export function ScriptLibrarySettingsPanel({
         </div>
       ) : (
         <div className="mt-4 rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-4 py-7 text-center">
+          <DraftingEmptyEmblem
+            variant="scroll"
+            className="mx-auto mb-2 size-9 opacity-75"
+          />
           <p className="font-manuscript text-sm text-[var(--ink)]">
             {t('settings:scripts.empty')}
           </p>

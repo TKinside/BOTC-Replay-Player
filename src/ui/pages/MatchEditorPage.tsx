@@ -999,15 +999,47 @@ export function MatchEditorPage() {
                     })}
                   </span>
                 </div>
-                <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
-                  {match.players.length === 0
-                    ? t('editor:page.noPlayersYet')
-                    : unassignedCount > 0
-                      ? t('editor:page.remainingUnassigned', {
+                {match.players.length > 0 && unassignedCount === 0 ? (
+                  <p className="flex items-center gap-1.5 text-xs leading-relaxed font-medium text-[var(--ink)]">
+                    <motion.span
+                      key="assign-complete-seal"
+                      data-testid="assign-complete-seal"
+                      aria-hidden="true"
+                      initial={motionOn ? { opacity: 0, scale: 0.88 } : false}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                      className="inline-flex size-4 shrink-0 items-center justify-center text-[var(--brass)]"
+                    >
+                      <svg
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        className="size-3.5"
+                      >
+                        <polygon
+                          points="8,1.5 14.5,8 8,14.5 1.5,8"
+                          stroke="currentColor"
+                          strokeWidth="1.25"
+                        />
+                        <path
+                          d="M5.4 8.1l1.8 1.8 3.6-3.7"
+                          stroke="currentColor"
+                          strokeWidth="1.35"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </motion.span>
+                    <span>{t('editor:page.assignedComplete')}</span>
+                  </p>
+                ) : (
+                  <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+                    {match.players.length === 0
+                      ? t('editor:page.noPlayersYet')
+                      : t('editor:page.remainingUnassigned', {
                           count: unassignedCount,
-                        })
-                      : t('editor:page.assignedComplete')}
-                </p>
+                        })}
+                  </p>
+                )}
                 {match.players.length > 0 && (
                   <>
                     <div
