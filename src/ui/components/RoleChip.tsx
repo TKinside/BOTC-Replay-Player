@@ -1,5 +1,5 @@
 import type { RoleDef } from '@/domain'
-import { localizeRoleName } from '@/lib/roleLocalization'
+import { localizeRoleDef } from '@/lib/roleLocalization'
 import { useLocale } from '../hooks/useLocale'
 import { FACTION_COLOR } from '../lib/factionColor'
 import { RoleIcon } from './RoleIcon'
@@ -10,12 +10,13 @@ import { RoleIcon } from './RoleIcon'
  */
 export function RoleChip({ role }: { role: RoleDef }) {
   const { locale } = useLocale()
-  const color = FACTION_COLOR[role.faction]
+  const localizedRole = localizeRoleDef(role, locale)
+  const color = FACTION_COLOR[localizedRole.faction]
   return (
     <span className="inline-flex items-center gap-1.5 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs transition-colors hover:border-[var(--brass)]">
-      <RoleIcon role={role} size={18} />
+      <RoleIcon role={localizedRole} size={18} />
       <span className="font-medium" style={{ color }}>
-        {localizeRoleName(role, locale)}
+        {localizedRole.name}
       </span>
     </span>
   )

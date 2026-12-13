@@ -30,6 +30,7 @@ import {
   type Match,
 } from '@/domain'
 import { DEFAULT_LONG_IMAGE_STYLE } from '@/lib/exportStyle'
+import { officialRoleLibrary } from '@/adapters/script'
 import { customStatusKey } from '@/lib/playerStatusSync'
 import { BUILTIN_STATUS_COLORS } from '@/lib/statusColors'
 
@@ -1216,5 +1217,40 @@ describe('longImageExporter English & word-boundary wrapping support', () => {
     })
     expect(hiddenDoc.style.showScriptAuthor).toBe(false)
     expect(hiddenDoc.scriptAuthor).toBe('自定义作者')
+  })
+
+  it('switches official edition logoUrl & role icons in export document & asset collection when locale is en', () => {
+    const tbMatch = sampleMatch({
+      script: officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN'),
+      players: [
+        { id: 'p1', seatIndex: 0, name: 'Alice', roleId: 'washerwoman' },
+        { id: 'p2', seatIndex: 1, name: 'Bob', roleId: 'imp' },
+      ],
+      events: [],
+    })
+
+    const docEn = buildExportDocument(tbMatch, undefined, 'en')
+    expect(docEn.scriptName).toBe('Trouble Brewing')
+    expect(docEn.logoUrl).toBe(
+      'https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/tb.png',
+    )
+    expect(docEn.seats[0]?.role?.imageUrl).toBe(
+      'https://wiki.bloodontheclocktower.com/images/8/85/Icon_washerwoman.png',
+    )
+
+    const assetsEn = collectMatchExportAssetUrls(tbMatch, 'en')
+    expect(assetsEn.logoUrl).toBe(docEn.logoUrl)
+    expect(assetsEn.roleIconUrls).toContain(
+      'https://wiki.bloodontheclocktower.com/images/8/85/Icon_washerwoman.png',
+    )
+
+    const ngjMatch = sampleMatch({
+      script: officialRoleLibrary.buildEditionSnapshot('ngj', 'zh-CN'),
+      players: [{ id: 'p1', seatIndex: 0, name: 'Alice', roleId: 'clockmaker' }],
+      events: [],
+    })
+    const ngjDocEn = buildExportDocument(ngjMatch, undefined, 'en')
+    expect(ngjDocEn.logoUrl).toMatch(/^data:image\/svg\+xml;base64,/)
+    expect(isSameOriginOrData(ngjDocEn.logoUrl!)).toBe(true)
   })
 })

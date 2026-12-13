@@ -1,36 +1,41 @@
 {
   "source": "bra1n/townsquare + TPI",
-  "generatedAt": "2026-12-11",
+  "generatedAt": "2026-12-13",
   "editionCount": 5,
   "roleCount": 94,
   "editions": {
     "tb": {
       "name": "Trouble Brewing",
       "author": "The Pandemonium Institute",
+      "logoUrl": "https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/tb.png",
       "summary": "Clouds roll in over Ravenswood Bluff, engulfing this sleepy town and its superstitious inhabitants in foreboding shadow. Freshly-washed c…",
       "description": "Clouds roll in over Ravenswood Bluff, engulfing this sleepy town and its superstitious inhabitants in foreboding shadow. Freshly-washed clothes dance eerily on lines strung between cottages. Chimneys cough plumes of smoke into the air. Exotic scents waft through cracks in windows and under doors, as hidden cauldrons lay bubbling. An unusually warm Autumn breeze wraps around vine-covered walls and whispers ominously to those brave enough to walk the cobbled streets.\n\nAnxious mothers call their children home from play, as thunder begins to clap on the horizon. If you listen more closely, however, noises stranger still can be heard echoing from the neighbouring forest. Under the watchful eye of a looming monastery, silhouetted figures skip from doorway to doorway. Those who can read the signs know there is... Trouble Brewing."
     },
     "bmr": {
       "name": "Bad Moon Rising",
       "author": "The Pandemonium Institute",
+      "logoUrl": "https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/bmr.png",
       "summary": "The sun is swallowed by a jagged horizon as another winter's day surrenders to the night. Flecks of orange and red decay into deeper brow…",
       "description": "The sun is swallowed by a jagged horizon as another winter's day surrenders to the night. Flecks of orange and red decay into deeper browns, the forest transforming in silent anticipation of the coming snow.\n\nRavenous wolves howl from the bowels of a rocky crevasse beyond the town borders, sending birds scattering from their cozy rooks. Travelers hurry into the inn, seeking shelter from the gathering chill. They warm themselves with hot tea, sweet strains of music and hearty ale, unaware that strange and nefarious eyes stalk them from the ruins of this once great city.\n\nTonight, even the livestock know there is a... Bad Moon Rising."
     },
     "snv": {
       "name": "Sects & Violets",
       "author": "The Pandemonium Institute",
+      "logoUrl": "https://wiki.bloodontheclocktower.com/images/4/43/Logo_sects_and_violets.png",
       "summary": "Vibrant spring gives way to a warm and inviting summer. Flowers of every description blossom as far as the eye can see, tenderly nurtured…",
       "description": "Vibrant spring gives way to a warm and inviting summer. Flowers of every description blossom as far as the eye can see, tenderly nurtured in public gardens and window boxes overlooking the lavish promenade. Birds sing, artists paint and philosophers ponder life's greatest mysteries inside a bustling tavern as a circus pitches its endearingly ragged tent on the edge of town.\n\nAs the townsfolk bask in frivolity and mischief, indulging themselves in fine entertainment and even finer wine, dark and clandestine forces are assembling. Witches and cults lurk in majestic ruins on the fringes of the community, hosting secret meetings in underground caves and malevolently plotting the downfall of Ravenswood Bluff and its revelers.\n\nThe time is ripe for... Sects & Violets."
     },
     "ngj": {
       "name": "No Greater Joy",
       "author": "The Pandemonium Institute",
+      "logoUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MDAiIGhlaWdodD0iNTAwIj48ZyBmaWxsPSIjOTA0MjI0IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iR2VvcmdpYSxzZXJpZiIgZm9udC13ZWlnaHQ9ImJvbGQiPjxwYXRoIGQ9Ik00MCAxNDZINDYwVjE1MEg0MFpNNDAgMzk1SDQ2MFYzOTlINDBaIi8+PHRleHQgeD0iMjUwIiB5PSIxMjkiIGZvbnQtc2l6ZT0iODYiPk5PPC90ZXh0Pjx0ZXh0IHg9IjI1MCIgeT0iMjI4IiBmb250LXNpemU9Ijc4Ij5HUkVBVEVSPC90ZXh0Pjx0ZXh0IHg9IjI1MCIgeT0iMzYwIiBmb250LXNpemU9IjE0OCI+Sk9ZPC90ZXh0PjwvZz48L3N2Zz4=",
       "summary": "The Pandemonium Institute’s flagship Teensyville script for 5–6 players, distilling core Blood on the Clocktower deduction with straightforward characters.",
       "description": "No Greater Joy is an official Teensyville script created by The Pandemonium Institute for 5–6 players. Designed as an accessible entry point to fast, intimate games, it blends classic information gathering, deception, and a single Drunk or Baron twist."
     },
     "luf": {
       "name": "Laissez un Faire",
       "author": "The Pandemonium Institute",
+      "logoUrl": "https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/luf.png",
       "summary": "An official Teensyville script showcasing the Leviathan Demon—where executions count strictly and every day builds toward a tense endgame.",
       "description": "Laissez un Faire is an official 5–6 player Teensyville script by The Pandemonium Institute centered around the Leviathan Demon, turning nominations, public claims, and patient deduction into a five-day countdown."
     }
@@ -39,6 +44,7 @@
     "washerwoman": {
       "name": "Washerwoman",
       "ability": "You start knowing that 1 of 2 players is a particular Townsfolk.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/8/85/Icon_washerwoman.png",
       "reminders": [
         "Townsfolk",
         "Wrong"
@@ -48,6 +54,7 @@
     "librarian": {
       "name": "Librarian",
       "ability": "You start knowing that 1 of 2 players is a particular Outsider. (Or that zero are in play.)",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/e0/Icon_librarian.png",
       "reminders": [
         "Outsider",
         "Wrong"
@@ -57,6 +64,7 @@
     "investigator": {
       "name": "Investigator",
       "ability": "You start knowing that 1 of 2 players is a particular Minion.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/ad/Icon_investigator.png",
       "reminders": [
         "Minion",
         "Wrong"
@@ -66,17 +74,20 @@
     "chef": {
       "name": "Chef",
       "ability": "You start knowing how many pairs of evil players there are.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d5/Icon_chef.png",
       "firstNightReminder": "Show the finger signal (0, 1, 2, …) for the number of pairs of neighbouring evil players."
     },
     "empath": {
       "name": "Empath",
       "ability": "Each night, you learn how many of your 2 alive neighbours are evil.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/13/Icon_empath.png",
       "firstNightReminder": "Show the finger signal (0, 1, 2) for the number of evil alive neighbours of the Empath.",
       "otherNightReminder": "Show the finger signal (0, 1, 2) for the number of evil neighbours."
     },
     "fortuneteller": {
       "name": "Fortune Teller",
       "ability": "Each night, choose 2 players: you learn if either is a Demon. There is a good player that registers as a Demon to you.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/9/97/Icon_fortuneteller.png",
       "reminders": [
         "Red herring"
       ],
@@ -86,6 +97,7 @@
     "undertaker": {
       "name": "Undertaker",
       "ability": "Each night*, you learn which character died by execution today.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/0/05/Icon_undertaker.png",
       "reminders": [
         "Executed"
       ],
@@ -94,6 +106,7 @@
     "monk": {
       "name": "Monk",
       "ability": "Each night*, choose a player (not yourself): they are safe from the Demon tonight.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/7/7c/Icon_monk.png",
       "reminders": [
         "Protected"
       ],
@@ -102,11 +115,13 @@
     "ravenkeeper": {
       "name": "Ravenkeeper",
       "ability": "If you die at night, you are woken to choose a player: you learn their character.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/ef/Icon_ravenkeeper.png",
       "otherNightReminder": "If the Ravenkeeper died tonight: The Ravenkeeper points to a player. Show that player’s character token."
     },
     "virgin": {
       "name": "Virgin",
       "ability": "The 1st time you are nominated, if the nominator is a Townsfolk, they are executed immediately.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d3/Icon_virgin.png",
       "reminders": [
         "No ability"
       ]
@@ -114,21 +129,25 @@
     "slayer": {
       "name": "Slayer",
       "ability": "Once per game, during the day, publicly choose a player: if they are the Demon, they die.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d3/Icon_slayer.png",
       "reminders": [
         "No ability"
       ]
     },
     "soldier": {
       "name": "Soldier",
-      "ability": "You are safe from the Demon."
+      "ability": "You are safe from the Demon.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/c3/Icon_soldier.png"
     },
     "mayor": {
       "name": "Mayor",
-      "ability": "If only 3 players live & no execution occurs, your team wins. If you die at night, another player might die instead."
+      "ability": "If only 3 players live & no execution occurs, your team wins. If you die at night, another player might die instead.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/a1/Icon_mayor.png"
     },
     "butler": {
       "name": "Butler",
       "ability": "Each night, choose a player (not yourself): tomorrow, you may only vote if they are voting too.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/19/Icon_butler.png",
       "reminders": [
         "Master"
       ],
@@ -138,21 +157,25 @@
     "drunk": {
       "name": "Drunk",
       "ability": "You do not know you are the Drunk. You think you are a Townsfolk character, but you are not.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/4/4a/Icon_drunk.png",
       "remindersGlobal": [
         "Drunk"
       ]
     },
     "recluse": {
       "name": "Recluse",
-      "ability": "You might register as evil & as a Minion or Demon, even if dead."
+      "ability": "You might register as evil & as a Minion or Demon, even if dead.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/60/Icon_recluse.png"
     },
     "saint": {
       "name": "Saint",
-      "ability": "If you die by execution, your team loses."
+      "ability": "If you die by execution, your team loses.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/c9/Icon_saint.png"
     },
     "poisoner": {
       "name": "Poisoner",
       "ability": "Each night, choose a player: they are poisoned tonight and tomorrow day.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/b/b1/Icon_poisoner.png",
       "reminders": [
         "Poisoned"
       ],
@@ -162,12 +185,14 @@
     "spy": {
       "name": "Spy",
       "ability": "Each night, you see the Grimoire. You might register as good & as a Townsfolk or Outsider, even if dead.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/5/54/Icon_spy.png",
       "firstNightReminder": "Show the Grimoire to the Spy for as long as they need.",
       "otherNightReminder": "Show the Grimoire to the Spy for as long as they need."
     },
     "scarletwoman": {
       "name": "Scarlet Woman",
       "ability": "If there are 5 or more players alive & the Demon dies, you become the Demon. (Travellers don’t count)",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/13/Icon_scarletwoman.png",
       "reminders": [
         "Demon"
       ],
@@ -175,11 +200,13 @@
     },
     "baron": {
       "name": "Baron",
-      "ability": "There are extra Outsiders in play. [+2 Outsiders]"
+      "ability": "There are extra Outsiders in play. [+2 Outsiders]",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/6d/Icon_baron.png"
     },
     "imp": {
       "name": "Imp",
       "ability": "Each night*, choose a player: they die. If you kill yourself this way, a Minion becomes the Imp.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/5/5c/Icon_imp.png",
       "reminders": [
         "Dead"
       ],
@@ -187,19 +214,23 @@
     },
     "beggar": {
       "name": "Beggar",
-      "ability": "You must use a vote token to vote. Dead players may choose to give you theirs. If so, you learn their alignment. You are sober & healthy."
+      "ability": "You must use a vote token to vote. Dead players may choose to give you theirs. If so, you learn their alignment. You are sober & healthy.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/e3/Icon_beggar.png"
     },
     "scapegoat": {
       "name": "Scapegoat",
-      "ability": "If a player of your alignment is executed, you might be executed instead."
+      "ability": "If a player of your alignment is executed, you might be executed instead.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/3/3a/Icon_scapegoat.png"
     },
     "gunslinger": {
       "name": "Gunslinger",
-      "ability": "Each day, after the 1st vote has been tallied, you may choose a player that voted: they die."
+      "ability": "Each day, after the 1st vote has been tallied, you may choose a player that voted: they die.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/1c/Icon_gunslinger.png"
     },
     "thief": {
       "name": "Thief",
       "ability": "Each night, choose a player (not yourself): their vote counts negatively tomorrow.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/7/77/Icon_thief.png",
       "reminders": [
         "Negative vote"
       ],
@@ -209,6 +240,7 @@
     "bureaucrat": {
       "name": "Bureaucrat",
       "ability": "Each night, choose a player (not yourself): their vote counts as 3 votes tomorrow.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/b/b1/Icon_bureaucrat.png",
       "reminders": [
         "3 votes"
       ],
@@ -218,6 +250,7 @@
     "grandmother": {
       "name": "Grandmother",
       "ability": "You start knowing a good player & their character. If the Demon kills them, you die too.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/2/26/Icon_grandmother.png",
       "reminders": [
         "Grandchild"
       ],
@@ -227,6 +260,7 @@
     "sailor": {
       "name": "Sailor",
       "ability": "Each night, choose an alive player: either you or they are drunk until dusk. You can't die.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/16/Icon_sailor.png",
       "reminders": [
         "Drunk"
       ],
@@ -236,12 +270,14 @@
     "chambermaid": {
       "name": "Chambermaid",
       "ability": "Each night, choose 2 alive players (not yourself): you learn how many woke tonight due to their ability.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/8/87/Icon_chambermaid.png",
       "firstNightReminder": "The Chambermaid points to two players. Show the number signal (0, 1, 2, …) for how many of those players wake tonight for their ability.",
       "otherNightReminder": "The Chambermaid points to two players. Show the number signal (0, 1, 2, …) for how many of those players wake tonight for their ability."
     },
     "exorcist": {
       "name": "Exorcist",
       "ability": "Each night*, choose a player (different to last night): the Demon, if chosen, learns who you are then doesn't wake tonight.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/c2/Icon_exorcist.png",
       "reminders": [
         "Chosen"
       ],
@@ -250,6 +286,7 @@
     "innkeeper": {
       "name": "Innkeeper",
       "ability": "Each night*, choose 2 players: they can't die tonight, but 1 is drunk until dusk.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/0/0c/Icon_innkeeper.png",
       "reminders": [
         "Protected",
         "Drunk"
@@ -259,6 +296,7 @@
     "gambler": {
       "name": "Gambler",
       "ability": "Each night*, choose a player & guess their character: if you guess wrong, you die.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/f/fd/Icon_gambler.png",
       "reminders": [
         "Dead"
       ],
@@ -267,6 +305,7 @@
     "gossip": {
       "name": "Gossip",
       "ability": "Each day, you may make a public statement. Tonight, if it was true, a player dies.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/c7/Icon_gossip.png",
       "reminders": [
         "Dead"
       ],
@@ -275,6 +314,7 @@
     "courtier": {
       "name": "Courtier",
       "ability": "Once per game, at night, choose a character: they are drunk for 3 nights & 3 days.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/e0/Icon_courtier.png",
       "reminders": [
         "Drunk 3",
         "Drunk 2",
@@ -287,6 +327,7 @@
     "professor": {
       "name": "Professor",
       "ability": "Once per game, at night*, choose a dead player: if they are a Townsfolk, they are resurrected.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/65/Icon_professor.png",
       "reminders": [
         "Alive",
         "No ability"
@@ -296,6 +337,7 @@
     "minstrel": {
       "name": "Minstrel",
       "ability": "When a Minion dies by execution, all other players (except Travellers) are drunk until dusk tomorrow.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/2/24/Icon_minstrel.png",
       "reminders": [
         "Everyone drunk"
       ]
@@ -303,17 +345,20 @@
     "tealady": {
       "name": "Tea Lady",
       "ability": "If both your alive neighbours are good, they can't die.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/16/Icon_tealady.png",
       "reminders": [
         "Can not die"
       ]
     },
     "pacifist": {
       "name": "Pacifist",
-      "ability": "Executed good players might not die."
+      "ability": "Executed good players might not die.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/5/5d/Icon_pacifist.png"
     },
     "fool": {
       "name": "Fool",
       "ability": "The first time you die, you don't.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d9/Icon_fool.png",
       "reminders": [
         "No ability"
       ]
@@ -321,6 +366,7 @@
     "tinker": {
       "name": "Tinker",
       "ability": "You might die at any time.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/9/98/Icon_tinker.png",
       "reminders": [
         "Dead"
       ],
@@ -329,6 +375,7 @@
     "moonchild": {
       "name": "Moonchild",
       "ability": "When you learn that you died, publicly choose 1 alive player. Tonight, if it was a good player, they die.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/dc/Icon_moonchild.png",
       "reminders": [
         "Dead"
       ],
@@ -337,6 +384,7 @@
     "goon": {
       "name": "Goon",
       "ability": "Each night, the 1st player to choose you with their ability is drunk until dusk. You become their alignment.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/6f/Icon_goon.png",
       "reminders": [
         "Drunk"
       ]
@@ -344,6 +392,7 @@
     "lunatic": {
       "name": "Lunatic",
       "ability": "You think you are a Demon, but you are not. The Demon knows who you are & who you choose at night.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/64/Icon_lunatic.png",
       "reminders": [
         "Attack 1",
         "Attack 2",
@@ -355,6 +404,7 @@
     "godfather": {
       "name": "Godfather",
       "ability": "You start knowing which Outsiders are in play. If 1 died today, choose a player tonight: they die. [−1 or +1 Outsider]",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d0/Icon_godfather.png",
       "reminders": [
         "Died today",
         "Dead"
@@ -365,6 +415,7 @@
     "devilsadvocate": {
       "name": "Devil's Advocate",
       "ability": "Each night, choose a living player (different to last night): if executed tomorrow, they don't die.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/0/09/Icon_devilsadvocate.png",
       "reminders": [
         "Survives execution"
       ],
@@ -374,6 +425,7 @@
     "assassin": {
       "name": "Assassin",
       "ability": "Once per game, at night*, choose a player: they die, even if for some reason they could not.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/4/49/Icon_assassin.png",
       "reminders": [
         "Dead",
         "No ability"
@@ -382,11 +434,13 @@
     },
     "mastermind": {
       "name": "Mastermind",
-      "ability": "If the Demon dies by execution (ending the game), play for 1 more day. If a player is then executed, their team loses."
+      "ability": "If the Demon dies by execution (ending the game), play for 1 more day. If a player is then executed, their team loses.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d5/Icon_mastermind.png"
     },
     "zombuul": {
       "name": "Zombuul",
       "ability": "Each night*, if no-one died today, choose a player: they die. The 1st time you die, you live but register as dead.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/15/Icon_zombuul.png",
       "reminders": [
         "Died today",
         "Dead"
@@ -396,6 +450,7 @@
     "pukka": {
       "name": "Pukka",
       "ability": "Each night, choose a player: they are poisoned. The previously poisoned player dies then becomes healthy.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/f/f4/Icon_pukka.png",
       "reminders": [
         "Poisoned",
         "Dead"
@@ -406,6 +461,7 @@
     "shabaloth": {
       "name": "Shabaloth",
       "ability": "Each night*, choose 2 players: they die. A dead player you chose last night might be regurgitated.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/1f/Icon_shabaloth.png",
       "reminders": [
         "Dead",
         "Alive"
@@ -415,6 +471,7 @@
     "po": {
       "name": "Po",
       "ability": "Each night*, you may choose a player: they die. If your last choice was no-one, choose 3 players tonight.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/b/b2/Icon_po.png",
       "reminders": [
         "Dead",
         "3 attacks"
@@ -423,11 +480,13 @@
     },
     "voudon": {
       "name": "Voudon",
-      "ability": "Only you and the dead can vote. They don't need a vote token to do so. A 50% majority is not required."
+      "ability": "Only you and the dead can vote. They don't need a vote token to do so. A 50% majority is not required.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/6d/Icon_voudon.png"
     },
     "bishop": {
       "name": "Bishop",
       "ability": "Only the Storyteller can nominate. At least 1 opposite player must be nominated each day.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/7/71/Icon_bishop.png",
       "reminders": [
         "Nominate good",
         "Nominate evil"
@@ -436,17 +495,20 @@
     "judge": {
       "name": "Judge",
       "ability": "Once per game, if another player nominated, you may choose to force the current execution to pass or fail.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/5/59/Icon_judge.png",
       "reminders": [
         "No ability"
       ]
     },
     "matron": {
       "name": "Matron",
-      "ability": "Each day, you may choose up to 3 sets of 2 players to swap seats. Players may not leave their seats to talk in private."
+      "ability": "Each day, you may choose up to 3 sets of 2 players to swap seats. Players may not leave their seats to talk in private.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/2/21/Icon_matron.png"
     },
     "apprentice": {
       "name": "Apprentice",
       "ability": "On your 1st night, you gain a Townsfolk ability (if good), or a Minion ability (if evil).",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/0/03/Icon_apprentice.png",
       "reminders": [
         "Is the Apprentice"
       ],
@@ -455,17 +517,20 @@
     "clockmaker": {
       "name": "Clockmaker",
       "ability": "You start knowing how many steps from the Demon to its nearest Minion.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/3/3d/Icon_clockmaker.png",
       "firstNightReminder": "Show the hand signal for the number (1, 2, 3, etc.) of places from Demon to closest Minion."
     },
     "dreamer": {
       "name": "Dreamer",
       "ability": "Each night, choose a player (not yourself or Travellers): you learn 1 good and 1 evil character, 1 of which is correct.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/f/f2/Icon_dreamer.png",
       "firstNightReminder": "The Dreamer points to a player. Show 1 good and 1 evil character token; one of these is correct.",
       "otherNightReminder": "The Dreamer points to a player. Show 1 good and 1 evil character token; one of these is correct."
     },
     "snakecharmer": {
       "name": "Snake Charmer",
       "ability": "Each night, choose an alive player: a chosen Demon swaps characters & alignments with you & is then poisoned.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/0/08/Icon_snakecharmer.png",
       "reminders": [
         "Poisoned"
       ],
@@ -475,6 +540,7 @@
     "mathematician": {
       "name": "Mathematician",
       "ability": "Each night, you learn how many players’ abilities worked abnormally (since dawn) due to another character's ability.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/f/f1/Icon_mathematician.png",
       "reminders": [
         "Abnormal"
       ],
@@ -484,6 +550,7 @@
     "flowergirl": {
       "name": "Flowergirl",
       "ability": "Each night*, you learn if a Demon voted today.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/ac/Icon_flowergirl.png",
       "reminders": [
         "Demon voted",
         "Demon not voted"
@@ -493,6 +560,7 @@
     "towncrier": {
       "name": "Town Crier",
       "ability": "Each night*, you learn if a Minion nominated today.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/ef/Icon_towncrier.png",
       "reminders": [
         "Minions not nominated",
         "Minion nominated"
@@ -502,15 +570,18 @@
     "oracle": {
       "name": "Oracle",
       "ability": "Each night*, you learn how many dead players are evil.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/b/bb/Icon_oracle.png",
       "otherNightReminder": "Show the hand signal for the number (0, 1, 2, etc.) of dead evil players."
     },
     "savant": {
       "name": "Savant",
-      "ability": "Each day, you may visit the Storyteller to learn 2 things in private: 1 is true & 1 is false."
+      "ability": "Each day, you may visit the Storyteller to learn 2 things in private: 1 is true & 1 is false.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d5/Icon_savant.png"
     },
     "seamstress": {
       "name": "Seamstress",
       "ability": "Once per game, at night, choose 2 players (not yourself): you learn if they are the same alignment.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/5/53/Icon_seamstress.png",
       "reminders": [
         "No ability"
       ],
@@ -520,6 +591,7 @@
     "philosopher": {
       "name": "Philosopher",
       "ability": "Once per game, at night, choose a good character: gain that ability. If this character is in play, they are drunk.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/5/5d/Icon_philosopher.png",
       "reminders": [
         "Drunk",
         "Is the Philosopher"
@@ -530,6 +602,7 @@
     "artist": {
       "name": "Artist",
       "ability": "Once per game, during the day, privately ask the Storyteller any yes/no question.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/1a/Icon_artist.png",
       "reminders": [
         "No ability"
       ]
@@ -537,6 +610,7 @@
     "juggler": {
       "name": "Juggler",
       "ability": "On your 1st day, publicly guess up to 5 players' characters. That night, you learn how many you got correct.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/4/42/Icon_juggler.png",
       "reminders": [
         "Correct"
       ],
@@ -545,15 +619,18 @@
     "sage": {
       "name": "Sage",
       "ability": "If the Demon kills you, you learn that it is 1 of 2 players.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/a0/Icon_sage.png",
       "otherNightReminder": "If the Sage was killed by a Demon: Point to two players, one of which is that Demon."
     },
     "mutant": {
       "name": "Mutant",
-      "ability": "If you are “mad” about being an Outsider, you might be executed."
+      "ability": "If you are “mad” about being an Outsider, you might be executed.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/2/2e/Icon_mutant.png"
     },
     "sweetheart": {
       "name": "Sweetheart",
       "ability": "When you die, 1 player is drunk from now on.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/6a/Icon_sweetheart.png",
       "reminders": [
         "Drunk"
       ],
@@ -562,6 +639,7 @@
     "barber": {
       "name": "Barber",
       "ability": "If you died today or tonight, the Demon may choose 2 players (not another Demon) to swap characters.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/16/Icon_barber.png",
       "reminders": [
         "Haircuts tonight"
       ],
@@ -569,11 +647,13 @@
     },
     "klutz": {
       "name": "Klutz",
-      "ability": "When you learn that you died, publicly choose 1 alive player: if they are evil, your team loses."
+      "ability": "When you learn that you died, publicly choose 1 alive player: if they are evil, your team loses.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/b/bc/Icon_klutz.png"
     },
     "eviltwin": {
       "name": "Evil Twin",
       "ability": "You & an opposing player know each other. If the good player is executed, evil wins. Good can't win if you both live.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/f/f4/Icon_eviltwin.png",
       "reminders": [
         "Twin"
       ],
@@ -582,6 +662,7 @@
     "witch": {
       "name": "Witch",
       "ability": "Each night, choose a player: if they nominate tomorrow, they die. If just 3 players live, you lose this ability.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/7/7b/Icon_witch.png",
       "reminders": [
         "Cursed"
       ],
@@ -591,6 +672,7 @@
     "cerenovus": {
       "name": "Cerenovus",
       "ability": "Each night, choose a player & a good character: they are “mad” they are this character tomorrow, or might be executed.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/4/45/Icon_cerenovus.png",
       "reminders": [
         "Mad"
       ],
@@ -600,11 +682,13 @@
     "pithag": {
       "name": "Pit-Hag",
       "ability": "Each night*, choose a player & a character they become (if not-in-play). If a Demon is made, deaths tonight are arbitrary.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/6b/Icon_pithag.png",
       "otherNightReminder": "The Pit-Hag points to a player and a character on the sheet. If this character is not in play, wake that player and show them the 'You are' card and the relevant character token. If the character is in play, nothing happens."
     },
     "fanggu": {
       "name": "Fang Gu",
       "ability": "Each night*, choose a player: they die. The 1st Outsider this kills becomes an evil Fang Gu & you die instead. [+1 Outsider]",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/0/0e/Icon_fanggu.png",
       "reminders": [
         "Dead",
         "Once"
@@ -614,6 +698,7 @@
     "vigormortis": {
       "name": "Vigormortis",
       "ability": "Each night*, choose a player: they die. Minions you kill keep their ability & poison 1 Townsfolk neighbour. [−1 Outsider]",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/1a/Icon_vigormortis.png",
       "reminders": [
         "Dead",
         "Has ability",
@@ -624,6 +709,7 @@
     "nodashii": {
       "name": "No Dashii",
       "ability": "Each night*, choose a player: they die. Your 2 Townsfolk neighbours are poisoned.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/eb/Icon_nodashii.png",
       "reminders": [
         "Dead",
         "Poisoned"
@@ -633,6 +719,7 @@
     "vortox": {
       "name": "Vortox",
       "ability": "Each night*, choose a player: they die. Townsfolk abilities yield false info. Each day, if no-one is executed, evil wins.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/8/89/Icon_vortox.png",
       "reminders": [
         "Dead"
       ],
@@ -640,11 +727,13 @@
     },
     "deviant": {
       "name": "Deviant",
-      "ability": "If you were funny today, you cannot die by exile."
+      "ability": "If you were funny today, you cannot die by exile.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/a5/Icon_deviant.png"
     },
     "bonecollector": {
       "name": "Bone Collector",
       "ability": "Once per game, at night, choose a dead player: they regain their ability until dusk.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/9/9e/Icon_bonecollector.png",
       "reminders": [
         "No ability",
         "Has ability"
@@ -653,11 +742,13 @@
     },
     "butcher": {
       "name": "Butcher",
-      "ability": "Each day, after the 1st execution, you may nominate again."
+      "ability": "Each day, after the 1st execution, you may nominate again.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/e3/Icon_butcher.png"
     },
     "harlot": {
       "name": "Harlot",
       "ability": "Each night*, choose a living player: if they agree, you learn their character, but you both might die.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/60/Icon_harlot.png",
       "reminders": [
         "Dead"
       ],
@@ -666,6 +757,7 @@
     "barista": {
       "name": "Barista",
       "ability": "Each night, until dusk, 1) a player becomes sober, healthy and gets true info, or 2) their ability works twice. They learn which.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/2/24/Icon_barista.png",
       "reminders": [
         "Sober & Healthy",
         "Ability twice"
@@ -676,6 +768,7 @@
     "balloonist": {
       "name": "Balloonist",
       "ability": "Each night, you learn 1 player of each character type, until there are no more types to learn. [+1 Outsider]",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/cb/Icon_balloonist.png",
       "reminders": [
         "Seen Townsfolk",
         "Seen Outsider",
@@ -689,6 +782,7 @@
     "amnesiac": {
       "name": "Amnesiac",
       "ability": "You do not know what your ability is. Each day, privately guess what it is: you learn how accurate you are.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/2/26/Icon_amnesiac.png",
       "reminders": [
         "?"
       ],
@@ -698,6 +792,7 @@
     "fisherman": {
       "name": "Fisherman",
       "ability": "Once per game, during the day, visit the Storyteller for some advice to help you win.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/19/Icon_fisherman.png",
       "reminders": [
         "No ability"
       ]
@@ -705,6 +800,7 @@
     "cannibal": {
       "name": "Cannibal",
       "ability": "You have the ability of the recently killed executee. If they are evil, you are poisoned until a good player dies by execution.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/8/8e/Icon_cannibal.png",
       "reminders": [
         "Poisoned",
         "Died today"
@@ -713,6 +809,7 @@
     "widow": {
       "name": "Widow",
       "ability": "On your 1st night, look at the Grimoire and choose a player: they are poisoned. 1 good player knows a Widow is in play.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/9/99/Icon_widow.png",
       "reminders": [
         "Poisoned"
       ],
@@ -724,6 +821,7 @@
     "goblin": {
       "name": "Goblin",
       "ability": "If you publicly claim to be the Goblin when nominated & are executed that day, your team wins.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/e2/Icon_goblin.png",
       "reminders": [
         "Claimed"
       ]
@@ -731,6 +829,7 @@
     "leviathan": {
       "name": "Leviathan",
       "ability": "If more than 1 good player is executed, you win. All players know you are in play. After day 5, evil wins.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/a7/Icon_leviathan.png",
       "reminders": [
         "Day 1",
         "Day 2",

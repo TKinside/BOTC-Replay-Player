@@ -12,10 +12,6 @@ import {
   readMatchCustomScriptAuthor,
 } from '@/domain'
 import {
-  resolveScriptAuthor,
-  resolveScriptLogoUrl,
-} from '@/adapters/script/townsquareJson'
-import {
   expandLogTextPlain,
   formatPlayerPlain,
   logMentionColor,
@@ -37,6 +33,8 @@ import {
 import { readEventImages } from './imageAttachments'
 import {
   localizeRoleDef,
+  localizeScriptAuthor,
+  localizeScriptLogoUrl,
   localizeScriptName,
   localizeScriptRoles,
 } from './roleLocalization'
@@ -440,13 +438,13 @@ export function buildExportDocument(
   }
 
   const customAuthor = readMatchCustomScriptAuthor(match)
-  const resolvedAuthor = customAuthor || resolveScriptAuthor(match.script)
+  const resolvedAuthor = customAuthor || localizeScriptAuthor(match.script, locale)
 
   return {
     locale,
     scriptName: localizeScriptName(match.script, locale),
     scriptAuthor: resolvedAuthor?.trim() || undefined,
-    logoUrl: resolveScriptLogoUrl(match.script),
+    logoUrl: localizeScriptLogoUrl(match.script, locale),
     seats,
     phases,
     theme: style.exportTheme,

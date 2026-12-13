@@ -5,7 +5,7 @@ import {
   readMatchCustomScriptAuthor,
   type Match,
 } from '@/domain'
-import { resolveScriptAuthor } from '@/adapters/script/townsquareJson'
+import { localizeScriptAuthor } from '@/lib/roleLocalization'
 import { useLocale } from '@/ui/hooks/useLocale'
 import {
   buildExportDocument,
@@ -93,7 +93,7 @@ export function ExportPanel({
     [style],
   )
   const persistedCustomAuthor = readMatchCustomScriptAuthor(match)
-  const detectedScriptAuthor = resolveScriptAuthor(match.script) ?? ''
+  const detectedScriptAuthor = localizeScriptAuthor(match.script, locale) ?? ''
   const matchScriptKey = `${match.id}:${match.script.id}`
   const [authorSyncState, setAuthorSyncState] = useState({
     key: matchScriptKey,

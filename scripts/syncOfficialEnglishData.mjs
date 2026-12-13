@@ -128,6 +128,14 @@ const LUF_EDITION_EN = {
     'Laissez un Faire is an official 5–6 player Teensyville script by The Pandemonium Institute centered around the Leviathan Demon, turning nominations, public claims, and patient deduction into a five-day countdown.',
 }
 
+const OFFICIAL_EDITION_LOGOS_EN = {
+  tb: 'https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/tb.png',
+  bmr: 'https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/bmr.png',
+  snv: 'https://wiki.bloodontheclocktower.com/images/4/43/Logo_sects_and_violets.png',
+  ngj: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MDAiIGhlaWdodD0iNTAwIj48ZyBmaWxsPSIjOTA0MjI0IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iR2VvcmdpYSxzZXJpZiIgZm9udC13ZWlnaHQ9ImJvbGQiPjxwYXRoIGQ9Ik00MCAxNDZINDYwVjE1MEg0MFpNNDAgMzk1SDQ2MFYzOTlINDBaIi8+PHRleHQgeD0iMjUwIiB5PSIxMjkiIGZvbnQtc2l6ZT0iODYiPk5PPC90ZXh0Pjx0ZXh0IHg9IjI1MCIgeT0iMjI4IiBmb250LXNpemU9Ijc4Ij5HUkVBVEVSPC90ZXh0Pjx0ZXh0IHg9IjI1MCIgeT0iMzYwIiBmb250LXNpemU9IjE0OCI+Sk9ZPC90ZXh0PjwvZz48L3N2Zz4=',
+  luf: 'https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/luf.png',
+}
+
 function cleanId(raw) {
   return String(raw ?? '')
     .trim()
@@ -232,6 +240,23 @@ async function fetchAllJinxTitles() {
   return (data.query?.embeddedin ?? []).map((item) => item.title)
 }
 
+async function fetchWikiRoleIconUrls(roleIds) {
+  const urlsById = new Map()
+  for (let i = 0; i < roleIds.length; i += 45) {
+    const batch = roleIds.slice(i, i + 45).map((id) => `File:Icon_${id}.png`)
+    const url = `${BOTC_WIKI_API}?action=query&titles=${encodeURIComponent(batch.join('|'))}&prop=imageinfo&iiprop=url&format=json`
+    const data = await fetchJson(url)
+    for (const page of Object.values(data.query?.pages ?? {})) {
+      const m = page.title?.match(/^File:Icon (\w+)\.png$/i)
+      const imageUrl = page.imageinfo?.[0]?.url
+      if (m && imageUrl) {
+        urlsById.set(cleanId(m[1]), imageUrl)
+      }
+    }
+  }
+  return urlsById
+}
+
 async function writeJsonLf(targetPath, obj) {
   const json = `${JSON.stringify(obj, null, 2)}\n`
   await fs.writeFile(targetPath, json.replace(/\r\n/g, '\n'), 'utf8')
@@ -282,16 +307,25 @@ async function main() {
   // 1. Build src/data/officialScripts.en.json
   const editionsEn = {}
   const rolesEn = {}
+  const officialRoleIds = Array.from(
+    new Set(officialZh.editions.flatMap((ed) => ed.roles.map((r) => cleanId(r.id)))),
+  )
+  const wikiRoleIconsById = await fetchWikiRoleIconUrls(officialRoleIds)
 
   for (const ed of officialZh.editions) {
+    const editionLogoUrl = OFFICIAL_EDITION_LOGOS_EN[ed.id]
     if (ed.id === 'ngj') {
-      editionsEn[ed.id] = { ...NGJ_EDITION_EN }
+      editionsEn[ed.id] = {
+        ...NGJ_EDITION_EN,
+        ...(editionLogoUrl ? { logoUrl: editionLogoUrl } : {}),
+      }
     } else if (ed.id === 'luf') {
       const tsEd = tsEditionsById.get(ed.id)
       const desc = tsEd?.description?.trim() || LUF_EDITION_EN.description
       editionsEn[ed.id] = {
         name: tsEd?.name || LUF_EDITION_EN.name,
         author: tsEd?.author || LUF_EDITION_EN.author,
+        ...(editionLogoUrl ? { logoUrl: editionLogoUrl } : {}),
         summary: tsEd?.description?.trim()
           ? summarizeDescription(desc)
           : LUF_EDITION_EN.summary,
@@ -305,6 +339,7 @@ async function main() {
       editionsEn[ed.id] = {
         name: tsEd.name,
         author: tsEd.author || ed.author,
+        ...(editionLogoUrl ? { logoUrl: editionLogoUrl } : {}),
         summary: summarizeDescription(tsEd.description),
         description: tsEd.description,
       }
@@ -317,9 +352,11 @@ async function main() {
       if (!tsRole) {
         throw new Error(`Missing Townsquare English role for built-in ID: ${id}`)
       }
+      const imageUrl = wikiRoleIconsById.get(id)
       const entry = {
         name: tsRole.name,
         ability: tsRole.ability || undefined,
+        ...(imageUrl ? { imageUrl } : {}),
       }
       if (Array.isArray(tsRole.reminders) && tsRole.reminders.length > 0) {
         entry.reminders = tsRole.reminders

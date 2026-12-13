@@ -74,6 +74,7 @@ function localizeOfficialEdition(
         ...ed,
         name: en.name,
         author: en.author || ed.author,
+        logoUrl: en.logoUrl || ed.logoUrl,
         summary: en.summary || ed.summary,
         description: en.description || ed.description,
         roleIds: [...ed.roleIds],

@@ -139,6 +139,7 @@ export function MatchEditorPage() {
     if (!match) return ''
     return [
       match.id,
+      locale,
       match.script.id,
       match.script.logoUrl ?? '',
       match.events.length,
@@ -146,7 +147,7 @@ export function MatchEditorPage() {
         (p) => `${p.id}:${p.roleId ?? ''}:${p.cognitiveOverrideRoleId ?? ''}`,
       ),
     ].join('|')
-  }, [match])
+  }, [match, locale])
 
   useEffect(() => {
     matchRef.current = match
@@ -155,8 +156,8 @@ export function MatchEditorPage() {
   useEffect(() => {
     const current = matchRef.current
     if (!current || !warmAssetSignature) return
-    warmMatchExportAssets(current)
-  }, [warmAssetSignature])
+    warmMatchExportAssets(current, locale)
+  }, [warmAssetSignature, locale])
 
   useEffect(() => {
     if (!mobileOutcomeOpen) return

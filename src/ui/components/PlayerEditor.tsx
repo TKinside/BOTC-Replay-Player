@@ -14,7 +14,7 @@ import {
   shouldAutoFocusRoleSearch,
   shouldShowRoleSearchKeyboardGuide,
 } from '@/lib/roleAssignFlow'
-import { localizeRoleName } from '@/lib/roleLocalization'
+import { localizeRoleName, localizeScriptRoles } from '@/lib/roleLocalization'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import {
@@ -107,9 +107,13 @@ export function PlayerEditor({
     setIsCognitiveOverride(Boolean(player.cognitiveOverrideRoleId))
   }
 
+  const localizedScriptRoles = useMemo(
+    () => localizeScriptRoles(match.script.roles, locale),
+    [locale, match.script.roles],
+  )
   const cognitiveOverrideRoles = useMemo(
-    () => listCognitiveOverrideRoles(match.script.roles),
-    [match.script.roles],
+    () => listCognitiveOverrideRoles(localizedScriptRoles),
+    [localizedScriptRoles],
   )
   const { mainRole, overrideRole } = useMemo(
     () => resolveSeatRoles(player, match.script.roles, locale),
@@ -117,8 +121,8 @@ export function PlayerEditor({
   )
   const roles = useMemo(
     () =>
-      groupRolesByFaction(filterRolesByQuery(match.script.roles, roleQuery)),
-    [match.script.roles, roleQuery],
+      groupRolesByFaction(filterRolesByQuery(localizedScriptRoles, roleQuery)),
+    [localizedScriptRoles, roleQuery],
   )
   const flatMatchedRoles = useMemo(() => flattenGroupedRoles(roles), [roles])
   const safeActiveIndex =

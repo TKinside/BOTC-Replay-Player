@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useState, type CSSProperties } from 'react'
 import { AnimatePresence, LayoutGroup, animate, motion, useMotionValue } from 'motion/react'
 import { type Match, type Player, type RoleDef } from '@/domain'
-import { resolveScriptLogoUrl } from '@/adapters/script/townsquareJson'
 import {
   customAlignmentName,
   defaultAlignmentForFaction,
@@ -15,7 +14,11 @@ import {
   type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
-import { localizeRoleName, localizeScriptName } from '@/lib/roleLocalization'
+import {
+  localizeRoleName,
+  localizeScriptLogoUrl,
+  localizeScriptName,
+} from '@/lib/roleLocalization'
 import type { StatusColorSpec } from '@/lib/statusColors'
 import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.jpg'
 import { toParchmentMentionInk } from '../lib/factionColor'
@@ -142,7 +145,7 @@ export function SeatingCircle({
     !embedded && !compact
       ? `seating-select-frame-${selectionScopeId}`
       : undefined
-  const scriptLogoUrl = resolveScriptLogoUrl(match.script)
+  const scriptLogoUrl = localizeScriptLogoUrl(match.script, locale)
   const showLogoImage = Boolean(
     scriptLogoUrl && logoFailedUrl !== scriptLogoUrl,
   )

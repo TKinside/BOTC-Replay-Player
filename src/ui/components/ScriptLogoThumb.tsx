@@ -30,7 +30,7 @@ export function ScriptLogoThumb({
           alt=""
           loading="lazy"
           onError={() => setFailedUrl(cleanUrl ?? null)}
-          className="size-full object-cover"
+          className="size-full object-contain p-0.5"
         />
       ) : (
         <span className="font-manuscript text-sm font-semibold text-[var(--brass)] select-none">

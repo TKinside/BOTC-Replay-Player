@@ -1050,11 +1050,14 @@ export async function fetchCanvasSafeRoleIconBlob(
 }
 
 /** Collect external logo & unique role icon URLs used when exporting a match. */
-export function collectMatchExportAssetUrls(match: Match): {
+export function collectMatchExportAssetUrls(
+  match: Match,
+  locale: AppLocale = getCurrentLocale(),
+): {
   logoUrl?: string
   roleIconUrls: string[]
 } {
-  const doc = buildExportDocument(match)
+  const doc = buildExportDocument(match, undefined, locale)
   const uniqueRoles = new Map<string, RoleDef>()
   for (const seat of doc.seats) {
     if (seat.role) uniqueRoles.set(seat.role.id, seat.role)
@@ -1096,9 +1099,12 @@ export function collectMatchExportAssetUrls(match: Match): {
  * Silently pre-warm the match's script logo and remote role icons in idle time
  * with low concurrency so Long-Image Export completes with cached blobs.
  */
-export function warmMatchExportAssets(match: Match): void {
+export function warmMatchExportAssets(
+  match: Match,
+  locale: AppLocale = getCurrentLocale(),
+): void {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return
-  const { logoUrl, roleIconUrls } = collectMatchExportAssetUrls(match)
+  const { logoUrl, roleIconUrls } = collectMatchExportAssetUrls(match, locale)
   if (logoUrl) {
     warmExportLogoCache(logoUrl)
   }

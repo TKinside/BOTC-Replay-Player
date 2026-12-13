@@ -58,7 +58,7 @@ describe('OfficialRoleLibrary bilingual support', () => {
     setAppLocale('zh-CN', { persist: false })
   })
 
-  it('returns official English edition titles and localized roles when locale is en', () => {
+  it('returns official English edition titles, logos, and localized roles when locale is en', () => {
     setAppLocale('en', { persist: false })
     const editions = officialRoleLibrary.listEditions('en')
     expect(editions.map((e) => e.name)).toEqual([
@@ -68,12 +68,34 @@ describe('OfficialRoleLibrary bilingual support', () => {
       'No Greater Joy',
       'Laissez un Faire',
     ])
+    expect(editions.map((e) => e.logoUrl)).toEqual([
+      'https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/tb.png',
+      'https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/bmr.png',
+      'https://wiki.bloodontheclocktower.com/images/4/43/Logo_sects_and_violets.png',
+      expect.stringMatching(/^data:image\/svg\+xml;base64,/),
+      'https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/luf.png',
+    ])
 
     const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'en')
     expect(tb.name).toBe('Trouble Brewing')
+    expect(tb.logoUrl).toBe(
+      'https://cdn.jsdelivr.net/gh/bra1n/townsquare@develop/src/assets/editions/tb.png',
+    )
+    expect(tb.meta?.logo).toBe(tb.logoUrl)
     expect(tb.roles.find((r) => r.id === 'soldier')?.name).toBe('Soldier')
     expect(tb.roles.find((r) => r.id === 'washerwoman')?.name).toBe('Washerwoman')
+    expect(tb.roles.find((r) => r.id === 'washerwoman')?.imageUrl).toBe(
+      'https://wiki.bloodontheclocktower.com/images/8/85/Icon_washerwoman.png',
+    )
     expect(officialRoleLibrary.getRoleSync('pithag', 'en')?.name).toBe('Pit-Hag')
     expect(officialRoleLibrary.getRoleSync('leviathan', 'en')?.name).toBe('Leviathan')
+
+    const allEnglishRoles = officialRoleLibrary.listSync('en')
+    expect(allEnglishRoles).toHaveLength(94)
+    expect(
+      allEnglishRoles.every((r) =>
+        r.imageUrl?.startsWith('https://wiki.bloodontheclocktower.com/images/'),
+      ),
+    ).toBe(true)
   })
 })

@@ -10,6 +10,7 @@ type OfficialEditionId = 'tb' | 'bmr' | 'snv' | 'ngj' | 'luf'
 export interface OfficialEditionLocaleMeta {
   name: string
   author: string
+  logoUrl?: string
   summary: string
   description: string
 }
@@ -17,6 +18,7 @@ export interface OfficialEditionLocaleMeta {
 export interface OfficialRoleEnglishOverlay {
   name: string
   ability?: string
+  imageUrl?: string
   reminders?: string[]
   remindersGlobal?: string[]
   firstNightReminder?: string
@@ -27,6 +29,7 @@ interface OfficialRoleChineseMeta {
   name: string
   aliases?: string[]
   ability?: string
+  imageUrl?: string
   reminders?: string[]
   remindersGlobal?: string[]
   firstNightReminder?: string
@@ -47,12 +50,14 @@ for (const ed of officialScriptsZhRaw.editions as Array<{
   id: OfficialEditionId
   name: string
   author: string
+  logoUrl?: string
   summary: string
   description: string
   roles: Array<{
     id: string
     name: string
     ability?: string
+    imageUrl?: string
     reminders?: string[]
     remindersGlobal?: string[]
     firstNightReminder?: string
@@ -62,6 +67,7 @@ for (const ed of officialScriptsZhRaw.editions as Array<{
   OFFICIAL_EDITIONS_ZH.set(ed.id, {
     name: ed.name,
     author: ed.author,
+    logoUrl: ed.logoUrl,
     summary: ed.summary,
     description: ed.description,
   })
@@ -71,6 +77,7 @@ for (const ed of officialScriptsZhRaw.editions as Array<{
     OFFICIAL_ROLES_ZH.set(key, {
       name: r.name,
       ability: r.ability,
+      imageUrl: r.imageUrl,
       reminders: r.reminders,
       remindersGlobal: r.remindersGlobal,
       firstNightReminder: r.firstNightReminder,
@@ -207,14 +214,38 @@ export function localizeRoleName(
   return OFFICIAL_ROLES_ZH.get(key)?.name ?? role.name
 }
 
-/** Return a copy of `role` with localized official name, ability, and reminders for `locale`. */
+function resolveLocalizedOfficialImageUrl(
+  currentUrl: string | undefined,
+  zhUrl: string | undefined,
+  enUrl: string | undefined,
+  targetLocale: AppLocale,
+): string | undefined {
+  const cleanCurrent = currentUrl?.trim()
+  if (!cleanCurrent) return currentUrl
+  const cleanZh = zhUrl?.trim()
+  const cleanEn = enUrl?.trim()
+  if ((cleanZh && cleanCurrent === cleanZh) || (cleanEn && cleanCurrent === cleanEn)) {
+    return (targetLocale === 'en' ? cleanEn : cleanZh) ?? currentUrl
+  }
+  return currentUrl
+}
+
+/** Return a copy of `role` with localized official name, ability, icon, and reminders for `locale`. */
 export function localizeRoleDef(role: RoleDef, locale?: AppLocale): RoleDef {
   const lng = locale ?? getCurrentLocale()
   if (!isOfficialRoleUnmodifiedName(role)) return role
 
   const key = cleanRoleKey(role.id)
+  const zh = OFFICIAL_ROLES_ZH.get(key)
+  const en = OFFICIAL_ROLES_EN.get(key)
+  const nextImageUrl = resolveLocalizedOfficialImageUrl(
+    role.imageUrl,
+    zh?.imageUrl,
+    en?.imageUrl,
+    lng,
+  )
+
   if (lng === 'en') {
-    const en = OFFICIAL_ROLES_EN.get(key)
     if (!en) return role
     const nextRaw = role.raw ? { ...role.raw } : undefined
     if (nextRaw) {
@@ -226,12 +257,12 @@ export function localizeRoleDef(role: RoleDef, locale?: AppLocale): RoleDef {
       ...role,
       name: en.name,
       ability: en.ability ?? role.ability,
+      imageUrl: nextImageUrl,
       reminders: en.reminders ? [...en.reminders] : role.reminders,
       raw: nextRaw,
     }
   }
 
-  const zh = OFFICIAL_ROLES_ZH.get(key)
   if (!zh) return role
   const nextRaw = role.raw ? { ...role.raw } : undefined
   if (nextRaw) {
@@ -243,6 +274,7 @@ export function localizeRoleDef(role: RoleDef, locale?: AppLocale): RoleDef {
     ...role,
     name: zh.name,
     ability: zh.ability ?? role.ability,
+    imageUrl: nextImageUrl,
     reminders: zh.reminders ? [...zh.reminders] : role.reminders,
     raw: nextRaw,
   }
@@ -257,6 +289,77 @@ export function localizeScriptRoles(
   return roles.map((r) => localizeRoleDef(r, lng))
 }
 
+function resolveOfficialEditionId(
+  script: Pick<ScriptSnapshot, 'origin' | 'id' | 'name'>,
+): OfficialEditionId | undefined {
+  if (script.origin.kind === 'official-library') {
+    if (isOfficialEditionId(script.origin.editionId)) {
+      return script.origin.editionId
+    }
+    if (isOfficialEditionId(script.id)) {
+      return script.id
+    }
+    return undefined
+  }
+  if (isOfficialEditionId(script.id)) {
+    const zhName = OFFICIAL_EDITIONS_ZH.get(script.id)?.name
+    const enName = OFFICIAL_EDITIONS_EN.get(script.id)?.name
+    if (script.name === zhName || script.name === enName) {
+      return script.id
+    }
+  }
+  return undefined
+}
+
+function extractRawLogoField(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    return trimmed.length > 0 ? trimmed : undefined
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (typeof item === 'string' && item.trim().length > 0) {
+        return item.trim()
+      }
+    }
+  }
+  return undefined
+}
+
+function extractRawScriptLogoUrl(
+  script: Pick<ScriptSnapshot, 'logoUrl' | 'meta'>,
+): string | undefined {
+  const direct = extractRawLogoField(script.logoUrl)
+  if (direct) return direct
+  const meta = script.meta
+  if (!meta) return undefined
+  for (const key of ['logo', 'image', 'titleImage', 'cover', 'icon']) {
+    const hit = extractRawLogoField(meta[key])
+    if (hit) return hit
+  }
+  return undefined
+}
+
+function extractRawStringField(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+function extractRawScriptAuthor(
+  script: Pick<ScriptSnapshot, 'author' | 'meta'>,
+): string | undefined {
+  const direct = extractRawStringField(script.author)
+  if (direct) return direct
+  const meta = script.meta
+  if (!meta) return undefined
+  for (const key of ['author', 'creator', 'designer']) {
+    const hit = extractRawStringField(meta[key])
+    if (hit) return hit
+  }
+  return undefined
+}
+
 /** Resolve the localized script title for official editions and empty placeholder scripts. */
 export function localizeScriptName(
   script: Pick<ScriptSnapshot, 'origin' | 'id' | 'name'>,
@@ -267,27 +370,61 @@ export function localizeScriptName(
     return lng === 'en' ? 'No Script' : '未选择脚本'
   }
 
-  let editionId: OfficialEditionId | undefined
-  if (script.origin.kind === 'official-library') {
-    if (isOfficialEditionId(script.origin.editionId)) {
-      editionId = script.origin.editionId
-    } else if (isOfficialEditionId(script.id)) {
-      editionId = script.id
-    }
-  } else if (isOfficialEditionId(script.id)) {
-    const zhName = OFFICIAL_EDITIONS_ZH.get(script.id)?.name
-    const enName = OFFICIAL_EDITIONS_EN.get(script.id)?.name
-    if (script.name === zhName || script.name === enName) {
-      editionId = script.id
-    }
-  }
-
+  const editionId = resolveOfficialEditionId(script)
   if (!editionId) return script.name
   const meta =
     lng === 'en'
       ? OFFICIAL_EDITIONS_EN.get(editionId)
       : OFFICIAL_EDITIONS_ZH.get(editionId)
   return meta?.name ?? script.name
+}
+
+/**
+ * Resolve the localized script logo URL for official editions while preserving
+ * custom script logos and logo-less snapshots.
+ */
+export function localizeScriptLogoUrl(
+  script: Pick<ScriptSnapshot, 'origin' | 'id' | 'name' | 'logoUrl' | 'meta'>,
+  locale?: AppLocale,
+): string | undefined {
+  const lng = locale ?? getCurrentLocale()
+  const rawLogo = extractRawScriptLogoUrl(script)
+  const editionId = resolveOfficialEditionId(script)
+  if (!editionId) return rawLogo
+
+  const zhLogo = OFFICIAL_EDITIONS_ZH.get(editionId)?.logoUrl?.trim()
+  const enLogo = OFFICIAL_EDITIONS_EN.get(editionId)?.logoUrl?.trim()
+
+  if (script.origin.kind === 'official-library') {
+    return (lng === 'en' ? enLogo : zhLogo) ?? rawLogo
+  }
+  if (!rawLogo) return undefined
+  if ((zhLogo && rawLogo === zhLogo) || (enLogo && rawLogo === enLogo)) {
+    return (lng === 'en' ? enLogo : zhLogo) ?? rawLogo
+  }
+  return rawLogo
+}
+
+/** Resolve the localized script author for official editions while preserving custom authors. */
+export function localizeScriptAuthor(
+  script: Pick<ScriptSnapshot, 'origin' | 'id' | 'name' | 'author' | 'meta'>,
+  locale?: AppLocale,
+): string | undefined {
+  const lng = locale ?? getCurrentLocale()
+  const rawAuthor = extractRawScriptAuthor(script)
+  const editionId = resolveOfficialEditionId(script)
+  if (!editionId) return rawAuthor
+
+  const zhAuthor = OFFICIAL_EDITIONS_ZH.get(editionId)?.author?.trim()
+  const enAuthor = OFFICIAL_EDITIONS_EN.get(editionId)?.author?.trim()
+
+  if (
+    script.origin.kind === 'official-library' ||
+    (rawAuthor && ((zhAuthor && rawAuthor === zhAuthor) || (enAuthor && rawAuthor === enAuthor)))
+  ) {
+    return (lng === 'en' ? enAuthor : zhAuthor) ?? rawAuthor
+  }
+  return rawAuthor
 }
 
 /**
