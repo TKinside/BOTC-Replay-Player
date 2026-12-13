@@ -267,7 +267,7 @@ function buildPlayerResolver(players: readonly Player[]) {
     if (token.startsWith('@#')) {
       return byId.get(token.slice(2)) ?? null
     }
-    if (token.startsWith('&')) {
+    if (token.startsWith('#') || token.startsWith('&')) {
       token = token.slice(1).trim()
     }
     const seat = parseSeatNumber(token, opts)
@@ -391,7 +391,7 @@ function buildRoleResolver(roles: readonly RoleDef[], locale: AppLocale = 'zh-CN
 }
 
 /**
- * Consume a leading player expression (e.g. `3`, `3号`, `三号`, `&小明`, `小明`)
+ * Consume a leading player expression (e.g. `3`, `3号`, `三号`, `#小明`, `小明`)
  * from `text`, returning `{ player, rest }`.
  */
 function consumeLeadingPlayer(
@@ -405,6 +405,31 @@ function consumeLeadingPlayer(
   if (tokenMatch) {
     const p = resolver.resolveOne(tokenMatch[1]!)
     if (p) return { player: p, rest: tokenMatch[2]!.trim() }
+  }
+
+  const matchLeadingPlayerByName = (
+    nameSource: string,
+  ): { player: Player; rest: string } | null => {
+    const lowerSource = nameSource.toLowerCase()
+    for (const p of resolver.byNameLen) {
+      if (!p.name) continue
+      if (lowerSource.startsWith(p.name.toLowerCase())) {
+        const nextCh = nameSource[p.name.length] ?? ''
+        if (/[A-Za-z0-9]/.test(p.name.slice(-1)) && /[A-Za-z0-9]/.test(nextCh)) {
+          continue
+        }
+        return {
+          player: p,
+          rest: nameSource.slice(p.name.length).trim(),
+        }
+      }
+    }
+    return null
+  }
+
+  if (trimmed.startsWith('#') || trimmed.startsWith('&')) {
+    const directHit = matchLeadingPlayerByName(trimmed.slice(1))
+    if (directHit) return directHit
   }
 
   const engSeatMatch = trimmed.match(
@@ -459,23 +484,34 @@ function consumeLeadingPlayer(
     }
   }
 
-  const nameSource = trimmed.startsWith('&') ? trimmed.slice(1) : trimmed
-  const lowerSource = nameSource.toLowerCase()
-  for (const p of resolver.byNameLen) {
-    if (!p.name) continue
-    if (lowerSource.startsWith(p.name.toLowerCase())) {
-      const nextCh = nameSource[p.name.length] ?? ''
-      if (/[A-Za-z0-9]/.test(p.name.slice(-1)) && /[A-Za-z0-9]/.test(nextCh)) {
-        continue
-      }
-      return {
-        player: p,
-        rest: nameSource.slice(p.name.length).trim(),
-      }
-    }
-  }
+  return matchLeadingPlayerByName(trimmed)
+}
 
-  return null
+function replaceSigilPlayerName(
+  text: string,
+  sigil: '#' | '&',
+  playerName: string,
+  replacement: string,
+): string {
+  const needle = `${sigil}${playerName}`
+  let out = ''
+  let cursor = 0
+  while (cursor < text.length) {
+    const hit = text.indexOf(needle, cursor)
+    if (hit === -1) {
+      out += text.slice(cursor)
+      break
+    }
+    const prev = hit > 0 ? text[hit - 1] : ''
+    if (sigil === '#' && (prev === '@' || prev === '[')) {
+      out += text.slice(cursor, hit + 1)
+      cursor = hit + 1
+      continue
+    }
+    out += text.slice(cursor, hit) + replacement
+    cursor = hit + needle.length
+  }
+  return out
 }
 
 function replaceMentionsForFallback(
@@ -494,16 +530,18 @@ function replaceMentionsForFallback(
     },
   )
 
-  // 2. `&玩家名` -> `@#id`
+  // 2. `#玩家名` (and legacy `&玩家名`) -> `@#id` (guarding `@#` & `[#` prefixes)
   for (const p of players.byNameLen) {
     if (!p.name) continue
-    out = out.split(`&${p.name}`).join(playerMentionToken(p.id))
+    const token = playerMentionToken(p.id)
+    out = replaceSigilPlayerName(out, '#', p.name, token)
+    out = replaceSigilPlayerName(out, '&', p.name, token)
   }
 
   // 3. Ensure plain script role names prefixed with `@` stay `@roleName`
   for (const r of roles.byNameLen) {
     if (!r.name || out.includes(`@${r.name}`)) continue
-    // Only auto-tag role names if prefixed by `&`/`@` or standalone phrase? Leave plain words safe unless `@role` was typed.
+    // Only auto-tag role names if prefixed by `#`/`@` or standalone phrase? Leave plain words safe unless `@role` was typed.
   }
 
   return out

@@ -1842,7 +1842,7 @@ function reduceSelectSeat(
       state.session.lockedActorPlayerIds.length > 0)
   ) {
     if (!player) return state
-    return { ...state, text: `${state.text}&${player.name}` }
+    return { ...state, text: `${state.text}#${player.name}` }
   }
 
   const isActorLocked = Boolean(

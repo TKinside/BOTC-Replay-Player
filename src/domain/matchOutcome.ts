@@ -53,8 +53,8 @@ function sanitizeCustomWinnerLabel(raw: string): string | null {
   let label = raw.trim().replace(CUSTOM_LABEL_PREFIX_RE, '').trim()
   // Reject raw player mention IDs (`@#player-...`) or empty strings.
   if (!label || label.includes('@#')) return null
-  // Strip optional leading `@` or `&` mention sigil when a user typed `@无神论者`.
-  label = label.replace(/^[@&]+/, '').trim()
+  // Strip optional leading `@`, `#`, or legacy `&` mention sigil when a user typed `@无神论者`.
+  label = label.replace(/^[@#&]+/, '').trim()
   if (!label || label.length > 16) return null
   if (CUSTOM_LABEL_NEGATION_RE.test(label)) return null
   return label

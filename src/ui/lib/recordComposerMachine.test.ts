@@ -611,7 +611,7 @@ describe('recordComposerMachine', () => {
     expect(state.actorIds).toEqual([])
   })
 
-  it('locks player custom view, inserts &player mentions, and restores returnRecordDraft', () => {
+  it('locks player custom view, inserts #player mentions, and restores returnRecordDraft', () => {
     const ctx = makeCtx()
     const customAction = PLAYER_RECORD_ACTIONS.find((a) => a.id === 'custom')!
 
@@ -627,13 +627,13 @@ describe('recordComposerMachine', () => {
     expect(state.session?.mode).toBe('custom')
     expect(state.session?.lockedActorPlayerId).toBe('p1')
 
-    // Seat click inserts &玩家引用 instead of switching entry player
+    // Seat click inserts #玩家引用 instead of switching entry player
     state = reduceRecordComposer(
       state,
       { type: 'SELECT_SEAT', playerId: 'p2' },
       ctx,
     ).state
-    expect(state.text).toBe('&小果')
+    expect(state.text).toBe('#小果')
 
     // Returning restores saved draft
     const returned = reduceRecordComposer(
@@ -649,14 +649,14 @@ describe('recordComposerMachine', () => {
     const submitted = runSteps(
       state,
       [
-        { type: 'SET_TEXT', text: '与 &小果 互换信息' },
+        { type: 'SET_TEXT', text: '与 #小果 互换信息' },
         { type: 'SUBMIT_COMPOSER' },
       ],
       ctx,
     )
     expect(submitted.commitEvent?.actorPlayerIds).toEqual(['p1'])
     expect(submitted.commitEvent?.text).toBe(
-      '前置草稿，@#p1与 &小果 互换信息。',
+      '前置草稿，@#p1与 #小果 互换信息。',
     )
   })
 

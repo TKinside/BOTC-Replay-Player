@@ -454,7 +454,7 @@ describe('CUSTOM_TEXT_ACTIONS registry', () => {
   })
 })
 
-describe('& player mentions', () => {
+describe('# player mentions', () => {
   const shortAndOverlapPlayers: Player[] = [
     { id: 'p-a', seatIndex: 0, name: 'A', roleId: 'washerwoman' },
     { id: 'p-1', seatIndex: 1, name: '1', roleId: 'widow' },
@@ -463,8 +463,52 @@ describe('& player mentions', () => {
     { id: 'p-cn', seatIndex: 4, name: '爱丽丝', roleId: 'washerwoman' },
   ]
 
-  it('parses &player mentions for Chinese, single-letter, numeric, and unassigned names', () => {
-    const segs = parseLogText('&A告知&12和&B：&爱丽丝是@寡妇', {
+  it('parses #player mentions for Chinese, single-letter, numeric, and unassigned names', () => {
+    const segs = parseLogText('#A告知#12和#B：#爱丽丝是@寡妇', {
+      roles,
+      players: shortAndOverlapPlayers,
+    })
+    expect(segs).toEqual([
+      {
+        kind: 'player',
+        player: shortAndOverlapPlayers[0],
+        role: roles[1],
+        raw: '#A',
+      },
+      { kind: 'text', value: '告知' },
+      {
+        kind: 'player',
+        player: shortAndOverlapPlayers[2],
+        role: roles[2],
+        raw: '#12',
+      },
+      { kind: 'text', value: '和' },
+      {
+        kind: 'player',
+        player: shortAndOverlapPlayers[3],
+        role: undefined,
+        raw: '#B',
+      },
+      { kind: 'text', value: '：' },
+      {
+        kind: 'player',
+        player: shortAndOverlapPlayers[4],
+        role: roles[1],
+        raw: '#爱丽丝',
+      },
+      { kind: 'text', value: '是' },
+      { kind: 'role', role: roles[0], raw: '@寡妇' },
+    ])
+    expect(
+      expandLogTextPlain('#A告知#12和#B：#爱丽丝是@寡妇', {
+        roles,
+        players: shortAndOverlapPlayers,
+      }),
+    ).toBe('A(洗衣妇)告知12(洗衣)和B：爱丽丝(洗衣妇)是寡妇')
+  })
+
+  it('still parses legacy &player mentions in existing historical logs', () => {
+    const segs = parseLogText('&A告知&爱丽丝是@寡妇', {
       roles,
       players: shortAndOverlapPlayers,
     })
@@ -478,20 +522,6 @@ describe('& player mentions', () => {
       { kind: 'text', value: '告知' },
       {
         kind: 'player',
-        player: shortAndOverlapPlayers[2],
-        role: roles[2],
-        raw: '&12',
-      },
-      { kind: 'text', value: '和' },
-      {
-        kind: 'player',
-        player: shortAndOverlapPlayers[3],
-        role: undefined,
-        raw: '&B',
-      },
-      { kind: 'text', value: '：' },
-      {
-        kind: 'player',
         player: shortAndOverlapPlayers[4],
         role: roles[1],
         raw: '&爱丽丝',
@@ -499,48 +529,54 @@ describe('& player mentions', () => {
       { kind: 'text', value: '是' },
       { kind: 'role', role: roles[0], raw: '@寡妇' },
     ])
+  })
+
+  it('leaves unmatched # as plain text', () => {
     expect(
-      expandLogTextPlain('&A告知&12和&B：&爱丽丝是@寡妇', {
+      parseLogText('提及#不存在的玩家与#', {
         roles,
         players: shortAndOverlapPlayers,
       }),
-    ).toBe('A(洗衣妇)告知12(洗衣)和B：爱丽丝(洗衣妇)是寡妇')
+    ).toEqual([{ kind: 'text', value: '提及#不存在的玩家与#' }])
   })
 
-  it('leaves unmatched & as plain text', () => {
-    expect(
-      parseLogText('提及&不存在的玩家与&', {
-        roles,
-        players: shortAndOverlapPlayers,
-      }),
-    ).toEqual([{ kind: 'text', value: '提及&不存在的玩家与&' }])
-  })
-
-  it('detects active & and @ mentions and inserts &playerName cleanly', () => {
-    expect(activePlayerMentionAt('得知&爱', 4)).toEqual({
+  it('detects active # and @ mentions, guards @# / [# tokens, and inserts #playerName cleanly', () => {
+    expect(activePlayerMentionAt('得知#爱', 4)).toEqual({
       start: 2,
       query: '爱',
     })
-    expect(activeComposerMentionAt('得知&爱', 4)).toEqual({
+    expect(activeComposerMentionAt('得知#爱', 4)).toEqual({
       kind: 'player',
       start: 2,
       query: '爱',
     })
-    expect(activeComposerMentionAt('&A得知@寡', 6)).toEqual({
+    expect(activeComposerMentionAt('#A得知@寡', 6)).toEqual({
       kind: 'role',
       start: 4,
       query: '寡',
     })
-    expect(activeMentionAt('@寡&A', 4)).toBeNull()
-    expect(activeComposerMentionAt('@寡&A', 4)).toEqual({
+    expect(activeMentionAt('@寡#A', 4)).toBeNull()
+    expect(activeComposerMentionAt('@寡#A', 4)).toEqual({
       kind: 'player',
       start: 2,
       query: 'A',
     })
-    expect(insertPlayerMention('得知&爱', 4, '爱丽丝')).toEqual({
-      value: '得知&爱丽丝',
+    expect(insertPlayerMention('得知#爱', 4, '爱丽丝')).toEqual({
+      value: '得知#爱丽丝',
       cursor: 6,
     })
+    // Guard against @#playerId, [#RRGGBB| color prefix, and & (no longer triggers)
+    expect(activePlayerMentionAt('@#player-a', 10)).toBeNull()
+    expect(activePlayerMentionAt('@#player-a#爱', 12)).toEqual({
+      start: 10,
+      query: '爱',
+    })
+    expect(activePlayerMentionAt('[#9E2A2B|重点', 11)).toBeNull()
+    expect(activePlayerMentionAt('[#9E2A2B|#爱', 11)).toEqual({
+      start: 9,
+      query: '爱',
+    })
+    expect(activePlayerMentionAt('得知&爱', 4)).toBeNull()
   })
 
   it('filters players by name, seat number, or role name', () => {
@@ -577,9 +613,9 @@ describe('inline custom text coloring', () => {
     expect(normalizeTextColorHex('bad')).toBeNull()
   })
 
-  it('parses [#RRGGBB|...] while keeping @role, &player, @#id, and bare names in their own colors', () => {
+  it('parses [#RRGGBB|...] while keeping @role, #player, @#id, and bare names in their own colors', () => {
     const raw =
-      '这是[#9e2a2b|重点：@#player-a 伪装成 @寡妇 并拉拢 &卡罗 发言]之后的结果。'
+      '这是[#9e2a2b|重点：@#player-a 伪装成 @寡妇 并拉拢 #卡罗 发言]之后的结果。'
     const segs = parseLogText(raw, { roles, players })
     expect(segs).toEqual([
       { kind: 'text', value: '这是' },
@@ -597,13 +633,13 @@ describe('inline custom text coloring', () => {
         kind: 'player',
         player: players[2],
         role: undefined,
-        raw: '&卡罗',
+        raw: '#卡罗',
       },
       { kind: 'text', value: ' 发言', color: '#9E2A2B' },
       { kind: 'text', value: '之后的结果。' },
     ])
     expect(stripTextColorMarkup(raw)).toBe(
-      '这是重点：@#player-a 伪装成 @寡妇 并拉拢 &卡罗 发言之后的结果。',
+      '这是重点：@#player-a 伪装成 @寡妇 并拉拢 #卡罗 发言之后的结果。',
     )
     expect(expandLogTextPlain(raw, { roles, players })).toBe(
       '这是重点：爱丽丝(洗衣妇) 伪装成 寡妇 并拉拢 卡罗 发言之后的结果。',
@@ -677,9 +713,9 @@ describe('inline custom text coloring', () => {
     expect(activeTextColorInRange('前[#9E2A2B|高亮]后', 10, 12)).toBe('#9E2A2B')
   })
 
-  it('closes @/& mention detection on brackets and avoids duplicate comma after colored punctuation', () => {
+  it('closes @/# mention detection on brackets and avoids duplicate comma after colored punctuation', () => {
     expect(activeMentionAt('[#9E2A2B|@小恶魔]之后', 18)).toBeNull()
-    expect(activePlayerMentionAt('[#9E2A2B|&爱丽丝]之后', 18)).toBeNull()
+    expect(activePlayerMentionAt('[#9E2A2B|#爱丽丝]之后', 18)).toBeNull()
     expect(
       composeCustomTextLog({
         actorName: playerMentionToken('player-a'),
@@ -719,16 +755,16 @@ describe('multi-actor and custom action composition', () => {
     ).toBe('A、B私下交换了身份')
   })
 
-  it('wraps custom action in default yellow font and parses cleanly with @/& mentions', () => {
+  it('wraps custom action in default yellow font and parses cleanly with @/# mentions', () => {
     const composed = composeCustomTextLog({
       actorNames: [playerMentionToken('player-a'), playerMentionToken('player-b')],
       actionId: CUSTOM_ACTION_OPTION_ID,
       customActionText: '悄悄告诉',
       targetNames: [playerMentionToken('player-c')],
-      text: '：@寡妇 在场，注意 &爱丽丝',
+      text: '：@寡妇 在场，注意 #爱丽丝',
     })
     expect(composed).toBe(
-      `${playerMentionToken('player-a')}、${playerMentionToken('player-b')}[${CUSTOM_ACTION_DEFAULT_COLOR}|悄悄告诉]${playerMentionToken('player-c')}：@寡妇 在场，注意 &爱丽丝`,
+      `${playerMentionToken('player-a')}、${playerMentionToken('player-b')}[${CUSTOM_ACTION_DEFAULT_COLOR}|悄悄告诉]${playerMentionToken('player-c')}：@寡妇 在场，注意 #爱丽丝`,
     )
 
     const segs = parseLogText(composed, { roles, players })

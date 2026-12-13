@@ -29,7 +29,7 @@ export type CustomTextComposeInput = {
   customActionColor?: string | null
   /** Target display strings (prefer player mention tokens). */
   targetNames?: readonly (string | undefined)[]
-  /** Free text (may contain `@角色名` or `&玩家名` mentions). */
+  /** Free text (may contain `@角色名` or `#玩家名` mentions). */
   text?: string
 }
 
@@ -554,6 +554,28 @@ function parseInlineTokens(
       i += 1
       continue
     }
+    if (text[i] === '#') {
+      const rest = text.slice(i + 1)
+      const hit = playersByNameLen.find((p) => rest.startsWith(p.name))
+      if (hit) {
+        const role = hit.roleId ? roleById.get(hit.roleId) : undefined
+        const overrideRole = hit.cognitiveOverrideRoleId
+          ? roleById.get(hit.cognitiveOverrideRoleId)
+          : undefined
+        tokenSegments.push({
+          kind: 'player',
+          player: hit,
+          role,
+          overrideRole,
+          raw: `#${hit.name}`,
+        })
+        i += 1 + hit.name.length
+        continue
+      }
+      tokenSegments.push(makeTextSegment('#', color))
+      i += 1
+      continue
+    }
     if (text[i] === '&') {
       const rest = text.slice(i + 1)
       const hit = playersByNameLen.find((p) => rest.startsWith(p.name))
@@ -577,9 +599,11 @@ function parseInlineTokens(
       continue
     }
     const nextAt = text.indexOf('@', i + 1)
+    const nextHash = text.indexOf('#', i + 1)
     const nextAmp = text.indexOf('&', i + 1)
     let end = text.length
     if (nextAt !== -1 && nextAt < end) end = nextAt
+    if (nextHash !== -1 && nextHash < end) end = nextHash
     if (nextAmp !== -1 && nextAmp < end) end = nextAmp
     tokenSegments.push(makeTextSegment(text.slice(i, end), color))
     i = end
@@ -599,8 +623,8 @@ function parseInlineTokens(
 }
 
 /**
- * Split log text into plain/colored runs, `@角色名` role mentions, `@#playerId` / `&玩家名`
- * player mentions, and bare player-name matches (longest name wins).
+ * Split log text into plain/colored runs, `@角色名` role mentions, `@#playerId` / `#玩家名`
+ * (and legacy `&玩家名`) player mentions, and bare player-name matches (longest name wins).
  */
 export function parseLogText(
   text: string,
@@ -860,7 +884,7 @@ export function filterRolesForMention(
     })
 }
 
-/** Players filtered by name, seat number, or assigned role name after `&`. */
+/** Players filtered by name, seat number, or assigned role name after `#`. */
 export function filterPlayersForMention<T extends Player>(
   players: readonly T[],
   query: string,
@@ -919,24 +943,27 @@ export function activeMentionAt(
   if (before[at + 1] === '#') return null
   const query = before.slice(at + 1)
   // Mention query cannot contain whitespace, another sigil, or color-tag brackets.
-  if (/[\s@&[\]]/.test(query)) return null
+  if (/[\s@#[\]|]/.test(query)) return null
   return { start: at, query }
 }
 
 /**
- * Find an active `&query` immediately before `cursor` in `value`.
- * Returns null when not in a player mention context.
+ * Find an active `#query` immediately before `cursor` in `value`.
+ * Ignores `@#<playerId>` tokens and `[#RRGGBB|...]` color-tag prefixes.
  */
 export function activePlayerMentionAt(
   value: string,
   cursor: number,
 ): { start: number; query: string } | null {
   const before = value.slice(0, cursor)
-  const amp = before.lastIndexOf('&')
-  if (amp < 0) return null
-  const query = before.slice(amp + 1)
-  if (/[\s@&[\]]/.test(query)) return null
-  return { start: amp, query }
+  const hash = before.lastIndexOf('#')
+  if (hash < 0) return null
+  if (hash > 0 && (before[hash - 1] === '@' || before[hash - 1] === '[')) {
+    return null
+  }
+  const query = before.slice(hash + 1)
+  if (/[\s@#[\]|]/.test(query)) return null
+  return { start: hash, query }
 }
 
 export type ActiveComposerMention = {
@@ -946,7 +973,7 @@ export type ActiveComposerMention = {
 }
 
 /**
- * Find whichever mention trigger (`@` role or `&` player) is active at `cursor`.
+ * Find whichever mention trigger (`@` role or `#` player) is active at `cursor`.
  */
 export function activeComposerMentionAt(
   value: string,
@@ -991,13 +1018,13 @@ export function insertPlayerMention(
 ): { value: string; cursor: number } {
   const active = activePlayerMentionAt(value, cursor)
   if (!active) {
-    const inserted = `&${playerName}`
+    const inserted = `#${playerName}`
     const next = value.slice(0, cursor) + inserted + value.slice(cursor)
     return { value: next, cursor: cursor + inserted.length }
   }
   const before = value.slice(0, active.start)
   const after = value.slice(cursor)
-  const inserted = `&${playerName}`
+  const inserted = `#${playerName}`
   return {
     value: before + inserted + after,
     cursor: before.length + inserted.length,

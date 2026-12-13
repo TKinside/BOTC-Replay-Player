@@ -50,7 +50,7 @@ type SelectionRange = { start: number; end: number }
 
 /**
  * Textarea that offers script-role autocomplete after `@`, player
- * autocomplete after `&`, and a floating swatch bar on non-empty text selection.
+ * autocomplete after `#`, and a floating swatch bar on non-empty text selection.
  */
 export function RoleMentionInput({
   id,
@@ -211,7 +211,7 @@ export function RoleMentionInput({
       pendingFocus.current = true
       onChange(next.value)
     }
-    // Keep the completed `@角色名` or `&玩家名` from re-opening the picker until typed again.
+    // Keep the completed `@角色名` or `#玩家名` from re-opening the picker until typed again.
     const after = activeComposerMentionAt(next.value, next.cursor)
     setDismissedKey(
       after

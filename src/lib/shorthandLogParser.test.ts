@@ -288,4 +288,30 @@ describe('shorthandLogParser English support', () => {
       expect(win.text).toContain('Good team wins')
     }
   })
+
+  it('supports #player mentions (and legacy &player) without corrupting @#id tokens', () => {
+    const match = makeTestMatch()
+    match.players[0] = { ...match.players[0]!, name: 'p1' }
+
+    const hashDeath = parseShorthandLogInput('#小红 死了', match)
+    expect(hashDeath?.kind).toBe('event')
+    if (hashDeath?.kind === 'event') {
+      expect(hashDeath.actorPlayerIds).toEqual(['p2'])
+      expect(hashDeath.text).toContain('@#p2')
+    }
+
+    const hashFallback = parseShorthandLogInput('注意 #小红 与 @#p1 的发言', match)
+    expect(hashFallback?.kind).toBe('event')
+    if (hashFallback?.kind === 'event') {
+      expect(hashFallback.text).toContain('@#p2')
+      expect(hashFallback.text).toContain('@#p1')
+      expect(hashFallback.text).not.toContain('@@#p1')
+    }
+
+    const legacyFallback = parseShorthandLogInput('注意 &小红', match)
+    expect(legacyFallback?.kind).toBe('event')
+    if (legacyFallback?.kind === 'event') {
+      expect(legacyFallback.text).toContain('@#p2')
+    }
+  })
 })

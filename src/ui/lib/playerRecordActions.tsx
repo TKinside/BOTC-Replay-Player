@@ -1196,7 +1196,7 @@ export const CHOOSE_OPTIONS: ChooseOption[] = [
   {
     id: 'choose-custom',
     label: '自定义选择内容',
-    hint: '自由输入选择对象，支持 @角色 / &玩家',
+    hint: '自由输入选择对象，支持 @角色 / #玩家',
   },
 ]
 
@@ -1224,7 +1224,7 @@ export const CHOOSE_OPTIONS_EN: ChooseOption[] = [
   {
     id: 'choose-custom',
     label: 'Custom Choice',
-    hint: 'Free text with @Role and &Player mentions',
+    hint: 'Free text with @Role and #Player mentions',
   },
 ]
 
@@ -1369,7 +1369,7 @@ export const LEARN_OPTIONS: LearnOption[] = [
   {
     id: 'learn-custom',
     label: '自定义得知内容',
-    hint: '自由输入信息内容，支持 @角色 / &玩家',
+    hint: '自由输入信息内容，支持 @角色 / #玩家',
   },
 ]
 
@@ -1412,7 +1412,7 @@ export const LEARN_OPTIONS_EN: LearnOption[] = [
   {
     id: 'learn-custom',
     label: 'Custom Learned Info',
-    hint: 'Free text with @Role and &Player mentions',
+    hint: 'Free text with @Role and #Player mentions',
   },
 ]
 

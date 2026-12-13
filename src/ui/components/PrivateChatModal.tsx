@@ -88,7 +88,7 @@ export function PrivateChatModal({
   function appendMentionToken(playerId: string) {
     const p = playerById.get(playerId)
     if (!p) return
-    const token = `&${p.name} `
+    const token = `#${p.name} `
     setContent((cur) => {
       if (!cur) return token
       return /\s$/.test(cur) ? `${cur}${token}` : `${cur} ${token}`
