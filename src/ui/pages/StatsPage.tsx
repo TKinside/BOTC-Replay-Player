@@ -25,6 +25,7 @@ import {
   DraftingRuleDivider,
   TarotCornerBrackets,
 } from '../components/GrimoireOrnaments'
+import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { PlayerAliasModal } from '../components/stats/PlayerAliasModal'
 import { PlayerStatsSection } from '../components/stats/PlayerStatsSection'
 import { RoleStatsSection } from '../components/stats/RoleStatsSection'
@@ -319,9 +320,7 @@ export function StatsPage() {
       )}
 
       {loading ? (
-        <p className="py-12 text-center text-sm text-[var(--ink-muted)]">
-          {t('common:loading.generic')}
-        </p>
+        <GrimoireSkeleton variant="stats" label={t('common:loading.generic')} />
       ) : matches.length === 0 ? (
         <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
           <TarotCornerBrackets ornate />

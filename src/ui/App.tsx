@@ -5,6 +5,7 @@ import { i18n } from '@/i18n'
 
 setI18n(i18n)
 import { AppShell } from './layout/AppShell'
+import { GrimoireSkeleton } from './components/GrimoireSkeleton'
 import { MotionProvider } from './components/MotionProvider'
 import { MatchListPage } from './pages/MatchListPage'
 import { MatchEditorPage } from './pages/MatchEditorPage'
@@ -28,9 +29,7 @@ function AppRoutes() {
           element={
             <Suspense
               fallback={
-                <p className="py-12 text-center text-sm text-[var(--ink-muted)]">
-                  {t('loading.stats')}
-                </p>
+                <GrimoireSkeleton variant="stats" label={t('loading.stats')} />
               }
             >
               <StatsPage />
@@ -43,9 +42,7 @@ function AppRoutes() {
           element={
             <Suspense
               fallback={
-                <p className="py-12 text-center text-sm text-[var(--ink-muted)]">
-                  {t('loading.admin')}
-                </p>
+                <GrimoireSkeleton variant="panel" label={t('loading.admin')} />
               }
             >
               <AdminPage />

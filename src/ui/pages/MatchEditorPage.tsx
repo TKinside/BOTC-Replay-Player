@@ -20,6 +20,7 @@ import { useLocale } from '../hooks/useLocale'
 import { useMatch } from '../hooks/useMatch'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
+import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import {
   MOTION_SPRINGS,
   motionExitTransition,
@@ -216,7 +217,9 @@ export function MatchEditorPage() {
   }, [match])
 
   if (loading) {
-    return <p className="text-sm text-[var(--ink-muted)]">{t('editor:page.loading')}</p>
+    return (
+      <GrimoireSkeleton variant="editor" label={t('editor:page.loading')} />
+    )
   }
 
   if (error || !match) {

@@ -905,7 +905,7 @@ export function LogCommandDesk({
               </div>
 
               {sortedPlayers.length > 0 && (
-                <div className="mt-2 flex items-center gap-1 overflow-x-auto pb-0.5">
+                <div className="no-scrollbar mt-2 flex items-center gap-1 overflow-x-auto pb-0.5">
                   <button
                     type="button"
                     onClick={() => onChangeFilterPlayerId(null)}

@@ -83,7 +83,7 @@ export function SettingsNavRail({
           <div
             role="tablist"
             aria-label={t('settings:rail.tablistAria')}
-            className="flex items-center gap-1 overflow-x-auto px-1.5 py-1.5"
+            className="no-scrollbar flex items-center gap-1 overflow-x-auto px-1.5 py-1.5"
           >
             {SETTINGS_SECTIONS.map((sec) => {
               const active = activeSection === sec.id

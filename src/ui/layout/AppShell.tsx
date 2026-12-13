@@ -185,6 +185,11 @@ export function AppShell() {
     <div className="relative flex min-h-dvh flex-col overflow-x-clip">
       <WideMarginConstellations />
       <AmbientAtmosphere />
+      <div
+        aria-hidden="true"
+        data-testid="grimoire-paper-grain"
+        className="grimoire-paper-grain"
+      />
 
       <div
         className={`grimoire-frieze relative z-10 h-2.5 w-full shrink-0 ${isMatchRoute ? 'hidden lg:block' : ''}`}

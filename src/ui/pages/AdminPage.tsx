@@ -14,6 +14,7 @@ import { useLocale } from '../hooks/useLocale'
 import { AnnouncementEditor } from '../components/announcements/AnnouncementEditor'
 import { TiptapJsonView } from '../components/announcements/TiptapJsonView'
 import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
+import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { GrimoireConfirmDialog } from '../components/motion/GrimoireConfirmDialog'
 import {
   adminLogin,
@@ -289,9 +290,7 @@ export function AdminPage() {
 
   if (sessionLoading) {
     return (
-      <p className="py-12 text-center text-sm text-[var(--ink-muted)]">
-        {t('admin:checkingSession')}
-      </p>
+      <GrimoireSkeleton variant="panel" label={t('admin:checkingSession')} />
     )
   }
 
@@ -651,9 +650,7 @@ export function AdminPage() {
           ) : null}
 
           {listLoading ? (
-            <p className="py-10 text-center text-sm text-[var(--ink-muted)]">
-              {t('admin:listLoading')}
-            </p>
+            <GrimoireSkeleton variant="panel" label={t('admin:listLoading')} />
           ) : filteredItems.length === 0 ? (
             <div className="grimoire-card px-6 py-10 text-center text-sm text-[var(--ink-muted)]">
               {t('admin:listEmpty')}

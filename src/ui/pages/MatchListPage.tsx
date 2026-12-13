@@ -30,6 +30,7 @@ import {
   DraftingRuleDivider,
   TarotCornerBrackets,
 } from '../components/GrimoireOrnaments'
+import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { GrimoireConfirmDialog } from '../components/motion/GrimoireConfirmDialog'
 import {
   CompactMatchCard,
@@ -427,9 +428,7 @@ export function MatchListPage() {
         ) : null}
 
         {loading ? (
-          <p className="py-10 text-center text-sm text-[var(--ink-muted)]">
-            {t('common:loading.generic')}
-          </p>
+          <GrimoireSkeleton variant="home" label={t('common:loading.generic')} />
         ) : filteredMatches.length === 0 ? (
           <MatchListEmptyState
             hasAnyMatches={matches.length > 0}
