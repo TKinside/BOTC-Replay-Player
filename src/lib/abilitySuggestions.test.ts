@@ -1537,5 +1537,91 @@ describe('205-role full audit regression & English leak guard', () => {
   })
 })
 
+describe('Per-script custom quick action override', () => {
+  it('promotes script custom quick actions over auto-inferred suggestions, supports zero-ability roles, and demotes used oncePerGame actions', () => {
+    const customBlankRole: RoleDef = {
+      id: 'herald',
+      name: '宣告者',
+      faction: 'townsfolk',
+      ability: '',
+      source: 'script-json',
+    }
+    const fortuneTeller = getTbRole('占卜师')
+
+    const customQuickActionsByRoleId = {
+      fortuneteller: [
+        {
+          id: 'ft-custom-1',
+          label: '首夜固定宣告',
+          template: '{actor}宣告了：今晚查验顺延',
+          timing: 'first-night' as const,
+          oncePerGame: true,
+        },
+        {
+          id: 'ft-custom-2',
+          label: '查验双人',
+          template: '{actor}选择了{target1}和{target2}',
+          timing: 'any' as const,
+        },
+      ],
+      herald: [
+        {
+          id: 'herald-1',
+          label: '宣告台词',
+          template: '{actor}宣告：{text:台词}',
+        },
+      ],
+    }
+
+    const firstNightFt = inferPlayerAbilitySuggestionReport(
+      fortuneTeller,
+      [],
+      {
+        phaseKind: 'night',
+        phaseIndex: 1,
+        customQuickActionsByRoleId,
+        usedCustomQuickActionIds: new Set<string>(),
+      },
+    )
+    expect(firstNightFt.primarySuggestions.every((s) => s.isCustom)).toBe(true)
+    expect(firstNightFt.primarySuggestions.map((s) => s.label)).toEqual([
+      '首夜固定宣告',
+      '查验双人',
+    ])
+    expect(
+      firstNightFt.secondarySuggestions.some((s) => s.relevanceReason === '自动推荐'),
+    ).toBe(true)
+
+    const usedFirstNightFt = inferPlayerAbilitySuggestionReport(
+      fortuneTeller,
+      [],
+      {
+        phaseKind: 'night',
+        phaseIndex: 1,
+        customQuickActionsByRoleId,
+        usedCustomQuickActionIds: new Set<string>(['ft-custom-1']),
+      },
+    )
+    expect(usedFirstNightFt.primarySuggestions.map((s) => s.label)).toEqual(['查验双人'])
+    expect(
+      usedFirstNightFt.secondarySuggestions.some(
+        (s) => s.label === '首夜固定宣告' && s.relevanceReason === '限次已用',
+      ),
+    ).toBe(true)
+
+    const blankRoleReport = inferPlayerAbilitySuggestionReport(
+      customBlankRole,
+      [],
+      {
+        phaseKind: 'day',
+        phaseIndex: 1,
+        customQuickActionsByRoleId,
+      },
+    )
+    expect(blankRoleReport.primarySuggestions.map((s) => s.label)).toEqual(['宣告台词'])
+    expect(blankRoleReport.secondarySuggestions).toEqual([])
+  })
+})
+
 
 

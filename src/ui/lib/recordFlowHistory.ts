@@ -49,6 +49,7 @@ export type RecordPicker =
   | 'mad-role'
   | 'mad-target'
   | 'mad-custom'
+  | 'custom-quick-action'
   | 'choose'
   | 'choose-players'
   | 'choose-role'
@@ -122,6 +123,13 @@ export interface RecordStepPendingState {
   learnNoteText: string
   learnAlignmentTargetId: string
   customLearnText: string
+  pendingCustomQuickAction: {
+    actionId: string
+    label: string
+    template: string
+    oncePerGame?: boolean
+  } | null
+  customQuickActionValues: Record<string, string | string[]>
 }
 
 export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
@@ -175,6 +183,8 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   learnNoteText: '',
   learnAlignmentTargetId: '',
   customLearnText: '',
+  pendingCustomQuickAction: null,
+  customQuickActionValues: {},
 }
 
 export interface RecordFlowSnapshot {
@@ -188,6 +198,8 @@ export interface RecordFlowSnapshot {
   prevDraftVoteRecords?: PhaseVoteRecord[]
   /** Optional Fang Gu jump flag prior to this step. */
   prevDraftFangGuJump?: boolean
+  /** Optional committed custom quick-action IDs prior to this step. */
+  prevDraftCustomQuickActionIds?: string[]
   /** Optional serialized abilityChain snapshot prior to this step. */
   abilityChainSnapshot?: Record<string, unknown>
   /** Picker screen active when the step was confirmed. */
@@ -214,6 +226,15 @@ export function clonePendingState(
     choosePlayerIds: [...pending.choosePlayerIds],
     learnPlayerIds: [...pending.learnPlayerIds],
     learnRoleIds: [...pending.learnRoleIds],
+    pendingCustomQuickAction: pending.pendingCustomQuickAction
+      ? { ...pending.pendingCustomQuickAction }
+      : null,
+    customQuickActionValues: Object.fromEntries(
+      Object.entries(pending.customQuickActionValues).map(([k, v]) => [
+        k,
+        Array.isArray(v) ? [...v] : v,
+      ]),
+    ),
   }
 }
 
@@ -243,6 +264,13 @@ export function pushRecordFlowSnapshot(
         : {}),
       ...(snapshot.prevDraftFangGuJump !== undefined
         ? { prevDraftFangGuJump: snapshot.prevDraftFangGuJump }
+        : {}),
+      ...(snapshot.prevDraftCustomQuickActionIds !== undefined
+        ? {
+            prevDraftCustomQuickActionIds: [
+              ...snapshot.prevDraftCustomQuickActionIds,
+            ],
+          }
         : {}),
       ...(snapshot.abilityChainSnapshot !== undefined
         ? { abilityChainSnapshot: { ...snapshot.abilityChainSnapshot } }
@@ -279,6 +307,13 @@ export function popRecordFlowSnapshot(
         : {}),
       ...(top.prevDraftFangGuJump !== undefined
         ? { prevDraftFangGuJump: top.prevDraftFangGuJump }
+        : {}),
+      ...(top.prevDraftCustomQuickActionIds !== undefined
+        ? {
+            prevDraftCustomQuickActionIds: [
+              ...top.prevDraftCustomQuickActionIds,
+            ],
+          }
         : {}),
       ...(top.abilityChainSnapshot !== undefined
         ? { abilityChainSnapshot: { ...top.abilityChainSnapshot } }

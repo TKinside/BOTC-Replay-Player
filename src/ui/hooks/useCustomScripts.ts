@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { SavedCustomScript, ScriptSnapshot } from '@/domain'
+import type {
+  CustomRoleQuickAction,
+  SavedCustomScript,
+  ScriptSnapshot,
+} from '@/domain'
 import { getCustomScriptService } from '@/application'
 import type { TownsquareParseOutcome } from '@/adapters/script'
+import type { OfficialScriptQuickActionsStore } from '@/lib/customRoleQuickActions'
+import type { MatchImportConflictMode } from '@/lib/matchBackup'
 
 export interface UseCustomScriptsResult {
   scripts: SavedCustomScript[]
+  officialRoleActions: OfficialScriptQuickActionsStore
   loading: boolean
   refresh: () => Promise<void>
   importFromJsonText: (text: string) => Promise<{
@@ -22,6 +29,25 @@ export interface UseCustomScriptsResult {
   ) => Promise<SavedCustomScript | undefined>
   togglePin: (id: string) => Promise<SavedCustomScript | undefined>
   markUsed: (id: string) => Promise<void>
+  updateRoleQuickActions: (
+    scriptId: string,
+    roleId: string,
+    actions: readonly CustomRoleQuickAction[],
+  ) => Promise<SavedCustomScript | undefined>
+  updateOfficialRoleQuickActions: (
+    editionId: string,
+    roleId: string,
+    actions: readonly CustomRoleQuickAction[],
+  ) => OfficialScriptQuickActionsStore
+  saveRoleQuickActionsForMatchScript: (
+    script: ScriptSnapshot,
+    roleId: string,
+    actions: readonly CustomRoleQuickAction[],
+  ) => Promise<void>
+  importOfficialRoleQuickActions: (
+    incoming: OfficialScriptQuickActionsStore,
+    mode: MatchImportConflictMode,
+  ) => OfficialScriptQuickActionsStore
   deleteScript: (id: string) => Promise<void>
 }
 
@@ -31,11 +57,16 @@ export interface UseCustomScriptsResult {
 export function useCustomScripts(): UseCustomScriptsResult {
   const service = getCustomScriptService()
   const [scripts, setScripts] = useState<SavedCustomScript[]>([])
+  const [officialRoleActions, setOfficialRoleActions] =
+    useState<OfficialScriptQuickActionsStore>(() =>
+      service.getOfficialRoleQuickActions(),
+    )
   const [loading, setLoading] = useState(true)
 
   const refresh = useCallback(async () => {
     const list = await service.list()
     setScripts(list)
+    setOfficialRoleActions(service.getOfficialRoleQuickActions())
     setLoading(false)
   }, [service])
 
@@ -45,6 +76,7 @@ export function useCustomScripts(): UseCustomScriptsResult {
       const list = await service.list()
       if (!cancelled) {
         setScripts(list)
+        setOfficialRoleActions(service.getOfficialRoleQuickActions())
         setLoading(false)
       }
     }
@@ -79,6 +111,26 @@ export function useCustomScripts(): UseCustomScriptsResult {
     (id: string) => service.markUsed(id),
     [service],
   )
+  const updateRoleQuickActions = useCallback(
+    (scriptId: string, roleId: string, actions: readonly CustomRoleQuickAction[]) =>
+      service.updateRoleQuickActions(scriptId, roleId, actions),
+    [service],
+  )
+  const updateOfficialRoleQuickActions = useCallback(
+    (editionId: string, roleId: string, actions: readonly CustomRoleQuickAction[]) =>
+      service.updateOfficialRoleQuickActions(editionId, roleId, actions),
+    [service],
+  )
+  const saveRoleQuickActionsForMatchScript = useCallback(
+    (script: ScriptSnapshot, roleId: string, actions: readonly CustomRoleQuickAction[]) =>
+      service.saveRoleQuickActionsForMatchScript(script, roleId, actions),
+    [service],
+  )
+  const importOfficialRoleQuickActions = useCallback(
+    (incoming: OfficialScriptQuickActionsStore, mode: MatchImportConflictMode) =>
+      service.importOfficialRoleQuickActions(incoming, mode),
+    [service],
+  )
   const deleteScript = useCallback(
     (id: string) => service.delete(id),
     [service],
@@ -86,6 +138,7 @@ export function useCustomScripts(): UseCustomScriptsResult {
 
   return {
     scripts,
+    officialRoleActions,
     loading,
     refresh,
     importFromJsonText,
@@ -93,6 +146,10 @@ export function useCustomScripts(): UseCustomScriptsResult {
     renameScript,
     togglePin,
     markUsed,
+    updateRoleQuickActions,
+    updateOfficialRoleQuickActions,
+    saveRoleQuickActionsForMatchScript,
+    importOfficialRoleQuickActions,
     deleteScript,
   }
 }

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { getCustomScriptService, getMatchService } from '@/application'
-import type { SavedCustomScript } from '@/domain'
+import type { CustomRoleQuickAction, SavedCustomScript } from '@/domain'
+import type { OfficialScriptQuickActionsStore } from '@/lib/customRoleQuickActions'
 import type { TownsquareParseOutcome } from '@/adapters/script'
 import { ensureSignatureFontsLoaded } from '@/adapters/export/signatureFont'
 import {
@@ -115,6 +116,7 @@ function ActiveSettingsSectionBody({
   conflictedActionIds,
   capturingActionId,
   customScripts,
+  officialRoleActions,
   matchCount,
   aliasCount,
   backupBusy,
@@ -128,6 +130,8 @@ function ActiveSettingsSectionBody({
   onImportCustomScriptJson,
   onTogglePinScript,
   onRenameScript,
+  onUpdateCustomRoleActions,
+  onUpdateOfficialRoleActions,
   onDeleteScript,
   onExportBackup,
   onImportModeChange,
@@ -143,6 +147,7 @@ function ActiveSettingsSectionBody({
   conflictedActionIds: ReadonlySet<LogShortcutActionId>
   capturingActionId: LogShortcutActionId | null
   customScripts: readonly SavedCustomScript[]
+  officialRoleActions: OfficialScriptQuickActionsStore
   matchCount: number | null
   aliasCount: number
   backupBusy: boolean
@@ -160,6 +165,16 @@ function ActiveSettingsSectionBody({
   }>
   onTogglePinScript: (id: string) => Promise<void>
   onRenameScript: (id: string, nextName: string) => Promise<void>
+  onUpdateCustomRoleActions: (
+    scriptId: string,
+    roleId: string,
+    actions: CustomRoleQuickAction[],
+  ) => Promise<void>
+  onUpdateOfficialRoleActions: (
+    editionId: string,
+    roleId: string,
+    actions: CustomRoleQuickAction[],
+  ) => void
   onDeleteScript: (id: string) => Promise<void>
   onExportBackup: () => void
   onImportModeChange: (mode: MatchImportConflictMode) => void
@@ -200,9 +215,12 @@ function ActiveSettingsSectionBody({
       return (
         <ScriptLibrarySettingsPanel
           scripts={customScripts}
+          officialRoleActions={officialRoleActions}
           onImportJson={onImportCustomScriptJson}
           onTogglePin={onTogglePinScript}
           onRename={onRenameScript}
+          onUpdateCustomRoleActions={onUpdateCustomRoleActions}
+          onUpdateOfficialRoleActions={onUpdateOfficialRoleActions}
           onDelete={onDeleteScript}
         />
       )
@@ -236,9 +254,12 @@ export function SettingsPage() {
   const { settings, updateSettings, resetSettings } = useAppSettings()
   const {
     scripts: customScripts,
+    officialRoleActions,
     importFromJsonText: importCustomScriptJson,
     togglePin: togglePinCustomScript,
     renameScript: renameCustomScript,
+    updateRoleQuickActions: updateCustomRoleQuickActions,
+    updateOfficialRoleQuickActions,
     deleteScript: deleteCustomScript,
   } = useCustomScripts()
   const effectiveMotionLevel = useMotionLevel()
@@ -364,6 +385,8 @@ export function SettingsPage() {
         playerAliases,
         appSettings: settings,
         customScripts: scripts,
+        officialScriptRoleActions:
+          getCustomScriptService().getOfficialRoleQuickActions(),
       })
       const blob = new Blob([serializeBackupPayload(payload)], {
         type: 'application/json',
@@ -417,6 +440,12 @@ export function SettingsPage() {
       if (parsed.value.customScripts && parsed.value.customScripts.length > 0) {
         scriptResult = await getCustomScriptService().importBackupScripts(
           parsed.value.customScripts,
+          importMode,
+        )
+      }
+      if (parsed.value.officialScriptRoleActions) {
+        getCustomScriptService().importOfficialRoleQuickActions(
+          parsed.value.officialScriptRoleActions,
           importMode,
         )
       }
@@ -522,6 +551,7 @@ export function SettingsPage() {
             conflictedActionIds={conflictedActionIds}
             capturingActionId={capturingActionId}
             customScripts={customScripts}
+            officialRoleActions={officialRoleActions}
             matchCount={matchCount}
             aliasCount={aliasCount}
             backupBusy={backupBusy}
@@ -538,6 +568,12 @@ export function SettingsPage() {
             }}
             onRenameScript={async (id, nextName) => {
               await renameCustomScript(id, nextName)
+            }}
+            onUpdateCustomRoleActions={async (scriptId, roleId, actions) => {
+              await updateCustomRoleQuickActions(scriptId, roleId, actions)
+            }}
+            onUpdateOfficialRoleActions={(editionId, roleId, actions) => {
+              updateOfficialRoleQuickActions(editionId, roleId, actions)
             }}
             onDeleteScript={async (id) => {
               await deleteCustomScript(id)

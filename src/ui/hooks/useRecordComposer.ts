@@ -4,6 +4,7 @@ import type {
   GameEvent,
   Match,
   RoleDef,
+  ScriptCustomRoleActionsMap,
   UpdateEventPatch,
 } from '@/domain'
 import {
@@ -33,6 +34,7 @@ import {
   deriveGlobalFangGuJumpState,
   type FangGuJumpState,
 } from '@/lib/fangGu'
+import { collectUsedCustomQuickActionIds } from '@/lib/customRoleQuickActions'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { PlayerTimeline } from '@/lib/playerTimeline'
 import { lookupWikiRole } from '@/lib/wikiRoleIndex'
@@ -99,6 +101,7 @@ export interface UseRecordComposerOptions {
   match: Match
   timeline: PlayerTimeline
   liveStatusSync?: PlayerStatusSyncResult
+  customQuickActionsByRoleId?: ScriptCustomRoleActionsMap
   defaultPhaseId?: string
   defaultNominateVoterMode?: NominateVoterRecordMode
   onRecordEvent: (input: RecordEventInput) => Promise<GameEvent | undefined> | void
@@ -120,6 +123,7 @@ export function useRecordComposer({
   match,
   timeline,
   liveStatusSync,
+  customQuickActionsByRoleId,
   defaultPhaseId,
   defaultNominateVoterMode,
   onRecordEvent,
@@ -469,6 +473,15 @@ export function useRecordComposer({
         }
       }
     }
+    const usedCustomQuickActionIds =
+      pendingPlayer && state.session
+        ? collectUsedCustomQuickActionIds(
+            match,
+            state.session.phaseId,
+            pendingPlayer.id,
+            state.session.editingEventId,
+          )
+        : undefined
     return inferPlayerAbilitySuggestionReport(
       pendingPlayerEffectiveRole,
       pendingPlayerGainedRoles,
@@ -483,6 +496,8 @@ export function useRecordComposer({
         alreadyUsedOnceAbility,
         usedOnceByRoleId: usedOnceByRoleId.size > 0 ? usedOnceByRoleId : undefined,
         fangGuJumpUsed: fangGuJumpState.used,
+        customQuickActionsByRoleId,
+        usedCustomQuickActionIds,
         focusRoleId: state.session.focusAbilityRoleId,
         scriptRoles: match.script.roles,
         locale,
@@ -498,6 +513,7 @@ export function useRecordComposer({
     match,
     timeline,
     fangGuJumpState.used,
+    customQuickActionsByRoleId,
     state.session,
     activePhasePlayers,
     locale,
@@ -582,6 +598,7 @@ export function useRecordComposer({
     const rawReport = inferAbilitySuggestionReport(activeRole, {
       recentExecutedPlayerId,
       recentExecutedPlayerName: recentExecutedPlayer?.name,
+      customQuickActionsByRoleId,
       locale,
     })
     return {
@@ -599,6 +616,7 @@ export function useRecordComposer({
     pendingPlayer,
     match,
     activePhasePlayers,
+    customQuickActionsByRoleId,
     locale,
   ])
 

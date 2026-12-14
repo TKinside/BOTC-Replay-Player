@@ -20,6 +20,11 @@ import {
   type ChooseRoleInPlayFollowUp,
 } from '@/lib/abilitySuggestions'
 import {
+  CUSTOM_QUICK_ACTION_PAYLOAD_KEY,
+  isCustomQuickActionComplete,
+  renderCustomQuickActionTemplate,
+} from '@/lib/customRoleQuickActions'
+import {
   composeCustomTextLog,
   CUSTOM_ACTION_DEFAULT_COLOR,
   CUSTOM_ACTION_OPTION_ID,
@@ -240,6 +245,7 @@ export interface RecordComposerState {
   draftStatusPatches: StatusPatch[]
   draftVoteRecords: PhaseVoteRecord[]
   draftFangGuJump: boolean
+  draftCustomQuickActionIds: string[]
   recordStepHistory: RecordFlowSnapshot[]
   draftImages: EventImageAttachment[]
   uploadingImages: boolean
@@ -268,6 +274,7 @@ export const INITIAL_COMPOSER_STATE: RecordComposerState = {
   draftStatusPatches: [],
   draftVoteRecords: [],
   draftFangGuJump: false,
+  draftCustomQuickActionIds: [],
   recordStepHistory: [],
   draftImages: [],
   uploadingImages: false,
@@ -358,6 +365,9 @@ export type RecordComposerAction =
       suppressSideEffects?: boolean
     }
   | { type: 'APPLY_CLAIMED_ABILITY_SUGGESTION'; suggestion: AbilitySuggestion }
+  | { type: 'SET_CUSTOM_QUICK_ACTION_VALUE'; key: string; value: string }
+  | { type: 'TOGGLE_CUSTOM_QUICK_ACTION_PLAYER'; key: string; playerId: string }
+  | { type: 'CONFIRM_CUSTOM_QUICK_ACTION'; commitDirectly: boolean }
   | { type: 'SELECT_CLAIMED_ROLE_TAB'; roleId: string }
   | { type: 'COMMIT_CLAIM_AND_CONTINUE_ACTIONS' }
   | {
@@ -484,6 +494,7 @@ export type RecordComposerAction =
         | 'status-from-mad'
         | 'mad-from-substep'
         | 'mad-from-custom'
+        | 'player-from-custom-quick-action'
     }
 
 export interface RecordComposerTransition {
@@ -1233,6 +1244,29 @@ export function computeLiveStepPreview(
     }
   }
 
+  if (
+    recordPicker === 'custom-quick-action' &&
+    pending.pendingCustomQuickAction &&
+    isCustomQuickActionComplete(
+      pending.pendingCustomQuickAction.template,
+      pending.customQuickActionValues,
+    )
+  ) {
+    const snippet = renderCustomQuickActionTemplate(
+      pending.pendingCustomQuickAction.template,
+      {
+        actorToken,
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
+        claimMode: pending.claimActionMode,
+        values: pending.customQuickActionValues,
+        roles: match.script.roles,
+      },
+    )
+    if (snippet) {
+      return { snippet, icon: 'custom' }
+    }
+  }
+
   return null
 }
 
@@ -1271,6 +1305,7 @@ function resetComposerFields(
     draftStatusPatches: [],
     draftVoteRecords: [],
     draftFangGuJump: false,
+    draftCustomQuickActionIds: [],
     draftImages: [],
     imageUploadError: null,
     uploadingImages: false,
@@ -1291,6 +1326,7 @@ function pushCurrentStep(state: RecordComposerState): RecordFlowSnapshot[] {
     prevDraftStatusPatches: state.draftStatusPatches,
     prevDraftVoteRecords: state.draftVoteRecords,
     prevDraftFangGuJump: state.draftFangGuJump,
+    prevDraftCustomQuickActionIds: state.draftCustomQuickActionIds,
     abilityChainSnapshot: { ...state.abilityChain },
     picker: state.recordPicker,
     pending: state.pending,
@@ -1316,6 +1352,7 @@ function finishRecordAction(
   statusPatches?: readonly StatusPatch[],
   voteRecords?: readonly PhaseVoteRecord[],
   isFangGuJump = false,
+  extraCustomQuickActionIds?: readonly string[],
 ): RecordComposerState {
   const nextHistory = pushCurrentStep(state)
   const nextText = appendRecordSnippet(state.text, snippet)
@@ -1329,6 +1366,15 @@ function finishRecordAction(
     voteRecords && voteRecords.length > 0
       ? [...state.draftVoteRecords, ...voteRecords]
       : state.draftVoteRecords
+  const nextCustomQuickActionIds =
+    extraCustomQuickActionIds && extraCustomQuickActionIds.length > 0
+      ? Array.from(
+          new Set([
+            ...state.draftCustomQuickActionIds,
+            ...extraCustomQuickActionIds,
+          ]),
+        )
+      : state.draftCustomQuickActionIds
 
   return enterReady(
     {
@@ -1339,6 +1385,7 @@ function finishRecordAction(
       draftStatusPatches: nextPatches,
       draftVoteRecords: nextVoteRecords,
       draftFangGuJump: state.draftFangGuJump || isFangGuJump,
+      draftCustomQuickActionIds: nextCustomQuickActionIds,
     },
     openEditor,
   )
@@ -1382,6 +1429,7 @@ function commitRecordEvent(
   ctx?: RecordComposerContext,
   extraVoteRecords?: readonly PhaseVoteRecord[],
   extraFangGuJump = false,
+  extraCustomQuickActionIds?: readonly string[],
 ): RecordComposerTransition {
   if (!state.session) return { state }
   const finalText = formatRecordFinalText(draftText, state.endWithPeriod)
@@ -1411,6 +1459,15 @@ function commitRecordEvent(
   if (voteRecords.length > 0) payloadObj.voteRecords = voteRecords
   if (state.draftFangGuJump || extraFangGuJump) {
     payloadObj[FANG_GU_JUMP_PAYLOAD_KEY] = true
+  }
+  const mergedCustomQuickActionIds = Array.from(
+    new Set([
+      ...state.draftCustomQuickActionIds,
+      ...(extraCustomQuickActionIds ?? []),
+    ]),
+  )
+  if (mergedCustomQuickActionIds.length > 0) {
+    payloadObj[CUSTOM_QUICK_ACTION_PAYLOAD_KEY] = mergedCustomQuickActionIds
   }
   if (
     !state.session.editingEventId &&
@@ -3544,6 +3601,16 @@ function reduceNavigateBack(
         pending: { ...pending, customMadText: '', pendingMadOptionId: null },
         recordPicker: 'mad',
       }
+    case 'player-from-custom-quick-action':
+      return {
+        ...state,
+        pending: {
+          ...pending,
+          pendingCustomQuickAction: null,
+          customQuickActionValues: {},
+        },
+        recordPicker: resolveSubjectHomePicker(state),
+      }
   }
 }
 
@@ -3584,6 +3651,9 @@ function reduceUndoStep(state: RecordComposerState): RecordComposerState {
       popped.snapshot.prevDraftVoteRecords ?? state.draftVoteRecords,
     draftFangGuJump:
       popped.snapshot.prevDraftFangGuJump ?? state.draftFangGuJump,
+    draftCustomQuickActionIds:
+      popped.snapshot.prevDraftCustomQuickActionIds ??
+      state.draftCustomQuickActionIds,
     editingRawText: false,
     pending: popped.snapshot.pending,
     abilityChain: nextChain,
@@ -3598,9 +3668,9 @@ function reduceAbilitySuggestion(
   suggestion: AbilitySuggestion,
   ctx: RecordComposerContext,
   options?: { claimMode?: boolean; suppressSideEffects?: boolean },
-): RecordComposerState {
+): RecordComposerTransition {
   const subject = resolveActiveSubject(state, ctx)
-  if (!subject) return fallbackToRoot(state)
+  if (!subject) return { state: fallbackToRoot(state) }
   const claimMode = Boolean(options?.claimMode)
   const suppressSync = claimMode || Boolean(options?.suppressSideEffects)
   const resolvedSuggestion = claimMode
@@ -3632,179 +3702,260 @@ function reduceAbilitySuggestion(
 
   switch (action.kind) {
     case 'instant-snippet':
-      return finishRecordAction(
-        base,
-        action.buildSnippet(actorWithPrefix),
-        resolvedSuggestion.icon,
-      )
+      return {
+        state: finishRecordAction(
+          base,
+          action.buildSnippet(actorWithPrefix),
+          resolvedSuggestion.icon,
+        ),
+      }
+    case 'custom-quick-action': {
+      if (action.isStatic) {
+        const rendered = renderCustomQuickActionTemplate(action.template, {
+          actorToken: subject.actorToken,
+          actionPrefix: claimMode ? claimTag : rawActionPrefix,
+          claimMode,
+          roles: ctx.match.script.roles,
+          locale,
+        })
+        if (!rendered) return { state: base }
+        const extraIds = [action.actionId]
+        if (!base.text.trim()) {
+          return commitRecordEvent(
+            base,
+            rendered,
+            mergeRecordIcons(base.draftIcons, 'custom'),
+            undefined,
+            ctx,
+            undefined,
+            false,
+            extraIds,
+          )
+        }
+        return {
+          state: finishRecordAction(
+            base,
+            rendered,
+            'custom',
+            false,
+            undefined,
+            undefined,
+            false,
+            extraIds,
+          ),
+        }
+      }
+      return {
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingCustomQuickAction: {
+              actionId: action.actionId,
+              label: action.label,
+              template: action.template,
+              ...(action.oncePerGame ? { oncePerGame: true } : {}),
+            },
+            customQuickActionValues: {},
+          },
+          recordPicker: 'custom-quick-action',
+        },
+      }
+    }
     case 'choose-players':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingChooseOptionId: 'choose-players',
-          choosePlayerIds: [],
-          chooseNoteText: action.defaultNote ?? '',
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingChooseOptionId: 'choose-players',
+            choosePlayerIds: [],
+            chooseNoteText: action.defaultNote ?? '',
+          },
+          abilityChain: {
+            ...base.abilityChain,
+            chooseExpectedCount: action.expectedCount ?? null,
+            chooseFollowUp: action.followUp ?? null,
+            chooseSyncTargetEffect: suppressSync ? false : !action.followUp?.condition,
+            chooseFangGuMode:
+              action.followUp?.kind === 'fanggu-kill'
+                ? suppressSync
+                  ? 'none'
+                  : 'kill'
+                : 'kill',
+            chooseSuppressAutoSync: suppressSync,
+          },
+          recordPicker: 'choose-players',
         },
-        abilityChain: {
-          ...base.abilityChain,
-          chooseExpectedCount: action.expectedCount ?? null,
-          chooseFollowUp: action.followUp ?? null,
-          chooseSyncTargetEffect: suppressSync ? false : !action.followUp?.condition,
-          chooseFangGuMode:
-            action.followUp?.kind === 'fanggu-kill'
-              ? suppressSync
-                ? 'none'
-                : 'kill'
-              : 'kill',
-          chooseSuppressAutoSync: suppressSync,
-        },
-        recordPicker: 'choose-players',
       }
     case 'choose-role':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingChooseOptionId: 'choose-role',
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingChooseOptionId: 'choose-role',
+          },
+          abilityChain: {
+            ...base.abilityChain,
+            chooseRoleGainAbility: Boolean(action.gainAbilityAfter),
+            chooseRoleInPlayFollowUp: action.inPlayFollowUp ?? null,
+            chooseRoleCondition: action.condition ?? null,
+            chooseRoleAutoCondition: !suppressSync,
+            chooseSuppressAutoSync: suppressSync,
+          },
+          recordPicker: 'choose-role',
         },
-        abilityChain: {
-          ...base.abilityChain,
-          chooseRoleGainAbility: Boolean(action.gainAbilityAfter),
-          chooseRoleInPlayFollowUp: action.inPlayFollowUp ?? null,
-          chooseRoleCondition: action.condition ?? null,
-          chooseRoleAutoCondition: !suppressSync,
-          chooseSuppressAutoSync: suppressSync,
-        },
-        recordPicker: 'choose-role',
       }
     case 'choose-player-and-role':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingChooseOptionId: 'choose-player-and-role',
-          choosePlayerIds: [],
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingChooseOptionId: 'choose-player-and-role',
+            choosePlayerIds: [],
+          },
+          abilityChain: {
+            ...base.abilityChain,
+            choosePlayerRoleFollowUp: action.followUp ?? null,
+            choosePlayerRoleCondition: action.condition ?? null,
+            chooseRoleAutoCondition: !suppressSync,
+            chooseSuppressAutoSync: suppressSync,
+          },
+          recordPicker: 'choose-player-role-target',
         },
-        abilityChain: {
-          ...base.abilityChain,
-          choosePlayerRoleFollowUp: action.followUp ?? null,
-          choosePlayerRoleCondition: action.condition ?? null,
-          chooseRoleAutoCondition: !suppressSync,
-          chooseSuppressAutoSync: suppressSync,
-        },
-        recordPicker: 'choose-player-role-target',
       }
     case 'learn-number':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingLearnOptionId: 'learn-number',
-          learnNumberValue: '0',
-          learnNumberSuffix: '',
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingLearnOptionId: 'learn-number',
+            learnNumberValue: '0',
+            learnNumberSuffix: '',
+          },
+          abilityChain: {
+            ...base.abilityChain,
+            suggestedNumberSuffix: action.suggestedSuffix ?? null,
+          },
+          recordPicker: 'learn-number',
         },
-        abilityChain: {
-          ...base.abilityChain,
-          suggestedNumberSuffix: action.suggestedSuffix ?? null,
-        },
-        recordPicker: 'learn-number',
       }
     case 'learn-yes-no':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingLearnOptionId: 'learn-yes-no',
-          learnYesNoNote: action.defaultNote ?? '',
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingLearnOptionId: 'learn-yes-no',
+            learnYesNoNote: action.defaultNote ?? '',
+          },
+          recordPicker: 'learn-yes-no',
         },
-        recordPicker: 'learn-yes-no',
       }
     case 'learn-two-players-role':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingLearnOptionId: 'learn-two-players-role',
-          learnPlayerIds: [],
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingLearnOptionId: 'learn-two-players-role',
+            learnPlayerIds: [],
+          },
+          recordPicker: 'learn-two-players-targets',
         },
-        recordPicker: 'learn-two-players-targets',
       }
     case 'learn-player-is-role':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingLearnOptionId: 'learn-player-is-role',
-          learnPlayerIds: action.prefillTargetPlayerId
-            ? [action.prefillTargetPlayerId]
-            : [],
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingLearnOptionId: 'learn-player-is-role',
+            learnPlayerIds: action.prefillTargetPlayerId
+              ? [action.prefillTargetPlayerId]
+              : [],
+          },
+          recordPicker: action.prefillTargetPlayerId
+            ? 'learn-player-is-role-role'
+            : 'learn-player-is-role-target',
         },
-        recordPicker: action.prefillTargetPlayerId
-          ? 'learn-player-is-role-role'
-          : 'learn-player-is-role-target',
       }
     case 'learn-players':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingLearnOptionId: 'learn-players',
-          learnPlayerIds: [],
-          learnNoteText: action.defaultNote ?? '',
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingLearnOptionId: 'learn-players',
+            learnPlayerIds: [],
+            learnNoteText: action.defaultNote ?? '',
+          },
+          recordPicker: 'learn-players',
         },
-        recordPicker: 'learn-players',
       }
     case 'learn-roles':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingLearnOptionId: 'learn-roles',
-          learnRoleIds: [],
-          learnNoteText: action.defaultNote ?? '',
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingLearnOptionId: 'learn-roles',
+            learnRoleIds: [],
+            learnNoteText: action.defaultNote ?? '',
+          },
+          recordPicker: 'learn-roles',
         },
-        recordPicker: 'learn-roles',
       }
     case 'learn-alignment':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingLearnOptionId: 'learn-alignment',
-          learnAlignmentTargetId: '',
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingLearnOptionId: 'learn-alignment',
+            learnAlignmentTargetId: '',
+          },
+          recordPicker: 'learn-alignment',
         },
-        recordPicker: 'learn-alignment',
       }
     case 'mad':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingMadOptionId: null,
-          customMadText: '',
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingMadOptionId: null,
+            customMadText: '',
+          },
+          recordPicker: 'mad',
         },
-        recordPicker: 'mad',
       }
     case 'role-change':
       return {
-        ...base,
-        pending: {
-          ...base.pending,
-          pendingRoleChangeOptionId: null,
-          pendingRoleChangeRoleId: null,
-          pendingRoleChangeOverrideEnabled: false,
-          pendingRoleChangeOverrideRoleId: null,
-          pendingAlignmentOptionId: null,
-          customAlignmentText: '',
+        state: {
+          ...base,
+          pending: {
+            ...base.pending,
+            pendingRoleChangeOptionId: null,
+            pendingRoleChangeRoleId: null,
+            pendingRoleChangeOverrideEnabled: false,
+            pendingRoleChangeOverrideRoleId: null,
+            pendingAlignmentOptionId: null,
+            customAlignmentText: '',
+          },
+          recordPicker: 'role-change',
         },
-        recordPicker: 'role-change',
       }
     case 'gain-ability':
       return {
-        ...base,
-        pending: { ...base.pending, customAbilityText: '' },
-        recordPicker: 'gain-ability-picker',
+        state: {
+          ...base,
+          pending: { ...base.pending, customAbilityText: '' },
+          recordPicker: 'gain-ability-picker',
+        },
       }
   }
 }
@@ -4221,6 +4372,12 @@ function reduceRecordComposerInner(
           })
         }
         if (combinedText.trim().length > 0 || state.draftImages.length > 0) {
+          const extraCustomIds =
+            state.recordPicker === 'custom-quick-action' &&
+            liveStep &&
+            pending.pendingCustomQuickAction
+              ? [pending.pendingCustomQuickAction.actionId]
+              : undefined
           return commitRecordEvent(
             state,
             combinedText,
@@ -4228,6 +4385,8 @@ function reduceRecordComposerInner(
             undefined,
             ctx,
             extraVoteRecords.length > 0 ? extraVoteRecords : undefined,
+            false,
+            extraCustomIds,
           )
         }
         if (phaseChanged) {
@@ -4275,6 +4434,12 @@ function reduceRecordComposerInner(
           })
         }
         if (combinedText.trim().length > 0 || state.draftImages.length > 0) {
+          const extraCustomIds =
+            state.recordPicker === 'custom-quick-action' &&
+            liveStep &&
+            pending.pendingCustomQuickAction
+              ? [pending.pendingCustomQuickAction.actionId]
+              : undefined
           return commitRecordEvent(
             state,
             combinedText,
@@ -4282,6 +4447,8 @@ function reduceRecordComposerInner(
             undefined,
             ctx,
             extraVoteRecords.length > 0 ? extraVoteRecords : undefined,
+            false,
+            extraCustomIds,
           )
         }
       }
@@ -4746,18 +4913,87 @@ function reduceRecordComposerInner(
         },
       }
     case 'APPLY_ABILITY_SUGGESTION':
-      return {
-        state: reduceAbilitySuggestion(state, action.suggestion, ctx, {
-          claimMode: false,
-          suppressSideEffects: action.suppressSideEffects,
-        }),
-      }
+      return reduceAbilitySuggestion(state, action.suggestion, ctx, {
+        claimMode: false,
+        suppressSideEffects: action.suppressSideEffects,
+      })
     case 'APPLY_CLAIMED_ABILITY_SUGGESTION':
+      return reduceAbilitySuggestion(state, action.suggestion, ctx, {
+        claimMode: true,
+      })
+    case 'SET_CUSTOM_QUICK_ACTION_VALUE':
       return {
-        state: reduceAbilitySuggestion(state, action.suggestion, ctx, {
-          claimMode: true,
-        }),
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            customQuickActionValues: {
+              ...pending.customQuickActionValues,
+              [action.key]: action.value,
+            },
+          },
+        },
       }
+    case 'TOGGLE_CUSTOM_QUICK_ACTION_PLAYER': {
+      const curRaw = pending.customQuickActionValues[action.key]
+      const curList = Array.isArray(curRaw) ? curRaw : []
+      const nextList = curList.includes(action.playerId)
+        ? curList.filter((id) => id !== action.playerId)
+        : [...curList, action.playerId]
+      return {
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            customQuickActionValues: {
+              ...pending.customQuickActionValues,
+              [action.key]: nextList,
+            },
+          },
+        },
+      }
+    }
+    case 'CONFIRM_CUSTOM_QUICK_ACTION': {
+      const subject = resolveActiveSubject(state, ctx)
+      const qa = pending.pendingCustomQuickAction
+      if (!subject || !qa) return { state: fallbackToRoot(state) }
+      if (
+        !isCustomQuickActionComplete(
+          qa.template,
+          pending.customQuickActionValues,
+        )
+      ) {
+        return { state }
+      }
+      const rendered = renderCustomQuickActionTemplate(qa.template, {
+        actorToken: subject.actorToken,
+        actionPrefix: resolveActionPrefix(state, subject, 'active'),
+        claimMode: pending.claimActionMode,
+        values: pending.customQuickActionValues,
+        roles: ctx.match.script.roles,
+      })
+      if (!rendered) return { state }
+      const nextState = finishRecordAction(
+        state,
+        rendered,
+        'custom',
+        false,
+        undefined,
+        undefined,
+        false,
+        [qa.actionId],
+      )
+      if (action.commitDirectly) {
+        return commitRecordEvent(
+          nextState,
+          nextState.text,
+          nextState.draftIcons,
+          undefined,
+          ctx,
+        )
+      }
+      return { state: nextState }
+    }
     case 'SELECT_CLAIMED_ROLE_TAB':
       return {
         state: {
@@ -6214,6 +6450,10 @@ export function getComposerPromptText(
         return isEn
           ? `${label}${claimHint} · Enter madness details to log`
           : `${label}${claimHint} · 填写疯狂内容后可直接写入记录`
+      case 'custom-quick-action':
+        return isEn
+          ? `${label}${claimHint} · ${pending.pendingCustomQuickAction?.label ?? 'Custom Action'} — complete fields`
+          : `${label}${claimHint} · ${pending.pendingCustomQuickAction?.label ?? '自定义快捷操作'} — 请填写模板内容`
       case 'player':
         return isEn
           ? `${label} · Choose action — pick one`

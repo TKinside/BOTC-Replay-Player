@@ -77,6 +77,9 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
           name: '常玩自定义本',
           roles: [{ id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' }],
         },
+        customRoleActions: {
+          imp: [{ id: 'qa-imp', label: '传刀', template: '{actor}传刀给{target}', oncePerGame: true }],
+        },
       },
     ]
 
@@ -84,6 +87,11 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
       matches: [m1, m2],
       playerAliases: { 'jack ': '杰克', '': 'ignored' },
       customScripts,
+      officialScriptRoleActions: {
+        tb: {
+          poisoner: [{ id: 'qa-tb-p', label: '下毒', template: '{actor}毒{target}' }],
+        },
+      },
       appSettings: {
         autoCommitRecordOnClose: false,
         nightGuidedAutoAdvance: false,
@@ -125,6 +133,8 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
       expect(parsed.value.customScripts?.map((s) => s.name)).toEqual([
         '常玩自定义本',
       ])
+      expect(parsed.value.customScripts?.[0]?.customRoleActions?.imp?.[0]?.id).toBe('qa-imp')
+      expect(parsed.value.officialScriptRoleActions?.tb?.poisoner?.[0]?.id).toBe('qa-tb-p')
       expect(parsed.value.appSettings).toEqual({
         autoCommitRecordOnClose: false,
         nightGuidedAutoAdvance: false,

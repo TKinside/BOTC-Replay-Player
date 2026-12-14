@@ -549,6 +549,9 @@
     "suggestionsAria": "能力快捷推荐",
     "suggestionsTitle": "能力快捷推荐",
     "focusedNightSlotTag": "当前夜序",
+    "addCustomQuickActions": "+ 自定义",
+    "manageCustomQuickActionsCount": "自定义 ({{count}})",
+    "emptyRecommendationsHint": "暂无自动推荐，点击右上角「+ 自定义」即可为本剧本的该角色绑定快捷操作",
     "jinxCountBadge": "相克 {{count}}",
     "wikiQuickLookup": "百科速查",
     "impairmentHeading": "状态提示：",
@@ -567,6 +570,12 @@
     "multiPlayerCardDesc": "像投票勾选一样快选多人，整体执行选择、得知、状态异常、死亡等动作",
     "groupOrStoryteller": "说书人 / 群体记录",
     "globalFeatures": "全局功能"
+  },
+  "customQuickStep": {
+    "filterRolePlaceholder": "筛选角色…",
+    "numberPlaceholder": "输入数字…",
+    "textPlaceholder": "输入{{label}}… 可用 @角色、#玩家",
+    "previewTitle": "日志预览"
   },
   "truthBanner": {
     "title": "魔典真值参考"

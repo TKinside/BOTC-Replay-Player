@@ -1,4 +1,5 @@
 import type { ChoosePlayersFollowUp } from '@/lib/abilitySuggestions'
+import { parseCustomQuickActionTemplate } from '@/lib/customRoleQuickActions'
 import type { GameEvent, Match, RoleDef, StatusPatch } from '@/domain'
 import { getCurrentLocale } from '@/i18n'
 import {
@@ -68,6 +69,7 @@ export interface EventComposerSnapshotV1 {
   draftStatusPatches: StatusPatch[]
   draftVoteRecords: PhaseVoteRecord[]
   draftFangGuJump?: boolean
+  draftCustomQuickActionIds?: string[]
   recordStepHistory: RecordFlowSnapshot[]
 }
 
@@ -162,6 +164,13 @@ function sanitizeHistorySnapshot(
     ...(typeof raw.prevDraftFangGuJump === 'boolean'
       ? { prevDraftFangGuJump: raw.prevDraftFangGuJump }
       : {}),
+    ...(Array.isArray(raw.prevDraftCustomQuickActionIds)
+      ? {
+          prevDraftCustomQuickActionIds: raw.prevDraftCustomQuickActionIds.filter(
+            (id): id is string => typeof id === 'string' && id.trim().length > 0,
+          ),
+        }
+      : {}),
     ...(raw.abilityChainSnapshot
       ? {
           abilityChainSnapshot: cloneSerializableValue({
@@ -237,6 +246,9 @@ export function captureComposerSnapshot(
     draftStatusPatches: cloneStatusPatches(state.draftStatusPatches),
     draftVoteRecords: cloneVoteRecords(state.draftVoteRecords),
     ...(state.draftFangGuJump ? { draftFangGuJump: true } : {}),
+    ...(state.draftCustomQuickActionIds.length > 0
+      ? { draftCustomQuickActionIds: [...state.draftCustomQuickActionIds] }
+      : {}),
     recordStepHistory: state.recordStepHistory
       .slice(-MAX_HISTORY_IN_SNAPSHOT)
       .map(sanitizeHistorySnapshot),
@@ -339,6 +351,28 @@ function sanitizePendingState(
     validPlayerIds.has(merged.learnAlignmentTargetId)
       ? merged.learnAlignmentTargetId
       : ''
+  if (merged.pendingCustomQuickAction) {
+    const parsedSlots = parseCustomQuickActionTemplate(
+      merged.pendingCustomQuickAction.template,
+    ).slots
+    const slotKindByKey = new Map(parsedSlots.map((s) => [s.key, s.kind]))
+    const cleanedVals: Record<string, string | string[]> = {}
+    for (const [k, rawVal] of Object.entries(merged.customQuickActionValues)) {
+      const kind = slotKindByKey.get(k)
+      if (!kind) continue
+      if (kind === 'players' && Array.isArray(rawVal)) {
+        const cleanIds = sanitizeIdList(rawVal, validPlayerIds)
+        if (cleanIds.length > 0) cleanedVals[k] = cleanIds
+      } else if (typeof rawVal === 'string' && rawVal.trim()) {
+        if (kind === 'target' && !validPlayerIds.has(rawVal)) continue
+        if (kind === 'role' && !validRoleIds.has(rawVal)) continue
+        cleanedVals[k] = rawVal
+      }
+    }
+    merged.customQuickActionValues = cleanedVals
+  } else {
+    merged.customQuickActionValues = {}
+  }
   return merged
 }
 
@@ -489,6 +523,13 @@ export function restoreComposerStateFromSnapshot(
     rawSnapshot.draftVoteRecords as PhaseVoteRecord[] | undefined,
   )
   let targetFangGuJump = Boolean(rawSnapshot.draftFangGuJump)
+  let targetCustomQuickActionIds = Array.isArray(
+    rawSnapshot.draftCustomQuickActionIds,
+  )
+    ? rawSnapshot.draftCustomQuickActionIds.filter(
+        (id): id is string => typeof id === 'string' && id.trim().length > 0,
+      )
+    : []
   let targetChain: AbilityChainState = {
     ...DEFAULT_ABILITY_CHAIN,
     ...(isRecordObject(rawSnapshot.abilityChain)
@@ -518,6 +559,9 @@ export function restoreComposerStateFromSnapshot(
       }
       if (popped.snapshot.prevDraftFangGuJump !== undefined) {
         targetFangGuJump = popped.snapshot.prevDraftFangGuJump
+      }
+      if (popped.snapshot.prevDraftCustomQuickActionIds !== undefined) {
+        targetCustomQuickActionIds = popped.snapshot.prevDraftCustomQuickActionIds
       }
       if (popped.snapshot.abilityChainSnapshot) {
         targetChain = {
@@ -615,6 +659,7 @@ export function restoreComposerStateFromSnapshot(
     draftStatusPatches: targetPatches,
     draftVoteRecords: targetVoteRecords,
     draftFangGuJump: targetFangGuJump,
+    draftCustomQuickActionIds: targetCustomQuickActionIds,
     recordStepHistory: targetHistory,
     draftImages: images,
     uploadingImages: false,
@@ -1690,6 +1735,7 @@ export function buildReRecordEditState(
     draftStatusPatches: [],
     draftVoteRecords: [],
     draftFangGuJump: false,
+    draftCustomQuickActionIds: [],
     recordStepHistory: [],
     draftImages: images,
     uploadingImages: false,

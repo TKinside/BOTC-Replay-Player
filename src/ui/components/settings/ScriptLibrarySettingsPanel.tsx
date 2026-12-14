@@ -1,9 +1,20 @@
 import { useMemo, useRef, useState } from 'react'
-import type { FactionId, SavedCustomScript } from '@/domain'
+import type {
+  CustomRoleQuickAction,
+  FactionId,
+  RoleDef,
+  SavedCustomScript,
+  ScriptCustomRoleActionsMap,
+} from '@/domain'
 import {
   officialRoleLibrary,
+  type OfficialEdition,
   type TownsquareParseOutcome,
 } from '@/adapters/script'
+import {
+  countScriptCustomQuickActions,
+  type OfficialScriptQuickActionsStore,
+} from '@/lib/customRoleQuickActions'
 import {
   countScriptFactions,
   exportScriptSnapshotToTownsquareJson,
@@ -17,6 +28,7 @@ import { groupRolesByFaction } from '@/lib/roleAssignFlow'
 import { useLocale } from '../../hooks/useLocale'
 import { downloadTextFile } from '../../lib/fileDownload'
 import { getFactionLabel } from '../../lib/factionColor'
+import { CustomRoleQuickActionsModal } from '../CustomRoleQuickActionsModal'
 import { PinStarIcon } from '../DraftingIcons'
 import { DraftingEmptyEmblem } from '../DraftingEmptyEmblem'
 import { RoleChip } from '../RoleChip'
@@ -67,16 +79,82 @@ function SettingsPasteScriptBox({
   )
 }
 
+type QuickActionModalTarget =
+  | {
+      kind: 'custom'
+      script: SavedCustomScript
+      role: RoleDef
+    }
+  | {
+      kind: 'official'
+      edition: OfficialEdition
+      allRoles: readonly RoleDef[]
+      role: RoleDef
+    }
+
+function RoleQuickActionGrid({
+  groupedRoles,
+  roleActionsMap,
+  onSelectRole,
+}: {
+  groupedRoles: [string, RoleDef[]][]
+  roleActionsMap: ScriptCustomRoleActionsMap | undefined
+  onSelectRole: (role: RoleDef) => void
+}) {
+  const { locale, t } = useLocale()
+  return (
+    <div className="mt-3 space-y-2.5 border-t border-[var(--line)]/70 pt-3">
+      <p className="text-[11px] text-[var(--ink-muted)]">
+        {t('settings:scripts.clickRoleQuickActionHint')}
+      </p>
+      {groupedRoles.map(([faction, list]) => (
+        <div key={faction} className="space-y-1.5">
+          <p className="text-[11px] font-medium text-[var(--ink-muted)]">
+            {getFactionLabel(faction as FactionId, locale)} ({list.length})
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {list.map((role) => {
+              const count = (
+                roleActionsMap?.[role.id] ??
+                roleActionsMap?.[role.id.trim().toLowerCase()] ??
+                []
+              ).length
+              return (
+                <button
+                  key={role.id}
+                  type="button"
+                  data-testid={`script-role-qa-btn-${role.id}`}
+                  onClick={() => onSelectRole(role)}
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-transparent transition-colors hover:border-[var(--brass)]/65 focus-visible:border-[var(--brass)]"
+                >
+                  <RoleChip role={role} />
+                  {count > 0 ? (
+                    <span className="mr-1 rounded bg-[var(--brass)]/18 px-1 text-[10px] font-semibold text-[#7A5B22] tabular-nums">
+                      {count}
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function SettingsCustomScriptCard({
   script,
   onTogglePin,
   onRename,
   onRequestDelete,
+  onConfigureRole,
 }: {
   script: SavedCustomScript
   onTogglePin: (id: string) => Promise<void>
   onRename: (id: string, nextName: string) => Promise<void>
   onRequestDelete: (script: SavedCustomScript) => void
+  onConfigureRole: (script: SavedCustomScript, role: RoleDef) => void
 }) {
   const { locale, t } = useLocale()
   const [renaming, setRenaming] = useState(false)
@@ -95,6 +173,9 @@ function SettingsCustomScriptCard({
     [expanded, script.snapshot.roles, locale],
   )
   const summary = extractScriptSummary(script.snapshot)
+  const totalQuickActions = countScriptCustomQuickActions(
+    script.customRoleActions,
+  )
 
   function submitRename() {
     const clean = draftName.trim()
@@ -167,6 +248,13 @@ function SettingsCustomScriptCard({
                 <h4 className="font-manuscript text-sm font-semibold text-[var(--ink)]">
                   {script.name}
                 </h4>
+                {totalQuickActions > 0 ? (
+                  <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+                    {t('settings:scripts.customActionsBadge', {
+                      count: totalQuickActions,
+                    })}
+                  </span>
+                ) : null}
                 <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
                   {t('settings:scripts.countsLine', {
                     t: counts.townsfolk,
@@ -236,6 +324,7 @@ function SettingsCustomScriptCard({
                 exportScriptSnapshotToTownsquareJson(
                   script.snapshot,
                   script.rawJson,
+                  script.customRoleActions,
                 ),
               )
             }
@@ -255,63 +344,123 @@ function SettingsCustomScriptCard({
       </div>
 
       {expanded ? (
-        <div className="mt-3 space-y-2.5 border-t border-[var(--line)]/70 pt-3">
-          {groupedRoles.map(([faction, list]) => (
-            <div key={faction} className="space-y-1.5">
-              <p className="text-[11px] font-medium text-[var(--ink-muted)]">
-                {getFactionLabel(faction as FactionId, locale)} ({list.length})
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {list.map((role) => (
-                  <RoleChip key={role.id} role={role} />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
+        <RoleQuickActionGrid
+          groupedRoles={groupedRoles}
+          roleActionsMap={script.customRoleActions}
+          onSelectRole={(role) => onConfigureRole(script, role)}
+        />
       ) : null}
     </div>
   )
 }
 
-function OfficialCatalogReadonlyGrid() {
+function OfficialCatalogGrid({
+  officialRoleActions,
+  onConfigureOfficialRole,
+}: {
+  officialRoleActions?: OfficialScriptQuickActionsStore
+  onConfigureOfficialRole?: (
+    edition: OfficialEdition,
+    allRoles: readonly RoleDef[],
+    role: RoleDef,
+  ) => void
+}) {
   const { locale, t } = useLocale()
+  const [expandedEditionId, setExpandedEditionId] = useState<string | null>(
+    null,
+  )
   const editions = useMemo(
     () => officialRoleLibrary.listEditions(locale),
     [locale],
   )
+  const expandedSnapshot = useMemo(() => {
+    if (!expandedEditionId) return null
+    const ed = editions.find((e) => e.id === expandedEditionId)
+    if (!ed) return null
+    return officialRoleLibrary.buildEditionSnapshot(ed.id, locale)
+  }, [expandedEditionId, editions, locale])
+  const expandedGroupedRoles = useMemo(
+    () =>
+      expandedSnapshot ? groupRolesByFaction(expandedSnapshot.roles) : [],
+    [expandedSnapshot],
+  )
+
   return (
     <div className="mt-6 border-t border-[var(--line)]/80 pt-5">
       <h4 className="heading-card">{t('settings:scripts.officialHeading')}</h4>
       <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {editions.map((ed) => (
-          <div
-            key={ed.id}
-            className="flex items-start gap-3 rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/70 p-3"
-          >
-            <ScriptLogoThumb logoUrl={ed.logoUrl} name={ed.name} />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="font-manuscript text-sm font-semibold text-[var(--ink)]">
-                  {ed.name}
-                </span>
-                <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                  {ed.travelerCount > 0
-                    ? t('settings:scripts.officialWithTravelers', {
-                        core: ed.coreRoleCount,
-                        traveler: ed.travelerCount,
-                      })
-                    : t('settings:scripts.officialTeensy', {
-                        core: ed.coreRoleCount,
-                      })}
-                </span>
+        {editions.map((ed) => {
+          const isOpen = expandedEditionId === ed.id
+          const qaCount = countScriptCustomQuickActions(
+            officialRoleActions?.[ed.id],
+          )
+          return (
+            <div
+              key={ed.id}
+              className="rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/70 p-3 sm:col-span-1"
+            >
+              <div className="flex items-start gap-3">
+                <ScriptLogoThumb logoUrl={ed.logoUrl} name={ed.name} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-manuscript text-sm font-semibold text-[var(--ink)]">
+                      {ed.name}
+                    </span>
+                    <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                      {ed.travelerCount > 0
+                        ? t('settings:scripts.officialWithTravelers', {
+                            core: ed.coreRoleCount,
+                            traveler: ed.travelerCount,
+                          })
+                        : t('settings:scripts.officialTeensy', {
+                            core: ed.coreRoleCount,
+                          })}
+                    </span>
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-xs text-[var(--ink-muted)]">
+                    {ed.summary}
+                  </p>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    {qaCount > 0 ? (
+                      <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+                        {t('settings:scripts.customActionsBadge', {
+                          count: qaCount,
+                        })}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                    {onConfigureOfficialRole ? (
+                      <button
+                        type="button"
+                        data-testid={`settings-official-expand-${ed.id}`}
+                        onClick={() =>
+                          setExpandedEditionId((cur) =>
+                            cur === ed.id ? null : ed.id,
+                          )
+                        }
+                        className="btn-ghost min-h-7 px-2 text-[11px]"
+                      >
+                        {isOpen
+                          ? t('settings:scripts.collapseRoles')
+                          : t('settings:scripts.expandRoles')}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
               </div>
-              <p className="mt-1 line-clamp-2 text-xs text-[var(--ink-muted)]">
-                {ed.summary}
-              </p>
+              {isOpen && expandedSnapshot && onConfigureOfficialRole ? (
+                <RoleQuickActionGrid
+                  groupedRoles={expandedGroupedRoles}
+                  roleActionsMap={officialRoleActions?.[ed.id]}
+                  onSelectRole={(role) =>
+                    onConfigureOfficialRole(ed, expandedSnapshot.roles, role)
+                  }
+                />
+              ) : null}
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </div>
   )
@@ -320,12 +469,16 @@ function OfficialCatalogReadonlyGrid() {
 /** Settings center section (`#script-library`) for centralized custom script management. */
 export function ScriptLibrarySettingsPanel({
   scripts,
+  officialRoleActions,
   onImportJson,
   onTogglePin,
   onRename,
+  onUpdateCustomRoleActions,
+  onUpdateOfficialRoleActions,
   onDelete,
 }: {
   scripts: readonly SavedCustomScript[]
+  officialRoleActions?: OfficialScriptQuickActionsStore
   onImportJson: (text: string) => Promise<{
     script?: SavedCustomScript
     replaced?: boolean
@@ -333,6 +486,16 @@ export function ScriptLibrarySettingsPanel({
   }>
   onTogglePin: (id: string) => Promise<void>
   onRename: (id: string, nextName: string) => Promise<void>
+  onUpdateCustomRoleActions?: (
+    scriptId: string,
+    roleId: string,
+    actions: CustomRoleQuickAction[],
+  ) => Promise<void>
+  onUpdateOfficialRoleActions?: (
+    editionId: string,
+    roleId: string,
+    actions: CustomRoleQuickAction[],
+  ) => void
   onDelete: (id: string) => Promise<void>
 }) {
   const { locale, t } = useLocale()
@@ -343,6 +506,7 @@ export function ScriptLibrarySettingsPanel({
   const [pendingDeleteScript, setPendingDeleteScript] =
     useState<SavedCustomScript | null>(null)
   const [deletingScript, setDeletingScript] = useState(false)
+  const [qaTarget, setQaTarget] = useState<QuickActionModalTarget | null>(null)
   const [feedback, setFeedback] = useState<{
     text: string
     error?: boolean
@@ -526,6 +690,9 @@ export function ScriptLibrarySettingsPanel({
                   onTogglePin={onTogglePin}
                   onRename={onRename}
                   onRequestDelete={(target) => setPendingDeleteScript(target)}
+                  onConfigureRole={(targetScript, role) =>
+                    setQaTarget({ kind: 'custom', script: targetScript, role })
+                  }
                 />
               ))}
             </div>
@@ -543,7 +710,67 @@ export function ScriptLibrarySettingsPanel({
         </div>
       )}
 
-      <OfficialCatalogReadonlyGrid />
+      <OfficialCatalogGrid
+        officialRoleActions={officialRoleActions}
+        onConfigureOfficialRole={
+          onUpdateOfficialRoleActions
+            ? (edition, allRoles, role) =>
+                setQaTarget({ kind: 'official', edition, allRoles, role })
+            : undefined
+        }
+      />
+
+      <CustomRoleQuickActionsModal
+        open={qaTarget !== null}
+        scriptName={
+          qaTarget
+            ? qaTarget.kind === 'custom'
+              ? qaTarget.script.name
+              : qaTarget.edition.name
+            : ''
+        }
+        role={qaTarget?.role ?? null}
+        allScriptRoles={
+          qaTarget
+            ? qaTarget.kind === 'custom'
+              ? qaTarget.script.snapshot.roles
+              : qaTarget.allRoles
+            : []
+        }
+        actions={
+          qaTarget
+            ? (() => {
+                const map =
+                  qaTarget.kind === 'custom'
+                    ? scripts.find((s) => s.id === qaTarget.script.id)
+                        ?.customRoleActions ?? qaTarget.script.customRoleActions
+                    : officialRoleActions?.[qaTarget.edition.id]
+                return (
+                  map?.[qaTarget.role.id] ??
+                  map?.[qaTarget.role.id.trim().toLowerCase()] ??
+                  []
+                )
+              })()
+            : []
+        }
+        onClose={() => setQaTarget(null)}
+        onSave={async (nextActions) => {
+          if (!qaTarget) return
+          if (qaTarget.kind === 'custom') {
+            await onUpdateCustomRoleActions?.(
+              qaTarget.script.id,
+              qaTarget.role.id,
+              nextActions,
+            )
+          } else {
+            onUpdateOfficialRoleActions?.(
+              qaTarget.edition.id,
+              qaTarget.role.id,
+              nextActions,
+            )
+          }
+        }}
+      />
 
       <GrimoireConfirmDialog
         open={pendingDeleteScript !== null}

@@ -156,7 +156,9 @@
     "deleteTitle": "移除剧本",
     "deleteDesc": "确认从「我的剧本库」移除「{{name}}」？不会影响已有对局。",
     "deleting": "移除中…",
-    "deleteConfirm": "确认移除"
+    "deleteConfirm": "确认移除",
+    "customActionsBadge": "{{count}} 快捷",
+    "clickRoleQuickActionHint": "点击下方任意角色可绑定或编辑仅对该剧本生效的快捷操作："
   },
   "backup": {
     "title": "备份与恢复",

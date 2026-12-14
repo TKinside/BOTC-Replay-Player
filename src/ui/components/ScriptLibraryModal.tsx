@@ -2,8 +2,12 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   analyzeScriptSwitch,
+  type CustomRoleQuickAction,
+  type FactionId,
   type Match,
+  type RoleDef,
   type SavedCustomScript,
+  type ScriptCustomRoleActionsMap,
   type ScriptSnapshot,
   type ScriptSwitchAnalysis,
 } from '@/domain'
@@ -14,11 +18,18 @@ import {
   type TownsquareParseOutcome,
 } from '@/adapters/script'
 import {
+  countScriptCustomQuickActions,
+  type OfficialScriptQuickActionsStore,
+} from '@/lib/customRoleQuickActions'
+import {
   exportScriptSnapshotToTownsquareJson,
   extractScriptSummary,
 } from '@/lib/customScriptLibrary'
+import { groupRolesByFaction } from '@/lib/roleAssignFlow'
+import { localizeScriptRoles } from '@/lib/roleLocalization'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { getFactionLabel } from '../lib/factionColor'
 import { downloadTextFile } from '../lib/fileDownload'
 import {
   MOTION_EASE,
@@ -27,8 +38,10 @@ import {
   motionSpring,
 } from '../lib/motionPrefs'
 import { DIALOG_MOTION_TOKENS } from '../lib/dialogMotion'
+import { CustomRoleQuickActionsModal } from './CustomRoleQuickActionsModal'
 import { PinStarIcon } from './DraftingIcons'
 import { DraftingEmptyEmblem } from './DraftingEmptyEmblem'
+import { RoleChip } from './RoleChip'
 import { ScriptLogoThumb } from './ScriptLogoThumb'
 
 type LibraryTab = 'official' | 'custom'
@@ -51,6 +64,7 @@ interface ScriptLibraryModalProps {
   open: boolean
   match: Match
   customScripts: readonly SavedCustomScript[]
+  officialRoleActions?: OfficialScriptQuickActionsStore
   busy?: boolean
   onClose: () => void
   onSelectOfficial: (
@@ -68,21 +82,99 @@ interface ScriptLibraryModalProps {
   }>
   onTogglePin: (id: string) => Promise<void>
   onRenameCustom: (id: string, nextName: string) => Promise<void>
+  onUpdateCustomRoleActions?: (
+    scriptId: string,
+    roleId: string,
+    actions: CustomRoleQuickAction[],
+  ) => Promise<void>
+  onUpdateOfficialRoleActions?: (
+    editionId: string,
+    roleId: string,
+    actions: CustomRoleQuickAction[],
+  ) => void
   onDeleteCustom: (id: string) => Promise<void>
+}
+
+type ModalQuickActionTarget =
+  | { kind: 'custom'; script: SavedCustomScript; role: RoleDef }
+  | {
+      kind: 'official'
+      edition: OfficialEdition
+      allRoles: readonly RoleDef[]
+      role: RoleDef
+    }
+
+function ModalRoleQuickGrid({
+  groupedRoles,
+  roleActionsMap,
+  onSelectRole,
+}: {
+  groupedRoles: [string, RoleDef[]][]
+  roleActionsMap: ScriptCustomRoleActionsMap | undefined
+  onSelectRole: (role: RoleDef) => void
+}) {
+  const { locale, t } = useLocale()
+  return (
+    <div className="space-y-2 border-t border-[var(--line)]/65 pt-2.5">
+      <p className="text-[11px] text-[var(--ink-muted)]">
+        {t('editor:scriptLibrary.clickRoleHint')}
+      </p>
+      {groupedRoles.map(([faction, list]) => (
+        <div key={faction} className="space-y-1">
+          <p className="text-[10px] font-medium text-[var(--ink-muted)]">
+            {getFactionLabel(faction as FactionId, locale)} ({list.length})
+          </p>
+          <div className="flex flex-wrap gap-1">
+            {list.map((role) => {
+              const count = (
+                roleActionsMap?.[role.id] ??
+                roleActionsMap?.[role.id.trim().toLowerCase()] ??
+                []
+              ).length
+              return (
+                <button
+                  key={role.id}
+                  type="button"
+                  data-testid={`modal-role-qa-btn-${role.id}`}
+                  onClick={() => onSelectRole(role)}
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-transparent transition-colors hover:border-[var(--brass)]/65"
+                >
+                  <RoleChip role={role} />
+                  {count > 0 ? (
+                    <span className="mr-1 rounded bg-[var(--brass)]/18 px-1 text-[10px] font-semibold text-[#7A5B22] tabular-nums">
+                      {count}
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function OfficialEditionCard({
   edition,
   isCurrent,
   disabled,
+  expanded,
+  roleActionsMap,
+  onToggleExpand,
+  onConfigureRole,
   onPick,
 }: {
   edition: OfficialEdition
   isCurrent: boolean
   disabled?: boolean
+  expanded?: boolean
+  roleActionsMap?: ScriptCustomRoleActionsMap
+  onToggleExpand?: () => void
+  onConfigureRole?: (allRoles: readonly RoleDef[], role: RoleDef) => void
   onPick: (edition: OfficialEdition) => void
 }) {
-  const { t } = useLocale()
+  const { locale, t } = useLocale()
   const countText =
     edition.travelerCount > 0
       ? t('editor:scriptLibrary.editionRolesMeta', {
@@ -92,40 +184,87 @@ function OfficialEditionCard({
       : t('editor:scriptLibrary.teensyMeta', {
           core: edition.coreRoleCount,
         })
+  const qaCount = countScriptCustomQuickActions(roleActionsMap)
+  const snapshot = useMemo(
+    () =>
+      expanded
+        ? officialRoleLibrary.buildEditionSnapshot(edition.id, locale)
+        : null,
+    [expanded, edition.id, locale],
+  )
+  const groupedRoles = useMemo(
+    () => (snapshot ? groupRolesByFaction(snapshot.roles) : []),
+    [snapshot],
+  )
 
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      data-testid={`script-library-official-${edition.id}`}
-      onClick={() => onPick(edition)}
-      className={`grimoire-sheet flex items-start gap-3 p-3 text-left transition-colors touch-manipulation ${
+    <div
+      className={`grimoire-sheet flex flex-col gap-2 p-3 transition-colors ${
         isCurrent
           ? 'border-[var(--brass)] bg-[var(--bg-panel)]'
-          : 'hover:border-[var(--brass)]/75 hover:bg-[var(--bg-panel)]/70'
+          : 'hover:border-[var(--brass)]/75'
       }`}
     >
-      <ScriptLogoThumb logoUrl={edition.logoUrl} name={edition.name} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <span className="font-manuscript text-sm font-semibold text-[var(--ink)]">
-            {edition.name}
-          </span>
-          {isCurrent ? (
-            <span className="rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
-              {t('editor:scriptLibrary.currentInUse')}
+      <button
+        type="button"
+        disabled={disabled}
+        data-testid={`script-library-official-${edition.id}`}
+        onClick={() => onPick(edition)}
+        className="flex items-start gap-3 text-left touch-manipulation"
+      >
+        <ScriptLogoThumb logoUrl={edition.logoUrl} name={edition.name} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="font-manuscript text-sm font-semibold text-[var(--ink)]">
+              {edition.name}
+            </span>
+            {isCurrent ? (
+              <span className="rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                {t('editor:scriptLibrary.currentInUse')}
+              </span>
+            ) : (
+              <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                {countText}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--ink-muted)]">
+            {edition.summary}
+          </p>
+        </div>
+      </button>
+      {onToggleExpand && onConfigureRole ? (
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--line)]/55 pt-1.5">
+          {qaCount > 0 ? (
+            <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+              {t('editor:scriptLibrary.customActionsCount', { count: qaCount })}
             </span>
           ) : (
-            <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-              {countText}
-            </span>
+            <span />
           )}
+          <button
+            type="button"
+            disabled={disabled}
+            data-testid={`modal-official-expand-${edition.id}`}
+            onClick={onToggleExpand}
+            className="btn-ghost min-h-7 px-2 text-[11px]"
+          >
+            {expanded
+              ? t('editor:scriptLibrary.rolesCollapse')
+              : t('editor:scriptLibrary.rolesExpand', {
+                  count: edition.roleIds.length,
+                })}
+          </button>
         </div>
-        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--ink-muted)]">
-          {edition.summary}
-        </p>
-      </div>
-    </button>
+      ) : null}
+      {expanded && snapshot && onConfigureRole ? (
+        <ModalRoleQuickGrid
+          groupedRoles={groupedRoles}
+          roleActionsMap={roleActionsMap}
+          onSelectRole={(role) => onConfigureRole(snapshot.roles, role)}
+        />
+      ) : null}
+    </div>
   )
 }
 
@@ -137,6 +276,7 @@ function CustomScriptItem({
   onTogglePin,
   onRename,
   onDelete,
+  onConfigureRole,
 }: {
   script: SavedCustomScript
   isCurrent: boolean
@@ -145,12 +285,22 @@ function CustomScriptItem({
   onTogglePin: (id: string) => void
   onRename: (id: string, nextName: string) => void
   onDelete: (id: string) => void
+  onConfigureRole?: (script: SavedCustomScript, role: RoleDef) => void
 }) {
-  const { t } = useLocale()
+  const { locale, t } = useLocale()
   const [renaming, setRenaming] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [rolesExpanded, setRolesExpanded] = useState(false)
   const [draftName, setDraftName] = useState(script.name)
   const summary = extractScriptSummary(script.snapshot)
+  const qaCount = countScriptCustomQuickActions(script.customRoleActions)
+  const groupedRoles = useMemo(
+    () =>
+      rolesExpanded
+        ? groupRolesByFaction(localizeScriptRoles(script.snapshot.roles, locale))
+        : [],
+    [rolesExpanded, script.snapshot.roles, locale],
+  )
 
   function submitRename() {
     const clean = draftName.trim()
@@ -231,6 +381,13 @@ function CustomScriptItem({
                     {t('editor:scriptLibrary.currentInUse')}
                   </span>
                 ) : null}
+                {qaCount > 0 ? (
+                  <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+                    {t('editor:scriptLibrary.customActionsCount', {
+                      count: qaCount,
+                    })}
+                  </span>
+                ) : null}
               </div>
               <span className="shrink-0 text-[11px] text-[var(--ink-muted)] tabular-nums">
                 {t('editor:scriptLibrary.roleCount', {
@@ -290,6 +447,7 @@ function CustomScriptItem({
                 exportScriptSnapshotToTownsquareJson(
                   script.snapshot,
                   script.rawJson,
+                  script.customRoleActions,
                 ),
               )
             }
@@ -297,6 +455,21 @@ function CustomScriptItem({
           >
             {t('editor:scriptLibrary.exportJson')}
           </button>
+          {onConfigureRole ? (
+            <button
+              type="button"
+              disabled={disabled}
+              data-testid={`modal-custom-expand-${script.id}`}
+              onClick={() => setRolesExpanded((v) => !v)}
+              className="btn-ghost min-h-8 px-2 text-[11px]"
+            >
+              {rolesExpanded
+                ? t('editor:scriptLibrary.rolesCollapse')
+                : t('editor:scriptLibrary.rolesExpand', {
+                    count: script.snapshot.roles.length,
+                  })}
+            </button>
+          ) : null}
           <AnimatePresence mode="popLayout" initial={false}>
             {confirmingDelete ? (
               <motion.span
@@ -360,6 +533,13 @@ function CustomScriptItem({
           {t('editor:scriptLibrary.selectScript')}
         </button>
       </div>
+      {rolesExpanded && onConfigureRole ? (
+        <ModalRoleQuickGrid
+          groupedRoles={groupedRoles}
+          roleActionsMap={script.customRoleActions}
+          onSelectRole={(role) => onConfigureRole(script, role)}
+        />
+      ) : null}
     </div>
   )
 }
@@ -490,6 +670,7 @@ export function ScriptLibraryModal({
   open,
   match,
   customScripts,
+  officialRoleActions,
   busy = false,
   onClose,
   onSelectOfficial,
@@ -497,6 +678,8 @@ export function ScriptLibraryModal({
   onImportCustomJson,
   onTogglePin,
   onRenameCustom,
+  onUpdateCustomRoleActions,
+  onUpdateOfficialRoleActions,
   onDeleteCustom,
 }: ScriptLibraryModalProps) {
   const { locale, t } = useLocale()
@@ -517,6 +700,10 @@ export function ScriptLibraryModal({
     error?: boolean
   } | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [expandedOfficialId, setExpandedOfficialId] = useState<string | null>(
+    null,
+  )
+  const [qaTarget, setQaTarget] = useState<ModalQuickActionTarget | null>(null)
 
   if (open !== syncedOpen) {
     setSyncedOpen(open)
@@ -547,6 +734,7 @@ export function ScriptLibraryModal({
     focusTarget?.focus()
 
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
       if (e.key === 'Escape') {
         e.stopPropagation()
         onCloseRef.current()
@@ -685,6 +873,7 @@ export function ScriptLibraryModal({
   }
 
   return (
+    <>
     <AnimatePresence>
       {open ? (
         <motion.div
@@ -900,6 +1089,27 @@ export function ScriptLibraryModal({
                               edition={ed}
                               isCurrent={currentEditionId === ed.id}
                               disabled={busy}
+                              expanded={expandedOfficialId === ed.id}
+                              roleActionsMap={officialRoleActions?.[ed.id]}
+                              onToggleExpand={
+                                onUpdateOfficialRoleActions
+                                  ? () =>
+                                      setExpandedOfficialId((cur) =>
+                                        cur === ed.id ? null : ed.id,
+                                      )
+                                  : undefined
+                              }
+                              onConfigureRole={
+                                onUpdateOfficialRoleActions
+                                  ? (allRoles, role) =>
+                                      setQaTarget({
+                                        kind: 'official',
+                                        edition: ed,
+                                        allRoles,
+                                        role,
+                                      })
+                                  : undefined
+                              }
                               onPick={(item) => void handlePickOfficial(item)}
                             />
                           ))}
@@ -917,6 +1127,27 @@ export function ScriptLibraryModal({
                               edition={ed}
                               isCurrent={currentEditionId === ed.id}
                               disabled={busy}
+                              expanded={expandedOfficialId === ed.id}
+                              roleActionsMap={officialRoleActions?.[ed.id]}
+                              onToggleExpand={
+                                onUpdateOfficialRoleActions
+                                  ? () =>
+                                      setExpandedOfficialId((cur) =>
+                                        cur === ed.id ? null : ed.id,
+                                      )
+                                  : undefined
+                              }
+                              onConfigureRole={
+                                onUpdateOfficialRoleActions
+                                  ? (allRoles, role) =>
+                                      setQaTarget({
+                                        kind: 'official',
+                                        edition: ed,
+                                        allRoles,
+                                        role,
+                                      })
+                                  : undefined
+                              }
                               onPick={(item) => void handlePickOfficial(item)}
                             />
                           ))}
@@ -949,6 +1180,16 @@ export function ScriptLibraryModal({
                           onRename={(id, nextName) =>
                             void onRenameCustom(id, nextName)
                           }
+                          onConfigureRole={
+                            onUpdateCustomRoleActions
+                              ? (targetScript, role) =>
+                                  setQaTarget({
+                                    kind: 'custom',
+                                    script: targetScript,
+                                    role,
+                                  })
+                              : undefined
+                          }
                           onDelete={(id) => void onDeleteCustom(id)}
                         />
                       ))}
@@ -961,5 +1202,57 @@ export function ScriptLibraryModal({
         </motion.div>
       ) : null}
     </AnimatePresence>
+    <CustomRoleQuickActionsModal
+      open={qaTarget !== null}
+      scriptName={
+        qaTarget
+          ? qaTarget.kind === 'custom'
+            ? qaTarget.script.name
+            : qaTarget.edition.name
+          : ''
+      }
+      role={qaTarget?.role ?? null}
+      allScriptRoles={
+        qaTarget
+          ? qaTarget.kind === 'custom'
+            ? qaTarget.script.snapshot.roles
+            : qaTarget.allRoles
+          : []
+      }
+      actions={
+        qaTarget
+          ? (() => {
+              const map =
+                qaTarget.kind === 'custom'
+                  ? customScripts.find((s) => s.id === qaTarget.script.id)
+                      ?.customRoleActions ?? qaTarget.script.customRoleActions
+                  : officialRoleActions?.[qaTarget.edition.id]
+              return (
+                map?.[qaTarget.role.id] ??
+                map?.[qaTarget.role.id.trim().toLowerCase()] ??
+                []
+              )
+            })()
+          : []
+      }
+      onClose={() => setQaTarget(null)}
+      onSave={async (nextActions) => {
+        if (!qaTarget) return
+        if (qaTarget.kind === 'custom') {
+          await onUpdateCustomRoleActions?.(
+            qaTarget.script.id,
+            qaTarget.role.id,
+            nextActions,
+          )
+        } else {
+          onUpdateOfficialRoleActions?.(
+            qaTarget.edition.id,
+            qaTarget.role.id,
+            nextActions,
+          )
+        }
+      }}
+    />
+  </>
   )
 }

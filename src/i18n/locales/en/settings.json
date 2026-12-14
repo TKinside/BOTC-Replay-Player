@@ -156,7 +156,9 @@
     "deleteTitle": "Remove Script",
     "deleteDesc": "Remove \"{{name}}\" from your library? Existing matches are unaffected.",
     "deleting": "Removing…",
-    "deleteConfirm": "Remove"
+    "deleteConfirm": "Remove",
+    "customActionsBadge": "{{count}} custom",
+    "clickRoleQuickActionHint": "Click any role below to configure custom quick actions scoped to this script:"
   },
   "backup": {
     "title": "Backup & Restore",

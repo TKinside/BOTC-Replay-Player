@@ -43,6 +43,7 @@ import {
 import type { NominateVoterRecordMode } from '../lib/recordFlowHistory'
 import { CustomAndImageComposer } from './composer/CustomAndImageComposer'
 import { RecordChooseSteps } from './composer/RecordChooseSteps'
+import { RecordCustomActionStep } from './composer/RecordCustomActionStep'
 import { RecordGroupSteps } from './composer/RecordGroupSteps'
 import { RecordLearnSteps } from './composer/RecordLearnSteps'
 import { RecordPlayerSteps } from './composer/RecordPlayerSteps'
@@ -71,6 +72,8 @@ export interface PhaseComposerProps {
   claimedAbilityContext: ClaimedAbilityContext | null
   chooseConditionEval: ConditionEvaluation | null
   inPlayRoleIds: ReadonlySet<string>
+  customQuickActionsCount?: number
+  onManageCustomQuickActions?: () => void
   learnNumberSuffixChips: readonly string[]
   quickNotePresets: ComposerQuickNotePresets
   previewText: string
@@ -113,6 +116,8 @@ export function PhaseComposer({
   claimedAbilityContext,
   chooseConditionEval,
   inPlayRoleIds,
+  customQuickActionsCount = 0,
+  onManageCustomQuickActions,
   learnNumberSuffixChips,
   quickNotePresets,
   previewText,
@@ -298,6 +303,8 @@ export function PhaseComposer({
     recordPicker === 'learn-roles' ||
     recordPicker === 'learn-alignment' ||
     recordPicker === 'learn-custom'
+
+  const isCustomQuickActionStep = recordPicker === 'custom-quick-action'
 
   return (
     <GrimoireDialogSurface
@@ -567,6 +574,15 @@ export function PhaseComposer({
                 quickNotePresets={quickNotePresets}
                 showQuickDigits={enableQuickPickDigits}
               />
+            ) : isCustomQuickActionStep ? (
+              <RecordCustomActionStep
+                match={match}
+                state={state}
+                dispatch={dispatch}
+                sortedPlayers={sortedPlayers}
+                groupedScriptRoles={groupedScriptRoles}
+                showQuickDigits={enableQuickPickDigits}
+              />
             ) : (
               <RecordPlayerSteps
                 match={match}
@@ -584,6 +600,8 @@ export function PhaseComposer({
                 pendingAbilityReport={pendingAbilityReport}
                 pendingTruthHint={pendingTruthHint}
                 claimedAbilityContext={claimedAbilityContext}
+                customQuickActionsCount={customQuickActionsCount}
+                onManageCustomQuickActions={onManageCustomQuickActions}
                 showQuickDigits={enableQuickPickDigits}
                 onRememberNominateVoterMode={onRememberNominateVoterMode}
                 onSelectDraftImages={onSelectDraftImages}

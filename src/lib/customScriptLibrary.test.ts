@@ -115,4 +115,54 @@ describe('customScriptLibrary', () => {
     expect(overwrite.toSave[0]?.id).toBe('s1')
     expect(overwrite.toSave[0]?.pinned).toBe(true)
   })
+
+  it('embeds _botcReplayQuickActions in exported JSON and preserves customRoleActions on overwrite import', () => {
+    const snap: ScriptSnapshot = {
+      origin: { kind: 'townsquare-json' },
+      id: 'custom-qa',
+      name: '带快捷动作剧本',
+      roles: [
+        { id: 'clockmaker', name: '钟表匠', faction: 'townsfolk', source: 'official' },
+      ],
+    }
+    const qaMap = {
+      clockmaker: [{ id: 'qa-cm', label: '特殊宣告', template: '{actor}宣告了：{text}' }],
+    }
+
+    const exportedWithQa = JSON.parse(
+      exportScriptSnapshotToTownsquareJson(snap, undefined, qaMap),
+    ) as unknown[]
+    const meta = exportedWithQa[0] as Record<string, unknown>
+    expect(meta._botcReplayQuickActions).toEqual(qaMap)
+
+    const exportedWithRawMeta = JSON.parse(
+      exportScriptSnapshotToTownsquareJson(
+        snap,
+        JSON.stringify([{ id: '_meta', name: 'old', author: 'TK' }, 'clockmaker']),
+        qaMap,
+      ),
+    ) as unknown[]
+    expect(exportedWithRawMeta[0]).toEqual({
+      id: '_meta',
+      name: '带快捷动作剧本',
+      author: 'TK',
+      _botcReplayQuickActions: qaMap,
+    })
+
+    const exportedWithoutQa = JSON.parse(
+      exportScriptSnapshotToTownsquareJson(snap, undefined),
+    ) as unknown[]
+    expect((exportedWithoutQa[0] as Record<string, unknown>)._botcReplayQuickActions).toBeUndefined()
+
+    const existing = [
+      makeSavedScript('s1', '测试剧本', { customRoleActions: qaMap }),
+    ]
+    // Ensure makeSavedScript passes customRoleActions through, or test explicit SavedCustomScript overwrite:
+    existing[0] = { ...existing[0], customRoleActions: qaMap }
+
+    const incoming = makeSavedScript('s-new', '测试剧本')
+    const plan = planCustomScriptImport(existing, [incoming], 'overwrite')
+    expect(plan.toSave[0]?.id).toBe('s1')
+    expect(plan.toSave[0]?.customRoleActions).toEqual(qaMap)
+  })
 })

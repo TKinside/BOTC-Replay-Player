@@ -1665,4 +1665,159 @@ describe('recordComposerMachine', () => {
     )
     expect(poisonedPick.state.abilityChain.chooseFangGuMode).toBe('none')
   })
+
+  it('commits static custom quick actions in 1 click when draft is empty, appends when non-empty, handles slotted templates with live status sync, and preserves edit rewind', () => {
+    const baseMatch = createTestMatch()
+    const match: Match = {
+      ...baseMatch,
+      script: {
+        ...baseMatch.script,
+        roles: [
+          ...baseMatch.script.roles,
+          { id: 'customhero', name: '英雄', faction: 'townsfolk', source: 'script-json' },
+        ],
+      },
+      players: [
+        { id: 'p1', seatIndex: 0, name: '阿徒', roleId: 'customhero' },
+        { id: 'p2', seatIndex: 1, name: '小果', roleId: 'fortuneteller' },
+        { id: 'p3', seatIndex: 2, name: '夜枭', roleId: 'poisoner' },
+      ],
+    }
+    const timeline = derivePlayerTimeline(match)
+    const liveStatusSync = deriveLivePlayerStatuses(match, timeline)
+    const ctx: RecordComposerContext = {
+      match,
+      activePhasePlayers: timeline.latestPlayers,
+      timeline,
+      liveStatusSync,
+    }
+
+    const staticSuggestion: AbilitySuggestion = {
+      id: 'custom-qa:qa-static',
+      label: '规则宣告',
+      hint: '',
+      icon: 'claim-role',
+      isCustom: true,
+      action: {
+        kind: 'custom-quick-action',
+        actionId: 'qa-static',
+        label: '规则宣告',
+        template: '{actor}宣告了：「今晚无人能被处决」',
+        isStatic: true,
+      },
+    }
+
+    // 1. Static quick action when draft is empty commits immediately (formatted with terminal punctuation)
+    const directRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: staticSuggestion },
+      ],
+      ctx,
+    )
+    expect(directRes.commitEvent?.text).toBe('@#p1宣告了：「今晚无人能被处决」。')
+    expect(directRes.commitEvent?.payload?.customQuickActionIds).toEqual(['qa-static'])
+
+    // 2. Static quick action when draft already has text appends instead of overwriting
+    const withExistingDraft = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        {
+          type: 'APPLY_ABILITY_SUGGESTION',
+          suggestion: {
+            id: 'custom-qa:qa-pre',
+            label: '前置',
+            hint: '',
+            icon: 'claim-role',
+            isCustom: true,
+            action: {
+              kind: 'custom-quick-action',
+              actionId: 'qa-pre',
+              label: '前置',
+              template: '{actor}查看了{target}',
+              isStatic: false,
+            },
+          },
+          suppressSideEffects: true,
+        },
+        { type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: 'target', value: 'p2' },
+        { type: 'CONFIRM_CUSTOM_QUICK_ACTION', commitDirectly: false },
+        { type: 'GO_TO_HOME', clearDraft: false },
+        {
+          type: 'APPLY_ABILITY_SUGGESTION',
+          suggestion: staticSuggestion,
+        },
+      ],
+      ctx,
+    )
+    expect(withExistingDraft.state.text).toContain('@#p1查看了@#p2')
+    expect(withExistingDraft.state.text).toContain('@#p1宣告了：「今晚无人能被处决」')
+    expect(withExistingDraft.state.draftCustomQuickActionIds).toEqual(['qa-pre', 'qa-static'])
+
+    // 3. Slotted quick action fills deduplicated {target}, syncs poisoned status, and preserves edit rewind
+    const slottedSuggestion: AbilitySuggestion = {
+      id: 'custom-qa:qa-poison',
+      label: '致毒选择',
+      hint: '',
+      icon: 'custom',
+      isCustom: true,
+      action: {
+        kind: 'custom-quick-action',
+        actionId: 'qa-poison',
+        label: '致毒选择',
+        template: '{actor}选择了{target}，{target}中毒了',
+        isStatic: false,
+      },
+    }
+    const slottedRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: slottedSuggestion },
+        { type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: 'target', value: 'p2' },
+        { type: 'CONFIRM_CUSTOM_QUICK_ACTION', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(slottedRes.commitEvent?.text).toBe('@#p1选择了@#p2，@#p2中毒了。')
+    expect(slottedRes.commitEvent?.payload?.customQuickActionIds).toEqual(['qa-poison'])
+
+    // Verify live status sync infers p2 poisoned from the rendered sentence
+    const committedEvent: GameEvent = {
+      id: 'ev-qa-1',
+      typeId: 'ability',
+      phaseId: 'n1',
+      at: match.createdAt,
+      actorPlayerIds: slottedRes.commitEvent!.actorPlayerIds,
+      targetPlayerIds: slottedRes.commitEvent!.targetPlayerIds,
+      text: slottedRes.commitEvent!.text,
+      payload: slottedRes.commitEvent!.payload ?? {},
+    }
+    const afterMatch: Match = { ...match, events: [committedEvent] }
+    const afterTimeline = derivePlayerTimeline(afterMatch)
+    const afterSync = deriveLivePlayerStatuses(afterMatch, afterTimeline)
+    expect(afterSync.byPlayerId.get('p2')?.conditions).toContain('poisoned')
+
+    // Verify snapshot edit rewind restores custom-quick-action and allows updating target
+    const restored = resolveEventEditState(
+      committedEvent,
+      afterMatch,
+      afterTimeline.latestPlayers,
+    )
+    expect(restored).not.toBeNull()
+    if (restored) {
+      const updatedRes = runSteps(
+        INITIAL_COMPOSER_STATE,
+        [
+          { type: 'OPEN_EDIT_EVENT', restoredState: restored.state },
+          { type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: 'target', value: 'p3' },
+          { type: 'CONFIRM_CUSTOM_QUICK_ACTION', commitDirectly: true },
+        ],
+        { ...ctx, match: afterMatch, timeline: afterTimeline, liveStatusSync: afterSync },
+      )
+      expect(updatedRes.updateEvent?.patch.text).toBe('@#p1选择了@#p3，@#p3中毒了。')
+    }
+  })
 })

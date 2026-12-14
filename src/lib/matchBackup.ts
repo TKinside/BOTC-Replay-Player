@@ -1,4 +1,12 @@
-import type { Match, SavedCustomScript } from '@/domain'
+import type {
+  Match,
+  SavedCustomScript,
+  ScriptCustomRoleActionsMap,
+} from '@/domain'
+import {
+  sanitizeOfficialQuickActionsStore,
+  sanitizeScriptCustomRoleActionsMap,
+} from './customRoleQuickActions'
 import {
   normalizeDeathMarkerStyle,
   normalizeExportScale,
@@ -54,6 +62,7 @@ export interface BotcBackupPayload {
   playerAliases?: Record<string, string>
   appSettings?: BackupAppSettings
   customScripts?: SavedCustomScript[]
+  officialScriptRoleActions?: Record<string, ScriptCustomRoleActionsMap>
 }
 
 export type MatchImportConflictMode = 'skip' | 'overwrite'
@@ -248,6 +257,7 @@ export function buildBackupPayload(input: {
   playerAliases?: Readonly<Record<string, string>>
   appSettings?: BackupAppSettings
   customScripts?: readonly SavedCustomScript[]
+  officialScriptRoleActions?: Readonly<Record<string, ScriptCustomRoleActionsMap>>
   exportedAt?: string
 }): BotcBackupPayload {
   const aliasEntries = input.playerAliases
@@ -271,6 +281,14 @@ export function buildBackupPayload(input: {
   }
   if (input.customScripts && input.customScripts.length > 0) {
     payload.customScripts = [...input.customScripts]
+  }
+  if (input.officialScriptRoleActions) {
+    const cleanOfficial = sanitizeOfficialQuickActionsStore(
+      input.officialScriptRoleActions,
+    )
+    if (Object.keys(cleanOfficial).length > 0) {
+      payload.officialScriptRoleActions = cleanOfficial
+    }
   }
   return payload
 }
@@ -353,11 +371,33 @@ export function parseBackupPayload(rawText: string): BackupParseResult {
 
   let customScripts: SavedCustomScript[] | undefined
   if (Array.isArray(parsed.customScripts)) {
-    const cleaned = parsed.customScripts.filter(isValidSavedCustomScriptShape)
+    const cleaned = parsed.customScripts
+      .filter(isValidSavedCustomScriptShape)
+      .map((item) => {
+        const cleanActions = sanitizeScriptCustomRoleActionsMap(
+          item.customRoleActions,
+        )
+        if (!cleanActions) {
+          if (!('customRoleActions' in item)) return item
+          const copy = { ...item }
+          delete copy.customRoleActions
+          return copy
+        }
+        return { ...item, customRoleActions: cleanActions }
+      })
     if (cleaned.length > 0) {
       customScripts = cleaned
     }
   }
+
+  const officialScriptRoleActionsRaw = parsed.officialScriptRoleActions
+    ? sanitizeOfficialQuickActionsStore(parsed.officialScriptRoleActions)
+    : undefined
+  const officialScriptRoleActions =
+    officialScriptRoleActionsRaw &&
+    Object.keys(officialScriptRoleActionsRaw).length > 0
+      ? officialScriptRoleActionsRaw
+      : undefined
 
   const exportedAt =
     typeof parsed.exportedAt === 'string' && parsed.exportedAt.trim()
@@ -374,6 +414,7 @@ export function parseBackupPayload(rawText: string): BackupParseResult {
       ...(playerAliases ? { playerAliases } : {}),
       ...(appSettings ? { appSettings } : {}),
       ...(customScripts ? { customScripts } : {}),
+      ...(officialScriptRoleActions ? { officialScriptRoleActions } : {}),
     },
   }
 }

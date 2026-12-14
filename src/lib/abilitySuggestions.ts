@@ -1,6 +1,13 @@
-import type { Match, Phase, RoleDef } from '@/domain'
+import type {
+  CustomRoleQuickAction,
+  Match,
+  Phase,
+  RoleDef,
+  ScriptCustomRoleActionsMap,
+} from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { readRoleAbilityText } from './cognitiveOverride'
+import { parseCustomQuickActionTemplate } from './customRoleQuickActions'
 import { parseLogText, stripTextColorMarkup } from './customTextCompose'
 import { isFangGuRole } from './fangGu'
 import {
@@ -212,6 +219,14 @@ export type AbilitySuggestionAction =
   | {
       kind: 'gain-ability'
     }
+  | {
+      kind: 'custom-quick-action'
+      actionId: string
+      label: string
+      template: string
+      isStatic: boolean
+      oncePerGame?: boolean
+    }
 
 export type AbilitySuggestion = {
   id: string
@@ -233,6 +248,8 @@ export type AbilitySuggestion = {
   isFocusedSlot?: boolean
   /** Exempt recurring night actions (e.g. Fang Gu kill) from match-wide once-per-game demotion. */
   exemptFromOnceDemotion?: boolean
+  /** True when defined per-script by the user instead of auto-inferred. */
+  isCustom?: boolean
   action: AbilitySuggestionAction
 }
 
@@ -263,6 +280,10 @@ export type AbilitySuggestionContext = {
   usedOnceByRoleId?: ReadonlyMap<string, boolean>
   /** True once the global Fang Gu Outsider conversion has occurred in this match. */
   fangGuJumpUsed?: boolean
+  /** Per-role user-defined quick actions scoped to the current match script. */
+  customQuickActionsByRoleId?: ScriptCustomRoleActionsMap
+  /** Action IDs of custom once-per-game quick actions already committed by this player. */
+  usedCustomQuickActionIds?: ReadonlySet<string>
   locale?: AppLocale
 }
 
@@ -1361,6 +1382,77 @@ function parseAbilityCondition(
  *     live-evaluable predicates from deferred triggers and preventing condition-clause
  *     keywords from leaking into outcomes.
  */
+function lookupCustomQuickActionsForRole(
+  role: Pick<RoleDef, 'id' | 'name'>,
+  map: ScriptCustomRoleActionsMap | undefined,
+): CustomRoleQuickAction[] {
+  if (!map) return []
+  const byExact = map[role.id]
+  if (byExact && byExact.length > 0) return byExact
+  const normId = role.id.trim().toLowerCase()
+  const byLower = map[normId]
+  return byLower && byLower.length > 0 ? byLower : []
+}
+
+function classifyCustomQuickActionSuggestion(
+  item: CustomRoleQuickAction,
+  ctx: AbilitySuggestionContext,
+  locale: AppLocale,
+): AbilitySuggestion {
+  const isEn = locale === 'en'
+  const parsed = parseCustomQuickActionTemplate(item.template, locale)
+  const used = Boolean(
+    item.oncePerGame && ctx.usedCustomQuickActionIds?.has(item.id),
+  )
+
+  let relevance: 'primary' | 'secondary' = 'primary'
+  let relevanceReason: string | undefined
+
+  if (used) {
+    relevance = 'secondary'
+    relevanceReason = isEn ? 'Once-per-game used' : '限次已用'
+  } else if (ctx.phaseKind && item.timing && item.timing !== 'any') {
+    const isNight = ctx.phaseKind === 'night'
+    const isFirstNight = isNight && ctx.phaseIndex === 1
+    const isOtherNight = isNight && (ctx.phaseIndex ?? 2) > 1
+    const isDay = ctx.phaseKind === 'day'
+    if (item.timing === 'first-night' && !isFirstNight) {
+      relevance = 'secondary'
+      relevanceReason = isEn ? 'First night' : '首夜专属'
+    } else if (item.timing === 'other-nights' && !isOtherNight) {
+      relevance = 'secondary'
+      relevanceReason = isEn ? 'Other nights' : '次夜起触发'
+    } else if (item.timing === 'day' && !isDay) {
+      relevance = 'secondary'
+      relevanceReason = isEn ? 'Daytime' : '白天触发'
+    }
+  }
+
+  const badgeParts: string[] = [isEn ? 'Custom' : '自定义']
+  if (parsed.isStatic) {
+    badgeParts.push(isEn ? '1-Click' : '直写')
+  }
+
+  return {
+    id: `custom-qa:${item.id}`,
+    label: item.label,
+    hint: item.template,
+    icon: 'custom',
+    badge: badgeParts.join(' · '),
+    isCustom: true,
+    relevance,
+    ...(relevanceReason ? { relevanceReason } : {}),
+    action: {
+      kind: 'custom-quick-action',
+      actionId: item.id,
+      label: item.label,
+      template: item.template,
+      isStatic: parsed.isStatic,
+      ...(item.oncePerGame ? { oncePerGame: true } : {}),
+    },
+  }
+}
+
 export function inferAbilitySuggestionReport(
   role: Pick<RoleDef, 'id' | 'name' | 'ability' | 'raw'> | undefined,
   ctx: AbilitySuggestionContext = {},
@@ -1397,11 +1489,35 @@ export function inferAbilitySuggestionReport(
     ? findMatchJinxes(ctx.scriptRoles, role, locale)
     : undefined
 
-  if (!ability && !zhWikiEntry) {
+  const customList = lookupCustomQuickActionsForRole(
+    role,
+    ctx.customQuickActionsByRoleId,
+  )
+
+  if (!ability && !zhWikiEntry && customList.length === 0) {
     return {
       suggestions: [],
       primarySuggestions: [],
       secondarySuggestions: [],
+      ...(impairment ? { impairment } : {}),
+      ...(jinxes && jinxes.length > 0 ? { jinxes } : {}),
+      abilityText: '',
+      source: 'none',
+    }
+  }
+
+  if (!ability && !zhWikiEntry && customList.length > 0) {
+    const customItems = customList.map((item) =>
+      classifyCustomQuickActionSuggestion(item, ctx, locale),
+    )
+    const primarySuggestions = customItems.filter((s) => s.relevance !== 'secondary')
+    const secondarySuggestions = customItems.filter(
+      (s) => s.relevance === 'secondary',
+    )
+    return {
+      suggestions: [...primarySuggestions, ...secondarySuggestions],
+      primarySuggestions,
+      secondarySuggestions,
       ...(impairment ? { impairment } : {}),
       ...(jinxes && jinxes.length > 0 ? { jinxes } : {}),
       abilityText: '',
@@ -3203,6 +3319,37 @@ export function inferAbilitySuggestionReport(
   const classified = suggestions.map((s) =>
     classifySuggestionRelevance(s, mechanics, ctx, locale),
   )
+
+  if (customList.length > 0) {
+    const customItems = customList.map((item) =>
+      classifyCustomQuickActionSuggestion(item, ctx, locale),
+    )
+    const primarySuggestions = customItems.filter(
+      (s) => s.relevance !== 'secondary',
+    )
+    const customSecondary = customItems.filter(
+      (s) => s.relevance === 'secondary',
+    )
+    const demotedAuto = classified.map((s) => ({
+      ...s,
+      relevance: 'secondary' as const,
+      relevanceReason: s.relevanceReason ?? (isEn ? 'Auto' : '自动推荐'),
+    }))
+    const secondarySuggestions = [...customSecondary, ...demotedAuto]
+    const orderedSuggestions = [...primarySuggestions, ...secondarySuggestions]
+    return {
+      suggestions: orderedSuggestions,
+      primarySuggestions,
+      secondarySuggestions,
+      ...(impairment ? { impairment } : {}),
+      mechanics,
+      ...(jinxes && jinxes.length > 0 ? { jinxes } : {}),
+      wikiEntry,
+      abilityText: displayAbilityText || ability,
+      source: wikiEntry ? 'wiki-index' : ability ? 'keyword-fallback' : 'none',
+    }
+  }
+
   const primarySuggestions = classified.filter((s) => s.relevance !== 'secondary')
   const secondarySuggestions = classified.filter(
     (s) => s.relevance === 'secondary',

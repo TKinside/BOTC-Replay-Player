@@ -72,11 +72,14 @@ export function MatchEditorPage() {
   const { settings } = useAppSettings()
   const {
     scripts: customScripts,
+    officialRoleActions,
     importFromJsonText: importCustomScriptJson,
     saveFromSnapshot: saveScriptToLibrary,
     renameScript: renameCustomScript,
     togglePin: togglePinCustomScript,
     markUsed: markCustomScriptUsed,
+    updateRoleQuickActions: updateCustomRoleQuickActions,
+    updateOfficialRoleQuickActions,
     deleteScript: deleteCustomScript,
   } = useCustomScripts()
   const motionOn = useMotionEnabled()
@@ -1209,6 +1212,7 @@ export function MatchEditorPage() {
         open={scriptLibraryOpen}
         match={match}
         customScripts={customScripts}
+        officialRoleActions={officialRoleActions}
         busy={busy}
         onClose={() => setScriptLibraryOpen(false)}
         onSelectOfficial={async (editionId, clearIncompatibleRoles) => {
@@ -1246,6 +1250,12 @@ export function MatchEditorPage() {
         }}
         onRenameCustom={async (id, nextName) => {
           await renameCustomScript(id, nextName)
+        }}
+        onUpdateCustomRoleActions={async (scriptId, roleId, actions) => {
+          await updateCustomRoleQuickActions(scriptId, roleId, actions)
+        }}
+        onUpdateOfficialRoleActions={(editionId, roleId, actions) => {
+          updateOfficialRoleQuickActions(editionId, roleId, actions)
         }}
         onDeleteCustom={async (id) => {
           await deleteCustomScript(id)

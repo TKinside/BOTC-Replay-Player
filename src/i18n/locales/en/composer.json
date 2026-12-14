@@ -549,6 +549,9 @@
     "suggestionsAria": "Ability quick recommendations",
     "suggestionsTitle": "Quick Actions",
     "focusedNightSlotTag": "Active Night",
+    "addCustomQuickActions": "+ Custom",
+    "manageCustomQuickActionsCount": "Custom ({{count}})",
+    "emptyRecommendationsHint": "No auto actions matched — click \"+ Custom\" above to add script-specific actions",
     "jinxCountBadge": "{{count}} Jinxes",
     "wikiQuickLookup": "Wiki Guide",
     "impairmentHeading": "Status Notice: ",
@@ -567,6 +570,12 @@
     "multiPlayerCardDesc": "Check multiple players like voting and log choose, learn, status, or death in one entry",
     "groupOrStoryteller": "Storyteller / Group Entries",
     "globalFeatures": "Global Tools"
+  },
+  "customQuickStep": {
+    "filterRolePlaceholder": "Filter roles…",
+    "numberPlaceholder": "Number…",
+    "textPlaceholder": "Enter {{label}}… Use @Role, #Player",
+    "previewTitle": "Log Preview"
   },
   "truthBanner": {
     "title": "Grimoire Truth"

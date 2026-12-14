@@ -6,21 +6,24 @@ import type {
   ManualPlayerStatusOverrides,
   Match,
   Phase,
+  RoleDef,
   StatusPatch,
   UpdateEventPatch,
 } from '@/domain'
 import { formatPhaseLabel } from '@/domain'
+import { resolveMatchScriptCustomRoleActions } from '@/lib/customRoleQuickActions'
 import { expandLogTextPlain } from '@/lib/customTextCompose'
 import { readEventImages } from '@/lib/imageAttachments'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
-import { localizeRoleName } from '@/lib/roleLocalization'
+import { localizeRoleName, localizeScriptName } from '@/lib/roleLocalization'
 import type { ShorthandParseResult } from '@/lib/shorthandLogParser'
 import {
   buildSeatingNarrativeArcs,
   extractEventAstrolabeFocus,
 } from '../lib/astrolabeArcs'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
 import { getLogDisplayStyleConfig } from '../lib/appSettings'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
@@ -53,6 +56,7 @@ import {
   resolveSelectedPhaseId,
   syncSelectedPhaseAfterListChange,
 } from '../lib/recordFlowHistory'
+import { CustomRoleQuickActionsModal } from './CustomRoleQuickActionsModal'
 import { EditEventModal } from './EditEventModal'
 import { EventLogText } from './EventLogText'
 import { LogCommandDesk } from './LogCommandDesk'
@@ -374,6 +378,23 @@ export function EventLogPanel({
   ])
 
   const {
+    scripts: customScripts,
+    officialRoleActions,
+    saveRoleQuickActionsForMatchScript,
+  } = useCustomScripts()
+  const customQuickActionsByRoleId = useMemo(
+    () =>
+      resolveMatchScriptCustomRoleActions(
+        match.script,
+        customScripts,
+        officialRoleActions,
+      ),
+    [match.script, customScripts, officialRoleActions],
+  )
+  const [customQuickActionRole, setCustomQuickActionRole] =
+    useState<RoleDef | null>(null)
+
+  const {
     state: composerState,
     dispatch,
     handleSeatClick,
@@ -401,6 +422,7 @@ export function EventLogPanel({
     match,
     timeline,
     liveStatusSync,
+    customQuickActionsByRoleId,
     defaultPhaseId: effectiveSelectedPhaseId,
     defaultNominateVoterMode: settings.lastNominateVoterMode,
     onRecordEvent,
@@ -1821,6 +1843,22 @@ export function EventLogPanel({
             fangGuJumpState={fangGuJumpState}
             pendingTruthHint={pendingTruthHint}
             claimedAbilityContext={claimedAbilityContext}
+            customQuickActionsCount={
+              pendingPlayerEffectiveRole
+                ? (
+                    customQuickActionsByRoleId?.[pendingPlayerEffectiveRole.id] ??
+                    customQuickActionsByRoleId?.[
+                      pendingPlayerEffectiveRole.id.trim().toLowerCase()
+                    ] ??
+                    []
+                  ).length
+                : 0
+            }
+            onManageCustomQuickActions={
+              pendingPlayerEffectiveRole
+                ? () => setCustomQuickActionRole(pendingPlayerEffectiveRole)
+                : undefined
+            }
             chooseConditionEval={chooseConditionEval}
             inPlayRoleIds={inPlayRoleIds}
             learnNumberSuffixChips={learnNumberSuffixChips}
@@ -1892,6 +1930,31 @@ export function EventLogPanel({
         nominateVoterMode={settings.lastNominateVoterMode}
         onClose={() => setShorthandOpen(false)}
         onCommit={handleCommitShorthand}
+      />
+
+      <CustomRoleQuickActionsModal
+        open={Boolean(customQuickActionRole)}
+        scriptName={localizeScriptName(match.script, locale)}
+        role={customQuickActionRole}
+        allScriptRoles={match.script.roles}
+        actions={
+          customQuickActionRole
+            ? customQuickActionsByRoleId?.[customQuickActionRole.id] ??
+              customQuickActionsByRoleId?.[
+                customQuickActionRole.id.trim().toLowerCase()
+              ] ??
+              []
+            : []
+        }
+        onClose={() => setCustomQuickActionRole(null)}
+        onSave={async (nextActions) => {
+          if (!customQuickActionRole) return
+          await saveRoleQuickActionsForMatchScript(
+            match.script,
+            customQuickActionRole.id,
+            nextActions,
+          )
+        }}
       />
 
       <AnimatePresence>

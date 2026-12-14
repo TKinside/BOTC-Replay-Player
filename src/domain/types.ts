@@ -45,6 +45,23 @@ export interface ScriptSnapshot {
   meta?: Record<string, unknown>
 }
 
+export type CustomQuickActionTiming =
+  | 'any'
+  | 'first-night'
+  | 'other-nights'
+  | 'day'
+
+export interface CustomRoleQuickAction {
+  id: string
+  label: string
+  template: string
+  timing?: CustomQuickActionTiming
+  oncePerGame?: boolean
+}
+
+/** Map from normalized `roleId` to ordered user-defined quick actions for a single script. */
+export type ScriptCustomRoleActionsMap = Record<string, CustomRoleQuickAction[]>
+
 /** User-saved custom script persisted in the personal script library. */
 export interface SavedCustomScript {
   id: string
@@ -55,6 +72,8 @@ export interface SavedCustomScript {
   lastUsedAt?: string
   /** Optional original raw JSON text for lossless single-script export. */
   rawJson?: string
+  /** Optional per-role custom quick actions bound strictly to this script. */
+  customRoleActions?: ScriptCustomRoleActionsMap
   snapshot: ScriptSnapshot
 }
 

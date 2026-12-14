@@ -1,9 +1,23 @@
-import type { SavedCustomScript, ScriptSnapshot } from '@/domain'
+import type {
+  CustomRoleQuickAction,
+  SavedCustomScript,
+  ScriptSnapshot,
+} from '@/domain'
 import type { CustomScriptRepository } from '@/ports'
 import {
   parseTownsquareScriptText,
   type TownsquareParseOutcome,
 } from '@/adapters/script'
+import {
+  extractMetaQuickActions,
+  loadOfficialScriptQuickActions,
+  mergeOfficialScriptQuickActions,
+  mergeScriptCustomRoleActionsMap,
+  resolveOfficialEditionIdFromScript,
+  saveOfficialScriptQuickActions,
+  setRoleQuickActionsInMap,
+  type OfficialScriptQuickActionsStore,
+} from '@/lib/customRoleQuickActions'
 import {
   normalizeScriptNameKey,
   planCustomScriptImport,
@@ -79,12 +93,19 @@ export class CustomScriptService {
       name: cleanName,
     }
 
+    const metaActions = extractMetaQuickActions(snapshot.meta)
+    const mergedActions = mergeScriptCustomRoleActionsMap(
+      existing?.customRoleActions,
+      metaActions,
+    )
+
     const record: SavedCustomScript = existing
       ? {
           ...existing,
           name: cleanName,
           updatedAt: at,
           rawJson: options?.rawJson ?? existing.rawJson,
+          ...(mergedActions ? { customRoleActions: mergedActions } : {}),
           snapshot: normalizedSnapshot,
         }
       : {
@@ -94,6 +115,7 @@ export class CustomScriptService {
           createdAt: at,
           updatedAt: at,
           rawJson: options?.rawJson,
+          ...(mergedActions ? { customRoleActions: mergedActions } : {}),
           snapshot: normalizedSnapshot,
         }
 
@@ -142,6 +164,94 @@ export class CustomScriptService {
     }
     await this.repo.saveScript(updated)
     this.emitChange()
+  }
+
+  async updateRoleQuickActions(
+    scriptId: string,
+    roleId: string,
+    actions: readonly CustomRoleQuickAction[],
+  ): Promise<SavedCustomScript | undefined> {
+    const existing = await this.repo.getScript(scriptId)
+    if (!existing) return undefined
+    const nextMap = setRoleQuickActionsInMap(
+      existing.customRoleActions,
+      roleId,
+      actions,
+    )
+    const updated: SavedCustomScript = {
+      ...existing,
+      updatedAt: nowIso(),
+    }
+    if (nextMap) {
+      updated.customRoleActions = nextMap
+    } else {
+      delete updated.customRoleActions
+    }
+    await this.repo.saveScript(updated)
+    this.emitChange()
+    return updated
+  }
+
+  getOfficialRoleQuickActions(): OfficialScriptQuickActionsStore {
+    return loadOfficialScriptQuickActions()
+  }
+
+  updateOfficialRoleQuickActions(
+    editionId: string,
+    roleId: string,
+    actions: readonly CustomRoleQuickAction[],
+  ): OfficialScriptQuickActionsStore {
+    const current = loadOfficialScriptQuickActions()
+    const nextMap = setRoleQuickActionsInMap(current[editionId], roleId, actions)
+    const nextStore: OfficialScriptQuickActionsStore = { ...current }
+    if (nextMap) {
+      nextStore[editionId] = nextMap
+    } else {
+      delete nextStore[editionId]
+    }
+    const saved = saveOfficialScriptQuickActions(nextStore)
+    this.emitChange()
+    return saved
+  }
+
+  importOfficialRoleQuickActions(
+    incoming: OfficialScriptQuickActionsStore,
+    mode: MatchImportConflictMode,
+  ): OfficialScriptQuickActionsStore {
+    const current = loadOfficialScriptQuickActions()
+    const merged = mergeOfficialScriptQuickActions(current, incoming, mode)
+    const saved = saveOfficialScriptQuickActions(merged)
+    this.emitChange()
+    return saved
+  }
+
+  async saveRoleQuickActionsForMatchScript(
+    script: ScriptSnapshot,
+    roleId: string,
+    actions: readonly CustomRoleQuickAction[],
+  ): Promise<void> {
+    const officialEditionId = resolveOfficialEditionIdFromScript(script)
+    if (officialEditionId) {
+      this.updateOfficialRoleQuickActions(officialEditionId, roleId, actions)
+      return
+    }
+    const all = await this.repo.listScripts()
+    const savedId =
+      typeof script.meta?.savedScriptId === 'string'
+        ? script.meta.savedScriptId
+        : undefined
+    const nameKey = normalizeScriptNameKey(script.name)
+    const target =
+      (savedId ? all.find((s) => s.id === savedId) : undefined) ??
+      (nameKey
+        ? all.find((s) => normalizeScriptNameKey(s.name) === nameKey)
+        : undefined)
+    if (target) {
+      await this.updateRoleQuickActions(target.id, roleId, actions)
+      return
+    }
+    const { script: created } = await this.upsertSnapshot(script)
+    await this.updateRoleQuickActions(created.id, roleId, actions)
   }
 
   async delete(id: string): Promise<void> {

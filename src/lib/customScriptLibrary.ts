@@ -1,4 +1,14 @@
-import type { RoleDef, SavedCustomScript, ScriptSnapshot } from '@/domain'
+import type {
+  RoleDef,
+  SavedCustomScript,
+  ScriptCustomRoleActionsMap,
+  ScriptSnapshot,
+} from '@/domain'
+import {
+  META_QUICK_ACTIONS_KEY,
+  mergeScriptCustomRoleActionsMap,
+  sanitizeScriptCustomRoleActionsMap,
+} from './customRoleQuickActions'
 
 export interface ScriptFactionCounts {
   townsfolk: number
@@ -82,21 +92,42 @@ export function countScriptFactions(
 export function exportScriptSnapshotToTownsquareJson(
   snapshot: ScriptSnapshot,
   rawJson?: string,
+  customRoleActions?: ScriptCustomRoleActionsMap,
 ): string {
+  const cleanActions = sanitizeScriptCustomRoleActionsMap(customRoleActions)
+
   if (typeof rawJson === 'string' && rawJson.trim()) {
     try {
       const parsed: unknown = JSON.parse(rawJson)
       if (Array.isArray(parsed)) {
+        let hasMeta = false
         const updated = parsed.map((entry) => {
           if (
             entry &&
             typeof entry === 'object' &&
             (entry as Record<string, unknown>).id === '_meta'
           ) {
-            return { ...(entry as Record<string, unknown>), name: snapshot.name }
+            hasMeta = true
+            const nextMeta: Record<string, unknown> = {
+              ...(entry as Record<string, unknown>),
+              name: snapshot.name,
+            }
+            if (cleanActions) {
+              nextMeta[META_QUICK_ACTIONS_KEY] = cleanActions
+            } else {
+              delete nextMeta[META_QUICK_ACTIONS_KEY]
+            }
+            return nextMeta
           }
           return entry
         })
+        if (!hasMeta && cleanActions) {
+          updated.unshift({
+            id: '_meta',
+            name: snapshot.name,
+            [META_QUICK_ACTIONS_KEY]: cleanActions,
+          })
+        }
         return JSON.stringify(updated, null, 2)
       }
     } catch {
@@ -111,6 +142,11 @@ export function exportScriptSnapshotToTownsquareJson(
   }
   if (snapshot.author) metaEntry.author = snapshot.author
   if (snapshot.logoUrl && !metaEntry.logo) metaEntry.logo = snapshot.logoUrl
+  if (cleanActions) {
+    metaEntry[META_QUICK_ACTIONS_KEY] = cleanActions
+  } else {
+    delete metaEntry[META_QUICK_ACTIONS_KEY]
+  }
 
   const roleEntries = snapshot.roles.map((role) => {
     if (role.raw && typeof role.raw === 'object') {
@@ -163,11 +199,16 @@ export function planCustomScriptImport(
       if (key) byName.set(key, item)
     } else if (mode === 'overwrite') {
       overwrittenCount += 1
+      const mergedActions = mergeScriptCustomRoleActionsMap(
+        match.customRoleActions,
+        item.customRoleActions,
+      )
       const merged: SavedCustomScript = {
         ...item,
         id: match.id,
         pinned: Boolean(match.pinned || item.pinned),
         createdAt: match.createdAt || item.createdAt,
+        ...(mergedActions ? { customRoleActions: mergedActions } : {}),
       }
       toSave.push(merged)
       byId.set(merged.id, merged)

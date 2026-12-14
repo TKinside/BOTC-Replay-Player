@@ -139,6 +139,8 @@ interface Props {
   pendingAbilityReport: AbilitySuggestionReport
   pendingTruthHint: AbilityTruthHint | null
   claimedAbilityContext: ClaimedAbilityContext | null
+  customQuickActionsCount?: number
+  onManageCustomQuickActions?: () => void
   showQuickDigits?: boolean
   onRememberNominateVoterMode?: (mode: NominateVoterRecordMode) => void
   onSelectDraftImages: (files: FileList | null) => void
@@ -160,6 +162,8 @@ export function RecordPlayerSteps({
   pendingAbilityReport,
   pendingTruthHint,
   claimedAbilityContext,
+  customQuickActionsCount = 0,
+  onManageCustomQuickActions,
   showQuickDigits = false,
   onRememberNominateVoterMode,
   onSelectDraftImages,
@@ -2189,7 +2193,10 @@ export function RecordPlayerSteps({
       Boolean(impairment?.isImpaired) ||
       Boolean(wikiEntry) ||
       jinxes.length > 0 ||
-      Boolean(pendingTruthHint)
+      Boolean(pendingTruthHint) ||
+      (!isMultiPlayer &&
+        Boolean(pendingPlayerEffectiveRole) &&
+        Boolean(onManageCustomQuickActions))
     const applySuggestedAction = (s: AbilitySuggestion) =>
       dispatch({
         type: 'APPLY_ABILITY_SUGGESTION',
@@ -2284,6 +2291,20 @@ export function RecordPlayerSteps({
                     <span className="rounded border border-[var(--brass)]/45 bg-[rgba(156,122,60,0.1)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
                       {t('playerSteps.jinxCountBadge', { count: jinxes.length })}
                     </span>
+                  )}
+                  {!isMultiPlayer && onManageCustomQuickActions && (
+                    <button
+                      type="button"
+                      data-testid="manage-custom-quick-actions-btn"
+                      onClick={onManageCustomQuickActions}
+                      className="inline-flex items-center gap-1 rounded border border-[var(--brass)]/55 bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-medium text-[#7A5B22] transition-colors hover:bg-[var(--bg-deep)]/60"
+                    >
+                      {customQuickActionsCount > 0
+                        ? t('playerSteps.manageCustomQuickActionsCount', {
+                            count: customQuickActionsCount,
+                          })
+                        : t('playerSteps.addCustomQuickActions')}
+                    </button>
                   )}
                   {(wikiEntry || mechanics || jinxes.length > 0) && (
                     <button
@@ -2447,6 +2468,16 @@ export function RecordPlayerSteps({
             )}
 
             <div>
+              {primarySuggestions.length === 0 &&
+              secondarySuggestions.length === 0 &&
+              !impairment?.isImpaired &&
+              !wikiEntry &&
+              !pendingTruthHint &&
+              jinxes.length === 0 ? (
+                <p className="px-3 py-2 text-[11px] text-[var(--ink-muted)]">
+                  {t('playerSteps.emptyRecommendationsHint')}
+                </p>
+              ) : null}
               {primarySuggestions.map((s, idx) => (
                 <SuggestionActionRow
                   key={s.id}
