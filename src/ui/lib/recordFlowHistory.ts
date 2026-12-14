@@ -1,4 +1,7 @@
-import type { StatusPatch } from '@/domain'
+import type {
+  CustomQuickActionStatusEffect,
+  StatusPatch,
+} from '@/domain'
 import type { PhaseVoteRecord } from './fieldStatsReport'
 import type { GroupEntityId } from './groupRecordActions'
 import type {
@@ -128,8 +131,11 @@ export interface RecordStepPendingState {
     label: string
     template: string
     oncePerGame?: boolean
+    isScriptGlobal?: boolean
+    statusEffect?: CustomQuickActionStatusEffect
   } | null
   customQuickActionValues: Record<string, string | string[]>
+  customQuickActionSyncStatus: boolean
 }
 
 export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
@@ -185,6 +191,7 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   customLearnText: '',
   pendingCustomQuickAction: null,
   customQuickActionValues: {},
+  customQuickActionSyncStatus: true,
 }
 
 export interface RecordFlowSnapshot {
@@ -227,7 +234,16 @@ export function clonePendingState(
     learnPlayerIds: [...pending.learnPlayerIds],
     learnRoleIds: [...pending.learnRoleIds],
     pendingCustomQuickAction: pending.pendingCustomQuickAction
-      ? { ...pending.pendingCustomQuickAction }
+      ? {
+          ...pending.pendingCustomQuickAction,
+          ...(pending.pendingCustomQuickAction.statusEffect
+            ? {
+                statusEffect: {
+                  ...pending.pendingCustomQuickAction.statusEffect,
+                },
+              }
+            : {}),
+        }
       : null,
     customQuickActionValues: Object.fromEntries(
       Object.entries(pending.customQuickActionValues).map(([k, v]) => [
@@ -235,6 +251,7 @@ export function clonePendingState(
         Array.isArray(v) ? [...v] : v,
       ]),
     ),
+    customQuickActionSyncStatus: pending.customQuickActionSyncStatus,
   }
 }
 

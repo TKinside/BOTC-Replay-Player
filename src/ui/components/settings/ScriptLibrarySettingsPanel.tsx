@@ -12,7 +12,11 @@ import {
   type TownsquareParseOutcome,
 } from '@/adapters/script'
 import {
+  SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
   countScriptCustomQuickActions,
+  findCrossScriptQuickActionSources,
+  parseQuickActionsSnippet,
+  serializeQuickActionsSnippet,
   type OfficialScriptQuickActionsStore,
 } from '@/lib/customRoleQuickActions'
 import {
@@ -83,14 +87,164 @@ type QuickActionModalTarget =
   | {
       kind: 'custom'
       script: SavedCustomScript
-      role: RoleDef
+      role: RoleDef | null
+      isScriptGlobal?: boolean
     }
   | {
       kind: 'official'
       edition: OfficialEdition
       allRoles: readonly RoleDef[]
-      role: RoleDef
+      role: RoleDef | null
+      isScriptGlobal?: boolean
     }
+
+function QuickActionsSnippetBar({
+  scopeKey,
+  roleActionsMap,
+  onConfigureGlobal,
+  onImportSnippet,
+}: {
+  scopeKey: string
+  roleActionsMap: ScriptCustomRoleActionsMap | undefined
+  onConfigureGlobal?: () => void
+  onImportSnippet?: (
+    incoming: ScriptCustomRoleActionsMap,
+    mode: 'merge' | 'replace',
+  ) => Promise<void> | void
+}) {
+  const { t } = useLocale()
+  const [copied, setCopied] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [snippetText, setSnippetText] = useState('')
+  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(
+    null,
+  )
+
+  const globalCount = (
+    roleActionsMap?.[SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID] ?? []
+  ).length
+
+  async function handleCopy() {
+    const serialized = serializeQuickActionsSnippet(roleActionsMap ?? {})
+    try {
+      await navigator.clipboard?.writeText(serialized)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1800)
+    } catch {
+      setSnippetText(serialized)
+      setImportOpen(true)
+    }
+  }
+
+  async function handleImport(mode: 'merge' | 'replace') {
+    const parsed = parseQuickActionsSnippet(snippetText)
+    if (!parsed.ok) {
+      setStatus({
+        text: t('settings:scripts.importQuickActionsError'),
+        error: true,
+      })
+      return
+    }
+    await onImportSnippet?.(parsed.value, mode)
+    setSnippetText('')
+    setImportOpen(false)
+    setStatus({
+      text: t('settings:scripts.importQuickActionsSuccess', {
+        count: Object.keys(parsed.value).length,
+      }),
+    })
+  }
+
+  return (
+    <div className="mt-3 space-y-2 border-t border-[var(--line)]/70 pt-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {onConfigureGlobal ? (
+          <button
+            type="button"
+            data-testid={`script-global-qa-btn-${scopeKey}`}
+            onClick={onConfigureGlobal}
+            className="btn-secondary min-h-7 px-2 text-[11px]"
+          >
+            <span>{t('settings:scripts.globalQuickActionsBtn')}</span>
+            {globalCount > 0 ? (
+              <span className="ml-1 rounded bg-[var(--brass)]/18 px-1 text-[10px] font-semibold text-[#7A5B22] tabular-nums">
+                {globalCount}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          data-testid={`script-copy-qa-btn-${scopeKey}`}
+          onClick={() => void handleCopy()}
+          className="btn-ghost min-h-7 px-2 text-[11px]"
+        >
+          {copied
+            ? t('settings:scripts.copiedQuickActions')
+            : t('settings:scripts.copyQuickActions')}
+        </button>
+        {onImportSnippet ? (
+          <button
+            type="button"
+            data-testid={`script-import-qa-toggle-${scopeKey}`}
+            onClick={() => {
+              setImportOpen((v) => !v)
+              setStatus(null)
+            }}
+            className="btn-ghost min-h-7 px-2 text-[11px]"
+          >
+            {t('settings:scripts.importQuickActions')}
+          </button>
+        ) : null}
+      </div>
+
+      {status ? (
+        <p
+          className={
+            status.error
+              ? 'text-[11px] text-[var(--danger)]'
+              : 'text-[11px] text-[#3B5E38]'
+          }
+        >
+          {status.text}
+        </p>
+      ) : null}
+
+      {importOpen && onImportSnippet ? (
+        <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 p-2.5">
+          <textarea
+            rows={3}
+            data-testid={`script-import-qa-input-${scopeKey}`}
+            value={snippetText}
+            onChange={(e) => setSnippetText(e.target.value)}
+            placeholder={t('settings:scripts.importQuickActionsPlaceholder')}
+            className="w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-2 text-[11px] text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+          />
+          <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+            <button
+              type="button"
+              disabled={!snippetText.trim()}
+              data-testid={`script-import-qa-merge-${scopeKey}`}
+              onClick={() => void handleImport('merge')}
+              className="btn-secondary min-h-7 px-2 text-[11px]"
+            >
+              {t('settings:scripts.importQuickActionsMerge')}
+            </button>
+            <button
+              type="button"
+              disabled={!snippetText.trim()}
+              data-testid={`script-import-qa-replace-${scopeKey}`}
+              onClick={() => void handleImport('replace')}
+              className="btn-primary min-h-7 px-2 text-[11px]"
+            >
+              {t('settings:scripts.importQuickActionsReplace')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 function RoleQuickActionGrid({
   groupedRoles,
@@ -149,12 +303,20 @@ function SettingsCustomScriptCard({
   onRename,
   onRequestDelete,
   onConfigureRole,
+  onConfigureGlobal,
+  onImportSnippet,
 }: {
   script: SavedCustomScript
   onTogglePin: (id: string) => Promise<void>
   onRename: (id: string, nextName: string) => Promise<void>
   onRequestDelete: (script: SavedCustomScript) => void
   onConfigureRole: (script: SavedCustomScript, role: RoleDef) => void
+  onConfigureGlobal: (script: SavedCustomScript) => void
+  onImportSnippet?: (
+    scriptId: string,
+    incoming: ScriptCustomRoleActionsMap,
+    mode: 'merge' | 'replace',
+  ) => Promise<void>
 }) {
   const { locale, t } = useLocale()
   const [renaming, setRenaming] = useState(false)
@@ -344,11 +506,23 @@ function SettingsCustomScriptCard({
       </div>
 
       {expanded ? (
-        <RoleQuickActionGrid
-          groupedRoles={groupedRoles}
-          roleActionsMap={script.customRoleActions}
-          onSelectRole={(role) => onConfigureRole(script, role)}
-        />
+        <>
+          <QuickActionsSnippetBar
+            scopeKey={script.id}
+            roleActionsMap={script.customRoleActions}
+            onConfigureGlobal={() => onConfigureGlobal(script)}
+            onImportSnippet={
+              onImportSnippet
+                ? (incoming, mode) => onImportSnippet(script.id, incoming, mode)
+                : undefined
+            }
+          />
+          <RoleQuickActionGrid
+            groupedRoles={groupedRoles}
+            roleActionsMap={script.customRoleActions}
+            onSelectRole={(role) => onConfigureRole(script, role)}
+          />
+        </>
       ) : null}
     </div>
   )
@@ -357,12 +531,23 @@ function SettingsCustomScriptCard({
 function OfficialCatalogGrid({
   officialRoleActions,
   onConfigureOfficialRole,
+  onConfigureOfficialGlobal,
+  onImportOfficialSnippet,
 }: {
   officialRoleActions?: OfficialScriptQuickActionsStore
   onConfigureOfficialRole?: (
     edition: OfficialEdition,
     allRoles: readonly RoleDef[],
     role: RoleDef,
+  ) => void
+  onConfigureOfficialGlobal?: (
+    edition: OfficialEdition,
+    allRoles: readonly RoleDef[],
+  ) => void
+  onImportOfficialSnippet?: (
+    editionId: string,
+    incoming: ScriptCustomRoleActionsMap,
+    mode: 'merge' | 'replace',
   ) => void
 }) {
   const { locale, t } = useLocale()
@@ -450,13 +635,30 @@ function OfficialCatalogGrid({
                 </div>
               </div>
               {isOpen && expandedSnapshot && onConfigureOfficialRole ? (
-                <RoleQuickActionGrid
-                  groupedRoles={expandedGroupedRoles}
-                  roleActionsMap={officialRoleActions?.[ed.id]}
-                  onSelectRole={(role) =>
-                    onConfigureOfficialRole(ed, expandedSnapshot.roles, role)
-                  }
-                />
+                <>
+                  <QuickActionsSnippetBar
+                    scopeKey={`official-${ed.id}`}
+                    roleActionsMap={officialRoleActions?.[ed.id]}
+                    onConfigureGlobal={
+                      onConfigureOfficialGlobal
+                        ? () => onConfigureOfficialGlobal(ed, expandedSnapshot.roles)
+                        : undefined
+                    }
+                    onImportSnippet={
+                      onImportOfficialSnippet
+                        ? (incoming, mode) =>
+                            onImportOfficialSnippet(ed.id, incoming, mode)
+                        : undefined
+                    }
+                  />
+                  <RoleQuickActionGrid
+                    groupedRoles={expandedGroupedRoles}
+                    roleActionsMap={officialRoleActions?.[ed.id]}
+                    onSelectRole={(role) =>
+                      onConfigureOfficialRole(ed, expandedSnapshot.roles, role)
+                    }
+                  />
+                </>
               ) : null}
             </div>
           )
@@ -475,6 +677,8 @@ export function ScriptLibrarySettingsPanel({
   onRename,
   onUpdateCustomRoleActions,
   onUpdateOfficialRoleActions,
+  onImportCustomRoleActionsMap,
+  onImportOfficialRoleActionsMap,
   onDelete,
 }: {
   scripts: readonly SavedCustomScript[]
@@ -496,6 +700,16 @@ export function ScriptLibrarySettingsPanel({
     roleId: string,
     actions: CustomRoleQuickAction[],
   ) => void
+  onImportCustomRoleActionsMap?: (
+    scriptId: string,
+    incoming: ScriptCustomRoleActionsMap,
+    mode: 'merge' | 'replace',
+  ) => Promise<void>
+  onImportOfficialRoleActionsMap?: (
+    editionId: string,
+    incoming: ScriptCustomRoleActionsMap,
+    mode: 'merge' | 'replace',
+  ) => void
   onDelete: (id: string) => Promise<void>
 }) {
   const { locale, t } = useLocale()
@@ -507,6 +721,20 @@ export function ScriptLibrarySettingsPanel({
     useState<SavedCustomScript | null>(null)
   const [deletingScript, setDeletingScript] = useState(false)
   const [qaTarget, setQaTarget] = useState<QuickActionModalTarget | null>(null)
+  const crossScriptSources = useMemo(() => {
+    if (!qaTarget || qaTarget.isScriptGlobal || !qaTarget.role) return []
+    const excludeScopeKey =
+      qaTarget.kind === 'custom'
+        ? `saved:${qaTarget.script.id}`
+        : `official:${qaTarget.edition.id}`
+    return findCrossScriptQuickActionSources(
+      qaTarget.role.id,
+      excludeScopeKey,
+      scripts,
+      officialRoleActions ?? {},
+      locale,
+    )
+  }, [qaTarget, scripts, officialRoleActions, locale])
   const [feedback, setFeedback] = useState<{
     text: string
     error?: boolean
@@ -693,6 +921,15 @@ export function ScriptLibrarySettingsPanel({
                   onConfigureRole={(targetScript, role) =>
                     setQaTarget({ kind: 'custom', script: targetScript, role })
                   }
+                  onConfigureGlobal={(targetScript) =>
+                    setQaTarget({
+                      kind: 'custom',
+                      script: targetScript,
+                      role: null,
+                      isScriptGlobal: true,
+                    })
+                  }
+                  onImportSnippet={onImportCustomRoleActionsMap}
                 />
               ))}
             </div>
@@ -718,6 +955,19 @@ export function ScriptLibrarySettingsPanel({
                 setQaTarget({ kind: 'official', edition, allRoles, role })
             : undefined
         }
+        onConfigureOfficialGlobal={
+          onUpdateOfficialRoleActions
+            ? (edition, allRoles) =>
+                setQaTarget({
+                  kind: 'official',
+                  edition,
+                  allRoles,
+                  role: null,
+                  isScriptGlobal: true,
+                })
+            : undefined
+        }
+        onImportOfficialSnippet={onImportOfficialRoleActionsMap}
       />
 
       <CustomRoleQuickActionsModal
@@ -729,6 +979,7 @@ export function ScriptLibrarySettingsPanel({
               : qaTarget.edition.name
             : ''
         }
+        isScriptGlobal={Boolean(qaTarget?.isScriptGlobal)}
         role={qaTarget?.role ?? null}
         allScriptRoles={
           qaTarget
@@ -745,27 +996,33 @@ export function ScriptLibrarySettingsPanel({
                     ? scripts.find((s) => s.id === qaTarget.script.id)
                         ?.customRoleActions ?? qaTarget.script.customRoleActions
                     : officialRoleActions?.[qaTarget.edition.id]
+                const roleKey = qaTarget.isScriptGlobal
+                  ? SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID
+                  : (qaTarget.role?.id ?? '')
                 return (
-                  map?.[qaTarget.role.id] ??
-                  map?.[qaTarget.role.id.trim().toLowerCase()] ??
-                  []
+                  map?.[roleKey] ?? map?.[roleKey.trim().toLowerCase()] ?? []
                 )
               })()
             : []
         }
+        crossScriptSources={crossScriptSources}
         onClose={() => setQaTarget(null)}
         onSave={async (nextActions) => {
           if (!qaTarget) return
+          const targetRoleId = qaTarget.isScriptGlobal
+            ? SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID
+            : (qaTarget.role?.id ?? '')
+          if (!targetRoleId) return
           if (qaTarget.kind === 'custom') {
             await onUpdateCustomRoleActions?.(
               qaTarget.script.id,
-              qaTarget.role.id,
+              targetRoleId,
               nextActions,
             )
           } else {
             onUpdateOfficialRoleActions?.(
               qaTarget.edition.id,
-              qaTarget.role.id,
+              targetRoleId,
               nextActions,
             )
           }

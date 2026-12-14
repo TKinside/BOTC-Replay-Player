@@ -392,4 +392,97 @@ describe('nightGuidedFlow', () => {
     expect(n2Overridden?.allSlotsByPlayerId.get('pD')?.[0]?.exhausted).toBe(true)
     expect(n2Overridden?.actors.some((a) => a.player.id === 'pD')).toBe(false)
   })
+
+  it('auto-dims subsequent nights when ALL custom quick actions on a role are oncePerGame and used', () => {
+    const base = makeNightMatch()
+    const n1 = base.phases[1]!
+    const n2 = base.phases[3]!
+    const match: Match = {
+      ...base,
+      players: [
+        { id: 'p1', seatIndex: 0, name: '一号', roleId: 'poisoner' },
+        { id: 'p2', seatIndex: 1, name: '二号', roleId: 'empath' },
+      ],
+      events: [
+        {
+          id: 'ev-p1-n1',
+          typeId: 'ability',
+          phaseId: 'ph-n1',
+          at: base.createdAt,
+          text: '@#p1使用了限时致毒。',
+          actorPlayerIds: ['p1'],
+          payload: { customQuickActionIds: ['qa-once-p'] },
+        },
+        {
+          id: 'ev-p2-n1',
+          typeId: 'ability',
+          phaseId: 'ph-n1',
+          at: base.createdAt,
+          text: '@#p2使用了限次共情。',
+          actorPlayerIds: ['p2'],
+          payload: { customQuickActionIds: ['qa-once-e'] },
+        },
+      ],
+    }
+
+    const customQuickActionsByRoleId = {
+      // All configured custom actions on poisoner are oncePerGame -> dim & skip on Night 2
+      poisoner: [{ id: 'qa-once-p', label: '限次毒', template: '{actor}毒', oncePerGame: true }],
+      // Empath has 1 oncePerGame + 1 reusable -> composite role does NOT auto-dim
+      empath: [
+        { id: 'qa-once-e', label: '限次查', template: '{actor}查', oncePerGame: true },
+        { id: 'qa-reuse-e', label: '常规查', template: '{actor}看', oncePerGame: false },
+      ],
+    }
+
+    const timeline = derivePlayerTimeline(match)
+    const status = deriveLivePlayerStatuses(match, timeline)
+
+    // In Night 1 (phase of use), poisoner completes via once-per-game exhaustion count & marks allAliveDone once empath logs
+    const n1Progress = computeNightGuidedProgress({
+      match,
+      phase: n1,
+      players: timeline.playersAfterPhase.get('ph-n1')!,
+      liveStatusSync: status,
+      timeline,
+      customQuickActionsByRoleId,
+    })
+    expect(n1Progress?.allSlotsByPlayerId.get('p1')?.[0]?.isOncePerGame).toBe(true)
+    expect(n1Progress?.allSlotsByPlayerId.get('p1')?.[0]?.exhausted).toBe(true)
+    expect(n1Progress?.exhaustedThisPhaseAliveCount).toBe(1)
+    expect(n1Progress?.allAliveDone).toBe(true)
+
+    // In Night 2, poisoner is auto-exhausted and skipped, while empath remains active
+    const n2Progress = computeNightGuidedProgress({
+      match,
+      phase: n2,
+      players: timeline.playersAfterPhase.get('ph-n2')!,
+      liveStatusSync: status,
+      timeline,
+      customQuickActionsByRoleId,
+    })
+    expect(n2Progress?.allSlotsByPlayerId.get('p1')?.[0]?.exhausted).toBe(true)
+    expect(n2Progress?.actors.some((a) => a.player.id === 'p1')).toBe(false)
+    expect(n2Progress?.allSlotsByPlayerId.get('p2')?.[0]?.exhausted).toBe(false)
+    expect(n2Progress?.actors.some((a) => a.player.id === 'p2')).toBe(true)
+
+    // Manual override restores p1 back into Night 2 wake order
+    const restoredMatch: Match = {
+      ...match,
+      meta: {
+        ...(match.meta ?? {}),
+        playerStatusOverrides: toggleOnceAbilityOverride(match, 'p1', 'main', true, true),
+      },
+    }
+    const n2Restored = computeNightGuidedProgress({
+      match: restoredMatch,
+      phase: n2,
+      players: timeline.playersAfterPhase.get('ph-n2')!,
+      liveStatusSync: deriveLivePlayerStatuses(restoredMatch, timeline),
+      timeline,
+      customQuickActionsByRoleId,
+    })
+    expect(n2Restored?.allSlotsByPlayerId.get('p1')?.[0]?.exhausted).toBe(false)
+    expect(n2Restored?.actors.some((a) => a.player.id === 'p1')).toBe(true)
+  })
 })

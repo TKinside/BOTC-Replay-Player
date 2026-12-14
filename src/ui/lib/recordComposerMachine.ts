@@ -20,8 +20,11 @@ import {
   type ChooseRoleInPlayFollowUp,
 } from '@/lib/abilitySuggestions'
 import {
+  buildCustomQuickActionStatusPatches,
   CUSTOM_QUICK_ACTION_PAYLOAD_KEY,
+  extractCustomQuickActionTargetIds,
   isCustomQuickActionComplete,
+  isSingleAutoCommitCustomAction,
   renderCustomQuickActionTemplate,
 } from '@/lib/customRoleQuickActions'
 import {
@@ -364,9 +367,16 @@ export type RecordComposerAction =
       suggestion: AbilitySuggestion
       suppressSideEffects?: boolean
     }
+  | { type: 'APPLY_SCRIPT_GLOBAL_QUICK_ACTION'; suggestion: AbilitySuggestion }
   | { type: 'APPLY_CLAIMED_ABILITY_SUGGESTION'; suggestion: AbilitySuggestion }
-  | { type: 'SET_CUSTOM_QUICK_ACTION_VALUE'; key: string; value: string }
+  | {
+      type: 'SET_CUSTOM_QUICK_ACTION_VALUE'
+      key: string
+      value: string
+      autoCommitIfSingleSlot?: boolean
+    }
   | { type: 'TOGGLE_CUSTOM_QUICK_ACTION_PLAYER'; key: string; playerId: string }
+  | { type: 'SET_CUSTOM_QUICK_ACTION_SYNC_STATUS'; checked: boolean }
   | { type: 'CONFIRM_CUSTOM_QUICK_ACTION'; commitDirectly: boolean }
   | { type: 'SELECT_CLAIMED_ROLE_TAB'; roleId: string }
   | { type: 'COMMIT_CLAIM_AND_CONTINUE_ACTIONS' }
@@ -1030,6 +1040,27 @@ export function computeLiveStepPreview(
   if (recordPicker === 'global-field-stats-today-votes') {
     return {
       snippet: buildTodayVotesReport(pending.todayVotesSelectedIds, match),
+    }
+  }
+
+  if (
+    recordPicker === 'custom-quick-action' &&
+    pending.pendingCustomQuickAction?.isScriptGlobal &&
+    isCustomQuickActionComplete(
+      pending.pendingCustomQuickAction.template,
+      pending.customQuickActionValues,
+    )
+  ) {
+    const snippet = renderCustomQuickActionTemplate(
+      pending.pendingCustomQuickAction.template,
+      {
+        actorToken: '',
+        values: pending.customQuickActionValues,
+        roles: match.script.roles,
+      },
+    )
+    if (snippet) {
+      return { snippet, icon: 'custom' }
     }
   }
 
@@ -3608,8 +3639,11 @@ function reduceNavigateBack(
           ...pending,
           pendingCustomQuickAction: null,
           customQuickActionValues: {},
+          customQuickActionSyncStatus: true,
         },
-        recordPicker: resolveSubjectHomePicker(state),
+        recordPicker: pending.pendingCustomQuickAction?.isScriptGlobal
+          ? 'root'
+          : resolveSubjectHomePicker(state),
       }
   }
 }
@@ -3710,6 +3744,7 @@ function reduceAbilitySuggestion(
         ),
       }
     case 'custom-quick-action': {
+      const allowSideEffect = !suppressSync
       if (action.isStatic) {
         const rendered = renderCustomQuickActionTemplate(action.template, {
           actorToken: subject.actorToken,
@@ -3720,12 +3755,20 @@ function reduceAbilitySuggestion(
         })
         if (!rendered) return { state: base }
         const extraIds = [action.actionId]
+        const extraPatches =
+          allowSideEffect && action.statusEffect
+            ? buildCustomQuickActionStatusPatches(action.statusEffect, {
+                actorPlayerIds: subject.memberPlayerIds,
+                targetPlayerIds: [],
+              })
+            : []
+        const patchArg = extraPatches.length > 0 ? extraPatches : undefined
         if (!base.text.trim()) {
           return commitRecordEvent(
             base,
             rendered,
             mergeRecordIcons(base.draftIcons, 'custom'),
-            undefined,
+            patchArg,
             ctx,
             undefined,
             false,
@@ -3738,7 +3781,7 @@ function reduceAbilitySuggestion(
             rendered,
             'custom',
             false,
-            undefined,
+            patchArg,
             undefined,
             false,
             extraIds,
@@ -3755,8 +3798,13 @@ function reduceAbilitySuggestion(
               label: action.label,
               template: action.template,
               ...(action.oncePerGame ? { oncePerGame: true } : {}),
+              ...(action.isScriptGlobal ? { isScriptGlobal: true } : {}),
+              ...(action.statusEffect
+                ? { statusEffect: { ...action.statusEffect } }
+                : {}),
             },
             customQuickActionValues: {},
+            customQuickActionSyncStatus: allowSideEffect,
           },
           recordPicker: 'custom-quick-action',
         },
@@ -4172,6 +4220,71 @@ function reducePickPlayerAction(
     default:
       return finishRecordAction(cleared, `${who}${opt.label}`, opt.id, false)
   }
+}
+
+function finalizeCustomQuickActionStep(
+  state: RecordComposerState,
+  ctx: RecordComposerContext,
+  commitDirectly: boolean,
+): RecordComposerTransition {
+  const { pending } = state
+  const qa = pending.pendingCustomQuickAction
+  if (!qa) return { state: fallbackToRoot(state) }
+  const isGlobal = Boolean(qa.isScriptGlobal)
+  const subject = isGlobal ? null : resolveActiveSubject(state, ctx)
+  if (!isGlobal && !subject) return { state: fallbackToRoot(state) }
+
+  if (!isCustomQuickActionComplete(qa.template, pending.customQuickActionValues)) {
+    return { state }
+  }
+
+  const rendered = renderCustomQuickActionTemplate(qa.template, {
+    actorToken: subject ? subject.actorToken : '',
+    actionPrefix: subject ? resolveActionPrefix(state, subject, 'active') : '',
+    claimMode: subject ? pending.claimActionMode : false,
+    values: pending.customQuickActionValues,
+    roles: ctx.match.script.roles,
+  })
+  if (!rendered) return { state }
+
+  const extractedTargets = extractCustomQuickActionTargetIds(
+    qa.template,
+    pending.customQuickActionValues,
+  )
+  const statusPatches =
+    qa.statusEffect && pending.customQuickActionSyncStatus && !pending.claimActionMode
+      ? buildCustomQuickActionStatusPatches(qa.statusEffect, {
+          actorPlayerIds: subject?.memberPlayerIds ?? [],
+          targetPlayerIds: extractedTargets,
+        })
+      : []
+
+  const baseState: RecordComposerState = {
+    ...state,
+    ...(isGlobal ? { actorIds: [] } : {}),
+    ...(extractedTargets.length > 0 ? { targetIds: extractedTargets } : {}),
+  }
+
+  const nextState = finishRecordAction(
+    baseState,
+    rendered,
+    'custom',
+    false,
+    statusPatches.length > 0 ? statusPatches : undefined,
+    undefined,
+    false,
+    [qa.actionId],
+  )
+  if (commitDirectly) {
+    return commitRecordEvent(
+      nextState,
+      nextState.text,
+      nextState.draftIcons,
+      undefined,
+      ctx,
+    )
+  }
+  return { state: nextState }
 }
 
 const NON_DIRTY_EDIT_ACTIONS = new Set<RecordComposerAction['type']>([
@@ -4917,23 +5030,100 @@ function reduceRecordComposerInner(
         claimMode: false,
         suppressSideEffects: action.suppressSideEffects,
       })
+    case 'APPLY_SCRIPT_GLOBAL_QUICK_ACTION': {
+      const act = action.suggestion.action
+      if (act.kind !== 'custom-quick-action') return { state }
+      if (act.isStatic) {
+        const rendered = renderCustomQuickActionTemplate(act.template, {
+          actorToken: '',
+          roles: ctx.match.script.roles,
+          locale: getCurrentLocale(),
+        })
+        if (!rendered) return { state }
+        const baseNoActor: RecordComposerState = {
+          ...state,
+          actorIds: [],
+          targetIds: [],
+        }
+        const extraIds = [act.actionId]
+        if (!baseNoActor.text.trim()) {
+          return commitRecordEvent(
+            baseNoActor,
+            rendered,
+            mergeRecordIcons(baseNoActor.draftIcons, 'custom'),
+            undefined,
+            ctx,
+            undefined,
+            false,
+            extraIds,
+          )
+        }
+        return {
+          state: finishRecordAction(
+            baseNoActor,
+            rendered,
+            'custom',
+            false,
+            undefined,
+            undefined,
+            false,
+            extraIds,
+          ),
+        }
+      }
+      return {
+        state: {
+          ...state,
+          actorIds: [],
+          targetIds: [],
+          abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+          pending: {
+            ...EMPTY_RECORD_STEP_PENDING,
+            pendingCustomQuickAction: {
+              actionId: act.actionId,
+              label: act.label,
+              template: act.template,
+              ...(act.oncePerGame ? { oncePerGame: true } : {}),
+              isScriptGlobal: true,
+              ...(act.statusEffect
+                ? { statusEffect: { ...act.statusEffect } }
+                : {}),
+            },
+            customQuickActionValues: {},
+            customQuickActionSyncStatus: true,
+          },
+          recordPicker: 'custom-quick-action',
+        },
+      }
+    }
     case 'APPLY_CLAIMED_ABILITY_SUGGESTION':
       return reduceAbilitySuggestion(state, action.suggestion, ctx, {
         claimMode: true,
       })
-    case 'SET_CUSTOM_QUICK_ACTION_VALUE':
-      return {
-        state: {
-          ...state,
-          pending: {
-            ...pending,
-            customQuickActionValues: {
-              ...pending.customQuickActionValues,
-              [action.key]: action.value,
-            },
+    case 'SET_CUSTOM_QUICK_ACTION_VALUE': {
+      const nextState: RecordComposerState = {
+        ...state,
+        pending: {
+          ...pending,
+          customQuickActionValues: {
+            ...pending.customQuickActionValues,
+            [action.key]: action.value,
           },
         },
       }
+      if (
+        action.autoCommitIfSingleSlot &&
+        !nextState.text.trim() &&
+        !nextState.session?.editingEventId &&
+        nextState.pending.pendingCustomQuickAction &&
+        isSingleAutoCommitCustomAction(
+          nextState.pending.pendingCustomQuickAction.template,
+        )
+      ) {
+        return finalizeCustomQuickActionStep(nextState, ctx, true)
+      }
+      return { state: nextState }
+    }
     case 'TOGGLE_CUSTOM_QUICK_ACTION_PLAYER': {
       const curRaw = pending.customQuickActionValues[action.key]
       const curList = Array.isArray(curRaw) ? curRaw : []
@@ -4953,47 +5143,18 @@ function reduceRecordComposerInner(
         },
       }
     }
-    case 'CONFIRM_CUSTOM_QUICK_ACTION': {
-      const subject = resolveActiveSubject(state, ctx)
-      const qa = pending.pendingCustomQuickAction
-      if (!subject || !qa) return { state: fallbackToRoot(state) }
-      if (
-        !isCustomQuickActionComplete(
-          qa.template,
-          pending.customQuickActionValues,
-        )
-      ) {
-        return { state }
+    case 'SET_CUSTOM_QUICK_ACTION_SYNC_STATUS':
+      return {
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            customQuickActionSyncStatus: action.checked,
+          },
+        },
       }
-      const rendered = renderCustomQuickActionTemplate(qa.template, {
-        actorToken: subject.actorToken,
-        actionPrefix: resolveActionPrefix(state, subject, 'active'),
-        claimMode: pending.claimActionMode,
-        values: pending.customQuickActionValues,
-        roles: ctx.match.script.roles,
-      })
-      if (!rendered) return { state }
-      const nextState = finishRecordAction(
-        state,
-        rendered,
-        'custom',
-        false,
-        undefined,
-        undefined,
-        false,
-        [qa.actionId],
-      )
-      if (action.commitDirectly) {
-        return commitRecordEvent(
-          nextState,
-          nextState.text,
-          nextState.draftIcons,
-          undefined,
-          ctx,
-        )
-      }
-      return { state: nextState }
-    }
+    case 'CONFIRM_CUSTOM_QUICK_ACTION':
+      return finalizeCustomQuickActionStep(state, ctx, action.commitDirectly)
     case 'SELECT_CLAIMED_ROLE_TAB':
       return {
         state: {
@@ -6459,6 +6620,14 @@ export function getComposerPromptText(
           ? `${label} · Choose action — pick one`
           : `${label} · 选择记录动作 — 点一项继续`
     }
+  }
+  if (
+    recordPicker === 'custom-quick-action' &&
+    pending.pendingCustomQuickAction?.isScriptGlobal
+  ) {
+    return isEn
+      ? `Script Global · ${pending.pendingCustomQuickAction.label} — complete fields`
+      : `剧本全局 · ${pending.pendingCustomQuickAction.label} — 请填写模板内容`
   }
   if (recordPicker === 'nominate-votes') {
     return isEn

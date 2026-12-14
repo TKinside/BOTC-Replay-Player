@@ -132,6 +132,8 @@ function ActiveSettingsSectionBody({
   onRenameScript,
   onUpdateCustomRoleActions,
   onUpdateOfficialRoleActions,
+  onImportCustomRoleActionsMap,
+  onImportOfficialRoleActionsMap,
   onDeleteScript,
   onExportBackup,
   onImportModeChange,
@@ -174,6 +176,16 @@ function ActiveSettingsSectionBody({
     editionId: string,
     roleId: string,
     actions: CustomRoleQuickAction[],
+  ) => void
+  onImportCustomRoleActionsMap: (
+    scriptId: string,
+    incoming: Record<string, CustomRoleQuickAction[]>,
+    mode: 'merge' | 'replace',
+  ) => Promise<void>
+  onImportOfficialRoleActionsMap: (
+    editionId: string,
+    incoming: Record<string, CustomRoleQuickAction[]>,
+    mode: 'merge' | 'replace',
   ) => void
   onDeleteScript: (id: string) => Promise<void>
   onExportBackup: () => void
@@ -221,6 +233,8 @@ function ActiveSettingsSectionBody({
           onRename={onRenameScript}
           onUpdateCustomRoleActions={onUpdateCustomRoleActions}
           onUpdateOfficialRoleActions={onUpdateOfficialRoleActions}
+          onImportCustomRoleActionsMap={onImportCustomRoleActionsMap}
+          onImportOfficialRoleActionsMap={onImportOfficialRoleActionsMap}
           onDelete={onDeleteScript}
         />
       )
@@ -260,6 +274,8 @@ export function SettingsPage() {
     renameScript: renameCustomScript,
     updateRoleQuickActions: updateCustomRoleQuickActions,
     updateOfficialRoleQuickActions,
+    importRoleQuickActionsMap: importCustomRoleQuickActionsMap,
+    importOfficialRoleQuickActionsMap,
     deleteScript: deleteCustomScript,
   } = useCustomScripts()
   const effectiveMotionLevel = useMotionLevel()
@@ -574,6 +590,12 @@ export function SettingsPage() {
             }}
             onUpdateOfficialRoleActions={(editionId, roleId, actions) => {
               updateOfficialRoleQuickActions(editionId, roleId, actions)
+            }}
+            onImportCustomRoleActionsMap={async (scriptId, incoming, mode) => {
+              await importCustomRoleQuickActionsMap(scriptId, incoming, mode)
+            }}
+            onImportOfficialRoleActionsMap={(editionId, incoming, mode) => {
+              importOfficialRoleQuickActionsMap(editionId, incoming, mode)
             }}
             onDeleteScript={async (id) => {
               await deleteCustomScript(id)

@@ -11,7 +11,14 @@ import type {
   UpdateEventPatch,
 } from '@/domain'
 import { formatPhaseLabel } from '@/domain'
-import { resolveMatchScriptCustomRoleActions } from '@/lib/customRoleQuickActions'
+import {
+  draftTemplateFromLogEvent,
+  findCrossScriptQuickActionSources,
+  resolveMatchScriptCustomRoleActions,
+  resolveOfficialEditionIdFromScript,
+  SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+} from '@/lib/customRoleQuickActions'
+import { normalizeScriptNameKey } from '@/lib/customScriptLibrary'
 import { expandLogTextPlain } from '@/lib/customTextCompose'
 import { readEventImages } from '@/lib/imageAttachments'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
@@ -332,51 +339,6 @@ export function EventLogPanel({
     return deriveLivePlayerStatuses(scopedMatch)
   }, [effectiveSelectedPhaseId, lastPhaseId, liveStatusSync, match])
 
-  const nightViewState = useMemo(() => {
-    const skippedKeys = selectedPhase
-      ? skippedNightActorsByPhase[selectedPhase.id] ?? []
-      : []
-    return computeTableNightViewState({
-      match,
-      phase: selectedPhase,
-      players: selectedPhasePlayers,
-      liveStatusSync: selectedPhaseStatusSync,
-      skippedSlotKeys: new Set(skippedKeys),
-      timeline,
-    })
-  }, [
-    match,
-    selectedPhase,
-    selectedPhasePlayers,
-    selectedPhaseStatusSync,
-    skippedNightActorsByPhase,
-    timeline,
-  ])
-  const nightProgress = nightViewState.progress
-
-  const nightGuidedActiveRef = useRef(nightGuidedActive)
-  const nightGuidedAutoAdvanceRef = useRef(settings.nightGuidedAutoAdvance)
-  const selectedPhaseRef = useRef(selectedPhase)
-  const matchRef = useRef(match)
-  const nightProgressRef = useRef(nightProgress)
-  const skippedNightRef = useRef(skippedNightActorsByPhase)
-
-  useEffect(() => {
-    nightGuidedActiveRef.current = nightGuidedActive
-    nightGuidedAutoAdvanceRef.current = settings.nightGuidedAutoAdvance
-    selectedPhaseRef.current = selectedPhase
-    matchRef.current = match
-    nightProgressRef.current = nightProgress
-    skippedNightRef.current = skippedNightActorsByPhase
-  }, [
-    nightGuidedActive,
-    settings.nightGuidedAutoAdvance,
-    selectedPhase,
-    match,
-    nightProgress,
-    skippedNightActorsByPhase,
-  ])
-
   const {
     scripts: customScripts,
     officialRoleActions,
@@ -391,8 +353,145 @@ export function EventLogPanel({
       ),
     [match.script, customScripts, officialRoleActions],
   )
-  const [customQuickActionRole, setCustomQuickActionRole] =
-    useState<RoleDef | null>(null)
+  const customQuickActionsRef = useRef(customQuickActionsByRoleId)
+
+  const nightViewState = useMemo(() => {
+    const skippedKeys = selectedPhase
+      ? skippedNightActorsByPhase[selectedPhase.id] ?? []
+      : []
+    return computeTableNightViewState({
+      match,
+      phase: selectedPhase,
+      players: selectedPhasePlayers,
+      liveStatusSync: selectedPhaseStatusSync,
+      customQuickActionsByRoleId,
+      skippedSlotKeys: new Set(skippedKeys),
+      timeline,
+    })
+  }, [
+    match,
+    selectedPhase,
+    selectedPhasePlayers,
+    selectedPhaseStatusSync,
+    customQuickActionsByRoleId,
+    skippedNightActorsByPhase,
+    timeline,
+  ])
+  const nightProgress = nightViewState.progress
+
+  const nightGuidedActiveRef = useRef(nightGuidedActive)
+  const nightGuidedAutoAdvanceRef = useRef(settings.nightGuidedAutoAdvance)
+  const selectedPhaseRef = useRef(selectedPhase)
+  const matchRef = useRef(match)
+  const nightProgressRef = useRef(nightProgress)
+  const skippedNightRef = useRef(skippedNightActorsByPhase)
+
+  useEffect(() => {
+    customQuickActionsRef.current = customQuickActionsByRoleId
+    nightGuidedActiveRef.current = nightGuidedActive
+    nightGuidedAutoAdvanceRef.current = settings.nightGuidedAutoAdvance
+    selectedPhaseRef.current = selectedPhase
+    matchRef.current = match
+    nightProgressRef.current = nightProgress
+    skippedNightRef.current = skippedNightActorsByPhase
+  }, [
+    customQuickActionsByRoleId,
+    nightGuidedActive,
+    settings.nightGuidedAutoAdvance,
+    selectedPhase,
+    match,
+    nightProgress,
+    skippedNightActorsByPhase,
+  ])
+
+  const [quickActionModalTarget, setQuickActionModalTarget] = useState<{
+    role: RoleDef
+    isScriptGlobal: boolean
+    initialDraft?: { label?: string; template?: string } | null
+  } | null>(null)
+
+  const currentScriptScopeKey = useMemo(() => {
+    const editionId = resolveOfficialEditionIdFromScript(match.script)
+    if (editionId) return `official:${editionId}`
+    const savedId =
+      typeof match.script.meta?.savedScriptId === 'string'
+        ? match.script.meta.savedScriptId
+        : undefined
+    if (savedId) {
+      const byId = customScripts.find((s) => s.id === savedId)
+      if (byId) return `saved:${byId.id}`
+    }
+    const nameKey = normalizeScriptNameKey(match.script.name)
+    if (nameKey) {
+      const byName = customScripts.find(
+        (s) => normalizeScriptNameKey(s.name) === nameKey,
+      )
+      if (byName) return `saved:${byName.id}`
+    }
+    return undefined
+  }, [match.script, customScripts])
+
+  const crossScriptSources = useMemo(() => {
+    if (!quickActionModalTarget) return []
+    return findCrossScriptQuickActionSources(
+      quickActionModalTarget.role.id,
+      currentScriptScopeKey,
+      customScripts,
+      officialRoleActions,
+      locale,
+    )
+  }, [
+    quickActionModalTarget,
+    currentScriptScopeKey,
+    customScripts,
+    officialRoleActions,
+    locale,
+  ])
+
+  const makeScriptGlobalRole = useCallback(
+    (): RoleDef => ({
+      id: SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+      name: t('playerSteps.scriptGlobalTitle'),
+      faction: 'fabled',
+      source: 'user',
+    }),
+    [t],
+  )
+
+  const handleSaveAsQuickAction = useCallback(
+    (
+      draft: {
+        text: string
+        actorPlayerIds?: string[]
+        targetPlayerIds?: string[]
+      },
+      playersForResolve: readonly ReturnType<
+        typeof derivePlayerTimeline
+      >['latestPlayers'][number][],
+    ) => {
+      const extracted = draftTemplateFromLogEvent({
+        text: draft.text,
+        actorPlayerIds: draft.actorPlayerIds,
+        targetPlayerIds: draft.targetPlayerIds,
+        players: playersForResolve,
+        roles: match.script.roles,
+        locale,
+      })
+      const targetRole = extracted.isScriptGlobal
+        ? makeScriptGlobalRole()
+        : (match.script.roles.find((r) => r.id === extracted.roleId) ??
+          makeScriptGlobalRole())
+      setQuickActionModalTarget({
+        role: targetRole,
+        isScriptGlobal: targetRole.id === SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+        initialDraft: {
+          label: extracted.label,
+          template: extracted.template,
+        },
+      })
+    },
+    [match.script.roles, locale, makeScriptGlobalRole],
+  )
 
   const {
     state: composerState,
@@ -409,6 +508,7 @@ export function EventLogPanel({
     pendingPlayer,
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
+    scriptGlobalQuickActionReport,
     fangGuJumpState,
     pendingTruthHint,
     claimedAbilityContext,
@@ -464,6 +564,7 @@ export function EventLogPanel({
           phase,
           players: nextPlayers,
           liveStatusSync: nextStatusSync,
+          customQuickActionsByRoleId: customQuickActionsRef.current,
           skippedSlotKeys: new Set(skippedNightRef.current[phase.id] ?? []),
           extraLoggedSlotKeys: committedSlotKey
             ? new Set([committedSlotKey])
@@ -1856,8 +1957,32 @@ export function EventLogPanel({
             }
             onManageCustomQuickActions={
               pendingPlayerEffectiveRole
-                ? () => setCustomQuickActionRole(pendingPlayerEffectiveRole)
+                ? () =>
+                    setQuickActionModalTarget({
+                      role: pendingPlayerEffectiveRole,
+                      isScriptGlobal: false,
+                      initialDraft: null,
+                    })
                 : undefined
+            }
+            scriptGlobalQuickActionReport={scriptGlobalQuickActionReport}
+            scriptGlobalQuickActionsCount={
+              (
+                customQuickActionsByRoleId?.[
+                  SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID
+                ] ?? []
+              ).length
+            }
+            onManageScriptGlobalQuickActions={() =>
+              setQuickActionModalTarget({
+                role: makeScriptGlobalRole(),
+                isScriptGlobal: true,
+                initialDraft: null,
+              })
+            }
+            customRoleActionsManagerOpen={Boolean(quickActionModalTarget)}
+            onSaveCustomTextAsQuickAction={(draft) =>
+              handleSaveAsQuickAction(draft, activePhasePlayers)
             }
             chooseConditionEval={chooseConditionEval}
             inPlayRoleIds={inPlayRoleIds}
@@ -1933,25 +2058,28 @@ export function EventLogPanel({
       />
 
       <CustomRoleQuickActionsModal
-        open={Boolean(customQuickActionRole)}
+        open={Boolean(quickActionModalTarget)}
         scriptName={localizeScriptName(match.script, locale)}
-        role={customQuickActionRole}
+        role={quickActionModalTarget?.role ?? null}
+        isScriptGlobal={quickActionModalTarget?.isScriptGlobal ?? false}
+        initialDraft={quickActionModalTarget?.initialDraft ?? null}
+        crossScriptSources={crossScriptSources}
         allScriptRoles={match.script.roles}
         actions={
-          customQuickActionRole
-            ? customQuickActionsByRoleId?.[customQuickActionRole.id] ??
+          quickActionModalTarget
+            ? customQuickActionsByRoleId?.[quickActionModalTarget.role.id] ??
               customQuickActionsByRoleId?.[
-                customQuickActionRole.id.trim().toLowerCase()
+                quickActionModalTarget.role.id.trim().toLowerCase()
               ] ??
               []
             : []
         }
-        onClose={() => setCustomQuickActionRole(null)}
+        onClose={() => setQuickActionModalTarget(null)}
         onSave={async (nextActions) => {
-          if (!customQuickActionRole) return
+          if (!quickActionModalTarget) return
           await saveRoleQuickActionsForMatchScript(
             match.script,
-            customQuickActionRole.id,
+            quickActionModalTarget.role.id,
             nextActions,
           )
         }}
@@ -2044,6 +2172,13 @@ export function EventLogPanel({
                 event: target,
                 anchorPlayerId: target.actorPlayerIds?.[0],
               })
+            }}
+            onSaveAsQuickAction={(draft) => {
+              const beforePlayers =
+                timeline.playersBeforeEvent.get(editingEvent.id) ??
+                timeline.initialPlayers
+              setEditingEventId(null)
+              handleSaveAsQuickAction(draft, beforePlayers)
             }}
             onClose={() => setEditingEventId(null)}
             onSave={(eventId, patch) => {

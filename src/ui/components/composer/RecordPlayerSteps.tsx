@@ -141,6 +141,12 @@ interface Props {
   claimedAbilityContext: ClaimedAbilityContext | null
   customQuickActionsCount?: number
   onManageCustomQuickActions?: () => void
+  scriptGlobalQuickActionReport?: {
+    primarySuggestions: AbilitySuggestion[]
+    secondarySuggestions: AbilitySuggestion[]
+  }
+  scriptGlobalQuickActionsCount?: number
+  onManageScriptGlobalQuickActions?: () => void
   showQuickDigits?: boolean
   onRememberNominateVoterMode?: (mode: NominateVoterRecordMode) => void
   onSelectDraftImages: (files: FileList | null) => void
@@ -164,6 +170,9 @@ export function RecordPlayerSteps({
   claimedAbilityContext,
   customQuickActionsCount = 0,
   onManageCustomQuickActions,
+  scriptGlobalQuickActionReport,
+  scriptGlobalQuickActionsCount = 0,
+  onManageScriptGlobalQuickActions,
   showQuickDigits = false,
   onRememberNominateVoterMode,
   onSelectDraftImages,
@@ -177,6 +186,7 @@ export function RecordPlayerSteps({
   const showCauseBanner = !pending.claimActionMode
   const [expandedWikiKey, setExpandedWikiKey] = useState<string | null>(null)
   const [expandedSecondaryKey, setExpandedSecondaryKey] = useState<string | null>(null)
+  const [expandedGlobalSecondary, setExpandedGlobalSecondary] = useState(false)
   const activeRoleScopeKey = `${pendingPlayer?.id ?? ''}:${pendingPlayerEffectiveRole?.id ?? ''}`
   const isWikiExpanded = expandedWikiKey === activeRoleScopeKey
   const isSecondaryExpanded = expandedSecondaryKey === activeRoleScopeKey
@@ -2722,8 +2732,103 @@ export function RecordPlayerSteps({
     )
   }
 
+  const globalPrimary = scriptGlobalQuickActionReport?.primarySuggestions ?? []
+  const globalSecondary = scriptGlobalQuickActionReport?.secondarySuggestions ?? []
+  const hasGlobalCard =
+    globalPrimary.length > 0 ||
+    globalSecondary.length > 0 ||
+    Boolean(onManageScriptGlobalQuickActions)
+
   return (
     <div className="flex flex-col gap-3.5">
+      {hasGlobalCard ? (
+        <section
+          data-testid="script-global-quick-actions-section"
+          className="overflow-hidden rounded-md border border-[var(--brass)]/45 bg-[var(--bg-elevated)]"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--line)]/70 bg-[var(--bg-panel)]/70 px-3 py-2">
+            <span className="text-xs font-medium text-[var(--ink)]">
+              {t('playerSteps.scriptGlobalTitle')}
+            </span>
+            {onManageScriptGlobalQuickActions ? (
+              <button
+                type="button"
+                data-testid="manage-script-global-quick-actions-btn"
+                onClick={onManageScriptGlobalQuickActions}
+                className="rounded border border-[var(--brass)]/45 bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)]"
+              >
+                {scriptGlobalQuickActionsCount > 0
+                  ? t('playerSteps.manageCustomQuickActionsCount', {
+                      count: scriptGlobalQuickActionsCount,
+                    })
+                  : t('playerSteps.addCustomQuickActions')}
+              </button>
+            ) : null}
+          </div>
+          {globalPrimary.length === 0 && globalSecondary.length === 0 ? (
+            <p className="px-3 py-2 text-[11px] text-[var(--ink-muted)]">
+              {t('playerSteps.scriptGlobalEmptyHint')}
+            </p>
+          ) : (
+            <>
+              {globalPrimary.map((s, idx) => (
+                <SuggestionActionRow
+                  key={s.id}
+                  suggestion={s}
+                  hasBorder={idx > 0}
+                  showRelevanceReason={false}
+                  onSelect={(picked) =>
+                    dispatch({
+                      type: 'APPLY_SCRIPT_GLOBAL_QUICK_ACTION',
+                      suggestion: picked,
+                    })
+                  }
+                />
+              ))}
+              {globalSecondary.length > 0 ? (
+                <div className="border-t border-[var(--line)]/60">
+                  <button
+                    type="button"
+                    data-testid="script-global-secondary-toggle"
+                    onClick={() =>
+                      setExpandedGlobalSecondary((prev) => !prev)
+                    }
+                    className="flex w-full items-center justify-between px-3 py-1.5 text-[11px] text-[var(--ink-muted)] hover:bg-[var(--bg-panel)]/60"
+                  >
+                    <span>
+                      {t('playerSteps.secondarySuggestionsSummary', {
+                        count: globalSecondary.length,
+                      })}
+                    </span>
+                    <DisclosureChevronIcon
+                      open={expandedGlobalSecondary}
+                      motionOn={motionOn}
+                      className="size-3.5"
+                    />
+                  </button>
+                  {expandedGlobalSecondary
+                    ? globalSecondary.map((s, idx) => (
+                        <SuggestionActionRow
+                          key={s.id}
+                          suggestion={s}
+                          hasBorder={idx > 0}
+                          showRelevanceReason
+                          onSelect={(picked) =>
+                            dispatch({
+                              type: 'APPLY_SCRIPT_GLOBAL_QUICK_ACTION',
+                              suggestion: picked,
+                            })
+                          }
+                        />
+                      ))
+                    : null}
+                </div>
+              ) : null}
+            </>
+          )}
+        </section>
+      ) : null}
+
       <div>
         <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
           {t('playerSteps.multiPlayerAction')}

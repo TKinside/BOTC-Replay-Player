@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type {
   CustomRoleQuickAction,
   SavedCustomScript,
+  ScriptCustomRoleActionsMap,
   ScriptSnapshot,
 } from '@/domain'
 import { getCustomScriptService } from '@/application'
@@ -38,6 +39,16 @@ export interface UseCustomScriptsResult {
     editionId: string,
     roleId: string,
     actions: readonly CustomRoleQuickAction[],
+  ) => OfficialScriptQuickActionsStore
+  importRoleQuickActionsMap: (
+    scriptId: string,
+    incomingMap: ScriptCustomRoleActionsMap,
+    mode?: 'merge' | 'replace',
+  ) => Promise<SavedCustomScript | undefined>
+  importOfficialRoleQuickActionsMap: (
+    editionId: string,
+    incomingMap: ScriptCustomRoleActionsMap,
+    mode?: 'merge' | 'replace',
   ) => OfficialScriptQuickActionsStore
   saveRoleQuickActionsForMatchScript: (
     script: ScriptSnapshot,
@@ -131,6 +142,23 @@ export function useCustomScripts(): UseCustomScriptsResult {
       service.importOfficialRoleQuickActions(incoming, mode),
     [service],
   )
+  const importRoleQuickActionsMap = useCallback(
+    (
+      scriptId: string,
+      incomingMap: ScriptCustomRoleActionsMap,
+      mode?: 'merge' | 'replace',
+    ) => service.importRoleQuickActionsMap(scriptId, incomingMap, mode),
+    [service],
+  )
+  const importOfficialRoleQuickActionsMap = useCallback(
+    (
+      editionId: string,
+      incomingMap: ScriptCustomRoleActionsMap,
+      mode?: 'merge' | 'replace',
+    ) =>
+      service.importOfficialRoleQuickActionsMap(editionId, incomingMap, mode),
+    [service],
+  )
   const deleteScript = useCallback(
     (id: string) => service.delete(id),
     [service],
@@ -150,6 +178,8 @@ export function useCustomScripts(): UseCustomScriptsResult {
     updateOfficialRoleQuickActions,
     saveRoleQuickActionsForMatchScript,
     importOfficialRoleQuickActions,
+    importRoleQuickActionsMap,
+    importOfficialRoleQuickActionsMap,
     deleteScript,
   }
 }

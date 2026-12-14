@@ -2,6 +2,7 @@ import { useEffect, useRef, type Dispatch } from 'react'
 import { animate, useIsPresent } from 'motion/react'
 import { formatPhaseLabel, type Match, type Phase, type RoleDef } from '@/domain'
 import type {
+  AbilitySuggestion,
   AbilitySuggestionReport,
   ConditionEvaluation,
 } from '@/lib/abilitySuggestions'
@@ -74,6 +75,18 @@ export interface PhaseComposerProps {
   inPlayRoleIds: ReadonlySet<string>
   customQuickActionsCount?: number
   onManageCustomQuickActions?: () => void
+  scriptGlobalQuickActionReport?: {
+    primarySuggestions: AbilitySuggestion[]
+    secondarySuggestions: AbilitySuggestion[]
+  }
+  scriptGlobalQuickActionsCount?: number
+  onManageScriptGlobalQuickActions?: () => void
+  customRoleActionsManagerOpen?: boolean
+  onSaveCustomTextAsQuickAction?: (draft: {
+    text: string
+    actorPlayerIds?: string[]
+    targetPlayerIds?: string[]
+  }) => void
   learnNumberSuffixChips: readonly string[]
   quickNotePresets: ComposerQuickNotePresets
   previewText: string
@@ -118,6 +131,11 @@ export function PhaseComposer({
   inPlayRoleIds,
   customQuickActionsCount = 0,
   onManageCustomQuickActions,
+  scriptGlobalQuickActionReport,
+  scriptGlobalQuickActionsCount = 0,
+  onManageScriptGlobalQuickActions,
+  customRoleActionsManagerOpen = false,
+  onSaveCustomTextAsQuickAction,
   learnNumberSuffixChips,
   quickNotePresets,
   previewText,
@@ -184,9 +202,9 @@ export function PhaseComposer({
   }, [stepKey, stepDepth, motionOn])
 
   useEffect(() => {
-    if (!session || !isPresent) return
+    if (!session || !isPresent || customRoleActionsManagerOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) return
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return
 
       const container = dialogRef.current
       if (!container) return
@@ -249,6 +267,7 @@ export function PhaseComposer({
   }, [
     session,
     isPresent,
+    customRoleActionsManagerOpen,
     shortcuts,
     enableQuickPickDigits,
     nightGuidedActive,
@@ -602,6 +621,11 @@ export function PhaseComposer({
                 claimedAbilityContext={claimedAbilityContext}
                 customQuickActionsCount={customQuickActionsCount}
                 onManageCustomQuickActions={onManageCustomQuickActions}
+                scriptGlobalQuickActionReport={scriptGlobalQuickActionReport}
+                scriptGlobalQuickActionsCount={scriptGlobalQuickActionsCount}
+                onManageScriptGlobalQuickActions={
+                  onManageScriptGlobalQuickActions
+                }
                 showQuickDigits={enableQuickPickDigits}
                 onRememberNominateVoterMode={onRememberNominateVoterMode}
                 onSelectDraftImages={onSelectDraftImages}
@@ -619,6 +643,7 @@ export function PhaseComposer({
             customTextActions={customTextActions}
             finalCustomPreview={finalCustomPreview}
             onSelectDraftImages={onSelectDraftImages}
+            onSaveAsQuickAction={onSaveCustomTextAsQuickAction}
           />
         )}
       </div>

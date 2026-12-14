@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, useIsPresent } from 'motion/react'
 import type {
+  CustomQuickActionStatusEffect,
+  CustomQuickActionStatusKind,
+  CustomQuickActionStatusTarget,
   CustomQuickActionTiming,
   CustomRoleQuickAction,
   RoleDef,
 } from '@/domain'
 import {
+  cloneQuickActionsWithFreshIds,
+  getCustomQuickActionPresets,
   parseCustomQuickActionTemplate,
   renderCustomQuickActionTemplate,
+  type CrossScriptQuickActionSource,
+  type CustomQuickActionPreset,
   type CustomTemplateTokenKind,
 } from '@/lib/customRoleQuickActions'
 import { localizeRoleName } from '@/lib/roleLocalization'
@@ -21,18 +28,26 @@ export interface CustomRoleQuickActionsModalProps {
   role: RoleDef | null
   allScriptRoles: readonly RoleDef[]
   actions: readonly CustomRoleQuickAction[]
+  isScriptGlobal?: boolean
+  initialDraft?: { label?: string; template?: string } | null
+  crossScriptSources?: readonly CrossScriptQuickActionSource[]
   saving?: boolean
   onClose: () => void
   onSave: (actions: CustomRoleQuickAction[]) => Promise<void> | void
 }
 
-const TOKEN_CHIPS: readonly { kind: CustomTemplateTokenKind; token: string }[] = [
-  { kind: 'actor', token: '{actor}' },
-  { kind: 'target', token: '{target}' },
-  { kind: 'players', token: '{players}' },
-  { kind: 'role', token: '{role}' },
-  { kind: 'number', token: '{number}' },
-  { kind: 'text', token: '{text}' },
+const TOKEN_CHIPS: readonly {
+  kind: CustomTemplateTokenKind
+  zhToken: string
+  enToken: string
+}[] = [
+  { kind: 'actor', zhToken: '{actor}', enToken: '{actor}' },
+  { kind: 'target', zhToken: '{target}', enToken: '{target}' },
+  { kind: 'players', zhToken: '{players}', enToken: '{players}' },
+  { kind: 'role', zhToken: '{role}', enToken: '{role}' },
+  { kind: 'choice', zhToken: '{choice:是|否}', enToken: '{choice:Yes|No}' },
+  { kind: 'number', zhToken: '{number}', enToken: '{number}' },
+  { kind: 'text', zhToken: '{text}', enToken: '{text}' },
 ]
 
 const TIMING_OPTIONS: readonly CustomQuickActionTiming[] = [
@@ -40,6 +55,16 @@ const TIMING_OPTIONS: readonly CustomQuickActionTiming[] = [
   'first-night',
   'other-nights',
   'day',
+]
+
+const STATUS_KIND_OPTIONS: readonly (CustomQuickActionStatusKind | 'none')[] = [
+  'none',
+  'poisoned',
+  'drunk',
+  'mad',
+  'dead',
+  'revived',
+  'custom',
 ]
 
 function makeActionId(): string {
@@ -54,6 +79,9 @@ function ModalBody({
   role,
   allScriptRoles,
   actions,
+  isScriptGlobal = false,
+  initialDraft = null,
+  crossScriptSources = [],
   saving = false,
   onClose,
   onSave,
@@ -61,20 +89,38 @@ function ModalBody({
   const { locale, t } = useLocale()
   const isPresent = useIsPresent()
   const closeRef = useRef<HTMLButtonElement>(null)
+  const labelRef = useRef<HTMLInputElement>(null)
   const templateRef = useRef<HTMLTextAreaElement>(null)
   const [items, setItems] = useState<CustomRoleQuickAction[]>(() =>
-    actions.map((item) => ({ ...item })),
+    actions.map((item) => ({
+      ...item,
+      ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
+    })),
   )
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [label, setLabel] = useState('')
-  const [template, setTemplate] = useState('{actor}')
+  const [label, setLabel] = useState(() => initialDraft?.label ?? '')
+  const [template, setTemplate] = useState(
+    () => initialDraft?.template ?? (isScriptGlobal ? '' : '{actor}'),
+  )
   const [timing, setTiming] = useState<CustomQuickActionTiming>('any')
   const [oncePerGame, setOncePerGame] = useState(false)
+  const [statusKind, setStatusKind] = useState<
+    CustomQuickActionStatusKind | 'none'
+  >('none')
+  const [statusTarget, setStatusTarget] =
+    useState<CustomQuickActionStatusTarget>('target')
+  const [statusCustomLabel, setStatusCustomLabel] = useState('')
+  const [showPresets, setShowPresets] = useState(false)
+  const [showCrossImport, setShowCrossImport] = useState(false)
   const [localSaving, setLocalSaving] = useState(false)
 
   useEffect(() => {
-    closeRef.current?.focus()
-  }, [])
+    if (initialDraft?.template) {
+      labelRef.current?.focus()
+    } else {
+      closeRef.current?.focus()
+    }
+  }, [initialDraft])
 
   useEffect(() => {
     if (!isPresent) return
@@ -90,7 +136,17 @@ function ModalBody({
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [isPresent, onClose])
 
-  const localizedRole = localizeRoleName(role, locale)
+  const localizedRole = isScriptGlobal
+    ? t('editor:customQuickActions.globalTitle')
+    : localizeRoleName(role, locale)
+  const presets = useMemo(
+    () => getCustomQuickActionPresets(locale, isScriptGlobal),
+    [locale, isScriptGlobal],
+  )
+  const visibleTokens = useMemo(
+    () => TOKEN_CHIPS.filter((c) => !isScriptGlobal || c.kind !== 'actor'),
+    [isScriptGlobal],
+  )
   const parsedDraft = useMemo(
     () => parseCustomQuickActionTemplate(template, locale),
     [template, locale],
@@ -99,22 +155,31 @@ function ModalBody({
     const clean = template.trim()
     if (!clean) return ''
     return renderCustomQuickActionTemplate(clean, {
-      actorToken: locale === 'en' ? `1 (${localizedRole})` : `1号玩家(${localizedRole})`,
+      actorToken: isScriptGlobal
+        ? ''
+        : locale === 'en'
+          ? `1 (${localizedRole})`
+          : `1号玩家(${localizedRole})`,
       roles: allScriptRoles,
       locale,
       previewMode: true,
     })
-  }, [template, locale, localizedRole, allScriptRoles])
+  }, [template, isScriptGlobal, locale, localizedRole, allScriptRoles])
 
-  const canSaveForm = Boolean(label.trim() && template.trim())
+  const statusValid =
+    statusKind !== 'custom' || Boolean(statusCustomLabel.trim())
+  const canSaveForm = Boolean(label.trim() && template.trim() && statusValid)
   const busy = saving || localSaving
 
   function resetForm() {
     setEditingId(null)
     setLabel('')
-    setTemplate('{actor}')
+    setTemplate(isScriptGlobal ? '' : '{actor}')
     setTiming('any')
     setOncePerGame(false)
+    setStatusKind('none')
+    setStatusTarget('target')
+    setStatusCustomLabel('')
   }
 
   function insertToken(token: string) {
@@ -144,14 +209,66 @@ function ModalBody({
     }
   }
 
+  function buildStatusEffect(): CustomQuickActionStatusEffect | undefined {
+    if (statusKind === 'none') return undefined
+    const target: CustomQuickActionStatusTarget = isScriptGlobal
+      ? 'target'
+      : statusTarget
+    if (statusKind === 'custom') {
+      const cleanLabel = statusCustomLabel.trim().slice(0, 24)
+      if (!cleanLabel) return undefined
+      return { target, kind: 'custom', customLabel: cleanLabel }
+    }
+    return { target, kind: statusKind }
+  }
+
   function buildFormEntry(): CustomRoleQuickAction {
+    const statusEffect = buildStatusEffect()
     return {
       id: editingId ?? makeActionId(),
       label: label.trim().slice(0, 80),
       template: template.trim().slice(0, 600),
       ...(timing !== 'any' ? { timing } : {}),
       ...(oncePerGame ? { oncePerGame: true } : {}),
+      ...(statusEffect ? { statusEffect } : {}),
     }
+  }
+
+  function applyPreset(preset: CustomQuickActionPreset) {
+    setLabel(preset.label)
+    setTemplate(preset.template)
+    setTiming(preset.timing ?? 'any')
+    setOncePerGame(Boolean(preset.oncePerGame))
+    if (preset.statusEffect) {
+      setStatusKind(preset.statusEffect.kind)
+      setStatusTarget(preset.statusEffect.target)
+      setStatusCustomLabel(preset.statusEffect.customLabel ?? '')
+    } else {
+      setStatusKind('none')
+      setStatusTarget('target')
+      setStatusCustomLabel('')
+    }
+    setShowPresets(false)
+  }
+
+  async function handleCopyFromSource(source: CrossScriptQuickActionSource) {
+    if (busy) return
+    const existingIds = new Set(items.map((it) => it.id))
+    const cloned = cloneQuickActionsWithFreshIds(source.actions, existingIds)
+    await persistList([...items, ...cloned])
+    setShowCrossImport(false)
+  }
+
+  function statusEffectBadgeLabel(effect: CustomQuickActionStatusEffect): string {
+    const targetText =
+      effect.target === 'actor'
+        ? t('editor:customQuickActions.statusTargetActor')
+        : t('editor:customQuickActions.statusTargetTarget')
+    const kindText =
+      effect.kind === 'custom'
+        ? effect.customLabel ?? ''
+        : t(`editor:customQuickActions.statusKinds.${effect.kind}`)
+    return `${targetText} · ${kindText}`
   }
 
   async function handleSaveForm() {
@@ -200,6 +317,15 @@ function ModalBody({
     setTemplate(item.template)
     setTiming(item.timing ?? 'any')
     setOncePerGame(Boolean(item.oncePerGame))
+    if (item.statusEffect) {
+      setStatusKind(item.statusEffect.kind)
+      setStatusTarget(item.statusEffect.target)
+      setStatusCustomLabel(item.statusEffect.customLabel ?? '')
+    } else {
+      setStatusKind('none')
+      setStatusTarget('target')
+      setStatusCustomLabel('')
+    }
   }
 
   function timingLabel(val: CustomQuickActionTiming): string {
@@ -221,7 +347,11 @@ function ModalBody({
       zIndexClass="z-[60]"
       backdropTestId="custom-qa-backdrop"
       testId="custom-qa-modal"
-      ariaLabel={t('editor:customQuickActions.title', { role: localizedRole })}
+      ariaLabel={
+        isScriptGlobal
+          ? t('editor:customQuickActions.globalTitle')
+          : t('editor:customQuickActions.title', { role: localizedRole })
+      }
       onBackdropClick={() => {
         if (!busy) onClose()
       }}
@@ -229,18 +359,31 @@ function ModalBody({
     >
       <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <RoleIcon role={role} size={28} />
+          {isScriptGlobal ? (
+            <span
+              aria-hidden
+              className="flex size-7 shrink-0 items-center justify-center rounded-full border border-[var(--brass)] bg-[var(--bg-elevated)] text-xs text-[var(--brass)]"
+            >
+              ✦
+            </span>
+          ) : (
+            <RoleIcon role={role} size={28} />
+          )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <h3 className="heading-card truncate">
-                {t('editor:customQuickActions.title', { role: localizedRole })}
+                {isScriptGlobal
+                  ? t('editor:customQuickActions.globalTitle')
+                  : t('editor:customQuickActions.title', { role: localizedRole })}
               </h3>
               <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
                 {scriptName}
               </span>
             </div>
             <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
-              {t('editor:customQuickActions.subtitle')}
+              {isScriptGlobal
+                ? t('editor:customQuickActions.globalSubtitle')
+                : t('editor:customQuickActions.subtitle')}
             </p>
           </div>
         </div>
@@ -257,18 +400,55 @@ function ModalBody({
       </div>
 
       <div className="flex-1 space-y-3.5 overflow-y-auto overscroll-contain p-4">
-        {role.ability ? (
+        {!isScriptGlobal && role.ability ? (
           <p className="rounded-[2px] border border-[var(--line)]/75 bg-[var(--bg-panel)]/65 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--ink-muted)]">
             {role.ability}
           </p>
         ) : null}
 
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-xs font-semibold text-[var(--ink)]">
               {t('editor:customQuickActions.listTitle', { count: items.length })}
             </h4>
+            {crossScriptSources.length > 0 ? (
+              <button
+                type="button"
+                data-testid="custom-qa-cross-import-toggle"
+                onClick={() => setShowCrossImport((prev) => !prev)}
+                className="btn-ghost min-h-7 px-2 text-[11px] text-[var(--crystal)]"
+              >
+                {t('editor:customQuickActions.crossImportBtn', {
+                  count: crossScriptSources.length,
+                })}
+              </button>
+            ) : null}
           </div>
+
+          {showCrossImport && crossScriptSources.length > 0 ? (
+            <div
+              data-testid="custom-qa-cross-import-panel"
+              className="space-y-1.5 rounded-[2px] border border-[var(--crystal)]/35 bg-[var(--bg-panel)] px-3 py-2 text-xs"
+            >
+              <p className="text-[11px] text-[var(--ink-muted)]">
+                {t('editor:customQuickActions.crossImportHint')}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {crossScriptSources.map((src) => (
+                  <button
+                    key={src.scopeKey}
+                    type="button"
+                    disabled={busy}
+                    data-testid={`custom-qa-cross-import-${src.scopeKey}`}
+                    onClick={() => void handleCopyFromSource(src)}
+                    className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] text-[var(--ink)] transition-colors hover:border-[var(--crystal)]"
+                  >
+                    {src.scriptName} ({src.actions.length})
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {items.length === 0 ? (
             <p className="rounded-[2px] border border-dashed border-[var(--line)] px-3 py-3 text-center text-xs text-[var(--ink-muted)]">
               {t('editor:customQuickActions.emptyList')}
@@ -299,6 +479,11 @@ function ModalBody({
                         {item.oncePerGame ? (
                           <span className="rounded-[2px] border border-[var(--accent-soft)]/45 bg-[var(--bg-deep)]/60 px-1.5 py-0.5 text-[10px] text-[var(--accent-soft)]">
                             {t('editor:customQuickActions.onceBadge')}
+                          </span>
+                        ) : null}
+                        {item.statusEffect ? (
+                          <span className="rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--crystal)]">
+                            → {statusEffectBadgeLabel(item.statusEffect)}
                           </span>
                         ) : null}
                       </div>
@@ -352,22 +537,53 @@ function ModalBody({
         </div>
 
         <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/75 p-3">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-xs font-semibold text-[var(--ink)]">
               {editingId
                 ? t('editor:customQuickActions.formEditTitle')
                 : t('editor:customQuickActions.formAddTitle')}
             </h4>
-            {editingId ? (
-              <button
-                type="button"
-                onClick={resetForm}
-                className="btn-ghost min-h-7 px-2 text-[11px]"
-              >
-                {t('editor:customQuickActions.cancelEdit')}
-              </button>
-            ) : null}
+            <div className="flex items-center gap-1.5">
+              {!editingId ? (
+                <button
+                  type="button"
+                  data-testid="custom-qa-presets-toggle"
+                  onClick={() => setShowPresets((prev) => !prev)}
+                  className="btn-ghost min-h-7 px-2 text-[11px] text-[var(--ink-muted)]"
+                >
+                  {t('editor:customQuickActions.presetsToggle')}
+                </button>
+              ) : null}
+              {editingId ? (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="btn-ghost min-h-7 px-2 text-[11px]"
+                >
+                  {t('editor:customQuickActions.cancelEdit')}
+                </button>
+              ) : null}
+            </div>
           </div>
+
+          {showPresets && !editingId ? (
+            <div
+              data-testid="custom-qa-presets-bar"
+              className="mb-2.5 flex flex-wrap gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-2"
+            >
+              {presets.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-testid={`custom-qa-preset-${preset.id}`}
+                  onClick={() => applyPreset(preset)}
+                  className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--ink)] transition-colors hover:border-[var(--brass)]"
+                >
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           <div className="space-y-2.5">
             <div>
@@ -375,6 +591,7 @@ function ModalBody({
                 {t('editor:customQuickActions.labelField')}
               </label>
               <input
+                ref={labelRef}
                 type="text"
                 maxLength={80}
                 data-testid="custom-qa-label-input"
@@ -399,12 +616,14 @@ function ModalBody({
                 </span>
               </div>
               <div className="mb-1.5 flex flex-wrap gap-1">
-                {TOKEN_CHIPS.map((chip) => (
+                {visibleTokens.map((chip) => (
                   <button
                     key={chip.kind}
                     type="button"
                     data-testid={`custom-qa-token-${chip.kind}`}
-                    onClick={() => insertToken(chip.token)}
+                    onClick={() =>
+                      insertToken(locale === 'en' ? chip.enToken : chip.zhToken)
+                    }
                     className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--ink)] transition-colors hover:border-[var(--brass)]"
                   >
                     + {t(`editor:customQuickActions.tokens.${chip.kind}`)}
@@ -467,6 +686,65 @@ function ModalBody({
               </label>
             </div>
 
+            <div className="space-y-1.5 border-t border-[var(--line)]/70 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-[var(--ink-muted)]">
+                  {t('editor:customQuickActions.statusEffectLabel')}
+                </span>
+                {statusKind !== 'none' && !isScriptGlobal ? (
+                  <div className="flex items-center gap-1">
+                    {(['target', 'actor'] as const).map((tgt) => (
+                      <button
+                        key={tgt}
+                        type="button"
+                        aria-pressed={statusTarget === tgt}
+                        data-testid={`custom-qa-status-target-${tgt}`}
+                        onClick={() => setStatusTarget(tgt)}
+                        className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] ${
+                          statusTarget === tgt
+                            ? 'border-[var(--crystal)] bg-[var(--bg-elevated)] font-medium text-[var(--crystal)]'
+                            : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {tgt === 'target'
+                          ? t('editor:customQuickActions.statusTargetTarget')
+                          : t('editor:customQuickActions.statusTargetActor')}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {STATUS_KIND_OPTIONS.map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    aria-pressed={statusKind === kind}
+                    data-testid={`custom-qa-status-kind-${kind}`}
+                    onClick={() => setStatusKind(kind)}
+                    className={`rounded-[2px] border px-2 py-0.5 text-[11px] transition-colors ${
+                      statusKind === kind
+                        ? 'border-[var(--crystal)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                        : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    {t(`editor:customQuickActions.statusKinds.${kind}`)}
+                  </button>
+                ))}
+              </div>
+              {statusKind === 'custom' ? (
+                <input
+                  type="text"
+                  maxLength={24}
+                  data-testid="custom-qa-status-custom-input"
+                  value={statusCustomLabel}
+                  onChange={(e) => setStatusCustomLabel(e.target.value)}
+                  placeholder={t('editor:customQuickActions.statusCustomPlaceholder')}
+                  className="min-h-8 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--crystal)]"
+                />
+              ) : null}
+            </div>
+
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -513,7 +791,11 @@ export function CustomRoleQuickActionsModal({
   return (
     <AnimatePresence>
       {open && role ? (
-        <ModalBody key={`${rest.scriptName}:${role.id}`} role={role} {...rest} />
+        <ModalBody
+          key={`${rest.scriptName}:${role.id}:${rest.isScriptGlobal ? 'g' : 'r'}:${rest.initialDraft?.template ?? ''}`}
+          role={role}
+          {...rest}
+        />
       ) : null}
     </AnimatePresence>
   )

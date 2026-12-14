@@ -51,12 +51,29 @@ export type CustomQuickActionTiming =
   | 'other-nights'
   | 'day'
 
+export type CustomQuickActionStatusTarget = 'target' | 'actor'
+
+export type CustomQuickActionStatusKind =
+  | 'dead'
+  | 'revived'
+  | 'poisoned'
+  | 'drunk'
+  | 'mad'
+  | 'custom'
+
+export interface CustomQuickActionStatusEffect {
+  target: CustomQuickActionStatusTarget
+  kind: CustomQuickActionStatusKind
+  customLabel?: string
+}
+
 export interface CustomRoleQuickAction {
   id: string
   label: string
   template: string
   timing?: CustomQuickActionTiming
   oncePerGame?: boolean
+  statusEffect?: CustomQuickActionStatusEffect
 }
 
 /** Map from normalized `roleId` to ordered user-defined quick actions for a single script. */

@@ -1820,4 +1820,242 @@ describe('recordComposerMachine', () => {
       expect(updatedRes.updateEvent?.patch.text).toBe('@#p1选择了@#p3，@#p3中毒了。')
     }
   })
+
+  it('auto-commits single-slot custom actions on empty draft, syncs custom status with poison suppression, and supports script-global quick actions', () => {
+    const match = createTestMatch()
+    const ctx = makeCtx(match)
+
+    // 1. Single-slot {choice:...} auto-commits immediately when draft is empty
+    const singleChoiceSuggestion: AbilitySuggestion = {
+      id: 'custom-qa:qa-choice',
+      label: '阵营裁定',
+      hint: '',
+      icon: 'custom',
+      isCustom: true,
+      action: {
+        kind: 'custom-quick-action',
+        actionId: 'qa-choice',
+        label: '阵营裁定',
+        template: '{actor}得知了{choice:阵营=善良|邪恶}',
+        isStatic: false,
+      },
+    }
+    const autoCommitRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: singleChoiceSuggestion },
+        {
+          type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+          key: 'choice',
+          value: '善良',
+          autoCommitIfSingleSlot: true,
+        },
+      ],
+      ctx,
+    )
+    expect(autoCommitRes.commitEvent?.text).toBe('@#p1得知了善良。')
+
+    // 2. When draft already has text, autoCommitIfSingleSlot updates value without committing
+    const partialRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        { type: 'SET_TEXT', text: '前置说明' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: singleChoiceSuggestion },
+        {
+          type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+          key: 'choice',
+          value: '邪恶',
+          autoCommitIfSingleSlot: true,
+        },
+      ],
+      ctx,
+    )
+    expect(partialRes.commitEvent).toBeUndefined()
+    expect(partialRes.state.recordPicker).toBe('custom-quick-action')
+    expect(partialRes.state.pending.customQuickActionValues.choice).toBe('邪恶')
+
+    // 3. Status sync (custom:禁言) + poison suppression default off & manual override on
+    const statusTargetSuggestion: AbilitySuggestion = {
+      id: 'custom-qa:qa-mute',
+      label: '禁言某人',
+      hint: '',
+      icon: 'custom',
+      isCustom: true,
+      action: {
+        kind: 'custom-quick-action',
+        actionId: 'qa-mute',
+        label: '禁言某人',
+        template: '{actor}禁言了{target}',
+        isStatic: false,
+        statusEffect: { target: 'target', kind: 'custom', customLabel: '禁言' },
+      },
+    }
+    const healthyStatusRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: statusTargetSuggestion },
+        {
+          type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+          key: 'target',
+          value: 'p2',
+          autoCommitIfSingleSlot: true,
+        },
+      ],
+      ctx,
+    )
+    expect(healthyStatusRes.commitEvent?.targetPlayerIds).toEqual(['p2'])
+    expect(healthyStatusRes.commitEvent?.statusApply).toEqual([
+      { playerId: 'p2', statusId: 'custom:禁言', op: 'add' },
+    ])
+    const statusMatch: Match = {
+      ...match,
+      events: [
+        {
+          id: 'ev-mute-1',
+          typeId: 'ability',
+          phaseId: 'n1',
+          at: match.createdAt,
+          actorPlayerIds: healthyStatusRes.commitEvent!.actorPlayerIds,
+          targetPlayerIds: healthyStatusRes.commitEvent!.targetPlayerIds,
+          text: healthyStatusRes.commitEvent!.text,
+          statusApply: healthyStatusRes.commitEvent!.statusApply,
+          payload: healthyStatusRes.commitEvent!.payload ?? {},
+        },
+      ],
+    }
+    const statusSync = deriveLivePlayerStatuses(
+      statusMatch,
+      derivePlayerTimeline(statusMatch),
+    )
+    expect(statusSync.byPlayerId.get('p2')?.customStatuses).toContain('禁言')
+
+    // Poisoned actor defaults customQuickActionSyncStatus to false, suppressing statusApply until enabled
+    const poisonedMatch: Match = {
+      ...match,
+      events: [
+        {
+          id: 'ev-poison-p1',
+          typeId: 'ability',
+          phaseId: 'n1',
+          at: match.createdAt,
+          actorPlayerIds: ['p3'],
+          targetPlayerIds: ['p1'],
+          text: '@#p3选择了@#p1，@#p1中毒了。',
+          statusApply: [{ playerId: 'p1', statusId: 'poisoned', op: 'add' }],
+          payload: {},
+        },
+      ],
+    }
+    const poisonedTimeline = derivePlayerTimeline(poisonedMatch)
+    const poisonedSync = deriveLivePlayerStatuses(poisonedMatch, poisonedTimeline)
+    const poisonedCtx: RecordComposerContext = {
+      match: poisonedMatch,
+      activePhasePlayers: poisonedTimeline.playersAfterPhase.get('n1')!,
+      liveStatusSync: poisonedSync,
+    }
+    const suppressedRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        {
+          type: 'APPLY_ABILITY_SUGGESTION',
+          suggestion: statusTargetSuggestion,
+          suppressSideEffects: true,
+        },
+      ],
+      poisonedCtx,
+    )
+    expect(suppressedRes.state.pending.customQuickActionSyncStatus).toBe(false)
+    const overrideEnabledRes = runSteps(
+      suppressedRes.state,
+      [
+        { type: 'SET_CUSTOM_QUICK_ACTION_SYNC_STATUS', checked: true },
+        {
+          type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+          key: 'target',
+          value: 'p2',
+          autoCommitIfSingleSlot: true,
+        },
+      ],
+      poisonedCtx,
+    )
+    expect(overrideEnabledRes.commitEvent?.statusApply).toEqual([
+      { playerId: 'p2', statusId: 'custom:禁言', op: 'add' },
+    ])
+
+    // 4. Script-global (__script__) quick action with no actor + target + choice + edit rewind
+    const globalSuggestion: AbilitySuggestion = {
+      id: 'custom-qa:qa-global',
+      label: '全局裁定',
+      hint: '',
+      icon: 'custom',
+      isCustom: true,
+      action: {
+        kind: 'custom-quick-action',
+        actionId: 'qa-global',
+        label: '全局裁定',
+        template: '说书人向{target}裁定：{choice:是|否}',
+        isStatic: false,
+        isScriptGlobal: true,
+        statusEffect: { target: 'target', kind: 'mad' },
+      },
+    }
+    const globalRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'd1', mode: 'record' },
+        { type: 'APPLY_SCRIPT_GLOBAL_QUICK_ACTION', suggestion: globalSuggestion },
+        { type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: 'target', value: 'p2' },
+        { type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: 'choice', value: '是' },
+        { type: 'CONFIRM_CUSTOM_QUICK_ACTION', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(globalRes.commitEvent?.actorPlayerIds).toBeUndefined()
+    expect(globalRes.commitEvent?.targetPlayerIds).toEqual(['p2'])
+    expect(globalRes.commitEvent?.text).toBe('说书人向@#p2裁定：是。')
+    expect(globalRes.commitEvent?.statusApply).toEqual([
+      { playerId: 'p2', statusId: 'mad', op: 'add' },
+    ])
+
+    const globalEvent: GameEvent = {
+      id: 'ev-global-1',
+      typeId: 'custom',
+      phaseId: 'd1',
+      at: match.createdAt,
+      actorPlayerIds: globalRes.commitEvent!.actorPlayerIds,
+      targetPlayerIds: globalRes.commitEvent!.targetPlayerIds,
+      text: globalRes.commitEvent!.text,
+      statusApply: globalRes.commitEvent!.statusApply,
+      payload: globalRes.commitEvent!.payload ?? {},
+    }
+    const globalMatch: Match = { ...match, events: [globalEvent] }
+    const globalTimeline = derivePlayerTimeline(globalMatch)
+    const restoredGlobal = resolveEventEditState(
+      globalEvent,
+      globalMatch,
+      globalTimeline.latestPlayers,
+    )
+    expect(restoredGlobal).not.toBeNull()
+    if (restoredGlobal) {
+      const editedGlobal = runSteps(
+        INITIAL_COMPOSER_STATE,
+        [
+          { type: 'OPEN_EDIT_EVENT', restoredState: restoredGlobal.state },
+          { type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: 'choice', value: '否' },
+          { type: 'CONFIRM_CUSTOM_QUICK_ACTION', commitDirectly: true },
+        ],
+        {
+          ...ctx,
+          match: globalMatch,
+          timeline: globalTimeline,
+          liveStatusSync: deriveLivePlayerStatuses(globalMatch, globalTimeline),
+        },
+      )
+      expect(editedGlobal.updateEvent?.patch.text).toBe('说书人向@#p2裁定：否。')
+    }
+  })
 })

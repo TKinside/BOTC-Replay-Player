@@ -40,6 +40,11 @@ interface Props {
   customTextActions: readonly CustomTextActionDef[]
   finalCustomPreview: string
   onSelectDraftImages: (files: FileList | null) => void
+  onSaveAsQuickAction?: (draft: {
+    text: string
+    actorPlayerIds?: string[]
+    targetPlayerIds?: string[]
+  }) => void
 }
 
 export function CustomAndImageComposer({
@@ -51,6 +56,7 @@ export function CustomAndImageComposer({
   customTextActions,
   finalCustomPreview,
   onSelectDraftImages,
+  onSaveAsQuickAction,
 }: Props) {
   const { locale, t } = useLocale('composer')
   const { session } = state
@@ -811,6 +817,27 @@ export function CustomAndImageComposer({
       >
         {isEditing ? t('modal.saveChanges') : t('customAndImage.writeText')}
       </button>
+
+      {onSaveAsQuickAction && finalCustomPreview ? (
+        <button
+          type="button"
+          data-testid="custom-composer-save-qa-btn"
+          onClick={() =>
+            onSaveAsQuickAction({
+              text: finalCustomPreview,
+              actorPlayerIds: state.actorIds.filter((id) =>
+                activePhasePlayers.some((p) => p.id === id),
+              ),
+              targetPlayerIds: state.targetIds.filter((id) =>
+                activePhasePlayers.some((p) => p.id === id),
+              ),
+            })
+          }
+          className="btn-secondary mt-2 min-h-9 w-full px-3 py-1.5 text-xs text-[var(--ink-muted)]"
+        >
+          {t('customAndImage.saveAsQuickAction')}
+        </button>
+      ) : null}
 
       {session.returnToGroup && (
         <button

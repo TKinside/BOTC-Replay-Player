@@ -29,6 +29,11 @@ interface EditEventModalProps {
   canSwitchToWizard?: boolean
   onSwitchToWizard?: () => void
   onReRecordWithWizard?: () => void
+  onSaveAsQuickAction?: (draft: {
+    text: string
+    actorPlayerIds?: string[]
+    targetPlayerIds?: string[]
+  }) => void
   onClose: () => void
   onSave: (eventId: string, patch: UpdateEventPatch) => void
 }
@@ -41,6 +46,7 @@ export function EditEventModal({
   canSwitchToWizard = false,
   onSwitchToWizard,
   onReRecordWithWizard,
+  onSaveAsQuickAction,
   onClose,
   onSave,
 }: EditEventModalProps) {
@@ -70,6 +76,7 @@ export function EditEventModal({
   useEffect(() => {
     if (!isPresent) return
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKey)
@@ -265,6 +272,23 @@ export function EditEventModal({
             {t('composer:editEvent.saveChanges')}
           </button>
         </div>
+        {onSaveAsQuickAction ? (
+          <button
+            type="button"
+            data-testid="edit-event-save-qa-btn"
+            disabled={!finalPreview}
+            onClick={() =>
+              onSaveAsQuickAction({
+                text: finalPreview || draftText,
+                actorPlayerIds: event.actorPlayerIds,
+                targetPlayerIds: event.targetPlayerIds,
+              })
+            }
+            className="btn-secondary mt-2 min-h-9 w-full px-3 py-1.5 text-xs text-[var(--ink-muted)] disabled:opacity-45"
+          >
+            {t('composer:editEvent.saveAsQuickAction')}
+          </button>
+        ) : null}
     </GrimoireDialogSurface>
   )
 }

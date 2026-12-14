@@ -1,22 +1,40 @@
 import type {
+  CustomQuickActionStatusEffect,
+  CustomQuickActionStatusKind,
+  CustomQuickActionStatusTarget,
   CustomQuickActionTiming,
   CustomRoleQuickAction,
   Match,
+  Player,
   RoleDef,
   SavedCustomScript,
   ScriptCustomRoleActionsMap,
   ScriptSnapshot,
+  StatusPatch,
 } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
-import { playerMentionToken } from './customTextCompose'
+import { playerMentionToken, stripTextColorMarkup } from './customTextCompose'
 import { localizeRoleName } from './roleLocalization'
 
 export const META_QUICK_ACTIONS_KEY = '_botcReplayQuickActions'
 export const OFFICIAL_QUICK_ACTIONS_STORAGE_KEY =
   'botc-replay:official-role-quick-actions:v1'
 export const CUSTOM_QUICK_ACTION_PAYLOAD_KEY = 'customQuickActionIds'
+export const SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID = '__script__'
+export const QUICK_ACTIONS_SNIPPET_FORMAT = 'botc-replay-quick-actions'
 
 export const OFFICIAL_EDITION_IDS = ['tb', 'bmr', 'snv', 'ngj', 'luf'] as const
+
+const OFFICIAL_EDITION_LABELS: Record<
+  (typeof OFFICIAL_EDITION_IDS)[number],
+  { zh: string; en: string }
+> = {
+  tb: { zh: '暗流涌动', en: 'Trouble Brewing' },
+  bmr: { zh: '黯月初升', en: 'Bad Moon Rising' },
+  snv: { zh: '梦殒春宵', en: 'Sects & Violets' },
+  ngj: { zh: '无上愉悦·汀', en: 'No Greater Joy' },
+  luf: { zh: '窃窃私语·汀', en: 'Laissez un Faire' },
+}
 
 export type CustomTemplateTokenKind =
   | 'actor'
@@ -25,6 +43,7 @@ export type CustomTemplateTokenKind =
   | 'role'
   | 'number'
   | 'text'
+  | 'choice'
 
 export type CustomTemplateInteractiveKind = Exclude<CustomTemplateTokenKind, 'actor'>
 
@@ -33,6 +52,8 @@ export interface CustomTemplateSlot {
   key: string
   kind: CustomTemplateInteractiveKind
   label: string
+  /** Preset selectable options parsed from `{choice:...}`. */
+  options?: string[]
 }
 
 export interface ParsedCustomQuickActionTemplate {
@@ -47,7 +68,7 @@ export type OfficialScriptQuickActionsStore = Record<
 >
 
 const TOKEN_RE =
-  /\{(actor|target|players|role|number|text)(?:([1-9]\d*))?(?::([^{}]+))?\}/g
+  /\{(actor|target|players|role|number|text|choice)(?:([1-9]\d*))?(?::([^{}]+))?\}/g
 
 function defaultSlotLabel(
   kind: CustomTemplateInteractiveKind,
@@ -67,9 +88,46 @@ function defaultSlotLabel(
         return isEn ? 'Number' : '数字'
       case 'text':
         return isEn ? 'Text' : '文本内容'
+      case 'choice':
+        return isEn ? 'Option' : '选项'
     }
   })()
   return indexStr ? `${base} ${indexStr}` : base
+}
+
+function parseChoiceTokenSpec(
+  rawSpec: string | undefined,
+  indexStr: string | undefined,
+  locale: AppLocale,
+): { label: string; options: string[] } {
+  const isEn = locale === 'en'
+  const fallbackOptions = isEn ? ['Yes', 'No'] : ['是', '否']
+  const defaultLabel = defaultSlotLabel('choice', indexStr, locale)
+  const spec = rawSpec?.trim() ?? ''
+  if (!spec) {
+    return { label: defaultLabel, options: fallbackOptions }
+  }
+  let label = defaultLabel
+  let optionsBody = spec
+  const eqIdx = spec.indexOf('=')
+  if (eqIdx > 0) {
+    const left = spec.slice(0, eqIdx).trim()
+    const right = spec.slice(eqIdx + 1).trim()
+    if (left) label = left
+    optionsBody = right
+  }
+  const seen = new Set<string>()
+  const options: string[] = []
+  for (const part of optionsBody.split('|')) {
+    const clean = part.trim()
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    options.push(clean)
+  }
+  return {
+    label,
+    options: options.length > 0 ? options : fallbackOptions,
+  }
 }
 
 /**
@@ -94,19 +152,43 @@ export function parseCustomQuickActionTemplate(
       continue
     }
     const indexStr = match[2]
-    const rawLabel = match[3]?.trim()
+    const rawSpec = match[3]?.trim()
     const key = indexStr ? `${kind}:${indexStr}` : kind
     const existing = byKey.get(key)
     if (existing) {
-      if (rawLabel && existing.label === defaultSlotLabel(kind, indexStr, lng)) {
-        existing.label = rawLabel
+      if (kind === 'choice') {
+        if (
+          rawSpec &&
+          (!existing.options || existing.options.length === 0)
+        ) {
+          const parsedChoice = parseChoiceTokenSpec(rawSpec, indexStr, lng)
+          existing.label = parsedChoice.label
+          existing.options = parsedChoice.options
+        }
+      } else if (
+        rawSpec &&
+        existing.label === defaultSlotLabel(kind, indexStr, lng)
+      ) {
+        existing.label = rawSpec
       }
+      continue
+    }
+    if (kind === 'choice') {
+      const parsedChoice = parseChoiceTokenSpec(rawSpec, indexStr, lng)
+      const slot: CustomTemplateSlot = {
+        key,
+        kind,
+        label: parsedChoice.label,
+        options: parsedChoice.options,
+      }
+      byKey.set(key, slot)
+      slots.push(slot)
       continue
     }
     const slot: CustomTemplateSlot = {
       key,
       kind,
-      label: rawLabel || defaultSlotLabel(kind, indexStr, lng),
+      label: rawSpec || defaultSlotLabel(kind, indexStr, lng),
     }
     byKey.set(key, slot)
     slots.push(slot)
@@ -117,6 +199,20 @@ export function parseCustomQuickActionTemplate(
     slots,
     isStatic: slots.length === 0,
   }
+}
+
+/**
+ * True when a template has exactly one clickable single-select slot (`{target}`, `{role}`, or `{choice:...}`)
+ * so clicking an option on an empty draft can commit immediately in one tap.
+ */
+export function isSingleAutoCommitCustomAction(
+  template: string,
+  locale?: AppLocale,
+): boolean {
+  const parsed = parseCustomQuickActionTemplate(template, locale)
+  if (parsed.slots.length !== 1) return false
+  const only = parsed.slots[0]!
+  return only.kind === 'target' || only.kind === 'role' || only.kind === 'choice'
 }
 
 function previewPlaceholderText(
@@ -130,6 +226,8 @@ function previewPlaceholderText(
     case 'players':
       return isEn ? `[Pick ${slot.label}]` : `[多选${slot.label}]`
     case 'role':
+      return isEn ? `[Pick ${slot.label}]` : `[选${slot.label}]`
+    case 'choice':
       return isEn ? `[Pick ${slot.label}]` : `[选${slot.label}]`
     case 'number':
       return isEn ? `[${slot.label}]` : `[${slot.label}]`
@@ -248,6 +346,37 @@ function normalizeTiming(raw: unknown): CustomQuickActionTiming | undefined {
   return undefined
 }
 
+/** Validate and normalize an optional `statusEffect` binding on a custom quick action. */
+export function sanitizeCustomQuickActionStatusEffect(
+  raw: unknown,
+): CustomQuickActionStatusEffect | undefined {
+  if (!isPlainObject(raw)) return undefined
+  const target: CustomQuickActionStatusTarget =
+    raw.target === 'actor' ? 'actor' : 'target'
+  const allowedKinds = new Set<CustomQuickActionStatusKind>([
+    'dead',
+    'revived',
+    'poisoned',
+    'drunk',
+    'mad',
+    'custom',
+  ])
+  if (
+    typeof raw.kind !== 'string' ||
+    !allowedKinds.has(raw.kind as CustomQuickActionStatusKind)
+  ) {
+    return undefined
+  }
+  const kind = raw.kind as CustomQuickActionStatusKind
+  if (kind === 'custom') {
+    const label =
+      typeof raw.customLabel === 'string' ? raw.customLabel.trim().slice(0, 24) : ''
+    if (!label) return undefined
+    return { target, kind, customLabel: label }
+  }
+  return { target, kind }
+}
+
 /** Validate and normalize a single `CustomRoleQuickAction` entry. */
 export function sanitizeCustomQuickAction(
   raw: unknown,
@@ -262,12 +391,14 @@ export function sanitizeCustomQuickAction(
   if (!id) return null
   const timing = normalizeTiming(raw.timing)
   const oncePerGame = raw.oncePerGame === true
+  const statusEffect = sanitizeCustomQuickActionStatusEffect(raw.statusEffect)
   return {
     id,
     label: label.slice(0, 80),
     template: template.slice(0, 600),
     ...(timing && timing !== 'any' ? { timing } : {}),
     ...(oncePerGame ? { oncePerGame: true } : {}),
+    ...(statusEffect ? { statusEffect } : {}),
   }
 }
 
@@ -506,4 +637,499 @@ export function collectUsedCustomQuickActionIds(
     }
   }
   return used
+}
+
+/**
+ * Collect IDs of script-global (`__script__`) custom quick actions committed
+ * up to and including `phaseId` (excluding `excludeEventId`).
+ */
+export function collectUsedScriptGlobalQuickActionIds(
+  match: Match,
+  phaseId: string,
+  excludeEventId?: string,
+): Set<string> {
+  const used = new Set<string>()
+  const targetIdx = match.phases.findIndex((p) => p.id === phaseId)
+  const scopedPhaseIds = new Set(
+    (targetIdx >= 0 ? match.phases.slice(0, targetIdx + 1) : match.phases).map(
+      (p) => p.id,
+    ),
+  )
+
+  for (const ev of match.events) {
+    if (excludeEventId && ev.id === excludeEventId) continue
+    if (!scopedPhaseIds.has(ev.phaseId)) continue
+    if (ev.actorPlayerIds && ev.actorPlayerIds.length > 0) continue
+    const rawIds = ev.payload?.[CUSTOM_QUICK_ACTION_PAYLOAD_KEY]
+    if (!Array.isArray(rawIds)) continue
+    for (const item of rawIds) {
+      if (typeof item === 'string' && item.trim()) {
+        used.add(item.trim())
+      }
+    }
+  }
+  return used
+}
+
+/** Extract deduplicated target player IDs from `{target}` / `{players}` slot values. */
+export function extractCustomQuickActionTargetIds(
+  template: string,
+  values: Readonly<Record<string, string | readonly string[]>>,
+  locale?: AppLocale,
+): string[] {
+  const parsed = parseCustomQuickActionTemplate(template, locale)
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const slot of parsed.slots) {
+    const val = values[slot.key]
+    if (slot.kind === 'target' && typeof val === 'string') {
+      const pid = val.trim()
+      if (pid && !seen.has(pid)) {
+        seen.add(pid)
+        out.push(pid)
+      }
+    } else if (slot.kind === 'players' && Array.isArray(val)) {
+      for (const rawPid of val) {
+        const pid = typeof rawPid === 'string' ? rawPid.trim() : ''
+        if (pid && !seen.has(pid)) {
+          seen.add(pid)
+          out.push(pid)
+        }
+      }
+    }
+  }
+  return out
+}
+
+/** Build `StatusPatch[]` for a `CustomQuickActionStatusEffect` targeting either selected targets or actor(s). */
+export function buildCustomQuickActionStatusPatches(
+  effect: CustomQuickActionStatusEffect | undefined,
+  ctx: {
+    actorPlayerIds?: readonly string[]
+    targetPlayerIds?: readonly string[]
+  },
+): StatusPatch[] {
+  if (!effect) return []
+  const rawIds =
+    effect.target === 'actor'
+      ? (ctx.actorPlayerIds ?? [])
+      : (ctx.targetPlayerIds ?? [])
+  const recipientIds: string[] = []
+  const seen = new Set<string>()
+  for (const raw of rawIds) {
+    const pid = raw.trim()
+    if (pid && !seen.has(pid)) {
+      seen.add(pid)
+      recipientIds.push(pid)
+    }
+  }
+  if (recipientIds.length === 0) return []
+
+  const statusId = (() => {
+    switch (effect.kind) {
+      case 'dead':
+        return 'dead'
+      case 'revived':
+        return 'alive'
+      case 'poisoned':
+      case 'drunk':
+      case 'mad':
+        return effect.kind
+      case 'custom': {
+        const label = effect.customLabel?.trim()
+        return label ? `custom:${label}` : ''
+      }
+    }
+  })()
+  if (!statusId) return []
+
+  return recipientIds.map((playerId) => ({
+    playerId,
+    statusId,
+    op: 'add' as const,
+  }))
+}
+
+/** True when a role has >= 1 configured custom quick actions and EVERY one is `oncePerGame`. */
+export function isRoleAllCustomOncePerGame(
+  roleId: string,
+  map: ScriptCustomRoleActionsMap | undefined,
+): boolean {
+  if (!map) return false
+  const list = map[roleId] ?? map[roleId.trim().toLowerCase()]
+  if (!list || list.length === 0) return false
+  return list.every((item) => item.oncePerGame === true)
+}
+
+export interface CustomQuickActionPreset {
+  id: string
+  name: string
+  label: string
+  template: string
+  timing?: CustomQuickActionTiming
+  oncePerGame?: boolean
+  statusEffect?: CustomQuickActionStatusEffect
+}
+
+/** Built-in starter presets inside CustomRoleQuickActionsModal. */
+export function getCustomQuickActionPresets(
+  locale?: AppLocale,
+  isScriptGlobal = false,
+): CustomQuickActionPreset[] {
+  const isEn = (locale ?? getCurrentLocale()) === 'en'
+  if (isScriptGlobal) {
+    return isEn
+      ? [
+          {
+            id: 'global-rule',
+            name: 'Rule announcement',
+            label: 'Announce script rule',
+            template: 'Special rule: {text:rule detail}',
+            timing: 'any',
+          },
+          {
+            id: 'global-poison',
+            name: 'Poison target',
+            label: 'World poisons player',
+            template: '{target} became poisoned',
+            statusEffect: { target: 'target', kind: 'poisoned' },
+          },
+          {
+            id: 'global-choice',
+            name: 'Global choice',
+            label: 'Night global ruling',
+            template: 'Storyteller ruled {target}: {choice:Yes|No}',
+          },
+        ]
+      : [
+          {
+            id: 'global-rule',
+            name: '全局规则宣告',
+            label: '宣告剧本规则',
+            template: '特殊规则生效：{text:规则内容}',
+            timing: 'any',
+          },
+          {
+            id: 'global-poison',
+            name: '环境致毒',
+            label: '令玩家中毒',
+            template: '{target}因剧本规则中毒了',
+            statusEffect: { target: 'target', kind: 'poisoned' },
+          },
+          {
+            id: 'global-choice',
+            name: '是非裁定',
+            label: '剧本裁定结果',
+            template: '说书人向{target}裁定：{choice:是|否}',
+          },
+        ]
+  }
+
+  return isEn
+    ? [
+        {
+          id: 'role-static',
+          name: 'Fixed announcement',
+          label: 'Announce phrase',
+          template: '{actor} declared: "{text:line}"',
+        },
+        {
+          id: 'role-poison',
+          name: 'Choose & poison',
+          label: 'Poison player',
+          template: '{actor} chose {target} ({target} poisoned)',
+          statusEffect: { target: 'target', kind: 'poisoned' },
+        },
+        {
+          id: 'role-choice-align',
+          name: 'Yes/No or alignment',
+          label: 'Learn alignment',
+          template: '{actor} learned {target} is {choice:Alignment=Good|Evil}',
+        },
+        {
+          id: 'role-once',
+          name: 'Once-per-game kill',
+          label: 'Once-per-game kill',
+          template: '{actor} chose {target} and {target} died',
+          oncePerGame: true,
+          statusEffect: { target: 'target', kind: 'dead' },
+        },
+      ]
+    : [
+        {
+          id: 'role-static',
+          name: '宣告台词',
+          label: '宣告一段台词',
+          template: '{actor}宣告了：「{text:台词}」',
+        },
+        {
+          id: 'role-poison',
+          name: '选人并致毒',
+          label: '使一名玩家中毒',
+          template: '{actor}选择了{target}，{target}中毒了',
+          statusEffect: { target: 'target', kind: 'poisoned' },
+        },
+        {
+          id: 'role-choice-align',
+          name: '单选胶囊（阵营/是非）',
+          label: '得知玩家阵营',
+          template: '{actor}得知了{target}为{choice:阵营=善良|邪恶}阵营',
+        },
+        {
+          id: 'role-once',
+          name: '限一次击杀',
+          label: '每局限一次击杀',
+          template: '{actor}击杀了{target}',
+          oncePerGame: true,
+          statusEffect: { target: 'target', kind: 'dead' },
+        },
+      ]
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Reverse-extract a reusable quick-action template and binding target (`roleId` or `__script__`)
+ * from an existing match log event or custom composer draft.
+ */
+export function draftTemplateFromLogEvent(input: {
+  text: string
+  actorPlayerIds?: readonly string[]
+  targetPlayerIds?: readonly string[]
+  players: readonly Pick<Player, 'id' | 'roleId' | 'cognitiveOverrideRoleId'>[]
+  roles: readonly RoleDef[]
+  locale?: AppLocale
+}): {
+  roleId: string
+  label: string
+  template: string
+  isScriptGlobal: boolean
+} {
+  const isEn = (input.locale ?? getCurrentLocale()) === 'en'
+  const sep = isEn ? ', ' : '、'
+  let tpl = stripTextColorMarkup(input.text ?? '')
+    .trim()
+    .replace(/[。.!！？?]+$/u, '')
+    .trim()
+
+  const actorIds = (input.actorPlayerIds ?? []).filter(Boolean)
+  const targetIds = (input.targetPlayerIds ?? []).filter(
+    (id) => Boolean(id) && !actorIds.includes(id),
+  )
+
+  let roleId = SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID
+  let isScriptGlobal = true
+
+  if (actorIds.length === 1) {
+    const actorId = actorIds[0]!
+    const actorPlayer = input.players.find((p) => p.id === actorId)
+    const activeRoleId = actorPlayer?.cognitiveOverrideRoleId ?? actorPlayer?.roleId
+    if (activeRoleId && input.roles.some((r) => r.id === activeRoleId)) {
+      roleId = activeRoleId
+      isScriptGlobal = false
+    }
+    const actorTokRe = new RegExp(escapeRegExp(playerMentionToken(actorId)), 'g')
+    tpl = tpl.replace(actorTokRe, '{actor}')
+  } else if (actorIds.length > 1) {
+    const joinedActors = actorIds.map((pid) => playerMentionToken(pid)).join(sep)
+    if (joinedActors && tpl.includes(joinedActors)) {
+      tpl = tpl.replace(joinedActors, '{players}')
+    }
+  }
+
+  if (targetIds.length === 1) {
+    const targetTokRe = new RegExp(
+      escapeRegExp(playerMentionToken(targetIds[0]!)),
+      'g',
+    )
+    tpl = tpl.replace(targetTokRe, '{target}')
+  } else if (targetIds.length > 1) {
+    const joinedTargets = targetIds.map((pid) => playerMentionToken(pid)).join(sep)
+    if (joinedTargets && tpl.includes(joinedTargets)) {
+      tpl = tpl.replace(joinedTargets, '{players}')
+    } else {
+      targetIds.forEach((tid, idx) => {
+        const tokRe = new RegExp(escapeRegExp(playerMentionToken(tid)), 'g')
+        tpl = tpl.replace(tokRe, `{target${idx + 1}}`)
+      })
+    }
+  }
+
+  const labelPreview = tpl
+    .replace(/\{actor\}/g, '')
+    .replace(/\{target\d*(?::[^{}]+)?\}/g, isEn ? 'Player' : '某人')
+    .replace(/\{players\}/g, isEn ? 'Players' : '多名玩家')
+    .replace(/\{role\}/g, isEn ? 'Role' : '角色')
+    .replace(/\{[^{}]+\}/g, '...')
+    .replace(/^[\s：:，,]+/, '')
+    .trim()
+  const label = (
+    labelPreview || (isEn ? 'Quick action' : '快捷操作')
+  ).slice(0, 18)
+
+  return {
+    roleId,
+    label,
+    template: tpl || (isScriptGlobal ? '{text}' : '{actor}'),
+    isScriptGlobal,
+  }
+}
+
+export interface CrossScriptQuickActionSource {
+  scopeKey: string
+  scriptName: string
+  isOfficial: boolean
+  actions: CustomRoleQuickAction[]
+}
+
+/**
+ * Find other scripts (saved custom scripts or the 5 official editions) that have
+ * custom quick actions defined for `roleId` (or `__script__`). Runtime stays isolated;
+ * the UI copies items explicitly on user request.
+ */
+export function findCrossScriptQuickActionSources(
+  roleId: string,
+  excludeScopeKey: string | undefined,
+  savedScripts: readonly SavedCustomScript[],
+  officialStore: OfficialScriptQuickActionsStore,
+  locale?: AppLocale,
+): CrossScriptQuickActionSource[] {
+  const normRoleId = roleId.trim().toLowerCase()
+  if (!normRoleId) return []
+  const isEn = (locale ?? getCurrentLocale()) === 'en'
+  const out: CrossScriptQuickActionSource[] = []
+
+  for (const script of savedScripts) {
+    const scopeKey = `saved:${script.id}`
+    if (excludeScopeKey && scopeKey === excludeScopeKey) continue
+    const list =
+      script.customRoleActions?.[roleId] ??
+      script.customRoleActions?.[normRoleId]
+    if (list && list.length > 0) {
+      out.push({
+        scopeKey,
+        scriptName: script.name,
+        isOfficial: false,
+        actions: list.map((item) => ({
+          ...item,
+          ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
+        })),
+      })
+    }
+  }
+
+  for (const editionId of OFFICIAL_EDITION_IDS) {
+    const scopeKey = `official:${editionId}`
+    if (excludeScopeKey && scopeKey === excludeScopeKey) continue
+    const map = officialStore[editionId]
+    const list = map?.[roleId] ?? map?.[normRoleId]
+    if (list && list.length > 0) {
+      out.push({
+        scopeKey,
+        scriptName: isEn
+          ? OFFICIAL_EDITION_LABELS[editionId].en
+          : OFFICIAL_EDITION_LABELS[editionId].zh,
+        isOfficial: true,
+        actions: list.map((item) => ({
+          ...item,
+          ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
+        })),
+      })
+    }
+  }
+
+  return out
+}
+
+/** Deep-clone custom quick actions while assigning fresh non-colliding IDs. */
+export function cloneQuickActionsWithFreshIds(
+  actions: readonly CustomRoleQuickAction[],
+  existingIds: ReadonlySet<string> = new Set(),
+): CustomRoleQuickAction[] {
+  const taken = new Set(existingIds)
+  return actions.map((item, idx) => {
+    let nextId = item.id
+    if (!nextId || taken.has(nextId)) {
+      const rand =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().slice(0, 8)
+          : `${Date.now().toString(36)}-${idx}`
+      nextId = `qa-${rand}`
+      while (taken.has(nextId)) {
+        nextId = `${nextId}-x`
+      }
+    }
+    taken.add(nextId)
+    return {
+      ...item,
+      id: nextId,
+      ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
+    }
+  })
+}
+
+/** Serialize a script's custom role actions map as a compact shareable JSON snippet. */
+export function serializeQuickActionsSnippet(
+  map: ScriptCustomRoleActionsMap | undefined,
+): string {
+  const clean = sanitizeScriptCustomRoleActionsMap(map) ?? {}
+  return JSON.stringify(
+    {
+      format: QUICK_ACTIONS_SNIPPET_FORMAT,
+      version: 1,
+      quickActions: clean,
+    },
+    null,
+    2,
+  )
+}
+
+/**
+ * Parse clipboard/file JSON into a sanitized `ScriptCustomRoleActionsMap`.
+ * Accepts snippet JSON (`{ format, quickActions }`), `{ _botcReplayQuickActions }`,
+ * full Townsquare script JSON arrays (with `_meta._botcReplayQuickActions`),
+ * or a bare `{ [roleId]: CustomRoleQuickAction[] }` map.
+ */
+export function parseQuickActionsSnippet(
+  rawText: string,
+): { ok: true; value: ScriptCustomRoleActionsMap } | { ok: false; error: string } {
+  const trimmed = rawText.trim()
+  if (!trimmed) {
+    return { ok: false, error: 'empty' }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return { ok: false, error: 'invalid_json' }
+  }
+
+  let candidate: unknown
+  if (Array.isArray(parsed)) {
+    const metaEntry = parsed.find(
+      (entry) =>
+        isPlainObject(entry) &&
+        entry.id === '_meta' &&
+        isPlainObject(entry[META_QUICK_ACTIONS_KEY]),
+    )
+    if (isPlainObject(metaEntry)) {
+      candidate = metaEntry[META_QUICK_ACTIONS_KEY]
+    }
+  } else if (isPlainObject(parsed)) {
+    if (isPlainObject(parsed.quickActions)) {
+      candidate = parsed.quickActions
+    } else if (isPlainObject(parsed[META_QUICK_ACTIONS_KEY])) {
+      candidate = parsed[META_QUICK_ACTIONS_KEY]
+    } else {
+      candidate = parsed
+    }
+  }
+
+  const sanitized = sanitizeScriptCustomRoleActionsMap(candidate)
+  if (!sanitized || Object.keys(sanitized).length === 0) {
+    return { ok: false, error: 'no_actions' }
+  }
+  return { ok: true, value: sanitized }
 }

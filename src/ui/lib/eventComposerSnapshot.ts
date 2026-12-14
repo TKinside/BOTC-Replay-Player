@@ -376,7 +376,16 @@ function sanitizePendingState(
   return merged
 }
 
-function isSubjectlessPicker(picker: RecordPicker): boolean {
+function isSubjectlessPicker(
+  picker: RecordPicker,
+  pending?: RecordStepPendingState,
+): boolean {
+  if (
+    picker === 'custom-quick-action' &&
+    pending?.pendingCustomQuickAction?.isScriptGlobal
+  ) {
+    return true
+  }
   return (
     picker === 'root' ||
     picker === 'ready' ||
@@ -396,7 +405,7 @@ function normalizeRestoredPickerAndPending(
     pending.pendingMultiPlayerIds.length > 0 ||
     Boolean(pending.pendingGroupId)
 
-  if (!isSubjectlessPicker(picker) && !hasSubject) {
+  if (!isSubjectlessPicker(picker, pending) && !hasSubject) {
     if (entryPlayerId) {
       return {
         picker: 'player',

@@ -80,6 +80,8 @@ export function MatchEditorPage() {
     markUsed: markCustomScriptUsed,
     updateRoleQuickActions: updateCustomRoleQuickActions,
     updateOfficialRoleQuickActions,
+    importRoleQuickActionsMap: importCustomRoleQuickActionsMap,
+    importOfficialRoleQuickActionsMap,
     deleteScript: deleteCustomScript,
   } = useCustomScripts()
   const motionOn = useMotionEnabled()
@@ -1256,6 +1258,12 @@ export function MatchEditorPage() {
         }}
         onUpdateOfficialRoleActions={(editionId, roleId, actions) => {
           updateOfficialRoleQuickActions(editionId, roleId, actions)
+        }}
+        onImportCustomRoleActionsMap={async (scriptId, incoming, mode) => {
+          await importCustomRoleQuickActionsMap(scriptId, incoming, mode)
+        }}
+        onImportOfficialRoleActionsMap={(editionId, incoming, mode) => {
+          importOfficialRoleQuickActionsMap(editionId, incoming, mode)
         }}
         onDeleteCustom={async (id) => {
           await deleteCustomScript(id)

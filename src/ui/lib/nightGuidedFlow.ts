@@ -1,10 +1,19 @@
-import type { Match, Phase, RoleDef } from '@/domain'
+import type {
+  Match,
+  Phase,
+  RoleDef,
+  ScriptCustomRoleActionsMap,
+} from '@/domain'
 import { cleanRoleId } from '@/adapters/script/normalize'
 import { officialRoleLibrary } from '@/adapters/script/officialRoleLibrary'
 import {
   ABILITY_USE_PREDICATE_RE,
   NEGATED_ABILITY_USE_RE,
 } from '@/lib/abilitySuggestions'
+import {
+  CUSTOM_QUICK_ACTION_PAYLOAD_KEY,
+  isRoleAllCustomOncePerGame,
+} from '@/lib/customRoleQuickActions'
 import { parseLogText, stripTextColorMarkup } from '@/lib/customTextCompose'
 import {
   CLAIM_PREFIX_TAG,
@@ -243,6 +252,7 @@ function buildSlotsMapForKind(
   skippedSlotKeys: ReadonlySet<string>,
   skippedPlayerIds: ReadonlySet<string>,
   nextActorSlotKey: string | null,
+  customQuickActionsByRoleId?: ScriptCustomRoleActionsMap,
 ): {
   slotsByPlayerId: Map<string, NightGuidedSlotState[]>
   activeActors: NightGuidedActorItem[]
@@ -258,6 +268,9 @@ function buildSlotsMapForKind(
 
     const dead = deadPlayerIds.has(player.id)
     const built: NightGuidedSlotState[] = rawSlots.map((slot) => {
+      const isOncePerGame =
+        slot.isOncePerGame ||
+        isRoleAllCustomOncePerGame(slot.roleId, customQuickActionsByRoleId)
       const autoExhausted = autoExhaustedSlotKeys.has(slot.slotKey)
       const manual = readOnceAbilityOverride(
         match,
@@ -284,7 +297,7 @@ function buildSlotsMapForKind(
         exhausted,
         autoExhausted,
         hasManualExhaustedOverride,
-        isOncePerGame: slot.isOncePerGame,
+        isOncePerGame,
         ...(slot.isOneTimeGainedFirstNight
           ? { isOneTimeGainedFirstNight: true }
           : {}),
@@ -319,13 +332,14 @@ export function computeTableNightViewState(input: {
   phase: Phase | undefined
   players: readonly EffectivePlayer[]
   liveStatusSync?: PlayerStatusSyncResult
+  customQuickActionsByRoleId?: ScriptCustomRoleActionsMap
   skippedPlayerIds?: ReadonlySet<string>
   skippedSlotKeys?: ReadonlySet<string>
   extraLoggedPlayerIds?: ReadonlySet<string>
   extraLoggedSlotKeys?: ReadonlySet<string>
   timeline?: PlayerTimeline
 }): TableNightViewState {
-  const { match } = input
+  const { match, customQuickActionsByRoleId } = input
   const timeline = input.timeline ?? derivePlayerTimeline(match)
   const targetPhaseIdx = input.phase
     ? match.phases.findIndex((p) => p.id === input.phase!.id)
@@ -452,6 +466,8 @@ export function computeTableNightViewState(input: {
   const exhaustedInCurrentPhaseSlotKeys = new Set<string>()
   const loggedInCurrentPhaseSlotKeys = new Set<string>()
   const consumedSlotsByPhase = new Map<string, Set<string>>()
+  // Track committed custom quick-action IDs and phase indexes per player up to effectiveStopIdx
+  const usedCustomActionPhaseByPlayer = new Map<string, Map<string, number>>()
 
   const getPlayerOrderedSlots = (
     playerId: string,
@@ -521,6 +537,25 @@ export function computeTableNightViewState(input: {
     if (!phaseConsumed) {
       phaseConsumed = new Set()
       consumedSlotsByPhase.set(evPhase.id, phaseConsumed)
+    }
+
+    const rawCustomQaIds = event.payload?.[CUSTOM_QUICK_ACTION_PAYLOAD_KEY]
+    const evCustomQaIds = Array.isArray(rawCustomQaIds)
+      ? rawCustomQaIds.filter(
+          (id): id is string => typeof id === 'string' && id.trim().length > 0,
+        )
+      : []
+    if (evCustomQaIds.length > 0) {
+      for (const pid of explicitActors) {
+        let byQa = usedCustomActionPhaseByPlayer.get(pid)
+        if (!byQa) {
+          byQa = new Map<string, number>()
+          usedCustomActionPhaseByPlayer.set(pid, byQa)
+        }
+        for (const qid of evCustomQaIds) {
+          byQa.set(qid.trim(), phaseIdx)
+        }
+      }
     }
 
     for (const pid of explicitActors) {
@@ -602,6 +637,40 @@ export function computeTableNightViewState(input: {
     }
   }
 
+  // Check per-script custom quick actions where ALL actions for a role are once-per-game.
+  if (customQuickActionsByRoleId) {
+    for (const player of scopedPlayers) {
+      const usedMap = usedCustomActionPhaseByPlayer.get(player.id)
+      if (!usedMap || usedMap.size === 0) continue
+      for (const slot of getPlayerOrderedSlots(player.id, 'any')) {
+        if (!isRoleAllCustomOncePerGame(slot.roleId, customQuickActionsByRoleId)) {
+          continue
+        }
+        const actions =
+          customQuickActionsByRoleId[slot.roleId] ??
+          customQuickActionsByRoleId[slot.roleId.trim().toLowerCase()] ??
+          []
+        if (actions.length === 0) continue
+        let maxPhaseIdx = -1
+        let allUsed = true
+        for (const act of actions) {
+          const usedAtIdx = usedMap.get(act.id)
+          if (usedAtIdx === undefined) {
+            allUsed = false
+            break
+          }
+          if (usedAtIdx > maxPhaseIdx) maxPhaseIdx = usedAtIdx
+        }
+        if (allUsed) {
+          autoExhaustedSlotKeys.add(slot.slotKey)
+          if (input.phase && maxPhaseIdx === effectiveStopIdx) {
+            exhaustedInCurrentPhaseSlotKeys.add(slot.slotKey)
+          }
+        }
+      }
+    }
+  }
+
   // Handle one-time first-night-only gained abilities on Other Nights
   for (const [playerId, roleSet] of oneTimeOtherNightGainedByPlayerId) {
     for (const roleId of roleSet) {
@@ -672,6 +741,7 @@ export function computeTableNightViewState(input: {
     currentNightKind === 'first' ? skippedSlotKeys : new Set(),
     currentNightKind === 'first' ? skippedPlayerIds : new Set(),
     null,
+    customQuickActionsByRoleId,
   )
   const otherBuilt = buildSlotsMapForKind(
     scopedPlayers,
@@ -684,6 +754,7 @@ export function computeTableNightViewState(input: {
     currentNightKind === 'other' ? skippedSlotKeys : new Set(),
     currentNightKind === 'other' ? skippedPlayerIds : new Set(),
     null,
+    customQuickActionsByRoleId,
   )
 
   let progress: NightGuidedProgress | null = null
@@ -765,6 +836,7 @@ export function computeNightGuidedProgress(input: {
   phase: Phase | undefined
   players: readonly EffectivePlayer[]
   liveStatusSync?: PlayerStatusSyncResult
+  customQuickActionsByRoleId?: ScriptCustomRoleActionsMap
   skippedPlayerIds?: ReadonlySet<string>
   skippedSlotKeys?: ReadonlySet<string>
   extraLoggedPlayerIds?: ReadonlySet<string>

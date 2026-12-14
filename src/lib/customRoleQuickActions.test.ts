@@ -1,22 +1,35 @@
 import { describe, expect, it } from 'vitest'
 import type { Match, RoleDef, SavedCustomScript, ScriptSnapshot } from '@/domain'
 import {
+  buildCustomQuickActionStatusPatches,
+  cloneQuickActionsWithFreshIds,
   collectUsedCustomQuickActionIds,
+  collectUsedScriptGlobalQuickActionIds,
   countScriptCustomQuickActions,
   CUSTOM_QUICK_ACTION_PAYLOAD_KEY,
+  draftTemplateFromLogEvent,
   extractMetaQuickActions,
+  findCrossScriptQuickActionSources,
+  getCustomQuickActionPresets,
   isCustomQuickActionComplete,
+  isRoleAllCustomOncePerGame,
+  isSingleAutoCommitCustomAction,
   loadOfficialScriptQuickActions,
   mergeOfficialScriptQuickActions,
   mergeScriptCustomRoleActionsMap,
   META_QUICK_ACTIONS_KEY,
   parseCustomQuickActionTemplate,
+  parseQuickActionsSnippet,
+  QUICK_ACTIONS_SNIPPET_FORMAT,
   renderCustomQuickActionTemplate,
   resolveMatchScriptCustomRoleActions,
   resolveOfficialEditionIdFromScript,
   sanitizeCustomQuickAction,
+  sanitizeCustomQuickActionStatusEffect,
   sanitizeScriptCustomRoleActionsMap,
   saveOfficialScriptQuickActions,
+  SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+  serializeQuickActionsSnippet,
   setRoleQuickActionsInMap,
 } from './customRoleQuickActions'
 
@@ -262,5 +275,162 @@ describe('customRoleQuickActions', () => {
     const usedExcludingEv1 = collectUsedCustomQuickActionIds(match, 'n2', 'p1', 'ev1')
     expect(usedExcludingEv1.has('qa-n1')).toBe(false)
     expect(usedExcludingEv1.has('qa-future')).toBe(true)
+  })
+
+  it('supports {choice:...} slots, auto-commit detection, presets, and status patches', () => {
+    const parsedChoice = parseCustomQuickActionTemplate(
+      '{actor}得知了{target}为{choice:阵营=善良|邪恶}',
+      'zh-CN',
+    )
+    expect(parsedChoice.slots).toEqual([
+      { key: 'target', kind: 'target', label: '玩家' },
+      {
+        key: 'choice',
+        kind: 'choice',
+        label: '阵营',
+        options: ['善良', '邪恶'],
+      },
+    ])
+    expect(
+      isCustomQuickActionComplete(
+        '{actor}得知了{target}为{choice:阵营=善良|邪恶}',
+        {
+          target: 'p1',
+          choice: '善良',
+        },
+      ),
+    ).toBe(true)
+    expect(
+      renderCustomQuickActionTemplate(
+        '{actor}得知了{target}为{choice:阵营=善良|邪恶}',
+        {
+          actorToken: '@#p1',
+          values: { target: 'p2', choice: '邪恶' },
+          roles: ROLES,
+          locale: 'zh-CN',
+        },
+      ),
+    ).toBe('@#p1得知了@#p2为邪恶')
+
+    expect(isSingleAutoCommitCustomAction('{actor}选择了{target}', 'zh-CN')).toBe(true)
+    expect(isSingleAutoCommitCustomAction('{actor}猜测{role}', 'zh-CN')).toBe(true)
+    expect(isSingleAutoCommitCustomAction('{choice:是|否}', 'zh-CN')).toBe(true)
+    expect(isSingleAutoCommitCustomAction('{actor}宣告了：「{text:台词}」', 'zh-CN')).toBe(false)
+    expect(isSingleAutoCommitCustomAction('{actor}选择了{target}和{role}', 'zh-CN')).toBe(false)
+    expect(isSingleAutoCommitCustomAction('{actor}跳过夜晚', 'zh-CN')).toBe(false)
+
+    expect(sanitizeCustomQuickActionStatusEffect({ target: 'target', kind: 'custom', customLabel: '禁言' })).toEqual({
+      target: 'target',
+      kind: 'custom',
+      customLabel: '禁言',
+    })
+    expect(sanitizeCustomQuickActionStatusEffect({ target: 'actor', kind: 'custom', customLabel: '   ' })).toBeUndefined()
+    expect(
+      buildCustomQuickActionStatusPatches(
+        { target: 'target', kind: 'custom', customLabel: '禁言' },
+        { actorPlayerIds: ['p1'], targetPlayerIds: ['p2', 'p2'] },
+      ),
+    ).toEqual([{ playerId: 'p2', statusId: 'custom:禁言', op: 'add' }])
+    expect(
+      buildCustomQuickActionStatusPatches(
+        { target: 'actor', kind: 'revived' },
+        { actorPlayerIds: ['p1'], targetPlayerIds: ['p2'] },
+      ),
+    ).toEqual([{ playerId: 'p1', statusId: 'alive', op: 'add' }])
+
+    expect(getCustomQuickActionPresets('zh-CN', false).length).toBeGreaterThanOrEqual(4)
+    expect(getCustomQuickActionPresets('en', true).length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('tracks global __script__ usage, all-once roles, reverse drafts, cross-script copy & snippets', () => {
+    const map = setRoleQuickActionsInMap(
+      {
+        customhero: [
+          { id: 'once-1', label: 'A', template: '{actor}用1', oncePerGame: true },
+          { id: 'once-2', label: 'B', template: '{actor}用2', oncePerGame: true },
+        ],
+        poisoner: [
+          { id: 'p-1', label: 'A', template: '{actor}毒{target}', oncePerGame: true },
+          { id: 'p-2', label: 'B', template: '{actor}看{target}', oncePerGame: false },
+        ],
+      },
+      SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+      [{ id: 'g-1', label: '规则', template: '规则生效：{choice:是|否}' }],
+    )
+    expect(isRoleAllCustomOncePerGame('customhero', map)).toBe(true)
+    expect(isRoleAllCustomOncePerGame('poisoner', map)).toBe(false)
+    expect(isRoleAllCustomOncePerGame('imp', map)).toBe(false)
+    expect(map?.[SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID]?.[0]?.id).toBe('g-1')
+
+    const draft = draftTemplateFromLogEvent({
+      text: '@#p1选择了@#p2、@#p3，并得知@@poisoner。',
+      actorPlayerIds: ['p1'],
+      targetPlayerIds: ['p2', 'p3'],
+      players: [{ id: 'p1', roleId: 'customhero' }],
+      roles: ROLES,
+      locale: 'zh-CN',
+    })
+    expect(draft.isScriptGlobal).toBe(false)
+    expect(draft.roleId).toBe('customhero')
+    expect(draft.template).toBe('{actor}选择了{players}，并得知@@poisoner')
+
+    const s1: SavedCustomScript = {
+      id: 's1',
+      name: '剧本一',
+      pinned: false,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      snapshot: { origin: { kind: 'townsquare-json' }, id: 's1', name: '剧本一', roles: ROLES },
+      customRoleActions: map,
+    }
+    const sources = findCrossScriptQuickActionSources(
+      'customhero',
+      'official:tb',
+      [s1],
+      { tb: { poisoner: [{ id: 'tb-p', label: 'TB', template: '{actor}毒' }] } },
+      'zh-CN',
+    )
+    expect(sources).toHaveLength(1)
+    expect(sources[0]!.scopeKey).toBe('saved:s1')
+    const cloned = cloneQuickActionsWithFreshIds(sources[0]!.actions, new Set(['once-1']))
+    expect(cloned[0]!.id).not.toBe('once-1')
+    expect(cloned[1]!.id).toBe('once-2')
+
+    const snippet = serializeQuickActionsSnippet(map)
+    expect(snippet).toContain(QUICK_ACTIONS_SNIPPET_FORMAT)
+    const parsedSnippet = parseQuickActionsSnippet(snippet)
+    expect(parsedSnippet.ok).toBe(true)
+    if (parsedSnippet.ok) {
+      expect(parsedSnippet.value.customhero).toHaveLength(2)
+      expect(parsedSnippet.value[SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID]).toHaveLength(1)
+    }
+    expect(parseQuickActionsSnippet('{invalid').ok).toBe(false)
+
+    const match: Match = {
+      schemaVersion: 1,
+      id: 'm2',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      script: s1.snapshot,
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      players: [{ id: 'p1', seatIndex: 0, name: '1号', roleId: 'customhero' }],
+      phases: [
+        { id: 'n1', kind: 'night', index: 1, label: '第 1 夜' },
+        { id: 'n2', kind: 'night', index: 2, label: '第 2 夜' },
+      ],
+      events: [
+        {
+          id: 'eg1',
+          typeId: 'custom',
+          phaseId: 'n1',
+          at: '2026-12-01T00:00:00.000Z',
+          text: '规则生效：是。',
+          payload: { [CUSTOM_QUICK_ACTION_PAYLOAD_KEY]: ['g-1'] },
+        },
+      ],
+      perspective: 'storyteller-omniscient',
+    }
+    expect(collectUsedScriptGlobalQuickActionIds(match, 'n2').has('g-1')).toBe(true)
+    expect(collectUsedScriptGlobalQuickActionIds(match, 'n2', 'eg1').has('g-1')).toBe(false)
   })
 })

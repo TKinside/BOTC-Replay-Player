@@ -209,7 +209,8 @@
     "preview": "预览",
     "recomputeHint": "保存后，相关玩家的角色与阵营状态会自动按最新记录重新计算。",
     "cancel": "取消",
-    "saveChanges": "保存修改"
+    "saveChanges": "保存修改",
+    "saveAsQuickAction": "存为快捷操作"
   },
   "mentionInput": {
     "colorBarAria": "文字划选着色",
@@ -299,7 +300,8 @@
     "removeTargetAria": "移除目标 {{index}}",
     "customTextPlaceholder": "写下本阶段备注… 可用 @角色、#玩家",
     "customTextAria": "自定义文本",
-    "backPrev": "返回上一级"
+    "backPrev": "返回上一级",
+    "saveAsQuickAction": "存为快捷操作"
   },
   "chooseSteps": {
     "backToActions": "返回动作选择",
@@ -569,12 +571,26 @@
     "multiPlayerCardTitle": "勾选多名玩家共同记录",
     "multiPlayerCardDesc": "像投票勾选一样快选多人，整体执行选择、得知、状态异常、死亡等动作",
     "groupOrStoryteller": "说书人 / 群体记录",
-    "globalFeatures": "全局功能"
+    "globalFeatures": "全局功能",
+    "scriptGlobalTitle": "本剧本全局快捷操作",
+    "scriptGlobalEmptyHint": "可在此绑定本剧本通用/说书人级快捷指令（支持 {choice:...} 选项与状态联动）"
   },
   "customQuickStep": {
     "filterRolePlaceholder": "筛选角色…",
     "numberPlaceholder": "输入数字…",
     "textPlaceholder": "输入{{label}}… 可用 @角色、#玩家",
+    "statusActor": "自身",
+    "statusTarget": "目标玩家",
+    "statusKinds": {
+      "dead": "死亡",
+      "revived": "复活",
+      "poisoned": "中毒",
+      "drunk": "醉酒",
+      "mad": "疯狂",
+      "custom": "自定义标签"
+    },
+    "syncStatusLabel": "同步更新圆桌状态（{{effect}}）",
+    "singleClickCommitHint": "空草稿下点选下方单一项即自动写入日志",
     "previewTitle": "日志预览"
   },
   "truthBanner": {

@@ -209,7 +209,8 @@
     "preview": "Preview",
     "recomputeHint": "Player roles and alignments recompute automatically after saving.",
     "cancel": "Cancel",
-    "saveChanges": "Save Changes"
+    "saveChanges": "Save Changes",
+    "saveAsQuickAction": "Save as Quick Action"
   },
   "mentionInput": {
     "colorBarAria": "Selection text tint",
@@ -299,7 +300,8 @@
     "removeTargetAria": "Remove target {{index}}",
     "customTextPlaceholder": "Write phase note… Use @Role or #Player",
     "customTextAria": "Custom text",
-    "backPrev": "Back"
+    "backPrev": "Back",
+    "saveAsQuickAction": "Save as Quick Action"
   },
   "chooseSteps": {
     "backToActions": "Back to Actions",
@@ -569,12 +571,26 @@
     "multiPlayerCardTitle": "Select multiple players together",
     "multiPlayerCardDesc": "Check multiple players like voting and log choose, learn, status, or death in one entry",
     "groupOrStoryteller": "Storyteller / Group Entries",
-    "globalFeatures": "Global Tools"
+    "globalFeatures": "Global Tools",
+    "scriptGlobalTitle": "Script Global Quick Actions",
+    "scriptGlobalEmptyHint": "Bind script-wide / Storyteller quick actions here (supports {choice:...} options & status sync)"
   },
   "customQuickStep": {
     "filterRolePlaceholder": "Filter roles…",
     "numberPlaceholder": "Number…",
     "textPlaceholder": "Enter {{label}}… Use @Role, #Player",
+    "statusActor": "Actor",
+    "statusTarget": "Target Player",
+    "statusKinds": {
+      "dead": "Dead",
+      "revived": "Revived",
+      "poisoned": "Poisoned",
+      "drunk": "Drunk",
+      "mad": "Mad",
+      "custom": "Custom"
+    },
+    "syncStatusLabel": "Sync table status ({{effect}})",
+    "singleClickCommitHint": "Clicking any option below commits immediately when draft is empty",
     "previewTitle": "Log Preview"
   },
   "truthBanner": {

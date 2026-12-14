@@ -158,7 +158,16 @@
     "deleting": "移除中…",
     "deleteConfirm": "确认移除",
     "customActionsBadge": "{{count}} 快捷",
-    "clickRoleQuickActionHint": "点击下方任意角色可绑定或编辑仅对该剧本生效的快捷操作："
+    "clickRoleQuickActionHint": "点击下方任意角色可绑定或编辑仅对该剧本生效的快捷操作：",
+    "globalQuickActionsBtn": "剧本全局快捷",
+    "copyQuickActions": "复制快捷配置",
+    "copiedQuickActions": "已复制配置",
+    "importQuickActions": "粘贴导入快捷",
+    "importQuickActionsPlaceholder": "在此粘贴从其他地方复制的快捷操作配置 JSON…",
+    "importQuickActionsMerge": "合并导入",
+    "importQuickActionsReplace": "覆盖导入",
+    "importQuickActionsSuccess": "已导入 {{count}} 个角色的快捷操作",
+    "importQuickActionsError": "无法识别的快捷操作 JSON 格式"
   },
   "backup": {
     "title": "备份与恢复",

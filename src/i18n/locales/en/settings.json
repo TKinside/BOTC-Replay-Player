@@ -158,7 +158,16 @@
     "deleting": "Removing…",
     "deleteConfirm": "Remove",
     "customActionsBadge": "{{count}} custom",
-    "clickRoleQuickActionHint": "Click any role below to configure custom quick actions scoped to this script:"
+    "clickRoleQuickActionHint": "Click any role below to configure custom quick actions scoped to this script:",
+    "globalQuickActionsBtn": "Script Global Actions",
+    "copyQuickActions": "Copy Quick Actions",
+    "copiedQuickActions": "Copied",
+    "importQuickActions": "Import Quick Actions",
+    "importQuickActionsPlaceholder": "Paste quick actions JSON snippet exported from another script or device…",
+    "importQuickActionsMerge": "Merge",
+    "importQuickActionsReplace": "Replace",
+    "importQuickActionsSuccess": "Imported quick actions for {{count}} role(s)",
+    "importQuickActionsError": "Unrecognized quick actions JSON snippet"
   },
   "backup": {
     "title": "Backup & Restore",

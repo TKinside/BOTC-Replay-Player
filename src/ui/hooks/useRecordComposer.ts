@@ -8,6 +8,7 @@ import type {
   UpdateEventPatch,
 } from '@/domain'
 import {
+  buildScriptGlobalQuickActionSuggestions,
   evaluateAbilityCondition,
   findRecentExecutedPlayerId,
   hasPlayerUsedOnceAbility,
@@ -34,7 +35,11 @@ import {
   deriveGlobalFangGuJumpState,
   type FangGuJumpState,
 } from '@/lib/fangGu'
-import { collectUsedCustomQuickActionIds } from '@/lib/customRoleQuickActions'
+import {
+  collectUsedCustomQuickActionIds,
+  collectUsedScriptGlobalQuickActionIds,
+  SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+} from '@/lib/customRoleQuickActions'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { PlayerTimeline } from '@/lib/playerTimeline'
 import { lookupWikiRole } from '@/lib/wikiRoleIndex'
@@ -462,6 +467,7 @@ export function useRecordComposer({
         phase: activePhaseObj,
         players: activePhasePlayers,
         liveStatusSync: effectiveLiveStatusSync,
+        customQuickActionsByRoleId,
         timeline,
       })
       for (const s of [
@@ -709,6 +715,34 @@ export function useRecordComposer({
     ? mergeRecordIcons(state.draftIcons, liveStepPreview.icon)
     : state.draftIcons
 
+  const scriptGlobalQuickActionReport = useMemo(() => {
+    const actions =
+      customQuickActionsByRoleId?.[SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID] ?? []
+    const usedIds = state.session
+      ? collectUsedScriptGlobalQuickActionIds(
+          match,
+          state.session.phaseId,
+          state.session.editingEventId,
+        )
+      : undefined
+    return buildScriptGlobalQuickActionSuggestions(
+      actions,
+      {
+        phaseKind: activePhaseObj?.kind,
+        phaseIndex: activePhaseObj?.index,
+        usedCustomQuickActionIds: usedIds,
+        locale,
+      },
+      locale,
+    )
+  }, [
+    customQuickActionsByRoleId,
+    state.session,
+    match,
+    activePhaseObj,
+    locale,
+  ])
+
   return {
     state,
     dispatch,
@@ -725,6 +759,7 @@ export function useRecordComposer({
     pendingPlayer,
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
+    scriptGlobalQuickActionReport,
     fangGuJumpState,
     pendingTruthHint,
     claimedAbilityContext,

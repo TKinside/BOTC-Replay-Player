@@ -1,4 +1,5 @@
 import type {
+  CustomQuickActionStatusEffect,
   CustomRoleQuickAction,
   Match,
   Phase,
@@ -226,6 +227,8 @@ export type AbilitySuggestionAction =
       template: string
       isStatic: boolean
       oncePerGame?: boolean
+      statusEffect?: CustomQuickActionStatusEffect
+      isScriptGlobal?: boolean
     }
 
 export type AbilitySuggestion = {
@@ -1398,6 +1401,7 @@ function classifyCustomQuickActionSuggestion(
   item: CustomRoleQuickAction,
   ctx: AbilitySuggestionContext,
   locale: AppLocale,
+  isScriptGlobal = false,
 ): AbilitySuggestion {
   const isEn = locale === 'en'
   const parsed = parseCustomQuickActionTemplate(item.template, locale)
@@ -1449,7 +1453,35 @@ function classifyCustomQuickActionSuggestion(
       template: item.template,
       isStatic: parsed.isStatic,
       ...(item.oncePerGame ? { oncePerGame: true } : {}),
+      ...(item.statusEffect
+        ? { statusEffect: { ...item.statusEffect } }
+        : {}),
+      ...(isScriptGlobal ? { isScriptGlobal: true } : {}),
     },
+  }
+}
+
+/**
+ * Partition script-global (`__script__`) custom quick actions into primary and secondary
+ * recommendation lists using the same phase/once-per-game relevance rules.
+ */
+export function buildScriptGlobalQuickActionSuggestions(
+  actions: readonly CustomRoleQuickAction[],
+  ctx: AbilitySuggestionContext = {},
+  locale: AppLocale = ctx.locale ?? getCurrentLocale(),
+): {
+  primarySuggestions: AbilitySuggestion[]
+  secondarySuggestions: AbilitySuggestion[]
+} {
+  if (!actions || actions.length === 0) {
+    return { primarySuggestions: [], secondarySuggestions: [] }
+  }
+  const items = actions.map((item) =>
+    classifyCustomQuickActionSuggestion(item, ctx, locale, true),
+  )
+  return {
+    primarySuggestions: items.filter((s) => s.relevance !== 'secondary'),
+    secondarySuggestions: items.filter((s) => s.relevance === 'secondary'),
   }
 }
 

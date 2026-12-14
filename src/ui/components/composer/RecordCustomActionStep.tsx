@@ -2,6 +2,7 @@ import { useState, type Dispatch } from 'react'
 import type { Match, RoleDef } from '@/domain'
 import {
   isCustomQuickActionComplete,
+  isSingleAutoCommitCustomAction,
   parseCustomQuickActionTemplate,
   renderCustomQuickActionTemplate,
 } from '@/lib/customRoleQuickActions'
@@ -45,24 +46,47 @@ export function RecordCustomActionStep({
   const parsed = parseCustomQuickActionTemplate(qa.template, locale)
   const values = state.pending.customQuickActionValues
   const isComplete = isCustomQuickActionComplete(qa.template, values)
-  const subject = resolveActiveSubject(state, { match, activePhasePlayers: sortedPlayers })
-  const firstUnsetTargetKey = parsed.slots.find(
-    (s) =>
-      s.kind === 'target' &&
-      !(typeof values[s.key] === 'string' && String(values[s.key]).trim()),
-  )?.key
+  const isGlobal = Boolean(qa.isScriptGlobal)
+  const subject = isGlobal
+    ? null
+    : resolveActiveSubject(state, { match, activePhasePlayers: sortedPlayers })
+  const canSingleSlotAutoCommit =
+    !state.text.trim() &&
+    !state.session?.editingEventId &&
+    isSingleAutoCommitCustomAction(qa.template, locale)
+  const firstUnsetQuickKey = parsed.slots.find((s) => {
+    if (s.kind !== 'target' && s.kind !== 'choice') return false
+    return !(typeof values[s.key] === 'string' && String(values[s.key]).trim())
+  })?.key
 
-  const previewText = subject
-    ? renderCustomQuickActionTemplate(qa.template, {
-        actorToken: subject.actorToken,
-        actionPrefix: resolveActionPrefix(state, subject, 'active'),
-        claimMode: state.pending.claimActionMode,
-        values,
-        roles: match.script.roles,
-        locale,
-        previewMode: true,
-      })
-    : qa.template
+  const previewText =
+    isGlobal || subject
+      ? renderCustomQuickActionTemplate(qa.template, {
+          actorToken: subject ? subject.actorToken : '',
+          actionPrefix: subject
+            ? resolveActionPrefix(state, subject, 'active')
+            : '',
+          claimMode: subject ? state.pending.claimActionMode : false,
+          values,
+          roles: match.script.roles,
+          locale,
+          previewMode: true,
+        })
+      : qa.template
+
+  const statusSummaryLabel = (() => {
+    const eff = qa.statusEffect
+    if (!eff) return ''
+    const who =
+      eff.target === 'actor'
+        ? t('customQuickStep.statusActor')
+        : t('customQuickStep.statusTarget')
+    const what =
+      eff.kind === 'custom'
+        ? eff.customLabel ?? ''
+        : t(`customQuickStep.statusKinds.${eff.kind}`)
+    return `${who} → ${what}`
+  })()
 
   return (
     <div
@@ -75,7 +99,7 @@ export function RecordCustomActionStep({
         if (slot.kind === 'target') {
           const selectedId = typeof curVal === 'string' ? curVal : ''
           const bindQuickDigits =
-            showQuickDigits && firstUnsetTargetKey === slot.key
+            showQuickDigits && firstUnsetQuickKey === slot.key
           return (
             <div key={slot.key} className="space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
@@ -119,6 +143,8 @@ export function RecordCustomActionStep({
                           type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
                           key: slot.key,
                           value: selected ? '' : p.id,
+                          autoCommitIfSingleSlot:
+                            canSingleSlotAutoCommit && !selected,
                         })
                       }
                       className={`flex min-h-10 items-center justify-between gap-1.5 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation transition ${
@@ -254,6 +280,8 @@ export function RecordCustomActionStep({
                                   type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
                                   key: slot.key,
                                   value: selected ? '' : r.id,
+                                  autoCommitIfSingleSlot:
+                                    canSingleSlotAutoCommit && !selected,
                                 })
                               }
                               className={`rounded border px-2.5 py-1 text-xs touch-manipulation transition ${
@@ -268,6 +296,57 @@ export function RecordCustomActionStep({
                         })}
                       </div>
                     </div>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        }
+
+        if (slot.kind === 'choice') {
+          const pickedVal = typeof curVal === 'string' ? curVal : ''
+          const opts = slot.options ?? []
+          const bindQuickDigits =
+            showQuickDigits && firstUnsetQuickKey === slot.key
+          return (
+            <div key={slot.key} className="space-y-1.5">
+              <span className="block text-xs font-medium text-[var(--ink)]">
+                {slot.label}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {opts.map((opt, idx) => {
+                  const selected = pickedVal === opt
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      aria-pressed={selected}
+                      data-testid={`custom-qa-slot-${slot.key}-choice-${idx}`}
+                      data-quick-pick-index={
+                        bindQuickDigits && idx < 9 ? idx + 1 : undefined
+                      }
+                      onClick={() =>
+                        dispatch({
+                          type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+                          key: slot.key,
+                          value: selected ? '' : opt,
+                          autoCommitIfSingleSlot:
+                            canSingleSlotAutoCommit && !selected,
+                        })
+                      }
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs touch-manipulation transition ${
+                        selected
+                          ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                          : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)] hover:border-[var(--brass)]'
+                      }`}
+                    >
+                      <span>{opt}</span>
+                      {bindQuickDigits && idx < 9 ? (
+                        <span className="hidden rounded border border-[var(--line)] bg-[var(--bg-deep)]/70 px-1 text-[10px] text-[var(--ink-muted)] sm:inline-block">
+                          {idx + 1}
+                        </span>
+                      ) : null}
+                    </button>
                   )
                 })}
               </div>
@@ -350,6 +429,35 @@ export function RecordCustomActionStep({
           </div>
         )
       })}
+
+      {qa.statusEffect && !state.pending.claimActionMode ? (
+        <label className="flex cursor-pointer items-center justify-between gap-2 rounded border border-[var(--crystal)]/35 bg-[var(--bg-panel)]/70 px-2.5 py-1.5 text-xs">
+          <span className="inline-flex items-center gap-2 text-[var(--ink)]">
+            <input
+              type="checkbox"
+              data-testid="custom-qa-sync-status-checkbox"
+              checked={state.pending.customQuickActionSyncStatus}
+              onChange={(e) =>
+                dispatch({
+                  type: 'SET_CUSTOM_QUICK_ACTION_SYNC_STATUS',
+                  checked: e.target.checked,
+                })
+              }
+            />
+            <span>
+              {t('customQuickStep.syncStatusLabel', {
+                effect: statusSummaryLabel,
+              })}
+            </span>
+          </span>
+        </label>
+      ) : null}
+
+      {canSingleSlotAutoCommit ? (
+        <p className="text-[11px] text-[var(--ink-muted)]">
+          {t('customQuickStep.singleClickCommitHint')}
+        </p>
+      ) : null}
 
       <div className="rounded border border-[var(--line)]/80 bg-[var(--bg-panel)]/75 px-3 py-2 text-xs">
         <span className="mb-1 block text-[11px] text-[var(--ink-muted)]">

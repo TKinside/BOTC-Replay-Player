@@ -1,6 +1,7 @@
 import type {
   CustomRoleQuickAction,
   SavedCustomScript,
+  ScriptCustomRoleActionsMap,
   ScriptSnapshot,
 } from '@/domain'
 import type { CustomScriptRepository } from '@/ports'
@@ -14,6 +15,7 @@ import {
   mergeOfficialScriptQuickActions,
   mergeScriptCustomRoleActionsMap,
   resolveOfficialEditionIdFromScript,
+  sanitizeScriptCustomRoleActionsMap,
   saveOfficialScriptQuickActions,
   setRoleQuickActionsInMap,
   type OfficialScriptQuickActionsStore,
@@ -192,6 +194,33 @@ export class CustomScriptService {
     return updated
   }
 
+  async importRoleQuickActionsMap(
+    scriptId: string,
+    incomingMap: ScriptCustomRoleActionsMap,
+    mode: 'merge' | 'replace' = 'merge',
+  ): Promise<SavedCustomScript | undefined> {
+    const existing = await this.repo.getScript(scriptId)
+    if (!existing) return undefined
+    const cleanIncoming = sanitizeScriptCustomRoleActionsMap(incomingMap)
+    if (!cleanIncoming) return existing
+    const nextMap =
+      mode === 'replace'
+        ? cleanIncoming
+        : mergeScriptCustomRoleActionsMap(existing.customRoleActions, cleanIncoming)
+    const updated: SavedCustomScript = {
+      ...existing,
+      updatedAt: nowIso(),
+    }
+    if (nextMap) {
+      updated.customRoleActions = nextMap
+    } else {
+      delete updated.customRoleActions
+    }
+    await this.repo.saveScript(updated)
+    this.emitChange()
+    return updated
+  }
+
   getOfficialRoleQuickActions(): OfficialScriptQuickActionsStore {
     return loadOfficialScriptQuickActions()
   }
@@ -203,6 +232,29 @@ export class CustomScriptService {
   ): OfficialScriptQuickActionsStore {
     const current = loadOfficialScriptQuickActions()
     const nextMap = setRoleQuickActionsInMap(current[editionId], roleId, actions)
+    const nextStore: OfficialScriptQuickActionsStore = { ...current }
+    if (nextMap) {
+      nextStore[editionId] = nextMap
+    } else {
+      delete nextStore[editionId]
+    }
+    const saved = saveOfficialScriptQuickActions(nextStore)
+    this.emitChange()
+    return saved
+  }
+
+  importOfficialRoleQuickActionsMap(
+    editionId: string,
+    incomingMap: ScriptCustomRoleActionsMap,
+    mode: 'merge' | 'replace' = 'merge',
+  ): OfficialScriptQuickActionsStore {
+    const cleanIncoming = sanitizeScriptCustomRoleActionsMap(incomingMap)
+    if (!cleanIncoming) return loadOfficialScriptQuickActions()
+    const current = loadOfficialScriptQuickActions()
+    const nextMap =
+      mode === 'replace'
+        ? cleanIncoming
+        : mergeScriptCustomRoleActionsMap(current[editionId], cleanIncoming)
     const nextStore: OfficialScriptQuickActionsStore = { ...current }
     if (nextMap) {
       nextStore[editionId] = nextMap
