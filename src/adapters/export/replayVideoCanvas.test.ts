@@ -3,7 +3,9 @@ import type { Match, RoleDef } from '@/domain'
 import { buildReplayTimeline } from '@/lib/replayPlayback'
 import {
   buildReplayVideoFilename,
+  computeArcCometProgress,
   computeBezierArcSubpath,
+  computeReplaySeatReveal,
   formatReplayEventPlainText,
   getReplayVideoMetrics,
   REPLAY_VELLUM_PALETTE,
@@ -145,5 +147,28 @@ describe('replayVideoCanvas pure helpers', () => {
         'webm',
       ),
     ).toBe('暗流涌动·夜谈-replay-9x16-blind.webm')
+  })
+
+  it('computes clockwise opening seat reveal and active arc comet progression cleanly', () => {
+    // Seat 0 reveals earlier than Seat 4 during opening
+    const s0Early = computeReplaySeatReveal(0, 6, 360)
+    const s4Early = computeReplaySeatReveal(4, 6, 360)
+    expect(s0Early.opacity).toBeGreaterThan(0.3)
+    expect(s4Early.opacity).toBe(0)
+
+    const s4Done = computeReplaySeatReveal(4, 6, 950)
+    expect(s4Done).toEqual({ opacity: 1, scale: 1 })
+
+    const cometStart = computeArcCometProgress(180, 1800)
+    expect(cometStart.drawProgress).toBeGreaterThan(0.5)
+    expect(cometStart.cometOpacity).toBe(0)
+
+    const cometMid = computeArcCometProgress(650, 1800)
+    expect(cometMid.drawProgress).toBe(1)
+    expect(cometMid.cometProgress).toBeGreaterThan(0.5)
+    expect(cometMid.cometOpacity).toBe(1)
+
+    const cometArrive = computeArcCometProgress(1120, 1800)
+    expect(cometArrive.targetRingPulse).toBeGreaterThan(0)
   })
 })

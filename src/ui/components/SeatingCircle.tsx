@@ -8,8 +8,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { AnimatePresence, LayoutGroup, animate, motion, useMotionValue } from 'motion/react'
-import { type Match, type Player, type RoleDef } from '@/domain'
+import { AnimatePresence, LayoutGroup, animate, motion, useMotionValue, useTransform } from 'motion/react'
+import { type Match, type PhaseKind, type Player, type RoleDef } from '@/domain'
 import {
   findClosestSwapTargetSeat,
   SEAT_DRAG_THRESHOLD_PX,
@@ -39,7 +39,7 @@ import { toParchmentMentionInk } from '../lib/factionColor'
 import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
-import { MOTION_EASE, MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
+import { MOTION_EASE, MOTION_EASE_IN, MOTION_EASE_OUT_EXPO, MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
 import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
 import type {
   NightGuidedProgress,
@@ -48,6 +48,7 @@ import type {
 import {
   ASTROLABE_ARC_HEX,
   buildAstrolabeArcGeometries,
+  type AstrolabeArcGeometry,
   type AstrolabeArcTone,
   type SeatingNarrativeArcs,
 } from '../lib/astrolabeArcs'
@@ -93,6 +94,13 @@ interface SeatingCircleProps {
   onToggleManagePlayer?: (playerId: string) => void
   /** Optional 1px astrolabe action arcs & involved seats highlighted from log timeline. */
   narrativeArcs?: SeatingNarrativeArcs | null
+  /** Optional centered copperplate chapter ruler banner rendered during Replay phase-cut transitions. */
+  replayPhaseBanner?: {
+    key: string
+    code: string
+    label: string
+    kind: PhaseKind
+  } | null
   /** Enables direct pointer drag-and-swap between two seats (Round Table tab only). */
   onSwapSeats?: (playerIdA: string, playerIdB: string) => void
 }
@@ -113,6 +121,7 @@ export function SeatingCircle({
   managingPlayerId = null,
   onToggleManagePlayer,
   narrativeArcs = null,
+  replayPhaseBanner = null,
   onSwapSeats,
 }: SeatingCircleProps) {
   const { locale, t } = useLocale()
@@ -453,6 +462,8 @@ export function SeatingCircle({
             {t('editor:circle.emptyHint')}
           </p>
         )}
+
+        <ReplayStagePhaseRuler banner={replayPhaseBanner} />
       </div>
 
       {dragVisual && draggingSeatMeta && typeof document !== 'undefined'
@@ -728,6 +739,109 @@ const ARC_HIGHLIGHT_BORDER: Record<AstrolabeArcTone, string> = {
   brass: 'border-[var(--brass)]/85 bg-[var(--brass)]/[0.05]',
 }
 
+function ReplayStagePhaseRuler({
+  banner,
+}: {
+  banner: {
+    key: string
+    code: string
+    label: string
+    kind: PhaseKind
+  } | null
+}) {
+  const motionOn = useMotionEnabled()
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-1/2 z-30 -translate-y-1/2">
+      <AnimatePresence mode="popLayout">
+        {banner ? (
+          <motion.div
+            key={banner.key}
+            data-testid="replay-phase-cut-banner"
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              y: -5,
+              transition: { duration: motionOn ? 0.14 : 0, ease: MOTION_EASE_IN },
+            }}
+            transition={{ duration: motionOn ? 0.2 : 0, ease: MOTION_EASE_OUT_EXPO }}
+            className="relative flex w-full items-center justify-center px-6 py-2"
+          >
+            <motion.span
+              aria-hidden="true"
+              initial={motionOn ? { scaleX: 0 } : false}
+              animate={{ scaleX: 1 }}
+              exit={{ scaleX: 0 }}
+              transition={{ duration: motionOn ? 0.22 : 0, ease: MOTION_EASE_OUT_EXPO }}
+              className="pointer-events-none absolute inset-x-6 h-px origin-center bg-[var(--brass)]"
+            />
+            <span
+              className={`relative z-10 inline-flex items-center gap-2 rounded-[3px] border bg-[var(--bg-elevated)]/95 px-4 py-1.5 shadow-sm ${
+                banner.kind === 'night'
+                  ? 'border-[var(--crystal)]'
+                  : banner.kind === 'day'
+                    ? 'border-[var(--accent)]'
+                    : 'border-[var(--brass)]'
+              }`}
+            >
+              <span className="font-semibold text-[var(--brass)] tabular-nums text-xs">
+                {banner.code}
+              </span>
+              <span className="heading-card text-sm text-[var(--ink)]">
+                {banner.label}
+              </span>
+            </span>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function ArcTravellingDiamond({
+  arc,
+  color,
+  motionOn,
+}: {
+  arc: AstrolabeArcGeometry
+  color: string
+  motionOn: boolean
+}) {
+  const t = useMotionValue(0)
+  const opacity = useTransform(t, [0, 0.14, 0.84, 1], [0, 1, 1, 0])
+  const x = useTransform(() => {
+    const p = t.get()
+    const u = 1 - p
+    return u * u * arc.startX + 2 * u * p * arc.cpX + p * p * arc.endX
+  })
+  const y = useTransform(() => {
+    const p = t.get()
+    const u = 1 - p
+    return u * u * arc.startY + 2 * u * p * arc.cpY + p * p * arc.endY
+  })
+
+  useEffect(() => {
+    if (!motionOn) return
+    t.set(0)
+    const ctrl = animate(t, 1, {
+      duration: 0.72,
+      delay: 0.2,
+      ease: MOTION_EASE_OUT_EXPO,
+    })
+    return () => ctrl.stop()
+  }, [arc.key, motionOn, t])
+
+  if (!motionOn) return null
+
+  return (
+    <motion.polygon
+      points="0,-5.5 5.5,0 0,5.5 -5.5,0"
+      fill={color}
+      style={{ x, y, opacity }}
+    />
+  )
+}
+
 function AstrolabeArcOverlay({
   players,
   radiusPct,
@@ -783,7 +897,7 @@ function AstrolabeArcOverlay({
                 },
               }}
               transition={{
-                duration: motionOn ? (arc.emphasized ? 0.2 : 0.16) : 0,
+                duration: motionOn ? (arc.emphasized ? 0.22 : 0.16) : 0,
                 ease: MOTION_EASE,
               }}
             >
@@ -795,8 +909,8 @@ function AstrolabeArcOverlay({
                 initial={motionOn ? { pathLength: 0 } : false}
                 animate={{ pathLength: 1 }}
                 transition={{
-                  duration: motionOn ? (arc.emphasized ? 0.22 : 0.18) : 0,
-                  ease: MOTION_EASE,
+                  duration: motionOn ? (arc.emphasized ? 0.36 : 0.22) : 0,
+                  ease: MOTION_EASE_OUT_EXPO,
                 }}
               />
               <polygon points={diamond} fill={color} />
@@ -808,10 +922,17 @@ function AstrolabeArcOverlay({
                 initial={motionOn ? { opacity: 0 } : false}
                 animate={{ opacity: 1 }}
                 transition={{
-                  duration: motionOn ? 0.14 : 0,
-                  delay: motionOn && arc.emphasized ? 0.08 : 0,
+                  duration: motionOn ? 0.16 : 0,
+                  delay: motionOn && arc.emphasized ? 0.16 : 0,
                 }}
               />
+              {arc.emphasized ? (
+                <ArcTravellingDiamond
+                  arc={arc}
+                  color={color}
+                  motionOn={motionOn}
+                />
+              ) : null}
             </motion.g>
           )
         })}
@@ -974,13 +1095,24 @@ function SeatToken({
         />
       )}
 
-      {!selected && !isNextNightActor && !isDragSwapTarget && arcHighlightTone && (
-        <span
-          aria-hidden="true"
-          data-testid="seat-arc-highlight"
-          className={`pointer-events-none absolute -inset-[2px] z-0 rounded-[5px] border ${ARC_HIGHLIGHT_BORDER[arcHighlightTone]}`}
-        />
-      )}
+      <AnimatePresence>
+        {!selected && !isNextNightActor && !isDragSwapTarget && arcHighlightTone && (
+          <motion.span
+            key="arc-highlight"
+            aria-hidden="true"
+            data-testid="seat-arc-highlight"
+            initial={motionOn ? { opacity: 0, scale: 0.94 } : false}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{
+              opacity: 0,
+              scale: 0.97,
+              transition: { duration: motionOn ? 0.14 : 0, ease: MOTION_EASE_IN },
+            }}
+            transition={{ duration: motionOn ? 0.2 : 0, ease: MOTION_EASE_OUT_EXPO }}
+            className={`pointer-events-none absolute -inset-[2px] z-0 rounded-[5px] border ${ARC_HIGHLIGHT_BORDER[arcHighlightTone]}`}
+          />
+        )}
+      </AnimatePresence>
 
       <button
         type="button"

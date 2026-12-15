@@ -381,6 +381,7 @@
     "perspectiveBlind": "隐藏身份",
     "phaseWeb": "阶段脉络",
     "aspectLabel": "视频比例",
+    "fpsLabel": "视频帧率",
     "exportMp4": "导出 MP4",
     "cancelExport": "取消导出",
     "preparingVideo": "正在准备资源…",
@@ -391,6 +392,8 @@
     "shortcutsHint": "Space 播放 · ←/→ 步进",
     "openingLabel": "开局布置",
     "openingSummary": "开局入座 {{count}} 位玩家",
+    "endingSummary": "复盘完结",
+    "endingStats": "{{players}} 位玩家 · 共 {{events}} 条记录",
     "railTitle": "时间线",
     "emptyTitle": "暂无日志记录",
     "goToLog": "前往编写日志"

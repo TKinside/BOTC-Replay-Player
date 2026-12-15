@@ -79,6 +79,7 @@ interface LoadedVideoAssetBundle {
 }
 
 const H264_CODEC_CANDIDATES = [
+  'avc1.64002a',
   'avc1.640028',
   'avc1.4d0028',
   'avc1.42001f',
@@ -250,7 +251,12 @@ async function resolveSupportedH264Config(
   ) {
     return null
   }
-  const bitrate = width * height >= 900_000 ? 3_200_000 : 2_600_000
+  const bitrate =
+    fps >= 50
+      ? 4_200_000
+      : width * height >= 900_000
+        ? 3_200_000
+        : 2_600_000
   for (const codec of H264_CODEC_CANDIDATES) {
     try {
       const candidate: VideoEncoderConfig = {
@@ -494,7 +500,11 @@ export const mediaRecorderWebmAdapter: ReplayVideoEncoderAdapter = {
     }
 
     const { canvas, ctx } = createEncodingCanvas(metrics.width, metrics.height)
-    const fps = schedule.fps
+    const fps = Math.min(schedule.fps, 30)
+    const effectiveTotalFrames = Math.max(
+      1,
+      Math.ceil((schedule.totalDurationMs / 1000) * fps),
+    )
     const stream = canvas.captureStream(fps)
     const chunks: BlobPart[] = []
     const recorder = new MediaRecorder(stream, {
@@ -515,7 +525,7 @@ export const mediaRecorderWebmAdapter: ReplayVideoEncoderAdapter = {
     const frameIntervalMs = 1000 / fps
 
     try {
-      for (let i = 0; i < schedule.totalFrames; i += 1) {
+      for (let i = 0; i < effectiveTotalFrames; i += 1) {
         throwIfAborted(signal)
         const timeMs = i * frameIntervalMs
         renderReplayVideoFrame(ctx, {
@@ -527,16 +537,16 @@ export const mediaRecorderWebmAdapter: ReplayVideoEncoderAdapter = {
           assets,
           metrics,
         })
-        if (i % 4 === 0 || i === schedule.totalFrames - 1) {
+        if (i % 4 === 0 || i === effectiveTotalFrames - 1) {
           onProgress?.({
             phase: 'encoding',
             currentFrame: i + 1,
-            totalFrames: schedule.totalFrames,
-            ratio: (i + 1) / schedule.totalFrames,
+            totalFrames: effectiveTotalFrames,
+            ratio: (i + 1) / effectiveTotalFrames,
             label: formatProgressLabel(
               'encoding',
               i + 1,
-              schedule.totalFrames,
+              effectiveTotalFrames,
               locale,
             ),
           })
@@ -560,14 +570,14 @@ export const mediaRecorderWebmAdapter: ReplayVideoEncoderAdapter = {
       width: metrics.width,
       height: metrics.height,
       durationMs: schedule.totalDurationMs,
-      totalFrames: schedule.totalFrames,
+      totalFrames: effectiveTotalFrames,
       encoder: 'mediarecorder-webm',
     }
   },
 }
 
 /**
- * Offline render and export a BOTC match replay as a 30fps MP4 video (WebCodecs H.264 + mp4-muxer),
+ * Offline render and export a BOTC match replay as a 60fps/30fps MP4 video (WebCodecs H.264 + mp4-muxer),
  * gracefully falling back to Canvas MediaRecorder WebM if WebCodecs H.264 is unavailable.
  */
 export async function exportReplayVideo(

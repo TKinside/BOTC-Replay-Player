@@ -40,7 +40,7 @@ export function ReplayTimelineRail({
   return (
     <aside className="grimoire-sheet flex flex-col gap-3 p-3 sm:p-3.5 lg:max-h-[780px]">
       <div className="flex items-center justify-between border-b border-[var(--line)] pb-2">
-        <h3 className="text-xs font-semibold tracking-wide text-[var(--ink)] uppercase">
+        <h3 className="text-xs font-semibold tracking-wide text-[var(--ink)]">
           {t('editor:replay.railTitle')}
         </h3>
         <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
@@ -87,70 +87,81 @@ export function ReplayTimelineRail({
         </div>
       </LayoutGroup>
 
-      {/* Scrollable chronological list */}
-      <div
-        data-testid="replay-timeline-list"
-        className="flex flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5"
-      >
-        {timeline.frames.map((frame) => {
-          const isActive = frame.stepIndex === stepIndex
-          const isFuture = frame.stepIndex > stepIndex
-          return (
-            <button
-              key={frame.stepIndex}
-              ref={isActive ? activeItemRef : undefined}
-              type="button"
-              data-testid={`replay-step-${frame.stepIndex}`}
-              onClick={() => onSelectStep(frame.stepIndex)}
-              className={`group flex flex-col gap-1 rounded-[3px] border px-2.5 py-2 text-left transition-opacity ${
-                isActive
-                  ? 'border-[var(--brass)] border-l-[3px] border-l-[var(--accent)] bg-[var(--bg-elevated)] shadow-xs'
-                  : isFuture
-                    ? 'border-[var(--line)]/60 bg-[var(--bg-deep)]/40 opacity-50 hover:opacity-85'
-                    : 'border-[var(--line)]/80 bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]'
-              }`}
-            >
-              <div className="flex w-full items-center gap-1.5 text-[11px]">
-                <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.2 font-semibold text-[var(--ink-muted)] tabular-nums">
-                  {frame.phaseCode}
-                </span>
-                <span className="text-[var(--ink-muted)]">
-                  {frame.stepIndex === 0
-                    ? t('editor:replay.openingLabel')
-                    : frame.phaseLabel}
-                </span>
-                <span className="ml-auto text-[10px] text-[var(--ink-muted)] tabular-nums">
-                  #{frame.stepIndex}
-                </span>
-              </div>
-
-              <div className="text-xs leading-relaxed text-[var(--ink)]">
-                {frame.event ? (
-                  frame.event.text ? (
-                    <EventLogText
-                      text={frame.event.text}
-                      roles={match.script.roles}
-                      players={frame.playersBefore}
-                      playerStatuses={frame.statusesBefore}
-                      customStatusColors={timeline.customStatusColors}
-                      maskPlayerRoles={perspective === 'blind'}
-                      iconSize={14}
-                    />
-                  ) : (
-                    <span className="text-[var(--ink-muted)]">—</span>
-                  )
-                ) : (
-                  <span className="text-[var(--ink-muted)]">
-                    {t('editor:replay.openingSummary', {
-                      count: match.players.length,
-                    })}
+      {/* Scrollable chronological list with shared brass spring indicator rail */}
+      <LayoutGroup id="replay-timeline-active">
+        <div
+          data-testid="replay-timeline-list"
+          className="flex flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5"
+        >
+          {timeline.frames.map((frame) => {
+            const isActive = frame.stepIndex === stepIndex
+            const isFuture = frame.stepIndex > stepIndex
+            return (
+              <button
+                key={frame.stepIndex}
+                ref={isActive ? activeItemRef : undefined}
+                type="button"
+                data-testid={`replay-step-${frame.stepIndex}`}
+                onClick={() => onSelectStep(frame.stepIndex)}
+                className={`group relative flex flex-col gap-1 overflow-hidden rounded-[3px] border py-2 pr-2.5 pl-3 text-left transition-opacity ${
+                  isActive
+                    ? 'border-[var(--brass)] bg-[var(--bg-elevated)] shadow-xs'
+                    : isFuture
+                      ? 'border-[var(--line)]/60 bg-[var(--bg-deep)]/40 opacity-50 hover:opacity-85'
+                      : 'border-[var(--line)]/80 bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]'
+                }`}
+              >
+                {isActive ? (
+                  <motion.span
+                    layoutId="replay-active-rail"
+                    data-testid="replay-active-rail"
+                    aria-hidden="true"
+                    transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--accent)]"
+                  />
+                ) : null}
+                <div className="flex w-full items-center gap-1.5 text-[11px]">
+                  <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.2 font-semibold text-[var(--ink-muted)] tabular-nums">
+                    {frame.phaseCode}
                   </span>
-                )}
-              </div>
-            </button>
-          )
-        })}
-      </div>
+                  <span className="text-[var(--ink-muted)]">
+                    {frame.stepIndex === 0
+                      ? t('editor:replay.openingLabel')
+                      : frame.phaseLabel}
+                  </span>
+                  <span className="ml-auto text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    #{frame.stepIndex}
+                  </span>
+                </div>
+
+                <div className="text-xs leading-relaxed text-[var(--ink)]">
+                  {frame.event ? (
+                    frame.event.text ? (
+                      <EventLogText
+                        text={frame.event.text}
+                        roles={match.script.roles}
+                        players={frame.playersBefore}
+                        playerStatuses={frame.statusesBefore}
+                        customStatusColors={timeline.customStatusColors}
+                        maskPlayerRoles={perspective === 'blind'}
+                        iconSize={14}
+                      />
+                    ) : (
+                      <span className="text-[var(--ink-muted)]">—</span>
+                    )
+                  ) : (
+                    <span className="text-[var(--ink-muted)]">
+                      {t('editor:replay.openingSummary', {
+                        count: match.players.length,
+                      })}
+                    </span>
+                  )}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </LayoutGroup>
     </aside>
   )
 }

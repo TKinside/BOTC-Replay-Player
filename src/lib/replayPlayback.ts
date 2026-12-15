@@ -28,9 +28,11 @@ export type ReplaySpeed = 0.75 | 1 | 1.5 | 2
 export type ReplayAspectRatio = '16:9' | '9:16'
 export type ReplayVideoThemeId = 'vellum'
 export type ReplayVideoFormat = 'mp4' | 'webm'
+export type ReplayVideoFps = 60 | 30
 
 export const REPLAY_SPEED_OPTIONS: readonly ReplaySpeed[] = [0.75, 1, 1.5, 2]
 export const REPLAY_ASPECT_OPTIONS: readonly ReplayAspectRatio[] = ['16:9', '9:16']
+export const REPLAY_FPS_OPTIONS: readonly ReplayVideoFps[] = [60, 30]
 
 export interface ReplayFrameDiff {
   roleChangedIds: string[]
@@ -81,7 +83,7 @@ export interface ReplayVideoExportConfig {
   aspectRatio: ReplayAspectRatio
   perspective: ReplayPerspective
   speed: ReplaySpeed
-  fps?: number
+  fps?: ReplayVideoFps
   theme?: ReplayVideoThemeId
   showPhaseWeb?: boolean
   showDemonBluffs?: boolean
@@ -91,11 +93,12 @@ export interface ReplayVideoExportConfig {
   watermarkText?: string
   locale?: AppLocale
   openingHoldMs?: number
+  phaseCutHoldMs?: number
   endingHoldMs?: number
 }
 
 export interface ReplayVideoSegment {
-  kind: 'opening' | 'step' | 'ending'
+  kind: 'opening' | 'phase-cut' | 'step' | 'ending'
   frameIndex: number
   startMs: number
   endMs: number
@@ -113,9 +116,13 @@ export interface ReplayVideoSchedule {
 export interface ResolvedVideoFrameCursor {
   segment: ReplayVideoSegment
   frame: ReplayFrame
+  totalTimeMs: number
   localTimeMs: number
   localProgress: number
   globalProgress: number
+  previousFrameIndex: number
+  transitionProgress: number
+  scrollFloatIndex: number
 }
 
 function emptyDiff(): ReplayFrameDiff {
@@ -467,13 +474,25 @@ export function computeReplayStepDurationMs(
   return Math.max(650, Math.min(5000, Math.round(raw)))
 }
 
-/** Build the deterministic 30fps video segment schedule for offline MP4/WebM export. */
+export function easeOutExpo(t: number): number {
+  if (t <= 0) return 0
+  if (t >= 1) return 1
+  return 1 - Math.pow(2, -10 * t)
+}
+
+/** Build the deterministic 60fps/30fps video segment schedule for playback & MP4/WebM export. */
 export function buildReplayVideoSchedule(
   timeline: ReplayTimeline,
   config: ReplayVideoExportConfig,
 ): ReplayVideoSchedule {
-  const fps = Math.max(15, Math.min(60, Math.round(config.fps ?? 30)))
+  const safeSpeed = config.speed > 0 ? config.speed : 1
+  const fps = Math.max(15, Math.min(60, Math.round(config.fps ?? 60)))
   const openingHoldMs = Math.max(400, config.openingHoldMs ?? 1500)
+  const rawPhaseCutMs = config.phaseCutHoldMs ?? 520
+  const phaseCutMs =
+    rawPhaseCutMs > 0
+      ? Math.round(Math.max(260, Math.min(700, rawPhaseCutMs / safeSpeed)))
+      : 0
   const endingHoldMs =
     config.showOutcomeStamp === false
       ? Math.max(0, config.endingHoldMs ?? 0)
@@ -494,7 +513,18 @@ export function buildReplayVideoSchedule(
 
   for (let i = 1; i < timeline.frames.length; i += 1) {
     const frame = timeline.frames[i]!
-    const durationMs = computeReplayStepDurationMs(frame, config.speed)
+    if (frame.isPhaseTransition && phaseCutMs > 0) {
+      segments.push({
+        kind: 'phase-cut',
+        frameIndex: i,
+        startMs: cursorMs,
+        endMs: cursorMs + phaseCutMs,
+        durationMs: phaseCutMs,
+        isPhaseTransition: true,
+      })
+      cursorMs += phaseCutMs
+    }
+    const durationMs = computeReplayStepDurationMs(frame, safeSpeed)
     segments.push({
       kind: 'step',
       frameIndex: i,
@@ -530,7 +560,20 @@ export function buildReplayVideoSchedule(
   }
 }
 
-/** Resolve exact segment, frame, and normalized `[0..1]` progresses at `timeMs`. */
+/** Resolve exact start timestamp (ms) for jumping directly to `stepIndex`. */
+export function findSegmentStartMsForStep(
+  schedule: ReplayVideoSchedule,
+  stepIndex: number,
+): number {
+  if (stepIndex <= 0) return 0
+  const stepSeg = schedule.segments.find(
+    (seg) => seg.kind === 'step' && seg.frameIndex === stepIndex,
+  )
+  if (stepSeg) return stepSeg.startMs
+  return schedule.totalDurationMs
+}
+
+/** Resolve exact segment, frame, continuous scroll index, and normalized `[0..1]` progresses at `timeMs`. */
 export function resolveFrameAtTimeMs(
   timeline: ReplayTimeline,
   schedule: ReplayVideoSchedule,
@@ -557,12 +600,28 @@ export function resolveFrameAtTimeMs(
       : 1
   const frame =
     timeline.frames[chosen.frameIndex] ?? timeline.frames[0]!
+  const previousFrameIndex = Math.max(0, chosen.frameIndex - 1)
+  const stepGlide = easeOutExpo(Math.min(1, localTimeMs / 380))
+  const transitionProgress = chosen.kind === 'step' ? stepGlide : 1
+
+  let scrollFloatIndex = chosen.frameIndex
+  if (chosen.kind === 'opening') {
+    scrollFloatIndex = 0
+  } else if (chosen.kind === 'phase-cut') {
+    scrollFloatIndex = previousFrameIndex
+  } else if (chosen.kind === 'step') {
+    scrollFloatIndex = previousFrameIndex + stepGlide
+  }
 
   return {
     segment: chosen,
     frame,
+    totalTimeMs: clampedTime,
     localTimeMs,
     localProgress,
     globalProgress,
+    previousFrameIndex,
+    transitionProgress,
+    scrollFloatIndex,
   }
 }

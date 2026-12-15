@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, type Variants } from 'motion/react'
 import type { EventImageAttachment, Match } from '@/domain'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import {
@@ -7,21 +7,45 @@ import {
   type ReplayFrame,
   type ReplayPerspective,
   type ReplayTimeline,
+  type ReplayVideoSegment,
 } from '@/lib/replayPlayback'
 import { localizeRoleDef } from '@/lib/roleLocalization'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { FACTION_COLOR } from '../../lib/factionColor'
-import { motionExitTransition, motionTransition } from '../../lib/motionPrefs'
+import { resolveMatchStatusBadge } from '../../lib/matchStatusBadge'
+import { MOTION_EASE_IN, MOTION_EASE_OUT_EXPO } from '../../lib/motionPrefs'
 import { EventLogText } from '../EventLogText'
 import { RoleIcon } from '../RoleIcon'
 import { SeatingCircle } from '../SeatingCircle'
 import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
 
+const SUBTITLE_VARIANTS: Variants = {
+  enter: (dir: number) => ({ opacity: 0, y: dir * 12 }),
+  center: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.22, ease: MOTION_EASE_OUT_EXPO },
+  },
+  exit: (dir: number) => ({
+    opacity: 0,
+    y: dir * -10,
+    transition: { duration: 0.15, ease: MOTION_EASE_IN },
+  }),
+}
+
+const SUBTITLE_REDUCED_VARIANTS: Variants = {
+  enter: { opacity: 1, y: 0 },
+  center: { opacity: 1, y: 0, transition: { duration: 0 } },
+  exit: { opacity: 0, transition: { duration: 0 } },
+}
+
 export interface ReplayStageCardProps {
   match: Match
   timeline: ReplayTimeline
   frame: ReplayFrame
+  segmentKind: ReplayVideoSegment['kind']
+  direction: 1 | -1
   perspective: ReplayPerspective
 }
 
@@ -29,6 +53,8 @@ export function ReplayStageCard({
   match,
   timeline,
   frame,
+  segmentKind,
+  direction,
   perspective,
 }: ReplayStageCardProps) {
   const { locale, t } = useLocale()
@@ -80,6 +106,26 @@ export function ReplayStageCard({
       .map((r) => localizeRoleDef(r, locale))
   }, [locale, match.script.roles, perspective, timeline.demonBluffRoleIds])
 
+  const replayPhaseBanner = useMemo(() => {
+    if (segmentKind !== 'phase-cut' || !frame.phase) return null
+    return {
+      key: `${frame.phase.id}-${frame.stepIndex}`,
+      code: frame.phaseCode,
+      label: frame.phaseLabel,
+      kind: frame.phase.kind,
+    }
+  }, [segmentKind, frame.phase, frame.stepIndex, frame.phaseCode, frame.phaseLabel])
+
+  const outcomeBadge = useMemo(
+    () => resolveMatchStatusBadge(match, locale),
+    [match, locale],
+  )
+
+  const subtitleKey =
+    segmentKind === 'ending'
+      ? `ending-${frame.stepIndex}`
+      : `step-${frame.stepIndex}`
+
   return (
     <div className="flex flex-col gap-3">
       <SeatingCircle
@@ -90,7 +136,8 @@ export function ReplayStageCard({
         onSelectPlayer={(pid) =>
           setSelectedPlayerId((prev) => (prev === pid ? undefined : pid))
         }
-        narrativeArcs={frame.narrativeArcs}
+        narrativeArcs={segmentKind === 'phase-cut' ? null : frame.narrativeArcs}
+        replayPhaseBanner={replayPhaseBanner}
       />
 
       {/* Omniscient readonly Demon Bluffs strip */}
@@ -121,26 +168,19 @@ export function ReplayStageCard({
         </div>
       ) : null}
 
-      {/* Synchronized active subtitle card (fixed min-height + popLayout GPU fade) */}
+      {/* Synchronized active subtitle card (fixed min-height + directional popLayout glide) */}
       <div
         data-testid="replay-subtitle-card"
         className="grimoire-sheet relative min-h-[88px] overflow-hidden border-l-[3px] border-l-[var(--brass)] p-3.5"
       >
-        <AnimatePresence mode="popLayout" initial={false}>
+        <AnimatePresence mode="popLayout" initial={false} custom={direction}>
           <motion.div
-            key={frame.stepIndex}
-            initial={motionOn ? { opacity: 0, y: 6 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            exit={
-              motionOn
-                ? {
-                    opacity: 0,
-                    y: -4,
-                    transition: motionExitTransition(true, 0.13),
-                  }
-                : { opacity: 0 }
-            }
-            transition={motionTransition(motionOn, 0.18)}
+            key={subtitleKey}
+            custom={direction}
+            variants={motionOn ? SUBTITLE_VARIANTS : SUBTITLE_REDUCED_VARIANTS}
+            initial={motionOn ? 'enter' : false}
+            animate="center"
+            exit="exit"
             className="flex flex-col gap-2"
           >
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -148,16 +188,33 @@ export function ReplayStageCard({
                 {frame.phaseCode}
               </span>
               <span className="font-medium text-[var(--ink-muted)]">
-                {frame.stepIndex === 0
-                  ? t('editor:replay.openingLabel')
-                  : frame.phaseLabel}
+                {segmentKind === 'ending'
+                  ? t('editor:replay.endingSummary')
+                  : frame.stepIndex === 0
+                    ? t('editor:replay.openingLabel')
+                    : frame.phaseLabel}
               </span>
               <span className="ml-auto text-[11px] text-[var(--ink-muted)] tabular-nums">
                 #{frame.stepIndex}
               </span>
             </div>
 
-            {frame.event ? (
+            {segmentKind === 'ending' ? (
+              <div
+                data-testid="replay-subtitle-text"
+                className="flex flex-wrap items-center gap-2.5 text-sm text-[var(--ink)]"
+              >
+                <span className="rounded border border-[var(--brass)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-semibold">
+                  {outcomeBadge.label || t('editor:replay.endingSummary')}
+                </span>
+                <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                  {t('editor:replay.endingStats', {
+                    players: match.players.length,
+                    events: timeline.totalSteps,
+                  })}
+                </span>
+              </div>
+            ) : frame.event ? (
               <>
                 <div
                   data-testid="replay-subtitle-text"

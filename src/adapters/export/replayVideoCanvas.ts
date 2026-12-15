@@ -18,6 +18,7 @@ import { formatPlayerStatusTags } from '@/lib/playerStatusSync'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import {
   buildReplayVideoSchedule,
+  easeOutExpo,
   maskPlayersForBlindReplay,
   resolveFrameAtTimeMs,
   type ReplayAspectRatio,
@@ -145,6 +146,78 @@ export function easeOutCubic(t: number): number {
   const clamped = Math.max(0, Math.min(1, t))
   const inv = 1 - clamped
   return 1 - inv * inv * inv
+}
+
+export function easeInCubic(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t))
+  return clamped * clamped * clamped
+}
+
+/**
+ * Clockwise staggered opening seat reveal (`240ms + idx * 45ms`, duration `340ms`).
+ * Returns `{ opacity: 1, scale: 1 }` once outside the opening choreography.
+ */
+export function computeReplaySeatReveal(
+  seatIndex: number,
+  _totalSeats: number,
+  openingTimeMs: number,
+): { opacity: number; scale: number } {
+  if (openingTimeMs < 0) return { opacity: 1, scale: 1 }
+  const delay = 240 + Math.max(0, seatIndex) * 45
+  const t = Math.max(0, Math.min(1, (openingTimeMs - delay) / 340))
+  const eased = easeOutExpo(t)
+  return {
+    opacity: eased,
+    scale: 0.84 + 0.16 * eased,
+  }
+}
+
+export interface ArcCometProgress {
+  drawProgress: number
+  cometProgress: number
+  cometOpacity: number
+  targetRingPulse: number
+  fadeOutAlpha: number
+}
+
+/**
+ * Compute continuous arc draw + travelling mineral diamond comet + target arrival ring pulse
+ * across a single step segment duration.
+ */
+export function computeArcCometProgress(
+  localTimeMs: number,
+  segmentDurationMs = 1800,
+): ArcCometProgress {
+  const safeDuration = Math.max(700, segmentDurationMs)
+  const drawProgress = easeOutExpo(Math.min(1, localTimeMs / 420))
+  const cometRaw = Math.max(0, Math.min(1, (localTimeMs - 340) / 810))
+  const cometProgress = easeOutExpo(cometRaw)
+
+  let cometOpacity = 0
+  if (localTimeMs >= 320 && localTimeMs <= 1220) {
+    const fadeIn = Math.min(1, (localTimeMs - 320) / 110)
+    const fadeOut = Math.min(1, (1220 - localTimeMs) / 160)
+    cometOpacity = Math.max(0, Math.min(1, fadeIn * fadeOut))
+  }
+
+  let targetRingPulse = 0
+  if (localTimeMs >= 980 && localTimeMs <= 1420) {
+    targetRingPulse = Math.max(0, Math.min(1, (localTimeMs - 980) / 440))
+  }
+
+  const tailStart = safeDuration - 160
+  const fadeOutAlpha =
+    localTimeMs > tailStart
+      ? Math.max(0.25, 1 - 0.75 * easeInCubic((localTimeMs - tailStart) / 160))
+      : 1
+
+  return {
+    drawProgress,
+    cometProgress,
+    cometOpacity,
+    targetRingPulse,
+    fadeOutAlpha,
+  }
 }
 
 export interface Point2D {
@@ -536,7 +609,11 @@ function drawHeader(
       ? locale === 'en'
         ? 'Opening'
         : '开局布置'
-      : `${frame.phaseCode} · ${frame.phaseLabel}`
+      : segment.kind === 'ending'
+        ? locale === 'en'
+          ? 'Ending'
+          : '终局'
+        : `${frame.phaseCode} · ${frame.phaseLabel}`
   ctx.font = `600 13px ${FONT_SERIF}`
   const phTagW = Math.max(88, ctx.measureText(phaseLabel).width + 24)
 
@@ -577,6 +654,87 @@ function drawHeader(
   ctx.restore()
 }
 
+function drawPhaseCutOverlay(
+  ctx: CanvasRenderingContext2D,
+  cursor: ResolvedVideoFrameCursor,
+  tablePanel: ReplayVideoRect,
+  centerY: number,
+  locale: AppLocale,
+) {
+  const { segment, frame, localTimeMs } = cursor
+  if (segment.kind !== 'phase-cut') return
+
+  const dur = Math.max(260, segment.durationMs)
+  const enterEnd = Math.min(200, dur * 0.38)
+  const exitStart = Math.max(enterEnd + 60, dur - 140)
+
+  let progress = 1
+  if (localTimeMs < enterEnd) {
+    progress = easeOutExpo(localTimeMs / enterEnd)
+  } else if (localTimeMs > exitStart) {
+    progress = 1 - easeInCubic((localTimeMs - exitStart) / Math.max(60, dur - exitStart))
+  }
+  if (progress <= 0.01) return
+
+  const palette = REPLAY_VELLUM_PALETTE
+  const isNight = frame.phase?.kind === 'night'
+  const accentColor = isNight ? palette.crystal : palette.accent
+  const cx = tablePanel.x + tablePanel.w / 2
+  const ruleHalfW = (tablePanel.w * 0.42) * progress
+  const slideY = (1 - progress) * (localTimeMs < enterEnd ? 8 : -6)
+
+  ctx.save()
+  ctx.globalAlpha = progress
+
+  // Subtle parchment veil band behind copperplate ruler (zero glow)
+  ctx.fillStyle = 'rgba(246, 241, 229, 0.82)'
+  ctx.fillRect(tablePanel.x + 16, centerY - 28 + slideY, tablePanel.w - 32, 56)
+
+  // Center-outward 1px brass drafting rule
+  ctx.strokeStyle = palette.brass
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(cx - ruleHalfW, centerY + slideY)
+  ctx.lineTo(cx + ruleHalfW, centerY + slideY)
+  ctx.stroke()
+
+  const bannerText =
+    locale === 'en'
+      ? `${frame.phaseCode} · ${frame.phaseEnLabel || frame.phaseLabel}`
+      : `${frame.phaseCode} · ${frame.phaseLabel}`
+  ctx.font = `600 15px ${FONT_SERIF}`
+  const cardW = Math.max(150, ctx.measureText(bannerText).width + 44)
+  const cardH = 38
+  const cardX = cx - cardW / 2
+  const cardY = centerY - cardH / 2 + slideY
+
+  drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 3)
+  ctx.fillStyle = palette.elevated
+  ctx.fill()
+  ctx.strokeStyle = accentColor
+  ctx.lineWidth = 1.25
+  ctx.stroke()
+
+  // Left & right mineral diamonds on card edge
+  for (const dx of [cardX, cardX + cardW]) {
+    ctx.beginPath()
+    ctx.moveTo(dx, cardY + cardH / 2 - 4)
+    ctx.lineTo(dx + 4, cardY + cardH / 2)
+    ctx.lineTo(dx, cardY + cardH / 2 + 4)
+    ctx.lineTo(dx - 4, cardY + cardH / 2)
+    ctx.closePath()
+    ctx.fillStyle = palette.brass
+    ctx.fill()
+  }
+
+  ctx.fillStyle = palette.ink
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(bannerText, cx, cardY + cardH / 2 + 0.5)
+
+  ctx.restore()
+}
+
 function drawTableStage(
   ctx: CanvasRenderingContext2D,
   match: Match,
@@ -596,8 +754,10 @@ function drawTableStage(
     seatDiscRadius,
   } = metrics
   const palette = REPLAY_VELLUM_PALETTE
-  const { frame, localTimeMs } = cursor
+  const { frame, segment, localTimeMs, totalTimeMs } = cursor
   const perspective = config.perspective
+  const isOpening = segment.kind === 'opening'
+  const isPhaseCut = segment.kind === 'phase-cut'
 
   ctx.save()
   drawRoundedRectPath(ctx, tablePanel.x, tablePanel.y, tablePanel.w, tablePanel.h, 4)
@@ -608,22 +768,69 @@ function drawTableStage(
   ctx.stroke()
   drawCornerTicks(ctx, tablePanel, palette.brass, 9)
 
-  // Concentric astrolabe drafting guide rings
+  // Continuous slow rotating outer astrolabe ring & 12 cardinal ticks (~3 deg/s)
+  const sweepProgress = isOpening ? easeOutExpo(Math.min(1, localTimeMs / 450)) : 1
+  const rotAngle = (totalTimeMs / 1000) * (Math.PI / 60)
+
+  ctx.save()
+  ctx.translate(tableCenterX, tableCenterY)
+  ctx.rotate(rotAngle)
   ctx.strokeStyle = palette.lineSoft
   ctx.lineWidth = 1
   ctx.setLineDash([4, 5])
   ctx.beginPath()
-  ctx.arc(tableCenterX, tableCenterY, tableRadius, 0, Math.PI * 2)
+  ctx.arc(
+    0,
+    0,
+    tableRadius,
+    -Math.PI / 2,
+    -Math.PI / 2 + Math.PI * 2 * sweepProgress,
+  )
   ctx.stroke()
   ctx.setLineDash([])
-  ctx.beginPath()
-  ctx.arc(tableCenterX, tableCenterY, crystalRadius + 14, 0, Math.PI * 2)
-  ctx.stroke()
 
-  // Center frosted crystal ball
+  if (sweepProgress > 0.25) {
+    ctx.globalAlpha = Math.min(1, (sweepProgress - 0.25) / 0.75) * 0.55
+    ctx.strokeStyle = palette.brass
+    ctx.lineWidth = 1
+    for (let t = 0; t < 12; t += 1) {
+      const a = (t * Math.PI) / 6
+      const rIn = tableRadius - 4
+      const rOut = tableRadius + (t % 3 === 0 ? 5 : 2.5)
+      ctx.beginPath()
+      ctx.moveTo(Math.cos(a) * rIn, Math.sin(a) * rIn)
+      ctx.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut)
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
+
+  // Inner concentric astrolabe guide ring
   ctx.save()
+  ctx.strokeStyle = palette.lineSoft
+  ctx.lineWidth = 1
   ctx.beginPath()
-  ctx.arc(tableCenterX, tableCenterY, crystalRadius, 0, Math.PI * 2)
+  ctx.arc(
+    tableCenterX,
+    tableCenterY,
+    crystalRadius + 14,
+    -Math.PI / 2,
+    -Math.PI / 2 + Math.PI * 2 * sweepProgress,
+  )
+  ctx.stroke()
+  ctx.restore()
+
+  // Center frosted crystal ball (opens gently at 200..600ms)
+  const crystalT = isOpening
+    ? easeOutExpo(Math.max(0, Math.min(1, (localTimeMs - 180) / 420)))
+    : 1
+  const crystalScale = 0.9 + 0.1 * crystalT
+  ctx.save()
+  ctx.translate(tableCenterX, tableCenterY)
+  ctx.scale(crystalScale, crystalScale)
+  ctx.globalAlpha = crystalT
+  ctx.beginPath()
+  ctx.arc(0, 0, crystalRadius, 0, Math.PI * 2)
   ctx.fillStyle = palette.panel
   ctx.fill()
   ctx.strokeStyle = palette.brass
@@ -634,8 +841,8 @@ function drawTableStage(
     drawCircularClippedImage(
       ctx,
       assets.logoImg,
-      tableCenterX,
-      tableCenterY,
+      0,
+      0,
       crystalRadius - 3,
       'contain',
       6,
@@ -644,7 +851,7 @@ function drawTableStage(
     ctx.strokeStyle = palette.line
     ctx.lineWidth = 1
     ctx.beginPath()
-    ctx.arc(tableCenterX, tableCenterY, crystalRadius - 8, 0, Math.PI * 2)
+    ctx.arc(0, 0, crystalRadius - 8, 0, Math.PI * 2)
     ctx.stroke()
     const scriptName = localizeScriptName(match.script, locale)
     ctx.fillStyle = palette.ink
@@ -657,10 +864,9 @@ function drawTableStage(
       (s) => ctx.measureText(s).width,
       2,
     )
-    const startY =
-      tableCenterY - ((emblemLines.length - 1) * 16) / 2
+    const startY = -((emblemLines.length - 1) * 16) / 2
     emblemLines.forEach((line, idx) => {
-      ctx.fillText(line, tableCenterX, startY + idx * 16)
+      ctx.fillText(line, 0, startY + idx * 16)
     })
   }
   ctx.restore()
@@ -674,14 +880,22 @@ function drawTableStage(
   const radiusPct = 36
   const scaleFactor = tableRadius / (radiusPct * 8)
 
-  if (frame.narrativeArcs && frame.narrativeArcs.arcs.length > 0 && sorted.length >= 2) {
+  const stepLocalMs = segment.kind === 'step' ? localTimeMs : segment.kind === 'ending' ? 9999 : 0
+  const cometTiming = computeArcCometProgress(stepLocalMs, segment.durationMs)
+  const targetArrivedIds = new Map<string, string>()
+
+  if (
+    !isPhaseCut &&
+    frame.narrativeArcs &&
+    frame.narrativeArcs.arcs.length > 0 &&
+    sorted.length >= 2
+  ) {
     const geoms = buildAstrolabeArcGeometries(
       frame.narrativeArcs.arcs,
       sorted,
       radiusPct,
       frame.narrativeArcs.activeEventId,
     )
-    const drawProgress = easeOutCubic(Math.min(1, localTimeMs / 480))
 
     for (const arc of geoms) {
       const color = ASTROLABE_ARC_HEX[arc.tone]
@@ -693,13 +907,23 @@ function drawTableStage(
       const p1 = toScreen(arc.cpX, arc.cpY)
       const p2 = toScreen(arc.endX, arc.endY)
 
-      const tArc = arc.emphasized ? drawProgress : 1
+      const tArc = arc.emphasized
+        ? segment.kind === 'step'
+          ? cometTiming.drawProgress
+          : 1
+        : 1
       const sub = computeBezierArcSubpath(p0, p1, p2, tArc)
+
+      if (arc.emphasized && segment.kind === 'step' && cometTiming.targetRingPulse > 0) {
+        targetArrivedIds.set(arc.toPlayerId, color)
+      }
 
       ctx.save()
       ctx.strokeStyle = color
-      ctx.lineWidth = arc.emphasized ? 1.75 : 1.1
-      ctx.globalAlpha = arc.emphasized ? 0.92 : 0.42
+      ctx.lineWidth = arc.emphasized ? 1.85 : 1.1
+      ctx.globalAlpha = arc.emphasized
+        ? 0.92 * (segment.kind === 'step' ? cometTiming.fadeOutAlpha : 0.72)
+        : 0.38
       if (!arc.emphasized) ctx.setLineDash([4, 4])
 
       ctx.beginPath()
@@ -727,6 +951,31 @@ function drawTableStage(
         )
         ctx.stroke()
       }
+
+      // Travelling solid copperplate mineral diamond along active Bezier arc
+      if (
+        arc.emphasized &&
+        segment.kind === 'step' &&
+        cometTiming.cometOpacity > 0.02
+      ) {
+        const cometPt = computeBezierArcSubpath(
+          p0,
+          p1,
+          p2,
+          cometTiming.cometProgress,
+        ).end
+        const dSize = 4.6
+        ctx.setLineDash([])
+        ctx.globalAlpha = cometTiming.cometOpacity
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.moveTo(cometPt.x, cometPt.y - dSize)
+        ctx.lineTo(cometPt.x + dSize, cometPt.y)
+        ctx.lineTo(cometPt.x, cometPt.y + dSize)
+        ctx.lineTo(cometPt.x - dSize, cometPt.y)
+        ctx.closePath()
+        ctx.fill()
+      }
       ctx.restore()
     }
   }
@@ -739,9 +988,15 @@ function drawTableStage(
     : palette.brass
   const roleChangedSet = new Set(frame.diff.roleChangedIds)
   const diedSet = new Set(frame.diff.diedIds)
+  const statusChangedSet = new Set(frame.diff.statusChangedIds)
 
   const n = Math.max(sorted.length, 1)
   sorted.forEach((player, i) => {
+    const reveal = isOpening
+      ? computeReplaySeatReveal(i, n, localTimeMs)
+      : { opacity: 1, scale: 1 }
+    if (reveal.opacity <= 0.01) return
+
     const angle = (Math.PI * 2 * i) / n - Math.PI / 2
     const cx = tableCenterX + tableRadius * Math.cos(angle)
     const cy = tableCenterY + tableRadius * Math.sin(angle)
@@ -752,69 +1007,107 @@ function drawTableStage(
     )
     const status = frame.statusesAfter.get(player.id)
     const isDead = Boolean(status?.dead)
-    const isInvolved = Boolean(involvedSet?.has(player.id))
-    const roleChanged = perspective === 'omniscient' && roleChangedSet.has(player.id)
+    const isInvolved =
+      !isOpening && !isPhaseCut && Boolean(involvedSet?.has(player.id))
+    const roleChanged =
+      segment.kind === 'step' &&
+      perspective === 'omniscient' &&
+      roleChangedSet.has(player.id)
+    const statusChanged =
+      segment.kind === 'step' && statusChangedSet.has(player.id)
 
     ctx.save()
-    // Outer highlight ring (selection / arc focus / role change pulse)
+    ctx.translate(cx, cy)
+    ctx.scale(reveal.scale, reveal.scale)
+    ctx.globalAlpha = reveal.opacity
+
+    // Smooth outer highlight ring (ease-in & arrival ripple)
     if (isInvolved) {
+      const ringAlpha =
+        segment.kind === 'step'
+          ? easeOutCubic(Math.min(1, localTimeMs / 220)) *
+            cometTiming.fadeOutAlpha
+          : 0.72
+      ctx.save()
+      ctx.globalAlpha *= ringAlpha
       ctx.beginPath()
-      ctx.arc(cx, cy, seatDiscRadius + 5, 0, Math.PI * 2)
+      ctx.arc(0, 0, seatDiscRadius + 5, 0, Math.PI * 2)
       ctx.strokeStyle = activeArcHex
       ctx.lineWidth = 1.75
       ctx.stroke()
+
+      const arrivalColor = targetArrivedIds.get(player.id)
+      if (arrivalColor && cometTiming.targetRingPulse > 0) {
+        const pulse = cometTiming.targetRingPulse
+        ctx.globalAlpha *= (1 - pulse) * 0.85
+        ctx.beginPath()
+        ctx.arc(0, 0, seatDiscRadius + 5 + pulse * 8, 0, Math.PI * 2)
+        ctx.strokeStyle = arrivalColor
+        ctx.lineWidth = 1.25
+        ctx.stroke()
+      }
+      ctx.restore()
     } else if (roleChanged && localTimeMs < 550) {
       const pulseAlpha = 1 - localTimeMs / 550
+      ctx.save()
+      ctx.globalAlpha *= pulseAlpha
       ctx.beginPath()
-      ctx.arc(cx, cy, seatDiscRadius + 5 + (1 - pulseAlpha) * 3, 0, Math.PI * 2)
+      ctx.arc(0, 0, seatDiscRadius + 5 + (1 - pulseAlpha) * 4, 0, Math.PI * 2)
       ctx.strokeStyle = palette.brass
-      ctx.globalAlpha = pulseAlpha
       ctx.lineWidth = 1.5
       ctx.stroke()
-      ctx.globalAlpha = 1
+      ctx.restore()
     }
+
+    // Subtle scaleX horizontal flip when role changes during omniscient step
+    const discScaleX =
+      roleChanged && localTimeMs < 340
+        ? Math.max(0.18, Math.abs(Math.cos((localTimeMs / 340) * Math.PI)))
+        : 1
+
+    ctx.save()
+    ctx.scale(discScaleX, 1)
 
     // Untouched parchment circular disc
     if (assets.roleDiscBg) {
       drawCircularClippedImage(
         ctx,
         assets.roleDiscBg,
-        cx,
-        cy,
+        0,
+        0,
         seatDiscRadius,
         'cover',
       )
     } else {
       ctx.beginPath()
-      ctx.arc(cx, cy, seatDiscRadius, 0, Math.PI * 2)
+      ctx.arc(0, 0, seatDiscRadius, 0, Math.PI * 2)
       ctx.fillStyle = palette.panel
       ctx.fill()
     }
     ctx.beginPath()
-    ctx.arc(cx, cy, seatDiscRadius, 0, Math.PI * 2)
+    ctx.arc(0, 0, seatDiscRadius, 0, Math.PI * 2)
     ctx.strokeStyle = palette.line
     ctx.lineWidth = 1
     ctx.stroke()
 
     if (isDead) {
-      ctx.globalAlpha = 0.62
+      ctx.globalAlpha *= 0.62
     }
 
     if (perspective === 'blind') {
-      // Spoiler-free blind mode: clean seat number inside parchment disc
       ctx.fillStyle = palette.ink
       ctx.font = `600 ${Math.round(seatDiscRadius * 0.62)}px ${FONT_SERIF}`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillText(String(player.seatIndex + 1), cx, cy + 1)
+      ctx.fillText(String(player.seatIndex + 1), 0, 1)
     } else if (perceivedRole) {
       const iconImg = assets.roleIcons.get(perceivedRole.id)
       if (iconImg) {
         drawCircularClippedImage(
           ctx,
           iconImg,
-          cx,
-          cy,
+          0,
+          0,
           seatDiscRadius - 2,
           'contain',
           2,
@@ -826,14 +1119,13 @@ function drawTableStage(
         ctx.font = `600 13px ${FONT_SERIF}`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
-        ctx.fillText(roleLabel.slice(0, 2), cx, cy)
+        ctx.fillText(roleLabel.slice(0, 2), 0, 0)
       }
 
-      // Cognitive override bottom-right corner medallion
       if (overrideRole) {
         const medR = Math.round(seatDiscRadius * 0.44)
-        const mx = cx + seatDiscRadius * 0.68
-        const my = cy + seatDiscRadius * 0.68
+        const mx = seatDiscRadius * 0.68
+        const my = seatDiscRadius * 0.68
         if (assets.overrideDiscBg) {
           drawCircularClippedImage(ctx, assets.overrideDiscBg, mx, my, medR, 'cover')
         } else {
@@ -863,16 +1155,16 @@ function drawTableStage(
       ctx.font = `500 12px ${FONT_SANS}`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillText(String(player.seatIndex + 1), cx, cy)
+      ctx.fillText(String(player.seatIndex + 1), 0, 0)
     }
 
-    ctx.globalAlpha = 1
+    ctx.restore()
 
     // Top-left compact seat badge (in omniscient mode)
     if (perspective === 'omniscient') {
       const badgeR = 8
-      const bx = cx - seatDiscRadius * 0.72
-      const by = cy - seatDiscRadius * 0.72
+      const bx = -seatDiscRadius * 0.72
+      const by = -seatDiscRadius * 0.72
       ctx.beginPath()
       ctx.arc(bx, by, badgeR, 0, Math.PI * 2)
       ctx.fillStyle = palette.elevated
@@ -889,14 +1181,15 @@ function drawTableStage(
 
     // Animated gothic death shroud
     if (isDead) {
-      const isFreshDeath = diedSet.has(player.id) && localTimeMs < 380
-      const shroudT = isFreshDeath ? easeOutCubic(localTimeMs / 380) : 1
+      const isFreshDeath =
+        segment.kind === 'step' && diedSet.has(player.id) && localTimeMs < 420
+      const shroudT = isFreshDeath ? easeOutExpo(localTimeMs / 420) : 1
       drawShroudMarker(
         ctx,
-        cx,
-        cy - seatDiscRadius - 4,
-        shroudT,
-        (1 - shroudT) * -14,
+        0,
+        -seatDiscRadius - 4,
+        shroudT * reveal.opacity,
+        (1 - shroudT) * -16,
       )
     }
 
@@ -906,8 +1199,8 @@ function drawTableStage(
     ctx.textBaseline = 'top'
     ctx.fillStyle = isDead ? palette.inkMuted : palette.ink
     ctx.font = `600 11px ${FONT_SANS}`
-    const nameY = cy + seatDiscRadius + 4
-    ctx.fillText(player.name, cx, nameY, 94)
+    const nameY = seatDiscRadius + 4
+    ctx.fillText(player.name, 0, nameY, 94)
 
     let nextCaptionY = nameY + 13
     if (perspective === 'omniscient' && perceivedRole) {
@@ -916,21 +1209,30 @@ function drawTableStage(
         : localizeRoleName(perceivedRole, locale)
       ctx.fillStyle = inkColor
       ctx.font = `500 10px ${FONT_SANS}`
-      ctx.fillText(roleText, cx, nextCaptionY, 96)
+      ctx.fillText(roleText, 0, nextCaptionY, 96)
       nextCaptionY += 12
     }
 
-    // Status pills (poisoned / drunk / mad / custom)
+    // Status pills (poisoned / drunk / mad / custom) with pop entrance
     const statusTags = formatPlayerStatusTags(
       status,
       timeline.customStatusColors,
       locale,
     )
     if (statusTags.length > 0) {
+      const pillT =
+        statusChanged && localTimeMs < 280
+          ? easeOutExpo(localTimeMs / 280)
+          : 1
+      const pillScale = 0.78 + 0.22 * pillT
       const pillLabel = statusTags.map((s) => s.label).slice(0, 2).join('·')
       ctx.font = `500 9px ${FONT_SANS}`
       const pillW = Math.min(86, ctx.measureText(pillLabel).width + 10)
-      drawRoundedRectPath(ctx, cx - pillW / 2, nextCaptionY + 1, pillW, 13, 2)
+      ctx.save()
+      ctx.translate(0, nextCaptionY + 7.5)
+      ctx.scale(pillScale, pillScale)
+      ctx.globalAlpha *= pillT
+      drawRoundedRectPath(ctx, -pillW / 2, -6.5, pillW, 13, 2)
       ctx.fillStyle = statusTags[0]!.color.bg
       ctx.fill()
       ctx.strokeStyle = statusTags[0]!.color.border
@@ -938,7 +1240,8 @@ function drawTableStage(
       ctx.stroke()
       ctx.fillStyle = statusTags[0]!.color.text
       ctx.textBaseline = 'middle'
-      ctx.fillText(pillLabel, cx, nextCaptionY + 7.5, pillW - 6)
+      ctx.fillText(pillLabel, 0, 0, pillW - 6)
+      ctx.restore()
     }
 
     ctx.restore()
@@ -950,46 +1253,55 @@ function drawTableStage(
     config.showDemonBluffs !== false &&
     timeline.demonBluffRoleIds.length > 0
   ) {
-    const stripH = 30
-    const stripY = tablePanel.y + tablePanel.h - stripH - 8
-    const stripW = Math.min(tablePanel.w - 32, 420)
-    const stripX = tablePanel.x + (tablePanel.w - stripW) / 2
-    ctx.save()
-    drawRoundedRectPath(ctx, stripX, stripY, stripW, stripH, 3)
-    ctx.fillStyle = palette.panel
-    ctx.fill()
-    ctx.strokeStyle = palette.line
-    ctx.lineWidth = 1
-    ctx.stroke()
+    const stripFade = isOpening
+      ? easeOutExpo(Math.max(0, Math.min(1, (localTimeMs - 450) / 420)))
+      : 1
+    if (stripFade > 0.01) {
+      const stripH = 30
+      const stripY = tablePanel.y + tablePanel.h - stripH - 8
+      const stripW = Math.min(tablePanel.w - 32, 420)
+      const stripX = tablePanel.x + (tablePanel.w - stripW) / 2
+      ctx.save()
+      ctx.globalAlpha = stripFade
+      drawRoundedRectPath(ctx, stripX, stripY, stripW, stripH, 3)
+      ctx.fillStyle = palette.panel
+      ctx.fill()
+      ctx.strokeStyle = palette.line
+      ctx.lineWidth = 1
+      ctx.stroke()
 
-    const labelText = locale === 'en' ? 'Bluffs' : '恶魔伪装'
-    ctx.fillStyle = palette.inkMuted
-    ctx.font = `600 11px ${FONT_SANS}`
-    ctx.textAlign = 'left'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(labelText, stripX + 10, stripY + stripH / 2)
+      const labelText = locale === 'en' ? 'Bluffs' : '恶魔伪装'
+      ctx.fillStyle = palette.inkMuted
+      ctx.font = `600 11px ${FONT_SANS}`
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(labelText, stripX + 10, stripY + stripH / 2)
 
-    let itemX = stripX + 68
-    for (const rid of timeline.demonBluffRoleIds.slice(0, 3)) {
-      const role = roleById.get(rid)
-      if (!role) continue
-      const rIcon = assets.roleIcons.get(rid)
-      const discR = 9
-      const cy = stripY + stripH / 2
-      if (assets.roleDiscBg) {
-        drawCircularClippedImage(ctx, assets.roleDiscBg, itemX + discR, cy, discR, 'cover')
+      let itemX = stripX + 68
+      for (const rid of timeline.demonBluffRoleIds.slice(0, 3)) {
+        const role = roleById.get(rid)
+        if (!role) continue
+        const rIcon = assets.roleIcons.get(rid)
+        const discR = 9
+        const cy = stripY + stripH / 2
+        if (assets.roleDiscBg) {
+          drawCircularClippedImage(ctx, assets.roleDiscBg, itemX + discR, cy, discR, 'cover')
+        }
+        if (rIcon) {
+          drawCircularClippedImage(ctx, rIcon, itemX + discR, cy, discR - 1, 'contain', 1)
+        }
+        ctx.fillStyle = palette.factionInk[role.faction] ?? palette.ink
+        ctx.font = `500 11px ${FONT_SANS}`
+        const rName = localizeRoleName(role, locale)
+        ctx.fillText(rName, itemX + discR * 2 + 5, cy)
+        itemX += discR * 2 + 16 + Math.min(82, ctx.measureText(rName).width)
       }
-      if (rIcon) {
-        drawCircularClippedImage(ctx, rIcon, itemX + discR, cy, discR - 1, 'contain', 1)
-      }
-      ctx.fillStyle = palette.factionInk[role.faction] ?? palette.ink
-      ctx.font = `500 11px ${FONT_SANS}`
-      const rName = localizeRoleName(role, locale)
-      ctx.fillText(rName, itemX + discR * 2 + 5, cy)
-      itemX += discR * 2 + 16 + Math.min(82, ctx.measureText(rName).width)
+      ctx.restore()
     }
-    ctx.restore()
   }
+
+  // Copperplate chapter transition banner overlay during phase-cut segments
+  drawPhaseCutOverlay(ctx, cursor, tablePanel, tableCenterY, locale)
 
   ctx.restore()
 }
@@ -1004,8 +1316,11 @@ function drawOutcomeStampCard(
 ) {
   const outcome = timeline.outcome
   const palette = REPLAY_VELLUM_PALETTE
-  const t = easeOutCubic(Math.min(1, cursor.localTimeMs / 320))
-  const scale = 1.1 - 0.1 * t
+  const delayMs = 240
+  const rawT = Math.max(0, Math.min(1, (cursor.localTimeMs - delayMs) / 360))
+  const t = easeOutExpo(rawT)
+  if (t <= 0.01) return
+  const scale = 1.12 - 0.12 * t
 
   let stampText = locale === 'en' ? 'Replay Complete' : '复盘结束'
   let stampColor = palette.brass
@@ -1023,14 +1338,29 @@ function drawOutcomeStampCard(
 
   const cx = box.x + box.w / 2
   const cy = box.y + box.h / 2
+  const cardW = Math.min(box.w - 40, 320)
+  const cardH = 112
+
+  // Subtle single ripple border ring as stamp lands
+  if (rawT > 0.15 && rawT < 1) {
+    const rippleT = (rawT - 0.15) / 0.85
+    const rScale = 1 + 0.07 * rippleT
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.scale(rScale, rScale)
+    ctx.globalAlpha = (1 - rippleT) * 0.45
+    drawRoundedRectPath(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 4)
+    ctx.strokeStyle = stampColor
+    ctx.lineWidth = 1.25
+    ctx.stroke()
+    ctx.restore()
+  }
 
   ctx.save()
   ctx.translate(cx, cy)
   ctx.scale(scale, scale)
   ctx.globalAlpha = t
 
-  const cardW = Math.min(box.w - 40, 320)
-  const cardH = 112
   drawRoundedRectPath(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 4)
   ctx.fillStyle = palette.panel
   ctx.fill()
@@ -1044,7 +1374,7 @@ function drawOutcomeStampCard(
   ctx.stroke()
 
   ctx.fillStyle = stampColor
-  ctx.font = `700 24px ${FONT_SERIF}`
+  ctx.font = `600 24px ${FONT_SERIF}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(stampText, 0, -10)
@@ -1056,6 +1386,138 @@ function drawOutcomeStampCard(
       ? `${match.players.length} Players · ${timeline.totalSteps} Entries`
       : `${match.players.length} 位玩家 · 共 ${timeline.totalSteps} 条记录`
   ctx.fillText(summaryLine, 0, 22)
+
+  ctx.restore()
+}
+
+interface FeedLayoutCard {
+  frame: ReplayFrame
+  lines: string[]
+  y: number
+  height: number
+}
+
+function drawContinuousScrollingFeed(
+  ctx: CanvasRenderingContext2D,
+  match: Match,
+  timeline: ReplayTimeline,
+  cursor: ResolvedVideoFrameCursor,
+  config: ReplayVideoExportConfig,
+  viewport: ReplayVideoRect,
+  metrics: ReplayVideoMetrics,
+  locale: AppLocale,
+  alphaScale = 1,
+) {
+  if (timeline.totalSteps === 0 || alphaScale <= 0.01) return
+  const palette = REPLAY_VELLUM_PALETTE
+  const isPortrait = metrics.aspectRatio === '9:16'
+  const fontPx = isPortrait ? 18 : 15
+  const lineH = isPortrait ? 26 : 22
+  const innerX = viewport.x + 14
+  const innerW = viewport.w - 28
+  const cardGap = 12
+
+  const cards: FeedLayoutCard[] = []
+  let yCursor = 0
+  ctx.font = `500 ${fontPx}px ${FONT_SANS}`
+
+  for (let idx = 1; idx < timeline.frames.length; idx += 1) {
+    const f = timeline.frames[idx]!
+    const plain = f.event
+      ? formatReplayEventPlainText(
+          f.event,
+          f.playersBefore,
+          match.script.roles,
+          config.perspective,
+          locale,
+        )
+      : ''
+    const lines = wrapCanvasTextLines(
+      plain || '—',
+      innerW - 26,
+      (s) => ctx.measureText(s).width,
+      isPortrait ? 4 : 3,
+    )
+    const height = Math.max(66, 36 + lines.length * lineH)
+    cards.push({ frame: f, lines, y: yCursor, height })
+    yCursor += height + cardGap
+  }
+
+  if (cards.length === 0) return
+
+  // Compute interpolated target camera offset so the active card glides upward smoothly
+  const floatStep = Math.max(1, Math.min(cards.length, cursor.scrollFloatIndex || 1))
+  const lowerIdx = Math.max(0, Math.floor(floatStep) - 1)
+  const upperIdx = Math.min(cards.length - 1, lowerIdx + 1)
+  const frac = Math.max(0, Math.min(1, floatStep - (lowerIdx + 1)))
+
+  const lowerCard = cards[lowerIdx]!
+  const upperCard = cards[upperIdx]!
+  const lowerFocusOffset =
+    lowerCard.y + lowerCard.height - viewport.h * (isPortrait ? 0.72 : 0.78)
+  const upperFocusOffset =
+    upperCard.y + upperCard.height - viewport.h * (isPortrait ? 0.72 : 0.78)
+  const rawCameraY = lowerFocusOffset + (upperFocusOffset - lowerFocusOffset) * frac
+  const cameraY = Math.max(-16, rawCameraY)
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(viewport.x, viewport.y, viewport.w, viewport.h)
+  ctx.clip()
+
+  const activeFloatIdx = Math.max(0, floatStep - 1)
+  for (let i = 0; i < cards.length; i += 1) {
+    const card = cards[i]!
+    const drawY = viewport.y + card.y - cameraY
+    if (drawY + card.height < viewport.y - 20 || drawY > viewport.y + viewport.h + 20) {
+      continue
+    }
+
+    const dist = Math.abs(i - activeFloatIdx)
+    const isFuture = i > activeFloatIdx + 0.05
+    const activeWeight = Math.max(0, 1 - dist)
+    const cardAlpha =
+      alphaScale *
+      (isFuture
+        ? Math.max(0, 0.25 + 0.75 * Math.max(0, 1 - dist))
+        : 0.52 + 0.48 * activeWeight)
+
+    if (cardAlpha <= 0.02) continue
+
+    ctx.save()
+    ctx.globalAlpha = cardAlpha
+    drawRoundedRectPath(ctx, innerX, drawY, innerW, card.height, 3)
+    ctx.fillStyle = activeWeight > 0.35 ? palette.panel : palette.deep
+    ctx.fill()
+    ctx.strokeStyle = activeWeight > 0.45 ? palette.brass : palette.lineSoft
+    ctx.lineWidth = activeWeight > 0.45 ? 1.2 : 0.9
+    ctx.stroke()
+
+    if (activeWeight > 0.08) {
+      ctx.save()
+      ctx.globalAlpha *= activeWeight
+      ctx.fillStyle = palette.accent
+      ctx.fillRect(innerX, drawY, 3.5, card.height)
+      ctx.restore()
+    }
+
+    ctx.fillStyle = activeWeight > 0.45 ? palette.brass : palette.inkMuted
+    ctx.font = `600 11px ${FONT_SANS}`
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.fillText(
+      `${card.frame.phaseCode} · ${card.frame.phaseLabel} · #${card.frame.stepIndex}`,
+      innerX + 12,
+      drawY + 10,
+    )
+
+    ctx.fillStyle = palette.ink
+    ctx.font = `500 ${fontPx}px ${FONT_SANS}`
+    card.lines.forEach((line, lIdx) => {
+      ctx.fillText(line, innerX + 12, drawY + 28 + lIdx * lineH)
+    })
+    ctx.restore()
+  }
 
   ctx.restore()
 }
@@ -1082,21 +1544,20 @@ function drawFeedPanel(
   ctx.stroke()
   drawCornerTicks(ctx, feedPanel, palette.brass, 9)
 
-  // Panel top bar: step counter & subtitle header
+  // Panel top bar: step counter & sentence-case header (unslop)
   ctx.fillStyle = palette.inkMuted
   ctx.font = `600 12px ${FONT_SANS}`
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
-  const headerLabel =
-    locale === 'en' ? 'CHRONOLOGICAL LOG' : '时间线实录'
+  const headerLabel = locale === 'en' ? 'Timeline' : '时间线实录'
   ctx.fillText(headerLabel, feedPanel.x + 18, feedPanel.y + 22)
 
   ctx.textAlign = 'right'
-  ctx.fillText(
-    `${frame.stepIndex} / ${timeline.totalSteps}`,
-    feedPanel.x + feedPanel.w - 18,
-    feedPanel.y + 22,
-  )
+  const stepCounter =
+    segment.kind === 'phase-cut'
+      ? `${Math.max(0, frame.stepIndex - 1)} / ${timeline.totalSteps}`
+      : `${frame.stepIndex} / ${timeline.totalSteps}`
+  ctx.fillText(stepCounter, feedPanel.x + feedPanel.w - 18, feedPanel.y + 22)
 
   ctx.strokeStyle = palette.lineSoft
   ctx.beginPath()
@@ -1104,34 +1565,27 @@ function drawFeedPanel(
   ctx.lineTo(feedPanel.x + feedPanel.w - 16, feedPanel.y + 38)
   ctx.stroke()
 
-  if (segment.kind === 'ending') {
-    drawOutcomeStampCard(
-      ctx,
-      match,
-      timeline,
-      cursor,
-      {
-        x: feedPanel.x,
-        y: feedPanel.y + 40,
-        w: feedPanel.w,
-        h: feedPanel.h - 44,
-      },
-      locale,
-    )
-    ctx.restore()
-    return
+  const feedViewport: ReplayVideoRect = {
+    x: feedPanel.x + 4,
+    y: feedPanel.y + 46,
+    w: feedPanel.w - 8,
+    h: feedPanel.h - 56,
   }
 
-  if (segment.kind === 'opening' || !frame.event) {
-    const fade = easeOutCubic(Math.min(1, localTimeMs / 300))
+  if (segment.kind === 'opening') {
+    const fade = easeOutExpo(Math.min(1, localTimeMs / 360))
+    const shiftY = (1 - fade) * 10
     ctx.globalAlpha = fade
     ctx.fillStyle = palette.ink
     ctx.font = `600 22px ${FONT_SERIF}`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    const openTitle =
-      locale === 'en' ? 'Grimoire Opening' : '魔典开局布置'
-    ctx.fillText(openTitle, feedPanel.x + feedPanel.w / 2, feedPanel.y + feedPanel.h / 2 - 14)
+    const openTitle = locale === 'en' ? 'Grimoire Opening' : '魔典开局布置'
+    ctx.fillText(
+      openTitle,
+      feedPanel.x + feedPanel.w / 2,
+      feedPanel.y + feedPanel.h / 2 - 14 + shiftY,
+    )
 
     ctx.fillStyle = palette.inkMuted
     ctx.font = `400 14px ${FONT_SANS}`
@@ -1139,113 +1593,67 @@ function drawFeedPanel(
       locale === 'en'
         ? `${match.players.length} Seated · ${timeline.totalSteps} Log Entries`
         : `${match.players.length} 位入座 · 共 ${timeline.totalSteps} 条复盘记录`
-    ctx.fillText(openSub, feedPanel.x + feedPanel.w / 2, feedPanel.y + feedPanel.h / 2 + 18)
+    ctx.fillText(
+      openSub,
+      feedPanel.x + feedPanel.w / 2,
+      feedPanel.y + feedPanel.h / 2 + 18 + shiftY,
+    )
     ctx.restore()
     return
   }
 
-  // Render active subtitle card + muted prior entries (responsive for 16:9 & 9:16)
-  const enterT = easeOutCubic(Math.min(1, localTimeMs / 240))
-  const innerX = feedPanel.x + 18
-  const innerW = feedPanel.w - 36
-  const isPortrait = metrics.aspectRatio === '9:16'
-  const activeFontPx = isPortrait ? 19 : 17
-  const activeLineH = isPortrait ? 28 : 25
-
-  const activePlain = formatReplayEventPlainText(
-    frame.event,
-    frame.playersBefore,
-    match.script.roles,
-    config.perspective,
-    locale,
-  )
-  ctx.font = `500 ${activeFontPx}px ${FONT_SANS}`
-  const activeLines = wrapCanvasTextLines(
-    activePlain || '—',
-    innerW - 28,
-    (s) => ctx.measureText(s).width,
-    isPortrait ? 5 : 4,
-  )
-
-  const recentBeforeCount = isPortrait ? 2 : 3
-  const recentSteps: ReplayFrame[] = []
-  for (
-    let i = Math.max(1, frame.stepIndex - recentBeforeCount);
-    i < frame.stepIndex;
-    i += 1
-  ) {
-    recentSteps.push(timeline.frames[i]!)
-  }
-
-  // Draw prior dimmed steps at the top of feed area
-  let cursorY = feedPanel.y + 56
-  for (const prev of recentSteps) {
-    if (!prev.event) continue
-    const prevPlain = formatReplayEventPlainText(
-      prev.event,
-      prev.playersBefore,
-      match.script.roles,
-      config.perspective,
-      locale,
-    )
-    ctx.fillStyle = palette.inkMuted
-    ctx.globalAlpha = 0.72
-    ctx.font = `600 11px ${FONT_SANS}`
-    ctx.textAlign = 'left'
-    ctx.textBaseline = 'top'
-    ctx.fillText(`${prev.phaseCode} · #${prev.stepIndex}`, innerX, cursorY)
-    cursorY += 16
-
-    ctx.font = `400 13px ${FONT_SANS}`
-    const prevLines = wrapCanvasTextLines(
-      prevPlain,
-      innerW - 8,
-      (s) => ctx.measureText(s).width,
-      2,
-    )
-    for (const line of prevLines) {
-      ctx.fillText(line, innerX, cursorY)
-      cursorY += 18
+  if (segment.kind === 'ending') {
+    // Smooth cross-fade from scrolling log feed (0..360ms) into outcome seal
+    if (localTimeMs < 360) {
+      const feedOut = 1 - easeInCubic(localTimeMs / 360)
+      drawContinuousScrollingFeed(
+        ctx,
+        match,
+        timeline,
+        cursor,
+        config,
+        feedViewport,
+        metrics,
+        locale,
+        feedOut,
+      )
     }
-    cursorY += 10
+    drawOutcomeStampCard(ctx, match, timeline, cursor, feedViewport, locale)
+    ctx.restore()
+    return
   }
 
-  // Draw highlighted active card with subtle GPU-style Y slide + fade-in
-  const cardH = Math.max(88, 42 + activeLines.length * activeLineH)
-  const cardY = Math.min(
-    feedPanel.y + feedPanel.h - cardH - 18,
-    Math.max(cursorY + 6, feedPanel.y + (isPortrait ? 185 : 230)),
-  ) + (1 - enterT) * 8
+  if (segment.kind === 'phase-cut' && cursor.previousFrameIndex === 0) {
+    // Smooth fade-out of opening caption before step 1 slides in
+    const fadeOut = 1 - Math.min(1, localTimeMs / 240)
+    if (fadeOut > 0.01) {
+      ctx.globalAlpha = fadeOut
+      ctx.fillStyle = palette.ink
+      ctx.font = `600 22px ${FONT_SERIF}`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(
+        locale === 'en' ? 'Grimoire Opening' : '魔典开局布置',
+        feedPanel.x + feedPanel.w / 2,
+        feedPanel.y + feedPanel.h / 2 - 14,
+      )
+    }
+    ctx.restore()
+    return
+  }
 
-  ctx.save()
-  ctx.globalAlpha = 0.25 + 0.75 * enterT
-  drawRoundedRectPath(ctx, innerX, cardY, innerW, cardH, 3)
-  ctx.fillStyle = palette.panel
-  ctx.fill()
-  ctx.strokeStyle = palette.brass
-  ctx.lineWidth = 1.25
-  ctx.stroke()
-
-  // Left mineral brass accent bar
-  ctx.fillStyle = palette.accent
-  ctx.fillRect(innerX, cardY, 3.5, cardH)
-
-  ctx.fillStyle = palette.brass
-  ctx.font = `600 12px ${FONT_SANS}`
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'top'
-  ctx.fillText(
-    `${frame.phaseCode} · ${frame.phaseLabel} · #${frame.stepIndex}`,
-    innerX + 14,
-    cardY + 12,
+  // Continuous zero-teleport upward-scrolling log feed
+  drawContinuousScrollingFeed(
+    ctx,
+    match,
+    timeline,
+    cursor,
+    config,
+    feedViewport,
+    metrics,
+    locale,
+    1,
   )
-
-  ctx.fillStyle = palette.ink
-  ctx.font = `500 ${activeFontPx}px ${FONT_SANS}`
-  activeLines.forEach((line, idx) => {
-    ctx.fillText(line, innerX + 14, cardY + 34 + idx * activeLineH)
-  })
-  ctx.restore()
 
   ctx.restore()
 }

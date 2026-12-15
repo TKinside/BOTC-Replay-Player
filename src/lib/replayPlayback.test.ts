@@ -9,6 +9,7 @@ import {
   buildReplayTimeline,
   buildReplayVideoSchedule,
   computeReplayStepDurationMs,
+  findSegmentStartMsForStep,
   jumpToPhaseStep,
   maskPlayersForBlindReplay,
   resolveFrameAtTimeMs,
@@ -192,19 +193,47 @@ describe('replayPlayback', () => {
       aspectRatio: '16:9',
       perspective: 'omniscient',
       speed: 1,
-      fps: 30,
       openingHoldMs: 1500,
       endingHoldMs: 2000,
     })
 
-    expect(schedule.segments[0]!.kind).toBe('opening')
-    expect(schedule.segments[schedule.segments.length - 1]!.kind).toBe('ending')
-    expect(schedule.totalFrames).toBe(Math.ceil((schedule.totalDurationMs / 1000) * 30))
+    // Defaults to 60fps and inserts phase-cut segments on N1 (step 1), D1 (step 3), N2 (step 4)
+    expect(schedule.fps).toBe(60)
+    expect(schedule.segments.map((s) => `${s.kind}:${s.frameIndex}`)).toEqual([
+      'opening:0',
+      'phase-cut:1',
+      'step:1',
+      'step:2',
+      'phase-cut:3',
+      'step:3',
+      'phase-cut:4',
+      'step:4',
+      'ending:4',
+    ])
+    expect(schedule.totalFrames).toBe(Math.ceil((schedule.totalDurationMs / 1000) * 60))
 
     const openCursor = resolveFrameAtTimeMs(tl, schedule, 750)
     expect(openCursor.segment.kind).toBe('opening')
     expect(openCursor.frame.stepIndex).toBe(0)
+    expect(openCursor.scrollFloatIndex).toBe(0)
     expect(openCursor.localProgress).toBeCloseTo(0.5, 4)
+
+    const phaseCutCursor = resolveFrameAtTimeMs(tl, schedule, 1600)
+    expect(phaseCutCursor.segment.kind).toBe('phase-cut')
+    expect(phaseCutCursor.frame.stepIndex).toBe(1)
+    expect(phaseCutCursor.scrollFloatIndex).toBe(0)
+
+    const step1Start = findSegmentStartMsForStep(schedule, 1)
+    expect(step1Start).toBeGreaterThan(1500)
+    const step1Mid = resolveFrameAtTimeMs(tl, schedule, step1Start + 190)
+    expect(step1Mid.segment.kind).toBe('step')
+    expect(step1Mid.scrollFloatIndex).toBeGreaterThan(0.5)
+    expect(step1Mid.scrollFloatIndex).toBeLessThan(1)
+    const step1Settled = resolveFrameAtTimeMs(tl, schedule, step1Start + 450)
+    expect(step1Settled.scrollFloatIndex).toBe(1)
+
+    expect(findSegmentStartMsForStep(schedule, 0)).toBe(0)
+    expect(findSegmentStartMsForStep(schedule, 99)).toBe(schedule.totalDurationMs)
 
     const endCursor = resolveFrameAtTimeMs(tl, schedule, schedule.totalDurationMs - 100)
     expect(endCursor.segment.kind).toBe('ending')

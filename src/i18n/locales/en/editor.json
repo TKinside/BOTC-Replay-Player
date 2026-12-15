@@ -381,6 +381,7 @@
     "perspectiveBlind": "Blind",
     "phaseWeb": "Phase Web",
     "aspectLabel": "Video aspect ratio",
+    "fpsLabel": "Video FPS",
     "exportMp4": "Export MP4",
     "cancelExport": "Cancel",
     "preparingVideo": "Preparing assets…",
@@ -391,6 +392,8 @@
     "shortcutsHint": "Space Play/Pause · ←/→ Step",
     "openingLabel": "Opening Setup",
     "openingSummary": "{{count}} players seated at opening",
+    "endingSummary": "Replay Complete",
+    "endingStats": "{{players}} players · {{events}} entries",
     "railTitle": "Timeline",
     "emptyTitle": "No log entries yet",
     "goToLog": "Go to Event Log"

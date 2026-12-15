@@ -1,11 +1,13 @@
-import { LayoutGroup, motion } from 'motion/react'
+import { LayoutGroup, motion, useTransform, type MotionValue } from 'motion/react'
 import {
   REPLAY_ASPECT_OPTIONS,
+  REPLAY_FPS_OPTIONS,
   REPLAY_SPEED_OPTIONS,
   type ReplayAspectRatio,
   type ReplayPerspective,
   type ReplaySpeed,
   type ReplayTimeline,
+  type ReplayVideoFps,
 } from '@/lib/replayPlayback'
 import type { ReplayVideoExportProgress, ReplayVideoExportResult } from '@/adapters/export'
 import { useLocale } from '../../hooks/useLocale'
@@ -17,16 +19,20 @@ export interface ReplayControlBarProps {
   stepIndex: number
   playing: boolean
   speed: ReplaySpeed
+  fps: ReplayVideoFps
   perspective: ReplayPerspective
   showPhaseWeb: boolean
   aspectRatio: ReplayAspectRatio
+  playheadRatio: MotionValue<number>
   exportProgress: ReplayVideoExportProgress | null
   exportError: string | null
   lastExport: { result: ReplayVideoExportResult; url: string } | null
   onStep: (delta: number) => void
   onJumpStep: (stepIndex: number) => void
+  onScrubRatio: (ratio: number) => void
   onTogglePlay: () => void
   onChangeSpeed: (speed: ReplaySpeed) => void
+  onChangeFps: (fps: ReplayVideoFps) => void
   onChangePerspective: (perspective: ReplayPerspective) => void
   onTogglePhaseWeb: () => void
   onChangeAspectRatio: (ratio: ReplayAspectRatio) => void
@@ -39,16 +45,20 @@ export function ReplayControlBar({
   stepIndex,
   playing,
   speed,
+  fps,
   perspective,
   showPhaseWeb,
   aspectRatio,
+  playheadRatio,
   exportProgress,
   exportError,
   lastExport,
   onStep,
   onJumpStep,
+  onScrubRatio,
   onTogglePlay,
   onChangeSpeed,
+  onChangeFps,
   onChangePerspective,
   onTogglePhaseWeb,
   onChangeAspectRatio,
@@ -58,13 +68,14 @@ export function ReplayControlBar({
   const { t } = useLocale()
   const motionOn = useMotionEnabled()
   const totalSteps = timeline.totalSteps
-  const progressRatio = totalSteps > 0 ? stepIndex / totalSteps : 0
   const isExporting = exportProgress !== null
+  // GPU translateX percentage relative to the full-width scrubber overlay container
+  const handleTrackX = useTransform(playheadRatio, [0, 1], ['0%', '100%'])
 
   const handleScrubPointer = (clientX: number, rect: DOMRect) => {
     if (totalSteps <= 0 || rect.width <= 0) return
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-    onJumpStep(Math.round(ratio * totalSteps))
+    onScrubRatio(ratio)
   }
 
   return (
@@ -75,7 +86,7 @@ export function ReplayControlBar({
           <button
             type="button"
             data-testid="replay-jump-start"
-            disabled={stepIndex <= 0}
+            disabled={stepIndex <= 0 && !playing}
             onClick={() => onJumpStep(0)}
             title={t('editor:replay.jumpStart')}
             className="btn-secondary min-h-8 px-2.5 py-1 text-xs disabled:opacity-40"
@@ -263,6 +274,42 @@ export function ReplayControlBar({
             </div>
           </LayoutGroup>
 
+          {/* Export FPS (60fps default / 30fps compact) */}
+          <LayoutGroup id="replay-fps-group">
+            <div
+              role="group"
+              aria-label={t('editor:replay.fpsLabel')}
+              className="inline-flex items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] p-0.5"
+            >
+              {REPLAY_FPS_OPTIONS.map((fpsOpt) => {
+                const active = fps === fpsOpt
+                return (
+                  <button
+                    key={fpsOpt}
+                    type="button"
+                    data-testid={`replay-fps-${fpsOpt}`}
+                    onClick={() => onChangeFps(fpsOpt)}
+                    className={`relative min-h-7 px-2 text-[11px] font-medium transition-colors tabular-nums ${
+                      active
+                        ? 'text-[var(--ink)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {active ? (
+                      <motion.span
+                        layoutId="replay-fps-pill"
+                        aria-hidden="true"
+                        transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                        className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
+                      />
+                    ) : null}
+                    <span className="relative z-10">{fpsOpt}fps</span>
+                  </button>
+                )
+              })}
+            </div>
+          </LayoutGroup>
+
           {/* Export MP4 */}
           {isExporting ? (
             <button
@@ -287,7 +334,7 @@ export function ReplayControlBar({
         </div>
       </div>
 
-      {/* Row 2: Scrubber + optional export status */}
+      {/* Row 2: 60fps GPU-driven continuous scrubber */}
       <div className="flex flex-wrap items-center gap-3">
         <div
           role="slider"
@@ -312,12 +359,13 @@ export function ReplayControlBar({
               onStep(1)
             }
           }}
-          className="relative h-5 min-w-[12rem] flex-1 cursor-pointer select-none flex items-center"
+          className="relative flex h-5 min-w-[12rem] flex-1 cursor-pointer select-none items-center"
         >
           <div className="relative h-1.5 w-full overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]">
-            <div
-              className="h-full origin-left bg-[var(--brass)] transition-transform duration-150"
-              style={{ transform: `scaleX(${progressRatio})` }}
+            <motion.div
+              data-testid="replay-scrubber-fill"
+              className="h-full origin-left bg-[var(--brass)]"
+              style={{ scaleX: playheadRatio }}
             />
           </div>
           {/* Phase tick dots */}
@@ -336,12 +384,14 @@ export function ReplayControlBar({
                 )
               })
             : null}
-          {/* Active handle */}
-          <span
+          {/* GPU-translated playhead diamond handle */}
+          <motion.div
             aria-hidden="true"
-            style={{ left: `${progressRatio * 100}%` }}
-            className="pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-[var(--ink)] bg-[var(--bg-elevated)]"
-          />
+            className="pointer-events-none absolute inset-0"
+            style={{ x: handleTrackX }}
+          >
+            <span className="absolute top-1/2 left-0 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-[var(--ink)] bg-[var(--bg-elevated)]" />
+          </motion.div>
         </div>
 
         <span className="hidden text-[11px] text-[var(--ink-muted)] xl:inline">

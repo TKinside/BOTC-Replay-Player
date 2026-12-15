@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { animate, useMotionValue } from 'motion/react'
 import type { Match } from '@/domain'
 import {
   exportReplayVideo,
@@ -8,13 +9,18 @@ import {
 import type { LongImageStyleConfig } from '@/lib/exportStyle'
 import {
   buildReplayTimeline,
-  computeReplayStepDurationMs,
+  buildReplayVideoSchedule,
+  findSegmentStartMsForStep,
+  resolveFrameAtTimeMs,
   stepReplayIndex,
   type ReplayAspectRatio,
   type ReplayPerspective,
   type ReplaySpeed,
+  type ReplayVideoFps,
+  type ReplayVideoSegment,
 } from '@/lib/replayPlayback'
 import { useLocale } from '../hooks/useLocale'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { DraftingEmptyEmblem } from './DraftingEmptyEmblem'
 import { ReplayControlBar } from './replay/ReplayControlBar'
 import { ReplayStageCard } from './replay/ReplayStageCard'
@@ -39,9 +45,14 @@ export function ReplayPlaybackPanel({
   onGoToLog,
 }: ReplayPlaybackPanelProps) {
   const { locale, t } = useLocale()
+  const motionOn = useMotionEnabled()
   const [stepIndex, setStepIndex] = useState(0)
+  const [segmentKind, setSegmentKind] =
+    useState<ReplayVideoSegment['kind']>('opening')
+  const [direction, setDirection] = useState<1 | -1>(1)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState<ReplaySpeed>(1)
+  const [fps, setFps] = useState<ReplayVideoFps>(60)
   const [perspective, setPerspective] =
     useState<ReplayPerspective>('omniscient')
   const [showPhaseWeb, setShowPhaseWeb] = useState(false)
@@ -56,31 +67,113 @@ export function ReplayPlaybackPanel({
 
   const exportAbortRef = useRef<AbortController | null>(null)
   const lastExportUrlRef = useRef<string | null>(null)
+  const playheadMsRef = useRef(0)
+  const playheadRatio = useMotionValue(0)
 
   const timeline = useMemo(
     () => buildReplayTimeline(match, { locale, showPhaseWeb }),
     [match, locale, showPhaseWeb],
   )
 
+  const schedule = useMemo(
+    () =>
+      buildReplayVideoSchedule(timeline, {
+        aspectRatio,
+        perspective,
+        speed,
+        fps,
+        showPhaseWeb,
+        showOutcomeStamp: true,
+        locale,
+      }),
+    [timeline, aspectRatio, perspective, speed, fps, showPhaseWeb, locale],
+  )
+
   const clampedStepIndex = Math.min(stepIndex, timeline.totalSteps)
   const currentFrame =
     timeline.frames[clampedStepIndex] ?? timeline.frames[0]!
 
-  // Autoplay loop
+  const syncPlayheadToMs = useCallback(
+    (ms: number, smoothScrubber = false) => {
+      const clampedMs = Math.max(0, Math.min(schedule.totalDurationMs, ms))
+      playheadMsRef.current = clampedMs
+      const targetRatio =
+        schedule.totalDurationMs > 0
+          ? clampedMs / schedule.totalDurationMs
+          : 0
+      if (smoothScrubber && motionOn) {
+        animate(playheadRatio, targetRatio, {
+          duration: 0.2,
+          ease: [0.22, 1, 0.36, 1],
+        })
+      } else {
+        playheadRatio.set(targetRatio)
+      }
+      return resolveFrameAtTimeMs(timeline, schedule, clampedMs)
+    },
+    [motionOn, playheadRatio, schedule, timeline],
+  )
+
+  // Continuous 60fps rAF playback clock driving the unified ReplayVideoSchedule
   useEffect(() => {
-    if (!playing) return
-    if (clampedStepIndex >= timeline.totalSteps) {
-      const stopTimer = window.setTimeout(() => setPlaying(false), 0)
-      return () => window.clearTimeout(stopTimer)
-    }
-    const delayMs = computeReplayStepDurationMs(currentFrame, speed)
-    const timer = window.setTimeout(() => {
-      setStepIndex((prev) =>
-        stepReplayIndex(prev, 1, timeline.totalSteps),
+    if (!playing || timeline.totalSteps === 0) return
+
+    let rafId = 0
+    let lastNow = performance.now()
+    let lastReportedStep = clampedStepIndex
+    let lastReportedKind = segmentKind
+
+    const tick = (now: number) => {
+      const dtMs = Math.min(50, Math.max(0, now - lastNow))
+      lastNow = now
+      const nextMs = Math.min(
+        schedule.totalDurationMs,
+        playheadMsRef.current + dtMs,
       )
-    }, delayMs)
-    return () => window.clearTimeout(timer)
-  }, [playing, clampedStepIndex, timeline.totalSteps, currentFrame, speed])
+      playheadMsRef.current = nextMs
+      const nextRatio =
+        schedule.totalDurationMs > 0
+          ? nextMs / schedule.totalDurationMs
+          : 1
+      playheadRatio.set(nextRatio)
+
+      const resolved = resolveFrameAtTimeMs(timeline, schedule, nextMs)
+      if (
+        resolved.frame.stepIndex !== lastReportedStep ||
+        resolved.segment.kind !== lastReportedKind
+      ) {
+        const nextStep = resolved.frame.stepIndex
+        if (nextStep !== lastReportedStep) {
+          setDirection(nextStep >= lastReportedStep ? 1 : -1)
+          setStepIndex(nextStep)
+          lastReportedStep = nextStep
+        }
+        if (resolved.segment.kind !== lastReportedKind) {
+          setSegmentKind(resolved.segment.kind)
+          lastReportedKind = resolved.segment.kind
+        }
+      }
+
+      if (nextMs >= schedule.totalDurationMs) {
+        setPlaying(false)
+        return
+      }
+      rafId = window.requestAnimationFrame(tick)
+    }
+
+    rafId = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [playing, timeline, schedule, playheadRatio, clampedStepIndex, segmentKind])
+
+  // Keep playhead synchronized if match/speed edits shrink the timeline while paused
+  useEffect(() => {
+    if (playing) return
+    const targetMs = findSegmentStartMsForStep(schedule, clampedStepIndex)
+    playheadMsRef.current = targetMs
+    playheadRatio.set(
+      schedule.totalDurationMs > 0 ? targetMs / schedule.totalDurationMs : 0,
+    )
+  }, [schedule, clampedStepIndex, playing, playheadRatio])
 
   // Revoke previous Blob URL & cancel pending export on unmount
   useEffect(() => {
@@ -96,30 +189,66 @@ export function ReplayPlaybackPanel({
   const handleStep = useCallback(
     (delta: number) => {
       setPlaying(false)
-      setStepIndex((prev) =>
-        stepReplayIndex(prev, delta, timeline.totalSteps),
-      )
+      const next = stepReplayIndex(clampedStepIndex, delta, timeline.totalSteps)
+      setDirection(delta >= 0 ? 1 : -1)
+      setStepIndex(next)
+      setSegmentKind(next === 0 ? 'opening' : 'step')
+      const targetMs = findSegmentStartMsForStep(schedule, next)
+      syncPlayheadToMs(targetMs, true)
     },
-    [timeline.totalSteps],
+    [clampedStepIndex, schedule, syncPlayheadToMs, timeline.totalSteps],
   )
 
   const handleJumpStep = useCallback(
     (targetStep: number) => {
       setPlaying(false)
-      setStepIndex(Math.max(0, Math.min(timeline.totalSteps, targetStep)))
+      const clamped = Math.max(0, Math.min(timeline.totalSteps, targetStep))
+      setDirection(clamped >= clampedStepIndex ? 1 : -1)
+      setStepIndex(clamped)
+      setSegmentKind(clamped === 0 ? 'opening' : 'step')
+      const targetMs = findSegmentStartMsForStep(schedule, clamped)
+      syncPlayheadToMs(targetMs, true)
     },
-    [timeline.totalSteps],
+    [clampedStepIndex, schedule, syncPlayheadToMs, timeline.totalSteps],
+  )
+
+  const handleScrubRatio = useCallback(
+    (ratio: number) => {
+      setPlaying(false)
+      const targetMs =
+        Math.max(0, Math.min(1, ratio)) * schedule.totalDurationMs
+      const resolved = syncPlayheadToMs(targetMs, false)
+      setDirection(resolved.frame.stepIndex >= clampedStepIndex ? 1 : -1)
+      setStepIndex(resolved.frame.stepIndex)
+      setSegmentKind(resolved.segment.kind)
+    },
+    [clampedStepIndex, schedule.totalDurationMs, syncPlayheadToMs],
   )
 
   const handleTogglePlay = useCallback(() => {
     if (timeline.totalSteps === 0) return
     setPlaying((prev) => {
-      if (!prev && clampedStepIndex >= timeline.totalSteps) {
-        setStepIndex(0)
+      if (!prev) {
+        if (
+          playheadMsRef.current >= schedule.totalDurationMs - 20 ||
+          (clampedStepIndex >= timeline.totalSteps && segmentKind === 'ending')
+        ) {
+          playheadMsRef.current = 0
+          playheadRatio.set(0)
+          setDirection(1)
+          setStepIndex(0)
+          setSegmentKind('opening')
+        }
       }
       return !prev
     })
-  }, [clampedStepIndex, timeline.totalSteps])
+  }, [
+    clampedStepIndex,
+    playheadRatio,
+    schedule.totalDurationMs,
+    segmentKind,
+    timeline.totalSteps,
+  ])
 
   // Keyboard shortcuts (`Space` play/pause, Left/Right step, Home/End jump)
   useEffect(() => {
@@ -170,7 +299,7 @@ export function ReplayPlaybackPanel({
           aspectRatio,
           perspective,
           speed,
-          fps: 30,
+          fps,
           showPhaseWeb,
           showDemonBluffs: exportStyle.showDemonBluffs,
           showScriptAuthor: exportStyle.showScriptAuthor,
@@ -250,16 +379,20 @@ export function ReplayPlaybackPanel({
         stepIndex={clampedStepIndex}
         playing={playing}
         speed={speed}
+        fps={fps}
         perspective={perspective}
         showPhaseWeb={showPhaseWeb}
         aspectRatio={aspectRatio}
+        playheadRatio={playheadRatio}
         exportProgress={exportProgress}
         exportError={exportError}
         lastExport={lastExport}
         onStep={handleStep}
         onJumpStep={handleJumpStep}
+        onScrubRatio={handleScrubRatio}
         onTogglePlay={handleTogglePlay}
         onChangeSpeed={setSpeed}
+        onChangeFps={setFps}
         onChangePerspective={setPerspective}
         onTogglePhaseWeb={() => setShowPhaseWeb((v) => !v)}
         onChangeAspectRatio={setAspectRatio}
@@ -272,6 +405,8 @@ export function ReplayPlaybackPanel({
           match={match}
           timeline={timeline}
           frame={currentFrame}
+          segmentKind={segmentKind}
+          direction={direction}
           perspective={perspective}
         />
         <ReplayTimelineRail
