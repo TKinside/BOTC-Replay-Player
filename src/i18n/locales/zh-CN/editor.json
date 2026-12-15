@@ -2,6 +2,7 @@
   "tabs": {
     "table": "圆桌",
     "log": "编写日志",
+    "replay": "回放",
     "export": "长图导出"
   },
   "page": {
@@ -359,5 +360,32 @@
     "importing": "导入中…",
     "confirmBtn": "导入开局配置",
     "importedStatus": "已导入 {{seats}} 名玩家与 {{bluffs}} 项恶魔伪装"
+  },
+  "replay": {
+    "play": "播放",
+    "pause": "暂停",
+    "prev": "上一步",
+    "next": "下一步",
+    "jumpStart": "回到开局",
+    "jumpEnd": "跳至终局",
+    "speedLabel": "播放倍速",
+    "perspectiveLabel": "视角切换",
+    "perspectiveOmniscient": "全知",
+    "perspectiveBlind": "隐藏身份",
+    "phaseWeb": "阶段脉络",
+    "aspectLabel": "视频比例",
+    "exportMp4": "导出 MP4",
+    "cancelExport": "取消导出",
+    "preparingVideo": "正在准备资源…",
+    "exportFailed": "视频导出失败",
+    "exportDone": "已生成 {{format}}（{{sizeMb}} MB）",
+    "downloadAgain": "下载文件",
+    "scrubberAria": "回放进度条",
+    "shortcutsHint": "Space 播放 · ←/→ 步进",
+    "openingLabel": "开局布置",
+    "openingSummary": "开局入座 {{count}} 位玩家",
+    "railTitle": "时间线",
+    "emptyTitle": "暂无日志记录",
+    "goToLog": "前往编写日志"
   }
 }

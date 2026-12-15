@@ -37,10 +37,13 @@ describe('resolveRouteTransitionDirection', () => {
 
 describe('resolveEditorTabDirection', () => {
   it('tracks workbench tab progression cleanly', () => {
-    expect(EDITOR_TAB_ORDER).toEqual(['table', 'log', 'export'])
+    expect(EDITOR_TAB_ORDER).toEqual(['table', 'log', 'replay', 'export'])
     expect(resolveEditorTabDirection('table', 'log')).toBe('forward')
+    expect(resolveEditorTabDirection('log', 'replay')).toBe('forward')
+    expect(resolveEditorTabDirection('replay', 'export')).toBe('forward')
     expect(resolveEditorTabDirection('table', 'export')).toBe('forward')
-    expect(resolveEditorTabDirection('export', 'log')).toBe('backward')
+    expect(resolveEditorTabDirection('export', 'replay')).toBe('backward')
+    expect(resolveEditorTabDirection('replay', 'log')).toBe('backward')
     expect(resolveEditorTabDirection('log', 'table')).toBe('backward')
     expect(resolveEditorTabDirection('log', 'log')).toBe('none')
   })

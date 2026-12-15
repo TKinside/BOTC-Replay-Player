@@ -7,7 +7,7 @@ import type { MotionLevel } from './motionPrefs'
 
 export type TransitionDirection = 'forward' | 'backward' | 'none'
 
-export const EDITOR_TAB_ORDER = ['table', 'log', 'export'] as const
+export const EDITOR_TAB_ORDER = ['table', 'log', 'replay', 'export'] as const
 
 const TOP_ROUTE_ORDER: Readonly<Record<string, number>> = {
   '/': 0,

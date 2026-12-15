@@ -102,6 +102,7 @@ export function EventLogText({
   customStatusColors,
   iconSize = 16,
   displayStyle,
+  maskPlayerRoles = false,
 }: {
   text: string
   roles: readonly RoleDef[]
@@ -110,6 +111,7 @@ export function EventLogText({
   customStatusColors?: ReadonlyMap<string, StatusColorSpec>
   iconSize?: number
   displayStyle?: Partial<LogDisplayStyleConfig>
+  maskPlayerRoles?: boolean
 }) {
   const { locale, t } = useLocale()
   const style = normalizeLogDisplayStyle(displayStyle)
@@ -159,22 +161,29 @@ export function EventLogText({
           )
         }
         // player
-        const displayRole = seg.role ?? seg.overrideRole
-        const trueRole = seg.overrideRole ?? seg.role
-        const color = toParchmentMentionInk(
-          resolvePlayerMentionColor(
-            trueRole,
-            seg.player.alignment,
-            seg.player.alignmentColor,
-          ),
-        )
+        const displayRole = maskPlayerRoles
+          ? undefined
+          : (seg.role ?? seg.overrideRole)
+        const trueRole = maskPlayerRoles
+          ? undefined
+          : (seg.overrideRole ?? seg.role)
+        const color = maskPlayerRoles
+          ? undefined
+          : toParchmentMentionInk(
+              resolvePlayerMentionColor(
+                trueRole,
+                seg.player.alignment,
+                seg.player.alignmentColor,
+              ),
+            )
         const liveStatus = playerStatuses?.get(seg.player.id)
         const rawDead = Boolean(liveStatus?.dead)
         const isDead = rawDead && style.deathMarkerStyle !== 'none'
         const showShroud = isDead && style.deathMarkerStyle === 'shroud-and-strike'
-        const gainedAbilityTags = style.showPlayerStatusTags
-          ? resolveGainedAbilityTags(seg.player.gainedAbilities, roles, locale)
-          : []
+        const gainedAbilityTags =
+          !maskPlayerRoles && style.showPlayerStatusTags
+            ? resolveGainedAbilityTags(seg.player.gainedAbilities, roles, locale)
+            : []
         const gainedAbilitySummary =
           gainedAbilityTags.length > 0
             ? `【${gainedAbilityTags.map((t) => t.label).join(' ')}】`

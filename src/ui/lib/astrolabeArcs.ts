@@ -22,6 +22,8 @@ export interface AstrolabeArcGeometry extends AstrolabeArcRelation {
   pathD: string
   startX: number
   startY: number
+  cpX: number
+  cpY: number
   endX: number
   endY: number
   arrowD: string
@@ -392,6 +394,8 @@ export function buildAstrolabeArcGeometries(
       pathD,
       startX,
       startY,
+      cpX: cpx,
+      cpY: cpy,
       endX,
       endY,
       arrowD,

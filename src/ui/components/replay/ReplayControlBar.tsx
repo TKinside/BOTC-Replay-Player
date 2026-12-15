@@ -1,0 +1,405 @@
+import { LayoutGroup, motion } from 'motion/react'
+import {
+  REPLAY_ASPECT_OPTIONS,
+  REPLAY_SPEED_OPTIONS,
+  type ReplayAspectRatio,
+  type ReplayPerspective,
+  type ReplaySpeed,
+  type ReplayTimeline,
+} from '@/lib/replayPlayback'
+import type { ReplayVideoExportProgress, ReplayVideoExportResult } from '@/adapters/export'
+import { useLocale } from '../../hooks/useLocale'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
+import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
+
+export interface ReplayControlBarProps {
+  timeline: ReplayTimeline
+  stepIndex: number
+  playing: boolean
+  speed: ReplaySpeed
+  perspective: ReplayPerspective
+  showPhaseWeb: boolean
+  aspectRatio: ReplayAspectRatio
+  exportProgress: ReplayVideoExportProgress | null
+  exportError: string | null
+  lastExport: { result: ReplayVideoExportResult; url: string } | null
+  onStep: (delta: number) => void
+  onJumpStep: (stepIndex: number) => void
+  onTogglePlay: () => void
+  onChangeSpeed: (speed: ReplaySpeed) => void
+  onChangePerspective: (perspective: ReplayPerspective) => void
+  onTogglePhaseWeb: () => void
+  onChangeAspectRatio: (ratio: ReplayAspectRatio) => void
+  onExportVideo: () => void
+  onCancelExport: () => void
+}
+
+export function ReplayControlBar({
+  timeline,
+  stepIndex,
+  playing,
+  speed,
+  perspective,
+  showPhaseWeb,
+  aspectRatio,
+  exportProgress,
+  exportError,
+  lastExport,
+  onStep,
+  onJumpStep,
+  onTogglePlay,
+  onChangeSpeed,
+  onChangePerspective,
+  onTogglePhaseWeb,
+  onChangeAspectRatio,
+  onExportVideo,
+  onCancelExport,
+}: ReplayControlBarProps) {
+  const { t } = useLocale()
+  const motionOn = useMotionEnabled()
+  const totalSteps = timeline.totalSteps
+  const progressRatio = totalSteps > 0 ? stepIndex / totalSteps : 0
+  const isExporting = exportProgress !== null
+
+  const handleScrubPointer = (clientX: number, rect: DOMRect) => {
+    if (totalSteps <= 0 || rect.width <= 0) return
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+    onJumpStep(Math.round(ratio * totalSteps))
+  }
+
+  return (
+    <div className="grimoire-sheet flex flex-col gap-2.5 p-3 sm:p-3.5">
+      {/* Row 1: Transport controls + settings */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="replay-jump-start"
+            disabled={stepIndex <= 0}
+            onClick={() => onJumpStep(0)}
+            title={t('editor:replay.jumpStart')}
+            className="btn-secondary min-h-8 px-2.5 py-1 text-xs disabled:opacity-40"
+          >
+            |&lt;
+          </button>
+          <button
+            type="button"
+            data-testid="replay-prev-btn"
+            disabled={stepIndex <= 0}
+            onClick={() => onStep(-1)}
+            title={t('editor:replay.prev')}
+            className="btn-secondary min-h-8 px-2.5 py-1 text-xs disabled:opacity-40"
+          >
+            {t('editor:replay.prev')}
+          </button>
+          <button
+            type="button"
+            data-testid="replay-play-btn"
+            disabled={totalSteps === 0}
+            onClick={onTogglePlay}
+            className="btn-primary min-h-8 min-w-[4.75rem] px-3 py-1 text-xs font-medium disabled:opacity-40"
+          >
+            {playing ? t('editor:replay.pause') : t('editor:replay.play')}
+          </button>
+          <button
+            type="button"
+            data-testid="replay-next-btn"
+            disabled={stepIndex >= totalSteps}
+            onClick={() => onStep(1)}
+            title={t('editor:replay.next')}
+            className="btn-secondary min-h-8 px-2.5 py-1 text-xs disabled:opacity-40"
+          >
+            {t('editor:replay.next')}
+          </button>
+          <button
+            type="button"
+            data-testid="replay-jump-end"
+            disabled={stepIndex >= totalSteps}
+            onClick={() => onJumpStep(totalSteps)}
+            title={t('editor:replay.jumpEnd')}
+            className="btn-secondary min-h-8 px-2.5 py-1 text-xs disabled:opacity-40"
+          >
+            &gt;|
+          </button>
+
+          <span
+            data-testid="replay-step-counter"
+            className="ml-1 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)] tabular-nums"
+          >
+            {stepIndex} / {totalSteps}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Speed */}
+          <LayoutGroup id="replay-speed-group">
+            <div
+              role="group"
+              aria-label={t('editor:replay.speedLabel')}
+              className="inline-flex items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] p-0.5"
+            >
+              {REPLAY_SPEED_OPTIONS.map((opt) => {
+                const active = speed === opt
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    data-testid={`replay-speed-${opt}`}
+                    onClick={() => onChangeSpeed(opt)}
+                    className={`relative min-h-7 px-2 text-[11px] font-medium transition-colors tabular-nums ${
+                      active
+                        ? 'text-[var(--ink)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {active ? (
+                      <motion.span
+                        layoutId="replay-speed-pill"
+                        aria-hidden="true"
+                        transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                        className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
+                      />
+                    ) : null}
+                    <span className="relative z-10">{opt}x</span>
+                  </button>
+                )
+              })}
+            </div>
+          </LayoutGroup>
+
+          {/* Perspective */}
+          <LayoutGroup id="replay-perspective-group">
+            <div
+              role="group"
+              aria-label={t('editor:replay.perspectiveLabel')}
+              className="inline-flex items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] p-0.5"
+            >
+              {(
+                [
+                  ['omniscient', t('editor:replay.perspectiveOmniscient')],
+                  ['blind', t('editor:replay.perspectiveBlind')],
+                ] as const
+              ).map(([id, label]) => {
+                const active = perspective === id
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`replay-perspective-${id}`}
+                    onClick={() => onChangePerspective(id)}
+                    className={`relative min-h-7 px-2.5 text-[11px] font-medium transition-colors ${
+                      active
+                        ? 'text-[var(--ink)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {active ? (
+                      <motion.span
+                        layoutId="replay-perspective-pill"
+                        aria-hidden="true"
+                        transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                        className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
+                      />
+                    ) : null}
+                    <span className="relative z-10 whitespace-nowrap">{label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </LayoutGroup>
+
+          {/* Astrolabe Phase Web */}
+          <button
+            type="button"
+            data-testid="replay-phase-web-toggle"
+            aria-pressed={showPhaseWeb}
+            onClick={onTogglePhaseWeb}
+            className={`min-h-8 rounded border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              showPhaseWeb
+                ? 'border-[var(--brass)] bg-[var(--bg-elevated)] text-[var(--ink)]'
+                : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {t('editor:replay.phaseWeb')}
+          </button>
+
+          {/* Aspect Ratio */}
+          <LayoutGroup id="replay-aspect-group">
+            <div
+              role="group"
+              aria-label={t('editor:replay.aspectLabel')}
+              className="inline-flex items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] p-0.5"
+            >
+              {REPLAY_ASPECT_OPTIONS.map((ratioOpt) => {
+                const active = aspectRatio === ratioOpt
+                const testId =
+                  ratioOpt === '16:9'
+                    ? 'replay-aspect-16x9'
+                    : 'replay-aspect-9x16'
+                return (
+                  <button
+                    key={ratioOpt}
+                    type="button"
+                    data-testid={testId}
+                    onClick={() => onChangeAspectRatio(ratioOpt)}
+                    className={`relative min-h-7 px-2 text-[11px] font-medium transition-colors tabular-nums ${
+                      active
+                        ? 'text-[var(--ink)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {active ? (
+                      <motion.span
+                        layoutId="replay-aspect-pill"
+                        aria-hidden="true"
+                        transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                        className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
+                      />
+                    ) : null}
+                    <span className="relative z-10">{ratioOpt}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </LayoutGroup>
+
+          {/* Export MP4 */}
+          {isExporting ? (
+            <button
+              type="button"
+              data-testid="replay-export-cancel-btn"
+              onClick={onCancelExport}
+              className="btn-secondary min-h-8 border-[var(--accent)]/60 px-2.5 py-1 text-xs font-medium text-[var(--accent)]"
+            >
+              {t('editor:replay.cancelExport')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="replay-export-video-btn"
+              disabled={totalSteps === 0}
+              onClick={onExportVideo}
+              className="btn-primary min-h-8 px-3 py-1 text-xs font-medium disabled:opacity-40"
+            >
+              {t('editor:replay.exportMp4')}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Row 2: Scrubber + optional export status */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div
+          role="slider"
+          tabIndex={0}
+          data-testid="replay-scrubber"
+          aria-label={t('editor:replay.scrubberAria')}
+          aria-valuemin={0}
+          aria-valuemax={totalSteps}
+          aria-valuenow={stepIndex}
+          onClick={(e) => {
+            handleScrubPointer(
+              e.clientX,
+              e.currentTarget.getBoundingClientRect(),
+            )
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault()
+              onStep(-1)
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault()
+              onStep(1)
+            }
+          }}
+          className="relative h-5 min-w-[12rem] flex-1 cursor-pointer select-none flex items-center"
+        >
+          <div className="relative h-1.5 w-full overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]">
+            <div
+              className="h-full origin-left bg-[var(--brass)] transition-transform duration-150"
+              style={{ transform: `scaleX(${progressRatio})` }}
+            />
+          </div>
+          {/* Phase tick dots */}
+          {totalSteps > 0
+            ? timeline.phaseAnchors.map((anchor) => {
+                if (anchor.eventCount === 0) return null
+                const pct = (anchor.firstStepIndex / totalSteps) * 100
+                return (
+                  <span
+                    key={anchor.phaseId}
+                    aria-hidden="true"
+                    title={`${anchor.phaseCode} · ${anchor.label}`}
+                    style={{ left: `${pct}%` }}
+                    className="pointer-events-none absolute top-1/2 h-2.5 w-[2px] -translate-x-1/2 -translate-y-1/2 bg-[var(--accent)]/75"
+                  />
+                )
+              })
+            : null}
+          {/* Active handle */}
+          <span
+            aria-hidden="true"
+            style={{ left: `${progressRatio * 100}%` }}
+            className="pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-[var(--ink)] bg-[var(--bg-elevated)]"
+          />
+        </div>
+
+        <span className="hidden text-[11px] text-[var(--ink-muted)] xl:inline">
+          {t('editor:replay.shortcutsHint')}
+        </span>
+      </div>
+
+      {isExporting && exportProgress ? (
+        <div
+          data-testid="replay-export-progress"
+          className="flex flex-col gap-1 border-t border-[var(--line)]/70 pt-2"
+        >
+          <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+            <span>{exportProgress.label}</span>
+            <span className="tabular-nums">
+              {Math.round(exportProgress.ratio * 100)}%
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-deep)]">
+            <div
+              className="h-full origin-left bg-[var(--accent)] transition-transform duration-150"
+              style={{ transform: `scaleX(${exportProgress.ratio})` }}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {!isExporting && exportError ? (
+        <div
+          role="alert"
+          data-testid="replay-export-error"
+          className="rounded border border-[var(--accent)]/40 bg-[var(--bg-deep)] px-2.5 py-1.5 text-xs text-[var(--accent)]"
+        >
+          {exportError}
+        </div>
+      ) : null}
+
+      {!isExporting && lastExport ? (
+        <div
+          data-testid="replay-export-result"
+          className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
+        >
+          <span className="text-[var(--ink)] tabular-nums">
+            {t('editor:replay.exportDone', {
+              format: lastExport.result.format.toUpperCase(),
+              sizeMb: (lastExport.result.blob.size / (1024 * 1024)).toFixed(2),
+            })}
+          </span>
+          <a
+            data-testid="replay-export-download-link"
+            href={lastExport.url}
+            download={lastExport.result.filename}
+            className="font-medium text-[var(--accent)] underline underline-offset-2"
+          >
+            {t('editor:replay.downloadAgain')}
+          </a>
+        </div>
+      ) : null}
+    </div>
+  )
+}

@@ -60,16 +60,19 @@ import { AddPlayersPanel } from '../components/AddPlayersPanel'
 import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
 import { OutcomeStampBadge } from '../components/motion/OutcomeStampBadge'
+import { ReplayPlaybackPanel } from '../components/ReplayPlaybackPanel'
 import {
   ExportPanel,
   type ExportResultInfo,
 } from '../components/ExportPanel'
 import { resolveMatchStatusBadge } from '../lib/matchStatusBadge'
 
-type Tab = 'table' | 'log' | 'export'
+type Tab = 'table' | 'log' | 'replay' | 'export'
 
 function parseInitialEditorTab(raw: string | null): Tab {
-  if (raw === 'log' || raw === 'export' || raw === 'table') return raw
+  if (raw === 'log' || raw === 'replay' || raw === 'export' || raw === 'table') {
+    return raw
+  }
   return 'table'
 }
 
@@ -635,12 +638,13 @@ export function MatchEditorPage() {
           <LayoutGroup id="grimoire-editor-tabs-mobile">
             <nav
               aria-label={t('editor:page.workspaceTabsAria')}
-              className="mt-1.5 grid grid-cols-3 items-center border-t border-[var(--line)]/75 pt-1"
+              className="mt-1.5 grid grid-cols-4 items-center border-t border-[var(--line)]/75 pt-1"
             >
               {(
                 [
                   ['table', t('editor:tabs.table')],
                   ['log', t('editor:tabs.log')],
+                  ['replay', t('editor:tabs.replay')],
                   ['export', t('editor:tabs.export')],
                 ] as const
               ).map(([id, label]) => {
@@ -719,6 +723,7 @@ export function MatchEditorPage() {
                 [
                   ['table', t('editor:tabs.table')],
                   ['log', t('editor:tabs.log')],
+                  ['replay', t('editor:tabs.replay')],
                   ['export', t('editor:tabs.export')],
                 ] as const
               ).map(([id, label]) => {
@@ -727,6 +732,7 @@ export function MatchEditorPage() {
                   <button
                     key={id}
                     type="button"
+                    data-testid={`desktop-editor-tab-${id}`}
                     onClick={() => {
                       setTabState((prev) => ({
                         active: id,
@@ -1345,6 +1351,19 @@ export function MatchEditorPage() {
             )
             return saved?.events[saved.events.length - 1]
           }}
+        />
+      )}
+
+      {tab === 'replay' && (
+        <ReplayPlaybackPanel
+          match={match}
+          exportStyle={effectiveExportStyle}
+          onGoToLog={() =>
+            setTabState((prev) => ({
+              active: 'log',
+              dir: resolveEditorTabDirection(prev.active, 'log'),
+            }))
+          }
         />
       )}
 

@@ -2,6 +2,7 @@
   "tabs": {
     "table": "Round Table",
     "log": "Event Log",
+    "replay": "Replay",
     "export": "Long Image"
   },
   "page": {
@@ -359,5 +360,32 @@
     "importing": "Importing…",
     "confirmBtn": "Import Opening Setup",
     "importedStatus": "Imported {{seats}} players and {{bluffs}} demon bluffs"
+  },
+  "replay": {
+    "play": "Play",
+    "pause": "Pause",
+    "prev": "Prev",
+    "next": "Next",
+    "jumpStart": "Opening",
+    "jumpEnd": "Final",
+    "speedLabel": "Playback speed",
+    "perspectiveLabel": "Perspective",
+    "perspectiveOmniscient": "Omniscient",
+    "perspectiveBlind": "Blind",
+    "phaseWeb": "Phase Web",
+    "aspectLabel": "Video aspect ratio",
+    "exportMp4": "Export MP4",
+    "cancelExport": "Cancel",
+    "preparingVideo": "Preparing assets…",
+    "exportFailed": "Video export failed",
+    "exportDone": "Ready {{format}} ({{sizeMb}} MB)",
+    "downloadAgain": "Download",
+    "scrubberAria": "Replay timeline scrubber",
+    "shortcutsHint": "Space Play/Pause · ←/→ Step",
+    "openingLabel": "Opening Setup",
+    "openingSummary": "{{count}} players seated at opening",
+    "railTitle": "Timeline",
+    "emptyTitle": "No log entries yet",
+    "goToLog": "Go to Event Log"
   }
 }
