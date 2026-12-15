@@ -339,6 +339,24 @@ function StatusPanelCard({
         ? otherActors
         : []
 
+  const exhaustedFocusedSlots = useMemo(() => {
+    if (effectiveNightFocus === 'all') return []
+    const sourceMap =
+      effectiveNightFocus === 'first'
+        ? nightView.firstSlotsByPlayerId
+        : nightView.otherSlotsByPlayerId
+    const exhausted: NightGuidedSlotState[] = []
+    for (const list of sourceMap.values()) {
+      for (const slot of list) {
+        if (slot.exhausted) exhausted.push(slot)
+      }
+    }
+    return exhausted.sort(
+      (a, b) =>
+        a.rank - b.rank || a.player.seatIndex - b.player.seatIndex,
+    )
+  }, [effectiveNightFocus, nightView])
+
   const nextActorId =
     nightProgress?.nightKind === effectiveNightFocus
       ? nightProgress.nextActor?.player.id
@@ -361,7 +379,7 @@ function StatusPanelCard({
     ? statusSync?.byPlayerId.get(managingPlayer.id)
     : undefined
 
-  const managingOnceAbilities = (() => {
+  const managingNightAbilities = (() => {
     if (!managingPlayer) return []
     const byAbility = new Map<
       string,
@@ -370,6 +388,7 @@ function StatusPanelCard({
         roleLabel: string
         exhausted: boolean
         autoExhausted: boolean
+        isOncePerGame: boolean
       }
     >()
     const combinedSlots = [
@@ -377,12 +396,13 @@ function StatusPanelCard({
       ...(nightView.otherSlotsByPlayerId.get(managingPlayer.id) ?? []),
     ]
     for (const slot of combinedSlots) {
-      if (!slot.isOncePerGame || byAbility.has(slot.abilityKey)) continue
+      if (byAbility.has(slot.abilityKey)) continue
       byAbility.set(slot.abilityKey, {
         abilityKey: slot.abilityKey,
         roleLabel: localizeRoleName(slot.role, locale),
         exhausted: slot.exhausted,
         autoExhausted: slot.autoExhausted,
+        isOncePerGame: slot.isOncePerGame,
       })
     }
     const { mainRole } = resolveSeatRoles(
@@ -402,6 +422,7 @@ function StatusPanelCard({
         roleLabel: localizeRoleName(mainRole, locale),
         exhausted: manual ?? false,
         autoExhausted: false,
+        isOncePerGame: true,
       })
     }
     return Array.from(byAbility.values())
@@ -767,145 +788,264 @@ function StatusPanelCard({
             </span>
           </div>
 
-          {effectiveNightFocus !== 'all' && focusedActors.length > 0 && (
+          {effectiveNightFocus !== 'all' &&
+            (focusedActors.length > 0 || exhaustedFocusedSlots.length > 0) && (
             <div
               data-testid="night-order-sequence-strip"
-              className={`relative z-10 flex flex-wrap items-center gap-1 rounded border px-2 py-1.5 ${
+              className={`relative z-10 flex flex-col gap-1 rounded border px-2 py-1.5 ${
                 effectiveNightFocus === 'first'
                   ? 'border-[var(--accent)]/35 bg-[var(--accent)]/[0.06]'
                   : 'border-[var(--crystal)]/35 bg-[var(--crystal)]/[0.06]'
               }`}
             >
-              {focusedActors.map((slot, idx) => {
-                const { player, rank } = slot
-                const { seatRoleLabel } = resolveSeatRoles(
-                  player,
-                  match.script.roles,
-                  locale,
-                )
-                const slotRoleName = localizeRoleName(slot.role, locale)
-                const chipRoleLabel =
-                  slot.source === 'gained'
-                    ? `${slotRoleName}${t('editor:seatingStatus.gainedSuffix')}`
-                    : seatRoleLabel
-                const isLogged = Boolean(slot.logged)
-                const isSkipped = Boolean(slot.skipped)
-                const isDead = Boolean(slot.dead)
-                const isNext = Boolean(
-                  (nextActorSlotKey && slot.slotKey === nextActorSlotKey) ||
-                    slot.isNext,
-                )
-                const handlePick = () => {
-                  if (onSelectNightActor) {
-                    onSelectNightActor(player.id, {
-                      slotKey: slot.slotKey,
-                      roleId: slot.roleId,
-                    })
-                  } else {
-                    onSelectPlayer?.(player.id)
-                  }
-                }
-                return (
-                  <span
-                    key={slot.slotKey}
-                    className="inline-flex items-center gap-1"
-                  >
-                    <button
-                      type="button"
-                      onClick={handlePick}
-                      data-testid={
-                        slot.source === 'main'
-                          ? `night-order-actor-${player.id}`
-                          : `night-order-actor-${player.id}-${slot.roleId}`
+              {focusedActors.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1">
+                  {focusedActors.map((slot, idx) => {
+                    const { player, rank } = slot
+                    const { seatRoleLabel } = resolveSeatRoles(
+                      player,
+                      match.script.roles,
+                      locale,
+                    )
+                    const slotRoleName = localizeRoleName(slot.role, locale)
+                    const chipRoleLabel =
+                      slot.source === 'gained'
+                        ? `${slotRoleName}${t('editor:seatingStatus.gainedSuffix')}`
+                        : seatRoleLabel
+                    const isLogged = Boolean(slot.logged)
+                    const isSkipped = Boolean(slot.skipped)
+                    const isDead = Boolean(slot.dead)
+                    const isNext = Boolean(
+                      (nextActorSlotKey && slot.slotKey === nextActorSlotKey) ||
+                        slot.isNext,
+                    )
+                    const handlePick = () => {
+                      if (onSelectNightActor) {
+                        onSelectNightActor(player.id, {
+                          slotKey: slot.slotKey,
+                          roleId: slot.roleId,
+                        })
+                      } else {
+                        onSelectPlayer?.(player.id)
                       }
-                      data-slot-key={slot.slotKey}
-                      data-next-actor={isNext ? 'true' : undefined}
-                      className={`relative inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] transition-colors active:scale-[0.98] touch-manipulation ${
-                        isNext
-                          ? 'border-transparent font-semibold text-[var(--ink)]'
-                          : isLogged
-                            ? 'border-transparent text-[var(--ink-muted)] opacity-75 hover:bg-[var(--bg-elevated)]'
-                            : isSkipped
-                              ? 'border-dashed border-[var(--line)] text-[var(--ink-muted)] opacity-70 hover:bg-[var(--bg-elevated)]'
-                              : 'border-transparent text-[var(--ink)] hover:bg-[var(--bg-elevated)]'
-                      }`}
-                      title={t('editor:seatingStatus.nightTileTitle', {
-                        seat: player.seatIndex + 1,
-                        name: player.name,
-                        role: chipRoleLabel,
-                        suffix: isLogged
-                          ? t('editor:seatingStatus.nightTileLogged')
-                          : isNext
-                            ? t('editor:seatingStatus.nightTileNext')
-                            : '',
-                      })}
-                    >
-                      {isNext && (
-                        <motion.span
-                          layoutId={`night-next-strip-${panelUid}`}
-                          data-testid="night-next-highlight-strip"
-                          aria-hidden="true"
-                          className={`pointer-events-none absolute -inset-px rounded border bg-[var(--bg-elevated)] ring-1 ${
-                            effectiveNightFocus === 'first'
-                              ? 'border-[var(--accent)] ring-[var(--accent)]/40'
-                              : 'border-[var(--crystal)] ring-[var(--crystal)]/40'
-                          }`}
-                          transition={
-                            motionOn ? NARRATIVE_SPRING.nightNext : { duration: 0 }
+                    }
+                    const canQuickToggle = Boolean(
+                      statusSync && onUpdateStatusOverrides,
+                    )
+                    return (
+                      <span
+                        key={slot.slotKey}
+                        className="inline-flex items-center gap-0.5"
+                      >
+                        <button
+                          type="button"
+                          onClick={handlePick}
+                          data-testid={
+                            slot.source === 'main'
+                              ? `night-order-actor-${player.id}`
+                              : `night-order-actor-${player.id}-${slot.roleId}`
                           }
-                        />
-                      )}
-                      <span className="relative z-10 inline-flex items-center gap-1">
+                          data-slot-key={slot.slotKey}
+                          data-next-actor={isNext ? 'true' : undefined}
+                          className={`relative inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] transition-colors active:scale-[0.98] touch-manipulation ${
+                            isNext
+                              ? 'border-transparent font-semibold text-[var(--ink)]'
+                              : isLogged
+                                ? 'border-transparent text-[var(--ink-muted)] opacity-75 hover:bg-[var(--bg-elevated)]'
+                                : isSkipped
+                                  ? 'border-dashed border-[var(--line)] text-[var(--ink-muted)] opacity-70 hover:bg-[var(--bg-elevated)]'
+                                  : 'border-transparent text-[var(--ink)] hover:bg-[var(--bg-elevated)]'
+                          }`}
+                          title={t('editor:seatingStatus.nightTileTitle', {
+                            seat: player.seatIndex + 1,
+                            name: player.name,
+                            role: chipRoleLabel,
+                            suffix: isLogged
+                              ? t('editor:seatingStatus.nightTileLogged')
+                              : isNext
+                                ? t('editor:seatingStatus.nightTileNext')
+                                : '',
+                          })}
+                        >
+                          {isNext && (
+                            <motion.span
+                              layoutId={`night-next-strip-${panelUid}`}
+                              data-testid="night-next-highlight-strip"
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute -inset-px rounded border bg-[var(--bg-elevated)] ring-1 ${
+                                effectiveNightFocus === 'first'
+                                  ? 'border-[var(--accent)] ring-[var(--accent)]/40'
+                                  : 'border-[var(--crystal)] ring-[var(--crystal)]/40'
+                              }`}
+                              transition={
+                                motionOn ? NARRATIVE_SPRING.nightNext : { duration: 0 }
+                              }
+                            />
+                          )}
+                          <span className="relative z-10 inline-flex items-center gap-1">
+                            <NightOrderBadge
+                              kind={effectiveNightFocus}
+                              rank={rank}
+                              size={20}
+                              gained={slot.source === 'gained'}
+                              roleLabel={slotRoleName}
+                              withTestId={false}
+                            />
+                            <span
+                              className={`max-w-[7.5rem] truncate font-medium ${
+                                isDead ? 'line-through opacity-65' : ''
+                              }`}
+                            >
+                              {player.seatIndex + 1}.{player.name}
+                            </span>
+                            <span
+                              className={`max-w-[6.5rem] truncate text-[10px] ${
+                                slot.source === 'gained'
+                                  ? 'font-medium text-[var(--accent-soft)]'
+                                  : 'text-[var(--ink-muted)]'
+                              }`}
+                            >
+                              {chipRoleLabel}
+                            </span>
+                            {isLogged && (
+                              <span
+                                aria-label={t('editor:seatingStatus.loggedAria')}
+                                className="text-[10px] font-bold text-[var(--good)]"
+                              >
+                                ✓
+                              </span>
+                            )}
+                            {isNext && !isLogged && (
+                              <span className="rounded bg-[var(--accent)] px-1 py-0.2 text-[9px] font-medium text-[#fbf8f0]">
+                                {t('editor:seatingStatus.nextActor')}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                        {canQuickToggle && (
+                          <button
+                            type="button"
+                            data-testid={
+                              slot.source === 'main'
+                                ? `night-strip-remove-${player.id}`
+                                : `night-strip-remove-${player.id}-${slot.roleId}`
+                            }
+                            aria-label={t('editor:seatingStatus.nightRemoveAria', {
+                              name: player.name,
+                              role: slotRoleName,
+                            })}
+                            title={t('editor:seatingStatus.nightRemoveAria', {
+                              name: player.name,
+                              role: slotRoleName,
+                            })}
+                            onClick={() =>
+                              onUpdateStatusOverrides!(
+                                toggleOnceAbilityOverride(
+                                  match,
+                                  player.id,
+                                  slot.abilityKey,
+                                  slot.exhausted,
+                                  slot.autoExhausted,
+                                ),
+                              )
+                            }
+                            className="inline-flex size-4 shrink-0 items-center justify-center rounded-[2px] text-[11px] leading-none text-[var(--ink-muted)] opacity-60 transition-opacity hover:bg-[var(--accent)]/12 hover:text-[var(--accent)] hover:opacity-100 focus-visible:opacity-100 touch-manipulation"
+                          >
+                            ×
+                          </button>
+                        )}
+                        {idx < focusedActors.length - 1 && (
+                          <span
+                            aria-hidden="true"
+                            className="px-0.5 text-[10px] text-[var(--ink-muted)]/60"
+                          >
+                            ›
+                          </span>
+                        )}
+                      </span>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="text-[11px] text-[var(--ink-muted)]">
+                  {t('editor:seatingStatus.nightQueueEmpty')}
+                </div>
+              )}
+
+              {exhaustedFocusedSlots.length > 0 && (
+                <div
+                  data-testid="night-order-exhausted-strip"
+                  className="flex flex-wrap items-center gap-1 border-t border-[var(--line)]/55 pt-1"
+                >
+                  <span className="text-[10px] font-medium text-[var(--ink-muted)]">
+                    {t('editor:seatingStatus.nightMutedLabel')}
+                  </span>
+                  {exhaustedFocusedSlots.map((slot) => {
+                    const slotRoleName = localizeRoleName(slot.role, locale)
+                    const labelText = `${slot.player.seatIndex + 1}.${slot.player.name} ${slotRoleName}`
+                    const content = (
+                      <>
                         <NightOrderBadge
                           kind={effectiveNightFocus}
-                          rank={rank}
-                          size={20}
+                          rank={slot.rank}
+                          size={16}
+                          exhausted
                           gained={slot.source === 'gained'}
                           roleLabel={slotRoleName}
                           withTestId={false}
                         />
-                        <span
-                          className={`max-w-[7.5rem] truncate font-medium ${
-                            isDead ? 'line-through opacity-65' : ''
-                          }`}
-                        >
-                          {player.seatIndex + 1}.{player.name}
+                        <span className="max-w-[8rem] truncate line-through opacity-75">
+                          {labelText}
                         </span>
-                        <span
-                          className={`max-w-[6.5rem] truncate text-[10px] ${
-                            slot.source === 'gained'
-                              ? 'font-medium text-[var(--accent-soft)]'
-                              : 'text-[var(--ink-muted)]'
-                          }`}
-                        >
-                          {chipRoleLabel}
-                        </span>
-                        {isLogged && (
+                        {statusSync && onUpdateStatusOverrides ? (
                           <span
-                            aria-label={t('editor:seatingStatus.loggedAria')}
-                            className="text-[10px] font-bold text-[var(--good)]"
+                            aria-hidden="true"
+                            className="text-[10px] text-[var(--brass)]"
                           >
-                            ✓
+                            ↺
                           </span>
-                        )}
-                        {isNext && !isLogged && (
-                          <span className="rounded bg-[var(--accent)] px-1 py-0.2 text-[9px] font-medium text-[#fbf8f0]">
-                            {t('editor:seatingStatus.nextActor')}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                    {idx < focusedActors.length - 1 && (
+                        ) : null}
+                      </>
+                    )
+                    if (statusSync && onUpdateStatusOverrides) {
+                      return (
+                        <button
+                          key={slot.slotKey}
+                          type="button"
+                          data-testid={
+                            slot.source === 'main'
+                              ? `night-strip-restore-${slot.player.id}`
+                              : `night-strip-restore-${slot.player.id}-${slot.roleId}`
+                          }
+                          title={t('editor:seatingStatus.nightRestoreTitle')}
+                          onClick={() =>
+                            onUpdateStatusOverrides(
+                              toggleOnceAbilityOverride(
+                                match,
+                                slot.player.id,
+                                slot.abilityKey,
+                                true,
+                                slot.autoExhausted,
+                              ),
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-elevated)]/70 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] transition-colors hover:border-[var(--brass)] hover:text-[var(--ink)] touch-manipulation"
+                        >
+                          {content}
+                        </button>
+                      )
+                    }
+                    return (
                       <span
-                        aria-hidden="true"
-                        className="text-[10px] text-[var(--ink-muted)]/60"
+                        key={slot.slotKey}
+                        className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--line)]/60 bg-[var(--bg-elevated)]/40 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]"
                       >
-                        ›
+                        {content}
                       </span>
-                    )}
-                  </span>
-                )
-              })}
+                    )
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1013,13 +1153,17 @@ function StatusPanelCard({
               )
             })}
 
-            {managingOnceAbilities.map((onceItem) => (
+            {managingNightAbilities.map((onceItem) => (
               <button
                 key={onceItem.abilityKey}
                 type="button"
                 data-testid={`seat-status-toggle-once-${onceItem.abilityKey}`}
                 aria-pressed={onceItem.exhausted}
-                title={t('editor:seatingStatus.onceToggleTitle')}
+                title={
+                  onceItem.isOncePerGame
+                    ? t('editor:seatingStatus.onceToggleTitle')
+                    : t('editor:seatingStatus.nightToggleTitle')
+                }
                 onClick={() =>
                   onUpdateStatusOverrides(
                     toggleOnceAbilityOverride(
@@ -1038,12 +1182,18 @@ function StatusPanelCard({
                 }`}
               >
                 {onceItem.exhausted
-                  ? t('editor:seatingStatus.onceUsedBtn', {
-                      role: onceItem.roleLabel,
-                    })
-                  : t('editor:seatingStatus.onceReadyBtn', {
-                      role: onceItem.roleLabel,
-                    })}
+                  ? t(
+                      onceItem.isOncePerGame
+                        ? 'editor:seatingStatus.onceUsedBtn'
+                        : 'editor:seatingStatus.nightMutedBtn',
+                      { role: onceItem.roleLabel },
+                    )
+                  : t(
+                      onceItem.isOncePerGame
+                        ? 'editor:seatingStatus.onceReadyBtn'
+                        : 'editor:seatingStatus.nightActiveBtn',
+                      { role: onceItem.roleLabel },
+                    )}
               </button>
             ))}
 

@@ -374,5 +374,64 @@ describe('isPureOncePerGameNightRole', () => {
     for (const id of excludedIds) {
       expect(isPureOncePerGameNightRole({ id, name: id })).toBe(false)
     }
+
+    // Custom 【限】 / [限] and specific single-night phrasings
+    expect(
+      isPureOncePerGameNightRole({
+        id: 'diy_xian_night',
+        name: '自定义限次',
+        ability: '【限】在夜晚选择一名玩家并使其得知一个数字。',
+      }),
+    ).toBe(true)
+    expect(
+      isPureOncePerGameNightRole({
+        id: 'diy_xian_other_order',
+        name: '限次带次夜',
+        ability: '[限]选择一名玩家并交换其邻座能力。',
+        otherNight: 18,
+      }),
+    ).toBe(true)
+    expect(
+      isPureOncePerGameNightRole({
+        id: 'diy_specific_night',
+        name: '特定夜',
+        ability: '在第三个夜晚，你要唤醒并得知所有外来者。',
+        otherNight: 25,
+      }),
+    ).toBe(true)
+    expect(
+      isPureOncePerGameNightRole({
+        id: 'diy_first_night_with_other',
+        name: '首夜兼次夜',
+        ability: '在你的首个夜晚，选择一名玩家：你得知他的角色。',
+        firstNight: 12,
+        otherNight: 30,
+      }),
+    ).toBe(true)
+
+    // Guard against daytime 【限】 without otherNight and alternating/recurring nights
+    expect(
+      isPureOncePerGameNightRole({
+        id: 'diy_xian_day',
+        name: '白天限次',
+        ability: '【限】在白天公开宣称一名玩家并令其死亡。',
+      }),
+    ).toBe(false)
+    expect(
+      isPureOncePerGameNightRole({
+        id: 'diy_odd_night',
+        name: '奇数夜',
+        ability: '在奇数夜晚，选择一名玩家并查看其阵营。',
+        otherNight: 20,
+      }),
+    ).toBe(false)
+    expect(
+      isPureOncePerGameNightRole({
+        id: 'diy_recurring_xian',
+        name: '每晚限次复合',
+        ability: '每个夜晚都要选择一名玩家。每局限一次，使其醉酒。',
+        otherNight: 22,
+      }),
+    ).toBe(false)
   })
 })

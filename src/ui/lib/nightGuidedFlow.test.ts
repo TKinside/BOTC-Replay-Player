@@ -485,4 +485,61 @@ describe('nightGuidedFlow', () => {
     expect(n2Restored?.allSlotsByPlayerId.get('p1')?.[0]?.exhausted).toBe(false)
     expect(n2Restored?.actors.some((a) => a.player.id === 'p1')).toBe(true)
   })
+
+  it('allows manually muting and restoring any non-once-per-game recurring night role immediately across current and subsequent nights', () => {
+    const base = makeNightMatch()
+    const n1 = base.phases[1]!
+    const n2 = base.phases[3]!
+    const timeline = derivePlayerTimeline(base)
+
+    // Empath (p3) is NOT once-per-game, yet manual override can remove & restore it in both N1 & N2
+    const mutedMatch: Match = {
+      ...base,
+      events: base.events.filter((e) => e.id !== 'e-death'),
+      meta: {
+        ...(base.meta ?? {}),
+        playerStatusOverrides: toggleOnceAbilityOverride(base, 'p3', 'main', false, false),
+      },
+    }
+    const statusMuted = deriveLivePlayerStatuses(mutedMatch, timeline)
+
+    const n2Muted = computeNightGuidedProgress({
+      match: mutedMatch,
+      phase: n2,
+      players: timeline.latestPlayers,
+      liveStatusSync: statusMuted,
+      timeline,
+    })
+    expect(n2Muted?.allSlotsByPlayerId.get('p3')?.[0]?.isOncePerGame).toBe(false)
+    expect(n2Muted?.allSlotsByPlayerId.get('p3')?.[0]?.exhausted).toBe(true)
+    expect(n2Muted?.allSlotsByPlayerId.get('p3')?.[0]?.hasManualExhaustedOverride).toBe(true)
+    expect(n2Muted?.actors.some((a) => a.player.id === 'p3')).toBe(false)
+
+    // Restore Empath back into N1 / N2 active queues
+    const restoredMatch: Match = {
+      ...mutedMatch,
+      meta: {
+        ...(mutedMatch.meta ?? {}),
+        playerStatusOverrides: toggleOnceAbilityOverride(mutedMatch, 'p3', 'main', true, false),
+      },
+    }
+    const statusRestored = deriveLivePlayerStatuses(restoredMatch, timeline)
+    const n1Restored = computeNightGuidedProgress({
+      match: restoredMatch,
+      phase: n1,
+      players: timeline.latestPlayers,
+      liveStatusSync: statusRestored,
+      timeline,
+    })
+    const n2Restored = computeNightGuidedProgress({
+      match: restoredMatch,
+      phase: n2,
+      players: timeline.latestPlayers,
+      liveStatusSync: statusRestored,
+      timeline,
+    })
+    expect(n1Restored?.allSlotsByPlayerId.get('p3')?.[0]?.exhausted).toBe(false)
+    expect(n2Restored?.allSlotsByPlayerId.get('p3')?.[0]?.exhausted).toBe(false)
+    expect(n2Restored?.actors.some((a) => a.player.id === 'p3')).toBe(true)
+  })
 })

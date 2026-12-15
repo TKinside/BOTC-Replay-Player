@@ -60,23 +60,54 @@ export function makeNightSlotKey(playerId: string, abilityKey: string): string {
 }
 
 /**
- * Identify roles whose entire night wake-up is a pure once-per-game active
- * ability (e.g. 哲学家/侍臣/刺客/教授/女裁缝/巡山人/守夜人/集骨者/工程师/鸩),
- * while explicitly keeping recurring-night roles (方古/蛊雕/姑获鸟/僵怖/使节) false.
+ * Identify roles whose entire night wake-up is a pure once-per-game or single-night active
+ * ability (e.g. 哲学家/侍臣/刺客/教授/女裁缝/巡山人/守夜人/集骨者/工程师/鸩, plus
+ * custom `【限】` / `[限]` and specific single-night phrasings), while explicitly
+ * keeping recurring-night roles (方古/蛊雕/姑获鸟/僵怖/使节) and pure daytime roles false.
  */
 export function isPureOncePerGameNightRole(
-  role: Pick<RoleDef, 'id' | 'name' | 'ability' | 'raw'> | undefined,
+  role:
+    | Pick<RoleDef, 'id' | 'name' | 'ability' | 'firstNight' | 'otherNight' | 'raw'>
+    | undefined,
 ): boolean {
   if (!role) return false
   const wikiAbility = lookupWikiRole(role, 'zh-CN')?.ability?.trim()
   const ability = wikiAbility || readRoleAbilityText(role).trim()
   if (!ability) return false
-  if (/(?:每个夜晚|每晚|\beach\s+night\b|\bevery\s+night\b)/i.test(ability)) {
+  if (
+    /(?:每个夜晚|每晚|奇数夜晚|偶数夜晚|每[两二三]个?夜晚|\beach\s+night\b|\bevery\s+night\b|\b(?:odd|even)\s+nights?\b)/i.test(
+      ability,
+    )
+  ) {
     return false
   }
+  const hasOtherNight =
+    parseNightOrderNumber(role.otherNight) !== undefined ||
+    parseNightOrderNumber(role.raw?.otherNight) !== undefined
+  const hasNightWord = /(?:夜晚|\bat\s+night\b)/i.test(ability)
+
+  if (
+    /(?:每局游戏限一次|每局限一次|仅限一次|只限一次|限一次|【限】|\[限\]|\bonce\s+per\s+game\b)/i.test(
+      ability,
+    ) &&
+    (hasNightWord || hasOtherNight)
+  ) {
+    return true
+  }
+
+  if (
+    /(?:第[二三四五六七八九十\d]+个?夜晚|某个?(?:特定)?的?夜晚|\bon\s+(?:the\s+)?(?:second|third|fourth|fifth|\d+(?:st|nd|rd|th))\s+night\b|\bon\s+a\s+(?:specific|particular)\s+night\b)/i.test(
+      ability,
+    )
+  ) {
+    return true
+  }
+
   return (
-    /(?:每局游戏限一次|每局限一次|\bonce\s+per\s+game\b)/i.test(ability) &&
-    /(?:夜晚|\bat\s+night\b)/i.test(ability)
+    hasOtherNight &&
+    /(?:在你的首个夜晚|首个夜晚|第一个夜晚|\byour\s+first\s+night\b|\bfirst\s+night\b)/i.test(
+      ability,
+    )
   )
 }
 
