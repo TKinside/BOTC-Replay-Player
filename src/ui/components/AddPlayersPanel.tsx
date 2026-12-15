@@ -7,6 +7,7 @@ import {
   nextNumberedPlayerName,
   type PlayerNameFormatConfig,
 } from '@/lib/quickAddPlayers'
+import type { FrequentPlayerRoster } from '@/lib/grimoireSetup'
 import { useLocale } from '../hooks/useLocale'
 
 type Props = {
@@ -14,6 +15,7 @@ type Props = {
   existingNames?: readonly string[]
   nameFormat?: PlayerNameFormatConfig
   defaultBatchCount?: number
+  rosterSuggestions?: FrequentPlayerRoster
   onAddOne: (name: string) => void
   onAddBatch: (names: string[]) => void
 }
@@ -26,6 +28,7 @@ export function AddPlayersPanel({
   existingNames = [],
   nameFormat,
   defaultBatchCount,
+  rosterSuggestions,
   onAddOne,
   onAddBatch,
 }: Props) {
@@ -217,6 +220,59 @@ export function AddPlayersPanel({
           </button>
         </div>
       </div>
+
+      {rosterSuggestions &&
+      (rosterSuggestions.lastMatchRemainingNames.length > 0 ||
+        rosterSuggestions.frequentPlayers.length > 0) ? (
+        <div
+          data-testid="frequent-roster-section"
+          className="rounded-md border border-[var(--line)]/85 bg-[var(--bg-deep)]/35 p-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--ink)]">
+              {t('editor:addPlayers.frequentRosterTitle')}
+            </span>
+            {rosterSuggestions.lastMatchRemainingNames.length > 0 ? (
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="reuse-last-match-roster-btn"
+                onClick={() =>
+                  onAddBatch(rosterSuggestions.lastMatchRemainingNames)
+                }
+                className="btn-secondary min-h-7 px-2 text-[11px] font-medium"
+              >
+                {t('editor:addPlayers.reuseLastMatchBtn', {
+                  count: rosterSuggestions.lastMatchRemainingNames.length,
+                })}
+              </button>
+            ) : null}
+          </div>
+          {rosterSuggestions.frequentPlayers.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {rosterSuggestions.frequentPlayers.slice(0, 14).map((item) => (
+                <button
+                  key={item.name}
+                  type="button"
+                  disabled={busy || item.alreadySeated}
+                  data-testid={`frequent-player-chip-${item.name}`}
+                  onClick={() => onAddOne(item.name)}
+                  className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] transition-colors ${
+                    item.alreadySeated
+                      ? 'border-[var(--brass)]/50 bg-[var(--bg-panel)] text-[var(--ink-muted)] opacity-75'
+                      : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]'
+                  }`}
+                >
+                  <span>{item.name}</span>
+                  <span className="text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    {item.alreadySeated ? '✓' : `${item.count}`}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -34,6 +34,7 @@ const IMAGE_GRID_GAP = 10
 const IMAGE_SINGLE_MAX_H = 520
 const IMAGE_GRID_MAX_H = 280
 const IMAGE_RADIUS = 8
+const BLUFFS_STRIP_HEIGHT = 44
 const FOOTER_HEIGHT = 48
 const MAX_CANVAS_HEIGHT = 16000
 const MAX_CANVAS_AREA = 22_000_000
@@ -1065,6 +1066,9 @@ export function collectMatchExportAssetUrls(
       uniqueRoles.set(seat.overrideRole.id, seat.overrideRole)
     }
   }
+  for (const role of doc.demonBluffs ?? []) {
+    uniqueRoles.set(role.id, role)
+  }
   for (const phase of doc.phases) {
     for (const event of phase.events) {
       for (const run of event.runs) {
@@ -1321,6 +1325,9 @@ async function preloadExportAssets(
     if (seat.overrideRole) {
       uniqueRoles.set(seat.overrideRole.id, seat.overrideRole)
     }
+  }
+  for (const role of doc.demonBluffs ?? []) {
+    uniqueRoles.set(role.id, role)
   }
   for (const phase of doc.phases) {
     for (const event of phase.events) {
@@ -1813,6 +1820,8 @@ function renderExportDocumentToCanvas(
     metrics.width,
     hasSignature,
   )
+  const bluffs = doc.demonBluffs ?? []
+  const bluffsStripHeight = bluffs.length > 0 ? BLUFFS_STRIP_HEIGHT : 0
   const measuredPhases = measurePhases(measureCtx, doc, assets, metrics)
   const phasesHeight = measuredPhases.reduce((sum, p) => sum + p.height, 0)
   const bodyMinHeight = Math.max(phasesHeight, 80)
@@ -1821,7 +1830,8 @@ function renderExportDocumentToCanvas(
   const hasTiled =
     doc.style.watermarkMode === 'tiled' || doc.style.watermarkMode === 'both'
   const footerHeight = hasFooter ? FOOTER_HEIGHT : 0
-  const totalHeight = tableHeight + bodyMinHeight + footerHeight
+  const totalHeight =
+    tableHeight + bluffsStripHeight + bodyMinHeight + footerHeight
 
   const scale = computeCanvasScale(metrics.width, totalHeight, desiredScale)
 
@@ -1842,8 +1852,15 @@ function renderExportDocumentToCanvas(
   // 1. Round-table grimoire header (with optional storyteller signature at bottom-right)
   drawRoundTableHeader(ctx, doc, assets, tableHeight, metrics)
 
-  // 2. Alternating phase bands
+  // 1b. Optional Demon Bluffs strip right below round table
   let y = tableHeight
+  if (bluffsStripHeight > 0) {
+    drawDemonBluffsStrip(ctx, doc, assets, y, bluffsStripHeight, metrics)
+    y += bluffsStripHeight
+  }
+
+  // 2. Alternating phase bands
+  const phasesStartY = y
   for (const mp of measuredPhases) {
     drawPhaseBand(ctx, mp, doc, assets, y, metrics)
     y += mp.height
@@ -1859,7 +1876,7 @@ function renderExportDocumentToCanvas(
       ctx,
       watermarkLabel,
       metrics.width,
-      tableHeight,
+      phasesStartY,
       bodyMinHeight,
       doc.palette.tiledWatermark,
     )
@@ -2336,6 +2353,118 @@ function drawCenterScriptTitleFallback(
       palette,
     )
   }
+}
+
+function drawDemonBluffsStrip(
+  ctx: CanvasRenderingContext2D,
+  doc: ExportDocument,
+  assets: LoadedAssets,
+  startY: number,
+  height: number,
+  metrics: ExportMetrics,
+) {
+  const bluffs = doc.demonBluffs ?? []
+  if (bluffs.length === 0) return
+
+  ctx.save()
+  ctx.fillStyle = doc.palette.footerBg
+  ctx.fillRect(0, startY, metrics.width, height)
+
+  ctx.strokeStyle = doc.palette.footerBorder
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(0, startY + height - 0.5)
+  ctx.lineTo(metrics.width, startY + height - 0.5)
+  ctx.stroke()
+
+  const centerY = startY + height / 2
+  const label = doc.locale === 'en' ? 'Demon Bluffs' : '恶魔的伪装'
+  ctx.font = `600 12px ${FONT_STACK}`
+  ctx.fillStyle = doc.palette.mutedText
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+
+  let cursorX = metrics.padX
+  ctx.fillText(label, cursorX, centerY + 0.5)
+  cursorX += Math.ceil(ctx.measureText(label).width) + 14
+
+  const rightLimit = metrics.width - metrics.padX
+  const discDiameter = 22
+  const discRadius = discDiameter / 2
+  const itemGap = 14
+  const maxTextWidth = Math.max(
+    48,
+    Math.floor(
+      (rightLimit - cursorX - bluffs.length * (discDiameter + 6 + itemGap)) /
+        Math.max(1, bluffs.length),
+    ),
+  )
+
+  for (const role of bluffs) {
+    if (cursorX + discDiameter + 18 > rightLimit) break
+
+    const sx = cursorX + discRadius
+    const sy = centerY
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(sx, sy, discRadius, 0, Math.PI * 2)
+    ctx.clip()
+
+    if (assets.discBg) {
+      drawTokenDiscBg(
+        ctx,
+        assets.discBg,
+        sx - discRadius,
+        sy - discRadius,
+        discDiameter,
+      )
+    } else {
+      ctx.fillStyle = '#efe4cc'
+      ctx.fillRect(sx - discRadius, sy - discRadius, discDiameter, discDiameter)
+    }
+
+    const roleImg = assets.roleIcons.get(role.id)
+    if (roleImg) {
+      const box = discDiameter * 0.96
+      const s = Math.min(
+        box / roleImg.naturalWidth,
+        box / roleImg.naturalHeight,
+      )
+      const w = roleImg.naturalWidth * s
+      const h = roleImg.naturalHeight * s
+      ctx.drawImage(roleImg, sx - w / 2, sy - h / 2, w, h)
+    } else {
+      const roleInitial = localizeRoleName(role, doc.locale).slice(0, 1)
+      ctx.font = `600 ${Math.round(discDiameter * 0.44)}px ${FONT_STACK}`
+      ctx.fillStyle = '#3a2f28'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(roleInitial, sx, sy + 0.5)
+    }
+    ctx.restore()
+
+    ctx.beginPath()
+    ctx.arc(sx, sy, discRadius - 0.5, 0, Math.PI * 2)
+    ctx.strokeStyle = 'rgba(156, 122, 60, 0.45)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    cursorX += discDiameter + 6
+    ctx.font = `500 13px ${FONT_STACK}`
+    ctx.fillStyle = doc.palette.bodyText
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    const roleLabel = truncateToWidth(
+      ctx,
+      localizeRoleName(role, doc.locale),
+      maxTextWidth,
+    )
+    ctx.fillText(roleLabel, cursorX, centerY + 0.5)
+    cursorX += Math.ceil(ctx.measureText(roleLabel).width) + itemGap
+  }
+
+  ctx.restore()
 }
 
 function drawPhaseBand(

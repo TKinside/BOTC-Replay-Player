@@ -1,6 +1,11 @@
 import { useId, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import type { ManualPlayerStatusOverrides, Match, Phase } from '@/domain'
+import {
+  readMatchDemonBluffs,
+  type ManualPlayerStatusOverrides,
+  type Match,
+  type Phase,
+} from '@/domain'
 import {
   computeTableNightViewState,
   resolveNightKindForPhase,
@@ -25,7 +30,7 @@ import {
   isPureOncePerGameNightRole,
   makeNightAbilityKey,
 } from '@/lib/nightOrder'
-import { localizeRoleName } from '@/lib/roleLocalization'
+import { localizeRoleDef, localizeRoleName } from '@/lib/roleLocalization'
 import {
   addPlayerCustomStatusOverride,
   DEAD_STATUS_KEY,
@@ -1238,6 +1243,45 @@ function StatusPanelCard({
         </motion.ul>
       )}
       </LayoutGroup>
+
+      {(() => {
+        const bluffIds = readMatchDemonBluffs(match)
+        if (bluffIds.length === 0) return null
+        const roleById = new Map(match.script.roles.map((r) => [r.id, r]))
+        const bluffRoles = bluffIds
+          .map((id) => roleById.get(id))
+          .filter((r): r is NonNullable<typeof r> => Boolean(r))
+          .map((r) => localizeRoleDef(r, locale))
+        if (bluffRoles.length === 0) return null
+        return (
+          <div
+            data-testid="seating-panel-bluffs"
+            className="relative z-10 mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[var(--line)]/70 pt-2"
+          >
+            <span className="text-[10px] font-semibold text-[var(--ink-muted)]">
+              {t('editor:bluffs.readonlyLabel')}
+            </span>
+            {bluffRoles.map((role) => (
+              <span
+                key={role.id}
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium"
+              >
+                <RoleIcon role={role} size={16} />
+                <span
+                  style={{
+                    color:
+                      role.faction === 'outsider'
+                        ? 'var(--crystal)'
+                        : 'var(--ink)',
+                  }}
+                >
+                  {role.name}
+                </span>
+              </span>
+            ))}
+          </div>
+        )
+      })()}
     </section>
   )
 }

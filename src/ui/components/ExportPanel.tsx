@@ -435,6 +435,19 @@ export function ExportPanel({
                 </label>
               )}
 
+              <label className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 select-none text-[var(--ink-muted)]">
+                <input
+                  type="checkbox"
+                  data-testid="export-show-demon-bluffs-toggle"
+                  checked={effectiveStyle.showDemonBluffs}
+                  onChange={(e) =>
+                    onChangeStyle({ showDemonBluffs: e.target.checked })
+                  }
+                  className="size-3.5 shrink-0 accent-[var(--accent)]"
+                />
+                <span>{t('controls.showDemonBluffsLabel')}</span>
+              </label>
+
               <label className="flex items-center gap-1 text-[var(--ink-muted)]">
                 <span>{t('controls.widthLabel')}</span>
                 <select
@@ -768,6 +781,37 @@ export function ExportPanel({
             </div>
           )}
         </section>
+
+        {/* Optional Demon Bluffs Strip */}
+        {doc.demonBluffs && doc.demonBluffs.length > 0 && (
+          <div
+            data-testid="export-preview-demon-bluffs"
+            className="flex min-h-[44px] flex-wrap items-center gap-x-3.5 gap-y-1.5 border-b px-6 py-2"
+            style={{
+              backgroundColor: doc.palette.footerBg,
+              borderColor: doc.palette.footerBorder,
+            }}
+          >
+            <span
+              className="text-xs font-semibold tracking-wide"
+              style={{ color: doc.palette.mutedText }}
+            >
+              {t('preview.demonBluffsLabel')}
+            </span>
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+              {doc.demonBluffs.map((role) => (
+                <span
+                  key={role.id}
+                  className="inline-flex items-center gap-1.5 text-[13px] font-medium"
+                  style={{ color: doc.palette.bodyText }}
+                >
+                  <RoleIcon role={role} size={22} />
+                  <span>{role.name}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Phase Bands */}
         <div

@@ -13,12 +13,17 @@ import {
   type MoveEventDirection,
   type UpdateEventPatch,
   removePlayer as domainRemovePlayer,
+  replaceMatchOpeningSetup as domainReplaceMatchOpeningSetup,
   setMatchCustomScriptAuthor,
+  setMatchDemonBluffs,
   setMatchOutcome,
   setScript,
+  shufflePlayerSeats as domainShufflePlayerSeats,
+  swapPlayerSeats as domainSwapPlayerSeats,
   touchMatch,
   updatePlayer as domainUpdatePlayer,
   updatePlayerStatusOverrides as domainUpdatePlayerStatusOverrides,
+  type ReplaceOpeningSetupPlayerInput,
   type EventImageAttachment,
   type GameEvent,
   type ManualPlayerStatusOverrides,
@@ -203,6 +208,45 @@ export class MatchService {
 
   async removePlayer(match: Match, playerId: string): Promise<Match> {
     return this.save(domainRemovePlayer(match, playerId))
+  }
+
+  async swapPlayerSeats(
+    match: Match,
+    playerIdA: string,
+    playerIdB: string,
+  ): Promise<Match> {
+    const next = domainSwapPlayerSeats(match, playerIdA, playerIdB)
+    if (next === match) return match
+    return this.save(next)
+  }
+
+  async shufflePlayerSeats(
+    match: Match,
+    rng?: () => number,
+  ): Promise<Match> {
+    const next = domainShufflePlayerSeats(match, rng)
+    if (next === match) return match
+    return this.save(next)
+  }
+
+  async setDemonBluffs(
+    match: Match,
+    roleIds: readonly string[],
+  ): Promise<Match> {
+    const next = setMatchDemonBluffs(match, roleIds)
+    if (next === match) return match
+    return this.save(next)
+  }
+
+  async applyGrimoireOpeningImport(
+    match: Match,
+    input: {
+      script?: ScriptSnapshot
+      players: readonly ReplaceOpeningSetupPlayerInput[]
+      demonBluffRoleIds?: readonly string[]
+    },
+  ): Promise<Match> {
+    return this.save(domainReplaceMatchOpeningSetup(match, input))
   }
 
   async assignRole(

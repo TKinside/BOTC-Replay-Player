@@ -25,4 +25,11 @@ export {
   TROUBLE_BREWING_SCRIPT_IDS,
 } from './officialRoles/troubleBrewing'
 
+export {
+  parseGrimoireStateJsonText,
+  type ParsedGrimoireOpeningSeat,
+  type GrimoireStateImportErrorCode,
+  type GrimoireStateParseOutcome,
+} from './grimoireStateImport'
+
 export { TRAVELER_ROLES } from './officialRoles/travelers'

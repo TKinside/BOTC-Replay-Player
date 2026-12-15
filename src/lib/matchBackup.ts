@@ -47,6 +47,7 @@ export interface BackupAppSettings {
   watermarkText?: string
   storytellerName?: string
   showScriptAuthor?: boolean
+  showDemonBluffs?: boolean
   logDensity?: LogDensity
   showPhaseEnLabel?: boolean
   showInlineRoleIcons?: boolean
@@ -213,6 +214,9 @@ function sanitizeBackupAppSettings(raw: unknown): BackupAppSettings | undefined 
   }
   if (typeof raw.showScriptAuthor === 'boolean') {
     out.showScriptAuthor = raw.showScriptAuthor
+  }
+  if (typeof raw.showDemonBluffs === 'boolean') {
+    out.showDemonBluffs = raw.showDemonBluffs
   }
   if (
     raw.logDensity === 'compact' ||

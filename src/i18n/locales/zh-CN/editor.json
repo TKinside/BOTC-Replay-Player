@@ -60,7 +60,11 @@
     "outcomeMenuAria": "选择对局胜负结果",
     "outcomeAutoReset": "恢复自动判定（{{label}}）",
     "addPlayersExpand": "展开加人",
-    "addPlayersCollapse": "收起"
+    "addPlayersCollapse": "收起",
+    "grimoireImportBtn": "导入魔典",
+    "shuffleSeatsBtn": "随机打乱",
+    "shuffledSeatsStatus": "已随机打乱座次",
+    "tableHintWithDrag": "点击编辑 · 拖拽座位互换 · Tab 跳空位"
   },
   "addPlayers": {
     "quickAddLabel": "一键快添（默认 {{format}}）",
@@ -75,7 +79,9 @@
     "batchPlaceholder": "例如：\n甘竹\n豆豉\n鲮鱼",
     "batchPreviewCount": "预览：将加入 {{count}} 人",
     "batchPreviewEmpty": "粘贴或输入名单后可预览人数",
-    "batchJoinBtn": "批量加入"
+    "batchJoinBtn": "批量加入",
+    "frequentRosterTitle": "常驻玩家",
+    "reuseLastMatchBtn": "沿用上局 {{count}} 人"
   },
   "circle": {
     "emptyHint": "请在右侧添加玩家，座位将按顺时针排列在圆桌上",
@@ -314,5 +320,44 @@
     "dropHint": "支持 PNG / JPG / WebP，单条最多 {{max}} 张，导出长图时将原样排入对应阶段",
     "alt": "附图 {{index}}",
     "removeAria": "移除附图 {{index}}"
+  },
+  "composition": {
+    "label": "阵营配比",
+    "ratioLine": "镇民 {{t}}/{{ts}} · 外来者 {{o}}/{{os}} · 爪牙 {{m}}/{{ms}} · 恶魔 {{d}}/{{ds}}",
+    "actualOnlyLine": "镇民 {{t}} · 外来者 {{o}} · 爪牙 {{m}} · 恶魔 {{d}}",
+    "travelerSuffix": " · 旅行者 {{tr}}"
+  },
+  "bluffs": {
+    "title": "恶魔的伪装（3）",
+    "readonlyLabel": "伪装",
+    "inPlayConflictHint": "{{count}} 项已在场",
+    "writeToSetupBtn": "写入准备阶段",
+    "writtenToSetupStatus": "已将恶魔伪装写入准备阶段",
+    "alreadyInPlay": "已在场",
+    "addSlot": "伪装 {{index}}",
+    "clearSlot": "清空此格",
+    "clearSlotAria": "移除伪装角色 {{role}}",
+    "pickerTitle": "选择伪装角色 · 第 {{index}} 格",
+    "pickerSubtitle": "仅列当前剧本中未在场的善良角色",
+    "searchPlaceholder": "搜索角色名…",
+    "emptyEligible": "暂无符合条件的善良角色"
+  },
+  "grimoireImport": {
+    "title": "导入在线魔典 JSON",
+    "subtitle": "读取开局剧本、座次角色、认知覆盖与恶魔伪装；忽略中途死亡等状态",
+    "uploadBtn": "选择 JSON 文件",
+    "clearBtn": "清空",
+    "textareaPlaceholder": "粘贴来自 clocktower.online / Townsquare 的魔典导出 JSON…",
+    "previewScript": "识别剧本",
+    "previewSeats": "开局座次",
+    "previewSeatsValue": "{{count}} 人",
+    "previewOverrides": "认知覆盖",
+    "previewBluffs": "恶魔伪装",
+    "previewBluffsEmpty": "未指定",
+    "ignoredFlagsNote": "已自动忽略 {{count}} 项中途死亡/投票状态标记",
+    "replaceWarning": "导入将替换当前圆桌座次与伪装角色。",
+    "importing": "导入中…",
+    "confirmBtn": "导入开局配置",
+    "importedStatus": "已导入 {{seats}} 名玩家与 {{bluffs}} 项恶魔伪装"
   }
 }

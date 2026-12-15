@@ -60,7 +60,11 @@
     "outcomeMenuAria": "Choose match outcome",
     "outcomeAutoReset": "Reset to Auto ({{label}})",
     "addPlayersExpand": "Add Players",
-    "addPlayersCollapse": "Collapse"
+    "addPlayersCollapse": "Collapse",
+    "grimoireImportBtn": "Import Grimoire",
+    "shuffleSeatsBtn": "Shuffle Seats",
+    "shuffledSeatsStatus": "Seats shuffled",
+    "tableHintWithDrag": "Tap to edit · Drag seats to swap · Tab skips empty"
   },
   "addPlayers": {
     "quickAddLabel": "Quick Add (default {{format}})",
@@ -75,7 +79,9 @@
     "batchPlaceholder": "e.g.\nAlice\nBob\nCharlie",
     "batchPreviewCount": "Preview: {{count}} players to add",
     "batchPreviewEmpty": "Paste or type names to preview count",
-    "batchJoinBtn": "Add All"
+    "batchJoinBtn": "Add All",
+    "frequentRosterTitle": "Frequent Players",
+    "reuseLastMatchBtn": "Reuse Last ({{count}})"
   },
   "circle": {
     "emptyHint": "Add players on the right; seats arrange clockwise around the circle",
@@ -314,5 +320,44 @@
     "dropHint": "Supports PNG / JPG / WebP, up to {{max}} per entry, placed in phase order on export",
     "alt": "Attachment {{index}}",
     "removeAria": "Remove attachment {{index}}"
+  },
+  "composition": {
+    "label": "Setup Balance",
+    "ratioLine": "Townsfolk {{t}}/{{ts}} · Outsider {{o}}/{{os}} · Minion {{m}}/{{ms}} · Demon {{d}}/{{ds}}",
+    "actualOnlyLine": "Townsfolk {{t}} · Outsider {{o}} · Minion {{m}} · Demon {{d}}",
+    "travelerSuffix": " · Traveler {{tr}}"
+  },
+  "bluffs": {
+    "title": "Demon Bluffs (3)",
+    "readonlyLabel": "Bluffs",
+    "inPlayConflictHint": "{{count}} in play",
+    "writeToSetupBtn": "Write to Setup",
+    "writtenToSetupStatus": "Demon bluffs written to Setup",
+    "alreadyInPlay": "In Play",
+    "addSlot": "Bluff {{index}}",
+    "clearSlot": "Clear Slot",
+    "clearSlotAria": "Remove bluff {{role}}",
+    "pickerTitle": "Select Demon Bluff · Slot {{index}}",
+    "pickerSubtitle": "Showing out-of-play good roles from the current script",
+    "searchPlaceholder": "Search roles…",
+    "emptyEligible": "No eligible good roles available"
+  },
+  "grimoireImport": {
+    "title": "Import Grimoire JSON",
+    "subtitle": "Reads opening script, seats, cognitive overrides, and demon bluffs; ignores mid-game flags",
+    "uploadBtn": "Choose JSON File",
+    "clearBtn": "Clear",
+    "textareaPlaceholder": "Paste exported Grimoire JSON from clocktower.online / Townsquare…",
+    "previewScript": "Script",
+    "previewSeats": "Opening Seats",
+    "previewSeatsValue": "{{count}} players",
+    "previewOverrides": "Cognitive Overrides",
+    "previewBluffs": "Demon Bluffs",
+    "previewBluffsEmpty": "None",
+    "ignoredFlagsNote": "Ignored {{count}} mid-game death/voteless flag(s)",
+    "replaceWarning": "Importing replaces current table seats and demon bluffs.",
+    "importing": "Importing…",
+    "confirmBtn": "Import Opening Setup",
+    "importedStatus": "Imported {{seats}} players and {{bluffs}} demon bluffs"
   }
 }

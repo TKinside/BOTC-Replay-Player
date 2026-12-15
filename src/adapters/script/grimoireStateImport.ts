@@ -1,0 +1,415 @@
+import type {
+  ReplaceOpeningSetupPlayerInput,
+  RoleDef,
+  SavedCustomScript,
+  ScriptSnapshot,
+} from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
+import { isCognitiveOverrideRole } from '@/lib/cognitiveOverride'
+import { normalizeScriptNameKey } from '@/lib/customScriptLibrary'
+import { cleanRoleId } from './normalize'
+import { officialRoleLibrary, type OfficialEditionId } from './officialRoleLibrary'
+import { parseTownsquareScript } from './townsquareJson'
+
+export interface ParsedGrimoireOpeningSeat {
+  seatIndex: number
+  player: ReplaceOpeningSetupPlayerInput
+  unresolvedRoleLabel?: string
+}
+
+export type GrimoireStateImportErrorCode =
+  | 'empty'
+  | 'invalid_json'
+  | 'not_grimoire_script_array'
+  | 'missing_players'
+  | 'no_valid_players'
+
+export type GrimoireStateParseOutcome =
+  | {
+      ok: true
+      scriptSnapshot: ScriptSnapshot
+      scriptChanged: boolean
+      scriptSourceLabel: string
+      seats: ParsedGrimoireOpeningSeat[]
+      demonBluffRoleIds: string[]
+      cognitiveOverrideCount: number
+      ignoredMidGameFlagsCount: number
+      warnings: string[]
+    }
+  | {
+      ok: false
+      errorCode: GrimoireStateImportErrorCode
+      message: string
+    }
+
+const OFFICIAL_EDITION_ALIASES: Record<string, OfficialEditionId> = {
+  tb: 'tb',
+  troublebrewing: 'tb',
+  '暗流涌动': 'tb',
+  bmr: 'bmr',
+  badmoonrising: 'bmr',
+  '黯月初升': 'bmr',
+  snv: 'snv',
+  sectsandviolets: 'snv',
+  '梦殒春宵': 'snv',
+  luf: 'luf',
+  laissezunfaire: 'luf',
+  '无上愉悦': 'luf',
+  '无上愉悦·汀': 'luf',
+  ngj: 'ngj',
+  nogreaterjoy: 'ngj',
+  '窃窃私语': 'ngj',
+  '窃窃私语·汀': 'ngj',
+}
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return typeof val === 'object' && val !== null && !Array.isArray(val)
+}
+
+function readString(val: unknown): string {
+  return typeof val === 'string' ? val.trim() : ''
+}
+
+function matchOfficialEditionId(raw: string): OfficialEditionId | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  if (OFFICIAL_EDITION_ALIASES[trimmed]) {
+    return OFFICIAL_EDITION_ALIASES[trimmed]
+  }
+  const clean = cleanRoleId(trimmed)
+  return OFFICIAL_EDITION_ALIASES[clean]
+}
+
+function buildRoleMatcher(
+  scriptRoles: readonly RoleDef[],
+): (rawRef: unknown) => { role?: RoleDef; rawLabel?: string } {
+  const byId = new Map<string, RoleDef>()
+  const byName = new Map<string, RoleDef>()
+  for (const r of scriptRoles) {
+    byId.set(r.id, r)
+    byId.set(cleanRoleId(r.id), r)
+    const zh = r.name.trim().toLowerCase()
+    if (zh) byName.set(zh, r)
+    const rawName = typeof r.raw?.name === 'string' ? r.raw.name.trim().toLowerCase() : ''
+    if (rawName) byName.set(rawName, r)
+  }
+
+  return (rawRef: unknown) => {
+    let rawId = ''
+    let rawName = ''
+    if (typeof rawRef === 'string') {
+      rawId = rawRef.trim()
+      rawName = rawId
+    } else if (isPlainRecord(rawRef)) {
+      rawId = readString(rawRef.id) || readString(rawRef.roleId)
+      rawName = readString(rawRef.name)
+    }
+    const label = rawName || rawId
+    if (!label) return {}
+
+    const direct =
+      byId.get(rawId) ??
+      byId.get(cleanRoleId(rawId)) ??
+      byName.get(rawName.toLowerCase()) ??
+      byName.get(label.toLowerCase())
+    if (direct) return { role: direct }
+
+    // Fallback via official catalog in case JSON uses English name against localized script
+    const offById = officialRoleLibrary.getRoleSync(cleanRoleId(rawId || label))
+    if (offById && byId.has(offById.id)) {
+      return { role: byId.get(offById.id) }
+    }
+    const lowerLabel = label.toLowerCase()
+    for (const off of officialRoleLibrary.listSync('en')) {
+      if (off.name.toLowerCase() === lowerLabel && byId.has(off.id)) {
+        return { role: byId.get(off.id) }
+      }
+    }
+    for (const off of officialRoleLibrary.listSync('zh-CN')) {
+      if (off.name.toLowerCase() === lowerLabel && byId.has(off.id)) {
+        return { role: byId.get(off.id) }
+      }
+    }
+
+    return { rawLabel: label }
+  }
+}
+
+const REMINDER_COGNITIVE_HINTS: Array<{
+  pattern: RegExp
+  candidateRoleIds: string[]
+}> = [
+  {
+    pattern: /(?:^drunk$|is the drunk|是酒鬼|以为自己是.*镇民)/iu,
+    candidateRoleIds: ['drunk'],
+  },
+  {
+    pattern: /(?:^lunatic$|is the lunatic|是疯子|以为自己是恶魔)/iu,
+    candidateRoleIds: ['lunatic'],
+  },
+  {
+    pattern: /(?:^marionette$|is the marionette|是提线木偶)/iu,
+    candidateRoleIds: ['marionette'],
+  },
+]
+
+function detectCognitiveOverrideFromReminders(
+  remindersRaw: unknown,
+  scriptRoles: readonly RoleDef[],
+  mainRoleId: string | undefined,
+): { overrideRoleId?: string; totalReminders: number } {
+  if (!Array.isArray(remindersRaw)) {
+    return { totalReminders: 0 }
+  }
+  const cognitiveInScript = scriptRoles.filter((r) => isCognitiveOverrideRole(r))
+  if (cognitiveInScript.length === 0) {
+    return { totalReminders: remindersRaw.length }
+  }
+
+  for (const item of remindersRaw) {
+    let roleHint = ''
+    let nameHint = ''
+    if (typeof item === 'string') {
+      nameHint = item.trim()
+    } else if (isPlainRecord(item)) {
+      roleHint = cleanRoleId(readString(item.role))
+      nameHint = readString(item.name)
+    }
+
+    // Direct match by reminder's owner role ID if it's a cognitive override role
+    if (roleHint) {
+      const hit = cognitiveInScript.find((r) => cleanRoleId(r.id) === roleHint)
+      if (hit && hit.id !== mainRoleId) {
+        return {
+          overrideRoleId: hit.id,
+          totalReminders: Math.max(0, remindersRaw.length - 1),
+        }
+      }
+    }
+
+    // Match by standard English/Chinese reminder text
+    const probe = `${roleHint} ${nameHint}`.trim()
+    for (const rule of REMINDER_COGNITIVE_HINTS) {
+      if (!rule.pattern.test(probe)) continue
+      const hit = cognitiveInScript.find((r) =>
+        rule.candidateRoleIds.includes(cleanRoleId(r.id)),
+      )
+      if (hit && hit.id !== mainRoleId) {
+        return {
+          overrideRoleId: hit.id,
+          totalReminders: Math.max(0, remindersRaw.length - 1),
+        }
+      }
+    }
+  }
+
+  return { totalReminders: remindersRaw.length }
+}
+
+/**
+ * Parse online Grimoire state JSON (`clocktower.online` / Townsquare session)
+ * for opening setup ONLY (script, seat roster, perceived & cognitive-override
+ * roles, and demon bluffs). Mid-game death/status/reminder states are ignored.
+ */
+export function parseGrimoireStateJsonText(
+  rawText: string,
+  options: {
+    currentScript: ScriptSnapshot
+    savedScripts: readonly SavedCustomScript[]
+    locale?: AppLocale
+  },
+): GrimoireStateParseOutcome {
+  const lng = options.locale ?? getCurrentLocale()
+  const isEn = lng === 'en'
+  const trimmed = rawText.trim()
+  if (!trimmed) {
+    return {
+      ok: false,
+      errorCode: 'empty',
+      message: isEn ? 'Please paste or upload a Grimoire JSON file.' : '请先粘贴或选择魔典状态 JSON 文件。',
+    }
+  }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return {
+      ok: false,
+      errorCode: 'invalid_json',
+      message: isEn ? 'Invalid JSON syntax.' : 'JSON 格式解析失败，请检查文件内容。',
+    }
+  }
+
+  if (Array.isArray(parsed)) {
+    return {
+      ok: false,
+      errorCode: 'not_grimoire_script_array',
+      message: isEn
+        ? 'This looks like a Townsquare Script array; use Script Import instead of Grimoire State Import.'
+        : '检测到这是「剧本 JSON 数组」，请使用上方「导入剧本」而非「导入魔典状态」。',
+    }
+  }
+
+  if (!isPlainRecord(parsed) || !Array.isArray(parsed.players)) {
+    return {
+      ok: false,
+      errorCode: 'missing_players',
+      message: isEn
+        ? 'Grimoire JSON must be an object containing a "players" array.'
+        : '无法识别的魔典格式：顶层对象必须包含 players 座位数组。',
+    }
+  }
+
+  const warnings: string[] = []
+  const editionRaw = isPlainRecord(parsed.edition) ? parsed.edition : undefined
+  const editionIdRaw = editionRaw ? readString(editionRaw.id) : ''
+  const editionNameRaw = editionRaw ? readString(editionRaw.name) : ''
+
+  let nextScript: ScriptSnapshot | undefined
+  let scriptSourceLabel = ''
+
+  // 1. Official built-in edition ID
+  const matchedOfficial =
+    matchOfficialEditionId(editionIdRaw) ?? matchOfficialEditionId(editionNameRaw)
+  if (matchedOfficial) {
+    nextScript = officialRoleLibrary.buildEditionSnapshot(matchedOfficial, lng)
+    scriptSourceLabel = nextScript.name
+  }
+
+  // 2. Embedded custom script `roles` array
+  if (!nextScript && Array.isArray(parsed.roles) && parsed.roles.length > 0) {
+    const syntheticMeta: Record<string, unknown> = {
+      id: '_meta',
+      name: editionNameRaw || editionIdRaw || (isEn ? 'Imported Grimoire Script' : '魔典导入剧本'),
+      ...(editionRaw && typeof editionRaw.author === 'string' && editionRaw.author.trim()
+        ? { author: editionRaw.author.trim() }
+        : {}),
+      ...(editionRaw && typeof editionRaw.logo === 'string' && editionRaw.logo.trim()
+        ? { logo: editionRaw.logo.trim() }
+        : {}),
+    }
+    const scriptRes = parseTownsquareScript([syntheticMeta, ...parsed.roles])
+    if (scriptRes.ok) {
+      nextScript = scriptRes.snapshot
+      scriptSourceLabel = nextScript.name
+      warnings.push(...scriptRes.warnings)
+    }
+  }
+
+  // 3. Match saved custom script by normalized edition name
+  if (!nextScript && editionNameRaw) {
+    const key = normalizeScriptNameKey(editionNameRaw)
+    const saved = options.savedScripts.find(
+      (s) => normalizeScriptNameKey(s.name) === key,
+    )
+    if (saved) {
+      nextScript = saved.snapshot
+      scriptSourceLabel = saved.name
+    }
+  }
+
+  // 4. Fallback to current script
+  let scriptChanged = true
+  if (!nextScript) {
+    nextScript = options.currentScript
+    scriptChanged = false
+    scriptSourceLabel = nextScript.name
+    if (editionNameRaw || editionIdRaw) {
+      warnings.push(
+        isEn
+          ? `Edition "${editionNameRaw || editionIdRaw}" is not built-in or saved; keeping current script "${nextScript.name}".`
+          : `未找到匹配剧本「${editionNameRaw || editionIdRaw}」，已沿用当前剧本「${nextScript.name}」映射角色。`,
+      )
+    }
+  } else {
+    scriptChanged =
+      nextScript.id !== options.currentScript.id ||
+      nextScript.name !== options.currentScript.name ||
+      nextScript.roles.length !== options.currentScript.roles.length
+  }
+
+  const matchRole = buildRoleMatcher(nextScript.roles)
+  const seats: ParsedGrimoireOpeningSeat[] = []
+  let cognitiveOverrideCount = 0
+  let ignoredMidGameFlagsCount = 0
+
+  parsed.players.forEach((rawPlayer, idx) => {
+    if (!isPlainRecord(rawPlayer)) return
+    const rawName = readString(rawPlayer.name)
+    const fallbackName = isEn ? `Player ${idx + 1}` : `玩家${idx + 1}`
+    const name = rawName || fallbackName
+
+    const roleHit = matchRole(rawPlayer.role)
+    const roleId = roleHit.role?.id
+    if (roleHit.rawLabel && !roleHit.role) {
+      warnings.push(
+        isEn
+          ? `Seat ${idx + 1} (${name}): role "${roleHit.rawLabel}" is not in "${nextScript.name}" and was left unassigned.`
+          : `第 ${idx + 1} 座（${name}）：角色「${roleHit.rawLabel}」不在当前剧本内，已保留空角色待手选。`,
+      )
+    }
+
+    if (rawPlayer.isDead === true) ignoredMidGameFlagsCount += 1
+    if (rawPlayer.isVoteless === true) ignoredMidGameFlagsCount += 1
+
+    const reminderCheck = detectCognitiveOverrideFromReminders(
+      rawPlayer.reminders,
+      nextScript.roles,
+      roleId,
+    )
+    ignoredMidGameFlagsCount += reminderCheck.totalReminders
+    if (reminderCheck.overrideRoleId) {
+      cognitiveOverrideCount += 1
+    }
+
+    seats.push({
+      seatIndex: seats.length,
+      player: {
+        name,
+        ...(roleId ? { roleId } : {}),
+        ...(reminderCheck.overrideRoleId
+          ? { cognitiveOverrideRoleId: reminderCheck.overrideRoleId }
+          : {}),
+      },
+      ...(roleHit.rawLabel && !roleHit.role
+        ? { unresolvedRoleLabel: roleHit.rawLabel }
+        : {}),
+    })
+  })
+
+  if (seats.length === 0) {
+    return {
+      ok: false,
+      errorCode: 'no_valid_players',
+      message: isEn
+        ? 'No valid player entries were found in the Grimoire JSON.'
+        : '魔典 JSON 中未找到有效的玩家座位数据。',
+    }
+  }
+
+  const demonBluffRoleIds: string[] = []
+  const seenBluff = new Set<string>()
+  if (Array.isArray(parsed.bluffs)) {
+    for (const rawBluff of parsed.bluffs) {
+      const hit = matchRole(rawBluff)
+      if (hit.role && !seenBluff.has(hit.role.id)) {
+        seenBluff.add(hit.role.id)
+        demonBluffRoleIds.push(hit.role.id)
+        if (demonBluffRoleIds.length >= 3) break
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    scriptSnapshot: nextScript,
+    scriptChanged,
+    scriptSourceLabel,
+    seats,
+    demonBluffRoleIds,
+    cognitiveOverrideCount,
+    ignoredMidGameFlagsCount,
+    warnings,
+  }
+}

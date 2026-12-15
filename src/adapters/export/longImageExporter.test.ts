@@ -1253,4 +1253,33 @@ describe('longImageExporter English & word-boundary wrapping support', () => {
     expect(ngjDocEn.logoUrl).toMatch(/^data:image\/svg\+xml;base64,/)
     expect(isSameOriginOrData(ngjDocEn.logoUrl!)).toBe(true)
   })
+
+  it('includes localized demonBluffs in export document & asset collection when enabled', () => {
+    const tbMatch = sampleMatch({
+      script: officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN'),
+      players: [
+        { id: 'p1', seatIndex: 0, name: '阿徒', roleId: 'washerwoman' },
+        { id: 'p2', seatIndex: 1, name: '小果', roleId: 'imp' },
+      ],
+      meta: { demonBluffRoleIds: ['chef', 'slayer'] },
+      events: [],
+    })
+
+    const docZh = buildExportDocument(tbMatch, undefined, 'zh-CN')
+    expect(docZh.demonBluffs?.map((r) => r.name)).toEqual(['厨师', '猎手'])
+
+    const docEn = buildExportDocument(tbMatch, undefined, 'en')
+    expect(docEn.demonBluffs?.map((r) => r.name)).toEqual(['Chef', 'Slayer'])
+
+    const hiddenDoc = buildExportDocument(tbMatch, {
+      ...DEFAULT_LONG_IMAGE_STYLE,
+      showDemonBluffs: false,
+    })
+    expect(hiddenDoc.demonBluffs).toBeUndefined()
+
+    const assets = collectMatchExportAssetUrls(tbMatch, 'en')
+    expect(assets.roleIconUrls).toContain(
+      'https://wiki.bloodontheclocktower.com/images/d/d3/Icon_slayer.png',
+    )
+  })
 })

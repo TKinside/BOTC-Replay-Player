@@ -241,6 +241,8 @@
     "signatureBadgeLabel": "Storyteller · ST",
     "showScriptAuthorTitle": "Show script author on long image",
     "showScriptAuthorDesc": "Reads script JSON author; can be overridden or toggled per match",
+    "showDemonBluffsTitle": "Show demon bluffs below round table",
+    "showDemonBluffsDesc": "Renders a compact bluff strip between the round table and log when configured",
     "watermarkTitle": "Watermark & Footer",
     "watermarkAria": "Watermark display mode",
     "watermarkModes": {

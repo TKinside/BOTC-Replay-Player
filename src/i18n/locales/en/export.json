@@ -23,6 +23,7 @@
     "storytellerLabel": "Storyteller",
     "storytellerPlaceholder": "Optional signature (leave blank to hide)",
     "showAuthorLabel": "Show script author",
+    "showDemonBluffsLabel": "Show demon bluffs",
     "authorLabel": "Script author",
     "authorPlaceholderFallback": "Enter author (optional)",
     "authorPlaceholderFromScript": "Default: {{author}}",
@@ -52,6 +53,7 @@
     "tableAria": "Long-image seating preview",
     "logAria": "Long-image log preview",
     "storytellerBadge": "Storyteller",
+    "demonBluffsLabel": "Demon Bluffs",
     "emptyPhase": "No entries in this phase.",
     "imageAlt": "Replay attachment"
   }

@@ -1,6 +1,20 @@
-import { useEffect, useId, useMemo, useState, type CSSProperties } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, LayoutGroup, animate, motion, useMotionValue } from 'motion/react'
 import { type Match, type Player, type RoleDef } from '@/domain'
+import {
+  findClosestSwapTargetSeat,
+  SEAT_DRAG_THRESHOLD_PX,
+  type SeatClientRect,
+} from '../lib/seatingSeatDrag'
 import {
   customAlignmentName,
   defaultAlignmentForFaction,
@@ -79,6 +93,8 @@ interface SeatingCircleProps {
   onToggleManagePlayer?: (playerId: string) => void
   /** Optional 1px astrolabe action arcs & involved seats highlighted from log timeline. */
   narrativeArcs?: SeatingNarrativeArcs | null
+  /** Enables direct pointer drag-and-swap between two seats (Round Table tab only). */
+  onSwapSeats?: (playerIdA: string, playerIdB: string) => void
 }
 
 export function SeatingCircle({
@@ -97,6 +113,7 @@ export function SeatingCircle({
   managingPlayerId = null,
   onToggleManagePlayer,
   narrativeArcs = null,
+  onSwapSeats,
 }: SeatingCircleProps) {
   const { locale, t } = useLocale()
   const players = useMemo(() => {
@@ -145,6 +162,143 @@ export function SeatingCircle({
     !embedded && !compact
       ? `seating-select-frame-${selectionScopeId}`
       : undefined
+  const tableAreaRef = useRef<HTMLDivElement | null>(null)
+  const onSwapSeatsRef = useRef(onSwapSeats)
+  useEffect(() => {
+    onSwapSeatsRef.current = onSwapSeats
+  }, [onSwapSeats])
+  const suppressClickUntilRef = useRef(0)
+  const dragCleanupRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.()
+    }
+  }, [])
+
+  const [dragVisual, setDragVisual] = useState<{
+    draggingPlayerId: string
+    targetPlayerId: string | null
+    pointerX: number
+    pointerY: number
+  } | null>(null)
+
+  const canDragSwap = Boolean(onSwapSeats) && players.length >= 2
+
+  function handleSeatPointerDown(
+    event: ReactPointerEvent<HTMLButtonElement>,
+    playerId: string,
+  ) {
+    if (!canDragSwap || event.button > 0) return
+    const container = tableAreaRef.current
+    if (!container) return
+
+    dragCleanupRef.current?.()
+
+    const pointerId = event.pointerId
+    const startX = event.clientX
+    const startY = event.clientY
+    const rects: SeatClientRect[] = []
+    container
+      .querySelectorAll<HTMLElement>('[data-seat-player-id]')
+      .forEach((el) => {
+        const pid = el.dataset.seatPlayerId
+        if (!pid) return
+        const box = el.getBoundingClientRect()
+        rects.push({
+          playerId: pid,
+          left: box.left,
+          top: box.top,
+          right: box.right,
+          bottom: box.bottom,
+          centerX: (box.left + box.right) / 2,
+          centerY: (box.top + box.bottom) / 2,
+        })
+      })
+
+    let activeDrag = false
+    let latestTargetId: string | null = null
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerCancel)
+      window.removeEventListener('blur', onWindowBlur)
+      window.removeEventListener('keydown', onKeyDown)
+      if (dragCleanupRef.current === cleanup) {
+        dragCleanupRef.current = null
+      }
+      setDragVisual(null)
+    }
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return
+      const dx = moveEvent.clientX - startX
+      const dy = moveEvent.clientY - startY
+      if (!activeDrag) {
+        if (dx * dx + dy * dy < SEAT_DRAG_THRESHOLD_PX * SEAT_DRAG_THRESHOLD_PX) {
+          return
+        }
+        activeDrag = true
+      }
+      latestTargetId = findClosestSwapTargetSeat(
+        moveEvent.clientX,
+        moveEvent.clientY,
+        rects,
+        playerId,
+      )
+      setDragVisual({
+        draggingPlayerId: playerId,
+        targetPlayerId: latestTargetId,
+        pointerX: moveEvent.clientX,
+        pointerY: moveEvent.clientY,
+      })
+    }
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== pointerId) return
+      const wasActive = activeDrag
+      const targetId = latestTargetId
+      cleanup()
+      if (wasActive) {
+        suppressClickUntilRef.current = performance.now() + 260
+        if (targetId && targetId !== playerId) {
+          onSwapSeatsRef.current?.(playerId, targetId)
+        }
+      }
+    }
+
+    const onPointerCancel = (cancelEvent: PointerEvent) => {
+      if (cancelEvent.pointerId !== pointerId) return
+      cleanup()
+    }
+
+    const onWindowBlur = () => {
+      cleanup()
+    }
+
+    const onKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === 'Escape') {
+        cleanup()
+      }
+    }
+
+    dragCleanupRef.current = cleanup
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerCancel)
+    window.addEventListener('blur', onWindowBlur)
+    window.addEventListener('keydown', onKeyDown)
+  }
+
+  const draggingSeatMeta = useMemo(() => {
+    if (!dragVisual) return null
+    const player = players.find((p) => p.id === dragVisual.draggingPlayerId)
+    if (!player) return null
+    const resolved = resolveSeatRoles(player, match.script.roles, locale)
+    return { player, ...resolved }
+  }, [dragVisual, players, match.script.roles, locale])
+
   const scriptLogoUrl = localizeScriptLogoUrl(match.script, locale)
   const showLogoImage = Boolean(
     scriptLogoUrl && logoFailedUrl !== scriptLogoUrl,
@@ -161,6 +315,7 @@ export function SeatingCircle({
       {!compact && !embedded && <TarotCornerBrackets ornate />}
 
       <div
+        ref={tableAreaRef}
         className={`relative z-10 mx-auto aspect-square w-full touch-manipulation ${
           compact
             ? 'max-w-[23rem]'
@@ -271,7 +426,18 @@ export function SeatingCircle({
                 nextHighlightLayoutId={nextHighlightLayoutId}
                 selectionLayoutId={selectionLayoutId}
                 style={{ left: `${x}%`, top: `${y}%` }}
-                onClick={() => onSelectPlayer(player.id)}
+                draggable={canDragSwap}
+                isDraggingSource={dragVisual?.draggingPlayerId === player.id}
+                isDragSwapTarget={dragVisual?.targetPlayerId === player.id}
+                onPointerDown={
+                  canDragSwap
+                    ? (e) => handleSeatPointerDown(e, player.id)
+                    : undefined
+                }
+                onClick={() => {
+                  if (performance.now() < suppressClickUntilRef.current) return
+                  onSelectPlayer(player.id)
+                }}
                 onToggleManage={
                   onToggleManagePlayer
                     ? () => onToggleManagePlayer(player.id)
@@ -288,6 +454,38 @@ export function SeatingCircle({
           </p>
         )}
       </div>
+
+      {dragVisual && draggingSeatMeta && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              aria-hidden="true"
+              data-testid="seat-drag-ghost"
+              className="pointer-events-none fixed top-0 left-0 z-[95] flex flex-col items-center gap-0.5 rounded border border-[var(--brass)] bg-[var(--bg-elevated)]/95 px-2 py-1.5 shadow-lg"
+              style={{
+                width: geometry.tokenWidth,
+                transform: `translate3d(${dragVisual.pointerX}px, ${dragVisual.pointerY}px, 0) translate(-50%, -50%)`,
+              }}
+            >
+              <RoleIcon
+                role={draggingSeatMeta.mainRole}
+                badgeRole={draggingSeatMeta.overrideRole}
+                size={geometry.iconSize}
+                seatLabel={
+                  match.settings.showSeatNumbers
+                    ? draggingSeatMeta.player.seatIndex + 1
+                    : undefined
+                }
+              />
+              <span className="w-full truncate text-center text-[11px] font-semibold text-[var(--ink)]">
+                {draggingSeatMeta.player.name}
+              </span>
+              <span className="w-full truncate text-center text-[10px] text-[var(--ink-muted)]">
+                {draggingSeatMeta.seatRoleLabel}
+              </span>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   )
 }
@@ -646,6 +844,10 @@ function SeatToken({
   nextHighlightLayoutId,
   selectionLayoutId,
   style,
+  draggable = false,
+  isDraggingSource = false,
+  isDragSwapTarget = false,
+  onPointerDown,
   onClick,
   onToggleManage,
 }: {
@@ -672,6 +874,10 @@ function SeatToken({
   nextHighlightLayoutId?: string
   selectionLayoutId?: string
   style: CSSProperties
+  draggable?: boolean
+  isDraggingSource?: boolean
+  isDragSwapTarget?: boolean
+  onPointerDown?: (e: ReactPointerEvent<HTMLButtonElement>) => void
   onClick: () => void
   onToggleManage?: () => void
 }) {
@@ -713,6 +919,7 @@ function SeatToken({
   return (
     <div
       data-testid={`seat-circle-token-${player.id}`}
+      data-seat-player-id={player.id}
       data-next-actor={isNextNightActor ? 'true' : undefined}
       style={{ ...style, width: tokenWidth }}
       onContextMenu={
@@ -724,10 +931,16 @@ function SeatToken({
           : undefined
       }
       className={`group absolute -translate-x-1/2 -translate-y-1/2 transition-opacity ${
-        isNextNightActor || selected || managing
+        isNextNightActor || selected || managing || isDragSwapTarget
           ? 'z-20'
           : 'z-10 hover:z-20'
-      } ${dimmedByNightFilter ? 'opacity-45 hover:opacity-90' : ''}`}
+      } ${
+        isDraggingSource
+          ? 'opacity-35'
+          : dimmedByNightFilter
+            ? 'opacity-45 hover:opacity-90'
+            : ''
+      }`}
     >
       {isNextNightActor && nextHighlightLayoutId && (
         <motion.span
@@ -753,7 +966,15 @@ function SeatToken({
         />
       )}
 
-      {!selected && !isNextNightActor && arcHighlightTone && (
+      {!selected && !isNextNightActor && isDragSwapTarget && (
+        <span
+          aria-hidden="true"
+          data-testid="seat-swap-target-frame"
+          className="pointer-events-none absolute -inset-[3px] z-0 rounded-[5px] border-2 border-dashed border-[var(--brass)] bg-[var(--brass)]/10"
+        />
+      )}
+
+      {!selected && !isNextNightActor && !isDragSwapTarget && arcHighlightTone && (
         <span
           aria-hidden="true"
           data-testid="seat-arc-highlight"
@@ -763,28 +984,35 @@ function SeatToken({
 
       <button
         type="button"
+        draggable={false}
+        onDragStart={(e) => e.preventDefault()}
+        onPointerDown={onPointerDown}
         onClick={onClick}
         aria-pressed={selected}
         title={`${player.name} · ${roleLabel}${customAlignSuffix}${dead ? t('editor:circle.deadTag') : ''}${statusTitleSuffix}${manageHintSuffix}`}
         // Selection = outer container border only. Keep RoleIcon parchment disc untouched.
-        className={`relative z-10 flex w-full flex-col items-center gap-0.5 rounded border bg-[var(--bg-elevated)]/92 px-1 py-1 text-center shadow-xs transition active:scale-95 ${
-          selected
-            ? selectionLayoutId
-              ? 'border-[var(--brass)] shadow-sm'
-              : 'border-[var(--brass)] ring-2 ring-[var(--brass)]/35 shadow-sm'
-            : managing
-              ? 'border-[var(--brass)] ring-1 ring-[var(--brass)]/45 shadow-xs'
-              : 'border-[var(--line)] hover:border-[var(--line-ornament)]'
+        className={`relative z-10 flex w-full select-none flex-col items-center gap-0.5 rounded border bg-[var(--bg-elevated)]/92 px-1 py-1 text-center shadow-xs transition active:scale-95 ${
+          draggable ? 'touch-none cursor-grab active:cursor-grabbing' : ''
+        } ${
+          isDragSwapTarget
+            ? 'border-[var(--brass)] ring-1 ring-[var(--brass)]/45 shadow-sm'
+            : selected
+              ? selectionLayoutId
+                ? 'border-[var(--brass)] shadow-sm'
+                : 'border-[var(--brass)] ring-2 ring-[var(--brass)]/35 shadow-sm'
+              : managing
+                ? 'border-[var(--brass)] ring-1 ring-[var(--brass)]/45 shadow-xs'
+                : 'border-[var(--line)] hover:border-[var(--line-ornament)]'
         }`}
         style={{ minHeight: compactText ? 58 : 68 }}
       >
         {showSeat && (
-          <span className="absolute -top-1.5 -left-1.5 z-20 inline-flex size-4 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--bg-rail)] text-[9px] font-semibold text-[var(--ink)] tabular-nums">
+          <span className="pointer-events-none absolute -top-1.5 -left-1.5 z-20 inline-flex size-4 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--bg-rail)] text-[9px] font-semibold text-[var(--ink)] tabular-nums">
             {player.seatIndex + 1}
           </span>
         )}
         <span
-          className={`relative inline-flex items-center justify-center ${
+          className={`pointer-events-none relative inline-flex items-center justify-center ${
             dead ? 'opacity-70 saturate-75' : ''
           }`}
         >
@@ -802,7 +1030,7 @@ function SeatToken({
           />
         </span>
         <span
-          className={`w-full truncate font-semibold leading-tight text-[var(--ink)] ${
+          className={`pointer-events-none w-full truncate font-semibold leading-tight text-[var(--ink)] ${
             compactText ? 'text-[10px]' : 'text-[11px]'
           } ${dead ? 'opacity-70' : ''}`}
           style={alignmentColor ? { color: alignmentColor } : undefined}
@@ -810,7 +1038,7 @@ function SeatToken({
           {player.name}
         </span>
         <span
-          className={`w-full truncate leading-tight text-[var(--ink-muted)] ${
+          className={`pointer-events-none w-full truncate leading-tight text-[var(--ink-muted)] ${
             compactText ? 'text-[9px]' : 'text-[10px]'
           } ${dead ? 'opacity-70' : ''}`}
           style={alignmentColor ? { color: alignmentColor } : undefined}

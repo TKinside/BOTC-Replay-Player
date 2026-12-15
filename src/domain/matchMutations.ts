@@ -12,7 +12,63 @@ import { OUTCOME_SOURCE_META_KEY, syncMatchOutcome } from './matchOutcome'
 
 export const PLAYER_STATUS_OVERRIDES_META_KEY = 'playerStatusOverrides'
 export const CUSTOM_SCRIPT_AUTHOR_META_KEY = 'customScriptAuthor'
+export const DEMON_BLUFFS_META_KEY = 'demonBluffRoleIds'
 const MAX_MATCH_SCRIPT_AUTHOR_LENGTH = 36
+const MAX_DEMON_BLUFF_COUNT = 3
+
+/** Read up to 3 deduplicated demon bluff role IDs from `match.meta`. */
+export function readMatchDemonBluffs(match: Pick<Match, 'meta'>): string[] {
+  const raw = match.meta?.[DEMON_BLUFFS_META_KEY]
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const clean = item.trim()
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    out.push(clean)
+    if (out.length >= MAX_DEMON_BLUFF_COUNT) break
+  }
+  return out
+}
+
+/** Persist up to 3 deduplicated demon bluff role IDs in `match.meta`. */
+export function setMatchDemonBluffs(
+  match: Match,
+  roleIds: readonly string[],
+): Match {
+  const cleaned: string[] = []
+  const seen = new Set<string>()
+  for (const item of roleIds) {
+    if (typeof item !== 'string') continue
+    const clean = item.trim()
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    cleaned.push(clean)
+    if (cleaned.length >= MAX_DEMON_BLUFF_COUNT) break
+  }
+  const existing = readMatchDemonBluffs(match)
+  const hasKey =
+    match.meta !== undefined && DEMON_BLUFFS_META_KEY in match.meta
+  if (
+    cleaned.length === existing.length &&
+    cleaned.every((id, idx) => id === existing[idx]) &&
+    (cleaned.length > 0 || !hasKey)
+  ) {
+    return match
+  }
+  const nextMeta = { ...(match.meta ?? {}) }
+  if (cleaned.length === 0) {
+    delete nextMeta[DEMON_BLUFFS_META_KEY]
+  } else {
+    nextMeta[DEMON_BLUFFS_META_KEY] = cleaned
+  }
+  return touchMatch({
+    ...match,
+    meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+  })
+}
 
 /** Read per-match custom script author override stored in `match.meta`. */
 export function readMatchCustomScriptAuthor(
@@ -144,6 +200,88 @@ export function removePlayer(match: Match, playerId: string): Match {
     .filter((p) => p.id !== playerId)
     .map((p, index) => ({ ...p, seatIndex: index }))
   return touchMatch({ ...match, players: remaining })
+}
+
+/** Swap seat positions (`seatIndex`) between two existing players while preserving stable player IDs. */
+export function swapPlayerSeats(
+  match: Match,
+  playerIdA: string,
+  playerIdB: string,
+): Match {
+  if (!playerIdA || !playerIdB || playerIdA === playerIdB) return match
+  const playerA = match.players.find((p) => p.id === playerIdA)
+  const playerB = match.players.find((p) => p.id === playerIdB)
+  if (!playerA || !playerB) return match
+  const seatA = playerA.seatIndex
+  const seatB = playerB.seatIndex
+  const nextPlayers = match.players
+    .map((p) => {
+      if (p.id === playerIdA) return { ...p, seatIndex: seatB }
+      if (p.id === playerIdB) return { ...p, seatIndex: seatA }
+      return p
+    })
+    .sort((a, b) => a.seatIndex - b.seatIndex)
+  return touchMatch({ ...match, players: nextPlayers })
+}
+
+/** Randomly shuffle all seated players' `seatIndex` values while preserving stable IDs and assignments. */
+export function shufflePlayerSeats(
+  match: Match,
+  rng: () => number = Math.random,
+): Match {
+  if (match.players.length < 2) return match
+  const ordered = match.players
+    .slice()
+    .sort((a, b) => a.seatIndex - b.seatIndex)
+  for (let i = ordered.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.max(0, Math.min(0.999999999, rng())) * (i + 1))
+    const tmp = ordered[i]!
+    ordered[i] = ordered[j]!
+    ordered[j] = tmp
+  }
+  const nextPlayers = ordered.map((p, idx) => ({ ...p, seatIndex: idx }))
+  return touchMatch({ ...match, players: nextPlayers })
+}
+
+export interface ReplaceOpeningSetupPlayerInput {
+  name: string
+  roleId?: string
+  cognitiveOverrideRoleId?: string
+}
+
+/**
+ * Replace opening script, seat roster/assignments, and demon bluffs (used by
+ * Grimoire state JSON import) without touching or fabricating event history.
+ */
+export function replaceMatchOpeningSetup(
+  match: Match,
+  input: {
+    script?: ScriptSnapshot
+    players: readonly ReplaceOpeningSetupPlayerInput[]
+    demonBluffRoleIds?: readonly string[]
+  },
+): Match {
+  const nextScript = input.script ?? match.script
+  const baseMeta = input.script
+    ? stripCustomScriptAuthorMeta(match.meta)
+    : match.meta
+  const nextPlayers: Player[] = input.players.map((entry, idx) => {
+    const player = createPlayer(entry.name.trim() || `玩家${idx + 1}`, idx, entry.roleId)
+    return entry.cognitiveOverrideRoleId
+      ? { ...player, cognitiveOverrideRoleId: entry.cognitiveOverrideRoleId }
+      : player
+  })
+
+  const withSetup: Match = {
+    ...match,
+    script: nextScript,
+    players: nextPlayers,
+    meta: baseMeta,
+  }
+  if (input.demonBluffRoleIds !== undefined) {
+    return touchMatch(setMatchDemonBluffs(withSetup, input.demonBluffRoleIds))
+  }
+  return touchMatch(withSetup)
 }
 
 export function assignRole(
@@ -340,7 +478,16 @@ export function setScript(
     }
     return { ...p, roleId, cognitiveOverrideRoleId }
   })
-  return touchMatch({ ...match, script, meta: nextMeta, players: nextPlayers })
+  const filteredBluffs = readMatchDemonBluffs({ meta: nextMeta }).filter((id) =>
+    nextIds.has(id),
+  )
+  const base = touchMatch({
+    ...match,
+    script,
+    meta: nextMeta,
+    players: nextPlayers,
+  })
+  return setMatchDemonBluffs(base, filteredBluffs)
 }
 
 /** Persist pruned manual status overrides into `match.meta.playerStatusOverrides` without altering SchemaVersion. */

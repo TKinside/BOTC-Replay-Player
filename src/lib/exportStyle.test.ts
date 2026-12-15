@@ -27,6 +27,7 @@ describe('exportStyle', () => {
       watermarkText: '',
       storytellerName: '',
       showScriptAuthor: true,
+      showDemonBluffs: true,
       logDensity: 'standard',
       showPhaseEnLabel: true,
       showInlineRoleIcons: true,
@@ -97,6 +98,7 @@ describe('exportStyle', () => {
     expect(normalized.watermarkText.length).toBe(MAX_WATERMARK_TEXT_LENGTH)
     expect(normalized.storytellerName.length).toBe(MAX_STORYTELLER_NAME_LENGTH)
     expect(normalized.showScriptAuthor).toBe(true)
+    expect(normalized.showDemonBluffs).toBe(true)
     expect(normalized.logDensity).toBe('standard')
     expect(normalized.deathMarkerStyle).toBe('shroud-and-strike')
     expect(normalized.showPhaseEnLabel).toBe(true)
@@ -105,9 +107,18 @@ describe('exportStyle', () => {
       normalizeLongImageStyle({ showScriptAuthor: false }).showScriptAuthor,
     ).toBe(false)
     expect(
+      normalizeLongImageStyle({ showDemonBluffs: false }).showDemonBluffs,
+    ).toBe(false)
+    expect(
       hasNonDefaultExportStyle({
         ...DEFAULT_LONG_IMAGE_STYLE,
         showScriptAuthor: false,
+      }),
+    ).toBe(true)
+    expect(
+      hasNonDefaultExportStyle({
+        ...DEFAULT_LONG_IMAGE_STYLE,
+        showDemonBluffs: false,
       }),
     ).toBe(true)
 

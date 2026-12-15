@@ -23,6 +23,7 @@
     "storytellerLabel": "说书人签名",
     "storytellerPlaceholder": "留空不显示（中英签名体）",
     "showAuthorLabel": "显示剧本作者",
+    "showDemonBluffsLabel": "显示恶魔伪装",
     "authorLabel": "剧本作者",
     "authorPlaceholderFallback": "输入作者名（可选）",
     "authorPlaceholderFromScript": "默认：{{author}}",
@@ -52,6 +53,7 @@
     "tableAria": "导出长图圆桌预览",
     "logAria": "导出长图日志预览",
     "storytellerBadge": "Storyteller · 说书人",
+    "demonBluffsLabel": "恶魔的伪装",
     "emptyPhase": "本阶段暂无记录。",
     "imageAlt": "复盘附图"
   }

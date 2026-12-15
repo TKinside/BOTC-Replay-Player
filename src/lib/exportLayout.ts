@@ -10,6 +10,7 @@ import {
   formatPhaseEnLabel,
   formatPhaseLabel,
   readMatchCustomScriptAuthor,
+  readMatchDemonBluffs,
 } from '@/domain'
 import {
   expandLogTextPlain,
@@ -110,6 +111,7 @@ export interface ExportDocument {
   scriptAuthor?: string
   logoUrl?: string
   seats: ExportRoundTableSeat[]
+  demonBluffs?: RoleDef[]
   phases: ExportPhaseSection[]
   theme: ExportTheme
   palette: ExportPalette
@@ -439,6 +441,11 @@ export function buildExportDocument(
 
   const customAuthor = readMatchCustomScriptAuthor(match)
   const resolvedAuthor = customAuthor || localizeScriptAuthor(match.script, locale)
+  const demonBluffs = style.showDemonBluffs
+    ? readMatchDemonBluffs(match)
+        .map((roleId) => localizedRoleById.get(roleId))
+        .filter((r): r is RoleDef => Boolean(r))
+    : []
 
   return {
     locale,
@@ -446,6 +453,7 @@ export function buildExportDocument(
     scriptAuthor: resolvedAuthor?.trim() || undefined,
     logoUrl: localizeScriptLogoUrl(match.script, locale),
     seats,
+    ...(demonBluffs.length > 0 ? { demonBluffs } : {}),
     phases,
     theme: style.exportTheme,
     palette,

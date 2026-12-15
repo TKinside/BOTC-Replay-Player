@@ -591,7 +591,7 @@ export function ExportStyleSettingsPanel({
           onChange={(exportTheme) => onUpdate({ exportTheme })}
         />
         <StorytellerSignatureBlock settings={settings} onUpdate={onUpdate} />
-        <div className="bg-[var(--bg-panel)]/35">
+        <div className="divide-y divide-[var(--line)] bg-[var(--bg-panel)]/35">
           <SettingSwitchRow
             id="setting-show-script-author"
             title={t('settings:exportStyle.showScriptAuthorTitle')}
@@ -600,6 +600,16 @@ export function ExportStyleSettingsPanel({
             srLabel={t('settings:exportStyle.showScriptAuthorTitle')}
             onToggle={() =>
               onUpdate({ showScriptAuthor: !settings.showScriptAuthor })
+            }
+          />
+          <SettingSwitchRow
+            id="setting-show-demon-bluffs"
+            title={t('settings:exportStyle.showDemonBluffsTitle')}
+            description={t('settings:exportStyle.showDemonBluffsDesc')}
+            checked={settings.showDemonBluffs}
+            srLabel={t('settings:exportStyle.showDemonBluffsTitle')}
+            onToggle={() =>
+              onUpdate({ showDemonBluffs: !settings.showDemonBluffs })
             }
           />
         </div>

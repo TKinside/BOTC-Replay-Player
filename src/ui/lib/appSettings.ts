@@ -95,6 +95,8 @@ export interface AppSettings {
   storytellerName: string
   /** Whether to show script author (`by XXX`) centered below script logo/title on long image. */
   showScriptAuthor: boolean
+  /** Whether to show configured Demon Bluffs strip below round table on long image. */
+  showDemonBluffs: boolean
   /** Shared typography & spacing density for log timeline and long image. */
   logDensity: LogDensity
   /** Whether to show muted English phase subtitle (e.g. Night 1 / Day 1). */
@@ -127,6 +129,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   watermarkText: DEFAULT_LONG_IMAGE_STYLE.watermarkText,
   storytellerName: DEFAULT_LONG_IMAGE_STYLE.storytellerName,
   showScriptAuthor: DEFAULT_LONG_IMAGE_STYLE.showScriptAuthor,
+  showDemonBluffs: DEFAULT_LONG_IMAGE_STYLE.showDemonBluffs,
   logDensity: DEFAULT_LONG_IMAGE_STYLE.logDensity,
   showPhaseEnLabel: DEFAULT_LONG_IMAGE_STYLE.showPhaseEnLabel,
   showInlineRoleIcons: DEFAULT_LONG_IMAGE_STYLE.showInlineRoleIcons,
@@ -233,6 +236,7 @@ export function getLongImageStyleConfig(
     watermarkText: settings.watermarkText,
     storytellerName: settings.storytellerName,
     showScriptAuthor: settings.showScriptAuthor,
+    showDemonBluffs: settings.showDemonBluffs,
   }
 }
 
@@ -305,6 +309,10 @@ function normalizeAppSettings(raw: unknown): AppSettings {
       typeof obj.showScriptAuthor === 'boolean'
         ? obj.showScriptAuthor
         : DEFAULT_APP_SETTINGS.showScriptAuthor,
+    showDemonBluffs:
+      typeof obj.showDemonBluffs === 'boolean'
+        ? obj.showDemonBluffs
+        : DEFAULT_APP_SETTINGS.showDemonBluffs,
     logDensity: normalizeLogDensity(obj.logDensity),
     showPhaseEnLabel:
       typeof obj.showPhaseEnLabel === 'boolean'

@@ -19,8 +19,13 @@ import {
   formatPhaseEnLabel,
   formatPhaseLabel,
   parsePlayerNames,
+  readMatchDemonBluffs,
   removePhase,
+  replaceMatchOpeningSetup,
+  setMatchDemonBluffs,
   setScript,
+  shufflePlayerSeats,
+  swapPlayerSeats,
 } from './matchMutations'
 import type { Match } from './types'
 
@@ -531,6 +536,59 @@ describe('domain/matchMutations', () => {
     expect(
       updated.players.find((p) => p.id === p3!.id)?.cognitiveOverrideRoleId,
     ).toBe('mutant')
+  })
+
+  it('swaps and shuffles player seats while preserving IDs and role assignments', () => {
+    let match = addPlayers(emptyMatch(), ['丙', '丁'])
+    const [p1, p2, p3, p4] = match.players
+    match = assignRole(match, p1!.id, 'washerwoman')
+    match = assignRole(match, p3!.id, 'imp')
+
+    const swapped = swapPlayerSeats(match, p1!.id, p3!.id)
+    expect(swapped.players.map((p) => p.id)).toEqual([
+      p3!.id,
+      p2!.id,
+      p1!.id,
+      p4!.id,
+    ])
+    expect(swapped.players.map((p) => p.seatIndex)).toEqual([0, 1, 2, 3])
+    expect(swapped.players.find((p) => p.id === p1!.id)?.roleId).toBe('washerwoman')
+    expect(swapped.players.find((p) => p.id === p3!.id)?.roleId).toBe('imp')
+
+    const shuffled = shufflePlayerSeats(swapped, () => 0.1)
+    expect(shuffled.players).toHaveLength(4)
+    expect(shuffled.players.map((p) => p.seatIndex)).toEqual([0, 1, 2, 3])
+    expect(new Set(shuffled.players.map((p) => p.id))).toEqual(
+      new Set([p1!.id, p2!.id, p3!.id, p4!.id]),
+    )
+  })
+
+  it('stores up to 3 unique demon bluffs, prunes on script switch, and replaces opening setup cleanly', () => {
+    const base = emptyMatch()
+    const withBluffs = setMatchDemonBluffs(base, ['washerwoman', 'chef', 'washerwoman', 'imp', 'slayer'])
+    expect(readMatchDemonBluffs(withBluffs)).toEqual(['washerwoman', 'chef', 'imp'])
+
+    const nextScript = {
+      ...base.script,
+      id: 'custom-2',
+      roles: [
+        { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk' as const, source: 'script-json' as const },
+        { id: 'imp', name: '小恶魔', faction: 'demon' as const, source: 'script-json' as const },
+      ],
+    }
+    const switched = setScript(withBluffs, nextScript, { clearIncompatibleRoles: true })
+    expect(readMatchDemonBluffs(switched)).toEqual(['washerwoman', 'imp'])
+
+    const replaced = replaceMatchOpeningSetup(switched, {
+      players: [
+        { name: '新甲', roleId: 'washerwoman' },
+        { name: '新乙', roleId: 'imp', cognitiveOverrideRoleId: 'drunk' },
+      ],
+      demonBluffRoleIds: ['chef'],
+    })
+    expect(replaced.players.map((p) => p.name)).toEqual(['新甲', '新乙'])
+    expect(replaced.players[1]?.cognitiveOverrideRoleId).toBe('drunk')
+    expect(readMatchDemonBluffs(replaced)).toEqual(['chef'])
   })
 })
 

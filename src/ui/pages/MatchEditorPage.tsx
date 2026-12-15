@@ -3,12 +3,18 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   OUTCOME_SOURCE_META_KEY,
+  readMatchDemonBluffs,
   resolveMatchOutcome,
   type Match,
 } from '@/domain'
 import { getMatchService } from '@/application'
 import { warmMatchExportAssets } from '@/adapters/export'
 import type { LongImageExportSummary } from '@/ports'
+import {
+  aggregateFrequentPlayerRoster,
+  analyzeTableComposition,
+  composeDemonBluffsSetupSnippet,
+} from '@/lib/grimoireSetup'
 import {
   countUnassignedPlayers,
   findNextUnassignedPlayer,
@@ -46,6 +52,8 @@ import {
   TarotCornerBrackets,
 } from '../components/GrimoireOrnaments'
 import { SeatingCircle } from '../components/SeatingCircle'
+import { DemonBluffsBar } from '../components/DemonBluffsBar'
+import { GrimoireImportModal } from '../components/GrimoireImportModal'
 import { ScriptJsonImport } from '../components/ScriptJsonImport'
 import { ScriptLibraryModal } from '../components/ScriptLibraryModal'
 import { AddPlayersPanel } from '../components/AddPlayersPanel'
@@ -110,6 +118,8 @@ export function MatchEditorPage() {
   const lastExportUrlRef = useRef<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [scriptLibraryOpen, setScriptLibraryOpen] = useState(false)
+  const [grimoireImportOpen, setGrimoireImportOpen] = useState(false)
+  const [allMatchesForRoster, setAllMatchesForRoster] = useState<Match[]>([])
   const [mobileOutcomeOpen, setMobileOutcomeOpen] = useState(false)
   const mobileOutcomeMenuRef = useRef<HTMLDivElement | null>(null)
   const [mobileAddPlayersOverride, setMobileAddPlayersOverride] = useState<boolean | null>(null)
@@ -148,6 +158,7 @@ export function MatchEditorPage() {
       match.script.id,
       match.script.logoUrl ?? '',
       match.events.length,
+      readMatchDemonBluffs(match).join(','),
       ...match.players.map(
         (p) => `${p.id}:${p.roleId ?? ''}:${p.cognitiveOverrideRoleId ?? ''}`,
       ),
@@ -159,10 +170,41 @@ export function MatchEditorPage() {
   }, [match])
 
   useEffect(() => {
+    let cancelled = false
+    void getMatchService()
+      .list()
+      .then((rows) => {
+        if (!cancelled) setAllMatchesForRoster(rows)
+      })
+      .catch(() => {
+        // Ignore non-critical roster aggregation errors
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [matchId, match?.updatedAt])
+
+  useEffect(() => {
     const current = matchRef.current
     if (!current || !warmAssetSignature) return
     warmMatchExportAssets(current, locale)
   }, [warmAssetSignature, locale])
+
+  const tableComposition = useMemo(
+    () =>
+      match
+        ? analyzeTableComposition(match.players, match.script.roles, locale)
+        : null,
+    [match, locale],
+  )
+  const rosterSuggestions = useMemo(() => {
+    if (!match) return undefined
+    return aggregateFrequentPlayerRoster(
+      allMatchesForRoster,
+      match.id,
+      match.players.map((p) => p.name),
+    )
+  }, [allMatchesForRoster, match])
 
   useEffect(() => {
     if (!mobileOutcomeOpen) return
@@ -817,6 +859,15 @@ export function MatchEditorPage() {
                   >
                     {t('editor:page.scriptLibraryBtn')}
                   </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    data-testid="open-grimoire-import-btn"
+                    onClick={() => setGrimoireImportOpen(true)}
+                    className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
+                  >
+                    {t('editor:page.grimoireImportBtn')}
+                  </button>
                   {match.script.origin.kind === 'townsquare-json'
                     ? (() => {
                         const isSaved = customScripts.some(
@@ -862,18 +913,37 @@ export function MatchEditorPage() {
                 </>
               }
               headerActions={
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={startBatchRoleAssign}
-                  className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
-                >
-                  {match.players.length > 0 && unassignedCount > 0
-                    ? t('editor:page.batchAssignRemaining', {
-                        count: unassignedCount,
-                      })
-                    : t('editor:page.batchAssign')}
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {match.players.length >= 2 ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      data-testid="shuffle-seats-btn"
+                      onClick={() => {
+                        void run(async (current) => {
+                          const next = await service.shufflePlayerSeats(current)
+                          setStatus(t('editor:page.shuffledSeatsStatus'))
+                          return next
+                        })
+                      }}
+                      className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
+                    >
+                      {t('editor:page.shuffleSeatsBtn')}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={startBatchRoleAssign}
+                    className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
+                  >
+                    {match.players.length > 0 && unassignedCount > 0
+                      ? t('editor:page.batchAssignRemaining', {
+                          count: unassignedCount,
+                        })
+                      : t('editor:page.batchAssign')}
+                  </button>
+                </div>
               }
               onImportJson={async (text) => {
                 const current = matchRef.current
@@ -910,11 +980,49 @@ export function MatchEditorPage() {
                   setBatchAssignMode(false)
                   setSelectedPlayerId((cur) => (cur === id ? undefined : id))
                 }}
+                onSwapSeats={(playerIdA, playerIdB) => {
+                  void run((current) =>
+                    service.swapPlayerSeats(current, playerIdA, playerIdB),
+                  )
+                }}
               />
             </ScriptJsonImport>
 
+            <DemonBluffsBar
+              roles={match.script.roles}
+              players={match.players}
+              bluffRoleIds={readMatchDemonBluffs(match)}
+              disabled={busy}
+              onChangeBluffs={(nextBluffs) => {
+                void run((current) => service.setDemonBluffs(current, nextBluffs))
+              }}
+              onWriteToSetup={() => {
+                void run(async (current) => {
+                  const bluffs = readMatchDemonBluffs(current)
+                  const snippet = composeDemonBluffsSetupSnippet(
+                    bluffs,
+                    current.script.roles,
+                    locale,
+                  )
+                  if (!snippet) return current
+                  const setupPhase =
+                    current.phases.find((p) => p.kind === 'setup') ??
+                    current.phases[0]
+                  if (!setupPhase) return current
+                  const next = await service.recordEvent(current, {
+                    phaseId: setupPhase.id,
+                    typeId: 'custom',
+                    text: snippet,
+                    payload: { demonBluffRoleIds: bluffs },
+                  })
+                  setStatus(t('editor:bluffs.writtenToSetupStatus'))
+                  return next
+                })
+              }}
+            />
+
             <div className="grimoire-sheet flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[var(--ink-muted)]">
-              <span>{t('editor:page.tableHint')}</span>
+              <span>{t('editor:page.tableHintWithDrag')}</span>
               <span className="tabular-nums">
                 {unassignedCount > 0
                   ? t('editor:page.tableCountUnassigned', {
@@ -971,6 +1079,7 @@ export function MatchEditorPage() {
                     defaultBatchCount={
                       settings.defaultSeatCount > 0 ? settings.defaultSeatCount : 8
                     }
+                    rosterSuggestions={rosterSuggestions}
                     onAddOne={(name) => {
                       // Add only — do not auto-open the seat edit / role modal.
                       void run((current) => service.addPlayer(current, name))
@@ -1083,6 +1192,55 @@ export function MatchEditorPage() {
                           })
                         : t('editor:page.batchAssign')}
                     </button>
+                    {tableComposition && tableComposition.nonTravelerCount > 0 ? (
+                      <div
+                        data-testid="table-composition-bar"
+                        className="mt-1 space-y-1 border-t border-[var(--line)]/65 pt-2 text-[11px]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[var(--ink)] tabular-nums">
+                          <span className="text-[var(--ink-muted)]">
+                            {t('editor:composition.label')}
+                          </span>
+                          <span>
+                            {tableComposition.standard
+                              ? t('editor:composition.ratioLine', {
+                                  t: tableComposition.actual.townsfolk,
+                                  ts: tableComposition.standard.townsfolk,
+                                  o: tableComposition.actual.outsider,
+                                  os: tableComposition.standard.outsider,
+                                  m: tableComposition.actual.minion,
+                                  ms: tableComposition.standard.minion,
+                                  d: tableComposition.actual.demon,
+                                  ds: tableComposition.standard.demon,
+                                })
+                              : t('editor:composition.actualOnlyLine', {
+                                  t: tableComposition.actual.townsfolk,
+                                  o: tableComposition.actual.outsider,
+                                  m: tableComposition.actual.minion,
+                                  d: tableComposition.actual.demon,
+                                })}
+                            {tableComposition.actual.traveler > 0
+                              ? t('editor:composition.travelerSuffix', {
+                                  tr: tableComposition.actual.traveler,
+                                })
+                              : ''}
+                          </span>
+                        </div>
+                        {tableComposition.setupModifiers.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {tableComposition.setupModifiers.map((mod) => (
+                              <span
+                                key={mod.roleId}
+                                data-testid={`setup-modifier-${mod.roleId}`}
+                                className="rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-deep)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]"
+                              >
+                                {mod.roleName} · {mod.hint}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </>
                 )}
               </div>
@@ -1268,6 +1426,34 @@ export function MatchEditorPage() {
         onDeleteCustom={async (id) => {
           await deleteCustomScript(id)
         }}
+      />
+      <GrimoireImportModal
+        open={grimoireImportOpen}
+        currentScript={match.script}
+        savedScripts={customScripts}
+        hasExistingPlayersOrEvents={
+          match.players.length > 0 || match.events.length > 0
+        }
+        busy={busy}
+        onConfirm={async (parsed) => {
+          await run(async (current) => {
+            const next = await service.applyGrimoireOpeningImport(current, {
+              script: parsed.scriptChanged ? parsed.scriptSnapshot : undefined,
+              players: parsed.seats.map((s) => s.player),
+              demonBluffRoleIds: parsed.demonBluffRoleIds,
+            })
+            setSelectedPlayerId(undefined)
+            setBatchAssignMode(false)
+            setStatus(
+              t('editor:grimoireImport.importedStatus', {
+                seats: parsed.seats.length,
+                bluffs: parsed.demonBluffRoleIds.length,
+              }),
+            )
+            return next
+          })
+        }}
+        onClose={() => setGrimoireImportOpen(false)}
       />
       </div>
     </div>
