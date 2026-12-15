@@ -1,4 +1,6 @@
 import type { RoleDef, ScriptSnapshot } from '@/domain'
+import { getCurrentLocale, type AppLocale } from '@/i18n'
+import { lookupWikiRole } from '@/lib/wikiRoleIndex'
 import { cleanRoleId, mapTeamToFaction } from './normalize'
 import { officialRoleLibrary } from './officialRoleLibrary'
 
@@ -85,6 +87,106 @@ export function resolveScriptLogoUrl(
   return undefined
 }
 
+const OLD_ROLE_SUFFIX_RE = /old\d+$/iu
+
+/**
+ * Expand compressed numeric-keyed custom role objects exported by `bra1n/townsquare`
+ * (`"0".."12"`) and `limpy01/townsquare` (`"0".."13"`, with `"11": jinxes`) into
+ * canonical Townsquare role objects while preserving full role objects unchanged.
+ */
+export function expandCompressedTownsquareRole(
+  obj: Record<string, unknown>,
+): Record<string, unknown> {
+  if (typeof obj.id === 'string' && obj.id.trim().length > 0) {
+    return obj
+  }
+  const rawZero = obj['0']
+  if (typeof rawZero !== 'string' || !rawZero.trim()) {
+    return obj
+  }
+
+  const expanded: Record<string, unknown> = {
+    id: rawZero.trim(),
+    edition:
+      typeof obj['4'] === 'string' && obj['4'].trim() ? obj['4'] : 'custom',
+  }
+  if (typeof obj['1'] === 'string') expanded.name = obj['1']
+  if (typeof obj['2'] === 'string' || Array.isArray(obj['2'])) {
+    expanded.image = obj['2']
+  }
+  if (typeof obj['3'] === 'string') expanded.ability = obj['3']
+  if (obj['5'] !== undefined) expanded.firstNight = obj['5']
+  if (typeof obj['6'] === 'string') expanded.firstNightReminder = obj['6']
+  if (obj['7'] !== undefined) expanded.otherNight = obj['7']
+  if (typeof obj['8'] === 'string') expanded.otherNightReminder = obj['8']
+  if (Array.isArray(obj['9'])) expanded.reminders = obj['9']
+  if (Array.isArray(obj['10'])) expanded.remindersGlobal = obj['10']
+
+  if (Array.isArray(obj['11'])) {
+    expanded.jinxes = obj['11']
+  }
+
+  if (typeof obj['12'] === 'boolean') {
+    expanded.setup = obj['12']
+  } else if (typeof obj['11'] === 'boolean') {
+    expanded.setup = obj['11']
+  }
+
+  if (typeof obj['13'] === 'string' && obj['13'].trim()) {
+    expanded.team = obj['13']
+  } else if (typeof obj['12'] === 'string' && obj['12'].trim()) {
+    expanded.team = obj['12']
+  } else {
+    expanded.team = 'townsfolk'
+  }
+
+  return expanded
+}
+
+function resolveCatalogEntryDirect(
+  candidateId: string,
+  locale: AppLocale,
+): RoleDef | undefined {
+  const fromOfficial = officialRoleLibrary.getRoleSync(candidateId, locale)
+  if (fromOfficial) return fromOfficial
+
+  const wikiHit = lookupWikiRole({ id: candidateId, name: '' }, locale)
+  if (!wikiHit) return undefined
+
+  const setup = Boolean(wikiHit.mechanics?.timing.includes('setup'))
+  return {
+    id: cleanRoleId(wikiHit.id) || candidateId,
+    name: wikiHit.name,
+    faction: wikiHit.faction,
+    ability: wikiHit.ability,
+    iconKey: wikiHit.id,
+    reminders: wikiHit.mechanics?.reminders?.map((r) => r.label),
+    source: 'official',
+    ...(setup ? { raw: { id: wikiHit.id, setup: true } } : {}),
+  }
+}
+
+/**
+ * Resolve an official / Experimental / 华灯初上 role ID from the bundled
+ * `OfficialRoleLibrary` (94 core roles) or `WIKI_ROLE_INDEX` (205 roles),
+ * falling back across trailing `old\d+` revision suffixes used by `limpy01/townsquare`.
+ */
+export function resolveCatalogRoleFallback(
+  id: string,
+  locale?: AppLocale,
+): RoleDef | undefined {
+  const lng = locale ?? getCurrentLocale()
+  const clean = cleanRoleId(id)
+  if (!clean) return undefined
+  const direct = resolveCatalogEntryDirect(clean, lng)
+  if (direct) return direct
+  if (OLD_ROLE_SUFFIX_RE.test(clean)) {
+    const stripped = clean.replace(OLD_ROLE_SUFFIX_RE, '')
+    if (stripped) return resolveCatalogEntryDirect(stripped, lng)
+  }
+  return undefined
+}
+
 function mergeRole(
   id: string,
   partial: Partial<RoleDef> & { raw?: Record<string, unknown> },
@@ -124,7 +226,9 @@ function mergeRole(
     faction,
     ability: partial.ability ?? official?.ability,
     iconKey: partial.iconKey ?? official?.iconKey ?? id,
-    imageUrl: partial.imageUrl,
+    imageUrl:
+      partial.imageUrl ??
+      (!partial.name && !partial.ability ? official?.imageUrl : undefined),
     firstNight:
       partial.firstNight ??
       (!hasExplicitFirstNight ? official?.firstNight : undefined),
@@ -150,7 +254,7 @@ export function parseTownsquareScript(
   options: ParseTownsquareOptions = {},
 ): TownsquareParseOutcome {
   const resolveOfficial =
-    options.resolveOfficial ?? ((id: string) => officialRoleLibrary.getRoleSync(id))
+    options.resolveOfficial ?? ((id: string) => resolveCatalogRoleFallback(id))
   const warnings: string[] = []
   const errors: string[] = []
 
@@ -183,7 +287,7 @@ export function parseTownsquareScript(
     }
 
     if (entry && typeof entry === 'object') {
-      const obj = entry as Record<string, unknown>
+      const obj = expandCompressedTownsquareRole(entry as Record<string, unknown>)
       if (obj.id === '_meta') {
         if (typeof obj.name === 'string' && obj.name.trim()) name = obj.name
         author =
@@ -211,10 +315,14 @@ export function parseTownsquareScript(
       seen.add(id)
 
       const parseNightNum = (v: unknown): number | undefined => {
-        if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? v : undefined
+        if (typeof v === 'number') {
+          if (!Number.isFinite(v) || v === 0) return undefined
+          return Math.abs(v)
+        }
         if (typeof v === 'string' && v.trim()) {
           const n = Number(v.trim())
-          return Number.isFinite(n) && n > 0 ? n : undefined
+          if (!Number.isFinite(n) || n === 0) return undefined
+          return Math.abs(n)
         }
         return undefined
       }

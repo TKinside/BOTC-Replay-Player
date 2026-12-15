@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cleanRoleId,
+  expandCompressedTownsquareRole,
   mapTeamToFaction,
   parseTownsquareScript,
   parseTownsquareScriptText,
@@ -250,5 +251,73 @@ describe('TownsquareScriptAdapter', () => {
     expect(
       resolveScriptAuthor({ author: '   ', meta: { author: '' } }),
     ).toBeUndefined()
+  })
+
+  it('expands compressed numeric-keyed roles from both limpy01/townsquare and bra1n/townsquare', () => {
+    const limpyRole = expandCompressedTownsquareRole({
+      '0': 'debtor',
+      '1': '负债人',
+      '2': 'https://img.example/debtor.png',
+      '3': '你的能力文本',
+      '5': 12500,
+      '7': 16000,
+      '11': [{ id: 'imp', reason: '相克说明' }],
+      '12': true,
+      '13': 'outsider',
+    })
+    expect(limpyRole).toMatchObject({
+      id: 'debtor',
+      name: '负债人',
+      team: 'outsider',
+      setup: true,
+      firstNight: 12500,
+      otherNight: 16000,
+    })
+
+    const bra1nRole = expandCompressedTownsquareRole({
+      '0': 'homebrew_minion',
+      '1': '自制爪牙',
+      '11': true,
+      '12': 'minion',
+    })
+    expect(bra1nRole).toMatchObject({
+      id: 'homebrew_minion',
+      name: '自制爪牙',
+      team: 'minion',
+      setup: true,
+    })
+
+    const omittedTeam = expandCompressedTownsquareRole({
+      '0': 'astronomer',
+      '1': '天文学家',
+      '3': '每个夜晚，你要选择一名玩家……',
+    })
+    expect(omittedTeam.team).toBe('townsfolk')
+  })
+
+  it('resolves bare Experimental / 华灯初上 official IDs via wiki fallback and inherits official imageUrl', () => {
+    const result = parseTownsquareScript([
+      { id: '_meta', name: '混编测试本' },
+      { id: 'mathematician' },
+      { id: 'noble' },
+      { id: 'langzhong' },
+    ])
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.warnings).toEqual([])
+    const byId = new Map(result.snapshot.roles.map((r) => [r.id, r]))
+    expect(byId.get('mathematician')).toMatchObject({
+      name: '数学家',
+      faction: 'townsfolk',
+    })
+    expect(byId.get('mathematician')?.imageUrl).toMatch(/^https:\/\//)
+    expect(byId.get('noble')).toMatchObject({
+      name: '贵族',
+      faction: 'townsfolk',
+    })
+    expect(byId.get('langzhong')).toMatchObject({
+      name: '郎中',
+      faction: 'townsfolk',
+    })
   })
 })

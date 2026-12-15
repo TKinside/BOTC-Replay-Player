@@ -1,7 +1,9 @@
 export {
   TownsquareScriptAdapter,
+  expandCompressedTownsquareRole,
   parseTownsquareScript,
   parseTownsquareScriptText,
+  resolveCatalogRoleFallback,
   resolveScriptLogoUrl,
   type TownsquareScriptInput,
   type TownsquareParseOutcome,

@@ -9,7 +9,11 @@ import { isCognitiveOverrideRole } from '@/lib/cognitiveOverride'
 import { normalizeScriptNameKey } from '@/lib/customScriptLibrary'
 import { cleanRoleId } from './normalize'
 import { officialRoleLibrary, type OfficialEditionId } from './officialRoleLibrary'
-import { parseTownsquareScript } from './townsquareJson'
+import {
+  expandCompressedTownsquareRole,
+  parseTownsquareScript,
+  resolveCatalogRoleFallback,
+} from './townsquareJson'
 
 export interface ParsedGrimoireOpeningSeat {
   seatIndex: number
@@ -107,9 +111,11 @@ function buildRoleMatcher(
     const label = rawName || rawId
     if (!label) return {}
 
+    const strippedRawId = cleanRoleId(rawId).replace(/old\d+$/iu, '')
     const direct =
       byId.get(rawId) ??
       byId.get(cleanRoleId(rawId)) ??
+      (strippedRawId ? byId.get(strippedRawId) : undefined) ??
       byName.get(rawName.toLowerCase()) ??
       byName.get(label.toLowerCase())
     if (direct) return { role: direct }
@@ -269,6 +275,43 @@ export function parseGrimoireStateJsonText(
   let nextScript: ScriptSnapshot | undefined
   let scriptSourceLabel = ''
 
+  const editionNameKey = editionNameRaw
+    ? normalizeScriptNameKey(editionNameRaw)
+    : ''
+  const matchedSaved = editionNameKey
+    ? options.savedScripts.find(
+        (s) => normalizeScriptNameKey(s.name) === editionNameKey,
+      )
+    : undefined
+  const matchedLocalScript =
+    matchedSaved?.snapshot ??
+    (editionNameKey &&
+    normalizeScriptNameKey(options.currentScript.name) === editionNameKey
+      ? options.currentScript
+      : undefined)
+
+  // Extract optional `fabled` entries (skipping `storyteller`) for custom/mixed boards
+  const extraFabledEntries: Array<Record<string, unknown>> = []
+  if (Array.isArray(parsed.fabled)) {
+    for (const rawFabled of parsed.fabled) {
+      if (typeof rawFabled === 'string') {
+        const cleanF = cleanRoleId(rawFabled)
+        if (cleanF && cleanF !== 'storyteller') {
+          extraFabledEntries.push({ id: rawFabled.trim(), team: 'fabled' })
+        }
+      } else if (isPlainRecord(rawFabled)) {
+        const expanded = expandCompressedTownsquareRole(rawFabled)
+        const idStr = readString(expanded.id)
+        if (!idStr || cleanRoleId(idStr) === 'storyteller') continue
+        extraFabledEntries.push(
+          typeof expanded.team === 'string' && expanded.team.trim()
+            ? expanded
+            : { ...expanded, team: 'fabled' },
+        )
+      }
+    }
+  }
+
   // 1. Official built-in edition ID
   const matchedOfficial =
     matchOfficialEditionId(editionIdRaw) ?? matchOfficialEditionId(editionNameRaw)
@@ -277,19 +320,61 @@ export function parseGrimoireStateJsonText(
     scriptSourceLabel = nextScript.name
   }
 
-  // 2. Embedded custom script `roles` array
+  // 2. Embedded custom / mixed script `roles` array (including compressed `0..13` objects)
   if (!nextScript && Array.isArray(parsed.roles) && parsed.roles.length > 0) {
+    const localRoleSource = matchedLocalScript ?? options.currentScript
+    const localRoleById = new Map(localRoleSource.roles.map((r) => [r.id, r]))
+    const resolveOfficialForImport = (id: string): RoleDef | undefined => {
+      const stripped = id.replace(/old\d+$/iu, '')
+      return (
+        localRoleById.get(id) ??
+        (stripped ? localRoleById.get(stripped) : undefined) ??
+        resolveCatalogRoleFallback(id, lng)
+      )
+    }
+
+    const authorMeta =
+      editionRaw && typeof editionRaw.author === 'string' && editionRaw.author.trim()
+        ? editionRaw.author.trim()
+        : matchedLocalScript?.author
+    const logoMeta =
+      editionRaw && typeof editionRaw.logo === 'string' && editionRaw.logo.trim()
+        ? editionRaw.logo.trim()
+        : matchedLocalScript?.logoUrl
+
     const syntheticMeta: Record<string, unknown> = {
       id: '_meta',
-      name: editionNameRaw || editionIdRaw || (isEn ? 'Imported Grimoire Script' : '魔典导入剧本'),
-      ...(editionRaw && typeof editionRaw.author === 'string' && editionRaw.author.trim()
-        ? { author: editionRaw.author.trim() }
-        : {}),
-      ...(editionRaw && typeof editionRaw.logo === 'string' && editionRaw.logo.trim()
-        ? { logo: editionRaw.logo.trim() }
-        : {}),
+      name:
+        editionNameRaw ||
+        editionIdRaw ||
+        (isEn ? 'Imported Grimoire Script' : '魔典导入剧本'),
+      ...(authorMeta ? { author: authorMeta } : {}),
+      ...(logoMeta ? { logo: logoMeta } : {}),
     }
-    const scriptRes = parseTownsquareScript([syntheticMeta, ...parsed.roles])
+
+    const existingEmbeddedIds = new Set<string>()
+    for (const item of parsed.roles) {
+      if (typeof item === 'string') {
+        const c = cleanRoleId(item)
+        if (c) existingEmbeddedIds.add(c)
+      } else if (isPlainRecord(item)) {
+        const expanded = expandCompressedTownsquareRole(item)
+        const c = cleanRoleId(readString(expanded.id))
+        if (c && c !== 'meta') existingEmbeddedIds.add(c)
+      }
+    }
+    const mergedRoles = [...parsed.roles]
+    for (const fab of extraFabledEntries) {
+      const c = cleanRoleId(readString(fab.id))
+      if (c && !existingEmbeddedIds.has(c)) {
+        existingEmbeddedIds.add(c)
+        mergedRoles.push(fab)
+      }
+    }
+
+    const scriptRes = parseTownsquareScript([syntheticMeta, ...mergedRoles], {
+      resolveOfficial: resolveOfficialForImport,
+    })
     if (scriptRes.ok) {
       nextScript = scriptRes.snapshot
       scriptSourceLabel = nextScript.name
@@ -298,14 +383,28 @@ export function parseGrimoireStateJsonText(
   }
 
   // 3. Match saved custom script by normalized edition name
-  if (!nextScript && editionNameRaw) {
-    const key = normalizeScriptNameKey(editionNameRaw)
-    const saved = options.savedScripts.find(
-      (s) => normalizeScriptNameKey(s.name) === key,
-    )
-    if (saved) {
-      nextScript = saved.snapshot
-      scriptSourceLabel = saved.name
+  if (!nextScript && matchedSaved) {
+    nextScript = matchedSaved.snapshot
+    scriptSourceLabel = matchedSaved.name
+  }
+
+  // Merge extra fabled/loric roles into official/saved scripts when exported alongside `fabled`
+  if (nextScript && extraFabledEntries.length > 0) {
+    const existingIds = new Set(nextScript.roles.map((r) => r.id))
+    const pendingFabled = extraFabledEntries.filter((f) => {
+      const c = cleanRoleId(readString(f.id))
+      return c && !existingIds.has(c)
+    })
+    if (pendingFabled.length > 0) {
+      const parsedFabled = parseTownsquareScript(pendingFabled, {
+        resolveOfficial: (id) => resolveCatalogRoleFallback(id, lng),
+      })
+      if (parsedFabled.ok && parsedFabled.snapshot.roles.length > 0) {
+        nextScript = {
+          ...nextScript,
+          roles: [...nextScript.roles, ...parsedFabled.snapshot.roles],
+        }
+      }
     }
   }
 
@@ -352,9 +451,14 @@ export function parseGrimoireStateJsonText(
 
     if (rawPlayer.isDead === true) ignoredMidGameFlagsCount += 1
     if (rawPlayer.isVoteless === true) ignoredMidGameFlagsCount += 1
+    if (rawPlayer.isSecretVoteless === true) ignoredMidGameFlagsCount += 1
 
+    const combinedReminders = [
+      ...(Array.isArray(rawPlayer.reminders) ? rawPlayer.reminders : []),
+      ...(Array.isArray(rawPlayer.stReminders) ? rawPlayer.stReminders : []),
+    ]
     const reminderCheck = detectCognitiveOverrideFromReminders(
-      rawPlayer.reminders,
+      combinedReminders.length > 0 ? combinedReminders : undefined,
       nextScript.roles,
       roleId,
     )
