@@ -94,13 +94,15 @@ interface SeatingCircleProps {
   onToggleManagePlayer?: (playerId: string) => void
   /** Optional 1px astrolabe action arcs & involved seats highlighted from log timeline. */
   narrativeArcs?: SeatingNarrativeArcs | null
-  /** Optional centered copperplate chapter ruler banner rendered during Replay phase-cut transitions. */
+  /** Optional top copperplate phase banner rendered during Replay phase transitions. */
   replayPhaseBanner?: {
     key: string
     code: string
     label: string
     kind: PhaseKind
   } | null
+  /** Optional animation duration multiplier (1 at 1x, smaller at 2x–4x) used only by Replay. */
+  replayMotionScale?: number
   /** Enables direct pointer drag-and-swap between two seats (Round Table tab only). */
   onSwapSeats?: (playerIdA: string, playerIdB: string) => void
 }
@@ -122,6 +124,7 @@ export function SeatingCircle({
   onToggleManagePlayer,
   narrativeArcs = null,
   replayPhaseBanner = null,
+  replayMotionScale = 1,
   onSwapSeats,
 }: SeatingCircleProps) {
   const { locale, t } = useLocale()
@@ -351,6 +354,7 @@ export function SeatingCircle({
           players={players}
           radiusPct={geometry.radius}
           narrativeArcs={narrativeArcs}
+          motionScale={replayMotionScale}
         />
 
         <LayoutGroup id={`seating-select-${selectionScopeId}`}>
@@ -463,7 +467,10 @@ export function SeatingCircle({
           </p>
         )}
 
-        <ReplayStagePhaseRuler banner={replayPhaseBanner} />
+        <ReplayStagePhaseRuler
+          banner={replayPhaseBanner}
+          motionScale={replayMotionScale}
+        />
       </div>
 
       {dragVisual && draggingSeatMeta && typeof document !== 'undefined'
@@ -741,6 +748,7 @@ const ARC_HIGHLIGHT_BORDER: Record<AstrolabeArcTone, string> = {
 
 function ReplayStagePhaseRuler({
   banner,
+  motionScale = 1,
 }: {
   banner: {
     key: string
@@ -748,48 +756,39 @@ function ReplayStagePhaseRuler({
     label: string
     kind: PhaseKind
   } | null
+  motionScale?: number
 }) {
   const motionOn = useMotionEnabled()
+  const enterDur = motionOn ? Math.max(0.08, 0.14 * motionScale) : 0
+  const exitDur = motionOn ? Math.max(0.06, 0.1 * motionScale) : 0
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-1/2 z-30 -translate-y-1/2">
+    <div className="pointer-events-none absolute top-2.5 left-2.5 z-30 sm:top-3 sm:left-3">
       <AnimatePresence mode="popLayout">
         {banner ? (
           <motion.div
             key={banner.key}
             data-testid="replay-phase-cut-banner"
-            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            initial={motionOn ? { opacity: 0, y: -6 } : false}
             animate={{ opacity: 1, y: 0 }}
             exit={{
               opacity: 0,
-              y: -5,
-              transition: { duration: motionOn ? 0.14 : 0, ease: MOTION_EASE_IN },
+              y: -4,
+              transition: { duration: exitDur, ease: MOTION_EASE_IN },
             }}
-            transition={{ duration: motionOn ? 0.2 : 0, ease: MOTION_EASE_OUT_EXPO }}
-            className="relative flex w-full items-center justify-center px-6 py-2"
+            transition={{ duration: enterDur, ease: MOTION_EASE_OUT_EXPO }}
+            className={`inline-flex items-center gap-1.5 rounded-[3px] border bg-[var(--bg-elevated)]/95 px-2.5 py-1 shadow-xs ${
+              banner.kind === 'night'
+                ? 'border-[var(--crystal)]'
+                : banner.kind === 'day'
+                  ? 'border-[var(--accent)]'
+                  : 'border-[var(--brass)]'
+            }`}
           >
-            <motion.span
-              aria-hidden="true"
-              initial={motionOn ? { scaleX: 0 } : false}
-              animate={{ scaleX: 1 }}
-              exit={{ scaleX: 0 }}
-              transition={{ duration: motionOn ? 0.22 : 0, ease: MOTION_EASE_OUT_EXPO }}
-              className="pointer-events-none absolute inset-x-6 h-px origin-center bg-[var(--brass)]"
-            />
-            <span
-              className={`relative z-10 inline-flex items-center gap-2 rounded-[3px] border bg-[var(--bg-elevated)]/95 px-4 py-1.5 shadow-sm ${
-                banner.kind === 'night'
-                  ? 'border-[var(--crystal)]'
-                  : banner.kind === 'day'
-                    ? 'border-[var(--accent)]'
-                    : 'border-[var(--brass)]'
-              }`}
-            >
-              <span className="font-semibold text-[var(--brass)] tabular-nums text-xs">
-                {banner.code}
-              </span>
-              <span className="heading-card text-sm text-[var(--ink)]">
-                {banner.label}
-              </span>
+            <span className="text-[11px] font-semibold text-[var(--brass)] tabular-nums">
+              {banner.code}
+            </span>
+            <span className="heading-card text-xs text-[var(--ink)]">
+              {banner.label}
             </span>
           </motion.div>
         ) : null}
@@ -802,10 +801,12 @@ function ArcTravellingDiamond({
   arc,
   color,
   motionOn,
+  motionScale = 1,
 }: {
   arc: AstrolabeArcGeometry
   color: string
   motionOn: boolean
+  motionScale?: number
 }) {
   const t = useMotionValue(0)
   const opacity = useTransform(t, [0, 0.14, 0.84, 1], [0, 1, 1, 0])
@@ -824,12 +825,12 @@ function ArcTravellingDiamond({
     if (!motionOn) return
     t.set(0)
     const ctrl = animate(t, 1, {
-      duration: 0.72,
-      delay: 0.2,
+      duration: Math.max(0.12, 0.38 * motionScale),
+      delay: Math.max(0.03, 0.08 * motionScale),
       ease: MOTION_EASE_OUT_EXPO,
     })
     return () => ctrl.stop()
-  }, [arc.key, motionOn, t])
+  }, [arc.key, motionOn, motionScale, t])
 
   if (!motionOn) return null
 
@@ -846,10 +847,12 @@ function AstrolabeArcOverlay({
   players,
   radiusPct,
   narrativeArcs,
+  motionScale = 1,
 }: {
   players: readonly Player[]
   radiusPct: number
   narrativeArcs: SeatingNarrativeArcs | null
+  motionScale?: number
 }) {
   const motionOn = useMotionEnabled()
   const arcs = useMemo(() => {
@@ -909,7 +912,11 @@ function AstrolabeArcOverlay({
                 initial={motionOn ? { pathLength: 0 } : false}
                 animate={{ pathLength: 1 }}
                 transition={{
-                  duration: motionOn ? (arc.emphasized ? 0.36 : 0.22) : 0,
+                  duration: motionOn
+                    ? arc.emphasized
+                      ? Math.max(0.09, 0.24 * motionScale)
+                      : Math.max(0.08, 0.16 * motionScale)
+                    : 0,
                   ease: MOTION_EASE_OUT_EXPO,
                 }}
               />
@@ -922,8 +929,11 @@ function AstrolabeArcOverlay({
                 initial={motionOn ? { opacity: 0 } : false}
                 animate={{ opacity: 1 }}
                 transition={{
-                  duration: motionOn ? 0.16 : 0,
-                  delay: motionOn && arc.emphasized ? 0.16 : 0,
+                  duration: motionOn ? Math.max(0.06, 0.11 * motionScale) : 0,
+                  delay:
+                    motionOn && arc.emphasized
+                      ? Math.max(0.04, 0.1 * motionScale)
+                      : 0,
                 }}
               />
               {arc.emphasized ? (
@@ -931,6 +941,7 @@ function AstrolabeArcOverlay({
                   arc={arc}
                   color={color}
                   motionOn={motionOn}
+                  motionScale={motionScale}
                 />
               ) : null}
             </motion.g>

@@ -24,13 +24,13 @@ import {
 import type { StatusColorSpec } from './statusColors'
 
 export type ReplayPerspective = 'omniscient' | 'blind'
-export type ReplaySpeed = 0.75 | 1 | 1.5 | 2
+export type ReplaySpeed = 1 | 2 | 3 | 4
 export type ReplayAspectRatio = '16:9' | '9:16'
 export type ReplayVideoThemeId = 'vellum'
 export type ReplayVideoFormat = 'mp4' | 'webm'
 export type ReplayVideoFps = 60 | 30
 
-export const REPLAY_SPEED_OPTIONS: readonly ReplaySpeed[] = [0.75, 1, 1.5, 2]
+export const REPLAY_SPEED_OPTIONS: readonly ReplaySpeed[] = [1, 2, 3, 4]
 export const REPLAY_ASPECT_OPTIONS: readonly ReplayAspectRatio[] = ['16:9', '9:16']
 export const REPLAY_FPS_OPTIONS: readonly ReplayVideoFps[] = [60, 30]
 
@@ -456,8 +456,24 @@ export function jumpToPhaseStep(
 }
 
 /**
- * Compute per-step dwell duration in milliseconds scaled by playback speed,
- * text length, and phase-change pacing.
+ * Measure human-readable character length after expanding `@#playerId` / `@roleId` tokens
+ * so long UUIDs do not inflate replay step duration.
+ */
+export function measureReplayReadableTextLength(frame: ReplayFrame): number {
+  const raw = frame.event?.text
+  if (!raw) return 0
+  const nameById = new Map(frame.playersBefore.map((p) => [p.id, p.name]))
+  const plain = stripTextColorMarkup(raw)
+  return plain
+    .replace(/@#([A-Za-z0-9_-]+)/g, (_, pid: string) => nameById.get(pid) ?? '玩家')
+    .replace(/@([A-Za-z0-9_-]+)/g, '角色')
+    .replace(/\s+/g, ' ')
+    .trim().length
+}
+
+/**
+ * Compute per-step dwell duration in milliseconds scaled by playback speed
+ * and expanded readable text length.
  */
 export function computeReplayStepDurationMs(
   frame: ReplayFrame,
@@ -465,13 +481,12 @@ export function computeReplayStepDurationMs(
 ): number {
   const safeSpeed = speed > 0 ? speed : 1
   if (!frame.event) {
-    return Math.round(1500 / safeSpeed)
+    return Math.round(Math.max(220, 650 / safeSpeed))
   }
-  const plain = stripTextColorMarkup(frame.event.text ?? '').trim()
-  const textBonus = Math.min(1800, Math.max(0, plain.length - 18) * 35)
-  const phaseBonus = frame.isPhaseTransition ? 450 : 0
-  const raw = (1800 + textBonus + phaseBonus) / safeSpeed
-  return Math.max(650, Math.min(5000, Math.round(raw)))
+  const readableLen = measureReplayReadableTextLength(frame)
+  const textBonus = Math.min(400, Math.max(0, readableLen - 14) * 14)
+  const raw = (550 + textBonus) / safeSpeed
+  return Math.max(150, Math.min(1600, Math.round(raw)))
 }
 
 export function easeOutExpo(t: number): number {
@@ -487,16 +502,20 @@ export function buildReplayVideoSchedule(
 ): ReplayVideoSchedule {
   const safeSpeed = config.speed > 0 ? config.speed : 1
   const fps = Math.max(15, Math.min(60, Math.round(config.fps ?? 60)))
-  const openingHoldMs = Math.max(400, config.openingHoldMs ?? 1500)
-  const rawPhaseCutMs = config.phaseCutHoldMs ?? 520
+  const openingHoldMs =
+    config.openingHoldMs !== undefined
+      ? Math.max(180, config.openingHoldMs)
+      : Math.round(Math.max(220, 650 / safeSpeed))
   const phaseCutMs =
-    rawPhaseCutMs > 0
-      ? Math.round(Math.max(260, Math.min(700, rawPhaseCutMs / safeSpeed)))
+    config.phaseCutHoldMs !== undefined && config.phaseCutHoldMs > 0
+      ? Math.round(Math.max(120, Math.min(500, config.phaseCutHoldMs / safeSpeed)))
       : 0
   const endingHoldMs =
     config.showOutcomeStamp === false
       ? Math.max(0, config.endingHoldMs ?? 0)
-      : Math.max(800, config.endingHoldMs ?? 2000)
+      : config.endingHoldMs !== undefined
+        ? Math.max(200, config.endingHoldMs)
+        : Math.round(Math.max(320, 900 / safeSpeed))
 
   const segments: ReplayVideoSegment[] = []
   let cursorMs = 0
@@ -601,7 +620,8 @@ export function resolveFrameAtTimeMs(
   const frame =
     timeline.frames[chosen.frameIndex] ?? timeline.frames[0]!
   const previousFrameIndex = Math.max(0, chosen.frameIndex - 1)
-  const stepGlide = easeOutExpo(Math.min(1, localTimeMs / 380))
+  const glideMs = Math.min(240, Math.max(95, chosen.durationMs * 0.42))
+  const stepGlide = easeOutExpo(Math.min(1, localTimeMs / glideMs))
   const transitionProgress = chosen.kind === 'step' ? stepGlide : 1
 
   let scrollFloatIndex = chosen.frameIndex

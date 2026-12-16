@@ -12,6 +12,8 @@ import {
   findSegmentStartMsForStep,
   jumpToPhaseStep,
   maskPlayersForBlindReplay,
+  measureReplayReadableTextLength,
+  REPLAY_SPEED_OPTIONS,
   resolveFrameAtTimeMs,
   stepReplayIndex,
 } from './replayPlayback'
@@ -176,7 +178,9 @@ describe('replayPlayback', () => {
     expect(masked.map((p) => p.name)).toEqual(['阿明', '小红', '阿强', '老王', '小李'])
   })
 
-  it('handles step clamping, phase anchor jumping, speed scaling, and video schedule resolution', () => {
+  it('handles step clamping, speed options, UUID readable duration, zero-blocking phase transitions, and schedule resolution', () => {
+    expect(REPLAY_SPEED_OPTIONS).toEqual([1, 2, 3, 4])
+
     const match = buildFixtureMatch()
     const tl = buildReplayTimeline(match, { locale: 'zh-CN' })
 
@@ -186,20 +190,62 @@ describe('replayPlayback', () => {
     expect(jumpToPhaseStep(tl, 'missing')).toBe(0)
 
     const d1x = computeReplayStepDurationMs(tl.frames[1]!, 1)
-    const d2x = computeReplayStepDurationMs(tl.frames[1]!, 2)
-    expect(d2x).toBeLessThan(d1x)
+    const d4x = computeReplayStepDurationMs(tl.frames[1]!, 4)
+    expect(d1x).toBeGreaterThanOrEqual(550)
+    expect(d1x).toBeLessThanOrEqual(950)
+    expect(d4x).toBeGreaterThanOrEqual(150)
+    expect(d4x).toBeLessThan(d1x)
 
-    const schedule = buildReplayVideoSchedule(tl, {
+    // Long UUIDs must expand to display names so real matches never inflate to 4s/step
+    const uuidFrame = {
+      ...tl.frames[1]!,
+      playersBefore: [
+        { ...tl.frames[1]!.playersBefore[0]!, id: 'pl-99420a56-3415-448e-879e-f404d7c78c07', name: '1号' },
+        { ...tl.frames[1]!.playersBefore[1]!, id: 'pl-12345678-1234-1234-1234-1234567890ab', name: '2号' },
+      ],
+      event: {
+        ...tl.frames[1]!.event!,
+        text: '@#pl-99420a56-3415-448e-879e-f404d7c78c07 选择了 @#pl-12345678-1234-1234-1234-1234567890ab。',
+      },
+    }
+    expect(measureReplayReadableTextLength(uuidFrame)).toBeLessThan(20)
+    expect(computeReplayStepDurationMs(uuidFrame, 1)).toBeLessThanOrEqual(750)
+    expect(computeReplayStepDurationMs(uuidFrame, 4)).toBeLessThanOrEqual(220)
+
+    const fast1x = buildReplayVideoSchedule(tl, {
       aspectRatio: '16:9',
       perspective: 'omniscient',
       speed: 1,
-      openingHoldMs: 1500,
-      endingHoldMs: 2000,
+    })
+    const fast4x = buildReplayVideoSchedule(tl, {
+      aspectRatio: '16:9',
+      perspective: 'omniscient',
+      speed: 4,
     })
 
-    // Defaults to 60fps and inserts phase-cut segments on N1 (step 1), D1 (step 3), N2 (step 4)
-    expect(schedule.fps).toBe(60)
-    expect(schedule.segments.map((s) => `${s.kind}:${s.frameIndex}`)).toEqual([
+    // Defaults to 60fps with zero blocking phase-cut segments and speed-scaled opening/ending
+    expect(fast1x.fps).toBe(60)
+    expect(fast1x.segments.map((s) => `${s.kind}:${s.frameIndex}`)).toEqual([
+      'opening:0',
+      'step:1',
+      'step:2',
+      'step:3',
+      'step:4',
+      'ending:4',
+    ])
+    expect(fast1x.totalFrames).toBe(Math.ceil((fast1x.totalDurationMs / 1000) * 60))
+    expect(fast4x.totalDurationMs).toBeLessThan(fast1x.totalDurationMs * 0.45)
+
+    // Explicit phaseCutHoldMs still inserts phase-cut segments when requested
+    const withCut = buildReplayVideoSchedule(tl, {
+      aspectRatio: '16:9',
+      perspective: 'omniscient',
+      speed: 1,
+      openingHoldMs: 650,
+      phaseCutHoldMs: 400,
+      endingHoldMs: 900,
+    })
+    expect(withCut.segments.map((s) => `${s.kind}:${s.frameIndex}`)).toEqual([
       'opening:0',
       'phase-cut:1',
       'step:1',
@@ -210,32 +256,26 @@ describe('replayPlayback', () => {
       'step:4',
       'ending:4',
     ])
-    expect(schedule.totalFrames).toBe(Math.ceil((schedule.totalDurationMs / 1000) * 60))
 
-    const openCursor = resolveFrameAtTimeMs(tl, schedule, 750)
+    const openCursor = resolveFrameAtTimeMs(tl, fast1x, 325)
     expect(openCursor.segment.kind).toBe('opening')
     expect(openCursor.frame.stepIndex).toBe(0)
     expect(openCursor.scrollFloatIndex).toBe(0)
     expect(openCursor.localProgress).toBeCloseTo(0.5, 4)
 
-    const phaseCutCursor = resolveFrameAtTimeMs(tl, schedule, 1600)
-    expect(phaseCutCursor.segment.kind).toBe('phase-cut')
-    expect(phaseCutCursor.frame.stepIndex).toBe(1)
-    expect(phaseCutCursor.scrollFloatIndex).toBe(0)
-
-    const step1Start = findSegmentStartMsForStep(schedule, 1)
-    expect(step1Start).toBeGreaterThan(1500)
-    const step1Mid = resolveFrameAtTimeMs(tl, schedule, step1Start + 190)
+    const step1Start = findSegmentStartMsForStep(fast1x, 1)
+    expect(step1Start).toBe(650)
+    const step1Mid = resolveFrameAtTimeMs(tl, fast1x, step1Start + 90)
     expect(step1Mid.segment.kind).toBe('step')
-    expect(step1Mid.scrollFloatIndex).toBeGreaterThan(0.5)
+    expect(step1Mid.scrollFloatIndex).toBeGreaterThan(0.4)
     expect(step1Mid.scrollFloatIndex).toBeLessThan(1)
-    const step1Settled = resolveFrameAtTimeMs(tl, schedule, step1Start + 450)
+    const step1Settled = resolveFrameAtTimeMs(tl, fast1x, step1Start + 320)
     expect(step1Settled.scrollFloatIndex).toBe(1)
 
-    expect(findSegmentStartMsForStep(schedule, 0)).toBe(0)
-    expect(findSegmentStartMsForStep(schedule, 99)).toBe(schedule.totalDurationMs)
+    expect(findSegmentStartMsForStep(fast1x, 0)).toBe(0)
+    expect(findSegmentStartMsForStep(fast1x, 99)).toBe(fast1x.totalDurationMs)
 
-    const endCursor = resolveFrameAtTimeMs(tl, schedule, schedule.totalDurationMs - 100)
+    const endCursor = resolveFrameAtTimeMs(tl, fast1x, fast1x.totalDurationMs - 100)
     expect(endCursor.segment.kind).toBe('ending')
     expect(endCursor.frame.stepIndex).toBe(4)
   })

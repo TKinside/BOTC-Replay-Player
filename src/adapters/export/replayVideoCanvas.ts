@@ -154,17 +154,23 @@ export function easeInCubic(t: number): number {
 }
 
 /**
- * Clockwise staggered opening seat reveal (`240ms + idx * 45ms`, duration `340ms`).
+ * Clockwise staggered opening seat reveal proportionally scaled to `openingDurationMs`.
  * Returns `{ opacity: 1, scale: 1 }` once outside the opening choreography.
  */
 export function computeReplaySeatReveal(
   seatIndex: number,
-  _totalSeats: number,
+  totalSeats: number,
   openingTimeMs: number,
+  openingDurationMs = 650,
 ): { opacity: number; scale: number } {
   if (openingTimeMs < 0) return { opacity: 1, scale: 1 }
-  const delay = 240 + Math.max(0, seatIndex) * 45
-  const t = Math.max(0, Math.min(1, (openingTimeMs - delay) / 340))
+  const safeTotal = Math.max(180, openingDurationMs)
+  const startLead = safeTotal * 0.12
+  const staggerSpan = safeTotal * 0.42
+  const perSeatDelay = totalSeats > 1 ? staggerSpan / (totalSeats - 1) : 0
+  const seatDur = Math.max(80, safeTotal * 0.44)
+  const delay = startLead + Math.max(0, seatIndex) * perSeatDelay
+  const t = Math.max(0, Math.min(1, (openingTimeMs - delay) / seatDur))
   const eased = easeOutExpo(t)
   return {
     opacity: eased,
@@ -182,34 +188,32 @@ export interface ArcCometProgress {
 
 /**
  * Compute continuous arc draw + travelling mineral diamond comet + target arrival ring pulse
- * across a single step segment duration.
+ * proportionally scaled across any active step duration (`1x` through `4x`).
  */
 export function computeArcCometProgress(
   localTimeMs: number,
-  segmentDurationMs = 1800,
+  segmentDurationMs = 700,
 ): ArcCometProgress {
-  const safeDuration = Math.max(700, segmentDurationMs)
-  const drawProgress = easeOutExpo(Math.min(1, localTimeMs / 420))
-  const cometRaw = Math.max(0, Math.min(1, (localTimeMs - 340) / 810))
+  const safeDuration = Math.max(150, segmentDurationMs)
+  const p = Math.max(0, Math.min(1, localTimeMs / safeDuration))
+  const drawProgress = easeOutExpo(Math.min(1, p / 0.34))
+  const cometRaw = Math.max(0, Math.min(1, (p - 0.2) / 0.56))
   const cometProgress = easeOutExpo(cometRaw)
 
   let cometOpacity = 0
-  if (localTimeMs >= 320 && localTimeMs <= 1220) {
-    const fadeIn = Math.min(1, (localTimeMs - 320) / 110)
-    const fadeOut = Math.min(1, (1220 - localTimeMs) / 160)
+  if (p >= 0.18 && p <= 0.8) {
+    const fadeIn = Math.min(1, (p - 0.18) / 0.08)
+    const fadeOut = Math.min(1, (0.8 - p) / 0.1)
     cometOpacity = Math.max(0, Math.min(1, fadeIn * fadeOut))
   }
 
   let targetRingPulse = 0
-  if (localTimeMs >= 980 && localTimeMs <= 1420) {
-    targetRingPulse = Math.max(0, Math.min(1, (localTimeMs - 980) / 440))
+  if (p >= 0.64 && p <= 0.94) {
+    targetRingPulse = Math.max(0, Math.min(1, (p - 0.64) / 0.3))
   }
 
-  const tailStart = safeDuration - 160
   const fadeOutAlpha =
-    localTimeMs > tailStart
-      ? Math.max(0.25, 1 - 0.75 * easeInCubic((localTimeMs - tailStart) / 160))
-      : 1
+    p > 0.86 ? Math.max(0.35, 1 - 0.65 * easeInCubic((p - 0.86) / 0.14)) : 1
 
   return {
     drawProgress,
@@ -662,17 +666,29 @@ function drawPhaseCutOverlay(
   locale: AppLocale,
 ) {
   const { segment, frame, localTimeMs } = cursor
-  if (segment.kind !== 'phase-cut') return
+  const isTopNonBlocking =
+    segment.kind === 'step' && frame.isPhaseTransition && Boolean(frame.phase)
+  if (segment.kind !== 'phase-cut' && !isTopNonBlocking) return
 
-  const dur = Math.max(260, segment.durationMs)
-  const enterEnd = Math.min(200, dur * 0.38)
-  const exitStart = Math.max(enterEnd + 60, dur - 140)
+  const dur = isTopNonBlocking
+    ? Math.min(440, Math.max(150, segment.durationMs * 0.78))
+    : Math.max(120, segment.durationMs)
+  if (localTimeMs > dur) return
+
+  const enterEnd = isTopNonBlocking ? dur * 0.22 : Math.min(180, dur * 0.36)
+  const exitStart = isTopNonBlocking
+    ? dur * 0.74
+    : Math.max(enterEnd + 40, dur - 120)
 
   let progress = 1
   if (localTimeMs < enterEnd) {
-    progress = easeOutExpo(localTimeMs / enterEnd)
+    progress = easeOutExpo(localTimeMs / Math.max(1, enterEnd))
   } else if (localTimeMs > exitStart) {
-    progress = 1 - easeInCubic((localTimeMs - exitStart) / Math.max(60, dur - exitStart))
+    progress =
+      1 -
+      easeInCubic(
+        (localTimeMs - exitStart) / Math.max(1, dur - exitStart),
+      )
   }
   if (progress <= 0.01) return
 
@@ -680,33 +696,45 @@ function drawPhaseCutOverlay(
   const isNight = frame.phase?.kind === 'night'
   const accentColor = isNight ? palette.crystal : palette.accent
   const cx = tablePanel.x + tablePanel.w / 2
-  const ruleHalfW = (tablePanel.w * 0.42) * progress
-  const slideY = (1 - progress) * (localTimeMs < enterEnd ? 8 : -6)
+  const slideY =
+    (1 - progress) *
+    (isTopNonBlocking ? -5 : localTimeMs < enterEnd ? 8 : -6)
 
   ctx.save()
   ctx.globalAlpha = progress
 
-  // Subtle parchment veil band behind copperplate ruler (zero glow)
-  ctx.fillStyle = 'rgba(246, 241, 229, 0.82)'
-  ctx.fillRect(tablePanel.x + 16, centerY - 28 + slideY, tablePanel.w - 32, 56)
+  if (!isTopNonBlocking) {
+    const ruleHalfW = tablePanel.w * 0.42 * progress
+    ctx.fillStyle = 'rgba(246, 241, 229, 0.82)'
+    ctx.fillRect(
+      tablePanel.x + 16,
+      centerY - 28 + slideY,
+      tablePanel.w - 32,
+      56,
+    )
 
-  // Center-outward 1px brass drafting rule
-  ctx.strokeStyle = palette.brass
-  ctx.lineWidth = 1
-  ctx.beginPath()
-  ctx.moveTo(cx - ruleHalfW, centerY + slideY)
-  ctx.lineTo(cx + ruleHalfW, centerY + slideY)
-  ctx.stroke()
+    // Center-outward 1px brass drafting rule (legacy centered phase-cut only)
+    ctx.strokeStyle = palette.brass
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(cx - ruleHalfW, centerY + slideY)
+    ctx.lineTo(cx + ruleHalfW, centerY + slideY)
+    ctx.stroke()
+  }
 
   const bannerText =
     locale === 'en'
       ? `${frame.phaseCode} · ${frame.phaseEnLabel || frame.phaseLabel}`
       : `${frame.phaseCode} · ${frame.phaseLabel}`
-  ctx.font = `600 15px ${FONT_SERIF}`
-  const cardW = Math.max(150, ctx.measureText(bannerText).width + 44)
-  const cardH = 38
-  const cardX = cx - cardW / 2
-  const cardY = centerY - cardH / 2 + slideY
+  ctx.font = isTopNonBlocking ? `600 12px ${FONT_SERIF}` : `600 15px ${FONT_SERIF}`
+  const cardW = Math.max(
+    isTopNonBlocking ? 108 : 150,
+    ctx.measureText(bannerText).width + (isTopNonBlocking ? 26 : 44),
+  )
+  const cardH = isTopNonBlocking ? 26 : 38
+  const cardX = isTopNonBlocking ? tablePanel.x + 14 : cx - cardW / 2
+  const cardY = isTopNonBlocking ? tablePanel.y + 14 + slideY : centerY - cardH / 2 + slideY
+  const badgeCenterX = cardX + cardW / 2
 
   drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 3)
   ctx.fillStyle = palette.elevated
@@ -730,7 +758,7 @@ function drawPhaseCutOverlay(
   ctx.fillStyle = palette.ink
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(bannerText, cx, cardY + cardH / 2 + 0.5)
+  ctx.fillText(bannerText, badgeCenterX, cardY + cardH / 2 + 0.5)
 
   ctx.restore()
 }
@@ -769,7 +797,11 @@ function drawTableStage(
   drawCornerTicks(ctx, tablePanel, palette.brass, 9)
 
   // Continuous slow rotating outer astrolabe ring & 12 cardinal ticks (~3 deg/s)
-  const sweepProgress = isOpening ? easeOutExpo(Math.min(1, localTimeMs / 450)) : 1
+  const sweepProgress = isOpening
+    ? easeOutExpo(
+        Math.min(1, localTimeMs / Math.max(120, segment.durationMs * 0.48)),
+      )
+    : 1
   const rotAngle = (totalTimeMs / 1000) * (Math.PI / 60)
 
   ctx.save()
@@ -820,9 +852,18 @@ function drawTableStage(
   ctx.stroke()
   ctx.restore()
 
-  // Center frosted crystal ball (opens gently at 200..600ms)
+  // Center frosted crystal ball (opens gently with opening progress)
   const crystalT = isOpening
-    ? easeOutExpo(Math.max(0, Math.min(1, (localTimeMs - 180) / 420)))
+    ? easeOutExpo(
+        Math.max(
+          0,
+          Math.min(
+            1,
+            (localTimeMs - segment.durationMs * 0.1) /
+              Math.max(120, segment.durationMs * 0.45),
+          ),
+        ),
+      )
     : 1
   const crystalScale = 0.9 + 0.1 * crystalT
   ctx.save()
@@ -993,7 +1034,7 @@ function drawTableStage(
   const n = Math.max(sorted.length, 1)
   sorted.forEach((player, i) => {
     const reveal = isOpening
-      ? computeReplaySeatReveal(i, n, localTimeMs)
+      ? computeReplaySeatReveal(i, n, localTimeMs, segment.durationMs)
       : { opacity: 1, scale: 1 }
     if (reveal.opacity <= 0.01) return
 
@@ -1022,10 +1063,14 @@ function drawTableStage(
     ctx.globalAlpha = reveal.opacity
 
     // Smooth outer highlight ring (ease-in & arrival ripple)
+    const ringEnterDur = Math.max(60, segment.durationMs * 0.22)
+    const rolePulseDur = Math.min(240, Math.max(100, segment.durationMs * 0.42))
+    const flipDur = Math.min(220, Math.max(90, segment.durationMs * 0.38))
+
     if (isInvolved) {
       const ringAlpha =
         segment.kind === 'step'
-          ? easeOutCubic(Math.min(1, localTimeMs / 220)) *
+          ? easeOutCubic(Math.min(1, localTimeMs / ringEnterDur)) *
             cometTiming.fadeOutAlpha
           : 0.72
       ctx.save()
@@ -1047,8 +1092,8 @@ function drawTableStage(
         ctx.stroke()
       }
       ctx.restore()
-    } else if (roleChanged && localTimeMs < 550) {
-      const pulseAlpha = 1 - localTimeMs / 550
+    } else if (roleChanged && localTimeMs < rolePulseDur) {
+      const pulseAlpha = 1 - localTimeMs / rolePulseDur
       ctx.save()
       ctx.globalAlpha *= pulseAlpha
       ctx.beginPath()
@@ -1061,8 +1106,8 @@ function drawTableStage(
 
     // Subtle scaleX horizontal flip when role changes during omniscient step
     const discScaleX =
-      roleChanged && localTimeMs < 340
-        ? Math.max(0.18, Math.abs(Math.cos((localTimeMs / 340) * Math.PI)))
+      roleChanged && localTimeMs < flipDur
+        ? Math.max(0.18, Math.abs(Math.cos((localTimeMs / flipDur) * Math.PI)))
         : 1
 
     ctx.save()
@@ -1181,9 +1226,12 @@ function drawTableStage(
 
     // Animated gothic death shroud
     if (isDead) {
+      const shroudDur = Math.min(280, Math.max(100, segment.durationMs * 0.46))
       const isFreshDeath =
-        segment.kind === 'step' && diedSet.has(player.id) && localTimeMs < 420
-      const shroudT = isFreshDeath ? easeOutExpo(localTimeMs / 420) : 1
+        segment.kind === 'step' &&
+        diedSet.has(player.id) &&
+        localTimeMs < shroudDur
+      const shroudT = isFreshDeath ? easeOutExpo(localTimeMs / shroudDur) : 1
       drawShroudMarker(
         ctx,
         0,
@@ -1220,9 +1268,10 @@ function drawTableStage(
       locale,
     )
     if (statusTags.length > 0) {
+      const pillDur = Math.min(200, Math.max(80, segment.durationMs * 0.36))
       const pillT =
-        statusChanged && localTimeMs < 280
-          ? easeOutExpo(localTimeMs / 280)
+        statusChanged && localTimeMs < pillDur
+          ? easeOutExpo(localTimeMs / pillDur)
           : 1
       const pillScale = 0.78 + 0.22 * pillT
       const pillLabel = statusTags.map((s) => s.label).slice(0, 2).join('·')
@@ -1254,7 +1303,16 @@ function drawTableStage(
     timeline.demonBluffRoleIds.length > 0
   ) {
     const stripFade = isOpening
-      ? easeOutExpo(Math.max(0, Math.min(1, (localTimeMs - 450) / 420)))
+      ? easeOutExpo(
+          Math.max(
+            0,
+            Math.min(
+              1,
+              (localTimeMs - segment.durationMs * 0.3) /
+                Math.max(100, segment.durationMs * 0.4),
+            ),
+          ),
+        )
       : 1
     if (stripFade > 0.01) {
       const stripH = 30
@@ -1316,8 +1374,9 @@ function drawOutcomeStampCard(
 ) {
   const outcome = timeline.outcome
   const palette = REPLAY_VELLUM_PALETTE
-  const delayMs = 240
-  const rawT = Math.max(0, Math.min(1, (cursor.localTimeMs - delayMs) / 360))
+  const delayMs = cursor.segment.durationMs * 0.16
+  const stampDur = Math.max(140, cursor.segment.durationMs * 0.38)
+  const rawT = Math.max(0, Math.min(1, (cursor.localTimeMs - delayMs) / stampDur))
   const t = easeOutExpo(rawT)
   if (t <= 0.01) return
   const scale = 1.12 - 0.12 * t
@@ -1573,7 +1632,8 @@ function drawFeedPanel(
   }
 
   if (segment.kind === 'opening') {
-    const fade = easeOutExpo(Math.min(1, localTimeMs / 360))
+    const openFadeDur = Math.min(240, Math.max(100, segment.durationMs * 0.4))
+    const fade = easeOutExpo(Math.min(1, localTimeMs / openFadeDur))
     const shiftY = (1 - fade) * 10
     ctx.globalAlpha = fade
     ctx.fillStyle = palette.ink
@@ -1603,9 +1663,10 @@ function drawFeedPanel(
   }
 
   if (segment.kind === 'ending') {
-    // Smooth cross-fade from scrolling log feed (0..360ms) into outcome seal
-    if (localTimeMs < 360) {
-      const feedOut = 1 - easeInCubic(localTimeMs / 360)
+    // Smooth proportional cross-fade from scrolling log feed into outcome seal
+    const feedFadeDur = Math.min(240, Math.max(110, segment.durationMs * 0.32))
+    if (localTimeMs < feedFadeDur) {
+      const feedOut = 1 - easeInCubic(localTimeMs / feedFadeDur)
       drawContinuousScrollingFeed(
         ctx,
         match,

@@ -6,6 +6,7 @@ import {
   maskPlayersForBlindReplay,
   type ReplayFrame,
   type ReplayPerspective,
+  type ReplaySpeed,
   type ReplayTimeline,
   type ReplayVideoSegment,
 } from '@/lib/replayPlayback'
@@ -20,17 +21,31 @@ import { RoleIcon } from '../RoleIcon'
 import { SeatingCircle } from '../SeatingCircle'
 import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
 
+interface SubtitleMotionCustom {
+  dir: 1 | -1
+  scale: number
+}
+
 const SUBTITLE_VARIANTS: Variants = {
-  enter: (dir: number) => ({ opacity: 0, y: dir * 12 }),
-  center: {
+  enter: ({ dir, scale }: SubtitleMotionCustom) => ({
+    opacity: 0,
+    y: dir * Math.round(10 * scale),
+  }),
+  center: ({ scale }: SubtitleMotionCustom) => ({
     opacity: 1,
     y: 0,
-    transition: { duration: 0.22, ease: MOTION_EASE_OUT_EXPO },
-  },
-  exit: (dir: number) => ({
+    transition: {
+      duration: Math.max(0.075, 0.16 * scale),
+      ease: MOTION_EASE_OUT_EXPO,
+    },
+  }),
+  exit: ({ dir, scale }: SubtitleMotionCustom) => ({
     opacity: 0,
-    y: dir * -10,
-    transition: { duration: 0.15, ease: MOTION_EASE_IN },
+    y: dir * -Math.round(8 * scale),
+    transition: {
+      duration: Math.max(0.055, 0.11 * scale),
+      ease: MOTION_EASE_IN,
+    },
   }),
 }
 
@@ -46,6 +61,7 @@ export interface ReplayStageCardProps {
   frame: ReplayFrame
   segmentKind: ReplayVideoSegment['kind']
   direction: 1 | -1
+  speed: ReplaySpeed
   perspective: ReplayPerspective
 }
 
@@ -55,11 +71,13 @@ export function ReplayStageCard({
   frame,
   segmentKind,
   direction,
+  speed,
   perspective,
 }: ReplayStageCardProps) {
   const { locale, t } = useLocale()
   const motionOn = useMotionEnabled()
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | undefined>()
+  const [dismissedBannerKey, setDismissedBannerKey] = useState<string | null>(null)
   const [lightboxImage, setLightboxImage] =
     useState<EventImageAttachment | null>(null)
 
@@ -106,15 +124,47 @@ export function ReplayStageCard({
       .map((r) => localizeRoleDef(r, locale))
   }, [locale, match.script.roles, perspective, timeline.demonBluffRoleIds])
 
-  const replayPhaseBanner = useMemo(() => {
-    if (segmentKind !== 'phase-cut' || !frame.phase) return null
+  const candidatePhaseBanner = useMemo(() => {
+    if (
+      !frame.phase ||
+      (segmentKind !== 'phase-cut' &&
+        !(segmentKind === 'step' && frame.isPhaseTransition))
+    ) {
+      return null
+    }
     return {
       key: `${frame.phase.id}-${frame.stepIndex}`,
       code: frame.phaseCode,
       label: frame.phaseLabel,
       kind: frame.phase.kind,
     }
-  }, [segmentKind, frame.phase, frame.stepIndex, frame.phaseCode, frame.phaseLabel])
+  }, [segmentKind, frame.isPhaseTransition, frame.phase, frame.stepIndex, frame.phaseCode, frame.phaseLabel])
+
+  useEffect(() => {
+    if (!candidatePhaseBanner) {
+      const clearTimer = window.setTimeout(() => setDismissedBannerKey(null), 0)
+      return () => window.clearTimeout(clearTimer)
+    }
+    if (segmentKind !== 'step') return
+    const flashMs = Math.max(220, Math.min(480, Math.round(440 / speed)))
+    const hideTimer = window.setTimeout(() => {
+      setDismissedBannerKey(candidatePhaseBanner.key)
+    }, flashMs)
+    return () => window.clearTimeout(hideTimer)
+  }, [candidatePhaseBanner, segmentKind, speed])
+
+  const replayPhaseBanner =
+    segmentKind === 'phase-cut'
+      ? candidatePhaseBanner
+      : candidatePhaseBanner && candidatePhaseBanner.key !== dismissedBannerKey
+        ? candidatePhaseBanner
+        : null
+
+  const motionScale = Math.max(0.32, Math.min(1, 1 / speed))
+  const subtitleCustom: SubtitleMotionCustom = {
+    dir: direction,
+    scale: motionScale,
+  }
 
   const outcomeBadge = useMemo(
     () => resolveMatchStatusBadge(match, locale),
@@ -138,6 +188,7 @@ export function ReplayStageCard({
         }
         narrativeArcs={segmentKind === 'phase-cut' ? null : frame.narrativeArcs}
         replayPhaseBanner={replayPhaseBanner}
+        replayMotionScale={motionScale}
       />
 
       {/* Omniscient readonly Demon Bluffs strip */}
@@ -173,10 +224,10 @@ export function ReplayStageCard({
         data-testid="replay-subtitle-card"
         className="grimoire-sheet relative min-h-[88px] overflow-hidden border-l-[3px] border-l-[var(--brass)] p-3.5"
       >
-        <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+        <AnimatePresence mode="popLayout" initial={false} custom={subtitleCustom}>
           <motion.div
             key={subtitleKey}
-            custom={direction}
+            custom={subtitleCustom}
             variants={motionOn ? SUBTITLE_VARIANTS : SUBTITLE_REDUCED_VARIANTS}
             initial={motionOn ? 'enter' : false}
             animate="center"

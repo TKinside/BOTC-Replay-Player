@@ -149,26 +149,35 @@ describe('replayVideoCanvas pure helpers', () => {
     ).toBe('暗流涌动·夜谈-replay-9x16-blind.webm')
   })
 
-  it('computes clockwise opening seat reveal and active arc comet progression cleanly', () => {
-    // Seat 0 reveals earlier than Seat 4 during opening
-    const s0Early = computeReplaySeatReveal(0, 6, 360)
-    const s4Early = computeReplaySeatReveal(4, 6, 360)
+  it('computes proportional clockwise seat reveal and active arc comet across 1x and 4x speeds', () => {
+    // Seat 0 reveals earlier than Seat 5 during 650ms 1x opening
+    const s0Early = computeReplaySeatReveal(0, 6, 180, 650)
+    const s5Early = computeReplaySeatReveal(5, 6, 180, 650)
     expect(s0Early.opacity).toBeGreaterThan(0.3)
-    expect(s4Early.opacity).toBe(0)
+    expect(s5Early.opacity).toBe(0)
 
-    const s4Done = computeReplaySeatReveal(4, 6, 950)
-    expect(s4Done).toEqual({ opacity: 1, scale: 1 })
+    // Scales cleanly down to 220ms 4x opening and finishes before end
+    const s5FastDone = computeReplaySeatReveal(5, 6, 220, 220)
+    expect(s5FastDone).toEqual({ opacity: 1, scale: 1 })
 
-    const cometStart = computeArcCometProgress(180, 1800)
+    // 1x step (700ms): proportional draw -> comet -> arrival ripple
+    const cometStart = computeArcCometProgress(100, 700)
     expect(cometStart.drawProgress).toBeGreaterThan(0.5)
     expect(cometStart.cometOpacity).toBe(0)
 
-    const cometMid = computeArcCometProgress(650, 1800)
+    const cometMid = computeArcCometProgress(350, 700)
     expect(cometMid.drawProgress).toBe(1)
     expect(cometMid.cometProgress).toBeGreaterThan(0.5)
     expect(cometMid.cometOpacity).toBe(1)
 
-    const cometArrive = computeArcCometProgress(1120, 1800)
+    const cometArrive = computeArcCometProgress(525, 700)
     expect(cometArrive.targetRingPulse).toBeGreaterThan(0)
+
+    // 4x step (180ms): still completes comet & arrival pulse without truncation
+    const fastMid = computeArcCometProgress(90, 180)
+    expect(fastMid.drawProgress).toBe(1)
+    expect(fastMid.cometOpacity).toBe(1)
+    const fastArrive = computeArcCometProgress(135, 180)
+    expect(fastArrive.targetRingPulse).toBeGreaterThan(0)
   })
 })
