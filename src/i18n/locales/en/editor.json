@@ -65,7 +65,9 @@
     "grimoireImportBtn": "Import Grimoire",
     "shuffleSeatsBtn": "Shuffle Seats",
     "shuffledSeatsStatus": "Seats shuffled",
-    "tableHintWithDrag": "Tap to edit · Drag seats to swap · Tab skips empty"
+    "tableHintWithDrag": "Tap to edit · Drag seats to swap · Tab skips empty",
+    "scriptAndImportBtn": "Script & Import",
+    "scriptAndImportAria": "Open script and import menu"
   },
   "addPlayers": {
     "quickAddLabel": "Quick Add (default {{format}})",
@@ -181,7 +183,14 @@
     "manageAria": "Manage status for {{name}}",
     "manageTipManual": "Manage status (incl. manual overrides)",
     "manageTip": "Manage status / death shroud",
-    "removePillAria": "Remove {{label}}"
+    "removePillAria": "Remove {{label}}",
+    "displayMenuBtn": "Display",
+    "displayMenuAria": "Table display and night-order filter settings",
+    "viewSectionLabel": "Layout",
+    "modeSectionLabel": "Snapshot",
+    "nightSectionLabel": "Night Order",
+    "mutedMenuBtn": "Muted ({{count}})",
+    "mutedMenuAria": "View or restore muted night-order roles"
   },
   "scriptImport": {
     "importFailed": "Import failed",
@@ -383,6 +392,8 @@
     "aspectLabel": "Video aspect ratio",
     "fpsLabel": "Video FPS",
     "exportMp4": "Export MP4",
+    "exportMenuAria": "Video export settings and actions",
+    "startExportMp4": "Start MP4 Export",
     "cancelExport": "Cancel",
     "preparingVideo": "Preparing assets…",
     "exportFailed": "Video export failed",

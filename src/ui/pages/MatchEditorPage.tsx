@@ -60,6 +60,7 @@ import { AddPlayersPanel } from '../components/AddPlayersPanel'
 import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
 import { OutcomeStampBadge } from '../components/motion/OutcomeStampBadge'
+import { GrimoirePopover } from '../components/motion/GrimoirePopover'
 import { ReplayPlaybackPanel } from '../components/ReplayPlaybackPanel'
 import {
   ExportPanel,
@@ -124,7 +125,11 @@ export function MatchEditorPage() {
   const [grimoireImportOpen, setGrimoireImportOpen] = useState(false)
   const [allMatchesForRoster, setAllMatchesForRoster] = useState<Match[]>([])
   const [mobileOutcomeOpen, setMobileOutcomeOpen] = useState(false)
-  const mobileOutcomeMenuRef = useRef<HTMLDivElement | null>(null)
+  const [desktopOutcomeOpen, setDesktopOutcomeOpen] = useState(false)
+  const [scriptMenuOpen, setScriptMenuOpen] = useState(false)
+  const mobileOutcomeTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const desktopOutcomeTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const scriptMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [mobileAddPlayersOverride, setMobileAddPlayersOverride] = useState<boolean | null>(null)
   const [styleOverridesMatchId, setStyleOverridesMatchId] = useState(matchId)
   const [exportStyleOverrides, setExportStyleOverrides] = useState<
@@ -208,27 +213,6 @@ export function MatchEditorPage() {
       match.players.map((p) => p.name),
     )
   }, [allMatchesForRoster, match])
-
-  useEffect(() => {
-    if (!mobileOutcomeOpen) return
-    const onPointerDown = (event: PointerEvent) => {
-      if (
-        mobileOutcomeMenuRef.current &&
-        !mobileOutcomeMenuRef.current.contains(event.target as Node)
-      ) {
-        setMobileOutcomeOpen(false)
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMobileOutcomeOpen(false)
-    }
-    window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [mobileOutcomeOpen])
 
   useEffect(() => {
     return () => {
@@ -514,6 +498,66 @@ export function MatchEditorPage() {
     })
   }
 
+  const renderOutcomeMenuItems = (
+    testIdPrefix: 'mobile-outcome-option' | 'desktop-outcome-option',
+    closeMenu: () => void,
+  ) => {
+    const baseOptions = [
+      [
+        'auto',
+        t('editor:page.outcomeAutoPrefix', {
+          label: autoOutcomeLabel,
+        }),
+      ],
+      ['good', t('editor:page.outcomeGood')],
+      ['evil', t('editor:page.outcomeEvil')],
+      ['draw', t('editor:page.outcomeDraw')],
+      ['ongoing', t('editor:page.outcomeOngoingManual')],
+    ] as const
+    const allOptions =
+      outcomeSelectValue === 'custom' && resolvedOutcome
+        ? [
+            ...baseOptions,
+            [
+              'custom',
+              t('editor:page.outcomeCustomManual', {
+                label: resolvedOutcome.note || t('editor:page.outcomeEnded'),
+              }),
+            ] as const,
+          ]
+        : baseOptions
+
+    return allOptions.map(([val, label]) => {
+      const active = outcomeSelectValue === val
+      return (
+        <button
+          key={val}
+          type="button"
+          role="menuitemradio"
+          aria-checked={active}
+          disabled={val === 'custom'}
+          data-testid={`${testIdPrefix}-${val}`}
+          onClick={() => {
+            closeMenu()
+            handleSelectOutcome(val)
+          }}
+          className={`flex w-full items-center justify-between gap-2 rounded-[2px] px-2.5 py-2 text-left text-xs transition-colors touch-manipulation ${
+            active
+              ? 'bg-[var(--bg-deep)] font-semibold text-[var(--accent)]'
+              : 'text-[var(--ink)] hover:bg-[var(--bg-deep)]/60'
+          }`}
+        >
+          <span className="truncate">{label}</span>
+          {active ? (
+            <span aria-hidden="true" className="text-[10px]">
+              ✓
+            </span>
+          ) : null}
+        </button>
+      )
+    })
+  }
+
   return (
     <div className="flex flex-col gap-3 lg:gap-5">
       <div className="grimoire-sheet px-2.5 py-2 sm:px-4 sm:py-2.5 lg:sticky lg:top-0 lg:z-30">
@@ -545,8 +589,9 @@ export function MatchEditorPage() {
               </span>
             </div>
 
-            <div ref={mobileOutcomeMenuRef} className="relative shrink-0">
+            <div className="relative shrink-0">
               <button
+                ref={mobileOutcomeTriggerRef}
                 type="button"
                 disabled={busy}
                 data-testid="mobile-outcome-trigger"
@@ -565,73 +610,19 @@ export function MatchEditorPage() {
                 </span>
               </button>
 
-              <AnimatePresence>
-                {mobileOutcomeOpen ? (
-                  <motion.div
-                    role="menu"
-                    aria-label={t('editor:page.outcomeMenuAria')}
-                    data-testid="mobile-outcome-menu"
-                    style={{ transformOrigin: 'top right' }}
-                    initial={motionOn ? { opacity: 0, scale: 0.95, y: -4 } : false}
-                    animate={{ opacity: 1, scale: 1, y: 0, pointerEvents: 'auto' }}
-                    exit={
-                      motionOn
-                        ? {
-                            opacity: 0,
-                            scale: 0.96,
-                            y: -4,
-                            pointerEvents: 'none',
-                            transition: motionExitTransition(true, 0.14),
-                          }
-                        : { opacity: 0, pointerEvents: 'none' }
-                    }
-                    transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
-                    className="absolute right-0 top-full z-40 mt-1.5 w-52 rounded-[2px] border border-[var(--brass)]/70 bg-[var(--bg-elevated)] p-1.5 shadow-[inset_0_0_0_1px_rgba(251,248,240,0.72),0_10px_24px_rgba(32,24,16,0.14)]"
-                  >
-                    {(
-                      [
-                        [
-                          'auto',
-                          t('editor:page.outcomeAutoPrefix', {
-                            label: autoOutcomeLabel,
-                          }),
-                        ],
-                        ['good', t('editor:page.outcomeGood')],
-                        ['evil', t('editor:page.outcomeEvil')],
-                        ['draw', t('editor:page.outcomeDraw')],
-                        ['ongoing', t('editor:page.outcomeOngoingManual')],
-                      ] as const
-                    ).map(([val, label]) => {
-                      const active = outcomeSelectValue === val
-                      return (
-                        <button
-                          key={val}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active}
-                          data-testid={`mobile-outcome-option-${val}`}
-                          onClick={() => {
-                            setMobileOutcomeOpen(false)
-                            handleSelectOutcome(val)
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-left text-xs transition-colors touch-manipulation ${
-                            active
-                              ? 'bg-[var(--bg-deep)] font-semibold text-[var(--accent)]'
-                              : 'text-[var(--ink)] hover:bg-[var(--bg-deep)]/60'
-                          }`}
-                        >
-                          <span className="truncate">{label}</span>
-                          {active ? (
-                            <span aria-hidden="true" className="text-[10px]">
-                              ✓
-                            </span>
-                          ) : null}
-                        </button>
-                      )
-                    })}
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
+              <GrimoirePopover
+                open={mobileOutcomeOpen}
+                onOpenChange={setMobileOutcomeOpen}
+                triggerRef={mobileOutcomeTriggerRef}
+                align="right"
+                widthClassName="w-52"
+                ariaLabel={t('editor:page.outcomeMenuAria')}
+                testId="mobile-outcome-menu"
+              >
+                {renderOutcomeMenuItems('mobile-outcome-option', () =>
+                  setMobileOutcomeOpen(false),
+                )}
+              </GrimoirePopover>
             </div>
           </div>
 
@@ -689,7 +680,7 @@ export function MatchEditorPage() {
           </LayoutGroup>
         </div>
 
-        {/* Desktop (>= lg) single-row header — layout preserved verbatim */}
+        {/* Desktop (>= lg) single-row header */}
         <div className="hidden lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <Link
@@ -706,12 +697,47 @@ export function MatchEditorPage() {
               {displayMatchTitle}
             </h2>
             <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)]/70 px-2 py-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
-              {t('editor:page.playerCountBadge', {
-                scriptName: localizedScriptName,
-                count: match.players.length,
-              })}
+              {displayMatchTitle.trim() === localizedScriptName.trim()
+                ? t('editor:page.playerCountOnly', {
+                    count: match.players.length,
+                  })
+                : t('editor:page.playerCountBadge', {
+                    scriptName: localizedScriptName,
+                    count: match.players.length,
+                  })}
             </span>
-            <OutcomeStampBadge status={resolveMatchStatusBadge(match, locale)} />
+            <button
+              ref={desktopOutcomeTriggerRef}
+              type="button"
+              disabled={busy}
+              data-testid="desktop-outcome-trigger"
+              aria-label={t('editor:page.outcomeAria')}
+              aria-expanded={desktopOutcomeOpen}
+              aria-haspopup="menu"
+              onClick={() => setDesktopOutcomeOpen((v) => !v)}
+              className="inline-flex min-h-8 items-center gap-1 rounded-[2px] px-0.5 transition-opacity hover:opacity-85 touch-manipulation"
+            >
+              <OutcomeStampBadge status={resolveMatchStatusBadge(match, locale)} />
+              <span
+                aria-hidden="true"
+                className="text-[10px] text-[var(--ink-muted)]"
+              >
+                ▾
+              </span>
+            </button>
+            <GrimoirePopover
+              open={desktopOutcomeOpen}
+              onOpenChange={setDesktopOutcomeOpen}
+              triggerRef={desktopOutcomeTriggerRef}
+              align="left"
+              widthClassName="w-52"
+              ariaLabel={t('editor:page.outcomeMenuAria')}
+              testId="desktop-outcome-menu"
+            >
+              {renderOutcomeMenuItems('desktop-outcome-option', () =>
+                setDesktopOutcomeOpen(false),
+              )}
+            </GrimoirePopover>
           </div>
 
           <LayoutGroup id="grimoire-editor-tabs">
@@ -767,37 +793,7 @@ export function MatchEditorPage() {
             </nav>
           </LayoutGroup>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-              <span className="shrink-0">{t('editor:page.outcomeLabel')}</span>
-              <select
-                aria-label={t('editor:page.outcomeAria')}
-                disabled={busy}
-                value={outcomeSelectValue}
-                onChange={(e) => handleSelectOutcome(e.target.value)}
-                className="min-h-8 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
-              >
-                <option value="auto">
-                  {t('editor:page.outcomeAutoPrefix', {
-                    label: autoOutcomeLabel,
-                  })}
-                </option>
-                <option value="good">{t('editor:page.outcomeGood')}</option>
-                <option value="evil">{t('editor:page.outcomeEvil')}</option>
-                <option value="draw">{t('editor:page.outcomeDraw')}</option>
-                <option value="ongoing">
-                  {t('editor:page.outcomeOngoingManual')}
-                </option>
-                {outcomeSelectValue === 'custom' && resolvedOutcome && (
-                  <option value="custom">
-                    {t('editor:page.outcomeCustomManual', {
-                      label: resolvedOutcome.note || t('editor:page.outcomeEnded'),
-                    })}
-                  </option>
-                )}
-              </select>
-            </label>
-
+          <div className="flex items-center">
             <span className="hidden truncate text-[11px] text-[var(--ink-muted)] tabular-nums xl:inline">
               {t('editor:page.autosaveMeta', {
                 time: new Date(match.updatedAt).toLocaleTimeString(),
@@ -854,103 +850,168 @@ export function MatchEditorPage() {
           <div className="flex min-w-0 flex-col gap-3">
             <ScriptJsonImport
               disabled={busy}
-              leadingActions={
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    data-testid="open-script-library-btn"
-                    onClick={() => setScriptLibraryOpen(true)}
-                    className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
-                  >
-                    {t('editor:page.scriptLibraryBtn')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    data-testid="open-grimoire-import-btn"
-                    onClick={() => setGrimoireImportOpen(true)}
-                    className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
-                  >
-                    {t('editor:page.grimoireImportBtn')}
-                  </button>
-                  {match.script.origin.kind === 'townsquare-json'
-                    ? (() => {
-                        const isSaved = customScripts.some(
-                          (s) =>
-                            s.name.trim().toLowerCase() ===
-                            match.script.name.trim().toLowerCase(),
-                        )
-                        return (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            data-testid="save-current-script-btn"
-                            onClick={() => {
-                              void (async () => {
-                                const { script, replaced } =
-                                  await saveScriptToLibrary(match.script)
-                                setStatus(
-                                  replaced
-                                    ? t('editor:page.updatedInLibrary', {
-                                        name: script.name,
-                                      })
-                                    : t('editor:page.savedToLibrary', {
-                                        name: script.name,
-                                      }),
-                                )
-                              })()
-                            }}
-                            className="btn-secondary min-h-8 shrink-0 border-[var(--brass)]/65 px-2.5 py-1 text-xs font-medium leading-none text-[var(--accent)] shadow-xs sm:min-h-9 sm:py-1.5"
-                          >
-                            <PinStarIcon
-                              filled={isSaved}
-                              className="size-3.5 text-[var(--brass)]"
+              renderToolbar={({ openFilePicker, busy: importBusy, feedbackChip }) => {
+                const isCustomScript = match.script.origin.kind === 'townsquare-json'
+                const isSavedInLibrary = isCustomScript
+                  ? customScripts.some(
+                      (s) =>
+                        s.name.trim().toLowerCase() ===
+                        match.script.name.trim().toLowerCase(),
+                    )
+                  : false
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        ref={scriptMenuTriggerRef}
+                        type="button"
+                        disabled={busy}
+                        data-testid="table-script-menu-trigger"
+                        aria-label={t('editor:page.scriptAndImportAria')}
+                        aria-expanded={scriptMenuOpen}
+                        aria-haspopup="menu"
+                        onClick={() => setScriptMenuOpen((v) => !v)}
+                        className="btn-secondary inline-flex min-h-8 shrink-0 items-center gap-1.5 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
+                      >
+                        <span>{t('editor:page.scriptAndImportBtn')}</span>
+                        <span aria-hidden="true" className="text-[10px] opacity-75">
+                          ▾
+                        </span>
+                      </button>
+                      {feedbackChip}
+
+                      <GrimoirePopover
+                        open={scriptMenuOpen}
+                        onOpenChange={setScriptMenuOpen}
+                        triggerRef={scriptMenuTriggerRef}
+                        align="left"
+                        widthClassName="w-56"
+                        ariaLabel={t('editor:page.scriptAndImportAria')}
+                        testId="table-script-menu"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={busy}
+                          data-testid="open-script-library-btn"
+                          onClick={() => {
+                            setScriptMenuOpen(false)
+                            setScriptLibraryOpen(true)
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-[2px] px-2.5 py-2 text-left text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-deep)]/70 touch-manipulation"
+                        >
+                          <span>{t('editor:page.scriptLibraryBtn')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={busy}
+                          data-testid="open-grimoire-import-btn"
+                          onClick={() => {
+                            setScriptMenuOpen(false)
+                            setGrimoireImportOpen(true)
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-[2px] px-2.5 py-2 text-left text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-deep)]/70 touch-manipulation"
+                        >
+                          <span>{t('editor:page.grimoireImportBtn')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={busy || importBusy}
+                          data-testid="import-script-json-btn"
+                          aria-label={t('editor:scriptImport.importJsonAria')}
+                          onClick={() => {
+                            setScriptMenuOpen(false)
+                            openFilePicker()
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-[2px] px-2.5 py-2 text-left text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-deep)]/70 disabled:opacity-50 touch-manipulation"
+                        >
+                          <span>
+                            {importBusy
+                              ? t('editor:scriptImport.importing')
+                              : t('editor:scriptImport.importJson')}
+                          </span>
+                        </button>
+                        {isCustomScript ? (
+                          <>
+                            <div
+                              aria-hidden="true"
+                              className="my-1 border-t border-[var(--line)]/65"
                             />
-                            <span>
-                              {isSaved
-                                ? t('editor:page.updateLibraryBtn')
-                                : t('editor:page.saveToLibraryBtn')}
-                            </span>
-                          </button>
-                        )
-                      })()
-                    : null}
-                </>
-              }
-              headerActions={
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {match.players.length >= 2 ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      data-testid="shuffle-seats-btn"
-                      onClick={() => {
-                        void run(async (current) => {
-                          const next = await service.shufflePlayerSeats(current)
-                          setStatus(t('editor:page.shuffledSeatsStatus'))
-                          return next
-                        })
-                      }}
-                      className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
-                    >
-                      {t('editor:page.shuffleSeatsBtn')}
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={startBatchRoleAssign}
-                    className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
-                  >
-                    {match.players.length > 0 && unassignedCount > 0
-                      ? t('editor:page.batchAssignRemaining', {
-                          count: unassignedCount,
-                        })
-                      : t('editor:page.batchAssign')}
-                  </button>
-                </div>
-              }
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={busy}
+                              data-testid="save-current-script-btn"
+                              onClick={() => {
+                                setScriptMenuOpen(false)
+                                void (async () => {
+                                  const { script, replaced } =
+                                    await saveScriptToLibrary(match.script)
+                                  setStatus(
+                                    replaced
+                                      ? t('editor:page.updatedInLibrary', {
+                                          name: script.name,
+                                        })
+                                      : t('editor:page.savedToLibrary', {
+                                          name: script.name,
+                                        }),
+                                  )
+                                })()
+                              }}
+                              className="flex w-full items-center gap-1.5 rounded-[2px] px-2.5 py-2 text-left text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--bg-deep)]/70 touch-manipulation"
+                            >
+                              <PinStarIcon
+                                filled={isSavedInLibrary}
+                                className="size-3.5 shrink-0 text-[var(--brass)]"
+                              />
+                              <span className="truncate">
+                                {isSavedInLibrary
+                                  ? t('editor:page.updateLibraryBtn')
+                                  : t('editor:page.saveToLibraryBtn')}
+                              </span>
+                            </button>
+                          </>
+                        ) : null}
+                      </GrimoirePopover>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {match.players.length >= 2 ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          data-testid="shuffle-seats-btn"
+                          onClick={() => {
+                            void run(async (current) => {
+                              const next = await service.shufflePlayerSeats(current)
+                              setStatus(t('editor:page.shuffledSeatsStatus'))
+                              return next
+                            })
+                          }}
+                          className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
+                        >
+                          {t('editor:page.shuffleSeatsBtn')}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        data-testid="table-batch-assign-btn"
+                        onClick={startBatchRoleAssign}
+                        className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
+                      >
+                        {match.players.length > 0 && unassignedCount > 0
+                          ? t('editor:page.batchAssignRemaining', {
+                              count: unassignedCount,
+                            })
+                          : t('editor:page.batchAssign')}
+                      </button>
+                    </div>
+                  </div>
+                )
+              }}
               onImportJson={async (text) => {
                 const current = matchRef.current
                 if (!current) {
@@ -993,57 +1054,10 @@ export function MatchEditorPage() {
                 }}
               />
             </ScriptJsonImport>
-
-            <DemonBluffsBar
-              roles={match.script.roles}
-              players={match.players}
-              bluffRoleIds={readMatchDemonBluffs(match)}
-              disabled={busy}
-              onChangeBluffs={(nextBluffs) => {
-                void run((current) => service.setDemonBluffs(current, nextBluffs))
-              }}
-              onWriteToSetup={() => {
-                void run(async (current) => {
-                  const bluffs = readMatchDemonBluffs(current)
-                  const snippet = composeDemonBluffsSetupSnippet(
-                    bluffs,
-                    current.script.roles,
-                    locale,
-                  )
-                  if (!snippet) return current
-                  const setupPhase =
-                    current.phases.find((p) => p.kind === 'setup') ??
-                    current.phases[0]
-                  if (!setupPhase) return current
-                  const next = await service.recordEvent(current, {
-                    phaseId: setupPhase.id,
-                    typeId: 'custom',
-                    text: snippet,
-                    payload: { demonBluffRoleIds: bluffs },
-                  })
-                  setStatus(t('editor:bluffs.writtenToSetupStatus'))
-                  return next
-                })
-              }}
-            />
-
-            <div className="grimoire-sheet flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[var(--ink-muted)]">
-              <span>{t('editor:page.tableHintWithDrag')}</span>
-              <span className="tabular-nums">
-                {unassignedCount > 0
-                  ? t('editor:page.tableCountUnassigned', {
-                      count: match.players.length,
-                      unassigned: unassignedCount,
-                    })
-                  : t('editor:page.tableCountAllAssigned', {
-                      count: match.players.length,
-                    })}
-              </span>
-            </div>
           </div>
 
-          <aside className="flex flex-col gap-3 lg:sticky lg:top-16 lg:gap-4">
-            <section className="grimoire-sheet relative overflow-hidden p-3 sm:p-4 lg:p-5">
+          <aside className="flex flex-col lg:sticky lg:top-16">
+            <section className="grimoire-sheet relative overflow-hidden p-3.5 sm:p-4 lg:p-5">
               <TarotCornerBrackets />
               <div className="relative z-10">
                 <div className="flex items-center justify-between gap-2">
@@ -1058,20 +1072,157 @@ export function MatchEditorPage() {
                       })}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    data-testid="mobile-add-players-toggle"
-                    aria-expanded={mobileAddPlayersExpanded}
-                    onClick={() =>
-                      setMobileAddPlayersOverride(!mobileAddPlayersExpanded)
-                    }
-                    className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs font-medium text-[var(--accent-soft)] lg:hidden"
-                  >
-                    {mobileAddPlayersExpanded
-                      ? `${t('editor:page.addPlayersCollapse')} ▴`
-                      : `${t('editor:page.addPlayersExpand')} ▾`}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <span className="hidden text-[11px] text-[var(--ink-muted)] tabular-nums lg:inline">
+                      {t('editor:page.roleLibraryCount', {
+                        count: match.script.roles.length,
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="mobile-add-players-toggle"
+                      aria-expanded={mobileAddPlayersExpanded}
+                      onClick={() =>
+                        setMobileAddPlayersOverride(!mobileAddPlayersExpanded)
+                      }
+                      className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs font-medium text-[var(--accent-soft)] lg:hidden"
+                    >
+                      {mobileAddPlayersExpanded
+                        ? `${t('editor:page.addPlayersCollapse')} ▴`
+                        : `${t('editor:page.addPlayersExpand')} ▾`}
+                    </button>
+                  </div>
                 </div>
+
+                <div className="mt-2.5 flex flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    {match.players.length > 0 && unassignedCount === 0 ? (
+                      <span className="flex items-center gap-1.5 font-medium text-[var(--ink)]">
+                        <motion.span
+                          key="assign-complete-seal"
+                          data-testid="assign-complete-seal"
+                          aria-hidden="true"
+                          initial={motionOn ? { opacity: 0, scale: 0.88 } : false}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                          className="inline-flex size-4 shrink-0 items-center justify-center text-[var(--brass)]"
+                        >
+                          <svg
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            className="size-3.5"
+                          >
+                            <polygon
+                              points="8,1.5 14.5,8 8,14.5 1.5,8"
+                              stroke="currentColor"
+                              strokeWidth="1.25"
+                            />
+                            <path
+                              d="M5.4 8.1l1.8 1.8 3.6-3.7"
+                              stroke="currentColor"
+                              strokeWidth="1.35"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </motion.span>
+                        <span>{t('editor:page.assignedComplete')}</span>
+                      </span>
+                    ) : (
+                      <span className="text-[var(--ink-muted)]">
+                        {match.players.length === 0
+                          ? t('editor:page.noPlayersYet')
+                          : t('editor:page.remainingUnassigned', {
+                              count: unassignedCount,
+                            })}
+                      </span>
+                    )}
+                    <span className="text-[11px] text-[var(--ink-muted)] tabular-nums lg:hidden">
+                      {t('editor:page.roleLibraryCount', {
+                        count: match.script.roles.length,
+                      })}
+                    </span>
+                  </div>
+
+                  {match.players.length > 0 && (
+                    <>
+                      <div
+                        aria-hidden="true"
+                        data-testid="assign-progress-bar"
+                        className="h-0.5 w-full overflow-hidden bg-[var(--line)]/70"
+                      >
+                        <motion.div
+                          className="h-full origin-left"
+                          style={{
+                            backgroundColor:
+                              unassignedCount === 0
+                                ? 'var(--brass)'
+                                : 'var(--crystal)',
+                          }}
+                          initial={false}
+                          animate={{
+                            scaleX: computeAssignProgressRatio(
+                              match.players.length - unassignedCount,
+                              match.players.length,
+                            ),
+                          }}
+                          transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                        />
+                      </div>
+
+                      {tableComposition && tableComposition.nonTravelerCount > 0 ? (
+                        <div
+                          data-testid="table-composition-bar"
+                          className="mt-0.5 space-y-1 text-[11px]"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[var(--ink)] tabular-nums">
+                            <span className="text-[var(--ink-muted)]">
+                              {t('editor:composition.label')}
+                            </span>
+                            <span>
+                              {tableComposition.standard
+                                ? t('editor:composition.ratioLine', {
+                                    t: tableComposition.actual.townsfolk,
+                                    ts: tableComposition.standard.townsfolk,
+                                    o: tableComposition.actual.outsider,
+                                    os: tableComposition.standard.outsider,
+                                    m: tableComposition.actual.minion,
+                                    ms: tableComposition.standard.minion,
+                                    d: tableComposition.actual.demon,
+                                    ds: tableComposition.standard.demon,
+                                  })
+                                : t('editor:composition.actualOnlyLine', {
+                                    t: tableComposition.actual.townsfolk,
+                                    o: tableComposition.actual.outsider,
+                                    m: tableComposition.actual.minion,
+                                    d: tableComposition.actual.demon,
+                                  })}
+                              {tableComposition.actual.traveler > 0
+                                ? t('editor:composition.travelerSuffix', {
+                                    tr: tableComposition.actual.traveler,
+                                  })
+                                : ''}
+                            </span>
+                          </div>
+                          {tableComposition.setupModifiers.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {tableComposition.setupModifiers.map((mod) => (
+                                <span
+                                  key={mod.roleId}
+                                  data-testid={`setup-modifier-${mod.roleId}`}
+                                  className="rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-deep)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]"
+                                >
+                                  {mod.roleName} · {mod.hint}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+
                 <div
                   className={
                     mobileAddPlayersExpanded ? 'block' : 'hidden lg:block'
@@ -1103,152 +1254,41 @@ export function MatchEditorPage() {
                     }}
                   />
                 </div>
-              </div>
-            </section>
 
-            <section className="grimoire-sheet relative overflow-hidden p-4">
-              <TarotCornerBrackets />
-              <div className="relative z-10 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="heading-card flex items-center gap-1.5">
-                    <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
-                    {t('editor:page.assignProgressTitle')}
-                  </h3>
-                  <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                    {t('editor:page.roleLibraryCount', {
-                      count: match.script.roles.length,
-                    })}
-                  </span>
-                </div>
-                {match.players.length > 0 && unassignedCount === 0 ? (
-                  <p className="flex items-center gap-1.5 text-xs leading-relaxed font-medium text-[var(--ink)]">
-                    <motion.span
-                      key="assign-complete-seal"
-                      data-testid="assign-complete-seal"
-                      aria-hidden="true"
-                      initial={motionOn ? { opacity: 0, scale: 0.88 } : false}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
-                      className="inline-flex size-4 shrink-0 items-center justify-center text-[var(--brass)]"
-                    >
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        className="size-3.5"
-                      >
-                        <polygon
-                          points="8,1.5 14.5,8 8,14.5 1.5,8"
-                          stroke="currentColor"
-                          strokeWidth="1.25"
-                        />
-                        <path
-                          d="M5.4 8.1l1.8 1.8 3.6-3.7"
-                          stroke="currentColor"
-                          strokeWidth="1.35"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </motion.span>
-                    <span>{t('editor:page.assignedComplete')}</span>
-                  </p>
-                ) : (
-                  <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
-                    {match.players.length === 0
-                      ? t('editor:page.noPlayersYet')
-                      : t('editor:page.remainingUnassigned', {
-                          count: unassignedCount,
-                        })}
-                  </p>
-                )}
-                {match.players.length > 0 && (
-                  <>
-                    <div
-                      aria-hidden="true"
-                      data-testid="assign-progress-bar"
-                      className="h-0.5 w-full overflow-hidden bg-[var(--line)]/70"
-                    >
-                      <motion.div
-                        className="h-full origin-left"
-                        style={{
-                          backgroundColor:
-                            unassignedCount === 0
-                              ? 'var(--brass)'
-                              : 'var(--crystal)',
-                        }}
-                        initial={false}
-                        animate={{
-                          scaleX: computeAssignProgressRatio(
-                            match.players.length - unassignedCount,
-                            match.players.length,
-                          ),
-                        }}
-                        transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={startBatchRoleAssign}
-                      className="btn-secondary mt-1 min-h-9 w-full px-3 py-1.5 text-xs font-medium"
-                    >
-                      {unassignedCount > 0
-                        ? t('editor:page.assignRemainingBtn', {
-                            count: unassignedCount,
-                          })
-                        : t('editor:page.batchAssign')}
-                    </button>
-                    {tableComposition && tableComposition.nonTravelerCount > 0 ? (
-                      <div
-                        data-testid="table-composition-bar"
-                        className="mt-1 space-y-1 border-t border-[var(--line)]/65 pt-2 text-[11px]"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-1 text-[var(--ink)] tabular-nums">
-                          <span className="text-[var(--ink-muted)]">
-                            {t('editor:composition.label')}
-                          </span>
-                          <span>
-                            {tableComposition.standard
-                              ? t('editor:composition.ratioLine', {
-                                  t: tableComposition.actual.townsfolk,
-                                  ts: tableComposition.standard.townsfolk,
-                                  o: tableComposition.actual.outsider,
-                                  os: tableComposition.standard.outsider,
-                                  m: tableComposition.actual.minion,
-                                  ms: tableComposition.standard.minion,
-                                  d: tableComposition.actual.demon,
-                                  ds: tableComposition.standard.demon,
-                                })
-                              : t('editor:composition.actualOnlyLine', {
-                                  t: tableComposition.actual.townsfolk,
-                                  o: tableComposition.actual.outsider,
-                                  m: tableComposition.actual.minion,
-                                  d: tableComposition.actual.demon,
-                                })}
-                            {tableComposition.actual.traveler > 0
-                              ? t('editor:composition.travelerSuffix', {
-                                  tr: tableComposition.actual.traveler,
-                                })
-                              : ''}
-                          </span>
-                        </div>
-                        {tableComposition.setupModifiers.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {tableComposition.setupModifiers.map((mod) => (
-                              <span
-                                key={mod.roleId}
-                                data-testid={`setup-modifier-${mod.roleId}`}
-                                className="rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-deep)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]"
-                              >
-                                {mod.roleName} · {mod.hint}
-                              </span>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </>
-                )}
+                <DraftingRuleDivider className="my-3.5" />
+                <DemonBluffsBar
+                  embedded
+                  roles={match.script.roles}
+                  players={match.players}
+                  bluffRoleIds={readMatchDemonBluffs(match)}
+                  disabled={busy}
+                  onChangeBluffs={(nextBluffs) => {
+                    void run((current) => service.setDemonBluffs(current, nextBluffs))
+                  }}
+                  onWriteToSetup={() => {
+                    void run(async (current) => {
+                      const bluffs = readMatchDemonBluffs(current)
+                      const snippet = composeDemonBluffsSetupSnippet(
+                        bluffs,
+                        current.script.roles,
+                        locale,
+                      )
+                      if (!snippet) return current
+                      const setupPhase =
+                        current.phases.find((p) => p.kind === 'setup') ??
+                        current.phases[0]
+                      if (!setupPhase) return current
+                      const next = await service.recordEvent(current, {
+                        phaseId: setupPhase.id,
+                        typeId: 'custom',
+                        text: snippet,
+                        payload: { demonBluffRoleIds: bluffs },
+                      })
+                      setStatus(t('editor:bluffs.writtenToSetupStatus'))
+                      return next
+                    })
+                  }}
+                />
               </div>
             </section>
           </aside>

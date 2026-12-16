@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, useIsPresent } from 'motion/react'
 import type { RoleDef } from '@/domain'
 import {
@@ -19,6 +20,7 @@ interface DemonBluffsBarProps {
   players: readonly Pick<EffectivePlayer, 'roleId' | 'cognitiveOverrideRoleId'>[]
   bluffRoleIds: readonly string[]
   disabled?: boolean
+  embedded?: boolean
   onChangeBluffs: (nextRoleIds: string[]) => void
   onWriteToSetup?: () => void
 }
@@ -202,12 +204,13 @@ function BluffRolePickerDialog({
   )
 }
 
-/** 3-slot Demon Bluffs bar shown below the round table with in-play conflict hint and 1-click Setup logging. */
+/** 3-slot Demon Bluffs bar with in-play conflict hint and 1-click Setup logging. */
 export function DemonBluffsBar({
   roles,
   players,
   bluffRoleIds,
   disabled = false,
+  embedded = false,
   onChangeBluffs,
   onWriteToSetup,
 }: DemonBluffsBarProps) {
@@ -238,7 +241,11 @@ export function DemonBluffsBar({
     <>
       <section
         data-testid="demon-bluffs-bar"
-        className="grimoire-sheet flex flex-col gap-2 px-3.5 py-2.5"
+        className={
+          embedded
+            ? 'flex flex-col gap-2'
+            : 'grimoire-sheet flex flex-col gap-2 px-3.5 py-2.5'
+        }
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -274,7 +281,7 @@ export function DemonBluffsBar({
           ) : null}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className={embedded ? 'grid grid-cols-3 gap-1.5' : 'grid grid-cols-3 gap-2'}>
           {BLUFF_SLOT_INDICES.map((slotIdx) => {
             const roleId = bluffRoleIds[slotIdx]
             const role = roleId ? roleById.get(roleId) : undefined
@@ -295,11 +302,15 @@ export function DemonBluffsBar({
                   disabled={disabled}
                   data-testid={`demon-bluff-slot-${slotIdx}`}
                   onClick={() => setEditingSlot(slotIdx)}
-                  className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left transition-colors hover:bg-[var(--bg-deep)]/45"
+                  className={
+                    embedded
+                      ? 'flex min-h-8 min-w-0 flex-1 items-center gap-1.5 px-1.5 py-1 text-left transition-colors hover:bg-[var(--bg-deep)]/45'
+                      : 'flex min-h-9 min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left transition-colors hover:bg-[var(--bg-deep)]/45'
+                  }
                 >
                   {role ? (
                     <>
-                      <RoleIcon role={role} size={22} />
+                      <RoleIcon role={role} size={embedded ? 18 : 22} />
                       <div className="min-w-0 flex-1">
                         <span
                           className="block truncate text-xs font-medium"
@@ -334,7 +345,11 @@ export function DemonBluffsBar({
                     })}
                     data-testid={`demon-bluff-remove-${slotIdx}`}
                     onClick={() => handleSlotPick(slotIdx, null)}
-                    className="mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-[var(--danger)]"
+                    className={
+                      embedded
+                        ? 'mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded text-[11px] text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-[var(--danger)]'
+                        : 'mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-[var(--danger)]'
+                    }
                   >
                     ×
                   </button>
@@ -345,19 +360,24 @@ export function DemonBluffsBar({
         </div>
       </section>
 
-      <AnimatePresence>
-        {editingSlot !== null ? (
-          <BluffRolePickerDialog
-            key={`bluff-slot-${editingSlot}`}
-            slotIndex={editingSlot}
-            roles={roles}
-            players={players}
-            currentBluffs={bluffRoleIds}
-            onPick={handleSlotPick}
-            onClose={() => setEditingSlot(null)}
-          />
-        ) : null}
-      </AnimatePresence>
+      {typeof document !== 'undefined'
+        ? createPortal(
+            <AnimatePresence>
+              {editingSlot !== null ? (
+                <BluffRolePickerDialog
+                  key={`bluff-slot-${editingSlot}`}
+                  slotIndex={editingSlot}
+                  roles={roles}
+                  players={players}
+                  currentBluffs={bluffRoleIds}
+                  onPick={handleSlotPick}
+                  onClose={() => setEditingSlot(null)}
+                />
+              ) : null}
+            </AnimatePresence>,
+            document.body,
+          )
+        : null}
     </>
   )
 }

@@ -65,7 +65,9 @@
     "grimoireImportBtn": "导入魔典",
     "shuffleSeatsBtn": "随机打乱",
     "shuffledSeatsStatus": "已随机打乱座次",
-    "tableHintWithDrag": "点击编辑 · 拖拽座位互换 · Tab 跳空位"
+    "tableHintWithDrag": "点击编辑 · 拖拽座位互换 · Tab 跳空位",
+    "scriptAndImportBtn": "剧本与导入",
+    "scriptAndImportAria": "打开剧本与导入菜单"
   },
   "addPlayers": {
     "quickAddLabel": "一键快添（默认 {{format}}）",
@@ -181,7 +183,14 @@
     "manageAria": "管理 {{name}} 的状态",
     "manageTipManual": "管理状态（含手动调整）",
     "manageTip": "管理状态 / 生死帷幕",
-    "removePillAria": "移除 {{label}}"
+    "removePillAria": "移除 {{label}}",
+    "displayMenuBtn": "显示",
+    "displayMenuAria": "圆桌显示与夜序筛选设置",
+    "viewSectionLabel": "布局",
+    "modeSectionLabel": "快照",
+    "nightSectionLabel": "夜序",
+    "mutedMenuBtn": "已暗置 ({{count}})",
+    "mutedMenuAria": "查看或恢复已暗置的夜序角色"
   },
   "scriptImport": {
     "importFailed": "导入失败",
@@ -383,6 +392,8 @@
     "aspectLabel": "视频比例",
     "fpsLabel": "视频帧率",
     "exportMp4": "导出 MP4",
+    "exportMenuAria": "视频导出设置与操作",
+    "startExportMp4": "开始导出 MP4",
     "cancelExport": "取消导出",
     "preparingVideo": "正在准备资源…",
     "exportFailed": "视频导出失败",

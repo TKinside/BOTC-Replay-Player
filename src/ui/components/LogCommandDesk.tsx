@@ -255,7 +255,7 @@ export function LogCommandDesk({
   return (
     <div
       data-testid="log-composer-toolbar"
-      className="mb-4 hidden flex-col lg:sticky lg:top-14 lg:z-20 lg:flex"
+      className="mb-3 hidden flex-col lg:sticky lg:top-14 lg:z-20 lg:flex"
     >
       <div className="grimoire-sheet relative overflow-visible">
         {/* Top 2px contextual day/night/setup ribbon */}
@@ -269,10 +269,10 @@ export function LogCommandDesk({
         </div>
 
         {/* Tier 1: Phase Stepper, Telemetry, Contextual Presets, Primary Advance */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {/* Phase stepper */}
-            <div className="inline-flex h-8 shrink-0 items-center rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/85">
+            <div className="inline-flex h-8 shrink-0 items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/85">
               <button
                 type="button"
                 data-testid="toolbar-phase-prev"
@@ -561,14 +561,14 @@ export function LogCommandDesk({
         <div aria-hidden="true" className="border-t border-[var(--line)]/65" />
 
         {/* Tier 2: Writing Actions + Right-Aligned Persistent Utility Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               data-testid="desktop-shorthand-btn"
               disabled={!targetPhaseId}
               onClick={onOpenShorthand}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)] disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)] disabled:opacity-50"
               title={t('desk.shorthandTitle')}
             >
               <svg
@@ -645,7 +645,7 @@ export function LogCommandDesk({
               type="button"
               disabled={!targetPhaseId}
               onClick={() => onOpenComposer('custom')}
-              className="btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-[var(--line)]/75 bg-transparent px-2.5 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:border-[var(--line-ornament)] hover:bg-[var(--bg-deep)]/65 hover:text-[var(--ink)] disabled:opacity-50"
             >
               <svg
                 aria-hidden="true"
@@ -671,7 +671,7 @@ export function LogCommandDesk({
               type="button"
               disabled={!targetPhaseId}
               onClick={() => onOpenComposer('image')}
-              className="btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-[var(--line)]/75 bg-transparent px-2.5 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:border-[var(--line-ornament)] hover:bg-[var(--bg-deep)]/65 hover:text-[var(--ink)] disabled:opacity-50"
             >
               <svg
                 aria-hidden="true"

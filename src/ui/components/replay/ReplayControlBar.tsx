@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { LayoutGroup, motion, useTransform, type MotionValue } from 'motion/react'
 import {
   REPLAY_ASPECT_OPTIONS,
@@ -13,6 +14,7 @@ import type { ReplayVideoExportProgress, ReplayVideoExportResult } from '@/adapt
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
+import { GrimoirePopover } from '../motion/GrimoirePopover'
 
 export interface ReplayControlBarProps {
   timeline: ReplayTimeline
@@ -67,6 +69,8 @@ export function ReplayControlBar({
 }: ReplayControlBarProps) {
   const { t } = useLocale()
   const motionOn = useMotionEnabled()
+  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const exportMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
   const totalSteps = timeline.totalSteps
   const isExporting = exportProgress !== null
   // GPU translateX percentage relative to the full-width scrubber overlay container
@@ -225,7 +229,7 @@ export function ReplayControlBar({
             data-testid="replay-phase-web-toggle"
             aria-pressed={showPhaseWeb}
             onClick={onTogglePhaseWeb}
-            className={`min-h-8 rounded border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+            className={`min-h-8 rounded-[2px] border px-2.5 py-1 text-[11px] font-medium transition-colors ${
               showPhaseWeb
                 ? 'border-[var(--brass)] bg-[var(--bg-elevated)] text-[var(--ink)]'
                 : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -234,83 +238,7 @@ export function ReplayControlBar({
             {t('editor:replay.phaseWeb')}
           </button>
 
-          {/* Aspect Ratio */}
-          <LayoutGroup id="replay-aspect-group">
-            <div
-              role="group"
-              aria-label={t('editor:replay.aspectLabel')}
-              className="inline-flex items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] p-0.5"
-            >
-              {REPLAY_ASPECT_OPTIONS.map((ratioOpt) => {
-                const active = aspectRatio === ratioOpt
-                const testId =
-                  ratioOpt === '16:9'
-                    ? 'replay-aspect-16x9'
-                    : 'replay-aspect-9x16'
-                return (
-                  <button
-                    key={ratioOpt}
-                    type="button"
-                    data-testid={testId}
-                    onClick={() => onChangeAspectRatio(ratioOpt)}
-                    className={`relative min-h-7 px-2 text-[11px] font-medium transition-colors tabular-nums ${
-                      active
-                        ? 'text-[var(--ink)]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {active ? (
-                      <motion.span
-                        layoutId="replay-aspect-pill"
-                        aria-hidden="true"
-                        transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
-                        className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
-                      />
-                    ) : null}
-                    <span className="relative z-10">{ratioOpt}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </LayoutGroup>
-
-          {/* Export FPS (60fps default / 30fps compact) */}
-          <LayoutGroup id="replay-fps-group">
-            <div
-              role="group"
-              aria-label={t('editor:replay.fpsLabel')}
-              className="inline-flex items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] p-0.5"
-            >
-              {REPLAY_FPS_OPTIONS.map((fpsOpt) => {
-                const active = fps === fpsOpt
-                return (
-                  <button
-                    key={fpsOpt}
-                    type="button"
-                    data-testid={`replay-fps-${fpsOpt}`}
-                    onClick={() => onChangeFps(fpsOpt)}
-                    className={`relative min-h-7 px-2 text-[11px] font-medium transition-colors tabular-nums ${
-                      active
-                        ? 'text-[var(--ink)]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {active ? (
-                      <motion.span
-                        layoutId="replay-fps-pill"
-                        aria-hidden="true"
-                        transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
-                        className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
-                      />
-                    ) : null}
-                    <span className="relative z-10">{fpsOpt}fps</span>
-                  </button>
-                )
-              })}
-            </div>
-          </LayoutGroup>
-
-          {/* Export MP4 */}
+          {/* Export MP4 (config tucked in GrimoirePopover; cancel inline while exporting) */}
           {isExporting ? (
             <button
               type="button"
@@ -321,15 +249,135 @@ export function ReplayControlBar({
               {t('editor:replay.cancelExport')}
             </button>
           ) : (
-            <button
-              type="button"
-              data-testid="replay-export-video-btn"
-              disabled={totalSteps === 0}
-              onClick={onExportVideo}
-              className="btn-primary min-h-8 px-3 py-1 text-xs font-medium disabled:opacity-40"
-            >
-              {t('editor:replay.exportMp4')}
-            </button>
+            <>
+              <button
+                ref={exportMenuTriggerRef}
+                type="button"
+                data-testid="replay-export-menu-trigger"
+                disabled={totalSteps === 0}
+                aria-expanded={exportMenuOpen}
+                aria-haspopup="dialog"
+                onClick={() => setExportMenuOpen((v) => !v)}
+                className="btn-primary inline-flex min-h-8 items-center gap-1.5 px-3 py-1 text-xs font-medium disabled:opacity-40"
+              >
+                <span>{t('editor:replay.exportMp4')}</span>
+                <span aria-hidden="true" className="text-[10px] opacity-80">
+                  ▾
+                </span>
+              </button>
+
+              <GrimoirePopover
+                open={exportMenuOpen && !isExporting}
+                onOpenChange={setExportMenuOpen}
+                triggerRef={exportMenuTriggerRef}
+                align="right"
+                widthClassName="w-64"
+                role="dialog"
+                ariaLabel={t('editor:replay.exportMenuAria')}
+                testId="replay-export-menu"
+              >
+                <div className="flex flex-col gap-2.5 p-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[var(--ink-muted)]">
+                      {t('editor:replay.aspectLabel')}
+                    </span>
+                    <LayoutGroup id="replay-aspect-group">
+                      <div
+                        role="group"
+                        aria-label={t('editor:replay.aspectLabel')}
+                        className="inline-flex items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] p-0.5"
+                      >
+                        {REPLAY_ASPECT_OPTIONS.map((ratioOpt) => {
+                          const active = aspectRatio === ratioOpt
+                          const testId =
+                            ratioOpt === '16:9'
+                              ? 'replay-aspect-16x9'
+                              : 'replay-aspect-9x16'
+                          return (
+                            <button
+                              key={ratioOpt}
+                              type="button"
+                              data-testid={testId}
+                              onClick={() => onChangeAspectRatio(ratioOpt)}
+                              className={`relative min-h-7 px-2 text-[11px] font-medium transition-colors tabular-nums ${
+                                active
+                                  ? 'text-[var(--ink)]'
+                                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                              }`}
+                            >
+                              {active ? (
+                                <motion.span
+                                  layoutId="replay-aspect-pill"
+                                  aria-hidden="true"
+                                  transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                                  className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
+                                />
+                              ) : null}
+                              <span className="relative z-10">{ratioOpt}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </LayoutGroup>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[var(--ink-muted)]">
+                      {t('editor:replay.fpsLabel')}
+                    </span>
+                    <LayoutGroup id="replay-fps-group">
+                      <div
+                        role="group"
+                        aria-label={t('editor:replay.fpsLabel')}
+                        className="inline-flex items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] p-0.5"
+                      >
+                        {REPLAY_FPS_OPTIONS.map((fpsOpt) => {
+                          const active = fps === fpsOpt
+                          return (
+                            <button
+                              key={fpsOpt}
+                              type="button"
+                              data-testid={`replay-fps-${fpsOpt}`}
+                              onClick={() => onChangeFps(fpsOpt)}
+                              className={`relative min-h-7 px-2 text-[11px] font-medium transition-colors tabular-nums ${
+                                active
+                                  ? 'text-[var(--ink)]'
+                                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                              }`}
+                            >
+                              {active ? (
+                                <motion.span
+                                  layoutId="replay-fps-pill"
+                                  aria-hidden="true"
+                                  transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                                  className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
+                                />
+                              ) : null}
+                              <span className="relative z-10">{fpsOpt}fps</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </LayoutGroup>
+                  </div>
+
+                  <div className="border-t border-[var(--line)]/65 pt-2">
+                    <button
+                      type="button"
+                      data-testid="replay-export-video-btn"
+                      disabled={totalSteps === 0}
+                      onClick={() => {
+                        setExportMenuOpen(false)
+                        onExportVideo()
+                      }}
+                      className="btn-primary min-h-8 w-full px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                    >
+                      {t('editor:replay.startExportMp4')}
+                    </button>
+                  </div>
+                </div>
+              </GrimoirePopover>
+            </>
           )}
         </div>
       </div>

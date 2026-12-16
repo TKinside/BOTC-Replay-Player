@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   readMatchDemonBluffs,
@@ -67,6 +67,7 @@ import {
 import type { SeatingNarrativeArcs } from '../lib/astrolabeArcs'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { NightOrderBadge, NightOrderCrestIcon } from './NightOrderBadge'
+import { GrimoirePopover } from './motion/GrimoirePopover'
 import { RoleIcon } from './RoleIcon'
 import { SeatingCircle } from './SeatingCircle'
 import { ShroudBadge } from './ShroudBadge'
@@ -125,7 +126,6 @@ export function SeatingStatusPanel({
   selectedPlayerId,
   onSelectPlayer,
   onUpdateStatusOverrides,
-  pickFieldLabel,
   variant = 'panel',
   onCloseSheet,
   selectedPhase,
@@ -206,17 +206,6 @@ export function SeatingStatusPanel({
             ? t('editor:seatingStatus.ariaRealtime')
             : t('editor:seatingStatus.ariaInitial')
         }
-        caption={
-          isRealtime
-            ? t('editor:seatingStatus.captionRealtime', {
-                count: latestSorted.length,
-                field: pickFieldLabel,
-              })
-            : t('editor:seatingStatus.captionInitial', {
-                count: initialSorted.length,
-                field: pickFieldLabel,
-              })
-        }
         players={isRealtime ? latestSorted : initialSorted}
         statusSync={isRealtime ? statusSync : undefined}
         selectedPlayerId={selectedPlayerId}
@@ -243,7 +232,6 @@ function StatusPanelCard({
   match,
   title,
   ariaLabel,
-  caption,
   players,
   statusSync,
   selectedPlayerId,
@@ -265,7 +253,6 @@ function StatusPanelCard({
   match: Match
   title: string
   ariaLabel: string
-  caption: string
   players: readonly EffectivePlayer[]
   statusSync?: PlayerStatusSyncResult
   selectedPlayerId?: string
@@ -300,6 +287,10 @@ function StatusPanelCard({
   )
   const [managingPlayerId, setManagingPlayerId] = useState<string | null>(null)
   const [customInput, setCustomInput] = useState('')
+  const [displayMenuOpen, setDisplayMenuOpen] = useState(false)
+  const [mutedMenuOpen, setMutedMenuOpen] = useState(false)
+  const displayMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const mutedMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
   const panelUid = useId()
   const motionOn = useMotionEnabled()
 
@@ -452,534 +443,578 @@ function StatusPanelCard({
     >
       {!isSheet && <TarotCornerBrackets />}
       <LayoutGroup id={panelUid}>
-      <div
-        className="relative z-10 mb-2 flex shrink-0 flex-col gap-1.5 px-0.5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-          <h3 className="heading-card shrink-0">{title}</h3>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <LayoutGroup id={`seating-view-${panelUid}`}>
-              <div
-                role="group"
-                aria-label={t('editor:seatingStatus.displayModeAria')}
-                className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 p-0.5 text-[11px]"
-              >
-                <button
-                  type="button"
-                  data-testid="seating-view-circle"
-                  onClick={() => setViewMode('circle')}
-                  aria-pressed={viewMode === 'circle'}
-                  className={`relative inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
-                    viewMode === 'circle'
-                      ? 'font-medium text-[var(--ink)]'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {viewMode === 'circle' && (
-                    <motion.span
-                      layoutId={`seating-view-pill-${panelUid}`}
-                      layoutDependency={viewMode}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
-                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                    />
-                  )}
-                  <svg
-                    aria-hidden="true"
-                    width="11"
-                    height="11"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    className="relative z-10 shrink-0"
-                  >
-                    <circle cx="8" cy="8" r="5.3" stroke="currentColor" strokeWidth="1.4" />
-                    <circle cx="8" cy="2.7" r="1.2" fill="currentColor" />
-                    <circle cx="13" cy="6.4" r="1.2" fill="currentColor" />
-                    <circle cx="11.1" cy="12.3" r="1.2" fill="currentColor" />
-                    <circle cx="4.9" cy="12.3" r="1.2" fill="currentColor" />
-                    <circle cx="3" cy="6.4" r="1.2" fill="currentColor" />
-                  </svg>
-                  <span className="relative z-10">
-                    {t('editor:seatingStatus.viewCircle')}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="seating-view-list"
-                  onClick={() => setViewMode('list')}
-                  aria-pressed={viewMode === 'list'}
-                  className={`relative inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
-                    viewMode === 'list'
-                      ? 'font-medium text-[var(--ink)]'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {viewMode === 'list' && (
-                    <motion.span
-                      layoutId={`seating-view-pill-${panelUid}`}
-                      layoutDependency={viewMode}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
-                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                    />
-                  )}
-                  <svg
-                    aria-hidden="true"
-                    width="11"
-                    height="11"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    className="relative z-10 shrink-0"
-                  >
-                    <path
-                      d="M3 4.5h10M3 8h10M3 11.5h10"
-                      stroke="currentColor"
-                      strokeWidth="1.45"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <span className="relative z-10">
-                    {t('editor:seatingStatus.viewList')}
-                  </span>
-                </button>
-              </div>
-            </LayoutGroup>
-
-            <LayoutGroup id={`seating-mode-${panelUid}`}>
-              <div
-                role="group"
-                aria-label={t('editor:seatingStatus.statusModeAria')}
-                className="inline-flex shrink-0 overflow-hidden rounded border border-[var(--line)] bg-[var(--bg-deep)]/65 p-0.5 text-[11px]"
-              >
-                <button
-                  type="button"
-                  onClick={() => onChangePanelMode('realtime')}
-                  aria-pressed={panelMode === 'realtime'}
-                  className={`relative rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
-                    panelMode === 'realtime'
-                      ? 'font-medium text-[var(--ink)]'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {panelMode === 'realtime' && (
-                    <motion.span
-                      layoutId={`seating-mode-pill-${panelUid}`}
-                      layoutDependency={panelMode}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
-                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                    />
-                  )}
-                  <span className="relative z-10">
-                    {t('editor:seatingStatus.modeRealtime')}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangePanelMode('initial')}
-                  aria-pressed={panelMode === 'initial'}
-                  className={`relative rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
-                    panelMode === 'initial'
-                      ? 'font-medium text-[var(--ink)]'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {panelMode === 'initial' && (
-                    <motion.span
-                      layoutId={`seating-mode-pill-${panelUid}`}
-                      layoutDependency={panelMode}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
-                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                    />
-                  )}
-                  <span className="relative z-10">
-                    {t('editor:seatingStatus.modeInitial')}
-                  </span>
-                </button>
-              </div>
-            </LayoutGroup>
-
-            {viewMode === 'circle' && !isSheet && onTogglePhaseWeb && (
-              <button
-                type="button"
-                data-testid="seating-phase-web-toggle"
-                aria-pressed={showPhaseWeb}
-                aria-label={t('editor:seatingStatus.phaseWebAria')}
-                title={t('editor:seatingStatus.phaseWebTitle')}
-                onClick={onTogglePhaseWeb}
-                className={`inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[11px] transition-colors touch-manipulation ${
-                  showPhaseWeb
-                    ? 'border-[var(--brass)] bg-[var(--bg-elevated)] font-medium text-[var(--accent)] shadow-2xs'
-                    : 'border-[var(--line)] bg-[var(--bg-deep)]/65 text-[var(--ink-muted)] hover:border-[var(--line-ornament)] hover:text-[var(--ink)]'
-                }`}
-              >
-                <svg
-                  aria-hidden="true"
-                  width="11"
-                  height="11"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  className="shrink-0"
-                >
-                  <path
-                    d="M3 11.5Q8 2.5 13 10.5"
-                    stroke="currentColor"
-                    strokeWidth="1.35"
-                    strokeLinecap="round"
-                  />
-                  <polygon points="3,9.8 4.7,11.5 3,13.2 1.3,11.5" fill="currentColor" />
-                  <circle cx="13" cy="10.5" r="1.4" fill="currentColor" />
-                </svg>
-                <span>{t('editor:seatingStatus.phaseWebLabel')}</span>
-                {phaseWebArcCount > 0 && (
-                  <span className="text-[10px] opacity-75 tabular-nums">
-                    {phaseWebArcCount}
-                  </span>
-                )}
-              </button>
-            )}
-
-            {isSheet && onCloseSheet && (
-              <button
-                type="button"
-                onClick={onCloseSheet}
-                data-testid="mobile-seating-sheet-close"
-                aria-label={t('editor:seatingStatus.collapseAria')}
-                className="btn-ghost min-h-9 shrink-0 px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
-              >
-                {t('editor:seatingStatus.collapse')}
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <p className="min-w-0 truncate text-xs text-[var(--ink-muted)]">{caption}</p>
-          {viewMode === 'circle' &&
-            Boolean(statusSync && onUpdateStatusOverrides) &&
-            !isSheet && (
-              <span className="hidden shrink-0 text-[10px] text-[var(--ink-muted)]/85 sm:inline">
-                {t('editor:seatingStatus.rightClickHint')}
-              </span>
-            )}
-        </div>
-      </div>
-
-      {hasAnyNightOrder && (
-        <div className="mb-2 space-y-1.5">
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5 px-0.5">
-            <LayoutGroup id={`seating-night-${panelUid}`}>
-              <div
-                role="group"
-                aria-label={t('editor:seatingStatus.nightFilterAria')}
-                className="inline-flex items-center gap-0.5 rounded border border-[var(--line)] bg-[var(--bg-deep)]/85 p-0.5 text-[11px]"
-              >
-                <button
-                  type="button"
-                  onClick={() => setNightFocus('all')}
-                  aria-pressed={effectiveNightFocus === 'all'}
-                  className={`relative whitespace-nowrap rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
-                    effectiveNightFocus === 'all'
-                      ? 'font-medium text-[var(--ink)]'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {effectiveNightFocus === 'all' && (
-                    <motion.span
-                      layoutId={`seating-night-pill-${panelUid}`}
-                      layoutDependency={effectiveNightFocus}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)] shadow-xs"
-                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                    />
-                  )}
-                  <span className="relative z-10">
-                    {t('editor:seatingStatus.nightAll')}
-                  </span>
-                </button>
-                {nightOrder.hasAnyFirstNight && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setNightFocus((cur) => (cur === 'first' ? 'all' : 'first'))
-                    }
-                    aria-pressed={effectiveNightFocus === 'first'}
-                    className={`relative inline-flex items-center gap-1 whitespace-nowrap rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
-                      effectiveNightFocus === 'first'
-                        ? 'font-medium text-[#fbf8f0]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {effectiveNightFocus === 'first' && (
-                      <motion.span
-                        layoutId={`seating-night-pill-${panelUid}`}
-                        layoutDependency={effectiveNightFocus}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--accent)] shadow-xs"
-                        transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                      />
-                    )}
-                    <NightOrderCrestIcon
-                      kind="first"
-                      size={13}
-                      className={`relative z-10 ${
-                        effectiveNightFocus === 'first'
-                          ? 'text-[#fbf8f0]'
-                          : 'text-[var(--accent)]'
-                      }`}
-                    />
-                    <span className="relative z-10">
-                      {t('editor:seatingStatus.nightFirst')}
-                    </span>
-                    <span className="relative z-10 text-[10px] opacity-85 tabular-nums">
-                      {firstActors.length}
-                    </span>
-                  </button>
-                )}
-                {nightOrder.hasAnyOtherNight && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setNightFocus((cur) => (cur === 'other' ? 'all' : 'other'))
-                    }
-                    aria-pressed={effectiveNightFocus === 'other'}
-                    className={`relative inline-flex items-center gap-1 whitespace-nowrap rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
-                      effectiveNightFocus === 'other'
-                        ? 'font-medium text-[#fbf8f0]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {effectiveNightFocus === 'other' && (
-                      <motion.span
-                        layoutId={`seating-night-pill-${panelUid}`}
-                        layoutDependency={effectiveNightFocus}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--crystal)] shadow-xs"
-                        transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                      />
-                    )}
-                    <NightOrderCrestIcon
-                      kind="other"
-                      size={13}
-                      className={`relative z-10 ${
-                        effectiveNightFocus === 'other'
-                          ? 'text-[#fbf8f0]'
-                          : 'text-[var(--crystal)]'
-                      }`}
-                    />
-                    <span className="relative z-10">
-                      {t('editor:seatingStatus.nightOther')}
-                    </span>
-                    <span className="relative z-10 text-[10px] opacity-85 tabular-nums">
-                      {otherActors.length}
-                    </span>
-                  </button>
-                )}
-              </div>
-            </LayoutGroup>
-            <span className="text-[10px] text-[var(--ink-muted)]">
-              {effectiveNightFocus !== 'all'
-                ? t('editor:seatingStatus.nightHintClick')
-                : viewMode === 'circle'
-                  ? t('editor:seatingStatus.nightHintToggle')
-                  : t('editor:seatingStatus.nightHintDual')}
+      <div className="relative z-10 mb-2 flex shrink-0 items-center justify-between gap-2 px-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <h3 className="heading-card shrink-0 truncate">{title}</h3>
+          {viewMode === 'list' && (
+            <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/80 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+              {t('editor:seatingStatus.viewList')}
             </span>
-          </div>
-
-          {effectiveNightFocus !== 'all' &&
-            (focusedActors.length > 0 || exhaustedFocusedSlots.length > 0) && (
-            <div
-              data-testid="night-order-sequence-strip"
-              className={`relative z-10 flex flex-col gap-1 rounded border px-2 py-1.5 ${
+          )}
+          {showPhaseWeb && viewMode === 'circle' && !isSheet && (
+            <span className="rounded-[2px] border border-[var(--brass)]/70 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)] tabular-nums">
+              {t('editor:seatingStatus.phaseWebLabel')}
+              {phaseWebArcCount > 0 ? ` ${phaseWebArcCount}` : ''}
+            </span>
+          )}
+          {hasAnyNightOrder && effectiveNightFocus !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setNightFocus('all')}
+              className={`inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium tabular-nums transition-colors touch-manipulation ${
                 effectiveNightFocus === 'first'
-                  ? 'border-[var(--accent)]/35 bg-[var(--accent)]/[0.06]'
-                  : 'border-[var(--crystal)]/35 bg-[var(--crystal)]/[0.06]'
+                  ? 'border-[var(--accent)]/60 bg-[var(--accent)]/10 text-[var(--accent)]'
+                  : 'border-[var(--crystal)]/60 bg-[var(--crystal)]/10 text-[var(--crystal)]'
               }`}
+              title={t('editor:seatingStatus.nightAll')}
             >
-              {focusedActors.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1">
-                  {focusedActors.map((slot, idx) => {
-                    const { player, rank } = slot
-                    const { seatRoleLabel } = resolveSeatRoles(
-                      player,
-                      match.script.roles,
-                      locale,
-                    )
-                    const slotRoleName = localizeRoleName(slot.role, locale)
-                    const chipRoleLabel =
-                      slot.source === 'gained'
-                        ? `${slotRoleName}${t('editor:seatingStatus.gainedSuffix')}`
-                        : seatRoleLabel
-                    const isLogged = Boolean(slot.logged)
-                    const isSkipped = Boolean(slot.skipped)
-                    const isDead = Boolean(slot.dead)
-                    const isNext = Boolean(
-                      (nextActorSlotKey && slot.slotKey === nextActorSlotKey) ||
-                        slot.isNext,
-                    )
-                    const handlePick = () => {
-                      if (onSelectNightActor) {
-                        onSelectNightActor(player.id, {
-                          slotKey: slot.slotKey,
-                          roleId: slot.roleId,
-                        })
-                      } else {
-                        onSelectPlayer?.(player.id)
-                      }
-                    }
-                    const canQuickToggle = Boolean(
-                      statusSync && onUpdateStatusOverrides,
-                    )
-                    return (
-                      <span
-                        key={slot.slotKey}
-                        className="inline-flex items-center gap-0.5"
+              <NightOrderCrestIcon kind={effectiveNightFocus} size={11} />
+              <span>
+                {effectiveNightFocus === 'first'
+                  ? t('editor:seatingStatus.nightFirst')
+                  : t('editor:seatingStatus.nightOther')}
+              </span>
+              <span>
+                {effectiveNightFocus === 'first'
+                  ? firstActors.length
+                  : otherActors.length}
+              </span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            ref={displayMenuTriggerRef}
+            type="button"
+            data-testid="seating-display-menu-trigger"
+            aria-label={t('editor:seatingStatus.displayMenuAria')}
+            aria-expanded={displayMenuOpen}
+            aria-haspopup="dialog"
+            onClick={() => setDisplayMenuOpen((v) => !v)}
+            className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/70 px-2 py-0.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)]/70 hover:bg-[var(--bg-elevated)] touch-manipulation"
+          >
+            <span>{t('editor:seatingStatus.displayMenuBtn')}</span>
+            <span aria-hidden="true" className="text-[10px] text-[var(--ink-muted)]">
+              ▾
+            </span>
+          </button>
+
+          <GrimoirePopover
+            open={displayMenuOpen}
+            onOpenChange={setDisplayMenuOpen}
+            triggerRef={displayMenuTriggerRef}
+            align="right"
+            widthClassName="w-64"
+            role="dialog"
+            ariaLabel={t('editor:seatingStatus.displayMenuAria')}
+            testId="seating-display-menu"
+          >
+            <div className="flex flex-col gap-2 p-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[var(--ink-muted)]">
+                  {t('editor:seatingStatus.viewSectionLabel')}
+                </span>
+                <LayoutGroup id={`seating-view-${panelUid}`}>
+                  <div
+                    role="group"
+                    aria-label={t('editor:seatingStatus.displayModeAria')}
+                    className="inline-flex shrink-0 overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/65 p-0.5 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      data-testid="seating-view-circle"
+                      onClick={() => setViewMode('circle')}
+                      aria-pressed={viewMode === 'circle'}
+                      className={`relative inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                        viewMode === 'circle'
+                          ? 'font-medium text-[var(--ink)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {viewMode === 'circle' && (
+                        <motion.span
+                          layoutId={`seating-view-pill-${panelUid}`}
+                          layoutDependency={viewMode}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
+                          transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                        />
+                      )}
+                      <span className="relative z-10">
+                        {t('editor:seatingStatus.viewCircle')}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="seating-view-list"
+                      onClick={() => setViewMode('list')}
+                      aria-pressed={viewMode === 'list'}
+                      className={`relative inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                        viewMode === 'list'
+                          ? 'font-medium text-[var(--ink)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {viewMode === 'list' && (
+                        <motion.span
+                          layoutId={`seating-view-pill-${panelUid}`}
+                          layoutDependency={viewMode}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
+                          transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                        />
+                      )}
+                      <span className="relative z-10">
+                        {t('editor:seatingStatus.viewList')}
+                      </span>
+                    </button>
+                  </div>
+                </LayoutGroup>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[var(--ink-muted)]">
+                  {t('editor:seatingStatus.modeSectionLabel')}
+                </span>
+                <LayoutGroup id={`seating-mode-${panelUid}`}>
+                  <div
+                    role="group"
+                    aria-label={t('editor:seatingStatus.statusModeAria')}
+                    className="inline-flex shrink-0 overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/65 p-0.5 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      data-testid="seating-mode-realtime"
+                      onClick={() => onChangePanelMode('realtime')}
+                      aria-pressed={panelMode === 'realtime'}
+                      className={`relative rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                        panelMode === 'realtime'
+                          ? 'font-medium text-[var(--ink)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {panelMode === 'realtime' && (
+                        <motion.span
+                          layoutId={`seating-mode-pill-${panelUid}`}
+                          layoutDependency={panelMode}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
+                          transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                        />
+                      )}
+                      <span className="relative z-10">
+                        {t('editor:seatingStatus.modeRealtime')}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="seating-mode-initial"
+                      onClick={() => onChangePanelMode('initial')}
+                      aria-pressed={panelMode === 'initial'}
+                      className={`relative rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                        panelMode === 'initial'
+                          ? 'font-medium text-[var(--ink)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {panelMode === 'initial' && (
+                        <motion.span
+                          layoutId={`seating-mode-pill-${panelUid}`}
+                          layoutDependency={panelMode}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
+                          transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                        />
+                      )}
+                      <span className="relative z-10">
+                        {t('editor:seatingStatus.modeInitial')}
+                      </span>
+                    </button>
+                  </div>
+                </LayoutGroup>
+              </div>
+
+              {hasAnyNightOrder && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-[var(--ink-muted)]">
+                    {t('editor:seatingStatus.nightSectionLabel')}
+                  </span>
+                  <LayoutGroup id={`seating-night-${panelUid}`}>
+                    <div
+                      role="group"
+                      aria-label={t('editor:seatingStatus.nightFilterAria')}
+                      className="inline-flex items-center gap-0.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/85 p-0.5 text-[11px]"
+                    >
+                      <button
+                        type="button"
+                        data-testid="seating-night-all"
+                        onClick={() => setNightFocus('all')}
+                        aria-pressed={effectiveNightFocus === 'all'}
+                        className={`relative whitespace-nowrap rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                          effectiveNightFocus === 'all'
+                            ? 'font-medium text-[var(--ink)]'
+                            : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
                       >
+                        {effectiveNightFocus === 'all' && (
+                          <motion.span
+                            layoutId={`seating-night-pill-${panelUid}`}
+                            layoutDependency={effectiveNightFocus}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)] shadow-xs"
+                            transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                          />
+                        )}
+                        <span className="relative z-10">
+                          {t('editor:seatingStatus.nightAll')}
+                        </span>
+                      </button>
+                      {nightOrder.hasAnyFirstNight && (
                         <button
                           type="button"
-                          onClick={handlePick}
-                          data-testid={
-                            slot.source === 'main'
-                              ? `night-order-actor-${player.id}`
-                              : `night-order-actor-${player.id}-${slot.roleId}`
+                          data-testid="seating-night-first"
+                          onClick={() =>
+                            setNightFocus((cur) => (cur === 'first' ? 'all' : 'first'))
                           }
-                          data-slot-key={slot.slotKey}
-                          data-next-actor={isNext ? 'true' : undefined}
-                          className={`relative inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] transition-colors active:scale-[0.98] touch-manipulation ${
-                            isNext
-                              ? 'border-transparent font-semibold text-[var(--ink)]'
-                              : isLogged
-                                ? 'border-transparent text-[var(--ink-muted)] opacity-75 hover:bg-[var(--bg-elevated)]'
-                                : isSkipped
-                                  ? 'border-dashed border-[var(--line)] text-[var(--ink-muted)] opacity-70 hover:bg-[var(--bg-elevated)]'
-                                  : 'border-transparent text-[var(--ink)] hover:bg-[var(--bg-elevated)]'
+                          aria-pressed={effectiveNightFocus === 'first'}
+                          className={`relative inline-flex items-center gap-1 whitespace-nowrap rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                            effectiveNightFocus === 'first'
+                              ? 'font-medium text-[#fbf8f0]'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                           }`}
-                          title={t('editor:seatingStatus.nightTileTitle', {
-                            seat: player.seatIndex + 1,
-                            name: player.name,
-                            role: chipRoleLabel,
-                            suffix: isLogged
-                              ? t('editor:seatingStatus.nightTileLogged')
-                              : isNext
-                                ? t('editor:seatingStatus.nightTileNext')
-                                : '',
-                          })}
                         >
-                          {isNext && (
+                          {effectiveNightFocus === 'first' && (
                             <motion.span
-                              layoutId={`night-next-strip-${panelUid}`}
-                              data-testid="night-next-highlight-strip"
+                              layoutId={`seating-night-pill-${panelUid}`}
+                              layoutDependency={effectiveNightFocus}
                               aria-hidden="true"
-                              className={`pointer-events-none absolute -inset-px rounded border bg-[var(--bg-elevated)] ring-1 ${
-                                effectiveNightFocus === 'first'
-                                  ? 'border-[var(--accent)] ring-[var(--accent)]/40'
-                                  : 'border-[var(--crystal)] ring-[var(--crystal)]/40'
-                              }`}
-                              transition={
-                                motionOn ? NARRATIVE_SPRING.nightNext : { duration: 0 }
-                              }
+                              className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--accent)] shadow-xs"
+                              transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
                             />
                           )}
-                          <span className="relative z-10 inline-flex items-center gap-1">
-                            <NightOrderBadge
-                              kind={effectiveNightFocus}
-                              rank={rank}
-                              size={20}
-                              gained={slot.source === 'gained'}
-                              roleLabel={slotRoleName}
-                              withTestId={false}
-                            />
-                            <span
-                              className={`max-w-[7.5rem] truncate font-medium ${
-                                isDead ? 'line-through opacity-65' : ''
-                              }`}
-                            >
-                              {player.seatIndex + 1}.{player.name}
-                            </span>
-                            <span
-                              className={`max-w-[6.5rem] truncate text-[10px] ${
-                                slot.source === 'gained'
-                                  ? 'font-medium text-[var(--accent-soft)]'
-                                  : 'text-[var(--ink-muted)]'
-                              }`}
-                            >
-                              {chipRoleLabel}
-                            </span>
-                            {isLogged && (
-                              <span
-                                aria-label={t('editor:seatingStatus.loggedAria')}
-                                className="text-[10px] font-bold text-[var(--good)]"
-                              >
-                                ✓
-                              </span>
-                            )}
-                            {isNext && !isLogged && (
-                              <span className="rounded bg-[var(--accent)] px-1 py-0.2 text-[9px] font-medium text-[#fbf8f0]">
-                                {t('editor:seatingStatus.nextActor')}
-                              </span>
-                            )}
+                          <span className="relative z-10">
+                            {t('editor:seatingStatus.nightFirst')}
+                          </span>
+                          <span className="relative z-10 text-[10px] opacity-85 tabular-nums">
+                            {firstActors.length}
                           </span>
                         </button>
-                        {canQuickToggle && (
-                          <button
-                            type="button"
-                            data-testid={
-                              slot.source === 'main'
-                                ? `night-strip-remove-${player.id}`
-                                : `night-strip-remove-${player.id}-${slot.roleId}`
-                            }
-                            aria-label={t('editor:seatingStatus.nightRemoveAria', {
-                              name: player.name,
-                              role: slotRoleName,
-                            })}
-                            title={t('editor:seatingStatus.nightRemoveAria', {
-                              name: player.name,
-                              role: slotRoleName,
-                            })}
-                            onClick={() =>
-                              onUpdateStatusOverrides!(
-                                toggleOnceAbilityOverride(
-                                  match,
-                                  player.id,
-                                  slot.abilityKey,
-                                  slot.exhausted,
-                                  slot.autoExhausted,
-                                ),
-                              )
-                            }
-                            className="inline-flex size-4 shrink-0 items-center justify-center rounded-[2px] text-[11px] leading-none text-[var(--ink-muted)] opacity-60 transition-opacity hover:bg-[var(--accent)]/12 hover:text-[var(--accent)] hover:opacity-100 focus-visible:opacity-100 touch-manipulation"
-                          >
-                            ×
-                          </button>
-                        )}
-                        {idx < focusedActors.length - 1 && (
-                          <span
-                            aria-hidden="true"
-                            className="px-0.5 text-[10px] text-[var(--ink-muted)]/60"
-                          >
-                            ›
+                      )}
+                      {nightOrder.hasAnyOtherNight && (
+                        <button
+                          type="button"
+                          data-testid="seating-night-other"
+                          onClick={() =>
+                            setNightFocus((cur) => (cur === 'other' ? 'all' : 'other'))
+                          }
+                          aria-pressed={effectiveNightFocus === 'other'}
+                          className={`relative inline-flex items-center gap-1 whitespace-nowrap rounded-[2px] px-2 py-0.5 transition-colors touch-manipulation ${
+                            effectiveNightFocus === 'other'
+                              ? 'font-medium text-[#fbf8f0]'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          {effectiveNightFocus === 'other' && (
+                            <motion.span
+                              layoutId={`seating-night-pill-${panelUid}`}
+                              layoutDependency={effectiveNightFocus}
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--crystal)] shadow-xs"
+                              transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                            />
+                          )}
+                          <span className="relative z-10">
+                            {t('editor:seatingStatus.nightOther')}
                           </span>
-                        )}
-                      </span>
-                    )
-                  })}
-                </div>
-              ) : (
-                <div className="text-[11px] text-[var(--ink-muted)]">
-                  {t('editor:seatingStatus.nightQueueEmpty')}
+                          <span className="relative z-10 text-[10px] opacity-85 tabular-nums">
+                            {otherActors.length}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </LayoutGroup>
                 </div>
               )}
 
-              {exhaustedFocusedSlots.length > 0 && (
-                <div
-                  data-testid="night-order-exhausted-strip"
-                  className="flex flex-wrap items-center gap-1 border-t border-[var(--line)]/55 pt-1"
+              {viewMode === 'circle' && !isSheet && onTogglePhaseWeb && (
+                <div className="border-t border-[var(--line)]/65 pt-2">
+                  <button
+                    type="button"
+                    data-testid="seating-phase-web-toggle"
+                    aria-pressed={showPhaseWeb}
+                    aria-label={t('editor:seatingStatus.phaseWebAria')}
+                    title={t('editor:seatingStatus.phaseWebTitle')}
+                    onClick={onTogglePhaseWeb}
+                    className={`flex w-full items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1.5 text-[11px] transition-colors touch-manipulation ${
+                      showPhaseWeb
+                        ? 'border-[var(--brass)] bg-[var(--bg-deep)]/65 font-medium text-[var(--accent)]'
+                        : 'border-[var(--line)] bg-[var(--bg-deep)]/40 text-[var(--ink)] hover:border-[var(--brass)]/70'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <svg
+                        aria-hidden="true"
+                        width="11"
+                        height="11"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        className="shrink-0"
+                      >
+                        <path
+                          d="M3 11.5Q8 2.5 13 10.5"
+                          stroke="currentColor"
+                          strokeWidth="1.35"
+                          strokeLinecap="round"
+                        />
+                        <polygon points="3,9.8 4.7,11.5 3,13.2 1.3,11.5" fill="currentColor" />
+                        <circle cx="13" cy="10.5" r="1.4" fill="currentColor" />
+                      </svg>
+                      <span>{t('editor:seatingStatus.phaseWebLabel')}</span>
+                    </span>
+                    <span className="text-[10px] text-[var(--ink-muted)] tabular-nums">
+                      {phaseWebArcCount > 0
+                        ? `${phaseWebArcCount}`
+                        : showPhaseWeb
+                          ? '✓'
+                          : '—'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </GrimoirePopover>
+
+          {isSheet && onCloseSheet && (
+            <button
+              type="button"
+              onClick={onCloseSheet}
+              data-testid="mobile-seating-sheet-close"
+              aria-label={t('editor:seatingStatus.collapseAria')}
+              className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+            >
+              {t('editor:seatingStatus.collapse')}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {hasAnyNightOrder &&
+        effectiveNightFocus !== 'all' &&
+        (focusedActors.length > 0 || exhaustedFocusedSlots.length > 0) && (
+        <div
+          data-testid="night-order-sequence-strip"
+          className={`relative z-10 mb-2 flex flex-wrap items-center gap-1 rounded-[2px] border px-2 py-1.5 ${
+            effectiveNightFocus === 'first'
+              ? 'border-[var(--accent)]/35 bg-[var(--accent)]/[0.06]'
+              : 'border-[var(--crystal)]/35 bg-[var(--crystal)]/[0.06]'
+          }`}
+        >
+          {focusedActors.length > 0 ? (
+            focusedActors.map((slot, idx) => {
+              const { player, rank } = slot
+              const { seatRoleLabel } = resolveSeatRoles(
+                player,
+                match.script.roles,
+                locale,
+              )
+              const slotRoleName = localizeRoleName(slot.role, locale)
+              const chipRoleLabel =
+                slot.source === 'gained'
+                  ? `${slotRoleName}${t('editor:seatingStatus.gainedSuffix')}`
+                  : seatRoleLabel
+              const isLogged = Boolean(slot.logged)
+              const isSkipped = Boolean(slot.skipped)
+              const isDead = Boolean(slot.dead)
+              const isNext = Boolean(
+                (nextActorSlotKey && slot.slotKey === nextActorSlotKey) ||
+                  slot.isNext,
+              )
+              const handlePick = () => {
+                if (onSelectNightActor) {
+                  onSelectNightActor(player.id, {
+                    slotKey: slot.slotKey,
+                    roleId: slot.roleId,
+                  })
+                } else {
+                  onSelectPlayer?.(player.id)
+                }
+              }
+              const canQuickToggle = Boolean(
+                statusSync && onUpdateStatusOverrides,
+              )
+              return (
+                <span
+                  key={slot.slotKey}
+                  className="inline-flex items-center gap-0.5"
                 >
-                  <span className="text-[10px] font-medium text-[var(--ink-muted)]">
-                    {t('editor:seatingStatus.nightMutedLabel')}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={handlePick}
+                    data-testid={
+                      slot.source === 'main'
+                        ? `night-order-actor-${player.id}`
+                        : `night-order-actor-${player.id}-${slot.roleId}`
+                    }
+                    data-slot-key={slot.slotKey}
+                    data-next-actor={isNext ? 'true' : undefined}
+                    className={`relative inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] transition-colors active:scale-[0.98] touch-manipulation ${
+                      isNext
+                        ? 'border-transparent font-semibold text-[var(--ink)]'
+                        : isLogged
+                          ? 'border-transparent text-[var(--ink-muted)] opacity-75 hover:bg-[var(--bg-elevated)]'
+                          : isSkipped
+                            ? 'border-dashed border-[var(--line)] text-[var(--ink-muted)] opacity-70 hover:bg-[var(--bg-elevated)]'
+                            : 'border-transparent text-[var(--ink)] hover:bg-[var(--bg-elevated)]'
+                    }`}
+                    title={t('editor:seatingStatus.nightTileTitle', {
+                      seat: player.seatIndex + 1,
+                      name: player.name,
+                      role: chipRoleLabel,
+                      suffix: isLogged
+                        ? t('editor:seatingStatus.nightTileLogged')
+                        : isNext
+                          ? t('editor:seatingStatus.nightTileNext')
+                          : '',
+                    })}
+                  >
+                    {isNext && (
+                      <motion.span
+                        layoutId={`night-next-strip-${panelUid}`}
+                        data-testid="night-next-highlight-strip"
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute -inset-px rounded border bg-[var(--bg-elevated)] ring-1 ${
+                          effectiveNightFocus === 'first'
+                            ? 'border-[var(--accent)] ring-[var(--accent)]/40'
+                            : 'border-[var(--crystal)] ring-[var(--crystal)]/40'
+                        }`}
+                        transition={
+                          motionOn ? NARRATIVE_SPRING.nightNext : { duration: 0 }
+                        }
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center gap-1">
+                      <NightOrderBadge
+                        kind={effectiveNightFocus}
+                        rank={rank}
+                        size={20}
+                        gained={slot.source === 'gained'}
+                        roleLabel={slotRoleName}
+                        withTestId={false}
+                      />
+                      <span
+                        className={`max-w-[7.5rem] truncate font-medium ${
+                          isDead ? 'line-through opacity-65' : ''
+                        }`}
+                      >
+                        {player.seatIndex + 1}.{player.name}
+                      </span>
+                      <span
+                        className={`max-w-[6.5rem] truncate text-[10px] ${
+                          slot.source === 'gained'
+                            ? 'font-medium text-[var(--accent-soft)]'
+                            : 'text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {chipRoleLabel}
+                      </span>
+                      {isLogged && (
+                        <span
+                          aria-label={t('editor:seatingStatus.loggedAria')}
+                          className="text-[10px] font-bold text-[var(--good)]"
+                        >
+                          ✓
+                        </span>
+                      )}
+                      {isNext && !isLogged && (
+                        <span className="rounded bg-[var(--accent)] px-1 py-0.2 text-[9px] font-medium text-[#fbf8f0]">
+                          {t('editor:seatingStatus.nextActor')}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  {canQuickToggle && (
+                    <button
+                      type="button"
+                      data-testid={
+                        slot.source === 'main'
+                          ? `night-strip-remove-${player.id}`
+                          : `night-strip-remove-${player.id}-${slot.roleId}`
+                      }
+                      aria-label={t('editor:seatingStatus.nightRemoveAria', {
+                        name: player.name,
+                        role: slotRoleName,
+                      })}
+                      title={t('editor:seatingStatus.nightRemoveAria', {
+                        name: player.name,
+                        role: slotRoleName,
+                      })}
+                      onClick={() =>
+                        onUpdateStatusOverrides!(
+                          toggleOnceAbilityOverride(
+                            match,
+                            player.id,
+                            slot.abilityKey,
+                            slot.exhausted,
+                            slot.autoExhausted,
+                          ),
+                        )
+                      }
+                      className="inline-flex size-4 shrink-0 items-center justify-center rounded-[2px] text-[11px] leading-none text-[var(--ink-muted)] opacity-60 transition-opacity hover:bg-[var(--accent)]/12 hover:text-[var(--accent)] hover:opacity-100 focus-visible:opacity-100 touch-manipulation"
+                    >
+                      ×
+                    </button>
+                  )}
+                  {idx < focusedActors.length - 1 && (
+                    <span
+                      aria-hidden="true"
+                      className="px-0.5 text-[10px] text-[var(--ink-muted)]/60"
+                    >
+                      ›
+                    </span>
+                  )}
+                </span>
+              )
+            })
+          ) : (
+            <span className="text-[11px] text-[var(--ink-muted)]">
+              {t('editor:seatingStatus.nightQueueEmpty')}
+            </span>
+          )}
+
+          {exhaustedFocusedSlots.length > 0 && (
+            <>
+              <button
+                ref={mutedMenuTriggerRef}
+                type="button"
+                data-testid="night-order-muted-trigger"
+                aria-label={t('editor:seatingStatus.mutedMenuAria')}
+                aria-expanded={mutedMenuOpen}
+                aria-haspopup="dialog"
+                onClick={() => setMutedMenuOpen((v) => !v)}
+                className="ml-auto inline-flex items-center gap-1 rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-elevated)]/80 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)] tabular-nums transition-colors hover:border-[var(--brass)] hover:text-[var(--ink)] touch-manipulation"
+              >
+                <span>
+                  {t('editor:seatingStatus.mutedMenuBtn', {
+                    count: exhaustedFocusedSlots.length,
+                  })}
+                </span>
+                <span aria-hidden="true" className="text-[9px]">
+                  ▾
+                </span>
+              </button>
+
+              <GrimoirePopover
+                open={mutedMenuOpen && exhaustedFocusedSlots.length > 0}
+                onOpenChange={setMutedMenuOpen}
+                triggerRef={mutedMenuTriggerRef}
+                align="right"
+                widthClassName="w-64"
+                role="dialog"
+                ariaLabel={t('editor:seatingStatus.mutedMenuAria')}
+                testId="night-order-exhausted-strip"
+              >
+                <div className="flex flex-wrap gap-1 p-0.5">
                   {exhaustedFocusedSlots.map((slot) => {
                     const slotRoleName = localizeRoleName(slot.role, locale)
                     const labelText = `${slot.player.seatIndex + 1}.${slot.player.name} ${slotRoleName}`
@@ -994,13 +1029,13 @@ function StatusPanelCard({
                           roleLabel={slotRoleName}
                           withTestId={false}
                         />
-                        <span className="max-w-[8rem] truncate line-through opacity-75">
+                        <span className="max-w-[9rem] truncate line-through opacity-75">
                           {labelText}
                         </span>
                         {statusSync && onUpdateStatusOverrides ? (
                           <span
                             aria-hidden="true"
-                            className="text-[10px] text-[var(--brass)]"
+                            className="ml-auto text-[10px] text-[var(--brass)]"
                           >
                             ↺
                           </span>
@@ -1018,7 +1053,10 @@ function StatusPanelCard({
                               : `night-strip-restore-${slot.player.id}-${slot.roleId}`
                           }
                           title={t('editor:seatingStatus.nightRestoreTitle')}
-                          onClick={() =>
+                          onClick={() => {
+                            if (exhaustedFocusedSlots.length <= 1) {
+                              setMutedMenuOpen(false)
+                            }
                             onUpdateStatusOverrides(
                               toggleOnceAbilityOverride(
                                 match,
@@ -1028,8 +1066,8 @@ function StatusPanelCard({
                                 slot.autoExhausted,
                               ),
                             )
-                          }
-                          className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-elevated)]/70 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] transition-colors hover:border-[var(--brass)] hover:text-[var(--ink)] touch-manipulation"
+                          }}
+                          className="flex w-full items-center gap-1.5 rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-deep)]/40 px-2 py-1 text-left text-[11px] text-[var(--ink-muted)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink)] touch-manipulation"
                         >
                           {content}
                         </button>
@@ -1038,15 +1076,15 @@ function StatusPanelCard({
                     return (
                       <span
                         key={slot.slotKey}
-                        className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--line)]/60 bg-[var(--bg-elevated)]/40 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]"
+                        className="flex w-full items-center gap-1.5 rounded-[2px] border border-[var(--line)]/60 bg-[var(--bg-deep)]/25 px-2 py-1 text-[11px] text-[var(--ink-muted)]"
                       >
                         {content}
                       </span>
                     )
                   })}
                 </div>
-              )}
-            </div>
+              </GrimoirePopover>
+            </>
           )}
         </div>
       )}

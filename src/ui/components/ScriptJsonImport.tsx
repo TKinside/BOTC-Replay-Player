@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useLocale } from '../hooks/useLocale'
 import { GrimoireDialog } from './motion/GrimoireDialog'
 
@@ -18,6 +18,12 @@ type Props = {
   leadingActions?: ReactNode
   /** Optional extra toolbar controls shown on the right side. */
   headerActions?: ReactNode
+  /** Optional custom toolbar renderer keeping the hidden file input mounted outside popovers. */
+  renderToolbar?: (ctx: {
+    openFilePicker: () => void
+    busy: boolean
+    feedbackChip: ReactNode
+  }) => ReactNode
   /** Seating circle (or other table content) below the import control. */
   children: ReactNode
 }
@@ -31,13 +37,14 @@ export function ScriptJsonImport({
   onImportJson,
   leadingActions,
   headerActions,
+  renderToolbar,
   children,
 }: Props) {
   const { t } = useLocale()
   const [feedback, setFeedback] = useState<ScriptImportFeedback | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
+  const fileInputId = useId()
 
   const warningCount = feedback?.warnings?.length ?? 0
   const showTip =
@@ -69,73 +76,82 @@ export function ScriptJsonImport({
     }
   }
 
+  const openFilePicker = () => {
+    setFeedback(null)
+    setDetailOpen(false)
+    const el = document.getElementById(fileInputId) as HTMLInputElement | null
+    el?.click()
+  }
+
+  const feedbackChip = showTip ? (
+    <button
+      type="button"
+      onClick={() => setDetailOpen(true)}
+      className={`min-h-8 shrink-0 rounded border px-2 py-1 text-[11px] leading-none shadow-xs touch-manipulation ${
+        feedback?.failed
+          ? 'border-[var(--danger)]/70 bg-[var(--bg-elevated)] text-[var(--danger)]'
+          : 'border-[var(--brass)]/70 bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
+      }`}
+      aria-label={
+        feedback?.failed
+          ? t('editor:scriptImport.viewErrorsAria')
+          : t('editor:scriptImport.viewWarningsAria', { count: warningCount })
+      }
+      title={feedback?.summary}
+    >
+      {feedback?.failed
+        ? t('editor:scriptImport.chipFail', {
+            detail: String(
+              warningCount || t('editor:scriptImport.chipFailView'),
+            ),
+          })
+        : t('editor:scriptImport.chipTip', { count: warningCount })}
+    </button>
+  ) : null
+
   return (
     <div className="flex flex-col gap-2.5 sm:gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {leadingActions}
-          <button
-            type="button"
-            disabled={disabled || busy}
-            aria-label={t('editor:scriptImport.importJsonAria')}
-            title={t('editor:scriptImport.importJsonTitle')}
-            onClick={() => {
-              setFeedback(null)
-              setDetailOpen(false)
-              fileRef.current?.click()
-            }}
-            className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
-          >
-            {busy
-              ? t('editor:scriptImport.importing')
-              : t('editor:scriptImport.importJson')}
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (!file) return
-              void importFile(file)
-            }}
-          />
+      <input
+        id={fileInputId}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          void importFile(file)
+        }}
+      />
 
-          {showTip && (
+      {renderToolbar ? (
+        renderToolbar({ openFilePicker, busy, feedbackChip })
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {leadingActions}
             <button
               type="button"
-              onClick={() => setDetailOpen(true)}
-              className={`min-h-8 shrink-0 rounded border px-2 py-1 text-[11px] leading-none shadow-xs touch-manipulation ${
-                feedback?.failed
-                  ? 'border-[var(--danger)]/70 bg-[var(--bg-elevated)] text-[var(--danger)]'
-                  : 'border-[var(--brass)]/70 bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
-              }`}
-              aria-label={
-                feedback?.failed
-                  ? t('editor:scriptImport.viewErrorsAria')
-                  : t('editor:scriptImport.viewWarningsAria', { count: warningCount })
-              }
-              title={feedback?.summary}
+              disabled={disabled || busy}
+              aria-label={t('editor:scriptImport.importJsonAria')}
+              title={t('editor:scriptImport.importJsonTitle')}
+              onClick={openFilePicker}
+              className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs font-medium leading-none shadow-xs sm:min-h-9 sm:px-3 sm:py-1.5"
             >
-              {feedback?.failed
-                ? t('editor:scriptImport.chipFail', {
-                    detail: String(
-                      warningCount || t('editor:scriptImport.chipFailView'),
-                    ),
-                  })
-                : t('editor:scriptImport.chipTip', { count: warningCount })}
+              {busy
+                ? t('editor:scriptImport.importing')
+                : t('editor:scriptImport.importJson')}
             </button>
+            {feedbackChip}
+          </div>
+
+          {headerActions && (
+            <div className="flex flex-wrap items-center gap-2">
+              {headerActions}
+            </div>
           )}
         </div>
-
-        {headerActions && (
-          <div className="flex flex-wrap items-center gap-2">
-            {headerActions}
-          </div>
-        )}
-      </div>
+      )}
 
       {children}
 
