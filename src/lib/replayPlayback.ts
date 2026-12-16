@@ -481,18 +481,26 @@ export function computeReplayStepDurationMs(
 ): number {
   const safeSpeed = speed > 0 ? speed : 1
   if (!frame.event) {
-    return Math.round(Math.max(220, 650 / safeSpeed))
+    return Math.round(Math.max(280, 850 / safeSpeed))
   }
   const readableLen = measureReplayReadableTextLength(frame)
-  const textBonus = Math.min(400, Math.max(0, readableLen - 14) * 14)
-  const raw = (550 + textBonus) / safeSpeed
-  return Math.max(150, Math.min(1600, Math.round(raw)))
+  const textBonus = Math.min(520, Math.max(0, readableLen - 12) * 18)
+  const phaseBreath = frame.isPhaseTransition ? 140 : 0
+  const raw = (720 + textBonus + phaseBreath) / safeSpeed
+  return Math.max(200, Math.min(2100, Math.round(raw)))
 }
 
 export function easeOutExpo(t: number): number {
   if (t <= 0) return 0
   if (t >= 1) return 1
   return 1 - Math.pow(2, -10 * t)
+}
+
+export function easeOutCubic(t: number): number {
+  if (t <= 0) return 0
+  if (t >= 1) return 1
+  const inv = 1 - t
+  return 1 - inv * inv * inv
 }
 
 /** Build the deterministic 60fps/30fps video segment schedule for playback & MP4/WebM export. */
@@ -504,18 +512,18 @@ export function buildReplayVideoSchedule(
   const fps = Math.max(15, Math.min(60, Math.round(config.fps ?? 60)))
   const openingHoldMs =
     config.openingHoldMs !== undefined
-      ? Math.max(180, config.openingHoldMs)
-      : Math.round(Math.max(220, 650 / safeSpeed))
+      ? Math.max(200, config.openingHoldMs)
+      : Math.round(Math.max(280, 850 / safeSpeed))
   const phaseCutMs =
     config.phaseCutHoldMs !== undefined && config.phaseCutHoldMs > 0
-      ? Math.round(Math.max(120, Math.min(500, config.phaseCutHoldMs / safeSpeed)))
+      ? Math.round(Math.max(140, Math.min(600, config.phaseCutHoldMs / safeSpeed)))
       : 0
   const endingHoldMs =
     config.showOutcomeStamp === false
       ? Math.max(0, config.endingHoldMs ?? 0)
       : config.endingHoldMs !== undefined
-        ? Math.max(200, config.endingHoldMs)
-        : Math.round(Math.max(320, 900 / safeSpeed))
+        ? Math.max(240, config.endingHoldMs)
+        : Math.round(Math.max(420, 1180 / safeSpeed))
 
   const segments: ReplayVideoSegment[] = []
   let cursorMs = 0
@@ -620,8 +628,8 @@ export function resolveFrameAtTimeMs(
   const frame =
     timeline.frames[chosen.frameIndex] ?? timeline.frames[0]!
   const previousFrameIndex = Math.max(0, chosen.frameIndex - 1)
-  const glideMs = Math.min(240, Math.max(95, chosen.durationMs * 0.42))
-  const stepGlide = easeOutExpo(Math.min(1, localTimeMs / glideMs))
+  const glideMs = Math.min(340, Math.max(140, chosen.durationMs * 0.5))
+  const stepGlide = easeOutCubic(Math.min(1, localTimeMs / glideMs))
   const transitionProgress = chosen.kind === 'step' ? stepGlide : 1
 
   let scrollFloatIndex = chosen.frameIndex

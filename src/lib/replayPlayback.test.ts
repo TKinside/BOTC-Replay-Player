@@ -191,9 +191,9 @@ describe('replayPlayback', () => {
 
     const d1x = computeReplayStepDurationMs(tl.frames[1]!, 1)
     const d4x = computeReplayStepDurationMs(tl.frames[1]!, 4)
-    expect(d1x).toBeGreaterThanOrEqual(550)
-    expect(d1x).toBeLessThanOrEqual(950)
-    expect(d4x).toBeGreaterThanOrEqual(150)
+    expect(d1x).toBeGreaterThanOrEqual(720)
+    expect(d1x).toBeLessThanOrEqual(1380)
+    expect(d4x).toBeGreaterThanOrEqual(200)
     expect(d4x).toBeLessThan(d1x)
 
     // Long UUIDs must expand to display names so real matches never inflate to 4s/step
@@ -209,8 +209,8 @@ describe('replayPlayback', () => {
       },
     }
     expect(measureReplayReadableTextLength(uuidFrame)).toBeLessThan(20)
-    expect(computeReplayStepDurationMs(uuidFrame, 1)).toBeLessThanOrEqual(750)
-    expect(computeReplayStepDurationMs(uuidFrame, 4)).toBeLessThanOrEqual(220)
+    expect(computeReplayStepDurationMs(uuidFrame, 1)).toBeLessThanOrEqual(950)
+    expect(computeReplayStepDurationMs(uuidFrame, 4)).toBeLessThanOrEqual(260)
 
     const fast1x = buildReplayVideoSchedule(tl, {
       aspectRatio: '16:9',
@@ -241,9 +241,9 @@ describe('replayPlayback', () => {
       aspectRatio: '16:9',
       perspective: 'omniscient',
       speed: 1,
-      openingHoldMs: 650,
+      openingHoldMs: 850,
       phaseCutHoldMs: 400,
-      endingHoldMs: 900,
+      endingHoldMs: 1180,
     })
     expect(withCut.segments.map((s) => `${s.kind}:${s.frameIndex}`)).toEqual([
       'opening:0',
@@ -257,19 +257,19 @@ describe('replayPlayback', () => {
       'ending:4',
     ])
 
-    const openCursor = resolveFrameAtTimeMs(tl, fast1x, 325)
+    const openCursor = resolveFrameAtTimeMs(tl, fast1x, 425)
     expect(openCursor.segment.kind).toBe('opening')
     expect(openCursor.frame.stepIndex).toBe(0)
     expect(openCursor.scrollFloatIndex).toBe(0)
     expect(openCursor.localProgress).toBeCloseTo(0.5, 4)
 
     const step1Start = findSegmentStartMsForStep(fast1x, 1)
-    expect(step1Start).toBe(650)
-    const step1Mid = resolveFrameAtTimeMs(tl, fast1x, step1Start + 90)
+    expect(step1Start).toBe(850)
+    const step1Mid = resolveFrameAtTimeMs(tl, fast1x, step1Start + 150)
     expect(step1Mid.segment.kind).toBe('step')
     expect(step1Mid.scrollFloatIndex).toBeGreaterThan(0.4)
     expect(step1Mid.scrollFloatIndex).toBeLessThan(1)
-    const step1Settled = resolveFrameAtTimeMs(tl, fast1x, step1Start + 320)
+    const step1Settled = resolveFrameAtTimeMs(tl, fast1x, step1Start + 400)
     expect(step1Settled.scrollFloatIndex).toBe(1)
 
     expect(findSegmentStartMsForStep(fast1x, 0)).toBe(0)

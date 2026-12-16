@@ -15,7 +15,7 @@ import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { FACTION_COLOR } from '../../lib/factionColor'
 import { resolveMatchStatusBadge } from '../../lib/matchStatusBadge'
-import { MOTION_EASE_IN, MOTION_EASE_OUT_EXPO } from '../../lib/motionPrefs'
+import { MOTION_EASE, MOTION_EASE_IN } from '../../lib/motionPrefs'
 import { EventLogText } from '../EventLogText'
 import { RoleIcon } from '../RoleIcon'
 import { SeatingCircle } from '../SeatingCircle'
@@ -29,21 +29,21 @@ interface SubtitleMotionCustom {
 const SUBTITLE_VARIANTS: Variants = {
   enter: ({ dir, scale }: SubtitleMotionCustom) => ({
     opacity: 0,
-    y: dir * Math.round(10 * scale),
+    y: dir * Math.round(8 * scale),
   }),
   center: ({ scale }: SubtitleMotionCustom) => ({
     opacity: 1,
     y: 0,
     transition: {
-      duration: Math.max(0.075, 0.16 * scale),
-      ease: MOTION_EASE_OUT_EXPO,
+      duration: Math.max(0.1, 0.22 * scale),
+      ease: MOTION_EASE,
     },
   }),
   exit: ({ dir, scale }: SubtitleMotionCustom) => ({
     opacity: 0,
-    y: dir * -Math.round(8 * scale),
+    y: dir * -Math.round(6 * scale),
     transition: {
-      duration: Math.max(0.055, 0.11 * scale),
+      duration: Math.max(0.075, 0.16 * scale),
       ease: MOTION_EASE_IN,
     },
   }),
@@ -146,7 +146,7 @@ export function ReplayStageCard({
       return () => window.clearTimeout(clearTimer)
     }
     if (segmentKind !== 'step') return
-    const flashMs = Math.max(220, Math.min(480, Math.round(440 / speed)))
+    const flashMs = Math.max(280, Math.min(680, Math.round(620 / speed)))
     const hideTimer = window.setTimeout(() => {
       setDismissedBannerKey(candidatePhaseBanner.key)
     }, flashMs)
@@ -160,7 +160,7 @@ export function ReplayStageCard({
         ? candidatePhaseBanner
         : null
 
-  const motionScale = Math.max(0.32, Math.min(1, 1 / speed))
+  const motionScale = Math.max(0.38, Math.min(1, 1 / Math.pow(speed, 0.72)))
   const subtitleCustom: SubtitleMotionCustom = {
     dir: direction,
     scale: motionScale,

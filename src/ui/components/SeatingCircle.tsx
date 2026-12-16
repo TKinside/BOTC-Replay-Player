@@ -39,7 +39,7 @@ import { toParchmentMentionInk } from '../lib/factionColor'
 import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
-import { MOTION_EASE, MOTION_EASE_IN, MOTION_EASE_OUT_EXPO, MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
+import { MOTION_EASE, MOTION_EASE_IN, MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
 import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
 import type {
   NightGuidedProgress,
@@ -759,8 +759,8 @@ function ReplayStagePhaseRuler({
   motionScale?: number
 }) {
   const motionOn = useMotionEnabled()
-  const enterDur = motionOn ? Math.max(0.08, 0.14 * motionScale) : 0
-  const exitDur = motionOn ? Math.max(0.06, 0.1 * motionScale) : 0
+  const enterDur = motionOn ? Math.max(0.11, 0.2 * motionScale) : 0
+  const exitDur = motionOn ? Math.max(0.08, 0.15 * motionScale) : 0
   return (
     <div className="pointer-events-none absolute top-2.5 left-2.5 z-30 sm:top-3 sm:left-3">
       <AnimatePresence mode="popLayout">
@@ -768,14 +768,14 @@ function ReplayStagePhaseRuler({
           <motion.div
             key={banner.key}
             data-testid="replay-phase-cut-banner"
-            initial={motionOn ? { opacity: 0, y: -6 } : false}
+            initial={motionOn ? { opacity: 0, y: -5 } : false}
             animate={{ opacity: 1, y: 0 }}
             exit={{
               opacity: 0,
-              y: -4,
+              y: -3,
               transition: { duration: exitDur, ease: MOTION_EASE_IN },
             }}
-            transition={{ duration: enterDur, ease: MOTION_EASE_OUT_EXPO }}
+            transition={{ duration: enterDur, ease: MOTION_EASE }}
             className={`inline-flex items-center gap-1.5 rounded-[3px] border bg-[var(--bg-elevated)]/95 px-2.5 py-1 shadow-xs ${
               banner.kind === 'night'
                 ? 'border-[var(--crystal)]'
@@ -809,7 +809,7 @@ function ArcTravellingDiamond({
   motionScale?: number
 }) {
   const t = useMotionValue(0)
-  const opacity = useTransform(t, [0, 0.14, 0.84, 1], [0, 1, 1, 0])
+  const opacity = useTransform(t, [0, 0.18, 0.82, 1], [0, 1, 1, 0])
   const x = useTransform(() => {
     const p = t.get()
     const u = 1 - p
@@ -825,9 +825,9 @@ function ArcTravellingDiamond({
     if (!motionOn) return
     t.set(0)
     const ctrl = animate(t, 1, {
-      duration: Math.max(0.12, 0.38 * motionScale),
-      delay: Math.max(0.03, 0.08 * motionScale),
-      ease: MOTION_EASE_OUT_EXPO,
+      duration: Math.max(0.18, 0.52 * motionScale),
+      delay: Math.max(0.04, 0.1 * motionScale),
+      ease: [0.4, 0, 0.2, 1],
     })
     return () => ctrl.stop()
   }, [arc.key, motionOn, motionScale, t])
@@ -914,10 +914,10 @@ function AstrolabeArcOverlay({
                 transition={{
                   duration: motionOn
                     ? arc.emphasized
-                      ? Math.max(0.09, 0.24 * motionScale)
-                      : Math.max(0.08, 0.16 * motionScale)
+                      ? Math.max(0.12, 0.34 * motionScale)
+                      : Math.max(0.1, 0.22 * motionScale)
                     : 0,
-                  ease: MOTION_EASE_OUT_EXPO,
+                  ease: MOTION_EASE,
                 }}
               />
               <polygon points={diamond} fill={color} />
@@ -929,11 +929,12 @@ function AstrolabeArcOverlay({
                 initial={motionOn ? { opacity: 0 } : false}
                 animate={{ opacity: 1 }}
                 transition={{
-                  duration: motionOn ? Math.max(0.06, 0.11 * motionScale) : 0,
+                  duration: motionOn ? Math.max(0.08, 0.15 * motionScale) : 0,
                   delay:
                     motionOn && arc.emphasized
-                      ? Math.max(0.04, 0.1 * motionScale)
+                      ? Math.max(0.06, 0.14 * motionScale)
                       : 0,
+                  ease: MOTION_EASE,
                 }}
               />
               {arc.emphasized ? (
@@ -1112,14 +1113,14 @@ function SeatToken({
             key="arc-highlight"
             aria-hidden="true"
             data-testid="seat-arc-highlight"
-            initial={motionOn ? { opacity: 0, scale: 0.94 } : false}
+            initial={motionOn ? { opacity: 0, scale: 0.97 } : false}
             animate={{ opacity: 1, scale: 1 }}
             exit={{
               opacity: 0,
-              scale: 0.97,
-              transition: { duration: motionOn ? 0.14 : 0, ease: MOTION_EASE_IN },
+              scale: 0.985,
+              transition: { duration: motionOn ? 0.18 : 0, ease: MOTION_EASE_IN },
             }}
-            transition={{ duration: motionOn ? 0.2 : 0, ease: MOTION_EASE_OUT_EXPO }}
+            transition={{ duration: motionOn ? 0.26 : 0, ease: MOTION_EASE }}
             className={`pointer-events-none absolute -inset-[2px] z-0 rounded-[5px] border ${ARC_HIGHLIGHT_BORDER[arcHighlightTone]}`}
           />
         )}

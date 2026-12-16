@@ -111,7 +111,7 @@ export function ReplayPlaybackPanel({
           : 0
       if (smoothScrubber && motionOn) {
         animate(playheadRatio, targetRatio, {
-          duration: 0.14,
+          duration: 0.18,
           ease: [0.22, 1, 0.36, 1],
         })
       } else {
