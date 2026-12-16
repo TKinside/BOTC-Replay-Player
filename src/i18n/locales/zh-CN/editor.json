@@ -84,7 +84,11 @@
     "batchPreviewEmpty": "粘贴或输入名单后可预览人数",
     "batchJoinBtn": "批量加入",
     "frequentRosterTitle": "常驻玩家",
-    "reuseLastMatchBtn": "沿用上局 {{count}} 人"
+    "reuseLastMatchBtn": "沿用上局 {{count}} 人",
+    "modeAria": "选择添加玩家方式",
+    "tabQuick": "快捷编号",
+    "tabBatch": "粘贴名单",
+    "tabRoster": "常驻 ({{count}})"
   },
   "circle": {
     "emptyHint": "请在右侧添加玩家，座位将按顺时针排列在圆桌上",
@@ -408,5 +412,15 @@
     "railTitle": "时间线",
     "emptyTitle": "暂无日志记录",
     "goToLog": "前往编写日志"
+  },
+  "rosterOverview": {
+    "tabsAria": "座次与剧本相克速览",
+    "tabSeats": "座次 ({{count}})",
+    "tabJinxes": "相克 ({{count}})",
+    "emptySeats": "添加玩家后将在此展示紧凑座次表",
+    "emptyJinxes": "当前剧本无官方相克规则",
+    "inPlayBadge": "在场",
+    "unassignedRole": "未指派",
+    "editSeatAria": "编辑座位 {{seat}} · {{name}}"
   }
 }

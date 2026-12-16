@@ -320,7 +320,7 @@ export function SeatingCircle({
     ? 'relative mx-auto w-full max-w-[24rem]'
     : embedded
       ? 'relative mx-auto w-full px-2.5 py-2.5'
-      : 'grimoire-card relative overflow-hidden p-3 sm:p-5'
+      : 'grimoire-card relative overflow-hidden p-3 sm:p-3.5'
 
   return (
     <div className={outerClass}>
@@ -333,7 +333,7 @@ export function SeatingCircle({
             ? 'max-w-[23rem]'
             : embedded
               ? 'max-w-[33rem]'
-              : 'max-w-[35rem]'
+              : 'max-w-[32.5rem] 2xl:max-w-[37.5rem]'
         }`}
         style={{ minHeight: geometry.minHeight }}
       >

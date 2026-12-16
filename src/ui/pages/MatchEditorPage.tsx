@@ -53,6 +53,7 @@ import {
 } from '../components/GrimoireOrnaments'
 import { SeatingCircle } from '../components/SeatingCircle'
 import { DemonBluffsBar } from '../components/DemonBluffsBar'
+import { TableRosterOverview } from '../components/TableRosterOverview'
 import { GrimoireImportModal } from '../components/GrimoireImportModal'
 import { ScriptJsonImport } from '../components/ScriptJsonImport'
 import { ScriptLibraryModal } from '../components/ScriptLibraryModal'
@@ -846,8 +847,11 @@ export function MatchEditorPage() {
         }
       >
         {tab === 'table' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.62fr)_minmax(19rem,1fr)] lg:items-start">
-          <div className="flex min-w-0 flex-col gap-3">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.62fr)_minmax(20rem,1fr)] lg:items-stretch">
+          <div
+            data-testid="table-left-column"
+            className="flex min-w-0 flex-col gap-3"
+          >
             <ScriptJsonImport
               disabled={busy}
               renderToolbar={({ openFilePicker, busy: importBusy, feedbackChip }) => {
@@ -1054,243 +1058,261 @@ export function MatchEditorPage() {
                 }}
               />
             </ScriptJsonImport>
+
+            <DemonBluffsBar
+              roles={match.script.roles}
+              players={match.players}
+              bluffRoleIds={readMatchDemonBluffs(match)}
+              disabled={busy}
+              onChangeBluffs={(nextBluffs) => {
+                void run((current) => service.setDemonBluffs(current, nextBluffs))
+              }}
+              onWriteToSetup={() => {
+                void run(async (current) => {
+                  const bluffs = readMatchDemonBluffs(current)
+                  const snippet = composeDemonBluffsSetupSnippet(
+                    bluffs,
+                    current.script.roles,
+                    locale,
+                  )
+                  if (!snippet) return current
+                  const setupPhase =
+                    current.phases.find((p) => p.kind === 'setup') ??
+                    current.phases[0]
+                  if (!setupPhase) return current
+                  const next = await service.recordEvent(current, {
+                    phaseId: setupPhase.id,
+                    typeId: 'custom',
+                    text: snippet,
+                    payload: { demonBluffRoleIds: bluffs },
+                  })
+                  setStatus(t('editor:bluffs.writtenToSetupStatus'))
+                  return next
+                })
+              }}
+            />
           </div>
 
-          <aside className="flex flex-col lg:sticky lg:top-16">
-            <section className="grimoire-sheet relative overflow-hidden p-3.5 sm:p-4 lg:p-5">
+          <aside
+            data-testid="table-right-column"
+            className="flex flex-col lg:relative lg:min-h-[32rem]"
+          >
+            <div className="flex flex-1 flex-col lg:absolute lg:inset-0">
+              <section
+                data-testid="table-right-card"
+                className="grimoire-sheet relative flex min-h-0 flex-1 flex-col overflow-hidden p-3.5 sm:p-4"
+              >
               <TarotCornerBrackets />
-              <div className="relative z-10">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <h3 className="heading-section flex items-center gap-2">
-                      <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
-                      {t('editor:page.addPlayersTitle')}
-                    </h3>
-                    <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                      {t('editor:page.currentCount', {
-                        count: match.players.length,
-                      })}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="hidden text-[11px] text-[var(--ink-muted)] tabular-nums lg:inline">
-                      {t('editor:page.roleLibraryCount', {
-                        count: match.script.roles.length,
-                      })}
-                    </span>
-                    <button
-                      type="button"
-                      data-testid="mobile-add-players-toggle"
-                      aria-expanded={mobileAddPlayersExpanded}
-                      onClick={() =>
-                        setMobileAddPlayersOverride(!mobileAddPlayersExpanded)
-                      }
-                      className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs font-medium text-[var(--accent-soft)] lg:hidden"
-                    >
-                      {mobileAddPlayersExpanded
-                        ? `${t('editor:page.addPlayersCollapse')} ▴`
-                        : `${t('editor:page.addPlayersExpand')} ▾`}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="mt-2.5 flex flex-col gap-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    {match.players.length > 0 && unassignedCount === 0 ? (
-                      <span className="flex items-center gap-1.5 font-medium text-[var(--ink)]">
-                        <motion.span
-                          key="assign-complete-seal"
-                          data-testid="assign-complete-seal"
-                          aria-hidden="true"
-                          initial={motionOn ? { opacity: 0, scale: 0.88 } : false}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
-                          className="inline-flex size-4 shrink-0 items-center justify-center text-[var(--brass)]"
-                        >
-                          <svg
-                            viewBox="0 0 16 16"
-                            fill="none"
-                            className="size-3.5"
-                          >
-                            <polygon
-                              points="8,1.5 14.5,8 8,14.5 1.5,8"
-                              stroke="currentColor"
-                              strokeWidth="1.25"
-                            />
-                            <path
-                              d="M5.4 8.1l1.8 1.8 3.6-3.7"
-                              stroke="currentColor"
-                              strokeWidth="1.35"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                        </motion.span>
-                        <span>{t('editor:page.assignedComplete')}</span>
+              <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+                <div className="shrink-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <h3 className="heading-section flex items-center gap-2">
+                        <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
+                        {t('editor:page.addPlayersTitle')}
+                      </h3>
+                      <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                        {t('editor:page.currentCount', {
+                          count: match.players.length,
+                        })}
                       </span>
-                    ) : (
-                      <span className="text-[var(--ink-muted)]">
-                        {match.players.length === 0
-                          ? t('editor:page.noPlayersYet')
-                          : t('editor:page.remainingUnassigned', {
-                              count: unassignedCount,
-                            })}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="hidden text-[11px] text-[var(--ink-muted)] tabular-nums lg:inline">
+                        {t('editor:page.roleLibraryCount', {
+                          count: match.script.roles.length,
+                        })}
                       </span>
-                    )}
-                    <span className="text-[11px] text-[var(--ink-muted)] tabular-nums lg:hidden">
-                      {t('editor:page.roleLibraryCount', {
-                        count: match.script.roles.length,
-                      })}
-                    </span>
-                  </div>
-
-                  {match.players.length > 0 && (
-                    <>
-                      <div
-                        aria-hidden="true"
-                        data-testid="assign-progress-bar"
-                        className="h-0.5 w-full overflow-hidden bg-[var(--line)]/70"
+                      <button
+                        type="button"
+                        data-testid="mobile-add-players-toggle"
+                        aria-expanded={mobileAddPlayersExpanded}
+                        onClick={() =>
+                          setMobileAddPlayersOverride(!mobileAddPlayersExpanded)
+                        }
+                        className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs font-medium text-[var(--accent-soft)] lg:hidden"
                       >
-                        <motion.div
-                          className="h-full origin-left"
-                          style={{
-                            backgroundColor:
-                              unassignedCount === 0
-                                ? 'var(--brass)'
-                                : 'var(--crystal)',
-                          }}
-                          initial={false}
-                          animate={{
-                            scaleX: computeAssignProgressRatio(
-                              match.players.length - unassignedCount,
-                              match.players.length,
-                            ),
-                          }}
-                          transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                        />
-                      </div>
+                        {mobileAddPlayersExpanded
+                          ? `${t('editor:page.addPlayersCollapse')} ▴`
+                          : `${t('editor:page.addPlayersExpand')} ▾`}
+                      </button>
+                    </div>
+                  </div>
 
-                      {tableComposition && tableComposition.nonTravelerCount > 0 ? (
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      {match.players.length > 0 && unassignedCount === 0 ? (
+                        <span className="flex items-center gap-1.5 font-medium text-[var(--ink)]">
+                          <motion.span
+                            key="assign-complete-seal"
+                            data-testid="assign-complete-seal"
+                            aria-hidden="true"
+                            initial={motionOn ? { opacity: 0, scale: 0.88 } : false}
+                            animate={{ opacity: 1, scale: 1 }}
+                            transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                            className="inline-flex size-4 shrink-0 items-center justify-center text-[var(--brass)]"
+                          >
+                            <svg
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              className="size-3.5"
+                            >
+                              <polygon
+                                points="8,1.5 14.5,8 8,14.5 1.5,8"
+                                stroke="currentColor"
+                                strokeWidth="1.25"
+                              />
+                              <path
+                                d="M5.4 8.1l1.8 1.8 3.6-3.7"
+                                stroke="currentColor"
+                                strokeWidth="1.35"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          </motion.span>
+                          <span>{t('editor:page.assignedComplete')}</span>
+                        </span>
+                      ) : (
+                        <span className="text-[var(--ink-muted)]">
+                          {match.players.length === 0
+                            ? t('editor:page.noPlayersYet')
+                            : t('editor:page.remainingUnassigned', {
+                                count: unassignedCount,
+                              })}
+                        </span>
+                      )}
+                      <span className="text-[11px] text-[var(--ink-muted)] tabular-nums lg:hidden">
+                        {t('editor:page.roleLibraryCount', {
+                          count: match.script.roles.length,
+                        })}
+                      </span>
+                    </div>
+
+                    {match.players.length > 0 && (
+                      <>
                         <div
-                          data-testid="table-composition-bar"
-                          className="mt-0.5 space-y-1 text-[11px]"
+                          aria-hidden="true"
+                          data-testid="assign-progress-bar"
+                          className="h-0.5 w-full overflow-hidden bg-[var(--line)]/70"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-1 text-[var(--ink)] tabular-nums">
-                            <span className="text-[var(--ink-muted)]">
-                              {t('editor:composition.label')}
-                            </span>
-                            <span>
-                              {tableComposition.standard
-                                ? t('editor:composition.ratioLine', {
-                                    t: tableComposition.actual.townsfolk,
-                                    ts: tableComposition.standard.townsfolk,
-                                    o: tableComposition.actual.outsider,
-                                    os: tableComposition.standard.outsider,
-                                    m: tableComposition.actual.minion,
-                                    ms: tableComposition.standard.minion,
-                                    d: tableComposition.actual.demon,
-                                    ds: tableComposition.standard.demon,
-                                  })
-                                : t('editor:composition.actualOnlyLine', {
-                                    t: tableComposition.actual.townsfolk,
-                                    o: tableComposition.actual.outsider,
-                                    m: tableComposition.actual.minion,
-                                    d: tableComposition.actual.demon,
-                                  })}
-                              {tableComposition.actual.traveler > 0
-                                ? t('editor:composition.travelerSuffix', {
-                                    tr: tableComposition.actual.traveler,
-                                  })
-                                : ''}
-                            </span>
-                          </div>
-                          {tableComposition.setupModifiers.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {tableComposition.setupModifiers.map((mod) => (
-                                <span
-                                  key={mod.roleId}
-                                  data-testid={`setup-modifier-${mod.roleId}`}
-                                  className="rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-deep)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]"
-                                >
-                                  {mod.roleName} · {mod.hint}
-                                </span>
-                              ))}
-                            </div>
-                          ) : null}
+                          <motion.div
+                            className="h-full origin-left"
+                            style={{
+                              backgroundColor:
+                                unassignedCount === 0
+                                  ? 'var(--brass)'
+                                  : 'var(--crystal)',
+                            }}
+                            initial={false}
+                            animate={{
+                              scaleX: computeAssignProgressRatio(
+                                match.players.length - unassignedCount,
+                                match.players.length,
+                              ),
+                            }}
+                            transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                          />
                         </div>
-                      ) : null}
-                    </>
-                  )}
-                </div>
 
-                <div
-                  className={
-                    mobileAddPlayersExpanded ? 'block' : 'hidden lg:block'
-                  }
-                >
-                  <DraftingRuleDivider className="my-3" />
-                  <AddPlayersPanel
-                    busy={busy}
-                    existingNames={match.players.map((p) => p.name)}
-                    nameFormat={getPlayerNameFormatConfig(settings)}
-                    defaultBatchCount={
-                      settings.defaultSeatCount > 0 ? settings.defaultSeatCount : 8
+                        {tableComposition && tableComposition.nonTravelerCount > 0 ? (
+                          <div
+                            data-testid="table-composition-bar"
+                            className="mt-0.5 space-y-1 text-[11px]"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1 text-[var(--ink)] tabular-nums">
+                              <span className="text-[var(--ink-muted)]">
+                                {t('editor:composition.label')}
+                              </span>
+                              <span>
+                                {tableComposition.standard
+                                  ? t('editor:composition.ratioLine', {
+                                      t: tableComposition.actual.townsfolk,
+                                      ts: tableComposition.standard.townsfolk,
+                                      o: tableComposition.actual.outsider,
+                                      os: tableComposition.standard.outsider,
+                                      m: tableComposition.actual.minion,
+                                      ms: tableComposition.standard.minion,
+                                      d: tableComposition.actual.demon,
+                                      ds: tableComposition.standard.demon,
+                                    })
+                                  : t('editor:composition.actualOnlyLine', {
+                                      t: tableComposition.actual.townsfolk,
+                                      o: tableComposition.actual.outsider,
+                                      m: tableComposition.actual.minion,
+                                      d: tableComposition.actual.demon,
+                                    })}
+                                {tableComposition.actual.traveler > 0
+                                  ? t('editor:composition.travelerSuffix', {
+                                      tr: tableComposition.actual.traveler,
+                                    })
+                                  : ''}
+                              </span>
+                            </div>
+                            {tableComposition.setupModifiers.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {tableComposition.setupModifiers.map((mod) => (
+                                  <span
+                                    key={mod.roleId}
+                                    data-testid={`setup-modifier-${mod.roleId}`}
+                                    className="rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-deep)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]"
+                                  >
+                                    {mod.roleName} · {mod.hint}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+
+                  <div
+                    className={
+                      mobileAddPlayersExpanded ? 'block' : 'hidden lg:block'
                     }
-                    rosterSuggestions={rosterSuggestions}
-                    onAddOne={(name) => {
-                      // Add only — do not auto-open the seat edit / role modal.
-                      void run((current) => service.addPlayer(current, name))
-                    }}
-                    onAddBatch={(names) => {
-                      void run(async (current) => {
-                        const next = await service.addPlayers(current, names)
-                        setStatus(
-                          t('editor:page.addedBatchStatus', {
-                            count: names.length,
-                          }),
-                        )
-                        return next
-                      })
-                    }}
-                  />
+                  >
+                    <DraftingRuleDivider className="my-2.5" />
+                    <AddPlayersPanel
+                      busy={busy}
+                      existingNames={match.players.map((p) => p.name)}
+                      nameFormat={getPlayerNameFormatConfig(settings)}
+                      defaultBatchCount={
+                        settings.defaultSeatCount > 0 ? settings.defaultSeatCount : 8
+                      }
+                      rosterSuggestions={rosterSuggestions}
+                      onAddOne={(name) => {
+                        // Add only — do not auto-open the seat edit / role modal.
+                        void run((current) => service.addPlayer(current, name))
+                      }}
+                      onAddBatch={(names) => {
+                        void run(async (current) => {
+                          const next = await service.addPlayers(current, names)
+                          setStatus(
+                            t('editor:page.addedBatchStatus', {
+                              count: names.length,
+                            }),
+                          )
+                          return next
+                        })
+                      }}
+                    />
+                  </div>
                 </div>
 
-                <DraftingRuleDivider className="my-3.5" />
-                <DemonBluffsBar
-                  embedded
-                  roles={match.script.roles}
-                  players={match.players}
-                  bluffRoleIds={readMatchDemonBluffs(match)}
-                  disabled={busy}
-                  onChangeBluffs={(nextBluffs) => {
-                    void run((current) => service.setDemonBluffs(current, nextBluffs))
-                  }}
-                  onWriteToSetup={() => {
-                    void run(async (current) => {
-                      const bluffs = readMatchDemonBluffs(current)
-                      const snippet = composeDemonBluffsSetupSnippet(
-                        bluffs,
-                        current.script.roles,
-                        locale,
-                      )
-                      if (!snippet) return current
-                      const setupPhase =
-                        current.phases.find((p) => p.kind === 'setup') ??
-                        current.phases[0]
-                      if (!setupPhase) return current
-                      const next = await service.recordEvent(current, {
-                        phaseId: setupPhase.id,
-                        typeId: 'custom',
-                        text: snippet,
-                        payload: { demonBluffRoleIds: bluffs },
-                      })
-                      setStatus(t('editor:bluffs.writtenToSetupStatus'))
-                      return next
-                    })
+                <DraftingRuleDivider className="my-2.5 shrink-0" />
+                <TableRosterOverview
+                  match={match}
+                  selectedPlayerId={selectedPlayerId}
+                  onSelectPlayer={(id) => {
+                    setBatchAssignMode(false)
+                    setSelectedPlayerId((cur) => (cur === id ? undefined : id))
                   }}
                 />
               </div>
-            </section>
+              </section>
+            </div>
           </aside>
 
           <AnimatePresence>

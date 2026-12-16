@@ -240,6 +240,57 @@ export function lookupWikiRole(
   return undefined
 }
 
+function addRoleLookupKeys(
+  set: Set<string>,
+  role: Pick<RoleDef, 'id' | 'name'>,
+): void {
+  const idK = normalizeRoleKey(role.id)
+  const nameK = normalizeRoleKey(role.name)
+  if (idK) set.add(idK)
+  if (nameK) set.add(nameK)
+  const wiki = lookupWikiRole(role, 'zh-CN')
+  if (wiki) {
+    const wkId = normalizeRoleKey(wiki.id)
+    const wkName = normalizeRoleKey(wiki.name)
+    if (wkId) set.add(wkId)
+    if (wkName) set.add(wkName)
+    const enOver = WIKI_INDEX_EN.roles[wkId] ?? OFFICIAL_ROLES_EN[wkId]
+    if (enOver?.name) set.add(normalizeRoleKey(enOver.name))
+  }
+}
+
+function buildRoleLookupKeySet(
+  roles: readonly Pick<RoleDef, 'id' | 'name'>[],
+): Set<string> {
+  const keys = new Set<string>()
+  for (const role of roles) {
+    addRoleLookupKeys(keys, role)
+  }
+  return keys
+}
+
+function localizeJinxEntry(jinx: WikiJinxEntry, lng: AppLocale): WikiJinxEntry {
+  if (lng !== 'en') return jinx
+  const enJinx =
+    WIKI_JINXES_EN.jinxes[cleanPairKey(jinx.roleAId, jinx.roleBId)]
+  if (!enJinx) return jinx
+  const aIsEnA = cleanSingleId(jinx.roleAId) === cleanSingleId(enJinx.roleAId)
+  return {
+    ...jinx,
+    roleAName: aIsEnA ? enJinx.roleAName : enJinx.roleBName,
+    roleBName: aIsEnA ? enJinx.roleBName : enJinx.roleAName,
+    rule: enJinx.rule,
+  }
+}
+
+function jinxRoleMatchesSet(
+  keys: ReadonlySet<string>,
+  id: string,
+  name: string,
+): boolean {
+  return keys.has(normalizeRoleKey(id)) || keys.has(normalizeRoleKey(name))
+}
+
 /**
  * Find official/华灯初上 jinx rules active between `targetRole` and the other roles
  * present in `scriptRoles` (matching by canonical role ID or normalized name/alias).
@@ -251,70 +302,81 @@ export function findMatchJinxes(
 ): WikiJinxEntry[] {
   if (!targetRole || scriptRoles.length === 0) return []
   const lng = locale ?? getCurrentLocale()
-
-  const targetKeys = new Set<string>()
-  const addRoleKeys = (set: Set<string>, role: Pick<RoleDef, 'id' | 'name'>) => {
-    const idK = normalizeRoleKey(role.id)
-    const nameK = normalizeRoleKey(role.name)
-    if (idK) set.add(idK)
-    if (nameK) set.add(nameK)
-    const wiki = lookupWikiRole(role, 'zh-CN')
-    if (wiki) {
-      const wkId = normalizeRoleKey(wiki.id)
-      const wkName = normalizeRoleKey(wiki.name)
-      if (wkId) set.add(wkId)
-      if (wkName) set.add(wkName)
-      const enOver = WIKI_INDEX_EN.roles[wkId] ?? OFFICIAL_ROLES_EN[wkId]
-      if (enOver?.name) set.add(normalizeRoleKey(enOver.name))
-    }
-  }
-
-  addRoleKeys(targetKeys, targetRole)
-
-  const scriptKeys = new Set<string>()
-  for (const r of scriptRoles) {
-    addRoleKeys(scriptKeys, r)
-  }
+  const targetKeys = buildRoleLookupKeySet([targetRole])
+  const scriptKeys = buildRoleLookupKeySet(scriptRoles)
 
   const matches: WikiJinxEntry[] = []
   const seen = new Set<string>()
 
   for (const jinx of WIKI_JINXES.jinxes) {
-    const aId = normalizeRoleKey(jinx.roleAId)
-    const aName = normalizeRoleKey(jinx.roleAName)
-    const bId = normalizeRoleKey(jinx.roleBId)
-    const bName = normalizeRoleKey(jinx.roleBName)
-
-    const targetIsA = targetKeys.has(aId) || targetKeys.has(aName)
-    const targetIsB = targetKeys.has(bId) || targetKeys.has(bName)
+    const targetIsA = jinxRoleMatchesSet(targetKeys, jinx.roleAId, jinx.roleAName)
+    const targetIsB = jinxRoleMatchesSet(targetKeys, jinx.roleBId, jinx.roleBName)
     if (!targetIsA && !targetIsB) continue
 
     const partnerInScript = targetIsA
-      ? scriptKeys.has(bId) || scriptKeys.has(bName)
-      : scriptKeys.has(aId) || scriptKeys.has(aName)
+      ? jinxRoleMatchesSet(scriptKeys, jinx.roleBId, jinx.roleBName)
+      : jinxRoleMatchesSet(scriptKeys, jinx.roleAId, jinx.roleAName)
     if (!partnerInScript) continue
 
-    const dedupe = `${aId}:${bId}:${jinx.rule}`
+    const dedupe = `${cleanPairKey(jinx.roleAId, jinx.roleBId)}:${jinx.rule}`
     if (seen.has(dedupe)) continue
     seen.add(dedupe)
 
-    if (lng === 'en') {
-      const enJinx = WIKI_JINXES_EN.jinxes[cleanPairKey(jinx.roleAId, jinx.roleBId)]
-      if (enJinx) {
-        const aIsEnA = cleanSingleId(jinx.roleAId) === cleanSingleId(enJinx.roleAId)
-        matches.push({
-          ...jinx,
-          roleAName: aIsEnA ? enJinx.roleAName : enJinx.roleBName,
-          roleBName: aIsEnA ? enJinx.roleBName : enJinx.roleAName,
-          rule: enJinx.rule,
-        })
-        continue
-      }
-    }
-    matches.push(jinx)
+    matches.push(localizeJinxEntry(jinx, lng))
   }
 
   return matches
+}
+
+/**
+ * Find all official/华灯初上 jinx rules triggered across the roles in `scriptRoles`.
+ */
+export function findScriptJinxes(
+  scriptRoles: readonly Pick<RoleDef, 'id' | 'name'>[],
+  locale?: AppLocale,
+): WikiJinxEntry[] {
+  if (scriptRoles.length < 2) return []
+  const lng = locale ?? getCurrentLocale()
+  const scriptKeys = buildRoleLookupKeySet(scriptRoles)
+  const matches: WikiJinxEntry[] = []
+  const seen = new Set<string>()
+
+  for (const jinx of WIKI_JINXES.jinxes) {
+    if (
+      !jinxRoleMatchesSet(scriptKeys, jinx.roleAId, jinx.roleAName) ||
+      !jinxRoleMatchesSet(scriptKeys, jinx.roleBId, jinx.roleBName)
+    ) {
+      continue
+    }
+    const dedupe = `${cleanPairKey(jinx.roleAId, jinx.roleBId)}:${jinx.rule}`
+    if (seen.has(dedupe)) continue
+    seen.add(dedupe)
+    matches.push(localizeJinxEntry(jinx, lng))
+  }
+
+  return matches
+}
+
+/**
+ * Find all script jinxes and flag pairs where both roles are currently in play,
+ * sorting in-play pairs before out-of-play script jinxes.
+ */
+export function findScriptJinxesWithInPlay(
+  scriptRoles: readonly Pick<RoleDef, 'id' | 'name'>[],
+  inPlayRoles: readonly Pick<RoleDef, 'id' | 'name'>[],
+  locale?: AppLocale,
+): Array<{ jinx: WikiJinxEntry; bothInPlay: boolean }> {
+  const jinxes = findScriptJinxes(scriptRoles, locale)
+  if (jinxes.length === 0) return []
+  const inPlayKeys = buildRoleLookupKeySet(inPlayRoles)
+  const annotated = jinxes.map((jinx) => ({
+    jinx,
+    bothInPlay:
+      jinxRoleMatchesSet(inPlayKeys, jinx.roleAId, jinx.roleAName) &&
+      jinxRoleMatchesSet(inPlayKeys, jinx.roleBId, jinx.roleBName),
+  }))
+  annotated.sort((a, b) => Number(b.bothInPlay) - Number(a.bothInPlay))
+  return annotated
 }
 
 /**

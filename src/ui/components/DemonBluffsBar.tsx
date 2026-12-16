@@ -244,7 +244,7 @@ export function DemonBluffsBar({
         className={
           embedded
             ? 'flex flex-col gap-2'
-            : 'grimoire-sheet flex flex-col gap-2 px-3.5 py-2.5'
+            : 'grimoire-sheet flex flex-col gap-1.5 px-3.5 py-2'
         }
       >
         <div className="flex flex-wrap items-center justify-between gap-2">

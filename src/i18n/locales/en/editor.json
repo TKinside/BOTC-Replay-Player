@@ -84,7 +84,11 @@
     "batchPreviewEmpty": "Paste or type names to preview count",
     "batchJoinBtn": "Add All",
     "frequentRosterTitle": "Frequent Players",
-    "reuseLastMatchBtn": "Reuse Last ({{count}})"
+    "reuseLastMatchBtn": "Reuse Last ({{count}})",
+    "modeAria": "Choose how to add players",
+    "tabQuick": "Quick",
+    "tabBatch": "Paste List",
+    "tabRoster": "Frequent ({{count}})"
   },
   "circle": {
     "emptyHint": "Add players on the right; seats arrange clockwise around the circle",
@@ -408,5 +412,15 @@
     "railTitle": "Timeline",
     "emptyTitle": "No log entries yet",
     "goToLog": "Go to Event Log"
+  },
+  "rosterOverview": {
+    "tabsAria": "Seat roster and script jinx overview",
+    "tabSeats": "Seats ({{count}})",
+    "tabJinxes": "Jinxes ({{count}})",
+    "emptySeats": "Seated players will appear here for quick editing",
+    "emptyJinxes": "No official jinxes in this script",
+    "inPlayBadge": "In Play",
+    "unassignedRole": "Unassigned",
+    "editSeatAria": "Edit seat {{seat}} · {{name}}"
   }
 }
