@@ -462,7 +462,7 @@ export function ReplayPlaybackPanel({
         onCancelExport={handleCancelExport}
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)] lg:items-start">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)] lg:items-stretch">
         <ReplayStageCard
           match={match}
           timeline={timeline}
@@ -472,13 +472,17 @@ export function ReplayPlaybackPanel({
           speed={speed}
           perspective={perspective}
         />
-        <ReplayTimelineRail
-          match={match}
-          timeline={timeline}
-          stepIndex={clampedStepIndex}
-          perspective={perspective}
-          onSelectStep={handleJumpStep}
-        />
+        <div className="relative flex min-h-0 flex-col">
+          <div className="flex flex-1 flex-col lg:absolute lg:inset-0">
+            <ReplayTimelineRail
+              match={match}
+              timeline={timeline}
+              stepIndex={clampedStepIndex}
+              perspective={perspective}
+              onSelectStep={handleJumpStep}
+            />
+          </div>
+        </div>
       </div>
     </div>
   )

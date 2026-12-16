@@ -177,7 +177,7 @@ export function ReplayStageCard({
       : `step-${frame.stepIndex}`
 
   return (
-    <div className="flex flex-col gap-3">
+    <div data-testid="replay-stage-card" className="flex flex-col gap-3">
       <SeatingCircle
         match={match}
         effectivePlayers={displayPlayers}
@@ -204,7 +204,7 @@ export function ReplayStageCard({
             {bluffRoles.map((role) => (
               <span
                 key={role.id}
-                className="inline-flex items-center gap-1.5 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-0.5"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-0.5"
               >
                 <RoleIcon role={role} size={18} />
                 <span
@@ -235,7 +235,7 @@ export function ReplayStageCard({
             className="flex flex-col gap-2"
           >
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded border border-[var(--brass)]/65 bg-[var(--bg-deep)] px-1.5 py-0.5 font-semibold text-[var(--ink)] tabular-nums">
+              <span className="rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-deep)] px-1.5 py-0.5 font-semibold text-[var(--ink)] tabular-nums">
                 {frame.phaseCode}
               </span>
               <span className="font-medium text-[var(--ink-muted)]">
@@ -255,7 +255,7 @@ export function ReplayStageCard({
                 data-testid="replay-subtitle-text"
                 className="flex flex-wrap items-center gap-2.5 text-sm text-[var(--ink)]"
               >
-                <span className="rounded border border-[var(--brass)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-semibold">
+                <span className="rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-semibold">
                   {outcomeBadge.label || t('editor:replay.endingSummary')}
                 </span>
                 <span className="text-xs text-[var(--ink-muted)] tabular-nums">
@@ -293,7 +293,7 @@ export function ReplayStageCard({
                         key={img.id}
                         type="button"
                         onClick={() => setLightboxImage(img)}
-                        className="overflow-hidden rounded border border-[var(--line)] bg-[var(--bg-deep)] transition-opacity hover:opacity-85"
+                        className="overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] transition-opacity hover:opacity-85"
                       >
                         <img
                           src={img.dataUrl}
@@ -340,7 +340,7 @@ export function ReplayStageCard({
             <img
               src={lightboxImage.dataUrl}
               alt={lightboxImage.caption ?? ''}
-              className="max-h-[84vh] max-w-[90vw] rounded border border-[var(--line)] bg-[var(--bg-panel)] object-contain shadow-lg"
+              className="max-h-[84vh] max-w-[90vw] rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] object-contain shadow-lg"
             />
           </GrimoireDialogSurface>
         ) : null}

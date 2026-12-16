@@ -8,6 +8,8 @@
     "script": "剧本",
     "scriptAria": "筛选剧本",
     "allScripts": "全部剧本 ({{count}})",
+    "scriptSearchPlaceholder": "筛选剧本…",
+    "scriptSearchEmpty": "无匹配剧本",
     "time": "时间",
     "timeAria": "筛选时间范围",
     "timeAll": "全部时间",

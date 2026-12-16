@@ -87,7 +87,7 @@ export function PlayerStatsSection({
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('stats:players.searchPlaceholder')}
               aria-label={t('stats:players.searchAria')}
-              className="min-h-9 w-44 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)]"
+              className="min-h-9 w-44 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)]"
             />
             <div className="inline-flex flex-wrap gap-1">
               {(
@@ -119,7 +119,7 @@ export function PlayerStatsSection({
         </div>
 
         {visiblePlayers.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
+          <p className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
             {players.length === 0 && minGames > 1
               ? t('stats:players.emptyMinGames', { count: minGames })
               : t('stats:players.empty')}
@@ -171,7 +171,7 @@ export function PlayerStatsSection({
                                 title={t('stats:players.mergedFrom', {
                                   names: row.aliasesUsed.join(locale === 'en' ? ', ' : '、'),
                                 })}
-                                className="rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] text-[var(--ink-muted)]"
+                                className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] text-[var(--ink-muted)]"
                               >
                                 {t('stats:players.mergedMore', {
                                   count: row.aliasesUsed.length - 1,
@@ -221,7 +221,7 @@ export function PlayerStatsSection({
                               row.topRoles.map((r) => (
                                 <span
                                   key={r.roleId}
-                                  className="inline-flex items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[11px]"
+                                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[11px]"
                                 >
                                   <RoleIcon role={r.role} size={18} />
                                   <span
@@ -386,7 +386,7 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
       )}
       className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start"
     >
-      <div className="rounded border border-[var(--line)] bg-[var(--bg-panel)] p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-3">
         <p className="mb-1 text-xs font-medium text-[var(--ink)]">
           {t('stats:players.radarChartTitle')}
         </p>
@@ -403,7 +403,7 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
       </div>
 
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="rounded border border-[var(--line)] bg-[var(--bg-panel)] p-3">
+        <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-3">
           <p className="mb-2 text-xs font-medium text-[var(--ink)]">
             {t('stats:players.allPlayedRoles', { count: player.allRoles.length })}
           </p>
@@ -412,7 +412,7 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
               {player.allRoles.map((r) => (
                 <span
                   key={r.roleId}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
+                  className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
                 >
                   <RoleIcon role={r.role} size={20} />
                   <span
@@ -437,7 +437,7 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
           )}
         </div>
 
-        <div className="rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] p-3">
+        <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-3">
           <p className="mb-2 text-xs font-medium text-[var(--ink)]">
             {t('stats:players.historyHeading', { count: player.history.length })}
           </p>
@@ -445,11 +445,11 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
             {player.history.map((item) => (
               <li
                 key={`${item.matchId}-${item.playedAt}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--line)]/80 bg-[var(--bg-elevated)] px-2.5 py-2 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-elevated)] px-2.5 py-2 text-xs"
               >
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span
-                    className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                    className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium ${
                       item.result === 'win'
                         ? 'border-[var(--good)]/35 bg-[var(--good)]/10 text-[var(--good)]'
                         : item.result === 'loss'

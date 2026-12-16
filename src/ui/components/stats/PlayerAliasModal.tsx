@@ -91,7 +91,7 @@ export function PlayerAliasModal({
 
       <form
         onSubmit={handleAddRule}
-        className="rounded border border-[var(--line)] bg-[var(--bg-elevated)] p-3"
+        className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-3"
       >
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <label className="block text-xs text-[var(--ink-muted)]">
@@ -105,7 +105,7 @@ export function PlayerAliasModal({
                   setFormError(null)
                 }}
                 placeholder={t('stats:aliasModal.sourcePlaceholder')}
-                className="mt-1 min-h-9 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-sm text-[var(--ink)]"
+                className="mt-1 min-h-9 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-sm text-[var(--ink)]"
               />
             </label>
 
@@ -120,7 +120,7 @@ export function PlayerAliasModal({
                   setFormError(null)
                 }}
                 placeholder={t('stats:aliasModal.targetPlaceholder')}
-                className="mt-1 min-h-9 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-sm text-[var(--ink)]"
+                className="mt-1 min-h-9 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-sm text-[var(--ink)]"
               />
             </label>
           </div>
@@ -162,7 +162,7 @@ export function PlayerAliasModal({
           </div>
 
           {entries.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-[var(--line)] px-3 py-4 text-center text-xs text-[var(--ink-muted)]">
+            <p className="rounded-[2px] border border-dashed border-[var(--line)] px-3 py-4 text-center text-xs text-[var(--ink-muted)]">
               {t('stats:aliasModal.empty')}
             </p>
           ) : (
@@ -170,7 +170,7 @@ export function PlayerAliasModal({
               {entries.map(([key, target]) => (
                 <li
                   key={key}
-                  className="flex items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
                 >
                   <span className="min-w-0 truncate text-[var(--ink)]">
                     <span className="font-medium">{key}</span>

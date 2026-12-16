@@ -91,11 +91,13 @@ function MatchRoleRow({
 
 function MatchQuickActions({
   matchId,
+  hasEvents,
   pageTransition,
   onDelete,
   featured = false,
 }: {
   matchId: string
+  hasEvents: boolean
   pageTransition: PageTransitionHandler
   onDelete: () => void
   featured?: boolean
@@ -103,6 +105,7 @@ function MatchQuickActions({
   const { t } = useLocale()
   const basePath = `/matches/${matchId}`
   const logPath = `${basePath}?tab=log`
+  const replayPath = `${basePath}?tab=replay`
   const exportPath = `${basePath}?tab=export`
 
   return (
@@ -120,12 +123,22 @@ function MatchQuickActions({
           onClick={(e) => pageTransition(e, logPath)}
           className={
             featured
-              ? 'inline-flex min-h-8 items-center justify-center rounded-[4px] border border-[var(--crystal)]/40 bg-[var(--crystal)]/8 px-2.5 text-xs font-medium text-[var(--crystal)] transition-colors hover:border-[var(--crystal)] hover:bg-[var(--crystal)]/14 touch-manipulation'
+              ? 'inline-flex min-h-8 items-center justify-center rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--crystal)]/8 px-2.5 text-xs font-medium text-[var(--crystal)] transition-colors hover:border-[var(--crystal)] hover:bg-[var(--crystal)]/14 touch-manipulation'
               : 'btn-secondary min-h-8 px-2.5 text-xs text-[var(--crystal)] touch-manipulation'
           }
         >
           {t('home:actions.log')}
         </Link>
+        {hasEvents ? (
+          <Link
+            to={replayPath}
+            data-testid="home-quick-replay"
+            onClick={(e) => pageTransition(e, replayPath)}
+            className="btn-secondary min-h-8 px-2.5 text-xs touch-manipulation"
+          >
+            {t('home:actions.replay')}
+          </Link>
+        ) : null}
         <Link
           to={exportPath}
           onClick={(e) => pageTransition(e, exportPath)}
@@ -149,7 +162,7 @@ function FeaturedLogSnippet({ latestLog }: { latestLog: string | null }) {
   const { t } = useLocale()
   return (
     <div className="rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/75 px-3 py-2.5">
-      <p className="text-[11px] font-medium tracking-[0.06em] text-[var(--brass)]">
+      <p className="text-[11px] font-medium text-[var(--brass)]">
         {t('home:card.latestLog')}
       </p>
       <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[var(--ink)]">
@@ -199,7 +212,7 @@ export function FeaturedMatchCard({
       <div className="relative z-10 flex flex-col gap-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="font-manuscript inline-flex items-center gap-1.5 text-[11px] font-medium tracking-[0.14em] text-[var(--brass)] uppercase">
+            <span className="font-manuscript inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--brass)]">
               <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
               {t('home:card.featuredBadge')}
             </span>
@@ -243,6 +256,7 @@ export function FeaturedMatchCard({
         <MatchRoleRow match={match} maxIcons={12} iconSize={28} />
         <MatchQuickActions
           matchId={match.id}
+          hasEvents={match.events.length > 0}
           pageTransition={pageTransition}
           onDelete={onDelete}
           featured
@@ -323,6 +337,7 @@ export function CompactMatchCard({
 
         <MatchQuickActions
           matchId={match.id}
+          hasEvents={match.events.length > 0}
           pageTransition={pageTransition}
           onDelete={onDelete}
         />

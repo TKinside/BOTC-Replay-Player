@@ -91,7 +91,7 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('stats:roles.searchPlaceholder')}
               aria-label={t('stats:roles.searchAria')}
-              className="min-h-9 w-40 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)]"
+              className="min-h-9 w-40 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)]"
             />
             <div className="inline-flex gap-1">
               {(
@@ -157,7 +157,7 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
         </div>
 
         {visibleRoles.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
+          <p className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
             {roles.length === 0 && minGames > 1
               ? t('stats:roles.emptyMinGames', { count: minGames })
               : t('stats:roles.empty')}
@@ -182,7 +182,7 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
                       >
                         {row.role.name}
                       </span>
-                      <span className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                      <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
                         {getFactionLabel(row.role.faction, locale)}
                       </span>
                     </div>

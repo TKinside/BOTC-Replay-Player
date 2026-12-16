@@ -1456,7 +1456,7 @@ export function EventLogPanel({
             >
               {/* Section 1: 录入方式 */}
               <div className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-medium tracking-wider text-[var(--ink-muted)] uppercase">
+                <span className="text-[11px] font-medium text-[var(--ink-muted)]">
                   {t('logPanel.traySectionInput')}
                 </span>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -1519,7 +1519,7 @@ export function EventLogPanel({
 
               {/* Section 2: 阶段快捷 */}
               <div className="flex flex-col gap-1.5 border-t border-[var(--line)]/75 pt-2">
-                <span className="text-[10px] font-medium tracking-wider text-[var(--ink-muted)] uppercase">
+                <span className="text-[11px] font-medium text-[var(--ink-muted)]">
                   {t('logPanel.traySectionPhase')}
                 </span>
                 {selectedPhase?.kind === 'night' ? (
@@ -1531,7 +1531,7 @@ export function EventLogPanel({
                         setSelectedPhaseId(e.target.value)
                         setMobileMoreOpen(false)
                       }}
-                      className="min-h-9 min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
+                      className="min-h-9 min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
                     >
                       {match.phases.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -1667,7 +1667,7 @@ export function EventLogPanel({
 
               {/* Section 3: 日志工具 */}
               <div className="flex flex-col gap-1.5 border-t border-[var(--line)]/75 pt-2">
-                <span className="text-[10px] font-medium tracking-wider text-[var(--ink-muted)] uppercase">
+                <span className="text-[11px] font-medium text-[var(--ink-muted)]">
                   {t('logPanel.traySectionTools')}
                 </span>
                 <div className="grid grid-cols-3 gap-1.5">

@@ -397,6 +397,8 @@
     "fpsLabel": "Video FPS",
     "exportMp4": "Export MP4",
     "exportMenuAria": "Video export settings and actions",
+    "mobileOptions": "Options",
+    "mobileOptionsAria": "Replay and export options",
     "startExportMp4": "Start MP4 Export",
     "cancelExport": "Cancel",
     "preparingVideo": "Preparing assets…",

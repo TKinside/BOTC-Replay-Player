@@ -8,6 +8,8 @@
     "script": "Script",
     "scriptAria": "Filter by script",
     "allScripts": "All Scripts ({{count}})",
+    "scriptSearchPlaceholder": "Filter scripts…",
+    "scriptSearchEmpty": "No matching scripts",
     "time": "Range",
     "timeAria": "Filter by time range",
     "timeAll": "All Time",

@@ -397,6 +397,8 @@
     "fpsLabel": "视频帧率",
     "exportMp4": "导出 MP4",
     "exportMenuAria": "视频导出设置与操作",
+    "mobileOptions": "选项",
+    "mobileOptionsAria": "回放与导出选项",
     "startExportMp4": "开始导出 MP4",
     "cancelExport": "取消导出",
     "preparingVideo": "正在准备资源…",

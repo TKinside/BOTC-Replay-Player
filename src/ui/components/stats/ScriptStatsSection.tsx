@@ -128,7 +128,7 @@ export function ScriptStatsSection({
         </div>
 
         {scripts.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
+          <p className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
             {t('stats:scripts.empty')}
           </p>
         ) : (

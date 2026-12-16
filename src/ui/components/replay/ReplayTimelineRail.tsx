@@ -38,8 +38,11 @@ export function ReplayTimelineRail({
   }, [stepIndex, motionOn])
 
   return (
-    <aside className="grimoire-sheet flex flex-col gap-3 p-3 sm:p-3.5 lg:max-h-[780px]">
-      <div className="flex items-center justify-between border-b border-[var(--line)] pb-2">
+    <aside
+      data-testid="replay-timeline-rail"
+      className="grimoire-sheet flex h-full min-h-0 max-h-[55vh] flex-col gap-3 p-3 sm:p-3.5 lg:max-h-none"
+    >
+      <div className="flex shrink-0 items-center justify-between border-b border-[var(--line)] pb-2">
         <h3 className="text-xs font-semibold tracking-wide text-[var(--ink)]">
           {t('editor:replay.railTitle')}
         </h3>
@@ -52,7 +55,7 @@ export function ReplayTimelineRail({
       <LayoutGroup id="replay-phase-jumps">
         <div
           data-testid="replay-phase-jumps"
-          className="flex flex-wrap gap-1.5 border-b border-[var(--line)]/70 pb-2.5"
+          className="flex shrink-0 flex-wrap gap-1.5 border-b border-[var(--line)]/70 pb-2.5"
         >
           {timeline.phaseAnchors.map((anchor) => {
             const isActive =
@@ -64,7 +67,7 @@ export function ReplayTimelineRail({
                 data-testid={`replay-phase-jump-${anchor.phaseId}`}
                 disabled={anchor.eventCount === 0}
                 onClick={() => onSelectStep(anchor.firstStepIndex)}
-                className={`relative min-h-7 rounded border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-40 ${
+                className={`relative min-h-7 rounded-[2px] border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-40 ${
                   isActive
                     ? 'border-[var(--brass)] text-[var(--ink)]'
                     : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -91,7 +94,7 @@ export function ReplayTimelineRail({
       <LayoutGroup id="replay-timeline-active">
         <div
           data-testid="replay-timeline-list"
-          className="flex flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5"
+          className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5"
         >
           {timeline.frames.map((frame) => {
             const isActive = frame.stepIndex === stepIndex
@@ -103,7 +106,7 @@ export function ReplayTimelineRail({
                 type="button"
                 data-testid={`replay-step-${frame.stepIndex}`}
                 onClick={() => onSelectStep(frame.stepIndex)}
-                className={`group relative flex flex-col gap-1 overflow-hidden rounded-[3px] border py-2 pr-2.5 pl-3 text-left transition-opacity ${
+                className={`group relative flex shrink-0 flex-col gap-1 overflow-hidden rounded-[2px] border py-2 pr-2.5 pl-3 text-left transition-opacity ${
                   isActive
                     ? 'border-[var(--brass)] bg-[var(--bg-elevated)] shadow-xs'
                     : isFuture
@@ -121,7 +124,7 @@ export function ReplayTimelineRail({
                   />
                 ) : null}
                 <div className="flex w-full items-center gap-1.5 text-[11px]">
-                  <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.2 font-semibold text-[var(--ink-muted)] tabular-nums">
+                  <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.2 font-semibold text-[var(--ink-muted)] tabular-nums">
                     {frame.phaseCode}
                   </span>
                   <span className="text-[var(--ink-muted)]">
