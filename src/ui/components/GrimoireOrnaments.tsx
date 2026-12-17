@@ -3,8 +3,10 @@
  * shared across the single-theme Storyteller's Vellum Grimoire UI.
  */
 
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { animate, motion, useMotionValue } from 'motion/react'
+import wingAstrolabeUrl from '@/assets/images/bg-wing-astrolabe.webp'
+import wingClocktowerUrl from '@/assets/images/bg-wing-clocktower.webp'
 import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import {
@@ -147,162 +149,147 @@ export function DefaultScriptEmblem({
   )
 }
 
+const ASTROLABE_TICK_ANGLES = Array.from({ length: 24 }, (_, idx) => idx * 15)
+
 /**
- * Symmetrical classical celestial constellation star-charts tucked into wide-desktop
- * outer margins (`>= 1536px` / `2xl` wings and `xl` edges) so 2560px displays feel balanced.
+ * Symmetrical folio-book margin etchings tucked beside the centered sheet:
+ * - Left wing: sepia Gothic clocktower spire & lunar phases + faint meridian guide.
+ * - Right wing: classical armillary sphere astrolabe + 1px slow vector cursor arc.
+ * Peeks cleanly along 1280px+ edges and expands fully on >=1536px desktops,
+ * dimming automatically on `/matches/*` routes for uninterrupted log focus.
  */
-export function WideMarginConstellations() {
+export function WideMarginConstellations({
+  dimmed = false,
+}: {
+  dimmed?: boolean
+}) {
   const flags = useAmbientRuntime()
 
   return (
     <div
       data-testid="wide-margin-constellations"
       data-constellations-active={flags.runConstellations ? 'true' : 'false'}
+      data-dimmed={dimmed ? 'true' : 'false'}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-y-0 left-0 right-0 z-0 hidden overflow-hidden select-none min-[1480px]:block"
+      className="pointer-events-none fixed inset-y-0 left-0 right-0 z-0 hidden overflow-hidden select-none xl:block"
     >
-      <ConstellationWing side="left" active={flags.runConstellations} />
-      <ConstellationWing side="right" active={flags.runConstellations} />
+      <EtchingWing side="left" imageUrl={wingClocktowerUrl} dimmed={dimmed}>
+        <svg
+          className="absolute inset-y-0 left-4 h-full w-16 text-[#7d6847] opacity-65"
+          fill="none"
+          preserveAspectRatio="none"
+          viewBox="0 0 64 880"
+        >
+          <line
+            x1="28"
+            y1="32"
+            x2="28"
+            y2="848"
+            stroke="currentColor"
+            strokeWidth="0.7"
+            strokeDasharray="3 5"
+          />
+        </svg>
+      </EtchingWing>
+      <EtchingWing side="right" imageUrl={wingAstrolabeUrl} dimmed={dimmed}>
+        <AstrolabeCursorOverlay active={flags.runConstellations} />
+      </EtchingWing>
     </div>
   )
 }
 
-function ConstellationWing({
+function EtchingWing({
   side,
-  active,
+  imageUrl,
+  dimmed,
+  children,
 }: {
   side: 'left' | 'right'
-  active: boolean
+  imageUrl: string
+  dimmed: boolean
+  children?: ReactNode
 }) {
-  const isRight = side === 'right'
-  const upperRot = useMotionValue(0)
-  const lowerRot = useMotionValue(0)
+  return (
+    <div
+      data-side={side}
+      className={`pointer-events-none absolute top-0 bottom-0 w-[max(9rem,calc((100vw-80rem)/2+7rem))] max-w-[30rem] overflow-hidden transition-opacity duration-300 2xl:w-[max(9rem,calc((100vw-90rem)/2+7rem))] ${
+        side === 'left' ? 'left-0' : 'right-0'
+      }`}
+      style={{ opacity: dimmed ? 0.11 : 0.24 }}
+    >
+      <div
+        className="grimoire-wing-etching"
+        data-side={side}
+        style={{ backgroundImage: `url(${imageUrl})` }}
+      />
+      {children}
+    </div>
+  )
+}
+
+function AstrolabeCursorOverlay({ active }: { active: boolean }) {
+  const rot = useMotionValue(0)
 
   useEffect(() => {
     if (!active) return
-    const ctrlUpper = animate(upperRot, upperRot.get() + 360, {
-      duration: 220,
+    const ctrl = animate(rot, rot.get() + 360, {
+      duration: 240,
       repeat: Infinity,
       ease: 'linear',
     })
-    const ctrlLower = animate(lowerRot, lowerRot.get() - 360, {
-      duration: 260,
-      repeat: Infinity,
-      ease: 'linear',
-    })
-    return () => {
-      ctrlUpper.stop()
-      ctrlLower.stop()
-    }
-  }, [active, upperRot, lowerRot])
-
-  const twinkleAnim = (duration: number, delay: number) =>
-    active
-      ? {
-          animate: { opacity: [1, 0.35, 1] },
-          transition: {
-            duration,
-            delay,
-            repeat: Infinity,
-            ease: 'easeInOut' as const,
-          },
-        }
-      : {
-          animate: { opacity: 1 },
-          transition: { duration: 0.25 },
-        }
+    return () => ctrl.stop()
+  }, [active, rot])
 
   return (
-    <div
-      className={`absolute top-12 bottom-8 flex w-[calc((100vw-80rem)/2)] max-w-[26rem] overflow-hidden 2xl:w-[calc((100vw-90rem)/2)] items-center justify-center text-[#7d6847] opacity-[0.17] ${
-        isRight ? 'right-0' : 'left-0'
-      }`}
+    <svg
+      data-testid="astrolabe-cursor-overlay"
+      className="pointer-events-none absolute right-[12%] top-[27%] aspect-square w-[min(18rem,60%)] text-[#7d6847]"
+      fill="none"
+      viewBox="0 0 200 200"
     >
-      <svg
-        className={`h-[86vh] w-full ${isRight ? '-scale-x-100' : ''}`}
-        fill="none"
-        preserveAspectRatio="xMidYMid slice"
-        viewBox="0 0 260 880"
-      >
-        {/* Outer vertical celestial meridian & faint ecliptic arcs */}
-        <line x1="36" y1="24" x2="36" y2="856" stroke="currentColor" strokeWidth="0.7" strokeDasharray="3 5" />
-        <path d="M-40 240 A 240 240 0 0 1 200 440 A 240 240 0 0 1 -40 640" stroke="currentColor" strokeWidth="0.8" strokeDasharray="4 5" />
-
-        {/* Upper Constellation: Clocktower Crown (pivoted locally at 132, 180) */}
-        <g transform="translate(132 180)">
-          <motion.g style={{ rotate: upperRot }}>
-            <g transform="translate(-132 -180)">
-              <circle cx="132" cy="180" r="76" stroke="currentColor" strokeWidth="0.65" strokeDasharray="2 4" />
-              <path
-                d="M72 132 L114 96 L168 112 L196 164 L152 214 L96 198 Z M114 96 L132 152 L168 112 M132 152 L152 214"
-                stroke="currentColor"
-                strokeWidth="0.9"
-              />
-              <motion.circle cx="72" cy="132" r="2.6" fill="currentColor" {...twinkleAnim(4.6, 0.2)} />
-              <motion.circle cx="114" cy="96" r="3.2" fill="currentColor" {...twinkleAnim(5.8, 1.4)} />
-              <circle cx="168" cy="112" r="2.4" fill="currentColor" />
-              <motion.circle cx="196" cy="164" r="3" fill="currentColor" {...twinkleAnim(5.1, 2.3)} />
-              <circle cx="152" cy="214" r="2.5" fill="currentColor" />
-              <circle cx="96" cy="198" r="2.2" fill="currentColor" />
-              <motion.path
-                d="M132 145 L134 150 L139 152 L134 154 L132 159 L130 154 L125 152 L130 150 Z"
-                fill="currentColor"
-                {...twinkleAnim(4.2, 0.8)}
-              />
-            </g>
-          </motion.g>
-        </g>
-
-        {/* Mid Crescent & Meridian Pointer */}
-        <path
-          d="M112 418 A 14 14 0 1 0 112 446 A 10 10 0 1 1 112 418 Z"
-          fill="currentColor"
-          fillOpacity="0.65"
-        />
-        <path
-          d="M66 378 L112 432 L176 410 L212 456"
+      <circle
+        cx="100"
+        cy="100"
+        r="88"
+        stroke="currentColor"
+        strokeWidth="0.7"
+        strokeDasharray="3 4"
+        strokeOpacity="0.45"
+      />
+      {ASTROLABE_TICK_ANGLES.map((deg) => (
+        <line
+          key={deg}
+          x1="100"
+          y1="12"
+          x2="100"
+          y2="17"
           stroke="currentColor"
-          strokeWidth="0.8"
-          strokeDasharray="2 3"
+          strokeWidth="0.65"
+          strokeOpacity="0.45"
+          transform={`rotate(${deg} 100 100)`}
         />
-        <circle cx="66" cy="378" r="2" fill="currentColor" />
-        <circle cx="176" cy="410" r="2.4" fill="currentColor" />
-        <circle cx="212" cy="456" r="2.8" fill="currentColor" />
-
-        {/* Lower Constellation: Astrolabe Scales (pivoted locally at 136, 680) */}
-        <g transform="translate(136 680)">
-          <motion.g style={{ rotate: lowerRot }}>
-            <g transform="translate(-136 -680)">
-              <circle cx="136" cy="680" r="88" stroke="currentColor" strokeWidth="0.65" strokeDasharray="2 4" />
-              <path
-                d="M64 646 L112 612 L174 634 L208 688 L158 738 L94 720 L64 646 M112 612 L136 680 L158 738"
-                stroke="currentColor"
-                strokeWidth="0.9"
-              />
-              <motion.circle cx="64" cy="646" r="2.4" fill="currentColor" {...twinkleAnim(6.2, 0.6)} />
-              <circle cx="112" cy="612" r="3.2" fill="currentColor" />
-              <motion.circle cx="174" cy="634" r="2.6" fill="currentColor" {...twinkleAnim(4.9, 1.9)} />
-              <circle cx="208" cy="688" r="2.8" fill="currentColor" />
-              <motion.circle cx="158" cy="738" r="3" fill="currentColor" {...twinkleAnim(6.6, 2.8)} />
-              <circle cx="94" cy="720" r="2.2" fill="currentColor" />
-              <motion.path
-                d="M136 673 L138 678 L143 680 L138 682 L136 687 L134 682 L129 680 L134 678 Z"
-                fill="currentColor"
-                {...twinkleAnim(4.4, 1.1)}
-              />
-            </g>
-          </motion.g>
-        </g>
-
-        {/* Scattered background micro-stars */}
-        <circle cx="52" cy="276" r="1.4" fill="currentColor" />
-        <circle cx="188" cy="296" r="1.5" fill="currentColor" />
-        <circle cx="92" cy="512" r="1.6" fill="currentColor" />
-        <circle cx="192" cy="548" r="1.3" fill="currentColor" />
-        <circle cx="76" cy="792" r="1.5" fill="currentColor" />
-        <circle cx="182" cy="804" r="1.7" fill="currentColor" />
-      </svg>
-    </div>
+      ))}
+      <motion.g
+        style={{
+          rotate: rot,
+          transformBox: 'fill-box',
+          transformOrigin: 'center',
+        }}
+      >
+        <circle cx="100" cy="100" r="90" fill="none" stroke="none" />
+        <path
+          d="M 100 12 A 88 88 0 0 1 144 23.8"
+          stroke="var(--brass)"
+          strokeWidth="1.15"
+          strokeOpacity="0.85"
+        />
+        <path
+          d="M 144 20.8 L 147 23.8 L 144 26.8 L 141 23.8 Z"
+          fill="var(--brass)"
+          fillOpacity="0.85"
+        />
+      </motion.g>
+    </svg>
   )
 }
 

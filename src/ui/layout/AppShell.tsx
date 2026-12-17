@@ -183,7 +183,7 @@ export function AppShell() {
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-x-clip">
-      <WideMarginConstellations />
+      <WideMarginConstellations dimmed={isMatchRoute} />
       <AmbientAtmosphere />
       <div
         aria-hidden="true"
