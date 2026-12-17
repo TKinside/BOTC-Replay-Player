@@ -90,7 +90,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 function isValidMatchShape(raw: unknown): raw is Match {
   if (!isPlainObject(raw)) return false
   if (typeof raw.id !== 'string' || raw.id.trim().length === 0) return false
-  if (typeof raw.title !== 'string') return false
+  if (raw.title !== undefined && typeof raw.title !== 'string') return false
   if (typeof raw.createdAt !== 'string' || typeof raw.updatedAt !== 'string') {
     return false
   }

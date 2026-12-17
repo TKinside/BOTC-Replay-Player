@@ -233,4 +233,29 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
     expect((await service.get('m-1'))?.title).toBe('备份新版')
     expect((await service.get('m-1'))?.updatedAt).toBe('2026-12-04T10:00:00.000Z')
   })
+
+  it('accepts matches with omitted optional title and rejects non-string titles', () => {
+    const untitled = createEmptyMatch({
+      script: officialRoleLibrary.buildTroubleBrewingSnapshot(),
+    })
+    expect(untitled.title).toBeUndefined()
+
+    const payload = buildBackupPayload({ matches: [untitled] })
+    const parsed = parseBackupPayload(serializeBackupPayload(payload))
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) {
+      expect(parsed.value.matches).toHaveLength(1)
+      expect(parsed.value.matches[0]?.id).toBe(untitled.id)
+      expect(parsed.value.matches[0]?.title).toBeUndefined()
+    }
+
+    const badTitle = parseBackupPayload(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: BACKUP_VERSION,
+        matches: [{ ...untitled, title: 123 }],
+      }),
+    )
+    expect(badTitle.ok).toBe(false)
+  })
 })
