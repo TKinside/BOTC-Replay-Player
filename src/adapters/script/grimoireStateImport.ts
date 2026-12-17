@@ -7,6 +7,13 @@ import type {
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { isCognitiveOverrideRole } from '@/lib/cognitiveOverride'
 import { normalizeScriptNameKey } from '@/lib/customScriptLibrary'
+import {
+  attachSavedScriptLink,
+  computeScriptContentFingerprint,
+  findBestMatchingSavedScript,
+  getSavedScriptContentHash,
+  normalizeScriptVersion,
+} from '@/lib/scriptVersioning'
 import { cleanRoleId } from './normalize'
 import { officialRoleLibrary, type OfficialEditionId } from './officialRoleLibrary'
 import {
@@ -278,9 +285,35 @@ export function parseGrimoireStateJsonText(
   const editionNameKey = editionNameRaw
     ? normalizeScriptNameKey(editionNameRaw)
     : ''
-  const matchedSaved = editionNameKey
-    ? options.savedScripts.find(
-        (s) => normalizeScriptNameKey(s.name) === editionNameKey,
+  const editionVersion = editionRaw
+    ? normalizeScriptVersion(editionRaw.version)
+    : undefined
+  const embeddedProbeRoles: RoleDef[] = Array.isArray(parsed.roles)
+    ? parsed.roles
+        .map((item): RoleDef | null => {
+          if (typeof item === 'string') {
+            const c = cleanRoleId(item)
+            return c ? { id: c, name: c, faction: 'unknown', source: 'script-json' } : null
+          }
+          if (isPlainRecord(item)) {
+            const expanded = expandCompressedTownsquareRole(item)
+            const c = cleanRoleId(readString(expanded.id))
+            return c && c !== 'meta'
+              ? { id: c, name: c, faction: 'unknown', source: 'script-json' }
+              : null
+          }
+          return null
+        })
+        .filter((r): r is RoleDef => r !== null)
+    : []
+  const matchedSaved = editionNameRaw
+    ? findBestMatchingSavedScript(
+        {
+          name: editionNameRaw,
+          version: editionVersion,
+          roles: embeddedProbeRoles,
+        },
+        options.savedScripts,
       )
     : undefined
   const matchedLocalScript =
@@ -348,6 +381,7 @@ export function parseGrimoireStateJsonText(
         editionNameRaw ||
         editionIdRaw ||
         (isEn ? 'Imported Grimoire Script' : '魔典导入剧本'),
+      ...(editionVersion ? { version: editionVersion } : {}),
       ...(authorMeta ? { author: authorMeta } : {}),
       ...(logoMeta ? { logo: logoMeta } : {}),
     }
@@ -376,15 +410,20 @@ export function parseGrimoireStateJsonText(
       resolveOfficial: resolveOfficialForImport,
     })
     if (scriptRes.ok) {
-      nextScript = scriptRes.snapshot
+      nextScript =
+        matchedSaved &&
+        computeScriptContentFingerprint(scriptRes.snapshot) ===
+          getSavedScriptContentHash(matchedSaved)
+          ? attachSavedScriptLink(scriptRes.snapshot, matchedSaved)
+          : scriptRes.snapshot
       scriptSourceLabel = nextScript.name
       warnings.push(...scriptRes.warnings)
     }
   }
 
-  // 3. Match saved custom script by normalized edition name
+  // 3. Match saved custom script by best version/role match
   if (!nextScript && matchedSaved) {
-    nextScript = matchedSaved.snapshot
+    nextScript = attachSavedScriptLink(matchedSaved.snapshot, matchedSaved)
     scriptSourceLabel = matchedSaved.name
   }
 

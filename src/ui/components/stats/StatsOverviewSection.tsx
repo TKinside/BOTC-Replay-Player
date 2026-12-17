@@ -374,7 +374,9 @@ export function StatsOverviewSection({
                   </div>
                   <p className="truncate text-[11px] text-[var(--ink-muted)] tabular-nums">
                     {t('stats:overview.recentMeta', {
-                      script: m.scriptName,
+                      script: m.scriptVersion
+                        ? `${m.scriptName} · ${m.scriptVersion}`
+                        : m.scriptName,
                       players: m.playerCount,
                       nights: m.nightCount,
                       days: m.dayCount,

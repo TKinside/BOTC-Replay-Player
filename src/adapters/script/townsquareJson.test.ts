@@ -320,4 +320,25 @@ describe('TownsquareScriptAdapter', () => {
       faction: 'townsfolk',
     })
   })
+
+  it('extracts normalized _meta.version onto ScriptSnapshot.version', () => {
+    const withVersion = parseTownsquareScript([
+      { id: '_meta', name: '测试版本剧本', version: '  v2.3\nBeta  ' },
+      'washerwoman',
+      'imp',
+    ])
+    expect(withVersion.ok).toBe(true)
+    if (withVersion.ok) {
+      expect(withVersion.snapshot.version).toBe('v2.3 Beta')
+    }
+
+    const blankVersion = parseTownsquareScript([
+      { id: '_meta', name: '测试空版本', version: '   ' },
+      'imp',
+    ])
+    expect(blankVersion.ok).toBe(true)
+    if (blankVersion.ok) {
+      expect(blankVersion.snapshot.version).toBeUndefined()
+    }
+  })
 })

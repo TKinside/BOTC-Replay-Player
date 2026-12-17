@@ -469,7 +469,9 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
                     {item.title}
                   </span>
                   <span className="text-[var(--ink-muted)]">
-                    {item.scriptName}
+                    {item.scriptVersion
+                      ? `${item.scriptName} · ${item.scriptVersion}`
+                      : item.scriptName}
                   </span>
                   {item.initialRole && (
                     <span className="inline-flex items-center gap-1">

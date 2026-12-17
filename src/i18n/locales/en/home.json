@@ -91,6 +91,9 @@
     "backupRestore": "Backup & Restore",
     "exportStyle": "Export & Style",
     "openingAnim": "Opening Intro",
-    "motionOff": "Motion Off"
+    "motionOff": "Motion Off",
+    "versionPickerAria": "Select version for {{name}}",
+    "versionMenuAria": "Versions for {{name}}",
+    "defaultVersion": "Base"
   }
 }

@@ -67,7 +67,12 @@
     "shuffledSeatsStatus": "Seats shuffled",
     "tableHintWithDrag": "Tap to edit · Drag seats to swap · Tab skips empty",
     "scriptAndImportBtn": "Script & Import",
-    "scriptAndImportAria": "Open script and import menu"
+    "scriptAndImportAria": "Open script and import menu",
+    "scriptVersionLabel": "Version Tag",
+    "scriptVersionPlaceholder": "Optional, e.g. v1.2 / 2026-12",
+    "scriptVersionAria": "Edit script version tag for this match",
+    "createdNewVersionInLibrary": "Saved as new version of \"{{name}}\" ({{version}})",
+    "updatedSameVersionInLibrary": "Updated matching version of \"{{name}}\" in library"
   },
   "addPlayers": {
     "quickAddLabel": "Quick Add (default {{format}})",
@@ -267,7 +272,22 @@
     "importQuickActionsMerge": "Merge",
     "importQuickActionsReplace": "Replace",
     "importQuickActionsSuccess": "Imported quick actions for {{count}} role(s)",
-    "importQuickActionsError": "Unrecognized quick actions JSON snippet"
+    "importQuickActionsError": "Unrecognized quick actions JSON snippet",
+    "versionCountBadge": "{{count}} vers",
+    "expandVersions": "{{count}} versions",
+    "collapseVersions": "Hide versions",
+    "primaryBadge": "Primary",
+    "setPrimary": "Set Primary",
+    "baseVersionLabel": "Initial",
+    "editMetaAria": "Edit script name and version",
+    "versionPlaceholder": "Version (optional, e.g. v2)",
+    "versionAria": "Script version tag",
+    "diffBtn": "Diff",
+    "diffHideBtn": "Hide Diff",
+    "diffComparedTo": "vs {{base}}",
+    "diffNoChanges": "Roles & abilities match exactly",
+    "createdVersionFeedback": "Saved \"{{name}}\" ({{version}}): +{{added}} / -{{removed}} / ~{{modified}} roles, inherited {{inherited}} quick action(s)",
+    "updatedSameFeedback": "\"{{name}}\" matches an existing version and was updated"
   },
   "customQuickActions": {
     "title": "{{role}} · Custom Quick Actions",

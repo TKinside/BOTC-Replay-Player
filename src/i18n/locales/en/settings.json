@@ -167,7 +167,18 @@
     "importQuickActionsMerge": "Merge",
     "importQuickActionsReplace": "Replace",
     "importQuickActionsSuccess": "Imported quick actions for {{count}} role(s)",
-    "importQuickActionsError": "Unrecognized quick actions JSON snippet"
+    "importQuickActionsError": "Unrecognized quick actions JSON snippet",
+    "versionPlaceholder": "Version (optional, e.g. v2)",
+    "versionAria": "Edit script version tag",
+    "versionCountBadge": "{{count}} vers",
+    "expandVersions": "{{count}} versions",
+    "collapseVersions": "Hide versions",
+    "primaryBadge": "Primary",
+    "setPrimary": "Set Primary",
+    "diffBtn": "Diff",
+    "diffHideBtn": "Hide Diff",
+    "pasteCreatedVersion": "Saved \"{{name}}\" ({{version}}): +{{added}} / -{{removed}} / ~{{modified}} roles, inherited {{inherited}} quick action(s).",
+    "pasteUpdatedSame": "\"{{name}}\" matches an existing version and was updated."
   },
   "backup": {
     "title": "Backup & Restore",

@@ -17,6 +17,7 @@ import {
   setMatchCustomScriptAuthor,
   setMatchDemonBluffs,
   setMatchOutcome,
+  setMatchScriptVersion,
   setScript,
   shufflePlayerSeats as domainShufflePlayerSeats,
   swapPlayerSeats as domainSwapPlayerSeats,
@@ -187,6 +188,15 @@ export class MatchService {
     options?: { clearIncompatibleRoles?: boolean },
   ): Promise<Match> {
     return this.save(setScript(match, script, options))
+  }
+
+  async setScriptVersion(
+    match: Match,
+    rawVersion: string | undefined,
+  ): Promise<Match> {
+    const next = setMatchScriptVersion(match, rawVersion)
+    if (next === match) return match
+    return this.save(next)
   }
 
   async addPlayer(match: Match, name: string): Promise<Match> {

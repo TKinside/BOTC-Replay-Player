@@ -15,6 +15,10 @@ import type {
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { playerMentionToken, stripTextColorMarkup } from './customTextCompose'
 import { localizeRoleName } from './roleLocalization'
+import {
+  findBestMatchingSavedScript,
+  formatScriptNameWithVersion,
+} from './scriptVersioning'
 
 export const META_QUICK_ACTIONS_KEY = '_botcReplayQuickActions'
 export const OFFICIAL_QUICK_ACTIONS_STORAGE_KEY =
@@ -561,9 +565,43 @@ export function resolveOfficialEditionIdFromScript(
 }
 
 /**
+ * Inherit valid custom quick actions from a previous version into a newly split script version:
+ * - Always preserves `__script__` global quick actions
+ * - Copies per-role actions only for roles that still exist in `targetRoles`
+ */
+export function inheritQuickActionsForNewVersion(
+  sourceActions: ScriptCustomRoleActionsMap | undefined,
+  targetRoles: readonly RoleDef[],
+): { actions: ScriptCustomRoleActionsMap | undefined; inheritedCount: number } {
+  const cleanSource = sanitizeScriptCustomRoleActionsMap(sourceActions)
+  if (!cleanSource) return { actions: undefined, inheritedCount: 0 }
+
+  const targetRoleIds = new Set(targetRoles.map((r) => r.id.trim().toLowerCase()))
+  const next: ScriptCustomRoleActionsMap = {}
+  let inheritedCount = 0
+
+  for (const [roleId, list] of Object.entries(cleanSource)) {
+    const norm = roleId.trim().toLowerCase()
+    const isGlobal = norm === SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID
+    if (!isGlobal && !targetRoleIds.has(norm)) continue
+    next[roleId] = list.map((item) => ({
+      ...item,
+      ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
+    }))
+    inheritedCount += list.length
+  }
+
+  const sanitized = sanitizeScriptCustomRoleActionsMap(next)
+  return {
+    actions: sanitized,
+    inheritedCount: sanitized ? inheritedCount : 0,
+  }
+}
+
+/**
  * Resolve custom quick actions scoped strictly to the active match script:
  * - Official editions use `officialStore[editionId]`
- * - Saved/imported scripts match by `meta.savedScriptId` or normalized script name
+ * - Saved/imported scripts match by `meta.savedScriptId`, content fingerprint, version, or role overlap
  * - Falls back to `_meta._botcReplayQuickActions` on unpersisted imported scripts
  */
 export function resolveMatchScriptCustomRoleActions(
@@ -576,20 +614,9 @@ export function resolveMatchScriptCustomRoleActions(
   if (officialEditionId) {
     return officialStore[officialEditionId]
   }
-  const savedScriptId =
-    typeof script.meta?.savedScriptId === 'string'
-      ? script.meta.savedScriptId
-      : undefined
-  if (savedScriptId) {
-    const byId = savedScripts.find((s) => s.id === savedScriptId)
-    if (byId?.customRoleActions) return byId.customRoleActions
-  }
-  const nameKey = script.name.trim().toLowerCase()
-  if (nameKey) {
-    const byName = savedScripts.find(
-      (s) => s.name.trim().toLowerCase() === nameKey,
-    )
-    if (byName?.customRoleActions) return byName.customRoleActions
+  const matchedSaved = findBestMatchingSavedScript(script, savedScripts)
+  if (matchedSaved?.customRoleActions) {
+    return matchedSaved.customRoleActions
   }
   return extractMetaQuickActions(script.meta)
 }
@@ -1010,7 +1037,7 @@ export function findCrossScriptQuickActionSources(
     if (list && list.length > 0) {
       out.push({
         scopeKey,
-        scriptName: script.name,
+        scriptName: formatScriptNameWithVersion(script.name, script.version),
         isOfficial: false,
         actions: list.map((item) => ({
           ...item,

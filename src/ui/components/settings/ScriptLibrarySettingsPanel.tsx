@@ -19,24 +19,34 @@ import {
   serializeQuickActionsSnippet,
   type OfficialScriptQuickActionsStore,
 } from '@/lib/customRoleQuickActions'
+import type { UpsertCustomScriptResult } from '@/application'
 import {
   countScriptFactions,
   exportScriptSnapshotToTownsquareJson,
   extractScriptSummary,
 } from '@/lib/customScriptLibrary'
 import {
+  formatScriptNameWithVersion,
+  groupSavedCustomScripts,
+  normalizeScriptVersion,
+  resolveScriptVersion,
+  type SavedCustomScriptGroup,
+} from '@/lib/scriptVersioning'
+import {
   getRoleMentionSearchNames,
   localizeScriptRoles,
 } from '@/lib/roleLocalization'
 import { groupRolesByFaction } from '@/lib/roleAssignFlow'
 import { useLocale } from '../../hooks/useLocale'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { downloadTextFile } from '../../lib/fileDownload'
 import { getFactionLabel } from '../../lib/factionColor'
 import { CustomRoleQuickActionsModal } from '../CustomRoleQuickActionsModal'
-import { PinStarIcon } from '../DraftingIcons'
+import { DisclosureChevronIcon, PinStarIcon } from '../DraftingIcons'
 import { DraftingEmptyEmblem } from '../DraftingEmptyEmblem'
 import { RoleChip } from '../RoleChip'
 import { ScriptLogoThumb } from '../ScriptLogoThumb'
+import { ScriptVersionDiffPanel } from '../ScriptVersionDiffPanel'
 import { GrimoireConfirmDialog } from '../motion/GrimoireConfirmDialog'
 import { SettingsSectionFrame } from './SettingsPrimitives'
 
@@ -297,18 +307,98 @@ function RoleQuickActionGrid({
   )
 }
 
+function SettingsScriptMetaForm({
+  scriptId,
+  initialName,
+  initialVersion,
+  onSave,
+  onCancel,
+}: {
+  scriptId: string
+  initialName: string
+  initialVersion: string
+  onSave: (nextName: string, nextVersion: string) => void
+  onCancel: () => void
+}) {
+  const { t } = useLocale()
+  const [draftName, setDraftName] = useState(initialName)
+  const [draftVersion, setDraftVersion] = useState(initialVersion)
+
+  return (
+    <form
+      className="flex flex-wrap items-center gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSave(draftName, draftVersion)
+      }}
+    >
+      <input
+        type="text"
+        autoFocus
+        value={draftName}
+        onChange={(e) => setDraftName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            onCancel()
+          }
+        }}
+        aria-label={t('settings:scripts.editNameAria')}
+        className="min-h-8 min-w-[10rem] flex-1 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none"
+      />
+      <input
+        type="text"
+        value={draftVersion}
+        onChange={(e) => setDraftVersion(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            onCancel()
+          }
+        }}
+        maxLength={24}
+        placeholder={t('settings:scripts.versionPlaceholder')}
+        aria-label={t('settings:scripts.versionAria')}
+        data-testid={`settings-script-version-input-${scriptId}`}
+        className="min-h-8 w-28 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+      />
+      <button type="submit" className="btn-primary min-h-8 px-2.5 text-xs">
+        {t('common:actions.save')}
+      </button>
+      <button
+        type="button"
+        onClick={onCancel}
+        className="btn-ghost min-h-8 px-2 text-xs"
+      >
+        {t('common:actions.cancel')}
+      </button>
+    </form>
+  )
+}
+
 function SettingsCustomScriptCard({
   script,
+  isPrimary,
+  showPrimaryControls,
+  baseDiffScript,
   onTogglePin,
   onRename,
+  onUpdateMetadata,
+  onSetPrimary,
   onRequestDelete,
   onConfigureRole,
   onConfigureGlobal,
   onImportSnippet,
 }: {
   script: SavedCustomScript
+  isPrimary?: boolean
+  showPrimaryControls?: boolean
+  baseDiffScript?: SavedCustomScript
   onTogglePin: (id: string) => Promise<void>
   onRename: (id: string, nextName: string) => Promise<void>
+  onUpdateMetadata?: (
+    id: string,
+    patch: { name?: string; version?: string },
+  ) => Promise<void>
+  onSetPrimary?: (id: string) => Promise<void>
   onRequestDelete: (script: SavedCustomScript) => void
   onConfigureRole: (script: SavedCustomScript, role: RoleDef) => void
   onConfigureGlobal: (script: SavedCustomScript) => void
@@ -320,8 +410,8 @@ function SettingsCustomScriptCard({
 }) {
   const { locale, t } = useLocale()
   const [renaming, setRenaming] = useState(false)
-  const [draftName, setDraftName] = useState(script.name)
   const [expanded, setExpanded] = useState(false)
+  const [diffExpanded, setDiffExpanded] = useState(false)
 
   const counts = useMemo(
     () => countScriptFactions(script.snapshot.roles),
@@ -335,17 +425,28 @@ function SettingsCustomScriptCard({
     [expanded, script.snapshot.roles, locale],
   )
   const summary = extractScriptSummary(script.snapshot)
+  const versionLabel =
+    normalizeScriptVersion(script.version) ?? resolveScriptVersion(script.snapshot)
   const totalQuickActions = countScriptCustomQuickActions(
     script.customRoleActions,
   )
 
-  function submitRename() {
-    const clean = draftName.trim()
+  function handleSaveMeta(rawName: string, rawVersion: string) {
+    const cleanName = rawName.trim()
+    const cleanVersion = normalizeScriptVersion(rawVersion) ?? ''
     setRenaming(false)
-    if (clean && clean !== script.name) {
-      void onRename(script.id, clean)
-    } else {
-      setDraftName(script.name)
+    if (onUpdateMetadata) {
+      const nextName = cleanName || script.name
+      if (nextName !== script.name || cleanVersion !== (versionLabel ?? '')) {
+        void onUpdateMetadata(script.id, {
+          name: nextName,
+          version: cleanVersion,
+        })
+      }
+      return
+    }
+    if (cleanName && cleanName !== script.name) {
+      void onRename(script.id, cleanName)
     }
   }
 
@@ -362,41 +463,13 @@ function SettingsCustomScriptCard({
           />
           <div className="min-w-0 flex-1">
             {renaming ? (
-              <form
-                className="flex flex-wrap items-center gap-1.5"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  submitRename()
-                }}
-              >
-                <input
-                  type="text"
-                  autoFocus
-                  value={draftName}
-                  onChange={(e) => setDraftName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      setDraftName(script.name)
-                      setRenaming(false)
-                    }
-                  }}
-                  aria-label={t('settings:scripts.editNameAria')}
-                  className="min-h-8 min-w-[12rem] flex-1 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none"
-                />
-                <button type="submit" className="btn-primary min-h-8 px-2.5 text-xs">
-                  {t('common:actions.save')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftName(script.name)
-                    setRenaming(false)
-                  }}
-                  className="btn-ghost min-h-8 px-2 text-xs"
-                >
-                  {t('common:actions.cancel')}
-                </button>
-              </form>
+              <SettingsScriptMetaForm
+                scriptId={script.id}
+                initialName={script.name}
+                initialVersion={versionLabel ?? ''}
+                onSave={handleSaveMeta}
+                onCancel={() => setRenaming(false)}
+              />
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 {script.pinned ? (
@@ -410,6 +483,16 @@ function SettingsCustomScriptCard({
                 <h4 className="font-manuscript text-sm font-semibold text-[var(--ink)]">
                   {script.name}
                 </h4>
+                {versionLabel ? (
+                  <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                    {versionLabel}
+                  </span>
+                ) : null}
+                {showPrimaryControls && isPrimary ? (
+                  <span className="rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--crystal)]/[0.08] px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
+                    {t('settings:scripts.primaryBadge')}
+                  </span>
+                ) : null}
                 {totalQuickActions > 0 ? (
                   <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
                     {t('settings:scripts.customActionsBadge', {
@@ -455,6 +538,16 @@ function SettingsCustomScriptCard({
                 : t('settings:scripts.pin')}
             </span>
           </button>
+          {showPrimaryControls && !isPrimary && onSetPrimary ? (
+            <button
+              type="button"
+              data-testid={`settings-script-set-primary-${script.id}`}
+              onClick={() => void onSetPrimary(script.id)}
+              className="btn-ghost min-h-8 px-2 text-[11px] text-[var(--crystal)]"
+            >
+              {t('settings:scripts.setPrimary')}
+            </button>
+          ) : null}
           <button
             type="button"
             aria-expanded={expanded}
@@ -469,20 +562,30 @@ function SettingsCustomScriptCard({
           <button
             type="button"
             data-testid={`settings-script-rename-${script.id}`}
-            onClick={() => {
-              setDraftName(script.name)
-              setRenaming(true)
-            }}
+            onClick={() => setRenaming(true)}
             className="btn-ghost min-h-8 px-2 text-[11px]"
           >
             {t('settings:scripts.rename')}
           </button>
+          {baseDiffScript && baseDiffScript.id !== script.id ? (
+            <button
+              type="button"
+              aria-expanded={diffExpanded}
+              data-testid={`settings-script-diff-${script.id}`}
+              onClick={() => setDiffExpanded((v) => !v)}
+              className="btn-ghost min-h-8 px-2 text-[11px]"
+            >
+              {diffExpanded
+                ? t('settings:scripts.diffHideBtn')
+                : t('settings:scripts.diffBtn')}
+            </button>
+          ) : null}
           <button
             type="button"
             data-testid={`settings-script-export-${script.id}`}
             onClick={() =>
               downloadTextFile(
-                `${script.name}.json`,
+                `${versionLabel ? `${script.name}-${versionLabel}` : script.name}.json`,
                 exportScriptSnapshotToTownsquareJson(
                   script.snapshot,
                   script.rawJson,
@@ -505,6 +608,15 @@ function SettingsCustomScriptCard({
         </div>
       </div>
 
+      {diffExpanded && baseDiffScript && baseDiffScript.id !== script.id ? (
+        <ScriptVersionDiffPanel
+          baseScript={baseDiffScript}
+          targetScript={script}
+          locale={locale}
+          testId={`settings-script-diff-panel-${script.id}`}
+        />
+      ) : null}
+
       {expanded ? (
         <>
           <QuickActionsSnippetBar
@@ -523,6 +635,108 @@ function SettingsCustomScriptCard({
             onSelectRole={(role) => onConfigureRole(script, role)}
           />
         </>
+      ) : null}
+    </div>
+  )
+}
+
+function SettingsCustomScriptGroupSection({
+  group,
+  onTogglePin,
+  onRename,
+  onUpdateMetadata,
+  onSetPrimary,
+  onRequestDelete,
+  onConfigureRole,
+  onConfigureGlobal,
+  onImportSnippet,
+}: {
+  group: SavedCustomScriptGroup
+  onTogglePin: (id: string) => Promise<void>
+  onRename: (id: string, nextName: string) => Promise<void>
+  onUpdateMetadata?: (
+    id: string,
+    patch: { name?: string; version?: string },
+  ) => Promise<void>
+  onSetPrimary?: (id: string) => Promise<void>
+  onRequestDelete: (script: SavedCustomScript) => void
+  onConfigureRole: (script: SavedCustomScript, role: RoleDef) => void
+  onConfigureGlobal: (script: SavedCustomScript) => void
+  onImportSnippet?: (
+    scriptId: string,
+    incoming: ScriptCustomRoleActionsMap,
+    mode: 'merge' | 'replace',
+  ) => Promise<void>
+}) {
+  const { t } = useLocale()
+  const motionOn = useMotionEnabled()
+  const [expanded, setExpanded] = useState(false)
+  const hasMultiple = group.versionCount > 1
+
+  return (
+    <div className="space-y-2">
+      <SettingsCustomScriptCard
+        script={group.primary}
+        isPrimary={hasMultiple}
+        showPrimaryControls={hasMultiple}
+        onTogglePin={onTogglePin}
+        onRename={onRename}
+        onUpdateMetadata={onUpdateMetadata}
+        onSetPrimary={onSetPrimary}
+        onRequestDelete={onRequestDelete}
+        onConfigureRole={onConfigureRole}
+        onConfigureGlobal={onConfigureGlobal}
+        onImportSnippet={onImportSnippet}
+      />
+      {hasMultiple ? (
+        <div className="ml-3 border-l border-[var(--brass)]/40 pl-3">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            data-testid={`settings-script-group-toggle-${group.nameKey}`}
+            onClick={() => setExpanded((v) => !v)}
+            className="btn-ghost min-h-8 px-2 text-[11px] text-[var(--ink-muted)]"
+          >
+            <DisclosureChevronIcon
+              open={expanded}
+              motionOn={motionOn}
+              className="size-3.5"
+            />
+            <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+              {t('settings:scripts.versionCountBadge', {
+                count: group.versionCount,
+              })}
+            </span>
+            <span>
+              {expanded
+                ? t('settings:scripts.collapseVersions')
+                : t('settings:scripts.expandVersions', {
+                    count: group.versionCount - 1,
+                  })}
+            </span>
+          </button>
+          {expanded ? (
+            <div className="mt-2 space-y-2">
+              {group.versions.slice(1).map((versionScript) => (
+                <SettingsCustomScriptCard
+                  key={versionScript.id}
+                  script={versionScript}
+                  isPrimary={false}
+                  showPrimaryControls
+                  baseDiffScript={group.primary}
+                  onTogglePin={onTogglePin}
+                  onRename={onRename}
+                  onUpdateMetadata={onUpdateMetadata}
+                  onSetPrimary={onSetPrimary}
+                  onRequestDelete={onRequestDelete}
+                  onConfigureRole={onConfigureRole}
+                  onConfigureGlobal={onConfigureGlobal}
+                  onImportSnippet={onImportSnippet}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )
@@ -675,6 +889,8 @@ export function ScriptLibrarySettingsPanel({
   onImportJson,
   onTogglePin,
   onRename,
+  onUpdateMetadata,
+  onSetPrimaryVersion,
   onUpdateCustomRoleActions,
   onUpdateOfficialRoleActions,
   onImportCustomRoleActionsMap,
@@ -683,13 +899,16 @@ export function ScriptLibrarySettingsPanel({
 }: {
   scripts: readonly SavedCustomScript[]
   officialRoleActions?: OfficialScriptQuickActionsStore
-  onImportJson: (text: string) => Promise<{
-    script?: SavedCustomScript
-    replaced?: boolean
-    parse: TownsquareParseOutcome
-  }>
+  onImportJson: (
+    text: string,
+  ) => Promise<Partial<UpsertCustomScriptResult> & { parse: TownsquareParseOutcome }>
   onTogglePin: (id: string) => Promise<void>
   onRename: (id: string, nextName: string) => Promise<void>
+  onUpdateMetadata?: (
+    id: string,
+    patch: { name?: string; version?: string },
+  ) => Promise<void>
+  onSetPrimaryVersion?: (id: string) => Promise<void>
   onUpdateCustomRoleActions?: (
     scriptId: string,
     roleId: string,
@@ -740,18 +959,25 @@ export function ScriptLibrarySettingsPanel({
     error?: boolean
   } | null>(null)
 
-  const filtered = useMemo(() => {
+  const filteredGroups = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return scripts
-    return scripts.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        s.snapshot.roles.some((r) =>
-          getRoleMentionSearchNames(r).some((name) =>
-            name.toLowerCase().includes(q),
-          ),
-        ),
-    )
+    const matching = !q
+      ? scripts
+      : scripts.filter((s) => {
+          const ver =
+            normalizeScriptVersion(s.version) ??
+            resolveScriptVersion(s.snapshot)
+          return (
+            s.name.toLowerCase().includes(q) ||
+            Boolean(ver && ver.toLowerCase().includes(q)) ||
+            s.snapshot.roles.some((r) =>
+              getRoleMentionSearchNames(r).some((name) =>
+                name.toLowerCase().includes(q),
+              ),
+            )
+          )
+        })
+    return groupSavedCustomScripts(matching)
   }, [scripts, query])
 
   async function handleFiles(files: FileList) {
@@ -765,7 +991,7 @@ export function ScriptLibrarySettingsPanel({
         const res = await onImportJson(await file.text())
         if (!res.parse.ok) {
           errors.push(`${file.name}: ${res.parse.errors.join('; ')}`)
-        } else if (res.replaced) {
+        } else if (res.outcome === 'updated-same' || res.replaced) {
           updated += 1
         } else {
           added += 1
@@ -803,11 +1029,30 @@ export function ScriptLibrarySettingsPanel({
         return
       }
       setPasteOpen(false)
-      setFeedback({
-        text: res.replaced
-          ? t('settings:scripts.pasteReplaced', { name: res.script?.name ?? '' })
-          : t('settings:scripts.pasteAdded', { name: res.script?.name ?? '' }),
-      })
+      const resolvedVer =
+        normalizeScriptVersion(res.script?.version) ??
+        (res.script ? resolveScriptVersion(res.script.snapshot) : undefined) ??
+        ''
+      let feedbackText: string
+      if (res.outcome === 'created-version') {
+        feedbackText = t('settings:scripts.pasteCreatedVersion', {
+          name: res.script?.name ?? '',
+          version: resolvedVer,
+          added: res.diff?.added.length ?? 0,
+          removed: res.diff?.removed.length ?? 0,
+          modified: res.diff?.modified.length ?? 0,
+          inherited: res.inheritedQuickActionCount ?? 0,
+        })
+      } else if (res.outcome === 'updated-same' || res.replaced) {
+        feedbackText = t('settings:scripts.pasteUpdatedSame', {
+          name: formatScriptNameWithVersion(res.script?.name ?? '', resolvedVer),
+        })
+      } else {
+        feedbackText = t('settings:scripts.pasteAdded', {
+          name: formatScriptNameWithVersion(res.script?.name ?? '', resolvedVer),
+        })
+      }
+      setFeedback({ text: feedbackText })
     } finally {
       setBusy(false)
     }
@@ -905,18 +1150,20 @@ export function ScriptLibrarySettingsPanel({
             </span>
           </div>
 
-          {filtered.length === 0 ? (
+          {filteredGroups.length === 0 ? (
             <p className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-4 py-6 text-center text-xs text-[var(--ink-muted)]">
               {t('settings:scripts.noMatch', { query })}
             </p>
           ) : (
             <div className="flex flex-col gap-2.5">
-              {filtered.map((script) => (
-                <SettingsCustomScriptCard
-                  key={script.id}
-                  script={script}
+              {filteredGroups.map((group) => (
+                <SettingsCustomScriptGroupSection
+                  key={group.nameKey}
+                  group={group}
                   onTogglePin={onTogglePin}
                   onRename={onRename}
+                  onUpdateMetadata={onUpdateMetadata}
+                  onSetPrimary={onSetPrimaryVersion}
                   onRequestDelete={(target) => setPendingDeleteScript(target)}
                   onConfigureRole={(targetScript, role) =>
                     setQaTarget({ kind: 'custom', script: targetScript, role })
@@ -975,7 +1222,11 @@ export function ScriptLibrarySettingsPanel({
         scriptName={
           qaTarget
             ? qaTarget.kind === 'custom'
-              ? qaTarget.script.name
+              ? formatScriptNameWithVersion(
+                  qaTarget.script.name,
+                  qaTarget.script.version ??
+                    resolveScriptVersion(qaTarget.script.snapshot),
+                )
               : qaTarget.edition.name
             : ''
         }
@@ -1035,7 +1286,13 @@ export function ScriptLibrarySettingsPanel({
         title={t('settings:scripts.deleteTitle')}
         description={
           pendingDeleteScript
-            ? t('settings:scripts.deleteDesc', { name: pendingDeleteScript.name })
+            ? t('settings:scripts.deleteDesc', {
+                name: formatScriptNameWithVersion(
+                  pendingDeleteScript.name,
+                  pendingDeleteScript.version ??
+                    resolveScriptVersion(pendingDeleteScript.snapshot),
+                ),
+              })
             : ''
         }
         confirmLabel={

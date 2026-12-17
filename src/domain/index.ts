@@ -58,6 +58,7 @@ export {
   advancePhase,
   removePhase,
   analyzeScriptSwitch,
+  setMatchScriptVersion,
   setScript,
   type ScriptSwitchConflictSeat,
   type ScriptSwitchAnalysis,

@@ -1,5 +1,6 @@
 import type { RoleDef, ScriptSnapshot } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
+import { normalizeScriptVersion } from '@/lib/scriptVersioning'
 import { lookupWikiRole } from '@/lib/wikiRoleIndex'
 import { cleanRoleId, mapTeamToFaction } from './normalize'
 import { officialRoleLibrary } from './officialRoleLibrary'
@@ -389,10 +390,12 @@ export function parseTownsquareScript(
   }
 
   const logoUrl = resolveScriptLogoUrl({ meta })
+  const version = normalizeScriptVersion(meta?.version)
   const snapshot: ScriptSnapshot = {
     origin: { kind: 'townsquare-json' },
     id: cleanRoleId(name) || 'custom',
     name,
+    ...(version ? { version } : {}),
     author,
     logoUrl,
     roles,

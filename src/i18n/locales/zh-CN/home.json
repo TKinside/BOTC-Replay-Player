@@ -91,6 +91,9 @@
     "backupRestore": "备份与恢复",
     "exportStyle": "导出与日志",
     "openingAnim": "开场动画",
-    "motionOff": "动效已关"
+    "motionOff": "动效已关",
+    "versionPickerAria": "切换「{{name}}」版本",
+    "versionMenuAria": "{{name}} 可选版本",
+    "defaultVersion": "基础版"
   }
 }

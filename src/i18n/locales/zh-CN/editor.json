@@ -67,7 +67,12 @@
     "shuffledSeatsStatus": "已随机打乱座次",
     "tableHintWithDrag": "点击编辑 · 拖拽座位互换 · Tab 跳空位",
     "scriptAndImportBtn": "剧本与导入",
-    "scriptAndImportAria": "打开剧本与导入菜单"
+    "scriptAndImportAria": "打开剧本与导入菜单",
+    "scriptVersionLabel": "剧本版本",
+    "scriptVersionPlaceholder": "可选，如 v1.2 / 2026-12",
+    "scriptVersionAria": "编辑当前对局剧本版本标签",
+    "createdNewVersionInLibrary": "已自动存为「{{name}}」新版本（{{version}}）",
+    "updatedSameVersionInLibrary": "已更新剧本库中的「{{name}}」"
   },
   "addPlayers": {
     "quickAddLabel": "一键快添（默认 {{format}}）",
@@ -267,7 +272,22 @@
     "importQuickActionsMerge": "合并导入",
     "importQuickActionsReplace": "覆盖导入",
     "importQuickActionsSuccess": "已导入 {{count}} 个角色的快捷操作",
-    "importQuickActionsError": "无法识别的快捷操作 JSON 格式"
+    "importQuickActionsError": "无法识别的快捷操作 JSON 格式",
+    "versionCountBadge": "{{count}} 版",
+    "expandVersions": "展开 {{count}} 个版本",
+    "collapseVersions": "收起版本",
+    "primaryBadge": "常用版",
+    "setPrimary": "设为常用版",
+    "baseVersionLabel": "初始版",
+    "editMetaAria": "编辑剧本名称与版本",
+    "versionPlaceholder": "版本（可选，如 v2）",
+    "versionAria": "剧本版本标签",
+    "diffBtn": "对比差异",
+    "diffHideBtn": "收起差异",
+    "diffComparedTo": "对比 {{base}}",
+    "diffNoChanges": "角色与能力完全一致",
+    "createdVersionFeedback": "已存为「{{name}}」新版本（{{version}}）：+{{added}} / -{{removed}} / ~{{modified}} 角色，继承 {{inherited}} 条快捷",
+    "updatedSameFeedback": "「{{name}}」与现有版本一致，已更新"
   },
   "customQuickActions": {
     "title": "{{role}} · 自定义快捷操作",

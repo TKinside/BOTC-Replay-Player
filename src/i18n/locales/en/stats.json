@@ -10,6 +10,9 @@
     "allScripts": "All Scripts ({{count}})",
     "scriptSearchPlaceholder": "Filter scripts…",
     "scriptSearchEmpty": "No matching scripts",
+    "version": "Version",
+    "versionAria": "Filter by script version",
+    "allVersions": "All Versions ({{count}})",
     "time": "Range",
     "timeAria": "Filter by time range",
     "timeAll": "All Time",
@@ -140,7 +143,11 @@
     "colEvilWinRate": "Evil%",
     "colAvgPlayers": "Avg P",
     "colAvgDuration": "Avg N/D",
-    "ongoing": "({{count}} live)"
+    "ongoing": "({{count}} live)",
+    "versionCount": "{{count}} vers",
+    "defaultVersion": "Base",
+    "expandVersionsAria": "Expand versions for {{name}}",
+    "collapseVersionsAria": "Collapse versions for {{name}}"
   },
   "roles": {
     "ariaLabel": "Role appearance & win rates",

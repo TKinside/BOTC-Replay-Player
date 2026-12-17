@@ -18,9 +18,9 @@ import {
   resolveOfficialEditionIdFromScript,
   SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
 } from '@/lib/customRoleQuickActions'
-import { normalizeScriptNameKey } from '@/lib/customScriptLibrary'
 import { expandLogTextPlain } from '@/lib/customTextCompose'
 import { readEventImages } from '@/lib/imageAttachments'
+import { findBestMatchingSavedScript } from '@/lib/scriptVersioning'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import { localizeRoleName, localizeScriptName } from '@/lib/roleLocalization'
@@ -413,22 +413,8 @@ export function EventLogPanel({
   const currentScriptScopeKey = useMemo(() => {
     const editionId = resolveOfficialEditionIdFromScript(match.script)
     if (editionId) return `official:${editionId}`
-    const savedId =
-      typeof match.script.meta?.savedScriptId === 'string'
-        ? match.script.meta.savedScriptId
-        : undefined
-    if (savedId) {
-      const byId = customScripts.find((s) => s.id === savedId)
-      if (byId) return `saved:${byId.id}`
-    }
-    const nameKey = normalizeScriptNameKey(match.script.name)
-    if (nameKey) {
-      const byName = customScripts.find(
-        (s) => normalizeScriptNameKey(s.name) === nameKey,
-      )
-      if (byName) return `saved:${byName.id}`
-    }
-    return undefined
+    const matched = findBestMatchingSavedScript(match.script, customScripts)
+    return matched ? `saved:${matched.id}` : undefined
   }, [match.script, customScripts])
 
   const crossScriptSources = useMemo(() => {

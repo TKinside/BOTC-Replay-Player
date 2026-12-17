@@ -6,6 +6,7 @@ import { getMatchService } from '@/application'
 import { computeMatchStats } from '@/lib/matchStats'
 import { generateNumberedPlayerNames } from '@/lib/quickAddPlayers'
 import { localizeScriptName } from '@/lib/roleLocalization'
+import { attachSavedScriptLink } from '@/lib/scriptVersioning'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
@@ -261,7 +262,7 @@ export function MatchListPage() {
       let match: Match
       if (chosenCustom) {
         match = await getMatchService().createFromScriptSnapshot(
-          chosenCustom.snapshot,
+          attachSavedScriptLink(chosenCustom.snapshot, chosenCustom),
           undefined,
           matchOptions,
         )

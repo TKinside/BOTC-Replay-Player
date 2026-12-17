@@ -270,4 +270,63 @@ describe('parseGrimoireStateJsonText', () => {
       'customoutsider',
     ])
   })
+
+  it('picks the best matching saved version by embedded role overlap and attaches savedScriptId', () => {
+    const savedV1 = {
+      id: 'saved-v1',
+      name: '双版本本',
+      version: 'v1',
+      pinned: true,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      snapshot: {
+        origin: { kind: 'townsquare-json' as const },
+        id: 'saved-v1',
+        name: '双版本本',
+        version: 'v1',
+        roles: [
+          { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk' as const, source: 'official' as const },
+          { id: 'imp', name: '小恶魔', faction: 'demon' as const, source: 'official' as const },
+        ],
+      },
+    }
+    const savedV2 = {
+      id: 'saved-v2',
+      name: '双版本本',
+      version: 'v2',
+      pinned: false,
+      createdAt: '2026-12-02T00:00:00.000Z',
+      updatedAt: '2026-12-02T00:00:00.000Z',
+      snapshot: {
+        origin: { kind: 'townsquare-json' as const },
+        id: 'saved-v2',
+        name: '双版本本',
+        version: 'v2',
+        roles: [
+          { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk' as const, source: 'official' as const },
+          { id: 'noble', name: '贵族', faction: 'townsfolk' as const, source: 'official' as const },
+          { id: 'fanggu', name: '方古', faction: 'demon' as const, source: 'official' as const },
+        ],
+      },
+    }
+
+    const payload = JSON.stringify({
+      edition: { id: 'custom', name: '双版本本' },
+      roles: [{ id: 'washerwoman' }, { id: 'noble' }, { id: 'fanggu' }],
+      players: [
+        { name: '甲', role: 'noble' },
+        { name: '乙', role: 'fanggu' },
+      ],
+    })
+
+    const res = parseGrimoireStateJsonText(payload, {
+      currentScript: tbScript,
+      savedScripts: [savedV1, savedV2],
+      locale: 'zh-CN',
+    })
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.scriptSnapshot.version).toBe('v2')
+    expect(res.scriptSnapshot.meta?.savedScriptId).toBe('saved-v2')
+  })
 })

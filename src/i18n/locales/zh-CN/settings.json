@@ -167,7 +167,18 @@
     "importQuickActionsMerge": "合并导入",
     "importQuickActionsReplace": "覆盖导入",
     "importQuickActionsSuccess": "已导入 {{count}} 个角色的快捷操作",
-    "importQuickActionsError": "无法识别的快捷操作 JSON 格式"
+    "importQuickActionsError": "无法识别的快捷操作 JSON 格式",
+    "versionPlaceholder": "版本（可选，如 v2）",
+    "versionAria": "编辑剧本版本标签",
+    "versionCountBadge": "{{count}} 版",
+    "expandVersions": "展开 {{count}} 个版本",
+    "collapseVersions": "收起版本",
+    "primaryBadge": "常用版",
+    "setPrimary": "设为常用版",
+    "diffBtn": "对比差异",
+    "diffHideBtn": "收起差异",
+    "pasteCreatedVersion": "已存为「{{name}}」新版本（{{version}}）：+{{added}} / -{{removed}} / ~{{modified}} 角色，继承 {{inherited}} 条快捷。",
+    "pasteUpdatedSame": "「{{name}}」与现有版本内容一致，已更新。"
   },
   "backup": {
     "title": "备份与恢复",

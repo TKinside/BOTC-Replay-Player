@@ -20,6 +20,11 @@ import {
   findNextUnassignedPlayer,
 } from '@/lib/roleAssignFlow'
 import { localizeScriptName } from '@/lib/roleLocalization'
+import {
+  attachSavedScriptLink,
+  findBestMatchingSavedScript,
+  resolveScriptVersion,
+} from '@/lib/scriptVersioning'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
@@ -89,6 +94,8 @@ export function MatchEditorPage() {
     importFromJsonText: importCustomScriptJson,
     saveFromSnapshot: saveScriptToLibrary,
     renameScript: renameCustomScript,
+    updateScriptMetadata,
+    setPrimaryVersion: setPrimaryCustomVersion,
     togglePin: togglePinCustomScript,
     markUsed: markCustomScriptUsed,
     updateRoleQuickActions: updateCustomRoleQuickActions,
@@ -578,7 +585,7 @@ export function MatchEditorPage() {
               <h2 className="heading-card min-w-0 truncate text-sm font-semibold">
                 {displayMatchTitle}
               </h2>
-              <span className="shrink-0 rounded border border-[var(--line)] bg-[var(--bg-deep)]/70 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] tabular-nums">
+              <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/70 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] tabular-nums">
                 {displayMatchTitle.trim() === localizedScriptName.trim()
                   ? t('editor:page.playerCountOnly', {
                       count: match.players.length,
@@ -588,6 +595,11 @@ export function MatchEditorPage() {
                       count: match.players.length,
                     })}
               </span>
+              {resolveScriptVersion(match.script) ? (
+                <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                  {resolveScriptVersion(match.script)}
+                </span>
+              ) : null}
             </div>
 
             <div className="relative shrink-0">
@@ -697,7 +709,7 @@ export function MatchEditorPage() {
             <h2 className="heading-card max-w-[18rem] truncate sm:max-w-[24rem]">
               {displayMatchTitle}
             </h2>
-            <span className="rounded border border-[var(--line)] bg-[var(--bg-deep)]/70 px-2 py-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
+            <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/70 px-2 py-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
               {displayMatchTitle.trim() === localizedScriptName.trim()
                 ? t('editor:page.playerCountOnly', {
                     count: match.players.length,
@@ -707,6 +719,14 @@ export function MatchEditorPage() {
                     count: match.players.length,
                   })}
             </span>
+            {resolveScriptVersion(match.script) ? (
+              <span
+                data-testid="editor-script-version-badge"
+                className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ink-muted)]"
+              >
+                {resolveScriptVersion(match.script)}
+              </span>
+            ) : null}
             <button
               ref={desktopOutcomeTriggerRef}
               type="button"
@@ -856,13 +876,11 @@ export function MatchEditorPage() {
               disabled={busy}
               renderToolbar={({ openFilePicker, busy: importBusy, feedbackChip }) => {
                 const isCustomScript = match.script.origin.kind === 'townsquare-json'
-                const isSavedInLibrary = isCustomScript
-                  ? customScripts.some(
-                      (s) =>
-                        s.name.trim().toLowerCase() ===
-                        match.script.name.trim().toLowerCase(),
-                    )
-                  : false
+                const matchedSavedScript = isCustomScript
+                  ? findBestMatchingSavedScript(match.script, customScripts)
+                  : undefined
+                const isSavedInLibrary = Boolean(matchedSavedScript)
+                const currentScriptVer = resolveScriptVersion(match.script) ?? ''
                 return (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -943,6 +961,41 @@ export function MatchEditorPage() {
                               aria-hidden="true"
                               className="my-1 border-t border-[var(--line)]/65"
                             />
+                            <div className="px-2 py-1">
+                              <label className="block text-[10px] font-medium text-[var(--ink-muted)]">
+                                {t('editor:page.scriptVersionLabel')}
+                                <input
+                                  key={`${match.id}-${currentScriptVer}`}
+                                  type="text"
+                                  defaultValue={currentScriptVer}
+                                  disabled={busy}
+                                  data-testid="match-script-version-input"
+                                  aria-label={t('editor:page.scriptVersionAria')}
+                                  placeholder={t('editor:page.scriptVersionPlaceholder')}
+                                  onBlur={(e) => {
+                                    const nextVal = e.target.value
+                                    if (nextVal.trim() !== currentScriptVer) {
+                                      void run((current) =>
+                                        service.setScriptVersion(current, nextVal),
+                                      )
+                                    }
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault()
+                                      const nextVal = e.currentTarget.value
+                                      if (nextVal.trim() !== currentScriptVer) {
+                                        void run((current) =>
+                                          service.setScriptVersion(current, nextVal),
+                                        )
+                                      }
+                                      setScriptMenuOpen(false)
+                                    }
+                                  }}
+                                  className="mt-1 min-h-7 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-0.5 text-xs text-[var(--ink)] focus:border-[var(--brass)] focus:outline-none"
+                                />
+                              </label>
+                            </div>
                             <button
                               type="button"
                               role="menuitem"
@@ -951,16 +1004,27 @@ export function MatchEditorPage() {
                               onClick={() => {
                                 setScriptMenuOpen(false)
                                 void (async () => {
-                                  const { script, replaced } =
+                                  const res =
                                     await saveScriptToLibrary(match.script)
+                                  await run((current) =>
+                                    service.setScriptSnapshot(
+                                      current,
+                                      attachSavedScriptLink(current.script, res.script),
+                                    ),
+                                  )
                                   setStatus(
-                                    replaced
-                                      ? t('editor:page.updatedInLibrary', {
-                                          name: script.name,
+                                    res.outcome === 'created-version'
+                                      ? t('editor:page.createdNewVersionInLibrary', {
+                                          name: res.script.name,
+                                          version: res.script.version ?? '',
                                         })
-                                      : t('editor:page.savedToLibrary', {
-                                          name: script.name,
-                                        }),
+                                      : res.outcome === 'updated-same'
+                                        ? t('editor:page.updatedSameVersionInLibrary', {
+                                            name: res.script.name,
+                                          })
+                                        : t('editor:page.savedToLibrary', {
+                                            name: res.script.name,
+                                          }),
                                   )
                                 })()
                               }}
@@ -1472,9 +1536,11 @@ export function MatchEditorPage() {
         }}
         onSelectCustom={async (script, clearIncompatibleRoles) => {
           const next = await run((current) =>
-            service.setScriptSnapshot(current, script.snapshot, {
-              clearIncompatibleRoles,
-            }),
+            service.setScriptSnapshot(
+              current,
+              attachSavedScriptLink(script.snapshot, script),
+              { clearIncompatibleRoles },
+            ),
           )
           if (next) {
             void markCustomScriptUsed(script.id)
@@ -1491,6 +1557,12 @@ export function MatchEditorPage() {
         }}
         onRenameCustom={async (id, nextName) => {
           await renameCustomScript(id, nextName)
+        }}
+        onUpdateCustomMetadata={async (id, patch) => {
+          await updateScriptMetadata(id, patch)
+        }}
+        onSetPrimaryCustomVersion={async (id) => {
+          await setPrimaryCustomVersion(id)
         }}
         onUpdateCustomRoleActions={async (scriptId, roleId, actions) => {
           await updateCustomRoleQuickActions(scriptId, roleId, actions)

@@ -25,10 +25,19 @@ import {
   serializeQuickActionsSnippet,
   type OfficialScriptQuickActionsStore,
 } from '@/lib/customRoleQuickActions'
+import type { UpsertCustomScriptResult } from '@/application'
 import {
   exportScriptSnapshotToTownsquareJson,
   extractScriptSummary,
 } from '@/lib/customScriptLibrary'
+import {
+  findBestMatchingSavedScript,
+  formatScriptNameWithVersion,
+  groupSavedCustomScripts,
+  normalizeScriptVersion,
+  resolveScriptVersion,
+  type SavedCustomScriptGroup,
+} from '@/lib/scriptVersioning'
 import { groupRolesByFaction } from '@/lib/roleAssignFlow'
 import { localizeScriptRoles } from '@/lib/roleLocalization'
 import { useLocale } from '../hooks/useLocale'
@@ -43,10 +52,11 @@ import {
 } from '../lib/motionPrefs'
 import { DIALOG_MOTION_TOKENS } from '../lib/dialogMotion'
 import { CustomRoleQuickActionsModal } from './CustomRoleQuickActionsModal'
-import { PinStarIcon } from './DraftingIcons'
+import { DisclosureChevronIcon, PinStarIcon } from './DraftingIcons'
 import { DraftingEmptyEmblem } from './DraftingEmptyEmblem'
 import { RoleChip } from './RoleChip'
 import { ScriptLogoThumb } from './ScriptLogoThumb'
+import { ScriptVersionDiffPanel } from './ScriptVersionDiffPanel'
 
 type LibraryTab = 'official' | 'custom'
 
@@ -79,13 +89,16 @@ interface ScriptLibraryModalProps {
     script: SavedCustomScript,
     clearIncompatibleRoles: boolean,
   ) => Promise<void>
-  onImportCustomJson: (text: string) => Promise<{
-    script?: SavedCustomScript
-    replaced?: boolean
-    parse: TownsquareParseOutcome
-  }>
+  onImportCustomJson: (
+    text: string,
+  ) => Promise<Partial<UpsertCustomScriptResult> & { parse: TownsquareParseOutcome }>
   onTogglePin: (id: string) => Promise<void>
   onRenameCustom: (id: string, nextName: string) => Promise<void>
+  onUpdateCustomMetadata?: (
+    id: string,
+    patch: { name?: string; version?: string },
+  ) => Promise<void>
+  onSetPrimaryCustomVersion?: (id: string) => Promise<void>
   onUpdateCustomRoleActions?: (
     scriptId: string,
     roleId: string,
@@ -455,13 +468,87 @@ function OfficialEditionCard({
   )
 }
 
+function CustomScriptMetaForm({
+  scriptId,
+  initialName,
+  initialVersion,
+  onSave,
+  onCancel,
+}: {
+  scriptId: string
+  initialName: string
+  initialVersion: string
+  onSave: (nextName: string, nextVersion: string) => void
+  onCancel: () => void
+}) {
+  const { t } = useLocale()
+  const [draftName, setDraftName] = useState(initialName)
+  const [draftVersion, setDraftVersion] = useState(initialVersion)
+
+  return (
+    <form
+      className="flex flex-wrap items-center gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSave(draftName, draftVersion)
+      }}
+    >
+      <input
+        type="text"
+        autoFocus
+        value={draftName}
+        onChange={(e) => setDraftName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation()
+            onCancel()
+          }
+        }}
+        aria-label={t('editor:scriptLibrary.newNameAria')}
+        className="min-h-8 min-w-[9rem] flex-1 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none"
+      />
+      <input
+        type="text"
+        value={draftVersion}
+        onChange={(e) => setDraftVersion(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation()
+            onCancel()
+          }
+        }}
+        maxLength={24}
+        placeholder={t('editor:scriptLibrary.versionPlaceholder')}
+        aria-label={t('editor:scriptLibrary.versionAria')}
+        data-testid={`script-library-version-input-${scriptId}`}
+        className="min-h-8 w-28 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+      />
+      <button type="submit" className="btn-primary min-h-8 px-2.5 text-xs">
+        {t('editor:scriptLibrary.save')}
+      </button>
+      <button
+        type="button"
+        onClick={onCancel}
+        className="btn-ghost min-h-8 px-2 text-xs"
+      >
+        {t('editor:scriptLibrary.cancel')}
+      </button>
+    </form>
+  )
+}
+
 function CustomScriptItem({
   script,
   isCurrent,
+  isPrimary,
+  showPrimaryControls,
+  baseDiffScript,
   disabled,
   onPick,
   onTogglePin,
   onRename,
+  onUpdateMetadata,
+  onSetPrimary,
   onDelete,
   onConfigureRole,
   onConfigureGlobal,
@@ -469,10 +556,18 @@ function CustomScriptItem({
 }: {
   script: SavedCustomScript
   isCurrent: boolean
+  isPrimary?: boolean
+  showPrimaryControls?: boolean
+  baseDiffScript?: SavedCustomScript
   disabled?: boolean
   onPick: (script: SavedCustomScript) => void
   onTogglePin: (id: string) => void
   onRename: (id: string, nextName: string) => void
+  onUpdateMetadata?: (
+    id: string,
+    patch: { name?: string; version?: string },
+  ) => void
+  onSetPrimary?: (id: string) => void
   onDelete: (id: string) => void
   onConfigureRole?: (script: SavedCustomScript, role: RoleDef) => void
   onConfigureGlobal?: (script: SavedCustomScript) => void
@@ -486,8 +581,10 @@ function CustomScriptItem({
   const [renaming, setRenaming] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [rolesExpanded, setRolesExpanded] = useState(false)
-  const [draftName, setDraftName] = useState(script.name)
+  const [diffExpanded, setDiffExpanded] = useState(false)
   const summary = extractScriptSummary(script.snapshot)
+  const versionLabel =
+    normalizeScriptVersion(script.version) ?? resolveScriptVersion(script.snapshot)
   const qaCount = countScriptCustomQuickActions(script.customRoleActions)
   const groupedRoles = useMemo(
     () =>
@@ -497,13 +594,22 @@ function CustomScriptItem({
     [rolesExpanded, script.snapshot.roles, locale],
   )
 
-  function submitRename() {
-    const clean = draftName.trim()
+  function handleSaveMeta(rawName: string, rawVersion: string) {
+    const cleanName = rawName.trim()
+    const cleanVersion = normalizeScriptVersion(rawVersion) ?? ''
     setRenaming(false)
-    if (clean && clean !== script.name) {
-      onRename(script.id, clean)
-    } else {
-      setDraftName(script.name)
+    if (onUpdateMetadata) {
+      const nextName = cleanName || script.name
+      if (nextName !== script.name || cleanVersion !== (versionLabel ?? '')) {
+        onUpdateMetadata(script.id, {
+          name: nextName,
+          version: cleanVersion,
+        })
+      }
+      return
+    }
+    if (cleanName && cleanName !== script.name) {
+      onRename(script.id, cleanName)
     }
   }
 
@@ -521,45 +627,16 @@ function CustomScriptItem({
         />
         <div className="min-w-0 flex-1">
           {renaming ? (
-            <form
-              className="flex items-center gap-1.5"
-              onSubmit={(e) => {
-                e.preventDefault()
-                submitRename()
-              }}
-            >
-              <input
-                type="text"
-                autoFocus
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.stopPropagation()
-                    setDraftName(script.name)
-                    setRenaming(false)
-                  }
-                }}
-                aria-label={t('editor:scriptLibrary.newNameAria')}
-                className="min-h-8 flex-1 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none"
-              />
-              <button type="submit" className="btn-primary min-h-8 px-2.5 text-xs">
-                {t('editor:scriptLibrary.save')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDraftName(script.name)
-                  setRenaming(false)
-                }}
-                className="btn-ghost min-h-8 px-2 text-xs"
-              >
-                {t('editor:scriptLibrary.cancel')}
-              </button>
-            </form>
+            <CustomScriptMetaForm
+              scriptId={script.id}
+              initialName={script.name}
+              initialVersion={versionLabel ?? ''}
+              onSave={handleSaveMeta}
+              onCancel={() => setRenaming(false)}
+            />
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 {script.pinned ? (
                   <span
                     title={t('editor:scriptLibrary.pinnedTitle')}
@@ -571,6 +648,16 @@ function CustomScriptItem({
                 <span className="font-manuscript truncate text-sm font-semibold text-[var(--ink)]">
                   {script.name}
                 </span>
+                {versionLabel ? (
+                  <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                    {versionLabel}
+                  </span>
+                ) : null}
+                {showPrimaryControls && isPrimary ? (
+                  <span className="rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--crystal)]/[0.08] px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
+                    {t('editor:scriptLibrary.primaryBadge')}
+                  </span>
+                ) : null}
                 {isCurrent ? (
                   <span className="rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
                     {t('editor:scriptLibrary.currentInUse')}
@@ -621,12 +708,26 @@ function CustomScriptItem({
                 : t('editor:scriptLibrary.pin')}
             </span>
           </button>
+          {showPrimaryControls && !isPrimary && onSetPrimary ? (
+            <button
+              type="button"
+              disabled={disabled}
+              data-testid={`script-set-primary-${script.id}`}
+              onClick={() => {
+                setConfirmingDelete(false)
+                onSetPrimary(script.id)
+              }}
+              className="btn-ghost min-h-8 px-2 text-[11px] text-[var(--crystal)]"
+            >
+              {t('editor:scriptLibrary.setPrimary')}
+            </button>
+          ) : null}
           <button
             type="button"
             disabled={disabled}
+            aria-label={t('editor:scriptLibrary.editMetaAria')}
             onClick={() => {
               setConfirmingDelete(false)
-              setDraftName(script.name)
               setRenaming(true)
             }}
             className="btn-ghost min-h-8 px-2 text-[11px]"
@@ -638,7 +739,7 @@ function CustomScriptItem({
             disabled={disabled}
             onClick={() =>
               downloadTextFile(
-                `${script.name}.json`,
+                `${versionLabel ? `${script.name}-${versionLabel}` : script.name}.json`,
                 exportScriptSnapshotToTownsquareJson(
                   script.snapshot,
                   script.rawJson,
@@ -650,6 +751,20 @@ function CustomScriptItem({
           >
             {t('editor:scriptLibrary.exportJson')}
           </button>
+          {baseDiffScript && baseDiffScript.id !== script.id ? (
+            <button
+              type="button"
+              disabled={disabled}
+              aria-expanded={diffExpanded}
+              data-testid={`script-diff-toggle-${script.id}`}
+              onClick={() => setDiffExpanded((v) => !v)}
+              className="btn-ghost min-h-8 px-2 text-[11px]"
+            >
+              {diffExpanded
+                ? t('editor:scriptLibrary.diffHideBtn')
+                : t('editor:scriptLibrary.diffBtn')}
+            </button>
+          ) : null}
           {onConfigureRole ? (
             <button
               type="button"
@@ -728,6 +843,14 @@ function CustomScriptItem({
           {t('editor:scriptLibrary.selectScript')}
         </button>
       </div>
+      {diffExpanded && baseDiffScript && baseDiffScript.id !== script.id ? (
+        <ScriptVersionDiffPanel
+          baseScript={baseDiffScript}
+          targetScript={script}
+          locale={locale}
+          testId={`script-diff-panel-${script.id}`}
+        />
+      ) : null}
       {rolesExpanded && onConfigureRole ? (
         <>
           <ModalQuickActionsSnippetBar
@@ -748,6 +871,122 @@ function CustomScriptItem({
             onSelectRole={(role) => onConfigureRole(script, role)}
           />
         </>
+      ) : null}
+    </div>
+  )
+}
+
+function CustomScriptGroupSection({
+  group,
+  currentScriptId,
+  disabled,
+  onPick,
+  onTogglePin,
+  onRename,
+  onUpdateMetadata,
+  onSetPrimary,
+  onConfigureRole,
+  onConfigureGlobal,
+  onImportSnippet,
+  onDelete,
+}: {
+  group: SavedCustomScriptGroup
+  currentScriptId?: string
+  disabled?: boolean
+  onPick: (script: SavedCustomScript) => void
+  onTogglePin: (id: string) => void
+  onRename: (id: string, nextName: string) => void
+  onUpdateMetadata?: (
+    id: string,
+    patch: { name?: string; version?: string },
+  ) => void
+  onSetPrimary?: (id: string) => void
+  onConfigureRole?: (script: SavedCustomScript, role: RoleDef) => void
+  onConfigureGlobal?: (script: SavedCustomScript) => void
+  onImportSnippet?: (
+    scriptId: string,
+    incoming: ScriptCustomRoleActionsMap,
+    mode: 'merge' | 'replace',
+  ) => Promise<void>
+  onDelete: (id: string) => void
+}) {
+  const { t } = useLocale()
+  const motionOn = useMotionEnabled()
+  const [expanded, setExpanded] = useState(false)
+  const hasMultiple = group.versionCount > 1
+
+  return (
+    <div className="space-y-2">
+      <CustomScriptItem
+        script={group.primary}
+        isCurrent={currentScriptId === group.primary.id}
+        isPrimary={hasMultiple}
+        showPrimaryControls={hasMultiple}
+        disabled={disabled}
+        onPick={onPick}
+        onTogglePin={onTogglePin}
+        onRename={onRename}
+        onUpdateMetadata={onUpdateMetadata}
+        onSetPrimary={onSetPrimary}
+        onConfigureRole={onConfigureRole}
+        onConfigureGlobal={onConfigureGlobal}
+        onImportSnippet={onImportSnippet}
+        onDelete={onDelete}
+      />
+
+      {hasMultiple ? (
+        <div className="ml-3 border-l border-[var(--brass)]/40 pl-3">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            data-testid={`script-group-toggle-${group.nameKey}`}
+            onClick={() => setExpanded((v) => !v)}
+            className="btn-ghost min-h-8 px-2 text-[11px] text-[var(--ink-muted)]"
+          >
+            <DisclosureChevronIcon
+              open={expanded}
+              motionOn={motionOn}
+              className="size-3.5"
+            />
+            <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+              {t('editor:scriptLibrary.versionCountBadge', {
+                count: group.versionCount,
+              })}
+            </span>
+            <span>
+              {expanded
+                ? t('editor:scriptLibrary.collapseVersions')
+                : t('editor:scriptLibrary.expandVersions', {
+                    count: group.versionCount - 1,
+                  })}
+            </span>
+          </button>
+
+          {expanded ? (
+            <div className="mt-2 space-y-2">
+              {group.versions.slice(1).map((versionScript) => (
+                <CustomScriptItem
+                  key={versionScript.id}
+                  script={versionScript}
+                  isCurrent={currentScriptId === versionScript.id}
+                  isPrimary={false}
+                  showPrimaryControls
+                  baseDiffScript={group.primary}
+                  disabled={disabled}
+                  onPick={onPick}
+                  onTogglePin={onTogglePin}
+                  onRename={onRename}
+                  onUpdateMetadata={onUpdateMetadata}
+                  onSetPrimary={onSetPrimary}
+                  onConfigureRole={onConfigureRole}
+                  onConfigureGlobal={onConfigureGlobal}
+                  onImportSnippet={onImportSnippet}
+                  onDelete={onDelete}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )
@@ -887,6 +1126,8 @@ export function ScriptLibraryModal({
   onImportCustomJson,
   onTogglePin,
   onRenameCustom,
+  onUpdateCustomMetadata,
+  onSetPrimaryCustomVersion,
   onUpdateCustomRoleActions,
   onUpdateOfficialRoleActions,
   onImportCustomRoleActionsMap,
@@ -929,6 +1170,18 @@ export function ScriptLibraryModal({
       locale,
     )
   }, [qaTarget, customScripts, officialRoleActions, locale])
+
+  const scriptGroups = useMemo(
+    () => groupSavedCustomScripts(customScripts),
+    [customScripts],
+  )
+  const bestCurrentScript = useMemo(
+    () =>
+      match.script.origin.kind !== 'official-library'
+        ? findBestMatchingSavedScript(match.script, customScripts)
+        : undefined,
+    [match.script, customScripts],
+  )
 
   if (open !== syncedOpen) {
     setSyncedOpen(open)
@@ -1039,7 +1292,7 @@ export function ScriptLibraryModal({
         const res = await onImportCustomJson(text)
         if (!res.parse.ok) {
           errors.push(`${file.name}: ${res.parse.errors.join('；')}`)
-        } else if (res.replaced) {
+        } else if (res.outcome === 'updated-same' || res.replaced) {
           updated += 1
         } else {
           added += 1
@@ -1083,15 +1336,30 @@ export function ScriptLibraryModal({
       }
       setPasteOpen(false)
       setActiveTab('custom')
-      setFeedback({
-        text: res.replaced
-          ? t('editor:scriptLibrary.updatedNamed', {
-              name: res.script?.name ?? '',
-            })
-          : t('editor:scriptLibrary.addedNamed', {
-              name: res.script?.name ?? '',
-            }),
-      })
+      const resolvedVer =
+        normalizeScriptVersion(res.script?.version) ??
+        (res.script ? resolveScriptVersion(res.script.snapshot) : undefined) ??
+        ''
+      let feedbackText: string
+      if (res.outcome === 'created-version') {
+        feedbackText = t('editor:scriptLibrary.createdVersionFeedback', {
+          name: res.script?.name ?? '',
+          version: resolvedVer,
+          added: res.diff?.added.length ?? 0,
+          removed: res.diff?.removed.length ?? 0,
+          modified: res.diff?.modified.length ?? 0,
+          inherited: res.inheritedQuickActionCount ?? 0,
+        })
+      } else if (res.outcome === 'updated-same' || res.replaced) {
+        feedbackText = t('editor:scriptLibrary.updatedSameFeedback', {
+          name: formatScriptNameWithVersion(res.script?.name ?? '', resolvedVer),
+        })
+      } else {
+        feedbackText = t('editor:scriptLibrary.addedNamed', {
+          name: formatScriptNameWithVersion(res.script?.name ?? '', resolvedVer),
+        })
+      }
+      setFeedback({ text: feedbackText })
     } finally {
       setUploading(false)
     }
@@ -1435,19 +1703,27 @@ export function ScriptLibraryModal({
                     </div>
                   ) : (
                     <div className="space-y-2.5">
-                      {customScripts.map((script) => (
-                        <CustomScriptItem
-                          key={script.id}
-                          script={script}
-                          isCurrent={
-                            match.script.origin.kind !== 'official-library' &&
-                            match.script.name === script.name
-                          }
+                      {scriptGroups.map((group) => (
+                        <CustomScriptGroupSection
+                          key={group.nameKey}
+                          group={group}
+                          currentScriptId={bestCurrentScript?.id}
                           disabled={busy}
                           onPick={(item) => void handlePickCustom(item)}
                           onTogglePin={(id) => void onTogglePin(id)}
                           onRename={(id, nextName) =>
                             void onRenameCustom(id, nextName)
+                          }
+                          onUpdateMetadata={
+                            onUpdateCustomMetadata
+                              ? (id, patch) =>
+                                  void onUpdateCustomMetadata(id, patch)
+                              : undefined
+                          }
+                          onSetPrimary={
+                            onSetPrimaryCustomVersion
+                              ? (id) => void onSetPrimaryCustomVersion(id)
+                              : undefined
                           }
                           onConfigureRole={
                             onUpdateCustomRoleActions
@@ -1488,7 +1764,11 @@ export function ScriptLibraryModal({
       scriptName={
         qaTarget
           ? qaTarget.kind === 'custom'
-            ? qaTarget.script.name
+            ? formatScriptNameWithVersion(
+                qaTarget.script.name,
+                qaTarget.script.version ??
+                  resolveScriptVersion(qaTarget.script.snapshot),
+              )
             : qaTarget.edition.name
           : ''
       }

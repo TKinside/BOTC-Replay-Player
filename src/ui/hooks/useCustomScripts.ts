@@ -5,7 +5,10 @@ import type {
   ScriptCustomRoleActionsMap,
   ScriptSnapshot,
 } from '@/domain'
-import { getCustomScriptService } from '@/application'
+import {
+  getCustomScriptService,
+  type UpsertCustomScriptResult,
+} from '@/application'
 import type { TownsquareParseOutcome } from '@/adapters/script'
 import type { OfficialScriptQuickActionsStore } from '@/lib/customRoleQuickActions'
 import type { MatchImportConflictMode } from '@/lib/matchBackup'
@@ -15,19 +18,22 @@ export interface UseCustomScriptsResult {
   officialRoleActions: OfficialScriptQuickActionsStore
   loading: boolean
   refresh: () => Promise<void>
-  importFromJsonText: (text: string) => Promise<{
-    script?: SavedCustomScript
-    replaced?: boolean
-    parse: TownsquareParseOutcome
-  }>
+  importFromJsonText: (text: string) => Promise<
+    Partial<UpsertCustomScriptResult> & { parse: TownsquareParseOutcome }
+  >
   saveFromSnapshot: (
     snapshot: ScriptSnapshot,
     customName?: string,
-  ) => Promise<{ script: SavedCustomScript; replaced: boolean }>
+  ) => Promise<UpsertCustomScriptResult>
   renameScript: (
     id: string,
     nextName: string,
   ) => Promise<SavedCustomScript | undefined>
+  updateScriptMetadata: (
+    id: string,
+    patch: { name?: string; version?: string | null },
+  ) => Promise<SavedCustomScript | undefined>
+  setPrimaryVersion: (id: string) => Promise<SavedCustomScript | undefined>
   togglePin: (id: string) => Promise<SavedCustomScript | undefined>
   markUsed: (id: string) => Promise<void>
   updateRoleQuickActions: (
@@ -114,6 +120,15 @@ export function useCustomScripts(): UseCustomScriptsResult {
     (id: string, nextName: string) => service.rename(id, nextName),
     [service],
   )
+  const updateScriptMetadata = useCallback(
+    (id: string, patch: { name?: string; version?: string | null }) =>
+      service.updateMetadata(id, patch),
+    [service],
+  )
+  const setPrimaryVersion = useCallback(
+    (id: string) => service.setPrimaryVersion(id),
+    [service],
+  )
   const togglePin = useCallback(
     (id: string) => service.togglePin(id),
     [service],
@@ -172,6 +187,8 @@ export function useCustomScripts(): UseCustomScriptsResult {
     importFromJsonText,
     saveFromSnapshot,
     renameScript,
+    updateScriptMetadata,
+    setPrimaryVersion,
     togglePin,
     markUsed,
     updateRoleQuickActions,

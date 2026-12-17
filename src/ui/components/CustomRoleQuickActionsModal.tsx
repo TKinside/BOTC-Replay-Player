@@ -85,7 +85,7 @@ function ModalBody({
   saving = false,
   onClose,
   onSave,
-}: Omit<CustomRoleQuickActionsModalProps, 'open'> & { role: RoleDef }) {
+}: Omit<CustomRoleQuickActionsModalProps, 'open'>) {
   const { locale, t } = useLocale()
   const isPresent = useIsPresent()
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -136,9 +136,10 @@ function ModalBody({
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [isPresent, onClose])
 
-  const localizedRole = isScriptGlobal
-    ? t('editor:customQuickActions.globalTitle')
-    : localizeRoleName(role, locale)
+  const localizedRole =
+    isScriptGlobal || !role
+      ? t('editor:customQuickActions.globalTitle')
+      : localizeRoleName(role, locale)
   const presets = useMemo(
     () => getCustomQuickActionPresets(locale, isScriptGlobal),
     [locale, isScriptGlobal],
@@ -359,7 +360,7 @@ function ModalBody({
     >
       <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          {isScriptGlobal ? (
+          {isScriptGlobal || !role ? (
             <span
               aria-hidden
               className="flex size-7 shrink-0 items-center justify-center rounded-full border border-[var(--brass)] bg-[var(--bg-elevated)] text-xs text-[var(--brass)]"
@@ -400,7 +401,7 @@ function ModalBody({
       </div>
 
       <div className="flex-1 space-y-3.5 overflow-y-auto overscroll-contain p-4">
-        {!isScriptGlobal && role.ability ? (
+        {!isScriptGlobal && role?.ability ? (
           <p className="rounded-[2px] border border-[var(--line)]/75 bg-[var(--bg-panel)]/65 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--ink-muted)]">
             {role.ability}
           </p>
@@ -790,9 +791,9 @@ export function CustomRoleQuickActionsModal({
 }: CustomRoleQuickActionsModalProps) {
   return (
     <AnimatePresence>
-      {open && role ? (
+      {open && (role || rest.isScriptGlobal) ? (
         <ModalBody
-          key={`${rest.scriptName}:${role.id}:${rest.isScriptGlobal ? 'g' : 'r'}:${rest.initialDraft?.template ?? ''}`}
+          key={`${rest.scriptName}:${role?.id ?? '__script__'}:${rest.isScriptGlobal ? 'g' : 'r'}:${rest.initialDraft?.template ?? ''}`}
           role={role}
           {...rest}
         />

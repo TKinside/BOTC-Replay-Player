@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import type { ScriptStatRow } from '@/lib/matchStats'
 import { useLocale } from '../../hooks/useLocale'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import {
   formatPct,
   GRIMOIRE_AXIS_LINE,
@@ -12,22 +13,29 @@ import {
   GRIMOIRE_TOOLTIP_STYLE,
   type EChartsCoreOption,
 } from '../../lib/echartsSetup'
+import { DisclosureChevronIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { EChartBox } from './EChartBox'
 
 interface ScriptStatsSectionProps {
   scripts: readonly ScriptStatRow[]
   selectedScript: string
+  selectedVersion?: string
   onToggleScriptFilter: (scriptName: string) => void
+  onSelectScriptVersion?: (scriptName: string, versionKey: string) => void
 }
 
-/** Script comparison bar chart + detailed per-script breakdown table. */
+/** Script comparison bar chart + detailed per-script breakdown table with expandable version rows. */
 export function ScriptStatsSection({
   scripts,
   selectedScript,
+  selectedVersion = '',
   onToggleScriptFilter,
+  onSelectScriptVersion,
 }: ScriptStatsSectionProps) {
   const { t } = useLocale()
+  const motionOn = useMotionEnabled()
+  const [expandedScripts, setExpandedScripts] = useState<Record<string, boolean>>({})
   const chartScripts = useMemo(() => scripts.slice(0, 8), [scripts])
 
   const barOption = useMemo<EChartsCoreOption>(() => {
@@ -159,44 +167,140 @@ export function ScriptStatsSection({
                 <tbody className="divide-y divide-[var(--line)]/60 tabular-nums">
                   {scripts.map((row) => {
                     const active = selectedScript === row.scriptName
+                    const hasMultipleVersions = row.versions.length > 1
+                    const isExpanded =
+                      hasMultipleVersions &&
+                      Boolean(expandedScripts[row.scriptName] || (active && selectedVersion))
                     return (
-                      <tr
-                        key={row.scriptName}
-                        onClick={() => onToggleScriptFilter(row.scriptName)}
-                        className={`cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[var(--accent)]/8'
-                            : 'hover:bg-[var(--bg-deep)]/45'
-                        }`}
-                      >
-                        <td className="px-3 py-2.5 font-medium text-[var(--ink)]">
-                          <span>{row.scriptName}</span>
-                          {row.ongoing > 0 && (
-                            <span className="ml-1.5 text-[10px] font-normal text-[var(--ink-muted)]">
-                              {t('stats:scripts.ongoing', { count: row.ongoing })}
+                      <Fragment key={row.scriptName}>
+                        <tr
+                          onClick={() => onToggleScriptFilter(row.scriptName)}
+                          className={`cursor-pointer transition-colors ${
+                            active && !selectedVersion
+                              ? 'bg-[var(--accent)]/8'
+                              : 'hover:bg-[var(--bg-deep)]/45'
+                          }`}
+                        >
+                          <td className="px-3 py-2.5 font-medium text-[var(--ink)]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {hasMultipleVersions ? (
+                                <button
+                                  type="button"
+                                  data-testid={`stats-script-expand-${row.scriptName}`}
+                                  aria-expanded={isExpanded}
+                                  aria-label={
+                                    isExpanded
+                                      ? t('stats:scripts.collapseVersionsAria', { name: row.scriptName })
+                                      : t('stats:scripts.expandVersionsAria', { name: row.scriptName })
+                                  }
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setExpandedScripts((prev) => ({
+                                      ...prev,
+                                      [row.scriptName]: !prev[row.scriptName],
+                                    }))
+                                  }}
+                                  className="inline-flex size-5 items-center justify-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)]"
+                                >
+                                  <DisclosureChevronIcon
+                                    open={isExpanded}
+                                    motionOn={motionOn}
+                                    className="size-3"
+                                  />
+                                </button>
+                              ) : null}
+                              <span>{row.scriptName}</span>
+                              {hasMultipleVersions ? (
+                                <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.2 text-[10px] font-normal text-[var(--ink-muted)]">
+                                  {t('stats:scripts.versionCount', {
+                                    count: row.versions.length,
+                                  })}
+                                </span>
+                              ) : null}
+                              {row.ongoing > 0 && (
+                                <span className="text-[10px] font-normal text-[var(--ink-muted)]">
+                                  {t('stats:scripts.ongoing', { count: row.ongoing })}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right">{row.games}</td>
+                          <td className="px-2.5 py-2.5 text-right text-[var(--good)]">
+                            {formatPct(row.goodWinRate)}
+                            <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
+                              ({row.goodWins})
                             </span>
-                          )}
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right">{row.games}</td>
-                        <td className="px-2.5 py-2.5 text-right text-[var(--good)]">
-                          {formatPct(row.goodWinRate)}
-                          <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
-                            ({row.goodWins})
-                          </span>
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right text-[var(--evil)]">
-                          {formatPct(row.evilWinRate)}
-                          <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
-                            ({row.evilWins})
-                          </span>
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right">
-                          {row.avgPlayers.toFixed(1)}
-                        </td>
-                        <td className="px-2.5 py-2.5 text-right text-[var(--ink-muted)]">
-                          {row.avgNights.toFixed(1)} / {row.avgDays.toFixed(1)}
-                        </td>
-                      </tr>
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right text-[var(--evil)]">
+                            {formatPct(row.evilWinRate)}
+                            <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
+                              ({row.evilWins})
+                            </span>
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right">
+                            {row.avgPlayers.toFixed(1)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right text-[var(--ink-muted)]">
+                            {row.avgNights.toFixed(1)} / {row.avgDays.toFixed(1)}
+                          </td>
+                        </tr>
+                        {isExpanded
+                          ? row.versions.map((ver) => {
+                              const verActive =
+                                active && selectedVersion === ver.versionKey
+                              const verText =
+                                ver.versionLabel ?? t('stats:scripts.defaultVersion')
+                              return (
+                                <tr
+                                  key={`${row.scriptName}::${ver.versionKey}`}
+                                  data-testid={`stats-script-version-row-${ver.versionKey}`}
+                                  onClick={() =>
+                                    onSelectScriptVersion?.(row.scriptName, ver.versionKey)
+                                  }
+                                  className={`cursor-pointer transition-colors ${
+                                    verActive
+                                      ? 'bg-[var(--accent)]/10'
+                                      : 'bg-[var(--bg-deep)]/35 hover:bg-[var(--bg-deep)]/65'
+                                  }`}
+                                >
+                                  <td className="border-l-2 border-l-[var(--brass)]/70 py-2 pr-3 pl-7 text-[11px] text-[var(--ink)]">
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.2 font-medium">
+                                        {verText}
+                                      </span>
+                                      {ver.ongoing > 0 && (
+                                        <span className="text-[10px] text-[var(--ink-muted)]">
+                                          {t('stats:scripts.ongoing', { count: ver.ongoing })}
+                                        </span>
+                                      )}
+                                    </span>
+                                  </td>
+                                  <td className="px-2.5 py-2 text-right text-[11px]">
+                                    {ver.games}
+                                  </td>
+                                  <td className="px-2.5 py-2 text-right text-[11px] text-[var(--good)]">
+                                    {formatPct(ver.goodWinRate)}
+                                    <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
+                                      ({ver.goodWins})
+                                    </span>
+                                  </td>
+                                  <td className="px-2.5 py-2 text-right text-[11px] text-[var(--evil)]">
+                                    {formatPct(ver.evilWinRate)}
+                                    <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
+                                      ({ver.evilWins})
+                                    </span>
+                                  </td>
+                                  <td className="px-2.5 py-2 text-right text-[11px]">
+                                    {ver.avgPlayers.toFixed(1)}
+                                  </td>
+                                  <td className="px-2.5 py-2 text-right text-[11px] text-[var(--ink-muted)]">
+                                    {ver.avgNights.toFixed(1)} / {ver.avgDays.toFixed(1)}
+                                  </td>
+                                </tr>
+                              )
+                            })
+                          : null}
+                      </Fragment>
                     )
                   })}
                 </tbody>

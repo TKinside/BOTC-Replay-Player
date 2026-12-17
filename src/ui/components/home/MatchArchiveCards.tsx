@@ -3,6 +3,7 @@ import { motion } from 'motion/react'
 import type { Match, Player, RoleDef } from '@/domain'
 import type { AppLocale } from '@/i18n'
 import { localizeRoleDef, localizeScriptName } from '@/lib/roleLocalization'
+import { resolveScriptVersion } from '@/lib/scriptVersioning'
 import { useLocale } from '../../hooks/useLocale'
 import { RoleIcon } from '../RoleIcon'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
@@ -189,6 +190,7 @@ export function FeaturedMatchCard({
   const latestLog = extractLatestLogPreview(match, 108, locale)
   const updatedText = new Date(match.updatedAt).toLocaleString(locale)
   const scriptDisplayName = localizeScriptName(match.script, locale)
+  const scriptVersion = resolveScriptVersion(match.script)
 
   return (
     <motion.article
@@ -243,6 +245,11 @@ export function FeaturedMatchCard({
             className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ink-muted)] tabular-nums"
           >
             <span className="font-medium text-[var(--ink)]">{scriptDisplayName}</span>
+            {scriptVersion ? (
+              <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.2 text-[10px] font-medium text-[var(--ink-muted)]">
+                {scriptVersion}
+              </span>
+            ) : null}
             <span aria-hidden="true" className="text-[var(--line-ornament)]">·</span>
             <span>{t('home:card.playersCount', { count: match.players.length })}</span>
             <span aria-hidden="true" className="text-[var(--line-ornament)]">·</span>
@@ -283,6 +290,7 @@ export function CompactMatchCard({
   const status = resolveMatchStatusBadge(match, locale)
   const phaseLabel = resolveCurrentPhaseLabel(match, locale)
   const scriptDisplayName = localizeScriptName(match.script, locale)
+  const scriptVersion = resolveScriptVersion(match.script)
 
   return (
     <motion.li
@@ -323,9 +331,19 @@ export function CompactMatchCard({
             </span>
           </div>
 
-          <p className="text-xs text-[var(--ink-muted)] tabular-nums">
-            {scriptDisplayName} · {t('home:card.playersShort', { count: match.players.length })} ·{' '}
-            {phaseLabel} · {t('home:card.eventsShort', { count: match.events.length })}
+          <p className="flex flex-wrap items-center gap-x-1 text-xs text-[var(--ink-muted)] tabular-nums">
+            <span>{scriptDisplayName}</span>
+            {scriptVersion ? (
+              <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.2 text-[10px] text-[var(--ink-muted)]">
+                {scriptVersion}
+              </span>
+            ) : null}
+            <span>·</span>
+            <span>{t('home:card.playersShort', { count: match.players.length })}</span>
+            <span>·</span>
+            <span>{phaseLabel}</span>
+            <span>·</span>
+            <span>{t('home:card.eventsShort', { count: match.events.length })}</span>
           </p>
 
           <MatchRoleRow match={match} maxIcons={7} iconSize={24} />

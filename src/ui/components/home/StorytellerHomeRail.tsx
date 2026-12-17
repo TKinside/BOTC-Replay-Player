@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { LayoutGroup, motion } from 'motion/react'
 import type { SavedCustomScript } from '@/domain'
@@ -9,6 +9,11 @@ import {
 } from '@/adapters/script'
 import type { MatchStatsSummary } from '@/lib/matchStats'
 import { describePlayerNameFormat } from '@/lib/quickAddPlayers'
+import {
+  groupSavedCustomScripts,
+  normalizeScriptVersion,
+  type SavedCustomScriptGroup,
+} from '@/lib/scriptVersioning'
 import { useLocale } from '../../hooks/useLocale'
 import {
   getPlayerNameFormatConfig,
@@ -22,6 +27,7 @@ import {
 import { requestOpeningPlayback } from '../../lib/openingIntro'
 import { PinStarIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
+import { GrimoirePopover } from '../motion/GrimoirePopover'
 import { CountUp } from '../stats/CountUp'
 
 export type HomeLaunchScriptChoice =
@@ -62,7 +68,10 @@ export function resolveSelectedScriptLabel(
 ): string {
   if (selectedScript.kind === 'custom') {
     const chosen = customScripts.find((s) => s.id === selectedScript.scriptId)
-    if (chosen) return chosen.name
+    if (chosen) {
+      const ver = normalizeScriptVersion(chosen.version ?? chosen.snapshot.version)
+      return ver ? `${chosen.name} · ${ver}` : chosen.name
+    }
   } else {
     const edition = officialRoleLibrary.getEdition(
       selectedScript.editionId,
@@ -71,6 +80,134 @@ export function resolveSelectedScriptLabel(
     if (edition) return edition.name
   }
   return officialRoleLibrary.getEdition('tb', locale)?.name ?? 'Trouble Brewing'
+}
+
+function HomeCustomScriptGroupRow({
+  group,
+  selectedScriptId,
+  testIdPrefix,
+  onSelectScript,
+}: {
+  group: SavedCustomScriptGroup
+  selectedScriptId: string | undefined
+  testIdPrefix: string
+  onSelectScript: (scriptId: string) => void
+}) {
+  const { t } = useLocale()
+  const [verOpen, setVerOpen] = useState(false)
+  const verTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const selectedInGroup = group.versions.find((v) => v.id === selectedScriptId)
+  const displayVersion = selectedInGroup ?? group.primary
+  const active = Boolean(selectedInGroup)
+  const verLabel =
+    normalizeScriptVersion(displayVersion.version ?? displayVersion.snapshot.version) ??
+    t('home:rail.defaultVersion')
+
+  return (
+    <div className="flex items-center gap-1">
+      <button
+        type="button"
+        aria-pressed={active}
+        data-testid={`${testIdPrefix}-custom-script-${displayVersion.id}`}
+        onClick={() => onSelectScript(displayVersion.id)}
+        className={`flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1 text-left text-xs transition-colors touch-manipulation ${
+          active
+            ? 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--accent)]'
+            : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]/65'
+        }`}
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          {group.primary.pinned ? (
+            <PinStarIcon filled className="size-3 shrink-0 text-[var(--brass)]" />
+          ) : null}
+          <span className="truncate">{group.name}</span>
+          {group.versionCount === 1 &&
+          normalizeScriptVersion(
+            displayVersion.version ?? displayVersion.snapshot.version,
+          ) ? (
+            <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.2 text-[10px] font-normal text-[var(--ink-muted)]">
+              {normalizeScriptVersion(
+                displayVersion.version ?? displayVersion.snapshot.version,
+              )}
+            </span>
+          ) : null}
+        </span>
+        <span className="shrink-0 text-[10px] text-[var(--ink-muted)] tabular-nums">
+          {t('home:rail.rolesCount', { count: displayVersion.snapshot.roles.length })}
+        </span>
+      </button>
+
+      {group.versionCount > 1 ? (
+        <>
+          <button
+            ref={verTriggerRef}
+            type="button"
+            data-testid={`${testIdPrefix}-script-version-trigger-${group.nameKey}`}
+            aria-label={t('home:rail.versionPickerAria', { name: group.name })}
+            aria-haspopup="menu"
+            aria-expanded={verOpen}
+            onClick={() => setVerOpen((v) => !v)}
+            className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-[2px] border px-2 py-1 text-[11px] font-medium transition-colors touch-manipulation ${
+              verOpen || active
+                ? 'border-[var(--brass)]/75 bg-[var(--bg-panel)] text-[var(--ink)]'
+                : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            <span className="max-w-[4.25rem] truncate">{verLabel}</span>
+            <span aria-hidden="true" className="text-[9px] opacity-75">
+              ▾
+            </span>
+          </button>
+
+          <GrimoirePopover
+            open={verOpen}
+            onOpenChange={setVerOpen}
+            triggerRef={verTriggerRef}
+            align="right"
+            widthClassName="w-52 max-w-[calc(100vw-24px)]"
+            role="menu"
+            ariaLabel={t('home:rail.versionMenuAria', { name: group.name })}
+            testId={`${testIdPrefix}-script-version-menu-${group.nameKey}`}
+          >
+            <div className="flex max-h-56 flex-col gap-0.5 overflow-y-auto">
+              {group.versions.map((verItem) => {
+                const isVerSelected = verItem.id === displayVersion.id
+                const vText =
+                  normalizeScriptVersion(
+                    verItem.version ?? verItem.snapshot.version,
+                  ) ?? t('home:rail.defaultVersion')
+                return (
+                  <button
+                    key={verItem.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isVerSelected}
+                    data-testid={`${testIdPrefix}-script-version-opt-${verItem.id}`}
+                    onClick={() => {
+                      onSelectScript(verItem.id)
+                      setVerOpen(false)
+                    }}
+                    className={`flex min-h-8 w-full items-center justify-between gap-2 rounded-[2px] border px-2 py-1 text-left text-xs transition-colors touch-manipulation ${
+                      isVerSelected
+                        ? 'border-[var(--brass)]/55 bg-[var(--bg-panel)] font-medium text-[var(--ink)]'
+                        : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-deep)]/65 hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    <span className="min-w-0 truncate">{vText}</span>
+                    <span className="shrink-0 text-[10px] text-[var(--ink-muted)] tabular-nums">
+                      {t('home:rail.rolesCount', {
+                        count: verItem.snapshot.roles.length,
+                      })}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </GrimoirePopover>
+        </>
+      ) : null}
+    </div>
+  )
 }
 
 export function HomeScriptSelector({
@@ -108,8 +245,11 @@ export function HomeScriptSelector({
     selectedScript.kind === 'official'
       ? officialRoleLibrary.getEdition(selectedScript.editionId, locale)
       : undefined
+  const activeCustomVer = activeCustom
+    ? normalizeScriptVersion(activeCustom.version ?? activeCustom.snapshot.version)
+    : undefined
   const summaryLabel = activeCustom
-    ? `${activeCustom.name} · ${t('home:rail.rolesCount', { count: activeCustom.snapshot.roles.length })}`
+    ? `${activeCustom.name}${activeCustomVer ? ` · ${activeCustomVer}` : ''} · ${t('home:rail.rolesCount', { count: activeCustom.snapshot.roles.length })}`
     : activeEdition
       ? activeEdition.travelerCount > 0
         ? t('home:rail.editionWithTravelers', {
@@ -242,40 +382,21 @@ export function HomeScriptSelector({
         </div>
       ) : (
         <div className="flex max-h-36 flex-col gap-1 overflow-y-auto pr-0.5">
-          {customScripts.map((script) => {
-            const active =
-              selectedScript.kind === 'custom' &&
-              selectedScript.scriptId === script.id
-            return (
-              <button
-                key={script.id}
-                type="button"
-                aria-pressed={active}
-                data-testid={`${testIdPrefix}-custom-script-${script.id}`}
-                onClick={() =>
-                  onSelectScript({ kind: 'custom', scriptId: script.id })
-                }
-                className={`flex min-h-8 items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1 text-left text-xs transition-colors touch-manipulation ${
-                  active
-                    ? 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--accent)]'
-                    : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]/65'
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-1">
-                  {script.pinned ? (
-                    <PinStarIcon
-                      filled
-                      className="size-3 shrink-0 text-[var(--brass)]"
-                    />
-                  ) : null}
-                  <span className="truncate">{script.name}</span>
-                </span>
-                <span className="shrink-0 text-[10px] text-[var(--ink-muted)] tabular-nums">
-                  {t('home:rail.rolesCount', { count: script.snapshot.roles.length })}
-                </span>
-              </button>
-            )
-          })}
+          {groupSavedCustomScripts(customScripts).map((group) => (
+            <HomeCustomScriptGroupRow
+              key={group.nameKey}
+              group={group}
+              selectedScriptId={
+                selectedScript.kind === 'custom'
+                  ? selectedScript.scriptId
+                  : undefined
+              }
+              testIdPrefix={testIdPrefix}
+              onSelectScript={(scriptId) =>
+                onSelectScript({ kind: 'custom', scriptId })
+              }
+            />
+          ))}
         </div>
       )}
 

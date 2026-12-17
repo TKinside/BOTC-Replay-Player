@@ -3,6 +3,7 @@ import {
   type Match,
   type MatchOutcomeKind,
   type RoleDef,
+  type SavedCustomScript,
 } from '@/domain'
 import { getCurrentLocale, tStatic, type AppLocale } from '@/i18n'
 import { resolveSeatRoles } from './cognitiveOverride'
@@ -14,6 +15,12 @@ import {
 import { deriveLivePlayerStatuses } from './playerStatusSync'
 import { derivePlayerTimeline, type EffectivePlayer } from './playerTimeline'
 import { localizeScriptName, localizeScriptRoles } from './roleLocalization'
+import {
+  computeScriptContentFingerprint,
+  getSavedScriptContentHash,
+  normalizeScriptVersion,
+  resolveScriptVersion,
+} from './scriptVersioning'
 
 export type StatsTimeRange = 'all' | '30d' | '90d' | 'year'
 export type StatsOutcomeKind = MatchOutcomeKind | 'ongoing'
@@ -26,15 +33,23 @@ export interface StatsOutcomeInfo {
 
 export interface MatchStatsFilter {
   scriptName?: string
+  scriptVersion?: string
   timeRange: StatsTimeRange
   minGames: number
   nowMs?: number
+}
+
+export interface AvailableScriptVersionOption {
+  key: string
+  label: string
+  games: number
 }
 
 export interface TrendPoint {
   matchId: string
   title: string
   scriptName: string
+  scriptVersion?: string
   dateLabel: string
   playedAt: string
   outcomeKind: StatsOutcomeKind
@@ -51,6 +66,7 @@ export interface PlayerMatchHistoryItem {
   matchId: string
   title: string
   scriptName: string
+  scriptVersion?: string
   playedAt: string
   initialRole?: RoleDef
   finalRole?: RoleDef
@@ -98,6 +114,24 @@ export interface PlayerStatRow {
   history: PlayerMatchHistoryItem[]
 }
 
+export interface ScriptVersionStatRow {
+  versionKey: string
+  versionLabel?: string
+  games: number
+  finishedGames: number
+  goodWins: number
+  evilWins: number
+  draws: number
+  customWins: number
+  ongoing: number
+  goodWinRate: number | null
+  evilWinRate: number | null
+  avgPlayers: number
+  avgNights: number
+  avgDays: number
+  lastPlayedAt: string
+}
+
 export interface ScriptStatRow {
   scriptName: string
   games: number
@@ -113,6 +147,7 @@ export interface ScriptStatRow {
   avgNights: number
   avgDays: number
   lastPlayedAt: string
+  versions: ScriptVersionStatRow[]
 }
 
 export interface RoleStatRow {
@@ -144,6 +179,7 @@ export interface MatchStatsSummary {
   uniquePlayerCount: number
   uniqueScriptCount: number
   availableScripts: string[]
+  availableScriptVersions: AvailableScriptVersionOption[]
   allObservedPlayerNames: string[]
   trend: TrendPoint[]
   recentMatches: TrendPoint[]
@@ -179,6 +215,23 @@ interface PlayerAccumulator {
   history: { sortMs: number; item: PlayerMatchHistoryItem }[]
 }
 
+interface ScriptVersionAccumulator {
+  versionKey: string
+  versionLabel?: string
+  games: number
+  finishedGames: number
+  goodWins: number
+  evilWins: number
+  draws: number
+  customWins: number
+  ongoing: number
+  totalPlayers: number
+  totalNights: number
+  totalDays: number
+  lastPlayedMs: number
+  lastPlayedAt: string
+}
+
 interface ScriptAccumulator {
   scriptName: string
   games: number
@@ -193,6 +246,7 @@ interface ScriptAccumulator {
   totalDays: number
   lastPlayedMs: number
   lastPlayedAt: string
+  versions: Map<string, ScriptVersionAccumulator>
 }
 
 interface RoleAccumulator {
@@ -457,8 +511,41 @@ function getOrCreateScriptAcc(
     totalDays: 0,
     lastPlayedMs: -1,
     lastPlayedAt: '',
+    versions: new Map(),
   }
   map.set(scriptName, created)
+  return created
+}
+
+function getOrCreateScriptVersionAcc(
+  acc: ScriptAccumulator,
+  versionKey: string,
+  versionLabel: string | undefined,
+): ScriptVersionAccumulator {
+  const existing = acc.versions.get(versionKey)
+  if (existing) {
+    if (!existing.versionLabel && versionLabel) {
+      existing.versionLabel = versionLabel
+    }
+    return existing
+  }
+  const created: ScriptVersionAccumulator = {
+    versionKey,
+    ...(versionLabel ? { versionLabel } : {}),
+    games: 0,
+    finishedGames: 0,
+    goodWins: 0,
+    evilWins: 0,
+    draws: 0,
+    customWins: 0,
+    ongoing: 0,
+    totalPlayers: 0,
+    totalNights: 0,
+    totalDays: 0,
+    lastPlayedMs: -1,
+    lastPlayedAt: '',
+  }
+  acc.versions.set(versionKey, created)
   return created
 }
 
@@ -492,6 +579,7 @@ function recordPlayerMatchParticipation(params: {
   playedMs: number
   title: string
   scriptName: string
+  scriptVersion?: string
   playerAcc: PlayerAccumulator
   roleAccMap: Map<string, RoleAccumulator>
   initialRole: RoleDef | undefined
@@ -506,6 +594,7 @@ function recordPlayerMatchParticipation(params: {
     playedMs,
     title,
     scriptName,
+    scriptVersion,
     playerAcc,
     roleAccMap,
     initialRole,
@@ -581,6 +670,7 @@ function recordPlayerMatchParticipation(params: {
       matchId: match.id,
       title,
       scriptName,
+      ...(scriptVersion ? { scriptVersion } : {}),
       playedAt,
       initialRole,
       finalRole,
@@ -671,6 +761,32 @@ function finalizeScripts(map: Map<string, ScriptAccumulator>): ScriptStatRow[] {
   return [...map.values()]
     .map((acc) => {
       const binaryTotal = acc.goodWins + acc.evilWins
+      const versions: ScriptVersionStatRow[] = [...acc.versions.values()]
+        .map((v) => {
+          const vBinary = v.goodWins + v.evilWins
+          return {
+            versionKey: v.versionKey,
+            ...(v.versionLabel ? { versionLabel: v.versionLabel } : {}),
+            games: v.games,
+            finishedGames: v.finishedGames,
+            goodWins: v.goodWins,
+            evilWins: v.evilWins,
+            draws: v.draws,
+            customWins: v.customWins,
+            ongoing: v.ongoing,
+            goodWinRate: computeRate(v.goodWins, vBinary),
+            evilWinRate: computeRate(v.evilWins, vBinary),
+            avgPlayers: v.games > 0 ? v.totalPlayers / v.games : 0,
+            avgNights: v.games > 0 ? v.totalNights / v.games : 0,
+            avgDays: v.games > 0 ? v.totalDays / v.games : 0,
+            lastPlayedAt: v.lastPlayedAt,
+          }
+        })
+        .sort((a, b) => {
+          const msA = Date.parse(a.lastPlayedAt) || 0
+          const msB = Date.parse(b.lastPlayedAt) || 0
+          return msB - msA || b.games - a.games
+        })
       return {
         scriptName: acc.scriptName,
         games: acc.games,
@@ -686,6 +802,7 @@ function finalizeScripts(map: Map<string, ScriptAccumulator>): ScriptStatRow[] {
         avgNights: acc.games > 0 ? acc.totalNights / acc.games : 0,
         avgDays: acc.games > 0 ? acc.totalDays / acc.games : 0,
         lastPlayedAt: acc.lastPlayedAt,
+        versions,
       }
     })
     .sort(
@@ -731,6 +848,152 @@ function finalizeRoles(
   )
 }
 
+interface ResolvedMatchVersion {
+  versionKey: string
+  versionLabel?: string
+}
+
+function formatYearMonthPeriod(ms: number): string {
+  if (!ms || !Number.isFinite(ms)) return 'legacy'
+  const d = new Date(ms)
+  const month = String(d.getMonth() + 1).padStart(2, '0')
+  return `${d.getFullYear()}-${month}`
+}
+
+function resolveSavedLibraryVersionForMatch(
+  match: Match,
+  fingerprint: string,
+  savedScripts?: readonly SavedCustomScript[],
+): string | undefined {
+  if (!savedScripts || savedScripts.length === 0) return undefined
+  const savedId =
+    typeof match.script.meta?.savedScriptId === 'string'
+      ? match.script.meta.savedScriptId
+      : undefined
+  if (savedId) {
+    const byId = savedScripts.find((s) => s.id === savedId)
+    const ver = byId
+      ? normalizeScriptVersion(byId.version ?? byId.snapshot.version)
+      : undefined
+    if (ver) return ver
+  }
+  const nameKey = normalizeNameKey(match.script.name)
+  const byHash = savedScripts.find(
+    (s) =>
+      normalizeNameKey(s.name) === nameKey &&
+      getSavedScriptContentHash(s) === fingerprint,
+  )
+  return byHash
+    ? normalizeScriptVersion(byHash.version ?? byHash.snapshot.version)
+    : undefined
+}
+
+function buildMatchVersionInfoMap(
+  entries: ReadonlyArray<{ match: Match; ms: number }>,
+  lng: AppLocale,
+  savedScripts?: readonly SavedCustomScript[],
+): Map<string, ResolvedMatchVersion> {
+  interface RawInfo {
+    matchId: string
+    scriptName: string
+    ms: number
+    fp: string
+    explicitVer?: string
+  }
+  const byScript = new Map<string, RawInfo[]>()
+  for (const { match, ms } of entries) {
+    const scriptName =
+      localizeScriptName(match.script, lng).trim() ||
+      (lng === 'en' ? 'Unnamed Script' : '未命名剧本')
+    const fp = computeScriptContentFingerprint(match.script)
+    const explicitVer =
+      resolveScriptVersion(match.script) ??
+      resolveSavedLibraryVersionForMatch(match, fp, savedScripts)
+    const list = byScript.get(scriptName)
+    const info: RawInfo = { matchId: match.id, scriptName, ms, fp, explicitVer }
+    if (list) list.push(info)
+    else byScript.set(scriptName, [info])
+  }
+
+  const out = new Map<string, ResolvedMatchVersion>()
+  for (const list of byScript.values()) {
+    const fpEarliestMs = new Map<string, number>()
+    let hasExplicit = false
+    for (const item of list) {
+      if (item.explicitVer) hasExplicit = true
+      else {
+        const prev = fpEarliestMs.get(item.fp)
+        if (prev === undefined || item.ms < prev) fpEarliestMs.set(item.fp, item.ms)
+      }
+    }
+    const singleUnversioned = !hasExplicit && fpEarliestMs.size <= 1
+    if (singleUnversioned) {
+      for (const item of list) out.set(item.matchId, { versionKey: '__default__' })
+      continue
+    }
+    const unversionedFps = [...fpEarliestMs.entries()].sort((a, b) => a[1] - b[1])
+    const fpLabels = new Map<string, string>()
+    const usedLabels = new Set<string>()
+    for (const [fp, minMs] of unversionedFps) {
+      const base = formatYearMonthPeriod(minMs)
+      let label = base
+      let idx = 2
+      while (usedLabels.has(label)) {
+        label = `${base} (#${idx})`
+        idx += 1
+      }
+      usedLabels.add(label)
+      fpLabels.set(fp, label)
+    }
+    for (const item of list) {
+      if (item.explicitVer) {
+        out.set(item.matchId, {
+          versionKey: item.explicitVer.toLowerCase(),
+          versionLabel: item.explicitVer,
+        })
+      } else {
+        out.set(item.matchId, {
+          versionKey: `fp:${item.fp}`,
+          versionLabel: fpLabels.get(item.fp),
+        })
+      }
+    }
+  }
+  return out
+}
+
+function collectAvailableScriptVersions(
+  scriptEntries: ReadonlyArray<{ match: Match; ms: number }>,
+  versionMap: ReadonlyMap<string, ResolvedMatchVersion>,
+  defaultLabel: string,
+): AvailableScriptVersionOption[] {
+  const byKey = new Map<
+    string,
+    { key: string; label: string; games: number; latestMs: number }
+  >()
+  for (const { match, ms } of scriptEntries) {
+    const ver = versionMap.get(match.id)
+    if (!ver) continue
+    const label = ver.versionLabel ?? defaultLabel
+    const prev = byKey.get(ver.versionKey)
+    if (prev) {
+      prev.games += 1
+      if (ms > prev.latestMs) prev.latestMs = ms
+    } else {
+      byKey.set(ver.versionKey, {
+        key: ver.versionKey,
+        label,
+        games: 1,
+        latestMs: ms,
+      })
+    }
+  }
+  if (byKey.size < 2) return []
+  return [...byKey.values()]
+    .sort((a, b) => b.latestMs - a.latestMs || b.games - a.games)
+    .map(({ key, label, games }) => ({ key, label, games }))
+}
+
 /**
  * Pure aggregation engine powering `/stats` and the home summary card.
  * Enforces:
@@ -743,6 +1006,7 @@ export function computeMatchStats(
   filter: MatchStatsFilter,
   aliasMap?: Readonly<Record<string, string>>,
   locale?: AppLocale,
+  savedScripts?: readonly SavedCustomScript[],
 ): MatchStatsSummary {
   const lng = locale ?? getCurrentLocale()
   const nowMs = filter.nowMs ?? Date.now()
@@ -750,17 +1014,29 @@ export function computeMatchStats(
   const { availableScripts, allObservedPlayerNames } =
     collectCatalogMetadata(matches, lng)
 
-  const filtered = matches
+  const timeFiltered = matches
     .map((match) => ({ match, ...resolveMatchTimestamp(match) }))
-    .filter(({ match, ms }) => {
-      if (filter.scriptName) {
-        const localized = localizeScriptName(match.script, lng)
-        if (localized !== filter.scriptName && match.script.name !== filter.scriptName) {
-          return false
-        }
-      }
-      if (cutoffMs !== null && ms < cutoffMs) return false
-      return true
+    .filter(({ ms }) => cutoffMs === null || ms >= cutoffMs)
+  const versionMap = buildMatchVersionInfoMap(timeFiltered, lng, savedScripts)
+
+  const scriptMatched = timeFiltered.filter(({ match }) => {
+    if (!filter.scriptName) return true
+    const localized = localizeScriptName(match.script, lng)
+    return localized === filter.scriptName || match.script.name === filter.scriptName
+  })
+
+  const availableScriptVersions = filter.scriptName
+    ? collectAvailableScriptVersions(
+        scriptMatched,
+        versionMap,
+        tStatic('stats:scripts.defaultVersion', undefined, lng),
+      )
+    : []
+
+  const filtered = scriptMatched
+    .filter(({ match }) => {
+      if (!filter.scriptVersion) return true
+      return versionMap.get(match.id)?.versionKey === filter.scriptVersion
     })
     .sort((a, b) => a.ms - b.ms)
 
@@ -789,6 +1065,8 @@ export function computeMatchStats(
     const scriptName =
       localizeScriptName(match.script, lng).trim() ||
       (lng === 'en' ? 'Unnamed Script' : '未命名剧本')
+    const resolvedVer = versionMap.get(match.id) ?? { versionKey: '__default__' }
+    const scriptVersion = resolvedVer.versionLabel
     const title = match.title?.trim() || scriptName
     const nightCount = match.phases.filter((p) => p.kind === 'night').length
     const dayCount = match.phases.filter((p) => p.kind === 'day').length
@@ -799,35 +1077,48 @@ export function computeMatchStats(
     totalDays += dayCount
 
     const scriptAcc = getOrCreateScriptAcc(scriptAccMap, scriptName)
-    scriptAcc.games += 1
-    scriptAcc.totalPlayers += playerCount
-    scriptAcc.totalNights += nightCount
-    scriptAcc.totalDays += dayCount
-    if (ms >= scriptAcc.lastPlayedMs) {
-      scriptAcc.lastPlayedMs = ms
-      scriptAcc.lastPlayedAt = iso
+    const verAcc = getOrCreateScriptVersionAcc(
+      scriptAcc,
+      resolvedVer.versionKey,
+      resolvedVer.versionLabel,
+    )
+    for (const acc of [scriptAcc, verAcc]) {
+      acc.games += 1
+      acc.totalPlayers += playerCount
+      acc.totalNights += nightCount
+      acc.totalDays += dayCount
+      if (ms >= acc.lastPlayedMs) {
+        acc.lastPlayedMs = ms
+        acc.lastPlayedAt = iso
+      }
     }
 
     if (outcome.kind === 'ongoing') {
       ongoingMatches += 1
       scriptAcc.ongoing += 1
+      verAcc.ongoing += 1
     } else {
       finishedMatches += 1
       scriptAcc.finishedGames += 1
+      verAcc.finishedGames += 1
       if (outcome.kind === 'good') {
         goodWins += 1
         cumGoodWins += 1
         scriptAcc.goodWins += 1
+        verAcc.goodWins += 1
       } else if (outcome.kind === 'evil') {
         evilWins += 1
         cumEvilWins += 1
         scriptAcc.evilWins += 1
+        verAcc.evilWins += 1
       } else if (outcome.kind === 'draw' || outcome.kind === 'ended') {
         draws += 1
         scriptAcc.draws += 1
+        verAcc.draws += 1
       } else {
         customWins += 1
         scriptAcc.customWins += 1
+        verAcc.customWins += 1
       }
       finishedIndex += 1
       const cumBinary = cumGoodWins + cumEvilWins
@@ -835,6 +1126,7 @@ export function computeMatchStats(
         matchId: match.id,
         title,
         scriptName,
+        ...(scriptVersion ? { scriptVersion } : {}),
         dateLabel: formatShortDate(iso, ms),
         playedAt: iso,
         outcomeKind: outcome.kind,
@@ -854,6 +1146,7 @@ export function computeMatchStats(
         matchId: match.id,
         title,
         scriptName,
+        ...(scriptVersion ? { scriptVersion } : {}),
         dateLabel: formatShortDate(iso, ms),
         playedAt: iso,
         outcomeKind: outcome.kind,
@@ -896,6 +1189,7 @@ export function computeMatchStats(
         playedMs: ms,
         title,
         scriptName,
+        scriptVersion,
         playerAcc,
         roleAccMap,
         initialRole,
@@ -933,6 +1227,7 @@ export function computeMatchStats(
     uniquePlayerCount: playerAccMap.size,
     uniqueScriptCount: scriptAccMap.size,
     availableScripts,
+    availableScriptVersions,
     allObservedPlayerNames,
     trend,
     recentMatches,

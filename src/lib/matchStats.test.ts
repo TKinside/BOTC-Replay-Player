@@ -236,4 +236,107 @@ describe('computeMatchStats bilingual support', () => {
     const impStats = summary.roles.find((r) => r.roleId === 'imp')!
     expect(impStats.survivalRate).toBe(0)
   })
+
+  it('merges same-name script versions with drilldown breakdown, filters by version, and auto-buckets unversioned periods', () => {
+    const rolesV1: RoleDef[] = [
+      { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'official' },
+      { id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' },
+    ]
+    const rolesV2: RoleDef[] = [
+      ...rolesV1,
+      { id: 'baron', name: '男爵', faction: 'minion', source: 'official' },
+    ]
+
+    const mV1 = makeMatch({
+      id: 'ver-1',
+      createdAt: '2026-10-05T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'custom-s',
+        name: '同源剧本',
+        version: 'v1',
+        roles: rolesV1,
+      },
+      outcome: { winner: 'good' },
+      players: [
+        { id: 'p1', seatIndex: 0, name: '甲', roleId: 'washerwoman' },
+        { id: 'p2', seatIndex: 1, name: '乙', roleId: 'imp' },
+      ],
+    })
+    const mV2 = makeMatch({
+      id: 'ver-2',
+      createdAt: '2026-12-08T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'custom-s',
+        name: '同源剧本',
+        version: 'v2',
+        roles: rolesV2,
+      },
+      outcome: { winner: 'evil' },
+      players: [
+        { id: 'p3', seatIndex: 0, name: '甲', roleId: 'washerwoman' },
+        { id: 'p4', seatIndex: 1, name: '乙', roleId: 'imp' },
+      ],
+    })
+
+    const combined = computeMatchStats([mV1, mV2], {
+      scriptName: '同源剧本',
+      timeRange: 'all',
+      minGames: 1,
+    })
+    expect(combined.scripts).toHaveLength(1)
+    expect(combined.scripts[0]?.finishedGames).toBe(2)
+    expect(combined.scripts[0]?.versions?.map((v) => v.versionLabel)).toEqual([
+      'v2',
+      'v1',
+    ])
+    expect(combined.availableScriptVersions.map((o) => o.label)).toEqual([
+      'v2',
+      'v1',
+    ])
+
+    const onlyV1 = computeMatchStats([mV1, mV2], {
+      scriptName: '同源剧本',
+      scriptVersion: combined.availableScriptVersions.find((o) => o.label === 'v1')?.key,
+      timeRange: 'all',
+      minGames: 1,
+    })
+    expect(onlyV1.totalMatches).toBe(1)
+    expect(onlyV1.goodWins).toBe(1)
+
+    // Unversioned historical matches with different role content split automatically by YYYY-MM
+    const mHistA = makeMatch({
+      id: 'hist-a',
+      createdAt: '2026-09-12T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'hist-s',
+        name: '无标老剧本',
+        roles: rolesV1,
+      },
+      outcome: { winner: 'good' },
+      players: [{ id: 'ha', seatIndex: 0, name: '甲', roleId: 'washerwoman' }],
+    })
+    const mHistB = makeMatch({
+      id: 'hist-b',
+      createdAt: '2026-11-20T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'hist-s',
+        name: '无标老剧本',
+        roles: rolesV2,
+      },
+      outcome: { winner: 'evil' },
+      players: [{ id: 'hb', seatIndex: 0, name: '乙', roleId: 'imp' }],
+    })
+    const histStats = computeMatchStats([mHistA, mHistB], {
+      timeRange: 'all',
+      minGames: 1,
+    })
+    expect(histStats.scripts[0]?.versions?.map((v) => v.versionLabel)).toEqual([
+      '2026-11',
+      '2026-09',
+    ])
+  })
 })

@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { getMatchService } from '@/application'
 import { useLocale } from '../hooks/useLocale'
+import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
 import type { Match, } from '@/domain'
 import {
   computeMatchStats,
+  type AvailableScriptVersionOption,
   type MatchStatsSummary,
   type StatsTimeRange,
 } from '@/lib/matchStats'
@@ -246,33 +248,59 @@ function StatsFilterSelectPopover<T extends string | number>({
 
 function StatsFilterRuler({
   scriptName,
+  scriptVersion,
   timeRange,
   minGames,
   availableScripts,
+  availableScriptVersions,
   aliasCount,
   onScriptChange,
+  onScriptVersionChange,
   onTimeRangeChange,
   onMinGamesChange,
   onResetFilters,
   onOpenAliases,
 }: {
   scriptName: string
+  scriptVersion: string
   timeRange: StatsTimeRange
   minGames: number
   availableScripts: readonly string[]
+  availableScriptVersions: readonly AvailableScriptVersionOption[]
   aliasCount: number
   onScriptChange: (val: string) => void
+  onScriptVersionChange: (val: string) => void
   onTimeRangeChange: (val: StatsTimeRange) => void
   onMinGamesChange: (val: number) => void
   onResetFilters: () => void
   onOpenAliases: () => void
 }) {
   const { t } = useLocale()
-  const hasFilters = scriptName !== '' || timeRange !== 'all' || minGames > 1
+  const hasFilters =
+    scriptName !== '' ||
+    scriptVersion !== '' ||
+    timeRange !== 'all' ||
+    minGames > 1
   const scriptOptions: StatsFilterOption<string>[] = [
     { value: '', label: t('stats:filters.allScripts', { count: availableScripts.length }) },
     ...availableScripts.map((name) => ({ value: name, label: name })),
   ]
+  const showVersionFilter =
+    scriptName !== '' && availableScriptVersions.length > 1
+  const versionOptions: StatsFilterOption<string>[] = showVersionFilter
+    ? [
+        {
+          value: '',
+          label: t('stats:filters.allVersions', {
+            count: availableScriptVersions.length,
+          }),
+        },
+        ...availableScriptVersions.map((v) => ({
+          value: v.key,
+          label: `${v.label} (${v.games})`,
+        })),
+      ]
+    : []
   const timeOptions: StatsFilterOption<StatsTimeRange>[] = [
     { value: 'all', label: t('stats:filters.timeAll') },
     { value: '30d', label: t('stats:filters.time30d') },
@@ -305,6 +333,18 @@ function StatsFilterRuler({
           searchEmptyText={t('stats:filters.scriptSearchEmpty')}
           onChange={onScriptChange}
         />
+        {showVersionFilter ? (
+          <StatsFilterSelectPopover
+            label={t('stats:filters.version')}
+            ariaLabel={t('stats:filters.versionAria')}
+            value={scriptVersion}
+            options={versionOptions}
+            isActiveFilter={scriptVersion !== ''}
+            triggerTestId="stats-filter-version-trigger"
+            menuTestId="stats-filter-version-menu"
+            onChange={onScriptVersionChange}
+          />
+        ) : null}
         <StatsFilterSelectPopover
           label={t('stats:filters.time')}
           ariaLabel={t('stats:filters.timeAria')}
@@ -446,8 +486,10 @@ export function StatsPage() {
 
   const [activeTab, setActiveTab] = useState<StatsViewTab>('overview')
   const [scriptName, setScriptName] = useState('')
+  const [scriptVersion, setScriptVersion] = useState('')
   const [timeRange, setTimeRange] = useState<StatsTimeRange>('all')
   const [minGames, setMinGames] = useState(1)
+  const { scripts: customScripts } = useCustomScripts()
   const [aliasMap, setAliasMap] = useState<Record<string, string>>(() =>
     loadPlayerAliases(),
   )
@@ -478,13 +520,15 @@ export function StatsPage() {
         matches,
         {
           scriptName: scriptName || undefined,
+          scriptVersion: scriptName && scriptVersion ? scriptVersion : undefined,
           timeRange,
           minGames,
         },
         aliasMap,
         locale,
+        customScripts,
       ),
-    [matches, scriptName, timeRange, minGames, aliasMap, locale],
+    [matches, scriptName, scriptVersion, timeRange, minGames, aliasMap, locale, customScripts],
   )
   const aliasCount = Object.keys(aliasMap).length
 
@@ -540,15 +584,22 @@ export function StatsPage() {
         <>
           <StatsFilterRuler
             scriptName={scriptName}
+            scriptVersion={scriptVersion}
             timeRange={timeRange}
             minGames={minGames}
             availableScripts={summary.availableScripts}
+            availableScriptVersions={summary.availableScriptVersions}
             aliasCount={aliasCount}
-            onScriptChange={setScriptName}
+            onScriptChange={(nextScript) => {
+              setScriptName(nextScript)
+              setScriptVersion('')
+            }}
+            onScriptVersionChange={setScriptVersion}
             onTimeRangeChange={setTimeRange}
             onMinGamesChange={setMinGames}
             onResetFilters={() => {
               setScriptName('')
+              setScriptVersion('')
               setTimeRange('all')
               setMinGames(1)
             }}
@@ -584,9 +635,19 @@ export function StatsPage() {
               <ScriptStatsSection
                 scripts={summary.scripts}
                 selectedScript={scriptName}
-                onToggleScriptFilter={(target) =>
+                selectedVersion={scriptVersion}
+                onToggleScriptFilter={(target) => {
                   setScriptName((cur) => (cur === target ? '' : target))
-                }
+                  setScriptVersion('')
+                }}
+                onSelectScriptVersion={(targetScript, targetVersionKey) => {
+                  if (scriptName === targetScript && scriptVersion === targetVersionKey) {
+                    setScriptVersion('')
+                    return
+                  }
+                  setScriptName(targetScript)
+                  setScriptVersion(targetVersionKey)
+                }}
               />
             )}
             {activeTab === 'roles' && (

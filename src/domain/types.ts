@@ -38,6 +38,7 @@ export interface ScriptSnapshot {
   origin: ScriptOrigin
   id: string
   name: string
+  version?: string
   author?: string
   /** Optional title/logo image URL parsed from Script JSON `_meta`. */
   logoUrl?: string
@@ -83,6 +84,9 @@ export type ScriptCustomRoleActionsMap = Record<string, CustomRoleQuickAction[]>
 export interface SavedCustomScript {
   id: string
   name: string
+  version?: string
+  /** Deterministic content fingerprint over normalized role mechanics for silent version split/dedup. */
+  contentHash?: string
   pinned?: boolean
   createdAt: string
   updatedAt: string

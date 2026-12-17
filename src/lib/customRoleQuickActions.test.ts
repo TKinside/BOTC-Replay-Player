@@ -11,6 +11,7 @@ import {
   extractMetaQuickActions,
   findCrossScriptQuickActionSources,
   getCustomQuickActionPresets,
+  inheritQuickActionsForNewVersion,
   isCustomQuickActionComplete,
   isRoleAllCustomOncePerGame,
   isSingleAutoCommitCustomAction,
@@ -432,5 +433,74 @@ describe('customRoleQuickActions', () => {
     }
     expect(collectUsedScriptGlobalQuickActionIds(match, 'n2').has('g-1')).toBe(true)
     expect(collectUsedScriptGlobalQuickActionIds(match, 'n2', 'eg1').has('g-1')).toBe(false)
+  })
+
+  it('inherits valid role + global quick actions across versions and resolves per-version actions', () => {
+    const prevMap = {
+      __script__: [{ id: 'g1', label: '开局宣告', template: '宣告规则' }],
+      customhero: [{ id: 'c1', label: '英雄发动', template: '{actor}发动' }],
+      removedrole: [{ id: 'r1', label: '旧角色', template: '{actor}旧技能' }],
+    }
+    const inherited = inheritQuickActionsForNewVersion(prevMap, [
+      { id: 'customhero', name: '英雄', faction: 'townsfolk', source: 'script-json' },
+    ])
+    expect(inherited.inheritedCount).toBe(2)
+    expect(inherited.actions?.__script__).toHaveLength(1)
+    expect(inherited.actions?.customhero).toHaveLength(1)
+    expect(inherited.actions?.removedrole).toBeUndefined()
+    expect(inherited.actions?.customhero?.[0]?.id).toBe('c1')
+
+    const v1Saved: SavedCustomScript = {
+      id: 'sv-1',
+      name: '同名剧本',
+      version: 'v1',
+      pinned: true,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      snapshot: {
+        origin: { kind: 'townsquare-json' },
+        id: 'sv-1',
+        name: '同名剧本',
+        version: 'v1',
+        roles: [ROLES[0]!],
+      },
+      customRoleActions: {
+        customhero: [{ id: 'v1-a', label: 'V1动作', template: '{actor}V1' }],
+      },
+    }
+    const v2Saved: SavedCustomScript = {
+      id: 'sv-2',
+      name: '同名剧本',
+      version: 'v2',
+      pinned: false,
+      createdAt: '2026-12-02T00:00:00.000Z',
+      updatedAt: '2026-12-02T00:00:00.000Z',
+      snapshot: {
+        origin: { kind: 'townsquare-json' },
+        id: 'sv-2',
+        name: '同名剧本',
+        version: 'v2',
+        roles: ROLES,
+      },
+      customRoleActions: {
+        customhero: [{ id: 'v2-a', label: 'V2动作', template: '{actor}V2' }],
+      },
+    }
+
+    const matchOnV2: ScriptSnapshot = {
+      ...v2Saved.snapshot,
+      meta: { savedScriptId: 'sv-2' },
+    }
+    const resolved = resolveMatchScriptCustomRoleActions(matchOnV2, [v1Saved, v2Saved], {})
+    expect(resolved?.customhero?.[0]?.label).toBe('V2动作')
+
+    const sources = findCrossScriptQuickActionSources(
+      'customhero',
+      'saved:sv-2',
+      [v1Saved, v2Saved],
+      {},
+      'zh-CN',
+    )
+    expect(sources.map((s) => s.scriptName)).toEqual(['同名剧本 · v1'])
   })
 })

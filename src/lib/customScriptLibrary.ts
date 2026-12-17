@@ -9,6 +9,11 @@ import {
   mergeScriptCustomRoleActionsMap,
   sanitizeScriptCustomRoleActionsMap,
 } from './customRoleQuickActions'
+import {
+  getSavedScriptContentHash,
+  normalizeScriptVersion,
+  resolveScriptVersion,
+} from './scriptVersioning'
 
 export interface ScriptFactionCounts {
   townsfolk: number
@@ -95,6 +100,7 @@ export function exportScriptSnapshotToTownsquareJson(
   customRoleActions?: ScriptCustomRoleActionsMap,
 ): string {
   const cleanActions = sanitizeScriptCustomRoleActionsMap(customRoleActions)
+  const cleanVersion = resolveScriptVersion(snapshot)
 
   if (typeof rawJson === 'string' && rawJson.trim()) {
     try {
@@ -112,6 +118,11 @@ export function exportScriptSnapshotToTownsquareJson(
               ...(entry as Record<string, unknown>),
               name: snapshot.name,
             }
+            if (cleanVersion) {
+              nextMeta.version = cleanVersion
+            } else {
+              delete nextMeta.version
+            }
             if (cleanActions) {
               nextMeta[META_QUICK_ACTIONS_KEY] = cleanActions
             } else {
@@ -121,11 +132,12 @@ export function exportScriptSnapshotToTownsquareJson(
           }
           return entry
         })
-        if (!hasMeta && cleanActions) {
+        if (!hasMeta && (cleanActions || cleanVersion)) {
           updated.unshift({
             id: '_meta',
             name: snapshot.name,
-            [META_QUICK_ACTIONS_KEY]: cleanActions,
+            ...(cleanVersion ? { version: cleanVersion } : {}),
+            ...(cleanActions ? { [META_QUICK_ACTIONS_KEY]: cleanActions } : {}),
           })
         }
         return JSON.stringify(updated, null, 2)
@@ -140,6 +152,8 @@ export function exportScriptSnapshotToTownsquareJson(
     id: '_meta',
     name: snapshot.name,
   }
+  if (cleanVersion) metaEntry.version = cleanVersion
+  else delete metaEntry.version
   if (snapshot.author) metaEntry.author = snapshot.author
   if (snapshot.logoUrl && !metaEntry.logo) metaEntry.logo = snapshot.logoUrl
   if (cleanActions) {
@@ -172,17 +186,28 @@ export function exportScriptSnapshotToTownsquareJson(
 
 /**
  * Plan which incoming saved scripts to persist or skip during backup import.
- * Matches existing scripts by normalized name or id, preserving existing id & pin status on overwrite.
+ * Matches existing versions by id, same-name content fingerprint, or same-name version label,
+ * allowing distinct versions of the same script name to coexist cleanly.
  */
 export function planCustomScriptImport(
   existing: readonly SavedCustomScript[],
   incoming: readonly SavedCustomScript[],
   mode: 'skip' | 'overwrite',
 ): CustomScriptImportPlan {
-  const byId = new Map(existing.map((s) => [s.id, s]))
-  const byName = new Map(
-    existing.map((s) => [normalizeScriptNameKey(s.name), s]),
-  )
+  const byId = new Map<string, SavedCustomScript>()
+  const byNameHash = new Map<string, SavedCustomScript>()
+  const byNameVersion = new Map<string, SavedCustomScript>()
+
+  const register = (s: SavedCustomScript) => {
+    byId.set(s.id, s)
+    const key = normalizeScriptNameKey(s.name)
+    if (!key) return
+    byNameHash.set(`${key}::${getSavedScriptContentHash(s)}`, s)
+    const ver = normalizeScriptVersion(s.version ?? s.snapshot.version)
+    byNameVersion.set(`${key}::${ver ? ver.toLowerCase() : '__unversioned__'}`, s)
+  }
+
+  for (const s of existing) register(s)
 
   const toSave: SavedCustomScript[] = []
   let addedCount = 0
@@ -191,28 +216,45 @@ export function planCustomScriptImport(
 
   for (const item of incoming) {
     const key = normalizeScriptNameKey(item.name)
-    const match = byId.get(item.id) ?? (key ? byName.get(key) : undefined)
+    const hash = getSavedScriptContentHash(item)
+    const ver = normalizeScriptVersion(item.version ?? item.snapshot.version)
+    const verKey = `${key}::${ver ? ver.toLowerCase() : '__unversioned__'}`
+    const match =
+      byId.get(item.id) ??
+      (key ? byNameHash.get(`${key}::${hash}`) : undefined) ??
+      (key ? byNameVersion.get(verKey) : undefined)
+
     if (!match) {
       addedCount += 1
-      toSave.push(item)
-      byId.set(item.id, item)
-      if (key) byName.set(key, item)
+      const normalizedItem: SavedCustomScript = {
+        ...item,
+        ...(ver ? { version: ver } : {}),
+        contentHash: hash,
+      }
+      toSave.push(normalizedItem)
+      register(normalizedItem)
     } else if (mode === 'overwrite') {
       overwrittenCount += 1
       const mergedActions = mergeScriptCustomRoleActionsMap(
         match.customRoleActions,
         item.customRoleActions,
       )
+      const resolvedVer = ver ?? normalizeScriptVersion(match.version ?? match.snapshot.version)
       const merged: SavedCustomScript = {
         ...item,
         id: match.id,
+        ...(resolvedVer ? { version: resolvedVer } : {}),
+        contentHash: hash,
         pinned: Boolean(match.pinned || item.pinned),
         createdAt: match.createdAt || item.createdAt,
         ...(mergedActions ? { customRoleActions: mergedActions } : {}),
+        snapshot: {
+          ...item.snapshot,
+          ...(resolvedVer ? { version: resolvedVer } : {}),
+        },
       }
       toSave.push(merged)
-      byId.set(merged.id, merged)
-      if (key) byName.set(key, merged)
+      register(merged)
     } else {
       skippedCount += 1
     }

@@ -8,6 +8,10 @@ import {
   sanitizeScriptCustomRoleActionsMap,
 } from './customRoleQuickActions'
 import {
+  normalizeScriptVersion,
+  resolveScriptVersion,
+} from './scriptVersioning'
+import {
   normalizeDeathMarkerStyle,
   normalizeExportScale,
   normalizeExportTheme,
@@ -381,13 +385,30 @@ export function parseBackupPayload(rawText: string): BackupParseResult {
         const cleanActions = sanitizeScriptCustomRoleActionsMap(
           item.customRoleActions,
         )
-        if (!cleanActions) {
-          if (!('customRoleActions' in item)) return item
-          const copy = { ...item }
-          delete copy.customRoleActions
-          return copy
+        const cleanVersion =
+          normalizeScriptVersion(item.version) ??
+          resolveScriptVersion(item.snapshot)
+        const nextSnapshot = cleanVersion
+          ? { ...item.snapshot, version: cleanVersion }
+          : { ...item.snapshot }
+        if (!cleanVersion) delete nextSnapshot.version
+        const nextItem: SavedCustomScript = {
+          ...item,
+          snapshot: nextSnapshot,
         }
-        return { ...item, customRoleActions: cleanActions }
+        if (cleanVersion) nextItem.version = cleanVersion
+        else delete nextItem.version
+        if (typeof item.contentHash === 'string' && item.contentHash.trim()) {
+          nextItem.contentHash = item.contentHash.trim()
+        } else {
+          delete nextItem.contentHash
+        }
+        if (cleanActions) {
+          nextItem.customRoleActions = cleanActions
+        } else {
+          delete nextItem.customRoleActions
+        }
+        return nextItem
       })
     if (cleaned.length > 0) {
       customScripts = cleaned

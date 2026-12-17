@@ -130,6 +130,8 @@ function ActiveSettingsSectionBody({
   onImportCustomScriptJson,
   onTogglePinScript,
   onRenameScript,
+  onUpdateScriptMetadata,
+  onSetPrimaryScriptVersion,
   onUpdateCustomRoleActions,
   onUpdateOfficialRoleActions,
   onImportCustomRoleActionsMap,
@@ -160,13 +162,18 @@ function ActiveSettingsSectionBody({
   onUpdate: (patch: Partial<AppSettings>) => void
   onReset: () => void
   onSetCapturing: (id: LogShortcutActionId | null) => void
-  onImportCustomScriptJson: (text: string) => Promise<{
-    script?: SavedCustomScript
-    replaced?: boolean
-    parse: TownsquareParseOutcome
-  }>
+  onImportCustomScriptJson: (text: string) => Promise<
+    Partial<import('@/application').UpsertCustomScriptResult> & {
+      parse: TownsquareParseOutcome
+    }
+  >
   onTogglePinScript: (id: string) => Promise<void>
   onRenameScript: (id: string, nextName: string) => Promise<void>
+  onUpdateScriptMetadata: (
+    id: string,
+    patch: { name?: string; version?: string | null },
+  ) => Promise<void>
+  onSetPrimaryScriptVersion: (id: string) => Promise<void>
   onUpdateCustomRoleActions: (
     scriptId: string,
     roleId: string,
@@ -231,6 +238,8 @@ function ActiveSettingsSectionBody({
           onImportJson={onImportCustomScriptJson}
           onTogglePin={onTogglePinScript}
           onRename={onRenameScript}
+          onUpdateMetadata={onUpdateScriptMetadata}
+          onSetPrimaryVersion={onSetPrimaryScriptVersion}
           onUpdateCustomRoleActions={onUpdateCustomRoleActions}
           onUpdateOfficialRoleActions={onUpdateOfficialRoleActions}
           onImportCustomRoleActionsMap={onImportCustomRoleActionsMap}
@@ -272,6 +281,8 @@ export function SettingsPage() {
     importFromJsonText: importCustomScriptJson,
     togglePin: togglePinCustomScript,
     renameScript: renameCustomScript,
+    updateScriptMetadata,
+    setPrimaryVersion: setPrimaryCustomVersion,
     updateRoleQuickActions: updateCustomRoleQuickActions,
     updateOfficialRoleQuickActions,
     importRoleQuickActionsMap: importCustomRoleQuickActionsMap,
@@ -584,6 +595,12 @@ export function SettingsPage() {
             }}
             onRenameScript={async (id, nextName) => {
               await renameCustomScript(id, nextName)
+            }}
+            onUpdateScriptMetadata={async (id, patch) => {
+              await updateScriptMetadata(id, patch)
+            }}
+            onSetPrimaryScriptVersion={async (id) => {
+              await setPrimaryCustomVersion(id)
             }}
             onUpdateCustomRoleActions={async (scriptId, roleId, actions) => {
               await updateCustomRoleQuickActions(scriptId, roleId, actions)

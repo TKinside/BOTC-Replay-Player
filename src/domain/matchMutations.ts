@@ -14,6 +14,7 @@ export const PLAYER_STATUS_OVERRIDES_META_KEY = 'playerStatusOverrides'
 export const CUSTOM_SCRIPT_AUTHOR_META_KEY = 'customScriptAuthor'
 export const DEMON_BLUFFS_META_KEY = 'demonBluffRoleIds'
 const MAX_MATCH_SCRIPT_AUTHOR_LENGTH = 36
+const MAX_MATCH_SCRIPT_VERSION_LENGTH = 24
 const MAX_DEMON_BLUFF_COUNT = 3
 
 /** Read up to 3 deduplicated demon bluff role IDs from `match.meta`. */
@@ -452,6 +453,31 @@ function stripCustomScriptAuthorMeta(
   const nextMeta = { ...meta }
   delete nextMeta[CUSTOM_SCRIPT_AUTHOR_META_KEY]
   return Object.keys(nextMeta).length > 0 ? nextMeta : undefined
+}
+
+export function setMatchScriptVersion(
+  match: Match,
+  rawVersion: string | undefined,
+): Match {
+  const clean =
+    typeof rawVersion === 'string'
+      ? rawVersion
+          .replace(/[\r\n]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, MAX_MATCH_SCRIPT_VERSION_LENGTH)
+      : ''
+  const existing = match.script.version?.trim() ?? ''
+  if (clean === existing && (clean.length > 0 || !('version' in match.script))) {
+    return match
+  }
+  const nextScript: ScriptSnapshot = { ...match.script }
+  if (!clean) {
+    delete nextScript.version
+  } else {
+    nextScript.version = clean
+  }
+  return touchMatch({ ...match, script: nextScript })
 }
 
 export function setScript(

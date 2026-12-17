@@ -165,4 +165,54 @@ describe('customScriptLibrary', () => {
     expect(plan.toSave[0]?.id).toBe('s1')
     expect(plan.toSave[0]?.customRoleActions).toEqual(qaMap)
   })
+
+  it('round-trips _meta.version on export and lets distinct same-name versions coexist in backup import', () => {
+    const v1Snap: ScriptSnapshot = {
+      origin: { kind: 'townsquare-json' },
+      id: 's-v1',
+      name: '同名剧本',
+      version: 'v1',
+      roles: [
+        { id: 'clockmaker', name: '钟表匠', faction: 'townsfolk', source: 'official' },
+        { id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' },
+      ],
+    }
+    const v2Snap: ScriptSnapshot = {
+      ...v1Snap,
+      id: 's-v2',
+      version: 'v2',
+      roles: [
+        ...v1Snap.roles,
+        { id: 'baron', name: '男爵', faction: 'minion', source: 'official' },
+      ],
+    }
+
+    const exportedV1 = JSON.parse(
+      exportScriptSnapshotToTownsquareJson(v1Snap),
+    ) as Array<Record<string, unknown>>
+    expect(exportedV1[0]?.version).toBe('v1')
+
+    const clearedVersion = JSON.parse(
+      exportScriptSnapshotToTownsquareJson(
+        { ...v1Snap, version: undefined },
+        JSON.stringify([{ id: '_meta', name: 'old', version: 'v0' }, 'imp']),
+      ),
+    ) as Array<Record<string, unknown>>
+    expect(clearedVersion[0]?.version).toBeUndefined()
+
+    const existing = [
+      makeSavedScript('id-v1', '同名剧本', {
+        version: 'v1',
+        snapshot: v1Snap,
+      }),
+    ]
+    const incomingDiff = makeSavedScript('id-v2', '同名剧本', {
+      version: 'v2',
+      snapshot: v2Snap,
+    })
+    const plan = planCustomScriptImport(existing, [incomingDiff], 'overwrite')
+    expect(plan.addedCount).toBe(1)
+    expect(plan.overwrittenCount).toBe(0)
+    expect(plan.toSave[0]?.id).toBe('id-v2')
+  })
 })
