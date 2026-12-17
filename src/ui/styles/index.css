@@ -189,6 +189,27 @@ body {
   mask-composite: intersect;
 }
 
+.grimoire-wing-lens {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  background-size: auto 100%;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+.grimoire-wing-lens[data-side='left'] {
+  background-position: left center;
+}
+
+.grimoire-wing-lens[data-side='right'] {
+  background-position: right center;
+}
+
 select:not([multiple]) {
   appearance: none;
   -webkit-appearance: none;

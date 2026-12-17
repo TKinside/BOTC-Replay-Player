@@ -3,13 +3,24 @@
  * shared across the single-theme Storyteller's Vellum Grimoire UI.
  */
 
-import { useEffect, type ReactNode } from 'react'
-import { animate, motion, useMotionValue } from 'motion/react'
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
+import {
+  animate,
+  motion,
+  useMotionTemplate,
+  useMotionValue,
+  useSpring,
+  useTransform,
+  type MotionValue,
+} from 'motion/react'
 import wingAstrolabeUrl from '@/assets/images/bg-wing-astrolabe.webp'
 import wingClocktowerUrl from '@/assets/images/bg-wing-clocktower.webp'
 import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { useWingPointer } from '../hooks/useWingPointer'
 import {
+  MOTION_EASE,
+  MOTION_EASE_IN,
   MOTION_EASE_OUT_EXPO,
   MOTION_SPRINGS,
   motionSpring,
@@ -150,13 +161,44 @@ export function DefaultScriptEmblem({
 }
 
 const ASTROLABE_TICK_ANGLES = Array.from({ length: 24 }, (_, idx) => idx * 15)
+const WING_BREATH_PERIOD_S = 18
+const LENS_SPRING = { stiffness: 260, damping: 32, mass: 0.6 } as const
+const LENS_RADIUS_PX = 160
+
+function useBreathClock(running: boolean): MotionValue<number> {
+  const clock = useMotionValue(0)
+  const lastTsRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!running) {
+      lastTsRef.current = null
+      return
+    }
+    let rafId = 0
+    const tick = (now: number) => {
+      if (lastTsRef.current !== null) {
+        const dt = Math.min(0.05, Math.max(0, (now - lastTsRef.current) / 1000))
+        clock.set(clock.get() + dt)
+      }
+      lastTsRef.current = now
+      rafId = window.requestAnimationFrame(tick)
+    }
+    rafId = window.requestAnimationFrame(tick)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      lastTsRef.current = null
+    }
+  }, [running, clock])
+
+  return clock
+}
 
 /**
  * Symmetrical folio-book margin etchings tucked beside the centered sheet:
  * - Left wing: sepia Gothic clocktower spire & lunar phases + faint meridian guide.
  * - Right wing: classical armillary sphere astrolabe + 1px slow vector cursor arc.
- * Peeks cleanly along 1280px+ edges and expands fully on >=1536px desktops,
- * dimming automatically on `/matches/*` routes for uninterrupted log focus.
+ * Breathes in 18s anti-phase (lunar vs solar) on spacious desktops, lights a 160px
+ * candle lens under fine pointers, and dims silently on `/matches/*` routes.
  */
 export function WideMarginConstellations({
   dimmed = false,
@@ -164,6 +206,20 @@ export function WideMarginConstellations({
   dimmed?: boolean
 }) {
   const flags = useAmbientRuntime()
+  const motionOn = useMotionEnabled()
+  const leftRef = useRef<HTMLDivElement | null>(null)
+  const rightRef = useRef<HTMLDivElement | null>(null)
+  const breathT = useBreathClock(flags.runConstellations && !dimmed)
+  const dimMix = useMotionValue(dimmed ? 1 : 0)
+  const pointer = useWingPointer(leftRef, rightRef, motionOn)
+
+  useEffect(() => {
+    const ctrl = animate(dimMix, dimmed ? 1 : 0, {
+      duration: motionOn ? 0.3 : 0,
+      ease: MOTION_EASE,
+    })
+    return () => ctrl.stop()
+  }, [dimmed, dimMix, motionOn])
 
   return (
     <div
@@ -173,7 +229,18 @@ export function WideMarginConstellations({
       aria-hidden="true"
       className="pointer-events-none fixed inset-y-0 left-0 right-0 z-0 hidden overflow-hidden select-none xl:block"
     >
-      <EtchingWing side="left" imageUrl={wingClocktowerUrl} dimmed={dimmed}>
+      <EtchingWing
+        ref={leftRef}
+        side="left"
+        imageUrl={wingClocktowerUrl}
+        dimmed={dimmed}
+        breathT={breathT}
+        dimMix={dimMix}
+        phase={0}
+        lensActive={pointer.side === 'left'}
+        pointerX={pointer.leftX}
+        pointerY={pointer.leftY}
+      >
         <svg
           className="absolute inset-y-0 left-4 h-full w-16 text-[#7d6847] opacity-65"
           fill="none"
@@ -191,44 +258,176 @@ export function WideMarginConstellations({
           />
         </svg>
       </EtchingWing>
-      <EtchingWing side="right" imageUrl={wingAstrolabeUrl} dimmed={dimmed}>
-        <AstrolabeCursorOverlay active={flags.runConstellations} />
+      <EtchingWing
+        ref={rightRef}
+        side="right"
+        imageUrl={wingAstrolabeUrl}
+        dimmed={dimmed}
+        breathT={breathT}
+        dimMix={dimMix}
+        phase={Math.PI}
+        lensActive={pointer.side === 'right'}
+        pointerX={pointer.rightX}
+        pointerY={pointer.rightY}
+      >
+        <AstrolabeCursorOverlay
+          active={flags.runConstellations}
+          boostTrigger={pointer.side === 'right' && !dimmed}
+        />
       </EtchingWing>
     </div>
   )
 }
 
-function EtchingWing({
-  side,
-  imageUrl,
-  dimmed,
-  children,
-}: {
+interface EtchingWingProps {
+  ref?: RefObject<HTMLDivElement | null>
   side: 'left' | 'right'
   imageUrl: string
   dimmed: boolean
+  breathT: MotionValue<number>
+  dimMix: MotionValue<number>
+  phase: number
+  lensActive: boolean
+  pointerX: MotionValue<number>
+  pointerY: MotionValue<number>
   children?: ReactNode
-}) {
+}
+
+function EtchingWing({
+  ref,
+  side,
+  imageUrl,
+  dimmed,
+  breathT,
+  dimMix,
+  phase,
+  lensActive,
+  pointerX,
+  pointerY,
+  children,
+}: EtchingWingProps) {
+  const baseOpacity = useTransform([breathT, dimMix], ([t, m]: number[]) => {
+    const breath =
+      0.24 + 0.04 * Math.sin((2 * Math.PI * t) / WING_BREATH_PERIOD_S + phase)
+    return breath + (0.11 - breath) * m
+  })
+
   return (
     <div
+      ref={ref}
       data-side={side}
-      className={`pointer-events-none absolute top-0 bottom-0 w-[max(9rem,calc((100vw-80rem)/2+7rem))] max-w-[30rem] overflow-hidden transition-opacity duration-300 2xl:w-[max(9rem,calc((100vw-90rem)/2+7rem))] ${
+      className={`pointer-events-none absolute top-0 bottom-0 w-[max(9rem,calc((100vw-80rem)/2+7rem))] max-w-[30rem] overflow-hidden 2xl:w-[max(9rem,calc((100vw-90rem)/2+7rem))] ${
         side === 'left' ? 'left-0' : 'right-0'
       }`}
-      style={{ opacity: dimmed ? 0.11 : 0.24 }}
     >
-      <div
+      <motion.div
+        data-testid={`wing-etching-base-${side}`}
         className="grimoire-wing-etching"
         data-side={side}
-        style={{ backgroundImage: `url(${imageUrl})` }}
+        style={{
+          backgroundImage: `url(${imageUrl})`,
+          opacity: baseOpacity,
+        }}
       />
-      {children}
+      <WingCandleLens
+        side={side}
+        imageUrl={imageUrl}
+        dimmed={dimmed}
+        active={lensActive}
+        pointerX={pointerX}
+        pointerY={pointerY}
+      />
+      <motion.div
+        className="pointer-events-none absolute inset-0"
+        style={{ opacity: baseOpacity }}
+      >
+        {children}
+      </motion.div>
     </div>
   )
 }
 
-function AstrolabeCursorOverlay({ active }: { active: boolean }) {
+function WingCandleLens({
+  side,
+  imageUrl,
+  dimmed,
+  active,
+  pointerX,
+  pointerY,
+}: {
+  side: 'left' | 'right'
+  imageUrl: string
+  dimmed: boolean
+  active: boolean
+  pointerX: MotionValue<number>
+  pointerY: MotionValue<number>
+}) {
+  const sx = useSpring(pointerX, LENS_SPRING)
+  const sy = useSpring(pointerY, LENS_SPRING)
+  const prevActiveRef = useRef(false)
+
+  useEffect(() => {
+    const wasActive = prevActiveRef.current
+    prevActiveRef.current = active
+    if (active && !wasActive) {
+      sx.jump(pointerX.get())
+      sy.jump(pointerY.get())
+    }
+  }, [active, pointerX, pointerY, sx, sy])
+
+  const horizDeg = side === 'left' ? '90deg' : '270deg'
+  const maskImage = useMotionTemplate`radial-gradient(circle ${LENS_RADIUS_PX}px at ${sx}px ${sy}px, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 100%), linear-gradient(${horizDeg}, #000 0%, #000 58%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 12%, #000 86%, transparent 100%)`
+  const strength = dimmed ? 0.22 : 0.44
+
+  return (
+    <motion.div
+      data-testid={`wing-candle-lens-${side}`}
+      data-side={side}
+      className="grimoire-wing-lens"
+      initial={false}
+      animate={{ opacity: active ? strength : 0 }}
+      transition={
+        active
+          ? { duration: 0.22, ease: MOTION_EASE }
+          : { duration: 0.16, ease: MOTION_EASE_IN }
+      }
+      style={{
+        backgroundImage: `url(${imageUrl})`,
+        maskImage,
+        WebkitMaskImage: maskImage,
+      }}
+    />
+  )
+}
+
+function useHoverBoost(active: boolean, trigger: boolean): MotionValue<number> {
+  const boost = useMotionValue(0)
+  const prevTriggerRef = useRef(false)
+
+  useEffect(() => {
+    const prev = prevTriggerRef.current
+    prevTriggerRef.current = trigger
+    if (!prev && trigger && active) {
+      animate(boost, boost.get() + 180, {
+        duration: 1.2,
+        ease: MOTION_EASE_OUT_EXPO,
+      })
+    }
+  }, [active, boost, trigger])
+
+  return boost
+}
+
+function AstrolabeCursorOverlay({
+  active,
+  boostTrigger,
+}: {
+  active: boolean
+  boostTrigger: boolean
+}) {
   const rot = useMotionValue(0)
+  const boost = useHoverBoost(active, boostTrigger)
+  const total = useTransform([rot, boost], ([a, b]: number[]) => a + b)
 
   useEffect(() => {
     if (!active) return
@@ -270,8 +469,9 @@ function AstrolabeCursorOverlay({ active }: { active: boolean }) {
         />
       ))}
       <motion.g
+        data-testid="astrolabe-cursor-hand"
         style={{
-          rotate: rot,
+          rotate: total,
           transformBox: 'fill-box',
           transformOrigin: 'center',
         }}
