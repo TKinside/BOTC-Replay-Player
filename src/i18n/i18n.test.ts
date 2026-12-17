@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_LOCALE,
   I18N_NAMESPACES,
@@ -49,6 +49,16 @@ describe('i18n runtime & resource parity', () => {
     expect(resolveInitialLocale()).toBe('zh-CN')
     expect(getCurrentLocale()).toBe('zh-CN')
     expect(isEnglishLocale()).toBe(false)
+  })
+
+  it('ignores Node globalThis.navigator when window is undefined', () => {
+    vi.stubGlobal('navigator', { language: 'en-US', languages: ['en-US'] })
+    try {
+      expect(detectBrowserLocale()).toBe('zh-CN')
+      expect(resolveInitialLocale()).toBe('zh-CN')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('switches locale synchronously via setAppLocale and translates via tStatic', () => {

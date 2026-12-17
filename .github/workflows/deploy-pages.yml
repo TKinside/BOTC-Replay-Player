@@ -22,27 +22,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Version comes from package.json "packageManager" (pnpm@10.33.4).
-      # Do not also set `with.version` — pnpm/action-setup rejects dual sources.
-      - uses: pnpm/action-setup@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: pnpm
+          node-version: 24
 
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: npm install --no-package-lock
 
       - name: Test
-        run: pnpm test
+        run: npm test
 
       - name: Build
         # Project site under https://<user>.github.io/BOTC-Replay-Player/
         # For a custom domain / user site root, set BASE_PATH=/ in repo Variables.
         env:
           BASE_PATH: ${{ vars.BASE_PATH || '/BOTC-Replay-Player/' }}
-        run: pnpm build
+        run: npm run build
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'

@@ -21,7 +21,7 @@ export function normalizeLocale(raw: unknown): AppLocale | null {
 
 /** Detect browser UI language; defaults to `zh-CN` in non-browser/Node environments. */
 export function detectBrowserLocale(): AppLocale {
-  if (typeof navigator === 'undefined') {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
     return DEFAULT_LOCALE
   }
   const primary =
