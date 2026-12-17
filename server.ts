@@ -129,7 +129,7 @@ async function startServer() {
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BOTC Replay Player server listening on http://localhost:${PORT}`)
+    console.log(`Storyteller's Folio server listening on http://localhost:${PORT}`)
   })
 
   let shuttingDown = false

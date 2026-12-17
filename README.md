@@ -1,4 +1,4 @@
-# 《血染钟楼复盘器》
+# 说书人手札（Storyteller's Folio）
 
 Blood on the Clocktower 说书人复盘 / 对局日志 Web 应用（mobile-first 静态站）。
 

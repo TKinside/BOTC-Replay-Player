@@ -1,10 +1,10 @@
 {
   "app": {
-    "title": "BOTC Replay Player",
-    "shortTitle": "BOTC Replay Player",
-    "documentTitle": "BOTC Replay Player",
-    "brandEyebrow": "STORYTELLER GRIMOIRE",
-    "openingSubtitle": "RAVENSWOOD GRIMOIRE · STORYTELLER LOG",
+    "title": "Storyteller's Folio",
+    "shortTitle": "Storyteller's Folio",
+    "documentTitle": "Storyteller's Folio",
+    "brandEyebrow": "RAVENSWOOD GRIMOIRE",
+    "openingSubtitle": "RAVENSWOOD GRIMOIRE · BOTC REPLAY",
     "openingCue": "CLICK ANYWHERE · OPEN THE GRIMOIRE",
     "localSaveBadge": "Local Save",
     "localSaveTitle": "Data is saved locally in your browser"

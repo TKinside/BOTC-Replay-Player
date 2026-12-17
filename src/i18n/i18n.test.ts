@@ -55,12 +55,12 @@ describe('i18n runtime & resource parity', () => {
     setAppLocale('en', { persist: false })
     expect(getCurrentLocale()).toBe('en')
     expect(isEnglishLocale()).toBe(true)
-    expect(tStatic('common:app.title')).toBe('BOTC Replay Player')
+    expect(tStatic('common:app.title')).toBe("Storyteller's Folio")
 
     setAppLocale('zh-CN', { persist: false })
     expect(getCurrentLocale()).toBe('zh-CN')
     expect(isEnglishLocale()).toBe(false)
-    expect(tStatic('common:app.title')).toBe('《血染钟楼复盘器》')
+    expect(tStatic('common:app.title')).toBe('说书人手札')
     expect(tStatic('stats:kpi.playersUnit', undefined, 'en')).toBe('')
   })
 

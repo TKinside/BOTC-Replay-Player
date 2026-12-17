@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "《血染钟楼复盘器》— Blood on the Clocktower match replay / storyteller log web app",
+  "description": "说书人手札（Storyteller's Folio）— Blood on the Clocktower match replay / storyteller log web app",
   "scripts": {
     "dev": "tsx server.ts",
     "start": "NODE_ENV=production node server.ts",

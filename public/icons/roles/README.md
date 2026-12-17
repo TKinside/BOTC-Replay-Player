@@ -1,6 +1,6 @@
 # 官方角色图标资源包（用户自备）
 
-《血染钟楼复盘器》**默认不捆绑** Blood on the Clocktower 官方美术。  
+说书人手札**默认不捆绑** Blood on the Clocktower 官方美术。  
 版权归 The Pandemonium Institute / 集石等权利方；请在确认许可后再放入本目录并部署。
 
 ## 解析顺序（UX）
