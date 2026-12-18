@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
@@ -20,6 +20,7 @@ import {
   findNextUnassignedPlayer,
 } from '@/lib/roleAssignFlow'
 import { localizeScriptName } from '@/lib/roleLocalization'
+import { isSampleMatch } from '@/lib/sampleMatch'
 import {
   attachSavedScriptLink,
   findBestMatchingSavedScript,
@@ -43,6 +44,15 @@ import {
   resolveEditorTabDirection,
   type TransitionDirection,
 } from '../lib/pageTransition'
+import {
+  isEditorTourDismissed,
+  markEditorTourDismissed,
+  type EditorTourTab,
+} from '../lib/onboardingGuide'
+import {
+  EditorTourHintBar,
+  WorkspaceSpotlightTour,
+} from '../components/motion/WorkspaceSpotlightTour'
 import {
   getLongImageStyleConfig,
   getPlayerNameFormatConfig,
@@ -85,7 +95,7 @@ function parseInitialEditorTab(raw: string | null): Tab {
 
 export function MatchEditorPage() {
   const { matchId } = useParams()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { locale, t } = useLocale()
   const { settings } = useAppSettings()
   const {
@@ -119,6 +129,10 @@ export function MatchEditorPage() {
     dir: 'none',
   }))
   const tab = tabState.active
+  const [tourOpen, setTourOpen] = useState(() => searchParams.get('tour') === '1')
+  const [tourHintDismissed, setTourHintDismissed] = useState(() =>
+    isEditorTourDismissed(),
+  )
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | undefined>()
   const [batchAssignMode, setBatchAssignMode] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -129,6 +143,35 @@ export function MatchEditorPage() {
   const exportAbortRef = useRef<AbortController | null>(null)
   const lastExportUrlRef = useRef<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
+
+  const switchWorkspaceTab = useCallback(
+    (nextTab: EditorTourTab) => {
+      setTabState((prev) => ({
+        active: nextTab,
+        dir: resolveEditorTabDirection(prev.active, nextTab),
+      }))
+      setBatchAssignMode(false)
+      setSelectedPlayerId(undefined)
+      setStatus(null)
+    },
+    [setTabState, setBatchAssignMode, setSelectedPlayerId, setStatus],
+  )
+
+  const handleCloseTour = useCallback(() => {
+    markEditorTourDismissed()
+    setTourHintDismissed(true)
+    setTourOpen(false)
+    if (searchParams.get('tour')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('tour')
+      setSearchParams(next, { replace: true })
+    }
+  }, [searchParams, setSearchParams, setTourHintDismissed, setTourOpen])
+
+  const handleDismissTourHint = useCallback(() => {
+    markEditorTourDismissed()
+    setTourHintDismissed(true)
+  }, [setTourHintDismissed])
   const [scriptLibraryOpen, setScriptLibraryOpen] = useState(false)
   const [grimoireImportOpen, setGrimoireImportOpen] = useState(false)
   const [allMatchesForRoster, setAllMatchesForRoster] = useState<Match[]>([])
@@ -602,40 +645,51 @@ export function MatchEditorPage() {
               ) : null}
             </div>
 
-            <div className="relative shrink-0">
-              <button
-                ref={mobileOutcomeTriggerRef}
-                type="button"
-                disabled={busy}
-                data-testid="mobile-outcome-trigger"
-                aria-label={t('editor:page.outcomeAria')}
-                aria-expanded={mobileOutcomeOpen}
-                aria-haspopup="menu"
-                onClick={() => setMobileOutcomeOpen((v) => !v)}
-                className="inline-flex min-h-8 items-center gap-1 rounded px-0.5 transition-opacity hover:opacity-90 touch-manipulation"
-              >
-                <OutcomeStampBadge status={resolveMatchStatusBadge(match, locale)} />
-                <span
-                  aria-hidden="true"
-                  className="text-[10px] text-[var(--ink-muted)]"
+            <div className="flex shrink-0 items-center gap-1.5">
+              <div className="relative shrink-0">
+                <button
+                  ref={mobileOutcomeTriggerRef}
+                  type="button"
+                  disabled={busy}
+                  data-testid="mobile-outcome-trigger"
+                  aria-label={t('editor:page.outcomeAria')}
+                  aria-expanded={mobileOutcomeOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setMobileOutcomeOpen((v) => !v)}
+                  className="inline-flex min-h-8 items-center gap-1 rounded px-0.5 transition-opacity hover:opacity-90 touch-manipulation"
                 >
-                  ▾
-                </span>
-              </button>
+                  <OutcomeStampBadge status={resolveMatchStatusBadge(match, locale)} />
+                  <span
+                    aria-hidden="true"
+                    className="text-[10px] text-[var(--ink-muted)]"
+                  >
+                    ▾
+                  </span>
+                </button>
 
-              <GrimoirePopover
-                open={mobileOutcomeOpen}
-                onOpenChange={setMobileOutcomeOpen}
-                triggerRef={mobileOutcomeTriggerRef}
-                align="right"
-                widthClassName="w-52"
-                ariaLabel={t('editor:page.outcomeMenuAria')}
-                testId="mobile-outcome-menu"
+                <GrimoirePopover
+                  open={mobileOutcomeOpen}
+                  onOpenChange={setMobileOutcomeOpen}
+                  triggerRef={mobileOutcomeTriggerRef}
+                  align="right"
+                  widthClassName="w-52"
+                  ariaLabel={t('editor:page.outcomeMenuAria')}
+                  testId="mobile-outcome-menu"
+                >
+                  {renderOutcomeMenuItems('mobile-outcome-option', () =>
+                    setMobileOutcomeOpen(false),
+                  )}
+                </GrimoirePopover>
+              </div>
+              <button
+                type="button"
+                data-testid="mobile-open-tour-btn"
+                aria-label={t('editor:tour.openBtnAria')}
+                onClick={() => setTourOpen(true)}
+                className="btn-secondary inline-flex size-8 shrink-0 items-center justify-center p-0 text-xs font-semibold text-[var(--crystal)] touch-manipulation"
               >
-                {renderOutcomeMenuItems('mobile-outcome-option', () =>
-                  setMobileOutcomeOpen(false),
-                )}
-              </GrimoirePopover>
+                ?
+              </button>
             </div>
           </div>
 
@@ -814,13 +868,23 @@ export function MatchEditorPage() {
             </nav>
           </LayoutGroup>
 
-          <div className="flex items-center">
+          <div className="flex items-center gap-2.5">
             <span className="hidden truncate text-[11px] text-[var(--ink-muted)] tabular-nums xl:inline">
               {t('editor:page.autosaveMeta', {
                 time: new Date(match.updatedAt).toLocaleTimeString(),
                 count: match.events.length,
               })}
             </span>
+            <button
+              type="button"
+              data-testid="desktop-open-tour-btn"
+              aria-label={t('editor:tour.openBtnAria')}
+              onClick={() => setTourOpen(true)}
+              className="btn-secondary min-h-8 shrink-0 gap-1 px-2.5 text-xs text-[var(--crystal)] touch-manipulation"
+            >
+              <span aria-hidden="true" className="font-semibold">?</span>
+              <span>{t('editor:tour.openBtn')}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -857,6 +921,13 @@ export function MatchEditorPage() {
           </motion.div>
         ) : null}
       </AnimatePresence>
+
+      {!tourOpen && !tourHintDismissed && !isSampleMatch(match) ? (
+        <EditorTourHintBar
+          onStartTour={() => setTourOpen(true)}
+          onDismiss={handleDismissTourHint}
+        />
+      ) : null}
 
       <div
         key={tab}
@@ -1609,6 +1680,12 @@ export function MatchEditorPage() {
         onClose={() => setGrimoireImportOpen(false)}
       />
       </div>
+      <WorkspaceSpotlightTour
+        open={tourOpen}
+        activeTab={tab}
+        onSelectTab={switchWorkspaceTab}
+        onClose={handleCloseTour}
+      />
     </div>
   )
 }

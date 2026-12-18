@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Match, RoleDef } from '@/domain'
 import { setAppLocale } from '@/i18n'
 import { computeMatchStats } from './matchStats'
+import { SAMPLE_MATCH_META_KEY } from './sampleMatch'
 
 const ROLES: RoleDef[] = [
   { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'official' },
@@ -338,5 +339,46 @@ describe('computeMatchStats bilingual support', () => {
       '2026-11',
       '2026-09',
     ])
+  })
+
+  it('excludes onboarding sample matches from all stats aggregations', () => {
+    const realMatch = makeMatch({
+      id: 'real-only',
+      createdAt: '2026-12-10T10:00:00.000Z',
+      outcome: { winner: 'good' },
+      players: [
+        { id: 'r1', seatIndex: 0, name: '真实玩家', roleId: 'washerwoman' },
+        { id: 'r2', seatIndex: 1, name: '真实恶魔', roleId: 'imp' },
+      ],
+    })
+    const sampleMatch = makeMatch({
+      id: 'sample-demo',
+      createdAt: '2026-12-18T10:00:00.000Z',
+      outcome: { winner: 'evil' },
+      meta: { [SAMPLE_MATCH_META_KEY]: true },
+      players: [
+        { id: 's1', seatIndex: 0, name: '1号·阿文', roleId: 'washerwoman' },
+        { id: 's2', seatIndex: 1, name: '8号·寒山', roleId: 'imp' },
+      ],
+    })
+
+    const withOnlySample = computeMatchStats([sampleMatch], {
+      timeRange: 'all',
+      minGames: 1,
+    })
+    expect(withOnlySample.totalMatches).toBe(0)
+    expect(withOnlySample.scripts).toHaveLength(0)
+    expect(withOnlySample.players).toHaveLength(0)
+
+    const mixed = computeMatchStats([sampleMatch, realMatch], {
+      timeRange: 'all',
+      minGames: 1,
+    })
+    expect(mixed.totalMatches).toBe(1)
+    expect(mixed.goodWins).toBe(1)
+    expect(mixed.evilWins).toBe(0)
+    expect(mixed.players.map((p) => p.displayName).sort()).toEqual(
+      ['真实玩家', '真实恶魔'].sort(),
+    )
   })
 })

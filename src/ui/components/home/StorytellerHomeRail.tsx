@@ -613,12 +613,16 @@ function CareerRulerCard({
 
 function QuickUtilitiesCard({
   motionOn,
+  creating,
   customScriptCount,
   pageTransition,
+  onTrySampleMatch,
 }: {
   motionOn: boolean
+  creating: boolean
   customScriptCount: number
   pageTransition: PageTransitionHandler
+  onTrySampleMatch: () => void
 }) {
   const { t } = useLocale()
   return (
@@ -630,6 +634,18 @@ function QuickUtilitiesCard({
           {t('home:rail.quickLinks')}
         </h3>
         <div className="flex flex-col divide-y divide-[var(--line)]/75 text-xs">
+          <button
+            type="button"
+            disabled={creating}
+            data-testid="home-quick-guide-btn"
+            onClick={onTrySampleMatch}
+            className="flex min-h-9 items-center justify-between py-1.5 text-left text-[var(--ink)] transition-colors hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 touch-manipulation"
+          >
+            <span>{t('home:rail.onboardingGuide')}</span>
+            <span className="text-[11px] font-medium text-[var(--accent-soft)]">
+              {t('home:rail.onboardingAction')}
+            </span>
+          </button>
           <Link
             to="/settings#script-library"
             onClick={(e) => pageTransition(e, '/settings#script-library')}
@@ -685,6 +701,7 @@ export function StorytellerHomeRail({
   summaryStats,
   motionOn,
   onCreateMatch,
+  onTrySampleMatch,
   pageTransition,
 }: {
   settings: AppSettings
@@ -695,6 +712,7 @@ export function StorytellerHomeRail({
   summaryStats: MatchStatsSummary
   motionOn: boolean
   onCreateMatch: () => void
+  onTrySampleMatch: () => void
   pageTransition: PageTransitionHandler
 }) {
   const { t } = useLocale()
@@ -720,8 +738,10 @@ export function StorytellerHomeRail({
       />
       <QuickUtilitiesCard
         motionOn={motionOn}
+        creating={creating}
         customScriptCount={customScripts.length}
         pageTransition={pageTransition}
+        onTrySampleMatch={onTrySampleMatch}
       />
     </aside>
   )

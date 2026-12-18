@@ -4,6 +4,7 @@ import type { Match, Player, RoleDef } from '@/domain'
 import type { AppLocale } from '@/i18n'
 import { localizeRoleDef, localizeScriptName } from '@/lib/roleLocalization'
 import { resolveScriptVersion } from '@/lib/scriptVersioning'
+import { isSampleMatch } from '@/lib/sampleMatch'
 import { useLocale } from '../../hooks/useLocale'
 import { RoleIcon } from '../RoleIcon'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
@@ -223,6 +224,14 @@ export function FeaturedMatchCard({
             >
               {status.label}
             </span>
+            {isSampleMatch(match) ? (
+              <span
+                data-testid="sample-match-badge"
+                className="inline-flex items-center rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--brass)]"
+              >
+                {t('home:card.sampleBadge')}
+              </span>
+            ) : null}
           </div>
           <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
             {t('home:card.updatedAt', { time: updatedText })}
@@ -324,11 +333,21 @@ export function CompactMatchCard({
             >
               {match.title || scriptDisplayName}
             </motion.h3>
-            <span
-              className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[11px] font-medium ${status.className}`}
-            >
-              {status.label}
-            </span>
+            <div className="flex shrink-0 items-center gap-1">
+              {isSampleMatch(match) ? (
+                <span
+                  data-testid="sample-match-badge"
+                  className="rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brass)]"
+                >
+                  {t('home:card.sampleBadge')}
+                </span>
+              ) : null}
+              <span
+                className={`rounded-[2px] border px-1.5 py-0.5 text-[11px] font-medium ${status.className}`}
+              >
+                {status.label}
+              </span>
+            </div>
           </div>
 
           <p className="flex flex-wrap items-center gap-x-1 text-xs text-[var(--ink-muted)] tabular-nums">

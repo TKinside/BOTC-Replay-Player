@@ -12,11 +12,27 @@
   "empty": {
     "noMatches": "No matching matches",
     "emptyList": "No matches yet",
-    "resetFilters": "Reset Filters"
+    "resetFilters": "Reset Filters",
+    "folioEyebrow": "QUICK START FOLIO",
+    "folioTitle": "Four Steps to a Complete Grimoire Replay",
+    "folioSubtitle": "All matches and scripts stay locally in your browser. Launch an 8-player Trouble Brewing sample match to try astrolabe arcs, 60fps replay, and long-image export.",
+    "trySampleBtn": "Try Guided Sample Match",
+    "createBlankBtn": "Create Blank Match",
+    "steps": {
+      "s1Title": "Script & Grimoire",
+      "s1Desc": "Pick an official/custom script or import a Townsquare state JSON",
+      "s2Title": "Seats, Roles & Bluffs",
+      "s2Desc": "Add seats, drag to swap, and mark Drunk/Lunatic cognitive overrides",
+      "s3Title": "Night Guide & Shorthand",
+      "s3Desc": "Follow Night Order Next or log via #Player @Role shorthand",
+      "s4Title": "Replay & Long Image",
+      "s4Desc": "60fps animated playback and offline MP4 or crisp long-image export"
+    }
   },
   "actions": {
     "newMatch": "+ New Match",
     "newMatchShort": "+ New",
+    "guideShort": "Demo & Guide",
     "changeScript": "Script",
     "hideScriptPicker": "Hide",
     "creating": "Creating…",
@@ -28,6 +44,7 @@
   },
   "card": {
     "featuredBadge": "Latest",
+    "sampleBadge": "Demo",
     "updatedAt": "Updated {{time}}",
     "latestLog": "Latest Entry",
     "noLog": "No entries yet",
@@ -90,6 +107,8 @@
     "manageScripts": "Manage →",
     "backupRestore": "Backup & Restore",
     "exportStyle": "Export & Style",
+    "onboardingGuide": "Quick Guide & Demo Match",
+    "onboardingAction": "Launch →",
     "openingAnim": "Opening Intro",
     "motionOff": "Motion Off",
     "versionPickerAria": "Select version for {{name}}",

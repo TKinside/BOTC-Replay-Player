@@ -139,30 +139,39 @@ function MatchArchiveToolbar({
   )
 }
 
+const HOME_ONBOARDING_STEP_KEYS = [
+  ['s1Title', 's1Desc'],
+  ['s2Title', 's2Desc'],
+  ['s3Title', 's3Desc'],
+  ['s4Title', 's4Desc'],
+] as const
+
 function MatchListEmptyState({
   hasAnyMatches,
   creating,
   onCreateMatch,
+  onTrySampleMatch,
   onResetFilters,
 }: {
   hasAnyMatches: boolean
   creating: boolean
   onCreateMatch: () => void
+  onTrySampleMatch: () => void
   onResetFilters: () => void
 }) {
   const { t } = useLocale()
-  return (
-    <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
-      <TarotCornerBrackets ornate />
-      <DraftingEmptyEmblem
-        variant={hasAnyMatches ? 'lens' : 'folio'}
-        className="relative z-10 mx-auto mb-3 size-11 opacity-80"
-      />
-      <p className="font-manuscript relative z-10 text-base text-[var(--ink)]">
-        {hasAnyMatches ? t('home:empty.noMatches') : t('home:empty.emptyList')}
-      </p>
-      <div className="relative z-10 mt-4 flex justify-center">
-        {hasAnyMatches ? (
+  if (hasAnyMatches) {
+    return (
+      <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
+        <TarotCornerBrackets ornate />
+        <DraftingEmptyEmblem
+          variant="lens"
+          className="relative z-10 mx-auto mb-3 size-11 opacity-80"
+        />
+        <p className="font-manuscript relative z-10 text-base text-[var(--ink)]">
+          {t('home:empty.noMatches')}
+        </p>
+        <div className="relative z-10 mt-4 flex justify-center">
           <button
             type="button"
             onClick={onResetFilters}
@@ -170,18 +179,74 @@ function MatchListEmptyState({
           >
             {t('home:empty.resetFilters')}
           </button>
-        ) : (
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <section
+      data-testid="home-onboarding-empty-card"
+      className="grimoire-sheet relative overflow-hidden px-5 py-7 sm:px-7 sm:py-8"
+    >
+      <TarotCornerBrackets ornate />
+      <div className="relative z-10 flex flex-col gap-5">
+        <div className="flex flex-col items-center gap-1.5 text-center">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.14em] text-[var(--brass)] uppercase">
+            <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
+            {t('home:empty.folioEyebrow')}
+          </span>
+          <h3 className="font-manuscript text-xl font-semibold text-[var(--ink)]">
+            {t('home:empty.folioTitle')}
+          </h3>
+          <p className="max-w-2xl text-xs leading-relaxed text-[var(--ink-muted)]">
+            {t('home:empty.folioSubtitle')}
+          </p>
+        </div>
+
+        <ol className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {HOME_ONBOARDING_STEP_KEYS.map(([titleKey, descKey], idx) => (
+            <li
+              key={titleKey}
+              className="flex items-start gap-2.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/75 px-3 py-2.5"
+            >
+              <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)] text-[11px] font-semibold text-[var(--brass)] tabular-nums">
+                {String(idx + 1).padStart(2, '0')}
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[var(--ink)]">
+                  {t(`home:empty.steps.${titleKey}`)}
+                </p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--ink-muted)]">
+                  {t(`home:empty.steps.${descKey}`)}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
           <button
             type="button"
             disabled={creating}
-            onClick={onCreateMatch}
-            className="btn-primary min-h-10 px-5 text-xs"
+            data-testid="home-try-sample-match-btn"
+            onClick={onTrySampleMatch}
+            className="btn-primary min-h-10 px-5 text-xs shadow-xs"
           >
-            {creating ? t('home:actions.creating') : t('home:actions.newMatch')}
+            {creating ? t('home:actions.creating') : t('home:empty.trySampleBtn')}
           </button>
-        )}
+          <button
+            type="button"
+            disabled={creating}
+            data-testid="home-create-blank-match-btn"
+            onClick={onCreateMatch}
+            className="btn-secondary min-h-10 px-4 text-xs"
+          >
+            {t('home:empty.createBlankBtn')}
+          </button>
+        </div>
       </div>
-    </div>
+    </section>
   )
 }
 
@@ -285,6 +350,18 @@ export function MatchListPage() {
     }
   }
 
+  async function openSampleMatch(withTour: boolean) {
+    setCreating(true)
+    setError(null)
+    try {
+      const { match } = await getMatchService().createOrOpenSampleMatch(locale)
+      navigate(`/matches/${match.id}${withTour ? '?tour=1' : ''}`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('home:errors.createFailed'))
+      setCreating(false)
+    }
+  }
+
   async function confirmDeleteMatch() {
     if (!pendingDeleteMatch || deletingMatch) return
     const target = pendingDeleteMatch
@@ -334,15 +411,26 @@ export function MatchListPage() {
                 {t('home:matchCount', { count: matches.length })}
               </span>
             </div>
-            <button
-              type="button"
-              disabled={creating}
-              data-testid="mobile-home-new-match-btn"
-              onClick={() => void createMatch()}
-              className="btn-primary min-h-8 shrink-0 px-3 py-1 text-xs shadow-xs xl:hidden touch-manipulation"
-            >
-              {creating ? t('home:actions.creating') : t('home:actions.newMatchShort')}
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5 xl:hidden">
+              <button
+                type="button"
+                disabled={creating}
+                data-testid="mobile-home-guide-btn"
+                onClick={() => void openSampleMatch(true)}
+                className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs touch-manipulation"
+              >
+                {t('home:actions.guideShort')}
+              </button>
+              <button
+                type="button"
+                disabled={creating}
+                data-testid="mobile-home-new-match-btn"
+                onClick={() => void createMatch()}
+                className="btn-primary min-h-8 shrink-0 px-3 py-1 text-xs shadow-xs touch-manipulation"
+              >
+                {creating ? t('home:actions.creating') : t('home:actions.newMatchShort')}
+              </button>
+            </div>
           </div>
         </header>
 
@@ -438,6 +526,7 @@ export function MatchListPage() {
             hasAnyMatches={matches.length > 0}
             creating={creating}
             onCreateMatch={() => void createMatch()}
+            onTrySampleMatch={() => void openSampleMatch(true)}
             onResetFilters={() => {
               setSearchQuery('')
               setStatusFilter('all')
@@ -486,6 +575,7 @@ export function MatchListPage() {
         summaryStats={summaryStats}
         motionOn={motionOn}
         onCreateMatch={() => void createMatch()}
+        onTrySampleMatch={() => void openSampleMatch(true)}
         pageTransition={pageTransition}
       />
 

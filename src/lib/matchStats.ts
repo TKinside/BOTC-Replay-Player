@@ -21,6 +21,7 @@ import {
   normalizeScriptVersion,
   resolveScriptVersion,
 } from './scriptVersioning'
+import { isSampleMatch } from './sampleMatch'
 
 export type StatsTimeRange = 'all' | '30d' | '90d' | 'year'
 export type StatsOutcomeKind = MatchOutcomeKind | 'ongoing'
@@ -1011,10 +1012,11 @@ export function computeMatchStats(
   const lng = locale ?? getCurrentLocale()
   const nowMs = filter.nowMs ?? Date.now()
   const cutoffMs = resolveTimeCutoff(filter.timeRange, nowMs)
+  const eligibleMatches = matches.filter((m) => !isSampleMatch(m))
   const { availableScripts, allObservedPlayerNames } =
-    collectCatalogMetadata(matches, lng)
+    collectCatalogMetadata(eligibleMatches, lng)
 
-  const timeFiltered = matches
+  const timeFiltered = eligibleMatches
     .map((match) => ({ match, ...resolveMatchTimestamp(match) }))
     .filter(({ ms }) => cutoffMs === null || ms >= cutoffMs)
   const versionMap = buildMatchVersionInfoMap(timeFiltered, lng, savedScripts)

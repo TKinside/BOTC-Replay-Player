@@ -12,11 +12,27 @@
   "empty": {
     "noMatches": "无匹配对局",
     "emptyList": "暂无对局",
-    "resetFilters": "重置筛选"
+    "resetFilters": "重置筛选",
+    "folioEyebrow": "新手上手手札",
+    "folioTitle": "四步写好一场血染钟楼复盘",
+    "folioSubtitle": "所有对局与剧本保存在本机浏览器。初次使用可先载入一份 8 人《暗流涌动》示范局，直接体验星盘连线、60fps 回放与长图导出。",
+    "trySampleBtn": "体验示范对局（附实景引导）",
+    "createBlankBtn": "新建空白对局",
+    "steps": {
+      "s1Title": "选本 / 导魔典",
+      "s1Desc": "切换官方与自制剧本，或直接导入在线魔典 JSON",
+      "s2Title": "排座选角与伪装",
+      "s2Desc": "批量入座、拖拽换位，支持酒鬼/疯子认知覆盖",
+      "s3Title": "夜序与速记写日志",
+      "s3Desc": "按夜序逐位点录或用 #玩家 @角色 单行速记",
+      "s4Title": "动态回放与导长图",
+      "s4Desc": "60fps 重温昼夜行动，一键导出长图或 MP4 视频"
+    }
   },
   "actions": {
     "newMatch": "+ 新建对局",
     "newMatchShort": "+ 新建",
+    "guideShort": "示范与引导",
     "changeScript": "换剧本",
     "hideScriptPicker": "收起",
     "creating": "创建中…",
@@ -28,6 +44,7 @@
   },
   "card": {
     "featuredBadge": "最近对局",
+    "sampleBadge": "示例",
     "updatedAt": "更新于 {{time}}",
     "latestLog": "最新记录",
     "noLog": "暂无记录",
@@ -90,6 +107,8 @@
     "manageScripts": "管理 →",
     "backupRestore": "备份与恢复",
     "exportStyle": "导出与日志",
+    "onboardingGuide": "新手引导与示范局",
+    "onboardingAction": "体验 →",
     "openingAnim": "开场动画",
     "motionOff": "动效已关",
     "versionPickerAria": "切换「{{name}}」版本",

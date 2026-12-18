@@ -48,6 +48,8 @@ import {
   type MatchImportConflictMode,
   type MatchImportPlan,
 } from '@/lib/matchBackup'
+import { buildSampleMatch, findExistingSampleMatch } from '@/lib/sampleMatch'
+import type { AppLocale } from '@/i18n'
 import {
   createEmptyMatch,
   type CreateEmptyMatchOptions,
@@ -114,6 +116,20 @@ export class MatchService {
     >,
   ): Promise<Match> {
     return this.createFromOfficialEdition('tb', title, options)
+  }
+
+  /** Return existing onboarding demo match if present, or create one idempotently. */
+  async createOrOpenSampleMatch(
+    locale?: AppLocale,
+  ): Promise<{ match: Match; created: boolean }> {
+    const existing = findExistingSampleMatch(await this.repo.listMatches())
+    if (existing) {
+      return { match: existing, created: false }
+    }
+    const script = officialRoleLibrary.buildEditionSnapshot('tb', locale)
+    const match = buildSampleMatch({ script, locale })
+    await this.repo.saveMatch(match)
+    return { match, created: true }
   }
 
   async createFromScriptJson(

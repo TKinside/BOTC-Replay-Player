@@ -444,5 +444,50 @@
     "inPlayBadge": "In Play",
     "unassignedRole": "Unassigned",
     "editSeatAria": "Edit seat {{seat}} · {{name}}"
+  },
+  "tour": {
+    "openBtn": "Guide",
+    "openBtnAria": "Open workspace guided tour",
+    "hintText": "New to the workspace? Take a 1-minute spotlight tour across all 4 tabs.",
+    "hintStart": "Start Tour",
+    "hintDismiss": "Dismiss",
+    "dialogAria": "Workspace spotlight tour",
+    "stepLabel": "Step {{badge}}",
+    "prev": "Back",
+    "next": "Next",
+    "finish": "Done",
+    "skip": "Skip",
+    "steps": {
+      "scriptImport": {
+        "title": "Pick a Script or Import Grimoire JSON",
+        "body": "Switch official or saved custom scripts here, or import a Townsquare Grimoire state JSON to restore seats, roles, and bluffs in one step.",
+        "tip": "Tip: Importing revised scripts into your library keeps version diffs and inherits quick actions."
+      },
+      "seatingSetup": {
+        "title": "Seat Players, Assign Roles & Bluffs",
+        "body": "Batch-add players on the right with standard faction balance checks. Click any seat to set perceived roles and Drunk/Lunatic overrides, or drag seats to swap.",
+        "tip": "Tip: Track up to 3 Demon Bluffs below the circle—ready for Setup logging and export."
+      },
+      "logNightGuide": {
+        "title": "Night Order Next & Click-to-Log",
+        "body": "Follow the Night Order Next bar during nights, or click any seat on the left to pick suggested actions that sync Poisoned, Drunk, Dead, and Once badges automatically.",
+        "tip": "Tip: Hover any log row to preview astrolabe arcs on the circle, or pin them with the star button."
+      },
+      "logShorthand": {
+        "title": "Single-Line Shorthand & Advance Phase",
+        "body": "Open Shorthand for fast #Player @Role typing and instant structured logging. Click Next Phase when Dawn or Dusk arrives to progress the match.",
+        "tip": "Tip: Drag log entries anytime to reorder—timelines and win state recalculate cleanly."
+      },
+      "replayWorkbench": {
+        "title": "60fps Replay Workbench & MP4 Video",
+        "body": "Revisit the full match at 1x–4x speed with Omniscient or Blind viewpoints, or render an offline 60fps MP4 video straight in your browser.",
+        "tip": "Tip: Press Space to play/pause and Left/Right arrow keys to step through logs."
+      },
+      "exportAndBackup": {
+        "title": "Long-Image Export & Local Backup",
+        "body": "Customize width, theme, storyteller signature, and watermark before exporting crisp long images. Click Guide in the header anytime to revisit this tour.",
+        "tip": "Reminder: Data stays in local browser storage—export a .json backup in Settings before clearing cache."
+      }
+    }
   }
 }
