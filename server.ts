@@ -11,6 +11,11 @@ import {
   createAnnouncementRouter,
   type SiteInfo,
 } from './server/announcements/router.ts'
+import {
+  createFeedbackStore,
+  initFeedbackSchema,
+} from './server/feedback/db.ts'
+import { createFeedbackRouter } from './server/feedback/router.ts'
 
 function readOptionalEnv(name: string): string | null {
   const val = process.env[name]?.trim()
@@ -34,8 +39,11 @@ async function startServer() {
     : path.resolve(__dirname, 'data')
   const dbPath = path.join(dataDir, 'botc.sqlite')
   const uploadsDir = path.join(dataDir, 'uploads')
+  const feedbackUploadsDir = path.join(dataDir, 'feedback-uploads')
   const db = openAnnouncementDb(dbPath)
+  initFeedbackSchema(db)
   const store = createAnnouncementStore(db)
+  const feedbackStore = createFeedbackStore(db)
 
   const allowedOrigins = process.env.ALLOWED_ORIGIN
     ? process.env.ALLOWED_ORIGIN.split(',')
@@ -91,6 +99,14 @@ async function startServer() {
       isProd: IS_PROD,
       cookieSecure,
       siteInfo,
+      allowedOrigins,
+    }),
+  )
+  app.use(
+    createFeedbackRouter({
+      store: feedbackStore,
+      sessionStore: store,
+      feedbackUploadsDir,
       allowedOrigins,
     }),
   )

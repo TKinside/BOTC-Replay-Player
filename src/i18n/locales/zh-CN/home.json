@@ -109,6 +109,8 @@
     "exportStyle": "导出与日志",
     "onboardingGuide": "新手引导与示范局",
     "onboardingAction": "体验 →",
+    "feedback": "意见反馈",
+    "feedbackAction": "提交 →",
     "openingAnim": "开场动画",
     "motionOff": "动效已关",
     "versionPickerAria": "切换「{{name}}」版本",

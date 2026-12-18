@@ -8,6 +8,11 @@ import {
 } from '../components/announcements/AnnouncementCenter'
 import { AnnouncementBanner } from '../components/announcements/AnnouncementBanner'
 import {
+  FeedbackHeaderButton,
+  FeedbackModal,
+} from '../components/feedback/FeedbackModal'
+import { FEEDBACK_OPEN_EVENT } from '../lib/feedbackApi'
+import {
   DraftingClocktowerCrest,
   WideMarginConstellations,
 } from '../components/GrimoireOrnaments'
@@ -124,6 +129,7 @@ export function AppShell() {
     ReadonlySet<string>
   >(() => loadDismissedBannerIds())
   const [centerOpen, setCenterOpen] = useState(false)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [focusAnnouncementId, setFocusAnnouncementId] = useState<string | null>(
     null,
   )
@@ -145,9 +151,12 @@ export function AppShell() {
     }
     loadAnnouncements()
     window.addEventListener('botc:announcements-changed', loadAnnouncements)
+    const onOpenFeedback = () => setFeedbackOpen(true)
+    window.addEventListener(FEEDBACK_OPEN_EVENT, onOpenFeedback)
     return () => {
       activeController?.abort()
       window.removeEventListener('botc:announcements-changed', loadAnnouncements)
+      window.removeEventListener(FEEDBACK_OPEN_EVENT, onOpenFeedback)
     }
   }, [])
 
@@ -217,10 +226,16 @@ export function AppShell() {
             </Link>
             <div className="flex shrink-0 items-center gap-1.5">
               {announcementsAvailable ? (
-                <AnnouncementBellButton
-                  unreadCount={unreadCount}
-                  onClick={() => openCenter(null)}
-                />
+                <>
+                  <FeedbackHeaderButton
+                    testId="mobile-header-feedback-btn"
+                    onClick={() => setFeedbackOpen(true)}
+                  />
+                  <AnnouncementBellButton
+                    unreadCount={unreadCount}
+                    onClick={() => openCenter(null)}
+                  />
+                </>
               ) : null}
               <LocaleSegmentedToggle
                 motionOn={motionOn}
@@ -338,10 +353,13 @@ export function AppShell() {
 
           <div className="flex shrink-0 items-center gap-2 text-right text-xs text-[var(--ink-muted)]">
             {announcementsAvailable ? (
-              <AnnouncementBellButton
-                unreadCount={unreadCount}
-                onClick={() => openCenter(null)}
-              />
+              <>
+                <FeedbackHeaderButton onClick={() => setFeedbackOpen(true)} />
+                <AnnouncementBellButton
+                  unreadCount={unreadCount}
+                  onClick={() => openCenter(null)}
+                />
+              </>
             ) : null}
             <LocaleSegmentedToggle motionOn={motionOn} />
             <span
@@ -391,7 +409,7 @@ export function AppShell() {
           animate={{ opacity: 1 }}
           transition={motionTransition(motionOn, 0.2)}
         >
-          <Outlet />
+          <Outlet context={{ feedbackAvailable: announcementsAvailable }} />
         </motion.div>
       </main>
 
@@ -428,6 +446,16 @@ export function AppShell() {
               )
             ) : null}
           </div>
+          {announcementsAvailable ? (
+            <button
+              type="button"
+              data-testid="footer-feedback-btn"
+              onClick={() => setFeedbackOpen(true)}
+              className="underline decoration-[var(--line)] underline-offset-2 transition-colors hover:text-[var(--ink)] touch-manipulation"
+            >
+              {t('common:feedback.footerLink')}
+            </button>
+          ) : null}
         </div>
       </footer>
 
@@ -441,6 +469,11 @@ export function AppShell() {
           />
         ) : null}
       </AnimatePresence>
+
+      <FeedbackModal
+        open={announcementsAvailable && feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+      />
 
       {opening.run !== null ? (
         <OpeningClocktower

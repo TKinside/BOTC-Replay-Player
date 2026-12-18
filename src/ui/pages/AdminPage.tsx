@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { LayoutGroup, motion } from 'motion/react'
 import {
   EMPTY_TIPTAP_DOC,
   resolveAnnouncementLifecycle,
@@ -16,6 +17,10 @@ import { TiptapJsonView } from '../components/announcements/TiptapJsonView'
 import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { GrimoireConfirmDialog } from '../components/motion/GrimoireConfirmDialog'
+import { AdminFeedbackPanel } from '../components/feedback/AdminFeedbackPanel'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
+import { fetchAdminFeedback } from '../lib/feedbackApi'
 import {
   adminLogin,
   adminLogout,
@@ -127,8 +132,13 @@ type AdminFilter = 'all' | AnnouncementLifecycle
 /** Lazy-loaded announcement management console at `/admin`. */
 export function AdminPage() {
   const { locale, t } = useLocale()
+  const motionOn = useMotionEnabled()
   const [session, setSession] = useState<AdminSessionResponse | null>(null)
   const [sessionLoading, setSessionLoading] = useState(true)
+  const [activeTab, setActiveTab] = useState<'announcements' | 'feedback'>(
+    'announcements',
+  )
+  const [pendingFeedbackCount, setPendingFeedbackCount] = useState(0)
 
   const [password, setPassword] = useState('')
   const [loginBusy, setLoginBusy] = useState(false)
@@ -150,8 +160,12 @@ export function AdminPage() {
     setListLoading(true)
     setListError(null)
     try {
-      const list = await fetchAdminAnnouncements()
+      const [list, fbRes] = await Promise.all([
+        fetchAdminAnnouncements(),
+        fetchAdminFeedback().catch(() => null),
+      ])
       setItems(list)
+      if (fbRes) setPendingFeedbackCount(fbRes.counts.new)
     } catch (err) {
       if (err instanceof AnnouncementApiError && err.status === 401) {
         setSession((prev) => (prev ? { ...prev, authenticated: false } : prev))
@@ -214,6 +228,7 @@ export function AdminPage() {
     }
     setDraft(null)
     setItems([])
+    setPendingFeedbackCount(0)
     setSession((prev) => (prev ? { ...prev, authenticated: false } : prev))
   }
 
@@ -287,6 +302,15 @@ export function AdminPage() {
       setDeletingItem(false)
     }
   }
+
+  const handleUnauthorized = useCallback(() => {
+    setSession((prev) => (prev ? { ...prev, authenticated: false } : prev))
+    setDraft(null)
+  }, [])
+
+  const handleFeedbackCountsChange = useCallback((counts: { new: number }) => {
+    setPendingFeedbackCount(counts.new)
+  }, [])
 
   if (sessionLoading) {
     return (
@@ -404,7 +428,7 @@ export function AdminPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {!draft ? (
+          {activeTab === 'announcements' && !draft ? (
             <button
               type="button"
               data-testid="admin-create-btn"
@@ -428,7 +452,62 @@ export function AdminPage() {
         </div>
       </div>
 
-      {draft ? (
+      <LayoutGroup id="admin-section-tabs">
+        <div
+          role="tablist"
+          aria-label={t('admin:title')}
+          className="inline-flex w-fit items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/90 p-0.5"
+        >
+          {(
+            [
+              ['announcements', t('admin:tabs.announcements'), 0],
+              ['feedback', t('admin:tabs.feedback'), pendingFeedbackCount],
+            ] as const
+          ).map(([tabId, label, badgeCount]) => {
+            const active = activeTab === tabId
+            return (
+              <button
+                key={tabId}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`admin-tab-${tabId}`}
+                onClick={() => setActiveTab(tabId)}
+                className={`relative flex min-h-8 items-center gap-1.5 px-3.5 py-1 text-xs transition-colors ${
+                  active
+                    ? 'font-semibold text-[var(--accent)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {active ? (
+                  <motion.span
+                    layoutId="admin-section-tab-pill"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)] shadow-2xs"
+                    transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                  />
+                ) : null}
+                <span className="relative z-10">{label}</span>
+                {badgeCount > 0 ? (
+                  <span
+                    data-testid="admin-feedback-pending-badge"
+                    className="relative z-10 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-semibold leading-none text-[#FBF8F0] tabular-nums"
+                  >
+                    {badgeCount > 99 ? '99+' : badgeCount}
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
+      </LayoutGroup>
+
+      {activeTab === 'feedback' ? (
+        <AdminFeedbackPanel
+          onUnauthorized={handleUnauthorized}
+          onCountsChange={handleFeedbackCountsChange}
+        />
+      ) : draft ? (
         <form
           onSubmit={handleSaveDraft}
           className="grimoire-card relative space-y-4 p-5"

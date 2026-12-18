@@ -14,8 +14,12 @@
   "loginSubmit": "登录后台",
   "loginMissingPwd": "请输入管理员密码",
   "loginFailed": "登录失败",
-  "eyebrow": "站点通知 · 更新日志 · 维护窗口",
-  "title": "公告管理后台",
+  "eyebrow": "站点通知 · 更新日志 · 意见反馈",
+  "title": "站点管理后台",
+  "tabs": {
+    "announcements": "公告管理",
+    "feedback": "意见反馈"
+  },
   "createBtn": "新建公告",
   "logoutBtn": "退出登录",
   "editHeading": "编辑公告",
@@ -72,5 +76,30 @@
     "invalidLink": "请输入以 http:// 或 https:// 开头的完整链接",
     "uploadFailed": "图片上传失败",
     "footerHint": "支持直接粘贴或拖拽图片进正文（自动压缩至 ≤ 2MB；仅保留标题、加粗、列表与 http(s) 链接）。"
+  },
+  "feedback": {
+    "categoryFilterAria": "按反馈类型筛选",
+    "allCategories": "全部分类",
+    "searchPlaceholder": "搜索反馈内容、联系方式或备注…",
+    "refreshBtn": "刷新",
+    "loading": "正在加载意见反馈…",
+    "empty": "暂无符合条件的用户反馈。",
+    "attachmentCount": "{{count}} 张截图",
+    "contactField": "联系方式",
+    "noContact": "未填写",
+    "copyContact": "复制",
+    "copied": "已复制",
+    "contextField": "环境信息",
+    "noContext": "未附带",
+    "statusField": "处理状态",
+    "noteField": "管理员备注",
+    "notePlaceholder": "记录排查结论、版本计划或跟进情况…",
+    "savedHint": "已保存",
+    "deleteTitle": "删除反馈",
+    "deleteDesc": "确认删除反馈 #{{id}} 及其所有截图文件？此操作不可撤销。",
+    "lightboxAria": "反馈截图大图预览",
+    "errLoad": "加载反馈列表失败",
+    "errSave": "保存反馈状态失败",
+    "errDelete": "删除反馈失败"
   }
 }

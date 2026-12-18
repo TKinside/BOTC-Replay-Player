@@ -90,5 +90,34 @@
       "maintenance": "Maintenance",
       "notice": "Notice"
     }
+  },
+  "feedback": {
+    "button": "Feedback",
+    "buttonAria": "Send feedback or bug report",
+    "footerLink": "Feedback",
+    "modalEyebrow": "BUGS · SUGGESTIONS · RULES",
+    "modalTitle": "Send Feedback",
+    "categoryLabel": "Category",
+    "contentLabel": "Details (required, 5–2000 chars)",
+    "contentPlaceholder": "Describe the issue, reproduction steps, or suggestion (Ctrl+V pastes screenshots)…",
+    "screenshotsLabel": "Screenshots ({{count}} / {{max}}, optional)",
+    "addScreenshotBtn": "Add Image",
+    "compressingImage": "Compressing…",
+    "removeScreenshotAria": "Remove screenshot {{name}}",
+    "contactLabel": "Contact (optional, ≤ 120 chars)",
+    "contactPlaceholder": "Email, Discord, or handle—visible to admin only",
+    "includeContextLabel": "Attach basic page environment info",
+    "includeContextPrivacy": "Includes route, locale, viewport, and browser (never any match or player data)",
+    "submit": "Submit Feedback",
+    "submitting": "Submitting…",
+    "successTitle": "Feedback Received",
+    "successDesc": "Thank you for helping improve Storyteller's Folio. The admin will review it shortly.",
+    "receiptId": "Reference #{{id}}",
+    "errContentTooShort": "Please write at least 5 characters so we can understand your feedback",
+    "errContentTooLong": "Feedback details cannot exceed 2000 characters",
+    "errContactTooLong": "Contact info cannot exceed 120 characters",
+    "errTooManyImages": "Up to {{max}} screenshots allowed",
+    "errImageFailed": "Failed to process image, please try another file",
+    "errSubmitFailed": "Submission failed, please try again"
   }
 }

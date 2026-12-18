@@ -615,14 +615,18 @@ function QuickUtilitiesCard({
   motionOn,
   creating,
   customScriptCount,
+  feedbackAvailable,
   pageTransition,
   onTrySampleMatch,
+  onOpenFeedback,
 }: {
   motionOn: boolean
   creating: boolean
   customScriptCount: number
+  feedbackAvailable?: boolean
   pageTransition: PageTransitionHandler
   onTrySampleMatch: () => void
+  onOpenFeedback?: () => void
 }) {
   const { t } = useLocale()
   return (
@@ -686,6 +690,19 @@ function QuickUtilitiesCard({
               {motionOn ? t('common:actions.preview') : t('home:rail.motionOff')}
             </span>
           </button>
+          {feedbackAvailable && onOpenFeedback ? (
+            <button
+              type="button"
+              data-testid="home-quick-feedback-btn"
+              onClick={onOpenFeedback}
+              className="flex min-h-9 items-center justify-between py-1.5 text-left text-[var(--ink)] transition-colors hover:text-[var(--accent)] touch-manipulation"
+            >
+              <span>{t('home:rail.feedback')}</span>
+              <span className="text-[11px] font-medium text-[var(--crystal)]">
+                {t('home:rail.feedbackAction')}
+              </span>
+            </button>
+          ) : null}
         </div>
       </div>
     </section>
@@ -700,8 +717,10 @@ export function StorytellerHomeRail({
   customScripts,
   summaryStats,
   motionOn,
+  feedbackAvailable,
   onCreateMatch,
   onTrySampleMatch,
+  onOpenFeedback,
   pageTransition,
 }: {
   settings: AppSettings
@@ -711,8 +730,10 @@ export function StorytellerHomeRail({
   customScripts: readonly SavedCustomScript[]
   summaryStats: MatchStatsSummary
   motionOn: boolean
+  feedbackAvailable?: boolean
   onCreateMatch: () => void
   onTrySampleMatch: () => void
+  onOpenFeedback?: () => void
   pageTransition: PageTransitionHandler
 }) {
   const { t } = useLocale()
@@ -740,8 +761,10 @@ export function StorytellerHomeRail({
         motionOn={motionOn}
         creating={creating}
         customScriptCount={customScripts.length}
+        feedbackAvailable={feedbackAvailable}
         pageTransition={pageTransition}
         onTrySampleMatch={onTrySampleMatch}
+        onOpenFeedback={onOpenFeedback}
       />
     </aside>
   )

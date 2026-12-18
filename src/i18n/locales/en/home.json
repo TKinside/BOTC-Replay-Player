@@ -109,6 +109,8 @@
     "exportStyle": "Export & Style",
     "onboardingGuide": "Quick Guide & Demo Match",
     "onboardingAction": "Launch →",
+    "feedback": "Feedback & Bugs",
+    "feedbackAction": "Submit →",
     "openingAnim": "Opening Intro",
     "motionOff": "Motion Off",
     "versionPickerAria": "Select version for {{name}}",

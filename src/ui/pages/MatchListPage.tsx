@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { Match } from '@/domain'
 import { getMatchService } from '@/application'
@@ -26,6 +26,7 @@ import {
 } from '../lib/motionPrefs'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
+import { requestFeedbackModal } from '../lib/feedbackApi'
 import {
   DraftingRuleDivider,
   TarotCornerBrackets,
@@ -253,6 +254,8 @@ function MatchListEmptyState({
 export function MatchListPage() {
   const { locale, t } = useLocale()
   const navigate = useNavigate()
+  const outletCtx = useOutletContext<{ feedbackAvailable?: boolean } | null>()
+  const feedbackAvailable = outletCtx?.feedbackAvailable === true
   const pageTransition = usePageTransition()
   const motionOn = useMotionEnabled()
   const { settings } = useAppSettings()
@@ -574,8 +577,10 @@ export function MatchListPage() {
         customScripts={customScripts}
         summaryStats={summaryStats}
         motionOn={motionOn}
+        feedbackAvailable={feedbackAvailable}
         onCreateMatch={() => void createMatch()}
         onTrySampleMatch={() => void openSampleMatch(true)}
+        onOpenFeedback={requestFeedbackModal}
         pageTransition={pageTransition}
       />
 

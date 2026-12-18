@@ -14,8 +14,12 @@
   "loginSubmit": "Sign In",
   "loginMissingPwd": "Please enter the password",
   "loginFailed": "Sign in failed",
-  "eyebrow": "NOTICES · CHANGELOG · MAINTENANCE",
-  "title": "Announcements Admin",
+  "eyebrow": "NOTICES · CHANGELOG · FEEDBACK",
+  "title": "Site Admin Console",
+  "tabs": {
+    "announcements": "Notices",
+    "feedback": "Feedback"
+  },
   "createBtn": "New Notice",
   "logoutBtn": "Sign Out",
   "editHeading": "Edit Notice",
@@ -72,5 +76,30 @@
     "invalidLink": "Enter a full http:// or https:// URL",
     "uploadFailed": "Image upload failed",
     "footerHint": "Paste or drop images directly (auto-compressed ≤ 2MB; headings, bold, lists, and http(s) links only)."
+  },
+  "feedback": {
+    "categoryFilterAria": "Filter feedback by category",
+    "allCategories": "All categories",
+    "searchPlaceholder": "Search feedback text, contact, or notes…",
+    "refreshBtn": "Refresh",
+    "loading": "Loading user feedback…",
+    "empty": "No feedback items match current filters.",
+    "attachmentCount": "{{count}} screenshot(s)",
+    "contactField": "Contact",
+    "noContact": "None",
+    "copyContact": "Copy",
+    "copied": "Copied",
+    "contextField": "Context",
+    "noContext": "Not attached",
+    "statusField": "Status",
+    "noteField": "Admin Note",
+    "notePlaceholder": "Record triage notes, target version, or resolution…",
+    "savedHint": "Saved",
+    "deleteTitle": "Delete Feedback",
+    "deleteDesc": "Delete feedback #{{id}} and all attached screenshots? This cannot be undone.",
+    "lightboxAria": "Feedback screenshot preview",
+    "errLoad": "Failed to load feedback items",
+    "errSave": "Failed to save feedback update",
+    "errDelete": "Failed to delete feedback item"
   }
 }

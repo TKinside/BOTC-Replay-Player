@@ -90,5 +90,34 @@
       "maintenance": "停机维护",
       "notice": "普通通知"
     }
+  },
+  "feedback": {
+    "button": "反馈",
+    "buttonAria": "提交问题或建议",
+    "footerLink": "意见反馈",
+    "modalEyebrow": "问题反馈 · 功能建议",
+    "modalTitle": "意见反馈",
+    "categoryLabel": "反馈类型",
+    "contentLabel": "详细描述（必填，5–2000 字）",
+    "contentPlaceholder": "请描述遇到的问题、复现步骤或功能建议（支持直接 Ctrl+V 粘贴截图）…",
+    "screenshotsLabel": "附带截图（{{count}} / {{max}}，可选）",
+    "addScreenshotBtn": "添加截图",
+    "compressingImage": "压缩处理中…",
+    "removeScreenshotAria": "移除截图 {{name}}",
+    "contactLabel": "联系方式（可选，≤ 120 字）",
+    "contactPlaceholder": "例如 QQ / 微信 / 邮箱，仅管理员可见以便回访",
+    "includeContextLabel": "附带当前页面基础环境信息",
+    "includeContextPrivacy": "包含当前路由、语言、视口与浏览器信息（绝不含任何对局与玩家数据）",
+    "submit": "提交反馈",
+    "submitting": "提交中…",
+    "successTitle": "已收到你的反馈",
+    "successDesc": "感谢帮助完善《说书人手札》，管理员将在后台及时查看与跟进。",
+    "receiptId": "受理编号 #{{id}}",
+    "errContentTooShort": "请至少填写 5 个字，以便定位问题或理解你的建议",
+    "errContentTooLong": "反馈正文请控制在 2000 字以内",
+    "errContactTooLong": "联系方式请控制在 120 字以内",
+    "errTooManyImages": "最多上传 {{max}} 张截图",
+    "errImageFailed": "截图处理失败，请更换图片再试",
+    "errSubmitFailed": "提交失败，请稍后重试"
   }
 }
