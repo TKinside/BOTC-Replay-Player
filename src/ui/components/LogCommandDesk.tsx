@@ -593,6 +593,7 @@ export function LogCommandDesk({
 
             <button
               type="button"
+              data-testid="desktop-record-btn"
               disabled={!targetPhaseId}
               onClick={() => onOpenComposer('record')}
               className="btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium"

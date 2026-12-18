@@ -4,7 +4,6 @@ import {
   useId,
   useRef,
   useState,
-  type KeyboardEventHandler,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
@@ -23,6 +22,7 @@ export interface WorkspaceSpotlightTourProps {
   open: boolean
   activeTab: EditorTourTab
   onSelectTab: (tab: EditorTourTab) => void
+  onStepChange?: (stepId: string | null) => void
   onClose: () => void
 }
 
@@ -32,7 +32,14 @@ function measureStepTarget(step: EditorTourStep): TourRect | null {
     const candidates = document.querySelectorAll(selector)
     for (const el of candidates) {
       const r = el.getBoundingClientRect()
-      if (r.width > 0 && r.height > 0) {
+      if (
+        r.width > 0 &&
+        r.height > 0 &&
+        r.top > -1000 &&
+        r.left > -1000 &&
+        r.bottom > 0 &&
+        r.right > 0
+      ) {
         return { left: r.left, top: r.top, width: r.width, height: r.height }
       }
     }
@@ -62,11 +69,9 @@ function scrollStepTargetIfNeeded(step: EditorTourStep, motionOn: boolean): void
 function SpotlightBackdrop({
   maskId,
   targetRect,
-  onBackdropClick,
 }: {
   maskId: string
   targetRect: TourRect | null
-  onBackdropClick: () => void
 }) {
   const pad = 6
   return (
@@ -74,7 +79,6 @@ function SpotlightBackdrop({
       <svg
         className="pointer-events-auto fixed inset-0 size-full"
         aria-hidden="true"
-        onClick={onBackdropClick}
       >
         <defs>
           <mask id={maskId}>
@@ -159,6 +163,18 @@ function TourCardContent({
       <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink)]/90">
         {t(step.bodyKey as never)}
       </p>
+      {step.link ? (
+        <a
+          href={step.link.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="tour-step-link"
+          className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--crystal)] underline decoration-[var(--crystal)]/55 underline-offset-2 transition-colors hover:text-[var(--accent)] hover:decoration-[var(--accent)]"
+        >
+          <span>{t(step.link.labelKey as never)}</span>
+          <span aria-hidden="true" className="text-[11px]">↗</span>
+        </a>
+      ) : null}
       <p className="mt-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--ink-muted)]">
         {t(step.tipKey as never)}
       </p>
@@ -172,21 +188,10 @@ function TourCardContent({
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={isFirst}
-            data-testid="tour-prev-btn"
-            onClick={onPrev}
-            className="btn-secondary min-h-8 px-2.5 text-xs disabled:opacity-45"
-          >
+          <button type="button" disabled={isFirst} data-testid="tour-prev-btn" onClick={onPrev} className="btn-secondary min-h-8 px-2.5 text-xs disabled:opacity-45">
             {t('editor:tour.prev')}
           </button>
-          <button
-            type="button"
-            data-testid="tour-next-btn"
-            onClick={onNext}
-            className="btn-primary min-h-8 px-3 text-xs"
-          >
+          <button type="button" data-testid="tour-next-btn" onClick={onNext} className="btn-primary min-h-8 px-3 text-xs">
             {isLast ? t('editor:tour.finish') : t('editor:tour.next')}
           </button>
         </div>
@@ -232,7 +237,8 @@ function useTourTargetGeometry(
     }
 
     const scrollTimer = window.setTimeout(() => scrollStepTargetIfNeeded(step, motionOn), 80)
-    const settleTimer = window.setTimeout(scheduleMeasure, 240)
+    const snapTimer = window.setTimeout(scheduleMeasure, 90)
+    const settleTimer = window.setTimeout(scheduleMeasure, 280)
     scheduleMeasure()
 
     window.addEventListener('resize', scheduleMeasure)
@@ -244,6 +250,7 @@ function useTourTargetGeometry(
     return () => {
       window.cancelAnimationFrame(rafId)
       window.clearTimeout(scrollTimer)
+      window.clearTimeout(snapTimer)
       window.clearTimeout(settleTimer)
       window.removeEventListener('resize', scheduleMeasure)
       window.removeEventListener('scroll', scheduleMeasure, true)
@@ -256,17 +263,14 @@ function useTourTargetGeometry(
 
 function useTourKeyboardNav(
   isPresent: boolean,
-  onClose: () => void,
+  canAdvance: boolean,
   goNext: () => void,
   goPrev: () => void,
 ) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!isPresent) return
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onClose()
-      } else if (e.key === 'ArrowRight') {
+      if (e.key === 'ArrowRight' && canAdvance) {
         e.preventDefault()
         goNext()
       } else if (e.key === 'ArrowLeft') {
@@ -276,12 +280,13 @@ function useTourKeyboardNav(
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [goNext, goPrev, isPresent, onClose])
+  }, [canAdvance, goNext, goPrev, isPresent])
 }
 
 function SpotlightTourPortal({
   activeTab,
   onSelectTab,
+  onStepChange,
   onClose,
 }: Omit<WorkspaceSpotlightTourProps, 'open'>) {
   const { t } = useLocale()
@@ -318,15 +323,13 @@ function SpotlightTourPortal({
   useEffect(() => {
     if (step.tab !== activeTab) onSelectTab(step.tab)
   }, [activeTab, onSelectTab, step.tab])
-  useTourKeyboardNav(isPresent, onClose, goNext, goPrev)
+  useEffect(() => {
+    onStepChange?.(step.id)
+    return () => onStepChange?.(null)
+  }, [onStepChange, step.id])
+  useTourKeyboardNav(isPresent, stepIndex < EDITOR_TOUR_STEPS.length - 1, goNext, goPrev)
 
   const placement = computeTourCardPlacement(targetRect, viewport, cardSize)
-  const cardKeyDown: KeyboardEventHandler<HTMLDivElement> = (e) => {
-    if (e.key === 'Escape' && isPresent) {
-      e.stopPropagation()
-      onClose()
-    }
-  }
 
   return (
     <motion.div
@@ -341,10 +344,9 @@ function SpotlightTourPortal({
       exit={motionOn ? { opacity: 0, transition: motionExitTransition(true, 0.14) } : { opacity: 0 }}
       transition={motionTransition(motionOn, 0.2)}
     >
-      <SpotlightBackdrop maskId={maskId} targetRect={targetRect} onBackdropClick={() => isPresent && onClose()} />
+      <SpotlightBackdrop maskId={maskId} targetRect={targetRect} />
       <div
         ref={cardRef}
-        onKeyDown={cardKeyDown}
         className="pointer-events-none fixed top-0 left-0 w-[min(21.5rem,calc(100vw-2rem))]"
         style={{ transform: `translate3d(${placement.x}px, ${placement.y}px, 0)` }}
       >
@@ -369,12 +371,13 @@ function SpotlightTourPortal({
 }
 
 /**
- * Interactive 6-step cross-tab spotlight tour anchored to real MatchEditor controls.
+ * Interactive 8-step cross-tab spotlight tour anchored to real MatchEditor controls.
  */
 export function WorkspaceSpotlightTour({
   open,
   activeTab,
   onSelectTab,
+  onStepChange,
   onClose,
 }: WorkspaceSpotlightTourProps) {
   if (typeof document === 'undefined') return null
@@ -384,6 +387,7 @@ export function WorkspaceSpotlightTour({
         <SpotlightTourPortal
           activeTab={activeTab}
           onSelectTab={onSelectTab}
+          onStepChange={onStepChange}
           onClose={onClose}
         />
       ) : null}

@@ -130,6 +130,7 @@ export function MatchEditorPage() {
   }))
   const tab = tabState.active
   const [tourOpen, setTourOpen] = useState(() => searchParams.get('tour') === '1')
+  const [activeTourStepId, setActiveTourStepId] = useState<string | null>(null)
   const [tourHintDismissed, setTourHintDismissed] = useState(() =>
     isEditorTourDismissed(),
   )
@@ -160,13 +161,20 @@ export function MatchEditorPage() {
   const handleCloseTour = useCallback(() => {
     markEditorTourDismissed()
     setTourHintDismissed(true)
+    setActiveTourStepId(null)
     setTourOpen(false)
     if (searchParams.get('tour')) {
       const next = new URLSearchParams(searchParams)
       next.delete('tour')
       setSearchParams(next, { replace: true })
     }
-  }, [searchParams, setSearchParams, setTourHintDismissed, setTourOpen])
+  }, [
+    searchParams,
+    setActiveTourStepId,
+    setSearchParams,
+    setTourHintDismissed,
+    setTourOpen,
+  ])
 
   const handleDismissTourHint = useCallback(() => {
     markEditorTourDismissed()
@@ -946,6 +954,8 @@ export function MatchEditorPage() {
             <ScriptJsonImport
               disabled={busy}
               renderToolbar={({ openFilePicker, busy: importBusy, feedbackChip }) => {
+                const isTourPreviewingScriptMenu =
+                  tourOpen && activeTourStepId === 'grimoire-import'
                 const isCustomScript = match.script.origin.kind === 'townsquare-json'
                 const matchedSavedScript = isCustomScript
                   ? findBestMatchingSavedScript(match.script, customScripts)
@@ -974,8 +984,10 @@ export function MatchEditorPage() {
                       {feedbackChip}
 
                       <GrimoirePopover
-                        open={scriptMenuOpen}
-                        onOpenChange={setScriptMenuOpen}
+                        open={scriptMenuOpen || isTourPreviewingScriptMenu}
+                        onOpenChange={(next) => {
+                          if (!isTourPreviewingScriptMenu) setScriptMenuOpen(next)
+                        }}
                         triggerRef={scriptMenuTriggerRef}
                         align="left"
                         widthClassName="w-56"
@@ -1684,6 +1696,7 @@ export function MatchEditorPage() {
         open={tourOpen}
         activeTab={tab}
         onSelectTab={switchWorkspaceTab}
+        onStepChange={setActiveTourStepId}
         onClose={handleCloseTour}
       />
     </div>

@@ -459,9 +459,15 @@
     "skip": "Skip",
     "steps": {
       "scriptImport": {
-        "title": "Pick a Script or Import Grimoire JSON",
-        "body": "Switch official or saved custom scripts here, or import a Townsquare Grimoire state JSON to restore seats, roles, and bluffs in one step.",
+        "title": "Pick a Script & Script Library",
+        "body": "Open Script Library here to switch official or saved custom scripts, or choose Import Script JSON for custom script files.",
         "tip": "Tip: Importing revised scripts into your library keeps version diffs and inherits quick actions."
+      },
+      "grimoireImport": {
+        "title": "Import Grimoire State JSON",
+        "body": "Open Script & Import → Import Grimoire and paste the exported game-state JSON to quickly populate all players, roles, overrides, and Demon Bluffs.",
+        "linkLabel": "Currently supports: BOTC Grimoire (botcgrimoire.top)",
+        "tip": "Tip: In the online Grimoire menu, choose Game State JSON → Copy JSON, then paste it here."
       },
       "seatingSetup": {
         "title": "Seat Players, Assign Roles & Bluffs",
@@ -472,6 +478,11 @@
         "title": "Night Order Next & Click-to-Log",
         "body": "Follow the Night Order Next bar during nights, or click any seat on the left to pick suggested actions that sync Poisoned, Drunk, Dead, and Once badges automatically.",
         "tip": "Tip: Hover any log row to preview astrolabe arcs on the circle, or pin them with the star button."
+      },
+      "customQuickActions": {
+        "title": "Custom Quick Actions for Complex Roles",
+        "body": "For complex or frequently played roles (including homebrew scripts), author reusable per-script custom quick actions with target, role, choice pills, and status sync.",
+        "tip": "Where to set: click + Custom Action inside Record, manage per script in Script Library / Settings, or save any written log as a quick action."
       },
       "logShorthand": {
         "title": "Single-Line Shorthand & Advance Phase",

@@ -2,12 +2,18 @@ export const ONBOARDING_STORAGE_KEY = 'botc-replay-player:onboarding:v1'
 
 export type EditorTourTab = 'table' | 'log' | 'replay' | 'export'
 
+export interface EditorTourStepLink {
+  url: string
+  labelKey: string
+}
+
 export interface EditorTourStep {
   id: string
   tab: EditorTourTab
   titleKey: string
   bodyKey: string
   tipKey: string
+  link?: EditorTourStepLink
   selectors: readonly string[]
 }
 
@@ -39,6 +45,21 @@ export const EDITOR_TOUR_STEPS: readonly EditorTourStep[] = [
     selectors: ['[data-testid="table-script-menu-trigger"]'],
   },
   {
+    id: 'grimoire-import',
+    tab: 'table',
+    titleKey: 'editor:tour.steps.grimoireImport.title',
+    bodyKey: 'editor:tour.steps.grimoireImport.body',
+    tipKey: 'editor:tour.steps.grimoireImport.tip',
+    link: {
+      url: 'https://botcgrimoire.top/',
+      labelKey: 'editor:tour.steps.grimoireImport.linkLabel',
+    },
+    selectors: [
+      '[data-testid="open-grimoire-import-btn"]',
+      '[data-testid="table-script-menu-trigger"]',
+    ],
+  },
+  {
     id: 'seating-setup',
     tab: 'table',
     titleKey: 'editor:tour.steps.seatingSetup.title',
@@ -57,6 +78,17 @@ export const EDITOR_TOUR_STEPS: readonly EditorTourStep[] = [
     tipKey: 'editor:tour.steps.logNightGuide.tip',
     selectors: [
       '[data-testid="desktop-night-next-btn"]',
+      '[data-testid="log-composer-toolbar"]',
+    ],
+  },
+  {
+    id: 'custom-quick-actions',
+    tab: 'log',
+    titleKey: 'editor:tour.steps.customQuickActions.title',
+    bodyKey: 'editor:tour.steps.customQuickActions.body',
+    tipKey: 'editor:tour.steps.customQuickActions.tip',
+    selectors: [
+      '[data-testid="desktop-record-btn"]',
       '[data-testid="log-composer-toolbar"]',
     ],
   },

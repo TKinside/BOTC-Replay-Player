@@ -8,14 +8,24 @@ import {
 } from './onboardingGuide'
 
 describe('onboardingGuide state and placement math', () => {
-  it('defines 6 cross-tab steps covering all 4 workspace tabs', () => {
-    expect(EDITOR_TOUR_STEPS).toHaveLength(6)
+  it('defines 8 cross-tab steps covering all 4 workspace tabs, grimoire import, and custom quick actions', () => {
+    expect(EDITOR_TOUR_STEPS).toHaveLength(8)
     expect(new Set(EDITOR_TOUR_STEPS.map((s) => s.tab))).toEqual(
       new Set(['table', 'log', 'replay', 'export']),
     )
     for (const step of EDITOR_TOUR_STEPS) {
       expect(step.selectors.length).toBeGreaterThan(0)
     }
+
+    const grimoireStep = EDITOR_TOUR_STEPS.find((s) => s.id === 'grimoire-import')
+    expect(grimoireStep?.link?.url).toBe('https://botcgrimoire.top/')
+    expect(grimoireStep?.selectors).toContain('[data-testid="open-grimoire-import-btn"]')
+
+    const customActionStep = EDITOR_TOUR_STEPS.find(
+      (s) => s.id === 'custom-quick-actions',
+    )
+    expect(customActionStep?.tab).toBe('log')
+    expect(customActionStep?.selectors).toContain('[data-testid="desktop-record-btn"]')
   })
 
   it('safely handles localStorage helpers in Node environment', () => {
