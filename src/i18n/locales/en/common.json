@@ -20,7 +20,8 @@
   "loading": {
     "generic": "Loading…",
     "stats": "Loading Stats…",
-    "admin": "Loading Admin Console…"
+    "admin": "Loading Admin Console…",
+    "import": "Loading Import Workbench…"
   },
   "actions": {
     "confirm": "Confirm",

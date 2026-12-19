@@ -651,6 +651,17 @@ function QuickUtilitiesCard({
             </span>
           </button>
           <Link
+            to="/import"
+            data-testid="home-quick-import-btn"
+            onClick={(e) => pageTransition(e, '/import')}
+            className="flex min-h-9 items-center justify-between py-1.5 text-[var(--ink)] transition-colors hover:text-[var(--accent)] touch-manipulation"
+          >
+            <span>{t('home:rail.importReplays')}</span>
+            <span className="text-[11px] font-medium text-[var(--crystal)]">
+              {t('home:rail.importReplaysAction')}
+            </span>
+          </Link>
+          <Link
             to="/settings#script-library"
             onClick={(e) => pageTransition(e, '/settings#script-library')}
             className="flex min-h-9 items-center justify-between py-1.5 text-[var(--ink)] transition-colors hover:text-[var(--accent)] touch-manipulation"

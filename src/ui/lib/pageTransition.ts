@@ -11,6 +11,7 @@ export const EDITOR_TAB_ORDER = ['table', 'log', 'replay', 'export'] as const
 
 const TOP_ROUTE_ORDER: Readonly<Record<string, number>> = {
   '/': 0,
+  '/import': 0.5,
   '/stats': 1,
   '/settings': 2,
   '/admin': 3,

@@ -20,7 +20,8 @@
   "loading": {
     "generic": "加载中…",
     "stats": "正在加载统计中心…",
-    "admin": "正在加载管理后台…"
+    "admin": "正在加载管理后台…",
+    "import": "正在加载复盘搬家工作台…"
   },
   "actions": {
     "confirm": "确认",

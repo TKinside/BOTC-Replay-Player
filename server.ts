@@ -16,6 +16,7 @@ import {
   initFeedbackSchema,
 } from './server/feedback/db.ts'
 import { createFeedbackRouter } from './server/feedback/router.ts'
+import { createVisionProxyRouter } from './server/visionProxy.ts'
 
 function readOptionalEnv(name: string): string | null {
   const val = process.env[name]?.trim()
@@ -110,6 +111,7 @@ async function startServer() {
       allowedOrigins,
     }),
   )
+  app.use(createVisionProxyRouter({ allowedOrigins }))
 
   if (IS_PROD) {
     const distDir = path.resolve(__dirname, 'dist')

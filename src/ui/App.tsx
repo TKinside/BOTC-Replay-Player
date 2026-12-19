@@ -13,6 +13,7 @@ import { SettingsPage } from './pages/SettingsPage'
 
 const StatsPage = lazy(() => import('./pages/StatsPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage'))
+const ReplayImportPage = lazy(() => import('./pages/ReplayImportPage'))
 
 /** Support GitHub Pages project sites via Vite `base`. */
 const basename = (import.meta.env.BASE_URL || '/').replace(/\/$/, '') || undefined
@@ -24,6 +25,18 @@ function AppRoutes() {
       <Route element={<AppShell />}>
         <Route index element={<MatchListPage />} />
         <Route path="matches/:matchId" element={<MatchEditorPage />} />
+        <Route
+          path="import"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="panel" label={t('loading.import')} />
+              }
+            >
+              <ReplayImportPage />
+            </Suspense>
+          }
+        />
         <Route
           path="stats"
           element={

@@ -17,6 +17,7 @@ import zhAdmin from './locales/zh-CN/admin.json'
 import zhEditor from './locales/zh-CN/editor.json'
 import zhComposer from './locales/zh-CN/composer.json'
 import zhExport from './locales/zh-CN/export.json'
+import zhImport from './locales/zh-CN/import.json'
 
 import enCommon from './locales/en/common.json'
 import enHome from './locales/en/home.json'
@@ -26,6 +27,7 @@ import enAdmin from './locales/en/admin.json'
 import enEditor from './locales/en/editor.json'
 import enComposer from './locales/en/composer.json'
 import enExport from './locales/en/export.json'
+import enImport from './locales/en/import.json'
 
 export * from './locale'
 export type { AppI18nResources } from './types'
@@ -39,6 +41,7 @@ export const I18N_NAMESPACES = [
   'editor',
   'composer',
   'export',
+  'import',
 ] as const
 
 export type I18nNamespace = (typeof I18N_NAMESPACES)[number]
@@ -53,6 +56,7 @@ export const resources = {
     editor: zhEditor,
     composer: zhComposer,
     export: zhExport,
+    import: zhImport,
   },
   en: {
     common: enCommon,
@@ -63,6 +67,7 @@ export const resources = {
     editor: enEditor,
     composer: enComposer,
     export: enExport,
+    import: enImport,
   },
 } as const
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate, useOutletContext } from 'react-router-dom'
+import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { Match } from '@/domain'
 import { getMatchService } from '@/application'
@@ -245,6 +245,13 @@ function MatchListEmptyState({
           >
             {t('home:empty.createBlankBtn')}
           </button>
+          <Link
+            to="/import"
+            data-testid="home-empty-import-btn"
+            className="btn-secondary inline-flex min-h-10 items-center px-4 text-xs"
+          >
+            {t('home:rail.importReplays')}
+          </Link>
         </div>
       </div>
     </section>
@@ -415,6 +422,14 @@ export function MatchListPage() {
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5 xl:hidden">
+              <Link
+                to="/import"
+                data-testid="mobile-home-import-btn"
+                onClick={(e) => pageTransition(e, '/import')}
+                className="btn-secondary inline-flex min-h-8 shrink-0 items-center px-2.5 py-1 text-xs touch-manipulation"
+              >
+                {t('home:rail.importReplaysShort')}
+              </Link>
               <button
                 type="button"
                 disabled={creating}
