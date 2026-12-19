@@ -400,4 +400,45 @@ describe('shorthandLogParser English support', () => {
       expect(poisonedKill.payload?.fangGuJump).toBeUndefined()
     }
   })
+
+  it('parses cognitive-override role change and lose/restore ability shorthand', () => {
+    const match = makeTestMatch()
+    const overrideRes = parseShorthandLogInput('1 变 酒鬼(以为洗衣妇)', match)
+    expect(overrideRes?.kind).toBe('event')
+    if (overrideRes?.kind === 'event') {
+      expect(overrideRes.matchedKind).toBe('role-change')
+      expect(overrideRes.text).toBe('@#p1现在是@酒鬼（以为自己是@洗衣妇）。')
+      expect(overrideRes.shorthandMeta).toEqual({
+        kind: 'role-change',
+        actorId: 'p1',
+        roleId: 'washerwoman',
+        overrideRoleId: 'drunk',
+      })
+    }
+
+    const loseRole = parseShorthandLogInput('1 失去 投毒者能力', match)
+    expect(loseRole?.kind).toBe('event')
+    if (loseRole?.kind === 'event') {
+      expect(loseRole.matchedKind).toBe('lose-ability')
+      expect(loseRole.text).toBe('@#p1失去了@投毒者的能力。')
+    }
+
+    const loseAll = parseShorthandLogInput('1 失去全部额外能力', match)
+    expect(loseAll?.kind).toBe('event')
+    if (loseAll?.kind === 'event') {
+      expect(loseAll.text).toBe('@#p1失去了所有额外能力。')
+    }
+
+    const loseOwn = parseShorthandLogInput('1 失能', match)
+    expect(loseOwn?.kind).toBe('event')
+    if (loseOwn?.kind === 'event') {
+      expect(loseOwn.text).toBe('@#p1失去了自身能力。')
+    }
+
+    const restoreOwn = parseShorthandLogInput('1 恢复能力', match)
+    expect(restoreOwn?.kind).toBe('event')
+    if (restoreOwn?.kind === 'event') {
+      expect(restoreOwn.text).toBe('@#p1恢复了自身能力。')
+    }
+  })
 })

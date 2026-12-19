@@ -2,6 +2,7 @@ import type { Dispatch } from 'react'
 import type { Match, RoleDef } from '@/domain'
 import type { ConditionEvaluation } from '@/lib/abilitySuggestions'
 import type { AbilityTruthHint } from '@/lib/abilityTruthHelper'
+import { listCognitiveOverrideRoles } from '@/lib/cognitiveOverride'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
 import {
   isTrueOutsider,
@@ -28,6 +29,7 @@ import { RoleChip } from '../RoleChip'
 import { RoleMentionInput } from '../RoleMentionInput'
 import { CompactSeatGrid } from './CompactSeatGrid'
 import { QuickPresetChips } from './QuickPresetChips'
+import { RoleChangeOverridePanel } from './RoleChangeOverridePanel'
 import { TruthHelperBanner } from './TruthHelperBanner'
 
 interface Props {
@@ -568,6 +570,41 @@ export function RecordChooseSteps({
           )}
           {match.script.roles.length > 0 ? (
             <>
+              {recordPicker === 'choose-player-role-role' &&
+                choosePlayerRoleFollowUp === 'target-role-change' &&
+                !pending.claimActionMode && (() => {
+                  const targetP = sortedPlayers.find(
+                    (p) => p.id === pending.choosePlayerIds[0],
+                  )
+                  const targetPerceived = targetP?.roleId
+                    ? match.script.roles.find((r) => r.id === targetP.roleId)
+                    : undefined
+                  const overrideRole = pending.pendingRoleChangeOverrideRoleId
+                    ? match.script.roles.find(
+                        (r) => r.id === pending.pendingRoleChangeOverrideRoleId,
+                      )
+                    : undefined
+                  const perceivedRole = pending.pendingRoleChangeRoleId
+                    ? match.script.roles.find(
+                        (r) => r.id === pending.pendingRoleChangeRoleId,
+                      )
+                    : undefined
+                  return (
+                    <RoleChangeOverridePanel
+                      enabled={pending.pendingRoleChangeOverrideEnabled}
+                      overrideRole={overrideRole}
+                      perceivedRole={perceivedRole}
+                      targetCurrentPerceivedRole={targetPerceived}
+                      cognitiveOverrideRoles={listCognitiveOverrideRoles(
+                        match.script.roles,
+                      )}
+                      showAlignmentBar
+                      alignmentId={pending.pendingChooseRoleAlignmentId}
+                      customAlignment={pending.pendingChooseRoleCustomAlignment}
+                      dispatch={dispatch}
+                    />
+                  )
+                })()}
               <label className="mb-2.5 block text-xs">
                 <span className="sr-only">{t('chooseSteps.searchRolesSr')}</span>
                 <input

@@ -668,6 +668,117 @@ describe('derivePlayerTimeline English log transitions', () => {
     ])
     expect(c.claimedRoles?.[0]?.roleId).toBe('scapegoat')
   })
+
+  it('tracks losing specific/all gained abilities, Preacher/own ability loss & restore, role-change auto-clear, storyteller prefix, and claim isolation', () => {
+    const baseMatch = makeMatch([
+      {
+        id: 'ev-gain-1',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-a')}获得了@投毒者的能力，${playerMentionToken('p-a')}获得了@陌客的能力。`,
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'ev-claim-lose',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-a')}【声称】失去了@投毒者的能力，${playerMentionToken('p-a')}【声称】失去了自身能力。`,
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'ev-lose-one',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-a')}失去了@投毒者的能力。`,
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'ev-own-loss',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-a')}得知了被${playerMentionToken('p-b')}选中并失去能力。`,
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'ev-st-change',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `说书人使${playerMentionToken('p-a')}现在是@酒鬼（以为自己是@小恶魔）。`,
+        at: '2026-01-01T00:05:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'ev-lose-all',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-a')}失去了所有额外能力。`,
+        at: '2026-01-01T00:06:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'ev-own-en',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-b')} lost their own ability.`,
+        at: '2026-01-01T00:07:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'ev-own-restore',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: `${playerMentionToken('p-b')} regained their own ability.`,
+        at: '2026-01-01T00:08:00.000Z',
+        payload: {},
+      },
+    ])
+    const match: Match = {
+      ...baseMatch,
+      script: {
+        ...baseMatch.script,
+        roles: [
+          ...baseMatch.script.roles,
+          { id: 'drunk', name: '酒鬼', faction: 'outsider', source: 'official', ability: '你以为你是一个镇民角色，但其实你不是。' },
+          { id: 'poisoner', name: '投毒者', faction: 'minion', source: 'official' },
+        ],
+      },
+    }
+
+    const timeline = derivePlayerTimeline(match)
+    // Claimed loss must be ignored
+    const afterClaim = timeline.playersBeforeEvent.get('ev-lose-one')!.find((p) => p.id === 'p-a')!
+    expect(afterClaim.gainedAbilities).toHaveLength(2)
+    expect(afterClaim.lostOwnAbility).toBeUndefined()
+
+    // Specific role loss removes only poisoner, keeping recluse
+    const afterLoseOne = timeline.playersBeforeEvent.get('ev-own-loss')!.find((p) => p.id === 'p-a')!
+    expect(afterLoseOne.gainedAbilities?.map((g) => (g.kind === 'role' ? g.roleId : 'custom'))).toEqual(['recluse'])
+
+    // Preacher sets lostOwnAbility
+    const afterPreacher = timeline.playersBeforeEvent.get('ev-st-change')!.find((p) => p.id === 'p-a')!
+    expect(afterPreacher.lostOwnAbility).toBe(true)
+
+    // Storyteller role change with cognitive override clears lostOwnAbility but keeps gainedAbilities
+    const afterChange = timeline.playersBeforeEvent.get('ev-lose-all')!.find((p) => p.id === 'p-a')!
+    expect(afterChange.cognitiveOverrideRoleId).toBe('drunk')
+    expect(afterChange.roleId).toBe('imp')
+    expect(afterChange.lostOwnAbility).toBeUndefined()
+    expect(afterChange.gainedAbilities?.map((g) => (g.kind === 'role' ? g.roleId : 'custom'))).toEqual(['recluse'])
+
+    // Lose all clears remaining extra abilities
+    const latestA = timeline.latestPlayers.find((p) => p.id === 'p-a')!
+    expect(latestA.gainedAbilities).toBeUndefined()
+
+    // EN lose own -> regain own
+    const beforeRestore = timeline.playersBeforeEvent.get('ev-own-restore')!.find((p) => p.id === 'p-b')!
+    expect(beforeRestore.lostOwnAbility).toBe(true)
+    const latestB = timeline.latestPlayers.find((p) => p.id === 'p-b')!
+    expect(latestB.lostOwnAbility).toBeUndefined()
+  })
 })
 
 

@@ -656,6 +656,16 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
     },
     // Category 3: setup-roles
     {
+      id: 'st-change-player-role',
+      category: 'setup-roles',
+      label: '变更玩家角色/阵营',
+      hint: '支持认知覆盖与阵营调整',
+      icon: 'add-role',
+      logIcon: 'role-change',
+      kind: 'pick-player',
+      playerPrompt: '变更哪名玩家的角色/阵营？ — 点选玩家',
+    },
+    {
       id: 'st-added-role',
       category: 'setup-roles',
       label: '加入角色 / 传奇',
@@ -891,6 +901,11 @@ const GROUP_SUB_ACTION_EN_COPY: Record<
     label: 'Choose 1 player',
     hint: 'Ruling target',
     playerPrompt: 'Chose which player? — Pick player',
+  },
+  'st-change-player-role': {
+    label: 'Change player role / alignment',
+    hint: 'Supports cognitive override & alignment',
+    playerPrompt: 'Change which player’s role / alignment? — Pick player',
   },
   'st-added-role': {
     label: 'Add role / Fabled',

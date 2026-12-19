@@ -49,10 +49,11 @@ import { EventLogText } from '../EventLogText'
 import { AlertTriangleIcon, DisclosureChevronIcon } from '../DraftingIcons'
 import { ImageAttachmentPicker } from '../ImageAttachmentPicker'
 import { RoleChip } from '../RoleChip'
-import { RoleIcon } from '../RoleIcon'
 import { RoleMentionInput } from '../RoleMentionInput'
 import { CausePlayerBanner } from './CausePlayerBanner'
 import { CompactSeatGrid } from './CompactSeatGrid'
+import { AbilityChangeStep } from './AbilityChangeStep'
+import { RoleChangeOverridePanel } from './RoleChangeOverridePanel'
 import { TruthHelperBanner } from './TruthHelperBanner'
 
 function SuggestionActionRow({
@@ -975,9 +976,62 @@ export function RecordPlayerSteps({
   }
 
   if (recordPicker === 'role-change') {
+    const canPickOtherTarget =
+      !pending.pendingRoleChangeFromStoryteller &&
+      !pending.claimActionMode &&
+      activeSubject?.kind === 'player'
+    const selfPlayerId = activeSubject?.kind === 'player' ? activeSubject.player.id : null
+    const isOtherTarget = Boolean(
+      pending.pendingRoleChangeTargetPlayerId &&
+        selfPlayerId &&
+        pending.pendingRoleChangeTargetPlayerId !== selfPlayerId,
+    )
     return (
       <div className="flex flex-col gap-2">
-        {showCauseBanner && (
+        {canPickOtherTarget && (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs">
+            <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
+              {t('playerSteps.targetLabel')}
+            </span>
+            <button
+              type="button"
+              aria-pressed={!isOtherTarget}
+              data-testid="role-change-target-self-btn"
+              onClick={() =>
+                dispatch({ type: 'SET_ROLE_CHANGE_TARGET_PLAYER', playerId: null })
+              }
+              className={`min-h-7 rounded-[2px] border px-2 text-[11px] touch-manipulation transition-colors ${
+                !isOtherTarget
+                  ? 'border-[var(--brass)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
+                  : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink-muted)]'
+              }`}
+            >
+              {t('playerSteps.targetSelf')}
+            </button>
+            <select
+              aria-label={t('playerSteps.targetOther')}
+              data-testid="role-change-target-other-select"
+              value={isOtherTarget ? (pending.pendingRoleChangeTargetPlayerId ?? '') : ''}
+              onChange={(e) =>
+                dispatch({
+                  type: 'SET_ROLE_CHANGE_TARGET_PLAYER',
+                  playerId: e.target.value || null,
+                })
+              }
+              className="min-h-7 min-w-28 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+            >
+              <option value="">{t('playerSteps.targetOtherPlaceholder')}</option>
+              {sortedPlayers
+                .filter((p) => p.id !== selfPlayerId)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {playerOptionLabel(match, p, locale)}
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
+        {showCauseBanner && !pending.pendingRoleChangeFromStoryteller && (
           <CausePlayerBanner
             match={match}
             sortedPlayers={sortedPlayers}
@@ -1018,116 +1072,27 @@ export function RecordPlayerSteps({
   }
 
   if (recordPicker === 'role-change-role') {
+    const rcTargetId =
+      pending.pendingRoleChangeTargetPlayerId ?? pending.pendingPlayerId
+    const rcTargetPlayer = rcTargetId
+      ? sortedPlayers.find((p) => p.id === rcTargetId)
+      : undefined
+    const targetCurrentPerceivedRole = rcTargetPlayer?.roleId
+      ? match.script.roles.find((r) => r.id === rcTargetPlayer.roleId)
+      : undefined
     return (
       <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
         <div className="p-3">
           {match.script.roles.length > 0 ? (
             <>
-              <div className="mb-3 rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2">
-                <label className="flex cursor-pointer items-center gap-2 select-none">
-                  <input
-                    type="checkbox"
-                    checked={pending.pendingRoleChangeOverrideEnabled}
-                    onChange={(e) =>
-                      dispatch({
-                        type: 'TOGGLE_ROLE_CHANGE_OVERRIDE',
-                        checked: e.target.checked,
-                      })
-                    }
-                    className="size-4 shrink-0 accent-[#6d3b9e]"
-                  />
-                  <span className="text-xs font-medium text-[var(--ink)]">
-                    {t('playerSteps.isOverride')}
-                  </span>
-                  <span className="text-[11px] text-[var(--ink-muted)]">
-                    {t('playerSteps.overrideMatchHint')}
-                  </span>
-                </label>
-
-                {pending.pendingRoleChangeOverrideEnabled && (
-                  <div className="mt-2.5 flex flex-col gap-2.5 border-t border-[var(--line)] pt-2.5">
-                    <div className="flex items-center gap-2.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/60 px-2.5 py-1.5">
-                      <div className="shrink-0 pr-0.5 pb-0.5">
-                        <RoleIcon
-                          role={pendingRoleChangeRole}
-                          badgeRole={pendingRoleChangeOverrideRole}
-                          size={38}
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1 text-[11px] leading-relaxed">
-                        <div className="truncate text-[var(--ink)]">
-                          <span className="text-[var(--ink-muted)]">
-                            {t('playerSteps.overrideTrueRole')}
-                          </span>
-                          <span className="font-semibold">
-                            {pendingRoleChangeOverrideRole
-                              ? localizeRoleName(
-                                  pendingRoleChangeOverrideRole,
-                                  locale,
-                                )
-                              : t('playerSteps.chooseBelow')}
-                          </span>
-                        </div>
-                        <div className="truncate text-[var(--ink)]">
-                          <span className="text-[var(--ink-muted)]">
-                            {t('playerSteps.perceivedRole')}
-                          </span>
-                          <span className="font-medium">
-                            {pendingRoleChangeRole
-                              ? localizeRoleName(pendingRoleChangeRole, locale)
-                              : t('playerSteps.chooseFromListBelow')}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <section aria-label={t('playerSteps.overrideSectionAria')}>
-                      <p className="mb-1 text-[11px] text-[var(--ink-muted)]">
-                        {t('playerSteps.pickOverrideCount', {
-                          count: cognitiveOverrideRoles.length,
-                        })}
-                      </p>
-                      {cognitiveOverrideRoles.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5">
-                          {cognitiveOverrideRoles.map((role) => {
-                            const active =
-                              pending.pendingRoleChangeOverrideRoleId === role.id
-                            return (
-                              <button
-                                key={role.id}
-                                type="button"
-                                aria-pressed={active}
-                                onClick={() =>
-                                  dispatch({
-                                    type: 'PICK_ROLE_CHANGE_OVERRIDE_ROLE',
-                                    role,
-                                  })
-                                }
-                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2 py-1 text-xs touch-manipulation transition ${
-                                  active
-                                    ? 'border-[#6D3F8C]/70 bg-[#6D3F8C]/10 font-medium text-[var(--ink)]'
-                                    : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink)] hover:border-[#6D3F8C]/50'
-                                }`}
-                              >
-                                <RoleIcon
-                                  role={role}
-                                  discVariant="override"
-                                  size={20}
-                                />
-                                <span>{localizeRoleName(role, locale)}</span>
-                              </button>
-                            )
-                          })}
-                        </div>
-                      ) : (
-                        <p className="text-[11px] text-[var(--ink-muted)]">
-                          {t('playerSteps.noOverrideRoles')}
-                        </p>
-                      )}
-                    </section>
-                  </div>
-                )}
-              </div>
+              <RoleChangeOverridePanel
+                enabled={pending.pendingRoleChangeOverrideEnabled}
+                overrideRole={pendingRoleChangeOverrideRole}
+                perceivedRole={pendingRoleChangeRole}
+                targetCurrentPerceivedRole={targetCurrentPerceivedRole}
+                cognitiveOverrideRoles={cognitiveOverrideRoles}
+                dispatch={dispatch}
+              />
 
               {pending.pendingRoleChangeOverrideEnabled && (
                 <p className="mb-1.5 text-xs font-medium text-[var(--ink-muted)]">
@@ -1729,114 +1694,45 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'gain-ability-picker') {
     return (
-      <div className="flex flex-col gap-2">
-        {showCauseBanner && (
-          <CausePlayerBanner
-            match={match}
-            sortedPlayers={sortedPlayers}
-            causePlayerId={pending.pendingCausePlayerId}
-            dispatch={dispatch}
-          />
-        )}
-        <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
-        <div className="p-3">
-          {match.script.roles.length > 0 ? (
-            <>
-              <label className="mb-2.5 block text-xs">
-                <span className="sr-only">{t('playerSteps.searchRolesSr')}</span>
-                <input
-                  type="search"
-                  enterKeyHint="search"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder={t('playerSteps.searchRolesPlaceholder')}
-                  value={pending.roleChangeQuery}
-                  onChange={(e) =>
-                    dispatch({
-                      type: 'SET_ROLE_CHANGE_QUERY',
-                      query: e.target.value,
-                    })
-                  }
-                  className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
-                />
-              </label>
-              <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
-                {groupedScriptRoles.map(([faction, list]) => (
-                  <div key={faction}>
-                    <p className="mb-1 text-xs text-[var(--ink-muted)]">
-                      {getFactionLabel(faction as RoleDef['faction'], locale)}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {list.map((role) => (
-                        <button
-                          key={role.id}
-                          type="button"
-                          onClick={() =>
-                            dispatch({ type: 'PICK_GAIN_ABILITY_ROLE', role })
-                          }
-                          className="min-h-9 rounded-md touch-manipulation"
-                        >
-                          <RoleChip role={role} />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                {groupedScriptRoles.length === 0 && (
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    {t('playerSteps.noMatchRole', {
-                      query: pending.roleChangeQuery.trim(),
-                    })}
-                  </p>
-                )}
-              </div>
-            </>
-          ) : (
-            <p className="text-xs text-[var(--ink-muted)]">
-              {t('playerSteps.emptyScriptGainHint')}
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => dispatch({ type: 'OPEN_GAIN_ABILITY_CUSTOM' })}
-          className="flex min-h-12 w-full items-center px-3 py-2.5 text-left text-sm text-[var(--ink)] touch-manipulation border-t border-[var(--line)] bg-[var(--bg-deep)]/40"
-        >
-          {t('playerSteps.customAbilityBtn')}
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            dispatch({
-              type: 'NAVIGATE_BACK',
-              target: 'player-from-gain-ability',
-            })
-          }
-          className="flex min-h-11 w-full items-center justify-center border-t border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
-        >
-          {t('playerSteps.backToActions')}
-        </button>
-        </div>
-      </div>
+      <AbilityChangeStep
+        match={match}
+        pending={pending}
+        sortedPlayers={sortedPlayers}
+        groupedScriptRoles={groupedScriptRoles}
+        showCauseBanner={showCauseBanner}
+        isSinglePlayer={activeSubject?.kind === 'player' && !pending.claimActionMode}
+        dispatch={dispatch}
+      />
     )
   }
 
   if (recordPicker === 'gain-ability-custom') {
+    const isLoseMode = pending.pendingAbilityMode === 'lose'
+    const abilityTargetPlayer =
+      pending.pendingAbilityTargetPlayerId
+        ? sortedPlayers.find((p) => p.id === pending.pendingAbilityTargetPlayerId)
+        : undefined
+    const headingName = abilityTargetPlayer
+      ? playerOptionLabel(match, abilityTargetPlayer, locale)
+      : actorHeading
     return (
       <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
           {locale === 'en'
-            ? `${actorHeading} ${t('playerSteps.gainedVerb')}`
-            : `${actorHeading}${t('playerSteps.gainedVerb')}`}
+            ? `${headingName} ${t(isLoseMode ? 'playerSteps.lostVerb' : 'playerSteps.gainedVerb')}`
+            : `${headingName}${t(isLoseMode ? 'playerSteps.lostVerb' : 'playerSteps.gainedVerb')}`}
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
-          {t('playerSteps.customAbilityLabel')}
+          {t(isLoseMode ? 'playerSteps.customLoseAbilityLabel' : 'playerSteps.customAbilityLabel')}
           <input
             type="text"
             autoFocus
             className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
-            placeholder={t('playerSteps.customAbilityPlaceholder')}
+            placeholder={t(
+              isLoseMode
+                ? 'playerSteps.customLoseAbilityPlaceholder'
+                : 'playerSteps.customAbilityPlaceholder',
+            )}
             value={pending.customAbilityText}
             onChange={(e) =>
               dispatch({

@@ -634,4 +634,25 @@ describe('eventComposerSnapshot', () => {
       choices: ['[#16A34A|绿]', '[#DC2626|红]'],
     })
   })
+
+  it('losslessly restores shorthand lose-ability and cognitive-override role-change snapshots', () => {
+    const match = makeMatch()
+    const parsedLose = parseShorthandLogInput('1 失去 投毒者能力', match)
+    expect(parsedLose?.kind).toBe('event')
+    if (parsedLose?.kind === 'event' && parsedLose.shorthandMeta) {
+      const snap = buildSnapshotFromShorthand(parsedLose)
+      expect(snap?.recordPicker).toBe('gain-ability-picker')
+      expect(snap?.pending.pendingAbilityMode).toBe('lose')
+    }
+
+    const parsedOverride = parseShorthandLogInput('1 变 酒鬼(以为洗衣妇)', match)
+    expect(parsedOverride?.kind).toBe('event')
+    if (parsedOverride?.kind === 'event' && parsedOverride.shorthandMeta) {
+      const snap = buildSnapshotFromShorthand(parsedOverride)
+      expect(snap?.recordPicker).toBe('role-change-role')
+      expect(snap?.pending.pendingRoleChangeOverrideEnabled).toBe(true)
+      expect(snap?.pending.pendingRoleChangeOverrideRoleId).toBe('drunk')
+      expect(snap?.pending.pendingRoleChangeRoleId).toBe('washerwoman')
+    }
+  })
 })

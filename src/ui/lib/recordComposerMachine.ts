@@ -43,6 +43,7 @@ import {
   getClaimPrefixTag,
   resolveGroupLabelMemberIds,
 } from '@/lib/logSubjectParse'
+import { isCognitiveOverrideRole } from '@/lib/cognitiveOverride'
 import {
   buildFangGuJumpSnippet,
   deriveGlobalFangGuJumpState,
@@ -95,6 +96,7 @@ import {
   composeDeathReviveSnippet,
   composeGainAbilitySnippet,
   composeLearnSnippet,
+  composeLoseAbilitySnippet,
   composeMadnessSnippet,
   composeNominateExecuteSnippet,
   composeRoleChangeSnippet,
@@ -106,6 +108,7 @@ import {
   isPlayerRecordActionId,
   mergeRecordIcons,
   type AlignmentChangeOption,
+  type AlignmentChangeOptionId,
   type ChooseOption,
   type DeathReviveCategory,
   type DeathReviveOption,
@@ -453,9 +456,14 @@ export type RecordComposerAction =
   | { type: 'PICK_DEATH_REVIVE_OPTION'; option: DeathReviveOption }
   | { type: 'PICK_DEATH_REVIVE_TARGET'; target: Player }
   | { type: 'PICK_ROLE_CHANGE_OPTION'; option: RoleChangeOption }
+  | { type: 'SET_ROLE_CHANGE_TARGET_PLAYER'; playerId: string | null }
   | { type: 'TOGGLE_ROLE_CHANGE_OVERRIDE'; checked: boolean }
   | { type: 'PICK_ROLE_CHANGE_ROLE'; role: RoleDef }
   | { type: 'PICK_ROLE_CHANGE_OVERRIDE_ROLE'; role: RoleDef }
+  | { type: 'CONFIRM_ROLE_CHANGE_KEEP_PERCEIVED' }
+  | { type: 'CONFIRM_ROLE_CHANGE_SKIP_PERCEIVED' }
+  | { type: 'SET_CHOOSE_ROLE_ALIGNMENT'; alignmentId: AlignmentChangeOptionId | null }
+  | { type: 'SET_CHOOSE_ROLE_CUSTOM_ALIGNMENT'; value: string }
   | { type: 'PICK_ALIGNMENT_OPTION'; option: AlignmentChangeOption }
   | { type: 'SET_CUSTOM_ALIGNMENT_TEXT'; value: string }
   | { type: 'CONFIRM_CUSTOM_ALIGNMENT'; commitDirectly: boolean }
@@ -463,7 +471,14 @@ export type RecordComposerAction =
   | { type: 'OPEN_CLAIM_CUSTOM' }
   | { type: 'SET_CUSTOM_CLAIM_TEXT'; value: string }
   | { type: 'CONFIRM_CUSTOM_CLAIM'; commitDirectly: boolean }
+  | { type: 'SET_ABILITY_MODE'; mode: 'gain' | 'lose' }
+  | { type: 'SET_ABILITY_TARGET_PLAYER'; playerId: string | null }
   | { type: 'PICK_GAIN_ABILITY_ROLE'; role: RoleDef }
+  | { type: 'PICK_LOSE_ABILITY_ROLE'; role: RoleDef }
+  | {
+      type: 'PICK_LOSE_ABILITY_SPECIAL'
+      kind: 'all-gained' | 'own' | 'restore-own'
+    }
   | { type: 'OPEN_GAIN_ABILITY_CUSTOM' }
   | { type: 'SET_CUSTOM_ABILITY_TEXT'; value: string }
   | { type: 'CONFIRM_CUSTOM_ABILITY'; commitDirectly: boolean }
@@ -714,6 +729,23 @@ export function resolveActiveSubject(
       ),
       memberPlayerIds,
       displayLabel: groupDef.label,
+    }
+  }
+  if (
+    pending.pendingRoleChangeFromStoryteller &&
+    pending.pendingRoleChangeTargetPlayerId
+  ) {
+    const targetPlayer = ctx.activePhasePlayers.find(
+      (p) => p.id === pending.pendingRoleChangeTargetPlayerId,
+    )
+    if (!targetPlayer) return null
+    const locale = getCurrentLocale()
+    return {
+      kind: 'player',
+      player: targetPlayer,
+      actorToken: playerMentionToken(targetPlayer.id),
+      memberPlayerIds: [],
+      displayLabel: `${getGroupEntity('storyteller', locale).label} → ${playerLogLabel(ctx.match, targetPlayer, locale)}`,
     }
   }
   return null
@@ -1269,13 +1301,31 @@ export function computeLiveStepPreview(
     recordPicker === 'gain-ability-custom' &&
     pending.customAbilityText.trim()
   ) {
+    const abilityTarget = pending.pendingAbilityTargetPlayerId
+      ? playerMentionToken(pending.pendingAbilityTargetPlayerId)
+      : actorToken
+    const effectiveCause = pending.pendingAbilityTargetPlayerId
+      ? resolveCauseToken(state) ?? actorToken
+      : causePlayerName
+    const effectivePrefix = pending.pendingAbilityTargetPlayerId
+      ? ''
+      : resolveActionPrefix(state, subject, 'passive')
     return {
-      snippet: composeGainAbilitySnippet({
-        actorName: actorToken,
-        customAbility: pending.customAbilityText.trim(),
-        causePlayerName,
-        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
-      }),
+      snippet:
+        pending.pendingAbilityMode === 'lose'
+          ? composeLoseAbilitySnippet({
+              actorName: abilityTarget,
+              kind: 'custom',
+              customAbility: pending.customAbilityText.trim(),
+              causePlayerName: effectiveCause,
+              actionPrefix: effectivePrefix,
+            })
+          : composeGainAbilitySnippet({
+              actorName: abilityTarget,
+              customAbility: pending.customAbilityText.trim(),
+              causePlayerName: effectiveCause,
+              actionPrefix: effectivePrefix,
+            }),
       icon: 'gain-ability',
     }
   }
@@ -1743,10 +1793,44 @@ function advanceChoosePlayersFollowUpState(
   }
 }
 
+function resolveRoleChangeTarget(
+  state: RecordComposerState,
+  subject: ActiveActorSubject,
+): {
+  targetToken: string
+  causePlayerName?: string
+  actionPrefix: string
+  storytellerPrefix: boolean
+} {
+  const { pending } = state
+  if (pending.pendingRoleChangeFromStoryteller && pending.pendingRoleChangeTargetPlayerId) {
+    return {
+      targetToken: playerMentionToken(pending.pendingRoleChangeTargetPlayerId),
+      causePlayerName: undefined,
+      actionPrefix: '',
+      storytellerPrefix: true,
+    }
+  }
+  if (pending.pendingRoleChangeTargetPlayerId && subject.kind === 'player' && pending.pendingRoleChangeTargetPlayerId !== subject.player.id) {
+    return {
+      targetToken: playerMentionToken(pending.pendingRoleChangeTargetPlayerId),
+      causePlayerName: resolveCauseToken(state) ?? subject.actorToken,
+      actionPrefix: '',
+      storytellerPrefix: false,
+    }
+  }
+  return {
+    targetToken: subject.actorToken,
+    causePlayerName: resolveCauseToken(state),
+    actionPrefix: resolveActionPrefix(state, subject, 'passive'),
+    storytellerPrefix: false,
+  }
+}
+
 function advanceAfterRoleChangeRolePickedState(
   state: RecordComposerState,
   subject: ActiveActorSubject,
-  perceivedRole: RoleDef,
+  perceivedRole: RoleDef | undefined,
   overrideRole?: RoleDef,
 ): RecordComposerState {
   const optionId = state.pending.pendingRoleChangeOptionId
@@ -1758,25 +1842,114 @@ function advanceAfterRoleChangeRolePickedState(
       ...state,
       pending: {
         ...state.pending,
-        pendingRoleChangeRoleId: perceivedRole.id,
-        pendingRoleChangeOverrideRoleId: overrideRole?.id ?? null,
+        pendingRoleChangeRoleId: perceivedRole?.id ?? overrideRole?.id ?? null,
+        pendingRoleChangeOverrideRoleId: perceivedRole ? (overrideRole?.id ?? null) : null,
+        pendingRoleChangeOverrideEnabled: Boolean(perceivedRole && overrideRole),
         pendingAlignmentOptionId: null,
         customAlignmentText: '',
       },
       recordPicker: 'role-change-alignment',
     }
   }
+  const actualRole = perceivedRole ?? overrideRole
+  if (!actualRole) return state
+  const rcTarget = resolveRoleChangeTarget(state, subject)
   return finishRecordAction(
-    state,
+    {
+      ...state,
+      pending: {
+        ...state.pending,
+        pendingRoleChangeTargetPlayerId: null,
+        pendingRoleChangeFromStoryteller: false,
+        pendingRoleChangeOverrideEnabled: false,
+        pendingRoleChangeOverrideRoleId: null,
+        pendingRoleChangeRoleId: null,
+      },
+    },
     composeRoleChangeSnippet({
-      actorName: subject.actorToken,
+      actorName: rcTarget.targetToken,
       optionId,
-      roleName: roleMention(perceivedRole),
-      overrideRoleName: overrideRole ? roleMention(overrideRole) : undefined,
-      causePlayerName: resolveCauseToken(state),
-      actionPrefix: resolveActionPrefix(state, subject, 'passive'),
+      roleName: roleMention(actualRole),
+      overrideRoleName: perceivedRole && overrideRole ? roleMention(overrideRole) : undefined,
+      causePlayerName: rcTarget.causePlayerName,
+      actionPrefix: rcTarget.actionPrefix,
+      storytellerPrefix: rcTarget.storytellerPrefix,
     }),
     'role-change',
+  )
+}
+
+function finalizeChoosePlayerRoleChange(
+  state: RecordComposerState,
+  ctx: RecordComposerContext,
+  subject: ActiveActorSubject,
+  targetId: string,
+  perceivedRole: RoleDef,
+  overrideRole?: RoleDef,
+): RecordComposerState {
+  const { pending, abilityChain } = state
+  const sortedPlayers = ctx.activePhasePlayers
+    .slice()
+    .sort((a, b) => a.seatIndex - b.seatIndex)
+  const targetEffective = sortedPlayers.find((p) => p.id === targetId)
+  const targetToken = playerMentionToken(targetId)
+  const trueRole = overrideRole ?? perceivedRole
+  const actionPrefix = resolveActionPrefix(state, subject, 'active')
+  let snippet = composeChooseSnippet({
+    actorName: subject.actorToken,
+    optionId: 'choose-player-and-role',
+    targetNames: [targetToken],
+    roleName: roleMention(trueRole),
+    actionPrefix,
+  })
+  const icons: PlayerRecordActionId[] = ['choose']
+
+  const condEval = abilityChain.choosePlayerRoleCondition
+    ? evaluateAbilityCondition(abilityChain.choosePlayerRoleCondition, {
+        selectedPlayers: targetEffective ? [targetEffective] : [],
+        selectedRole: trueRole,
+        allPlayers: sortedPlayers,
+        roles: ctx.match.script.roles,
+      })
+    : null
+  const shouldApplyFollowUp = abilityChain.choosePlayerRoleCondition
+    ? abilityChain.chooseRoleAutoCondition && condEval?.status === 'met'
+    : true
+
+  if (shouldApplyFollowUp) {
+    const alignId = pending.pendingChooseRoleAlignmentId
+    const customAlign = pending.pendingChooseRoleCustomAlignment.trim()
+    const useAlign =
+      alignId === 'good' ||
+      alignId === 'evil' ||
+      (alignId === 'custom' && customAlign.length > 0)
+    snippet = appendRecordSnippet(
+      snippet,
+      composeRoleChangeSnippet({
+        actorName: targetToken,
+        optionId: useAlign ? 'role-and-alignment' : 'role-only',
+        roleName: roleMention(perceivedRole),
+        overrideRoleName: overrideRole ? roleMention(overrideRole) : undefined,
+        ...(useAlign ? { alignmentId: alignId, customAlignment: customAlign } : {}),
+      }),
+    )
+    icons.push('role-change')
+  }
+
+  return finishRecordAction(
+    {
+      ...state,
+      pending: {
+        ...pending,
+        pendingRoleChangeRoleId: null,
+        pendingRoleChangeOverrideEnabled: false,
+        pendingRoleChangeOverrideRoleId: null,
+        pendingChooseRoleAlignmentId: null,
+        pendingChooseRoleCustomAlignment: '',
+      },
+    },
+    snippet,
+    icons,
   )
 }
 
@@ -2277,6 +2450,28 @@ function reduceGroupAction(
       if (!groupId || !groupAction) {
         return { state: { ...state, recordPicker: 'group-menu' } }
       }
+      if (groupAction.id === 'st-change-player-role') {
+        return {
+          state: {
+            ...state,
+            pending: {
+              ...pending,
+              pendingGroupTargetPlayerId: action.player.id,
+              pendingRoleChangeTargetPlayerId: action.player.id,
+              pendingRoleChangeFromStoryteller: true,
+              pendingRoleChangeOptionId: null,
+              pendingRoleChangeRoleId: null,
+              pendingRoleChangeOverrideEnabled: false,
+              pendingRoleChangeOverrideRoleId: null,
+              pendingAlignmentOptionId: null,
+              customAlignmentText: '',
+              pendingCausePlayerId: null,
+              roleChangeQuery: '',
+            },
+            recordPicker: 'role-change',
+          },
+        }
+      }
       if (groupAction.kind === 'pick-player-then-role') {
         return {
           state: {
@@ -2679,6 +2874,11 @@ function reduceChooseAction(
           pending: {
             ...pending,
             choosePlayerIds: [action.target.id],
+            pendingRoleChangeRoleId: null,
+            pendingRoleChangeOverrideEnabled: false,
+            pendingRoleChangeOverrideRoleId: null,
+            pendingChooseRoleAlignmentId: null,
+            pendingChooseRoleCustomAlignment: '',
             roleChangeQuery: '',
           },
           recordPicker: 'choose-player-role-role',
@@ -2695,6 +2895,62 @@ function reduceChooseAction(
         const targetId = pending.choosePlayerIds[0]
         if (!targetId) {
           return { state: { ...state, recordPicker: 'choose-player-role-target' } }
+        }
+        const isRoleChangeFollowUp =
+          !pending.claimActionMode &&
+          abilityChain.choosePlayerRoleFollowUp === 'target-role-change'
+        if (isRoleChangeFollowUp) {
+          if (!pending.pendingRoleChangeOverrideEnabled) {
+            if (isCognitiveOverrideRole(action.role)) {
+              return {
+                state: {
+                  ...state,
+                  pending: {
+                    ...pending,
+                    pendingRoleChangeOverrideEnabled: true,
+                    pendingRoleChangeOverrideRoleId: action.role.id,
+                    pendingRoleChangeRoleId: null,
+                  },
+                },
+              }
+            }
+            return {
+              state: finalizeChoosePlayerRoleChange(
+                state,
+                ctx,
+                subject,
+                targetId,
+                action.role,
+                undefined,
+              ),
+            }
+          }
+          const overrideRole = pending.pendingRoleChangeOverrideRoleId
+            ? ctx.match.script.roles.find(
+                (r) => r.id === pending.pendingRoleChangeOverrideRoleId,
+              )
+            : undefined
+          if (!overrideRole) {
+            return {
+              state: {
+                ...state,
+                pending: {
+                  ...pending,
+                  pendingRoleChangeRoleId: action.role.id,
+                },
+              },
+            }
+          }
+          return {
+            state: finalizeChoosePlayerRoleChange(
+              state,
+              ctx,
+              subject,
+              targetId,
+              action.role,
+              overrideRole,
+            ),
+          }
         }
         const targetToken = playerMentionToken(targetId)
         const targetEffective = sortedPlayers.find((p) => p.id === targetId)
@@ -2720,19 +2976,6 @@ function reduceChooseAction(
             : true
 
           if (
-            abilityChain.choosePlayerRoleFollowUp === 'target-role-change' &&
-            shouldApplyFollowUp
-          ) {
-            snippet = appendRecordSnippet(
-              snippet,
-              composeRoleChangeSnippet({
-                actorName: targetToken,
-                optionId: 'role-only',
-                roleName: roleMention(action.role),
-              }),
-            )
-            icons.push('role-change')
-          } else if (
             abilityChain.choosePlayerRoleFollowUp === 'target-mad-about-role' &&
             shouldApplyFollowUp
           ) {
@@ -3400,7 +3643,15 @@ function reduceNavigateBack(
       if (state.recordPicker === 'choose-player-role-role') {
         return {
           ...state,
-          pending: { ...pending, roleChangeQuery: '' },
+          pending: {
+            ...pending,
+            roleChangeQuery: '',
+            pendingRoleChangeRoleId: null,
+            pendingRoleChangeOverrideEnabled: false,
+            pendingRoleChangeOverrideRoleId: null,
+            pendingChooseRoleAlignmentId: null,
+            pendingChooseRoleCustomAlignment: '',
+          },
           recordPicker: 'choose-player-role-target',
         }
       }
@@ -3541,12 +3792,34 @@ function reduceNavigateBack(
         recordPicker: 'death-revive-option',
       }
     case 'player-from-role-change':
+      if (pending.pendingRoleChangeFromStoryteller) {
+        return {
+          ...state,
+          pending: {
+            ...pending,
+            pendingRoleChangeOptionId: null,
+            pendingRoleChangeRoleId: null,
+            pendingRoleChangeOverrideEnabled: false,
+            pendingRoleChangeOverrideRoleId: null,
+            pendingRoleChangeTargetPlayerId: null,
+            pendingRoleChangeFromStoryteller: false,
+            roleChangeQuery: '',
+            pendingAlignmentOptionId: null,
+            customAlignmentText: '',
+          },
+          recordPicker: 'group-player-target',
+        }
+      }
       return navigateToSubjectHome({
         ...state,
         pending: {
           ...pending,
           pendingRoleChangeOptionId: null,
           pendingRoleChangeRoleId: null,
+          pendingRoleChangeOverrideEnabled: false,
+          pendingRoleChangeOverrideRoleId: null,
+          pendingRoleChangeTargetPlayerId: null,
+          pendingRoleChangeFromStoryteller: false,
           roleChangeQuery: '',
           pendingAlignmentOptionId: null,
           customAlignmentText: '',
@@ -3622,7 +3895,13 @@ function reduceNavigateBack(
     case 'player-from-gain-ability':
       return navigateToSubjectHome({
         ...state,
-        pending: { ...pending, roleChangeQuery: '', customAbilityText: '' },
+        pending: {
+          ...pending,
+          roleChangeQuery: '',
+          customAbilityText: '',
+          pendingAbilityMode: 'gain',
+          pendingAbilityTargetPlayerId: null,
+        },
       })
     case 'gain-ability-from-custom':
       return {
@@ -4022,6 +4301,8 @@ function reduceAbilitySuggestion(
             pendingRoleChangeRoleId: null,
             pendingRoleChangeOverrideEnabled: false,
             pendingRoleChangeOverrideRoleId: null,
+            pendingRoleChangeTargetPlayerId: null,
+            pendingRoleChangeFromStoryteller: false,
             pendingAlignmentOptionId: null,
             customAlignmentText: '',
           },
@@ -4032,7 +4313,12 @@ function reduceAbilitySuggestion(
       return {
         state: {
           ...base,
-          pending: { ...base.pending, customAbilityText: '' },
+          pending: {
+            ...base.pending,
+            customAbilityText: '',
+            pendingAbilityMode: 'gain',
+            pendingAbilityTargetPlayerId: null,
+          },
           recordPicker: 'gain-ability-picker',
         },
       }
@@ -4132,6 +4418,8 @@ function reducePickPlayerAction(
           pendingRoleChangeRoleId: null,
           pendingRoleChangeOverrideEnabled: false,
           pendingRoleChangeOverrideRoleId: null,
+          pendingRoleChangeTargetPlayerId: null,
+          pendingRoleChangeFromStoryteller: false,
           roleChangeQuery: '',
           pendingAlignmentOptionId: null,
           customAlignmentText: '',
@@ -4155,6 +4443,8 @@ function reducePickPlayerAction(
           ...cleared.pending,
           roleChangeQuery: '',
           customAbilityText: '',
+          pendingAbilityMode: 'gain',
+          pendingAbilityTargetPlayerId: null,
         },
         recordPicker: 'gain-ability-picker',
       }
@@ -5928,6 +6218,123 @@ function reduceRecordComposerInner(
         },
       }
     }
+    case 'SET_ROLE_CHANGE_TARGET_PLAYER': {
+      const nextTargetId = action.playerId
+      const selfId = pending.pendingPlayerId
+      const nextCause =
+        nextTargetId && selfId && nextTargetId !== selfId
+          ? selfId
+          : pending.pendingCausePlayerId === selfId
+            ? null
+            : pending.pendingCausePlayerId
+      return {
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            pendingRoleChangeTargetPlayerId: nextTargetId,
+            pendingCausePlayerId: nextCause,
+          },
+        },
+      }
+    }
+    case 'SET_CHOOSE_ROLE_ALIGNMENT':
+      return {
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            pendingChooseRoleAlignmentId: action.alignmentId,
+            ...(action.alignmentId !== 'custom'
+              ? { pendingChooseRoleCustomAlignment: '' }
+              : {}),
+          },
+        },
+      }
+    case 'SET_CHOOSE_ROLE_CUSTOM_ALIGNMENT':
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, pendingChooseRoleCustomAlignment: action.value },
+        },
+      }
+    case 'CONFIRM_ROLE_CHANGE_KEEP_PERCEIVED': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      const overrideRole = pending.pendingRoleChangeOverrideRoleId
+        ? ctx.match.script.roles.find(
+            (r) => r.id === pending.pendingRoleChangeOverrideRoleId,
+          )
+        : undefined
+      if (!overrideRole) return { state }
+      if (state.recordPicker === 'choose-player-role-role') {
+        const targetId = pending.choosePlayerIds[0]
+        if (!targetId) return { state }
+        const targetPlayer = ctx.activePhasePlayers.find((p) => p.id === targetId)
+        const perceivedRole = targetPlayer?.roleId
+          ? ctx.match.script.roles.find((r) => r.id === targetPlayer.roleId)
+          : undefined
+        if (!perceivedRole) return { state }
+        return {
+          state: finalizeChoosePlayerRoleChange(
+            state,
+            ctx,
+            subject,
+            targetId,
+            perceivedRole,
+            overrideRole,
+          ),
+        }
+      }
+      const targetId = pending.pendingRoleChangeTargetPlayerId ?? pending.pendingPlayerId
+      const targetPlayer = targetId
+        ? ctx.activePhasePlayers.find((p) => p.id === targetId)
+        : undefined
+      const perceivedRole = targetPlayer?.roleId
+        ? ctx.match.script.roles.find((r) => r.id === targetPlayer.roleId)
+        : undefined
+      if (!perceivedRole) return { state }
+      return {
+        state: advanceAfterRoleChangeRolePickedState(
+          state,
+          subject,
+          perceivedRole,
+          overrideRole,
+        ),
+      }
+    }
+    case 'CONFIRM_ROLE_CHANGE_SKIP_PERCEIVED': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      const overrideRole = pending.pendingRoleChangeOverrideRoleId
+        ? ctx.match.script.roles.find(
+            (r) => r.id === pending.pendingRoleChangeOverrideRoleId,
+          )
+        : undefined
+      if (!overrideRole) return { state }
+      if (state.recordPicker === 'choose-player-role-role') {
+        const targetId = pending.choosePlayerIds[0]
+        if (!targetId) return { state }
+        return {
+          state: finalizeChoosePlayerRoleChange(
+            state,
+            ctx,
+            subject,
+            targetId,
+            overrideRole,
+            undefined,
+          ),
+        }
+      }
+      return {
+        state: advanceAfterRoleChangeRolePickedState(
+          state,
+          subject,
+          undefined,
+          overrideRole,
+        ),
+      }
+    }
     case 'TOGGLE_ROLE_CHANGE_OVERRIDE':
       return {
         state: {
@@ -5945,6 +6352,19 @@ function reduceRecordComposerInner(
       const subject = resolveActiveSubject(state, ctx)
       if (!subject || !pending.pendingRoleChangeOptionId) {
         return { state: { ...state, recordPicker: 'role-change' } }
+      }
+      if (!pending.pendingRoleChangeOverrideEnabled && isCognitiveOverrideRole(action.role)) {
+        return {
+          state: {
+            ...state,
+            pending: {
+              ...pending,
+              pendingRoleChangeOverrideEnabled: true,
+              pendingRoleChangeOverrideRoleId: action.role.id,
+              pendingRoleChangeRoleId: null,
+            },
+          },
+        }
       }
       if (pending.pendingRoleChangeOverrideEnabled) {
         const overrideRole = pending.pendingRoleChangeOverrideRoleId
@@ -5983,7 +6403,43 @@ function reduceRecordComposerInner(
     }
     case 'PICK_ROLE_CHANGE_OVERRIDE_ROLE': {
       const subject = resolveActiveSubject(state, ctx)
-      if (!subject || !pending.pendingRoleChangeOptionId) {
+      if (!subject) {
+        return { state: { ...state, recordPicker: 'role-change' } }
+      }
+      if (state.recordPicker === 'choose-player-role-role') {
+        const targetId = pending.choosePlayerIds[0]
+        const nextOverrideId =
+          pending.pendingRoleChangeOverrideRoleId === action.role.id
+            ? null
+            : action.role.id
+        const nextState: RecordComposerState = {
+          ...state,
+          pending: {
+            ...pending,
+            pendingRoleChangeOverrideEnabled: true,
+            pendingRoleChangeOverrideRoleId: nextOverrideId,
+          },
+        }
+        if (nextOverrideId && targetId && pending.pendingRoleChangeRoleId) {
+          const perceivedRole = ctx.match.script.roles.find(
+            (r) => r.id === pending.pendingRoleChangeRoleId,
+          )
+          if (perceivedRole) {
+            return {
+              state: finalizeChoosePlayerRoleChange(
+                nextState,
+                ctx,
+                subject,
+                targetId,
+                perceivedRole,
+                action.role,
+              ),
+            }
+          }
+        }
+        return { state: nextState }
+      }
+      if (!pending.pendingRoleChangeOptionId) {
         return { state: { ...state, recordPicker: 'role-change' } }
       }
       const nextOverrideId =
@@ -6045,19 +6501,28 @@ function reduceRecordComposerInner(
               (r) => r.id === pending.pendingRoleChangeOverrideRoleId,
             )
           : undefined
+      const rcTarget = resolveRoleChangeTarget(state, subject)
       return {
         state: finishRecordAction(
-          state,
+          {
+            ...state,
+            pending: {
+              ...pending,
+              pendingRoleChangeTargetPlayerId: null,
+              pendingRoleChangeFromStoryteller: false,
+            },
+          },
           composeRoleChangeSnippet({
-            actorName: subject.actorToken,
+            actorName: rcTarget.targetToken,
             optionId: pending.pendingRoleChangeOptionId,
             roleName: selectedRole ? roleMention(selectedRole) : undefined,
             overrideRoleName: selectedOverrideRole
               ? roleMention(selectedOverrideRole)
               : undefined,
             alignmentId: action.option.id,
-            causePlayerName: resolveCauseToken(state),
-            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
+            causePlayerName: rcTarget.causePlayerName,
+            actionPrefix: rcTarget.actionPrefix,
+            storytellerPrefix: rcTarget.storytellerPrefix,
           }),
           'role-change',
         ),
@@ -6093,8 +6558,9 @@ function reduceRecordComposerInner(
               (r) => r.id === pending.pendingRoleChangeOverrideRoleId,
             )
           : undefined
+      const rcTarget = resolveRoleChangeTarget(state, subject)
       const snippet = composeRoleChangeSnippet({
-        actorName: subject.actorToken,
+        actorName: rcTarget.targetToken,
         optionId: pending.pendingRoleChangeOptionId,
         roleName: selectedRole ? roleMention(selectedRole) : undefined,
         overrideRoleName: selectedOverrideRole
@@ -6102,8 +6568,9 @@ function reduceRecordComposerInner(
           : undefined,
         alignmentId: pending.pendingAlignmentOptionId,
         customAlignment: custom,
-        causePlayerName: resolveCauseToken(state),
-        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
+        causePlayerName: rcTarget.causePlayerName,
+        actionPrefix: rcTarget.actionPrefix,
+        storytellerPrefix: rcTarget.storytellerPrefix,
       })
       if (action.commitDirectly) {
         return commitRecordEvent(
@@ -6180,17 +6647,122 @@ function reduceRecordComposerInner(
       }
       return { state: finishRecordAction(state, snippet, 'claim-role') }
     }
+    case 'SET_ABILITY_MODE':
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, pendingAbilityMode: action.mode },
+        },
+      }
+    case 'SET_ABILITY_TARGET_PLAYER': {
+      const nextTargetId = action.playerId
+      const selfId = pending.pendingPlayerId
+      const nextCause =
+        nextTargetId && selfId && nextTargetId !== selfId
+          ? selfId
+          : pending.pendingCausePlayerId === selfId
+            ? null
+            : pending.pendingCausePlayerId
+      return {
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            pendingAbilityTargetPlayerId: nextTargetId,
+            pendingCausePlayerId: nextCause,
+          },
+        },
+      }
+    }
     case 'PICK_GAIN_ABILITY_ROLE': {
       const subject = resolveActiveSubject(state, ctx)
       if (!subject) return { state: fallbackToRoot(state) }
+      const hasOther =
+        Boolean(pending.pendingAbilityTargetPlayerId) &&
+        subject.kind === 'player' &&
+        pending.pendingAbilityTargetPlayerId !== subject.player.id
       return {
         state: finishRecordAction(
-          state,
+          {
+            ...state,
+            pending: {
+              ...pending,
+              pendingAbilityMode: 'gain',
+              pendingAbilityTargetPlayerId: null,
+            },
+          },
           composeGainAbilitySnippet({
-            actorName: subject.actorToken,
+            actorName: hasOther
+              ? playerMentionToken(pending.pendingAbilityTargetPlayerId!)
+              : subject.actorToken,
             roleName: roleMention(action.role),
-            causePlayerName: resolveCauseToken(state),
-            actionPrefix: resolveActionPrefix(state, subject, 'passive'),
+            causePlayerName: hasOther
+              ? resolveCauseToken(state) ?? subject.actorToken
+              : resolveCauseToken(state),
+            actionPrefix: hasOther ? '' : resolveActionPrefix(state, subject, 'passive'),
+          }),
+          'gain-ability',
+        ),
+      }
+    }
+    case 'PICK_LOSE_ABILITY_ROLE': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      const hasOther =
+        Boolean(pending.pendingAbilityTargetPlayerId) &&
+        subject.kind === 'player' &&
+        pending.pendingAbilityTargetPlayerId !== subject.player.id
+      return {
+        state: finishRecordAction(
+          {
+            ...state,
+            pending: {
+              ...pending,
+              pendingAbilityMode: 'gain',
+              pendingAbilityTargetPlayerId: null,
+            },
+          },
+          composeLoseAbilitySnippet({
+            actorName: hasOther
+              ? playerMentionToken(pending.pendingAbilityTargetPlayerId!)
+              : subject.actorToken,
+            kind: 'role',
+            roleName: roleMention(action.role),
+            causePlayerName: hasOther
+              ? resolveCauseToken(state) ?? subject.actorToken
+              : resolveCauseToken(state),
+            actionPrefix: hasOther ? '' : resolveActionPrefix(state, subject, 'passive'),
+          }),
+          'gain-ability',
+        ),
+      }
+    }
+    case 'PICK_LOSE_ABILITY_SPECIAL': {
+      const subject = resolveActiveSubject(state, ctx)
+      if (!subject) return { state: fallbackToRoot(state) }
+      const hasOther =
+        Boolean(pending.pendingAbilityTargetPlayerId) &&
+        subject.kind === 'player' &&
+        pending.pendingAbilityTargetPlayerId !== subject.player.id
+      return {
+        state: finishRecordAction(
+          {
+            ...state,
+            pending: {
+              ...pending,
+              pendingAbilityMode: 'gain',
+              pendingAbilityTargetPlayerId: null,
+            },
+          },
+          composeLoseAbilitySnippet({
+            actorName: hasOther
+              ? playerMentionToken(pending.pendingAbilityTargetPlayerId!)
+              : subject.actorToken,
+            kind: action.kind,
+            causePlayerName: hasOther
+              ? resolveCauseToken(state) ?? subject.actorToken
+              : resolveCauseToken(state),
+            actionPrefix: hasOther ? '' : resolveActionPrefix(state, subject, 'passive'),
           }),
           'gain-ability',
         ),
@@ -6216,12 +6788,34 @@ function reduceRecordComposerInner(
       if (!subject) return { state: fallbackToRoot(state) }
       const trimmed = pending.customAbilityText.trim()
       if (!trimmed) return { state }
-      const snippet = composeGainAbilitySnippet({
-        actorName: subject.actorToken,
-        customAbility: trimmed,
-        causePlayerName: resolveCauseToken(state),
-        actionPrefix: resolveActionPrefix(state, subject, 'passive'),
-      })
+      const hasOther =
+        Boolean(pending.pendingAbilityTargetPlayerId) &&
+        subject.kind === 'player' &&
+        pending.pendingAbilityTargetPlayerId !== subject.player.id
+      const actorName = hasOther
+        ? playerMentionToken(pending.pendingAbilityTargetPlayerId!)
+        : subject.actorToken
+      const causePlayerName = hasOther
+        ? resolveCauseToken(state) ?? subject.actorToken
+        : resolveCauseToken(state)
+      const actionPrefix = hasOther
+        ? ''
+        : resolveActionPrefix(state, subject, 'passive')
+      const snippet =
+        pending.pendingAbilityMode === 'lose'
+          ? composeLoseAbilitySnippet({
+              actorName,
+              kind: 'custom',
+              customAbility: trimmed,
+              causePlayerName,
+              actionPrefix,
+            })
+          : composeGainAbilitySnippet({
+              actorName,
+              customAbility: trimmed,
+              causePlayerName,
+              actionPrefix,
+            })
       if (action.commitDirectly) {
         return commitRecordEvent(
           state,
@@ -6768,10 +7362,20 @@ export function getComposerPromptText(
           ? `${label} · Enter custom claim text to log`
           : `${label} · 填写自定义声称内容后可直接写入记录`
       case 'gain-ability-picker':
+        if (pending.pendingAbilityMode === 'lose') {
+          return isEn
+            ? `${label}${claimHint} · Lose Ability — pick held ability, lose own ability, or custom`
+            : `${label}${claimHint} · 失去能力 — 点选已有能力、失去自身能力或自定义`
+        }
         return isEn
           ? `${label}${claimHint} · Gain Ability — pick role ability or custom`
           : `${label}${claimHint} · 获得能力 — 点选角色能力或自定义`
       case 'gain-ability-custom':
+        if (pending.pendingAbilityMode === 'lose') {
+          return isEn
+            ? `${label}${claimHint} · Enter lost ability name to log`
+            : `${label}${claimHint} · 填写失去的能力名称后可直接写入记录`
+        }
         return isEn
           ? `${label}${claimHint} · Enter gained ability name to log`
           : `${label}${claimHint} · 填写获得的能力名称后可直接写入记录`

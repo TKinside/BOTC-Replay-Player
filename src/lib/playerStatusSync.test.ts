@@ -503,4 +503,52 @@ describe('deriveLivePlayerStatuses English & mixed-language logs', () => {
       '[Drunk]',
     )
   })
+
+  it('syncs 失能 / No Ability on own ability loss and clears on restore or role change', () => {
+    const match = makeMatch([
+      {
+        id: 'e-lost-own',
+        phaseId: 'n1',
+        typeId: 'custom',
+        text: '@#p1失去了自身能力。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-preacher',
+        phaseId: 'n1',
+        typeId: 'custom',
+        text: '@#p2得知了被@#p3选中并失去能力。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-restore',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: '@#p1恢复了自身能力。',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-role-change',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: '说书人使@#p2现在是@小恶魔。',
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const res = deriveLivePlayerStatuses(match)
+    const p1BeforeRestore = res.statusBeforeEvent.get('e-restore')?.get('p1')
+    expect(formatPlayerStatusLabels(p1BeforeRestore, 'zh-CN')).toEqual(['失能'])
+    expect(formatPlayerStatusLabels(p1BeforeRestore, 'en')).toEqual(['No Ability'])
+
+    const p2BeforeChange = res.statusBeforeEvent.get('e-role-change')?.get('p2')
+    expect(p2BeforeChange?.customStatuses).toContain('失能')
+
+    expect(res.byPlayerId.get('p1')?.customStatuses).toEqual([])
+    expect(res.byPlayerId.get('p2')?.customStatuses).toEqual([])
+  })
 })

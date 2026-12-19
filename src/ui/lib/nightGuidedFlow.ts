@@ -375,6 +375,7 @@ export function computeTableNightViewState(input: {
   const gainedMeta = new Map<string, GainedRoleTimingMeta>()
   const futureOnlyGainedKeys = new Set<string>()
   const mainRoleSinceEventIdx = new Map<string, number>()
+  const lostOwnPhaseIdxByPlayer = new Map<string, number>()
 
   for (let evIdx = 0; evIdx < orderedAllEvents.length; evIdx++) {
     const { event, phaseIdx, phase: evPhase } = orderedAllEvents[evIdx]!
@@ -390,6 +391,24 @@ export function computeTableNightViewState(input: {
       if (phaseIdx <= effectiveStopIdx) {
         if (ch.roleId !== undefined) {
           mainRoleSinceEventIdx.set(ch.playerId, evIdx)
+          lostOwnPhaseIdxByPlayer.delete(ch.playerId)
+        }
+        if (ch.ownAbilityState === 'lost') {
+          lostOwnPhaseIdxByPlayer.set(ch.playerId, phaseIdx)
+        } else if (ch.ownAbilityState === 'restored') {
+          lostOwnPhaseIdxByPlayer.delete(ch.playerId)
+        }
+        if (ch.lostAllGainedAbilities) {
+          for (const existingKey of Array.from(gainedMeta.keys())) {
+            if (existingKey.startsWith(`${ch.playerId}::`)) {
+              gainedMeta.delete(existingKey)
+              futureOnlyGainedKeys.delete(existingKey)
+            }
+          }
+        } else if (ch.lostAbility?.kind === 'role') {
+          const key = `${ch.playerId}::${ch.lostAbility.roleId}`
+          gainedMeta.delete(key)
+          futureOnlyGainedKeys.delete(key)
         }
         if (ch.gainedAbility?.kind === 'role') {
           const key = `${ch.playerId}::${ch.gainedAbility.roleId}`
@@ -519,6 +538,16 @@ export function computeTableNightViewState(input: {
         .filter((c) => c.gainedAbility !== undefined)
         .map((c) => c.playerId),
     )
+    const passiveAbilityChangeIds = new Set(
+      changes
+        .filter(
+          (c) =>
+            c.lostAbility !== undefined ||
+            c.lostAllGainedAbilities ||
+            c.ownAbilityState !== undefined,
+        )
+        .map((c) => c.playerId),
+    )
 
     const predicateStats = resolveAuthorPredicateStats(
       plain,
@@ -563,6 +592,9 @@ export function computeTableNightViewState(input: {
       const isNegated = Boolean(stats?.hasNegated)
       const isActiveUse = Boolean(stats?.hasActiveUse) && !isNegated
       const isGainEvent = gainActorIds.has(pid)
+      if (passiveAbilityChangeIds.has(pid) && !isGainEvent && !isActiveUse) {
+        continue
+      }
       if (isGainEvent) {
         const isCauseGain = /(?:（|\()\s*(?:因|due\s+to|from)\s+/i.test(plain)
         const mainSlot = getPlayerOrderedSlots(pid, 'any').find(
@@ -668,6 +700,15 @@ export function computeTableNightViewState(input: {
           }
         }
       }
+    }
+  }
+
+  // Mute main night-order slot when player currently has lost their own native ability.
+  for (const [playerId, lostPhaseIdx] of lostOwnPhaseIdxByPlayer) {
+    const mainSlotKey = makeNightSlotKey(playerId, 'main')
+    autoExhaustedSlotKeys.add(mainSlotKey)
+    if (input.phase && lostPhaseIdx === effectiveStopIdx) {
+      exhaustedInCurrentPhaseSlotKeys.add(mainSlotKey)
     }
   }
 

@@ -346,6 +346,31 @@ function sanitizePendingState(
     validRoleIds.has(merged.pendingRoleChangeOverrideRoleId)
       ? merged.pendingRoleChangeOverrideRoleId
       : null
+  merged.pendingRoleChangeTargetPlayerId =
+    merged.pendingRoleChangeTargetPlayerId &&
+    validPlayerIds.has(merged.pendingRoleChangeTargetPlayerId)
+      ? merged.pendingRoleChangeTargetPlayerId
+      : null
+  merged.pendingRoleChangeFromStoryteller = Boolean(
+    merged.pendingRoleChangeFromStoryteller,
+  )
+  merged.pendingChooseRoleAlignmentId =
+    merged.pendingChooseRoleAlignmentId === 'good' ||
+    merged.pendingChooseRoleAlignmentId === 'evil' ||
+    merged.pendingChooseRoleAlignmentId === 'custom'
+      ? merged.pendingChooseRoleAlignmentId
+      : null
+  merged.pendingChooseRoleCustomAlignment =
+    typeof merged.pendingChooseRoleCustomAlignment === 'string'
+      ? merged.pendingChooseRoleCustomAlignment
+      : ''
+  merged.pendingAbilityMode =
+    merged.pendingAbilityMode === 'lose' ? 'lose' : 'gain'
+  merged.pendingAbilityTargetPlayerId =
+    merged.pendingAbilityTargetPlayerId &&
+    validPlayerIds.has(merged.pendingAbilityTargetPlayerId)
+      ? merged.pendingAbilityTargetPlayerId
+      : null
   merged.choosePlayerIds = sanitizeIdList(merged.choosePlayerIds, validPlayerIds)
   merged.learnPlayerIds = sanitizeIdList(merged.learnPlayerIds, validPlayerIds)
   merged.learnRoleIds = sanitizeIdList(merged.learnRoleIds, validRoleIds)
@@ -974,6 +999,12 @@ export function buildSnapshotFromShorthand(
         pending: {
           pendingRoleChangeOptionId: 'role-only',
           pendingRoleChangeRoleId: meta.roleId,
+          ...(meta.overrideRoleId
+            ? {
+                pendingRoleChangeOverrideEnabled: true,
+                pendingRoleChangeOverrideRoleId: meta.overrideRoleId,
+              }
+            : {}),
         },
       })
     case 'alignment-change':
@@ -989,6 +1020,13 @@ export function buildSnapshotFromShorthand(
       return makeBaseSnapshot({
         entryPlayerId: meta.actorId,
         recordPicker: 'gain-ability-picker',
+        pending: { pendingAbilityMode: 'gain' },
+      })
+    case 'lose-ability':
+      return makeBaseSnapshot({
+        entryPlayerId: meta.actorId,
+        recordPicker: 'gain-ability-picker',
+        pending: { pendingAbilityMode: 'lose' },
       })
   }
 }

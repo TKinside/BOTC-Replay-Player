@@ -542,4 +542,73 @@ describe('nightGuidedFlow', () => {
     expect(n2Restored?.allSlotsByPlayerId.get('p3')?.[0]?.exhausted).toBe(false)
     expect(n2Restored?.actors.some((a) => a.player.id === 'p3')).toBe(true)
   })
+
+  it('mutes main night slot on own ability loss (restorable via once-used:main) and removes lost gained ability slots', () => {
+    const base = makeNightMatch()
+    const n1 = base.phases[1]!
+    const n2 = base.phases[3]!
+    const match: Match = {
+      ...base,
+      events: [
+        {
+          id: 'ev-gain',
+          typeId: 'ability',
+          phaseId: n1.id,
+          at: base.createdAt,
+          text: '@#p3获得了@投毒者的能力。',
+          actorPlayerIds: ['p3'],
+          payload: {},
+        },
+        {
+          id: 'ev-lose-gained',
+          typeId: 'ability',
+          phaseId: n2.id,
+          at: base.createdAt,
+          text: '@#p3失去了@投毒者的能力。',
+          actorPlayerIds: ['p3'],
+          payload: {},
+        },
+        {
+          id: 'ev-lose-own',
+          typeId: 'ability',
+          phaseId: n2.id,
+          at: base.createdAt,
+          text: '@#p3失去了自身能力。',
+          actorPlayerIds: ['p3'],
+          payload: {},
+        },
+      ],
+    }
+    const timeline = derivePlayerTimeline(match)
+    const status = deriveLivePlayerStatuses(match, timeline)
+    const n2View = computeTableNightViewState({
+      match,
+      phase: n2,
+      players: timeline.playersAfterPhase.get(n2.id)!,
+      liveStatusSync: status,
+      timeline,
+    })
+    const p3Slots = n2View.otherSlotsByPlayerId.get('p3') ?? []
+    expect(p3Slots.some((s) => s.abilityKey === 'gained:poisoner')).toBe(false)
+    expect(p3Slots.find((s) => s.abilityKey === 'main')?.exhausted).toBe(true)
+
+    // Manual override restores p3's muted main slot
+    const restoredMatch: Match = {
+      ...match,
+      meta: {
+        ...(match.meta ?? {}),
+        playerStatusOverrides: toggleOnceAbilityOverride(match, 'p3', 'main', true, true),
+      },
+    }
+    const n2Restored = computeTableNightViewState({
+      match: restoredMatch,
+      phase: n2,
+      players: timeline.playersAfterPhase.get(n2.id)!,
+      liveStatusSync: deriveLivePlayerStatuses(restoredMatch, timeline),
+      timeline,
+    })
+    expect(
+      n2Restored.otherSlotsByPlayerId.get('p3')?.find((s) => s.abilityKey === 'main')?.exhausted,
+    ).toBe(false)
+  })
 })

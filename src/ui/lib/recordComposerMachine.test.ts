@@ -2067,4 +2067,153 @@ describe('recordComposerMachine', () => {
       expect(editedGlobal.updateEvent?.patch.text).toBe('说书人向@#p2裁定：否。')
     }
   })
+
+  it('auto-triggers cognitive override on role change (keep/skip perceived + alignment), supports target switching, storyteller role change, and gain/lose ability', () => {
+    const match = createTestMatch()
+    const ctx: RecordComposerContext = {
+      match,
+      activePhasePlayers: match.players,
+    }
+    const drunk = match.script.roles.find((r) => r.id === 'drunk')!
+    const washerwoman = match.script.roles.find((r) => r.id === 'washerwoman')!
+    const poisoner = match.script.roles.find((r) => r.id === 'poisoner')!
+
+    // 1. choose-player-and-role (target-role-change) picking drunk auto-opens override & supports keep perceived + alignment
+    const chooseOverrideRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p2' },
+        {
+          type: 'APPLY_ABILITY_SUGGESTION',
+          suggestion: {
+            id: 'pit-hag-style',
+            label: '选择玩家和角色',
+            hint: '',
+            icon: 'role-change',
+            action: { kind: 'choose-player-and-role', followUp: 'target-role-change' },
+          },
+        },
+        { type: 'PICK_CHOOSE_PLAYER_ROLE_TARGET', target: match.players[0]! },
+        { type: 'SET_CHOOSE_ROLE_ALIGNMENT', alignmentId: 'evil' },
+        { type: 'PICK_CHOOSE_ROLE', role: drunk },
+      ],
+      ctx,
+    )
+    // Auto-stays in picker awaiting perceived role
+    expect(chooseOverrideRes.state.recordPicker).toBe('choose-player-role-role')
+    expect(chooseOverrideRes.state.pending.pendingRoleChangeOverrideEnabled).toBe(true)
+    expect(chooseOverrideRes.state.pending.pendingRoleChangeOverrideRoleId).toBe('drunk')
+
+    const keepPerceived = reduceRecordComposer(
+      chooseOverrideRes.state,
+      { type: 'CONFIRM_ROLE_CHANGE_KEEP_PERCEIVED' },
+      ctx,
+    )
+    expect(keepPerceived.state.text).toContain('@#p2选择了@#p1和@酒鬼')
+    expect(keepPerceived.state.text).toContain('@#p1现在是邪恶阵营的@酒鬼（以为自己是@洗衣妇）')
+
+    // 2. Player role-change targeting another player + skip perceived
+    const otherRoleRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p2' },
+        {
+          type: 'PICK_PLAYER_ACTION',
+          action: { id: 'role-change', label: '角色/阵营发生变化', tag: '通用' },
+        },
+        { type: 'SET_ROLE_CHANGE_TARGET_PLAYER', playerId: 'p1' },
+        {
+          type: 'PICK_ROLE_CHANGE_OPTION',
+          option: { id: 'role-only', label: '角色变化', needsRole: true, needsAlignment: false },
+        },
+        { type: 'PICK_ROLE_CHANGE_ROLE', role: drunk },
+        { type: 'CONFIRM_ROLE_CHANGE_SKIP_PERCEIVED' },
+      ],
+      ctx,
+    )
+    expect(otherRoleRes.state.text).toBe('@#p1因@#p2的能力现在是@酒鬼')
+
+    // 3. Storyteller st-change-player-role
+    const stRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'n1', mode: 'record' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        {
+          type: 'PICK_GROUP_SUB_ACTION',
+          action: {
+            id: 'st-change-player-role',
+            label: '变更玩家角色/阵营',
+            hint: '',
+            icon: 'add-role',
+            logIcon: 'role-change',
+            kind: 'pick-player',
+          },
+        },
+        { type: 'PICK_GROUP_TARGET_PLAYER', player: match.players[0]! },
+        {
+          type: 'PICK_ROLE_CHANGE_OPTION',
+          option: { id: 'role-only', label: '角色变化', needsRole: true, needsAlignment: false },
+        },
+        { type: 'PICK_ROLE_CHANGE_ROLE', role: washerwoman },
+      ],
+      ctx,
+    )
+    expect(stRes.state.text).toBe('说书人使@#p1现在是@洗衣妇')
+
+    const stBackRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_COMPOSER', phaseId: 'n1', mode: 'record' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        {
+          type: 'PICK_GROUP_SUB_ACTION',
+          action: {
+            id: 'st-change-player-role',
+            label: '变更玩家角色/阵营',
+            hint: '',
+            icon: 'add-role',
+            logIcon: 'role-change',
+            kind: 'pick-player',
+          },
+        },
+        { type: 'PICK_GROUP_TARGET_PLAYER', player: match.players[0]! },
+        { type: 'NAVIGATE_BACK', target: 'player-from-role-change' },
+      ],
+      ctx,
+    )
+    expect(stBackRes.state.recordPicker).toBe('group-player-target')
+
+    // 4. Gain / Lose ability dual-mode & targeting another player
+    const loseRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p2' },
+        {
+          type: 'PICK_PLAYER_ACTION',
+          action: { id: 'gain-ability', label: '获得 / 失去能力', tag: '通用' },
+        },
+        { type: 'SET_ABILITY_TARGET_PLAYER', playerId: 'p1' },
+        { type: 'SET_ABILITY_MODE', mode: 'lose' },
+        { type: 'PICK_LOSE_ABILITY_ROLE', role: poisoner },
+      ],
+      ctx,
+    )
+    expect(loseRes.state.text).toBe('@#p1因@#p2的能力失去了@投毒者的能力')
+
+    const loseOwnRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        {
+          type: 'PICK_PLAYER_ACTION',
+          action: { id: 'gain-ability', label: '获得 / 失去能力', tag: '通用' },
+        },
+        { type: 'SET_ABILITY_MODE', mode: 'lose' },
+        { type: 'PICK_LOSE_ABILITY_SPECIAL', kind: 'own' },
+      ],
+      ctx,
+    )
+    expect(loseOwnRes.state.text).toBe('@#p1失去了自身能力')
+  })
 })

@@ -28,6 +28,8 @@ export type ClaimedRole = {
 
 export type EffectivePlayer = PlayerWithAlignment & {
   claimedRoles?: ClaimedRole[]
+  /** True while the player's own native role ability is disabled (cleared by restore or role change). */
+  lostOwnAbility?: boolean
 }
 
 export type PlayerStateChange = {
@@ -36,6 +38,9 @@ export type PlayerStateChange = {
   cognitiveOverrideRoleId?: string
   alignment?: PlayerAlignment
   gainedAbility?: GainedAbility
+  lostAbility?: GainedAbility
+  lostAllGainedAbilities?: boolean
+  ownAbilityState?: 'lost' | 'restored'
   claimedRole?: ClaimedRole
 }
 
@@ -184,10 +189,50 @@ export type PlayerTimeline = {
 const CHANGE_PREFIX = '现在是'
 const GAIN_PREFIX = '获得了'
 const EN_GAIN_PREFIX_RE = /\bgained\s+(?:the\s+|a\s+)?/i
+const LOSE_PREFIX = '失去了'
+const EN_LOSE_PREFIX_RE = /\blost\s+(?:the\s+|a\s+)?/i
+const LOSE_ALL_GAINED_RE =
+  /^(?:失去了?(?:所有|全部)额外(?:的)?能力|lost\s+all\s+(?:gained|extra)\s+abilities\b)/i
+const LOSE_OWN_ABILITY_RE =
+  /^(?:失去了?自身(?:的)?能力|得知了?被.+?选中并失去(?:了)?能力|lost\s+(?:their\s+|his\s+|her\s+)?own\s+ability\b|learned\s+they\s+were\s+chosen\s+by\s+.+?\s+and\s+lost\s+their\s+ability\b)/i
+const RESTORE_OWN_ABILITY_RE =
+  /^(?:(?:恢复|重新获得)了?自身(?:的)?能力|(?:regained|restored)\s+(?:their\s+|his\s+|her\s+)?own\s+ability\b)/i
 const CLAIM_SELF_PREFIX = '声称自己是'
 const EN_CLAIM_SELF_PREFIX_RE = /^(?:claimed\s+to\s+be|claimed\s+role|claimed)\s+/i
 const SENTENCE_BREAK_RE = /[。，,；;！？!?\n]/
 const HARD_SENTENCE_BREAK_RE = /[。；;！？!?\n]/
+
+export const LOSE_ALL_GAINED_TEST_RE =
+  /失去了?(?:所有|全部)额外(?:的)?能力|\blost\s+all\s+(?:gained|extra)\s+abilities\b/i
+export const LOSE_OWN_ABILITY_TEST_RE =
+  /失去了?自身(?:的)?能力|得知了?被.+?选中并失去(?:了)?能力|\blost\s+(?:their\s+|his\s+|her\s+)?own\s+ability\b|\blearned\s+they\s+were\s+chosen\s+by\s+.+?\s+and\s+lost\s+their\s+ability\b/i
+export const RESTORE_OWN_ABILITY_TEST_RE =
+  /(?:恢复|重新获得)了?自身(?:的)?能力|\b(?:regained|restored)\s+(?:their\s+|his\s+|her\s+)?own\s+ability\b/i
+
+/** Detect Preacher-style multi-segment clause: `@#pA得知了被@#pB选中并失去能力`. */
+export function isPreacherLoseOwnAbilityClause(
+  predicateText: string,
+  nextSegIndex: number,
+  segments: ReturnType<typeof parseLogText>,
+): boolean {
+  const head = predicateText.replace(/^\s+/, '')
+  const nextSeg = segments[nextSegIndex]
+  const afterPlayerSeg = segments[nextSegIndex + 1]
+  if (nextSeg?.kind !== 'player' || afterPlayerSeg?.kind !== 'text') {
+    return false
+  }
+  const tail = afterPlayerSeg.value.replace(/^\s+/, '')
+  if (/^得知了?被\s*$/.test(head) && /^选中并失去(?:了)?能力/.test(tail)) {
+    return true
+  }
+  if (
+    /^learned\s+they\s+were\s+chosen\s+by\s*$/i.test(head) &&
+    /^and\s+lost\s+their\s+ability\b/i.test(tail)
+  ) {
+    return true
+  }
+  return false
+}
 
 function alignmentFromCustomLabel(raw: string): PlayerAlignment | undefined {
   const trimmed = raw.trim()
@@ -520,9 +565,9 @@ export function extractPlayerStateChanges(
 ): PlayerStateChange[] {
   const plainText = stripTextColorMarkup(text)
   const enInlineChangePrefixRe =
-    /^(?:now\s+is|is\s+now|became(?:\s+a|\s+an)?|changed\s+role\s+to|turned\s+into|turned)\s+/i
+    /^(?:now\s+is|is\s+now|became(?:\s+a|\s+an)?|become(?:\s+a|\s+an)?|changed\s+role\s+to|turned\s+into|turned)\s+/i
   const enHasAnyChangeRe =
-    /\b(?:now\s+is|is\s+now|became(?:\s+a|\s+an)?|changed\s+role\s+to|turned\s+into|turned)\s+/i
+    /\b(?:now\s+is|is\s+now|became(?:\s+a|\s+an)?|become(?:\s+a|\s+an)?|changed\s+role\s+to|turned\s+into|turned)\s+/i
 
   const hasAnyRoleChange = Boolean(
     plainText &&
@@ -532,19 +577,39 @@ export function extractPlayerStateChanges(
     plainText &&
       (plainText.includes(GAIN_PREFIX) || EN_GAIN_PREFIX_RE.test(plainText)),
   )
+  const hasLoseSpecificAbility = Boolean(
+    plainText &&
+      (plainText.includes(LOSE_PREFIX) || EN_LOSE_PREFIX_RE.test(plainText)),
+  )
+  const hasSpecialAbilityChange = Boolean(
+    plainText &&
+      (LOSE_ALL_GAINED_TEST_RE.test(plainText) ||
+        LOSE_OWN_ABILITY_TEST_RE.test(plainText) ||
+        /得知了?被/.test(plainText) ||
+        /learned\s+they\s+were\s+chosen\s+by\b/i.test(plainText) ||
+        RESTORE_OWN_ABILITY_TEST_RE.test(plainText)),
+  )
   const hasClaimRole = Boolean(
     plainText &&
       (plainText.includes(CLAIM_SELF_PREFIX) ||
         /\bclaimed\b/i.test(plainText)),
   )
-  if (!hasAnyRoleChange && !hasGainAbility && !hasClaimRole) return []
+  if (
+    !hasAnyRoleChange &&
+    !hasGainAbility &&
+    !hasLoseSpecificAbility &&
+    !hasSpecialAbilityChange &&
+    !hasClaimRole
+  ) {
+    return []
+  }
 
   const roleEntries = buildRoleSearchIndex(ctx.roles)
 
   const segments = parseLogText(plainText, ctx)
   const changes: PlayerStateChange[] = []
   const clauses =
-    hasAnyRoleChange || hasClaimRole
+    hasAnyRoleChange || hasClaimRole || hasSpecialAbilityChange
       ? resolveSubjectClauses(segments, ctx.roles, ctx.players)
       : []
 
@@ -643,8 +708,32 @@ export function extractPlayerStateChanges(
     }
   }
 
-  // 3. Gained abilities (`获得了@角色的能力` / `gained the @Role ability`), supporting groups & `[Claimed]` isolation.
-  if (hasGainAbility) {
+  // 2b. Special ability loss / restore (all gained, own ability, Preacher, restore own)
+  if (hasSpecialAbilityChange) {
+    for (const clause of clauses) {
+      if (clause.isClaimedAction) continue
+      const trimmed = clause.predicateText.replace(/^\s+/, '')
+      if (LOSE_ALL_GAINED_RE.test(trimmed)) {
+        for (const pid of clause.playerIds) {
+          changes.push({ playerId: pid, lostAllGainedAbilities: true })
+        }
+      } else if (
+        LOSE_OWN_ABILITY_RE.test(trimmed) ||
+        isPreacherLoseOwnAbilityClause(trimmed, clause.nextSegIndex, segments)
+      ) {
+        for (const pid of clause.playerIds) {
+          changes.push({ playerId: pid, ownAbilityState: 'lost' })
+        }
+      } else if (RESTORE_OWN_ABILITY_RE.test(trimmed)) {
+        for (const pid of clause.playerIds) {
+          changes.push({ playerId: pid, ownAbilityState: 'restored' })
+        }
+      }
+    }
+  }
+
+  // 3. Gained / lost specific abilities (`获得了/失去了@角色的能力`), supporting groups & `[Claimed]` isolation.
+  if (hasGainAbility || hasLoseSpecificAbility) {
     const connectorRe = /^(?:[、和与及]|\s*(?:和|与|,|and|&)\s*)$/i
     let sentenceSubjectIds: string[] = []
     let afterClauseBreak = true
@@ -730,23 +819,30 @@ export function extractPlayerStateChanges(
         sentenceClaimed = true
       }
 
-      const findNextGainHit = (
+      const findNextVerbHit = (
         pos: number,
-      ): { index: number; len: number } | null => {
-        const zhIdx = val.indexOf(GAIN_PREFIX, pos)
-        const sliceAfter = val.slice(pos)
-        const enMatch = EN_GAIN_PREFIX_RE.exec(sliceAfter)
-        const enIdx = enMatch ? pos + enMatch.index : -1
-        if (zhIdx === -1 && enIdx === -1) return null
-        if (zhIdx !== -1 && (enIdx === -1 || zhIdx <= enIdx)) {
-          return { index: zhIdx, len: GAIN_PREFIX.length }
+      ): { index: number; len: number; mode: 'gain' | 'lose' } | null => {
+        const candidates: Array<{ index: number; len: number; mode: 'gain' | 'lose' }> = []
+        if (hasGainAbility) {
+          const zhIdx = val.indexOf(GAIN_PREFIX, pos)
+          if (zhIdx !== -1) candidates.push({ index: zhIdx, len: GAIN_PREFIX.length, mode: 'gain' })
+          const enMatch = EN_GAIN_PREFIX_RE.exec(val.slice(pos))
+          if (enMatch) candidates.push({ index: pos + enMatch.index, len: enMatch[0].length, mode: 'gain' })
         }
-        return { index: enIdx, len: enMatch![0].length }
+        if (hasLoseSpecificAbility) {
+          const zhIdx = val.indexOf(LOSE_PREFIX, pos)
+          if (zhIdx !== -1) candidates.push({ index: zhIdx, len: LOSE_PREFIX.length, mode: 'lose' })
+          const enMatch = EN_LOSE_PREFIX_RE.exec(val.slice(pos))
+          if (enMatch) candidates.push({ index: pos + enMatch.index, len: enMatch[0].length, mode: 'lose' })
+        }
+        if (candidates.length === 0) return null
+        candidates.sort((a, b) => a.index - b.index)
+        return candidates[0]!
       }
 
       let searchPos = 0
       while (searchPos < val.length) {
-        const hit = findNextGainHit(searchPos)
+        const hit = findNextVerbHit(searchPos)
         if (!hit) break
 
         const beforeHit = val.slice(0, hit.index)
@@ -775,19 +871,26 @@ export function extractPlayerStateChanges(
           }
 
           if (subjectIds.length > 0) {
-            const afterGain = val.slice(hit.index + hit.len)
-            const ability = parseGainedAbilityAt(
-              segments,
-              i,
-              afterGain,
-              roleEntries,
-            )
-            if (ability) {
-              for (const sid of subjectIds) {
-                changes.push({
-                  playerId: sid,
-                  gainedAbility: ability,
-                })
+            const afterVerb = val.slice(hit.index + hit.len)
+            const fullPhrase = val.slice(hit.index)
+            const isSpecialLose =
+              hit.mode === 'lose' &&
+              (LOSE_ALL_GAINED_RE.test(fullPhrase) || LOSE_OWN_ABILITY_RE.test(fullPhrase))
+            if (!isSpecialLose) {
+              const ability = parseGainedAbilityAt(
+                segments,
+                i,
+                afterVerb,
+                roleEntries,
+              )
+              if (ability) {
+                for (const sid of subjectIds) {
+                  changes.push(
+                    hit.mode === 'gain'
+                      ? { playerId: sid, gainedAbility: ability }
+                      : { playerId: sid, lostAbility: ability },
+                  )
+                }
               }
             }
           }
@@ -841,6 +944,9 @@ export function applyPlayerStateChanges(
     if (change.roleId !== undefined) {
       target.roleId = change.roleId
       target.cognitiveOverrideRoleId = change.cognitiveOverrideRoleId
+      // Changing roles grants a fresh ability, so native ability-loss clears automatically
+      // while explicitly gained extra abilities are preserved until removed.
+      target.lostOwnAbility = undefined
       if (change.alignment !== undefined) {
         applyAlignment(target, change.alignment)
       } else if (target.alignment === undefined) {
@@ -855,12 +961,29 @@ export function applyPlayerStateChanges(
       applyAlignment(target, change.alignment)
     }
 
+    if (change.lostAllGainedAbilities) {
+      target.gainedAbilities = undefined
+    } else if (change.lostAbility) {
+      const existing = target.gainedAbilities ?? []
+      const removeKey = gainedAbilityKey(change.lostAbility)
+      const filtered = existing.filter(
+        (item) => gainedAbilityKey(item) !== removeKey,
+      )
+      target.gainedAbilities = filtered.length > 0 ? filtered : undefined
+    }
+
     if (change.gainedAbility) {
       const existing = target.gainedAbilities ?? []
       const newKey = gainedAbilityKey(change.gainedAbility)
       if (!existing.some((item) => gainedAbilityKey(item) === newKey)) {
         target.gainedAbilities = [...existing, change.gainedAbility]
       }
+    }
+
+    if (change.ownAbilityState === 'lost') {
+      target.lostOwnAbility = true
+    } else if (change.ownAbilityState === 'restored') {
+      target.lostOwnAbility = undefined
     }
 
     if (change.claimedRole) {

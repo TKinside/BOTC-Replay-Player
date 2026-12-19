@@ -12,6 +12,10 @@ import {
 import { resolveSubjectClauses } from './logSubjectParse'
 import {
   derivePlayerTimeline,
+  extractPlayerStateChanges,
+  isPreacherLoseOwnAbilityClause,
+  LOSE_OWN_ABILITY_TEST_RE,
+  RESTORE_OWN_ABILITY_TEST_RE,
   type PlayerTimeline,
 } from './playerTimeline'
 import {
@@ -48,6 +52,22 @@ export function getBuiltinConditionLabel(
 export const DEAD_STATUS_KEY = 'dead'
 export const CUSTOM_STATUS_PREFIX = 'custom:'
 export const ONCE_USED_STATUS_PREFIX = 'once-used:'
+export const NO_ABILITY_STATUS_LABEL = '失能'
+export const NO_ABILITY_STATUS_KEY = `${CUSTOM_STATUS_PREFIX}${NO_ABILITY_STATUS_LABEL}`
+
+export function localizeCustomStatusLabel(
+  label: string,
+  locale?: AppLocale,
+): string {
+  const trimmed = label.trim()
+  if (
+    trimmed === NO_ABILITY_STATUS_LABEL &&
+    (locale ?? getCurrentLocale()) === 'en'
+  ) {
+    return 'No Ability'
+  }
+  return trimmed
+}
 
 export function customStatusKey(label: string): string {
   return `${CUSTOM_STATUS_PREFIX}${label.trim()}`
@@ -97,7 +117,7 @@ export function formatPlayerStatusLabels(
     getBuiltinConditionLabel(id, locale),
   )
   for (const custom of status.customStatuses) {
-    const trimmed = custom.trim()
+    const trimmed = localizeCustomStatusLabel(custom, locale)
     if (trimmed && !labels.includes(trimmed)) {
       labels.push(trimmed)
     }
@@ -119,13 +139,14 @@ export function formatPlayerStatusTags(
   }))
   const seenLabels = new Set(tags.map((t) => t.label))
   for (const custom of status.customStatuses) {
-    const trimmed = custom.trim()
-    if (!trimmed || seenLabels.has(trimmed)) continue
-    seenLabels.add(trimmed)
+    const rawTrimmed = custom.trim()
+    const displayLabel = localizeCustomStatusLabel(rawTrimmed, locale)
+    if (!displayLabel || seenLabels.has(displayLabel)) continue
+    seenLabels.add(displayLabel)
     tags.push({
-      key: customStatusKey(trimmed),
-      label: trimmed,
-      color: resolveCustomStatusColor(trimmed, customColorMap),
+      key: customStatusKey(rawTrimmed),
+      label: displayLabel,
+      color: resolveCustomStatusColor(rawTrimmed, customColorMap),
     })
   }
   return tags
@@ -648,6 +669,53 @@ export function deriveLivePlayerStatuses(
               event.id,
             )
           }
+        }
+
+        // Own native ability lost (including Preacher) / restored.
+        if (
+          LOSE_OWN_ABILITY_TEST_RE.test(trimmed) ||
+          isPreacherLoseOwnAbilityClause(trimmed, clause.nextSegIndex, segments)
+        ) {
+          for (const pid of group) {
+            recordLogStatus(
+              logActiveByKey,
+              logLastEventByKey,
+              pid,
+              NO_ABILITY_STATUS_KEY,
+              true,
+              event.id,
+            )
+          }
+        } else if (RESTORE_OWN_ABILITY_TEST_RE.test(trimmed)) {
+          for (const pid of group) {
+            recordLogStatus(
+              logActiveByKey,
+              logLastEventByKey,
+              pid,
+              NO_ABILITY_STATUS_KEY,
+              false,
+              event.id,
+            )
+          }
+        }
+      }
+
+      // Role changes automatically clear native ability-loss (`失能`).
+      const timelineChanges = extractPlayerStateChanges(plainText, {
+        roles: match.script.roles,
+        players: eventPlayers,
+        fallbackActorPlayerId: event.actorPlayerIds?.[0],
+      })
+      for (const ch of timelineChanges) {
+        if (ch.roleId !== undefined) {
+          recordLogStatus(
+            logActiveByKey,
+            logLastEventByKey,
+            ch.playerId,
+            NO_ABILITY_STATUS_KEY,
+            false,
+            event.id,
+          )
         }
       }
     }

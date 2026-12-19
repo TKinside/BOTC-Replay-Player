@@ -108,10 +108,16 @@ export interface RecordStepPendingState {
   pendingRoleChangeRoleId: string | null
   pendingRoleChangeOverrideEnabled: boolean
   pendingRoleChangeOverrideRoleId: string | null
+  pendingRoleChangeTargetPlayerId: string | null
+  pendingRoleChangeFromStoryteller: boolean
+  pendingChooseRoleAlignmentId: AlignmentChangeOptionId | null
+  pendingChooseRoleCustomAlignment: string
   roleChangeQuery: string
   pendingAlignmentOptionId: AlignmentChangeOptionId | null
   customAlignmentText: string
   customClaimText: string
+  pendingAbilityMode: 'gain' | 'lose'
+  pendingAbilityTargetPlayerId: string | null
   customAbilityText: string
   pendingMadOptionId: MadnessOptionId | null
   customMadText: string
@@ -174,10 +180,16 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   pendingRoleChangeRoleId: null,
   pendingRoleChangeOverrideEnabled: false,
   pendingRoleChangeOverrideRoleId: null,
+  pendingRoleChangeTargetPlayerId: null,
+  pendingRoleChangeFromStoryteller: false,
+  pendingChooseRoleAlignmentId: null,
+  pendingChooseRoleCustomAlignment: '',
   roleChangeQuery: '',
   pendingAlignmentOptionId: null,
   customAlignmentText: '',
   customClaimText: '',
+  pendingAbilityMode: 'gain',
+  pendingAbilityTargetPlayerId: null,
   customAbilityText: '',
   pendingMadOptionId: null,
   customMadText: '',

@@ -36,7 +36,7 @@ export const PLAYER_RECORD_ACTIONS: PlayerRecordAction[] = [
   { id: 'death-revive', label: '死亡/不会死亡/复活', tag: '通用' },
   { id: 'role-change', label: '角色/阵营发生变化', tag: '通用' },
   { id: 'claim-role', label: '声称自己的角色', tag: '通用' },
-  { id: 'gain-ability', label: '获得能力', tag: '通用' },
+  { id: 'gain-ability', label: '获得 / 失去能力', tag: '通用' },
   { id: 'custom', label: '自定义', tag: '通用' },
 ]
 
@@ -48,7 +48,7 @@ export const PLAYER_RECORD_ACTIONS_EN: PlayerRecordAction[] = [
   { id: 'death-revive', label: 'Death / No Death / Resurrect', tag: 'General' },
   { id: 'role-change', label: 'Role / Alignment Change', tag: 'General' },
   { id: 'claim-role', label: 'Claim Own Role', tag: 'General' },
-  { id: 'gain-ability', label: 'Gain Ability', tag: 'General' },
+  { id: 'gain-ability', label: 'Gain / Lose Ability', tag: 'General' },
   { id: 'custom', label: 'Custom', tag: 'General' },
 ]
 
@@ -909,6 +909,7 @@ export function composeRoleChangeSnippet(
     customAlignment?: string
     causePlayerName?: string
     actionPrefix?: string
+    storytellerPrefix?: boolean
   },
   locale?: AppLocale,
 ): string {
@@ -927,19 +928,24 @@ export function composeRoleChangeSnippet(
   }
 
   if (lng === 'en') {
-    const lead = joinEnActorPrefix(actor, prefix)
+    const lead = input.storytellerPrefix
+      ? `Storyteller made ${actor}`
+      : joinEnActorPrefix(actor, prefix)
     const head = lead ? `${lead} ` : ''
-    const causeEn = formatCauseBase(input.causePlayerName, 'en')
+    const verb = input.storytellerPrefix ? 'become' : 'became'
+    const causeEn = input.storytellerPrefix
+      ? ''
+      : formatCauseBase(input.causePlayerName, 'en')
     switch (input.optionId) {
       case 'role-only':
-        return `${head}${causeEn}became ${formatRolePart()}`
+        return `${head}${causeEn}${verb} ${formatRolePart()}`
       case 'alignment-only': {
         const alignment = resolveAlignmentLabel(
           input.alignmentId,
           input.customAlignment,
           'en',
         )
-        return `${head}${causeEn}became ${alignment}`
+        return `${head}${causeEn}${verb} ${alignment}`
       }
       case 'role-and-alignment': {
         const alignment = resolveAlignmentLabel(
@@ -947,32 +953,32 @@ export function composeRoleChangeSnippet(
           input.customAlignment,
           'en',
         )
-        if (input.alignmentId === 'custom') {
-          return `${head}${causeEn}became ${alignment} ${formatRolePart()}`
-        }
-        return `${head}${causeEn}became ${alignment} ${formatRolePart()}`
+        return `${head}${causeEn}${verb} ${alignment} ${formatRolePart()}`
       }
     }
   }
 
-  const causeBase = formatCauseBase(input.causePlayerName)
+  const stLead = input.storytellerPrefix ? '说书人使' : ''
+  const causeBase = input.storytellerPrefix
+    ? ''
+    : formatCauseBase(input.causePlayerName)
   switch (input.optionId) {
     case 'role-only': {
-      return `${actor}${prefix}${causeBase}现在是${formatRolePart()}`
+      return `${stLead}${actor}${prefix}${causeBase}现在是${formatRolePart()}`
     }
     case 'alignment-only': {
       const alignment = resolveAlignmentLabel(
         input.alignmentId,
         input.customAlignment,
       )
-      return `${actor}${prefix}${causeBase}现在是${alignment}`
+      return `${stLead}${actor}${prefix}${causeBase}现在是${alignment}`
     }
     case 'role-and-alignment': {
       const alignment = resolveAlignmentLabel(
         input.alignmentId,
         input.customAlignment,
       )
-      return `${actor}${prefix}${causeBase}现在是${alignment}的${formatRolePart()}`
+      return `${stLead}${actor}${prefix}${causeBase}现在是${alignment}的${formatRolePart()}`
     }
   }
 }
@@ -1040,6 +1046,68 @@ export function composeGainAbilitySnippet(
       : `${actor}${prefix}${causeBase}获得了${custom}的能力`
   }
   return `${actor}${prefix}${causeBase}获得了能力`
+}
+
+export type LoseAbilitySnippetKind =
+  | 'role'
+  | 'custom'
+  | 'all-gained'
+  | 'own'
+  | 'restore-own'
+
+/** Build the draft snippet for「失去了能力 / 恢复了自身能力」. */
+export function composeLoseAbilitySnippet(
+  input: {
+    actorName: string
+    kind: LoseAbilitySnippetKind
+    roleName?: string
+    customAbility?: string
+    causePlayerName?: string
+    actionPrefix?: string
+  },
+  locale?: AppLocale,
+): string {
+  const lng = locale ?? getCurrentLocale()
+  const actor = input.actorName.trim()
+  const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
+  const role = input.roleName?.trim()
+  const custom = input.customAbility?.trim()
+  if (lng === 'en') {
+    const lead = joinEnActorPrefix(actor, prefix)
+    const head = lead ? `${lead} ` : ''
+    const causeEn = formatCauseBase(input.causePlayerName, 'en')
+    switch (input.kind) {
+      case 'role':
+        return `${head}${causeEn}lost the ${role || '?'} ability`
+      case 'custom':
+        if (!custom) return `${head}${causeEn}lost a custom ability`
+        return /\bability$/i.test(custom)
+          ? `${head}${causeEn}lost ${custom}`
+          : `${head}${causeEn}lost the ${custom} ability`
+      case 'all-gained':
+        return `${head}${causeEn}lost all gained abilities`
+      case 'own':
+        return `${head}${causeEn}lost their own ability`
+      case 'restore-own':
+        return `${head}${causeEn}regained their own ability`
+    }
+  }
+  const causeBase = formatCauseBase(input.causePlayerName)
+  switch (input.kind) {
+    case 'role':
+      return `${actor}${prefix}${causeBase}失去了${role || '?'}的能力`
+    case 'custom':
+      if (!custom) return `${actor}${prefix}${causeBase}失去了自定义能力`
+      return custom.endsWith('能力')
+        ? `${actor}${prefix}${causeBase}失去了${custom}`
+        : `${actor}${prefix}${causeBase}失去了${custom}的能力`
+    case 'all-gained':
+      return `${actor}${prefix}${causeBase}失去了所有额外能力`
+    case 'own':
+      return `${actor}${prefix}${causeBase}失去了自身能力`
+    case 'restore-own':
+      return `${actor}${prefix}${causeBase}恢复了自身能力`
+  }
 }
 
 /** Sub-options after tapping「疯狂」in player record actions. */

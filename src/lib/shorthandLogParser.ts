@@ -31,6 +31,7 @@ export type ShorthandMatchedKind =
   | 'role-change'
   | 'alignment-change'
   | 'gain-ability'
+  | 'lose-ability'
   | 'custom-fallback'
 
 export type ShorthandLearnMeta =
@@ -121,6 +122,7 @@ export type ShorthandStructuredMeta =
       kind: 'role-change'
       actorId: string
       roleId: string
+      overrideRoleId?: string
     }
   | {
       kind: 'alignment-change'
@@ -131,6 +133,12 @@ export type ShorthandStructuredMeta =
       kind: 'gain-ability'
       actorId: string
       roleId: string
+    }
+  | {
+      kind: 'lose-ability'
+      actorId: string
+      mode: 'role' | 'all-gained' | 'own' | 'restore-own'
+      roleId?: string
     }
 
 export type ShorthandParseResult =
@@ -1643,6 +1651,46 @@ export function parseShorthandLogInput(
     )
     if (roleChangeMatch) {
       const targetRoleRaw = roleChangeMatch[1]!.trim()
+      const perceivedMatch = targetRoleRaw.match(
+        /^(.+?)\s*[（(]\s*(?:以为自己是|以为自己|以为|thinks?\s+they\s+are|thinks?\s+s?he\s+is|thinks?)\s*(.+?)\s*[）)]$/i,
+      )
+      if (perceivedMatch) {
+        const realRaw = perceivedMatch[1]!.trim()
+        const percRaw = perceivedMatch[2]!.trim()
+        const realRole = roleResolver.resolveExactOrLeading(realRaw)
+        const percRole = roleResolver.resolveExactOrLeading(percRaw)
+        if (
+          realRole &&
+          percRole &&
+          roleResolver.isExactMatch(realRaw, realRole) &&
+          roleResolver.isExactMatch(percRaw, percRole)
+        ) {
+          const realName = roleResolver.displayName(realRole)
+          const percName = roleResolver.displayName(percRole)
+          return {
+            kind: 'event',
+            matchedKind: 'role-change',
+            summary: isEn
+              ? `Timeline Sync · Became @${realName} (thinks @${percName})`
+              : `时间线同步 · 变为 @${realName}（以为 @${percName}）`,
+            text: ensurePeriod(
+              isEn
+                ? `${actorToken} became @${realName} (thinks they are @${percName})`
+                : `${actorToken}现在是@${realName}（以为自己是@${percName}）`,
+              locale,
+            ),
+            actorPlayerIds: [actor.id],
+            targetPlayerIds: [],
+            payload: { logIcons: ['role-change'] },
+            shorthandMeta: {
+              kind: 'role-change',
+              actorId: actor.id,
+              roleId: percRole.id,
+              overrideRoleId: realRole.id,
+            },
+          }
+        }
+      }
       const role = roleResolver.resolveExactOrLeading(targetRoleRaw)
       if (role && roleResolver.isExactMatch(targetRoleRaw, role)) {
         const rName = roleResolver.displayName(role)
@@ -1662,6 +1710,109 @@ export function parseShorthandLogInput(
           shorthandMeta: {
             kind: 'role-change',
             actorId: actor.id,
+            roleId: role.id,
+          },
+        }
+      }
+    }
+
+    if (
+      /^(?:失去了?(?:所有|全部)额外(?:的)?能力|lost\s+all\s+(?:gained|extra)\s+abilities)$/i.test(
+        rest,
+      )
+    ) {
+      return {
+        kind: 'event',
+        matchedKind: 'lose-ability',
+        summary: isEn
+          ? 'Timeline Sync · Lost all gained abilities'
+          : '时间线同步 · 失去所有额外能力',
+        text: ensurePeriod(
+          isEn
+            ? `${actorToken} lost all gained abilities`
+            : `${actorToken}失去了所有额外能力`,
+          locale,
+        ),
+        actorPlayerIds: [actor.id],
+        targetPlayerIds: [],
+        payload: { logIcons: ['gain-ability'] },
+        shorthandMeta: { kind: 'lose-ability', actorId: actor.id, mode: 'all-gained' },
+      }
+    }
+
+    if (
+      /^(?:失能|失去了?自身(?:的)?能力|lost\s+(?:their\s+)?own\s+ability)$/i.test(rest)
+    ) {
+      return {
+        kind: 'event',
+        matchedKind: 'lose-ability',
+        summary: isEn
+          ? 'Timeline Sync · Lost own ability'
+          : '时间线同步 · 失去自身能力（暗置主夜序）',
+        text: ensurePeriod(
+          isEn
+            ? `${actorToken} lost their own ability`
+            : `${actorToken}失去了自身能力`,
+          locale,
+        ),
+        actorPlayerIds: [actor.id],
+        targetPlayerIds: [],
+        payload: { logIcons: ['gain-ability'] },
+        shorthandMeta: { kind: 'lose-ability', actorId: actor.id, mode: 'own' },
+      }
+    }
+
+    if (
+      /^(?:恢复(?:自身)?(?:的)?能力|重新获得(?:自身)?(?:的)?能力|(?:regained|restored)\s+(?:their\s+)?own\s+ability)$/i.test(
+        rest,
+      )
+    ) {
+      return {
+        kind: 'event',
+        matchedKind: 'lose-ability',
+        summary: isEn
+          ? 'Timeline Sync · Regained own ability'
+          : '时间线同步 · 恢复自身能力',
+        text: ensurePeriod(
+          isEn
+            ? `${actorToken} regained their own ability`
+            : `${actorToken}恢复了自身能力`,
+          locale,
+        ),
+        actorPlayerIds: [actor.id],
+        targetPlayerIds: [],
+        payload: { logIcons: ['gain-ability'] },
+        shorthandMeta: { kind: 'lose-ability', actorId: actor.id, mode: 'restore-own' },
+      }
+    }
+
+    const loseMatch = rest.match(
+      /^(?:失去了?|lost(?:\s+the)?)\s*(.+?)(?:的能力|能力|(?:'s|’s)?\s+ability)?$/i,
+    )
+    if (loseMatch) {
+      const loseRaw = loseMatch[1]!.trim()
+      const role = roleResolver.resolveExactOrLeading(loseRaw)
+      if (role && roleResolver.isExactMatch(loseRaw, role)) {
+        const rName = roleResolver.displayName(role)
+        return {
+          kind: 'event',
+          matchedKind: 'lose-ability',
+          summary: isEn
+            ? `Timeline Sync · Lost @${rName} ability`
+            : `时间线同步 · 失去 @${rName} 能力`,
+          text: ensurePeriod(
+            isEn
+              ? `${actorToken} lost the @${rName} ability`
+              : `${actorToken}失去了@${rName}的能力`,
+            locale,
+          ),
+          actorPlayerIds: [actor.id],
+          targetPlayerIds: [],
+          payload: { logIcons: ['gain-ability'] },
+          shorthandMeta: {
+            kind: 'lose-ability',
+            actorId: actor.id,
+            mode: 'role',
             roleId: role.id,
           },
         }
