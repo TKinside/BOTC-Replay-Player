@@ -68,6 +68,45 @@ export interface CustomQuickActionStatusEffect {
   customLabel?: string
 }
 
+/** Leaf (depth-2) conditional branch option inside a primary branch option. */
+export interface CustomQuickActionLeafBranch {
+  id: string
+  label: string
+  /** Empty or omitted means "skip / no-op" with no trailing separator. */
+  template?: string
+  statusEffect?: CustomQuickActionStatusEffect
+}
+
+/** Primary (depth-1) conditional branch option inside a branch step. */
+export interface CustomQuickActionBranchOption {
+  id: string
+  label: string
+  /** Empty or omitted means "skip / no-op" (or delegate entirely to `subBranches`). */
+  template?: string
+  statusEffect?: CustomQuickActionStatusEffect
+  subPrompt?: string
+  subMultiSelect?: boolean
+  subBranches?: CustomQuickActionLeafBranch[]
+}
+
+/** Ordered step inside a multi-step custom quick action pipeline. */
+export type CustomQuickActionStep =
+  | {
+      kind: 'template'
+      id: string
+      title?: string
+      template: string
+      statusEffect?: CustomQuickActionStatusEffect
+    }
+  | {
+      kind: 'branch'
+      id: string
+      title?: string
+      prompt?: string
+      multiSelect?: boolean
+      branches: CustomQuickActionBranchOption[]
+    }
+
 export interface CustomRoleQuickAction {
   id: string
   label: string
@@ -75,6 +114,8 @@ export interface CustomRoleQuickAction {
   timing?: CustomQuickActionTiming
   oncePerGame?: boolean
   statusEffect?: CustomQuickActionStatusEffect
+  /** Optional multi-step / branching pipeline; when omitted, `template` acts as a single template step. */
+  steps?: CustomQuickActionStep[]
 }
 
 /** Map from normalized `roleId` to ordered user-defined quick actions for a single script. */

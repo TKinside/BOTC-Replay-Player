@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { Match, RoleDef, SavedCustomScript, ScriptSnapshot } from '@/domain'
 import {
   buildCustomQuickActionStatusPatches,
+  canQuickActionStepAutoAdvance,
   cloneQuickActionsWithFreshIds,
+  collectCustomQuickActionPipelineStatusEffects,
   collectUsedCustomQuickActionIds,
   collectUsedScriptGlobalQuickActionIds,
   countScriptCustomQuickActions,
@@ -11,17 +13,22 @@ import {
   extractMetaQuickActions,
   findCrossScriptQuickActionSources,
   getCustomQuickActionPresets,
+  getStepInteractiveSlots,
   inheritQuickActionsForNewVersion,
   isCustomQuickActionComplete,
+  isCustomQuickActionPipelineComplete,
   isRoleAllCustomOncePerGame,
   isSingleAutoCommitCustomAction,
   loadOfficialScriptQuickActions,
+  makeSubBranchPickKey,
   mergeOfficialScriptQuickActions,
   mergeScriptCustomRoleActionsMap,
   META_QUICK_ACTIONS_KEY,
+  normalizeQuickActionSteps,
   parseCustomQuickActionTemplate,
   parseQuickActionsSnippet,
   QUICK_ACTIONS_SNIPPET_FORMAT,
+  renderCustomQuickActionPipeline,
   renderCustomQuickActionTemplate,
   resolveMatchScriptCustomRoleActions,
   resolveOfficialEditionIdFromScript,
@@ -32,6 +39,7 @@ import {
   SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
   serializeQuickActionsSnippet,
   setRoleQuickActionsInMap,
+  splitChoiceOptions,
 } from './customRoleQuickActions'
 
 const ROLES: RoleDef[] = [
@@ -502,5 +510,263 @@ describe('customRoleQuickActions', () => {
       'zh-CN',
     )
     expect(sources.map((s) => s.scriptName)).toEqual(['同名剧本 · v1'])
+  })
+
+  it('supports {choices:...} multi-select parsing, completion, rendering, and blocks single-auto-commit', () => {
+    const tpl = '{actor}标记了{choices:标签=[#DC2626|红]|[#16A34A|绿]|蓝}'
+    const parsed = parseCustomQuickActionTemplate(tpl, 'zh-CN')
+    expect(parsed.slots).toEqual([
+      {
+        key: 'choices',
+        kind: 'choices',
+        label: '标签',
+        options: ['[#DC2626|红]', '[#16A34A|绿]', '蓝'],
+      },
+    ])
+    expect(isSingleAutoCommitCustomAction(tpl, 'zh-CN')).toBe(false)
+    expect(isCustomQuickActionComplete(tpl, { choices: [] })).toBe(false)
+    expect(
+      isCustomQuickActionComplete(tpl, { choices: ['[#16A34A|绿]', '[#DC2626|红]'] }),
+    ).toBe(true)
+
+    expect(
+      renderCustomQuickActionTemplate(tpl, {
+        actorToken: '@#p1',
+        values: { choices: ['[#16A34A|绿]', '[#DC2626|红]'] },
+        roles: ROLES,
+        locale: 'zh-CN',
+      }),
+    ).toBe('@#p1标记了[#16A34A|绿]、[#DC2626|红]')
+
+    expect(
+      renderCustomQuickActionTemplate(tpl, {
+        actorToken: '@#p1',
+        values: { choices: ['[#16A34A|绿]', 'Blue'] },
+        roles: ROLES,
+        locale: 'en',
+      }),
+    ).toBe('@#p1标记了[#16A34A|绿], Blue')
+  })
+
+  it('splits choice options without breaking inner [#RRGGBB|text] pipes', () => {
+    expect(splitChoiceOptions('[#DC2626|红]|[#16A34A|绿]|普通')).toEqual([
+      '[#DC2626|红]',
+      '[#16A34A|绿]',
+      '普通',
+    ])
+    const parsed = parseCustomQuickActionTemplate(
+      '{actor}看到{choice:色=[#DC2626|邪恶]|[#2563EB|善良]}',
+      'zh-CN',
+    )
+    expect(parsed.slots[0]?.options).toEqual(['[#DC2626|邪恶]', '[#2563EB|善良]'])
+  })
+
+  it('handles multi-step pipelines, shared {target} reuse, {target2}, and sanitizer bounds', () => {
+    const raw = {
+      id: 'pipe-1',
+      label: '多步复合',
+      steps: [
+        { kind: 'template', id: 's1', template: '{actor}选择了{target}' },
+        {
+          kind: 'branch',
+          id: 's2',
+          branches: [
+            {
+              id: 'b1',
+              label: '生效',
+              template: '{target}与{target2}联动',
+              subBranches: [
+                {
+                  id: 'sb1',
+                  label: '[#DC2626|致死]',
+                  template: '{target}死亡了',
+                  statusEffect: { target: 'target', kind: 'dead' },
+                  // Depth-3 data should be stripped by sanitizer.
+                  subBranches: [{ id: 'deep', label: '非法三级', template: '不应保留' }],
+                },
+                { id: 'sb2', label: '跳过' },
+              ],
+            },
+            { id: 'b2', label: '无事发生' },
+          ],
+        },
+        { kind: 'template', id: 's3', template: '步3' },
+        { kind: 'template', id: 's4', template: '步4' },
+        { kind: 'template', id: 's5', template: '步5' },
+        { kind: 'template', id: 's6', template: '步6' },
+        { kind: 'template', id: 's7', template: '超限应截断' },
+      ],
+    }
+    const clean = sanitizeCustomQuickAction(raw)
+    expect(clean).not.toBeNull()
+    expect(clean!.steps).toHaveLength(6)
+    const cleanSteps = normalizeQuickActionSteps(clean!)
+    const b1 =
+      cleanSteps[1]?.kind === 'branch' ? cleanSteps[1].branches[0] : undefined
+    expect(b1?.subBranches?.[0]).not.toHaveProperty('subBranches')
+
+    const picks = { s2: ['b1'], [makeSubBranchPickKey('s2', 'b1')]: ['sb1'] }
+    // {target} was already picked in step 0, so step 1 only asks for {target2}.
+    expect(getStepInteractiveSlots(cleanSteps, 1, picks, 'zh-CN').map((s) => s.key)).toEqual([
+      'target:2',
+    ])
+
+    const rendered = renderCustomQuickActionPipeline(
+      { template: clean!.template, steps: cleanSteps.slice(0, 2) },
+      {
+        actorToken: '@#p1',
+        values: { target: 'p2', 'target:2': 'p3' },
+        branchPicks: picks,
+        roles: ROLES,
+        locale: 'zh-CN',
+      },
+    )
+    expect(rendered).toBe('@#p1选择了@#p2，@#p2与@#p3联动，@#p2死亡了')
+
+    // Empty skip branch produces no trailing comma.
+    const skippedRendered = renderCustomQuickActionPipeline(
+      { template: clean!.template, steps: cleanSteps.slice(0, 2) },
+      {
+        actorToken: '@#p1',
+        values: { target: 'p2' },
+        branchPicks: { s2: ['b2'] },
+        roles: ROLES,
+        locale: 'zh-CN',
+      },
+    )
+    expect(skippedRendered).toBe('@#p1选择了@#p2')
+
+    expect(
+      isCustomQuickActionPipelineComplete(
+        { template: clean!.template, steps: cleanSteps.slice(0, 2) },
+        { target: 'p2', 'target:2': 'p3' },
+        picks,
+        'zh-CN',
+      ),
+    ).toBe(true)
+  })
+
+  it('evaluates canQuickActionStepAutoAdvance and merges pipeline status patches with fallback targets', () => {
+    const steps = normalizeQuickActionSteps({
+      template: '',
+      steps: [
+        { kind: 'template', id: 's1', template: '{actor}选择了{target}' },
+        {
+          kind: 'branch',
+          id: 's2',
+          branches: [
+            {
+              id: 'b-poison',
+              label: '中毒',
+              template: '{target}中毒',
+              statusEffect: { target: 'target', kind: 'poisoned' },
+            },
+            {
+              id: 'b-skip',
+              label: '跳过',
+            },
+          ],
+        },
+      ],
+    })
+
+    // Intermediate single-select step advances automatically.
+    expect(
+      canQuickActionStepAutoAdvance(
+        steps,
+        0,
+        { target: 'p2' },
+        {},
+        {
+          draftTextEmpty: true,
+          isEditing: false,
+          hasStatusEffectToConfirm: false,
+          triggeredBySingleSelect: true,
+        },
+        'zh-CN',
+      ),
+    ).toBe('advance')
+
+    // Final single-select skip branch with empty draft & no status effect commits directly.
+    expect(
+      canQuickActionStepAutoAdvance(
+        steps,
+        1,
+        { target: 'p2' },
+        { s2: ['b-skip'] },
+        {
+          draftTextEmpty: true,
+          isEditing: false,
+          hasStatusEffectToConfirm: false,
+          triggeredBySingleSelect: true,
+        },
+        'zh-CN',
+      ),
+    ).toBe('commit')
+
+    // Final step stays on preview when status effect needs confirmation or draft is non-empty.
+    expect(
+      canQuickActionStepAutoAdvance(
+        steps,
+        1,
+        { target: 'p2' },
+        { s2: ['b-poison'] },
+        {
+          draftTextEmpty: true,
+          isEditing: false,
+          hasStatusEffectToConfirm: true,
+          triggeredBySingleSelect: true,
+        },
+        'zh-CN',
+      ),
+    ).toBe('stay')
+
+    // Fallback target resolution works even when branch fragment itself has no {target} token.
+    const statusAction = {
+      template: '',
+      steps: [
+        { kind: 'template' as const, id: 's1', template: '{actor}选择了{target}' },
+        {
+          kind: 'branch' as const,
+          id: 's2',
+          multiSelect: true,
+          branches: [
+            {
+              id: 'b1',
+              label: '中毒',
+              statusEffect: { target: 'target' as const, kind: 'poisoned' as const },
+            },
+            {
+              id: 'b2',
+              label: '自死',
+              statusEffect: { target: 'actor' as const, kind: 'dead' as const },
+            },
+          ],
+        },
+      ],
+    }
+    const patches = collectCustomQuickActionPipelineStatusEffects(
+      statusAction,
+      { s2: ['b1', 'b2'] },
+      { values: { target: 'p2' }, actorPlayerIds: ['p1'], locale: 'zh-CN' },
+    )
+    expect(patches).toEqual([
+      { playerId: 'p2', statusId: 'poisoned', op: 'add' },
+      { playerId: 'p1', statusId: 'dead', op: 'add' },
+    ])
+  })
+
+  it('preserves [#HEX|text] color markup in draftTemplateFromLogEvent template while stripping label', () => {
+    const draft = draftTemplateFromLogEvent({
+      text: '@#p1宣告了[#DC2626|危险警告]！',
+      actorPlayerIds: ['p1'],
+      players: [{ id: 'p1', roleId: 'customhero' }],
+      roles: ROLES,
+      locale: 'zh-CN',
+    })
+    expect(draft.template).toBe('{actor}宣告了[#DC2626|危险警告]')
+    expect(draft.label).toBe('宣告了危险警告')
+    expect(draft.isScriptGlobal).toBe(false)
+    expect(draft.roleId).toBe('customhero')
   })
 })

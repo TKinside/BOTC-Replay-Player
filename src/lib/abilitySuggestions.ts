@@ -1,5 +1,6 @@
 import type {
   CustomQuickActionStatusEffect,
+  CustomQuickActionStep,
   CustomRoleQuickAction,
   Match,
   Phase,
@@ -8,7 +9,10 @@ import type {
 } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { readRoleAbilityText } from './cognitiveOverride'
-import { parseCustomQuickActionTemplate } from './customRoleQuickActions'
+import {
+  isCustomQuickActionStatic,
+  normalizeQuickActionSteps,
+} from './customRoleQuickActions'
 import { parseLogText, stripTextColorMarkup } from './customTextCompose'
 import { isFangGuRole } from './fangGu'
 import {
@@ -229,6 +233,7 @@ export type AbilitySuggestionAction =
       oncePerGame?: boolean
       statusEffect?: CustomQuickActionStatusEffect
       isScriptGlobal?: boolean
+      steps?: CustomQuickActionStep[]
     }
 
 export type AbilitySuggestion = {
@@ -1404,7 +1409,9 @@ function classifyCustomQuickActionSuggestion(
   isScriptGlobal = false,
 ): AbilitySuggestion {
   const isEn = locale === 'en'
-  const parsed = parseCustomQuickActionTemplate(item.template, locale)
+  const steps = normalizeQuickActionSteps(item)
+  const isStatic = isCustomQuickActionStatic(item, locale)
+  const hasBranch = steps.some((s) => s.kind === 'branch')
   const used = Boolean(
     item.oncePerGame && ctx.usedCustomQuickActionIds?.has(item.id),
   )
@@ -1433,8 +1440,12 @@ function classifyCustomQuickActionSuggestion(
   }
 
   const badgeParts: string[] = [isEn ? 'Custom' : '自定义']
-  if (parsed.isStatic) {
+  if (isStatic) {
     badgeParts.push(isEn ? '1-Click' : '直写')
+  } else if (steps.length > 1) {
+    badgeParts.push(isEn ? `${steps.length} Steps` : `${steps.length}步`)
+  } else if (hasBranch) {
+    badgeParts.push(isEn ? 'Branch' : '分支')
   }
 
   return {
@@ -1451,12 +1462,15 @@ function classifyCustomQuickActionSuggestion(
       actionId: item.id,
       label: item.label,
       template: item.template,
-      isStatic: parsed.isStatic,
+      isStatic,
       ...(item.oncePerGame ? { oncePerGame: true } : {}),
       ...(item.statusEffect
         ? { statusEffect: { ...item.statusEffect } }
         : {}),
       ...(isScriptGlobal ? { isScriptGlobal: true } : {}),
+      ...(item.steps && item.steps.length > 0
+        ? { steps: item.steps }
+        : {}),
     },
   }
 }

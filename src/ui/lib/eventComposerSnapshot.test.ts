@@ -3,6 +3,7 @@ import { officialRoleLibrary } from '@/adapters/script'
 import { createEmptyMatch } from '@/application/createEmptyMatch'
 import type { GameEvent, Match } from '@/domain'
 import { inferAbilitySuggestions } from '@/lib/abilitySuggestions'
+import { makeSubBranchPickKey } from '@/lib/customRoleQuickActions'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { parseShorthandLogInput } from '@/lib/shorthandLogParser'
 import { GROUP_SUB_ACTIONS } from './groupRecordActions'
@@ -483,5 +484,154 @@ describe('eventComposerSnapshot', () => {
       'custom-effect',
     )
     expect(restored?.state.abilityChain.chooseSyncTargetEffect).toBe(true)
+  })
+
+  it('losslessly snapshots and restores multi-step, 2-level branch, {choices}, and colored custom quick actions', () => {
+    const match = makeMatch()
+    const timeline = derivePlayerTimeline(match)
+    const ctx: RecordComposerContext = {
+      match,
+      activePhasePlayers: timeline.latestPlayers,
+    }
+    const subKey = makeSubBranchPickKey('s2', 'b1')
+    const suggestion = {
+      id: 'cqa-pipe-1',
+      label: '多步分支测试',
+      hint: '含两级分支与多选',
+      icon: 'custom' as const,
+      isCustom: true,
+      action: {
+        kind: 'custom-quick-action' as const,
+        actionId: 'qa-pipe-1',
+        label: '多步分支测试',
+        template: '{actor}选择了{target}',
+        isStatic: false,
+        oncePerGame: false,
+        steps: [
+          {
+            kind: 'template' as const,
+            id: 's1',
+            template: '{actor}选择了{target}',
+          },
+          {
+            kind: 'branch' as const,
+            id: 's2',
+            branches: [
+              {
+                id: 'b1',
+                label: '[#DC2626|触发]',
+                template: '标记了{choices:词条=[#DC2626|红]|[#16A34A|绿]|蓝}',
+                subBranches: [
+                  {
+                    id: 'sb1',
+                    label: '中毒',
+                    template: '{target}[#16A34A|中毒]',
+                    statusEffect: { target: 'target' as const, kind: 'poisoned' as const },
+                  },
+                ],
+              },
+              {
+                id: 'b2',
+                label: '跳过',
+                subBranches: [{ id: 'sb2', label: '无效果' }],
+              },
+            ],
+          },
+        ],
+      },
+    }
+
+    // Exercise branch switching cleanup, step index jumping, and multi-select choice toggling.
+    const intermediate = dispatchAll(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'night-1', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion },
+        { type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: 'target', value: 'p2' },
+        {
+          type: 'SELECT_CUSTOM_QUICK_ACTION_BRANCH',
+          stepId: 's2',
+          branchId: 'b1',
+          multiSelect: false,
+        },
+        {
+          type: 'SELECT_CUSTOM_QUICK_ACTION_BRANCH',
+          stepId: 's2',
+          branchId: 'sb1',
+          parentBranchId: 'b1',
+          multiSelect: false,
+        },
+        // Switch parent branch to b2 -> must clear stale b1 sub-branch pick.
+        {
+          type: 'SELECT_CUSTOM_QUICK_ACTION_BRANCH',
+          stepId: 's2',
+          branchId: 'b2',
+          multiSelect: false,
+        },
+      ],
+      ctx,
+    )
+    expect(intermediate.state.pending.customQuickActionBranchPicks.s2).toEqual(['b2'])
+    expect(intermediate.state.pending.customQuickActionBranchPicks[subKey]).toBeUndefined()
+
+    const committed = dispatchAll(
+      intermediate.state,
+      [
+        {
+          type: 'SELECT_CUSTOM_QUICK_ACTION_BRANCH',
+          stepId: 's2',
+          branchId: 'b1',
+          multiSelect: false,
+        },
+        {
+          type: 'SELECT_CUSTOM_QUICK_ACTION_BRANCH',
+          stepId: 's2',
+          branchId: 'sb1',
+          parentBranchId: 'b1',
+          multiSelect: false,
+        },
+        {
+          type: 'TOGGLE_CUSTOM_QUICK_ACTION_CHOICE',
+          key: 'choices',
+          option: '[#16A34A|绿]',
+        },
+        {
+          type: 'TOGGLE_CUSTOM_QUICK_ACTION_CHOICE',
+          key: 'choices',
+          option: '[#DC2626|红]',
+        },
+        { type: 'SET_CUSTOM_QUICK_ACTION_STEP_INDEX', stepIndex: 1 },
+        { type: 'CONFIRM_CUSTOM_QUICK_ACTION', commitDirectly: true },
+      ],
+      ctx,
+    )
+
+    expect(committed.lastCommit).toBeDefined()
+    expect(committed.lastCommit!.text).toContain('@#p1选择了@#p2')
+    expect(committed.lastCommit!.text).toContain('标记了[#16A34A|绿]、[#DC2626|红]')
+    expect(committed.lastCommit!.text).toContain('@#p2[#16A34A|中毒]')
+    expect(committed.lastCommit!.statusApply).toEqual([
+      { playerId: 'p2', statusId: 'poisoned', op: 'add' },
+    ])
+
+    const clonedPayload = structuredClone(committed.lastCommit!.payload)
+    const ev: GameEvent = {
+      id: 'ev-pipe-qa',
+      typeId: committed.lastCommit!.typeId,
+      phaseId: committed.lastCommit!.phaseId,
+      at: match.createdAt,
+      text: committed.lastCommit!.text,
+      payload: clonedPayload ?? {},
+    }
+    const restored = resolveEventEditState(ev, match, timeline.latestPlayers)
+    expect(restored?.source).toBe('snapshot')
+    expect(restored?.state.recordPicker).toBe('custom-quick-action')
+    expect(restored?.state.pending.customQuickActionStepIndex).toBe(1)
+    expect(restored?.state.pending.customQuickActionBranchPicks.s2).toEqual(['b1'])
+    expect(restored?.state.pending.customQuickActionBranchPicks[subKey]).toEqual(['sb1'])
+    expect(restored?.state.pending.customQuickActionValues).toEqual({
+      target: 'p2',
+      choices: ['[#16A34A|绿]', '[#DC2626|红]'],
+    })
   })
 })

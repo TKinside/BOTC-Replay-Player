@@ -1906,8 +1906,16 @@ describe('recordComposerMachine', () => {
       ],
       ctx,
     )
-    expect(healthyStatusRes.commitEvent?.targetPlayerIds).toEqual(['p2'])
-    expect(healthyStatusRes.commitEvent?.statusApply).toEqual([
+    // Final step with statusEffect stays on preview for confirmation instead of auto-committing.
+    expect(healthyStatusRes.commitEvent).toBeUndefined()
+    expect(healthyStatusRes.state.recordPicker).toBe('custom-quick-action')
+    const confirmedHealthyRes = reduceRecordComposer(
+      healthyStatusRes.state,
+      { type: 'CONFIRM_CUSTOM_QUICK_ACTION', commitDirectly: true },
+      ctx,
+    )
+    expect(confirmedHealthyRes.commitEvent?.targetPlayerIds).toEqual(['p2'])
+    expect(confirmedHealthyRes.commitEvent?.statusApply).toEqual([
       { playerId: 'p2', statusId: 'custom:禁言', op: 'add' },
     ])
     const statusMatch: Match = {
@@ -1918,11 +1926,11 @@ describe('recordComposerMachine', () => {
           typeId: 'ability',
           phaseId: 'n1',
           at: match.createdAt,
-          actorPlayerIds: healthyStatusRes.commitEvent!.actorPlayerIds,
-          targetPlayerIds: healthyStatusRes.commitEvent!.targetPlayerIds,
-          text: healthyStatusRes.commitEvent!.text,
-          statusApply: healthyStatusRes.commitEvent!.statusApply,
-          payload: healthyStatusRes.commitEvent!.payload ?? {},
+          actorPlayerIds: confirmedHealthyRes.commitEvent!.actorPlayerIds,
+          targetPlayerIds: confirmedHealthyRes.commitEvent!.targetPlayerIds,
+          text: confirmedHealthyRes.commitEvent!.text,
+          statusApply: confirmedHealthyRes.commitEvent!.statusApply,
+          payload: confirmedHealthyRes.commitEvent!.payload ?? {},
         },
       ],
     }
@@ -1979,6 +1987,7 @@ describe('recordComposerMachine', () => {
           value: 'p2',
           autoCommitIfSingleSlot: true,
         },
+        { type: 'CONFIRM_CUSTOM_QUICK_ACTION', commitDirectly: true },
       ],
       poisonedCtx,
     )

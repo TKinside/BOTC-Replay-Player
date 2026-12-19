@@ -1,10 +1,12 @@
 import {
+  useCallback,
   useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
+  type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
 import type { RoleDef } from '@/domain'
@@ -39,6 +41,10 @@ type Props = {
   placeholder?: string
   className?: string
   autoFocus?: boolean
+  maxLength?: number
+  textareaRef?: RefObject<HTMLTextAreaElement | null>
+  portalZIndexClass?: string
+  'data-testid'?: string
   'aria-label'?: string
 }
 
@@ -62,12 +68,23 @@ export function RoleMentionInput({
   placeholder,
   className = '',
   autoFocus,
+  maxLength,
+  textareaRef,
+  portalZIndexClass = 'z-[70]',
+  'data-testid': dataTestId,
   'aria-label': ariaLabel,
 }: Props) {
   const { locale, t } = useLocale()
   const colorPresets = getTextColorPresets(locale)
   const listId = useId()
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const setTextareaRef = useCallback(
+    (node: HTMLTextAreaElement | null) => {
+      taRef.current = node
+      if (textareaRef) textareaRef.current = node
+    },
+    [textareaRef],
+  )
   const colorInputRef = useRef<HTMLInputElement>(null)
   const colorBarRef = useRef<HTMLDivElement>(null)
   const mentionListRef = useRef<HTMLUListElement>(null)
@@ -300,8 +317,10 @@ export function RoleMentionInput({
     <div className="relative w-full">
       <textarea
         id={id}
-        ref={taRef}
+        ref={setTextareaRef}
         autoFocus={autoFocus}
+        maxLength={maxLength}
+        data-testid={dataTestId}
         className={className}
         rows={rows}
         value={value}
@@ -335,7 +354,7 @@ export function RoleMentionInput({
             data-testid="text-color-toolbar"
             role="toolbar"
             aria-label={t('composer:mentionInput.colorBarAria')}
-            className="fixed z-[60] flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-md"
+            className={`fixed ${portalZIndexClass} flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-md`}
             onMouseDown={(e) => {
               e.preventDefault()
               e.stopPropagation()
@@ -453,7 +472,7 @@ export function RoleMentionInput({
                 ? t('composer:mentionInput.pickerPlayerAria')
                 : t('composer:mentionInput.pickerRoleAria')
             }
-            className="fixed z-[60] max-h-48 overflow-y-auto rounded-md border border-[var(--line)] bg-[var(--bg-panel)] py-1 shadow-lg"
+            className={`fixed ${portalZIndexClass} max-h-48 overflow-y-auto rounded-md border border-[var(--line)] bg-[var(--bg-panel)] py-1 shadow-lg`}
             onClick={(e) => e.stopPropagation()}
           >
             {suggestions.map((item, i) => {

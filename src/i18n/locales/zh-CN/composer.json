@@ -591,6 +591,14 @@
     },
     "syncStatusLabel": "同步更新圆桌状态（{{effect}}）",
     "singleClickCommitHint": "空草稿下点选下方单一项即自动写入日志",
+    "autoAdvanceHint": "点选单一项将自动进入下一步",
+    "branchPickHint": "请选择一项",
+    "branchMultiHint": "可多选（按点击顺序拼接）",
+    "subBranchTitle": "后续子选项",
+    "reusedSlotBadge": "沿用前序",
+    "prevStepBtn": "上一步",
+    "nextStepBtn": "下一步",
+    "skipBranchBadge": "跳过",
     "previewTitle": "日志预览"
   },
   "truthBanner": {

@@ -591,6 +591,14 @@
     },
     "syncStatusLabel": "Sync table status ({{effect}})",
     "singleClickCommitHint": "Clicking any option below commits immediately when draft is empty",
+    "autoAdvanceHint": "Selecting a single option advances to the next step",
+    "branchPickHint": "Choose an option",
+    "branchMultiHint": "Multi-select (joined in click order)",
+    "subBranchTitle": "Follow-up Options",
+    "reusedSlotBadge": "Reused",
+    "prevStepBtn": "Prev Step",
+    "nextStepBtn": "Next Step",
+    "skipBranchBadge": "Skip",
     "previewTitle": "Log Preview"
   },
   "truthBanner": {

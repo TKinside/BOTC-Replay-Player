@@ -21,10 +21,16 @@ import {
 } from '@/lib/abilitySuggestions'
 import {
   buildCustomQuickActionStatusPatches,
+  canQuickActionStepAutoAdvance,
+  cloneCustomQuickAction,
+  collectCustomQuickActionPipelineStatusEffects,
   CUSTOM_QUICK_ACTION_PAYLOAD_KEY,
-  extractCustomQuickActionTargetIds,
-  isCustomQuickActionComplete,
-  isSingleAutoCommitCustomAction,
+  extractCustomQuickActionPipelineTargets,
+  hasAnyPipelineStatusEffect,
+  isCustomQuickActionPipelineComplete,
+  makeSubBranchPickKey,
+  normalizeQuickActionSteps,
+  renderCustomQuickActionPipeline,
   renderCustomQuickActionTemplate,
 } from '@/lib/customRoleQuickActions'
 import {
@@ -376,6 +382,16 @@ export type RecordComposerAction =
       autoCommitIfSingleSlot?: boolean
     }
   | { type: 'TOGGLE_CUSTOM_QUICK_ACTION_PLAYER'; key: string; playerId: string }
+  | { type: 'TOGGLE_CUSTOM_QUICK_ACTION_CHOICE'; key: string; option: string }
+  | {
+      type: 'SELECT_CUSTOM_QUICK_ACTION_BRANCH'
+      stepId: string
+      branchId: string
+      parentBranchId?: string
+      multiSelect: boolean
+      autoAdvance?: boolean
+    }
+  | { type: 'SET_CUSTOM_QUICK_ACTION_STEP_INDEX'; stepIndex: number }
   | { type: 'SET_CUSTOM_QUICK_ACTION_SYNC_STATUS'; checked: boolean }
   | { type: 'CONFIRM_CUSTOM_QUICK_ACTION'; commitDirectly: boolean }
   | { type: 'SELECT_CLAIMED_ROLE_TAB'; roleId: string }
@@ -1046,16 +1062,18 @@ export function computeLiveStepPreview(
   if (
     recordPicker === 'custom-quick-action' &&
     pending.pendingCustomQuickAction?.isScriptGlobal &&
-    isCustomQuickActionComplete(
-      pending.pendingCustomQuickAction.template,
+    isCustomQuickActionPipelineComplete(
+      pending.pendingCustomQuickAction,
       pending.customQuickActionValues,
+      pending.customQuickActionBranchPicks,
     )
   ) {
-    const snippet = renderCustomQuickActionTemplate(
-      pending.pendingCustomQuickAction.template,
+    const snippet = renderCustomQuickActionPipeline(
+      pending.pendingCustomQuickAction,
       {
         actorToken: '',
         values: pending.customQuickActionValues,
+        branchPicks: pending.customQuickActionBranchPicks,
         roles: match.script.roles,
       },
     )
@@ -1278,18 +1296,20 @@ export function computeLiveStepPreview(
   if (
     recordPicker === 'custom-quick-action' &&
     pending.pendingCustomQuickAction &&
-    isCustomQuickActionComplete(
-      pending.pendingCustomQuickAction.template,
+    isCustomQuickActionPipelineComplete(
+      pending.pendingCustomQuickAction,
       pending.customQuickActionValues,
+      pending.customQuickActionBranchPicks,
     )
   ) {
-    const snippet = renderCustomQuickActionTemplate(
-      pending.pendingCustomQuickAction.template,
+    const snippet = renderCustomQuickActionPipeline(
+      pending.pendingCustomQuickAction,
       {
         actorToken,
         actionPrefix: resolveActionPrefix(state, subject, 'active'),
         claimMode: pending.claimActionMode,
         values: pending.customQuickActionValues,
+        branchPicks: pending.customQuickActionBranchPicks,
         roles: match.script.roles,
       },
     )
@@ -3788,23 +3808,34 @@ function reduceAbilitySuggestion(
           ),
         }
       }
+      const clonedAction = cloneCustomQuickAction({
+        id: action.actionId,
+        label: action.label,
+        template: action.template,
+        ...(action.oncePerGame ? { oncePerGame: true } : {}),
+        ...(action.statusEffect ? { statusEffect: action.statusEffect } : {}),
+        ...(action.steps ? { steps: action.steps } : {}),
+      })
       return {
         state: {
           ...base,
           pending: {
             ...base.pending,
             pendingCustomQuickAction: {
-              actionId: action.actionId,
-              label: action.label,
-              template: action.template,
-              ...(action.oncePerGame ? { oncePerGame: true } : {}),
+              actionId: clonedAction.id,
+              label: clonedAction.label,
+              template: clonedAction.template,
+              ...(clonedAction.oncePerGame ? { oncePerGame: true } : {}),
               ...(action.isScriptGlobal ? { isScriptGlobal: true } : {}),
-              ...(action.statusEffect
-                ? { statusEffect: { ...action.statusEffect } }
+              ...(clonedAction.statusEffect
+                ? { statusEffect: clonedAction.statusEffect }
                 : {}),
+              ...(clonedAction.steps ? { steps: clonedAction.steps } : {}),
             },
             customQuickActionValues: {},
             customQuickActionSyncStatus: allowSideEffect,
+            customQuickActionStepIndex: 0,
+            customQuickActionBranchPicks: {},
           },
           recordPicker: 'custom-quick-action',
         },
@@ -4234,29 +4265,41 @@ function finalizeCustomQuickActionStep(
   const subject = isGlobal ? null : resolveActiveSubject(state, ctx)
   if (!isGlobal && !subject) return { state: fallbackToRoot(state) }
 
-  if (!isCustomQuickActionComplete(qa.template, pending.customQuickActionValues)) {
+  if (
+    !isCustomQuickActionPipelineComplete(
+      qa,
+      pending.customQuickActionValues,
+      pending.customQuickActionBranchPicks,
+    )
+  ) {
     return { state }
   }
 
-  const rendered = renderCustomQuickActionTemplate(qa.template, {
+  const rendered = renderCustomQuickActionPipeline(qa, {
     actorToken: subject ? subject.actorToken : '',
     actionPrefix: subject ? resolveActionPrefix(state, subject, 'active') : '',
     claimMode: subject ? pending.claimActionMode : false,
     values: pending.customQuickActionValues,
+    branchPicks: pending.customQuickActionBranchPicks,
     roles: ctx.match.script.roles,
   })
   if (!rendered) return { state }
 
-  const extractedTargets = extractCustomQuickActionTargetIds(
-    qa.template,
+  const extractedTargets = extractCustomQuickActionPipelineTargets(
+    qa,
     pending.customQuickActionValues,
+    pending.customQuickActionBranchPicks,
   )
   const statusPatches =
-    qa.statusEffect && pending.customQuickActionSyncStatus && !pending.claimActionMode
-      ? buildCustomQuickActionStatusPatches(qa.statusEffect, {
-          actorPlayerIds: subject?.memberPlayerIds ?? [],
-          targetPlayerIds: extractedTargets,
-        })
+    pending.customQuickActionSyncStatus && !pending.claimActionMode
+      ? collectCustomQuickActionPipelineStatusEffects(
+          qa,
+          pending.customQuickActionBranchPicks,
+          {
+            values: pending.customQuickActionValues,
+            actorPlayerIds: subject?.memberPlayerIds ?? [],
+          },
+        )
       : []
 
   const baseState: RecordComposerState = {
@@ -5071,6 +5114,14 @@ function reduceRecordComposerInner(
           ),
         }
       }
+      const clonedGlobal = cloneCustomQuickAction({
+        id: act.actionId,
+        label: act.label,
+        template: act.template,
+        ...(act.oncePerGame ? { oncePerGame: true } : {}),
+        ...(act.statusEffect ? { statusEffect: act.statusEffect } : {}),
+        ...(act.steps ? { steps: act.steps } : {}),
+      })
       return {
         state: {
           ...state,
@@ -5080,17 +5131,20 @@ function reduceRecordComposerInner(
           pending: {
             ...EMPTY_RECORD_STEP_PENDING,
             pendingCustomQuickAction: {
-              actionId: act.actionId,
-              label: act.label,
-              template: act.template,
-              ...(act.oncePerGame ? { oncePerGame: true } : {}),
+              actionId: clonedGlobal.id,
+              label: clonedGlobal.label,
+              template: clonedGlobal.template,
+              ...(clonedGlobal.oncePerGame ? { oncePerGame: true } : {}),
               isScriptGlobal: true,
-              ...(act.statusEffect
-                ? { statusEffect: { ...act.statusEffect } }
+              ...(clonedGlobal.statusEffect
+                ? { statusEffect: clonedGlobal.statusEffect }
                 : {}),
+              ...(clonedGlobal.steps ? { steps: clonedGlobal.steps } : {}),
             },
             customQuickActionValues: {},
             customQuickActionSyncStatus: true,
+            customQuickActionStepIndex: 0,
+            customQuickActionBranchPicks: {},
           },
           recordPicker: 'custom-quick-action',
         },
@@ -5111,18 +5165,144 @@ function reduceRecordComposerInner(
           },
         },
       }
-      if (
-        action.autoCommitIfSingleSlot &&
-        !nextState.text.trim() &&
-        !nextState.session?.editingEventId &&
-        nextState.pending.pendingCustomQuickAction &&
-        isSingleAutoCommitCustomAction(
-          nextState.pending.pendingCustomQuickAction.template,
+      const qa = nextState.pending.pendingCustomQuickAction
+      if (action.autoCommitIfSingleSlot && qa) {
+        const steps = normalizeQuickActionSteps(qa)
+        const outcome = canQuickActionStepAutoAdvance(
+          steps,
+          nextState.pending.customQuickActionStepIndex,
+          nextState.pending.customQuickActionValues,
+          nextState.pending.customQuickActionBranchPicks,
+          {
+            draftTextEmpty: !nextState.text.trim(),
+            isEditing: Boolean(nextState.session?.editingEventId),
+            hasStatusEffectToConfirm:
+              !nextState.pending.claimActionMode &&
+              hasAnyPipelineStatusEffect(
+                qa,
+                nextState.pending.customQuickActionBranchPicks,
+              ),
+            triggeredBySingleSelect: true,
+          },
         )
-      ) {
-        return finalizeCustomQuickActionStep(nextState, ctx, true)
+        if (outcome === 'advance') {
+          return {
+            state: {
+              ...nextState,
+              pending: {
+                ...nextState.pending,
+                customQuickActionStepIndex: Math.min(
+                  steps.length - 1,
+                  nextState.pending.customQuickActionStepIndex + 1,
+                ),
+              },
+            },
+          }
+        }
+        if (outcome === 'commit') {
+          return finalizeCustomQuickActionStep(nextState, ctx, true)
+        }
       }
       return { state: nextState }
+    }
+    case 'TOGGLE_CUSTOM_QUICK_ACTION_CHOICE': {
+      const curRaw = pending.customQuickActionValues[action.key]
+      const curList = Array.isArray(curRaw) ? curRaw : []
+      const nextList = curList.includes(action.option)
+        ? curList.filter((item) => item !== action.option)
+        : [...curList, action.option]
+      return {
+        state: {
+          ...state,
+          pending: {
+            ...pending,
+            customQuickActionValues: {
+              ...pending.customQuickActionValues,
+              [action.key]: nextList,
+            },
+          },
+        },
+      }
+    }
+    case 'SELECT_CUSTOM_QUICK_ACTION_BRANCH': {
+      const qa = pending.pendingCustomQuickAction
+      if (!qa) return { state }
+      const pickKey = action.parentBranchId
+        ? makeSubBranchPickKey(action.stepId, action.parentBranchId)
+        : action.stepId
+      const prevList = pending.customQuickActionBranchPicks[pickKey] ?? []
+      let nextList: string[]
+      if (action.multiSelect) {
+        nextList = prevList.includes(action.branchId)
+          ? prevList.filter((id) => id !== action.branchId)
+          : [...prevList, action.branchId]
+      } else {
+        nextList = prevList[0] === action.branchId ? [] : [action.branchId]
+      }
+      const nextPicks: Record<string, string[]> = {
+        ...pending.customQuickActionBranchPicks,
+      }
+      if (nextList.length > 0) nextPicks[pickKey] = nextList
+      else delete nextPicks[pickKey]
+      if (!action.parentBranchId) {
+        const nextSet = new Set(nextList)
+        for (const oldId of prevList) {
+          if (!nextSet.has(oldId)) {
+            delete nextPicks[makeSubBranchPickKey(action.stepId, oldId)]
+          }
+        }
+      }
+      const nextState: RecordComposerState = {
+        ...state,
+        pending: { ...pending, customQuickActionBranchPicks: nextPicks },
+      }
+      if (action.autoAdvance && !action.multiSelect && nextList.length > 0) {
+        const steps = normalizeQuickActionSteps(qa)
+        const outcome = canQuickActionStepAutoAdvance(
+          steps,
+          nextState.pending.customQuickActionStepIndex,
+          nextState.pending.customQuickActionValues,
+          nextPicks,
+          {
+            draftTextEmpty: !nextState.text.trim(),
+            isEditing: Boolean(nextState.session?.editingEventId),
+            hasStatusEffectToConfirm:
+              !nextState.pending.claimActionMode &&
+              hasAnyPipelineStatusEffect(qa, nextPicks),
+            triggeredBySingleSelect: true,
+          },
+        )
+        if (outcome === 'advance') {
+          return {
+            state: {
+              ...nextState,
+              pending: {
+                ...nextState.pending,
+                customQuickActionStepIndex: Math.min(
+                  steps.length - 1,
+                  nextState.pending.customQuickActionStepIndex + 1,
+                ),
+              },
+            },
+          }
+        }
+        if (outcome === 'commit') {
+          return finalizeCustomQuickActionStep(nextState, ctx, true)
+        }
+      }
+      return { state: nextState }
+    }
+    case 'SET_CUSTOM_QUICK_ACTION_STEP_INDEX': {
+      const qa = pending.pendingCustomQuickAction
+      if (!qa) return { state }
+      const steps = normalizeQuickActionSteps(qa)
+      const clamped = Math.max(0, Math.min(action.stepIndex, steps.length - 1))
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, customQuickActionStepIndex: clamped },
+        },
+      }
     }
     case 'TOGGLE_CUSTOM_QUICK_ACTION_PLAYER': {
       const curRaw = pending.customQuickActionValues[action.key]

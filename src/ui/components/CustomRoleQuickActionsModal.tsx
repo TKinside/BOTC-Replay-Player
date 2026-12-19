@@ -2,23 +2,28 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, useIsPresent } from 'motion/react'
 import type {
   CustomQuickActionStatusEffect,
-  CustomQuickActionStatusKind,
-  CustomQuickActionStatusTarget,
+  CustomQuickActionStep,
   CustomQuickActionTiming,
   CustomRoleQuickAction,
   RoleDef,
 } from '@/domain'
 import {
+  cloneCustomQuickAction,
   cloneQuickActionsWithFreshIds,
+  collectEditorSlotsBeforeStep,
   getCustomQuickActionPresets,
-  parseCustomQuickActionTemplate,
-  renderCustomQuickActionTemplate,
+  MAX_CUSTOM_QUICK_ACTION_STEPS,
+  normalizeQuickActionSteps,
+  renderCustomQuickActionPipeline,
+  sanitizeQuickActionSteps,
+  summarizeCustomQuickActionSteps,
   type CrossScriptQuickActionSource,
   type CustomQuickActionPreset,
-  type CustomTemplateTokenKind,
 } from '@/lib/customRoleQuickActions'
 import { localizeRoleName } from '@/lib/roleLocalization'
 import { useLocale } from '../hooks/useLocale'
+import { EventLogText } from './EventLogText'
+import { StepEditorCard } from './customQuickActions/StepEditorCard'
 import { GrimoireDialogSurface } from './motion/GrimoireDialog'
 import { RoleIcon } from './RoleIcon'
 
@@ -36,20 +41,6 @@ export interface CustomRoleQuickActionsModalProps {
   onSave: (actions: CustomRoleQuickAction[]) => Promise<void> | void
 }
 
-const TOKEN_CHIPS: readonly {
-  kind: CustomTemplateTokenKind
-  zhToken: string
-  enToken: string
-}[] = [
-  { kind: 'actor', zhToken: '{actor}', enToken: '{actor}' },
-  { kind: 'target', zhToken: '{target}', enToken: '{target}' },
-  { kind: 'players', zhToken: '{players}', enToken: '{players}' },
-  { kind: 'role', zhToken: '{role}', enToken: '{role}' },
-  { kind: 'choice', zhToken: '{choice:是|否}', enToken: '{choice:Yes|No}' },
-  { kind: 'number', zhToken: '{number}', enToken: '{number}' },
-  { kind: 'text', zhToken: '{text}', enToken: '{text}' },
-]
-
 const TIMING_OPTIONS: readonly CustomQuickActionTiming[] = [
   'any',
   'first-night',
@@ -57,15 +48,20 @@ const TIMING_OPTIONS: readonly CustomQuickActionTiming[] = [
   'day',
 ]
 
-const STATUS_KIND_OPTIONS: readonly (CustomQuickActionStatusKind | 'none')[] = [
-  'none',
-  'poisoned',
-  'drunk',
-  'mad',
-  'dead',
-  'revived',
-  'custom',
-]
+function makeStepId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `st-${crypto.randomUUID().slice(0, 6)}`
+  }
+  return `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
+}
+
+function makeInitialStep(isScriptGlobal: boolean, template?: string): CustomQuickActionStep {
+  return {
+    kind: 'template',
+    id: makeStepId(),
+    template: template ?? (isScriptGlobal ? '' : '{actor}'),
+  }
+}
 
 function makeActionId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -90,26 +86,16 @@ function ModalBody({
   const isPresent = useIsPresent()
   const closeRef = useRef<HTMLButtonElement>(null)
   const labelRef = useRef<HTMLInputElement>(null)
-  const templateRef = useRef<HTMLTextAreaElement>(null)
   const [items, setItems] = useState<CustomRoleQuickAction[]>(() =>
-    actions.map((item) => ({
-      ...item,
-      ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
-    })),
+    actions.map((item) => cloneCustomQuickAction(item)),
   )
   const [editingId, setEditingId] = useState<string | null>(null)
   const [label, setLabel] = useState(() => initialDraft?.label ?? '')
-  const [template, setTemplate] = useState(
-    () => initialDraft?.template ?? (isScriptGlobal ? '' : '{actor}'),
-  )
+  const [steps, setSteps] = useState<CustomQuickActionStep[]>(() => [
+    makeInitialStep(isScriptGlobal, initialDraft?.template),
+  ])
   const [timing, setTiming] = useState<CustomQuickActionTiming>('any')
   const [oncePerGame, setOncePerGame] = useState(false)
-  const [statusKind, setStatusKind] = useState<
-    CustomQuickActionStatusKind | 'none'
-  >('none')
-  const [statusTarget, setStatusTarget] =
-    useState<CustomQuickActionStatusTarget>('target')
-  const [statusCustomLabel, setStatusCustomLabel] = useState('')
   const [showPresets, setShowPresets] = useState(false)
   const [showCrossImport, setShowCrossImport] = useState(false)
   const [localSaving, setLocalSaving] = useState(false)
@@ -144,60 +130,60 @@ function ModalBody({
     () => getCustomQuickActionPresets(locale, isScriptGlobal),
     [locale, isScriptGlobal],
   )
-  const visibleTokens = useMemo(
-    () => TOKEN_CHIPS.filter((c) => !isScriptGlobal || c.kind !== 'actor'),
-    [isScriptGlobal],
+  const sanitizedDraftSteps = useMemo(
+    () => sanitizeQuickActionSteps(steps),
+    [steps],
   )
-  const parsedDraft = useMemo(
-    () => parseCustomQuickActionTemplate(template, locale),
-    [template, locale],
-  )
+  const draftSummaryTemplate = useMemo(() => {
+    if (!sanitizedDraftSteps || sanitizedDraftSteps.length === 0) return ''
+    if (
+      sanitizedDraftSteps.length === 1 &&
+      sanitizedDraftSteps[0]!.kind === 'template'
+    ) {
+      return sanitizedDraftSteps[0]!.template
+    }
+    return summarizeCustomQuickActionSteps(sanitizedDraftSteps)
+  }, [sanitizedDraftSteps])
   const previewDraft = useMemo(() => {
-    const clean = template.trim()
-    if (!clean) return ''
-    return renderCustomQuickActionTemplate(clean, {
-      actorToken: isScriptGlobal
-        ? ''
-        : locale === 'en'
-          ? `1 (${localizedRole})`
-          : `1号玩家(${localizedRole})`,
-      roles: allScriptRoles,
-      locale,
-      previewMode: true,
-    })
-  }, [template, isScriptGlobal, locale, localizedRole, allScriptRoles])
+    if (!sanitizedDraftSteps || sanitizedDraftSteps.length === 0) return ''
+    return renderCustomQuickActionPipeline(
+      { template: draftSummaryTemplate, steps: sanitizedDraftSteps },
+      {
+        actorToken: isScriptGlobal
+          ? ''
+          : locale === 'en'
+            ? `1 (${localizedRole})`
+            : `1号玩家(${localizedRole})`,
+        roles: allScriptRoles,
+        locale,
+        previewMode: true,
+        branchPicks: Object.fromEntries(
+          sanitizedDraftSteps
+            .filter((s) => s.kind === 'branch' && s.branches[0])
+            .map((s) => [s.id, [s.kind === 'branch' ? s.branches[0]!.id : '']]),
+        ),
+      },
+    )
+  }, [
+    sanitizedDraftSteps,
+    draftSummaryTemplate,
+    isScriptGlobal,
+    locale,
+    localizedRole,
+    allScriptRoles,
+  ])
 
-  const statusValid =
-    statusKind !== 'custom' || Boolean(statusCustomLabel.trim())
-  const canSaveForm = Boolean(label.trim() && template.trim() && statusValid)
+  const canSaveForm = Boolean(
+    label.trim() && sanitizedDraftSteps && sanitizedDraftSteps.length > 0,
+  )
   const busy = saving || localSaving
 
   function resetForm() {
     setEditingId(null)
     setLabel('')
-    setTemplate(isScriptGlobal ? '' : '{actor}')
+    setSteps([makeInitialStep(isScriptGlobal)])
     setTiming('any')
     setOncePerGame(false)
-    setStatusKind('none')
-    setStatusTarget('target')
-    setStatusCustomLabel('')
-  }
-
-  function insertToken(token: string) {
-    const el = templateRef.current
-    if (!el) {
-      setTemplate((cur) => `${cur}${token}`)
-      return
-    }
-    const start = el.selectionStart ?? template.length
-    const end = el.selectionEnd ?? start
-    const next = `${template.slice(0, start)}${token}${template.slice(end)}`
-    setTemplate(next)
-    const nextPos = start + token.length
-    window.requestAnimationFrame(() => {
-      el.focus()
-      el.setSelectionRange(nextPos, nextPos)
-    })
   }
 
   async function persistList(nextItems: CustomRoleQuickAction[]) {
@@ -210,45 +196,53 @@ function ModalBody({
     }
   }
 
-  function buildStatusEffect(): CustomQuickActionStatusEffect | undefined {
-    if (statusKind === 'none') return undefined
-    const target: CustomQuickActionStatusTarget = isScriptGlobal
-      ? 'target'
-      : statusTarget
-    if (statusKind === 'custom') {
-      const cleanLabel = statusCustomLabel.trim().slice(0, 24)
-      if (!cleanLabel) return undefined
-      return { target, kind: 'custom', customLabel: cleanLabel }
-    }
-    return { target, kind: statusKind }
-  }
-
   function buildFormEntry(): CustomRoleQuickAction {
-    const statusEffect = buildStatusEffect()
+    const cleanSteps = sanitizeQuickActionSteps(steps) ?? [
+      makeInitialStep(isScriptGlobal),
+    ]
+    const isSingleTemplate =
+      cleanSteps.length === 1 && cleanSteps[0]!.kind === 'template'
+    const firstStep = cleanSteps[0]!
+    const singleStep =
+      cleanSteps.length === 1 && firstStep.kind === 'template'
+        ? firstStep
+        : null
+    const singleStatus = singleStep?.statusEffect
     return {
       id: editingId ?? makeActionId(),
       label: label.trim().slice(0, 80),
-      template: template.trim().slice(0, 600),
+      template: singleStep
+        ? singleStep.template.trim().slice(0, 600)
+        : summarizeCustomQuickActionSteps(cleanSteps),
       ...(timing !== 'any' ? { timing } : {}),
       ...(oncePerGame ? { oncePerGame: true } : {}),
-      ...(statusEffect ? { statusEffect } : {}),
+      ...(singleStatus ? { statusEffect: singleStatus } : {}),
+      ...(!isSingleTemplate ? { steps: cleanSteps } : {}),
     }
   }
 
   function applyPreset(preset: CustomQuickActionPreset) {
     setLabel(preset.label)
-    setTemplate(preset.template)
+    if (preset.steps && preset.steps.length > 0) {
+      setSteps(
+        normalizeQuickActionSteps({
+          template: preset.template,
+          statusEffect: preset.statusEffect,
+          steps: preset.steps,
+        }),
+      )
+    } else {
+      setSteps([
+        {
+          kind: 'template',
+          id: makeStepId(),
+          template: preset.template,
+          ...(preset.statusEffect ? { statusEffect: { ...preset.statusEffect } } : {}),
+        },
+      ])
+    }
     setTiming(preset.timing ?? 'any')
     setOncePerGame(Boolean(preset.oncePerGame))
-    if (preset.statusEffect) {
-      setStatusKind(preset.statusEffect.kind)
-      setStatusTarget(preset.statusEffect.target)
-      setStatusCustomLabel(preset.statusEffect.customLabel ?? '')
-    } else {
-      setStatusKind('none')
-      setStatusTarget('target')
-      setStatusCustomLabel('')
-    }
     setShowPresets(false)
   }
 
@@ -313,20 +307,12 @@ function ModalBody({
   }
 
   function startEdit(item: CustomRoleQuickAction) {
-    setEditingId(item.id)
-    setLabel(item.label)
-    setTemplate(item.template)
-    setTiming(item.timing ?? 'any')
-    setOncePerGame(Boolean(item.oncePerGame))
-    if (item.statusEffect) {
-      setStatusKind(item.statusEffect.kind)
-      setStatusTarget(item.statusEffect.target)
-      setStatusCustomLabel(item.statusEffect.customLabel ?? '')
-    } else {
-      setStatusKind('none')
-      setStatusTarget('target')
-      setStatusCustomLabel('')
-    }
+    const cloned = cloneCustomQuickAction(item)
+    setEditingId(cloned.id)
+    setLabel(cloned.label)
+    setSteps(normalizeQuickActionSteps(cloned))
+    setTiming(cloned.timing ?? 'any')
+    setOncePerGame(Boolean(cloned.oncePerGame))
   }
 
   function timingLabel(val: CustomQuickActionTiming): string {
@@ -482,15 +468,27 @@ function ModalBody({
                             {t('editor:customQuickActions.onceBadge')}
                           </span>
                         ) : null}
+                        {item.steps && item.steps.length > 1 ? (
+                          <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--brass)]">
+                            {t('editor:customQuickActions.multiStepBadge', {
+                              count: item.steps.length,
+                            })}
+                          </span>
+                        ) : null}
+                        {item.steps?.some((s) => s.kind === 'branch') ? (
+                          <span className="rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--crystal)]">
+                            {t('editor:customQuickActions.branchBadge')}
+                          </span>
+                        ) : null}
                         {item.statusEffect ? (
                           <span className="rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--crystal)]">
                             → {statusEffectBadgeLabel(item.statusEffect)}
                           </span>
                         ) : null}
                       </div>
-                      <p className="mt-1 break-all font-mono text-[11px] text-[var(--ink-muted)]">
-                        {item.template}
-                      </p>
+                      <div className="mt-1 break-all text-[11px] text-[var(--ink-muted)]">
+                        <EventLogText text={item.template} roles={allScriptRoles} players={[]} />
+                      </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <button
@@ -603,55 +601,83 @@ function ModalBody({
               />
             </div>
 
-            <div>
-              <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-[11px] font-medium text-[var(--ink-muted)]">
-                  {t('editor:customQuickActions.templateField')}
+                  {steps.length > 1
+                    ? t('editor:customQuickActions.stepsTitle', {
+                        count: steps.length,
+                        max: MAX_CUSTOM_QUICK_ACTION_STEPS,
+                      })
+                    : t('editor:customQuickActions.templateField')}
                 </label>
                 <span className="text-[10px] text-[var(--ink-muted)]">
-                  {parsedDraft.isStatic
-                    ? t('editor:customQuickActions.modeStaticHint')
-                    : t('editor:customQuickActions.modeSlotHint', {
-                        count: parsedDraft.slots.length,
-                      })}
+                  {t('editor:customQuickActions.colorHint')}
                 </span>
               </div>
-              <div className="mb-1.5 flex flex-wrap gap-1">
-                {visibleTokens.map((chip) => (
-                  <button
-                    key={chip.kind}
-                    type="button"
-                    data-testid={`custom-qa-token-${chip.kind}`}
-                    onClick={() =>
-                      insertToken(locale === 'en' ? chip.enToken : chip.zhToken)
+              <div className="space-y-2">
+                {steps.map((step, idx) => (
+                  <StepEditorCard
+                    key={step.id}
+                    step={step}
+                    index={idx}
+                    totalSteps={steps.length}
+                    priorSlots={collectEditorSlotsBeforeStep(steps, idx, locale)}
+                    allScriptRoles={allScriptRoles}
+                    isScriptGlobal={isScriptGlobal}
+                    onChange={(nextStep) =>
+                      setSteps((prev) =>
+                        prev.map((it) => (it.id === step.id ? nextStep : it)),
+                      )
                     }
-                    className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--ink)] transition-colors hover:border-[var(--brass)]"
-                  >
-                    + {t(`editor:customQuickActions.tokens.${chip.kind}`)}
-                  </button>
+                    onMove={(delta) =>
+                      setSteps((prev) => {
+                        const target = idx + delta
+                        if (target < 0 || target >= prev.length) return prev
+                        const copy = prev.slice()
+                        const [moved] = copy.splice(idx, 1)
+                        if (!moved) return prev
+                        copy.splice(target, 0, moved)
+                        return copy
+                      })
+                    }
+                    onRemove={() =>
+                      setSteps((prev) =>
+                        prev.length <= 1 ? prev : prev.filter((it) => it.id !== step.id),
+                      )
+                    }
+                  />
                 ))}
               </div>
-              <textarea
-                ref={templateRef}
-                rows={3}
-                maxLength={600}
-                data-testid="custom-qa-template-input"
-                value={template}
-                onChange={(e) => setTemplate(e.target.value)}
-                placeholder={t('editor:customQuickActions.templatePlaceholder')}
-                className="w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
-              />
-              <p className="mt-1 text-[10px] leading-relaxed text-[var(--ink-muted)]">
+              {steps.length < MAX_CUSTOM_QUICK_ACTION_STEPS ? (
+                <button
+                  type="button"
+                  data-testid="custom-qa-add-step-btn"
+                  onClick={() =>
+                    setSteps((prev) => [
+                      ...prev,
+                      { kind: 'template', id: makeStepId(), template: '' },
+                    ])
+                  }
+                  className="btn-secondary min-h-8 px-3 text-[11px]"
+                >
+                  {t('editor:customQuickActions.addStepBtn')}
+                </button>
+              ) : null}
+              <p className="text-[10px] leading-relaxed text-[var(--ink-muted)]">
                 {t('editor:customQuickActions.syntaxTip')}
               </p>
             </div>
 
             {previewDraft ? (
-              <div className="rounded-[2px] border border-[var(--line)]/75 bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px]">
+              <div
+                data-testid="custom-qa-live-preview"
+                className="rounded-[2px] border border-[var(--line)]/75 bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px]"
+              >
                 <span className="mr-1.5 text-[var(--ink-muted)]">
                   {t('editor:customQuickActions.previewLabel')}
                 </span>
-                <span className="text-[var(--ink)]">{previewDraft}</span>
+                <EventLogText text={previewDraft} roles={allScriptRoles} players={[]} />
               </div>
             ) : null}
 
@@ -685,65 +711,6 @@ function ModalBody({
                 />
                 <span>{t('editor:customQuickActions.oncePerGameLabel')}</span>
               </label>
-            </div>
-
-            <div className="space-y-1.5 border-t border-[var(--line)]/70 pt-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-[var(--ink-muted)]">
-                  {t('editor:customQuickActions.statusEffectLabel')}
-                </span>
-                {statusKind !== 'none' && !isScriptGlobal ? (
-                  <div className="flex items-center gap-1">
-                    {(['target', 'actor'] as const).map((tgt) => (
-                      <button
-                        key={tgt}
-                        type="button"
-                        aria-pressed={statusTarget === tgt}
-                        data-testid={`custom-qa-status-target-${tgt}`}
-                        onClick={() => setStatusTarget(tgt)}
-                        className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] ${
-                          statusTarget === tgt
-                            ? 'border-[var(--crystal)] bg-[var(--bg-elevated)] font-medium text-[var(--crystal)]'
-                            : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
-                        }`}
-                      >
-                        {tgt === 'target'
-                          ? t('editor:customQuickActions.statusTargetTarget')
-                          : t('editor:customQuickActions.statusTargetActor')}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {STATUS_KIND_OPTIONS.map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    aria-pressed={statusKind === kind}
-                    data-testid={`custom-qa-status-kind-${kind}`}
-                    onClick={() => setStatusKind(kind)}
-                    className={`rounded-[2px] border px-2 py-0.5 text-[11px] transition-colors ${
-                      statusKind === kind
-                        ? 'border-[var(--crystal)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
-                        : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
-                    }`}
-                  >
-                    {t(`editor:customQuickActions.statusKinds.${kind}`)}
-                  </button>
-                ))}
-              </div>
-              {statusKind === 'custom' ? (
-                <input
-                  type="text"
-                  maxLength={24}
-                  data-testid="custom-qa-status-custom-input"
-                  value={statusCustomLabel}
-                  onChange={(e) => setStatusCustomLabel(e.target.value)}
-                  placeholder={t('editor:customQuickActions.statusCustomPlaceholder')}
-                  className="min-h-8 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--crystal)]"
-                />
-              ) : null}
             </div>
 
             <div className="flex justify-end gap-2 pt-1">

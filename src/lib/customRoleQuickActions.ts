@@ -1,7 +1,10 @@
 import type {
+  CustomQuickActionBranchOption,
+  CustomQuickActionLeafBranch,
   CustomQuickActionStatusEffect,
   CustomQuickActionStatusKind,
   CustomQuickActionStatusTarget,
+  CustomQuickActionStep,
   CustomQuickActionTiming,
   CustomRoleQuickAction,
   Match,
@@ -26,6 +29,8 @@ export const OFFICIAL_QUICK_ACTIONS_STORAGE_KEY =
 export const CUSTOM_QUICK_ACTION_PAYLOAD_KEY = 'customQuickActionIds'
 export const SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID = '__script__'
 export const QUICK_ACTIONS_SNIPPET_FORMAT = 'botc-replay-quick-actions'
+export const MAX_CUSTOM_QUICK_ACTION_STEPS = 6
+export const MAX_BRANCH_OPTIONS = 12
 
 export const OFFICIAL_EDITION_IDS = ['tb', 'bmr', 'snv', 'ngj', 'luf'] as const
 
@@ -48,6 +53,7 @@ export type CustomTemplateTokenKind =
   | 'number'
   | 'text'
   | 'choice'
+  | 'choices'
 
 export type CustomTemplateInteractiveKind = Exclude<CustomTemplateTokenKind, 'actor'>
 
@@ -56,7 +62,7 @@ export interface CustomTemplateSlot {
   key: string
   kind: CustomTemplateInteractiveKind
   label: string
-  /** Preset selectable options parsed from `{choice:...}`. */
+  /** Preset selectable options parsed from `{choice:...}` or `{choices:...}`. */
   options?: string[]
 }
 
@@ -72,7 +78,27 @@ export type OfficialScriptQuickActionsStore = Record<
 >
 
 const TOKEN_RE =
-  /\{(actor|target|players|role|number|text|choice)(?:([1-9]\d*))?(?::([^{}]+))?\}/g
+  /\{(actor|target|players|role|number|text|choices|choice)(?:([1-9]\d*))?(?::([^{}]+))?\}/g
+
+/** Split `{choice:...}` / `{choices:...}` options by `|` while ignoring `|` inside `[#RRGGBB|...]`. */
+export function splitChoiceOptions(rawBody: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let i = 0; i < rawBody.length; i += 1) {
+    const ch = rawBody[i]
+    if (ch === '[') {
+      depth += 1
+    } else if (ch === ']' && depth > 0) {
+      depth -= 1
+    } else if (ch === '|' && depth === 0) {
+      parts.push(rawBody.slice(start, i))
+      start = i + 1
+    }
+  }
+  parts.push(rawBody.slice(start))
+  return parts
+}
 
 function defaultSlotLabel(
   kind: CustomTemplateInteractiveKind,
@@ -94,6 +120,8 @@ function defaultSlotLabel(
         return isEn ? 'Text' : '文本内容'
       case 'choice':
         return isEn ? 'Option' : '选项'
+      case 'choices':
+        return isEn ? 'Options' : '多选选项'
     }
   })()
   return indexStr ? `${base} ${indexStr}` : base
@@ -102,11 +130,12 @@ function defaultSlotLabel(
 function parseChoiceTokenSpec(
   rawSpec: string | undefined,
   indexStr: string | undefined,
+  kind: 'choice' | 'choices',
   locale: AppLocale,
 ): { label: string; options: string[] } {
   const isEn = locale === 'en'
   const fallbackOptions = isEn ? ['Yes', 'No'] : ['是', '否']
-  const defaultLabel = defaultSlotLabel('choice', indexStr, locale)
+  const defaultLabel = defaultSlotLabel(kind, indexStr, locale)
   const spec = rawSpec?.trim() ?? ''
   if (!spec) {
     return { label: defaultLabel, options: fallbackOptions }
@@ -114,7 +143,8 @@ function parseChoiceTokenSpec(
   let label = defaultLabel
   let optionsBody = spec
   const eqIdx = spec.indexOf('=')
-  if (eqIdx > 0) {
+  const bracketIdx = spec.indexOf('[')
+  if (eqIdx > 0 && (bracketIdx === -1 || eqIdx < bracketIdx)) {
     const left = spec.slice(0, eqIdx).trim()
     const right = spec.slice(eqIdx + 1).trim()
     if (left) label = left
@@ -122,7 +152,7 @@ function parseChoiceTokenSpec(
   }
   const seen = new Set<string>()
   const options: string[] = []
-  for (const part of optionsBody.split('|')) {
+  for (const part of splitChoiceOptions(optionsBody)) {
     const clean = part.trim()
     if (!clean || seen.has(clean)) continue
     seen.add(clean)
@@ -160,12 +190,12 @@ export function parseCustomQuickActionTemplate(
     const key = indexStr ? `${kind}:${indexStr}` : kind
     const existing = byKey.get(key)
     if (existing) {
-      if (kind === 'choice') {
+      if (kind === 'choice' || kind === 'choices') {
         if (
           rawSpec &&
           (!existing.options || existing.options.length === 0)
         ) {
-          const parsedChoice = parseChoiceTokenSpec(rawSpec, indexStr, lng)
+          const parsedChoice = parseChoiceTokenSpec(rawSpec, indexStr, kind, lng)
           existing.label = parsedChoice.label
           existing.options = parsedChoice.options
         }
@@ -177,8 +207,8 @@ export function parseCustomQuickActionTemplate(
       }
       continue
     }
-    if (kind === 'choice') {
-      const parsedChoice = parseChoiceTokenSpec(rawSpec, indexStr, lng)
+    if (kind === 'choice' || kind === 'choices') {
+      const parsedChoice = parseChoiceTokenSpec(rawSpec, indexStr, kind, lng)
       const slot: CustomTemplateSlot = {
         key,
         kind,
@@ -233,6 +263,8 @@ function previewPlaceholderText(
       return isEn ? `[Pick ${slot.label}]` : `[选${slot.label}]`
     case 'choice':
       return isEn ? `[Pick ${slot.label}]` : `[选${slot.label}]`
+    case 'choices':
+      return isEn ? `[Pick ${slot.label}]` : `[多选${slot.label}]`
     case 'number':
       return isEn ? `[${slot.label}]` : `[${slot.label}]`
     case 'text':
@@ -250,7 +282,7 @@ export function isCustomQuickActionComplete(
   const parsed = parseCustomQuickActionTemplate(template)
   for (const slot of parsed.slots) {
     const val = values[slot.key]
-    if (slot.kind === 'players') {
+    if (slot.kind === 'players' || slot.kind === 'choices') {
       if (!Array.isArray(val) || val.length === 0) return false
       continue
     }
@@ -320,6 +352,12 @@ export function renderCustomQuickActionTemplate(
         }
         return ctx.previewMode && slot ? previewPlaceholderText(slot, lng) : ''
       }
+      if (kind === 'choices') {
+        if (Array.isArray(val) && val.length > 0) {
+          return val.map((item) => item.trim()).filter(Boolean).join(sep)
+        }
+        return ctx.previewMode && slot ? previewPlaceholderText(slot, lng) : ''
+      }
       if (typeof val === 'string' && val.trim()) {
         return val.trim()
       }
@@ -381,6 +419,176 @@ export function sanitizeCustomQuickActionStatusEffect(
   return { target, kind }
 }
 
+/** Deep-clone a single `CustomRoleQuickAction` including nested steps and branches. */
+export function cloneCustomQuickAction(
+  item: CustomRoleQuickAction,
+): CustomRoleQuickAction {
+  return {
+    ...item,
+    ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
+    ...(item.steps
+      ? {
+          steps: item.steps.map((step) =>
+            step.kind === 'template'
+              ? {
+                  ...step,
+                  ...(step.statusEffect
+                    ? { statusEffect: { ...step.statusEffect } }
+                    : {}),
+                }
+              : {
+                  ...step,
+                  branches: step.branches.map((br) => ({
+                    ...br,
+                    ...(br.statusEffect
+                      ? { statusEffect: { ...br.statusEffect } }
+                      : {}),
+                    ...(br.subBranches
+                      ? {
+                          subBranches: br.subBranches.map((sb) => ({
+                            ...sb,
+                            ...(sb.statusEffect
+                              ? { statusEffect: { ...sb.statusEffect } }
+                              : {}),
+                          })),
+                        }
+                      : {}),
+                  })),
+                },
+          ),
+        }
+      : {}),
+  }
+}
+
+function sanitizeLeafBranch(
+  raw: unknown,
+  fallbackId: string,
+): CustomQuickActionLeafBranch | null {
+  if (!isPlainObject(raw)) return null
+  const label = typeof raw.label === 'string' ? raw.label.trim().slice(0, 60) : ''
+  if (!label) return null
+  const idRaw = typeof raw.id === 'string' ? raw.id.trim() : ''
+  const id = idRaw || fallbackId
+  const template =
+    typeof raw.template === 'string' ? raw.template.trim().slice(0, 600) : ''
+  const statusEffect = sanitizeCustomQuickActionStatusEffect(raw.statusEffect)
+  return {
+    id,
+    label,
+    ...(template ? { template } : {}),
+    ...(statusEffect ? { statusEffect } : {}),
+  }
+}
+
+function sanitizeBranchOption(
+  raw: unknown,
+  fallbackId: string,
+): CustomQuickActionBranchOption | null {
+  const leaf = sanitizeLeafBranch(raw, fallbackId)
+  if (!leaf || !isPlainObject(raw)) return null
+  const subBranches: CustomQuickActionLeafBranch[] = []
+  if (Array.isArray(raw.subBranches)) {
+    const seen = new Set<string>()
+    for (let i = 0; i < raw.subBranches.length && subBranches.length < MAX_BRANCH_OPTIONS; i += 1) {
+      const cleaned = sanitizeLeafBranch(raw.subBranches[i], `${leaf.id}-s${i + 1}`)
+      if (!cleaned || seen.has(cleaned.id)) continue
+      seen.add(cleaned.id)
+      subBranches.push(cleaned)
+    }
+  }
+  const subPrompt =
+    typeof raw.subPrompt === 'string' ? raw.subPrompt.trim().slice(0, 80) : ''
+  return {
+    ...leaf,
+    ...(subBranches.length > 0
+      ? {
+          ...(subPrompt ? { subPrompt } : {}),
+          ...(raw.subMultiSelect === true ? { subMultiSelect: true } : {}),
+          subBranches,
+        }
+      : {}),
+  }
+}
+
+function sanitizeQuickActionStep(
+  raw: unknown,
+  fallbackId: string,
+): CustomQuickActionStep | null {
+  if (!isPlainObject(raw)) return null
+  const idRaw = typeof raw.id === 'string' ? raw.id.trim() : ''
+  const id = idRaw || fallbackId
+  const title =
+    typeof raw.title === 'string' ? raw.title.trim().slice(0, 40) : ''
+
+  if (raw.kind === 'branch') {
+    if (!Array.isArray(raw.branches)) return null
+    const branches: CustomQuickActionBranchOption[] = []
+    const seen = new Set<string>()
+    for (let i = 0; i < raw.branches.length && branches.length < MAX_BRANCH_OPTIONS; i += 1) {
+      const cleaned = sanitizeBranchOption(raw.branches[i], `${id}-b${i + 1}`)
+      if (!cleaned || seen.has(cleaned.id)) continue
+      seen.add(cleaned.id)
+      branches.push(cleaned)
+    }
+    if (branches.length === 0) return null
+    const prompt =
+      typeof raw.prompt === 'string' ? raw.prompt.trim().slice(0, 80) : ''
+    return {
+      kind: 'branch',
+      id,
+      ...(title ? { title } : {}),
+      ...(prompt ? { prompt } : {}),
+      ...(raw.multiSelect === true ? { multiSelect: true } : {}),
+      branches,
+    }
+  }
+
+  const template =
+    typeof raw.template === 'string' ? raw.template.trim().slice(0, 600) : ''
+  if (!template) return null
+  const statusEffect = sanitizeCustomQuickActionStatusEffect(raw.statusEffect)
+  return {
+    kind: 'template',
+    id,
+    ...(title ? { title } : {}),
+    template,
+    ...(statusEffect ? { statusEffect } : {}),
+  }
+}
+
+/** Sanitize ordered pipeline steps (max 6 steps, depth capped at 2). */
+export function sanitizeQuickActionSteps(
+  raw: unknown,
+): CustomQuickActionStep[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined
+  const steps: CustomQuickActionStep[] = []
+  const seen = new Set<string>()
+  for (let i = 0; i < raw.length && steps.length < MAX_CUSTOM_QUICK_ACTION_STEPS; i += 1) {
+    const cleaned = sanitizeQuickActionStep(raw[i], `step-${i + 1}`)
+    if (!cleaned || seen.has(cleaned.id)) continue
+    seen.add(cleaned.id)
+    steps.push(cleaned)
+  }
+  return steps.length > 0 ? steps : undefined
+}
+
+/** Generate a compact fallback summary string for multi-step / branching actions. */
+export function summarizeCustomQuickActionSteps(
+  steps: readonly CustomQuickActionStep[],
+): string {
+  const parts: string[] = []
+  for (const step of steps) {
+    if (step.kind === 'template') {
+      if (step.template.trim()) parts.push(step.template.trim())
+    } else {
+      const labels = step.branches.map((b) => stripTextColorMarkup(b.label)).join('/')
+      parts.push(`[${step.title || step.prompt || labels}]`)
+    }
+  }
+  return parts.join(' → ').slice(0, 600)
+}
+
 /** Validate and normalize a single `CustomRoleQuickAction` entry. */
 export function sanitizeCustomQuickAction(
   raw: unknown,
@@ -388,7 +596,9 @@ export function sanitizeCustomQuickAction(
 ): CustomRoleQuickAction | null {
   if (!isPlainObject(raw)) return null
   const label = typeof raw.label === 'string' ? raw.label.trim() : ''
-  const template = typeof raw.template === 'string' ? raw.template.trim() : ''
+  const steps = sanitizeQuickActionSteps(raw.steps)
+  const rawTemplate = typeof raw.template === 'string' ? raw.template.trim() : ''
+  const template = rawTemplate || (steps ? summarizeCustomQuickActionSteps(steps) : '')
   if (!label || !template) return null
   const idRaw = typeof raw.id === 'string' ? raw.id.trim() : ''
   const id = idRaw || fallbackId || ''
@@ -403,6 +613,7 @@ export function sanitizeCustomQuickAction(
     ...(timing && timing !== 'any' ? { timing } : {}),
     ...(oncePerGame ? { oncePerGame: true } : {}),
     ...(statusEffect ? { statusEffect } : {}),
+    ...(steps ? { steps } : {}),
   }
 }
 
@@ -584,10 +795,7 @@ export function inheritQuickActionsForNewVersion(
     const norm = roleId.trim().toLowerCase()
     const isGlobal = norm === SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID
     if (!isGlobal && !targetRoleIds.has(norm)) continue
-    next[roleId] = list.map((item) => ({
-      ...item,
-      ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
-    }))
+    next[roleId] = list.map((item) => cloneCustomQuickAction(item))
     inheritedCount += list.length
   }
 
@@ -796,6 +1004,7 @@ export interface CustomQuickActionPreset {
   timing?: CustomQuickActionTiming
   oncePerGame?: boolean
   statusEffect?: CustomQuickActionStatusEffect
+  steps?: CustomQuickActionStep[]
 }
 
 /** Built-in starter presets inside CustomRoleQuickActionsModal. */
@@ -881,6 +1090,43 @@ export function getCustomQuickActionPresets(
           oncePerGame: true,
           statusEffect: { target: 'target', kind: 'dead' },
         },
+        {
+          id: 'role-branch-demo',
+          name: 'Multi-step + Branch',
+          label: 'Multi-effect ability',
+          template: '{actor} chose {target} → [Poison/Learn/Skip]',
+          steps: [
+            {
+              kind: 'template',
+              id: 'demo-s1',
+              title: 'Target',
+              template: '{actor} chose {target}',
+            },
+            {
+              kind: 'branch',
+              id: 'demo-s2',
+              title: 'Outcome',
+              prompt: 'Select outcome',
+              branches: [
+                {
+                  id: 'b-poison',
+                  label: '[#16A34A|Poison]',
+                  template: '{target} became [#16A34A|poisoned]',
+                  statusEffect: { target: 'target', kind: 'poisoned' },
+                },
+                {
+                  id: 'b-learn',
+                  label: 'Learn info',
+                  template: 'learned {choices:Info=Good|Evil|Outsider}',
+                },
+                {
+                  id: 'b-skip',
+                  label: 'No effect',
+                },
+              ],
+            },
+          ],
+        },
       ]
     : [
         {
@@ -910,6 +1156,43 @@ export function getCustomQuickActionPresets(
           oncePerGame: true,
           statusEffect: { target: 'target', kind: 'dead' },
         },
+        {
+          id: 'role-branch-demo',
+          name: '多步+条件分支',
+          label: '多效果复合技能',
+          template: '{actor}选择了{target} → [下毒/得知/跳过]',
+          steps: [
+            {
+              kind: 'template',
+              id: 'demo-s1',
+              title: '选目标',
+              template: '{actor}选择了{target}',
+            },
+            {
+              kind: 'branch',
+              id: 'demo-s2',
+              title: '结算分支',
+              prompt: '请选择触发的效果',
+              branches: [
+                {
+                  id: 'b-poison',
+                  label: '[#16A34A|下毒]',
+                  template: '{target}[#16A34A|中毒]了',
+                  statusEffect: { target: 'target', kind: 'poisoned' },
+                },
+                {
+                  id: 'b-learn',
+                  label: '得知信息',
+                  template: '得知了{choices:信息=善良|邪恶|外来者}',
+                },
+                {
+                  id: 'b-skip',
+                  label: '无事发生',
+                },
+              ],
+            },
+          ],
+        },
       ]
 }
 
@@ -936,7 +1219,7 @@ export function draftTemplateFromLogEvent(input: {
 } {
   const isEn = (input.locale ?? getCurrentLocale()) === 'en'
   const sep = isEn ? ', ' : '、'
-  let tpl = stripTextColorMarkup(input.text ?? '')
+  let tpl = (input.text ?? '')
     .trim()
     .replace(/[。.!！？?]+$/u, '')
     .trim()
@@ -984,7 +1267,7 @@ export function draftTemplateFromLogEvent(input: {
     }
   }
 
-  const labelPreview = tpl
+  const labelPreview = stripTextColorMarkup(tpl)
     .replace(/\{actor\}/g, '')
     .replace(/\{target\d*(?::[^{}]+)?\}/g, isEn ? 'Player' : '某人')
     .replace(/\{players\}/g, isEn ? 'Players' : '多名玩家')
@@ -1039,10 +1322,7 @@ export function findCrossScriptQuickActionSources(
         scopeKey,
         scriptName: formatScriptNameWithVersion(script.name, script.version),
         isOfficial: false,
-        actions: list.map((item) => ({
-          ...item,
-          ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
-        })),
+        actions: list.map((item) => cloneCustomQuickAction(item)),
       })
     }
   }
@@ -1059,10 +1339,7 @@ export function findCrossScriptQuickActionSources(
           ? OFFICIAL_EDITION_LABELS[editionId].en
           : OFFICIAL_EDITION_LABELS[editionId].zh,
         isOfficial: true,
-        actions: list.map((item) => ({
-          ...item,
-          ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
-        })),
+        actions: list.map((item) => cloneCustomQuickAction(item)),
       })
     }
   }
@@ -1090,9 +1367,8 @@ export function cloneQuickActionsWithFreshIds(
     }
     taken.add(nextId)
     return {
-      ...item,
+      ...cloneCustomQuickAction(item),
       id: nextId,
-      ...(item.statusEffect ? { statusEffect: { ...item.statusEffect } } : {}),
     }
   })
 }
@@ -1159,4 +1435,468 @@ export function parseQuickActionsSnippet(
     return { ok: false, error: 'no_actions' }
   }
   return { ok: true, value: sanitized }
+}
+
+/** Key used in `customQuickActionBranchPicks` for a primary branch's depth-2 sub-branches. */
+export function makeSubBranchPickKey(
+  stepId: string,
+  parentBranchId: string,
+): string {
+  return `${stepId}::${parentBranchId}`
+}
+
+/** Action shape accepted by all pipeline helpers (full action or composer pending copy). */
+export interface QuickActionPipelineInput {
+  template: string
+  statusEffect?: CustomQuickActionStatusEffect
+  steps?: readonly CustomQuickActionStep[]
+}
+
+/** Normalize a quick action into ordered steps; legacy single-template entries become 1 template step. */
+export function normalizeQuickActionSteps(
+  action: QuickActionPipelineInput,
+): CustomQuickActionStep[] {
+  if (action.steps && action.steps.length > 0) {
+    return [...action.steps]
+  }
+  return [
+    {
+      kind: 'template',
+      id: 'step-1',
+      template: action.template,
+      ...(action.statusEffect ? { statusEffect: action.statusEffect } : {}),
+    },
+  ]
+}
+
+/** True only when a quick action is a single template step with zero interactive slots. */
+export function isCustomQuickActionStatic(
+  action: QuickActionPipelineInput,
+  locale?: AppLocale,
+): boolean {
+  const steps = normalizeQuickActionSteps(action)
+  if (steps.length !== 1 || steps[0]!.kind !== 'template') return false
+  return parseCustomQuickActionTemplate(steps[0]!.template, locale).isStatic
+}
+
+export interface ActiveStepFragment {
+  template: string
+  statusEffect?: CustomQuickActionStatusEffect
+}
+
+/** Resolve ordered active template/status fragments for a single step given current branch picks. */
+export function resolveStepActiveFragments(
+  step: CustomQuickActionStep,
+  branchPicks: Readonly<Record<string, readonly string[]>>,
+): ActiveStepFragment[] {
+  if (step.kind === 'template') {
+    return [{ template: step.template, statusEffect: step.statusEffect }]
+  }
+  const pickedIds = branchPicks[step.id] ?? []
+  const byId = new Map(step.branches.map((b) => [b.id, b]))
+  const out: ActiveStepFragment[] = []
+  for (const bid of pickedIds) {
+    const br = byId.get(bid)
+    if (!br) continue
+    if (br.template?.trim() || br.statusEffect) {
+      out.push({ template: br.template ?? '', statusEffect: br.statusEffect })
+    }
+    if (br.subBranches && br.subBranches.length > 0) {
+      const subPickedIds = branchPicks[makeSubBranchPickKey(step.id, br.id)] ?? []
+      const subById = new Map(br.subBranches.map((sb) => [sb.id, sb]))
+      for (const sid of subPickedIds) {
+        const sub = subById.get(sid)
+        if (!sub) continue
+        if (sub.template?.trim() || sub.statusEffect) {
+          out.push({ template: sub.template ?? '', statusEffect: sub.statusEffect })
+        }
+      }
+    }
+  }
+  return out
+}
+
+function mergeSlotIntoList(
+  target: CustomTemplateSlot[],
+  byKey: Map<string, CustomTemplateSlot>,
+  slot: CustomTemplateSlot,
+): void {
+  const existing = byKey.get(slot.key)
+  if (!existing) {
+    const copy: CustomTemplateSlot = {
+      ...slot,
+      ...(slot.options ? { options: [...slot.options] } : {}),
+    }
+    byKey.set(slot.key, copy)
+    target.push(copy)
+    return
+  }
+  if (
+    (slot.kind === 'choice' || slot.kind === 'choices') &&
+    (!existing.options || existing.options.length === 0) &&
+    slot.options &&
+    slot.options.length > 0
+  ) {
+    existing.label = slot.label
+    existing.options = [...slot.options]
+  }
+}
+
+/** Collect all slot keys declared by active fragments strictly before `stepIndex`. */
+export function collectDeclaredSlotsBeforeStep(
+  steps: readonly CustomQuickActionStep[],
+  stepIndex: number,
+  branchPicks: Readonly<Record<string, readonly string[]>>,
+  locale?: AppLocale,
+): CustomTemplateSlot[] {
+  const out: CustomTemplateSlot[] = []
+  const byKey = new Map<string, CustomTemplateSlot>()
+  const end = Math.min(stepIndex, steps.length)
+  for (let i = 0; i < end; i += 1) {
+    const fragments = resolveStepActiveFragments(steps[i]!, branchPicks)
+    for (const frag of fragments) {
+      if (!frag.template.trim()) continue
+      const parsed = parseCustomQuickActionTemplate(frag.template, locale)
+      for (const slot of parsed.slots) mergeSlotIntoList(out, byKey, slot)
+    }
+  }
+  return out
+}
+
+/** Collect all slots declared anywhere in steps before `stepIndex` for editor reuse chips. */
+export function collectEditorSlotsBeforeStep(
+  steps: readonly CustomQuickActionStep[],
+  stepIndex: number,
+  locale?: AppLocale,
+): CustomTemplateSlot[] {
+  const out: CustomTemplateSlot[] = []
+  const byKey = new Map<string, CustomTemplateSlot>()
+  const end = Math.min(stepIndex, steps.length)
+  for (let i = 0; i < end; i += 1) {
+    const step = steps[i]!
+    const templates: string[] = []
+    if (step.kind === 'template') {
+      templates.push(step.template)
+    } else {
+      for (const br of step.branches) {
+        if (br.template) templates.push(br.template)
+        for (const sb of br.subBranches ?? []) {
+          if (sb.template) templates.push(sb.template)
+        }
+      }
+    }
+    for (const tpl of templates) {
+      const parsed = parseCustomQuickActionTemplate(tpl, locale)
+      for (const slot of parsed.slots) mergeSlotIntoList(out, byKey, slot)
+    }
+  }
+  return out
+}
+
+/** Compute next numbered placeholder token (e.g. `{target2}`) not yet used in `existingSlots`. */
+export function getNextNumberedToken(
+  existingSlots: readonly CustomTemplateSlot[],
+  kind: 'target' | 'role',
+): string {
+  const used = new Set<number>()
+  for (const s of existingSlots) {
+    if (s.key === kind) used.add(1)
+    else if (s.key.startsWith(`${kind}:`)) {
+      const num = Number.parseInt(s.key.slice(kind.length + 1), 10)
+      if (Number.isFinite(num) && num > 0) used.add(num)
+    }
+  }
+  let n = 1
+  while (used.has(n)) n += 1
+  return n === 1 ? `{${kind}}` : `{${kind}${n}}`
+}
+
+/** Interactive slots newly introduced by `steps[stepIndex]` (reusing slots already picked earlier). */
+export function getStepInteractiveSlots(
+  steps: readonly CustomQuickActionStep[],
+  stepIndex: number,
+  branchPicks: Readonly<Record<string, readonly string[]>>,
+  locale?: AppLocale,
+): CustomTemplateSlot[] {
+  const step = steps[stepIndex]
+  if (!step) return []
+  const priorKeys = new Set(
+    collectDeclaredSlotsBeforeStep(steps, stepIndex, branchPicks, locale).map(
+      (s) => s.key,
+    ),
+  )
+  const out: CustomTemplateSlot[] = []
+  const byKey = new Map<string, CustomTemplateSlot>()
+  const fragments = resolveStepActiveFragments(step, branchPicks)
+  for (const frag of fragments) {
+    if (!frag.template.trim()) continue
+    const parsed = parseCustomQuickActionTemplate(frag.template, locale)
+    for (const slot of parsed.slots) {
+      if (priorKeys.has(slot.key)) continue
+      mergeSlotIntoList(out, byKey, slot)
+    }
+  }
+  return out
+}
+
+function isSlotFilled(
+  slot: CustomTemplateSlot,
+  values: Readonly<Record<string, string | readonly string[]>>,
+): boolean {
+  const val = values[slot.key]
+  if (slot.kind === 'players' || slot.kind === 'choices') {
+    return Array.isArray(val) && val.length > 0
+  }
+  return typeof val === 'string' && val.trim().length > 0
+}
+
+/** Validate whether a single step (branch selections + new slots) is complete. */
+export function isQuickActionStepComplete(
+  steps: readonly CustomQuickActionStep[],
+  stepIndex: number,
+  values: Readonly<Record<string, string | readonly string[]>>,
+  branchPicks: Readonly<Record<string, readonly string[]>>,
+  locale?: AppLocale,
+): boolean {
+  const step = steps[stepIndex]
+  if (!step) return false
+  if (step.kind === 'branch') {
+    const picked = branchPicks[step.id] ?? []
+    const validPicked = picked.filter((id) =>
+      step.branches.some((b) => b.id === id),
+    )
+    if (validPicked.length === 0) return false
+    for (const bid of validPicked) {
+      const br = step.branches.find((b) => b.id === bid)
+      if (!br?.subBranches || br.subBranches.length === 0) continue
+      const subPicked = branchPicks[makeSubBranchPickKey(step.id, br.id)] ?? []
+      const hasValidSub = subPicked.some((sid) =>
+        br.subBranches!.some((sb) => sb.id === sid),
+      )
+      if (!hasValidSub) return false
+    }
+  }
+  const slots = getStepInteractiveSlots(steps, stepIndex, branchPicks, locale)
+  return slots.every((slot) => isSlotFilled(slot, values))
+}
+
+/** Validate whether every step in the pipeline is complete. */
+export function isCustomQuickActionPipelineComplete(
+  action: QuickActionPipelineInput,
+  values: Readonly<Record<string, string | readonly string[]>>,
+  branchPicks: Readonly<Record<string, readonly string[]>>,
+  locale?: AppLocale,
+): boolean {
+  const steps = normalizeQuickActionSteps(action)
+  return steps.every((_step, idx) =>
+    isQuickActionStepComplete(steps, idx, values, branchPicks, locale),
+  )
+}
+
+/** True when any active fragment in the pipeline carries a status effect. */
+export function hasAnyPipelineStatusEffect(
+  action: QuickActionPipelineInput,
+  branchPicks: Readonly<Record<string, readonly string[]>>,
+): boolean {
+  const steps = normalizeQuickActionSteps(action)
+  for (const step of steps) {
+    for (const frag of resolveStepActiveFragments(step, branchPicks)) {
+      if (frag.statusEffect) return true
+    }
+  }
+  return false
+}
+
+/** Determine whether picking a single-select control on `stepIndex` should advance, commit, or stay. */
+export function canQuickActionStepAutoAdvance(
+  steps: readonly CustomQuickActionStep[],
+  stepIndex: number,
+  values: Readonly<Record<string, string | readonly string[]>>,
+  branchPicks: Readonly<Record<string, readonly string[]>>,
+  opts: {
+    draftTextEmpty: boolean
+    isEditing: boolean
+    hasStatusEffectToConfirm: boolean
+    triggeredBySingleSelect: boolean
+  },
+  locale?: AppLocale,
+): 'advance' | 'commit' | 'stay' {
+  if (!opts.triggeredBySingleSelect) return 'stay'
+  if (!isQuickActionStepComplete(steps, stepIndex, values, branchPicks, locale)) {
+    return 'stay'
+  }
+  const newSlots = getStepInteractiveSlots(steps, stepIndex, branchPicks, locale)
+  const step = steps[stepIndex]
+  if (step?.kind === 'template') {
+    if (newSlots.length !== 1) return 'stay'
+    const only = newSlots[0]!
+    if (only.kind !== 'target' && only.kind !== 'role' && only.kind !== 'choice') {
+      return 'stay'
+    }
+  } else if (step?.kind === 'branch') {
+    if (step.multiSelect) return 'stay'
+    const picked = branchPicks[step.id] ?? []
+    const br = step.branches.find((b) => b.id === picked[0])
+    if (br?.subMultiSelect) return 'stay'
+    if (newSlots.length > 0) {
+      if (
+        newSlots.length !== 1 ||
+        (newSlots[0]!.kind !== 'target' &&
+          newSlots[0]!.kind !== 'role' &&
+          newSlots[0]!.kind !== 'choice')
+      ) {
+        return 'stay'
+      }
+    }
+  }
+  if (stepIndex < steps.length - 1) return 'advance'
+  if (opts.draftTextEmpty && !opts.isEditing && !opts.hasStatusEffectToConfirm) {
+    return 'commit'
+  }
+  return 'stay'
+}
+
+const LEADING_JOIN_PUNCT_RE = /^[，,。；;：:！!？?（(「『]/
+
+/** Join rendered pipeline clauses without duplicate punctuation or empty gaps. */
+export function joinQuickActionRenderedParts(
+  parts: readonly string[],
+  locale?: AppLocale,
+): string {
+  const isEn = (locale ?? getCurrentLocale()) === 'en'
+  const sep = isEn ? '; ' : '，'
+  let out = ''
+  for (const raw of parts) {
+    const clean = raw.trim()
+    if (!clean) continue
+    if (!out) {
+      out = clean
+      continue
+    }
+    const plain = stripTextColorMarkup(clean)
+    if (LEADING_JOIN_PUNCT_RE.test(plain) || /^[,.;:!?\s]/.test(plain)) {
+      out += clean
+    } else {
+      out += `${sep}${clean}`
+    }
+  }
+  return out
+}
+
+/** Render an entire multi-step / branching custom quick action pipeline into log markup. */
+export function renderCustomQuickActionPipeline(
+  action: QuickActionPipelineInput,
+  ctx: {
+    actorToken: string
+    actionPrefix?: string
+    claimMode?: boolean
+    values?: Readonly<Record<string, string | readonly string[]>>
+    branchPicks?: Readonly<Record<string, readonly string[]>>
+    roles: readonly RoleDef[]
+    locale?: AppLocale
+    previewMode?: boolean
+    maxStepIndex?: number
+  },
+): string {
+  const lng = ctx.locale ?? getCurrentLocale()
+  const steps = normalizeQuickActionSteps(action)
+  const picks = ctx.branchPicks ?? {}
+  const limit =
+    ctx.maxStepIndex !== undefined
+      ? Math.min(ctx.maxStepIndex + 1, steps.length)
+      : steps.length
+  const parts: string[] = []
+  let actorUsed = false
+
+  for (let i = 0; i < limit; i += 1) {
+    const fragments = resolveStepActiveFragments(steps[i]!, picks)
+    for (const frag of fragments) {
+      if (!frag.template.trim()) continue
+      const parsed = parseCustomQuickActionTemplate(frag.template, lng)
+      const rendered = renderCustomQuickActionTemplate(frag.template, {
+        actorToken: ctx.actorToken,
+        actionPrefix: ctx.actionPrefix,
+        claimMode: ctx.claimMode && !actorUsed,
+        values: ctx.values,
+        roles: ctx.roles,
+        locale: lng,
+        previewMode: ctx.previewMode,
+      })
+      if (parsed.hasActorToken || (ctx.claimMode && !actorUsed && rendered)) {
+        actorUsed = true
+      }
+      if (rendered) parts.push(rendered)
+    }
+  }
+  return joinQuickActionRenderedParts(parts, lng)
+}
+
+/** Extract deduplicated target player IDs across all active steps and branches. */
+export function extractCustomQuickActionPipelineTargets(
+  action: QuickActionPipelineInput,
+  values: Readonly<Record<string, string | readonly string[]>>,
+  branchPicks: Readonly<Record<string, readonly string[]>>,
+  locale?: AppLocale,
+): string[] {
+  const steps = normalizeQuickActionSteps(action)
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const step of steps) {
+    for (const frag of resolveStepActiveFragments(step, branchPicks)) {
+      if (!frag.template.trim()) continue
+      for (const pid of extractCustomQuickActionTargetIds(
+        frag.template,
+        values,
+        locale,
+      )) {
+        if (!seen.has(pid)) {
+          seen.add(pid)
+          out.push(pid)
+        }
+      }
+    }
+  }
+  return out
+}
+
+/** Collect merged `StatusPatch[]` from every active step and branch fragment. */
+export function collectCustomQuickActionPipelineStatusEffects(
+  action: QuickActionPipelineInput,
+  branchPicks: Readonly<Record<string, readonly string[]>>,
+  ctx: {
+    values: Readonly<Record<string, string | readonly string[]>>
+    actorPlayerIds?: readonly string[]
+    locale?: AppLocale
+  },
+): StatusPatch[] {
+  const steps = normalizeQuickActionSteps(action)
+  const fallbackTargets = extractCustomQuickActionPipelineTargets(
+    action,
+    ctx.values,
+    branchPicks,
+    ctx.locale,
+  )
+  const patches: StatusPatch[] = []
+  const seen = new Set<string>()
+
+  for (const step of steps) {
+    for (const frag of resolveStepActiveFragments(step, branchPicks)) {
+      if (!frag.statusEffect) continue
+      const fragTargets = frag.template.trim()
+        ? extractCustomQuickActionTargetIds(frag.template, ctx.values, ctx.locale)
+        : []
+      const targetPlayerIds = fragTargets.length > 0 ? fragTargets : fallbackTargets
+      for (const patch of buildCustomQuickActionStatusPatches(frag.statusEffect, {
+        actorPlayerIds: ctx.actorPlayerIds,
+        targetPlayerIds,
+      })) {
+        const key = `${patch.playerId}::${patch.statusId}::${patch.op}`
+        if (!seen.has(key)) {
+          seen.add(key)
+          patches.push(patch)
+        }
+      }
+    }
+  }
+  return patches
 }

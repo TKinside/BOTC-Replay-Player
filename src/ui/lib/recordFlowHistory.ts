@@ -1,7 +1,9 @@
 import type {
   CustomQuickActionStatusEffect,
+  CustomQuickActionStep,
   StatusPatch,
 } from '@/domain'
+import { cloneCustomQuickAction } from '@/lib/customRoleQuickActions'
 import type { PhaseVoteRecord } from './fieldStatsReport'
 import type { GroupEntityId } from './groupRecordActions'
 import type {
@@ -133,9 +135,12 @@ export interface RecordStepPendingState {
     oncePerGame?: boolean
     isScriptGlobal?: boolean
     statusEffect?: CustomQuickActionStatusEffect
+    steps?: CustomQuickActionStep[]
   } | null
   customQuickActionValues: Record<string, string | string[]>
   customQuickActionSyncStatus: boolean
+  customQuickActionStepIndex: number
+  customQuickActionBranchPicks: Record<string, string[]>
 }
 
 export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
@@ -192,6 +197,8 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   pendingCustomQuickAction: null,
   customQuickActionValues: {},
   customQuickActionSyncStatus: true,
+  customQuickActionStepIndex: 0,
+  customQuickActionBranchPicks: {},
 }
 
 export interface RecordFlowSnapshot {
@@ -234,16 +241,27 @@ export function clonePendingState(
     learnPlayerIds: [...pending.learnPlayerIds],
     learnRoleIds: [...pending.learnRoleIds],
     pendingCustomQuickAction: pending.pendingCustomQuickAction
-      ? {
-          ...pending.pendingCustomQuickAction,
-          ...(pending.pendingCustomQuickAction.statusEffect
-            ? {
-                statusEffect: {
-                  ...pending.pendingCustomQuickAction.statusEffect,
-                },
-              }
-            : {}),
-        }
+      ? (() => {
+          const cloned = cloneCustomQuickAction({
+            id: pending.pendingCustomQuickAction.actionId,
+            label: pending.pendingCustomQuickAction.label,
+            template: pending.pendingCustomQuickAction.template,
+            oncePerGame: pending.pendingCustomQuickAction.oncePerGame,
+            statusEffect: pending.pendingCustomQuickAction.statusEffect,
+            steps: pending.pendingCustomQuickAction.steps,
+          })
+          return {
+            actionId: cloned.id,
+            label: cloned.label,
+            template: cloned.template,
+            ...(cloned.oncePerGame ? { oncePerGame: true } : {}),
+            ...(pending.pendingCustomQuickAction.isScriptGlobal
+              ? { isScriptGlobal: true }
+              : {}),
+            ...(cloned.statusEffect ? { statusEffect: cloned.statusEffect } : {}),
+            ...(cloned.steps ? { steps: cloned.steps } : {}),
+          }
+        })()
       : null,
     customQuickActionValues: Object.fromEntries(
       Object.entries(pending.customQuickActionValues).map(([k, v]) => [
@@ -252,6 +270,13 @@ export function clonePendingState(
       ]),
     ),
     customQuickActionSyncStatus: pending.customQuickActionSyncStatus,
+    customQuickActionStepIndex: pending.customQuickActionStepIndex,
+    customQuickActionBranchPicks: Object.fromEntries(
+      Object.entries(pending.customQuickActionBranchPicks).map(([k, v]) => [
+        k,
+        [...v],
+      ]),
+    ),
   }
 }
 

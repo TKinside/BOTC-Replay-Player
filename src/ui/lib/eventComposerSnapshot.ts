@@ -1,5 +1,8 @@
 import type { ChoosePlayersFollowUp } from '@/lib/abilitySuggestions'
-import { parseCustomQuickActionTemplate } from '@/lib/customRoleQuickActions'
+import {
+  collectEditorSlotsBeforeStep,
+  normalizeQuickActionSteps,
+} from '@/lib/customRoleQuickActions'
 import type { GameEvent, Match, RoleDef, StatusPatch } from '@/domain'
 import { getCurrentLocale } from '@/i18n'
 import {
@@ -352,10 +355,9 @@ function sanitizePendingState(
       ? merged.learnAlignmentTargetId
       : ''
   if (merged.pendingCustomQuickAction) {
-    const parsedSlots = parseCustomQuickActionTemplate(
-      merged.pendingCustomQuickAction.template,
-    ).slots
-    const slotKindByKey = new Map(parsedSlots.map((s) => [s.key, s.kind]))
+    const steps = normalizeQuickActionSteps(merged.pendingCustomQuickAction)
+    const allSlots = collectEditorSlotsBeforeStep(steps, steps.length)
+    const slotKindByKey = new Map(allSlots.map((s) => [s.key, s.kind]))
     const cleanedVals: Record<string, string | string[]> = {}
     for (const [k, rawVal] of Object.entries(merged.customQuickActionValues)) {
       const kind = slotKindByKey.get(k)
@@ -363,6 +365,12 @@ function sanitizePendingState(
       if (kind === 'players' && Array.isArray(rawVal)) {
         const cleanIds = sanitizeIdList(rawVal, validPlayerIds)
         if (cleanIds.length > 0) cleanedVals[k] = cleanIds
+      } else if (kind === 'choices' && Array.isArray(rawVal)) {
+        const cleanOpts = rawVal.filter(
+          (item): item is string =>
+            typeof item === 'string' && item.trim().length > 0,
+        )
+        if (cleanOpts.length > 0) cleanedVals[k] = cleanOpts
       } else if (typeof rawVal === 'string' && rawVal.trim()) {
         if (kind === 'target' && !validPlayerIds.has(rawVal)) continue
         if (kind === 'role' && !validRoleIds.has(rawVal)) continue
@@ -370,8 +378,29 @@ function sanitizePendingState(
       }
     }
     merged.customQuickActionValues = cleanedVals
+    const maxStepIdx = Math.max(0, steps.length - 1)
+    const rawStepIdx =
+      typeof merged.customQuickActionStepIndex === 'number' &&
+      Number.isFinite(merged.customQuickActionStepIndex)
+        ? Math.floor(merged.customQuickActionStepIndex)
+        : 0
+    merged.customQuickActionStepIndex = Math.max(0, Math.min(rawStepIdx, maxStepIdx))
+    const rawPicks = merged.customQuickActionBranchPicks
+    const cleanPicks: Record<string, string[]> = {}
+    if (rawPicks && typeof rawPicks === 'object' && !Array.isArray(rawPicks)) {
+      for (const [pk, pv] of Object.entries(rawPicks)) {
+        if (!Array.isArray(pv)) continue
+        const valid = pv.filter(
+          (id): id is string => typeof id === 'string' && id.trim().length > 0,
+        )
+        if (valid.length > 0) cleanPicks[pk] = valid
+      }
+    }
+    merged.customQuickActionBranchPicks = cleanPicks
   } else {
     merged.customQuickActionValues = {}
+    merged.customQuickActionStepIndex = 0
+    merged.customQuickActionBranchPicks = {}
   }
   return merged
 }
