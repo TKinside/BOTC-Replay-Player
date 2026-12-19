@@ -1,10 +1,14 @@
 import {
+  readMatchPlayerAwards,
   resolveMatchOutcome,
+  type AwardToneId,
+  type CustomAwardDef,
   type Match,
   type MatchOutcomeKind,
   type RoleDef,
   type SavedCustomScript,
 } from '@/domain'
+import { resolveMatchAwardDisplay } from './customAwards'
 import { getCurrentLocale, tStatic, type AppLocale } from '@/i18n'
 import { resolveSeatRoles } from './cognitiveOverride'
 import {
@@ -164,6 +168,53 @@ export interface RoleStatRow {
   topPlayers: { displayName: string; count: number }[]
 }
 
+export interface AwardMatchRef {
+  matchId: string
+  title: string
+  scriptName: string
+  scriptVersion?: string
+  playedAt: string
+  dateLabel: string
+  recipientNames: string[]
+}
+
+export interface AwardPlayerRankRow {
+  playerKey: string
+  displayName: string
+  count: number
+  games: number
+  awardRate: number | null
+}
+
+export interface AwardStatRow {
+  awardId: string
+  name: string
+  tone: AwardToneId
+  description?: string
+  archived: boolean
+  totalCount: number
+  matchCount: number
+  topRecipients: AwardPlayerRankRow[]
+  recentMatches: AwardMatchRef[]
+}
+
+export interface PlayerAwardCountItem {
+  awardId: string
+  name: string
+  tone: AwardToneId
+  archived: boolean
+  count: number
+}
+
+export interface PlayerAwardSummaryRow {
+  playerKey: string
+  displayName: string
+  games: number
+  totalAwards: number
+  awardRate: number | null
+  awards: PlayerAwardCountItem[]
+}
+
 export interface MatchStatsSummary {
   totalMatches: number
   finishedMatches: number
@@ -187,6 +238,9 @@ export interface MatchStatsSummary {
   players: PlayerStatRow[]
   scripts: ScriptStatRow[]
   roles: RoleStatRow[]
+  awards: AwardStatRow[]
+  playerAwards: PlayerAwardSummaryRow[]
+  totalAwardGrants: number
 }
 
 interface EffectiveAlignmentInfo {
@@ -1008,6 +1062,7 @@ export function computeMatchStats(
   aliasMap?: Readonly<Record<string, string>>,
   locale?: AppLocale,
   savedScripts?: readonly SavedCustomScript[],
+  customAwards?: readonly CustomAwardDef[],
 ): MatchStatsSummary {
   const lng = locale ?? getCurrentLocale()
   const nowMs = filter.nowMs ?? Date.now()
@@ -1045,6 +1100,37 @@ export function computeMatchStats(
   const playerAccMap = new Map<string, PlayerAccumulator>()
   const scriptAccMap = new Map<string, ScriptAccumulator>()
   const roleAccMap = new Map<string, RoleAccumulator>()
+  const awardTemplateList = customAwards ?? []
+  const awardById = new Map(awardTemplateList.map((a) => [a.id, a]))
+  const awardOrderById = new Map(awardTemplateList.map((a, idx) => [a.id, idx]))
+  const awardAccMap = new Map<
+    string,
+    {
+      awardId: string
+      name: string
+      tone: AwardToneId
+      description?: string
+      archived: boolean
+      totalCount: number
+      matchIds: Set<string>
+      recipients: Map<string, { playerKey: string; count: number }>
+      matchRefs: { sortMs: number; ref: AwardMatchRef }[]
+    }
+  >()
+  const playerAwardMap = new Map<
+    string,
+    Map<
+      string,
+      {
+        awardId: string
+        name: string
+        tone: AwardToneId
+        archived: boolean
+        count: number
+      }
+    >
+  >()
+  let totalAwardGrants = 0
 
   let finishedMatches = 0
   let ongoingMatches = 0
@@ -1200,6 +1286,81 @@ export function computeMatchStats(
         survived,
       })
     }
+
+    const matchAwards = readMatchPlayerAwards(match)
+    if (matchAwards.length > 0) {
+      const seatById = new Map(match.players.map((s) => [s.id, s]))
+      const recipientsByAwardInMatch = new Map<string, Set<string>>()
+      for (const entry of matchAwards) {
+        const seat = seatById.get(entry.playerId)
+        if (!seat) continue
+        const identity = resolveIdentity(seat.name, aliasMap, lng)
+        const resolved = resolveMatchAwardDisplay(entry, awardById)
+        totalAwardGrants += 1
+
+        let acc = awardAccMap.get(resolved.awardId)
+        if (!acc) {
+          acc = {
+            awardId: resolved.awardId,
+            name: resolved.name,
+            tone: resolved.tone,
+            ...(resolved.description ? { description: resolved.description } : {}),
+            archived: resolved.archived,
+            totalCount: 0,
+            matchIds: new Set<string>(),
+            recipients: new Map(),
+            matchRefs: [],
+          }
+          awardAccMap.set(resolved.awardId, acc)
+        }
+        acc.totalCount += 1
+        acc.matchIds.add(match.id)
+        const prevRec = acc.recipients.get(identity.key)
+        if (prevRec) prevRec.count += 1
+        else acc.recipients.set(identity.key, { playerKey: identity.key, count: 1 })
+
+        let recSet = recipientsByAwardInMatch.get(resolved.awardId)
+        if (!recSet) {
+          recSet = new Set<string>()
+          recipientsByAwardInMatch.set(resolved.awardId, recSet)
+        }
+        recSet.add(playerAccMap.get(identity.key)?.displayName ?? identity.displayName)
+
+        let pMap = playerAwardMap.get(identity.key)
+        if (!pMap) {
+          pMap = new Map()
+          playerAwardMap.set(identity.key, pMap)
+        }
+        const prevPAward = pMap.get(resolved.awardId)
+        if (prevPAward) prevPAward.count += 1
+        else {
+          pMap.set(resolved.awardId, {
+            awardId: resolved.awardId,
+            name: resolved.name,
+            tone: resolved.tone,
+            archived: resolved.archived,
+            count: 1,
+          })
+        }
+      }
+
+      for (const [awardId, recSet] of recipientsByAwardInMatch.entries()) {
+        const acc = awardAccMap.get(awardId)
+        if (!acc) continue
+        acc.matchRefs.push({
+          sortMs: ms,
+          ref: {
+            matchId: match.id,
+            title,
+            scriptName,
+            ...(scriptVersion ? { scriptVersion } : {}),
+            playedAt: iso,
+            dateLabel: formatShortDate(iso, ms),
+            recipientNames: [...recSet],
+          },
+        })
+      }
+    }
   }
 
   const binaryTotal = goodWins + evilWins
@@ -1212,6 +1373,77 @@ export function computeMatchStats(
     .sort((a, b) => b.sortMs - a.sortMs)
     .slice(0, 8)
     .map((item) => item.point)
+
+  const awards: AwardStatRow[] = [...awardAccMap.values()]
+    .map((acc) => {
+      const topRecipients: AwardPlayerRankRow[] = [...acc.recipients.values()]
+        .map((rec) => {
+          const pAcc = playerAccMap.get(rec.playerKey)
+          const games = pAcc?.games ?? rec.count
+          return {
+            playerKey: rec.playerKey,
+            displayName: pAcc?.displayName ?? rec.playerKey,
+            count: rec.count,
+            games,
+            awardRate: computeRate(rec.count, games),
+          }
+        })
+        .sort(
+          (a, b) =>
+            b.count - a.count ||
+            (b.awardRate ?? 0) - (a.awardRate ?? 0) ||
+            a.displayName.localeCompare(b.displayName, lng),
+        )
+      const recentAwardMatches = acc.matchRefs
+        .sort((a, b) => b.sortMs - a.sortMs)
+        .slice(0, 12)
+        .map((m) => m.ref)
+      return {
+        awardId: acc.awardId,
+        name: acc.name,
+        tone: acc.tone,
+        ...(acc.description ? { description: acc.description } : {}),
+        archived: acc.archived,
+        totalCount: acc.totalCount,
+        matchCount: acc.matchIds.size,
+        topRecipients,
+        recentMatches: recentAwardMatches,
+      }
+    })
+    .sort((a, b) => {
+      if (a.archived !== b.archived) return a.archived ? 1 : -1
+      if (b.totalCount !== a.totalCount) return b.totalCount - a.totalCount
+      const oa = awardOrderById.get(a.awardId) ?? 9999
+      const ob = awardOrderById.get(b.awardId) ?? 9999
+      if (oa !== ob) return oa - ob
+      return a.name.localeCompare(b.name, lng)
+    })
+
+  const playerAwards: PlayerAwardSummaryRow[] = [...playerAwardMap.entries()]
+    .map(([playerKey, map]) => {
+      const pAcc = playerAccMap.get(playerKey)
+      const list = [...map.values()].sort((a, b) => {
+        if (a.archived !== b.archived) return a.archived ? 1 : -1
+        if (b.count !== a.count) return b.count - a.count
+        return a.name.localeCompare(b.name, lng)
+      })
+      const totalAwards = list.reduce((sum, item) => sum + item.count, 0)
+      const games = pAcc?.games ?? totalAwards
+      return {
+        playerKey,
+        displayName: pAcc?.displayName ?? playerKey,
+        games,
+        totalAwards,
+        awardRate: computeRate(totalAwards, games),
+        awards: list,
+      }
+    })
+    .sort(
+      (a, b) =>
+        b.totalAwards - a.totalAwards ||
+        (b.awardRate ?? 0) - (a.awardRate ?? 0) ||
+        a.displayName.localeCompare(b.displayName, lng),
+    )
 
   return {
     totalMatches,
@@ -1236,5 +1468,8 @@ export function computeMatchStats(
     players,
     scripts,
     roles,
+    awards,
+    playerAwards,
+    totalAwardGrants,
   }
 }

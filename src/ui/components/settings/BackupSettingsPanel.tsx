@@ -7,6 +7,7 @@ export function BackupSettingsPanel({
   matchCount,
   aliasCount,
   customScriptCount,
+  customAwardCount,
   backupBusy,
   importMode,
   mergePrefs,
@@ -20,6 +21,7 @@ export function BackupSettingsPanel({
   matchCount: number | null
   aliasCount: number
   customScriptCount: number
+  customAwardCount: number
   backupBusy: boolean
   importMode: MatchImportConflictMode
   mergePrefs: boolean
@@ -57,6 +59,7 @@ export function BackupSettingsPanel({
         {t('settings:backup.summaryCount', {
           matches: matchCount ?? '…',
           scripts: customScriptCount,
+          awards: customAwardCount,
           aliases: aliasCount,
         })}
       </p>

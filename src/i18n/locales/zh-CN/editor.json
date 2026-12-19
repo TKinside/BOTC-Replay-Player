@@ -522,5 +522,21 @@
         "tip": "提醒：对局全部保存在本机浏览器，换设备或清缓存前记得在「设置 → 备份与恢复」导出 .json 备份。"
       }
     }
+  },
+  "awards": {
+    "buttonLabel": "成就",
+    "buttonAria": "标记本局玩家成就",
+    "modalEyebrow": "单局成就 · 颁奖标记",
+    "modalTitle": "本局成就颁奖",
+    "grantedCount": "已颁 {{count}} 项",
+    "tabsAria": "成就弹窗页签",
+    "tabAward": "颁奖 ({{count}})",
+    "tabManage": "管理成就",
+    "multiHint": "可并列多人、可单人多项，点选即生效",
+    "emptyLibraryHint": "成就库当前为空，先新建一个奖项（如 MVP、最犯罪），创建后即可直接点选本局玩家。",
+    "emptyPlayersHint": "本局还没有玩家，请先在圆桌中添加座位后再颁发成就。",
+    "recipientCount": "{{count}} 人获奖",
+    "archivedTitle": "本局保留的已归档成就（模板已删除）",
+    "removeArchivedAria": "移除这条已归档记录"
   }
 }

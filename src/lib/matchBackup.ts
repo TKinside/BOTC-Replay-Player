@@ -1,8 +1,10 @@
 import type {
+  CustomAwardDef,
   Match,
   SavedCustomScript,
   ScriptCustomRoleActionsMap,
 } from '@/domain'
+import { sanitizeCustomAwardDefs } from './customAwards'
 import {
   sanitizeOfficialQuickActionsStore,
   sanitizeScriptCustomRoleActionsMap,
@@ -68,6 +70,7 @@ export interface BotcBackupPayload {
   appSettings?: BackupAppSettings
   customScripts?: SavedCustomScript[]
   officialScriptRoleActions?: Record<string, ScriptCustomRoleActionsMap>
+  customAwards?: CustomAwardDef[]
 }
 
 export type MatchImportConflictMode = 'skip' | 'overwrite'
@@ -266,6 +269,7 @@ export function buildBackupPayload(input: {
   appSettings?: BackupAppSettings
   customScripts?: readonly SavedCustomScript[]
   officialScriptRoleActions?: Readonly<Record<string, ScriptCustomRoleActionsMap>>
+  customAwards?: readonly CustomAwardDef[]
   exportedAt?: string
 }): BotcBackupPayload {
   const aliasEntries = input.playerAliases
@@ -296,6 +300,12 @@ export function buildBackupPayload(input: {
     )
     if (Object.keys(cleanOfficial).length > 0) {
       payload.officialScriptRoleActions = cleanOfficial
+    }
+  }
+  if (input.customAwards && input.customAwards.length > 0) {
+    const cleanAwards = sanitizeCustomAwardDefs(input.customAwards)
+    if (cleanAwards.length > 0) {
+      payload.customAwards = cleanAwards
     }
   }
   return payload
@@ -424,6 +434,9 @@ export function parseBackupPayload(rawText: string): BackupParseResult {
       ? officialScriptRoleActionsRaw
       : undefined
 
+  const cleanCustomAwards = sanitizeCustomAwardDefs(parsed.customAwards)
+  const customAwards = cleanCustomAwards.length > 0 ? cleanCustomAwards : undefined
+
   const exportedAt =
     typeof parsed.exportedAt === 'string' && parsed.exportedAt.trim()
       ? parsed.exportedAt
@@ -440,6 +453,7 @@ export function parseBackupPayload(rawText: string): BackupParseResult {
       ...(appSettings ? { appSettings } : {}),
       ...(customScripts ? { customScripts } : {}),
       ...(officialScriptRoleActions ? { officialScriptRoleActions } : {}),
+      ...(customAwards ? { customAwards } : {}),
     },
   }
 }

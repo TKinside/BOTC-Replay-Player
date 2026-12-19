@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { getCustomScriptService, getMatchService } from '@/application'
-import type { CustomRoleQuickAction, SavedCustomScript } from '@/domain'
+import type {
+  AwardToneId,
+  CustomAwardDef,
+  CustomRoleQuickAction,
+  SavedCustomScript,
+} from '@/domain'
 import type { OfficialScriptQuickActionsStore } from '@/lib/customRoleQuickActions'
 import type { TownsquareParseOutcome } from '@/adapters/script'
 import { ensureSignatureFontsLoaded } from '@/adapters/export/signatureFont'
@@ -15,6 +20,7 @@ import {
   type MatchImportConflictMode,
 } from '@/lib/matchBackup'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
 import {
@@ -49,6 +55,7 @@ import { RecordingSettingsPanel } from '../components/settings/RecordingSettings
 import { MotionSettingsPanel } from '../components/settings/MotionSettingsPanel'
 import { ShortcutsSettingsPanel } from '../components/settings/ShortcutsSettingsPanel'
 import { ScriptLibrarySettingsPanel } from '../components/settings/ScriptLibrarySettingsPanel'
+import { CustomAwardsSettingsPanel } from '../components/settings/CustomAwardsSettingsPanel'
 import { BackupSettingsPanel } from '../components/settings/BackupSettingsPanel'
 import { SeatingDefaultsPanel } from '../components/settings/SeatingDefaultsPanel'
 import {
@@ -116,6 +123,7 @@ function ActiveSettingsSectionBody({
   conflictedActionIds,
   capturingActionId,
   customScripts,
+  customAwards,
   officialRoleActions,
   matchCount,
   aliasCount,
@@ -137,6 +145,10 @@ function ActiveSettingsSectionBody({
   onImportCustomRoleActionsMap,
   onImportOfficialRoleActionsMap,
   onDeleteScript,
+  onCreateAward,
+  onUpdateAward,
+  onDeleteAward,
+  onMoveAward,
   onExportBackup,
   onImportModeChange,
   onMergePrefsChange,
@@ -151,6 +163,7 @@ function ActiveSettingsSectionBody({
   conflictedActionIds: ReadonlySet<LogShortcutActionId>
   capturingActionId: LogShortcutActionId | null
   customScripts: readonly SavedCustomScript[]
+  customAwards: readonly CustomAwardDef[]
   officialRoleActions: OfficialScriptQuickActionsStore
   matchCount: number | null
   aliasCount: number
@@ -195,6 +208,17 @@ function ActiveSettingsSectionBody({
     mode: 'merge' | 'replace',
   ) => void
   onDeleteScript: (id: string) => Promise<void>
+  onCreateAward: (input: {
+    name: string
+    tone: AwardToneId
+    description?: string
+  }) => CustomAwardDef | null
+  onUpdateAward: (
+    id: string,
+    patch: { name?: string; tone?: AwardToneId; description?: string },
+  ) => void
+  onDeleteAward: (id: string) => void
+  onMoveAward: (id: string, delta: -1 | 1) => void
   onExportBackup: () => void
   onImportModeChange: (mode: MatchImportConflictMode) => void
   onMergePrefsChange: (checked: boolean) => void
@@ -247,12 +271,23 @@ function ActiveSettingsSectionBody({
           onDelete={onDeleteScript}
         />
       )
+    case 'awards':
+      return (
+        <CustomAwardsSettingsPanel
+          awards={customAwards}
+          onCreateAward={onCreateAward}
+          onUpdateAward={onUpdateAward}
+          onDeleteAward={onDeleteAward}
+          onMoveAward={onMoveAward}
+        />
+      )
     case 'backup':
       return (
         <BackupSettingsPanel
           matchCount={matchCount}
           aliasCount={aliasCount}
           customScriptCount={customScripts.length}
+          customAwardCount={customAwards.length}
           backupBusy={backupBusy}
           importMode={importMode}
           mergePrefs={mergePrefs}
@@ -275,6 +310,14 @@ function ActiveSettingsSectionBody({
 export function SettingsPage() {
   const { locale, t } = useLocale()
   const { settings, updateSettings, resetSettings } = useAppSettings()
+  const {
+    awards: customAwards,
+    createAward: createCustomAward,
+    updateAward: updateCustomAward,
+    deleteAward: deleteCustomAward,
+    moveAward: moveCustomAward,
+    importBackupAwards,
+  } = useCustomAwards()
   const {
     scripts: customScripts,
     officialRoleActions,
@@ -414,6 +457,7 @@ export function SettingsPage() {
         customScripts: scripts,
         officialScriptRoleActions:
           getCustomScriptService().getOfficialRoleQuickActions(),
+        customAwards,
       })
       const blob = new Blob([serializeBackupPayload(payload)], {
         type: 'application/json',
@@ -435,6 +479,7 @@ export function SettingsPage() {
         t('settings:backup.exportedMsg', {
           matches: matches.length,
           scripts: scripts.length,
+          awards: customAwards.length,
           aliases: Object.keys(playerAliases).length,
         }),
       )
@@ -476,6 +521,12 @@ export function SettingsPage() {
           importMode,
         )
       }
+      let awardResult:
+        | { addedCount: number; overwrittenCount: number; skippedCount: number }
+        | undefined
+      if (parsed.value.customAwards && parsed.value.customAwards.length > 0) {
+        awardResult = importBackupAwards(parsed.value.customAwards, importMode)
+      }
       let aliasAdded = 0
       if (mergePrefs) {
         if (parsed.value.playerAliases) {
@@ -504,6 +555,14 @@ export function SettingsPage() {
           t('settings:backup.importScripts', {
             added: scriptResult.addedCount,
             overwritten: scriptResult.overwrittenCount,
+          }),
+        )
+      }
+      if (awardResult) {
+        parts.push(
+          t('settings:backup.importAwards', {
+            added: awardResult.addedCount,
+            overwritten: awardResult.overwrittenCount,
           }),
         )
       }
@@ -552,6 +611,7 @@ export function SettingsPage() {
           shortcutConflictCount={shortcutConflicts.length}
           hasCustomSeatingDefaults={hasCustomNewMatchDefaults(settings)}
           customScriptCount={customScripts.length}
+          customAwardCount={customAwards.length}
           motionOn={motionOn}
           onResetAll={() => {
             setCapturingActionId(null)
@@ -578,6 +638,7 @@ export function SettingsPage() {
             conflictedActionIds={conflictedActionIds}
             capturingActionId={capturingActionId}
             customScripts={customScripts}
+            customAwards={customAwards}
             officialRoleActions={officialRoleActions}
             matchCount={matchCount}
             aliasCount={aliasCount}
@@ -617,6 +678,10 @@ export function SettingsPage() {
             onDeleteScript={async (id) => {
               await deleteCustomScript(id)
             }}
+            onCreateAward={createCustomAward}
+            onUpdateAward={updateCustomAward}
+            onDeleteAward={deleteCustomAward}
+            onMoveAward={moveCustomAward}
             onExportBackup={() => void handleExportBackup()}
             onImportModeChange={setImportMode}
             onMergePrefsChange={setMergePrefs}

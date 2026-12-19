@@ -31,7 +31,8 @@
     "overview": "Overview",
     "players": "Players",
     "scripts": "Scripts",
-    "roles": "Roles"
+    "roles": "Roles",
+    "awards": "Awards"
   },
   "kpi": {
     "ariaLabel": "Key match metrics",
@@ -180,5 +181,22 @@
     "errEmpty": "Enter both an alias and a target name.",
     "errSame": "Alias and target name cannot be the same.",
     "errCycle": "This rule would create a circular alias."
+  },
+  "awards": {
+    "emptyTitle": "No awards granted yet",
+    "emptyHint": "Create and assign awards in Settings → Awards Library or from the Awards button inside any match editor.",
+    "manageLink": "Manage Awards →",
+    "modeAria": "Awards stats view mode",
+    "modeByAward": "By Award",
+    "modeByPlayer": "By Player",
+    "totalSummary": "{{grants}} grants · {{awards}} awards",
+    "archivedBadge": "Archived",
+    "awardMeta": "{{grants}} grants · {{matches}} matches",
+    "recentMatchesLabel": "Recent awarded matches:",
+    "colPlayer": "Player",
+    "colTotal": "Total",
+    "colGames": "Games",
+    "colRate": "Avg/Game",
+    "colBreakdown": "Breakdown"
   }
 }

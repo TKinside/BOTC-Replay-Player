@@ -381,4 +381,104 @@ describe('computeMatchStats bilingual support', () => {
       ['真实玩家', '真实恶魔'].sort(),
     )
   })
+
+  it('aggregates custom awards with ties, multi-awards, alias merging, live rename sync, and archived snapshots', () => {
+    const m1 = makeMatch({
+      id: 'aw-m1',
+      createdAt: '2026-12-18T10:00:00.000Z',
+      outcome: { winner: 'good' },
+      players: [
+        { id: 'p1', seatIndex: 0, name: '小明', roleId: 'washerwoman' },
+        { id: 'p2', seatIndex: 1, name: '小红', roleId: 'imp' },
+      ],
+      meta: {
+        playerAwards: [
+          { awardId: 'mvp', playerId: 'p1', snapshotName: '旧MVP名', snapshotTone: 'brass' },
+          { awardId: 'mvp', playerId: 'p2', snapshotName: '旧MVP名', snapshotTone: 'brass' },
+          { awardId: 'deleted-award', playerId: 'p1', snapshotName: '最佳演技', snapshotTone: 'plum' },
+        ],
+      },
+    })
+    const m2 = makeMatch({
+      id: 'aw-m2',
+      createdAt: '2026-12-19T10:00:00.000Z',
+      outcome: { winner: 'evil' },
+      players: [
+        { id: 'p1', seatIndex: 0, name: '明明', roleId: 'imp' },
+        { id: 'p2', seatIndex: 1, name: '小红', roleId: 'washerwoman' },
+      ],
+      meta: {
+        playerAwards: [
+          { awardId: 'mvp', playerId: 'p1', snapshotName: 'MVP', snapshotTone: 'crystal' },
+        ],
+      },
+    })
+    const sampleWithAward = makeMatch({
+      id: 'aw-sample',
+      createdAt: '2026-12-19T12:00:00.000Z',
+      outcome: { winner: 'good' },
+      players: [{ id: 's1', seatIndex: 0, name: '示范', roleId: 'washerwoman' }],
+      meta: {
+        [SAMPLE_MATCH_META_KEY]: true,
+        playerAwards: [
+          { awardId: 'mvp', playerId: 's1', snapshotName: 'MVP', snapshotTone: 'brass' },
+        ],
+      },
+    })
+    const templates = [
+      {
+        id: 'mvp',
+        name: '全场核心',
+        tone: 'crystal' as const,
+        description: '实时改名后的描述',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-19T00:00:00.000Z',
+      },
+    ]
+
+    const summary = computeMatchStats(
+      [m1, m2, sampleWithAward],
+      { timeRange: 'all', minGames: 1 },
+      { 明明: '小明' },
+      'zh-CN',
+      undefined,
+      templates,
+    )
+
+    expect(summary.totalAwardGrants).toBe(4)
+    expect(summary.awards).toHaveLength(2)
+
+    const liveMvp = summary.awards[0]!
+    expect(liveMvp).toMatchObject({
+      awardId: 'mvp',
+      name: '全场核心',
+      tone: 'crystal',
+      description: '实时改名后的描述',
+      archived: false,
+      totalCount: 3,
+      matchCount: 2,
+    })
+    expect(liveMvp.topRecipients[0]).toMatchObject({
+      displayName: '小明',
+      count: 2,
+      games: 2,
+      awardRate: 1,
+    })
+
+    const archived = summary.awards[1]!
+    expect(archived).toMatchObject({
+      awardId: 'deleted-award',
+      name: '最佳演技',
+      tone: 'plum',
+      archived: true,
+      totalCount: 1,
+      matchCount: 1,
+    })
+
+    expect(summary.playerAwards[0]).toMatchObject({
+      displayName: '小明',
+      games: 2,
+      totalAwards: 3,
+    })
+  })
 })

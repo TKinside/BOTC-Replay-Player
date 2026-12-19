@@ -522,5 +522,21 @@
         "tip": "Reminder: Data stays in local browser storage—export a .json backup in Settings before clearing cache."
       }
     }
+  },
+  "awards": {
+    "buttonLabel": "Awards",
+    "buttonAria": "Assign match player awards",
+    "modalEyebrow": "MATCH AWARDS · SEALS",
+    "modalTitle": "Match Awards",
+    "grantedCount": "{{count}} granted",
+    "tabsAria": "Awards modal tabs",
+    "tabAward": "Award ({{count}})",
+    "tabManage": "Manage",
+    "multiHint": "Ties & multi-awards allowed; click to toggle",
+    "emptyLibraryHint": "Your award library is empty. Create your first award (e.g., MVP, Biggest Throw) to start tagging players.",
+    "emptyPlayersHint": "Add players to the round table before granting awards.",
+    "recipientCount": "{{count}} awarded",
+    "archivedTitle": "Archived awards kept on this match (template deleted)",
+    "removeArchivedAria": "Remove archived award record"
   }
 }

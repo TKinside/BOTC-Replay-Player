@@ -5,12 +5,13 @@ import {
 } from './settingsNav'
 
 describe('settingsNav', () => {
-  it('defines all seven canonical settings sections', () => {
+  it('defines all eight canonical settings sections', () => {
     expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual([
       'recording',
       'motion',
       'shortcuts',
       'scripts',
+      'awards',
       'backup',
       'seating',
       'export-style',
@@ -35,6 +36,13 @@ describe('settingsNav', () => {
     expect(resolveSettingsSectionFromHash('#script-library')).toBe('scripts')
     expect(resolveSettingsSectionFromHash('#settings-scripts-heading')).toBe(
       'scripts',
+    )
+    expect(resolveSettingsSectionFromHash('#awards')).toBe('awards')
+    expect(resolveSettingsSectionFromHash('#settings-awards-heading')).toBe(
+      'awards',
+    )
+    expect(resolveSettingsSectionFromHash('#settings-awards-section')).toBe(
+      'awards',
     )
   })
 

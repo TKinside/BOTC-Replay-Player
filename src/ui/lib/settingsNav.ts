@@ -8,6 +8,7 @@ export type SettingsSectionId =
   | 'motion'
   | 'shortcuts'
   | 'scripts'
+  | 'awards'
   | 'backup'
   | 'seating'
   | 'export-style'
@@ -45,6 +46,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
     hash: '#script-library',
   },
   {
+    id: 'awards',
+    label: '成就库',
+    shortDesc: '自定义单局成就奖项',
+    hash: '#settings-awards-heading',
+  },
+  {
     id: 'backup',
     label: '备份与恢复',
     shortDesc: '导出与导入备份',
@@ -77,6 +84,9 @@ const HASH_ALIAS_MAP: Readonly<Record<string, SettingsSectionId>> = {
   'script-library': 'scripts',
   'settings-scripts-heading': 'scripts',
   'settings-scripts-section': 'scripts',
+  awards: 'awards',
+  'settings-awards-heading': 'awards',
+  'settings-awards-section': 'awards',
   backup: 'backup',
   'settings-backup-heading': 'backup',
   seating: 'seating',

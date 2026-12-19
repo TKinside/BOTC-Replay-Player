@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { getMatchService } from '@/application'
 import { useLocale } from '../hooks/useLocale'
+import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
@@ -33,21 +34,28 @@ import { PlayerAliasModal } from '../components/stats/PlayerAliasModal'
 import { PlayerStatsSection } from '../components/stats/PlayerStatsSection'
 import { RoleStatsSection } from '../components/stats/RoleStatsSection'
 import { ScriptStatsSection } from '../components/stats/ScriptStatsSection'
+import { StatsAwardsSection } from '../components/stats/StatsAwardsSection'
 import {
   StatsKpiRuler,
   StatsOverviewSection,
 } from '../components/stats/StatsOverviewSection'
 
-type StatsViewTab = 'overview' | 'players' | 'scripts' | 'roles'
+type StatsViewTab = 'overview' | 'players' | 'scripts' | 'roles' | 'awards'
 
 const STATS_TAB_ITEMS: ReadonlyArray<{
   id: StatsViewTab
-  labelKey: 'tabs.overview' | 'tabs.players' | 'tabs.scripts' | 'tabs.roles'
+  labelKey:
+    | 'tabs.overview'
+    | 'tabs.players'
+    | 'tabs.scripts'
+    | 'tabs.roles'
+    | 'tabs.awards'
 }> = [
   { id: 'overview', labelKey: 'tabs.overview' },
   { id: 'players', labelKey: 'tabs.players' },
   { id: 'scripts', labelKey: 'tabs.scripts' },
   { id: 'roles', labelKey: 'tabs.roles' },
+  { id: 'awards', labelKey: 'tabs.awards' },
 ]
 
 interface StatsFilterOption<T extends string | number> {
@@ -424,6 +432,7 @@ function StatsSegmentedTabBar({
     players: summary.players.length,
     scripts: summary.scripts.length,
     roles: summary.roles.length,
+    awards: summary.awards.length > 0 ? summary.awards.length : null,
   }
 
   return (
@@ -490,6 +499,7 @@ export function StatsPage() {
   const [timeRange, setTimeRange] = useState<StatsTimeRange>('all')
   const [minGames, setMinGames] = useState(1)
   const { scripts: customScripts } = useCustomScripts()
+  const { awards: customAwards } = useCustomAwards()
   const [aliasMap, setAliasMap] = useState<Record<string, string>>(() =>
     loadPlayerAliases(),
   )
@@ -527,8 +537,9 @@ export function StatsPage() {
         aliasMap,
         locale,
         customScripts,
+        customAwards,
       ),
-    [matches, scriptName, scriptVersion, timeRange, minGames, aliasMap, locale, customScripts],
+    [matches, scriptName, scriptVersion, timeRange, minGames, aliasMap, locale, customScripts, customAwards],
   )
   const aliasCount = Object.keys(aliasMap).length
 
@@ -652,6 +663,13 @@ export function StatsPage() {
             )}
             {activeTab === 'roles' && (
               <RoleStatsSection roles={summary.roles} minGames={minGames} />
+            )}
+            {activeTab === 'awards' && (
+              <StatsAwardsSection
+                awards={summary.awards}
+                playerAwards={summary.playerAwards}
+                totalAwardGrants={summary.totalAwardGrants}
+              />
             )}
           </motion.div>
         </>

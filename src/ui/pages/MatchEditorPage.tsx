@@ -4,6 +4,7 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   OUTCOME_SOURCE_META_KEY,
   readMatchDemonBluffs,
+  readMatchPlayerAwards,
   resolveMatchOutcome,
   type Match,
 } from '@/domain'
@@ -27,6 +28,7 @@ import {
   resolveScriptVersion,
 } from '@/lib/scriptVersioning'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
 import { useMatch } from '../hooks/useMatch'
@@ -72,6 +74,7 @@ import { TableRosterOverview } from '../components/TableRosterOverview'
 import { GrimoireImportModal } from '../components/GrimoireImportModal'
 import { ScriptJsonImport } from '../components/ScriptJsonImport'
 import { ScriptLibraryModal } from '../components/ScriptLibraryModal'
+import { MatchAwardsModal } from '../components/MatchAwardsModal'
 import { AddPlayersPanel } from '../components/AddPlayersPanel'
 import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
@@ -98,6 +101,13 @@ export function MatchEditorPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { locale, t } = useLocale()
   const { settings } = useAppSettings()
+  const {
+    awards: customAwards,
+    createAward: createCustomAward,
+    updateAward: updateCustomAward,
+    deleteAward: deleteCustomAward,
+    moveAward: moveCustomAward,
+  } = useCustomAwards()
   const {
     scripts: customScripts,
     officialRoleActions,
@@ -130,6 +140,7 @@ export function MatchEditorPage() {
   }))
   const tab = tabState.active
   const [tourOpen, setTourOpen] = useState(() => searchParams.get('tour') === '1')
+  const [awardsModalOpen, setAwardsModalOpen] = useState(false)
   const [activeTourStepId, setActiveTourStepId] = useState<string | null>(null)
   const [tourHintDismissed, setTourHintDismissed] = useState(() =>
     isEditorTourDismissed(),
@@ -691,6 +702,23 @@ export function MatchEditorPage() {
               </div>
               <button
                 type="button"
+                data-testid="mobile-match-awards-btn"
+                aria-label={t('editor:awards.buttonAria')}
+                onClick={() => setAwardsModalOpen(true)}
+                className="btn-secondary inline-flex min-h-8 shrink-0 items-center gap-1 px-2 text-xs text-[var(--brass)] touch-manipulation"
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5">
+                  <circle cx="8" cy="6.25" r="3.75" />
+                  <path d="M5.75 9.5 4.75 14 8 12.25 11.25 14 10.25 9.5" strokeLinejoin="round" />
+                </svg>
+                {readMatchPlayerAwards(match).length > 0 ? (
+                  <span className="text-[10px] font-semibold tabular-nums">
+                    {readMatchPlayerAwards(match).length}
+                  </span>
+                ) : null}
+              </button>
+              <button
+                type="button"
                 data-testid="mobile-open-tour-btn"
                 aria-label={t('editor:tour.openBtnAria')}
                 onClick={() => setTourOpen(true)}
@@ -883,6 +911,24 @@ export function MatchEditorPage() {
                 count: match.events.length,
               })}
             </span>
+            <button
+              type="button"
+              data-testid="desktop-match-awards-btn"
+              aria-label={t('editor:awards.buttonAria')}
+              onClick={() => setAwardsModalOpen(true)}
+              className="btn-secondary min-h-8 shrink-0 gap-1 px-2.5 text-xs text-[var(--ink)] touch-manipulation"
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--brass)]">
+                <circle cx="8" cy="6.25" r="3.75" />
+                <path d="M5.75 9.5 4.75 14 8 12.25 11.25 14 10.25 9.5" strokeLinejoin="round" />
+              </svg>
+              <span>{t('editor:awards.buttonLabel')}</span>
+              {readMatchPlayerAwards(match).length > 0 ? (
+                <span className="rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-panel)] px-1 py-0.2 text-[10px] font-semibold text-[var(--brass)] tabular-nums">
+                  {readMatchPlayerAwards(match).length}
+                </span>
+              ) : null}
+            </button>
             <button
               type="button"
               data-testid="desktop-open-tour-btn"
@@ -1691,6 +1737,26 @@ export function MatchEditorPage() {
         }}
         onClose={() => setGrimoireImportOpen(false)}
       />
+      <AnimatePresence>
+        {awardsModalOpen ? (
+          <MatchAwardsModal
+            key="match-awards-dialog"
+            match={match}
+            awards={customAwards}
+            onToggleAward={(input) => {
+              void run((current) => service.togglePlayerAward(current, input))
+            }}
+            onSetPlayerAwards={(entries) => {
+              void run((current) => service.setPlayerAwards(current, entries))
+            }}
+            onCreateAward={createCustomAward}
+            onUpdateAward={updateCustomAward}
+            onDeleteAward={deleteCustomAward}
+            onMoveAward={moveCustomAward}
+            onClose={() => setAwardsModalOpen(false)}
+          />
+        ) : null}
+      </AnimatePresence>
       </div>
       <WorkspaceSpotlightTour
         open={tourOpen}

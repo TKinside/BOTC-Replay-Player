@@ -12,6 +12,7 @@ function SettingsNavBadge({
   shortcutConflictCount,
   hasCustomSeatingDefaults,
   customScriptCount,
+  customAwardCount,
   conflictTitle,
   customDotTitle,
 }: {
@@ -19,6 +20,7 @@ function SettingsNavBadge({
   shortcutConflictCount: number
   hasCustomSeatingDefaults: boolean
   customScriptCount: number
+  customAwardCount: number
   conflictTitle: string
   customDotTitle: string
 }) {
@@ -48,6 +50,13 @@ function SettingsNavBadge({
       </span>
     )
   }
+  if (secId === 'awards' && customAwardCount > 0) {
+    return (
+      <span className="text-[10px] font-medium text-[var(--ink-muted)] tabular-nums">
+        {customAwardCount}
+      </span>
+    )
+  }
   return null
 }
 
@@ -57,6 +66,7 @@ export function SettingsNavRail({
   shortcutConflictCount,
   hasCustomSeatingDefaults,
   customScriptCount,
+  customAwardCount,
   motionOn,
   onResetAll,
 }: {
@@ -65,6 +75,7 @@ export function SettingsNavRail({
   shortcutConflictCount: number
   hasCustomSeatingDefaults: boolean
   customScriptCount: number
+  customAwardCount: number
   motionOn: boolean
   onResetAll: () => void
 }) {
@@ -126,6 +137,7 @@ export function SettingsNavRail({
                       shortcutConflictCount={shortcutConflictCount}
                       hasCustomSeatingDefaults={hasCustomSeatingDefaults}
                       customScriptCount={customScriptCount}
+                      customAwardCount={customAwardCount}
                       conflictTitle={conflictTitle}
                       customDotTitle={customDotTitle}
                     />
@@ -197,6 +209,7 @@ export function SettingsNavRail({
                         shortcutConflictCount={shortcutConflictCount}
                         hasCustomSeatingDefaults={hasCustomSeatingDefaults}
                         customScriptCount={customScriptCount}
+                        customAwardCount={customAwardCount}
                         conflictTitle={conflictTitle}
                         customDotTitle={customDotTitle}
                       />

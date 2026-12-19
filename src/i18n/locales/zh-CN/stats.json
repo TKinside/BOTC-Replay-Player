@@ -31,7 +31,8 @@
     "overview": "总览",
     "players": "玩家",
     "scripts": "剧本",
-    "roles": "角色"
+    "roles": "角色",
+    "awards": "成就"
   },
   "kpi": {
     "ariaLabel": "核心对局指标",
@@ -180,5 +181,22 @@
     "errEmpty": "请同时填写「原昵称」与「合并至目标昵称」。",
     "errSame": "原昵称与目标昵称不能相同。",
     "errCycle": "该规则会导致别名循环指向，请调整目标昵称。"
+  },
+  "awards": {
+    "emptyTitle": "暂无成就获奖记录",
+    "emptyHint": "在「设置 → 成就库」或对局编辑页顶栏的「成就」弹窗中创建并颁发奖项后，这里会自动汇总排行与获奖对局。",
+    "manageLink": "管理成就库 →",
+    "modeAria": "成就统计视角",
+    "modeByAward": "按奖项排行",
+    "modeByPlayer": "按玩家汇总",
+    "totalSummary": "共颁发 {{grants}} 次 · {{awards}} 项成就",
+    "archivedBadge": "已归档",
+    "awardMeta": "共 {{grants}} 次 · {{matches}} 局",
+    "recentMatchesLabel": "近期获奖对局：",
+    "colPlayer": "玩家",
+    "colTotal": "总获奖",
+    "colGames": "参战场次",
+    "colRate": "场均",
+    "colBreakdown": "成就明细"
   }
 }

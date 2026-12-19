@@ -16,6 +16,8 @@ import {
   replaceMatchOpeningSetup as domainReplaceMatchOpeningSetup,
   setMatchCustomScriptAuthor,
   setMatchDemonBluffs,
+  setMatchPlayerAwards,
+  toggleMatchPlayerAward,
   setMatchOutcome,
   setMatchScriptVersion,
   setScript,
@@ -25,6 +27,8 @@ import {
   updatePlayer as domainUpdatePlayer,
   updatePlayerStatusOverrides as domainUpdatePlayerStatusOverrides,
   type ReplaceOpeningSetupPlayerInput,
+  type CustomAwardDef,
+  type MatchPlayerAwardEntry,
   type EventImageAttachment,
   type GameEvent,
   type ManualPlayerStatusOverrides,
@@ -260,6 +264,27 @@ export class MatchService {
     roleIds: readonly string[],
   ): Promise<Match> {
     const next = setMatchDemonBluffs(match, roleIds)
+    if (next === match) return match
+    return this.save(next)
+  }
+
+  async setPlayerAwards(
+    match: Match,
+    entries: readonly MatchPlayerAwardEntry[],
+  ): Promise<Match> {
+    const next = setMatchPlayerAwards(match, entries)
+    if (next === match) return match
+    return this.save(next)
+  }
+
+  async togglePlayerAward(
+    match: Match,
+    input: {
+      award: Pick<CustomAwardDef, 'id' | 'name' | 'tone'>
+      playerId: string
+    },
+  ): Promise<Match> {
+    const next = toggleMatchPlayerAward(match, input)
     if (next === match) return match
     return this.save(next)
   }

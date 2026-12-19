@@ -183,6 +183,27 @@ export type ManualPlayerStatusOverrides = Record<
   Record<string, ManualStatusOverrideEntry>
 >
 
+/** Mineral seal color tokens used by user-defined per-match awards. */
+export type AwardToneId = 'brass' | 'crimson' | 'crystal' | 'sage' | 'plum'
+
+/** Reusable user-defined award template stored in local preferences and backups. */
+export interface CustomAwardDef {
+  id: string
+  name: string
+  tone: AwardToneId
+  description?: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** Per-match player award grant persisted under `match.meta.playerAwards`. */
+export interface MatchPlayerAwardEntry {
+  awardId: string
+  playerId: string
+  snapshotName: string
+  snapshotTone: AwardToneId
+}
+
 export interface EventImageAttachment {
   id: string
   /** Offline-safe compressed data URL stored in IndexedDB. */

@@ -258,4 +258,30 @@ describe('matchBackup serialization, validation, and conflict planning', () => {
     )
     expect(badTitle.ok).toBe(false)
   })
+
+  it('round-trips customAwards alongside match.meta.playerAwards', () => {
+    const m = makeSampleMatch('m-award', '颁奖局', '2026-12-19T10:00:00.000Z')
+    m.meta = {
+      playerAwards: [
+        { awardId: 'award-mvp', playerId: 'p1', snapshotName: 'MVP', snapshotTone: 'brass' },
+      ],
+    }
+    const awards = [
+      {
+        id: 'award-mvp',
+        name: 'MVP',
+        tone: 'brass' as const,
+        description: '关键带队',
+        createdAt: '2026-12-19T09:00:00.000Z',
+        updatedAt: '2026-12-19T09:00:00.000Z',
+      },
+    ]
+    const payload = buildBackupPayload({ matches: [m], customAwards: awards })
+    const parsed = parseBackupPayload(serializeBackupPayload(payload))
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) {
+      expect(parsed.value.customAwards).toEqual(awards)
+      expect(parsed.value.matches[0]?.meta?.playerAwards).toEqual(m.meta.playerAwards)
+    }
+  })
 })

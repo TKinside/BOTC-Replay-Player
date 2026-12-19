@@ -1,6 +1,9 @@
 import type {
+  AwardToneId,
+  CustomAwardDef,
   ManualPlayerStatusOverrides,
   Match,
+  MatchPlayerAwardEntry,
   Phase,
   PhaseKind,
   Player,
@@ -13,9 +16,141 @@ import { OUTCOME_SOURCE_META_KEY, syncMatchOutcome } from './matchOutcome'
 export const PLAYER_STATUS_OVERRIDES_META_KEY = 'playerStatusOverrides'
 export const CUSTOM_SCRIPT_AUTHOR_META_KEY = 'customScriptAuthor'
 export const DEMON_BLUFFS_META_KEY = 'demonBluffRoleIds'
+export const PLAYER_AWARDS_META_KEY = 'playerAwards'
 const MAX_MATCH_SCRIPT_AUTHOR_LENGTH = 36
 const MAX_MATCH_SCRIPT_VERSION_LENGTH = 24
 const MAX_DEMON_BLUFF_COUNT = 3
+const MAX_AWARD_SNAPSHOT_NAME_LENGTH = 16
+const VALID_AWARD_TONES = new Set<AwardToneId>([
+  'brass',
+  'crimson',
+  'crystal',
+  'sage',
+  'plum',
+])
+
+function normalizeSnapshotTone(raw: unknown): AwardToneId {
+  return typeof raw === 'string' && VALID_AWARD_TONES.has(raw as AwardToneId)
+    ? (raw as AwardToneId)
+    : 'brass'
+}
+
+/** Read deduplicated per-match player award grants from `match.meta`. */
+export function readMatchPlayerAwards(
+  match: Pick<Match, 'meta'>,
+): MatchPlayerAwardEntry[] {
+  const raw = match.meta?.[PLAYER_AWARDS_META_KEY]
+  if (!Array.isArray(raw)) return []
+  const out: MatchPlayerAwardEntry[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const awardId = typeof rec.awardId === 'string' ? rec.awardId.trim() : ''
+    const playerId = typeof rec.playerId === 'string' ? rec.playerId.trim() : ''
+    const snapshotName =
+      typeof rec.snapshotName === 'string'
+        ? rec.snapshotName.replace(/\r?\n/g, ' ').trim().slice(0, MAX_AWARD_SNAPSHOT_NAME_LENGTH)
+        : ''
+    if (!awardId || !playerId || !snapshotName) continue
+    const key = `${awardId}::${playerId}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      awardId,
+      playerId,
+      snapshotName,
+      snapshotTone: normalizeSnapshotTone(rec.snapshotTone),
+    })
+  }
+  return out
+}
+
+/** Persist deduplicated player award entries in `match.meta`, filtering to current seat IDs. */
+export function setMatchPlayerAwards(
+  match: Match,
+  entries: readonly MatchPlayerAwardEntry[],
+): Match {
+  const validPlayerIds = new Set(match.players.map((p) => p.id))
+  const cleaned: MatchPlayerAwardEntry[] = []
+  const seen = new Set<string>()
+  for (const item of entries) {
+    const awardId = typeof item.awardId === 'string' ? item.awardId.trim() : ''
+    const playerId = typeof item.playerId === 'string' ? item.playerId.trim() : ''
+    const snapshotName =
+      typeof item.snapshotName === 'string'
+        ? item.snapshotName.replace(/\r?\n/g, ' ').trim().slice(0, MAX_AWARD_SNAPSHOT_NAME_LENGTH)
+        : ''
+    if (!awardId || !playerId || !snapshotName || !validPlayerIds.has(playerId)) continue
+    const key = `${awardId}::${playerId}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    cleaned.push({
+      awardId,
+      playerId,
+      snapshotName,
+      snapshotTone: normalizeSnapshotTone(item.snapshotTone),
+    })
+  }
+  const existing = readMatchPlayerAwards(match)
+  const hasKey = match.meta !== undefined && PLAYER_AWARDS_META_KEY in match.meta
+  if (
+    cleaned.length === existing.length &&
+    cleaned.every((item, idx) => {
+      const prev = existing[idx]!
+      return (
+        item.awardId === prev.awardId &&
+        item.playerId === prev.playerId &&
+        item.snapshotName === prev.snapshotName &&
+        item.snapshotTone === prev.snapshotTone
+      )
+    }) &&
+    (cleaned.length > 0 || !hasKey)
+  ) {
+    return match
+  }
+  const nextMeta = { ...(match.meta ?? {}) }
+  if (cleaned.length === 0) {
+    delete nextMeta[PLAYER_AWARDS_META_KEY]
+  } else {
+    nextMeta[PLAYER_AWARDS_META_KEY] = cleaned
+  }
+  return touchMatch({
+    ...match,
+    meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+  })
+}
+
+/** Toggle a single `(award, player)` grant on the match, refreshing snapshot metadata when granting. */
+export function toggleMatchPlayerAward(
+  match: Match,
+  input: {
+    award: Pick<CustomAwardDef, 'id' | 'name' | 'tone'>
+    playerId: string
+  },
+): Match {
+  const existing = readMatchPlayerAwards(match)
+  const hasMatch = existing.some(
+    (item) => item.awardId === input.award.id && item.playerId === input.playerId,
+  )
+  if (hasMatch) {
+    return setMatchPlayerAwards(
+      match,
+      existing.filter(
+        (item) => !(item.awardId === input.award.id && item.playerId === input.playerId),
+      ),
+    )
+  }
+  return setMatchPlayerAwards(match, [
+    ...existing,
+    {
+      awardId: input.award.id,
+      playerId: input.playerId,
+      snapshotName: input.award.name,
+      snapshotTone: input.award.tone,
+    },
+  ])
+}
 
 /** Read up to 3 deduplicated demon bluff role IDs from `match.meta`. */
 export function readMatchDemonBluffs(match: Pick<Match, 'meta'>): string[] {
@@ -200,7 +335,19 @@ export function removePlayer(match: Match, playerId: string): Match {
   const remaining = match.players
     .filter((p) => p.id !== playerId)
     .map((p, index) => ({ ...p, seatIndex: index }))
-  return touchMatch({ ...match, players: remaining })
+  const baseMeta = match.meta ? { ...match.meta } : undefined
+  if (baseMeta && PLAYER_AWARDS_META_KEY in baseMeta) {
+    const filteredAwards = readMatchPlayerAwards(match).filter(
+      (entry) => entry.playerId !== playerId,
+    )
+    if (filteredAwards.length > 0) baseMeta[PLAYER_AWARDS_META_KEY] = filteredAwards
+    else delete baseMeta[PLAYER_AWARDS_META_KEY]
+  }
+  return touchMatch({
+    ...match,
+    players: remaining,
+    meta: baseMeta && Object.keys(baseMeta).length > 0 ? baseMeta : undefined,
+  })
 }
 
 /** Swap seat positions (`seatIndex`) between two existing players while preserving stable player IDs. */
@@ -263,9 +410,15 @@ export function replaceMatchOpeningSetup(
   },
 ): Match {
   const nextScript = input.script ?? match.script
-  const baseMeta = input.script
+  const rawBaseMeta = input.script
     ? stripCustomScriptAuthorMeta(match.meta)
     : match.meta
+  const baseMeta = rawBaseMeta ? { ...rawBaseMeta } : undefined
+  if (baseMeta && PLAYER_AWARDS_META_KEY in baseMeta) {
+    delete baseMeta[PLAYER_AWARDS_META_KEY]
+  }
+  const normalizedBaseMeta =
+    baseMeta && Object.keys(baseMeta).length > 0 ? baseMeta : undefined
   const nextPlayers: Player[] = input.players.map((entry, idx) => {
     const player = createPlayer(entry.name.trim() || `玩家${idx + 1}`, idx, entry.roleId)
     return entry.cognitiveOverrideRoleId
@@ -277,7 +430,7 @@ export function replaceMatchOpeningSetup(
     ...match,
     script: nextScript,
     players: nextPlayers,
-    meta: baseMeta,
+    meta: normalizedBaseMeta,
   }
   if (input.demonBluffRoleIds !== undefined) {
     return touchMatch(setMatchDemonBluffs(withSetup, input.demonBluffRoleIds))

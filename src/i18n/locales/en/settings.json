@@ -26,6 +26,10 @@
       "label": "Script Library",
       "shortDesc": "Custom scripts & official catalog"
     },
+    "awards": {
+      "label": "Awards Library",
+      "shortDesc": "Custom per-match awards"
+    },
     "backup": {
       "label": "Backup & Restore",
       "shortDesc": "Export & import JSON backup"
@@ -185,18 +189,19 @@
     "description": "Export or restore across domains and devices",
     "exportBtn": "Export Backup (.json)",
     "busy": "Working…",
-    "summaryCount": "{{matches}} matches · {{scripts}} scripts · {{aliases}} aliases",
+    "summaryCount": "{{matches}} matches · {{scripts}} scripts · {{awards}} awards · {{aliases}} aliases",
     "conflictLabel": "On conflict:",
     "modeSkip": "Skip existing match IDs (Recommended)",
     "modeOverwrite": "Overwrite existing match IDs",
     "mergePrefs": "Also merge player aliases & preferences",
     "importBtn": "Import Backup…",
-    "exportedMsg": "Exported {{matches}} matches, {{scripts}} scripts, and {{aliases}} alias rules.",
+    "exportedMsg": "Exported {{matches}} matches, {{scripts}} scripts, {{awards}} awards, and {{aliases}} alias rules.",
     "exportFailed": "Backup export failed",
     "importAdded": "added {{count}}",
     "importOverwritten": "overwritten {{count}}",
     "importSkipped": "skipped {{count}}",
     "importScripts": "scripts +{{added}}/updated {{overwritten}}",
+    "importAwards": "awards +{{added}}/updated {{overwritten}}",
     "importAliases": "merged {{count}} aliases",
     "importDone": "Import complete: {{parts}}.",
     "importFailed": "Backup import failed"
@@ -286,5 +291,29 @@
     "previewVictimGlyph": "W",
     "previewPoison": "Poisoned",
     "previewEnd": "."
+  },
+  "awards": {
+    "title": "Awards Library",
+    "description": "Create reusable per-match awards (e.g., MVP, Biggest Throw) and assign them from the match editor header",
+    "nameLabel": "Award name (≤ 16 chars)",
+    "namePlaceholder": "e.g., MVP, Biggest Throw, Best Bluff",
+    "descLabel": "Description (optional, ≤ 80 chars)",
+    "descPlaceholder": "e.g., Match-winning play or deduction",
+    "createBtn": "+ Create Award",
+    "editBtn": "Edit",
+    "deleteBtn": "Delete",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "empty": "No custom awards created yet. Add your first award above.",
+    "footnote": "Renaming or recoloring syncs all historical stats automatically; deleting a template keeps historical snapshots intact.",
+    "deleteConfirmTitle": "Delete Award Template",
+    "deleteConfirmMsg": "Delete \"{{name}}\"? It will no longer appear for new matches, while past grants remain archived.",
+    "tones": {
+      "brass": "Brass",
+      "crimson": "Crimson",
+      "crystal": "Crystal",
+      "sage": "Sage",
+      "plum": "Plum"
+    }
   }
 }
