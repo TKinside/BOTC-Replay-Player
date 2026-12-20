@@ -3,25 +3,89 @@ import {
   normalizeCustomAlignmentLabel,
   playerMentionToken,
 } from '@/lib/customTextCompose'
+import {
+  ANY_PLAYER_GROUP_QUICK_ACTION_KEY,
+  groupQuickActionKey,
+  STORYTELLER_QUICK_ACTION_KEY,
+} from '@/lib/customRoleQuickActions'
+import {
+  FACTION_GROUP_IDS,
+  GROUP_ENTITY_VALUE_PREFIX,
+  PLAYER_GROUP_IDS,
+  groupEntitySelectValue,
+  isFactionGroupId,
+  isPlayerGroupId,
+  parseGroupEntitySelectValue,
+  type GroupEntityId,
+  type GroupEntityTone,
+} from '@/lib/groupHighlight'
+
+/** Scope option descriptor shared by group/storyteller quick action modals. */
+export interface GroupScopeOption {
+  key: string
+  label: string
+  tone: GroupEntityTone
+}
+
+/** 2-pill scope switcher for player-group quick actions (specific group vs all player groups). */
+export function buildPlayerGroupScopePair(
+  groupId: GroupEntityId,
+  locale: AppLocale = getCurrentLocale(),
+): GroupScopeOption[] {
+  const def = getGroupEntity(groupId, locale)
+  return [
+    {
+      key: groupQuickActionKey(groupId),
+      label: locale === 'en' ? `${def.label} only` : `仅${def.label}`,
+      tone: def.tone,
+    },
+    {
+      key: ANY_PLAYER_GROUP_QUICK_ACTION_KEY,
+      label: locale === 'en' ? 'All player groups' : '全部玩家群体通用',
+      tone: 'neutral',
+    },
+  ]
+}
+
+/** 9-pill scope switcher for Script Library / Settings (Storyteller, all player groups, and 7 groups). */
+export function buildAllGroupScopeOptions(
+  locale: AppLocale = getCurrentLocale(),
+): GroupScopeOption[] {
+  const byId = new Map(getGroupEntityOptions(locale).map((g) => [g.id, g]))
+  const st = byId.get('storyteller')!
+  const out: GroupScopeOption[] = [
+    { key: STORYTELLER_QUICK_ACTION_KEY, label: st.label, tone: st.tone },
+    {
+      key: ANY_PLAYER_GROUP_QUICK_ACTION_KEY,
+      label: locale === 'en' ? 'All player groups' : '全部玩家群体通用',
+      tone: 'neutral',
+    },
+  ]
+  for (const id of PLAYER_GROUP_IDS) {
+    const def = byId.get(id)!
+    out.push({ key: groupQuickActionKey(id), label: def.label, tone: def.tone })
+  }
+  return out
+}
 import type { PlayerRecordActionId } from './playerRecordActions'
+
+export {
+  FACTION_GROUP_IDS,
+  GROUP_ENTITY_VALUE_PREFIX,
+  PLAYER_GROUP_IDS,
+  groupEntitySelectValue,
+  isFactionGroupId,
+  isPlayerGroupId,
+  parseGroupEntitySelectValue,
+  type GroupEntityId,
+  type GroupEntityTone,
+}
 
 /**
  * Group & storyteller entities shared by:
  * 1. 「添加记录」→ 说书人 / 群体记录
  * 2. 「添加自定义文本」→ 行动者 / 目标 dropdowns
  */
-export type GroupEntityId =
-  | 'all-players'
-  | 'townsfolk'
-  | 'minions'
-  | 'outsiders'
-  | 'demons'
-  | 'good-players'
-  | 'evil-players'
-  | 'storyteller'
-
-export type GroupEntityTone = 'neutral' | 'good' | 'evil'
-
 export type GroupEntityDef = {
   id: GroupEntityId
   label: string
@@ -38,7 +102,7 @@ export const GROUP_ENTITY_OPTIONS: GroupEntityDef[] = [
   { id: 'demons', label: '恶魔们', tone: 'evil' },
   { id: 'good-players', label: '善良玩家', tone: 'good' },
   { id: 'evil-players', label: '邪恶玩家', tone: 'evil' },
-  { id: 'storyteller', label: '说书人', tone: 'neutral' },
+  { id: 'storyteller', label: '说书人', tone: 'storyteller' },
 ]
 
 export const GROUP_ENTITY_OPTIONS_EN: GroupEntityDef[] = [
@@ -49,7 +113,7 @@ export const GROUP_ENTITY_OPTIONS_EN: GroupEntityDef[] = [
   { id: 'demons', label: 'Demons', tone: 'evil' },
   { id: 'good-players', label: 'Good players', tone: 'good' },
   { id: 'evil-players', label: 'Evil players', tone: 'evil' },
-  { id: 'storyteller', label: 'Storyteller', tone: 'neutral' },
+  { id: 'storyteller', label: 'Storyteller', tone: 'storyteller' },
 ]
 
 export function getGroupEntityOptions(
@@ -58,54 +122,12 @@ export function getGroupEntityOptions(
   return locale === 'en' ? GROUP_ENTITY_OPTIONS_EN : GROUP_ENTITY_OPTIONS
 }
 
-export const GROUP_ENTITY_VALUE_PREFIX = 'group:'
-
-export function groupEntitySelectValue(id: GroupEntityId): string {
-  return `${GROUP_ENTITY_VALUE_PREFIX}${id}`
-}
-
-export function parseGroupEntitySelectValue(
-  value: string,
-): GroupEntityId | null {
-  if (!value.startsWith(GROUP_ENTITY_VALUE_PREFIX)) return null
-  const raw = value.slice(GROUP_ENTITY_VALUE_PREFIX.length)
-  const hit = GROUP_ENTITY_OPTIONS.find((g) => g.id === raw)
-  return hit ? hit.id : null
-}
-
 export function getGroupEntity(
   id: GroupEntityId,
   locale: AppLocale = getCurrentLocale(),
 ): GroupEntityDef {
   const list = getGroupEntityOptions(locale)
   return list.find((g) => g.id === id) ?? list[0]!
-}
-
-/** The 4 faction-based groups whose log entries list their included players. */
-export const FACTION_GROUP_IDS: readonly GroupEntityId[] = [
-  'townsfolk',
-  'minions',
-  'outsiders',
-  'demons',
-]
-
-export function isFactionGroupId(id: GroupEntityId): boolean {
-  return FACTION_GROUP_IDS.includes(id)
-}
-
-/** The 7 player-member groups (all group entities except storyteller) that share universal player actions. */
-export const PLAYER_GROUP_IDS: readonly GroupEntityId[] = [
-  'all-players',
-  'townsfolk',
-  'minions',
-  'outsiders',
-  'demons',
-  'good-players',
-  'evil-players',
-]
-
-export function isPlayerGroupId(id: GroupEntityId): boolean {
-  return PLAYER_GROUP_IDS.includes(id)
 }
 
 /**

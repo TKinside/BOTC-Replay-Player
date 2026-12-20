@@ -15,9 +15,16 @@ import {
   draftTemplateFromLogEvent,
   findCrossScriptQuickActionSources,
   resolveMatchScriptCustomRoleActions,
+  groupQuickActionKey,
   resolveOfficialEditionIdFromScript,
   SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
+  STORYTELLER_QUICK_ACTION_KEY,
 } from '@/lib/customRoleQuickActions'
+import {
+  buildPlayerGroupScopePair,
+  type GroupEntityId,
+  type GroupScopeOption,
+} from '../lib/groupRecordActions'
 import { expandLogTextPlain } from '@/lib/customTextCompose'
 import { readEventImages } from '@/lib/imageAttachments'
 import { findBestMatchingSavedScript } from '@/lib/scriptVersioning'
@@ -407,6 +414,8 @@ export function EventLogPanel({
   const [quickActionModalTarget, setQuickActionModalTarget] = useState<{
     role: RoleDef
     isScriptGlobal: boolean
+    groupScopeKey?: string
+    groupScopeOptions?: GroupScopeOption[]
     initialDraft?: { label?: string; template?: string } | null
   } | null>(null)
 
@@ -419,8 +428,10 @@ export function EventLogPanel({
 
   const crossScriptSources = useMemo(() => {
     if (!quickActionModalTarget) return []
+    const scopeId =
+      quickActionModalTarget.groupScopeKey ?? quickActionModalTarget.role.id
     return findCrossScriptQuickActionSources(
-      quickActionModalTarget.role.id,
+      scopeId,
       currentScriptScopeKey,
       customScripts,
       officialRoleActions,
@@ -495,6 +506,8 @@ export function EventLogPanel({
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
     scriptGlobalQuickActionReport,
+    pendingGroupQuickActionReport,
+    pendingGroupQuickActionsCount,
     fangGuJumpState,
     pendingTruthHint,
     claimedAbilityContext,
@@ -1966,6 +1979,25 @@ export function EventLogPanel({
                 initialDraft: null,
               })
             }
+            groupQuickActionReport={pendingGroupQuickActionReport}
+            groupQuickActionsCount={pendingGroupQuickActionsCount}
+            onManageGroupQuickActions={(groupId: GroupEntityId) => {
+              const scopeKey =
+                groupId === 'storyteller'
+                  ? STORYTELLER_QUICK_ACTION_KEY
+                  : groupQuickActionKey(groupId)
+              const scopeOptions =
+                groupId === 'storyteller'
+                  ? undefined
+                  : buildPlayerGroupScopePair(groupId, locale)
+              setQuickActionModalTarget({
+                role: makeScriptGlobalRole(),
+                isScriptGlobal: false,
+                groupScopeKey: scopeKey,
+                groupScopeOptions: scopeOptions,
+                initialDraft: null,
+              })
+            }}
             customRoleActionsManagerOpen={Boolean(quickActionModalTarget)}
             onSaveCustomTextAsQuickAction={(draft) =>
               handleSaveAsQuickAction(draft, activePhasePlayers)
@@ -2048,24 +2080,53 @@ export function EventLogPanel({
         scriptName={localizeScriptName(match.script, locale)}
         role={quickActionModalTarget?.role ?? null}
         isScriptGlobal={quickActionModalTarget?.isScriptGlobal ?? false}
+        groupScopeKey={quickActionModalTarget?.groupScopeKey ?? null}
+        groupScopeOptions={quickActionModalTarget?.groupScopeOptions}
+        groupScopeCounts={
+          quickActionModalTarget?.groupScopeOptions
+            ? Object.fromEntries(
+                quickActionModalTarget.groupScopeOptions.map((opt) => [
+                  opt.key,
+                  (
+                    customQuickActionsByRoleId?.[opt.key] ??
+                    customQuickActionsByRoleId?.[opt.key.toLowerCase()] ??
+                    []
+                  ).length,
+                ]),
+              )
+            : undefined
+        }
+        onChangeGroupScopeKey={(nextKey) =>
+          setQuickActionModalTarget((prev) =>
+            prev ? { ...prev, groupScopeKey: nextKey } : prev,
+          )
+        }
         initialDraft={quickActionModalTarget?.initialDraft ?? null}
         crossScriptSources={crossScriptSources}
         allScriptRoles={match.script.roles}
         actions={
           quickActionModalTarget
-            ? customQuickActionsByRoleId?.[quickActionModalTarget.role.id] ??
-              customQuickActionsByRoleId?.[
-                quickActionModalTarget.role.id.trim().toLowerCase()
-              ] ??
-              []
+            ? (() => {
+                const targetKey =
+                  quickActionModalTarget.groupScopeKey ??
+                  quickActionModalTarget.role.id
+                return (
+                  customQuickActionsByRoleId?.[targetKey] ??
+                  customQuickActionsByRoleId?.[targetKey.trim().toLowerCase()] ??
+                  []
+                )
+              })()
             : []
         }
         onClose={() => setQuickActionModalTarget(null)}
         onSave={async (nextActions) => {
           if (!quickActionModalTarget) return
+          const targetKey =
+            quickActionModalTarget.groupScopeKey ??
+            quickActionModalTarget.role.id
           await saveRoleQuickActionsForMatchScript(
             match.script,
-            quickActionModalTarget.role.id,
+            targetKey,
             nextActions,
           )
         }}

@@ -1,5 +1,6 @@
-import type { Dispatch } from 'react'
+import { useState, type Dispatch } from 'react'
 import type { Match, RoleDef } from '@/domain'
+import type { AbilitySuggestion } from '@/lib/abilitySuggestions'
 import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import {
@@ -9,7 +10,9 @@ import {
 } from '@/lib/playerTimeline'
 import { normalizeCustomAlignmentLabel } from '@/lib/customTextCompose'
 import { useLocale } from '../../hooks/useLocale'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { getFactionLabel } from '../../lib/factionColor'
+import { DisclosureChevronIcon } from '../DraftingIcons'
 import { getFieldStatsReportOptions } from '../../lib/fieldStatsReport'
 import {
   getAnnounceWinnerOptions,
@@ -48,6 +51,150 @@ interface Props {
   sortedPlayers: readonly EffectivePlayer[]
   groupedScriptRoles: [string, RoleDef[]][]
   showQuickDigits?: boolean
+  groupQuickActionReport?: {
+    primarySuggestions: AbilitySuggestion[]
+    secondarySuggestions: AbilitySuggestion[]
+  }
+  groupQuickActionsCount?: number
+  onManageGroupQuickActions?: (groupId: GroupEntityId) => void
+}
+
+function GroupCustomQuickActionsSection({
+  groupId,
+  report,
+  count,
+  onManage,
+  onPick,
+}: {
+  groupId: GroupEntityId
+  report?: {
+    primarySuggestions: AbilitySuggestion[]
+    secondarySuggestions: AbilitySuggestion[]
+  }
+  count: number
+  onManage?: (groupId: GroupEntityId) => void
+  onPick: (suggestion: AbilitySuggestion) => void
+}) {
+  const { t } = useLocale('composer')
+  const motionOn = useMotionEnabled()
+  const [expandedSecondary, setExpandedSecondary] = useState(false)
+  const primary = report?.primarySuggestions ?? []
+  const secondary = report?.secondarySuggestions ?? []
+  if (count === 0 && !onManage) return null
+
+  return (
+    <section
+      data-testid={`group-quick-actions-section-${groupId}`}
+      className="flex flex-col gap-1.5 rounded-[2px] border border-[var(--brass)]/40 bg-[var(--bg-elevated)]/70 p-2"
+    >
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink)]">
+          <span>{t('groupSteps.customQuickTitle')}</span>
+          {count > 0 ? (
+            <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)] px-1 text-[10px] font-medium text-[var(--brass)] tabular-nums">
+              {count}
+            </span>
+          ) : null}
+        </span>
+        {onManage ? (
+          <button
+            type="button"
+            data-testid="manage-group-quick-actions-btn"
+            onClick={() => onManage(groupId)}
+            className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)] transition-colors hover:border-[var(--brass)] hover:text-[var(--ink)] touch-manipulation"
+          >
+            {count > 0
+              ? t('groupSteps.manageQuickActions')
+              : t('groupSteps.configureQuickActions')}
+          </button>
+        ) : null}
+      </div>
+
+      {primary.length === 0 && secondary.length === 0 ? (
+        <p className="px-0.5 text-[11px] text-[var(--ink-muted)]">
+          {groupId === 'storyteller'
+            ? t('groupSteps.storytellerQuickEmpty')
+            : t('groupSteps.groupQuickEmpty')}
+        </p>
+      ) : (
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/70">
+          {primary.map((s, idx) => (
+            <button
+              key={s.id}
+              type="button"
+              data-testid={`group-quick-action-item-${s.id}`}
+              onClick={() => onPick(s)}
+              className={`flex min-h-10 w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--bg-elevated)] touch-manipulation ${
+                idx > 0 ? 'border-t border-[var(--line)]/70' : ''
+              }`}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium text-[var(--ink)]">
+                  {s.label}
+                </span>
+                {s.hint ? (
+                  <span className="block truncate text-[10px] text-[var(--ink-muted)]">
+                    {s.hint}
+                  </span>
+                ) : null}
+              </span>
+              {s.badge ? (
+                <span className="shrink-0 rounded-[2px] border border-[var(--brass)]/40 bg-[var(--bg-deep)]/55 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                  {s.badge}
+                </span>
+              ) : null}
+            </button>
+          ))}
+          {secondary.length > 0 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setExpandedSecondary((v) => !v)}
+                className={`flex min-h-8 w-full items-center justify-between gap-2 px-2.5 py-1 text-[11px] text-[var(--ink-muted)] hover:bg-[var(--bg-elevated)] ${
+                  primary.length > 0 ? 'border-t border-[var(--line)]/70' : ''
+                }`}
+              >
+                <span>
+                  {t('groupSteps.otherPhaseQuickCount', { count: secondary.length })}
+                </span>
+                <DisclosureChevronIcon
+                  open={expandedSecondary}
+                  motionOn={motionOn}
+                  className="size-3.5"
+                />
+              </button>
+              {expandedSecondary
+                ? secondary.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => onPick(s)}
+                      className="flex min-h-10 w-full items-center justify-between gap-2 border-t border-[var(--line)]/70 px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--bg-elevated)] touch-manipulation"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs text-[var(--ink)]">
+                          {s.label}
+                        </span>
+                        {s.hint ? (
+                          <span className="block truncate text-[10px] text-[var(--ink-muted)]">
+                            {s.hint}
+                          </span>
+                        ) : null}
+                      </span>
+                      {s.badge ? (
+                        <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/50 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                          {s.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  ))
+                : null}
+            </>
+          ) : null}
+        </div>
+      )}
+    </section>
+  )
 }
 
 function GroupSubActionIcon({
@@ -367,6 +514,9 @@ export function RecordGroupSteps({
   sortedPlayers,
   groupedScriptRoles,
   showQuickDigits = false,
+  groupQuickActionReport,
+  groupQuickActionsCount = 0,
+  onManageGroupQuickActions,
 }: Props) {
   const { locale, t } = useLocale('composer')
   const { pending, recordPicker } = state
@@ -414,6 +564,19 @@ export function RecordGroupSteps({
 
       return (
         <div className="flex flex-col gap-3">
+          <GroupCustomQuickActionsSection
+            groupId="storyteller"
+            report={groupQuickActionReport}
+            count={groupQuickActionsCount}
+            onManage={onManageGroupQuickActions}
+            onPick={(suggestion) =>
+              dispatch({
+                type: 'APPLY_GROUP_QUICK_ACTION',
+                groupId: 'storyteller',
+                suggestion,
+              })
+            }
+          />
           {storytellerCategories.map((category) => {
             const items = allActions.filter((a) => a.category === category.id)
             if (items.length === 0) return null
@@ -504,6 +667,19 @@ export function RecordGroupSteps({
 
     return (
       <div className="flex flex-col gap-3">
+        <GroupCustomQuickActionsSection
+          groupId={pendingGroup.id}
+          report={groupQuickActionReport}
+          count={groupQuickActionsCount}
+          onManage={onManageGroupQuickActions}
+          onPick={(suggestion) =>
+            dispatch({
+              type: 'APPLY_GROUP_QUICK_ACTION',
+              groupId: pendingGroup.id,
+              suggestion,
+            })
+          }
+        />
         {showMembersHeader && (
           <div className="rounded-md border border-[var(--line)] bg-[var(--bg-elevated)]/75 px-3 py-2 text-xs text-[var(--ink-muted)]">
             <span>{t('groupSteps.includedPlayers')}</span>

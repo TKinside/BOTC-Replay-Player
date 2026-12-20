@@ -1,25 +1,32 @@
 import { describe, expect, it } from 'vitest'
 import type { Match, RoleDef, SavedCustomScript, ScriptSnapshot } from '@/domain'
 import {
+  ANY_PLAYER_GROUP_QUICK_ACTION_KEY,
   buildCustomQuickActionStatusPatches,
   canQuickActionStepAutoAdvance,
   cloneQuickActionsWithFreshIds,
   collectCustomQuickActionPipelineStatusEffects,
   collectUsedCustomQuickActionIds,
+  collectUsedGroupQuickActionIds,
   collectUsedScriptGlobalQuickActionIds,
+  countGroupCustomQuickActions,
   countScriptCustomQuickActions,
+  CUSTOM_QUICK_ACTION_GROUP_PAYLOAD_KEY,
   CUSTOM_QUICK_ACTION_PAYLOAD_KEY,
   draftTemplateFromLogEvent,
   extractMetaQuickActions,
   findCrossScriptQuickActionSources,
   getCustomQuickActionPresets,
+  getNextNumberedToken,
   getStepInteractiveSlots,
+  groupQuickActionKey,
   inheritQuickActionsForNewVersion,
   isCustomQuickActionComplete,
   isCustomQuickActionPipelineComplete,
   isRoleAllCustomOncePerGame,
   isSingleAutoCommitCustomAction,
   loadOfficialScriptQuickActions,
+  lookupCustomQuickActionsForGroup,
   makeSubBranchPickKey,
   mergeOfficialScriptQuickActions,
   mergeScriptCustomRoleActionsMap,
@@ -33,6 +40,7 @@ import {
   resolveMatchScriptCustomRoleActions,
   resolveOfficialEditionIdFromScript,
   sanitizeCustomQuickAction,
+  STORYTELLER_QUICK_ACTION_KEY,
   sanitizeCustomQuickActionStatusEffect,
   sanitizeScriptCustomRoleActionsMap,
   saveOfficialScriptQuickActions,
@@ -768,5 +776,139 @@ describe('customRoleQuickActions', () => {
     expect(draft.label).toBe('宣告了危险警告')
     expect(draft.isScriptGlobal).toBe(false)
     expect(draft.roleId).toBe('customhero')
+  })
+
+  it('supports {group} placeholders, group:<id> inside {target}/{players}, and batch status expansion', () => {
+    const tpl = '{actor}使{group}与{group2}互换，并影响{players}'
+    const parsed = parseCustomQuickActionTemplate(tpl, 'zh-CN')
+    expect(parsed.slots.map((s) => `${s.kind}:${s.key}`)).toEqual([
+      'group:group',
+      'group:group:2',
+      'players:players',
+    ])
+    expect(getNextNumberedToken(parsed.slots, 'group')).toBe('{group3}')
+    expect(isSingleAutoCommitCustomAction('{actor}告知{group}', 'zh-CN')).toBe(true)
+
+    const rendered = renderCustomQuickActionTemplate(tpl, {
+      actorToken: '说书人',
+      values: {
+        group: 'group:good-players',
+        'group:2': 'minions',
+        players: ['p1', 'group:demons'],
+      },
+      roles: ROLES,
+      locale: 'zh-CN',
+    })
+    expect(rendered).toBe('说书人使善良玩家与爪牙们互换，并影响@#p1、恶魔们')
+
+    const groupRoles: RoleDef[] = [
+      { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'user' },
+      { id: 'drunk', name: '酒鬼', faction: 'outsider', source: 'user' },
+      { id: 'poisoner', name: '投毒者', faction: 'minion', source: 'user' },
+      { id: 'imp', name: '小恶魔', faction: 'demon', source: 'user' },
+    ]
+    const groupPlayers = [
+      { id: 'p1', name: '甲', seatIndex: 0, roleId: 'washerwoman' },
+      { id: 'p2', name: '乙', seatIndex: 1, roleId: 'drunk' },
+      { id: 'p3', name: '丙', seatIndex: 2, roleId: 'poisoner' },
+      { id: 'p4', name: '丁', seatIndex: 3, roleId: 'imp' },
+    ]
+    const action = {
+      template: '{actor}使{group}中毒了',
+      statusEffect: { target: 'target' as const, kind: 'poisoned' as const },
+    }
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(action, {}, {
+        values: { group: 'group:good-players' },
+        players: groupPlayers,
+        roles: groupRoles,
+        locale: 'zh-CN',
+      }),
+    ).toEqual([
+      { playerId: 'p1', statusId: 'poisoned', op: 'add' },
+      { playerId: 'p2', statusId: 'poisoned', op: 'add' },
+    ])
+
+    // Storyteller produces 0 player status patches.
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(action, {}, {
+        values: { group: 'group:storyteller' },
+        players: groupPlayers,
+        roles: groupRoles,
+        locale: 'zh-CN',
+      }),
+    ).toEqual([])
+  })
+
+  it('orders specific group actions before any-player-group, isolates used IDs, and inherits __group__:* across versions', () => {
+    const map = {
+      [STORYTELLER_QUICK_ACTION_KEY]: [
+        { id: 'st-1', label: '宣告', template: '{actor}宣布：{text}' },
+      ],
+      [groupQuickActionKey('minions')]: [
+        { id: 'min-1', label: '爪牙专属', template: '{actor}一起行动' },
+      ],
+      [ANY_PLAYER_GROUP_QUICK_ACTION_KEY]: [
+        { id: 'any-1', label: '通用群体', template: '{actor}投票' },
+      ],
+    }
+    expect(countGroupCustomQuickActions(map)).toBe(3)
+    expect(
+      lookupCustomQuickActionsForGroup('minions', map).map((x) => [x.action.id, x.scope]),
+    ).toEqual([
+      ['min-1', 'specific'],
+      ['any-1', 'any-player-group'],
+    ])
+    expect(
+      lookupCustomQuickActionsForGroup('storyteller', map).map((x) => [
+        x.action.id,
+        x.scope,
+      ]),
+    ).toEqual([['st-1', 'specific']])
+
+    const inherited = inheritQuickActionsForNewVersion(map, ROLES)
+    expect(inherited.inheritedCount).toBe(3)
+    expect(inherited.actions?.[STORYTELLER_QUICK_ACTION_KEY]?.[0]?.id).toBe('st-1')
+    expect(inherited.actions?.[groupQuickActionKey('minions')]?.[0]?.id).toBe('min-1')
+    expect(inherited.actions?.[ANY_PLAYER_GROUP_QUICK_ACTION_KEY]?.[0]?.id).toBe('any-1')
+
+    const match: Match = {
+      schemaVersion: 1,
+      id: 'm-g1',
+      title: '测试',
+      createdAt: '2026-12-20T00:00:00Z',
+      updatedAt: '2026-12-20T00:00:00Z',
+      script: { origin: { kind: 'townsquare-json' }, id: 's', name: 'S', roles: ROLES },
+      players: [],
+      phases: [{ id: 'n1', kind: 'night', index: 1, label: '第 1 夜' }],
+      events: [
+        {
+          id: 'e1',
+          phaseId: 'n1',
+          typeId: 'announce',
+          text: '爪牙们一起行动',
+          at: '2026-12-20T00:00:00Z',
+          payload: {
+            [CUSTOM_QUICK_ACTION_PAYLOAD_KEY]: ['min-1'],
+            [CUSTOM_QUICK_ACTION_GROUP_PAYLOAD_KEY]: 'minions',
+          },
+        },
+        {
+          id: 'e2',
+          phaseId: 'n1',
+          typeId: 'announce',
+          text: '全局宣告',
+          at: '2026-12-20T00:00:01Z',
+          payload: {
+            [CUSTOM_QUICK_ACTION_PAYLOAD_KEY]: ['global-1'],
+          },
+        },
+      ],
+      settings: { showPrepPhase: true, showSeatNumbers: true, allowAliases: false },
+      perspective: 'storyteller-omniscient',
+    }
+    expect([...collectUsedGroupQuickActionIds(match, 'n1', 'minions')]).toEqual(['min-1'])
+    expect([...collectUsedGroupQuickActionIds(match, 'n1', 'demons')]).toEqual([])
+    expect([...collectUsedScriptGlobalQuickActionIds(match, 'n1')]).toEqual(['global-1'])
   })
 })

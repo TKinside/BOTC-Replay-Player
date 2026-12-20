@@ -7,6 +7,8 @@ import {
   type CustomTemplateTokenKind,
 } from '@/lib/customRoleQuickActions'
 import { useLocale } from '../../hooks/useLocale'
+import { getGroupEntityOptions } from '../../lib/groupRecordActions'
+import { toneClass } from '../../lib/recordComposerMachine'
 import { RoleMentionInput } from '../RoleMentionInput'
 import {
   BranchStepEditor,
@@ -21,6 +23,7 @@ const TOKEN_CHIPS: readonly {
   { kind: 'actor', zhToken: '{actor}', enToken: '{actor}' },
   { kind: 'target', zhToken: '{target}', enToken: '{target}' },
   { kind: 'players', zhToken: '{players}', enToken: '{players}' },
+  { kind: 'group', zhToken: '{group}', enToken: '{group}' },
   { kind: 'role', zhToken: '{role}', enToken: '{role}' },
   { kind: 'choice', zhToken: '{choice:是|否}', enToken: '{choice:Yes|No}' },
   { kind: 'choices', zhToken: '{choices:选项A|选项B|选项C}', enToken: '{choices:A|B|C}' },
@@ -49,6 +52,7 @@ export function StepEditorCard({
   priorSlots,
   allScriptRoles,
   isScriptGlobal,
+  hideActorStatusTarget,
   onChange,
   onMove,
   onRemove,
@@ -59,6 +63,7 @@ export function StepEditorCard({
   priorSlots: readonly CustomTemplateSlot[]
   allScriptRoles: readonly RoleDef[]
   isScriptGlobal: boolean
+  hideActorStatusTarget?: boolean
   onChange: (next: CustomQuickActionStep) => void
   onMove: (delta: -1 | 1) => void
   onRemove: () => void
@@ -77,6 +82,7 @@ export function StepEditorCard({
     parsedDraft ? [...priorSlots, ...parsedDraft.slots] : [...priorSlots]
   const nextTargetToken = getNextNumberedToken(combinedSlots, 'target')
   const nextRoleToken = getNextNumberedToken(combinedSlots, 'role')
+  const nextGroupToken = getNextNumberedToken(combinedSlots, 'group')
 
   function insertToken(token: string) {
     if (step.kind !== 'template') return
@@ -228,6 +234,15 @@ export function StepEditorCard({
                   + {t('editor:customQuickActions.newRoleToken', { token: nextRoleToken })}
                 </button>
               ) : null}
+              {nextGroupToken !== '{group}' ? (
+                <button
+                  type="button"
+                  onClick={() => insertToken(nextGroupToken)}
+                  className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)] px-2 py-0.5 text-[10px] text-[var(--ink)] hover:border-[var(--brass)]"
+                >
+                  + {t('editor:customQuickActions.newGroupToken', { token: nextGroupToken })}
+                </button>
+              ) : null}
             </div>
           ) : null}
           <div className="flex flex-wrap gap-1">
@@ -247,6 +262,26 @@ export function StepEditorCard({
               </button>
             ))}
           </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="mr-0.5 text-[10px] text-[var(--ink-muted)]">
+              {t('editor:customQuickActions.insertGroupLabelTitle')}
+            </span>
+            {getGroupEntityOptions(locale).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={
+                  isFirst
+                    ? `custom-qa-insert-group-${opt.id}`
+                    : `custom-qa-step-${index}-insert-group-${opt.id}`
+                }
+                onClick={() => insertToken(opt.label)}
+                className={`rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium transition-colors hover:border-[var(--brass)] ${toneClass(opt.tone)}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <RoleMentionInput
             textareaRef={textareaRef}
             rows={totalSteps === 1 ? 3 : 2}
@@ -262,6 +297,7 @@ export function StepEditorCard({
           <CompactStatusEffectRow
             value={step.statusEffect}
             isScriptGlobal={isScriptGlobal}
+            hideActorStatusTarget={hideActorStatusTarget}
             onChange={(statusEffect) => onChange({ ...step, statusEffect })}
           />
         </div>
@@ -273,6 +309,7 @@ export function StepEditorCard({
           branches={step.branches}
           allScriptRoles={allScriptRoles}
           isScriptGlobal={isScriptGlobal}
+          hideActorStatusTarget={hideActorStatusTarget}
           priorSlots={priorSlots}
           onPromptChange={(prompt) => onChange({ ...step, prompt })}
           onMultiSelectChange={(multiSelect) => onChange({ ...step, multiSelect })}

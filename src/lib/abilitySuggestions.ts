@@ -12,6 +12,7 @@ import { readRoleAbilityText } from './cognitiveOverride'
 import {
   isCustomQuickActionStatic,
   normalizeQuickActionSteps,
+  type ScopedGroupQuickAction,
 } from './customRoleQuickActions'
 import { parseLogText, stripTextColorMarkup } from './customTextCompose'
 import { isFangGuRole } from './fangGu'
@@ -1493,6 +1494,41 @@ export function buildScriptGlobalQuickActionSuggestions(
   const items = actions.map((item) =>
     classifyCustomQuickActionSuggestion(item, ctx, locale, true),
   )
+  return {
+    primarySuggestions: items.filter((s) => s.relevance !== 'secondary'),
+    secondarySuggestions: items.filter((s) => s.relevance === 'secondary'),
+  }
+}
+
+/**
+ * Partition group / Storyteller custom quick actions into primary and secondary lists,
+ * keeping specific group actions ahead of shared `any-player-group` actions.
+ */
+export function buildGroupQuickActionSuggestions(
+  actionsWithScope: readonly ScopedGroupQuickAction[],
+  ctx: AbilitySuggestionContext = {},
+  locale: AppLocale = ctx.locale ?? getCurrentLocale(),
+): {
+  primarySuggestions: AbilitySuggestion[]
+  secondarySuggestions: AbilitySuggestion[]
+} {
+  if (!actionsWithScope || actionsWithScope.length === 0) {
+    return { primarySuggestions: [], secondarySuggestions: [] }
+  }
+  const sharedLabel = locale === 'en' ? 'All groups' : '全群体通用'
+  const items = actionsWithScope.map((entry) => {
+    const base = classifyCustomQuickActionSuggestion(
+      entry.action,
+      ctx,
+      locale,
+      false,
+    )
+    if (entry.scope === 'any-player-group') {
+      const badge = base.badge ? `${sharedLabel} · ${base.badge}` : sharedLabel
+      return { ...base, badge }
+    }
+    return base
+  })
   return {
     primarySuggestions: items.filter((s) => s.relevance !== 'secondary'),
     secondarySuggestions: items.filter((s) => s.relevance === 'secondary'),

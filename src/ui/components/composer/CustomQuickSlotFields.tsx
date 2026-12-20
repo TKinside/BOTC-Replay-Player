@@ -7,11 +7,88 @@ import { localizeRoleName } from '@/lib/roleLocalization'
 import { useLocale } from '../../hooks/useLocale'
 import { getFactionLabel } from '../../lib/factionColor'
 import {
+  getGroupEntityOptions,
+  groupEntitySelectValue,
+} from '../../lib/groupRecordActions'
+import {
   playerOptionLabel,
+  toneClass,
   type RecordComposerAction,
 } from '../../lib/recordComposerMachine'
 import { EventLogText } from '../EventLogText'
 import { RoleMentionInput } from '../RoleMentionInput'
+
+function GroupSlotField({
+  slot,
+  curVal,
+  bindQuickDigits,
+  canSingleSlotAutoCommit,
+  dispatch,
+}: {
+  slot: CustomTemplateSlot
+  curVal: string | string[] | undefined
+  bindQuickDigits: boolean
+  canSingleSlotAutoCommit: boolean
+  dispatch: Dispatch<RecordComposerAction>
+}) {
+  const { locale, t } = useLocale('composer')
+  const selectedVal = typeof curVal === 'string' ? curVal : ''
+  const options = getGroupEntityOptions(locale)
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+        <span className="font-medium text-[var(--ink)]">{slot.label}</span>
+        {selectedVal ? (
+          <button
+            type="button"
+            onClick={() =>
+              dispatch({ type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: slot.key, value: '' })
+            }
+            className="text-[11px] text-[var(--accent-soft)] touch-manipulation"
+          >
+            {t('chooseSteps.clearSelection')}
+          </button>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        {options.map((opt, idx) => {
+          const val = groupEntitySelectValue(opt.id)
+          const selected = selectedVal === val
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={selected}
+              data-testid={`custom-qa-slot-${slot.key}-group-${opt.id}`}
+              data-quick-pick-index={bindQuickDigits && idx < 9 ? idx + 1 : undefined}
+              onClick={() =>
+                dispatch({
+                  type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+                  key: slot.key,
+                  value: selected ? '' : val,
+                  autoCommitIfSingleSlot: canSingleSlotAutoCommit && !selected,
+                })
+              }
+              className={`flex min-h-10 items-center justify-between gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-left text-xs font-medium touch-manipulation transition-colors ${toneClass(opt.tone)} ${
+                selected
+                  ? 'border-[var(--accent)] bg-[var(--bg-elevated)]'
+                  : 'border-[var(--line)] bg-[var(--bg-panel)] hover:border-[var(--brass)]'
+              }`}
+            >
+              <span className="truncate">{opt.label}</span>
+              {bindQuickDigits && idx < 9 ? (
+                <span className="hidden shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/70 px-1 text-[10px] font-normal text-[var(--ink-muted)] sm:inline-block">
+                  {idx + 1}
+                </span>
+              ) : null}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
 
 function PlayerSlotField({
   slot,
@@ -100,6 +177,52 @@ function PlayerSlotField({
             </button>
           )
         })}
+      </div>
+      <div className="space-y-1 border-t border-[var(--line)]/60 pt-1.5">
+        <span className="block text-[11px] text-[var(--ink-muted)]">
+          {t('customQuickStep.orPickGroupLabel')}
+        </span>
+        <div className="flex flex-wrap gap-1">
+          {getGroupEntityOptions(locale).map((opt) => {
+            const val = groupEntitySelectValue(opt.id)
+            const pickedIdx = selectedIds.indexOf(val)
+            const selected = isMulti ? pickedIdx >= 0 : selectedId === val
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={selected}
+                data-testid={`custom-qa-slot-${slot.key}-group-${opt.id}`}
+                onClick={() =>
+                  isMulti
+                    ? dispatch({
+                        type: 'TOGGLE_CUSTOM_QUICK_ACTION_PLAYER',
+                        key: slot.key,
+                        playerId: val,
+                      })
+                    : dispatch({
+                        type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+                        key: slot.key,
+                        value: selected ? '' : val,
+                        autoCommitIfSingleSlot: canSingleSlotAutoCommit && !selected,
+                      })
+                }
+                className={`inline-flex min-h-7 items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] font-medium touch-manipulation transition-colors ${toneClass(opt.tone)} ${
+                  selected
+                    ? 'border-[var(--accent)] bg-[var(--bg-elevated)]'
+                    : 'border-[var(--line)] bg-[var(--bg-panel)] hover:border-[var(--brass)]'
+                }`}
+              >
+                <span>{opt.label}</span>
+                {isMulti && selected ? (
+                  <span className="text-[10px] font-semibold text-[var(--accent)] tabular-nums">
+                    #{pickedIdx + 1}
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
       </div>
     </div>
   )
@@ -212,7 +335,7 @@ export function CustomQuickSlotFields({
   const { locale, t } = useLocale('composer')
   const [roleQueries, setRoleQueries] = useState<Record<string, string>>({})
   const firstUnsetQuickKey = slots.find((s) => {
-    if (s.kind !== 'target' && s.kind !== 'choice') return false
+    if (s.kind !== 'target' && s.kind !== 'group' && s.kind !== 'choice') return false
     return !(typeof values[s.key] === 'string' && String(values[s.key]).trim())
   })?.key
 
@@ -222,6 +345,18 @@ export function CustomQuickSlotFields({
         const curVal = values[slot.key]
         const bindQuickDigits = showQuickDigits && firstUnsetQuickKey === slot.key
 
+        if (slot.kind === 'group') {
+          return (
+            <GroupSlotField
+              key={slot.key}
+              slot={slot}
+              curVal={curVal}
+              bindQuickDigits={bindQuickDigits}
+              canSingleSlotAutoCommit={canSingleSlotAutoCommit}
+              dispatch={dispatch}
+            />
+          )
+        }
         if (slot.kind === 'target' || slot.kind === 'players') {
           return (
             <PlayerSlotField

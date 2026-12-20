@@ -8,6 +8,7 @@ import type {
   UpdateEventPatch,
 } from '@/domain'
 import {
+  buildGroupQuickActionSuggestions,
   buildScriptGlobalQuickActionSuggestions,
   evaluateAbilityCondition,
   findRecentExecutedPlayerId,
@@ -37,7 +38,9 @@ import {
 } from '@/lib/fangGu'
 import {
   collectUsedCustomQuickActionIds,
+  collectUsedGroupQuickActionIds,
   collectUsedScriptGlobalQuickActionIds,
+  lookupCustomQuickActionsForGroup,
   SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID,
 } from '@/lib/customRoleQuickActions'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
@@ -743,6 +746,45 @@ export function useRecordComposer({
     locale,
   ])
 
+  const pendingGroupId = state.pending.pendingGroupId
+  const pendingGroupQuickActions = useMemo(
+    () =>
+      pendingGroupId
+        ? lookupCustomQuickActionsForGroup(pendingGroupId, customQuickActionsByRoleId)
+        : [],
+    [pendingGroupId, customQuickActionsByRoleId],
+  )
+  const pendingGroupQuickActionReport = useMemo(() => {
+    if (!pendingGroupId || pendingGroupQuickActions.length === 0) {
+      return { primarySuggestions: [], secondarySuggestions: [] }
+    }
+    const usedIds = state.session
+      ? collectUsedGroupQuickActionIds(
+          match,
+          state.session.phaseId,
+          pendingGroupId,
+          state.session.editingEventId,
+        )
+      : undefined
+    return buildGroupQuickActionSuggestions(
+      pendingGroupQuickActions,
+      {
+        phaseKind: activePhaseObj?.kind,
+        phaseIndex: activePhaseObj?.index,
+        usedCustomQuickActionIds: usedIds,
+        locale,
+      },
+      locale,
+    )
+  }, [
+    pendingGroupId,
+    pendingGroupQuickActions,
+    state.session,
+    match,
+    activePhaseObj,
+    locale,
+  ])
+
   return {
     state,
     dispatch,
@@ -760,6 +802,8 @@ export function useRecordComposer({
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
     scriptGlobalQuickActionReport,
+    pendingGroupQuickActionReport,
+    pendingGroupQuickActionsCount: pendingGroupQuickActions.length,
     fangGuJumpState,
     pendingTruthHint,
     claimedAbilityContext,

@@ -2,6 +2,7 @@ import type { Dispatch } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { CustomQuickActionStep, Match, RoleDef } from '@/domain'
 import {
+  collectCustomQuickActionPipelineStatusEffects,
   collectDeclaredSlotsBeforeStep,
   getStepInteractiveSlots,
   hasAnyPipelineStatusEffect,
@@ -11,6 +12,7 @@ import {
   renderCustomQuickActionPipeline,
   resolveStepActiveFragments,
 } from '@/lib/customRoleQuickActions'
+import { getGroupEntityLabel } from '@/lib/groupHighlight'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
@@ -122,23 +124,49 @@ export function RecordCustomActionStep({
   const branchPicks = state.pending.customQuickActionBranchPicks
   const isGlobal = Boolean(qa.isScriptGlobal)
   const isLastStep = stepIndex >= steps.length - 1
-  const subject = isGlobal ? null : resolveActiveSubject(state, { match, activePhasePlayers: sortedPlayers })
+  const subject =
+    isGlobal
+      ? null
+      : qa.groupActorId === 'storyteller'
+        ? {
+            actorToken: getGroupEntityLabel('storyteller', locale),
+            memberPlayerIds: [] as string[],
+            actionPrefix: '',
+          }
+        : (() => {
+            const resolved = resolveActiveSubject(state, {
+              match,
+              activePhasePlayers: sortedPlayers,
+            })
+            if (!resolved) return null
+            return {
+              actorToken: resolved.actorToken,
+              memberPlayerIds: resolved.memberPlayerIds,
+              actionPrefix: resolveActionPrefix(state, resolved, 'active'),
+            }
+          })()
 
   const activeSlots = getStepInteractiveSlots(steps, stepIndex, branchPicks, locale)
   const priorSlots = collectDeclaredSlotsBeforeStep(steps, stepIndex, branchPicks, locale)
   const stepComplete = isQuickActionStepComplete(steps, stepIndex, values, branchPicks, locale)
   const allComplete = isCustomQuickActionPipelineComplete(qa, values, branchPicks, locale)
   const hasStatus = !state.pending.claimActionMode && hasAnyPipelineStatusEffect(qa, branchPicks)
+  const isSingleClickableSlot =
+    activeSlots.length === 1 &&
+    (activeSlots[0]!.kind === 'target' ||
+      activeSlots[0]!.kind === 'group' ||
+      activeSlots[0]!.kind === 'role' ||
+      activeSlots[0]!.kind === 'choice')
   const canSingleSlotAutoCommit =
     isLastStep
-      ? !state.text.trim() && !state.session?.editingEventId && !hasStatus && activeSlots.length === 1 && (activeSlots[0]!.kind === 'target' || activeSlots[0]!.kind === 'role' || activeSlots[0]!.kind === 'choice')
-      : activeSlots.length === 1 && (activeSlots[0]!.kind === 'target' || activeSlots[0]!.kind === 'role' || activeSlots[0]!.kind === 'choice')
+      ? !state.text.trim() && !state.session?.editingEventId && !hasStatus && isSingleClickableSlot
+      : isSingleClickableSlot
 
   const previewText =
     isGlobal || subject
       ? renderCustomQuickActionPipeline(qa, {
           actorToken: subject ? subject.actorToken : '',
-          actionPrefix: subject ? resolveActionPrefix(state, subject, 'active') : '',
+          actionPrefix: subject ? subject.actionPrefix : '',
           claimMode: subject ? state.pending.claimActionMode : false,
           values,
           branchPicks,
@@ -147,6 +175,18 @@ export function RecordCustomActionStep({
           previewMode: true,
         })
       : qa.template
+
+  const statusAffectedCount = hasStatus
+    ? new Set(
+        collectCustomQuickActionPipelineStatusEffects(qa, branchPicks, {
+          values,
+          actorPlayerIds: subject?.memberPlayerIds ?? [],
+          locale,
+          players: sortedPlayers,
+          roles: match.script.roles,
+        }).map((p) => p.playerId),
+      ).size
+    : 0
 
   const statusSummary = (() => {
     const labels: string[] = []
@@ -228,7 +268,14 @@ export function RecordCustomActionStep({
               checked={state.pending.customQuickActionSyncStatus}
               onChange={(e) => dispatch({ type: 'SET_CUSTOM_QUICK_ACTION_SYNC_STATUS', checked: e.target.checked })}
             />
-            <span>{t('customQuickStep.syncStatusLabel', { effect: statusSummary })}</span>
+            <span>
+              {statusAffectedCount > 0
+                ? t('customQuickStep.syncStatusLabelWithCount', {
+                    effect: statusSummary,
+                    count: statusAffectedCount,
+                  })
+                : t('customQuickStep.syncStatusLabel', { effect: statusSummary })}
+            </span>
           </span>
         </label>
       ) : null}

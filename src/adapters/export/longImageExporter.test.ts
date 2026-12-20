@@ -155,7 +155,7 @@ describe('buildExportDocument & buildExportLines', () => {
     const setupEvent = doc.phases[0].events[0]
     expect(
       setupEvent.runs.some(
-        (r) => runText(r) === '说书人' && r.color === EXPORT_PALETTE.goodBlue,
+        (r) => runText(r) === '说书人' && r.color === EXPORT_PALETTE.fabledGold,
       ),
     ).toBe(true)
     expect(
@@ -1087,7 +1087,7 @@ describe('longImageExporter English & word-boundary wrapping support', () => {
       { locale: 'en' },
     )
     expect(hlRuns.find((r) => runText(r) === 'Storyteller')?.color).toBe(
-      EXPORT_PALETTE.goodBlue,
+      EXPORT_PALETTE.fabledGold,
     )
     expect(hlRuns.find((r) => runText(r) === 'Good team')?.color).toBe(
       EXPORT_PALETTE.goodBlue,

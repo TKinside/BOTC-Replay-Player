@@ -14,6 +14,10 @@ import {
   resolveGainedAbilityTags,
   type GainedAbilityDisplayTag,
 } from '@/lib/playerTimeline'
+import {
+  GROUP_HIGHLIGHT_UI_COLOR,
+  splitGroupHighlightedText,
+} from '@/lib/groupHighlight'
 import { localizeRoleName } from '@/lib/roleLocalization'
 import type { ColoredStatusTag, StatusColorSpec } from '@/lib/statusColors'
 import {
@@ -131,7 +135,27 @@ export function EventLogText({
               </span>
             )
           }
-          return <span key={`t-${i}`}>{seg.value}</span>
+          const pieces = splitGroupHighlightedText(seg.value)
+          if (pieces.length === 1 && !pieces[0]!.highlight) {
+            return <span key={`t-${i}`}>{seg.value}</span>
+          }
+          return (
+            <span key={`t-${i}`}>
+              {pieces.map((piece, j) =>
+                piece.highlight ? (
+                  <span
+                    key={`gh-${j}`}
+                    className="font-medium"
+                    style={{ color: GROUP_HIGHLIGHT_UI_COLOR[piece.highlight] }}
+                  >
+                    {piece.text}
+                  </span>
+                ) : (
+                  <span key={`gp-${j}`}>{piece.text}</span>
+                ),
+              )}
+            </span>
+          )
         }
         if (seg.kind === 'role') {
           const color = toParchmentMentionInk(logMentionColor(seg.role.faction))

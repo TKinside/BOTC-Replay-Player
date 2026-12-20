@@ -29,6 +29,7 @@ import {
   type LogShortcutMap,
 } from '../lib/logShortcuts'
 import type { NightGuidedProgress } from '../lib/nightGuidedFlow'
+import type { GroupEntityId } from '../lib/groupRecordActions'
 import {
   formatRecordFinalText,
   PlayerActionIcon,
@@ -81,6 +82,12 @@ export interface PhaseComposerProps {
   }
   scriptGlobalQuickActionsCount?: number
   onManageScriptGlobalQuickActions?: () => void
+  groupQuickActionReport?: {
+    primarySuggestions: AbilitySuggestion[]
+    secondarySuggestions: AbilitySuggestion[]
+  }
+  groupQuickActionsCount?: number
+  onManageGroupQuickActions?: (groupId: GroupEntityId) => void
   customRoleActionsManagerOpen?: boolean
   onSaveCustomTextAsQuickAction?: (draft: {
     text: string
@@ -134,6 +141,9 @@ export function PhaseComposer({
   scriptGlobalQuickActionReport,
   scriptGlobalQuickActionsCount = 0,
   onManageScriptGlobalQuickActions,
+  groupQuickActionReport,
+  groupQuickActionsCount = 0,
+  onManageGroupQuickActions,
   customRoleActionsManagerOpen = false,
   onSaveCustomTextAsQuickAction,
   learnNumberSuffixChips,
@@ -562,6 +572,9 @@ export function PhaseComposer({
                 sortedPlayers={sortedPlayers}
                 groupedScriptRoles={groupedScriptRoles}
                 showQuickDigits={enableQuickPickDigits}
+                groupQuickActionReport={groupQuickActionReport}
+                groupQuickActionsCount={groupQuickActionsCount}
+                onManageGroupQuickActions={onManageGroupQuickActions}
               />
             ) : isChooseStep ? (
               <RecordChooseSteps

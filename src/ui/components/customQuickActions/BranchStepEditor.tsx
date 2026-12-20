@@ -34,15 +34,18 @@ function makeBranchId(prefix: string): string {
 export function CompactStatusEffectRow({
   value,
   isScriptGlobal,
+  hideActorStatusTarget = false,
   onChange,
 }: {
   value: CustomQuickActionStatusEffect | undefined
   isScriptGlobal: boolean
+  hideActorStatusTarget?: boolean
   onChange: (next: CustomQuickActionStatusEffect | undefined) => void
 }) {
   const { t } = useLocale()
+  const hideActor = isScriptGlobal || hideActorStatusTarget
   const kind: CustomQuickActionStatusKind | 'none' = value?.kind ?? 'none'
-  const target: CustomQuickActionStatusTarget = isScriptGlobal
+  const target: CustomQuickActionStatusTarget = hideActor
     ? 'target'
     : (value?.target ?? 'target')
   const customLabel = value?.customLabel ?? ''
@@ -53,7 +56,7 @@ export function CompactStatusEffectRow({
         <span className="text-[10px] text-[var(--ink-muted)]">
           {t('editor:customQuickActions.statusEffectLabel')}
         </span>
-        {kind !== 'none' && !isScriptGlobal ? (
+        {kind !== 'none' && !hideActor ? (
           <div className="flex items-center gap-1">
             {(['target', 'actor'] as const).map((tgt) => (
               <button
@@ -126,6 +129,7 @@ function LeafBranchItemEditor({
   branch,
   allScriptRoles,
   isScriptGlobal,
+  hideActorStatusTarget,
   testIdPrefix,
   onChange,
   onRemove,
@@ -133,6 +137,7 @@ function LeafBranchItemEditor({
   branch: CustomQuickActionLeafBranch
   allScriptRoles: readonly RoleDef[]
   isScriptGlobal: boolean
+  hideActorStatusTarget?: boolean
   testIdPrefix: string
   onChange: (next: CustomQuickActionLeafBranch) => void
   onRemove: () => void
@@ -176,6 +181,7 @@ function LeafBranchItemEditor({
       <CompactStatusEffectRow
         value={branch.statusEffect}
         isScriptGlobal={isScriptGlobal}
+        hideActorStatusTarget={hideActorStatusTarget}
         onChange={(statusEffect) => onChange({ ...branch, statusEffect })}
       />
     </div>
@@ -188,6 +194,7 @@ function PrimaryBranchCard({
   stepIndex,
   allScriptRoles,
   isScriptGlobal,
+  hideActorStatusTarget,
   priorSlots,
   onChange,
   onRemove,
@@ -197,6 +204,7 @@ function PrimaryBranchCard({
   stepIndex: number
   allScriptRoles: readonly RoleDef[]
   isScriptGlobal: boolean
+  hideActorStatusTarget?: boolean
   priorSlots: readonly CustomTemplateSlot[]
   onChange: (next: CustomQuickActionBranchOption) => void
   onRemove: () => void
@@ -285,6 +293,7 @@ function PrimaryBranchCard({
       <CompactStatusEffectRow
         value={branch.statusEffect}
         isScriptGlobal={isScriptGlobal}
+        hideActorStatusTarget={hideActorStatusTarget}
         onChange={(statusEffect) => onChange({ ...branch, statusEffect })}
       />
 
@@ -373,6 +382,7 @@ export function BranchStepEditor({
   branches,
   allScriptRoles,
   isScriptGlobal,
+  hideActorStatusTarget,
   priorSlots,
   onPromptChange,
   onMultiSelectChange,
@@ -384,6 +394,7 @@ export function BranchStepEditor({
   branches: readonly CustomQuickActionBranchOption[]
   allScriptRoles: readonly RoleDef[]
   isScriptGlobal: boolean
+  hideActorStatusTarget?: boolean
   priorSlots: readonly CustomTemplateSlot[]
   onPromptChange: (next: string) => void
   onMultiSelectChange: (next: boolean) => void
@@ -428,6 +439,7 @@ export function BranchStepEditor({
             stepIndex={stepIndex}
             allScriptRoles={allScriptRoles}
             isScriptGlobal={isScriptGlobal}
+            hideActorStatusTarget={hideActorStatusTarget}
             priorSlots={priorSlots}
             onChange={(nextBr) =>
               onBranchesChange(branches.map((it) => (it.id === br.id ? nextBr : it)))

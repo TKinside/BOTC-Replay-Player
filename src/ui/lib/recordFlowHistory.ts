@@ -140,6 +140,7 @@ export interface RecordStepPendingState {
     template: string
     oncePerGame?: boolean
     isScriptGlobal?: boolean
+    groupActorId?: GroupEntityId
     statusEffect?: CustomQuickActionStatusEffect
     steps?: CustomQuickActionStep[]
   } | null
@@ -269,6 +270,9 @@ export function clonePendingState(
             ...(cloned.oncePerGame ? { oncePerGame: true } : {}),
             ...(pending.pendingCustomQuickAction.isScriptGlobal
               ? { isScriptGlobal: true }
+              : {}),
+            ...(pending.pendingCustomQuickAction.groupActorId
+              ? { groupActorId: pending.pendingCustomQuickAction.groupActorId }
               : {}),
             ...(cloned.statusEffect ? { statusEffect: cloned.statusEffect } : {}),
             ...(cloned.steps ? { steps: cloned.steps } : {}),

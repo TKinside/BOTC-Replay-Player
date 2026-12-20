@@ -12,20 +12,35 @@ import {
   cloneQuickActionsWithFreshIds,
   collectEditorSlotsBeforeStep,
   getCustomQuickActionPresets,
+  isGroupQuickActionKey,
   MAX_CUSTOM_QUICK_ACTION_STEPS,
   normalizeQuickActionSteps,
+  parseGroupQuickActionKey,
   renderCustomQuickActionPipeline,
   sanitizeQuickActionSteps,
+  STORYTELLER_QUICK_ACTION_KEY,
   summarizeCustomQuickActionSteps,
   type CrossScriptQuickActionSource,
   type CustomQuickActionPreset,
 } from '@/lib/customRoleQuickActions'
+import {
+  getGroupEntityLabel,
+  isFactionGroupId,
+  type GroupEntityTone,
+} from '@/lib/groupHighlight'
 import { localizeRoleName } from '@/lib/roleLocalization'
 import { useLocale } from '../hooks/useLocale'
+import { toneClass } from '../lib/recordComposerMachine'
 import { EventLogText } from './EventLogText'
 import { StepEditorCard } from './customQuickActions/StepEditorCard'
 import { GrimoireDialogSurface } from './motion/GrimoireDialog'
 import { RoleIcon } from './RoleIcon'
+
+export interface GroupScopeOption {
+  key: string
+  label: string
+  tone: GroupEntityTone
+}
 
 export interface CustomRoleQuickActionsModalProps {
   open: boolean
@@ -34,6 +49,10 @@ export interface CustomRoleQuickActionsModalProps {
   allScriptRoles: readonly RoleDef[]
   actions: readonly CustomRoleQuickAction[]
   isScriptGlobal?: boolean
+  groupScopeKey?: string | null
+  groupScopeOptions?: readonly GroupScopeOption[]
+  groupScopeCounts?: Readonly<Record<string, number>>
+  onChangeGroupScopeKey?: (nextKey: string) => void
   initialDraft?: { label?: string; template?: string } | null
   crossScriptSources?: readonly CrossScriptQuickActionSource[]
   saving?: boolean
@@ -76,6 +95,10 @@ function ModalBody({
   allScriptRoles,
   actions,
   isScriptGlobal = false,
+  groupScopeKey = null,
+  groupScopeOptions,
+  groupScopeCounts,
+  onChangeGroupScopeKey,
   initialDraft = null,
   crossScriptSources = [],
   saving = false,
@@ -86,6 +109,16 @@ function ModalBody({
   const isPresent = useIsPresent()
   const closeRef = useRef<HTMLButtonElement>(null)
   const labelRef = useRef<HTMLInputElement>(null)
+  const isGroupMode = Boolean(groupScopeKey && isGroupQuickActionKey(groupScopeKey))
+  const parsedGroupScope = isGroupMode && groupScopeKey
+    ? parseGroupQuickActionKey(groupScopeKey)
+    : null
+  const hideActorStatusTarget =
+    isScriptGlobal || groupScopeKey === STORYTELLER_QUICK_ACTION_KEY
+  const activeScopeKey = isGroupMode
+    ? (groupScopeKey ?? '')
+    : (role?.id ?? '__script__')
+  const [prevScopeKey, setPrevScopeKey] = useState(activeScopeKey)
   const [items, setItems] = useState<CustomRoleQuickAction[]>(() =>
     actions.map((item) => cloneCustomQuickAction(item)),
   )
@@ -99,6 +132,18 @@ function ModalBody({
   const [showPresets, setShowPresets] = useState(false)
   const [showCrossImport, setShowCrossImport] = useState(false)
   const [localSaving, setLocalSaving] = useState(false)
+
+  if (prevScopeKey !== activeScopeKey) {
+    setPrevScopeKey(activeScopeKey)
+    setItems(actions.map((item) => cloneCustomQuickAction(item)))
+    setEditingId(null)
+    setLabel('')
+    setSteps([makeInitialStep(isScriptGlobal)])
+    setTiming('any')
+    setOncePerGame(false)
+    setShowPresets(false)
+    setShowCrossImport(false)
+  }
 
   useEffect(() => {
     if (initialDraft?.template) {
@@ -123,12 +168,32 @@ function ModalBody({
   }, [isPresent, onClose])
 
   const localizedRole =
-    isScriptGlobal || !role
-      ? t('editor:customQuickActions.globalTitle')
-      : localizeRoleName(role, locale)
+    isGroupMode && parsedGroupScope
+      ? parsedGroupScope === 'any-player-group'
+        ? t('editor:customQuickActions.allPlayerGroupsLabel')
+        : getGroupEntityLabel(parsedGroupScope, locale)
+      : isScriptGlobal || !role
+        ? t('editor:customQuickActions.globalTitle')
+        : localizeRoleName(role, locale)
+  const previewActorToken = useMemo(() => {
+    if (isScriptGlobal) return ''
+    if (isGroupMode && parsedGroupScope) {
+      if (parsedGroupScope === 'any-player-group') {
+        return getGroupEntityLabel('minions', locale)
+      }
+      const base = getGroupEntityLabel(parsedGroupScope, locale)
+      if (isFactionGroupId(parsedGroupScope)) {
+        return locale === 'en'
+          ? `${base} (Seat 1, Seat 2)`
+          : `${base}（1号玩家、2号玩家）`
+      }
+      return base
+    }
+    return locale === 'en' ? `1 (${localizedRole})` : `1号玩家(${localizedRole})`
+  }, [isScriptGlobal, isGroupMode, parsedGroupScope, locale, localizedRole])
   const presets = useMemo(
-    () => getCustomQuickActionPresets(locale, isScriptGlobal),
-    [locale, isScriptGlobal],
+    () => getCustomQuickActionPresets(locale, isScriptGlobal, groupScopeKey),
+    [locale, isScriptGlobal, groupScopeKey],
   )
   const sanitizedDraftSteps = useMemo(
     () => sanitizeQuickActionSteps(steps),
@@ -149,11 +214,7 @@ function ModalBody({
     return renderCustomQuickActionPipeline(
       { template: draftSummaryTemplate, steps: sanitizedDraftSteps },
       {
-        actorToken: isScriptGlobal
-          ? ''
-          : locale === 'en'
-            ? `1 (${localizedRole})`
-            : `1号玩家(${localizedRole})`,
+        actorToken: previewActorToken,
         roles: allScriptRoles,
         locale,
         previewMode: true,
@@ -167,9 +228,8 @@ function ModalBody({
   }, [
     sanitizedDraftSteps,
     draftSummaryTemplate,
-    isScriptGlobal,
+    previewActorToken,
     locale,
-    localizedRole,
     allScriptRoles,
   ])
 
@@ -335,9 +395,11 @@ function ModalBody({
       backdropTestId="custom-qa-backdrop"
       testId="custom-qa-modal"
       ariaLabel={
-        isScriptGlobal
-          ? t('editor:customQuickActions.globalTitle')
-          : t('editor:customQuickActions.title', { role: localizedRole })
+        isGroupMode
+          ? t('editor:customQuickActions.groupTitle', { name: localizedRole })
+          : isScriptGlobal
+            ? t('editor:customQuickActions.globalTitle')
+            : t('editor:customQuickActions.title', { role: localizedRole })
       }
       onBackdropClick={() => {
         if (!busy) onClose()
@@ -346,7 +408,7 @@ function ModalBody({
     >
       <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-panel)] px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          {isScriptGlobal || !role ? (
+          {isScriptGlobal || isGroupMode || !role ? (
             <span
               aria-hidden
               className="flex size-7 shrink-0 items-center justify-center rounded-full border border-[var(--brass)] bg-[var(--bg-elevated)] text-xs text-[var(--brass)]"
@@ -359,18 +421,22 @@ function ModalBody({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <h3 className="heading-card truncate">
-                {isScriptGlobal
-                  ? t('editor:customQuickActions.globalTitle')
-                  : t('editor:customQuickActions.title', { role: localizedRole })}
+                {isGroupMode
+                  ? t('editor:customQuickActions.groupTitle', { name: localizedRole })
+                  : isScriptGlobal
+                    ? t('editor:customQuickActions.globalTitle')
+                    : t('editor:customQuickActions.title', { role: localizedRole })}
               </h3>
               <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
                 {scriptName}
               </span>
             </div>
             <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
-              {isScriptGlobal
-                ? t('editor:customQuickActions.globalSubtitle')
-                : t('editor:customQuickActions.subtitle')}
+              {isGroupMode
+                ? t('editor:customQuickActions.groupSubtitle')
+                : isScriptGlobal
+                  ? t('editor:customQuickActions.globalSubtitle')
+                  : t('editor:customQuickActions.subtitle')}
             </p>
           </div>
         </div>
@@ -387,7 +453,43 @@ function ModalBody({
       </div>
 
       <div className="flex-1 space-y-3.5 overflow-y-auto overscroll-contain p-4">
-        {!isScriptGlobal && role?.ability ? (
+        {groupScopeOptions && groupScopeOptions.length > 1 && onChangeGroupScopeKey ? (
+          <div
+            data-testid="custom-qa-scope-switcher"
+            className="flex flex-wrap items-center gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/75 p-2"
+          >
+            <span className="mr-0.5 text-[11px] text-[var(--ink-muted)]">
+              {t('editor:customQuickActions.scopeSwitchLabel')}
+            </span>
+            {groupScopeOptions.map((opt) => {
+              const active = opt.key === groupScopeKey
+              const optCount = groupScopeCounts?.[opt.key] ?? 0
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={busy}
+                  data-testid={`custom-qa-scope-${opt.key}`}
+                  onClick={() => onChangeGroupScopeKey(opt.key)}
+                  className={`inline-flex min-h-7 items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] font-medium transition-colors touch-manipulation ${toneClass(opt.tone)} ${
+                    active
+                      ? 'border-[var(--brass)] bg-[var(--bg-elevated)]'
+                      : 'border-[var(--line)] bg-[var(--bg-panel)] hover:border-[var(--brass)]/65'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {optCount > 0 ? (
+                    <span className="text-[10px] text-[var(--ink-muted)] tabular-nums">
+                      {optCount}
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+        {!isScriptGlobal && !isGroupMode && role?.ability ? (
           <p className="rounded-[2px] border border-[var(--line)]/75 bg-[var(--bg-panel)]/65 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--ink-muted)]">
             {role.ability}
           </p>
@@ -625,6 +727,7 @@ function ModalBody({
                     priorSlots={collectEditorSlotsBeforeStep(steps, idx, locale)}
                     allScriptRoles={allScriptRoles}
                     isScriptGlobal={isScriptGlobal}
+                    hideActorStatusTarget={hideActorStatusTarget}
                     onChange={(nextStep) =>
                       setSteps((prev) =>
                         prev.map((it) => (it.id === step.id ? nextStep : it)),
@@ -758,9 +861,9 @@ export function CustomRoleQuickActionsModal({
 }: CustomRoleQuickActionsModalProps) {
   return (
     <AnimatePresence>
-      {open && (role || rest.isScriptGlobal) ? (
+      {open && (role || rest.isScriptGlobal || rest.groupScopeKey) ? (
         <ModalBody
-          key={`${rest.scriptName}:${role?.id ?? '__script__'}:${rest.isScriptGlobal ? 'g' : 'r'}:${rest.initialDraft?.template ?? ''}`}
+          key={`${rest.scriptName}:${rest.groupScopeKey ? 'group-mode' : role?.id ?? '__script__'}:${rest.isScriptGlobal ? 'g' : 'r'}:${rest.initialDraft?.template ?? ''}`}
           role={role}
           {...rest}
         />

@@ -32,6 +32,7 @@ import {
   resolveGainedAbilityTags,
 } from './playerTimeline'
 import { readEventImages } from './imageAttachments'
+import { GROUP_EXPORT_HIGHLIGHT_KEYWORDS } from './groupHighlight'
 import {
   localizeRoleDef,
   localizeScriptAuthor,
@@ -200,15 +201,23 @@ function splitHighlightedPlainText(
 ): ExportInlineRun[] {
   if (!text) return []
 
-  const keywords: Array<{ word: string; color: string }> = [
-    { word: '说书人', color: palette.goodBlue },
+  const keywords: Array<{ word: string; color: string; asciiWord?: boolean }> = [
+    ...GROUP_EXPORT_HIGHLIGHT_KEYWORDS.map((k) => ({
+      word: k.word,
+      color:
+        k.kind === 'evil'
+          ? palette.evilRed
+          : k.kind === 'good'
+            ? palette.goodBlue
+            : palette.fabledGold,
+      asciiWord: k.asciiWord,
+    })),
     { word: '善良阵营', color: palette.goodBlue },
     { word: '邪恶阵营', color: palette.evilRed },
-    { word: 'Storyteller', color: palette.goodBlue },
-    { word: 'Good team', color: palette.goodBlue },
-    { word: 'Evil team', color: palette.evilRed },
-    { word: 'Good alignment', color: palette.goodBlue },
-    { word: 'Evil alignment', color: palette.evilRed },
+    { word: 'Good team', color: palette.goodBlue, asciiWord: true },
+    { word: 'Evil team', color: palette.evilRed, asciiWord: true },
+    { word: 'Good alignment', color: palette.goodBlue, asciiWord: true },
+    { word: 'Evil alignment', color: palette.evilRed, asciiWord: true },
   ]
   for (const [label, color] of customAlignmentColors.entries()) {
     if (label.trim().length > 0) {
@@ -220,23 +229,47 @@ function splitHighlightedPlainText(
   }
   keywords.sort((a, b) => b.word.length - a.word.length)
 
+  const lowerText = text.toLowerCase()
+  const compiled = keywords.map((k) => ({
+    ...k,
+    lower: k.word.toLowerCase(),
+    ascii: Boolean(k.asciiWord),
+  }))
+  const asciiLetter = /[A-Za-z]/
+  const matchAt = (pos: number, k: (typeof compiled)[number]) => {
+    if (k.ascii) {
+      if (!lowerText.startsWith(k.lower, pos)) return false
+      const prev = pos > 0 ? text[pos - 1]! : ''
+      const next = pos + k.word.length < text.length ? text[pos + k.word.length]! : ''
+      if (prev && asciiLetter.test(prev)) return false
+      if (next && asciiLetter.test(next)) return false
+      return true
+    }
+    return text.startsWith(k.word, pos)
+  }
+
   const runs: ExportInlineRun[] = []
+  let plainStart = 0
   let i = 0
   while (i < text.length) {
-    const rest = text.slice(i)
-    const hit = keywords.find((k) => rest.startsWith(k.word))
+    const hit = compiled.find((k) => matchAt(i, k))
     if (hit) {
-      runs.push({ kind: 'text', text: hit.word, color: hit.color })
+      if (i > plainStart) {
+        runs.push({ kind: 'text', text: text.slice(plainStart, i), color: baseColor })
+      }
+      runs.push({
+        kind: 'text',
+        text: text.slice(i, i + hit.word.length),
+        color: hit.color,
+      })
       i += hit.word.length
+      plainStart = i
       continue
     }
-    let next = text.length
-    for (const k of keywords) {
-      const at = text.indexOf(k.word, i + 1)
-      if (at !== -1 && at < next) next = at
-    }
-    runs.push({ kind: 'text', text: text.slice(i, next), color: baseColor })
-    i = next
+    i += 1
+  }
+  if (plainStart < text.length) {
+    runs.push({ kind: 'text', text: text.slice(plainStart), color: baseColor })
   }
   return runs
 }

@@ -24,6 +24,7 @@ import {
   canQuickActionStepAutoAdvance,
   cloneCustomQuickAction,
   collectCustomQuickActionPipelineStatusEffects,
+  CUSTOM_QUICK_ACTION_GROUP_PAYLOAD_KEY,
   CUSTOM_QUICK_ACTION_PAYLOAD_KEY,
   extractCustomQuickActionPipelineTargets,
   hasAnyPipelineStatusEffect,
@@ -258,6 +259,7 @@ export interface RecordComposerState {
   draftVoteRecords: PhaseVoteRecord[]
   draftFangGuJump: boolean
   draftCustomQuickActionIds: string[]
+  draftCustomQuickActionGroupId?: GroupEntityId
   recordStepHistory: RecordFlowSnapshot[]
   draftImages: EventImageAttachment[]
   uploadingImages: boolean
@@ -377,6 +379,11 @@ export type RecordComposerAction =
       suppressSideEffects?: boolean
     }
   | { type: 'APPLY_SCRIPT_GLOBAL_QUICK_ACTION'; suggestion: AbilitySuggestion }
+  | {
+      type: 'APPLY_GROUP_QUICK_ACTION'
+      groupId: GroupEntityId
+      suggestion: AbilitySuggestion
+    }
   | { type: 'APPLY_CLAIMED_ABILITY_SUGGESTION'; suggestion: AbilitySuggestion }
   | {
       type: 'SET_CUSTOM_QUICK_ACTION_VALUE'
@@ -592,9 +599,12 @@ export function readLogIcons(
   return raw.filter(isPlayerRecordActionId)
 }
 
-export function toneClass(tone: 'neutral' | 'good' | 'evil'): string {
+export function toneClass(
+  tone: 'neutral' | 'good' | 'evil' | 'storyteller',
+): string {
   if (tone === 'good') return 'text-[var(--good)]'
   if (tone === 'evil') return 'text-[var(--evil)]'
+  if (tone === 'storyteller') return 'text-[#8C6214]'
   return 'text-[var(--ink)]'
 }
 
@@ -1407,6 +1417,7 @@ function resetComposerFields(
     draftVoteRecords: [],
     draftFangGuJump: false,
     draftCustomQuickActionIds: [],
+    draftCustomQuickActionGroupId: undefined,
     draftImages: [],
     imageUploadError: null,
     uploadingImages: false,
@@ -1454,6 +1465,7 @@ function finishRecordAction(
   voteRecords?: readonly PhaseVoteRecord[],
   isFangGuJump = false,
   extraCustomQuickActionIds?: readonly string[],
+  extraCustomQuickActionGroupId?: GroupEntityId,
 ): RecordComposerState {
   const nextHistory = pushCurrentStep(state)
   const nextText = appendRecordSnippet(state.text, snippet)
@@ -1487,6 +1499,9 @@ function finishRecordAction(
       draftVoteRecords: nextVoteRecords,
       draftFangGuJump: state.draftFangGuJump || isFangGuJump,
       draftCustomQuickActionIds: nextCustomQuickActionIds,
+      ...(extraCustomQuickActionGroupId
+        ? { draftCustomQuickActionGroupId: extraCustomQuickActionGroupId }
+        : {}),
     },
     openEditor,
   )
@@ -1531,6 +1546,7 @@ function commitRecordEvent(
   extraVoteRecords?: readonly PhaseVoteRecord[],
   extraFangGuJump = false,
   extraCustomQuickActionIds?: readonly string[],
+  extraCustomQuickActionGroupId?: GroupEntityId,
 ): RecordComposerTransition {
   if (!state.session) return { state }
   const finalText = formatRecordFinalText(draftText, state.endWithPeriod)
@@ -1569,6 +1585,11 @@ function commitRecordEvent(
   )
   if (mergedCustomQuickActionIds.length > 0) {
     payloadObj[CUSTOM_QUICK_ACTION_PAYLOAD_KEY] = mergedCustomQuickActionIds
+  }
+  const mergedGroupQuickActionId =
+    extraCustomQuickActionGroupId ?? state.draftCustomQuickActionGroupId
+  if (mergedGroupQuickActionId) {
+    payloadObj[CUSTOM_QUICK_ACTION_GROUP_PAYLOAD_KEY] = mergedGroupQuickActionId
   }
   if (
     !state.session.editingEventId &&
@@ -4552,7 +4573,26 @@ function finalizeCustomQuickActionStep(
   const qa = pending.pendingCustomQuickAction
   if (!qa) return { state: fallbackToRoot(state) }
   const isGlobal = Boolean(qa.isScriptGlobal)
-  const subject = isGlobal ? null : resolveActiveSubject(state, ctx)
+  const groupActorId = qa.groupActorId
+  const locale = getCurrentLocale()
+  const subject =
+    isGlobal
+      ? null
+      : groupActorId === 'storyteller'
+        ? {
+            actorToken: getGroupEntity('storyteller', locale).label,
+            memberPlayerIds: [] as string[],
+            actionPrefix: '',
+          }
+        : (() => {
+            const resolved = resolveActiveSubject(state, ctx)
+            if (!resolved) return null
+            return {
+              actorToken: resolved.actorToken,
+              memberPlayerIds: resolved.memberPlayerIds,
+              actionPrefix: resolveActionPrefix(state, resolved, 'active'),
+            }
+          })()
   if (!isGlobal && !subject) return { state: fallbackToRoot(state) }
 
   if (
@@ -4560,6 +4600,7 @@ function finalizeCustomQuickActionStep(
       qa,
       pending.customQuickActionValues,
       pending.customQuickActionBranchPicks,
+      locale,
     )
   ) {
     return { state }
@@ -4567,18 +4608,25 @@ function finalizeCustomQuickActionStep(
 
   const rendered = renderCustomQuickActionPipeline(qa, {
     actorToken: subject ? subject.actorToken : '',
-    actionPrefix: subject ? resolveActionPrefix(state, subject, 'active') : '',
+    actionPrefix: subject ? subject.actionPrefix : '',
     claimMode: subject ? pending.claimActionMode : false,
     values: pending.customQuickActionValues,
     branchPicks: pending.customQuickActionBranchPicks,
     roles: ctx.match.script.roles,
+    locale,
   })
   if (!rendered) return { state }
 
+  const groupCtx = {
+    players: ctx.activePhasePlayers,
+    roles: ctx.match.script.roles,
+  }
   const extractedTargets = extractCustomQuickActionPipelineTargets(
     qa,
     pending.customQuickActionValues,
     pending.customQuickActionBranchPicks,
+    locale,
+    groupCtx,
   )
   const statusPatches =
     pending.customQuickActionSyncStatus && !pending.claimActionMode
@@ -4588,6 +4636,9 @@ function finalizeCustomQuickActionStep(
           {
             values: pending.customQuickActionValues,
             actorPlayerIds: subject?.memberPlayerIds ?? [],
+            locale,
+            players: ctx.activePhasePlayers,
+            roles: ctx.match.script.roles,
           },
         )
       : []
@@ -4607,6 +4658,7 @@ function finalizeCustomQuickActionStep(
     undefined,
     false,
     [qa.actionId],
+    groupActorId,
   )
   if (commitDirectly) {
     return commitRecordEvent(
@@ -5430,6 +5482,95 @@ function reduceRecordComposerInner(
                 ? { statusEffect: clonedGlobal.statusEffect }
                 : {}),
               ...(clonedGlobal.steps ? { steps: clonedGlobal.steps } : {}),
+            },
+            customQuickActionValues: {},
+            customQuickActionSyncStatus: true,
+            customQuickActionStepIndex: 0,
+            customQuickActionBranchPicks: {},
+          },
+          recordPicker: 'custom-quick-action',
+        },
+      }
+    }
+    case 'APPLY_GROUP_QUICK_ACTION': {
+      const act = action.suggestion.action
+      if (act.kind !== 'custom-quick-action') return { state }
+      const locale = getCurrentLocale()
+      const groupId = action.groupId
+      const memberTokens =
+        groupId === 'storyteller'
+          ? []
+          : memberTokensForGroup(ctx.match, ctx.activePhasePlayers, groupId)
+      const actorToken = formatGroupActorLabel(groupId, memberTokens, locale)
+      const hasStatus = hasAnyPipelineStatusEffect(act, {})
+      if (act.isStatic && !hasStatus) {
+        const rendered = renderCustomQuickActionTemplate(act.template, {
+          actorToken,
+          roles: ctx.match.script.roles,
+          locale,
+        })
+        if (!rendered) return { state }
+        const baseGroupState: RecordComposerState = {
+          ...state,
+          actorIds: [groupEntitySelectValue(groupId)],
+          targetIds: [],
+        }
+        const extraIds = [act.actionId]
+        if (!baseGroupState.text.trim()) {
+          return commitRecordEvent(
+            baseGroupState,
+            rendered,
+            mergeRecordIcons(baseGroupState.draftIcons, 'custom'),
+            undefined,
+            ctx,
+            undefined,
+            false,
+            extraIds,
+            groupId,
+          )
+        }
+        return {
+          state: finishRecordAction(
+            baseGroupState,
+            rendered,
+            'custom',
+            false,
+            undefined,
+            undefined,
+            false,
+            extraIds,
+            groupId,
+          ),
+        }
+      }
+      const clonedGroup = cloneCustomQuickAction({
+        id: act.actionId,
+        label: act.label,
+        template: act.template,
+        ...(act.oncePerGame ? { oncePerGame: true } : {}),
+        ...(act.statusEffect ? { statusEffect: act.statusEffect } : {}),
+        ...(act.steps ? { steps: act.steps } : {}),
+      })
+      return {
+        state: {
+          ...state,
+          actorIds: [groupEntitySelectValue(groupId)],
+          targetIds: [],
+          abilityChain: INITIAL_ABILITY_CHAIN_STATE,
+          pending: {
+            ...EMPTY_RECORD_STEP_PENDING,
+            pendingGroupId: groupId,
+            pendingCustomQuickAction: {
+              actionId: clonedGroup.id,
+              label: clonedGroup.label,
+              template: clonedGroup.template,
+              ...(clonedGroup.oncePerGame ? { oncePerGame: true } : {}),
+              isScriptGlobal: false,
+              groupActorId: groupId,
+              ...(clonedGroup.statusEffect
+                ? { statusEffect: clonedGroup.statusEffect }
+                : {}),
+              ...(clonedGroup.steps ? { steps: clonedGroup.steps } : {}),
             },
             customQuickActionValues: {},
             customQuickActionSyncStatus: true,
@@ -7412,6 +7553,18 @@ export function getComposerPromptText(
     return isEn
       ? `Script Global · ${pending.pendingCustomQuickAction.label} — complete fields`
       : `剧本全局 · ${pending.pendingCustomQuickAction.label} — 请填写模板内容`
+  }
+  if (
+    recordPicker === 'custom-quick-action' &&
+    pending.pendingCustomQuickAction?.groupActorId
+  ) {
+    const groupLabel = getGroupEntity(
+      pending.pendingCustomQuickAction.groupActorId,
+      locale,
+    ).label
+    return isEn
+      ? `${groupLabel} · ${pending.pendingCustomQuickAction.label} — complete fields`
+      : `${groupLabel} · ${pending.pendingCustomQuickAction.label} — 请填写模板内容`
   }
   if (recordPicker === 'nominate-votes') {
     return isEn

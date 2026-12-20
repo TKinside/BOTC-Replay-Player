@@ -16,7 +16,18 @@ import type {
   StatusPatch,
 } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
-import { playerMentionToken, stripTextColorMarkup } from './customTextCompose'
+import {
+  playerMentionToken,
+  stripTextColorMarkup,
+  type PlayerWithAlignment,
+} from './customTextCompose'
+import {
+  getGroupEntityLabel,
+  isGroupEntityId,
+  parseGroupEntitySelectValue,
+  type GroupEntityId,
+} from './groupHighlight'
+import { resolveGroupLabelMemberIds } from './logSubjectParse'
 import { localizeRoleName } from './roleLocalization'
 import {
   findBestMatchingSavedScript,
@@ -28,7 +39,46 @@ export const OFFICIAL_QUICK_ACTIONS_STORAGE_KEY =
   'botc-replay:official-role-quick-actions:v1'
 export const CUSTOM_QUICK_ACTION_PAYLOAD_KEY = 'customQuickActionIds'
 export const SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID = '__script__'
+export const GROUP_QUICK_ACTION_KEY_PREFIX = '__group__:'
+export const STORYTELLER_QUICK_ACTION_KEY = '__group__:storyteller'
+export const ANY_PLAYER_GROUP_QUICK_ACTION_KEY = '__group__:any-player-group'
+export const CUSTOM_QUICK_ACTION_GROUP_PAYLOAD_KEY = 'customQuickActionGroupId'
 export const QUICK_ACTIONS_SNIPPET_FORMAT = 'botc-replay-quick-actions'
+
+export function groupQuickActionKey(groupId: GroupEntityId): string {
+  return `${GROUP_QUICK_ACTION_KEY_PREFIX}${groupId}`
+}
+
+export function isGroupQuickActionKey(key: string): boolean {
+  return key.trim().toLowerCase().startsWith(GROUP_QUICK_ACTION_KEY_PREFIX)
+}
+
+export function parseGroupQuickActionKey(
+  key: string,
+): GroupEntityId | 'any-player-group' | null {
+  const clean = key.trim().toLowerCase()
+  if (!clean.startsWith(GROUP_QUICK_ACTION_KEY_PREFIX)) return null
+  const raw = clean.slice(GROUP_QUICK_ACTION_KEY_PREFIX.length)
+  if (raw === 'any-player-group') return 'any-player-group'
+  return isGroupEntityId(raw) ? raw : null
+}
+
+export function isSpecialQuickActionKey(key: string): boolean {
+  const clean = key.trim().toLowerCase()
+  return clean === SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID || isGroupQuickActionKey(clean)
+}
+
+/** Count all `__group__:*` custom quick actions configured in a script map. */
+export function countGroupCustomQuickActions(
+  map: ScriptCustomRoleActionsMap | undefined,
+): number {
+  if (!map) return 0
+  let total = 0
+  for (const [k, list] of Object.entries(map)) {
+    if (isGroupQuickActionKey(k)) total += list.length
+  }
+  return total
+}
 export const MAX_CUSTOM_QUICK_ACTION_STEPS = 6
 export const MAX_BRANCH_OPTIONS = 12
 
@@ -49,6 +99,7 @@ export type CustomTemplateTokenKind =
   | 'actor'
   | 'target'
   | 'players'
+  | 'group'
   | 'role'
   | 'number'
   | 'text'
@@ -78,7 +129,7 @@ export type OfficialScriptQuickActionsStore = Record<
 >
 
 const TOKEN_RE =
-  /\{(actor|target|players|role|number|text|choices|choice)(?:([1-9]\d*))?(?::([^{}]+))?\}/g
+  /\{(actor|target|players|group|role|number|text|choices|choice)(?:([1-9]\d*))?(?::([^{}]+))?\}/g
 
 /** Split `{choice:...}` / `{choices:...}` options by `|` while ignoring `|` inside `[#RRGGBB|...]`. */
 export function splitChoiceOptions(rawBody: string): string[] {
@@ -112,6 +163,8 @@ function defaultSlotLabel(
         return isEn ? 'Player' : '玩家'
       case 'players':
         return isEn ? 'Players' : '多名玩家'
+      case 'group':
+        return isEn ? 'Group' : '群体'
       case 'role':
         return isEn ? 'Character' : '角色'
       case 'number':
@@ -246,7 +299,12 @@ export function isSingleAutoCommitCustomAction(
   const parsed = parseCustomQuickActionTemplate(template, locale)
   if (parsed.slots.length !== 1) return false
   const only = parsed.slots[0]!
-  return only.kind === 'target' || only.kind === 'role' || only.kind === 'choice'
+  return (
+    only.kind === 'target' ||
+    only.kind === 'group' ||
+    only.kind === 'role' ||
+    only.kind === 'choice'
+  )
 }
 
 function previewPlaceholderText(
@@ -259,6 +317,8 @@ function previewPlaceholderText(
       return isEn ? `[Pick ${slot.label}]` : `[选${slot.label}]`
     case 'players':
       return isEn ? `[Pick ${slot.label}]` : `[多选${slot.label}]`
+    case 'group':
+      return isEn ? `[Pick ${slot.label}]` : `[选${slot.label}]`
     case 'role':
       return isEn ? `[Pick ${slot.label}]` : `[选${slot.label}]`
     case 'choice':
@@ -331,15 +391,31 @@ export function renderCustomQuickActionTemplate(
       const slot = slotByKey.get(key)
       const val = values[key]
 
+      if (kind === 'group') {
+        if (typeof val === 'string' && val.trim()) {
+          const raw = val.trim()
+          const gid = parseGroupEntitySelectValue(raw) ?? (isGroupEntityId(raw) ? raw : null)
+          return gid ? getGroupEntityLabel(gid, lng) : raw
+        }
+        return ctx.previewMode && slot ? previewPlaceholderText(slot, lng) : ''
+      }
       if (kind === 'target') {
         if (typeof val === 'string' && val.trim()) {
-          return playerMentionToken(val.trim())
+          const raw = val.trim()
+          const gid = parseGroupEntitySelectValue(raw)
+          return gid ? getGroupEntityLabel(gid, lng) : playerMentionToken(raw)
         }
         return ctx.previewMode && slot ? previewPlaceholderText(slot, lng) : ''
       }
       if (kind === 'players') {
         if (Array.isArray(val) && val.length > 0) {
-          return val.map((pid) => playerMentionToken(pid)).join(sep)
+          return val
+            .map((raw) => {
+              const clean = raw.trim()
+              const gid = parseGroupEntitySelectValue(clean)
+              return gid ? getGroupEntityLabel(gid, lng) : playerMentionToken(clean)
+            })
+            .join(sep)
         }
         return ctx.previewMode && slot ? previewPlaceholderText(slot, lng) : ''
       }
@@ -793,8 +869,8 @@ export function inheritQuickActionsForNewVersion(
 
   for (const [roleId, list] of Object.entries(cleanSource)) {
     const norm = roleId.trim().toLowerCase()
-    const isGlobal = norm === SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID
-    if (!isGlobal && !targetRoleIds.has(norm)) continue
+    const isSpecial = isSpecialQuickActionKey(norm)
+    if (!isSpecial && !targetRoleIds.has(norm)) continue
     next[roleId] = list.map((item) => cloneCustomQuickAction(item))
     inheritedCount += list.length
   }
@@ -874,6 +950,77 @@ export function collectUsedCustomQuickActionIds(
   return used
 }
 
+export interface ScopedGroupQuickAction {
+  action: CustomRoleQuickAction
+  scope: 'specific' | 'any-player-group'
+}
+
+/**
+ * Resolve custom quick actions for a group or Storyteller menu:
+ * - Storyteller: only `__group__:storyteller`
+ * - Player groups (7): specific `__group__:<groupId>` first, then shared `__group__:any-player-group`
+ */
+export function lookupCustomQuickActionsForGroup(
+  groupId: GroupEntityId,
+  map: ScriptCustomRoleActionsMap | undefined,
+): ScopedGroupQuickAction[] {
+  if (!map) return []
+  const out: ScopedGroupQuickAction[] = []
+  const seen = new Set<string>()
+  const specificKey = groupQuickActionKey(groupId)
+  const specific = map[specificKey] ?? map[specificKey.toLowerCase()] ?? []
+  for (const action of specific) {
+    if (seen.has(action.id)) continue
+    seen.add(action.id)
+    out.push({ action, scope: 'specific' })
+  }
+  if (groupId !== 'storyteller') {
+    const shared =
+      map[ANY_PLAYER_GROUP_QUICK_ACTION_KEY] ??
+      map[ANY_PLAYER_GROUP_QUICK_ACTION_KEY.toLowerCase()] ??
+      []
+    for (const action of shared) {
+      if (seen.has(action.id)) continue
+      seen.add(action.id)
+      out.push({ action, scope: 'any-player-group' })
+    }
+  }
+  return out
+}
+
+/**
+ * Collect IDs of group/Storyteller custom quick actions committed under `groupId`
+ * up to and including `phaseId` (excluding `excludeEventId`).
+ */
+export function collectUsedGroupQuickActionIds(
+  match: Match,
+  phaseId: string,
+  groupId: GroupEntityId,
+  excludeEventId?: string,
+): Set<string> {
+  const used = new Set<string>()
+  const targetIdx = match.phases.findIndex((p) => p.id === phaseId)
+  const scopedPhaseIds = new Set(
+    (targetIdx >= 0 ? match.phases.slice(0, targetIdx + 1) : match.phases).map(
+      (p) => p.id,
+    ),
+  )
+
+  for (const ev of match.events) {
+    if (excludeEventId && ev.id === excludeEventId) continue
+    if (!scopedPhaseIds.has(ev.phaseId)) continue
+    if (ev.payload?.[CUSTOM_QUICK_ACTION_GROUP_PAYLOAD_KEY] !== groupId) continue
+    const rawIds = ev.payload?.[CUSTOM_QUICK_ACTION_PAYLOAD_KEY]
+    if (!Array.isArray(rawIds)) continue
+    for (const item of rawIds) {
+      if (typeof item === 'string' && item.trim()) {
+        used.add(item.trim())
+      }
+    }
+  }
+  return used
+}
+
 /**
  * Collect IDs of script-global (`__script__`) custom quick actions committed
  * up to and including `phaseId` (excluding `excludeEventId`).
@@ -894,6 +1041,7 @@ export function collectUsedScriptGlobalQuickActionIds(
   for (const ev of match.events) {
     if (excludeEventId && ev.id === excludeEventId) continue
     if (!scopedPhaseIds.has(ev.phaseId)) continue
+    if (ev.payload?.[CUSTOM_QUICK_ACTION_GROUP_PAYLOAD_KEY]) continue
     if (ev.actorPlayerIds && ev.actorPlayerIds.length > 0) continue
     const rawIds = ev.payload?.[CUSTOM_QUICK_ACTION_PAYLOAD_KEY]
     if (!Array.isArray(rawIds)) continue
@@ -906,29 +1054,60 @@ export function collectUsedScriptGlobalQuickActionIds(
   return used
 }
 
-/** Extract deduplicated target player IDs from `{target}` / `{players}` slot values. */
+export interface GroupExpansionContext {
+  players: readonly PlayerWithAlignment[]
+  roles: readonly RoleDef[]
+}
+
+function expandTokenValueToPlayerIds(
+  rawValue: string,
+  isGroupSlot: boolean,
+  groupCtx?: GroupExpansionContext,
+): string[] {
+  const clean = rawValue.trim()
+  if (!clean) return []
+  const gid = isGroupSlot
+    ? (parseGroupEntitySelectValue(clean) ?? (isGroupEntityId(clean) ? clean : null))
+    : parseGroupEntitySelectValue(clean)
+  if (gid) {
+    if (gid === 'storyteller' || !groupCtx) return []
+    return resolveGroupLabelMemberIds(
+      getGroupEntityLabel(gid, 'zh-CN'),
+      groupCtx.players,
+      groupCtx.roles,
+    )
+  }
+  return isGroupSlot ? [] : [clean]
+}
+
+/** Extract deduplicated target player IDs from `{target}`, `{players}`, and `{group}` slot values. */
 export function extractCustomQuickActionTargetIds(
   template: string,
   values: Readonly<Record<string, string | readonly string[]>>,
   locale?: AppLocale,
+  groupCtx?: GroupExpansionContext,
 ): string[] {
   const parsed = parseCustomQuickActionTemplate(template, locale)
   const seen = new Set<string>()
   const out: string[] = []
-  for (const slot of parsed.slots) {
-    const val = values[slot.key]
-    if (slot.kind === 'target' && typeof val === 'string') {
-      const pid = val.trim()
+  const pushAll = (ids: readonly string[]) => {
+    for (const pid of ids) {
       if (pid && !seen.has(pid)) {
         seen.add(pid)
         out.push(pid)
       }
+    }
+  }
+  for (const slot of parsed.slots) {
+    const val = values[slot.key]
+    if (slot.kind === 'target' && typeof val === 'string') {
+      pushAll(expandTokenValueToPlayerIds(val, false, groupCtx))
+    } else if (slot.kind === 'group' && typeof val === 'string') {
+      pushAll(expandTokenValueToPlayerIds(val, true, groupCtx))
     } else if (slot.kind === 'players' && Array.isArray(val)) {
       for (const rawPid of val) {
-        const pid = typeof rawPid === 'string' ? rawPid.trim() : ''
-        if (pid && !seen.has(pid)) {
-          seen.add(pid)
-          out.push(pid)
+        if (typeof rawPid === 'string') {
+          pushAll(expandTokenValueToPlayerIds(rawPid, false, groupCtx))
         }
       }
     }
@@ -1011,8 +1190,100 @@ export interface CustomQuickActionPreset {
 export function getCustomQuickActionPresets(
   locale?: AppLocale,
   isScriptGlobal = false,
+  groupScopeKey?: string | null,
 ): CustomQuickActionPreset[] {
   const isEn = (locale ?? getCurrentLocale()) === 'en'
+  if (groupScopeKey && isGroupQuickActionKey(groupScopeKey)) {
+    const parsedScope = parseGroupQuickActionKey(groupScopeKey)
+    if (parsedScope === 'storyteller') {
+      return isEn
+        ? [
+            {
+              id: 'group-st-announce',
+              name: 'Storyteller ruling',
+              label: 'Announce ruling',
+              template: '{actor} announced: {text:ruling detail}',
+            },
+            {
+              id: 'group-st-poison-group',
+              name: 'Poison group',
+              label: 'Poison a group',
+              template: '{actor} poisoned {group}',
+              statusEffect: { target: 'target', kind: 'poisoned' },
+            },
+            {
+              id: 'group-st-tell-group',
+              name: 'Inform group',
+              label: 'Inform group',
+              template: '{actor} told {group}: {text:info}',
+            },
+          ]
+        : [
+            {
+              id: 'group-st-announce',
+              name: '说书人宣告',
+              label: '宣告裁定或规则',
+              template: '{actor}宣布：{text:裁定内容}',
+            },
+            {
+              id: 'group-st-poison-group',
+              name: '令群体中毒',
+              label: '令某群体中毒',
+              template: '{actor}使{group}中毒了',
+              statusEffect: { target: 'target', kind: 'poisoned' },
+            },
+            {
+              id: 'group-st-tell-group',
+              name: '告知群体',
+              label: '向某群体告知',
+              template: '{actor}告知{group}：{text:信息内容}',
+            },
+          ]
+    }
+    return isEn
+      ? [
+          {
+            id: 'group-pick-target',
+            name: 'Collective choice',
+            label: 'Choose target together',
+            template: '{actor} jointly chose {target}',
+          },
+          {
+            id: 'group-learn-role',
+            name: 'Group learns role',
+            label: 'Learn role in play',
+            template: '{actor} learned {role} is in play',
+          },
+          {
+            id: 'group-poison-self',
+            name: 'Group poisoned',
+            label: 'Become poisoned together',
+            template: '{actor} became poisoned',
+            statusEffect: { target: 'actor', kind: 'poisoned' },
+          },
+        ]
+      : [
+          {
+            id: 'group-pick-target',
+            name: '集体选择',
+            label: '一起选择目标',
+            template: '{actor}一起选择了{target}',
+          },
+          {
+            id: 'group-learn-role',
+            name: '集体得知角色',
+            label: '得知某角色在场',
+            template: '{actor}得知了{role}在场',
+          },
+          {
+            id: 'group-poison-self',
+            name: '群体中毒',
+            label: '集体中毒',
+            template: '{actor}中毒了',
+            statusEffect: { target: 'actor', kind: 'poisoned' },
+          },
+        ]
+  }
   if (isScriptGlobal) {
     return isEn
       ? [
@@ -1596,7 +1867,7 @@ export function collectEditorSlotsBeforeStep(
 /** Compute next numbered placeholder token (e.g. `{target2}`) not yet used in `existingSlots`. */
 export function getNextNumberedToken(
   existingSlots: readonly CustomTemplateSlot[],
-  kind: 'target' | 'role',
+  kind: 'target' | 'role' | 'group',
 ): string {
   const used = new Set<number>()
   for (const s of existingSlots) {
@@ -1730,7 +2001,12 @@ export function canQuickActionStepAutoAdvance(
   if (step?.kind === 'template') {
     if (newSlots.length !== 1) return 'stay'
     const only = newSlots[0]!
-    if (only.kind !== 'target' && only.kind !== 'role' && only.kind !== 'choice') {
+    if (
+      only.kind !== 'target' &&
+      only.kind !== 'group' &&
+      only.kind !== 'role' &&
+      only.kind !== 'choice'
+    ) {
       return 'stay'
     }
   } else if (step?.kind === 'branch') {
@@ -1837,6 +2113,7 @@ export function extractCustomQuickActionPipelineTargets(
   values: Readonly<Record<string, string | readonly string[]>>,
   branchPicks: Readonly<Record<string, readonly string[]>>,
   locale?: AppLocale,
+  groupCtx?: GroupExpansionContext,
 ): string[] {
   const steps = normalizeQuickActionSteps(action)
   const seen = new Set<string>()
@@ -1848,6 +2125,7 @@ export function extractCustomQuickActionPipelineTargets(
         frag.template,
         values,
         locale,
+        groupCtx,
       )) {
         if (!seen.has(pid)) {
           seen.add(pid)
@@ -1867,14 +2145,19 @@ export function collectCustomQuickActionPipelineStatusEffects(
     values: Readonly<Record<string, string | readonly string[]>>
     actorPlayerIds?: readonly string[]
     locale?: AppLocale
+    players?: readonly PlayerWithAlignment[]
+    roles?: readonly RoleDef[]
   },
 ): StatusPatch[] {
+  const groupCtx: GroupExpansionContext | undefined =
+    ctx.players && ctx.roles ? { players: ctx.players, roles: ctx.roles } : undefined
   const steps = normalizeQuickActionSteps(action)
   const fallbackTargets = extractCustomQuickActionPipelineTargets(
     action,
     ctx.values,
     branchPicks,
     ctx.locale,
+    groupCtx,
   )
   const patches: StatusPatch[] = []
   const seen = new Set<string>()
@@ -1883,7 +2166,12 @@ export function collectCustomQuickActionPipelineStatusEffects(
     for (const frag of resolveStepActiveFragments(step, branchPicks)) {
       if (!frag.statusEffect) continue
       const fragTargets = frag.template.trim()
-        ? extractCustomQuickActionTargetIds(frag.template, ctx.values, ctx.locale)
+        ? extractCustomQuickActionTargetIds(
+            frag.template,
+            ctx.values,
+            ctx.locale,
+            groupCtx,
+          )
         : []
       const targetPlayerIds = fragTargets.length > 0 ? fragTargets : fallbackTargets
       for (const patch of buildCustomQuickActionStatusPatches(frag.statusEffect, {
