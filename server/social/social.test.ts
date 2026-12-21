@@ -450,7 +450,8 @@ describe('Phase 3 social API: profiles, search, bookmarks, visibility & shares',
     ).toBe(200)
     expect((await fetch(`${h.baseUrl}/api/s/${created.share.slug}`)).status).toBe(404)
 
-    // Enforce active share limit (200)
+    // Enforce active share limit from user group (200 for core, 20 for member)
+    h.userStore.updateUserAdmin(h.userA.id, { groupId: 'core' })
     const nowIso = '2026-12-21T05:00:00.000Z'
     const hashRow = h.db.prepare('SELECT content_hash FROM script_snapshots LIMIT 1').get() as {
       content_hash: string
@@ -479,5 +480,63 @@ describe('Phase 3 social API: profiles, search, bookmarks, visibility & shares',
     }, nowIso)
     expect(overLimit.ok).toBe(false)
     if (!overLimit.ok) expect(overLimit.status).toBe(403)
+  })
+
+  it('enforces group allow_public_profile and quota_shares soft downgrade without erasing settings or existing shares', async () => {
+    const h = await createHarness()
+    h.userStore.updateSelfProfile(h.userA.id, { profileVisibility: 'public' })
+
+    const inlineMatch = makeSampleMatch('soft-m1', { title: '软降级对局', winner: 'good' })
+    const createOk = await fetch(`${h.baseUrl}/api/shares`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'match', clientId: 'soft-m1', match: inlineMatch }),
+    })
+    expect(createOk.status).toBe(201)
+    const slug = ((await createOk.json()) as { share: { slug: string } }).share.slug
+
+    // Move Alice into a restricted group with allow_public_profile=0 and quota_shares=0
+    const grp = h.userStore.createGroup({
+      name: '受限测试组',
+      description: '',
+      quotaMatches: 10,
+      quotaScripts: 10,
+      quotaMediaBytes: 0,
+      quotaShares: 0,
+      allowPublicProfile: false,
+      showBadge: true,
+      badgeTone: 'sage',
+      isDefault: false,
+      sortOrder: 90,
+    })
+    if (!grp.ok) throw new Error('failed to create restricted group')
+    h.userStore.updateUserAdmin(h.userA.id, { groupId: grp.group.id })
+
+    // Existing share continues working (soft downgrade) and carries group badge
+    const shareRes = await fetch(`${h.baseUrl}/api/s/${slug}`)
+    expect(shareRes.status).toBe(200)
+    const shareJson = (await shareRes.json()) as {
+      share: { author: { profileVisibility: string; groupBadge: { label: string; tone: string } | null } }
+    }
+    expect(shareJson.share.author.profileVisibility).toBe('private')
+    expect(shareJson.share.author.groupBadge).toEqual({ label: '受限测试组', tone: 'sage' })
+
+    // Creating new share is blocked with 403
+    const createBlocked = await fetch(`${h.baseUrl}/api/shares`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'match', clientId: 'soft-m1', match: inlineMatch }),
+    })
+    expect(createBlocked.status).toBe(403)
+
+    // Profile is hidden (403) to others and omitted from search while owner still sees 200
+    expect((await fetch(`${h.baseUrl}/api/profiles/alice`)).status).toBe(403)
+    expect((await fetch(`${h.baseUrl}/api/profiles/alice`, { headers: { Cookie: h.cookieA } })).status).toBe(200)
+    const searchHidden = (await (await fetch(`${h.baseUrl}/api/profiles/search?q=alice`)).json()) as { items: unknown[] }
+    expect(searchHidden.items).toHaveLength(0)
+
+    // Re-enabling allow_public_profile restores visibility automatically (original profile_visibility preserved)
+    h.userStore.updateGroup(grp.group.id, { allowPublicProfile: true })
+    expect((await fetch(`${h.baseUrl}/api/profiles/alice`)).status).toBe(200)
   })
 })

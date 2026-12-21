@@ -262,6 +262,99 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       `)
     },
   },
+  {
+    version: 4,
+    name: 'phase4_5_user_groups',
+    up(db, nowIso) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS user_groups (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL UNIQUE,
+          description TEXT NOT NULL DEFAULT '',
+          is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+          quota_matches INTEGER NOT NULL DEFAULT 100 CHECK (quota_matches >= 1),
+          quota_scripts INTEGER NOT NULL DEFAULT 50 CHECK (quota_scripts >= 1),
+          quota_media_bytes INTEGER NOT NULL DEFAULT 10485760 CHECK (quota_media_bytes >= 0),
+          quota_shares INTEGER NOT NULL DEFAULT 20 CHECK (quota_shares >= 0),
+          allow_public_profile INTEGER NOT NULL DEFAULT 1 CHECK (allow_public_profile IN (0, 1)),
+          show_badge INTEGER NOT NULL DEFAULT 0 CHECK (show_badge IN (0, 1)),
+          badge_tone TEXT NOT NULL DEFAULT 'neutral'
+            CHECK (badge_tone IN ('neutral', 'crystal', 'brass', 'crimson', 'sage')),
+          sort_order INTEGER NOT NULL DEFAULT 100,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_user_groups_single_default
+          ON user_groups (is_default) WHERE is_default = 1;
+      `)
+
+      const seedGroupStmt = db.prepare(`
+        INSERT OR IGNORE INTO user_groups (
+          id, name, description, is_default,
+          quota_matches, quota_scripts, quota_media_bytes, quota_shares,
+          allow_public_profile, show_badge, badge_tone, sort_order,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      seedGroupStmt.run(
+        'member',
+        '普通用户',
+        '开放注册用户的默认分组',
+        1,
+        100,
+        50,
+        10 * 1024 * 1024,
+        20,
+        1,
+        0,
+        'neutral',
+        10,
+        nowIso,
+        nowIso,
+      )
+      seedGroupStmt.run(
+        'core',
+        '核心群友',
+        '内测群友与活跃说书人',
+        0,
+        500,
+        200,
+        50 * 1024 * 1024,
+        200,
+        1,
+        1,
+        'crystal',
+        20,
+        nowIso,
+        nowIso,
+      )
+      seedGroupStmt.run(
+        'vip',
+        '特邀说书人',
+        '高配额特邀与合作说书人',
+        0,
+        2000,
+        500,
+        200 * 1024 * 1024,
+        500,
+        1,
+        1,
+        'brass',
+        30,
+        nowIso,
+        nowIso,
+      )
+
+      db.exec(`
+        ALTER TABLE users ADD COLUMN group_id TEXT NOT NULL DEFAULT 'member';
+        UPDATE users SET group_id = 'core';
+        CREATE INDEX IF NOT EXISTS idx_users_group ON users (group_id);
+
+        ALTER TABLE invite_codes ADD COLUMN group_id TEXT REFERENCES user_groups(id) ON DELETE SET NULL;
+        CREATE INDEX IF NOT EXISTS idx_invite_codes_group ON invite_codes (group_id);
+      `)
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

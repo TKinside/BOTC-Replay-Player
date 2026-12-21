@@ -110,9 +110,12 @@ export interface MediaStore {
 /** SQLite repository for COS media upload reservations, quotas, avatars, and orphan cleanup. */
 export function createMediaStore(db: DatabaseSync): MediaStore {
   const findAssetByIdStmt = db.prepare('SELECT * FROM media_assets WHERE id = ?')
-  const findUserQuotaStmt = db.prepare(
-    'SELECT used_media_bytes, quota_media_bytes, avatar_key FROM users WHERE id = ?',
-  )
+  const findUserQuotaStmt = db.prepare(`
+    SELECT u.used_media_bytes, g.quota_media_bytes, u.avatar_key
+    FROM users u
+    JOIN user_groups g ON g.id = u.group_id
+    WHERE u.id = ?
+  `)
   const sumActivePendingStmt = db.prepare(`
     SELECT COALESCE(SUM(byte_size), 0) AS total
     FROM media_assets
@@ -178,7 +181,10 @@ export function createMediaStore(db: DatabaseSync): MediaStore {
           (sumActivePendingStmt.get(params.userId, cutoffIso) as { total: number }).total,
         )
         const usedBytes = Number(quotaRow.used_media_bytes) || 0
-        const quotaBytes = Number(quotaRow.quota_media_bytes) || 0
+        const quotaBytes = Math.max(0, Number(quotaRow.quota_media_bytes) || 0)
+        if (quotaBytes <= 0) {
+          return { ok: false, status: 403, error: '当前用户分组未开放云端图片上传' }
+        }
         if (usedBytes + activePendingBytes + params.byteSize > quotaBytes) {
           return { ok: false, status: 413, error: '云端图片配额不足' }
         }
@@ -227,7 +233,12 @@ export function createMediaStore(db: DatabaseSync): MediaStore {
               : sumConfirmedStmt.get(params.userId)) as { total: number }
           ).total,
         )
-        const quotaBytes = Number(quotaRow.quota_media_bytes) || 0
+        const quotaBytes = Math.max(0, Number(quotaRow.quota_media_bytes) || 0)
+        if (quotaBytes <= 0) {
+          markDeletedStmt.run(nowIso, row.id)
+          recalcUserMediaBytesStmt.run(params.userId, params.userId)
+          return { ok: false, status: 403, error: '当前用户分组未开放云端图片上传' }
+        }
         if (existingUsedBytes + params.actualSize > quotaBytes) {
           markDeletedStmt.run(nowIso, row.id)
           recalcUserMediaBytesStmt.run(params.userId, params.userId)

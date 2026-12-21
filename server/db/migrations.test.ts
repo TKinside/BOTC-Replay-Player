@@ -3,16 +3,16 @@ import { openAnnouncementDb } from '../announcements/db.ts'
 import { runServerMigrations } from './migrations.ts'
 
 describe('server SQLite migrations', () => {
-  it('applies phase 1, phase 2, and phase 3/4 schemas idempotently and seeds invite_only mode', () => {
+  it('applies phase 1–4.5 schemas idempotently, seeds invite_only and 3 user groups', () => {
     const db = openAnnouncementDb(':memory:')
     try {
       const first = runServerMigrations(db, '2026-12-21T00:00:00.000Z')
-      expect(first.appliedVersions).toEqual([1, 2, 3])
-      expect(first.currentVersion).toBe(3)
+      expect(first.appliedVersions).toEqual([1, 2, 3, 4])
+      expect(first.currentVersion).toBe(4)
 
       const second = runServerMigrations(db, '2026-12-21T01:00:00.000Z')
       expect(second.appliedVersions).toEqual([])
-      expect(second.currentVersion).toBe(3)
+      expect(second.currentVersion).toBe(4)
 
       const modeRow = db
         .prepare("SELECT value_json FROM site_settings WHERE key = 'registration_mode'")
@@ -38,6 +38,86 @@ describe('server SQLite migrations', () => {
       expect(tables).toContain('shares')
       expect(tables).toContain('user_bookmarks')
       expect(tables).toContain('media_assets')
+      expect(tables).toContain('user_groups')
+
+      const groups = db
+        .prepare('SELECT id, is_default, quota_matches, quota_shares FROM user_groups ORDER BY sort_order')
+        .all() as Array<{ id: string; is_default: number; quota_matches: number; quota_shares: number }>
+      expect(groups.map((g) => g.id)).toEqual(['member', 'core', 'vip'])
+      expect(groups.filter((g) => g.is_default === 1).map((g) => g.id)).toEqual(['member'])
+      expect(groups[0]?.quota_matches).toBe(100)
+      expect(groups[1]?.quota_shares).toBe(200)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('migrates existing v3 users into core group and enforces unique default + invite ON DELETE SET NULL', () => {
+    const db = openAnnouncementDb(':memory:')
+    try {
+      const now = '2026-12-21T00:00:00.000Z'
+      // Simulate upgrading from v3 with an existing user
+      db.exec(`
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+        CREATE TABLE users (
+          id TEXT PRIMARY KEY,
+          handle TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL,
+          bio TEXT NOT NULL DEFAULT '',
+          avatar_key TEXT,
+          email TEXT UNIQUE,
+          email_verified INTEGER NOT NULL DEFAULT 0,
+          password_hash TEXT NOT NULL,
+          recovery_hashes_json TEXT NOT NULL DEFAULT '[]',
+          profile_visibility TEXT NOT NULL DEFAULT 'private',
+          show_stats_on_profile INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'active',
+          quota_matches INTEGER NOT NULL DEFAULT 500,
+          quota_scripts INTEGER NOT NULL DEFAULT 200,
+          quota_media_bytes INTEGER NOT NULL DEFAULT 52428800,
+          used_media_bytes INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE invite_codes (
+          id TEXT PRIMARY KEY,
+          code_prefix TEXT NOT NULL,
+          code_hash TEXT NOT NULL UNIQUE,
+          note TEXT,
+          max_uses INTEGER NOT NULL CHECK (max_uses >= 1),
+          used_count INTEGER NOT NULL DEFAULT 0 CHECK (used_count >= 0),
+          expires_at TEXT,
+          revoked_at TEXT,
+          created_at TEXT NOT NULL
+        );
+      `)
+      db.prepare("INSERT INTO schema_migrations VALUES (1, 'v1', ?), (2, 'v2', ?), (3, 'v3', ?)").run(now, now, now)
+      db.prepare("INSERT INTO users (id, handle, display_name, password_hash, created_at, updated_at) VALUES ('legacy1', 'legacy_user', 'Legacy', 'h', ?, ?)").run(now, now)
+
+      const res = runServerMigrations(db, now)
+      expect(res.appliedVersions).toEqual([4])
+      expect(res.currentVersion).toBe(4)
+
+      const legacy = db.prepare("SELECT group_id FROM users WHERE id = 'legacy1'").get() as { group_id: string }
+      expect(legacy.group_id).toBe('core')
+
+      // Unique default group constraint
+      expect(() =>
+        db.prepare(`
+          INSERT INTO user_groups (id, name, is_default, created_at, updated_at)
+          VALUES ('dup_def', '重复默认', 1, ?, ?)
+        `).run(now, now),
+      ).toThrow()
+
+      // Invite code group_id ON DELETE SET NULL
+      db.prepare(`
+        INSERT INTO invite_codes (id, code_prefix, code_hash, group_id, max_uses, created_at)
+        VALUES ('inv_g', 'BOTC', 'hash_g', 'vip', 1, ?)
+      `).run(now)
+      db.prepare("DELETE FROM user_groups WHERE id = 'vip'").run()
+      const invAfter = db.prepare("SELECT group_id FROM invite_codes WHERE id = 'inv_g'").get() as { group_id: string | null }
+      expect(invAfter.group_id).toBeNull()
     } finally {
       db.close()
     }

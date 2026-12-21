@@ -39,6 +39,7 @@ import { ReplayPlaybackPanel } from '../components/ReplayPlaybackPanel'
 import { RoleIcon } from '../components/RoleIcon'
 import { SeatingCircle } from '../components/SeatingCircle'
 import { UserAvatar } from '../components/social/UserAvatar'
+import { UserGroupBadge } from '../components/social/UserGroupBadge'
 
 type ShareMatchTab = 'replay' | 'log'
 
@@ -82,6 +83,7 @@ function AuthorChip({ share }: { share: PublicShareMeta }) {
       />
       <span className="text-[var(--ink-muted)]">{t('common:share.authorPrefix')}</span>
       <span className="font-medium text-[var(--ink)]">{author.displayName}</span>
+      <UserGroupBadge badge={author.groupBadge} />
       <span className="hidden font-mono text-[10px] text-[var(--ink-muted)] sm:inline">
         @{author.handle}
       </span>

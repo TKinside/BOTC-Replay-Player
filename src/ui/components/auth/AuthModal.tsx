@@ -33,6 +33,7 @@ import {
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
 import { UserAvatar } from '../social/UserAvatar'
+import { UserGroupBadge } from '../social/UserGroupBadge'
 
 type AuthTab = 'login' | 'register' | 'recover'
 
@@ -332,9 +333,12 @@ function LoggedInAccountPanel({
               size="lg"
             />
             <div className="min-w-0">
-              <p className="truncate font-manuscript text-base font-semibold text-[var(--ink)]">
-                {user.displayName}
-              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="truncate font-manuscript text-base font-semibold text-[var(--ink)]">
+                  {user.displayName}
+                </p>
+                <UserGroupBadge badge={user.groupBadge} />
+              </div>
               <p className="truncate font-mono text-xs text-[var(--ink-muted)]">
                 @{user.handle} · {t('common:auth.recoveryRemaining', { count: user.recoveryCodesRemaining })}
               </p>
@@ -363,7 +367,7 @@ function LoggedInAccountPanel({
             {t('common:auth.viewProfileBtn')}
           </button>
 
-          {capabilities.cosMediaConfigured ? (
+          {capabilities.cosMediaConfigured && user.quotaMediaBytes > 0 ? (
             <>
               <input
                 ref={avatarInputRef}
@@ -402,14 +406,20 @@ function LoggedInAccountPanel({
             </>
           ) : (
             <span
-              data-testid="auth-avatar-unavailable"
+              data-testid={
+                capabilities.cosMediaConfigured
+                  ? 'auth-avatar-group-disabled'
+                  : 'auth-avatar-unavailable'
+              }
               className="text-[11px] text-[var(--ink-muted)]"
             >
-              {t('common:media.avatarUnavailable')}
+              {capabilities.cosMediaConfigured
+                ? t('common:media.quotaDisabledByGroup')
+                : t('common:media.avatarUnavailable')}
             </span>
           )}
         </div>
-        {capabilities.cosMediaConfigured ? (
+        {capabilities.cosMediaConfigured && user.quotaMediaBytes > 0 ? (
           <p className="text-[11px] text-[var(--ink-muted)]">
             {t('common:media.avatarHint')}
           </p>
@@ -420,9 +430,17 @@ function LoggedInAccountPanel({
       </div>
 
       <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/65 px-3 py-2">
-        <p className="text-[11px] font-medium text-[var(--ink-muted)]">
-          {t('common:auth.quotaTitle')}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] font-medium text-[var(--ink-muted)]">
+            {t('common:auth.quotaTitle')}
+          </p>
+          <span
+            data-testid="auth-current-group"
+            className="text-[11px] text-[var(--ink-muted)]"
+          >
+            {t('common:auth.currentGroupLabel', { group: user.groupName })}
+          </span>
+        </div>
         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--ink)] tabular-nums">
           <span>
             {sync.syncEnabled && sync.usage
@@ -441,10 +459,7 @@ function LoggedInAccountPanel({
               : t('common:auth.quotaScripts', { count: user.quotaScripts })}
           </span>
           <span>
-            {t('common:auth.quotaMedia', {
-              used: formatByteSize(user.usedMediaBytes),
-              limit: formatByteSize(user.quotaMediaBytes),
-            })}
+            {t('common:auth.quotaShares', { count: user.quotaShares })}
           </span>
         </div>
         <div className="mt-2 space-y-1">
@@ -518,16 +533,28 @@ function LoggedInAccountPanel({
             {t('common:auth.visibilityLabel')}
           </label>
           <select
-            value={visibility}
+            value={user.allowPublicProfile ? visibility : 'private'}
             onChange={(e) => setVisibility(e.target.value as ProfileVisibility)}
             className={INPUT_CLS}
           >
             {PROFILE_VISIBILITIES.map((v) => (
-              <option key={v} value={v}>
+              <option
+                key={v}
+                value={v}
+                disabled={v !== 'private' && !user.allowPublicProfile}
+              >
                 {t(`common:auth.visibility.${v}`)}
               </option>
             ))}
           </select>
+          {!user.allowPublicProfile ? (
+            <p
+              data-testid="auth-public-profile-disabled-hint"
+              className="mt-1 text-[11px] text-[var(--ink-muted)]"
+            >
+              {t('common:auth.publicProfileDisabledByGroup')}
+            </p>
+          ) : null}
         </div>
         <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--ink)]">
           <input

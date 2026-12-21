@@ -1,31 +1,40 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   formatByteSize,
+  GROUP_BADGE_TONES,
   REGISTRATION_MODES,
   type AdminInviteCodeItem,
   type AdminUserSummary,
   type BackupRunSummary,
   type BackupStatusSummary,
   type CreatedInviteCode,
+  type CreateUserGroupPayload,
+  type GroupBadgeTone,
   type RegistrationMode,
   type UserAccountStatus,
+  type UserGroupSummary,
 } from '@/lib/accountContent'
 import {
   AuthApiError,
+  createAdminGroup,
   createAdminInvites,
+  deleteAdminGroup,
   fetchAdminBackups,
+  fetchAdminGroups,
   fetchAdminInvites,
   fetchAdminRegistrationMode,
   fetchAdminUsers,
   resetAdminUserPassword,
   revokeAdminInvite,
   runAdminBackupNow,
+  updateAdminGroup,
   updateAdminRegistrationMode,
   updateAdminUser,
 } from '../../lib/authApi'
 import { useLocale } from '../../hooks/useLocale'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { GrimoireConfirmDialog } from '../motion/GrimoireConfirmDialog'
+import { UserGroupBadge } from '../social/UserGroupBadge'
 
 function formatTimeShort(iso: string | null, locale: string): string {
   if (!iso) return '—'
@@ -39,38 +48,273 @@ function formatTimeShort(iso: string | null, locale: string): string {
   }).format(new Date(ms))
 }
 
+interface GroupFormValues {
+  name: string
+  description: string
+  quotaMatches: string
+  quotaScripts: string
+  quotaMediaMb: string
+  quotaShares: string
+  allowPublicProfile: boolean
+  showBadge: boolean
+  badgeTone: GroupBadgeTone
+  isDefault: boolean
+}
+
+function makeInitialGroupForm(group?: UserGroupSummary): GroupFormValues {
+  if (!group) {
+    return {
+      name: '',
+      description: '',
+      quotaMatches: '100',
+      quotaScripts: '50',
+      quotaMediaMb: '10',
+      quotaShares: '20',
+      allowPublicProfile: true,
+      showBadge: true,
+      badgeTone: 'sage',
+      isDefault: false,
+    }
+  }
+  return {
+    name: group.name,
+    description: group.description,
+    quotaMatches: String(group.quotaMatches),
+    quotaScripts: String(group.quotaScripts),
+    quotaMediaMb: String(Math.round(group.quotaMediaBytes / (1024 * 1024))),
+    quotaShares: String(group.quotaShares),
+    allowPublicProfile: group.allowPublicProfile,
+    showBadge: group.showBadge,
+    badgeTone: group.badgeTone,
+    isDefault: group.isDefault,
+  }
+}
+
+function GroupEditorForm({
+  initial,
+  testIdPrefix,
+  lockDefault = false,
+  onSubmit,
+  onCancel,
+}: {
+  initial?: UserGroupSummary
+  testIdPrefix: string
+  lockDefault?: boolean
+  onSubmit: (payload: CreateUserGroupPayload) => Promise<void>
+  onCancel: () => void
+}) {
+  const { t } = useLocale()
+  const [form, setForm] = useState<GroupFormValues>(() => makeInitialGroupForm(initial))
+  const [busy, setBusy] = useState(false)
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      await onSubmit({
+        name: form.name.trim(),
+        description: form.description.trim(),
+        quotaMatches: Number.parseInt(form.quotaMatches, 10) || 1,
+        quotaScripts: Number.parseInt(form.quotaScripts, 10) || 1,
+        quotaMediaMb: Math.max(0, Number.parseInt(form.quotaMediaMb, 10) || 0),
+        quotaShares: Math.max(0, Number.parseInt(form.quotaShares, 10) || 0),
+        allowPublicProfile: form.allowPublicProfile,
+        showBadge: form.showBadge,
+        badgeTone: form.badgeTone,
+        isDefault: form.isDefault,
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form
+      onSubmit={(e) => void handleSubmit(e)}
+      data-testid={`${testIdPrefix}-form`}
+      className="space-y-3 rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)] p-3"
+    >
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="text-[11px] text-[var(--ink-muted)]">
+          {t('admin:accounts.groupNameLabel')}
+          <input
+            type="text"
+            required
+            maxLength={24}
+            data-testid={`${testIdPrefix}-name`}
+            value={form.name}
+            onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+            placeholder={t('admin:accounts.groupNamePlaceholder')}
+            className="mt-0.5 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+          />
+        </label>
+        <label className="text-[11px] text-[var(--ink-muted)] sm:col-span-1 lg:col-span-2">
+          {t('admin:accounts.groupDescLabel')}
+          <input
+            type="text"
+            maxLength={120}
+            value={form.description}
+            onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
+            placeholder={t('admin:accounts.groupDescPlaceholder')}
+            className="mt-0.5 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+          />
+        </label>
+        <label className="text-[11px] text-[var(--ink-muted)]">
+          {t('admin:accounts.groupBadgeToneLabel')}
+          <select
+            data-testid={`${testIdPrefix}-tone`}
+            value={form.badgeTone}
+            onChange={(e) =>
+              setForm((p) => ({ ...p, badgeTone: e.target.value as GroupBadgeTone }))
+            }
+            className="mt-0.5 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+          >
+            {GROUP_BADGE_TONES.map((tone) => (
+              <option key={tone} value={tone}>
+                {t(`admin:accounts.groupBadgeTones.${tone}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="text-[11px] text-[var(--ink-muted)]">
+          {t('admin:accounts.groupQuotaMatches')}
+          <input
+            type="number"
+            min={1}
+            max={50000}
+            data-testid={`${testIdPrefix}-matches`}
+            value={form.quotaMatches}
+            onChange={(e) => setForm((p) => ({ ...p, quotaMatches: e.target.value }))}
+            className="mt-0.5 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink)] tabular-nums"
+          />
+        </label>
+        <label className="text-[11px] text-[var(--ink-muted)]">
+          {t('admin:accounts.groupQuotaScripts')}
+          <input
+            type="number"
+            min={1}
+            max={10000}
+            data-testid={`${testIdPrefix}-scripts`}
+            value={form.quotaScripts}
+            onChange={(e) => setForm((p) => ({ ...p, quotaScripts: e.target.value }))}
+            className="mt-0.5 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink)] tabular-nums"
+          />
+        </label>
+        <label className="text-[11px] text-[var(--ink-muted)]">
+          {t('admin:accounts.groupQuotaMediaMb')}
+          <input
+            type="number"
+            min={0}
+            max={5120}
+            data-testid={`${testIdPrefix}-media`}
+            value={form.quotaMediaMb}
+            onChange={(e) => setForm((p) => ({ ...p, quotaMediaMb: e.target.value }))}
+            className="mt-0.5 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink)] tabular-nums"
+          />
+        </label>
+        <label className="text-[11px] text-[var(--ink-muted)]">
+          {t('admin:accounts.groupQuotaShares')}
+          <input
+            type="number"
+            min={0}
+            max={5000}
+            data-testid={`${testIdPrefix}-shares`}
+            value={form.quotaShares}
+            onChange={(e) => setForm((p) => ({ ...p, quotaShares: e.target.value }))}
+            className="mt-0.5 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink)] tabular-nums"
+          />
+        </label>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[var(--ink)]">
+        <label className="flex cursor-pointer items-center gap-1.5">
+          <input
+            type="checkbox"
+            data-testid={`${testIdPrefix}-allow-public`}
+            checked={form.allowPublicProfile}
+            onChange={(e) =>
+              setForm((p) => ({ ...p, allowPublicProfile: e.target.checked }))
+            }
+          />
+          <span>{t('admin:accounts.groupAllowPublic')}</span>
+        </label>
+        <label className="flex cursor-pointer items-center gap-1.5">
+          <input
+            type="checkbox"
+            data-testid={`${testIdPrefix}-show-badge`}
+            checked={form.showBadge}
+            onChange={(e) => setForm((p) => ({ ...p, showBadge: e.target.checked }))}
+          />
+          <span>{t('admin:accounts.groupShowBadge')}</span>
+        </label>
+        <label className="flex cursor-pointer items-center gap-1.5">
+          <input
+            type="checkbox"
+            disabled={lockDefault}
+            checked={form.isDefault}
+            onChange={(e) => setForm((p) => ({ ...p, isDefault: e.target.checked }))}
+          />
+          <span>{t('admin:accounts.groupIsDefault')}</span>
+        </label>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 border-t border-[var(--line)]/60 pt-2">
+        <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted)]">
+          {form.showBadge && form.name.trim() ? (
+            <UserGroupBadge
+              badge={{ label: form.name.trim(), tone: form.badgeTone }}
+            />
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="btn-secondary px-3 py-1 text-xs"
+          >
+            {t('admin:accounts.groupCancelBtn')}
+          </button>
+          <button
+            type="submit"
+            disabled={busy || !form.name.trim()}
+            data-testid={`${testIdPrefix}-submit`}
+            className="btn-primary px-3 py-1 text-xs"
+          >
+            {t('admin:accounts.groupSaveBtn')}
+          </button>
+        </div>
+      </div>
+    </form>
+  )
+}
+
 function UserRowCard({
   user,
-  onSaveQuota,
+  groups,
+  onChangeGroup,
   onToggleStatus,
   onResetPwd,
 }: {
   user: AdminUserSummary
-  onSaveQuota: (
-    userId: string,
-    patch: { quotaMatches: number; quotaScripts: number; quotaMediaMb: number },
-  ) => Promise<void>
+  groups: readonly UserGroupSummary[]
+  onChangeGroup: (userId: string, groupId: string) => Promise<void>
   onToggleStatus: (user: AdminUserSummary) => Promise<void>
   onResetPwd: (user: AdminUserSummary) => Promise<void>
 }) {
   const { t } = useLocale()
-  const [matches, setMatches] = useState(String(user.quotaMatches))
-  const [scripts, setScripts] = useState(String(user.quotaScripts))
-  const [mediaMb, setMediaMb] = useState(
-    String(Math.round(user.quotaMediaBytes / (1024 * 1024))),
-  )
   const [busy, setBusy] = useState(false)
   const [savedHint, setSavedHint] = useState(false)
 
-  async function handleSave() {
+  async function handleGroupSelect(nextGroupId: string) {
+    if (!nextGroupId || nextGroupId === user.groupId) return
     setBusy(true)
     setSavedHint(false)
     try {
-      await onSaveQuota(user.id, {
-        quotaMatches: Number.parseInt(matches, 10) || user.quotaMatches,
-        quotaScripts: Number.parseInt(scripts, 10) || user.quotaScripts,
-        quotaMediaMb: Number.parseInt(mediaMb, 10) || 0,
-      })
+      await onChangeGroup(user.id, nextGroupId)
       setSavedHint(true)
       setTimeout(() => setSavedHint(false), 1800)
     } finally {
@@ -89,6 +333,7 @@ function UserRowCard({
             <span className="font-manuscript text-sm font-semibold text-[var(--ink)]">
               {user.displayName}
             </span>
+            <UserGroupBadge badge={user.groupBadge} />
             <span className="font-mono text-xs text-[var(--ink-muted)]">@{user.handle}</span>
             <span
               className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium ${
@@ -139,55 +384,44 @@ function UserRowCard({
         </div>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-end gap-2 border-t border-[var(--line)]/65 pt-2.5">
-        <label className="text-[11px] text-[var(--ink-muted)]">
-          {t('admin:accounts.usersQuotaMatches')}
-          <input
-            type="number"
-            min={1}
-            max={50000}
-            value={matches}
-            onChange={(e) => setMatches(e.target.value)}
-            className="mt-0.5 block w-20 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--ink)] tabular-nums"
-          />
-        </label>
-        <label className="text-[11px] text-[var(--ink-muted)]">
-          {t('admin:accounts.usersQuotaScripts')}
-          <input
-            type="number"
-            min={1}
-            max={10000}
-            value={scripts}
-            onChange={(e) => setScripts(e.target.value)}
-            className="mt-0.5 block w-20 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--ink)] tabular-nums"
-          />
-        </label>
-        <label className="text-[11px] text-[var(--ink-muted)]">
-          {t('admin:accounts.usersQuotaMediaMb')}
-          <input
-            type="number"
-            min={0}
-            max={5120}
-            value={mediaMb}
-            onChange={(e) => setMediaMb(e.target.value)}
-            className="mt-0.5 block w-20 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--ink)] tabular-nums"
-          />
-        </label>
-        <button
-          type="button"
-          disabled={busy}
-          data-testid={`admin-user-save-quota-${user.handle}`}
-          onClick={() => void handleSave()}
-          className="btn-secondary px-3 py-1 text-xs"
-        >
-          {savedHint ? t('admin:accounts.usersQuotaSaved') : t('admin:accounts.usersSaveQuota')}
-        </button>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)]/65 pt-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
+            <span>{t('admin:accounts.usersGroupLabel')}</span>
+            <select
+              disabled={busy}
+              data-testid={`admin-user-group-${user.handle}`}
+              value={user.groupId}
+              onChange={(e) => void handleGroupSelect(e.target.value)}
+              className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--ink)]"
+            >
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {savedHint ? (
+            <span className="text-[11px] text-[#166534]">
+              {t('admin:accounts.usersGroupSaved')}
+            </span>
+          ) : null}
+        </div>
+        <p className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+          {t('admin:accounts.usersPolicyReadonly', {
+            matches: user.quotaMatches,
+            scripts: user.quotaScripts,
+            media: formatByteSize(user.quotaMediaBytes),
+            shares: user.quotaShares,
+          })}
+        </p>
       </div>
     </div>
   )
 }
 
-/** Admin tab panel managing registration mode, invite codes, user quotas, and COS backups. */
+/** Admin tab panel managing registration mode, user group policies, invite codes, users, and COS backups. */
 export function AdminUsersAndBackupPanel({
   onUnauthorized,
 }: {
@@ -199,10 +433,17 @@ export function AdminUsersAndBackupPanel({
   const [regMode, setRegMode] = useState<RegistrationMode>('invite_only')
   const [regSaved, setRegSaved] = useState(false)
 
+  const [groups, setGroups] = useState<UserGroupSummary[]>([])
+  const [creatingGroup, setCreatingGroup] = useState(false)
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null)
+  const [pendingDeleteGroup, setPendingDeleteGroup] = useState<UserGroupSummary | null>(null)
+  const [groupSavedHint, setGroupSavedHint] = useState(false)
+
   const [invites, setInvites] = useState<AdminInviteCodeItem[]>([])
   const [inviteCount, setInviteCount] = useState('1')
   const [inviteMaxUses, setInviteMaxUses] = useState('1')
   const [inviteDays, setInviteDays] = useState('30')
+  const [inviteGroupId, setInviteGroupId] = useState('')
   const [inviteNote, setInviteNote] = useState('')
   const [createdInvites, setCreatedInvites] = useState<CreatedInviteCode[]>([])
   const [inviteCopied, setInviteCopied] = useState(false)
@@ -212,6 +453,7 @@ export function AdminUsersAndBackupPanel({
   const [usersTotal, setUsersTotal] = useState(0)
   const [userQuery, setUserQuery] = useState('')
   const [userStatusFilter, setUserStatusFilter] = useState<'' | UserAccountStatus>('')
+  const [userGroupFilter, setUserGroupFilter] = useState('')
   const [tempPwdBanner, setTempPwdBanner] = useState<{
     handle: string
     password: string
@@ -235,16 +477,19 @@ export function AdminUsersAndBackupPanel({
   const loadAll = useCallback(async () => {
     setError(null)
     try {
-      const [mode, inv, usr, bkp] = await Promise.all([
+      const [mode, grpList, inv, usr, bkp] = await Promise.all([
         fetchAdminRegistrationMode(),
+        fetchAdminGroups(),
         fetchAdminInvites(),
         fetchAdminUsers({
           q: userQuery,
           status: userStatusFilter || undefined,
+          groupId: userGroupFilter || undefined,
         }),
         fetchAdminBackups(),
       ])
       setRegMode(mode)
+      setGroups(grpList)
       setInvites(inv)
       setUsers(usr.items)
       setUsersTotal(usr.total)
@@ -253,7 +498,7 @@ export function AdminUsersAndBackupPanel({
     } catch (err) {
       handleErr(err)
     }
-  }, [userQuery, userStatusFilter, handleErr])
+  }, [userQuery, userStatusFilter, userGroupFilter, handleErr])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -261,6 +506,11 @@ export function AdminUsersAndBackupPanel({
     }, 0)
     return () => clearTimeout(timer)
   }, [loadAll])
+
+  async function flashGroupSaved() {
+    setGroupSavedHint(true)
+    setTimeout(() => setGroupSavedHint(false), 1800)
+  }
 
   async function handleChangeRegMode(next: RegistrationMode) {
     setError(null)
@@ -274,6 +524,57 @@ export function AdminUsersAndBackupPanel({
     }
   }
 
+  async function handleCreateGroup(payload: CreateUserGroupPayload) {
+    setError(null)
+    try {
+      await createAdminGroup(payload)
+      setCreatingGroup(false)
+      await loadAll()
+      await flashGroupSaved()
+    } catch (err) {
+      handleErr(err)
+    }
+  }
+
+  async function handleUpdateGroup(groupId: string, payload: CreateUserGroupPayload) {
+    setError(null)
+    try {
+      await updateAdminGroup(groupId, payload)
+      setEditingGroupId(null)
+      await loadAll()
+      await flashGroupSaved()
+    } catch (err) {
+      handleErr(err)
+    }
+  }
+
+  async function handleSetDefaultGroup(groupId: string) {
+    setError(null)
+    try {
+      await updateAdminGroup(groupId, { isDefault: true })
+      await loadAll()
+      await flashGroupSaved()
+    } catch (err) {
+      handleErr(err)
+    }
+  }
+
+  async function handleConfirmDeleteGroup() {
+    if (!pendingDeleteGroup) return
+    const targetId = pendingDeleteGroup.id
+    try {
+      await deleteAdminGroup(targetId)
+      setPendingDeleteGroup(null)
+      if (userGroupFilter === targetId) setUserGroupFilter('')
+      if (inviteGroupId === targetId) setInviteGroupId('')
+      await loadAll()
+      await flashGroupSaved()
+    } catch (err) {
+      setPendingDeleteGroup(null)
+      handleErr(err)
+    }
+  }
+
   async function handleCreateInvites() {
     setError(null)
     try {
@@ -283,11 +584,11 @@ export function AdminUsersAndBackupPanel({
         maxUses: Number.parseInt(inviteMaxUses, 10) || 1,
         expiresInDays: parsedDays && Number.isFinite(parsedDays) ? parsedDays : null,
         note: inviteNote.trim() || undefined,
+        groupId: inviteGroupId || null,
       })
       setCreatedInvites(created)
       setInviteNote('')
-      const list = await fetchAdminInvites()
-      setInvites(list)
+      setInvites(await fetchAdminInvites())
     } catch (err) {
       handleErr(err)
     }
@@ -365,11 +666,149 @@ export function AdminUsersAndBackupPanel({
         </div>
       </section>
 
+      {/* User group policies */}
+      <section className="grimoire-card relative space-y-3 p-4" data-testid="admin-groups-section">
+        <TarotCornerBrackets className="z-10" />
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="heading-card">{t('admin:accounts.groupsTitle')}</h3>
+            <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+              {t('admin:accounts.groupsHint')}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {groupSavedHint ? (
+              <span className="text-xs text-[#166534]">{t('admin:accounts.groupSavedHint')}</span>
+            ) : null}
+            <button
+              type="button"
+              data-testid="admin-group-create-toggle"
+              onClick={() => {
+                setEditingGroupId(null)
+                setCreatingGroup((prev) => !prev)
+              }}
+              className="btn-secondary px-3 py-1 text-xs"
+            >
+              {creatingGroup
+                ? t('admin:accounts.groupCancelBtn')
+                : t('admin:accounts.groupCreateBtn')}
+            </button>
+          </div>
+        </div>
+
+        {creatingGroup ? (
+          <GroupEditorForm
+            testIdPrefix="admin-group-new"
+            onSubmit={handleCreateGroup}
+            onCancel={() => setCreatingGroup(false)}
+          />
+        ) : null}
+
+        <div className="space-y-2">
+          {groups.map((grp) => {
+            const isEditing = editingGroupId === grp.id
+            return (
+              <div
+                key={grp.id}
+                data-testid={`admin-group-row-${grp.id}`}
+                className="space-y-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/70 p-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-manuscript text-sm font-semibold text-[var(--ink)]">
+                        {grp.name}
+                      </span>
+                      {grp.showBadge ? (
+                        <UserGroupBadge
+                          badge={{ label: grp.name, tone: grp.badgeTone }}
+                        />
+                      ) : null}
+                      {grp.isDefault ? (
+                        <span
+                          data-testid={`admin-group-default-tag-${grp.id}`}
+                          className="rounded-[2px] border border-[var(--brass)]/50 bg-[#F7F0DE] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5C22]"
+                        >
+                          {t('admin:accounts.groupDefaultTag')}
+                        </span>
+                      ) : null}
+                      <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                        {t('admin:accounts.groupMemberCount', { count: grp.memberCount })}
+                      </span>
+                    </div>
+                    {grp.description ? (
+                      <p className="text-[11px] text-[var(--ink-muted)]">{grp.description}</p>
+                    ) : null}
+                    <p className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                      {t('admin:accounts.groupPolicySummary', {
+                        matches: grp.quotaMatches,
+                        scripts: grp.quotaScripts,
+                        media: formatByteSize(grp.quotaMediaBytes),
+                        shares: grp.quotaShares,
+                        profile: grp.allowPublicProfile
+                          ? t('admin:accounts.groupPublicAllowed')
+                          : t('admin:accounts.groupPublicBlocked'),
+                      })}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      data-testid={`admin-group-edit-${grp.id}`}
+                      onClick={() => {
+                        setCreatingGroup(false)
+                        setEditingGroupId(isEditing ? null : grp.id)
+                      }}
+                      className="btn-secondary px-2.5 py-1 text-[11px]"
+                    >
+                      {isEditing
+                        ? t('admin:accounts.groupCancelBtn')
+                        : t('admin:accounts.groupEditBtn')}
+                    </button>
+                    {!grp.isDefault ? (
+                      <>
+                        <button
+                          type="button"
+                          data-testid={`admin-group-set-default-${grp.id}`}
+                          onClick={() => void handleSetDefaultGroup(grp.id)}
+                          className="btn-secondary px-2.5 py-1 text-[11px]"
+                        >
+                          {t('admin:accounts.groupSetDefaultBtn')}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`admin-group-delete-${grp.id}`}
+                          onClick={() => setPendingDeleteGroup(grp)}
+                          className="btn-ghost px-2 py-1 text-[11px] text-[var(--accent)]"
+                        >
+                          {t('admin:accounts.groupDeleteBtn')}
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+
+                {isEditing ? (
+                  <GroupEditorForm
+                    initial={grp}
+                    lockDefault={grp.isDefault}
+                    testIdPrefix={`admin-group-edit-${grp.id}`}
+                    onSubmit={(payload) => handleUpdateGroup(grp.id, payload)}
+                    onCancel={() => setEditingGroupId(null)}
+                  />
+                ) : null}
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
       {/* Invite codes */}
-      <section className="grimoire-card relative p-4 space-y-3">
+      <section className="grimoire-card relative space-y-3 p-4">
         <TarotCornerBrackets className="z-10" />
         <h3 className="heading-card">{t('admin:accounts.invitesTitle')}</h3>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
           <label className="text-[11px] text-[var(--ink-muted)]">
             {t('admin:accounts.inviteCount')}
             <input
@@ -404,6 +843,22 @@ export function AdminUsersAndBackupPanel({
               onChange={(e) => setInviteDays(e.target.value)}
               className="mt-0.5 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
             />
+          </label>
+          <label className="text-[11px] text-[var(--ink-muted)]">
+            {t('admin:accounts.inviteGroup')}
+            <select
+              data-testid="admin-invite-group"
+              value={inviteGroupId}
+              onChange={(e) => setInviteGroupId(e.target.value)}
+              className="mt-0.5 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+            >
+              <option value="">{t('admin:accounts.inviteDefaultGroupOption')}</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="text-[11px] text-[var(--ink-muted)]">
             {t('admin:accounts.inviteNote')}
@@ -495,6 +950,11 @@ export function AdminUsersAndBackupPanel({
                           })
                         : t('admin:accounts.invitePermanent')}
                     </span>
+                    {inv.groupName ? (
+                      <span className="rounded-[2px] border border-[var(--crystal)]/35 bg-[#E8EEF2] px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
+                        {inv.groupName}
+                      </span>
+                    ) : null}
                     {inv.note ? (
                       <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--ink)]">
                         {inv.note}
@@ -527,7 +987,7 @@ export function AdminUsersAndBackupPanel({
       </section>
 
       {/* Users directory */}
-      <section className="grimoire-card relative p-4 space-y-3">
+      <section className="grimoire-card relative space-y-3 p-4">
         <TarotCornerBrackets className="z-10" />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="heading-card">
@@ -550,6 +1010,19 @@ export function AdminUsersAndBackupPanel({
             placeholder={t('admin:accounts.usersSearchPlaceholder')}
             className="min-w-[200px] flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
           />
+          <select
+            data-testid="admin-users-group-filter"
+            value={userGroupFilter}
+            onChange={(e) => setUserGroupFilter(e.target.value)}
+            className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+          >
+            <option value="">{t('admin:accounts.usersAllGroups')}</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
           <select
             value={userStatusFilter}
             onChange={(e) => setUserStatusFilter(e.target.value as '' | UserAccountStatus)}
@@ -578,12 +1051,14 @@ export function AdminUsersAndBackupPanel({
           <div className="space-y-2">
             {users.map((u) => (
               <UserRowCard
-                key={`${u.id}-${u.updatedAt}`}
+                key={`${u.id}-${u.updatedAt}-${u.groupId}`}
                 user={u}
-                onSaveQuota={async (userId, patch) => {
+                groups={groups}
+                onChangeGroup={async (userId, groupId) => {
                   try {
-                    const updated = await updateAdminUser(userId, patch)
+                    const updated = await updateAdminUser(userId, { groupId })
                     setUsers((prev) => prev.map((x) => (x.id === userId ? updated : x)))
+                    setGroups(await fetchAdminGroups())
                   } catch (err) {
                     handleErr(err)
                   }
@@ -613,7 +1088,7 @@ export function AdminUsersAndBackupPanel({
       </section>
 
       {/* COS Backup */}
-      <section className="grimoire-card relative p-4 space-y-3" data-testid="admin-backup-section">
+      <section className="grimoire-card relative space-y-3 p-4" data-testid="admin-backup-section">
         <TarotCornerBrackets className="z-10" />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -702,6 +1177,20 @@ export function AdminUsersAndBackupPanel({
         tone="danger"
         onCancel={() => setPendingRevoke(null)}
         onConfirm={() => void handleConfirmRevoke()}
+      />
+
+      <GrimoireConfirmDialog
+        dialogKey="delete-group-confirm"
+        open={pendingDeleteGroup !== null}
+        title={t('admin:accounts.groupDeleteTitle')}
+        description={t('admin:accounts.groupDeleteDesc', {
+          name: pendingDeleteGroup?.name ?? '',
+          count: pendingDeleteGroup?.memberCount ?? 0,
+        })}
+        confirmLabel={t('admin:accounts.groupDeleteBtn')}
+        tone="danger"
+        onCancel={() => setPendingDeleteGroup(null)}
+        onConfirm={() => void handleConfirmDeleteGroup()}
       />
     </div>
   )

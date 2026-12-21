@@ -5,10 +5,13 @@ import type {
   BackupRunSummary,
   BackupStatusSummary,
   CreatedInviteCode,
+  CreateUserGroupPayload,
   ProfileVisibility,
   RegistrationMode,
   SiteCapabilities,
+  UpdateUserGroupPayload,
   UserAccountStatus,
+  UserGroupSummary,
 } from '@/lib/accountContent'
 
 export const AUTH_CHANGED_EVENT = 'botc:auth-changed'
@@ -213,6 +216,40 @@ export async function updateAdminRegistrationMode(
   return data.registrationMode
 }
 
+export async function fetchAdminGroups(): Promise<UserGroupSummary[]> {
+  const data = await requestJson<{ items: UserGroupSummary[] }>('/api/admin/groups')
+  return data.items ?? []
+}
+
+export async function createAdminGroup(
+  payload: CreateUserGroupPayload,
+): Promise<UserGroupSummary> {
+  const data = await requestJson<{ group: UserGroupSummary }>('/api/admin/groups', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return data.group
+}
+
+export async function updateAdminGroup(
+  id: string,
+  patch: UpdateUserGroupPayload,
+): Promise<UserGroupSummary> {
+  const data = await requestJson<{ group: UserGroupSummary }>(
+    `/api/admin/groups/${encodeURIComponent(id)}`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
+  )
+  return data.group
+}
+
+export async function deleteAdminGroup(
+  id: string,
+): Promise<{ ok: true; migratedUsers: number }> {
+  return requestJson(`/api/admin/groups/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
 export async function fetchAdminInvites(): Promise<AdminInviteCodeItem[]> {
   const data = await requestJson<{ items: AdminInviteCodeItem[] }>('/api/admin/invites')
   return data.items ?? []
@@ -223,6 +260,7 @@ export async function createAdminInvites(payload: {
   maxUses: number
   expiresInDays: number | null
   note?: string
+  groupId?: string | null
 }): Promise<CreatedInviteCode[]> {
   const data = await requestJson<{ created: CreatedInviteCode[] }>('/api/admin/invites', {
     method: 'POST',
@@ -238,11 +276,13 @@ export async function revokeAdminInvite(id: string): Promise<void> {
 export async function fetchAdminUsers(params?: {
   q?: string
   status?: UserAccountStatus
+  groupId?: string
   page?: number
 }): Promise<{ items: AdminUserSummary[]; total: number; page: number; pageSize: number }> {
   const qs = new URLSearchParams()
   if (params?.q?.trim()) qs.set('q', params.q.trim())
   if (params?.status) qs.set('status', params.status)
+  if (params?.groupId) qs.set('groupId', params.groupId)
   if (params?.page) qs.set('page', String(params.page))
   const query = qs.toString()
   return requestJson(`/api/admin/users${query ? `?${query}` : ''}`)
@@ -252,9 +292,7 @@ export async function updateAdminUser(
   id: string,
   patch: {
     status?: UserAccountStatus
-    quotaMatches?: number
-    quotaScripts?: number
-    quotaMediaMb?: number
+    groupId?: string
   },
 ): Promise<AdminUserSummary> {
   const data = await requestJson<{ user: AdminUserSummary }>(

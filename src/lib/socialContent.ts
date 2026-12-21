@@ -1,5 +1,9 @@
 import type { Match, SavedCustomScript } from '@/domain'
-import { normalizeHandleInput, type ProfileVisibility } from './accountContent'
+import {
+  normalizeHandleInput,
+  type ProfileVisibility,
+  type UserGroupBadge,
+} from './accountContent'
 
 export type { ProfileVisibility }
 
@@ -11,6 +15,7 @@ export interface PublicAuthorSummary {
   displayName: string
   avatarUrl: string | null
   profileVisibility: ProfileVisibility
+  groupBadge?: UserGroupBadge | null
 }
 
 export interface StorytellerDirectoryItem {
@@ -19,6 +24,7 @@ export interface StorytellerDirectoryItem {
   bio: string
   avatarUrl: string | null
   profileVisibility: ProfileVisibility
+  groupBadge?: UserGroupBadge | null
   publicMatchCount: number
   publicScriptCount: number
   isBookmarked?: boolean
@@ -31,6 +37,7 @@ export interface PublicProfile {
   bio: string
   avatarUrl: string | null
   profileVisibility: ProfileVisibility
+  groupBadge?: UserGroupBadge | null
   showStatsOnProfile: boolean
   createdAt: string
 }

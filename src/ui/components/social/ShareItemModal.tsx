@@ -64,6 +64,8 @@ function ShareItemModalBody({
   const isPresent = useIsPresent()
 
   const profileVisibility = user?.profileVisibility ?? 'private'
+  const allowPublicProfile = user?.allowPublicProfile !== false
+  const canCreateShares = (user?.quotaShares ?? 0) > 0
 
   const [visibility, setVisibility] = useState<SocialItemVisibility>(initialVisibility)
   const [savingVis, setSavingVis] = useState(false)
@@ -281,17 +283,19 @@ function ShareItemModalBody({
               </label>
 
               <label
-                className={`flex cursor-pointer items-start gap-2 rounded-[2px] border px-3 py-2.5 text-xs transition-colors ${
-                  visibility === 'public'
-                    ? 'border-[var(--brass)] bg-[var(--bg-elevated)]'
-                    : 'border-[var(--line)] bg-[var(--bg-panel)] hover:border-[var(--line-ornament)]'
+                className={`flex items-start gap-2 rounded-[2px] border px-3 py-2.5 text-xs transition-colors ${
+                  !allowPublicProfile
+                    ? 'cursor-not-allowed border-[var(--line)] bg-[var(--bg-panel)]/50 opacity-60'
+                    : visibility === 'public'
+                      ? 'cursor-pointer border-[var(--brass)] bg-[var(--bg-elevated)]'
+                      : 'cursor-pointer border-[var(--line)] bg-[var(--bg-panel)] hover:border-[var(--line-ornament)]'
                 }`}
               >
                 <input
                   type="radio"
                   name="share-item-visibility"
                   checked={visibility === 'public'}
-                  disabled={savingVis}
+                  disabled={savingVis || !allowPublicProfile}
                   data-testid="share-visibility-public"
                   onChange={() => void handleVisibilityChange('public')}
                   className="mt-0.5"
@@ -301,7 +305,9 @@ function ShareItemModalBody({
                     {t('common:share.visibilityPublic')}
                   </span>
                   <span className="mt-0.5 block text-[11px] leading-snug text-[var(--ink-muted)]">
-                    {t('common:share.visibilityPublicDesc')}
+                    {allowPublicProfile
+                      ? t('common:share.visibilityPublicDesc')
+                      : t('common:auth.publicProfileDisabledByGroup')}
                   </span>
                 </span>
               </label>
@@ -385,10 +391,20 @@ function ShareItemModalBody({
               </label>
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {!canCreateShares ? (
+                <p
+                  data-testid="share-disabled-by-group"
+                  className="text-[11px] text-[var(--danger)]"
+                >
+                  {t('common:share.disabledByGroup')}
+                </p>
+              ) : (
+                <span />
+              )}
               <button
                 type="submit"
-                disabled={creating}
+                disabled={creating || !canCreateShares}
                 data-testid="share-create-btn"
                 className="btn-primary min-h-9 px-4 text-xs"
               >

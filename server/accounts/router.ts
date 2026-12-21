@@ -20,11 +20,13 @@ import {
   USER_ACCOUNT_STATUSES,
   validateAdminUserPatch,
   validateChangePasswordInput,
+  validateCreateUserGroupInput,
   validateInviteCreateInput,
   validateLoginInput,
   validateRecoverInput,
   validateRegisterInput,
   validateSelfProfilePatch,
+  validateUpdateUserGroupInput,
   type AuthUser,
   type RegistrationMode,
   type UserAccountStatus,
@@ -377,6 +379,70 @@ function mountAdminAccountRoutes(
     },
   )
 
+  router.get('/api/admin/groups', guards.requireAdminAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.status(200).json({ items: options.userStore.listGroups() })
+  })
+
+  router.post(
+    '/api/admin/groups',
+    guards.requireWriteOrigin,
+    guards.requireAdminAuth,
+    express.json({ limit: '16kb' }),
+    (req, res) => {
+      res.setHeader('Cache-Control', 'no-store')
+      const checked = validateCreateUserGroupInput(req.body)
+      if (!checked.ok) {
+        res.status(checked.status).json({ error: checked.error })
+        return
+      }
+      const result = options.userStore.createGroup(checked.value)
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error })
+        return
+      }
+      res.status(201).json({ group: result.group })
+    },
+  )
+
+  router.patch(
+    '/api/admin/groups/:id',
+    guards.requireWriteOrigin,
+    guards.requireAdminAuth,
+    express.json({ limit: '16kb' }),
+    (req, res) => {
+      res.setHeader('Cache-Control', 'no-store')
+      const id = typeof req.params.id === 'string' ? req.params.id : ''
+      const checked = validateUpdateUserGroupInput(req.body)
+      if (!checked.ok) {
+        res.status(checked.status).json({ error: checked.error })
+        return
+      }
+      const result = options.userStore.updateGroup(id, checked.value)
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error })
+        return
+      }
+      res.status(200).json({ group: result.group })
+    },
+  )
+
+  router.delete(
+    '/api/admin/groups/:id',
+    guards.requireWriteOrigin,
+    guards.requireAdminAuth,
+    (req, res) => {
+      res.setHeader('Cache-Control', 'no-store')
+      const id = typeof req.params.id === 'string' ? req.params.id : ''
+      const result = options.userStore.deleteGroup(id)
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error })
+        return
+      }
+      res.status(200).json({ ok: true, migratedUsers: result.migratedUsers })
+    },
+  )
+
   router.get('/api/admin/invites', guards.requireAdminAuth, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.status(200).json({ items: options.userStore.listInviteCodes() })
@@ -394,8 +460,12 @@ function mountAdminAccountRoutes(
         res.status(checked.status).json({ error: checked.error })
         return
       }
-      const created = options.userStore.createInviteCodes(checked.value)
-      res.status(201).json({ created })
+      const result = options.userStore.createInviteCodes(checked.value)
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error })
+        return
+      }
+      res.status(201).json({ created: result.created })
     },
   )
 
@@ -421,10 +491,11 @@ function mountAdminAccountRoutes(
     const status = (USER_ACCOUNT_STATUSES as readonly string[]).includes(rawStatus)
       ? (rawStatus as UserAccountStatus)
       : undefined
+    const groupId = typeof req.query.groupId === 'string' ? req.query.groupId : undefined
     const page = typeof req.query.page === 'string' ? Number.parseInt(req.query.page, 10) : 1
     const pageSize =
       typeof req.query.pageSize === 'string' ? Number.parseInt(req.query.pageSize, 10) : 20
-    res.status(200).json(options.userStore.listUsersAdmin({ q, status, page, pageSize }))
+    res.status(200).json(options.userStore.listUsersAdmin({ q, status, groupId, page, pageSize }))
   })
 
   router.patch(
@@ -441,11 +512,11 @@ function mountAdminAccountRoutes(
         return
       }
       const updated = options.userStore.updateUserAdmin(id, checked.value)
-      if (!updated) {
-        res.status(404).json({ error: '账号不存在' })
+      if (!updated.ok) {
+        res.status(updated.status).json({ error: updated.error })
         return
       }
-      res.status(200).json({ user: updated })
+      res.status(200).json({ user: updated.user })
     },
   )
 

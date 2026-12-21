@@ -140,7 +140,8 @@ export function useRecordComposer({
 }: UseRecordComposerOptions) {
   const { locale, t } = useLocale()
   const { user, capabilities } = useAuth()
-  const cosMediaEnabled = Boolean(user) && capabilities.cosMediaConfigured
+  const cosMediaEnabled =
+    Boolean(user) && capabilities.cosMediaConfigured && (user?.quotaMediaBytes ?? 0) > 0
   const [state, setState] = useState<RecordComposerState>(INITIAL_COMPOSER_STATE)
   const stateRef = useRef<RecordComposerState>(state)
 

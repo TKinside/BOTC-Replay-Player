@@ -1,6 +1,66 @@
 export type RegistrationMode = 'invite_only' | 'open' | 'closed'
 export type ProfileVisibility = 'private' | 'logged_in' | 'public'
 export type UserAccountStatus = 'active' | 'suspended'
+export type GroupBadgeTone = 'neutral' | 'crystal' | 'brass' | 'crimson' | 'sage'
+
+export const GROUP_BADGE_TONES: readonly GroupBadgeTone[] = [
+  'neutral',
+  'crystal',
+  'brass',
+  'crimson',
+  'sage',
+]
+
+export interface UserGroupBadge {
+  label: string
+  tone: GroupBadgeTone
+}
+
+export interface UserGroupSummary {
+  id: string
+  name: string
+  description: string
+  isDefault: boolean
+  quotaMatches: number
+  quotaScripts: number
+  quotaMediaBytes: number
+  quotaShares: number
+  allowPublicProfile: boolean
+  showBadge: boolean
+  badgeTone: GroupBadgeTone
+  sortOrder: number
+  memberCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateUserGroupPayload {
+  name: string
+  description?: string
+  quotaMatches: number
+  quotaScripts: number
+  quotaMediaMb: number
+  quotaShares: number
+  allowPublicProfile: boolean
+  showBadge: boolean
+  badgeTone: GroupBadgeTone
+  isDefault?: boolean
+  sortOrder?: number
+}
+
+export interface UpdateUserGroupPayload {
+  name?: string
+  description?: string
+  quotaMatches?: number
+  quotaScripts?: number
+  quotaMediaMb?: number
+  quotaShares?: number
+  allowPublicProfile?: boolean
+  showBadge?: boolean
+  badgeTone?: GroupBadgeTone
+  isDefault?: boolean
+  sortOrder?: number
+}
 
 export const REGISTRATION_MODES: readonly RegistrationMode[] = [
   'invite_only',
@@ -77,9 +137,14 @@ export interface AuthUser {
   profileVisibility: ProfileVisibility
   showStatsOnProfile: boolean
   status: UserAccountStatus
+  groupId: string
+  groupName: string
+  groupBadge: UserGroupBadge | null
   quotaMatches: number
   quotaScripts: number
   quotaMediaBytes: number
+  quotaShares: number
+  allowPublicProfile: boolean
   usedMediaBytes: number
   recoveryCodesRemaining: number
   createdAt: string
@@ -90,6 +155,8 @@ export interface AdminInviteCodeItem {
   id: string
   codePrefix: string
   note: string | null
+  groupId: string | null
+  groupName: string | null
   maxUses: number
   usedCount: number
   expiresAt: string | null
@@ -109,9 +176,14 @@ export interface AdminUserSummary {
   email: string | null
   profileVisibility: ProfileVisibility
   status: UserAccountStatus
+  groupId: string
+  groupName: string
+  groupBadge: UserGroupBadge | null
   quotaMatches: number
   quotaScripts: number
   quotaMediaBytes: number
+  quotaShares: number
+  allowPublicProfile: boolean
   usedMediaBytes: number
   recoveryCodesRemaining: number
   createdAt: string

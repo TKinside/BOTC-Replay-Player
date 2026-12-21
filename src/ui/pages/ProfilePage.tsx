@@ -49,6 +49,7 @@ import { RoleIcon } from '../components/RoleIcon'
 import { SeatingCircle } from '../components/SeatingCircle'
 import { GrimoireDialogSurface } from '../components/motion/GrimoireDialog'
 import { UserAvatar } from '../components/social/UserAvatar'
+import { UserGroupBadge } from '../components/social/UserGroupBadge'
 
 type ProfileTab = 'matches' | 'scripts'
 
@@ -733,6 +734,7 @@ export function ProfilePage() {
                 <h2 className="heading-page truncate text-[var(--ink)]">
                   {profile.displayName}
                 </h2>
+                <UserGroupBadge badge={profile.groupBadge} />
                 <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
                   {visLabel}
                 </span>

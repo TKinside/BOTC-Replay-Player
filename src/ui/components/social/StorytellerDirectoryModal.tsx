@@ -26,6 +26,7 @@ import { DraftingEmptyEmblem } from '../DraftingEmptyEmblem'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
 import { UserAvatar } from './UserAvatar'
+import { UserGroupBadge } from './UserGroupBadge'
 
 export interface StorytellerDirectoryModalProps {
   open: boolean
@@ -64,10 +65,11 @@ function StorytellerCard({
           size="md"
         />
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="truncate text-sm font-semibold text-[var(--ink)]">
               {item.displayName}
             </span>
+            <UserGroupBadge badge={item.groupBadge} />
             <span className="truncate font-mono text-[11px] text-[var(--ink-muted)]">
               @{item.handle}
             </span>

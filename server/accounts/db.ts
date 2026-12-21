@@ -18,10 +18,15 @@ import {
   type AdminUserPatchInput,
   type AdminUserSummary,
   type AuthUser,
+  type GroupBadgeTone,
   type ProfileVisibility,
   type RegistrationMode,
   type SelfProfilePatch,
   type UserAccountStatus,
+  type UserGroupBadge,
+  type UserGroupSummary,
+  type ValidCreateUserGroupInput,
+  type ValidUpdateUserGroupInput,
 } from './schema.ts'
 
 export const USER_SESSION_COOKIE_NAME = 'botc_user_session'
@@ -65,10 +70,34 @@ interface UserRow {
   profile_visibility: string
   show_stats_on_profile: number
   status: string
+  group_id: string
+  group_name: string
+  group_quota_matches: number
+  group_quota_scripts: number
+  group_quota_media_bytes: number
+  group_quota_shares: number
+  group_allow_public_profile: number
+  group_show_badge: number
+  group_badge_tone: string
+  used_media_bytes: number
+  created_at: string
+  updated_at: string
+}
+
+interface GroupRow {
+  id: string
+  name: string
+  description: string
+  is_default: number
   quota_matches: number
   quota_scripts: number
   quota_media_bytes: number
-  used_media_bytes: number
+  quota_shares: number
+  allow_public_profile: number
+  show_badge: number
+  badge_tone: string
+  sort_order: number
+  member_count?: number
   created_at: string
   updated_at: string
 }
@@ -78,12 +107,57 @@ interface InviteRow {
   code_prefix: string
   code_hash: string
   note: string | null
+  group_id: string | null
+  group_name?: string | null
   max_uses: number
   used_count: number
   expires_at: string | null
   revoked_at: string | null
   created_at: string
 }
+
+function mapGroupBadge(
+  showBadge: number,
+  name: string,
+  tone: string,
+): UserGroupBadge | null {
+  if (showBadge !== 1) return null
+  return { label: name, tone: tone as GroupBadgeTone }
+}
+
+function mapGroupRow(row: GroupRow): UserGroupSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    isDefault: row.is_default === 1,
+    quotaMatches: Number(row.quota_matches) || 1,
+    quotaScripts: Number(row.quota_scripts) || 1,
+    quotaMediaBytes: Math.max(0, Number(row.quota_media_bytes) || 0),
+    quotaShares: Math.max(0, Number(row.quota_shares) || 0),
+    allowPublicProfile: row.allow_public_profile === 1,
+    showBadge: row.show_badge === 1,
+    badgeTone: row.badge_tone as GroupBadgeTone,
+    sortOrder: Number(row.sort_order) || 100,
+    memberCount: Number(row.member_count) || 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+const USER_SELECT_WITH_GROUP = `
+  u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.email, u.email_verified,
+  u.password_hash, u.recovery_hashes_json, u.profile_visibility, u.show_stats_on_profile,
+  u.status, u.group_id, u.used_media_bytes, u.created_at, u.updated_at,
+  g.name AS group_name,
+  g.quota_matches AS group_quota_matches,
+  g.quota_scripts AS group_quota_scripts,
+  g.quota_media_bytes AS group_quota_media_bytes,
+  g.quota_shares AS group_quota_shares,
+  g.allow_public_profile AS group_allow_public_profile,
+  g.show_badge AS group_show_badge,
+  g.badge_tone AS group_badge_tone
+`
 
 function parseRecoveryHashes(raw: string): string[] {
   try {
@@ -99,6 +173,14 @@ function mapAuthUser(
   row: UserRow,
   resolveAvatarUrl: (key: string | null) => string | null,
 ): AuthUser {
+  const quotaMediaBytes =
+    row.group_quota_media_bytes !== undefined && row.group_quota_media_bytes !== null
+      ? Math.max(0, Number(row.group_quota_media_bytes) || 0)
+      : DEFAULT_USER_QUOTAS.mediaBytes
+  const quotaShares =
+    row.group_quota_shares !== undefined && row.group_quota_shares !== null
+      ? Math.max(0, Number(row.group_quota_shares) || 0)
+      : 0
   return {
     id: row.id,
     handle: row.handle,
@@ -111,9 +193,14 @@ function mapAuthUser(
     profileVisibility: row.profile_visibility as ProfileVisibility,
     showStatsOnProfile: row.show_stats_on_profile === 1,
     status: row.status as UserAccountStatus,
-    quotaMatches: Number(row.quota_matches) || DEFAULT_USER_QUOTAS.matches,
-    quotaScripts: Number(row.quota_scripts) || DEFAULT_USER_QUOTAS.scripts,
-    quotaMediaBytes: Number(row.quota_media_bytes) || DEFAULT_USER_QUOTAS.mediaBytes,
+    groupId: row.group_id,
+    groupName: row.group_name,
+    groupBadge: mapGroupBadge(row.group_show_badge, row.group_name, row.group_badge_tone),
+    quotaMatches: Number(row.group_quota_matches) || DEFAULT_USER_QUOTAS.matches,
+    quotaScripts: Number(row.group_quota_scripts) || DEFAULT_USER_QUOTAS.scripts,
+    quotaMediaBytes,
+    quotaShares,
+    allowPublicProfile: row.group_allow_public_profile === 1,
     usedMediaBytes: Number(row.used_media_bytes) || 0,
     recoveryCodesRemaining: parseRecoveryHashes(row.recovery_hashes_json).length,
     createdAt: row.created_at,
@@ -133,9 +220,14 @@ function mapAdminUser(
     email: user.email,
     profileVisibility: user.profileVisibility,
     status: user.status,
+    groupId: user.groupId,
+    groupName: user.groupName,
+    groupBadge: user.groupBadge,
     quotaMatches: user.quotaMatches,
     quotaScripts: user.quotaScripts,
     quotaMediaBytes: user.quotaMediaBytes,
+    quotaShares: user.quotaShares,
+    allowPublicProfile: user.allowPublicProfile,
     usedMediaBytes: user.usedMediaBytes,
     recoveryCodesRemaining: user.recoveryCodesRemaining,
     createdAt: user.createdAt,
@@ -148,6 +240,8 @@ function mapInviteRow(row: InviteRow): AdminInviteCodeItem {
     id: row.id,
     codePrefix: row.code_prefix,
     note: row.note,
+    groupId: row.group_id ?? null,
+    groupName: row.group_name ?? null,
     maxUses: Number(row.max_uses) || 1,
     usedCount: Number(row.used_count) || 0,
     expiresAt: row.expires_at,
@@ -168,15 +262,40 @@ export type RecoverResult =
   | { ok: true; user: AuthUser; recoveryCodesRemaining: number }
   | { ok: false; status: number; error: string }
 
+export type GroupMutationResult =
+  | { ok: true; group: UserGroupSummary }
+  | { ok: false; status: number; error: string }
+
+export type DeleteGroupResult =
+  | { ok: true; migratedUsers: number }
+  | { ok: false; status: number; error: string }
+
+export type CreateInviteCodesResult =
+  | { ok: true; created: Array<{ item: AdminInviteCodeItem; code: string }> }
+  | { ok: false; status: number; error: string }
+
+export type AdminUserUpdateResult =
+  | { ok: true; user: AdminUserSummary }
+  | { ok: false; status: number; error: string }
+
 export interface UserAccountStore {
   getRegistrationMode: () => RegistrationMode
   setRegistrationMode: (mode: RegistrationMode, nowIso?: string) => RegistrationMode
+  listGroups: () => UserGroupSummary[]
+  createGroup: (input: ValidCreateUserGroupInput, nowIso?: string) => GroupMutationResult
+  updateGroup: (
+    groupId: string,
+    patch: ValidUpdateUserGroupInput,
+    nowIso?: string,
+  ) => GroupMutationResult
+  deleteGroup: (groupId: string, nowIso?: string) => DeleteGroupResult
   createInviteCodes: (params: {
     count: number
     maxUses: number
     expiresInDays: number | null
     note: string | null
-  }, nowIso?: string) => Array<{ item: AdminInviteCodeItem; code: string }>
+    groupId?: string | null
+  }, nowIso?: string) => CreateInviteCodesResult
   listInviteCodes: () => AdminInviteCodeItem[]
   revokeInviteCode: (id: string, nowIso?: string) => boolean
   registerUser: (params: {
@@ -218,6 +337,7 @@ export interface UserAccountStore {
   listUsersAdmin: (filter?: {
     q?: string
     status?: UserAccountStatus
+    groupId?: string
     page?: number
     pageSize?: number
   }) => { items: AdminUserSummary[]; total: number; page: number; pageSize: number }
@@ -225,7 +345,7 @@ export interface UserAccountStore {
     userId: string,
     patch: AdminUserPatchInput,
     nowIso?: string,
-  ) => AdminUserSummary | null
+  ) => AdminUserUpdateResult
   resetUserPasswordAdmin: (
     userId: string,
     nowIso?: string,
@@ -251,20 +371,41 @@ export function createUserAccountStore(
     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
   `)
 
+  const findGroupByIdStmt = db.prepare(`
+    SELECT g.*, (SELECT COUNT(*) FROM users u WHERE u.group_id = g.id) AS member_count
+    FROM user_groups g
+    WHERE g.id = ?
+  `)
+  const findDefaultGroupStmt = db.prepare(`
+    SELECT g.*, 0 AS member_count
+    FROM user_groups g
+    WHERE g.is_default = 1
+    LIMIT 1
+  `)
+  const listGroupsStmt = db.prepare(`
+    SELECT g.*, (SELECT COUNT(*) FROM users u WHERE u.group_id = g.id) AS member_count
+    FROM user_groups g
+    ORDER BY g.sort_order ASC, g.created_at ASC
+  `)
+
   const insertInviteStmt = db.prepare(`
-    INSERT INTO invite_codes (id, code_prefix, code_hash, note, max_uses, used_count, expires_at, revoked_at, created_at)
-    VALUES (?, ?, ?, ?, ?, 0, ?, NULL, ?)
+    INSERT INTO invite_codes (id, code_prefix, code_hash, note, group_id, max_uses, used_count, expires_at, revoked_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, ?)
   `)
   const listInvitesStmt = db.prepare(`
-    SELECT id, code_prefix, code_hash, note, max_uses, used_count, expires_at, revoked_at, created_at
-    FROM invite_codes
-    ORDER BY created_at DESC
+    SELECT i.id, i.code_prefix, i.code_hash, i.note, i.group_id, g.name AS group_name,
+           i.max_uses, i.used_count, i.expires_at, i.revoked_at, i.created_at
+    FROM invite_codes i
+    LEFT JOIN user_groups g ON g.id = i.group_id
+    ORDER BY i.created_at DESC
     LIMIT 200
   `)
   const findInviteByHashStmt = db.prepare(`
-    SELECT id, code_prefix, code_hash, note, max_uses, used_count, expires_at, revoked_at, created_at
-    FROM invite_codes
-    WHERE code_hash = ?
+    SELECT i.id, i.code_prefix, i.code_hash, i.note, i.group_id, g.name AS group_name,
+           i.max_uses, i.used_count, i.expires_at, i.revoked_at, i.created_at
+    FROM invite_codes i
+    LEFT JOIN user_groups g ON g.id = i.group_id
+    WHERE i.code_hash = ?
   `)
   const incInviteUseStmt = db.prepare(`
     UPDATE invite_codes SET used_count = used_count + 1 WHERE id = ?
@@ -273,16 +414,31 @@ export function createUserAccountStore(
     UPDATE invite_codes SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL
   `)
 
-  const findUserByIdStmt = db.prepare('SELECT * FROM users WHERE id = ?')
-  const findUserByHandleStmt = db.prepare('SELECT * FROM users WHERE handle = ?')
-  const findUserByEmailStmt = db.prepare('SELECT * FROM users WHERE email = ?')
+  const findUserByIdStmt = db.prepare(`
+    SELECT ${USER_SELECT_WITH_GROUP}
+    FROM users u
+    JOIN user_groups g ON g.id = u.group_id
+    WHERE u.id = ?
+  `)
+  const findUserByHandleStmt = db.prepare(`
+    SELECT ${USER_SELECT_WITH_GROUP}
+    FROM users u
+    JOIN user_groups g ON g.id = u.group_id
+    WHERE u.handle = ?
+  `)
+  const findUserByEmailStmt = db.prepare(`
+    SELECT ${USER_SELECT_WITH_GROUP}
+    FROM users u
+    JOIN user_groups g ON g.id = u.group_id
+    WHERE u.email = ?
+  `)
   const insertUserStmt = db.prepare(`
     INSERT INTO users (
       id, handle, display_name, bio, avatar_key, email, email_verified,
       password_hash, recovery_hashes_json, profile_visibility, show_stats_on_profile,
-      status, quota_matches, quota_scripts, quota_media_bytes, used_media_bytes,
+      status, group_id, quota_matches, quota_scripts, quota_media_bytes, used_media_bytes,
       created_at, updated_at
-    ) VALUES (?, ?, ?, '', NULL, ?, 0, ?, ?, 'private', 0, 'active', ?, ?, ?, 0, ?, ?)
+    ) VALUES (?, ?, ?, '', NULL, ?, 0, ?, ?, 'private', 0, 'active', ?, ?, ?, ?, 0, ?, ?)
   `)
 
   const insertSessionStmt = db.prepare(`
@@ -290,9 +446,10 @@ export function createUserAccountStore(
     VALUES (?, ?, ?, ?, ?)
   `)
   const findSessionUserStmt = db.prepare(`
-    SELECT u.*, s.expires_at AS session_expires_at
+    SELECT ${USER_SELECT_WITH_GROUP}, s.expires_at AS session_expires_at
     FROM user_sessions s
     JOIN users u ON u.id = s.user_id
+    JOIN user_groups g ON g.id = u.group_id
     WHERE s.token_hash = ?
   `)
   const deleteSessionStmt = db.prepare('DELETE FROM user_sessions WHERE token_hash = ?')
@@ -324,11 +481,187 @@ export function createUserAccountStore(
       return mode
     },
 
+    listGroups() {
+      const rows = listGroupsStmt.all() as unknown as GroupRow[]
+      return rows.map(mapGroupRow)
+    },
+
+    createGroup(input, nowIso = new Date().toISOString()) {
+      const id = `grp_${crypto.randomBytes(4).toString('hex')}`
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        if (input.isDefault) {
+          db.prepare('UPDATE user_groups SET is_default = 0, updated_at = ? WHERE is_default = 1').run(
+            nowIso,
+          )
+        }
+        db.prepare(`
+          INSERT INTO user_groups (
+            id, name, description, is_default,
+            quota_matches, quota_scripts, quota_media_bytes, quota_shares,
+            allow_public_profile, show_badge, badge_tone, sort_order,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          input.name,
+          input.description,
+          input.isDefault ? 1 : 0,
+          input.quotaMatches,
+          input.quotaScripts,
+          input.quotaMediaBytes,
+          input.quotaShares,
+          input.allowPublicProfile ? 1 : 0,
+          input.showBadge ? 1 : 0,
+          input.badgeTone,
+          input.sortOrder,
+          nowIso,
+          nowIso,
+        )
+        const created = findGroupByIdStmt.get(id) as GroupRow | undefined
+        db.exec('COMMIT')
+        if (!created) return { ok: false, status: 500, error: '创建分组失败' }
+        return { ok: true, group: mapGroupRow(created) }
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK')
+        } catch {
+          // Ignore rollback failure
+        }
+        const message = err instanceof Error ? err.message : ''
+        if (message.includes('UNIQUE')) {
+          return { ok: false, status: 409, error: '已存在同名用户分组' }
+        }
+        throw err
+      }
+    },
+
+    updateGroup(groupId, patch, nowIso = new Date().toISOString()) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const existing = findGroupByIdStmt.get(groupId) as GroupRow | undefined
+        if (!existing) {
+          db.exec('ROLLBACK')
+          return { ok: false, status: 404, error: '用户分组不存在' }
+        }
+        if (patch.isDefault === false && existing.is_default === 1) {
+          db.exec('ROLLBACK')
+          return { ok: false, status: 400, error: '请先将其他分组设为默认注册分组' }
+        }
+        if (patch.isDefault === true && existing.is_default !== 1) {
+          db.prepare('UPDATE user_groups SET is_default = 0, updated_at = ? WHERE is_default = 1').run(
+            nowIso,
+          )
+        }
+        const sets: string[] = []
+        const params: SQLInputValue[] = []
+        if (patch.name !== undefined) {
+          sets.push('name = ?')
+          params.push(patch.name)
+        }
+        if (patch.description !== undefined) {
+          sets.push('description = ?')
+          params.push(patch.description)
+        }
+        if (patch.quotaMatches !== undefined) {
+          sets.push('quota_matches = ?')
+          params.push(patch.quotaMatches)
+        }
+        if (patch.quotaScripts !== undefined) {
+          sets.push('quota_scripts = ?')
+          params.push(patch.quotaScripts)
+        }
+        if (patch.quotaMediaBytes !== undefined) {
+          sets.push('quota_media_bytes = ?')
+          params.push(patch.quotaMediaBytes)
+        }
+        if (patch.quotaShares !== undefined) {
+          sets.push('quota_shares = ?')
+          params.push(patch.quotaShares)
+        }
+        if (patch.allowPublicProfile !== undefined) {
+          sets.push('allow_public_profile = ?')
+          params.push(patch.allowPublicProfile ? 1 : 0)
+        }
+        if (patch.showBadge !== undefined) {
+          sets.push('show_badge = ?')
+          params.push(patch.showBadge ? 1 : 0)
+        }
+        if (patch.badgeTone !== undefined) {
+          sets.push('badge_tone = ?')
+          params.push(patch.badgeTone)
+        }
+        if (patch.isDefault === true) {
+          sets.push('is_default = 1')
+        }
+        if (patch.sortOrder !== undefined) {
+          sets.push('sort_order = ?')
+          params.push(patch.sortOrder)
+        }
+        sets.push('updated_at = ?')
+        params.push(nowIso, groupId)
+        db.prepare(`UPDATE user_groups SET ${sets.join(', ')} WHERE id = ?`).run(...params)
+        const updated = findGroupByIdStmt.get(groupId) as GroupRow | undefined
+        db.exec('COMMIT')
+        if (!updated) return { ok: false, status: 500, error: '更新分组失败' }
+        return { ok: true, group: mapGroupRow(updated) }
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK')
+        } catch {
+          // Ignore rollback failure
+        }
+        const message = err instanceof Error ? err.message : ''
+        if (message.includes('UNIQUE')) {
+          return { ok: false, status: 409, error: '已存在同名用户分组' }
+        }
+        throw err
+      }
+    },
+
+    deleteGroup(groupId, nowIso = new Date().toISOString()) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const existing = findGroupByIdStmt.get(groupId) as GroupRow | undefined
+        if (!existing) {
+          db.exec('ROLLBACK')
+          return { ok: false, status: 404, error: '用户分组不存在' }
+        }
+        if (existing.is_default === 1) {
+          db.exec('ROLLBACK')
+          return { ok: false, status: 400, error: '不能删除默认注册分组' }
+        }
+        const defaultGroup = findDefaultGroupStmt.get() as GroupRow | undefined
+        const fallbackGroupId = defaultGroup?.id ?? 'member'
+        const moveInfo = db
+          .prepare('UPDATE users SET group_id = ?, updated_at = ? WHERE group_id = ?')
+          .run(fallbackGroupId, nowIso, groupId)
+        db.prepare('UPDATE invite_codes SET group_id = NULL WHERE group_id = ?').run(groupId)
+        db.prepare('DELETE FROM user_groups WHERE id = ?').run(groupId)
+        db.exec('COMMIT')
+        return { ok: true, migratedUsers: Number(moveInfo.changes) || 0 }
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK')
+        } catch {
+          // Ignore rollback failure
+        }
+        throw err
+      }
+    },
+
     createInviteCodes(params, nowIso = new Date().toISOString()) {
       const expiresAt =
         params.expiresInDays !== null
           ? new Date(Date.parse(nowIso) + params.expiresInDays * 24 * 60 * 60 * 1000).toISOString()
           : null
+      const requestedGroupId = params.groupId ?? null
+      const targetGroup = requestedGroupId
+        ? (findGroupByIdStmt.get(requestedGroupId) as GroupRow | undefined)
+        : undefined
+      if (requestedGroupId && !targetGroup) {
+        return { ok: false, status: 400, error: '邀请码绑定的用户分组不存在' }
+      }
       const created: Array<{ item: AdminInviteCodeItem; code: string }> = []
       db.exec('BEGIN IMMEDIATE')
       try {
@@ -337,13 +670,24 @@ export function createUserAccountStore(
           const id = crypto.randomUUID()
           const prefix = code.slice(0, 9)
           const hash = hashInviteCode(code)
-          insertInviteStmt.run(id, prefix, hash, params.note, params.maxUses, expiresAt, nowIso)
+          insertInviteStmt.run(
+            id,
+            prefix,
+            hash,
+            params.note,
+            targetGroup?.id ?? null,
+            params.maxUses,
+            expiresAt,
+            nowIso,
+          )
           created.push({
             code,
             item: {
               id,
               codePrefix: prefix,
               note: params.note,
+              groupId: targetGroup?.id ?? null,
+              groupName: targetGroup?.name ?? null,
               maxUses: params.maxUses,
               usedCount: 0,
               expiresAt,
@@ -361,7 +705,7 @@ export function createUserAccountStore(
         }
         throw err
       }
-      return created
+      return { ok: true, created }
     },
 
     listInviteCodes() {
@@ -392,6 +736,7 @@ export function createUserAccountStore(
         }
 
         let matchedInviteId: string | null = null
+        let matchedInviteGroupId: string | null = null
         if (params.requireInvite) {
           if (!params.inviteCode) {
             db.exec('ROLLBACK')
@@ -412,11 +757,23 @@ export function createUserAccountStore(
             return { ok: false, status: 400, error: '邀请码使用次数已用尽' }
           }
           matchedInviteId = invite.id
+          matchedInviteGroupId = invite.group_id ?? null
         }
 
         if (matchedInviteId) {
           incInviteUseStmt.run(matchedInviteId)
         }
+
+        const assignedGroup =
+          (matchedInviteGroupId
+            ? (findGroupByIdStmt.get(matchedInviteGroupId) as GroupRow | undefined)
+            : undefined) ?? (findDefaultGroupStmt.get() as GroupRow | undefined)
+        const targetGroupId = assignedGroup?.id ?? 'member'
+        const targetQuotaMatches = Number(assignedGroup?.quota_matches) || DEFAULT_USER_QUOTAS.matches
+        const targetQuotaScripts = Number(assignedGroup?.quota_scripts) || DEFAULT_USER_QUOTAS.scripts
+        const targetQuotaMediaBytes = assignedGroup
+          ? Math.max(0, Number(assignedGroup.quota_media_bytes) || 0)
+          : DEFAULT_USER_QUOTAS.mediaBytes
 
         insertUserStmt.run(
           userId,
@@ -425,9 +782,10 @@ export function createUserAccountStore(
           params.email,
           passwordHash,
           JSON.stringify(recoveryHashes),
-          DEFAULT_USER_QUOTAS.matches,
-          DEFAULT_USER_QUOTAS.scripts,
-          DEFAULT_USER_QUOTAS.mediaBytes,
+          targetGroupId,
+          targetQuotaMatches,
+          targetQuotaScripts,
+          targetQuotaMediaBytes,
           nowIso,
           nowIso,
         )
@@ -573,6 +931,17 @@ export function createUserAccountStore(
         }
       }
 
+      if (
+        (patch.profileVisibility === 'public' || patch.profileVisibility === 'logged_in') &&
+        existing.group_allow_public_profile !== 1
+      ) {
+        return {
+          ok: false,
+          status: 403,
+          error: '当前用户分组未开放公开个人主页权限',
+        }
+      }
+
       const sets: string[] = []
       const params: SQLInputValue[] = []
       if (patch.displayName !== undefined) {
@@ -643,23 +1012,32 @@ export function createUserAccountStore(
       const params: SQLInputValue[] = []
 
       if (filter?.status) {
-        whereParts.push('status = ?')
+        whereParts.push('u.status = ?')
         params.push(filter.status)
+      }
+      if (filter?.groupId && filter.groupId.trim()) {
+        whereParts.push('u.group_id = ?')
+        params.push(filter.groupId.trim())
       }
       if (filter?.q && filter.q.trim()) {
         const like = `%${filter.q.trim().toLowerCase()}%`
-        whereParts.push('(LOWER(handle) LIKE ? OR LOWER(display_name) LIKE ? OR LOWER(COALESCE(email, \'\')) LIKE ?)')
+        whereParts.push('(LOWER(u.handle) LIKE ? OR LOWER(u.display_name) LIKE ? OR LOWER(COALESCE(u.email, \'\')) LIKE ?)')
         params.push(like, like, like)
       }
       const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : ''
       const countRow = db
-        .prepare(`SELECT COUNT(*) AS cnt FROM users ${whereSql}`)
+        .prepare(`SELECT COUNT(*) AS cnt FROM users u ${whereSql}`)
         .get(...params) as { cnt: number }
       const total = Number(countRow.cnt) || 0
       const offset = (page - 1) * pageSize
       const rows = db
         .prepare(
-          `SELECT * FROM users ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+          `SELECT ${USER_SELECT_WITH_GROUP}
+           FROM users u
+           JOIN user_groups g ON g.id = u.group_id
+           ${whereSql}
+           ORDER BY u.created_at DESC
+           LIMIT ? OFFSET ?`,
         )
         .all(...params, pageSize, offset) as unknown as UserRow[]
       return { items: rows.map(toAdminUser), total, page, pageSize }
@@ -667,24 +1045,20 @@ export function createUserAccountStore(
 
     updateUserAdmin(userId, patch, nowIso = new Date().toISOString()) {
       const existing = findUserByIdStmt.get(userId) as UserRow | undefined
-      if (!existing) return null
+      if (!existing) return { ok: false, status: 404, error: '账号不存在' }
       const sets: string[] = []
       const params: SQLInputValue[] = []
       if (patch.status !== undefined) {
         sets.push('status = ?')
         params.push(patch.status)
       }
-      if (patch.quotaMatches !== undefined) {
-        sets.push('quota_matches = ?')
-        params.push(patch.quotaMatches)
-      }
-      if (patch.quotaScripts !== undefined) {
-        sets.push('quota_scripts = ?')
-        params.push(patch.quotaScripts)
-      }
-      if (patch.quotaMediaBytes !== undefined) {
-        sets.push('quota_media_bytes = ?')
-        params.push(patch.quotaMediaBytes)
+      if (patch.groupId !== undefined) {
+        const targetGroup = findGroupByIdStmt.get(patch.groupId) as GroupRow | undefined
+        if (!targetGroup) {
+          return { ok: false, status: 400, error: '目标用户分组不存在' }
+        }
+        sets.push('group_id = ?')
+        params.push(targetGroup.id)
       }
       sets.push('updated_at = ?')
       params.push(nowIso, userId)
@@ -693,7 +1067,9 @@ export function createUserAccountStore(
         deleteUserSessionsStmt.run(userId)
       }
       const updated = findUserByIdStmt.get(userId) as UserRow | undefined
-      return updated ? toAdminUser(updated) : null
+      return updated
+        ? { ok: true, user: toAdminUser(updated) }
+        : { ok: false, status: 500, error: '更新账号失败' }
     },
 
     resetUserPasswordAdmin(userId, nowIso = new Date().toISOString()) {

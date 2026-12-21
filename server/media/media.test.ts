@@ -96,9 +96,9 @@ async function createHarness(opts?: {
   if (!regA.ok || !regB.ok) throw new Error('failed to register users')
 
   if (opts?.quotaMediaBytes !== undefined) {
-    db.prepare('UPDATE users SET quota_media_bytes = ? WHERE id = ?').run(
+    db.prepare('UPDATE user_groups SET quota_media_bytes = ? WHERE id = ?').run(
       opts.quotaMediaBytes,
-      regA.user.id,
+      regA.user.groupId,
     )
   }
 
@@ -333,5 +333,15 @@ describe('Phase 4 COS media API', () => {
       h.db.prepare('SELECT COUNT(*) AS cnt FROM media_assets').get() as { cnt: number }
     ).cnt
     expect(Number(remaining)).toBe(0)
+  })
+
+  it('returns 403 when user group sets quota_media_bytes to 0', async () => {
+    const h = await createHarness({ quotaMediaBytes: 0 })
+    const res = await fetch(`${h.baseUrl}/api/media/presign`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'avatar', contentType: 'image/webp', byteSize: 1024 }),
+    })
+    expect(res.status).toBe(403)
   })
 })

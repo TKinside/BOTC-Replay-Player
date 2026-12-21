@@ -53,7 +53,8 @@ export function EditEventModal({
 }: EditEventModalProps) {
   const { locale, t } = useLocale()
   const { user, capabilities } = useAuth()
-  const cosMediaEnabled = Boolean(user) && capabilities.cosMediaConfigured
+  const cosMediaEnabled =
+    Boolean(user) && capabilities.cosMediaConfigured && (user?.quotaMediaBytes ?? 0) > 0
   const titleId = useId()
   const isPresent = useIsPresent()
   const initialText = event.text ?? ''

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import type { ProfileVisibility } from '../accounts/schema.ts'
+import type { ProfileVisibility, UserGroupBadge } from '../accounts/schema.ts'
 import {
   validateClientId,
   validateMatchUpsertBody,
@@ -262,6 +262,7 @@ export interface ProfileSearchItem {
   bio: string
   avatarUrl: string | null
   profileVisibility: ProfileVisibility
+  groupBadge: UserGroupBadge | null
   publicMatchCount: number
   publicScriptCount: number
   isBookmarked: boolean
@@ -308,6 +309,7 @@ export interface PublicProfileAuthor {
   displayName: string
   avatarUrl: string | null
   profileVisibility: ProfileVisibility
+  groupBadge: UserGroupBadge | null
 }
 
 export interface OwnerShareItem {

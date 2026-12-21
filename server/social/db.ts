@@ -1,13 +1,12 @@
 import crypto from 'node:crypto'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { hashAdminPassword, verifyAdminPassword } from '../announcements/auth.ts'
-import type { AuthUser, ProfileVisibility } from '../accounts/schema.ts'
+import type { AuthUser, GroupBadgeTone, ProfileVisibility, UserGroupBadge } from '../accounts/schema.ts'
 import { hydrateMatch, hydrateScript } from '../sync/schema.ts'
 import {
   DEFAULT_SEARCH_LIMIT,
   generateShareSlug,
   isShareExpired,
-  MAX_ACTIVE_SHARES_PER_USER,
   MAX_SEARCH_LIMIT,
   type ItemVisibility,
   type OwnerShareItem,
@@ -31,8 +30,21 @@ interface ProfileUserRow {
   profile_visibility: string
   show_stats_on_profile: number
   status: string
+  allow_public_profile: number
+  group_name: string
+  group_show_badge: number
+  group_badge_tone: string
   created_at: string
   updated_at: string
+}
+
+function mapSocialGroupBadge(
+  showBadge: number,
+  name: string,
+  tone: string,
+): UserGroupBadge | null {
+  if (showBadge !== 1) return null
+  return { label: name, tone: tone as GroupBadgeTone }
 }
 
 interface SearchUserRow extends ProfileUserRow {
@@ -115,6 +127,10 @@ interface PublicShareJoinRow extends ShareRow {
   author_display_name: string
   author_avatar_key: string | null
   author_profile_visibility: string
+  author_allow_public_profile: number
+  author_group_name: string
+  author_group_show_badge: number
+  author_group_badge_tone: string
 }
 
 export interface SocialStoreOptions {
@@ -272,6 +288,7 @@ export type GetProfileResult =
         bio: string
         avatarUrl: string | null
         profileVisibility: ProfileVisibility
+        groupBadge: UserGroupBadge | null
         showStatsOnProfile: boolean
         createdAt: string
       }
@@ -368,10 +385,21 @@ export function createSocialStore(
   const resolveAvatarUrl = options?.resolveAvatarUrl ?? (() => null)
 
   const findUserByHandleStmt = db.prepare(`
-    SELECT id, handle, display_name, bio, avatar_key, profile_visibility,
-           show_stats_on_profile, status, created_at, updated_at
-    FROM users
-    WHERE handle = ?
+    SELECT u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.profile_visibility,
+           u.show_stats_on_profile, u.status, u.created_at, u.updated_at,
+           g.allow_public_profile,
+           g.name AS group_name,
+           g.show_badge AS group_show_badge,
+           g.badge_tone AS group_badge_tone
+    FROM users u
+    JOIN user_groups g ON g.id = u.group_id
+    WHERE u.handle = ?
+  `)
+  const findUserShareQuotaStmt = db.prepare(`
+    SELECT g.quota_shares
+    FROM users u
+    JOIN user_groups g ON g.id = u.group_id
+    WHERE u.id = ?
   `)
   const checkBookmarkStmt = db.prepare(
     'SELECT 1 AS hit FROM user_bookmarks WHERE user_id = ? AND target_user_id = ?',
@@ -395,10 +423,15 @@ export function createSocialStore(
            u.handle AS author_handle,
            u.display_name AS author_display_name,
            u.avatar_key AS author_avatar_key,
-           u.profile_visibility AS author_profile_visibility
+           u.profile_visibility AS author_profile_visibility,
+           g.allow_public_profile AS author_allow_public_profile,
+           g.name AS author_group_name,
+           g.show_badge AS author_group_show_badge,
+           g.badge_tone AS author_group_badge_tone
     FROM shares sh
     JOIN script_snapshots ss ON ss.content_hash = sh.script_hash
     JOIN users u ON u.id = sh.user_id
+    JOIN user_groups g ON g.id = u.group_id
     WHERE sh.slug = ?
   `)
   const incShareViewStmt = db.prepare(
@@ -415,7 +448,7 @@ export function createSocialStore(
       return { ok: false, status: 404, code: 'NOT_FOUND', error: '未找到该说书人' }
     }
     const isOwner = viewerUserId !== null && viewerUserId === row.id
-    if (!isOwner && row.profile_visibility === 'private') {
+    if (!isOwner && (row.profile_visibility === 'private' || row.allow_public_profile !== 1)) {
       return {
         ok: false,
         status: 403,
@@ -451,7 +484,15 @@ export function createSocialStore(
         handle: row.author_handle,
         displayName: row.author_display_name,
         avatarUrl: resolveAvatarUrl(row.author_avatar_key),
-        profileVisibility: row.author_profile_visibility as ProfileVisibility,
+        profileVisibility:
+          row.author_allow_public_profile === 1
+            ? (row.author_profile_visibility as ProfileVisibility)
+            : 'private',
+        groupBadge: mapSocialGroupBadge(
+          row.author_group_show_badge,
+          row.author_group_name,
+          row.author_group_badge_tone,
+        ),
       },
     }
   }
@@ -462,7 +503,7 @@ export function createSocialStore(
       const q = (params.q ?? '').trim().toLowerCase()
       const viewerId = params.viewerUserId
 
-      const whereParts = ["u.status = 'active'"]
+      const whereParts = ["u.status = 'active'", 'g.allow_public_profile = 1']
       const sqlParams: SQLInputValue[] = [viewerId ?? '']
 
       if (viewerId) {
@@ -483,12 +524,17 @@ export function createSocialStore(
         .prepare(`
           SELECT u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.profile_visibility,
                  u.show_stats_on_profile, u.status, u.created_at, u.updated_at,
+                 g.allow_public_profile,
+                 g.name AS group_name,
+                 g.show_badge AS group_show_badge,
+                 g.badge_tone AS group_badge_tone,
                  (SELECT COUNT(*) FROM user_matches m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.visibility = 'public') AS public_match_count,
                  (SELECT COUNT(*) FROM user_scripts sc WHERE sc.user_id = u.id AND sc.deleted_at IS NULL AND sc.visibility = 'public') AS public_script_count,
                  CASE WHEN EXISTS (
                    SELECT 1 FROM user_bookmarks b WHERE b.user_id = ? AND b.target_user_id = u.id
                  ) THEN 1 ELSE 0 END AS is_bookmarked
           FROM users u
+          JOIN user_groups g ON g.id = u.group_id
           WHERE ${whereParts.join(' AND ')}
           ORDER BY u.updated_at DESC, u.created_at DESC
           LIMIT ?
@@ -501,6 +547,11 @@ export function createSocialStore(
         bio: row.bio,
         avatarUrl: resolveAvatarUrl(row.avatar_key),
         profileVisibility: row.profile_visibility as ProfileVisibility,
+        groupBadge: mapSocialGroupBadge(
+          row.group_show_badge,
+          row.group_name,
+          row.group_badge_tone,
+        ),
         publicMatchCount: Number(row.public_match_count) || 0,
         publicScriptCount: Number(row.public_script_count) || 0,
         isBookmarked: viewerId !== null && row.is_bookmarked === 1,
@@ -562,6 +613,11 @@ export function createSocialStore(
           bio: user.bio,
           avatarUrl: resolveAvatarUrl(user.avatar_key),
           profileVisibility: user.profile_visibility as ProfileVisibility,
+          groupBadge: mapSocialGroupBadge(
+            user.group_show_badge,
+            user.group_name,
+            user.group_badge_tone,
+          ),
           showStatsOnProfile: user.show_stats_on_profile === 1,
           createdAt: user.created_at,
         },
@@ -614,7 +670,15 @@ export function createSocialStore(
           handle: user.handle,
           displayName: user.display_name,
           avatarUrl: resolveAvatarUrl(user.avatar_key),
-          profileVisibility: user.profile_visibility as ProfileVisibility,
+          profileVisibility:
+            user.allow_public_profile === 1
+              ? (user.profile_visibility as ProfileVisibility)
+              : 'private',
+          groupBadge: mapSocialGroupBadge(
+            user.group_show_badge,
+            user.group_name,
+            user.group_badge_tone,
+          ),
         },
         match: hydrateMatch(row.body_json, row.snapshot_json),
       }
@@ -645,7 +709,15 @@ export function createSocialStore(
           handle: user.handle,
           displayName: user.display_name,
           avatarUrl: resolveAvatarUrl(user.avatar_key),
-          profileVisibility: user.profile_visibility as ProfileVisibility,
+          profileVisibility:
+            user.allow_public_profile === 1
+              ? (user.profile_visibility as ProfileVisibility)
+              : 'private',
+          groupBadge: mapSocialGroupBadge(
+            user.group_show_badge,
+            user.group_name,
+            user.group_badge_tone,
+          ),
         },
         script: hydrateScript(row, row.snapshot_json),
       }
@@ -656,13 +728,19 @@ export function createSocialStore(
         .prepare(`
           SELECT u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.profile_visibility,
                  u.show_stats_on_profile, u.status, u.created_at, u.updated_at,
+                 g.allow_public_profile,
+                 g.name AS group_name,
+                 g.show_badge AS group_show_badge,
+                 g.badge_tone AS group_badge_tone,
                  b.created_at AS bookmark_created_at,
                  (SELECT COUNT(*) FROM user_matches m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.visibility = 'public') AS public_match_count,
                  (SELECT COUNT(*) FROM user_scripts sc WHERE sc.user_id = u.id AND sc.deleted_at IS NULL AND sc.visibility = 'public') AS public_script_count
           FROM user_bookmarks b
           JOIN users u ON u.id = b.target_user_id
+          JOIN user_groups g ON g.id = u.group_id
           WHERE b.user_id = ?
             AND u.status = 'active'
+            AND g.allow_public_profile = 1
             AND u.profile_visibility IN ('public', 'logged_in')
           ORDER BY b.created_at DESC
         `)
@@ -680,6 +758,11 @@ export function createSocialStore(
         bio: row.bio,
         avatarUrl: resolveAvatarUrl(row.avatar_key),
         profileVisibility: row.profile_visibility as ProfileVisibility,
+        groupBadge: mapSocialGroupBadge(
+          row.group_show_badge,
+          row.group_name,
+          row.group_badge_tone,
+        ),
         publicMatchCount: Number(row.public_match_count) || 0,
         publicScriptCount: Number(row.public_script_count) || 0,
         isBookmarked: true,
@@ -696,7 +779,7 @@ export function createSocialStore(
       if (target.id === userId) {
         return { ok: false, status: 400, error: '不能收藏自己的主页' }
       }
-      if (target.profile_visibility === 'private') {
+      if (target.profile_visibility === 'private' || target.allow_public_profile !== 1) {
         return {
           ok: false,
           status: 403,
@@ -766,14 +849,23 @@ export function createSocialStore(
 
     createShare(user, input, nowIso = new Date().toISOString()) {
       return runInImmediateTx(db, () => {
-        const activeCount = Number(
-          (countActiveSharesStmt.get(user.id, nowIso) as { cnt: number }).cnt,
-        )
-        if (activeCount >= MAX_ACTIVE_SHARES_PER_USER) {
+        const quotaRow = findUserShareQuotaStmt.get(user.id) as { quota_shares: number } | undefined
+        const quotaShares = Math.max(0, Number(quotaRow?.quota_shares) || 0)
+        if (quotaShares <= 0) {
           return {
             ok: false,
             status: 403,
-            error: `有效分享链接已达上限（${MAX_ACTIVE_SHARES_PER_USER} 条），请先撤回或删除旧链接`,
+            error: '当前用户分组未开放创建分享链接权限',
+          }
+        }
+        const activeCount = Number(
+          (countActiveSharesStmt.get(user.id, nowIso) as { cnt: number }).cnt,
+        )
+        if (activeCount >= quotaShares) {
+          return {
+            ok: false,
+            status: 403,
+            error: `有效分享链接已达上限（${quotaShares} 条），请先撤回或删除旧链接`,
           }
         }
 

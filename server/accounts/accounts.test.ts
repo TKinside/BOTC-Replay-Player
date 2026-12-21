@@ -119,19 +119,21 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
     })
     expect(badOrigin.status).toBe(403)
 
-    // Admin creates 1 single-use invite code
+    // Admin creates 1 single-use invite code bound to 'core' group
     const inviteRes = await fetch(`${h.baseUrl}/api/admin/invites`, {
       method: 'POST',
       headers: { ...originHeaders, Cookie: h.adminCookie },
-      body: JSON.stringify({ count: 1, maxUses: 1, expiresInDays: 7, note: '内测群' }),
+      body: JSON.stringify({ count: 1, maxUses: 1, expiresInDays: 7, note: '内测群', groupId: 'core' }),
     })
     expect(inviteRes.status).toBe(201)
     const inviteData = (await inviteRes.json()) as {
-      created: Array<{ code: string; item: { id: string } }>
+      created: Array<{ code: string; item: { id: string; groupId: string | null; groupName: string | null } }>
     }
+    expect(inviteData.created[0]!.item.groupId).toBe('core')
+    expect(inviteData.created[0]!.item.groupName).toBe('核心群友')
     const inviteCode = inviteData.created[0]!.code
 
-    // Register succeeds and returns 8 recovery codes + cookie
+    // Register succeeds and assigns core group (500 matches, crystal badge)
     const regRes = await fetch(`${h.baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: originHeaders,
@@ -145,11 +147,22 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
     })
     expect(regRes.status).toBe(201)
     const regData = (await regRes.json()) as {
-      user: { id: string; handle: string; profileVisibility: string; quotaMatches: number }
+      user: {
+        id: string
+        handle: string
+        profileVisibility: string
+        groupId: string
+        groupName: string
+        groupBadge: { label: string; tone: string } | null
+        quotaMatches: number
+      }
       recoveryCodes: string[]
     }
     expect(regData.user.handle).toBe('storyteller1')
     expect(regData.user.profileVisibility).toBe('private')
+    expect(regData.user.groupId).toBe('core')
+    expect(regData.user.groupName).toBe('核心群友')
+    expect(regData.user.groupBadge).toEqual({ label: '核心群友', tone: 'crystal' })
     expect(regData.user.quotaMatches).toBe(500)
     expect(regData.recoveryCodes).toHaveLength(8)
     const userCookie = extractCookie(regRes, USER_SESSION_COOKIE_NAME)
@@ -237,16 +250,26 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
       }),
     })
     expect(openReg.status).toBe(201)
+    const openData = (await openReg.json()) as {
+      user: { groupId: string; quotaMatches: number; groupBadge: unknown }
+    }
+    expect(openData.user.groupId).toBe('member')
+    expect(openData.user.quotaMatches).toBe(100)
+    expect(openData.user.groupBadge).toBeNull()
 
+    // Admin switches user to vip group & suspends
     const suspendRes = await fetch(`${h.baseUrl}/api/admin/users/${regData.user.id}`, {
       method: 'PATCH',
       headers: { ...originHeaders, Cookie: h.adminCookie },
-      body: JSON.stringify({ status: 'suspended', quotaMatches: 800, quotaMediaMb: 100 }),
+      body: JSON.stringify({ status: 'suspended', groupId: 'vip' }),
     })
     expect(suspendRes.status).toBe(200)
-    const suspData = (await suspendRes.json()) as { user: { status: string; quotaMatches: number } }
+    const suspData = (await suspendRes.json()) as {
+      user: { status: string; groupId: string; quotaMatches: number }
+    }
     expect(suspData.user.status).toBe('suspended')
-    expect(suspData.user.quotaMatches).toBe(800)
+    expect(suspData.user.groupId).toBe('vip')
+    expect(suspData.user.quotaMatches).toBe(2000)
 
     const blockedLogin = await fetch(`${h.baseUrl}/api/auth/login`, {
       method: 'POST',
@@ -262,5 +285,114 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
     expect(backupRun.status).toBe(400)
     const backupData = (await backupRun.json()) as { run: { status: string } }
     expect(backupData.run.status).toBe('skipped')
+  })
+
+  it('supports admin group CRUD, live quota updates, default guard, delete migration, and profile visibility policy', async () => {
+    const h = await createHarness()
+    const adminHeaders = { Origin: h.baseUrl, Cookie: h.adminCookie, 'Content-Type': 'application/json' }
+
+    // List preset 3 groups
+    const listRes = await fetch(`${h.baseUrl}/api/admin/groups`, { headers: { Cookie: h.adminCookie } })
+    expect(listRes.status).toBe(200)
+    const listData = (await listRes.json()) as { items: Array<{ id: string; isDefault: boolean }> }
+    expect(listData.items.map((g) => g.id)).toEqual(['member', 'core', 'vip'])
+
+    // Cannot delete default group
+    const delDef = await fetch(`${h.baseUrl}/api/admin/groups/member`, {
+      method: 'DELETE',
+      headers: { Origin: h.baseUrl, Cookie: h.adminCookie },
+    })
+    expect(delDef.status).toBe(400)
+
+    // Create custom restricted group
+    const createRes = await fetch(`${h.baseUrl}/api/admin/groups`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: '观察员',
+        description: '仅本地与私有主页',
+        quotaMatches: 25,
+        quotaScripts: 10,
+        quotaMediaMb: 0,
+        quotaShares: 0,
+        allowPublicProfile: false,
+        showBadge: true,
+        badgeTone: 'sage',
+        isDefault: false,
+      }),
+    })
+    expect(createRes.status).toBe(201)
+    const createdGroup = ((await createRes.json()) as { group: { id: string; name: string } }).group
+
+    // Open registration -> create invite bound to custom group
+    await fetch(`${h.baseUrl}/api/admin/settings/registration`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ registrationMode: 'invite_only' }),
+    })
+    const invRes = await fetch(`${h.baseUrl}/api/admin/invites`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ count: 1, maxUses: 1, groupId: createdGroup.id }),
+    })
+    const code = ((await invRes.json()) as { created: Array<{ code: string }> }).created[0]!.code
+
+    const regRes = await fetch(`${h.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle: 'watcher1', displayName: '观察者', password: 'password123', inviteCode: code }),
+    })
+    expect(regRes.status).toBe(201)
+    const regUser = ((await regRes.json()) as {
+      user: { id: string; groupId: string; quotaMatches: number; quotaMediaBytes: number; quotaShares: number; allowPublicProfile: boolean }
+    }).user
+    expect(regUser.groupId).toBe(createdGroup.id)
+    expect(regUser.quotaMatches).toBe(25)
+    expect(regUser.quotaMediaBytes).toBe(0)
+    expect(regUser.quotaShares).toBe(0)
+    expect(regUser.allowPublicProfile).toBe(false)
+    const watcherCookie = extractCookie(regRes, USER_SESSION_COOKIE_NAME)
+
+    // Restricted group cannot set profile to public via /api/auth/me
+    const denyPublic = await fetch(`${h.baseUrl}/api/auth/me`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: watcherCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileVisibility: 'public' }),
+    })
+    expect(denyPublic.status).toBe(403)
+
+    // Live propagation: updating group quota reflects immediately in /api/auth/me
+    const patchGrp = await fetch(`${h.baseUrl}/api/admin/groups/${createdGroup.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ quotaMatches: 40, allowPublicProfile: true }),
+    })
+    expect(patchGrp.status).toBe(200)
+    const meAfter = (await (await fetch(`${h.baseUrl}/api/auth/me`, { headers: { Cookie: watcherCookie } })).json()) as {
+      user: { quotaMatches: number; allowPublicProfile: boolean }
+    }
+    expect(meAfter.user.quotaMatches).toBe(40)
+    expect(meAfter.user.allowPublicProfile).toBe(true)
+
+    // Filter users by group
+    const filtered = (await (
+      await fetch(`${h.baseUrl}/api/admin/users?groupId=${createdGroup.id}`, { headers: { Cookie: h.adminCookie } })
+    ).json()) as { total: number; items: Array<{ handle: string }> }
+    expect(filtered.total).toBe(1)
+    expect(filtered.items[0]?.handle).toBe('watcher1')
+
+    // Delete custom group migrates member back to default ('member')
+    const delRes = await fetch(`${h.baseUrl}/api/admin/groups/${createdGroup.id}`, {
+      method: 'DELETE',
+      headers: { Origin: h.baseUrl, Cookie: h.adminCookie },
+    })
+    expect(delRes.status).toBe(200)
+    expect(((await delRes.json()) as { migratedUsers: number }).migratedUsers).toBe(1)
+
+    const meMigrated = (await (await fetch(`${h.baseUrl}/api/auth/me`, { headers: { Cookie: watcherCookie } })).json()) as {
+      user: { groupId: string; quotaMatches: number }
+    }
+    expect(meMigrated.user.groupId).toBe('member')
+    expect(meMigrated.user.quotaMatches).toBe(100)
   })
 })

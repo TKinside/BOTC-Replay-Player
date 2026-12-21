@@ -3,6 +3,42 @@ import crypto from 'node:crypto'
 export type RegistrationMode = 'invite_only' | 'open' | 'closed'
 export type ProfileVisibility = 'private' | 'logged_in' | 'public'
 export type UserAccountStatus = 'active' | 'suspended'
+export type GroupBadgeTone = 'neutral' | 'crystal' | 'brass' | 'crimson' | 'sage'
+
+export const GROUP_BADGE_TONES: readonly GroupBadgeTone[] = [
+  'neutral',
+  'crystal',
+  'brass',
+  'crimson',
+  'sage',
+]
+
+export const MAX_GROUP_NAME_LEN = 24
+export const MAX_GROUP_DESC_LEN = 120
+export const MAX_GROUP_ID_LEN = 48
+
+export interface UserGroupBadge {
+  label: string
+  tone: GroupBadgeTone
+}
+
+export interface UserGroupSummary {
+  id: string
+  name: string
+  description: string
+  isDefault: boolean
+  quotaMatches: number
+  quotaScripts: number
+  quotaMediaBytes: number
+  quotaShares: number
+  allowPublicProfile: boolean
+  showBadge: boolean
+  badgeTone: GroupBadgeTone
+  sortOrder: number
+  memberCount: number
+  createdAt: string
+  updatedAt: string
+}
 
 export const REGISTRATION_MODES: readonly RegistrationMode[] = [
   'invite_only',
@@ -69,9 +105,14 @@ export interface AuthUser {
   profileVisibility: ProfileVisibility
   showStatsOnProfile: boolean
   status: UserAccountStatus
+  groupId: string
+  groupName: string
+  groupBadge: UserGroupBadge | null
   quotaMatches: number
   quotaScripts: number
   quotaMediaBytes: number
+  quotaShares: number
+  allowPublicProfile: boolean
   usedMediaBytes: number
   recoveryCodesRemaining: number
   createdAt: string
@@ -82,6 +123,8 @@ export interface AdminInviteCodeItem {
   id: string
   codePrefix: string
   note: string | null
+  groupId: string | null
+  groupName: string | null
   maxUses: number
   usedCount: number
   expiresAt: string | null
@@ -96,9 +139,14 @@ export interface AdminUserSummary {
   email: string | null
   profileVisibility: ProfileVisibility
   status: UserAccountStatus
+  groupId: string
+  groupName: string
+  groupBadge: UserGroupBadge | null
   quotaMatches: number
   quotaScripts: number
   quotaMediaBytes: number
+  quotaShares: number
+  allowPublicProfile: boolean
   usedMediaBytes: number
   recoveryCodesRemaining: number
   createdAt: string
@@ -372,6 +420,7 @@ export interface ValidInviteCreateInput {
   maxUses: number
   expiresInDays: number | null
   note: string | null
+  groupId: string | null
 }
 
 export function validateInviteCreateInput(
@@ -400,14 +449,24 @@ export function validateInviteCreateInput(
       ? obj.note.trim().slice(0, 64)
       : null
 
-  return { ok: true, value: { count, maxUses: rawMaxUses, expiresInDays, note } }
+  let groupId: string | null = null
+  if (obj.groupId !== null && obj.groupId !== undefined && obj.groupId !== '') {
+    if (typeof obj.groupId !== 'string') {
+      return { ok: false, status: 400, error: '用户分组参数无效' }
+    }
+    const clean = obj.groupId.trim()
+    if (clean.length > MAX_GROUP_ID_LEN) {
+      return { ok: false, status: 400, error: '用户分组参数无效' }
+    }
+    groupId = clean || null
+  }
+
+  return { ok: true, value: { count, maxUses: rawMaxUses, expiresInDays, note, groupId } }
 }
 
 export interface AdminUserPatchInput {
   status?: UserAccountStatus
-  quotaMatches?: number
-  quotaScripts?: number
-  quotaMediaBytes?: number
+  groupId?: string
 }
 
 export function validateAdminUserPatch(
@@ -426,17 +485,151 @@ export function validateAdminUserPatch(
     }
     patch.status = obj.status as UserAccountStatus
   }
+  if ('groupId' in obj) {
+    const clean = typeof obj.groupId === 'string' ? obj.groupId.trim() : ''
+    if (!clean || clean.length > MAX_GROUP_ID_LEN) {
+      return { ok: false, status: 400, error: '目标用户分组无效' }
+    }
+    patch.groupId = clean
+  }
+  if (Object.keys(patch).length === 0) {
+    return { ok: false, status: 400, error: '没有需要更新的字段' }
+  }
+  return { ok: true, value: patch }
+}
+
+export interface ValidCreateUserGroupInput {
+  name: string
+  description: string
+  quotaMatches: number
+  quotaScripts: number
+  quotaMediaBytes: number
+  quotaShares: number
+  allowPublicProfile: boolean
+  showBadge: boolean
+  badgeTone: GroupBadgeTone
+  isDefault: boolean
+  sortOrder: number
+}
+
+export interface ValidUpdateUserGroupInput {
+  name?: string
+  description?: string
+  quotaMatches?: number
+  quotaScripts?: number
+  quotaMediaBytes?: number
+  quotaShares?: number
+  allowPublicProfile?: boolean
+  showBadge?: boolean
+  badgeTone?: GroupBadgeTone
+  isDefault?: boolean
+  sortOrder?: number
+}
+
+export function validateCreateUserGroupInput(
+  body: unknown,
+): ValidationResult<ValidCreateUserGroupInput> {
+  const obj = asObject(body)
+  if (!obj) return { ok: false, status: 400, error: '请求体格式无效' }
+
+  const name = typeof obj.name === 'string' ? obj.name.trim() : ''
+  if (!name || name.length > MAX_GROUP_NAME_LEN) {
+    return { ok: false, status: 400, error: `分组名称须为 1–${MAX_GROUP_NAME_LEN} 个字符` }
+  }
+
+  const description = typeof obj.description === 'string' ? obj.description.trim() : ''
+  if (description.length > MAX_GROUP_DESC_LEN) {
+    return { ok: false, status: 400, error: `分组说明不能超过 ${MAX_GROUP_DESC_LEN} 个字符` }
+  }
+
+  const quotaMatches = typeof obj.quotaMatches === 'number' ? Math.floor(obj.quotaMatches) : NaN
+  if (!Number.isFinite(quotaMatches) || quotaMatches < 1 || quotaMatches > 50000) {
+    return { ok: false, status: 400, error: '对局上限须在 1–50000 之间' }
+  }
+
+  const quotaScripts = typeof obj.quotaScripts === 'number' ? Math.floor(obj.quotaScripts) : NaN
+  if (!Number.isFinite(quotaScripts) || quotaScripts < 1 || quotaScripts > 10000) {
+    return { ok: false, status: 400, error: '剧本上限须在 1–10000 之间' }
+  }
+
+  const quotaMediaMb = typeof obj.quotaMediaMb === 'number' ? Math.floor(obj.quotaMediaMb) : NaN
+  if (!Number.isFinite(quotaMediaMb) || quotaMediaMb < 0 || quotaMediaMb > 5120) {
+    return { ok: false, status: 400, error: '图片配额须在 0–5120 MB 之间' }
+  }
+
+  const quotaShares = typeof obj.quotaShares === 'number' ? Math.floor(obj.quotaShares) : NaN
+  if (!Number.isFinite(quotaShares) || quotaShares < 0 || quotaShares > 5000) {
+    return { ok: false, status: 400, error: '活跃分享上限须在 0–5000 之间' }
+  }
+
+  if (typeof obj.allowPublicProfile !== 'boolean') {
+    return { ok: false, status: 400, error: '公开主页开关无效' }
+  }
+  if (typeof obj.showBadge !== 'boolean') {
+    return { ok: false, status: 400, error: '徽章显示开关无效' }
+  }
+
+  const rawTone = typeof obj.badgeTone === 'string' ? obj.badgeTone.trim() : 'neutral'
+  if (!(GROUP_BADGE_TONES as readonly string[]).includes(rawTone)) {
+    return { ok: false, status: 400, error: '徽章配色无效' }
+  }
+
+  const isDefault = obj.isDefault === true
+  const rawSort =
+    typeof obj.sortOrder === 'number' && Number.isFinite(obj.sortOrder)
+      ? Math.max(0, Math.min(9999, Math.floor(obj.sortOrder)))
+      : 100
+
+  return {
+    ok: true,
+    value: {
+      name,
+      description,
+      quotaMatches,
+      quotaScripts,
+      quotaMediaBytes: quotaMediaMb * 1024 * 1024,
+      quotaShares,
+      allowPublicProfile: obj.allowPublicProfile,
+      showBadge: obj.showBadge,
+      badgeTone: rawTone as GroupBadgeTone,
+      isDefault,
+      sortOrder: rawSort,
+    },
+  }
+}
+
+export function validateUpdateUserGroupInput(
+  body: unknown,
+): ValidationResult<ValidUpdateUserGroupInput> {
+  const obj = asObject(body)
+  if (!obj) return { ok: false, status: 400, error: '请求体格式无效' }
+  const patch: ValidUpdateUserGroupInput = {}
+
+  if ('name' in obj) {
+    const clean = typeof obj.name === 'string' ? obj.name.trim() : ''
+    if (!clean || clean.length > MAX_GROUP_NAME_LEN) {
+      return { ok: false, status: 400, error: `分组名称须为 1–${MAX_GROUP_NAME_LEN} 个字符` }
+    }
+    patch.name = clean
+  }
+  if ('description' in obj) {
+    const clean = typeof obj.description === 'string' ? obj.description.trim() : ''
+    if (clean.length > MAX_GROUP_DESC_LEN) {
+      return { ok: false, status: 400, error: `分组说明不能超过 ${MAX_GROUP_DESC_LEN} 个字符` }
+    }
+    patch.description = clean
+  }
   if ('quotaMatches' in obj) {
     const val = typeof obj.quotaMatches === 'number' ? Math.floor(obj.quotaMatches) : NaN
     if (!Number.isFinite(val) || val < 1 || val > 50000) {
-      return { ok: false, status: 400, error: '对局配额须在 1–50000 之间' }
+      return { ok: false, status: 400, error: '对局上限须在 1–50000 之间' }
     }
     patch.quotaMatches = val
   }
   if ('quotaScripts' in obj) {
     const val = typeof obj.quotaScripts === 'number' ? Math.floor(obj.quotaScripts) : NaN
     if (!Number.isFinite(val) || val < 1 || val > 10000) {
-      return { ok: false, status: 400, error: '剧本配额须在 1–10000 之间' }
+      return { ok: false, status: 400, error: '剧本上限须在 1–10000 之间' }
     }
     patch.quotaScripts = val
   }
@@ -446,6 +639,45 @@ export function validateAdminUserPatch(
       return { ok: false, status: 400, error: '图片配额须在 0–5120 MB 之间' }
     }
     patch.quotaMediaBytes = mb * 1024 * 1024
+  }
+  if ('quotaShares' in obj) {
+    const val = typeof obj.quotaShares === 'number' ? Math.floor(obj.quotaShares) : NaN
+    if (!Number.isFinite(val) || val < 0 || val > 5000) {
+      return { ok: false, status: 400, error: '活跃分享上限须在 0–5000 之间' }
+    }
+    patch.quotaShares = val
+  }
+  if ('allowPublicProfile' in obj) {
+    if (typeof obj.allowPublicProfile !== 'boolean') {
+      return { ok: false, status: 400, error: '公开主页开关无效' }
+    }
+    patch.allowPublicProfile = obj.allowPublicProfile
+  }
+  if ('showBadge' in obj) {
+    if (typeof obj.showBadge !== 'boolean') {
+      return { ok: false, status: 400, error: '徽章显示开关无效' }
+    }
+    patch.showBadge = obj.showBadge
+  }
+  if ('badgeTone' in obj) {
+    const rawTone = typeof obj.badgeTone === 'string' ? obj.badgeTone.trim() : ''
+    if (!(GROUP_BADGE_TONES as readonly string[]).includes(rawTone)) {
+      return { ok: false, status: 400, error: '徽章配色无效' }
+    }
+    patch.badgeTone = rawTone as GroupBadgeTone
+  }
+  if ('isDefault' in obj) {
+    if (typeof obj.isDefault !== 'boolean') {
+      return { ok: false, status: 400, error: '默认分组开关无效' }
+    }
+    patch.isDefault = obj.isDefault
+  }
+  if ('sortOrder' in obj) {
+    const val = typeof obj.sortOrder === 'number' ? Math.floor(obj.sortOrder) : NaN
+    if (!Number.isFinite(val) || val < 0 || val > 9999) {
+      return { ok: false, status: 400, error: '排序值须在 0–9999 之间' }
+    }
+    patch.sortOrder = val
   }
   if (Object.keys(patch).length === 0) {
     return { ok: false, status: 400, error: '没有需要更新的字段' }
