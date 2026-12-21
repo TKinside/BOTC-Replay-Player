@@ -13,6 +13,10 @@ import {
   inferPlayerAbilitySuggestionReport,
   inferRoleQuickNotes,
 } from './abilitySuggestions'
+import { parseVictoryOutcomeFromText } from '@/domain/matchOutcome'
+import { lookupCuratedRoleSpec } from './curatedRoleSuggestions'
+import { renderCustomQuickActionPipeline } from './customRoleQuickActions'
+import { derivePlayerTimeline } from './playerTimeline'
 import { lookupWikiRole, WIKI_ROLE_INDEX } from './wikiRoleIndex'
 
 function getWikiRoleDef(id: string): RoleDef & { ability: string } {
@@ -105,13 +109,22 @@ describe('inferAbilitySuggestions — Trouble Brewing coverage', () => {
     })
   })
 
-  it('占卜师 recommends only choose 2 players -> learn-yes-no chain', () => {
+  it('占卜师 recommends choose 2 players -> learn-yes-no and setup 标记干扰项', () => {
     const list = inferAbilitySuggestions(getTbRole('占卜师'))
-    expect(list.map((s) => s.id)).toEqual(['choose-then-yes-no'])
+    expect(list.map((s) => s.id)).toEqual([
+      'choose-then-yes-no',
+      'curated-ft-red-herring',
+    ])
     expect(list[0]?.action).toEqual({
       kind: 'choose-players',
       expectedCount: 2,
       followUp: { kind: 'learn-yes-no' },
+    })
+    expect(list[1]?.label).toBe('标记干扰项')
+    expect(list[1]?.action).toEqual({
+      kind: 'choose-players',
+      expectedCount: 1,
+      defaultNote: '作为占卜师的干扰项',
     })
   })
 
@@ -203,15 +216,18 @@ describe('inferAbilitySuggestions — Trouble Brewing coverage', () => {
     }
   })
 
-  it('红唇女郎 recommends role-change', () => {
+  it('红唇女郎 recommends curated become-demon branch action', () => {
     const list = inferAbilitySuggestions(getTbRole('红唇女郎'))
-    expect(list[0]?.action.kind).toBe('role-change')
+    expect(list[0]?.id).toBe('curated-sw-become-demon')
+    expect(list[0]?.action.kind).toBe('custom-quick-action')
   })
 
-  it('passive roles with no active record pattern return empty list', () => {
-    expect(inferAbilitySuggestions(getTbRole('士兵'))).toEqual([])
-    expect(inferAbilitySuggestions(getTbRole('男爵'))).toEqual([])
-    expect(inferAbilitySuggestions(getTbRole('陌客'))).toEqual([])
+  it('unindexed passive roles or undefined role return empty list', () => {
+    expect(
+      inferAbilitySuggestions(
+        makeCustomRole('pure_passive', '纯被动', '你不会在夜晚死亡。'),
+      ),
+    ).toEqual([])
     expect(inferAbilitySuggestions(undefined)).toEqual([])
   })
 })
@@ -1532,8 +1548,276 @@ describe('205-role full audit regression & English leak guard', () => {
             ).not.toMatch(zhRe)
           }
         }
+        if (s.action.kind === 'custom-quick-action') {
+          expect(s.action.template, `${r.id}.${s.id}.template`).not.toMatch(zhRe)
+          for (const step of s.action.steps ?? []) {
+            if (step.title) {
+              expect(step.title, `${r.id}.${s.id}.${step.id}.title`).not.toMatch(zhRe)
+            }
+            if (step.kind === 'template') {
+              expect(step.template, `${r.id}.${s.id}.${step.id}.template`).not.toMatch(zhRe)
+            } else {
+              if (step.prompt) {
+                expect(step.prompt, `${r.id}.${s.id}.${step.id}.prompt`).not.toMatch(zhRe)
+              }
+              for (const b of step.branches) {
+                expect(b.label, `${r.id}.${s.id}.${b.id}.label`).not.toMatch(zhRe)
+                if (b.template) {
+                  expect(b.template, `${r.id}.${s.id}.${b.id}.template`).not.toMatch(zhRe)
+                }
+                for (const sb of b.subBranches ?? []) {
+                  expect(sb.label, `${r.id}.${s.id}.${sb.id}.label`).not.toMatch(zhRe)
+                  if (sb.template) {
+                    expect(sb.template, `${r.id}.${s.id}.${sb.id}.template`).not.toMatch(zhRe)
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
+  })
+})
+
+describe('Curated Batch 1 — Trouble Brewing (22 roles)', () => {
+  const tbWikiRoles = WIKI_ROLE_INDEX.roles.filter((r) => r.edition === '暗流涌动')
+
+  it('registers all 22 Trouble Brewing roles with at least 1 suggestion each', () => {
+    expect(tbWikiRoles).toHaveLength(22)
+    for (const r of tbWikiRoles) {
+      expect(lookupCuratedRoleSpec(r.id), `missing curated spec: ${r.id}`).toBeDefined()
+      const rep = inferAbilitySuggestionReport(getWikiRoleDef(r.id), { locale: 'zh-CN' })
+      expect(rep.suggestions.length, `zero suggestions for ${r.id}`).toBeGreaterThan(0)
+    }
+  })
+
+  it('Fortune Teller puts 标记干扰项 primary in setup and secondary at night', () => {
+    const ft = getTbRole('占卜师')
+    const setupRep = inferAbilitySuggestionReport(ft, {
+      phaseKind: 'setup',
+      phaseIndex: 1,
+    })
+    expect(setupRep.primarySuggestions.map((s) => s.id)).toEqual(['curated-ft-red-herring'])
+
+    const nightRep = inferAbilitySuggestionReport(ft, {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    })
+    expect(nightRep.primarySuggestions.map((s) => s.id)).toEqual(['choose-then-yes-no'])
+    expect(nightRep.secondarySuggestions.map((s) => s.id)).toEqual(['curated-ft-red-herring'])
+  })
+
+  it('Undertaker activates only on other nights and folds during day or when dead', () => {
+    const ut = getTbRole('送葬者')
+    expect(
+      inferAbilitySuggestionReport(ut, { phaseKind: 'day', phaseIndex: 1 }).primarySuggestions,
+    ).toHaveLength(0)
+    expect(
+      inferAbilitySuggestionReport(ut, { phaseKind: 'night', phaseIndex: 2, actorDead: true })
+        .primarySuggestions,
+    ).toHaveLength(0)
+    expect(
+      inferAbilitySuggestionReport(ut, { phaseKind: 'night', phaseIndex: 2, actorDead: false })
+        .primarySuggestions.map((s) => s.id),
+    ).toEqual(['learn-executed-role'])
+  })
+
+  it('Spy splits worksWhileDead per suggestion (grimoire alive-only vs registration while dead)', () => {
+    const spy = getTbRole('间谍')
+    const aliveNight = inferAbilitySuggestionReport(spy, {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      actorDead: false,
+    })
+    expect(aliveNight.primarySuggestions.map((s) => s.id)).toEqual([
+      'instant-view-grimoire',
+      'curated-spy-register',
+    ])
+
+    const deadNight = inferAbilitySuggestionReport(spy, {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      actorDead: true,
+    })
+    expect(deadNight.primarySuggestions.map((s) => s.id)).toEqual(['curated-spy-register'])
+    expect(deadNight.secondarySuggestions.map((s) => s.id)).toEqual(['instant-view-grimoire'])
+  })
+
+  it('Scarlet Woman is active while alive and folds when dead', () => {
+    const sw = getTbRole('红唇女郎')
+    expect(
+      inferAbilitySuggestionReport(sw, { phaseKind: 'night', phaseIndex: 2, actorDead: false })
+        .primarySuggestions.map((s) => s.id),
+    ).toEqual(['curated-sw-become-demon'])
+    expect(
+      inferAbilitySuggestionReport(sw, { phaseKind: 'night', phaseIndex: 2, actorDead: true })
+        .primarySuggestions,
+    ).toHaveLength(0)
+  })
+
+  it('Saint and Mayor support alignment-aware outcome branches compatible with parseVictoryOutcomeFromText', () => {
+    const saintGood = inferAbilitySuggestionReport(getTbRole('圣徒'), {
+      actorAlignment: 'good',
+      phaseKind: 'day',
+      phaseIndex: 1,
+    }).suggestions[0]!
+    const saintEvil = inferAbilitySuggestionReport(getTbRole('圣徒'), {
+      actorAlignment: 'evil',
+      phaseKind: 'day',
+      phaseIndex: 1,
+    }).suggestions[0]!
+
+    if (saintGood.action.kind !== 'custom-quick-action' || saintEvil.action.kind !== 'custom-quick-action') {
+      throw new Error('Expected Saint curated action')
+    }
+    const goodStep = saintGood.action.steps![0]!
+    const evilStep = saintEvil.action.steps![0]!
+    if (goodStep.kind !== 'branch' || evilStep.kind !== 'branch') {
+      throw new Error('Expected Saint branch step')
+    }
+    expect(goodStep.branches[0]?.id).toBe('good-loses')
+    expect(evilStep.branches[0]?.id).toBe('evil-loses')
+
+    const goodText = renderCustomQuickActionPipeline(saintGood.action, {
+      actorToken: '@#p1',
+      branchPicks: { 'saint-lose-team': ['good-loses'] },
+      roles: tbWikiRoles.map((r) => getWikiRoleDef(r.id)),
+      locale: 'zh-CN',
+    })
+    const evilText = renderCustomQuickActionPipeline(saintEvil.action, {
+      actorToken: '@#p1',
+      branchPicks: { 'saint-lose-team': ['evil-loses'] },
+      roles: tbWikiRoles.map((r) => getWikiRoleDef(r.id)),
+      locale: 'zh-CN',
+    })
+    expect(parseVictoryOutcomeFromText(goodText)?.winner).toBe('evil')
+    expect(parseVictoryOutcomeFromText(evilText)?.winner).toBe('good')
+
+    const mayorEvil = inferAbilitySuggestionReport(getTbRole('镇长'), {
+      actorAlignment: 'evil',
+      phaseKind: 'day',
+      phaseIndex: 3,
+    }).primarySuggestions.find((s) => s.id === 'curated-mayor-win')!
+    if (mayorEvil.action.kind !== 'custom-quick-action') throw new Error('Expected Mayor win action')
+    const mayorStep = mayorEvil.action.steps![0]!
+    if (mayorStep.kind !== 'branch') throw new Error('Expected Mayor branch step')
+    expect(mayorStep.branches[0]?.id).toBe('evil-wins')
+    const mayorEvilText = renderCustomQuickActionPipeline(mayorEvil.action, {
+      actorToken: '@#p1',
+      branchPicks: { 'mayor-win-team': ['evil-wins'] },
+      roles: tbWikiRoles.map((r) => getWikiRoleDef(r.id)),
+      locale: 'zh-CN',
+    })
+    expect(parseVictoryOutcomeFromText(mayorEvilText)?.winner).toBe('evil')
+  })
+
+  it('Virgin nomination links to Undertaker & timeline lostOwnAbility and demotes after once-per-game use', () => {
+    const virgin = getTbRole('贞洁者')
+    const used = new Set(['curated-virgin-nomination'])
+    const demoted = inferAbilitySuggestionReport(virgin, {
+      phaseKind: 'day',
+      phaseIndex: 1,
+      usedCustomQuickActionIds: used,
+    })
+    expect(demoted.primarySuggestions).toHaveLength(0)
+    expect(demoted.secondarySuggestions[0]?.relevanceReason).toBe('限次已用')
+
+    const rep = inferAbilitySuggestionReport(virgin, { phaseKind: 'day', phaseIndex: 1 })
+    const act = rep.primarySuggestions[0]!.action
+    if (act.kind !== 'custom-quick-action') throw new Error('Expected Virgin custom action')
+    const roles = tbWikiRoles.map((r) => getWikiRoleDef(r.id))
+    const text = renderCustomQuickActionPipeline(act, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      branchPicks: { 'virgin-outcome': ['townsfolk'] },
+      roles,
+      locale: 'zh-CN',
+    })
+    const testMatch: Match = {
+      schemaVersion: 1,
+      id: 'm-virgin',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      script: {
+        id: 'tb',
+        origin: { kind: 'official-library', editionId: 'tb' },
+        name: '暗流涌动',
+        roles,
+      },
+      players: [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'virgin' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'chef' },
+      ],
+      phases: [{ id: 'd1', kind: 'day', index: 1, label: '第 1 天' }],
+      events: [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'd1',
+          at: '2026-12-21T00:00:00.000Z',
+          payload: {},
+          text,
+        },
+      ],
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    }
+    expect(findRecentExecutedPlayerId(testMatch, 'd1')).toBe('p2')
+    const tl = derivePlayerTimeline(testMatch)
+    expect(tl.latestPlayers.find((p) => p.id === 'p1')?.lostOwnAbility).toBe(true)
+  })
+
+  it('Imp folds when dead and starpass updates the chosen Minion to imp in timeline', () => {
+    const imp = getTbRole('小恶魔')
+    expect(
+      inferAbilitySuggestionReport(imp, { phaseKind: 'night', phaseIndex: 2, actorDead: true })
+        .primarySuggestions,
+    ).toHaveLength(0)
+    const starpass = inferAbilitySuggestionReport(imp, {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      actorDead: false,
+    }).primarySuggestions.find((s) => s.id === 'curated-imp-starpass')!
+    if (starpass.action.kind !== 'custom-quick-action') throw new Error('Expected Imp starpass')
+    const roles = tbWikiRoles.map((r) => getWikiRoleDef(r.id))
+    const text = renderCustomQuickActionPipeline(starpass.action, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      roles,
+      locale: 'zh-CN',
+    })
+    const testMatch: Match = {
+      schemaVersion: 1,
+      id: 'm-imp',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      script: {
+        id: 'tb',
+        origin: { kind: 'official-library', editionId: 'tb' },
+        name: '暗流涌动',
+        roles,
+      },
+      players: [
+        { id: 'p1', name: '恶魔甲', seatIndex: 0, roleId: 'imp' },
+        { id: 'p2', name: '爪牙乙', seatIndex: 1, roleId: 'poisoner' },
+      ],
+      phases: [{ id: 'n2', kind: 'night', index: 2, label: '第 2 夜' }],
+      events: [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'n2',
+          at: '2026-12-21T00:00:00.000Z',
+          payload: {},
+          text,
+        },
+      ],
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    }
+    const tl = derivePlayerTimeline(testMatch)
+    expect(tl.latestPlayers.find((p) => p.id === 'p2')?.roleId).toBe('imp')
   })
 })
 

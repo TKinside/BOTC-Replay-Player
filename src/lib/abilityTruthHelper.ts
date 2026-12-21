@@ -798,10 +798,10 @@ export function computeRoleTruthHint(
           demons.length > 0
             ? isEn
               ? `Demon(s) in play: ${formatRoster(demons, roles, showSeat, locale)} (also note Red Herring)`
-              : `在场恶魔：${formatRoster(demons, roles, showSeat, locale)}（请另留意红鲱鱼玩家）`
+              : `在场恶魔：${formatRoster(demons, roles, showSeat, locale)}（请另留意干扰项玩家）`
             : isEn
               ? 'Note the Red Herring player'
-              : '请另留意红鲱鱼玩家',
+              : '请另留意干扰项玩家',
       }
     }
     const hitDemons = picked.filter((p) => resolveTrueFaction(p, roles) === 'demon')
@@ -814,10 +814,10 @@ export function computeRoleTruthHint(
           : 'Grimoire Truth: No Demon in selection (No unless Red Herring)'
         : hasDemon
           ? '魔典真值：所选含恶魔（建议填「是」）'
-          : '魔典真值：所选不含恶魔（若均非红鲱鱼则填「否」）',
+          : '魔典真值：所选不含恶魔（若均非干扰项则填「否」）',
       detail: isEn
         ? `${hasDemon ? `Matched: ${formatRoster(hitDemons, roles, showSeat, locale)} · ` : ''}Also return Yes if the Red Herring is selected`
-        : `${hasDemon ? `命中：${formatRoster(hitDemons, roles, showSeat, locale)} · ` : ''}若所选包含占卜师宿敌（红鲱鱼），同样应返回「是」`,
+        : `${hasDemon ? `命中：${formatRoster(hitDemons, roles, showSeat, locale)} · ` : ''}若所选包含占卜师的干扰项，同样应返回「是」`,
       prefill: { kind: 'yes-no', yesNo: hasDemon ? 'yes' : 'no' },
     }
   }

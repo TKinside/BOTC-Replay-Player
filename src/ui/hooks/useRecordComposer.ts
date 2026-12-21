@@ -506,6 +506,7 @@ export function useRecordComposer({
         phaseKind: activePhaseObj?.kind,
         phaseIndex: activePhaseObj?.index,
         actorDead: actorStatus?.dead,
+        actorAlignment: pendingPlayer?.alignment,
         actorConditions: actorStatus?.conditions,
         actorOverrideRoleName: pendingPlayerResolved?.overrideRole?.name,
         alreadyUsedOnceAbility,

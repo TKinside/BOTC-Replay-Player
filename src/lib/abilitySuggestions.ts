@@ -14,7 +14,12 @@ import {
   normalizeQuickActionSteps,
   type ScopedGroupQuickAction,
 } from './customRoleQuickActions'
-import { parseLogText, stripTextColorMarkup } from './customTextCompose'
+import { lookupCuratedRoleSpec } from './curatedRoleSuggestions'
+import {
+  parseLogText,
+  stripTextColorMarkup,
+  type PlayerAlignment,
+} from './customTextCompose'
 import { isFangGuRole } from './fangGu'
 import {
   CLAIM_PREFIX_TAG,
@@ -251,6 +256,8 @@ export type AbilitySuggestion = {
   relevanceReason?: string
   /** Optional per-suggestion timing override for split-phase roles (e.g. 痢蛭 / 教父 / 召唤师). */
   timingOverride?: WikiRoleTiming[]
+  /** Optional per-suggestion dead-state override (e.g. Spy grimoire vs Spy registration). */
+  worksWhileDeadOverride?: boolean
   /** Canonical role id that generated this suggestion (set by inferPlayerAbilitySuggestionReport). */
   sourceRoleId?: string
   /** True when this suggestion belongs to the currently clicked/guided night slot. */
@@ -277,6 +284,7 @@ export type AbilitySuggestionContext = {
   phaseIndex?: number
   /** Active actor live state & cognitive override context. */
   actorDead?: boolean
+  actorAlignment?: PlayerAlignment
   actorConditions?: readonly ('poisoned' | 'drunk' | 'mad')[]
   actorOverrideRoleName?: string
   /** True when the actor's once-per-game ability has already been logged in this match. */
@@ -846,6 +854,18 @@ function classifySuggestionRelevance(
   }
 
   if (
+    suggestion.action.kind === 'custom-quick-action' &&
+    suggestion.action.oncePerGame &&
+    ctx.usedCustomQuickActionIds?.has(suggestion.action.actionId)
+  ) {
+    return {
+      ...suggestion,
+      relevance: 'secondary',
+      relevanceReason: isEn ? 'Once-per-game used' : '限次已用',
+    }
+  }
+
+  if (
     mechanics.oncePerGame &&
     ctx.alreadyUsedOnceAbility &&
     !suggestion.exemptFromOnceDemotion
@@ -858,6 +878,8 @@ function classifySuggestionRelevance(
   }
 
   const timing = suggestion.timingOverride ?? mechanics.timing
+  const worksWhileDead =
+    suggestion.worksWhileDeadOverride ?? mechanics.worksWhileDead
   const hasOnDeath = timing.includes('on-death') || timing.includes('on-execution')
   const hasDay = timing.includes('day')
   const hasFirstNight = timing.includes('first-night')
@@ -869,7 +891,7 @@ function classifySuggestionRelevance(
     hasOnDeath && !hasFirstNight && !hasOtherNights && !hasEveryNight && !hasDay
 
   if (ctx.actorDead === true) {
-    if (hasOnDeath || mechanics.worksWhileDead || isPurePassive) {
+    if (hasOnDeath || worksWhileDead) {
       return {
         ...suggestion,
         relevance: 'primary',
@@ -923,9 +945,24 @@ function classifySuggestionRelevance(
     }
   }
 
+  const isSetupOnly =
+    hasSetup &&
+    !hasFirstNight &&
+    !hasOtherNights &&
+    !hasEveryNight &&
+    !hasDay &&
+    !hasOnDeath
+
   if (ctx.phaseKind === 'day') {
     if (hasDay || timing.includes('passive')) {
       return { ...suggestion, relevance: 'primary' }
+    }
+    if (isSetupOnly) {
+      return {
+        ...suggestion,
+        relevance: 'secondary',
+        relevanceReason: isEn ? 'Setup phase' : '开局阶段',
+      }
     }
     return {
       ...suggestion,
@@ -935,6 +972,13 @@ function classifySuggestionRelevance(
   }
 
   // Night phase
+  if (isSetupOnly) {
+    return {
+      ...suggestion,
+      relevance: 'secondary',
+      relevanceReason: isEn ? 'Setup phase' : '开局阶段',
+    }
+  }
   const isFirstNight = (ctx.phaseIndex ?? 1) <= 1
   if (isFirstNight) {
     if (hasFirstNight || hasEveryNight || timing.includes('passive')) {
@@ -1535,6 +1579,79 @@ export function buildGroupQuickActionSuggestions(
   }
 }
 
+function finalizeAbilitySuggestionReport(params: {
+  suggestions: AbilitySuggestion[]
+  customList: readonly CustomRoleQuickAction[]
+  mechanics: WikiRoleMechanics
+  ctx: AbilitySuggestionContext
+  locale: AppLocale
+  impairment?: AbilityImpairmentInfo
+  jinxes?: WikiJinxEntry[]
+  wikiEntry?: WikiRoleEntry
+  abilityText: string
+}): AbilitySuggestionReport {
+  const isEn = params.locale === 'en'
+  const classified = params.suggestions.map((s) =>
+    classifySuggestionRelevance(s, params.mechanics, params.ctx, params.locale),
+  )
+
+  if (params.customList.length > 0) {
+    const customItems = params.customList.map((item) =>
+      classifyCustomQuickActionSuggestion(item, params.ctx, params.locale),
+    )
+    const primarySuggestions = customItems.filter(
+      (s) => s.relevance !== 'secondary',
+    )
+    const customSecondary = customItems.filter(
+      (s) => s.relevance === 'secondary',
+    )
+    const demotedAuto = classified.map((s) => ({
+      ...s,
+      relevance: 'secondary' as const,
+      relevanceReason: s.relevanceReason ?? (isEn ? 'Auto' : '自动推荐'),
+    }))
+    const secondarySuggestions = [...customSecondary, ...demotedAuto]
+    const orderedSuggestions = [...primarySuggestions, ...secondarySuggestions]
+    return {
+      suggestions: orderedSuggestions,
+      primarySuggestions,
+      secondarySuggestions,
+      ...(params.impairment ? { impairment: params.impairment } : {}),
+      mechanics: params.mechanics,
+      ...(params.jinxes && params.jinxes.length > 0 ? { jinxes: params.jinxes } : {}),
+      wikiEntry: params.wikiEntry,
+      abilityText: params.abilityText,
+      source: params.wikiEntry
+        ? 'wiki-index'
+        : params.abilityText
+          ? 'keyword-fallback'
+          : 'none',
+    }
+  }
+
+  const primarySuggestions = classified.filter((s) => s.relevance !== 'secondary')
+  const secondarySuggestions = classified.filter(
+    (s) => s.relevance === 'secondary',
+  )
+  const orderedSuggestions = [...primarySuggestions, ...secondarySuggestions]
+
+  return {
+    suggestions: orderedSuggestions,
+    primarySuggestions,
+    secondarySuggestions,
+    ...(params.impairment ? { impairment: params.impairment } : {}),
+    mechanics: params.mechanics,
+    ...(params.jinxes && params.jinxes.length > 0 ? { jinxes: params.jinxes } : {}),
+    wikiEntry: params.wikiEntry,
+    abilityText: params.abilityText,
+    source: params.wikiEntry
+      ? 'wiki-index'
+      : params.abilityText
+        ? 'keyword-fallback'
+        : 'none',
+  }
+}
+
 export function inferAbilitySuggestionReport(
   role: Pick<RoleDef, 'id' | 'name' | 'ability' | 'raw'> | undefined,
   ctx: AbilitySuggestionContext = {},
@@ -1607,8 +1724,27 @@ export function inferAbilitySuggestionReport(
     }
   }
 
-  const mechanics: WikiRoleMechanics =
+  const baseMechanics: WikiRoleMechanics =
     zhWikiEntry?.mechanics ?? inferMechanicsFromAbilityText(ability)
+  const curated = zhWikiEntry ? lookupCuratedRoleSpec(zhWikiEntry.id) : undefined
+  if (curated) {
+    const mergedMechanics: WikiRoleMechanics = {
+      ...baseMechanics,
+      ...curated.mechanics,
+    }
+    return finalizeAbilitySuggestionReport({
+      suggestions: curated.buildSuggestions(ctx, locale),
+      customList,
+      mechanics: mergedMechanics,
+      ctx,
+      locale,
+      impairment,
+      jinxes,
+      wikiEntry,
+      abilityText: displayAbilityText || ability,
+    })
+  }
+  const mechanics: WikiRoleMechanics = baseMechanics
 
   const wikiCats = zhWikiEntry ? new Set(zhWikiEntry.categories) : null
   const infoSubtypes = zhWikiEntry?.infoSubtypes
@@ -3398,57 +3534,17 @@ export function inferAbilitySuggestionReport(
     })
   }
 
-  const classified = suggestions.map((s) =>
-    classifySuggestionRelevance(s, mechanics, ctx, locale),
-  )
-
-  if (customList.length > 0) {
-    const customItems = customList.map((item) =>
-      classifyCustomQuickActionSuggestion(item, ctx, locale),
-    )
-    const primarySuggestions = customItems.filter(
-      (s) => s.relevance !== 'secondary',
-    )
-    const customSecondary = customItems.filter(
-      (s) => s.relevance === 'secondary',
-    )
-    const demotedAuto = classified.map((s) => ({
-      ...s,
-      relevance: 'secondary' as const,
-      relevanceReason: s.relevanceReason ?? (isEn ? 'Auto' : '自动推荐'),
-    }))
-    const secondarySuggestions = [...customSecondary, ...demotedAuto]
-    const orderedSuggestions = [...primarySuggestions, ...secondarySuggestions]
-    return {
-      suggestions: orderedSuggestions,
-      primarySuggestions,
-      secondarySuggestions,
-      ...(impairment ? { impairment } : {}),
-      mechanics,
-      ...(jinxes && jinxes.length > 0 ? { jinxes } : {}),
-      wikiEntry,
-      abilityText: displayAbilityText || ability,
-      source: wikiEntry ? 'wiki-index' : ability ? 'keyword-fallback' : 'none',
-    }
-  }
-
-  const primarySuggestions = classified.filter((s) => s.relevance !== 'secondary')
-  const secondarySuggestions = classified.filter(
-    (s) => s.relevance === 'secondary',
-  )
-  const orderedSuggestions = [...primarySuggestions, ...secondarySuggestions]
-
-  return {
-    suggestions: orderedSuggestions,
-    primarySuggestions,
-    secondarySuggestions,
-    ...(impairment ? { impairment } : {}),
+  return finalizeAbilitySuggestionReport({
+    suggestions,
+    customList,
     mechanics,
-    ...(jinxes && jinxes.length > 0 ? { jinxes } : {}),
+    ctx,
+    locale,
+    impairment,
+    jinxes,
     wikiEntry,
     abilityText: displayAbilityText || ability,
-    source: wikiEntry ? 'wiki-index' : ability ? 'keyword-fallback' : 'none',
-  }
+  })
 }
 
 /**
