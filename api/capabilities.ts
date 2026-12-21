@@ -4,6 +4,8 @@ export async function GET(): Promise<Response> {
       available: false,
       auth: false,
       sync: false,
+      social: false,
+      media: false,
       registrationMode: 'closed',
       cosBackupConfigured: false,
       cosMediaConfigured: false,

@@ -43,6 +43,7 @@ import {
 } from '@/lib/scriptVersioning'
 import { groupRolesByFaction } from '@/lib/roleAssignFlow'
 import { localizeScriptRoles } from '@/lib/roleLocalization'
+import { useCloudSync } from '../hooks/useCloudSync'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { getFactionLabel } from '../lib/factionColor'
@@ -60,6 +61,7 @@ import { DraftingEmptyEmblem } from './DraftingEmptyEmblem'
 import { RoleChip } from './RoleChip'
 import { ScriptLogoThumb } from './ScriptLogoThumb'
 import { ScriptVersionDiffPanel } from './ScriptVersionDiffPanel'
+import { ShareItemModal } from './social/ShareItemModal'
 
 type LibraryTab = 'official' | 'custom'
 
@@ -584,6 +586,7 @@ function CustomScriptItem({
   onConfigureGlobal,
   onConfigureGroups,
   onImportSnippet,
+  onShare,
 }: {
   script: SavedCustomScript
   isCurrent: boolean
@@ -608,6 +611,7 @@ function CustomScriptItem({
     incoming: ScriptCustomRoleActionsMap,
     mode: 'merge' | 'replace',
   ) => Promise<void>
+  onShare?: (script: SavedCustomScript) => void
 }) {
   const { locale, t } = useLocale()
   const [renaming, setRenaming] = useState(false)
@@ -783,6 +787,17 @@ function CustomScriptItem({
           >
             {t('editor:scriptLibrary.exportJson')}
           </button>
+          {onShare ? (
+            <button
+              type="button"
+              disabled={disabled}
+              data-testid={`script-share-btn-${script.id}`}
+              onClick={() => onShare(script)}
+              className="btn-ghost min-h-8 px-2 text-[11px] text-[var(--crystal)]"
+            >
+              {t('editor:shareBtn')}
+            </button>
+          ) : null}
           {baseDiffScript && baseDiffScript.id !== script.id ? (
             <button
               type="button"
@@ -924,6 +939,7 @@ function CustomScriptGroupSection({
   onConfigureGlobal,
   onConfigureGroups,
   onImportSnippet,
+  onShare,
   onDelete,
 }: {
   group: SavedCustomScriptGroup
@@ -945,6 +961,7 @@ function CustomScriptGroupSection({
     incoming: ScriptCustomRoleActionsMap,
     mode: 'merge' | 'replace',
   ) => Promise<void>
+  onShare?: (script: SavedCustomScript) => void
   onDelete: (id: string) => void
 }) {
   const { t } = useLocale()
@@ -969,6 +986,7 @@ function CustomScriptGroupSection({
         onConfigureGlobal={onConfigureGlobal}
         onConfigureGroups={onConfigureGroups}
         onImportSnippet={onImportSnippet}
+        onShare={onShare}
         onDelete={onDelete}
       />
 
@@ -1020,6 +1038,7 @@ function CustomScriptGroupSection({
                   onConfigureGlobal={onConfigureGlobal}
                   onConfigureGroups={onConfigureGroups}
                   onImportSnippet={onImportSnippet}
+                  onShare={onShare}
                   onDelete={onDelete}
                 />
               ))}
@@ -1174,6 +1193,7 @@ export function ScriptLibraryModal({
   onDeleteCustom,
 }: ScriptLibraryModalProps) {
   const { locale, t } = useLocale()
+  const { syncEnabled } = useCloudSync()
   const titleId = useId()
   const motionOn = useMotionEnabled()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -1195,6 +1215,7 @@ export function ScriptLibraryModal({
     null,
   )
   const [qaTarget, setQaTarget] = useState<ModalQuickActionTarget | null>(null)
+  const [shareTarget, setShareTarget] = useState<SavedCustomScript | null>(null)
   const crossScriptSources = useMemo(() => {
     if (!qaTarget || qaTarget.isScriptGlobal) return []
     const scopeKey = qaTarget.groupScopeKey ?? qaTarget.role?.id
@@ -1823,6 +1844,11 @@ export function ScriptLibraryModal({
                               : undefined
                           }
                           onImportSnippet={onImportCustomRoleActionsMap}
+                          onShare={
+                            syncEnabled
+                              ? (targetScript) => setShareTarget(targetScript)
+                              : undefined
+                          }
                           onDelete={(id) => void onDeleteCustom(id)}
                         />
                       ))}
@@ -1926,6 +1952,14 @@ export function ScriptLibraryModal({
           )
         }
       }}
+    />
+    <ShareItemModal
+      open={syncEnabled && shareTarget !== null}
+      onClose={() => setShareTarget(null)}
+      kind="script"
+      clientId={shareTarget?.id ?? ''}
+      itemTitle={shareTarget?.name ?? ''}
+      script={shareTarget ?? undefined}
     />
   </>
   )

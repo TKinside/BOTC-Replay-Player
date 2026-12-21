@@ -201,6 +201,67 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       `)
     },
   },
+  {
+    version: 3,
+    name: 'phase3_4_social_shares_media',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS shares (
+          id TEXT PRIMARY KEY,
+          slug TEXT NOT NULL UNIQUE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('match', 'script')),
+          client_id TEXT NOT NULL,
+          title TEXT,
+          script_name TEXT NOT NULL,
+          script_version TEXT,
+          script_hash TEXT NOT NULL REFERENCES script_snapshots(content_hash),
+          body_json TEXT NOT NULL,
+          passcode_hash TEXT,
+          default_blind INTEGER NOT NULL DEFAULT 0,
+          allow_import INTEGER NOT NULL DEFAULT 1,
+          view_count INTEGER NOT NULL DEFAULT 0,
+          expires_at TEXT,
+          revoked_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_shares_user_created
+          ON shares (user_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_shares_user_kind_client
+          ON shares (user_id, kind, client_id);
+        CREATE INDEX IF NOT EXISTS idx_shares_script_hash
+          ON shares (script_hash);
+
+        CREATE TABLE IF NOT EXISTS user_bookmarks (
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          target_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (user_id, target_user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_bookmarks_user_created
+          ON user_bookmarks (user_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS media_assets (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          cos_key TEXT NOT NULL UNIQUE,
+          kind TEXT NOT NULL CHECK (kind IN ('avatar', 'event_image')),
+          mime_type TEXT NOT NULL,
+          byte_size INTEGER NOT NULL DEFAULT 0 CHECK (byte_size >= 0),
+          status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending', 'confirmed', 'deleted')),
+          created_at TEXT NOT NULL,
+          confirmed_at TEXT,
+          deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_media_assets_user_status
+          ON media_assets (user_id, status);
+        CREATE INDEX IF NOT EXISTS idx_media_assets_status_created
+          ON media_assets (status, created_at);
+      `)
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

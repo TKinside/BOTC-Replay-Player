@@ -30,6 +30,7 @@ export interface ReplayPlaybackPanelProps {
   match: Match
   exportStyle: LongImageStyleConfig
   onGoToLog: () => void
+  initialPerspective?: ReplayPerspective
 }
 
 function isInteractiveInputTarget(target: EventTarget | null): boolean {
@@ -43,6 +44,7 @@ export function ReplayPlaybackPanel({
   match,
   exportStyle,
   onGoToLog,
+  initialPerspective = 'omniscient',
 }: ReplayPlaybackPanelProps) {
   const { locale, t } = useLocale()
   const motionOn = useMotionEnabled()
@@ -54,7 +56,7 @@ export function ReplayPlaybackPanel({
   const [speed, setSpeed] = useState<ReplaySpeed>(1)
   const [fps, setFps] = useState<ReplayVideoFps>(60)
   const [perspective, setPerspective] =
-    useState<ReplayPerspective>('omniscient')
+    useState<ReplayPerspective>(initialPerspective)
   const [showPhaseWeb, setShowPhaseWeb] = useState(false)
   const [aspectRatio, setAspectRatio] = useState<ReplayAspectRatio>('16:9')
   const [exportProgress, setExportProgress] =

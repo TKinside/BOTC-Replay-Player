@@ -39,12 +39,17 @@ export function isAdminPath(pathname: string): boolean {
   return pathname === '/admin' || pathname.startsWith('/admin/')
 }
 
+/** True when the route is a direct public profile or share landing page. */
+export function isDirectPublicPath(pathname: string): boolean {
+  return pathname.startsWith('/u/') || pathname.startsWith('/s/')
+}
+
 /** Decides whether the opening should auto-play on the first screen of this session. */
 export function shouldAutoPlayOpening(input: OpeningAutoPlayInput): boolean {
   if (!input.enabled) return false
   if (input.motionLevel === 'off') return false
   if (input.alreadyPlayed) return false
-  return !isAdminPath(input.pathname)
+  return !isAdminPath(input.pathname) && !isDirectPublicPath(input.pathname)
 }
 
 /** Returns the opening timeline multiplier for the given viewport width. */

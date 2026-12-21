@@ -28,10 +28,8 @@ import {
   composeCustomTextLog,
   filterRolesForMention,
 } from '@/lib/customTextCompose'
-import {
-  compressImageFileToAttachment,
-  MAX_EVENT_IMAGES,
-} from '@/lib/imageAttachments'
+import { MAX_EVENT_IMAGES } from '@/lib/imageAttachments'
+import { uploadEventImageWithFallback } from '../lib/mediaApi'
 import {
   deriveGlobalFangGuJumpState,
   type FangGuJumpState,
@@ -62,6 +60,7 @@ import {
   getLearnYesNoNotePresets,
   mergeRecordIcons,
 } from '../lib/playerRecordActions'
+import { useAuth } from './useAuth'
 import { useLocale } from './useLocale'
 import type { NominateVoterRecordMode } from '../lib/recordFlowHistory'
 import {
@@ -140,6 +139,8 @@ export function useRecordComposer({
   onEventUpdated,
 }: UseRecordComposerOptions) {
   const { locale, t } = useLocale()
+  const { user, capabilities } = useAuth()
+  const cosMediaEnabled = Boolean(user) && capabilities.cosMediaConfigured
   const [state, setState] = useState<RecordComposerState>(INITIAL_COMPOSER_STATE)
   const stateRef = useRef<RecordComposerState>(state)
 
@@ -261,7 +262,11 @@ export function useRecordComposer({
       const errors: string[] = []
       for (const file of picked) {
         try {
-          added.push(await compressImageFileToAttachment(file))
+          added.push(
+            await uploadEventImageWithFallback(file, {
+              cosEnabled: cosMediaEnabled,
+            }),
+          )
         } catch (err) {
           errors.push(
             err instanceof Error
@@ -280,7 +285,7 @@ export function useRecordComposer({
       }
       dispatch({ type: 'FINISH_IMAGE_UPLOAD', added, error })
     },
-    [dispatch, t],
+    [dispatch, t, cosMediaEnabled],
   )
 
   const sortedPlayers = useMemo(

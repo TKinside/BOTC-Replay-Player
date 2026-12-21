@@ -63,6 +63,7 @@ export interface AuthUser {
   displayName: string
   bio: string
   avatarKey: string | null
+  avatarUrl: string | null
   email: string | null
   emailVerified: boolean
   profileVisibility: ProfileVisibility

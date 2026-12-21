@@ -106,6 +106,8 @@ function mountPublicAndAuthRoutes(
       available: true,
       auth: true,
       sync: true,
+      social: true,
+      media: options.cosMediaConfigured,
       registrationMode: options.userStore.getRegistrationMode(),
       cosBackupConfigured: options.cosBackupConfigured,
       cosMediaConfigured: options.cosMediaConfigured,

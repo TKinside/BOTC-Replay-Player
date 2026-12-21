@@ -31,11 +31,24 @@ describe('imageAttachments helpers', () => {
       payload: {},
       images: [
         { id: 'ok', dataUrl: 'data:image/png;base64,abc', width: 400, height: 300 },
-        { id: 'bad', dataUrl: '', width: 0, height: 0 },
+        {
+          id: 'cos',
+          dataUrl: 'https://demo.cos.ap-shanghai.myqcloud.com/events/u1/pic.jpg',
+          width: 800,
+          height: 600,
+        },
+        { id: 'bad-empty', dataUrl: '', width: 0, height: 0 },
+        { id: 'bad-http', dataUrl: 'http://example.com/pic.jpg', width: 100, height: 100 },
+        { id: 'bad-js', dataUrl: 'javascript:alert(1)', width: 100, height: 100 },
+        {
+          id: 'bad-html',
+          dataUrl: 'data:text/html,<script>alert(1)</script>',
+          width: 100,
+          height: 100,
+        },
       ],
     }
     const list = readEventImages(ev)
-    expect(list).toHaveLength(1)
-    expect(list[0].id).toBe('ok')
+    expect(list.map((i) => i.id)).toEqual(['ok', 'cos'])
   })
 })

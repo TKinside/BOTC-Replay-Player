@@ -58,6 +58,8 @@ export interface SiteCapabilities {
   available: boolean
   auth: boolean
   sync: boolean
+  social: boolean
+  media: boolean
   registrationMode: RegistrationMode
   cosBackupConfigured: boolean
   cosMediaConfigured: boolean
@@ -69,6 +71,7 @@ export interface AuthUser {
   displayName: string
   bio: string
   avatarKey: string | null
+  avatarUrl?: string | null
   email: string | null
   emailVerified: boolean
   profileVisibility: ProfileVisibility

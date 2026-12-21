@@ -3,16 +3,16 @@ import { openAnnouncementDb } from '../announcements/db.ts'
 import { runServerMigrations } from './migrations.ts'
 
 describe('server SQLite migrations', () => {
-  it('applies phase 1 and phase 2 schemas idempotently and seeds invite_only mode', () => {
+  it('applies phase 1, phase 2, and phase 3/4 schemas idempotently and seeds invite_only mode', () => {
     const db = openAnnouncementDb(':memory:')
     try {
       const first = runServerMigrations(db, '2026-12-21T00:00:00.000Z')
-      expect(first.appliedVersions).toEqual([1, 2])
-      expect(first.currentVersion).toBe(2)
+      expect(first.appliedVersions).toEqual([1, 2, 3])
+      expect(first.currentVersion).toBe(3)
 
       const second = runServerMigrations(db, '2026-12-21T01:00:00.000Z')
       expect(second.appliedVersions).toEqual([])
-      expect(second.currentVersion).toBe(2)
+      expect(second.currentVersion).toBe(3)
 
       const modeRow = db
         .prepare("SELECT value_json FROM site_settings WHERE key = 'registration_mode'")
@@ -35,6 +35,9 @@ describe('server SQLite migrations', () => {
       expect(tables).toContain('match_snapshots')
       expect(tables).toContain('user_scripts')
       expect(tables).toContain('user_preferences')
+      expect(tables).toContain('shares')
+      expect(tables).toContain('user_bookmarks')
+      expect(tables).toContain('media_assets')
     } finally {
       db.close()
     }
@@ -75,6 +78,48 @@ describe('server SQLite migrations', () => {
         ) VALUES ('snap1', 'm1', 'u1', 1, 'sh1', '暗流涌动', '{}', 'auto', ?)
       `).run(now)
 
+      db.prepare(`
+        INSERT INTO users (id, handle, display_name, password_hash, created_at, updated_at)
+        VALUES ('u2_ok', 'bob_ok', 'Bob', 'hash', ?, ?)
+      `).run(now, now)
+
+      db.prepare(`
+        INSERT INTO shares (
+          id, slug, user_id, kind, client_id, script_name, script_hash, body_json, created_at, updated_at
+        ) VALUES ('s1', 'AbCdEf1234', 'u1', 'match', 'match-1', '暗流涌动', 'sh1', '{}', ?, ?)
+      `).run(now, now)
+
+      db.prepare(`
+        INSERT INTO user_bookmarks (user_id, target_user_id, created_at)
+        VALUES ('u1', 'u2_ok', ?)
+      `).run(now)
+
+      db.prepare(`
+        INSERT INTO media_assets (
+          id, user_id, cos_key, kind, mime_type, byte_size, status, created_at
+        ) VALUES ('ma1', 'u1', 'avatars/u1/ma1.webp', 'avatar', 'image/webp', 1024, 'pending', ?)
+      `).run(now)
+
+      expect(() =>
+        db
+          .prepare(`
+            INSERT INTO shares (
+              id, slug, user_id, kind, client_id, script_name, script_hash, body_json, created_at, updated_at
+            ) VALUES ('s2', 'AbCdEf1234', 'u1', 'invalid', 'match-1', '暗流涌动', 'sh1', '{}', ?, ?)
+          `)
+          .run(now, now),
+      ).toThrow()
+
+      expect(() =>
+        db
+          .prepare(`
+            INSERT INTO media_assets (
+              id, user_id, cos_key, kind, mime_type, byte_size, status, created_at
+            ) VALUES ('ma2', 'u1', 'avatars/u1/ma2.webp', 'avatar', 'image/webp', -1, 'pending', ?)
+          `)
+          .run(now),
+      ).toThrow()
+
       expect(() =>
         db
           .prepare(`
@@ -114,9 +159,21 @@ describe('server SQLite migrations', () => {
       const remainingSnaps = db
         .prepare("SELECT COUNT(*) AS cnt FROM match_snapshots WHERE user_id = 'u1'")
         .get() as { cnt: number }
+      const remainingShares = db
+        .prepare("SELECT COUNT(*) AS cnt FROM shares WHERE user_id = 'u1'")
+        .get() as { cnt: number }
+      const remainingBookmarks = db
+        .prepare("SELECT COUNT(*) AS cnt FROM user_bookmarks WHERE user_id = 'u1'")
+        .get() as { cnt: number }
+      const remainingMedia = db
+        .prepare("SELECT COUNT(*) AS cnt FROM media_assets WHERE user_id = 'u1'")
+        .get() as { cnt: number }
       expect(Number(remainingSessions.cnt)).toBe(0)
       expect(Number(remainingMatches.cnt)).toBe(0)
       expect(Number(remainingSnaps.cnt)).toBe(0)
+      expect(Number(remainingShares.cnt)).toBe(0)
+      expect(Number(remainingBookmarks.cnt)).toBe(0)
+      expect(Number(remainingMedia.cnt)).toBe(0)
     } finally {
       db.close()
     }

@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'motion/react'
 import {
   formatByteSize,
@@ -7,6 +8,7 @@ import {
   type AuthUser,
   type ProfileVisibility,
 } from '@/lib/accountContent'
+import { computeMediaUsageRatio } from '@/lib/mediaContent'
 import { downloadTextFile } from '../../lib/fileDownload'
 import {
   changeAccountPassword,
@@ -16,6 +18,7 @@ import {
   registerAccount,
   updateSelfProfile,
 } from '../../lib/authApi'
+import { removeUserAvatar, uploadAvatarFile } from '../../lib/mediaApi'
 import { useAuth } from '../../hooks/useAuth'
 import { useCloudSync } from '../../hooks/useCloudSync'
 import { useLocale } from '../../hooks/useLocale'
@@ -29,6 +32,7 @@ import {
 } from '../../lib/motionPrefs'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
+import { UserAvatar } from '../social/UserAvatar'
 
 type AuthTab = 'login' | 'register' | 'recover'
 
@@ -54,21 +58,30 @@ export function AuthHeaderButton({
       data-testid={testId}
       aria-label={t('common:auth.accountAria')}
       title={user ? `@${user.handle}` : t('common:auth.loginBtn')}
-      className="btn-secondary min-h-9 max-w-[140px] px-2.5 py-1.5 text-xs"
+      className="btn-secondary min-h-9 max-w-[140px] gap-1.5 px-2.5 py-1.5 text-xs"
     >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="size-4 shrink-0 text-[var(--ink)]"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="8" r="4" />
-        <path d="M5 20a7 7 0 0 1 14 0" />
-      </svg>
+      {user ? (
+        <UserAvatar
+          avatarUrl={user.avatarUrl}
+          displayName={user.displayName}
+          handle={user.handle}
+          size="xs"
+        />
+      ) : (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="size-4 shrink-0 text-[var(--ink)]"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="8" r="4" />
+          <path d="M5 20a7 7 0 0 1 14 0" />
+        </svg>
+      )}
       <span className="hidden truncate sm:inline">{label}</span>
     </button>
   )
@@ -172,14 +185,21 @@ function LoggedInAccountPanel({
   onUserUpdated,
   onShowNewRecoveryCodes,
   onLogout,
+  onClose,
 }: {
   user: AuthUser
   onUserUpdated: (next: AuthUser) => void
   onShowNewRecoveryCodes: (codes: string[]) => void
   onLogout: () => Promise<void>
+  onClose: () => void
 }) {
   const { t } = useLocale()
+  const navigate = useNavigate()
+  const { capabilities, refresh } = useAuth()
   const sync = useCloudSync()
+  const avatarInputRef = useRef<HTMLInputElement | null>(null)
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const [avatarErr, setAvatarErr] = useState<string | null>(null)
   const [displayName, setDisplayName] = useState(user.displayName)
   const [bio, setBio] = useState(user.bio)
   const [email, setEmail] = useState(user.email ?? '')
@@ -250,25 +270,153 @@ function LoggedInAccountPanel({
     }
   }
 
+  const mediaUsageRatio = computeMediaUsageRatio(
+    user.usedMediaBytes,
+    user.quotaMediaBytes,
+  )
+
+  async function handleUploadAvatar(file: File | undefined) {
+    if (!file) return
+    setAvatarBusy(true)
+    setAvatarErr(null)
+    try {
+      const res = await uploadAvatarFile(file)
+      onUserUpdated({
+        ...user,
+        avatarKey: res.asset.cosKey,
+        avatarUrl: res.avatarUrl,
+        usedMediaBytes: res.usedMediaBytes,
+        quotaMediaBytes: res.quotaMediaBytes,
+      })
+      await refresh()
+    } catch (err) {
+      setAvatarErr(
+        err instanceof Error ? err.message : t('common:auth.errActionFailed'),
+      )
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    setAvatarBusy(true)
+    setAvatarErr(null)
+    try {
+      const res = await removeUserAvatar()
+      onUserUpdated({
+        ...user,
+        avatarKey: null,
+        avatarUrl: null,
+        usedMediaBytes: res.usedMediaBytes,
+        quotaMediaBytes: res.quotaMediaBytes,
+      })
+      await refresh()
+    } catch (err) {
+      setAvatarErr(
+        err instanceof Error ? err.message : t('common:auth.errActionFailed'),
+      )
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
   return (
     <div className="space-y-4" data-testid="auth-account-panel">
-      <div className="flex items-center justify-between gap-3 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2.5">
-        <div className="min-w-0">
-          <p className="truncate font-manuscript text-base font-semibold text-[var(--ink)]">
-            {user.displayName}
-          </p>
-          <p className="truncate font-mono text-xs text-[var(--ink-muted)]">
-            @{user.handle} · {t('common:auth.recoveryRemaining', { count: user.recoveryCodesRemaining })}
-          </p>
+      <div className="space-y-2.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <UserAvatar
+              avatarUrl={user.avatarUrl}
+              displayName={user.displayName}
+              handle={user.handle}
+              size="lg"
+            />
+            <div className="min-w-0">
+              <p className="truncate font-manuscript text-base font-semibold text-[var(--ink)]">
+                {user.displayName}
+              </p>
+              <p className="truncate font-mono text-xs text-[var(--ink-muted)]">
+                @{user.handle} · {t('common:auth.recoveryRemaining', { count: user.recoveryCodesRemaining })}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="auth-logout-btn"
+            onClick={() => void onLogout()}
+            className="btn-secondary shrink-0 px-3 py-1.5 text-xs"
+          >
+            {t('common:auth.logoutBtn')}
+          </button>
         </div>
-        <button
-          type="button"
-          data-testid="auth-logout-btn"
-          onClick={() => void onLogout()}
-          className="btn-secondary shrink-0 px-3 py-1.5 text-xs"
-        >
-          {t('common:auth.logoutBtn')}
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line)]/65 pt-2">
+          <button
+            type="button"
+            data-testid="auth-view-profile-btn"
+            onClick={() => {
+              onClose()
+              navigate(`/u/${encodeURIComponent(user.handle)}`)
+            }}
+            className="btn-secondary min-h-8 px-2.5 py-1 text-xs text-[var(--crystal)]"
+          >
+            {t('common:auth.viewProfileBtn')}
+          </button>
+
+          {capabilities.cosMediaConfigured ? (
+            <>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                data-testid="auth-avatar-file-input"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  void handleUploadAvatar(file)
+                }}
+              />
+              <button
+                type="button"
+                disabled={avatarBusy}
+                data-testid="auth-avatar-upload-btn"
+                onClick={() => avatarInputRef.current?.click()}
+                className="btn-secondary min-h-8 px-2.5 py-1 text-xs"
+              >
+                {avatarBusy
+                  ? t('common:media.avatarUploading')
+                  : t('common:media.avatarUploadBtn')}
+              </button>
+              {user.avatarUrl || user.avatarKey ? (
+                <button
+                  type="button"
+                  disabled={avatarBusy}
+                  data-testid="auth-avatar-remove-btn"
+                  onClick={() => void handleRemoveAvatar()}
+                  className="btn-ghost min-h-8 px-2 py-1 text-xs text-[var(--danger)]"
+                >
+                  {t('common:media.avatarRemoveBtn')}
+                </button>
+              ) : null}
+            </>
+          ) : (
+            <span
+              data-testid="auth-avatar-unavailable"
+              className="text-[11px] text-[var(--ink-muted)]"
+            >
+              {t('common:media.avatarUnavailable')}
+            </span>
+          )}
+        </div>
+        {capabilities.cosMediaConfigured ? (
+          <p className="text-[11px] text-[var(--ink-muted)]">
+            {t('common:media.avatarHint')}
+          </p>
+        ) : null}
+        {avatarErr ? (
+          <p className="text-xs text-[var(--danger)]">{avatarErr}</p>
+        ) : null}
       </div>
 
       <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/65 px-3 py-2">
@@ -298,6 +446,26 @@ function LoggedInAccountPanel({
               limit: formatByteSize(user.quotaMediaBytes),
             })}
           </span>
+        </div>
+        <div className="mt-2 space-y-1">
+          <div className="flex items-center justify-between text-[10px] text-[var(--ink-muted)] tabular-nums">
+            <span>
+              {t('common:media.quotaLabel', {
+                used: formatByteSize(user.usedMediaBytes),
+                limit: formatByteSize(user.quotaMediaBytes),
+              })}
+            </span>
+            <span>{Math.round(mediaUsageRatio * 100)}%</span>
+          </div>
+          <div
+            data-testid="auth-media-quota-bar"
+            className="h-1.5 w-full overflow-hidden rounded-[2px] border border-[var(--line)]/70 bg-[var(--bg-elevated)]"
+          >
+            <div
+              className="h-full w-full origin-left bg-[var(--crystal)] transition-transform duration-200 ease-out"
+              style={{ transform: `scaleX(${mediaUsageRatio})` }}
+            />
+          </div>
         </div>
       </div>
 
@@ -594,6 +762,7 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
               await auth.logout()
               onClose()
             }}
+            onClose={onClose}
           />
         ) : (
           <div className="space-y-4">

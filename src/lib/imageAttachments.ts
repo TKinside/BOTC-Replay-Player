@@ -1,4 +1,9 @@
 import type { EventImageAttachment, GameEvent } from '@/domain'
+import {
+  AVATAR_DIMENSION,
+  isAllowedEventImageSrc,
+  MAX_AVATAR_BYTES,
+} from './mediaContent'
 
 export const MAX_EVENT_IMAGES = 4
 export const MAX_IMAGE_DIMENSION = 1280
@@ -33,7 +38,7 @@ export function readEventImages(
       Boolean(img) &&
       typeof img.id === 'string' &&
       typeof img.dataUrl === 'string' &&
-      img.dataUrl.startsWith('data:image/'),
+      isAllowedEventImageSrc(img.dataUrl),
   )
 }
 
@@ -104,4 +109,73 @@ export async function compressImageFileToAttachment(
     width: target.width,
     height: target.height,
   }
+}
+
+function canvasToBlob(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), mimeType, quality)
+  })
+}
+
+/**
+ * Center-crops and compresses an uploaded avatar image to a square 256×256 Blob
+ * (WebP 0.85 with JPEG 0.85 fallback), verifying it fits within `MAX_AVATAR_BYTES`.
+ */
+export async function compressAvatarFileToBlob(
+  file: File,
+): Promise<{ blob: Blob; contentType: 'image/webp' | 'image/jpeg' }> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error(`「${file.name}」不是受支持的图片格式`)
+  }
+  if (file.size > MAX_IMAGE_FILE_BYTES) {
+    throw new Error(`「${file.name}」超过 12MB，请先压缩后上传`)
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file)
+  const img = await loadImageElement(rawDataUrl)
+  const naturalW = img.naturalWidth || img.width || AVATAR_DIMENSION
+  const naturalH = img.naturalHeight || img.height || AVATAR_DIMENSION
+  const cropSide = Math.max(1, Math.min(naturalW, naturalH))
+  const sx = Math.max(0, Math.round((naturalW - cropSide) / 2))
+  const sy = Math.max(0, Math.round((naturalH - cropSide) / 2))
+
+  const canvas = document.createElement('canvas')
+  canvas.width = AVATAR_DIMENSION
+  canvas.height = AVATAR_DIMENSION
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    throw new Error('当前浏览器不支持头像裁剪')
+  }
+
+  ctx.fillStyle = '#F6F1E5'
+  ctx.fillRect(0, 0, AVATAR_DIMENSION, AVATAR_DIMENSION)
+  ctx.drawImage(
+    img,
+    sx,
+    sy,
+    cropSide,
+    cropSide,
+    0,
+    0,
+    AVATAR_DIMENSION,
+    AVATAR_DIMENSION,
+  )
+
+  let blob = await canvasToBlob(canvas, 'image/webp', 0.85)
+  let contentType: 'image/webp' | 'image/jpeg' = 'image/webp'
+  if (!blob || blob.type !== 'image/webp') {
+    blob = await canvasToBlob(canvas, 'image/jpeg', 0.85)
+    contentType = 'image/jpeg'
+  }
+  if (!blob || blob.size <= 0) {
+    throw new Error('头像压缩失败，请更换图片再试')
+  }
+  if (blob.size > MAX_AVATAR_BYTES) {
+    throw new Error('压缩后的头像仍超过 2MB，请更换较小的图片')
+  }
+  return { blob, contentType }
 }

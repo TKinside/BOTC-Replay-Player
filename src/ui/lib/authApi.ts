@@ -12,11 +12,21 @@ import type {
 } from '@/lib/accountContent'
 
 export const AUTH_CHANGED_EVENT = 'botc:auth-changed'
+export const AUTH_OPEN_EVENT = 'botc:open-auth-modal'
+
+/** Dispatches a global event asking AppShell to open the Account modal. */
+export function requestAuthModal(target?: EventTarget): void {
+  const dispatcher =
+    target ?? (typeof window !== 'undefined' ? window : undefined)
+  dispatcher?.dispatchEvent(new Event(AUTH_OPEN_EVENT))
+}
 
 export const EMPTY_CAPABILITIES: SiteCapabilities = {
   available: false,
   auth: false,
   sync: false,
+  social: false,
+  media: false,
   registrationMode: 'closed',
   cosBackupConfigured: false,
   cosMediaConfigured: false,
@@ -85,6 +95,8 @@ export async function fetchSiteCapabilities(
       available: true,
       auth: Boolean(obj.auth),
       sync: Boolean(obj.sync),
+      social: Boolean(obj.social),
+      media: Boolean(obj.media),
       registrationMode: obj.registrationMode ?? 'invite_only',
       cosBackupConfigured: Boolean(obj.cosBackupConfigured),
       cosMediaConfigured: Boolean(obj.cosMediaConfigured),

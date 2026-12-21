@@ -15,10 +15,12 @@ import {
   AuthHeaderButton,
   AuthModal,
 } from '../components/auth/AuthModal'
+import { StorytellerDirectoryModal } from '../components/social/StorytellerDirectoryModal'
 import { SyncStatusControl } from '../components/sync/SyncStatusControl'
 import { CloudMergeWizardModal } from '../components/sync/CloudMergeWizardModal'
 import { SyncConflictModal } from '../components/sync/SyncConflictModal'
 import { CloudTrashModal } from '../components/sync/CloudTrashModal'
+import { AUTH_OPEN_EVENT } from '../lib/authApi'
 import { FEEDBACK_OPEN_EVENT } from '../lib/feedbackApi'
 import { useAuth } from '../hooks/useAuth'
 import { useCloudSync } from '../hooks/useCloudSync'
@@ -141,8 +143,11 @@ export function AppShell() {
   const [centerOpen, setCenterOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
+  const [directoryOpen, setDirectoryOpen] = useState(false)
   const auth = useAuth()
   const sync = useCloudSync()
+  const directoryAvailable =
+    auth.capabilities.social || auth.capabilities.auth
   const [focusAnnouncementId, setFocusAnnouncementId] = useState<string | null>(
     null,
   )
@@ -165,11 +170,14 @@ export function AppShell() {
     loadAnnouncements()
     window.addEventListener('botc:announcements-changed', loadAnnouncements)
     const onOpenFeedback = () => setFeedbackOpen(true)
+    const onOpenAuth = () => setAuthOpen(true)
     window.addEventListener(FEEDBACK_OPEN_EVENT, onOpenFeedback)
+    window.addEventListener(AUTH_OPEN_EVENT, onOpenAuth)
     return () => {
       activeController?.abort()
       window.removeEventListener('botc:announcements-changed', loadAnnouncements)
       window.removeEventListener(FEEDBACK_OPEN_EVENT, onOpenFeedback)
+      window.removeEventListener(AUTH_OPEN_EVENT, onOpenAuth)
     }
   }, [])
 
@@ -251,6 +259,31 @@ export function AppShell() {
                 </>
               ) : null}
               {sync.syncEnabled ? <SyncStatusControl compact /> : null}
+              {directoryAvailable ? (
+                <button
+                  type="button"
+                  data-testid="mobile-header-directory-btn"
+                  aria-label={t('common:social.directoryAria')}
+                  onClick={() => setDirectoryOpen(true)}
+                  className="btn-secondary min-h-9 px-2 py-1.5 text-xs touch-manipulation"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="size-4 shrink-0 text-[var(--ink)]"
+                    aria-hidden="true"
+                  >
+                    <circle cx="9" cy="8" r="3.2" />
+                    <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+                    <circle cx="17" cy="9.5" r="2.5" />
+                    <path d="M15 19a4.5 4.5 0 0 1 5.5-4.4" />
+                  </svg>
+                </button>
+              ) : null}
               {auth.authAvailable ? (
                 <AuthHeaderButton
                   user={auth.user}
@@ -382,6 +415,34 @@ export function AppShell() {
                 />
               </>
             ) : null}
+            {directoryAvailable ? (
+              <button
+                type="button"
+                data-testid="header-directory-btn"
+                aria-label={t('common:social.directoryAria')}
+                onClick={() => setDirectoryOpen(true)}
+                className="btn-secondary min-h-9 shrink-0 gap-1.5 px-2.5 py-1.5 text-xs touch-manipulation"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="size-4 shrink-0 text-[var(--crystal)]"
+                  aria-hidden="true"
+                >
+                  <circle cx="9" cy="8" r="3.2" />
+                  <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+                  <circle cx="17" cy="9.5" r="2.5" />
+                  <path d="M15 19a4.5 4.5 0 0 1 5.5-4.4" />
+                </svg>
+                <span className="hidden whitespace-nowrap md:inline">
+                  {t('common:social.directoryBtn')}
+                </span>
+              </button>
+            ) : null}
             {auth.authAvailable ? (
               <AuthHeaderButton user={auth.user} onClick={() => setAuthOpen(true)} />
             ) : null}
@@ -506,6 +567,11 @@ export function AppShell() {
       <AuthModal
         open={auth.authAvailable && authOpen}
         onClose={() => setAuthOpen(false)}
+      />
+
+      <StorytellerDirectoryModal
+        open={directoryAvailable && directoryOpen}
+        onClose={() => setDirectoryOpen(false)}
       />
 
       <CloudMergeWizardModal suppressed={authOpen} />

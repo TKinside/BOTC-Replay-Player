@@ -8,14 +8,15 @@ import type {
 } from '@/domain'
 import { formatPhaseLabel } from '@/domain'
 import {
-  compressImageFileToAttachment,
   MAX_EVENT_IMAGES,
   readEventImages,
 } from '@/lib/imageAttachments'
+import { uploadEventImageWithFallback } from '../lib/mediaApi'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
 import { stripTextColorMarkup } from '@/lib/customTextCompose'
 import { stripComposerSnapshotFromPayload } from '../lib/eventComposerSnapshot'
 import { formatRecordFinalText } from '../lib/playerRecordActions'
+import { useAuth } from '../hooks/useAuth'
 import { useLocale } from '../hooks/useLocale'
 import { EventLogText } from './EventLogText'
 import { ImageAttachmentPicker } from './ImageAttachmentPicker'
@@ -51,6 +52,8 @@ export function EditEventModal({
   onSave,
 }: EditEventModalProps) {
   const { locale, t } = useLocale()
+  const { user, capabilities } = useAuth()
+  const cosMediaEnabled = Boolean(user) && capabilities.cosMediaConfigured
   const titleId = useId()
   const isPresent = useIsPresent()
   const initialText = event.text ?? ''
@@ -100,7 +103,11 @@ export function EditEventModal({
     const errors: string[] = []
     for (const file of picked) {
       try {
-        added.push(await compressImageFileToAttachment(file))
+        added.push(
+          await uploadEventImageWithFallback(file, {
+            cosEnabled: cosMediaEnabled,
+          }),
+        )
       } catch (err) {
         errors.push(
           err instanceof Error

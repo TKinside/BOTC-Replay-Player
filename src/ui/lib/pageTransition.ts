@@ -26,8 +26,12 @@ function stripHashAndQuery(target: string): string {
   return target.slice(0, end) || '/'
 }
 
-function isMatchDetailPath(pathname: string): boolean {
-  return pathname.startsWith('/matches/')
+function isDetailPath(pathname: string): boolean {
+  return (
+    pathname.startsWith('/matches/') ||
+    pathname.startsWith('/u/') ||
+    pathname.startsWith('/s/')
+  )
 }
 
 /** Returns ordinal index for top-level pages, or null for detail/unknown paths. */
@@ -47,8 +51,8 @@ export function resolveRouteTransitionDirection(
   const to = stripHashAndQuery(toPathname)
   if (from === to) return 'none'
 
-  if (isMatchDetailPath(to) && !isMatchDetailPath(from)) return 'forward'
-  if (isMatchDetailPath(from) && !isMatchDetailPath(to)) return 'backward'
+  if (isDetailPath(to) && !isDetailPath(from)) return 'forward'
+  if (isDetailPath(from) && !isDetailPath(to)) return 'backward'
 
   const fromOrder = resolveRouteOrder(from)
   const toOrder = resolveRouteOrder(to)

@@ -419,6 +419,7 @@ export function createCloudSyncStore(db: DatabaseSync): CloudSyncStore {
     WHERE NOT EXISTS (SELECT 1 FROM user_matches m WHERE m.script_hash = script_snapshots.content_hash)
       AND NOT EXISTS (SELECT 1 FROM match_snapshots ms WHERE ms.script_hash = script_snapshots.content_hash)
       AND NOT EXISTS (SELECT 1 FROM user_scripts sc WHERE sc.snapshot_hash = script_snapshots.content_hash)
+      AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.script_hash = script_snapshots.content_hash)
   `)
 
   function ensureSnapshot(snapshot: SnapshotDigest, nowIso: string): void {

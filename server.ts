@@ -18,12 +18,17 @@ import {
 import { createFeedbackRouter } from './server/feedback/router.ts'
 import { createVisionProxyRouter } from './server/visionProxy.ts'
 import { runServerMigrations } from './server/db/migrations.ts'
-import { readCosConfigFromEnv } from './server/cos/client.ts'
+import { readCosConfigFromEnv, createCosClient } from './server/cos/client.ts'
 import { createBackupScheduler } from './server/cos/backupScheduler.ts'
 import { createUserAccountStore } from './server/accounts/db.ts'
 import { createAccountRouter } from './server/accounts/router.ts'
 import { createCloudSyncStore } from './server/sync/db.ts'
 import { createSyncRouter } from './server/sync/router.ts'
+import { buildCosPublicUrl } from './server/media/schema.ts'
+import { cleanupOrphanMediaAssets, createMediaStore } from './server/media/db.ts'
+import { createMediaRouter } from './server/media/router.ts'
+import { createSocialStore } from './server/social/db.ts'
+import { createSocialRouter } from './server/social/router.ts'
 
 function readOptionalEnv(name: string): string | null {
   const val = process.env[name]?.trim()
@@ -51,18 +56,23 @@ async function startServer() {
   const db = openAnnouncementDb(dbPath)
   initFeedbackSchema(db)
   runServerMigrations(db)
+  const cosConfig = readCosConfigFromEnv()
+  const cosClient = createCosClient(cosConfig)
+  const resolveAvatarUrl = (key: string | null) => buildCosPublicUrl(cosConfig, key)
   const store = createAnnouncementStore(db)
   const feedbackStore = createFeedbackStore(db)
-  const userStore = createUserAccountStore(db)
+  const userStore = createUserAccountStore(db, { resolveAvatarUrl })
   const syncStore = createCloudSyncStore(db)
-  const cosConfig = readCosConfigFromEnv()
+  const socialStore = createSocialStore(db, { resolveAvatarUrl })
+  const mediaStore = createMediaStore(db)
   const backupScheduler = createBackupScheduler({
     db,
     dbPath,
     cosConfig,
-    beforeBackup: () => {
+    beforeBackup: async () => {
       userStore.purgeExpiredUserSessions()
       syncStore.purgeExpiredTrashAndOrphans()
+      await cleanupOrphanMediaAssets(mediaStore, cosClient)
     },
   })
   backupScheduler.start()
@@ -147,6 +157,21 @@ async function startServer() {
     createSyncRouter({
       syncStore,
       userStore,
+      allowedOrigins,
+    }),
+  )
+  app.use(
+    createSocialRouter({
+      socialStore,
+      userStore,
+      allowedOrigins,
+    }),
+  )
+  app.use(
+    createMediaRouter({
+      mediaStore,
+      userStore,
+      cosClient,
       allowedOrigins,
     }),
   )

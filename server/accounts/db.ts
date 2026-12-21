@@ -95,13 +95,17 @@ function parseRecoveryHashes(raw: string): string[] {
   }
 }
 
-function mapAuthUser(row: UserRow): AuthUser {
+function mapAuthUser(
+  row: UserRow,
+  resolveAvatarUrl: (key: string | null) => string | null,
+): AuthUser {
   return {
     id: row.id,
     handle: row.handle,
     displayName: row.display_name,
     bio: row.bio,
     avatarKey: row.avatar_key,
+    avatarUrl: resolveAvatarUrl(row.avatar_key),
     email: row.email,
     emailVerified: row.email_verified === 1,
     profileVisibility: row.profile_visibility as ProfileVisibility,
@@ -117,8 +121,11 @@ function mapAuthUser(row: UserRow): AuthUser {
   }
 }
 
-function mapAdminUser(row: UserRow): AdminUserSummary {
-  const user = mapAuthUser(row)
+function mapAdminUser(
+  row: UserRow,
+  resolveAvatarUrl: (key: string | null) => string | null,
+): AdminUserSummary {
+  const user = mapAuthUser(row, resolveAvatarUrl)
   return {
     id: user.id,
     handle: user.handle,
@@ -225,8 +232,18 @@ export interface UserAccountStore {
   ) => { user: AdminUserSummary; tempPassword: string } | null
 }
 
+export interface UserAccountStoreOptions {
+  resolveAvatarUrl?: (key: string | null) => string | null
+}
+
 /** SQLite repository for user accounts, invite codes, sessions, and registration settings. */
-export function createUserAccountStore(db: DatabaseSync): UserAccountStore {
+export function createUserAccountStore(
+  db: DatabaseSync,
+  options?: UserAccountStoreOptions,
+): UserAccountStore {
+  const resolveAvatarUrl = options?.resolveAvatarUrl ?? (() => null)
+  const toAuthUser = (row: UserRow): AuthUser => mapAuthUser(row, resolveAvatarUrl)
+  const toAdminUser = (row: UserRow): AdminUserSummary => mapAdminUser(row, resolveAvatarUrl)
   const getSettingStmt = db.prepare('SELECT value_json FROM site_settings WHERE key = ?')
   const upsertSettingStmt = db.prepare(`
     INSERT INTO site_settings (key, value_json, updated_at)
@@ -419,7 +436,7 @@ export function createUserAccountStore(db: DatabaseSync): UserAccountStore {
         if (!inserted) {
           return { ok: false, status: 500, error: '创建账号失败' }
         }
-        return { ok: true, user: mapAuthUser(inserted), recoveryCodes }
+        return { ok: true, user: toAuthUser(inserted), recoveryCodes }
       } catch (err) {
         try {
           db.exec('ROLLBACK')
@@ -447,7 +464,7 @@ export function createUserAccountStore(db: DatabaseSync): UserAccountStore {
       if (row.status === 'suspended') {
         return { ok: false, status: 403, error: '该账号已被停用，请联系管理员' }
       }
-      return { ok: true, user: mapAuthUser(row) }
+      return { ok: true, user: toAuthUser(row) }
     },
 
     createUserSession(userId, userAgent, nowIso = new Date().toISOString()) {
@@ -468,7 +485,7 @@ export function createUserAccountStore(db: DatabaseSync): UserAccountStore {
         deleteSessionStmt.run(tokenHash)
         return null
       }
-      return mapAuthUser(row)
+      return toAuthUser(row)
     },
 
     deleteUserSession(tokenHash) {
@@ -542,7 +559,7 @@ export function createUserAccountStore(db: DatabaseSync): UserAccountStore {
       if (!updated) {
         return { ok: false, status: 500, error: '重置密码失败' }
       }
-      return { ok: true, user: mapAuthUser(updated), recoveryCodesRemaining: remaining.length }
+      return { ok: true, user: toAuthUser(updated), recoveryCodesRemaining: remaining.length }
     },
 
     updateSelfProfile(userId, patch, nowIso = new Date().toISOString()) {
@@ -586,7 +603,7 @@ export function createUserAccountStore(db: DatabaseSync): UserAccountStore {
       db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...params)
       const updated = findUserByIdStmt.get(userId) as UserRow | undefined
       return updated
-        ? { ok: true, user: mapAuthUser(updated) }
+        ? { ok: true, user: toAuthUser(updated) }
         : { ok: false, status: 500, error: '保存资料失败' }
     },
 
@@ -645,7 +662,7 @@ export function createUserAccountStore(db: DatabaseSync): UserAccountStore {
           `SELECT * FROM users ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
         )
         .all(...params, pageSize, offset) as unknown as UserRow[]
-      return { items: rows.map(mapAdminUser), total, page, pageSize }
+      return { items: rows.map(toAdminUser), total, page, pageSize }
     },
 
     updateUserAdmin(userId, patch, nowIso = new Date().toISOString()) {
@@ -676,7 +693,7 @@ export function createUserAccountStore(db: DatabaseSync): UserAccountStore {
         deleteUserSessionsStmt.run(userId)
       }
       const updated = findUserByIdStmt.get(userId) as UserRow | undefined
-      return updated ? mapAdminUser(updated) : null
+      return updated ? toAdminUser(updated) : null
     },
 
     resetUserPasswordAdmin(userId, nowIso = new Date().toISOString()) {
@@ -691,7 +708,7 @@ export function createUserAccountStore(db: DatabaseSync): UserAccountStore {
       )
       deleteUserSessionsStmt.run(userId)
       const updated = findUserByIdStmt.get(userId) as UserRow | undefined
-      return updated ? { user: mapAdminUser(updated), tempPassword } : null
+      return updated ? { user: toAdminUser(updated), tempPassword } : null
     },
   }
 }

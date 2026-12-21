@@ -1,0 +1,1030 @@
+import crypto from 'node:crypto'
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
+import { hashAdminPassword, verifyAdminPassword } from '../announcements/auth.ts'
+import type { AuthUser, ProfileVisibility } from '../accounts/schema.ts'
+import { hydrateMatch, hydrateScript } from '../sync/schema.ts'
+import {
+  DEFAULT_SEARCH_LIMIT,
+  generateShareSlug,
+  isShareExpired,
+  MAX_ACTIVE_SHARES_PER_USER,
+  MAX_SEARCH_LIMIT,
+  type ItemVisibility,
+  type OwnerShareItem,
+  type ProfileSearchItem,
+  type PublicProfileAuthor,
+  type PublicProfileMatchSummary,
+  type PublicProfileScriptSummary,
+  type PublicProfileStats,
+  type PublicShareMeta,
+  type ShareKind,
+  type ValidCreateShareInput,
+  type ValidUpdateShareInput,
+} from './schema.ts'
+
+interface ProfileUserRow {
+  id: string
+  handle: string
+  display_name: string
+  bio: string
+  avatar_key: string | null
+  profile_visibility: string
+  show_stats_on_profile: number
+  status: string
+  created_at: string
+  updated_at: string
+}
+
+interface SearchUserRow extends ProfileUserRow {
+  public_match_count: number
+  public_script_count: number
+  is_bookmarked: number
+}
+
+interface MatchListRow {
+  client_id: string
+  title: string | null
+  script_name: string
+  script_version: string | null
+  player_count: number
+  event_count: number
+  winner: string | null
+  is_sample: number
+  client_created_at: string
+  client_updated_at: string
+  share_slug: string | null
+}
+
+interface ScriptListRow {
+  client_id: string
+  name: string
+  script_version: string | null
+  snapshot_json: string
+  custom_role_actions_json: string | null
+  client_updated_at: string
+}
+
+interface FullMatchRow {
+  user_id: string
+  client_id: string
+  visibility: string
+  body_json: string
+  snapshot_json: string
+}
+
+interface FullScriptRow {
+  user_id: string
+  client_id: string
+  name: string
+  script_version: string | null
+  content_hash: string | null
+  pinned: number
+  visibility: string
+  custom_role_actions_json: string | null
+  raw_json: string | null
+  last_used_at: string | null
+  client_created_at: string
+  client_updated_at: string
+  snapshot_json: string
+}
+
+interface ShareRow {
+  id: string
+  slug: string
+  user_id: string
+  kind: string
+  client_id: string
+  title: string | null
+  script_name: string
+  script_version: string | null
+  script_hash: string
+  body_json: string
+  passcode_hash: string | null
+  default_blind: number
+  allow_import: number
+  view_count: number
+  expires_at: string | null
+  revoked_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+interface PublicShareJoinRow extends ShareRow {
+  snapshot_json: string
+  author_handle: string
+  author_display_name: string
+  author_avatar_key: string | null
+  author_profile_visibility: string
+}
+
+export interface SocialStoreOptions {
+  resolveAvatarUrl?: (key: string | null) => string | null
+}
+
+function runInImmediateTx<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = fn()
+    db.exec('COMMIT')
+    return result
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      // Ignore rollback failure when transaction is already closed
+    }
+    throw err
+  }
+}
+
+function escapeLikePattern(input: string): string {
+  return input.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+}
+
+function countSnapshotRoles(snapshotJson: string): number {
+  try {
+    const parsed = JSON.parse(snapshotJson) as { roles?: unknown }
+    return Array.isArray(parsed.roles) ? parsed.roles.length : 0
+  } catch {
+    return 0
+  }
+}
+
+function countQuickActions(customRoleActionsJson: string | null): number {
+  if (!customRoleActionsJson) return 0
+  try {
+    const parsed = JSON.parse(customRoleActionsJson) as unknown
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return 0
+    let total = 0
+    for (const val of Object.values(parsed as Record<string, unknown>)) {
+      if (Array.isArray(val)) total += val.length
+    }
+    return total
+  } catch {
+    return 0
+  }
+}
+
+function mapOwnerShare(row: ShareRow): OwnerShareItem {
+  return {
+    id: row.id,
+    slug: row.slug,
+    kind: row.kind as ShareKind,
+    clientId: row.client_id,
+    title: row.title,
+    scriptName: row.script_name,
+    scriptVersion: row.script_version,
+    hasPasscode: Boolean(row.passcode_hash),
+    defaultBlind: row.default_blind === 1,
+    allowImport: row.allow_import === 1,
+    viewCount: Number(row.view_count) || 0,
+    expiresAt: row.expires_at,
+    revokedAt: row.revoked_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function buildScriptShareBodyJson(scriptObj: Record<string, unknown>): string {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(scriptObj)) {
+    if (k === 'snapshot') continue
+    out[k] = v
+  }
+  return JSON.stringify(out)
+}
+
+function hydrateSharePayload(
+  kind: ShareKind,
+  bodyJson: string,
+  snapshotJson: string,
+): { match?: Record<string, unknown>; script?: Record<string, unknown> } {
+  if (kind === 'match') {
+    return { match: hydrateMatch(bodyJson, snapshotJson) }
+  }
+  const body = JSON.parse(bodyJson) as Record<string, unknown>
+  const snapshot = JSON.parse(snapshotJson) as Record<string, unknown>
+  return { script: { ...body, snapshot } }
+}
+
+function computeProfileStats(matches: MatchListRow[]): PublicProfileStats {
+  let totalMatches = 0
+  let goodWins = 0
+  let evilWins = 0
+  let otherCount = 0
+  let totalPlayers = 0
+  const scriptBuckets = new Map<
+    string,
+    { scriptName: string; count: number; goodWins: number; evilWins: number }
+  >()
+
+  for (const m of matches) {
+    if (m.is_sample === 1) continue
+    totalMatches += 1
+    totalPlayers += Number(m.player_count) || 0
+    if (m.winner === 'good') {
+      goodWins += 1
+    } else if (m.winner === 'evil') {
+      evilWins += 1
+    } else {
+      otherCount += 1
+    }
+    const key = m.script_name || '未命名剧本'
+    const bucket = scriptBuckets.get(key) ?? {
+      scriptName: key,
+      count: 0,
+      goodWins: 0,
+      evilWins: 0,
+    }
+    bucket.count += 1
+    if (m.winner === 'good') bucket.goodWins += 1
+    else if (m.winner === 'evil') bucket.evilWins += 1
+    scriptBuckets.set(key, bucket)
+  }
+
+  const topScripts = Array.from(scriptBuckets.values())
+    .sort((a, b) => b.count - a.count || a.scriptName.localeCompare(b.scriptName))
+    .slice(0, 6)
+
+  return {
+    totalMatches,
+    goodWins,
+    evilWins,
+    otherCount,
+    totalPlayers,
+    topScripts,
+  }
+}
+
+export type SocialErrorResult = {
+  ok: false
+  status: number
+  code?: 'NOT_FOUND' | 'PROFILE_PRIVATE' | 'LOGIN_REQUIRED' | 'REVOKED' | 'EXPIRED'
+  error: string
+}
+
+export type GetProfileResult =
+  | {
+      ok: true
+      profile: {
+        handle: string
+        displayName: string
+        bio: string
+        avatarUrl: string | null
+        profileVisibility: ProfileVisibility
+        showStatsOnProfile: boolean
+        createdAt: string
+      }
+      isOwner: boolean
+      isBookmarked: boolean
+      stats: PublicProfileStats | null
+      matches: PublicProfileMatchSummary[]
+      scripts: PublicProfileScriptSummary[]
+    }
+  | SocialErrorResult
+
+export type GetProfileMatchResult =
+  | { ok: true; author: PublicProfileAuthor; match: Record<string, unknown> }
+  | SocialErrorResult
+
+export type GetProfileScriptResult =
+  | { ok: true; author: PublicProfileAuthor; script: Record<string, unknown> }
+  | SocialErrorResult
+
+export type PublicShareResult =
+  | {
+      ok: true
+      locked: true
+      share: PublicShareMeta
+    }
+  | {
+      ok: true
+      locked: false
+      share: PublicShareMeta
+      match?: Record<string, unknown>
+      script?: Record<string, unknown>
+    }
+  | SocialErrorResult
+
+export interface SocialStore {
+  searchProfiles: (params: {
+    q?: string
+    limit?: number
+    viewerUserId: string | null
+  }) => ProfileSearchItem[]
+  getProfile: (
+    handle: string,
+    viewerUserId: string | null,
+    nowIso?: string,
+  ) => GetProfileResult
+  getProfileMatch: (
+    handle: string,
+    clientId: string,
+    viewerUserId: string | null,
+  ) => GetProfileMatchResult
+  getProfileScript: (
+    handle: string,
+    clientId: string,
+    viewerUserId: string | null,
+  ) => GetProfileScriptResult
+  listBookmarks: (userId: string) => Array<ProfileSearchItem & { createdAt: string }>
+  addBookmark: (
+    userId: string,
+    handle: string,
+    nowIso?: string,
+  ) => { ok: true; handle: string; isBookmarked: true } | SocialErrorResult
+  removeBookmark: (userId: string, handle: string) => { ok: true; handle: string; isBookmarked: false }
+  updateItemVisibility: (
+    userId: string,
+    kind: ShareKind,
+    clientId: string,
+    visibility: ItemVisibility,
+  ) => { ok: true; kind: ShareKind; clientId: string; visibility: ItemVisibility } | SocialErrorResult
+  listShares: (
+    userId: string,
+    filter?: { kind?: ShareKind; clientId?: string },
+  ) => OwnerShareItem[]
+  createShare: (
+    user: Pick<AuthUser, 'id'>,
+    input: ValidCreateShareInput,
+    nowIso?: string,
+  ) => { ok: true; share: OwnerShareItem } | SocialErrorResult
+  updateShare: (
+    userId: string,
+    slug: string,
+    patch: ValidUpdateShareInput,
+    nowIso?: string,
+  ) => { ok: true; share: OwnerShareItem } | SocialErrorResult
+  deleteShare: (userId: string, slug: string) => boolean
+  getPublicShare: (slug: string, nowIso?: string) => PublicShareResult
+  verifySharePasscode: (slug: string, passcode: string, nowIso?: string) => PublicShareResult
+}
+
+/** SQLite repository for Phase 3 opted-in profiles, bookmarks, visibility, and share links. */
+export function createSocialStore(
+  db: DatabaseSync,
+  options?: SocialStoreOptions,
+): SocialStore {
+  const resolveAvatarUrl = options?.resolveAvatarUrl ?? (() => null)
+
+  const findUserByHandleStmt = db.prepare(`
+    SELECT id, handle, display_name, bio, avatar_key, profile_visibility,
+           show_stats_on_profile, status, created_at, updated_at
+    FROM users
+    WHERE handle = ?
+  `)
+  const checkBookmarkStmt = db.prepare(
+    'SELECT 1 AS hit FROM user_bookmarks WHERE user_id = ? AND target_user_id = ?',
+  )
+  const upsertSnapshotStmt = db.prepare(`
+    INSERT OR IGNORE INTO script_snapshots (
+      content_hash, script_name, script_version, snapshot_json, byte_size, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?)
+  `)
+  const countActiveSharesStmt = db.prepare(`
+    SELECT COUNT(*) AS cnt
+    FROM shares
+    WHERE user_id = ?
+      AND revoked_at IS NULL
+      AND (expires_at IS NULL OR expires_at > ?)
+  `)
+  const findShareBySlugStmt = db.prepare('SELECT * FROM shares WHERE slug = ?')
+  const findPublicShareStmt = db.prepare(`
+    SELECT sh.*,
+           ss.snapshot_json,
+           u.handle AS author_handle,
+           u.display_name AS author_display_name,
+           u.avatar_key AS author_avatar_key,
+           u.profile_visibility AS author_profile_visibility
+    FROM shares sh
+    JOIN script_snapshots ss ON ss.content_hash = sh.script_hash
+    JOIN users u ON u.id = sh.user_id
+    WHERE sh.slug = ?
+  `)
+  const incShareViewStmt = db.prepare(
+    'UPDATE shares SET view_count = view_count + 1 WHERE id = ?',
+  )
+
+  function checkProfileAccess(
+    handle: string,
+    viewerUserId: string | null,
+  ): { ok: true; user: ProfileUserRow; isOwner: boolean } | SocialErrorResult {
+    const cleanHandle = handle.trim().toLowerCase()
+    const row = findUserByHandleStmt.get(cleanHandle) as ProfileUserRow | undefined
+    if (!row || row.status !== 'active') {
+      return { ok: false, status: 404, code: 'NOT_FOUND', error: '未找到该说书人' }
+    }
+    const isOwner = viewerUserId !== null && viewerUserId === row.id
+    if (!isOwner && row.profile_visibility === 'private') {
+      return {
+        ok: false,
+        status: 403,
+        code: 'PROFILE_PRIVATE',
+        error: '该说书人未公开个人主页',
+      }
+    }
+    if (!isOwner && row.profile_visibility === 'logged_in' && !viewerUserId) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'LOGIN_REQUIRED',
+        error: '登录后可查看该说书人主页',
+      }
+    }
+    return { ok: true, user: row, isOwner }
+  }
+
+  function mapPublicShareMeta(row: PublicShareJoinRow, viewCountOverride?: number): PublicShareMeta {
+    return {
+      slug: row.slug,
+      kind: row.kind as ShareKind,
+      title: row.title,
+      scriptName: row.script_name,
+      scriptVersion: row.script_version,
+      hasPasscode: Boolean(row.passcode_hash),
+      defaultBlind: row.default_blind === 1,
+      allowImport: row.allow_import === 1,
+      viewCount: viewCountOverride ?? (Number(row.view_count) || 0),
+      expiresAt: row.expires_at,
+      createdAt: row.created_at,
+      author: {
+        handle: row.author_handle,
+        displayName: row.author_display_name,
+        avatarUrl: resolveAvatarUrl(row.author_avatar_key),
+        profileVisibility: row.author_profile_visibility as ProfileVisibility,
+      },
+    }
+  }
+
+  return {
+    searchProfiles(params) {
+      const limit = Math.max(1, Math.min(MAX_SEARCH_LIMIT, Math.floor(params.limit ?? DEFAULT_SEARCH_LIMIT)))
+      const q = (params.q ?? '').trim().toLowerCase()
+      const viewerId = params.viewerUserId
+
+      const whereParts = ["u.status = 'active'"]
+      const sqlParams: SQLInputValue[] = [viewerId ?? '']
+
+      if (viewerId) {
+        whereParts.push("u.profile_visibility IN ('public', 'logged_in')")
+      } else {
+        whereParts.push("u.profile_visibility = 'public'")
+      }
+      if (q) {
+        const like = `%${escapeLikePattern(q)}%`
+        whereParts.push(
+          "(LOWER(u.handle) LIKE ? ESCAPE '\\' OR LOWER(u.display_name) LIKE ? ESCAPE '\\')",
+        )
+        sqlParams.push(like, like)
+      }
+      sqlParams.push(limit)
+
+      const rows = db
+        .prepare(`
+          SELECT u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.profile_visibility,
+                 u.show_stats_on_profile, u.status, u.created_at, u.updated_at,
+                 (SELECT COUNT(*) FROM user_matches m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.visibility = 'public') AS public_match_count,
+                 (SELECT COUNT(*) FROM user_scripts sc WHERE sc.user_id = u.id AND sc.deleted_at IS NULL AND sc.visibility = 'public') AS public_script_count,
+                 CASE WHEN EXISTS (
+                   SELECT 1 FROM user_bookmarks b WHERE b.user_id = ? AND b.target_user_id = u.id
+                 ) THEN 1 ELSE 0 END AS is_bookmarked
+          FROM users u
+          WHERE ${whereParts.join(' AND ')}
+          ORDER BY u.updated_at DESC, u.created_at DESC
+          LIMIT ?
+        `)
+        .all(...sqlParams) as unknown as SearchUserRow[]
+
+      return rows.map((row) => ({
+        handle: row.handle,
+        displayName: row.display_name,
+        bio: row.bio,
+        avatarUrl: resolveAvatarUrl(row.avatar_key),
+        profileVisibility: row.profile_visibility as ProfileVisibility,
+        publicMatchCount: Number(row.public_match_count) || 0,
+        publicScriptCount: Number(row.public_script_count) || 0,
+        isBookmarked: viewerId !== null && row.is_bookmarked === 1,
+      }))
+    },
+
+    getProfile(handle, viewerUserId, nowIso = new Date().toISOString()) {
+      const access = checkProfileAccess(handle, viewerUserId)
+      if (!access.ok) return access
+      const { user, isOwner } = access
+
+      const isBookmarked =
+        viewerUserId !== null && !isOwner
+          ? Boolean(checkBookmarkStmt.get(viewerUserId, user.id))
+          : false
+
+      const matchRows = db
+        .prepare(`
+          SELECT m.client_id, m.title, m.script_name, m.script_version,
+                 m.player_count, m.event_count, m.winner, m.is_sample,
+                 m.client_created_at, m.client_updated_at,
+                 (
+                   SELECT sh.slug
+                   FROM shares sh
+                   WHERE sh.user_id = m.user_id
+                     AND sh.kind = 'match'
+                     AND sh.client_id = m.client_id
+                     AND sh.revoked_at IS NULL
+                     AND sh.passcode_hash IS NULL
+                     AND (sh.expires_at IS NULL OR sh.expires_at > ?)
+                   ORDER BY sh.created_at DESC
+                   LIMIT 1
+                 ) AS share_slug
+          FROM user_matches m
+          WHERE m.user_id = ? AND m.deleted_at IS NULL AND m.visibility = 'public'
+          ORDER BY m.client_updated_at DESC
+        `)
+        .all(nowIso, user.id) as unknown as MatchListRow[]
+
+      const scriptRows = db
+        .prepare(`
+          SELECT sc.client_id, sc.name, sc.script_version,
+                 s.snapshot_json, sc.custom_role_actions_json, sc.client_updated_at
+          FROM user_scripts sc
+          JOIN script_snapshots s ON s.content_hash = sc.snapshot_hash
+          WHERE sc.user_id = ? AND sc.deleted_at IS NULL AND sc.visibility = 'public'
+          ORDER BY sc.client_updated_at DESC
+        `)
+        .all(user.id) as unknown as ScriptListRow[]
+
+      const stats =
+        user.show_stats_on_profile === 1 || isOwner ? computeProfileStats(matchRows) : null
+
+      return {
+        ok: true,
+        profile: {
+          handle: user.handle,
+          displayName: user.display_name,
+          bio: user.bio,
+          avatarUrl: resolveAvatarUrl(user.avatar_key),
+          profileVisibility: user.profile_visibility as ProfileVisibility,
+          showStatsOnProfile: user.show_stats_on_profile === 1,
+          createdAt: user.created_at,
+        },
+        isOwner,
+        isBookmarked,
+        stats,
+        matches: matchRows.map((m) => ({
+          clientId: m.client_id,
+          title: m.title,
+          scriptName: m.script_name,
+          scriptVersion: m.script_version,
+          playerCount: Number(m.player_count) || 0,
+          eventCount: Number(m.event_count) || 0,
+          winner: m.winner,
+          updatedAt: m.client_updated_at,
+          createdAt: m.client_created_at,
+          shareSlug: m.share_slug ?? null,
+        })),
+        scripts: scriptRows.map((sc) => ({
+          clientId: sc.client_id,
+          name: sc.name,
+          scriptVersion: sc.script_version,
+          roleCount: countSnapshotRoles(sc.snapshot_json),
+          quickActionCount: countQuickActions(sc.custom_role_actions_json),
+          updatedAt: sc.client_updated_at,
+        })),
+      }
+    },
+
+    getProfileMatch(handle, clientId, viewerUserId) {
+      const access = checkProfileAccess(handle, viewerUserId)
+      if (!access.ok) return access
+      const { user, isOwner } = access
+
+      const row = db
+        .prepare(`
+          SELECT m.user_id, m.client_id, m.visibility, m.body_json, s.snapshot_json
+          FROM user_matches m
+          JOIN script_snapshots s ON s.content_hash = m.script_hash
+          WHERE m.user_id = ? AND m.client_id = ? AND m.deleted_at IS NULL
+        `)
+        .get(user.id, clientId) as FullMatchRow | undefined
+
+      if (!row || (!isOwner && row.visibility !== 'public')) {
+        return { ok: false, status: 404, code: 'NOT_FOUND', error: '该对局不存在或未公开' }
+      }
+      return {
+        ok: true,
+        author: {
+          handle: user.handle,
+          displayName: user.display_name,
+          avatarUrl: resolveAvatarUrl(user.avatar_key),
+          profileVisibility: user.profile_visibility as ProfileVisibility,
+        },
+        match: hydrateMatch(row.body_json, row.snapshot_json),
+      }
+    },
+
+    getProfileScript(handle, clientId, viewerUserId) {
+      const access = checkProfileAccess(handle, viewerUserId)
+      if (!access.ok) return access
+      const { user, isOwner } = access
+
+      const row = db
+        .prepare(`
+          SELECT sc.user_id, sc.client_id, sc.name, sc.script_version, sc.content_hash,
+                 sc.pinned, sc.visibility, sc.custom_role_actions_json, sc.raw_json,
+                 sc.last_used_at, sc.client_created_at, sc.client_updated_at, s.snapshot_json
+          FROM user_scripts sc
+          JOIN script_snapshots s ON s.content_hash = sc.snapshot_hash
+          WHERE sc.user_id = ? AND sc.client_id = ? AND sc.deleted_at IS NULL
+        `)
+        .get(user.id, clientId) as FullScriptRow | undefined
+
+      if (!row || (!isOwner && row.visibility !== 'public')) {
+        return { ok: false, status: 404, code: 'NOT_FOUND', error: '该剧本不存在或未公开' }
+      }
+      return {
+        ok: true,
+        author: {
+          handle: user.handle,
+          displayName: user.display_name,
+          avatarUrl: resolveAvatarUrl(user.avatar_key),
+          profileVisibility: user.profile_visibility as ProfileVisibility,
+        },
+        script: hydrateScript(row, row.snapshot_json),
+      }
+    },
+
+    listBookmarks(userId) {
+      const rows = db
+        .prepare(`
+          SELECT u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.profile_visibility,
+                 u.show_stats_on_profile, u.status, u.created_at, u.updated_at,
+                 b.created_at AS bookmark_created_at,
+                 (SELECT COUNT(*) FROM user_matches m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.visibility = 'public') AS public_match_count,
+                 (SELECT COUNT(*) FROM user_scripts sc WHERE sc.user_id = u.id AND sc.deleted_at IS NULL AND sc.visibility = 'public') AS public_script_count
+          FROM user_bookmarks b
+          JOIN users u ON u.id = b.target_user_id
+          WHERE b.user_id = ?
+            AND u.status = 'active'
+            AND u.profile_visibility IN ('public', 'logged_in')
+          ORDER BY b.created_at DESC
+        `)
+        .all(userId) as unknown as Array<
+        ProfileUserRow & {
+          bookmark_created_at: string
+          public_match_count: number
+          public_script_count: number
+        }
+      >
+
+      return rows.map((row) => ({
+        handle: row.handle,
+        displayName: row.display_name,
+        bio: row.bio,
+        avatarUrl: resolveAvatarUrl(row.avatar_key),
+        profileVisibility: row.profile_visibility as ProfileVisibility,
+        publicMatchCount: Number(row.public_match_count) || 0,
+        publicScriptCount: Number(row.public_script_count) || 0,
+        isBookmarked: true,
+        createdAt: row.bookmark_created_at,
+      }))
+    },
+
+    addBookmark(userId, handle, nowIso = new Date().toISOString()) {
+      const cleanHandle = handle.trim().toLowerCase()
+      const target = findUserByHandleStmt.get(cleanHandle) as ProfileUserRow | undefined
+      if (!target || target.status !== 'active') {
+        return { ok: false, status: 404, code: 'NOT_FOUND', error: '未找到该说书人' }
+      }
+      if (target.id === userId) {
+        return { ok: false, status: 400, error: '不能收藏自己的主页' }
+      }
+      if (target.profile_visibility === 'private') {
+        return {
+          ok: false,
+          status: 403,
+          code: 'PROFILE_PRIVATE',
+          error: '该说书人未公开个人主页',
+        }
+      }
+      db.prepare(`
+        INSERT OR IGNORE INTO user_bookmarks (user_id, target_user_id, created_at)
+        VALUES (?, ?, ?)
+      `).run(userId, target.id, nowIso)
+      return { ok: true, handle: target.handle, isBookmarked: true }
+    },
+
+    removeBookmark(userId, handle) {
+      const cleanHandle = handle.trim().toLowerCase()
+      const target = findUserByHandleStmt.get(cleanHandle) as ProfileUserRow | undefined
+      if (target) {
+        db.prepare('DELETE FROM user_bookmarks WHERE user_id = ? AND target_user_id = ?').run(
+          userId,
+          target.id,
+        )
+      }
+      return { ok: true, handle: target?.handle ?? cleanHandle, isBookmarked: false }
+    },
+
+    updateItemVisibility(userId, kind, clientId, visibility) {
+      const info =
+        kind === 'match'
+          ? db
+              .prepare(
+                'UPDATE user_matches SET visibility = ? WHERE user_id = ? AND client_id = ? AND deleted_at IS NULL',
+              )
+              .run(visibility, userId, clientId)
+          : db
+              .prepare(
+                'UPDATE user_scripts SET visibility = ? WHERE user_id = ? AND client_id = ? AND deleted_at IS NULL',
+              )
+              .run(visibility, userId, clientId)
+      if (Number(info.changes) === 0) {
+        return { ok: false, status: 404, code: 'NOT_FOUND', error: '未找到对应的云端记录' }
+      }
+      return { ok: true, kind, clientId, visibility }
+    },
+
+    listShares(userId, filter) {
+      const whereParts = ['user_id = ?']
+      const params: SQLInputValue[] = [userId]
+      if (filter?.kind) {
+        whereParts.push('kind = ?')
+        params.push(filter.kind)
+      }
+      if (filter?.clientId) {
+        whereParts.push('client_id = ?')
+        params.push(filter.clientId)
+      }
+      const rows = db
+        .prepare(`
+          SELECT * FROM shares
+          WHERE ${whereParts.join(' AND ')}
+          ORDER BY created_at DESC
+          LIMIT 250
+        `)
+        .all(...params) as unknown as ShareRow[]
+      return rows.map(mapOwnerShare)
+    },
+
+    createShare(user, input, nowIso = new Date().toISOString()) {
+      return runInImmediateTx(db, () => {
+        const activeCount = Number(
+          (countActiveSharesStmt.get(user.id, nowIso) as { cnt: number }).cnt,
+        )
+        if (activeCount >= MAX_ACTIVE_SHARES_PER_USER) {
+          return {
+            ok: false,
+            status: 403,
+            error: `有效分享链接已达上限（${MAX_ACTIVE_SHARES_PER_USER} 条），请先撤回或删除旧链接`,
+          }
+        }
+
+        let title = input.title
+        let scriptName = ''
+        let scriptVersion: string | null = null
+        let scriptHash = ''
+        let bodyJson = ''
+
+        if (input.kind === 'match') {
+          if (input.inlineMatch) {
+            const m = input.inlineMatch
+            upsertSnapshotStmt.run(
+              m.snapshot.hash,
+              m.snapshot.name,
+              m.snapshot.version,
+              m.snapshot.json,
+              m.snapshot.byteSize,
+              nowIso,
+            )
+            title = title ?? m.title
+            scriptName = m.scriptName
+            scriptVersion = m.scriptVersion
+            scriptHash = m.snapshot.hash
+            bodyJson = m.bodyJson
+          } else {
+            const existing = db
+              .prepare(`
+                SELECT title, script_name, script_version, script_hash, body_json
+                FROM user_matches
+                WHERE user_id = ? AND client_id = ? AND deleted_at IS NULL
+              `)
+              .get(user.id, input.clientId) as
+              | {
+                  title: string | null
+                  script_name: string
+                  script_version: string | null
+                  script_hash: string
+                  body_json: string
+                }
+              | undefined
+            if (!existing) {
+              return {
+                ok: false,
+                status: 404,
+                code: 'NOT_FOUND',
+                error: '云端尚无此对局记录，请先同步或随请求上传',
+              }
+            }
+            title = title ?? existing.title
+            scriptName = existing.script_name
+            scriptVersion = existing.script_version
+            scriptHash = existing.script_hash
+            bodyJson = existing.body_json
+          }
+        } else {
+          if (input.inlineScript) {
+            const sc = input.inlineScript
+            upsertSnapshotStmt.run(
+              sc.snapshot.hash,
+              sc.snapshot.name,
+              sc.snapshot.version,
+              sc.snapshot.json,
+              sc.snapshot.byteSize,
+              nowIso,
+            )
+            const fullScriptObj = hydrateScript(
+              {
+                client_id: sc.clientId,
+                name: sc.name,
+                script_version: sc.scriptVersion,
+                content_hash: sc.contentHash,
+                pinned: sc.pinned ? 1 : 0,
+                custom_role_actions_json: sc.customRoleActionsJson,
+                raw_json: sc.rawJson,
+                last_used_at: sc.lastUsedAt,
+                client_created_at: sc.clientCreatedAt,
+                client_updated_at: sc.clientUpdatedAt,
+              },
+              sc.snapshot.json,
+            )
+            title = title ?? sc.name
+            scriptName = sc.name
+            scriptVersion = sc.scriptVersion
+            scriptHash = sc.snapshot.hash
+            bodyJson = buildScriptShareBodyJson(fullScriptObj)
+          } else {
+            const existing = db
+              .prepare(`
+                SELECT sc.client_id, sc.name, sc.script_version, sc.content_hash,
+                       sc.pinned, sc.custom_role_actions_json, sc.raw_json,
+                       sc.last_used_at, sc.client_created_at, sc.client_updated_at,
+                       sc.snapshot_hash, s.snapshot_json
+                FROM user_scripts sc
+                JOIN script_snapshots s ON s.content_hash = sc.snapshot_hash
+                WHERE sc.user_id = ? AND sc.client_id = ? AND sc.deleted_at IS NULL
+              `)
+              .get(user.id, input.clientId) as (FullScriptRow & { snapshot_hash: string }) | undefined
+            if (!existing) {
+              return {
+                ok: false,
+                status: 404,
+                code: 'NOT_FOUND',
+                error: '云端尚无此剧本记录，请先同步或随请求上传',
+              }
+            }
+            const fullScriptObj = hydrateScript(existing, existing.snapshot_json)
+            title = title ?? existing.name
+            scriptName = existing.name
+            scriptVersion = existing.script_version
+            scriptHash = existing.snapshot_hash
+            bodyJson = buildScriptShareBodyJson(fullScriptObj)
+          }
+        }
+
+        const passcodeHash = input.passcode ? hashAdminPassword(input.passcode) : null
+        const expiresAt =
+          input.expiresInDays !== null
+            ? new Date(Date.parse(nowIso) + input.expiresInDays * 24 * 60 * 60 * 1000).toISOString()
+            : null
+
+        const id = crypto.randomUUID()
+        let slug = ''
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const candidate = generateShareSlug()
+          if (!findShareBySlugStmt.get(candidate)) {
+            slug = candidate
+            break
+          }
+        }
+        if (!slug) {
+          return { ok: false, status: 500, error: '生成分享链接失败，请重试' }
+        }
+
+        db.prepare(`
+          INSERT INTO shares (
+            id, slug, user_id, kind, client_id, title, script_name, script_version,
+            script_hash, body_json, passcode_hash, default_blind, allow_import,
+            view_count, expires_at, revoked_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?)
+        `).run(
+          id,
+          slug,
+          user.id,
+          input.kind,
+          input.clientId,
+          title,
+          scriptName,
+          scriptVersion,
+          scriptHash,
+          bodyJson,
+          passcodeHash,
+          input.defaultBlind ? 1 : 0,
+          input.allowImport ? 1 : 0,
+          expiresAt,
+          nowIso,
+          nowIso,
+        )
+
+        const created = findShareBySlugStmt.get(slug) as unknown as ShareRow
+        return { ok: true, share: mapOwnerShare(created) }
+      })
+    },
+
+    updateShare(userId, slug, patch, nowIso = new Date().toISOString()) {
+      const existing = db
+        .prepare('SELECT * FROM shares WHERE slug = ? AND user_id = ?')
+        .get(slug, userId) as ShareRow | undefined
+      if (!existing) {
+        return { ok: false, status: 404, code: 'NOT_FOUND', error: '分享链接不存在' }
+      }
+      const sets: string[] = []
+      const params: SQLInputValue[] = []
+      if ('passcode' in patch) {
+        sets.push('passcode_hash = ?')
+        params.push(patch.passcode ? hashAdminPassword(patch.passcode) : null)
+      }
+      if (patch.defaultBlind !== undefined) {
+        sets.push('default_blind = ?')
+        params.push(patch.defaultBlind ? 1 : 0)
+      }
+      if (patch.allowImport !== undefined) {
+        sets.push('allow_import = ?')
+        params.push(patch.allowImport ? 1 : 0)
+      }
+      if (patch.revoked !== undefined) {
+        sets.push('revoked_at = ?')
+        params.push(patch.revoked ? existing.revoked_at ?? nowIso : null)
+      }
+      sets.push('updated_at = ?')
+      params.push(nowIso, existing.id)
+      db.prepare(`UPDATE shares SET ${sets.join(', ')} WHERE id = ?`).run(...params)
+      const updated = findShareBySlugStmt.get(slug) as unknown as ShareRow
+      return { ok: true, share: mapOwnerShare(updated) }
+    },
+
+    deleteShare(userId, slug) {
+      const info = db
+        .prepare('DELETE FROM shares WHERE slug = ? AND user_id = ?')
+        .run(slug, userId)
+      return Number(info.changes) > 0
+    },
+
+    getPublicShare(slug, nowIso = new Date().toISOString()) {
+      const row = findPublicShareStmt.get(slug) as PublicShareJoinRow | undefined
+      if (!row) {
+        return { ok: false, status: 404, code: 'NOT_FOUND', error: '分享链接不存在' }
+      }
+      if (row.revoked_at !== null) {
+        return { ok: false, status: 410, code: 'REVOKED', error: '该分享链接已被撤回' }
+      }
+      if (isShareExpired(row.expires_at, nowIso)) {
+        return { ok: false, status: 410, code: 'EXPIRED', error: '该分享链接已过期' }
+      }
+      if (row.passcode_hash) {
+        return { ok: true, locked: true, share: mapPublicShareMeta(row) }
+      }
+      incShareViewStmt.run(row.id)
+      const nextViews = (Number(row.view_count) || 0) + 1
+      const payload = hydrateSharePayload(row.kind as ShareKind, row.body_json, row.snapshot_json)
+      return {
+        ok: true,
+        locked: false,
+        share: mapPublicShareMeta(row, nextViews),
+        ...payload,
+      }
+    },
+
+    verifySharePasscode(slug, passcode, nowIso = new Date().toISOString()) {
+      const row = findPublicShareStmt.get(slug) as PublicShareJoinRow | undefined
+      if (!row) {
+        return { ok: false, status: 404, code: 'NOT_FOUND', error: '分享链接不存在' }
+      }
+      if (row.revoked_at !== null) {
+        return { ok: false, status: 410, code: 'REVOKED', error: '该分享链接已被撤回' }
+      }
+      if (isShareExpired(row.expires_at, nowIso)) {
+        return { ok: false, status: 410, code: 'EXPIRED', error: '该分享链接已过期' }
+      }
+      if (row.passcode_hash && !verifyAdminPassword(passcode, row.passcode_hash)) {
+        return { ok: false, status: 403, error: '访问密码错误' }
+      }
+      incShareViewStmt.run(row.id)
+      const nextViews = (Number(row.view_count) || 0) + 1
+      const payload = hydrateSharePayload(row.kind as ShareKind, row.body_json, row.snapshot_json)
+      return {
+        ok: true,
+        locked: false,
+        share: mapPublicShareMeta(row, nextViews),
+        ...payload,
+      }
+    },
+  }
+}

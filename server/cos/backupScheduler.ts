@@ -68,7 +68,7 @@ export interface BackupSchedulerOptions {
   db: DatabaseSync
   dbPath: string
   cosConfig: CosConfig
-  beforeBackup?: () => void
+  beforeBackup?: () => void | Promise<void>
   fetchFn?: typeof fetch
   enabled?: boolean
   targetHourUtc8?: number
@@ -201,7 +201,7 @@ export function createBackupScheduler(
     try {
       if (options.beforeBackup) {
         try {
-          options.beforeBackup()
+          await options.beforeBackup()
         } catch (err) {
           console.warn(
             '[backup-scheduler] beforeBackup cleanup failed:',

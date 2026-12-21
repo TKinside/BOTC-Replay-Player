@@ -77,6 +77,7 @@ import { ScriptJsonImport } from '../components/ScriptJsonImport'
 import { ScriptLibraryModal } from '../components/ScriptLibraryModal'
 import { MatchAwardsModal } from '../components/MatchAwardsModal'
 import { MatchSnapshotsModal } from '../components/sync/MatchSnapshotsModal'
+import { ShareItemModal } from '../components/social/ShareItemModal'
 import { AddPlayersPanel } from '../components/AddPlayersPanel'
 import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
@@ -145,6 +146,7 @@ export function MatchEditorPage() {
   const [tourOpen, setTourOpen] = useState(() => searchParams.get('tour') === '1')
   const [awardsModalOpen, setAwardsModalOpen] = useState(false)
   const [snapshotsModalOpen, setSnapshotsModalOpen] = useState(false)
+  const [shareModalOpen, setShareModalOpen] = useState(false)
   const [activeTourStepId, setActiveTourStepId] = useState<string | null>(null)
   const [tourHintDismissed, setTourHintDismissed] = useState(() =>
     isEditorTourDismissed(),
@@ -705,18 +707,34 @@ export function MatchEditorPage() {
                 </GrimoirePopover>
               </div>
               {sync.syncEnabled ? (
-                <button
-                  type="button"
-                  data-testid="mobile-match-snapshots-btn"
-                  aria-label={t('editor:snapshots.buttonAria')}
-                  onClick={() => setSnapshotsModalOpen(true)}
-                  className="btn-secondary inline-flex min-h-8 shrink-0 items-center px-2 text-xs text-[var(--ink)] touch-manipulation"
-                >
-                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5">
-                    <circle cx="8" cy="8" r="5.5" />
-                    <path d="M8 5v3l2 1.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-testid="mobile-match-share-btn"
+                    aria-label={t('editor:shareBtn')}
+                    onClick={() => setShareModalOpen(true)}
+                    className="btn-secondary inline-flex min-h-8 shrink-0 items-center px-2 text-xs text-[var(--ink)] touch-manipulation"
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--crystal)]">
+                      <circle cx="12" cy="3.5" r="1.75" />
+                      <circle cx="4" cy="8" r="1.75" />
+                      <circle cx="12" cy="12.5" r="1.75" />
+                      <path d="M5.6 7.1 10.4 4.4M5.6 8.9l4.8 2.7" strokeLinecap="round" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mobile-match-snapshots-btn"
+                    aria-label={t('editor:snapshots.buttonAria')}
+                    onClick={() => setSnapshotsModalOpen(true)}
+                    className="btn-secondary inline-flex min-h-8 shrink-0 items-center px-2 text-xs text-[var(--ink)] touch-manipulation"
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5">
+                      <circle cx="8" cy="8" r="5.5" />
+                      <path d="M8 5v3l2 1.5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                </>
               ) : null}
               <button
                 type="button"
@@ -930,19 +948,36 @@ export function MatchEditorPage() {
               })}
             </span>
             {sync.syncEnabled ? (
-              <button
-                type="button"
-                data-testid="desktop-match-snapshots-btn"
-                aria-label={t('editor:snapshots.buttonAria')}
-                onClick={() => setSnapshotsModalOpen(true)}
-                className="btn-secondary min-h-8 shrink-0 gap-1 px-2.5 text-xs text-[var(--ink)] touch-manipulation"
-              >
-                <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--crystal)]">
-                  <circle cx="8" cy="8" r="5.5" />
-                  <path d="M8 5v3l2 1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span>{t('editor:snapshots.buttonLabel')}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  data-testid="match-share-btn"
+                  aria-label={t('editor:shareBtn')}
+                  onClick={() => setShareModalOpen(true)}
+                  className="btn-secondary min-h-8 shrink-0 gap-1 px-2.5 text-xs text-[var(--ink)] touch-manipulation"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--crystal)]">
+                    <circle cx="12" cy="3.5" r="1.75" />
+                    <circle cx="4" cy="8" r="1.75" />
+                    <circle cx="12" cy="12.5" r="1.75" />
+                    <path d="M5.6 7.1 10.4 4.4M5.6 8.9l4.8 2.7" strokeLinecap="round" />
+                  </svg>
+                  <span>{t('editor:shareBtn')}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="desktop-match-snapshots-btn"
+                  aria-label={t('editor:snapshots.buttonAria')}
+                  onClick={() => setSnapshotsModalOpen(true)}
+                  className="btn-secondary min-h-8 shrink-0 gap-1 px-2.5 text-xs text-[var(--ink)] touch-manipulation"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--crystal)]">
+                    <circle cx="8" cy="8" r="5.5" />
+                    <path d="M8 5v3l2 1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <span>{t('editor:snapshots.buttonLabel')}</span>
+                </button>
+              </>
             ) : null}
             <button
               type="button"
@@ -1794,6 +1829,14 @@ export function MatchEditorPage() {
         open={sync.syncEnabled && snapshotsModalOpen}
         matchId={match.id}
         onClose={() => setSnapshotsModalOpen(false)}
+      />
+      <ShareItemModal
+        open={sync.syncEnabled && shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        kind="match"
+        clientId={match.id}
+        itemTitle={displayMatchTitle}
+        match={match}
       />
       </div>
       <WorkspaceSpotlightTour

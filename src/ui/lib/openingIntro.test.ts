@@ -7,6 +7,7 @@ import {
   canEnterFromOpening,
   hasPlayedOpeningThisSession,
   isAdminPath,
+  isDirectPublicPath,
   isOpeningEnterKey,
   markOpeningPlayed,
   requestOpeningPlayback,
@@ -50,12 +51,14 @@ describe('shouldAutoPlayOpening', () => {
     expect(shouldAutoPlayOpening({ ...base, motionLevel: 'narrative' })).toBe(true)
   })
 
-  it('skips when disabled, motion is off, already played, or on admin routes', () => {
+  it('skips when disabled, motion is off, already played, or on admin/direct public routes', () => {
     expect(shouldAutoPlayOpening({ ...base, enabled: false })).toBe(false)
     expect(shouldAutoPlayOpening({ ...base, motionLevel: 'off' })).toBe(false)
     expect(shouldAutoPlayOpening({ ...base, alreadyPlayed: true })).toBe(false)
     expect(shouldAutoPlayOpening({ ...base, pathname: '/admin' })).toBe(false)
     expect(shouldAutoPlayOpening({ ...base, pathname: '/admin/x' })).toBe(false)
+    expect(shouldAutoPlayOpening({ ...base, pathname: '/u/alice' })).toBe(false)
+    expect(shouldAutoPlayOpening({ ...base, pathname: '/s/abc1234567' })).toBe(false)
   })
 })
 
@@ -64,6 +67,16 @@ describe('isAdminPath', () => {
     expect(isAdminPath('/admin')).toBe(true)
     expect(isAdminPath('/administrator')).toBe(false)
     expect(isAdminPath('/settings')).toBe(false)
+  })
+})
+
+describe('isDirectPublicPath', () => {
+  it('matches /u/ and /s/ public landing routes only', () => {
+    expect(isDirectPublicPath('/u/alice')).toBe(true)
+    expect(isDirectPublicPath('/s/abc123')).toBe(true)
+    expect(isDirectPublicPath('/settings')).toBe(false)
+    expect(isDirectPublicPath('/stats')).toBe(false)
+    expect(isDirectPublicPath('/matches/1')).toBe(false)
   })
 })
 

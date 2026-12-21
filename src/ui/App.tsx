@@ -16,6 +16,8 @@ import { SettingsPage } from './pages/SettingsPage'
 const StatsPage = lazy(() => import('./pages/StatsPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage'))
 const ReplayImportPage = lazy(() => import('./pages/ReplayImportPage'))
+const ProfilePage = lazy(() => import('./pages/ProfilePage'))
+const SharePage = lazy(() => import('./pages/SharePage'))
 
 /** Support GitHub Pages project sites via Vite `base`. */
 const basename = (import.meta.env.BASE_URL || '/').replace(/\/$/, '') || undefined
@@ -61,6 +63,30 @@ function AppRoutes() {
               }
             >
               <AdminPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="u/:handle"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="panel" label={t('loading.profile')} />
+              }
+            >
+              <ProfilePage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="s/:slug"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="panel" label={t('loading.share')} />
+              }
+            >
+              <SharePage />
             </Suspense>
           }
         />
