@@ -46,7 +46,7 @@ export function UserAvatar({
         <img
           src={cleanUrl!}
           alt={label}
-          referrerPolicy="no-referrer"
+          referrerPolicy="strict-origin-when-cross-origin"
           onError={() => setFailedUrl(cleanUrl)}
           className="size-full object-cover"
         />
