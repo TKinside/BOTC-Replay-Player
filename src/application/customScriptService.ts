@@ -63,8 +63,14 @@ function stripScriptLinkMeta(
   return Object.keys(next).length > 0 ? next : undefined
 }
 
+export type ScriptChangeEvent =
+  | { kind: 'upsert'; scriptId: string; script: SavedCustomScript; source: 'local' | 'remote' }
+  | { kind: 'delete'; scriptId: string; source: 'local' | 'remote' }
+  | { kind: 'official-actions'; source: 'local' | 'remote' }
+
 export class CustomScriptService {
   private readonly listeners = new Set<() => void>()
+  private readonly syncListeners = new Set<(event: ScriptChangeEvent) => void>()
 
   constructor(private readonly repo: CustomScriptRepository) {}
 
@@ -75,10 +81,46 @@ export class CustomScriptService {
     }
   }
 
-  private emitChange() {
+  subscribeSync(listener: (event: ScriptChangeEvent) => void): () => void {
+    this.syncListeners.add(listener)
+    return () => {
+      this.syncListeners.delete(listener)
+    }
+  }
+
+  private emitChange(event?: ScriptChangeEvent) {
     for (const listener of this.listeners) {
       listener()
     }
+    if (event) {
+      for (const listener of this.syncListeners) {
+        listener(event)
+      }
+    }
+  }
+
+  private async saveLocal(script: SavedCustomScript): Promise<void> {
+    await this.repo.saveScript(script)
+    this.emitChange({ kind: 'upsert', scriptId: script.id, script, source: 'local' })
+  }
+
+  /** Apply a cloud-pulled script without re-queuing push. */
+  async applyRemoteScript(script: SavedCustomScript): Promise<void> {
+    await this.repo.saveScript(script)
+    this.emitChange({ kind: 'upsert', scriptId: script.id, script, source: 'remote' })
+  }
+
+  /** Remove a script deleted remotely without re-queuing delete. */
+  async deleteRemoteScript(id: string): Promise<void> {
+    await this.repo.deleteScript(id)
+    this.emitChange({ kind: 'delete', scriptId: id, source: 'remote' })
+  }
+
+  /** Apply remote official script role quick actions without re-queuing preferences push. */
+  applyRemoteOfficialRoleQuickActions(store: OfficialScriptQuickActionsStore): OfficialScriptQuickActionsStore {
+    const saved = saveOfficialScriptQuickActions(store)
+    this.emitChange({ kind: 'official-actions', source: 'remote' })
+    return saved
   }
 
   async list(): Promise<SavedCustomScript[]> {
@@ -160,8 +202,7 @@ export class CustomScriptService {
         snapshot: nextSnapshot,
       }
       if (!nextVersion) delete record.version
-      await this.repo.saveScript(record)
-      this.emitChange()
+      await this.saveLocal(record)
       return { script: record, replaced: true, outcome: 'updated-same' }
     }
 
@@ -193,8 +234,7 @@ export class CustomScriptService {
         ...(mergedActions ? { customRoleActions: mergedActions } : {}),
         snapshot: nextSnapshot,
       }
-      await this.repo.saveScript(record)
-      this.emitChange()
+      await this.saveLocal(record)
       return {
         script: record,
         replaced: false,
@@ -225,8 +265,7 @@ export class CustomScriptService {
       ...(metaActions ? { customRoleActions: metaActions } : {}),
       snapshot: nextSnapshot,
     }
-    await this.repo.saveScript(record)
-    this.emitChange()
+    await this.saveLocal(record)
     return { script: record, replaced: false, outcome: 'created-new' }
   }
 
@@ -264,8 +303,7 @@ export class CustomScriptService {
     } else {
       delete updated.version
     }
-    await this.repo.saveScript(updated)
-    this.emitChange()
+    await this.saveLocal(updated)
     return updated
   }
 
@@ -286,7 +324,7 @@ export class CustomScriptService {
     for (const sib of siblings) {
       if (sib.pinned) {
         shouldPin = true
-        await this.repo.saveScript({ ...sib, pinned: false })
+        await this.saveLocal({ ...sib, pinned: false })
       }
     }
     const updated: SavedCustomScript = {
@@ -295,8 +333,7 @@ export class CustomScriptService {
       lastUsedAt: at,
       updatedAt: at,
     }
-    await this.repo.saveScript(updated)
-    this.emitChange()
+    await this.saveLocal(updated)
     return updated
   }
 
@@ -308,8 +345,7 @@ export class CustomScriptService {
       pinned: !existing.pinned,
       updatedAt: nowIso(),
     }
-    await this.repo.saveScript(updated)
-    this.emitChange()
+    await this.saveLocal(updated)
     return updated
   }
 
@@ -320,8 +356,7 @@ export class CustomScriptService {
       ...existing,
       lastUsedAt: nowIso(),
     }
-    await this.repo.saveScript(updated)
-    this.emitChange()
+    await this.saveLocal(updated)
   }
 
   async updateRoleQuickActions(
@@ -345,8 +380,7 @@ export class CustomScriptService {
     } else {
       delete updated.customRoleActions
     }
-    await this.repo.saveScript(updated)
-    this.emitChange()
+    await this.saveLocal(updated)
     return updated
   }
 
@@ -372,8 +406,7 @@ export class CustomScriptService {
     } else {
       delete updated.customRoleActions
     }
-    await this.repo.saveScript(updated)
-    this.emitChange()
+    await this.saveLocal(updated)
     return updated
   }
 
@@ -395,7 +428,7 @@ export class CustomScriptService {
       delete nextStore[editionId]
     }
     const saved = saveOfficialScriptQuickActions(nextStore)
-    this.emitChange()
+    this.emitChange({ kind: 'official-actions', source: 'local' })
     return saved
   }
 
@@ -418,7 +451,7 @@ export class CustomScriptService {
       delete nextStore[editionId]
     }
     const saved = saveOfficialScriptQuickActions(nextStore)
-    this.emitChange()
+    this.emitChange({ kind: 'official-actions', source: 'local' })
     return saved
   }
 
@@ -429,7 +462,7 @@ export class CustomScriptService {
     const current = loadOfficialScriptQuickActions()
     const merged = mergeOfficialScriptQuickActions(current, incoming, mode)
     const saved = saveOfficialScriptQuickActions(merged)
-    this.emitChange()
+    this.emitChange({ kind: 'official-actions', source: 'local' })
     return saved
   }
 
@@ -455,7 +488,7 @@ export class CustomScriptService {
 
   async delete(id: string): Promise<void> {
     await this.repo.deleteScript(id)
-    this.emitChange()
+    this.emitChange({ kind: 'delete', scriptId: id, source: 'local' })
   }
 
   async importBackupScripts(
@@ -469,10 +502,7 @@ export class CustomScriptService {
     const existing = await this.repo.listScripts()
     const plan = planCustomScriptImport(existing, scripts, mode)
     for (const item of plan.toSave) {
-      await this.repo.saveScript(item)
-    }
-    if (plan.toSave.length > 0) {
-      this.emitChange()
+      await this.saveLocal(item)
     }
     return {
       addedCount: plan.addedCount,

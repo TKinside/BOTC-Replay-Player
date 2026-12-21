@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import type { MatchImportConflictMode } from '@/lib/matchBackup'
+import { useCloudSync } from '../../hooks/useCloudSync'
 import { useLocale } from '../../hooks/useLocale'
 import { SettingsSectionFrame } from './SettingsPrimitives'
 
@@ -33,6 +34,7 @@ export function BackupSettingsPanel({
   onImportFile: (file: File) => void
 }) {
   const { t } = useLocale()
+  const sync = useCloudSync()
   const importInputRef = useRef<HTMLInputElement | null>(null)
 
   return (
@@ -52,6 +54,49 @@ export function BackupSettingsPanel({
         </button>
       }
     >
+      {sync.syncEnabled ? (
+        <div
+          data-testid="settings-cloud-sync-card"
+          className="mb-4 rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-panel)] p-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-[var(--ink)]">
+                {t('settings:backup.cloudTitle')}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
+                {t(`common:sync.status.${sync.status}` as 'common:sync.status.synced')}
+                {sync.usage
+                  ? ` · ${t('settings:backup.cloudUsage', {
+                      matches: sync.usage.usedMatches,
+                      quotaMatches: sync.usage.quotaMatches,
+                      scripts: sync.usage.usedScripts,
+                      quotaScripts: sync.usage.quotaScripts,
+                    })}`
+                  : ''}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={sync.status === 'syncing'}
+                onClick={() => void sync.triggerSyncNow()}
+                className="btn-secondary px-3 py-1.5 text-xs"
+              >
+                {t('common:sync.syncNowBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => sync.setTrashModalOpen(true)}
+                className="btn-secondary px-3 py-1.5 text-xs"
+              >
+                {t('common:sync.trashBtn', { count: sync.trashCount })}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <p
         data-testid="backup-summary-count"
         className="mt-2 inline-flex items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] tabular-nums"

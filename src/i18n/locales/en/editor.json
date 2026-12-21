@@ -546,5 +546,31 @@
     "recipientCount": "{{count}} awarded",
     "archivedTitle": "Archived awards kept on this match (template deleted)",
     "removeArchivedAria": "Remove archived award record"
+  },
+  "snapshots": {
+    "buttonLabel": "History",
+    "buttonAria": "View and restore cloud match snapshots",
+    "eyebrow": "CLOUD SNAPSHOTS · MAX 10",
+    "title": "Match History Snapshots",
+    "desc": "Up to 10 recent cloud snapshots are kept automatically. Restoring backs up your current state first.",
+    "createBtn": "Save Checkpoint",
+    "countHint": "{{count}} / 10 saved",
+    "loading": "Loading history…",
+    "empty": "No snapshots yet. Edit the match or save a manual checkpoint.",
+    "meta": "{{players}} players · {{events}} events",
+    "restoreBtn": "Restore",
+    "savedNotice": "Checkpoint saved",
+    "restoredNotice": "Snapshot restored",
+    "loadFailed": "Failed to load snapshots",
+    "saveFailed": "Failed to save checkpoint",
+    "restoreFailed": "Failed to restore snapshot",
+    "restoreConfirmTitle": "Restore Snapshot",
+    "restoreConfirmDesc": "Restore the version from {{time}}? Your current match state will be saved as a backup snapshot first.",
+    "reasons": {
+      "auto": "Auto",
+      "manual": "Checkpoint",
+      "pre_restore": "Pre-restore",
+      "pre_overwrite": "Pre-overwrite"
+    }
   }
 }

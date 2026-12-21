@@ -28,6 +28,7 @@ import {
   resolveScriptVersion,
 } from '@/lib/scriptVersioning'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useCloudSync } from '../hooks/useCloudSync'
 import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
@@ -75,6 +76,7 @@ import { GrimoireImportModal } from '../components/GrimoireImportModal'
 import { ScriptJsonImport } from '../components/ScriptJsonImport'
 import { ScriptLibraryModal } from '../components/ScriptLibraryModal'
 import { MatchAwardsModal } from '../components/MatchAwardsModal'
+import { MatchSnapshotsModal } from '../components/sync/MatchSnapshotsModal'
 import { AddPlayersPanel } from '../components/AddPlayersPanel'
 import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
@@ -101,6 +103,7 @@ export function MatchEditorPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { locale, t } = useLocale()
   const { settings } = useAppSettings()
+  const sync = useCloudSync()
   const {
     awards: customAwards,
     createAward: createCustomAward,
@@ -141,6 +144,7 @@ export function MatchEditorPage() {
   const tab = tabState.active
   const [tourOpen, setTourOpen] = useState(() => searchParams.get('tour') === '1')
   const [awardsModalOpen, setAwardsModalOpen] = useState(false)
+  const [snapshotsModalOpen, setSnapshotsModalOpen] = useState(false)
   const [activeTourStepId, setActiveTourStepId] = useState<string | null>(null)
   const [tourHintDismissed, setTourHintDismissed] = useState(() =>
     isEditorTourDismissed(),
@@ -700,6 +704,20 @@ export function MatchEditorPage() {
                   )}
                 </GrimoirePopover>
               </div>
+              {sync.syncEnabled ? (
+                <button
+                  type="button"
+                  data-testid="mobile-match-snapshots-btn"
+                  aria-label={t('editor:snapshots.buttonAria')}
+                  onClick={() => setSnapshotsModalOpen(true)}
+                  className="btn-secondary inline-flex min-h-8 shrink-0 items-center px-2 text-xs text-[var(--ink)] touch-manipulation"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5">
+                    <circle cx="8" cy="8" r="5.5" />
+                    <path d="M8 5v3l2 1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              ) : null}
               <button
                 type="button"
                 data-testid="mobile-match-awards-btn"
@@ -911,6 +929,21 @@ export function MatchEditorPage() {
                 count: match.events.length,
               })}
             </span>
+            {sync.syncEnabled ? (
+              <button
+                type="button"
+                data-testid="desktop-match-snapshots-btn"
+                aria-label={t('editor:snapshots.buttonAria')}
+                onClick={() => setSnapshotsModalOpen(true)}
+                className="btn-secondary min-h-8 shrink-0 gap-1 px-2.5 text-xs text-[var(--ink)] touch-manipulation"
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--crystal)]">
+                  <circle cx="8" cy="8" r="5.5" />
+                  <path d="M8 5v3l2 1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>{t('editor:snapshots.buttonLabel')}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               data-testid="desktop-match-awards-btn"
@@ -1757,6 +1790,11 @@ export function MatchEditorPage() {
           />
         ) : null}
       </AnimatePresence>
+      <MatchSnapshotsModal
+        open={sync.syncEnabled && snapshotsModalOpen}
+        matchId={match.id}
+        onClose={() => setSnapshotsModalOpen(false)}
+      />
       </div>
       <WorkspaceSpotlightTour
         open={tourOpen}

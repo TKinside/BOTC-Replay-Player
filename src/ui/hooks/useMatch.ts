@@ -12,9 +12,10 @@ export function useMatch(matchId: string | undefined) {
       return
     }
     let cancelled = false
+    const service = getMatchService()
     void (async () => {
       try {
-        const found = await getMatchService().get(matchId)
+        const found = await service.get(matchId)
         if (cancelled) return
         setMatch(found ?? null)
         setError(found ? null : '找不到该对局')
@@ -25,8 +26,21 @@ export function useMatch(matchId: string | undefined) {
         if (!cancelled) setLoading(false)
       }
     })()
+    const unsubscribe = service.subscribe((event) => {
+      if (cancelled || event.source !== 'remote' || event.matchId !== matchId) {
+        return
+      }
+      if (event.kind === 'upsert') {
+        setMatch(event.match)
+        setError(null)
+      } else {
+        setMatch(null)
+        setError('该对局已在其他设备移至回收站')
+      }
+    })
     return () => {
       cancelled = true
+      unsubscribe()
     }
   }, [matchId])
 

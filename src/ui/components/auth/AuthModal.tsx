@@ -17,6 +17,7 @@ import {
   updateSelfProfile,
 } from '../../lib/authApi'
 import { useAuth } from '../../hooks/useAuth'
+import { useCloudSync } from '../../hooks/useCloudSync'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import {
@@ -178,6 +179,7 @@ function LoggedInAccountPanel({
   onLogout: () => Promise<void>
 }) {
   const { t } = useLocale()
+  const sync = useCloudSync()
   const [displayName, setDisplayName] = useState(user.displayName)
   const [bio, setBio] = useState(user.bio)
   const [email, setEmail] = useState(user.email ?? '')
@@ -274,8 +276,22 @@ function LoggedInAccountPanel({
           {t('common:auth.quotaTitle')}
         </p>
         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--ink)] tabular-nums">
-          <span>{t('common:auth.quotaMatches', { count: user.quotaMatches })}</span>
-          <span>{t('common:auth.quotaScripts', { count: user.quotaScripts })}</span>
+          <span>
+            {sync.syncEnabled && sync.usage
+              ? t('common:sync.quotaMatchesUsed', {
+                  used: sync.usage.usedMatches,
+                  limit: sync.usage.quotaMatches,
+                })
+              : t('common:auth.quotaMatches', { count: user.quotaMatches })}
+          </span>
+          <span>
+            {sync.syncEnabled && sync.usage
+              ? t('common:sync.quotaScriptsUsed', {
+                  used: sync.usage.usedScripts,
+                  limit: sync.usage.quotaScripts,
+                })
+              : t('common:auth.quotaScripts', { count: user.quotaScripts })}
+          </span>
           <span>
             {t('common:auth.quotaMedia', {
               used: formatByteSize(user.usedMediaBytes),

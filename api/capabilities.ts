@@ -3,6 +3,7 @@ export async function GET(): Promise<Response> {
     {
       available: false,
       auth: false,
+      sync: false,
       registrationMode: 'closed',
       cosBackupConfigured: false,
       cosMediaConfigured: false,

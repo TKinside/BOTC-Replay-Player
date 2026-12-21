@@ -16,6 +16,7 @@ export const AUTH_CHANGED_EVENT = 'botc:auth-changed'
 export const EMPTY_CAPABILITIES: SiteCapabilities = {
   available: false,
   auth: false,
+  sync: false,
   registrationMode: 'closed',
   cosBackupConfigured: false,
   cosMediaConfigured: false,
@@ -83,6 +84,7 @@ export async function fetchSiteCapabilities(
     return {
       available: true,
       auth: Boolean(obj.auth),
+      sync: Boolean(obj.sync),
       registrationMode: obj.registrationMode ?? 'invite_only',
       cosBackupConfigured: Boolean(obj.cosBackupConfigured),
       cosMediaConfigured: Boolean(obj.cosMediaConfigured),

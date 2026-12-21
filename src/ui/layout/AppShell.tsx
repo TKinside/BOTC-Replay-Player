@@ -15,8 +15,13 @@ import {
   AuthHeaderButton,
   AuthModal,
 } from '../components/auth/AuthModal'
+import { SyncStatusControl } from '../components/sync/SyncStatusControl'
+import { CloudMergeWizardModal } from '../components/sync/CloudMergeWizardModal'
+import { SyncConflictModal } from '../components/sync/SyncConflictModal'
+import { CloudTrashModal } from '../components/sync/CloudTrashModal'
 import { FEEDBACK_OPEN_EVENT } from '../lib/feedbackApi'
 import { useAuth } from '../hooks/useAuth'
+import { useCloudSync } from '../hooks/useCloudSync'
 import {
   DraftingClocktowerCrest,
   WideMarginConstellations,
@@ -137,6 +142,7 @@ export function AppShell() {
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const auth = useAuth()
+  const sync = useCloudSync()
   const [focusAnnouncementId, setFocusAnnouncementId] = useState<string | null>(
     null,
   )
@@ -244,6 +250,7 @@ export function AppShell() {
                   />
                 </>
               ) : null}
+              {sync.syncEnabled ? <SyncStatusControl compact /> : null}
               {auth.authAvailable ? (
                 <AuthHeaderButton
                   user={auth.user}
@@ -379,13 +386,17 @@ export function AppShell() {
               <AuthHeaderButton user={auth.user} onClick={() => setAuthOpen(true)} />
             ) : null}
             <LocaleSegmentedToggle motionOn={motionOn} />
-            <span
-              title={t('app.localSaveTitle')}
-              className="hidden items-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 px-2.5 py-1 text-[11px] text-[var(--ink-muted)] md:inline-flex"
-            >
-              <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
-              {t('app.localSaveBadge')}
-            </span>
+            {sync.syncEnabled ? (
+              <SyncStatusControl />
+            ) : (
+              <span
+                title={t('app.localSaveTitle')}
+                className="hidden items-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 px-2.5 py-1 text-[11px] text-[var(--ink-muted)] md:inline-flex"
+              >
+                <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
+                {t('app.localSaveBadge')}
+              </span>
+            )}
           </div>
         </div>
       </header>
@@ -496,6 +507,10 @@ export function AppShell() {
         open={auth.authAvailable && authOpen}
         onClose={() => setAuthOpen(false)}
       />
+
+      <CloudMergeWizardModal suppressed={authOpen} />
+      <SyncConflictModal />
+      <CloudTrashModal />
 
       {opening.run !== null ? (
         <OpeningClocktower

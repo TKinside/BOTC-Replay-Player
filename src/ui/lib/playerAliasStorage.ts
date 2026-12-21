@@ -1,4 +1,5 @@
 export const PLAYER_ALIAS_STORAGE_KEY = 'botc:player-aliases:v1'
+export const PLAYER_ALIAS_CHANGE_EVENT = 'botc:player-aliases-changed'
 
 /** Normalize a player nickname to a case-insensitive trimmed lookup key. */
 export function normalizePlayerNameKey(name: string): string {
@@ -99,9 +100,12 @@ export function savePlayerAliases(map: Readonly<Record<string, string>>): void {
     const cleaned = sanitizeAliasMap(map)
     if (Object.keys(cleaned).length === 0) {
       localStorage.removeItem(PLAYER_ALIAS_STORAGE_KEY)
-      return
+    } else {
+      localStorage.setItem(PLAYER_ALIAS_STORAGE_KEY, JSON.stringify(cleaned))
     }
-    localStorage.setItem(PLAYER_ALIAS_STORAGE_KEY, JSON.stringify(cleaned))
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(PLAYER_ALIAS_CHANGE_EVENT))
+    }
   } catch {
     // Ignore quota/storage errors in private browsing environments.
   }

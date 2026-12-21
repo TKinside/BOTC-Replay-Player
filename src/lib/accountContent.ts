@@ -57,6 +57,7 @@ export const RESERVED_HANDLES: ReadonlySet<string> = new Set([
 export interface SiteCapabilities {
   available: boolean
   auth: boolean
+  sync: boolean
   registrationMode: RegistrationMode
   cosBackupConfigured: boolean
   cosMediaConfigured: boolean

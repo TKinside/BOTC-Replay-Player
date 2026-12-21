@@ -204,7 +204,9 @@
     "importAwards": "awards +{{added}}/updated {{overwritten}}",
     "importAliases": "merged {{count}} aliases",
     "importDone": "Import complete: {{parts}}.",
-    "importFailed": "Backup import failed"
+    "importFailed": "Backup import failed",
+    "cloudTitle": "Cloud Sync & 30-Day Trash",
+    "cloudUsage": "Matches {{matches}}/{{quotaMatches}} · Scripts {{scripts}}/{{quotaScripts}}"
   },
   "seating": {
     "title": "Table & Phases",

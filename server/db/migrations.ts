@@ -100,6 +100,107 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       `).run(nowIso)
     },
   },
+  {
+    version: 2,
+    name: 'phase2_cloud_sync_snapshots_trash',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS script_snapshots (
+          content_hash TEXT PRIMARY KEY,
+          script_name TEXT NOT NULL,
+          script_version TEXT,
+          snapshot_json TEXT NOT NULL,
+          byte_size INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS user_matches (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          client_id TEXT NOT NULL,
+          version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+          title TEXT,
+          script_name TEXT NOT NULL,
+          script_version TEXT,
+          script_hash TEXT NOT NULL REFERENCES script_snapshots(content_hash),
+          player_count INTEGER NOT NULL DEFAULT 0,
+          event_count INTEGER NOT NULL DEFAULT 0,
+          winner TEXT,
+          is_sample INTEGER NOT NULL DEFAULT 0,
+          visibility TEXT NOT NULL DEFAULT 'private'
+            CHECK (visibility IN ('private', 'unlisted', 'public')),
+          body_json TEXT NOT NULL,
+          client_created_at TEXT NOT NULL,
+          client_updated_at TEXT NOT NULL,
+          server_updated_at TEXT NOT NULL,
+          deleted_at TEXT,
+          UNIQUE(user_id, client_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_matches_user_updated
+          ON user_matches (user_id, deleted_at, server_updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_user_matches_user_deleted
+          ON user_matches (user_id, deleted_at);
+        CREATE INDEX IF NOT EXISTS idx_user_matches_script_hash
+          ON user_matches (script_hash);
+
+        CREATE TABLE IF NOT EXISTS match_snapshots (
+          id TEXT PRIMARY KEY,
+          match_row_id TEXT NOT NULL REFERENCES user_matches(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          match_version INTEGER NOT NULL,
+          script_hash TEXT NOT NULL REFERENCES script_snapshots(content_hash),
+          title TEXT,
+          script_name TEXT NOT NULL,
+          player_count INTEGER NOT NULL DEFAULT 0,
+          event_count INTEGER NOT NULL DEFAULT 0,
+          body_json TEXT NOT NULL,
+          reason TEXT NOT NULL DEFAULT 'auto'
+            CHECK (reason IN ('auto', 'pre_restore', 'pre_overwrite', 'manual')),
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_match_snapshots_match
+          ON match_snapshots (match_row_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_match_snapshots_script_hash
+          ON match_snapshots (script_hash);
+
+        CREATE TABLE IF NOT EXISTS user_scripts (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          client_id TEXT NOT NULL,
+          version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+          name TEXT NOT NULL,
+          script_version TEXT,
+          content_hash TEXT,
+          snapshot_hash TEXT NOT NULL REFERENCES script_snapshots(content_hash),
+          pinned INTEGER NOT NULL DEFAULT 0,
+          visibility TEXT NOT NULL DEFAULT 'private'
+            CHECK (visibility IN ('private', 'unlisted', 'public')),
+          custom_role_actions_json TEXT,
+          raw_json TEXT,
+          last_used_at TEXT,
+          client_created_at TEXT NOT NULL,
+          client_updated_at TEXT NOT NULL,
+          server_updated_at TEXT NOT NULL,
+          deleted_at TEXT,
+          UNIQUE(user_id, client_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_scripts_user_updated
+          ON user_scripts (user_id, deleted_at, server_updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_user_scripts_snapshot_hash
+          ON user_scripts (snapshot_hash);
+
+        CREATE TABLE IF NOT EXISTS user_preferences (
+          user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+          app_settings_json TEXT,
+          custom_awards_json TEXT,
+          player_aliases_json TEXT,
+          official_role_actions_json TEXT,
+          updated_at TEXT NOT NULL
+        );
+      `)
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

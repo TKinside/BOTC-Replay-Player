@@ -302,18 +302,26 @@ export function MatchListPage() {
 
   useEffect(() => {
     let cancelled = false
-    void (async () => {
+    const service = getMatchService()
+    const loadList = async () => {
       try {
-        const list = await getMatchService().list()
+        const list = await service.list()
         if (!cancelled) setMatches(list)
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : t('home:errors.loadFailed'))
       } finally {
         if (!cancelled) setLoading(false)
       }
-    })()
+    }
+    void loadList()
+    const unsubscribe = service.subscribe((event) => {
+      if (event.source === 'remote') {
+        void loadList()
+      }
+    })
     return () => {
       cancelled = true
+      unsubscribe()
     }
   }, [t])
 

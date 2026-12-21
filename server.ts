@@ -22,6 +22,8 @@ import { readCosConfigFromEnv } from './server/cos/client.ts'
 import { createBackupScheduler } from './server/cos/backupScheduler.ts'
 import { createUserAccountStore } from './server/accounts/db.ts'
 import { createAccountRouter } from './server/accounts/router.ts'
+import { createCloudSyncStore } from './server/sync/db.ts'
+import { createSyncRouter } from './server/sync/router.ts'
 
 function readOptionalEnv(name: string): string | null {
   const val = process.env[name]?.trim()
@@ -52,11 +54,16 @@ async function startServer() {
   const store = createAnnouncementStore(db)
   const feedbackStore = createFeedbackStore(db)
   const userStore = createUserAccountStore(db)
+  const syncStore = createCloudSyncStore(db)
   const cosConfig = readCosConfigFromEnv()
   const backupScheduler = createBackupScheduler({
     db,
     dbPath,
     cosConfig,
+    beforeBackup: () => {
+      userStore.purgeExpiredUserSessions()
+      syncStore.purgeExpiredTrashAndOrphans()
+    },
   })
   backupScheduler.start()
 
@@ -133,6 +140,13 @@ async function startServer() {
       cosBackupConfigured: cosConfig.backupConfigured,
       cosMediaConfigured: cosConfig.mediaConfigured,
       cookieSecure,
+      allowedOrigins,
+    }),
+  )
+  app.use(
+    createSyncRouter({
+      syncStore,
+      userStore,
       allowedOrigins,
     }),
   )

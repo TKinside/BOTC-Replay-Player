@@ -1,8 +1,9 @@
 export { listMatches } from './listMatches'
 export { createEmptyMatch } from './createEmptyMatch'
-export { MatchService } from './matchService'
+export { MatchService, type MatchChangeEvent } from './matchService'
 export {
   CustomScriptService,
+  type ScriptChangeEvent,
   type UpsertCustomScriptOutcome,
   type UpsertCustomScriptResult,
 } from './customScriptService'

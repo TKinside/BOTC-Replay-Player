@@ -61,12 +61,48 @@ import {
 import { newId, nowIso } from './ids'
 import { EventTypeRegistry } from '@/registries'
 
+export type MatchChangeEvent =
+  | { kind: 'upsert'; matchId: string; match: Match; source: 'local' | 'remote' }
+  | { kind: 'delete'; matchId: string; source: 'local' | 'remote' }
+
 /** Application façade — UI talks to this, not adapters directly. */
 export class MatchService {
+  private readonly listeners = new Set<(event: MatchChangeEvent) => void>()
+
   constructor(
     private readonly repo: MatchRepository,
     private readonly exporter: LongImageExporter,
   ) {}
+
+  subscribe(listener: (event: MatchChangeEvent) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private emit(event: MatchChangeEvent): void {
+    for (const listener of this.listeners) {
+      listener(event)
+    }
+  }
+
+  private async persistLocal(match: Match): Promise<void> {
+    await this.repo.saveMatch(match)
+    this.emit({ kind: 'upsert', matchId: match.id, match, source: 'local' })
+  }
+
+  /** Apply a cloud-pulled or snapshot-restored match without touching `updatedAt` or re-queuing push. */
+  async applyRemoteMatch(match: Match): Promise<void> {
+    await this.repo.saveMatch(match)
+    this.emit({ kind: 'upsert', matchId: match.id, match, source: 'remote' })
+  }
+
+  /** Remove a match deleted on the server without re-queuing remote deletion. */
+  async deleteRemoteMatch(id: string): Promise<void> {
+    await this.repo.deleteMatch(id)
+    this.emit({ kind: 'delete', matchId: id, source: 'remote' })
+  }
 
   list(): Promise<Match[]> {
     return this.repo.listMatches()
@@ -90,7 +126,7 @@ export class MatchService {
       initialSeatNames: options?.initialSeatNames,
       initialPhaseMode: options?.initialPhaseMode,
     })
-    await this.repo.saveMatch(match)
+    await this.persistLocal(match)
     return match
   }
 
@@ -108,7 +144,7 @@ export class MatchService {
       initialSeatNames: options?.initialSeatNames,
       initialPhaseMode: options?.initialPhaseMode,
     })
-    await this.repo.saveMatch(match)
+    await this.persistLocal(match)
     return match
   }
 
@@ -132,7 +168,7 @@ export class MatchService {
     }
     const script = officialRoleLibrary.buildEditionSnapshot('tb', locale)
     const match = buildSampleMatch({ script, locale })
-    await this.repo.saveMatch(match)
+    await this.persistLocal(match)
     return { match, created: true }
   }
 
@@ -143,18 +179,19 @@ export class MatchService {
     const parse = parseTownsquareScriptText(text)
     if (!parse.ok) return { parse }
     const match = createEmptyMatch({ title, script: parse.snapshot })
-    await this.repo.saveMatch(match)
+    await this.persistLocal(match)
     return { match, parse }
   }
 
   async save(match: Match): Promise<Match> {
     const next = touchMatch(match)
-    await this.repo.saveMatch(next)
+    await this.persistLocal(next)
     return next
   }
 
   async delete(id: string): Promise<void> {
     await this.repo.deleteMatch(id)
+    this.emit({ kind: 'delete', matchId: id, source: 'local' })
   }
 
   /** Import validated backup matches preserving original timestamps under skip/overwrite conflict mode. */
@@ -165,7 +202,7 @@ export class MatchService {
     const existing = await this.repo.listMatches()
     const plan = planMatchImport(existing, matches, mode)
     for (const match of plan.toSave) {
-      await this.repo.saveMatch(match)
+      await this.persistLocal(match)
     }
     return {
       addedCount: plan.addedCount,

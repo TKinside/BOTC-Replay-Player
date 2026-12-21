@@ -68,6 +68,7 @@ export interface BackupSchedulerOptions {
   db: DatabaseSync
   dbPath: string
   cosConfig: CosConfig
+  beforeBackup?: () => void
   fetchFn?: typeof fetch
   enabled?: boolean
   targetHourUtc8?: number
@@ -198,6 +199,16 @@ export function createBackupScheduler(
       `botc-backup-${crypto.randomUUID()}.sqlite`,
     )
     try {
+      if (options.beforeBackup) {
+        try {
+          options.beforeBackup()
+        } catch (err) {
+          console.warn(
+            '[backup-scheduler] beforeBackup cleanup failed:',
+            err instanceof Error ? err.message : 'unknown error',
+          )
+        }
+      }
       const escapedTemp = tempSnapshotPath.replace(/'/g, "''")
       options.db.exec(`VACUUM INTO '${escapedTemp}'`)
       const rawBytes = fs.readFileSync(tempSnapshotPath)

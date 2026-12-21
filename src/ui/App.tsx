@@ -8,6 +8,7 @@ import { AppShell } from './layout/AppShell'
 import { GrimoireSkeleton } from './components/GrimoireSkeleton'
 import { MotionProvider } from './components/MotionProvider'
 import { AuthProvider } from './hooks/useAuth'
+import { CloudSyncProvider } from './hooks/useCloudSync'
 import { MatchListPage } from './pages/MatchListPage'
 import { MatchEditorPage } from './pages/MatchEditorPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -74,9 +75,11 @@ export function App() {
     <I18nextProvider i18n={i18n}>
       <MotionProvider>
         <AuthProvider>
-          <BrowserRouter basename={basename}>
-            <AppRoutes />
-          </BrowserRouter>
+          <CloudSyncProvider>
+            <BrowserRouter basename={basename}>
+              <AppRoutes />
+            </BrowserRouter>
+          </CloudSyncProvider>
         </AuthProvider>
       </MotionProvider>
     </I18nextProvider>

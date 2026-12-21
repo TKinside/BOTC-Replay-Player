@@ -105,6 +105,7 @@ function mountPublicAndAuthRoutes(
     res.status(200).json({
       available: true,
       auth: true,
+      sync: true,
       registrationMode: options.userStore.getRegistrationMode(),
       cosBackupConfigured: options.cosBackupConfigured,
       cosMediaConfigured: options.cosMediaConfigured,
