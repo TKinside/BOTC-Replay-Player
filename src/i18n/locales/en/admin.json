@@ -18,7 +18,8 @@
   "title": "Site Admin Console",
   "tabs": {
     "announcements": "Notices",
-    "feedback": "Feedback"
+    "feedback": "Feedback",
+    "accounts": "Accounts & Backup"
   },
   "createBtn": "New Notice",
   "logoutBtn": "Sign Out",
@@ -101,5 +102,70 @@
     "errLoad": "Failed to load feedback items",
     "errSave": "Failed to save feedback update",
     "errDelete": "Failed to delete feedback item"
+  },
+  "accounts": {
+    "regModeTitle": "Registration Mode",
+    "regModeHint": "Keep Invite-Only during beta, or switch to Open / Paused anytime.",
+    "regMode": {
+      "invite_only": "Invite Only",
+      "open": "Open",
+      "closed": "Paused"
+    },
+    "regModeSaved": "Registration mode updated",
+    "invitesTitle": "Invite Codes",
+    "inviteCount": "Count",
+    "inviteMaxUses": "Uses per Code",
+    "inviteDays": "Expires (days, blank = never)",
+    "inviteNote": "Note (optional)",
+    "inviteNotePlaceholder": "e.g. Beta Group Wave 1",
+    "inviteCreateBtn": "Generate Codes",
+    "inviteCreatedTitle": "New invite codes generated (plaintext shown once—copy now):",
+    "inviteCopyAll": "Copy All",
+    "inviteCopied": "Copied",
+    "inviteEmpty": "No invite codes yet.",
+    "inviteUses": "Used {{used}} / {{max}}",
+    "inviteRevoked": "Revoked",
+    "inviteExpired": "Expired",
+    "inviteExpiresAt": "Expires: {{time}}",
+    "invitePermanent": "Never expires",
+    "inviteRevokeBtn": "Revoke",
+    "inviteRevokeTitle": "Revoke Invite Code",
+    "inviteRevokeDesc": "Revoke invite code {{prefix}}…? Existing accounts stay unaffected.",
+    "usersTitle": "User Accounts ({{total}})",
+    "usersSearchPlaceholder": "Search handle, name, or email…",
+    "usersAllStatus": "All statuses",
+    "usersActive": "Active",
+    "usersSuspended": "Suspended",
+    "usersEmpty": "No user accounts match.",
+    "usersRefresh": "Refresh",
+    "usersQuotaMatches": "Max Matches",
+    "usersQuotaScripts": "Max Scripts",
+    "usersQuotaMediaMb": "Media (MB)",
+    "usersSaveQuota": "Save Quotas",
+    "usersQuotaSaved": "Saved",
+    "usersSuspendBtn": "Suspend",
+    "usersActivateBtn": "Activate",
+    "usersResetPwdBtn": "Reset Temp Password",
+    "usersTempPwdTitle": "Temporary password for @{{handle}} (all sessions revoked, shown once):",
+    "usersMeta": "Recovery codes {{codes}} · Media {{used}} / {{limit}} · Visibility: {{visibility}}",
+    "backupTitle": "Tencent COS Database Backup",
+    "backupConfigured": "Connected to COS bucket: {{bucket}} ({{region}}). Daily auto-backup runs at {{hour}}:00 UTC+8.",
+    "backupUnconfigured": "COS_BACKUP_BUCKET / COS_SECRET_ID / COS_SECRET_KEY are not configured yet. Add them to server .env to enable automated and manual backups.",
+    "backupLastSuccess": "Last success: {{time}}",
+    "backupNever": "No successful backup yet",
+    "backupRunBtn": "Backup to COS Now",
+    "backupRunning": "Backing up…",
+    "backupEmpty": "No backup runs recorded yet.",
+    "backupStatus": {
+      "success": "Success",
+      "failed": "Failed",
+      "skipped": "Skipped"
+    },
+    "backupTrigger": {
+      "auto": "Auto",
+      "manual": "Manual"
+    },
+    "errLoad": "Failed to load accounts & backups",
+    "errAction": "Request failed, please try again"
   }
 }

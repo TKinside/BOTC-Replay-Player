@@ -1,0 +1,407 @@
+import crypto from 'node:crypto'
+
+export interface CosConfig {
+  region: string
+  mediaBucket: string
+  backupBucket: string
+  secretId: string
+  secretKey: string
+  backupConfigured: boolean
+  mediaConfigured: boolean
+}
+
+export interface CosObjectSummary {
+  key: string
+  size: number
+  lastModified: string | null
+  etag: string | null
+}
+
+export interface CosClient {
+  config: CosConfig
+  putObject: (
+    bucket: string,
+    key: string,
+    body: Uint8Array | Buffer,
+    contentType: string,
+  ) => Promise<{ ok: true; etag: string | null } | { ok: false; status: number; error: string }>
+  headObject: (
+    bucket: string,
+    key: string,
+  ) => Promise<{ ok: true; size: number; contentType: string | null } | { ok: false; status: number; error: string }>
+  deleteObject: (
+    bucket: string,
+    key: string,
+  ) => Promise<{ ok: true } | { ok: false; status: number; error: string }>
+  listObjects: (
+    bucket: string,
+    prefix: string,
+    maxKeys?: number,
+  ) => Promise<{ ok: true; objects: CosObjectSummary[] } | { ok: false; status: number; error: string }>
+  presignPutUrl: (
+    bucket: string,
+    key: string,
+    contentType: string,
+    expiresSec?: number,
+    nowSec?: number,
+  ) => string
+}
+
+const COS_REQUEST_TIMEOUT_MS = 30_000
+
+function readTrimmed(env: NodeJS.ProcessEnv, key: string): string {
+  return (env[key] ?? '').trim()
+}
+
+/** Read Tencent COS settings from environment variables without crashing when absent. */
+export function readCosConfigFromEnv(env: NodeJS.ProcessEnv = process.env): CosConfig {
+  const region = readTrimmed(env, 'COS_REGION') || 'ap-guangzhou'
+  const mediaBucket = readTrimmed(env, 'COS_MEDIA_BUCKET')
+  const backupBucket = readTrimmed(env, 'COS_BACKUP_BUCKET')
+  const secretId = readTrimmed(env, 'COS_SECRET_ID')
+  const secretKey = readTrimmed(env, 'COS_SECRET_KEY')
+  const hasCreds = Boolean(region && secretId && secretKey)
+  return {
+    region,
+    mediaBucket,
+    backupBucket,
+    secretId,
+    secretKey,
+    backupConfigured: hasCreds && Boolean(backupBucket),
+    mediaConfigured: hasCreds && Boolean(mediaBucket),
+  }
+}
+
+/** RFC 3986 percent-encoding matching Tencent COS signature specification. */
+export function camSafeUrlEncode(input: string): string {
+  return encodeURIComponent(input)
+    .replace(/!/g, '%21')
+    .replace(/'/g, '%27')
+    .replace(/\(/g, '%28')
+    .replace(/\)/g, '%29')
+    .replace(/\*/g, '%2A')
+}
+
+function hmacSha1Hex(key: string, data: string): string {
+  return crypto.createHmac('sha1', key).update(data, 'utf8').digest('hex')
+}
+
+function sha1Hex(data: string): string {
+  return crypto.createHash('sha1').update(data, 'utf8').digest('hex')
+}
+
+function normalizeObjectPath(rawKey: string): string {
+  const stripped = rawKey.replace(/^\/+/, '')
+  return `/${stripped}`
+}
+
+function encodeCanonicalMap(
+  entries: Readonly<Record<string, string>>,
+): { list: string; canonical: string } {
+  const normalized: Array<[string, string]> = []
+  for (const [k, v] of Object.entries(entries)) {
+    const lowerKey = camSafeUrlEncode(k.toLowerCase())
+    normalized.push([lowerKey, camSafeUrlEncode(String(v))])
+  }
+  normalized.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+  const list = normalized.map(([k]) => k).join(';')
+  const canonical = normalized.map(([k, v]) => `${k}=${v}`).join('&')
+  return { list, canonical }
+}
+
+export interface CosAuthInput {
+  secretId: string
+  secretKey: string
+  method: string
+  pathname: string
+  headers?: Readonly<Record<string, string>>
+  query?: Readonly<Record<string, string>>
+  expiresSec?: number
+  nowSec?: number
+}
+
+/** Build Tencent COS `q-sign-algorithm=sha1` Authorization header value. */
+export function buildCosAuthorization(input: CosAuthInput): string {
+  const nowSec = input.nowSec ?? Math.floor(Date.now() / 1000)
+  const expiresSec = Math.max(60, Math.min(3600, Math.floor(input.expiresSec ?? 600)))
+  const startSec = nowSec - 60
+  const endSec = nowSec + expiresSec
+  const keyTime = `${startSec};${endSec}`
+
+  const signKey = hmacSha1Hex(input.secretKey, keyTime)
+  const headerPart = encodeCanonicalMap(input.headers ?? {})
+  const paramPart = encodeCanonicalMap(input.query ?? {})
+  const methodLower = input.method.trim().toLowerCase()
+  const safePath = input.pathname.startsWith('/') ? input.pathname : `/${input.pathname}`
+
+  const httpString = `${methodLower}\n${safePath}\n${paramPart.canonical}\n${headerPart.canonical}\n`
+  const stringToSign = `sha1\n${keyTime}\n${sha1Hex(httpString)}\n`
+  const signature = hmacSha1Hex(signKey, stringToSign)
+
+  return [
+    'q-sign-algorithm=sha1',
+    `q-ak=${input.secretId}`,
+    `q-sign-time=${keyTime}`,
+    `q-key-time=${keyTime}`,
+    `q-header-list=${headerPart.list}`,
+    `q-url-param-list=${paramPart.list}`,
+    `q-signature=${signature}`,
+  ].join('&')
+}
+
+export function getCosHost(bucket: string, region: string): string {
+  return `${bucket}.cos.${region}.myqcloud.com`
+}
+
+/** Build a short-lived presigned COS URL for browser direct PUT/GET uploads. */
+export function createPresignedCosUrl(input: {
+  bucket: string
+  region: string
+  secretId: string
+  secretKey: string
+  method: 'GET' | 'PUT'
+  key: string
+  contentType?: string
+  expiresSec?: number
+  nowSec?: number
+}): string {
+  const host = getCosHost(input.bucket, input.region)
+  const pathname = normalizeObjectPath(input.key)
+  const encodedPath = pathname
+    .split('/')
+    .map((seg) => (seg ? camSafeUrlEncode(seg) : ''))
+    .join('/')
+  const signHeaders: Record<string, string> = { host }
+  if (input.contentType) {
+    signHeaders['content-type'] = input.contentType
+  }
+  const auth = buildCosAuthorization({
+    secretId: input.secretId,
+    secretKey: input.secretKey,
+    method: input.method,
+    pathname,
+    headers: signHeaders,
+    expiresSec: input.expiresSec ?? 60,
+    nowSec: input.nowSec,
+  })
+  return `https://${host}${encodedPath}?${auth}`
+}
+
+function decodeXmlEntity(value: string): string {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+}
+
+function parseListObjectsXml(xml: string): CosObjectSummary[] {
+  const results: CosObjectSummary[] = []
+  const blockRe = /<Contents>([\s\S]*?)<\/Contents>/g
+  let match: RegExpExecArray | null
+  while ((match = blockRe.exec(xml)) !== null) {
+    const block = match[1] ?? ''
+    const keyMatch = /<Key>([\s\S]*?)<\/Key>/.exec(block)
+    if (!keyMatch) continue
+    const sizeMatch = /<Size>(\d+)<\/Size>/.exec(block)
+    const modMatch = /<LastModified>([\s\S]*?)<\/LastModified>/.exec(block)
+    const etagMatch = /<ETag>([\s\S]*?)<\/ETag>/.exec(block)
+    results.push({
+      key: decodeXmlEntity(keyMatch[1] ?? ''),
+      size: sizeMatch ? Number.parseInt(sizeMatch[1] ?? '0', 10) : 0,
+      lastModified: modMatch ? decodeXmlEntity(modMatch[1] ?? '') : null,
+      etag: etagMatch ? decodeXmlEntity((etagMatch[1] ?? '').replace(/"/g, '')) : null,
+    })
+  }
+  return results
+}
+
+function buildCosUrl(
+  host: string,
+  pathname: string,
+  query?: Readonly<Record<string, string>>,
+): string {
+  const encodedPath = pathname
+    .split('/')
+    .map((seg) => (seg ? camSafeUrlEncode(seg) : ''))
+    .join('/')
+  if (!query || Object.keys(query).length === 0) {
+    return `https://${host}${encodedPath}`
+  }
+  const qs = Object.entries(query)
+    .map(([k, v]) => `${camSafeUrlEncode(k)}=${camSafeUrlEncode(v)}`)
+    .join('&')
+  return `https://${host}${encodedPath}?${qs}`
+}
+
+function extractCosErrorMessage(status: number, bodyText: string): string {
+  const codeMatch = /<Code>([\s\S]*?)<\/Code>/.exec(bodyText)
+  const msgMatch = /<Message>([\s\S]*?)<\/Message>/.exec(bodyText)
+  if (codeMatch || msgMatch) {
+    const code = codeMatch ? decodeXmlEntity(codeMatch[1] ?? '') : `HTTP_${status}`
+    const msg = msgMatch ? decodeXmlEntity(msgMatch[1] ?? '') : ''
+    return msg ? `${code}: ${msg}` : code
+  }
+  return `COS HTTP ${status}`
+}
+
+/** Create a lightweight zero-dependency Tencent COS REST client. */
+export function createCosClient(
+  config: CosConfig,
+  fetchFn: typeof fetch = fetch,
+): CosClient {
+  async function executeSigned(
+    bucket: string,
+    method: 'PUT' | 'GET' | 'HEAD' | 'DELETE',
+    rawKey: string,
+    options?: {
+      body?: Uint8Array | Buffer
+      contentType?: string
+      query?: Record<string, string>
+    },
+  ): Promise<Response> {
+    const host = getCosHost(bucket, config.region)
+    const pathname = normalizeObjectPath(rawKey)
+    const signHeaders: Record<string, string> = { host }
+    const reqHeaders: Record<string, string> = { Host: host }
+
+    if (options?.contentType) {
+      signHeaders['content-type'] = options.contentType
+      reqHeaders['Content-Type'] = options.contentType
+    }
+    if (options?.body !== undefined) {
+      const len = String(options.body.byteLength)
+      signHeaders['content-length'] = len
+      reqHeaders['Content-Length'] = len
+    }
+
+    const auth = buildCosAuthorization({
+      secretId: config.secretId,
+      secretKey: config.secretKey,
+      method,
+      pathname,
+      headers: signHeaders,
+      query: options?.query,
+    })
+    reqHeaders.Authorization = auth
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), COS_REQUEST_TIMEOUT_MS)
+    try {
+      const url = buildCosUrl(host, pathname, options?.query)
+      const bodyInit =
+        options?.body !== undefined
+          ? new Uint8Array(
+              options.body.buffer,
+              options.body.byteOffset,
+              options.body.byteLength,
+            )
+          : undefined
+      return await fetchFn(url, {
+        method,
+        headers: reqHeaders,
+        body: bodyInit,
+        signal: controller.signal,
+      })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  return {
+    config,
+
+    async putObject(bucket, key, body, contentType) {
+      try {
+        const res = await executeSigned(bucket, 'PUT', key, { body, contentType })
+        if (!res.ok) {
+          const text = await res.text().catch(() => '')
+          return { ok: false, status: res.status, error: extractCosErrorMessage(res.status, text) }
+        }
+        const etag = res.headers.get('etag')?.replace(/"/g, '') ?? null
+        return { ok: true, etag }
+      } catch (err) {
+        return {
+          ok: false,
+          status: 502,
+          error: err instanceof Error ? err.message : 'COS upload failed',
+        }
+      }
+    },
+
+    async headObject(bucket, key) {
+      try {
+        const res = await executeSigned(bucket, 'HEAD', key)
+        if (!res.ok) {
+          return { ok: false, status: res.status, error: `COS HTTP ${res.status}` }
+        }
+        const lenHeader = res.headers.get('content-length')
+        return {
+          ok: true,
+          size: lenHeader ? Number.parseInt(lenHeader, 10) || 0 : 0,
+          contentType: res.headers.get('content-type'),
+        }
+      } catch (err) {
+        return {
+          ok: false,
+          status: 502,
+          error: err instanceof Error ? err.message : 'COS head failed',
+        }
+      }
+    },
+
+    async deleteObject(bucket, key) {
+      try {
+        const res = await executeSigned(bucket, 'DELETE', key)
+        if (!res.ok && res.status !== 404) {
+          const text = await res.text().catch(() => '')
+          return { ok: false, status: res.status, error: extractCosErrorMessage(res.status, text) }
+        }
+        return { ok: true }
+      } catch (err) {
+        return {
+          ok: false,
+          status: 502,
+          error: err instanceof Error ? err.message : 'COS delete failed',
+        }
+      }
+    },
+
+    async listObjects(bucket, prefix, maxKeys = 50) {
+      try {
+        const res = await executeSigned(bucket, 'GET', '/', {
+          query: {
+            prefix,
+            'max-keys': String(Math.max(1, Math.min(1000, maxKeys))),
+          },
+        })
+        const text = await res.text().catch(() => '')
+        if (!res.ok) {
+          return { ok: false, status: res.status, error: extractCosErrorMessage(res.status, text) }
+        }
+        return { ok: true, objects: parseListObjectsXml(text) }
+      } catch (err) {
+        return {
+          ok: false,
+          status: 502,
+          error: err instanceof Error ? err.message : 'COS list failed',
+        }
+      }
+    },
+
+    presignPutUrl(bucket, key, contentType, expiresSec = 60, nowSec) {
+      return createPresignedCosUrl({
+        bucket,
+        region: config.region,
+        secretId: config.secretId,
+        secretKey: config.secretKey,
+        method: 'PUT',
+        key,
+        contentType,
+        expiresSec,
+        nowSec,
+      })
+    },
+  }
+}

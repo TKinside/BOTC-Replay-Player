@@ -7,6 +7,7 @@ setI18n(i18n)
 import { AppShell } from './layout/AppShell'
 import { GrimoireSkeleton } from './components/GrimoireSkeleton'
 import { MotionProvider } from './components/MotionProvider'
+import { AuthProvider } from './hooks/useAuth'
 import { MatchListPage } from './pages/MatchListPage'
 import { MatchEditorPage } from './pages/MatchEditorPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -72,9 +73,11 @@ export function App() {
   return (
     <I18nextProvider i18n={i18n}>
       <MotionProvider>
-        <BrowserRouter basename={basename}>
-          <AppRoutes />
-        </BrowserRouter>
+        <AuthProvider>
+          <BrowserRouter basename={basename}>
+            <AppRoutes />
+          </BrowserRouter>
+        </AuthProvider>
       </MotionProvider>
     </I18nextProvider>
   )

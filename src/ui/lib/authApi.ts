@@ -1,0 +1,294 @@
+import type {
+  AdminInviteCodeItem,
+  AdminUserSummary,
+  AuthUser,
+  BackupRunSummary,
+  BackupStatusSummary,
+  CreatedInviteCode,
+  ProfileVisibility,
+  RegistrationMode,
+  SiteCapabilities,
+  UserAccountStatus,
+} from '@/lib/accountContent'
+
+export const AUTH_CHANGED_EVENT = 'botc:auth-changed'
+
+export const EMPTY_CAPABILITIES: SiteCapabilities = {
+  available: false,
+  auth: false,
+  registrationMode: 'closed',
+  cosBackupConfigured: false,
+  cosMediaConfigured: false,
+}
+
+export class AuthApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'AuthApiError'
+    this.status = status
+  }
+}
+
+async function readJsonSafe(res: Response): Promise<unknown> {
+  const ct = res.headers.get('content-type') ?? ''
+  if (!ct.toLowerCase().includes('application/json')) return null
+  try {
+    return await res.json()
+  } catch {
+    return null
+  }
+}
+
+function extractError(data: unknown, fallback: string): string {
+  if (typeof data === 'object' && data !== null && 'error' in data) {
+    const msg = (data as { error?: unknown }).error
+    if (typeof msg === 'string' && msg.trim()) return msg
+  }
+  return fallback
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    ...init,
+    headers: {
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.headers ?? {}),
+    },
+  })
+  const data = await readJsonSafe(res)
+  if (!res.ok) {
+    throw new AuthApiError(res.status, extractError(data, `HTTP ${res.status}`))
+  }
+  return data as T
+}
+
+/** Probe server capabilities; safely degrades to `{ available: false }` on static hosts. */
+export async function fetchSiteCapabilities(
+  signal?: AbortSignal,
+): Promise<SiteCapabilities> {
+  try {
+    const res = await fetch('/api/capabilities', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal,
+    })
+    if (!res.ok) return EMPTY_CAPABILITIES
+    const data = await readJsonSafe(res)
+    if (typeof data !== 'object' || data === null) return EMPTY_CAPABILITIES
+    const obj = data as Partial<SiteCapabilities>
+    if (obj.available !== true) return EMPTY_CAPABILITIES
+    return {
+      available: true,
+      auth: Boolean(obj.auth),
+      registrationMode: obj.registrationMode ?? 'invite_only',
+      cosBackupConfigured: Boolean(obj.cosBackupConfigured),
+      cosMediaConfigured: Boolean(obj.cosMediaConfigured),
+    }
+  } catch {
+    return EMPTY_CAPABILITIES
+  }
+}
+
+export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser | null> {
+  try {
+    const res = await fetch('/api/auth/me', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal,
+    })
+    if (!res.ok) return null
+    const data = await readJsonSafe(res)
+    if (typeof data !== 'object' || data === null) return null
+    const obj = data as { authenticated?: boolean; user?: AuthUser | null }
+    return obj.authenticated ? (obj.user ?? null) : null
+  } catch {
+    return null
+  }
+}
+
+export async function registerAccount(payload: {
+  handle: string
+  displayName: string
+  password: string
+  email?: string
+  inviteCode?: string
+  website?: string
+}): Promise<{ user: AuthUser; recoveryCodes: string[] }> {
+  return requestJson('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function loginAccount(payload: {
+  identifier: string
+  password: string
+}): Promise<{ user: AuthUser }> {
+  return requestJson('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function logoutAccount(): Promise<void> {
+  await requestJson('/api/auth/logout', { method: 'POST' })
+}
+
+export async function recoverAccountPassword(payload: {
+  handle: string
+  recoveryCode: string
+  newPassword: string
+}): Promise<{ user: AuthUser; recoveryCodesRemaining: number }> {
+  return requestJson('/api/auth/recover', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updateSelfProfile(patch: {
+  displayName?: string
+  bio?: string
+  email?: string | null
+  profileVisibility?: ProfileVisibility
+  showStatsOnProfile?: boolean
+}): Promise<{ user: AuthUser }> {
+  return requestJson('/api/auth/me', {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  })
+}
+
+export async function changeAccountPassword(payload: {
+  currentPassword: string
+  newPassword: string
+}): Promise<void> {
+  await requestJson('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function regenerateRecoveryCodes(
+  currentPassword: string,
+): Promise<{ recoveryCodes: string[] }> {
+  return requestJson('/api/auth/regenerate-recovery-codes', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword }),
+  })
+}
+
+// --- Admin APIs ---
+
+export async function fetchAdminRegistrationMode(): Promise<RegistrationMode> {
+  const data = await requestJson<{ registrationMode: RegistrationMode }>(
+    '/api/admin/settings/registration',
+  )
+  return data.registrationMode
+}
+
+export async function updateAdminRegistrationMode(
+  registrationMode: RegistrationMode,
+): Promise<RegistrationMode> {
+  const data = await requestJson<{ registrationMode: RegistrationMode }>(
+    '/api/admin/settings/registration',
+    { method: 'PATCH', body: JSON.stringify({ registrationMode }) },
+  )
+  return data.registrationMode
+}
+
+export async function fetchAdminInvites(): Promise<AdminInviteCodeItem[]> {
+  const data = await requestJson<{ items: AdminInviteCodeItem[] }>('/api/admin/invites')
+  return data.items ?? []
+}
+
+export async function createAdminInvites(payload: {
+  count: number
+  maxUses: number
+  expiresInDays: number | null
+  note?: string
+}): Promise<CreatedInviteCode[]> {
+  const data = await requestJson<{ created: CreatedInviteCode[] }>('/api/admin/invites', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return data.created ?? []
+}
+
+export async function revokeAdminInvite(id: string): Promise<void> {
+  await requestJson(`/api/admin/invites/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function fetchAdminUsers(params?: {
+  q?: string
+  status?: UserAccountStatus
+  page?: number
+}): Promise<{ items: AdminUserSummary[]; total: number; page: number; pageSize: number }> {
+  const qs = new URLSearchParams()
+  if (params?.q?.trim()) qs.set('q', params.q.trim())
+  if (params?.status) qs.set('status', params.status)
+  if (params?.page) qs.set('page', String(params.page))
+  const query = qs.toString()
+  return requestJson(`/api/admin/users${query ? `?${query}` : ''}`)
+}
+
+export async function updateAdminUser(
+  id: string,
+  patch: {
+    status?: UserAccountStatus
+    quotaMatches?: number
+    quotaScripts?: number
+    quotaMediaMb?: number
+  },
+): Promise<AdminUserSummary> {
+  const data = await requestJson<{ user: AdminUserSummary }>(
+    `/api/admin/users/${encodeURIComponent(id)}`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
+  )
+  return data.user
+}
+
+export async function resetAdminUserPassword(
+  id: string,
+): Promise<{ user: AdminUserSummary; tempPassword: string }> {
+  return requestJson(`/api/admin/users/${encodeURIComponent(id)}/reset-password`, {
+    method: 'POST',
+  })
+}
+
+export async function fetchAdminBackups(): Promise<{
+  status: BackupStatusSummary
+  runs: BackupRunSummary[]
+}> {
+  return requestJson('/api/admin/backups')
+}
+
+export async function runAdminBackupNow(): Promise<{
+  ok: boolean
+  run: BackupRunSummary
+  error?: string
+  status: BackupStatusSummary
+  runs: BackupRunSummary[]
+}> {
+  const res = await fetch('/api/admin/backups/run', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+  })
+  const data = await readJsonSafe(res)
+  if (res.status === 401) {
+    throw new AuthApiError(401, extractError(data, '未登录或管理员会话已过期'))
+  }
+  if (typeof data !== 'object' || data === null) {
+    throw new AuthApiError(res.status, `HTTP ${res.status}`)
+  }
+  return data as {
+    ok: boolean
+    run: BackupRunSummary
+    error?: string
+    status: BackupStatusSummary
+    runs: BackupRunSummary[]
+  }
+}

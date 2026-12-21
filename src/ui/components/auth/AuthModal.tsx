@@ -1,0 +1,904 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'motion/react'
+import {
+  formatByteSize,
+  formatRecoveryCodesDocument,
+  PROFILE_VISIBILITIES,
+  type AuthUser,
+  type ProfileVisibility,
+} from '@/lib/accountContent'
+import { downloadTextFile } from '../../lib/fileDownload'
+import {
+  changeAccountPassword,
+  loginAccount,
+  recoverAccountPassword,
+  regenerateRecoveryCodes,
+  registerAccount,
+  updateSelfProfile,
+} from '../../lib/authApi'
+import { useAuth } from '../../hooks/useAuth'
+import { useLocale } from '../../hooks/useLocale'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
+import {
+  MOTION_DURATION,
+  MOTION_EASE_IN,
+  MOTION_EASE,
+  MOTION_SPRINGS,
+  motionSpring,
+} from '../../lib/motionPrefs'
+import { TarotCornerBrackets } from '../GrimoireOrnaments'
+import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
+
+type AuthTab = 'login' | 'register' | 'recover'
+
+const INPUT_CLS =
+  'w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--brass)]'
+
+/** Compact header button shown only when server-side auth capability is active. */
+export function AuthHeaderButton({
+  user,
+  onClick,
+  testId = 'header-auth-btn',
+}: {
+  user: AuthUser | null
+  onClick: () => void
+  testId?: string
+}) {
+  const { t } = useLocale()
+  const label = user ? user.displayName : t('common:auth.loginBtn')
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={testId}
+      aria-label={t('common:auth.accountAria')}
+      title={user ? `@${user.handle}` : t('common:auth.loginBtn')}
+      className="btn-secondary min-h-9 max-w-[140px] px-2.5 py-1.5 text-xs"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="size-4 shrink-0 text-[var(--ink)]"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="8" r="4" />
+        <path d="M5 20a7 7 0 0 1 14 0" />
+      </svg>
+      <span className="hidden truncate sm:inline">{label}</span>
+    </button>
+  )
+}
+
+function RecoveryCodesGate({
+  handle,
+  codes,
+  onDone,
+}: {
+  handle: string
+  codes: readonly string[]
+  onDone: () => void
+}) {
+  const { t } = useLocale()
+  const [acked, setAcked] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(codes.join('\n'))
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // Ignore clipboard failures
+    }
+  }
+
+  function handleDownload() {
+    const content = formatRecoveryCodesDocument(handle, codes)
+    downloadTextFile(`botc-recovery-codes-${handle}.txt`, content, 'text/plain;charset=utf-8')
+  }
+
+  return (
+    <div className="space-y-4" data-testid="auth-recovery-codes-gate">
+      <div className="rounded-[2px] border border-[var(--accent)]/40 bg-[#F4E6E3]/70 px-3 py-2.5">
+        <h3 className="heading-card text-[var(--accent)]">
+          {t('common:auth.recoveryTitle')}
+        </h3>
+        <p className="mt-1 text-xs leading-relaxed text-[var(--ink)]">
+          {t('common:auth.recoveryDesc')}
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        {codes.map((code, idx) => (
+          <div
+            key={code}
+            className="flex items-center justify-between rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 font-mono text-xs text-[var(--ink)]"
+          >
+            <span className="text-[10px] text-[var(--ink-muted)]">{idx + 1}.</span>
+            <span className="font-semibold tracking-wider">{code}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          data-testid="auth-recovery-copy-btn"
+          onClick={() => void handleCopy()}
+          className="btn-secondary flex-1 px-3 py-2 text-xs"
+        >
+          {copied ? t('common:auth.recoveryCopied') : t('common:auth.recoveryCopyAll')}
+        </button>
+        <button
+          type="button"
+          data-testid="auth-recovery-download-btn"
+          onClick={handleDownload}
+          className="btn-secondary flex-1 px-3 py-2 text-xs"
+        >
+          {t('common:auth.recoveryDownload')}
+        </button>
+      </div>
+
+      <label className="flex cursor-pointer items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs text-[var(--ink)]">
+        <input
+          type="checkbox"
+          data-testid="auth-recovery-ack-checkbox"
+          checked={acked}
+          onChange={(e) => setAcked(e.target.checked)}
+        />
+        <span>{t('common:auth.recoveryAckLabel')}</span>
+      </label>
+
+      <button
+        type="button"
+        disabled={!acked}
+        data-testid="auth-recovery-done-btn"
+        onClick={onDone}
+        className="btn-primary w-full px-4 py-2 text-sm disabled:opacity-50"
+      >
+        {t('common:auth.recoveryConfirmBtn')}
+      </button>
+    </div>
+  )
+}
+
+function LoggedInAccountPanel({
+  user,
+  onUserUpdated,
+  onShowNewRecoveryCodes,
+  onLogout,
+}: {
+  user: AuthUser
+  onUserUpdated: (next: AuthUser) => void
+  onShowNewRecoveryCodes: (codes: string[]) => void
+  onLogout: () => Promise<void>
+}) {
+  const { t } = useLocale()
+  const [displayName, setDisplayName] = useState(user.displayName)
+  const [bio, setBio] = useState(user.bio)
+  const [email, setEmail] = useState(user.email ?? '')
+  const [visibility, setVisibility] = useState<ProfileVisibility>(user.profileVisibility)
+  const [showStats, setShowStats] = useState(user.showStatsOnProfile)
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [profileMsg, setProfileMsg] = useState<string | null>(null)
+  const [profileErr, setProfileErr] = useState<string | null>(null)
+
+  const [securityOpen, setSecurityOpen] = useState(false)
+  const [curPwd, setCurPwd] = useState('')
+  const [newPwd, setNewPwd] = useState('')
+  const [secBusy, setSecBusy] = useState(false)
+  const [secMsg, setSecMsg] = useState<string | null>(null)
+  const [secErr, setSecErr] = useState<string | null>(null)
+
+  async function handleSaveProfile(e: FormEvent) {
+    e.preventDefault()
+    setSavingProfile(true)
+    setProfileMsg(null)
+    setProfileErr(null)
+    try {
+      const res = await updateSelfProfile({
+        displayName,
+        bio,
+        email: email.trim() || null,
+        profileVisibility: visibility,
+        showStatsOnProfile: showStats,
+      })
+      onUserUpdated(res.user)
+      setProfileMsg(t('common:auth.profileSaved'))
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : t('common:auth.errActionFailed'))
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
+  async function handleChangePassword() {
+    setSecBusy(true)
+    setSecMsg(null)
+    setSecErr(null)
+    try {
+      await changeAccountPassword({ currentPassword: curPwd, newPassword: newPwd })
+      setCurPwd('')
+      setNewPwd('')
+      setSecMsg(t('common:auth.passwordChanged'))
+    } catch (err) {
+      setSecErr(err instanceof Error ? err.message : t('common:auth.errActionFailed'))
+    } finally {
+      setSecBusy(false)
+    }
+  }
+
+  async function handleRegenCodes() {
+    setSecBusy(true)
+    setSecMsg(null)
+    setSecErr(null)
+    try {
+      const res = await regenerateRecoveryCodes(curPwd)
+      setCurPwd('')
+      onUserUpdated({ ...user, recoveryCodesRemaining: res.recoveryCodes.length })
+      onShowNewRecoveryCodes(res.recoveryCodes)
+    } catch (err) {
+      setSecErr(err instanceof Error ? err.message : t('common:auth.errActionFailed'))
+    } finally {
+      setSecBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-4" data-testid="auth-account-panel">
+      <div className="flex items-center justify-between gap-3 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2.5">
+        <div className="min-w-0">
+          <p className="truncate font-manuscript text-base font-semibold text-[var(--ink)]">
+            {user.displayName}
+          </p>
+          <p className="truncate font-mono text-xs text-[var(--ink-muted)]">
+            @{user.handle} · {t('common:auth.recoveryRemaining', { count: user.recoveryCodesRemaining })}
+          </p>
+        </div>
+        <button
+          type="button"
+          data-testid="auth-logout-btn"
+          onClick={() => void onLogout()}
+          className="btn-secondary shrink-0 px-3 py-1.5 text-xs"
+        >
+          {t('common:auth.logoutBtn')}
+        </button>
+      </div>
+
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/65 px-3 py-2">
+        <p className="text-[11px] font-medium text-[var(--ink-muted)]">
+          {t('common:auth.quotaTitle')}
+        </p>
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--ink)] tabular-nums">
+          <span>{t('common:auth.quotaMatches', { count: user.quotaMatches })}</span>
+          <span>{t('common:auth.quotaScripts', { count: user.quotaScripts })}</span>
+          <span>
+            {t('common:auth.quotaMedia', {
+              used: formatByteSize(user.usedMediaBytes),
+              limit: formatByteSize(user.quotaMediaBytes),
+            })}
+          </span>
+        </div>
+      </div>
+
+      <form onSubmit={handleSaveProfile} className="space-y-3">
+        <p className="text-xs font-semibold text-[var(--ink)]">
+          {t('common:auth.profileHeading')}
+        </p>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs text-[var(--ink-muted)]">
+              {t('common:auth.displayNameLabel')}
+            </label>
+            <input
+              type="text"
+              maxLength={32}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className={INPUT_CLS}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-[var(--ink-muted)]">
+              {t('common:auth.emailLabel')}
+            </label>
+            <input
+              type="email"
+              maxLength={120}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={t('common:auth.emailPlaceholder')}
+              className={INPUT_CLS}
+            />
+          </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs text-[var(--ink-muted)]">
+            {t('common:auth.bioLabel')}
+          </label>
+          <textarea
+            rows={2}
+            maxLength={200}
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+            placeholder={t('common:auth.bioPlaceholder')}
+            className={INPUT_CLS}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs text-[var(--ink-muted)]">
+            {t('common:auth.visibilityLabel')}
+          </label>
+          <select
+            value={visibility}
+            onChange={(e) => setVisibility(e.target.value as ProfileVisibility)}
+            className={INPUT_CLS}
+          >
+            {PROFILE_VISIBILITIES.map((v) => (
+              <option key={v} value={v}>
+                {t(`common:auth.visibility.${v}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--ink)]">
+          <input
+            type="checkbox"
+            checked={showStats}
+            onChange={(e) => setShowStats(e.target.checked)}
+          />
+          <span>{t('common:auth.showStatsLabel')}</span>
+        </label>
+        {profileErr ? (
+          <p className="rounded-[2px] border border-[var(--danger)]/35 bg-[#F4E6E3] px-3 py-1.5 text-xs text-[var(--danger)]">
+            {profileErr}
+          </p>
+        ) : null}
+        {profileMsg ? (
+          <p className="text-xs text-[#166534]">{profileMsg}</p>
+        ) : null}
+        <button
+          type="submit"
+          disabled={savingProfile}
+          className="btn-primary w-full px-4 py-2 text-xs"
+        >
+          {savingProfile ? t('common:auth.submitting') : t('common:auth.saveProfileBtn')}
+        </button>
+      </form>
+
+      <div className="border-t border-[var(--line)] pt-3">
+        <button
+          type="button"
+          onClick={() => setSecurityOpen((prev) => !prev)}
+          className="text-xs font-medium text-[var(--crystal)] underline decoration-[var(--line)] underline-offset-2 hover:text-[var(--accent)]"
+        >
+          {t('common:auth.securityHeading')} {securityOpen ? '▴' : '▾'}
+        </button>
+        {securityOpen ? (
+          <div className="mt-2.5 space-y-2.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/70 p-3">
+            <input
+              type="password"
+              value={curPwd}
+              onChange={(e) => setCurPwd(e.target.value)}
+              placeholder={t('common:auth.currentPasswordLabel')}
+              className={INPUT_CLS}
+            />
+            <input
+              type="password"
+              value={newPwd}
+              onChange={(e) => setNewPwd(e.target.value)}
+              placeholder={t('common:auth.newPasswordLabel')}
+              className={INPUT_CLS}
+            />
+            <p className="text-[11px] text-[var(--ink-muted)]">
+              {t('common:auth.regenCodesHint')}
+            </p>
+            {secErr ? (
+              <p className="text-xs text-[var(--danger)]">{secErr}</p>
+            ) : null}
+            {secMsg ? <p className="text-xs text-[#166534]">{secMsg}</p> : null}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={secBusy}
+                onClick={() => void handleChangePassword()}
+                className="btn-secondary flex-1 px-3 py-1.5 text-xs"
+              >
+                {t('common:auth.changePasswordBtn')}
+              </button>
+              <button
+                type="button"
+                disabled={secBusy}
+                onClick={() => void handleRegenCodes()}
+                className="btn-secondary flex-1 px-3 py-1.5 text-xs"
+              >
+                {t('common:auth.regenCodesBtn')}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function AuthModalBody({ onClose }: { onClose: () => void }) {
+  const { t } = useLocale()
+  const auth = useAuth()
+  const motionOn = useMotionEnabled()
+  const isPresent = useIsPresent()
+
+  const [tab, setTab] = useState<AuthTab>('login')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [pendingRecovery, setPendingRecovery] = useState<{
+    handle: string
+    codes: string[]
+  } | null>(null)
+
+  const [identifier, setIdentifier] = useState('')
+  const [handle, setHandle] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [email, setEmail] = useState('')
+  const [inviteCode, setInviteCode] = useState('')
+  const [password, setPassword] = useState('')
+  const [recoveryCode, setRecoveryCode] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [website, setWebsite] = useState('')
+
+  const dismissLocked = pendingRecovery !== null
+
+  useEffect(() => {
+    if (!isPresent) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !dismissLocked && !busy) {
+        e.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isPresent, dismissLocked, busy, onClose])
+
+  async function handleLogin(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await loginAccount({ identifier, password })
+      auth.setUser(res.user)
+      setPassword('')
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('common:auth.errActionFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleRegister(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await registerAccount({
+        handle,
+        displayName,
+        password,
+        email: email.trim() || undefined,
+        inviteCode: inviteCode.trim() || undefined,
+        website,
+      })
+      auth.setUser(res.user)
+      setPassword('')
+      setPendingRecovery({ handle: res.user.handle, codes: res.recoveryCodes })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('common:auth.errActionFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleRecover(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await recoverAccountPassword({
+        handle,
+        recoveryCode,
+        newPassword,
+      })
+      auth.setUser(res.user)
+      setRecoveryCode('')
+      setNewPassword('')
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('common:auth.errActionFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const regMode = auth.capabilities.registrationMode
+
+  return (
+    <GrimoireDialogSurface
+      variant="center"
+      zIndexClass="z-50"
+      ariaLabel={t('common:auth.modalTitle')}
+      onBackdropClick={() => {
+        if (!dismissLocked && !busy) onClose()
+      }}
+      panelClassName="relative max-h-[88vh] w-full max-w-md overflow-y-auto rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)] p-5 shadow-lg"
+    >
+      <TarotCornerBrackets className="z-10" />
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
+        <div>
+          <p className="font-manuscript text-[10px] tracking-[0.16em] text-[var(--brass)]">
+            {t('common:auth.modalEyebrow')}
+          </p>
+          <h2 className="heading-section mt-0.5">{t('common:auth.modalTitle')}</h2>
+        </div>
+        {!dismissLocked ? (
+          <button
+            type="button"
+            data-testid="auth-modal-close-btn"
+            onClick={onClose}
+            aria-label={t('common:actions.close')}
+            className="btn-ghost px-2 py-1 text-xs"
+          >
+            ✕
+          </button>
+        ) : null}
+      </div>
+
+      <div className="mt-4">
+        {pendingRecovery ? (
+          <RecoveryCodesGate
+            handle={pendingRecovery.handle}
+            codes={pendingRecovery.codes}
+            onDone={() => {
+              setPendingRecovery(null)
+              onClose()
+            }}
+          />
+        ) : auth.user ? (
+          <LoggedInAccountPanel
+            user={auth.user}
+            onUserUpdated={(next) => auth.setUser(next)}
+            onShowNewRecoveryCodes={(codes) =>
+              setPendingRecovery({ handle: auth.user!.handle, codes })
+            }
+            onLogout={async () => {
+              await auth.logout()
+              onClose()
+            }}
+          />
+        ) : (
+          <div className="space-y-4">
+            <LayoutGroup id="auth-modal-tabs">
+              <div
+                role="tablist"
+                aria-label={t('common:auth.modalTitle')}
+                className="grid grid-cols-3 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5"
+              >
+                {(['login', 'register', 'recover'] as const).map((id) => {
+                  const active = tab === id
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      data-testid={`auth-tab-${id}`}
+                      onClick={() => {
+                        setTab(id)
+                        setError(null)
+                      }}
+                      className={`relative min-h-8 px-2 py-1 text-xs transition-colors touch-manipulation ${
+                        active
+                          ? 'font-semibold text-[var(--accent)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {active ? (
+                        <motion.span
+                          layoutId="auth-modal-tab-pill"
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)]"
+                          transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                        />
+                      ) : null}
+                      <span className="relative z-10">{t(`common:auth.tabs.${id}`)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </LayoutGroup>
+
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={tab}
+                initial={motionOn ? { opacity: 0, y: 6 } : false}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  transition: { duration: MOTION_DURATION.enter, ease: MOTION_EASE },
+                }}
+                exit={
+                  motionOn
+                    ? {
+                        opacity: 0,
+                        y: -4,
+                        pointerEvents: 'none',
+                        transition: { duration: 0.14, ease: MOTION_EASE_IN },
+                      }
+                    : undefined
+                }
+              >
+                {tab === 'login' ? (
+                  <form onSubmit={handleLogin} className="space-y-3" data-testid="auth-login-form">
+                    <div>
+                      <label className="mb-1 block text-xs text-[var(--ink)]">
+                        {t('common:auth.identifierLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        autoComplete="username"
+                        data-testid="auth-login-identifier"
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        placeholder={t('common:auth.identifierPlaceholder')}
+                        className={INPUT_CLS}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs text-[var(--ink)]">
+                        {t('common:auth.passwordLabel')}
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        autoComplete="current-password"
+                        data-testid="auth-login-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={t('common:auth.passwordPlaceholder')}
+                        className={INPUT_CLS}
+                      />
+                    </div>
+                    {error ? (
+                      <p
+                        data-testid="auth-error-msg"
+                        className="rounded-[2px] border border-[var(--danger)]/35 bg-[#F4E6E3] px-3 py-2 text-xs text-[var(--danger)]"
+                      >
+                        {error}
+                      </p>
+                    ) : null}
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      data-testid="auth-login-submit"
+                      className="btn-primary w-full px-4 py-2 text-sm"
+                    >
+                      {busy ? t('common:auth.submitting') : t('common:auth.loginSubmit')}
+                    </button>
+                  </form>
+                ) : tab === 'register' ? (
+                  regMode === 'closed' ? (
+                    <div
+                      data-testid="auth-register-closed"
+                      className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-4 py-6 text-center text-xs text-[var(--ink-muted)]"
+                    >
+                      {t('common:auth.closedNotice')}
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={handleRegister}
+                      className="space-y-3"
+                      data-testid="auth-register-form"
+                    >
+                      {regMode === 'invite_only' ? (
+                        <p className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)] px-3 py-2 text-xs text-[var(--ink-muted)]">
+                          {t('common:auth.inviteOnlyHint')}
+                        </p>
+                      ) : null}
+                      {/* Honeypot */}
+                      <input
+                        type="text"
+                        name="website"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={website}
+                        onChange={(e) => setWebsite(e.target.value)}
+                        className="hidden"
+                        aria-hidden="true"
+                      />
+                      {regMode === 'invite_only' ? (
+                        <div>
+                          <label className="mb-1 block text-xs text-[var(--ink)]">
+                            {t('common:auth.inviteCodeLabel')}
+                          </label>
+                          <input
+                            type="text"
+                            data-testid="auth-reg-invite"
+                            value={inviteCode}
+                            onChange={(e) => setInviteCode(e.target.value)}
+                            placeholder={t('common:auth.inviteCodePlaceholder')}
+                            className={`${INPUT_CLS} font-mono uppercase`}
+                          />
+                        </div>
+                      ) : null}
+                      <div>
+                        <label className="mb-1 block text-xs text-[var(--ink)]">
+                          {t('common:auth.handleLabel')}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          autoComplete="username"
+                          data-testid="auth-reg-handle"
+                          value={handle}
+                          onChange={(e) => setHandle(e.target.value)}
+                          placeholder={t('common:auth.handlePlaceholder')}
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs text-[var(--ink)]">
+                          {t('common:auth.displayNameLabel')}
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={32}
+                          data-testid="auth-reg-display-name"
+                          value={displayName}
+                          onChange={(e) => setDisplayName(e.target.value)}
+                          placeholder={t('common:auth.displayNamePlaceholder')}
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs text-[var(--ink)]">
+                          {t('common:auth.emailLabel')}
+                        </label>
+                        <input
+                          type="email"
+                          maxLength={120}
+                          autoComplete="email"
+                          data-testid="auth-reg-email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder={t('common:auth.emailPlaceholder')}
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs text-[var(--ink)]">
+                          {t('common:auth.passwordLabel')}
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          autoComplete="new-password"
+                          data-testid="auth-reg-password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder={t('common:auth.passwordPlaceholder')}
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      {error ? (
+                        <p
+                          data-testid="auth-error-msg"
+                          className="rounded-[2px] border border-[var(--danger)]/35 bg-[#F4E6E3] px-3 py-2 text-xs text-[var(--danger)]"
+                        >
+                          {error}
+                        </p>
+                      ) : null}
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        data-testid="auth-reg-submit"
+                        className="btn-primary w-full px-4 py-2 text-sm"
+                      >
+                        {busy ? t('common:auth.submitting') : t('common:auth.registerSubmit')}
+                      </button>
+                    </form>
+                  )
+                ) : (
+                  <form
+                    onSubmit={handleRecover}
+                    className="space-y-3"
+                    data-testid="auth-recover-form"
+                  >
+                    <div>
+                      <label className="mb-1 block text-xs text-[var(--ink)]">
+                        {t('common:auth.handleLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        data-testid="auth-recover-handle"
+                        value={handle}
+                        onChange={(e) => setHandle(e.target.value)}
+                        placeholder={t('common:auth.handlePlaceholder')}
+                        className={INPUT_CLS}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs text-[var(--ink)]">
+                        {t('common:auth.recoveryCodeLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        data-testid="auth-recover-code"
+                        value={recoveryCode}
+                        onChange={(e) => setRecoveryCode(e.target.value)}
+                        placeholder={t('common:auth.recoveryCodePlaceholder')}
+                        className={`${INPUT_CLS} font-mono uppercase`}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs text-[var(--ink)]">
+                        {t('common:auth.newPasswordLabel')}
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        autoComplete="new-password"
+                        data-testid="auth-recover-password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder={t('common:auth.passwordPlaceholder')}
+                        className={INPUT_CLS}
+                      />
+                    </div>
+                    {error ? (
+                      <p
+                        data-testid="auth-error-msg"
+                        className="rounded-[2px] border border-[var(--danger)]/35 bg-[#F4E6E3] px-3 py-2 text-xs text-[var(--danger)]"
+                      >
+                        {error}
+                      </p>
+                    ) : null}
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      data-testid="auth-recover-submit"
+                      className="btn-primary w-full px-4 py-2 text-sm"
+                    >
+                      {busy ? t('common:auth.submitting') : t('common:auth.recoverSubmit')}
+                    </button>
+                  </form>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        )}
+      </div>
+    </GrimoireDialogSurface>
+  )
+}
+
+/** Modal dialog for user login, invite-gated registration, recovery codes, and self profile. */
+export function AuthModal({
+  open,
+  onClose,
+}: {
+  open: boolean
+  onClose: () => void
+}) {
+  return (
+    <AnimatePresence>
+      {open ? <AuthModalBody key="auth-modal-body" onClose={onClose} /> : null}
+    </AnimatePresence>
+  )
+}

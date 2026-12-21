@@ -18,7 +18,8 @@
   "title": "站点管理后台",
   "tabs": {
     "announcements": "公告管理",
-    "feedback": "意见反馈"
+    "feedback": "意见反馈",
+    "accounts": "账号与备份"
   },
   "createBtn": "新建公告",
   "logoutBtn": "退出登录",
@@ -101,5 +102,70 @@
     "errLoad": "加载反馈列表失败",
     "errSave": "保存反馈状态失败",
     "errDelete": "删除反馈失败"
+  },
+  "accounts": {
+    "regModeTitle": "新用户注册模式",
+    "regModeHint": "内测期推荐保持「仅邀请码注册」，随时可一键切换为开放注册或暂停注册。",
+    "regMode": {
+      "invite_only": "仅邀请码注册",
+      "open": "开放注册",
+      "closed": "暂停注册"
+    },
+    "regModeSaved": "注册模式已更新",
+    "invitesTitle": "邀请码管理",
+    "inviteCount": "生成数量",
+    "inviteMaxUses": "单码可用次数",
+    "inviteDays": "有效天数（留空永久）",
+    "inviteNote": "备注（可选）",
+    "inviteNotePlaceholder": "例如：内测群第1批",
+    "inviteCreateBtn": "生成邀请码",
+    "inviteCreatedTitle": "已生成新邀请码（仅此次显示明文，请及时复制）：",
+    "inviteCopyAll": "复制全部",
+    "inviteCopied": "已复制",
+    "inviteEmpty": "暂无邀请码。",
+    "inviteUses": "已用 {{used}} / {{max}}",
+    "inviteRevoked": "已作废",
+    "inviteExpired": "已过期",
+    "inviteExpiresAt": "到期：{{time}}",
+    "invitePermanent": "长期有效",
+    "inviteRevokeBtn": "作废",
+    "inviteRevokeTitle": "作废邀请码",
+    "inviteRevokeDesc": "确认作废前缀为 {{prefix}}… 的邀请码？已注册账号不受影响。",
+    "usersTitle": "用户账号列表（{{total}}）",
+    "usersSearchPlaceholder": "搜索用户名、昵称或邮箱…",
+    "usersAllStatus": "全部状态",
+    "usersActive": "正常",
+    "usersSuspended": "已停用",
+    "usersEmpty": "暂无符合条件的用户。",
+    "usersRefresh": "刷新",
+    "usersQuotaMatches": "对局上限",
+    "usersQuotaScripts": "剧本上限",
+    "usersQuotaMediaMb": "图片配额(MB)",
+    "usersSaveQuota": "保存配额",
+    "usersQuotaSaved": "已保存",
+    "usersSuspendBtn": "停用",
+    "usersActivateBtn": "恢复",
+    "usersResetPwdBtn": "重置临时密码",
+    "usersTempPwdTitle": "已为 @{{handle}} 生成临时密码（旧会话已全部注销，仅此次显示）：",
+    "usersMeta": "剩余恢复码 {{codes}} · 媒体 {{used}} / {{limit}} · 隐私：{{visibility}}",
+    "backupTitle": "广州 COS 数据库自动备份",
+    "backupConfigured": "已连接 COS 备份桶：{{bucket}}（{{region}}），每日北京时间 {{hour}}:00 自动执行热备。",
+    "backupUnconfigured": "尚未配置 COS_BACKUP_BUCKET / COS_SECRET_ID / COS_SECRET_KEY。写入服务器 .env 并重启容器后即可启用自动与一键备份。",
+    "backupLastSuccess": "最近成功备份：{{time}}",
+    "backupNever": "尚无成功备份记录",
+    "backupRunBtn": "立即备份到 COS",
+    "backupRunning": "备份中…",
+    "backupEmpty": "暂无备份执行记录。",
+    "backupStatus": {
+      "success": "成功",
+      "failed": "失败",
+      "skipped": "已跳过"
+    },
+    "backupTrigger": {
+      "auto": "定时",
+      "manual": "手动"
+    },
+    "errLoad": "加载账号与备份信息失败",
+    "errAction": "操作失败，请稍后重试"
   }
 }

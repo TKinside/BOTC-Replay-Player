@@ -11,7 +11,12 @@ import {
   FeedbackHeaderButton,
   FeedbackModal,
 } from '../components/feedback/FeedbackModal'
+import {
+  AuthHeaderButton,
+  AuthModal,
+} from '../components/auth/AuthModal'
 import { FEEDBACK_OPEN_EVENT } from '../lib/feedbackApi'
+import { useAuth } from '../hooks/useAuth'
 import {
   DraftingClocktowerCrest,
   WideMarginConstellations,
@@ -130,6 +135,8 @@ export function AppShell() {
   >(() => loadDismissedBannerIds())
   const [centerOpen, setCenterOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [authOpen, setAuthOpen] = useState(false)
+  const auth = useAuth()
   const [focusAnnouncementId, setFocusAnnouncementId] = useState<string | null>(
     null,
   )
@@ -236,6 +243,13 @@ export function AppShell() {
                     onClick={() => openCenter(null)}
                   />
                 </>
+              ) : null}
+              {auth.authAvailable ? (
+                <AuthHeaderButton
+                  user={auth.user}
+                  testId="mobile-header-auth-btn"
+                  onClick={() => setAuthOpen(true)}
+                />
               ) : null}
               <LocaleSegmentedToggle
                 motionOn={motionOn}
@@ -361,6 +375,9 @@ export function AppShell() {
                 />
               </>
             ) : null}
+            {auth.authAvailable ? (
+              <AuthHeaderButton user={auth.user} onClick={() => setAuthOpen(true)} />
+            ) : null}
             <LocaleSegmentedToggle motionOn={motionOn} />
             <span
               title={t('app.localSaveTitle')}
@@ -473,6 +490,11 @@ export function AppShell() {
       <FeedbackModal
         open={announcementsAvailable && feedbackOpen}
         onClose={() => setFeedbackOpen(false)}
+      />
+
+      <AuthModal
+        open={auth.authAvailable && authOpen}
+        onClose={() => setAuthOpen(false)}
       />
 
       {opening.run !== null ? (

@@ -148,6 +148,10 @@ ssh -N -L 8080:127.0.0.1:8080 ubuntu@你的服务器公网IP
 
 ### 在线安全备份
 
+配置 `.env` 中的 `COS_REGION`、`COS_BACKUP_BUCKET`、`COS_SECRET_ID`、`COS_SECRET_KEY` 后，服务端会每天北京时间凌晨 4:00 自动执行 `VACUUM INTO` 热备并 `gzip` 压缩上传至 COS `sqlite/` 目录；也可在 `/admin` 的「账号与备份」页签一键手动触发。
+
+手工本地备份命令：
+
 ```bash
 BACKUP_DIR="/var/backups/botc-$(date +%F)"
 mkdir -p "$BACKUP_DIR"

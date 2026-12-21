@@ -17,6 +17,11 @@ import {
 } from './server/feedback/db.ts'
 import { createFeedbackRouter } from './server/feedback/router.ts'
 import { createVisionProxyRouter } from './server/visionProxy.ts'
+import { runServerMigrations } from './server/db/migrations.ts'
+import { readCosConfigFromEnv } from './server/cos/client.ts'
+import { createBackupScheduler } from './server/cos/backupScheduler.ts'
+import { createUserAccountStore } from './server/accounts/db.ts'
+import { createAccountRouter } from './server/accounts/router.ts'
 
 function readOptionalEnv(name: string): string | null {
   const val = process.env[name]?.trim()
@@ -43,8 +48,17 @@ async function startServer() {
   const feedbackUploadsDir = path.join(dataDir, 'feedback-uploads')
   const db = openAnnouncementDb(dbPath)
   initFeedbackSchema(db)
+  runServerMigrations(db)
   const store = createAnnouncementStore(db)
   const feedbackStore = createFeedbackStore(db)
+  const userStore = createUserAccountStore(db)
+  const cosConfig = readCosConfigFromEnv()
+  const backupScheduler = createBackupScheduler({
+    db,
+    dbPath,
+    cosConfig,
+  })
+  backupScheduler.start()
 
   const allowedOrigins = process.env.ALLOWED_ORIGIN
     ? process.env.ALLOWED_ORIGIN.split(',')
@@ -111,6 +125,17 @@ async function startServer() {
       allowedOrigins,
     }),
   )
+  app.use(
+    createAccountRouter({
+      userStore,
+      adminSessionStore: store,
+      backupScheduler,
+      cosBackupConfigured: cosConfig.backupConfigured,
+      cosMediaConfigured: cosConfig.mediaConfigured,
+      cookieSecure,
+      allowedOrigins,
+    }),
+  )
   app.use(createVisionProxyRouter({ allowedOrigins }))
 
   if (IS_PROD) {
@@ -154,6 +179,7 @@ async function startServer() {
   const shutdown = () => {
     if (shuttingDown) return
     shuttingDown = true
+    backupScheduler.stop()
     server.close(() => {
       store.close()
       process.exit(0)

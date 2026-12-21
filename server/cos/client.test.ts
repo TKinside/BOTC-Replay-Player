@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildCosAuthorization,
+  camSafeUrlEncode,
+  createCosClient,
+  createPresignedCosUrl,
+  readCosConfigFromEnv,
+} from './client.ts'
+
+describe('Tencent COS client', () => {
+  it('detects configured vs unconfigured env cleanly', () => {
+    const empty = readCosConfigFromEnv({})
+    expect(empty.backupConfigured).toBe(false)
+    expect(empty.mediaConfigured).toBe(false)
+    expect(empty.region).toBe('ap-guangzhou')
+
+    const full = readCosConfigFromEnv({
+      COS_REGION: 'ap-guangzhou',
+      COS_BACKUP_BUCKET: 'botc-backup-1328798470',
+      COS_MEDIA_BUCKET: 'botc-media-1328798470',
+      COS_SECRET_ID: 'sid',
+      COS_SECRET_KEY: 'skey',
+    })
+    expect(full.backupConfigured).toBe(true)
+    expect(full.mediaConfigured).toBe(true)
+  })
+
+  it('encodes RFC 3986 characters per COS signing spec', () => {
+    expect(camSafeUrlEncode("a!b'c(d)e*f g")).toBe('a%21b%27c%28d%29e%2Af%20g')
+  })
+
+  it('produces deterministic q-sign-algorithm=sha1 Authorization headers and presigned URLs', () => {
+    const auth = buildCosAuthorization({
+      secretId: 'test-id',
+      secretKey: 'test-key',
+      method: 'PUT',
+      pathname: '/sqlite/test.sqlite.gz',
+      headers: { host: 'botc-backup-123.cos.ap-guangzhou.myqcloud.com', 'content-type': 'application/gzip' },
+      nowSec: 1_700_000_000,
+      expiresSec: 600,
+    })
+    expect(auth).toContain('q-sign-algorithm=sha1')
+    expect(auth).toContain('q-ak=test-id')
+    expect(auth).toContain('q-key-time=1699999940;1700000600')
+    expect(auth).toContain('q-header-list=content-type;host')
+    expect(auth).toMatch(/q-signature=[0-9a-f]{40}$/)
+
+    const url = createPresignedCosUrl({
+      bucket: 'botc-media-123',
+      region: 'ap-guangzhou',
+      secretId: 'test-id',
+      secretKey: 'test-key',
+      method: 'PUT',
+      key: 'avatars/u1.png',
+      contentType: 'image/png',
+      nowSec: 1_700_000_000,
+    })
+    expect(url.startsWith('https://botc-media-123.cos.ap-guangzhou.myqcloud.com/avatars/u1.png?')).toBe(true)
+    expect(url).toContain('q-signature=')
+  })
+
+  it('signs PUT and parses XML listObjects responses using injected fetch', async () => {
+    const calls: Array<{ url: string; method: string; headers: Record<string, string> }> = []
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const method = init?.method ?? 'GET'
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      calls.push({ url, method, headers })
+      if (method === 'PUT') {
+        return new Response('', { status: 200, headers: { ETag: '"abc123"' } })
+      }
+      const xml = `<ListBucketResult><Contents><Key>sqlite/a.sqlite.gz</Key><Size>1234</Size><LastModified>2026-12-21T00:00:00Z</LastModified><ETag>"e1"</ETag></Contents></ListBucketResult>`
+      return new Response(xml, { status: 200, headers: { 'Content-Type': 'application/xml' } })
+    }
+
+    const client = createCosClient(
+      {
+        region: 'ap-guangzhou',
+        mediaBucket: 'botc-media-1',
+        backupBucket: 'botc-backup-1',
+        secretId: 'id1',
+        secretKey: 'key1',
+        backupConfigured: true,
+        mediaConfigured: true,
+      },
+      mockFetch,
+    )
+
+    const putRes = await client.putObject(
+      'botc-backup-1',
+      'sqlite/a.sqlite.gz',
+      Buffer.from('hello'),
+      'application/gzip',
+    )
+    expect(putRes).toEqual({ ok: true, etag: 'abc123' })
+    expect(calls[0]?.headers.Authorization).toContain('q-sign-algorithm=sha1')
+
+    const listRes = await client.listObjects('botc-backup-1', 'sqlite/', 10)
+    expect(listRes).toEqual({
+      ok: true,
+      objects: [
+        {
+          key: 'sqlite/a.sqlite.gz',
+          size: 1234,
+          lastModified: '2026-12-21T00:00:00Z',
+          etag: 'e1',
+        },
+      ],
+    })
+  })
+})

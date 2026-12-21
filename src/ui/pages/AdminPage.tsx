@@ -18,6 +18,7 @@ import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { GrimoireConfirmDialog } from '../components/motion/GrimoireConfirmDialog'
 import { AdminFeedbackPanel } from '../components/feedback/AdminFeedbackPanel'
+import { AdminUsersAndBackupPanel } from '../components/admin/AdminUsersAndBackupPanel'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
 import { fetchAdminFeedback } from '../lib/feedbackApi'
@@ -135,7 +136,7 @@ export function AdminPage() {
   const motionOn = useMotionEnabled()
   const [session, setSession] = useState<AdminSessionResponse | null>(null)
   const [sessionLoading, setSessionLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<'announcements' | 'feedback'>(
+  const [activeTab, setActiveTab] = useState<'announcements' | 'feedback' | 'accounts'>(
     'announcements',
   )
   const [pendingFeedbackCount, setPendingFeedbackCount] = useState(0)
@@ -462,6 +463,7 @@ export function AdminPage() {
             [
               ['announcements', t('admin:tabs.announcements'), 0],
               ['feedback', t('admin:tabs.feedback'), pendingFeedbackCount],
+              ['accounts', t('admin:tabs.accounts'), 0],
             ] as const
           ).map(([tabId, label, badgeCount]) => {
             const active = activeTab === tabId
@@ -507,6 +509,8 @@ export function AdminPage() {
           onUnauthorized={handleUnauthorized}
           onCountsChange={handleFeedbackCountsChange}
         />
+      ) : activeTab === 'accounts' ? (
+        <AdminUsersAndBackupPanel onUnauthorized={handleUnauthorized} />
       ) : draft ? (
         <form
           onSubmit={handleSaveDraft}
