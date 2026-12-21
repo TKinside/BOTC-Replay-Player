@@ -80,11 +80,19 @@ export interface PublicProfileScriptSummary {
   updatedAt: string
 }
 
+export interface ProfileOwnerTotals {
+  totalMatches: number
+  publicMatches: number
+  totalScripts: number
+  publicScripts: number
+}
+
 export interface PublicProfileResponse {
   profile: PublicProfile
   isOwner: boolean
   isBookmarked: boolean
   stats: ProfileStatsSummary | null
+  ownerTotals?: ProfileOwnerTotals
   matches: PublicProfileMatchSummary[]
   scripts: PublicProfileScriptSummary[]
 }

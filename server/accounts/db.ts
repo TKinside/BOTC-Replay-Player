@@ -334,6 +334,11 @@ export interface UserAccountStore {
     currentPassword: string,
     nowIso?: string,
   ) => { ok: true; recoveryCodes: string[] } | { ok: false; status: number; error: string }
+  deleteUserSelf: (
+    userId: string,
+    currentPassword: string,
+    confirmHandle: string,
+  ) => { ok: true; deletedCosKeys: string[] } | { ok: false; status: number; error: string }
   listUsersAdmin: (filter?: {
     q?: string
     status?: UserAccountStatus
@@ -1003,6 +1008,46 @@ export function createUserAccountStore(
         'UPDATE users SET recovery_hashes_json = ?, updated_at = ? WHERE id = ?',
       ).run(JSON.stringify(hashes), nowIso, userId)
       return { ok: true, recoveryCodes }
+    },
+
+    deleteUserSelf(userId, currentPassword, confirmHandle) {
+      const existing = findUserByIdStmt.get(userId) as UserRow | undefined
+      if (!existing) return { ok: false, status: 404, error: '账号不存在' }
+      if (!verifyAdminPassword(currentPassword, existing.password_hash)) {
+        return { ok: false, status: 401, error: '当前密码错误' }
+      }
+      if (confirmHandle.trim().toLowerCase() !== existing.handle.toLowerCase()) {
+        return { ok: false, status: 400, error: '输入的用户名与当前账号不匹配' }
+      }
+
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const assetRows = db
+          .prepare('SELECT cos_key FROM media_assets WHERE user_id = ?')
+          .all(userId) as Array<{ cos_key: string }>
+        const keySet = new Set<string>()
+        for (const r of assetRows) {
+          if (r.cos_key) keySet.add(r.cos_key)
+        }
+        if (existing.avatar_key) keySet.add(existing.avatar_key)
+
+        db.prepare('DELETE FROM users WHERE id = ?').run(userId)
+        db.exec(`
+          DELETE FROM script_snapshots
+          WHERE content_hash NOT IN (SELECT script_hash FROM user_matches)
+            AND content_hash NOT IN (SELECT snapshot_hash FROM user_scripts)
+            AND content_hash NOT IN (SELECT script_hash FROM shares);
+        `)
+        db.exec('COMMIT')
+        return { ok: true, deletedCosKeys: Array.from(keySet) }
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK')
+        } catch {
+          // ignore
+        }
+        throw err
+      }
     },
 
     listUsersAdmin(filter) {

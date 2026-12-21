@@ -1,7 +1,14 @@
 import express from 'express'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fetchProxiedImage, ProxyError } from './server/imageProxy.ts'
+import { createAdminOverviewRouter } from './server/admin/overviewRouter.ts'
+import {
+  buildProfileOgMeta,
+  buildShareOgMeta,
+  injectOgMetaIntoHtml,
+} from './server/meta/ogHtml.ts'
 import { resolveCookieSecure } from './server/announcements/auth.ts'
 import {
   createAnnouncementStore,
@@ -147,9 +154,20 @@ async function startServer() {
       userStore,
       adminSessionStore: store,
       backupScheduler,
+      cosClient,
       cosBackupConfigured: cosConfig.backupConfigured,
       cosMediaConfigured: cosConfig.mediaConfigured,
       cookieSecure,
+      allowedOrigins,
+    }),
+  )
+  app.use(
+    createAdminOverviewRouter({
+      db,
+      dbPath,
+      dataDir,
+      adminSessionStore: store,
+      backupScheduler,
       allowedOrigins,
     }),
   )
@@ -197,9 +215,55 @@ async function startServer() {
         },
       }),
     )
+    const indexHtmlPath = path.join(distDir, 'index.html')
+    const cachedIndexHtml = fs.readFileSync(indexHtmlPath, 'utf8')
+    const resolveRequestOrigin = (req: express.Request): string => {
+      const proto =
+        req.app.get('trust proxy') && typeof req.headers['x-forwarded-proto'] === 'string'
+          ? req.headers['x-forwarded-proto'].split(',')[0]!.trim()
+          : req.protocol
+      const host =
+        req.app.get('trust proxy') && typeof req.headers['x-forwarded-host'] === 'string'
+          ? req.headers['x-forwarded-host'].split(',')[0]!.trim()
+          : req.headers.host ?? ''
+      return host ? `${proto}://${host}` : ''
+    }
+
+    app.get('/s/:slug', (req, res) => {
+      res.setHeader('Cache-Control', 'no-cache')
+      const slug = typeof req.params.slug === 'string' ? req.params.slug.trim() : ''
+      const ogInfo = slug ? socialStore.getShareOgInfo(slug) : null
+      if (!ogInfo) {
+        res.type('html').send(cachedIndexHtml)
+        return
+      }
+      const html = injectOgMetaIntoHtml(
+        cachedIndexHtml,
+        buildShareOgMeta(ogInfo),
+        resolveRequestOrigin(req),
+      )
+      res.type('html').send(html)
+    })
+
+    app.get('/u/:handle', (req, res) => {
+      res.setHeader('Cache-Control', 'no-cache')
+      const handle = typeof req.params.handle === 'string' ? req.params.handle.trim() : ''
+      const ogInfo = handle ? socialStore.getProfileOgInfo(handle) : null
+      if (!ogInfo) {
+        res.type('html').send(cachedIndexHtml)
+        return
+      }
+      const html = injectOgMetaIntoHtml(
+        cachedIndexHtml,
+        buildProfileOgMeta(ogInfo),
+        resolveRequestOrigin(req),
+      )
+      res.type('html').send(html)
+    })
+
     app.get('{*splat}', (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache')
-      res.sendFile(path.join(distDir, 'index.html'))
+      res.sendFile(indexHtmlPath)
     })
   } else {
     const { createServer: createViteServer } = await import('vite')

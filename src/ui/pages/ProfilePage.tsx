@@ -30,6 +30,7 @@ import {
 } from '../lib/motionPrefs'
 import {
   addBookmark,
+  batchUpdateItemVisibility,
   fetchPublicProfile,
   fetchPublicProfileMatch,
   fetchPublicProfileScript,
@@ -513,6 +514,7 @@ export function ProfilePage() {
 
   const [isBookmarked, setIsBookmarked] = useState(false)
   const [bookmarkBusy, setBookmarkBusy] = useState(false)
+  const [batchBusy, setBatchBusy] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
 
   const [activeTab, setActiveTab] = useState<ProfileTab>('matches')
@@ -652,6 +654,22 @@ export function ProfilePage() {
       showToast(err instanceof Error ? err.message : '导入剧本失败')
     } finally {
       setOpeningItemId(null)
+    }
+  }
+
+  const handleBatchVisibility = async (visibility: 'public' | 'private') => {
+    if (!data || batchBusy) return
+    const kind = activeTab === 'scripts' ? 'script' : 'match'
+    setBatchBusy(true)
+    try {
+      const res = await batchUpdateItemVisibility(kind, visibility)
+      showToast(t('common:profileOwner.batchDone', { count: res.updatedCount }))
+      const refreshed = await fetchPublicProfile(data.profile.handle)
+      setData(refreshed)
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : '操作失败')
+    } finally {
+      setBatchBusy(false)
     }
   }
 
@@ -917,6 +935,53 @@ export function ProfilePage() {
           className="w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)] sm:w-64"
         />
       </div>
+
+      {isOwner && data.ownerTotals ? (
+        <div
+          data-testid="profile-owner-batch-bar"
+          className="flex flex-col gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/75 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+            {t('common:profileOwner.summary', {
+              publicCount:
+                activeTab === 'scripts'
+                  ? data.ownerTotals.publicScripts
+                  : data.ownerTotals.publicMatches,
+              totalCount:
+                activeTab === 'scripts'
+                  ? data.ownerTotals.totalScripts
+                  : data.ownerTotals.totalMatches,
+            })}
+            {!user?.allowPublicProfile ? (
+              <span className="ml-2 text-[var(--accent)]">
+                ({t('common:profileOwner.groupBlockedHint')})
+              </span>
+            ) : null}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={batchBusy || user?.allowPublicProfile === false}
+              data-testid="profile-batch-publish-btn"
+              onClick={() => void handleBatchVisibility('public')}
+              className="btn-secondary min-h-8 px-3 text-[11px]"
+            >
+              {batchBusy
+                ? t('common:profileOwner.busy')
+                : t('common:profileOwner.publishAllBtn')}
+            </button>
+            <button
+              type="button"
+              disabled={batchBusy}
+              data-testid="profile-batch-hide-btn"
+              onClick={() => void handleBatchVisibility('private')}
+              className="btn-ghost min-h-8 border border-[var(--line)] px-3 text-[11px]"
+            >
+              {t('common:profileOwner.hideAllBtn')}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="relative min-h-[180px]">
         <AnimatePresence mode="popLayout" initial={false}>

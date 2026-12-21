@@ -1,5 +1,7 @@
 import type {
   AdminInviteCodeItem,
+  AdminOverviewStats,
+  AdminShareItem,
   AdminUserSummary,
   AuthUser,
   BackupRunSummary,
@@ -343,4 +345,43 @@ export async function runAdminBackupNow(): Promise<{
     status: BackupStatusSummary
     runs: BackupRunSummary[]
   }
+}
+
+export async function deleteSelfAccount(payload: {
+  currentPassword: string
+  confirmHandle: string
+}): Promise<{ ok: true }> {
+  const data = await requestJson<{ ok: true }>('/api/auth/me', {
+    method: 'DELETE',
+    body: JSON.stringify(payload),
+  })
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_CHANGED_EVENT))
+  }
+  return data
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverviewStats> {
+  return requestJson<AdminOverviewStats>('/api/admin/overview')
+}
+
+export async function fetchAdminShares(params?: {
+  q?: string
+  status?: 'active' | 'all'
+  page?: number
+}): Promise<{ items: AdminShareItem[]; total: number; page: number; pageSize: number }> {
+  const qs = new URLSearchParams()
+  if (params?.q?.trim()) qs.set('q', params.q.trim())
+  if (params?.status) qs.set('status', params.status)
+  if (params?.page) qs.set('page', String(params.page))
+  const query = qs.toString()
+  return requestJson(`/api/admin/shares${query ? `?${query}` : ''}`)
+}
+
+export async function revokeAdminShare(
+  slug: string,
+): Promise<{ ok: true; slug: string; revokedAt: string }> {
+  return requestJson(`/api/admin/shares/${encodeURIComponent(slug)}/revoke`, {
+    method: 'POST',
+  })
 }

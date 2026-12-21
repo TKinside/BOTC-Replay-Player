@@ -212,19 +212,90 @@ export interface BackupStatusSummary {
   lastRun: BackupRunSummary | null
 }
 
+export interface AdminOverviewAlert {
+  id: string
+  level: 'warn' | 'danger'
+  code:
+    | 'DISK_HIGH'
+    | 'DISK_CRITICAL'
+    | 'COS_HIGH'
+    | 'COS_CRITICAL'
+    | 'BACKUP_FAILED'
+    | 'BACKUP_STALE'
+  message: string
+}
+
+export interface AdminOverviewStats {
+  generatedAt: string
+  users: {
+    total: number
+    active: number
+    suspended: number
+    groups: Array<{
+      id: string
+      name: string
+      badgeTone: GroupBadgeTone
+      count: number
+    }>
+  }
+  content: {
+    matches: number
+    trashMatches: number
+    scripts: number
+    trashScripts: number
+    snapshots: number
+    scriptSnapshots: number
+    totalShares: number
+    activeShares: number
+    totalShareViews: number
+  }
+  storage: {
+    sqliteBytes: number
+    diskTotalBytes: number | null
+    diskFreeBytes: number | null
+    diskUsedBytes: number | null
+    diskUsedRatio: number | null
+    cosMediaUsedBytes: number
+    cosMediaSoftCapBytes: number
+    cosMediaRatio: number
+  }
+  backup: BackupStatusSummary
+  alerts: AdminOverviewAlert[]
+}
+
+export interface AdminShareItem {
+  id: string
+  slug: string
+  kind: 'match' | 'script'
+  clientId: string
+  title: string | null
+  scriptName: string
+  scriptVersion: string | null
+  hasPasscode: boolean
+  defaultBlind: boolean
+  allowImport: boolean
+  viewCount: number
+  expiresAt: string | null
+  revokedAt: string | null
+  createdAt: string
+  authorHandle: string
+  authorDisplayName: string
+}
+
 /** Normalize user handle to trimmed lowercase. */
 export function normalizeHandleInput(raw: string): string {
   return raw.trim().toLowerCase()
 }
 
-/** Format byte size into human-readable KB / MB label. */
+/** Format byte size into human-readable B / KB / MB / GB label. */
 export function formatByteSize(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) {
     return '—'
   }
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
 }
 
 /** Build downloadable plain-text recovery sheet for user offline safekeeping. */

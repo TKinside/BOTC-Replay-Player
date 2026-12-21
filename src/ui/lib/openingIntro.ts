@@ -39,9 +39,14 @@ export function isAdminPath(pathname: string): boolean {
   return pathname === '/admin' || pathname.startsWith('/admin/')
 }
 
-/** True when the route is a direct public profile or share landing page. */
+/** True when the route is a direct public profile, share, or legal landing page. */
 export function isDirectPublicPath(pathname: string): boolean {
-  return pathname.startsWith('/u/') || pathname.startsWith('/s/')
+  return (
+    pathname.startsWith('/u/') ||
+    pathname.startsWith('/s/') ||
+    pathname === '/legal' ||
+    pathname.startsWith('/legal/')
+  )
 }
 
 /** Decides whether the opening should auto-play on the first screen of this session. */

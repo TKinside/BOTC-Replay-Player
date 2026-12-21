@@ -23,7 +23,8 @@
     "admin": "Loading Admin Console…",
     "import": "Loading Import Workbench…",
     "profile": "Loading Storyteller Profile…",
-    "share": "Loading Shared Page…"
+    "share": "Loading Shared Page…",
+    "legal": "Loading Terms & Privacy…"
   },
   "actions": {
     "confirm": "Confirm",
@@ -382,5 +383,80 @@
       "loadFailed": "Failed to load trash",
       "actionFailed": "Action failed, please try again"
     }
+  },
+  "mobileHeader": {
+    "moreAria": "More actions and settings",
+    "moreTitle": "Quick Menu",
+    "announcements": "Notices",
+    "feedback": "Feedback",
+    "directory": "Storytellers",
+    "language": "Language",
+    "syncStatus": "Cloud Sync"
+  },
+  "legal": {
+    "footerLink": "Terms & Privacy",
+    "eyebrow": "TERMS & PRIVACY",
+    "title": "Usage Terms & Privacy Policy",
+    "updatedAt": "Last updated: December 2026",
+    "backHome": "Back to Matches",
+    "agreeRegisterPre": "I have read and agree to the ",
+    "agreeRegisterLink": "Terms & Privacy Policy",
+    "agreeRequired": "Please agree to the Terms & Privacy Policy before registering",
+    "sections": {
+      "localFirstTitle": "1. Local-First & Guest Usage",
+      "localFirstBody": "No account is required. Matches, custom scripts, aliases, awards, and preferences are stored locally in your browser via IndexedDB / localStorage. Clearing browser site data removes unbacked local records, so periodic JSON exports are recommended.",
+      "cloudTitle": "2. Cloud Accounts & Storage",
+      "cloudBody": "When you sign up and enable cloud sync, matches, scripts, preferences, and shares are stored in the self-hosted database in Guangzhou, China (Tencent Cloud). Uploaded avatars and attachments are stored in Tencent Cloud COS (ap-guangzhou). Only necessary account fields are collected, with zero third-party ad or analytics trackers.",
+      "recoveryTitle": "3. Password Recovery & Security",
+      "recoveryBody": "We do not send marketing emails or SMS. The 8 single-use recovery codes issued at registration are the primary self-service recovery method—store them safely offline. If all codes are lost, ask an administrator for a temporary password reset. Passwords and recovery codes are stored as salted one-way hashes.",
+      "sharingTitle": "4. Sharing & Content Rules",
+      "sharingBody": "Profiles, matches, and scripts default to private and only become visible when you opt in or generate a share link. Do not upload unlawful, infringing, or malicious content. Administrators may forcibly revoke abusive share links. You can revoke any share link anytime from My Shares.",
+      "deletionTitle": "5. Self-Service Account Deletion",
+      "deletionBody": "You may permanently delete your cloud account anytime under Delete Cloud Account in the Account modal. This removes your cloud profile, synced matches/scripts, snapshots, trash, bookmarks, share links, and COS media assets while leaving local browser records untouched."
+    }
+  },
+  "myShares": {
+    "tabProfile": "Account & Profile",
+    "tabShares": "My Shares",
+    "filterAll": "All",
+    "filterActive": "Active",
+    "filterInactive": "Inactive",
+    "empty": "No share links yet",
+    "emptyHint": "Open any match or custom script and click Share to generate a link.",
+    "kindMatch": "Match",
+    "kindScript": "Script",
+    "tagPasscode": "Passcode",
+    "tagBlind": "Blind Default",
+    "tagRevoked": "Revoked",
+    "tagExpired": "Expired",
+    "views": "{{count}} view(s)",
+    "copyBtn": "Copy Link",
+    "copiedBtn": "Copied",
+    "openBtn": "Open",
+    "revokeBtn": "Revoke",
+    "revokeTitle": "Revoke Share Link",
+    "revokeDesc": "Revoke the share link for \"{{title}}\"? Others will no longer be able to open it; the original item stays intact.",
+    "loadFailed": "Failed to load shares",
+    "actionFailed": "Action failed, please try again"
+  },
+  "deleteAccount": {
+    "toggle": "Delete Cloud Account",
+    "heading": "Permanently Delete Cloud Account",
+    "desc": "This immediately deletes your cloud account, synced matches/scripts, shares, bookmarks, and COS media files. Local browser records remain untouched.",
+    "passwordLabel": "Current Password",
+    "passwordPlaceholder": "Enter current password",
+    "handleLabel": "Type @{{handle}} to confirm",
+    "handlePlaceholder": "{{handle}}",
+    "submitBtn": "Delete Cloud Account",
+    "confirmTitle": "Final Account Deletion Confirmation",
+    "confirmDesc": "Permanently delete @{{handle}} and all cloud data? This cannot be undone."
+  },
+  "profileOwner": {
+    "summary": "{{publicCount}} / {{totalCount}} public",
+    "publishAllBtn": "Make All Public",
+    "hideAllBtn": "Make All Private",
+    "busy": "Updating…",
+    "groupBlockedHint": "Your group does not allow public visibility",
+    "batchDone": "Updated {{count}} item(s)"
   }
 }

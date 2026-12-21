@@ -395,4 +395,54 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
     expect(meMigrated.user.groupId).toBe('member')
     expect(meMigrated.user.quotaMatches).toBe(100)
   })
+
+  it('supports self-service account deletion with password and handle confirmation', async () => {
+    const h = await createHarness()
+    await fetch(`${h.baseUrl}/api/admin/settings/registration`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ registrationMode: 'open' }),
+    })
+    const regRes = await fetch(`${h.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle: 'bye_user', displayName: '离开用户', password: 'password123' }),
+    })
+    expect(regRes.status).toBe(201)
+    const userCookie = extractCookie(regRes, USER_SESSION_COOKIE_NAME)
+
+    // Wrong password rejected
+    const badPwd = await fetch(`${h.baseUrl}/api/auth/me`, {
+      method: 'DELETE',
+      headers: { Origin: h.baseUrl, Cookie: userCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: 'wrongpassword', confirmHandle: 'bye_user' }),
+    })
+    expect(badPwd.status).toBe(401)
+
+    // Wrong handle rejected
+    const badHandle = await fetch(`${h.baseUrl}/api/auth/me`, {
+      method: 'DELETE',
+      headers: { Origin: h.baseUrl, Cookie: userCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: 'password123', confirmHandle: 'other_user' }),
+    })
+    expect(badHandle.status).toBe(400)
+
+    // Correct credentials delete account and clear session
+    const okDel = await fetch(`${h.baseUrl}/api/auth/me`, {
+      method: 'DELETE',
+      headers: { Origin: h.baseUrl, Cookie: userCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: 'password123', confirmHandle: '@bye_user' }),
+    })
+    expect(okDel.status).toBe(200)
+    expect(okDel.headers.get('set-cookie')).toContain('Max-Age=0')
+
+    const meAfter = (await (await fetch(`${h.baseUrl}/api/auth/me`, { headers: { Cookie: userCookie } })).json()) as {
+      authenticated: boolean
+    }
+    expect(meAfter.authenticated).toBe(false)
+    const usersAfter = (await (
+      await fetch(`${h.baseUrl}/api/admin/users?q=bye_user`, { headers: { Cookie: h.adminCookie } })
+    ).json()) as { total: number }
+    expect(usersAfter.total).toBe(0)
+  })
 })

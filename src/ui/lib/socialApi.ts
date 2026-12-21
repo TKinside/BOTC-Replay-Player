@@ -157,6 +157,27 @@ export async function updateItemVisibility(
   )
 }
 
+export async function batchUpdateItemVisibility(
+  kind: SocialItemKind,
+  visibility: 'public' | 'private',
+): Promise<{
+  ok: true
+  kind: SocialItemKind
+  visibility: 'public' | 'private'
+  updatedCount: number
+}> {
+  return socialRequest(`/api/social/visibility/${kind}/batch`, {
+    method: 'PATCH',
+    body: JSON.stringify({ visibility }),
+  })
+}
+
+export async function fetchAllMyShares(
+  signal?: AbortSignal,
+): Promise<ShareRecordSummary[]> {
+  return fetchItemShares(undefined, undefined, signal)
+}
+
 export async function fetchItemShares(
   kind?: SocialItemKind,
   clientId?: string,

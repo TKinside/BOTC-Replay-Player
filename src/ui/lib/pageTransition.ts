@@ -30,7 +30,9 @@ function isDetailPath(pathname: string): boolean {
   return (
     pathname.startsWith('/matches/') ||
     pathname.startsWith('/u/') ||
-    pathname.startsWith('/s/')
+    pathname.startsWith('/s/') ||
+    pathname === '/legal' ||
+    pathname.startsWith('/legal/')
   )
 }
 

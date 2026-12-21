@@ -233,7 +233,7 @@ function StorytellerDirectoryModalBody({ onClose }: { onClose: () => void }) {
   )
 
   return (
-    <div className="relative p-5 sm:p-6">
+    <div className="relative p-4 sm:p-6">
       <TarotCornerBrackets />
       <div className="relative z-10 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] pb-3">

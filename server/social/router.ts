@@ -12,6 +12,7 @@ import { validateClientId } from '../sync/schema.ts'
 import type { SocialStore } from './db.ts'
 import {
   DEFAULT_SEARCH_LIMIT,
+  validateBatchVisibilityPatch,
   validateCreateShareInput,
   validateHandleParam,
   validatePasscodeVerifyInput,
@@ -108,6 +109,7 @@ export function createSocialRouter(options: SocialRouterOptions): express.Router
       isOwner: result.isOwner,
       isBookmarked: result.isBookmarked,
       stats: result.stats,
+      ...(result.ownerTotals ? { ownerTotals: result.ownerTotals } : {}),
       matches: result.matches,
       scripts: result.scripts,
     })
@@ -204,6 +206,41 @@ export function createSocialRouter(options: SocialRouterOptions): express.Router
         return
       }
       res.status(200).json(options.socialStore.removeBookmark(user.id, handleCheck.value))
+    },
+  )
+
+  // Must precede /api/social/visibility/:kind/:clientId
+  router.patch(
+    '/api/social/visibility/:kind/batch',
+    requireWriteOrigin,
+    requireUser,
+    express.json({ limit: '16kb' }),
+    (req, res) => {
+      res.setHeader('Cache-Control', 'no-store')
+      const user = res.locals.authUser as AuthUser
+      const kind = validateVisibilityKind(req.params.kind)
+      if (!kind) {
+        res.status(400).json({ error: '无效的实体类型' })
+        return
+      }
+      const visCheck = validateBatchVisibilityPatch(req.body)
+      if (!visCheck.ok) {
+        res.status(visCheck.status).json({ error: visCheck.error })
+        return
+      }
+      const result = options.socialStore.batchUpdateVisibility(
+        user.id,
+        kind,
+        visCheck.value,
+      )
+      if (!result.ok) {
+        res.status(result.status).json({
+          ...(result.code ? { code: result.code } : {}),
+          error: result.error,
+        })
+        return
+      }
+      res.status(200).json(result)
     },
   )
 

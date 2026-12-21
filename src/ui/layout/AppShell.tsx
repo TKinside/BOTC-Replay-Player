@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { LayoutGroup, AnimatePresence, motion } from 'motion/react'
 import type { AnnouncementItem } from '@/lib/announcementContent'
@@ -29,6 +29,7 @@ import {
   WideMarginConstellations,
 } from '../components/GrimoireOrnaments'
 import { AmbientAtmosphere } from '../components/motion/AmbientAtmosphere'
+import { GrimoirePopover } from '../components/motion/GrimoirePopover'
 import { OpeningClocktower } from '../components/motion/OpeningClocktower'
 import {
   EMPTY_SITE_INFO,
@@ -144,6 +145,8 @@ export function AppShell() {
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [directoryOpen, setDirectoryOpen] = useState(false)
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
+  const mobileMoreTriggerRef = useRef<HTMLButtonElement | null>(null)
   const auth = useAuth()
   const sync = useCloudSync()
   const directoryAvailable =
@@ -246,44 +249,6 @@ export function AppShell() {
               </h1>
             </Link>
             <div className="flex shrink-0 items-center gap-1.5">
-              {announcementsAvailable ? (
-                <>
-                  <FeedbackHeaderButton
-                    testId="mobile-header-feedback-btn"
-                    onClick={() => setFeedbackOpen(true)}
-                  />
-                  <AnnouncementBellButton
-                    unreadCount={unreadCount}
-                    onClick={() => openCenter(null)}
-                  />
-                </>
-              ) : null}
-              {sync.syncEnabled ? <SyncStatusControl compact /> : null}
-              {directoryAvailable ? (
-                <button
-                  type="button"
-                  data-testid="mobile-header-directory-btn"
-                  aria-label={t('common:social.directoryAria')}
-                  onClick={() => setDirectoryOpen(true)}
-                  className="btn-secondary min-h-9 px-2 py-1.5 text-xs touch-manipulation"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="size-4 shrink-0 text-[var(--ink)]"
-                    aria-hidden="true"
-                  >
-                    <circle cx="9" cy="8" r="3.2" />
-                    <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
-                    <circle cx="17" cy="9.5" r="2.5" />
-                    <path d="M15 19a4.5 4.5 0 0 1 5.5-4.4" />
-                  </svg>
-                </button>
-              ) : null}
               {auth.authAvailable ? (
                 <AuthHeaderButton
                   user={auth.user}
@@ -291,11 +256,111 @@ export function AppShell() {
                   onClick={() => setAuthOpen(true)}
                 />
               ) : null}
-              <LocaleSegmentedToggle
-                motionOn={motionOn}
-                scopeId="grimoire-locale-toggle-mobile"
-                testIdPrefix="mobile-locale-toggle"
-              />
+              <button
+                ref={mobileMoreTriggerRef}
+                type="button"
+                data-testid="mobile-header-more-btn"
+                aria-label={t('common:mobileHeader.moreAria')}
+                aria-expanded={mobileMoreOpen}
+                aria-haspopup="menu"
+                onClick={() => setMobileMoreOpen((v) => !v)}
+                className="btn-secondary relative min-h-9 min-w-9 px-2 py-1.5 text-xs touch-manipulation"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="square"
+                  className="size-4 shrink-0 text-[var(--ink)]"
+                  aria-hidden="true"
+                >
+                  <path d="M4 7h16M4 12h16M4 17h16" />
+                </svg>
+                {unreadCount > 0 || sync.conflicts.length > 0 ? (
+                  <span
+                    data-testid="mobile-header-more-dot"
+                    aria-hidden="true"
+                    className="absolute right-1 top-1 size-1.5 rounded-full bg-[var(--accent)]"
+                  />
+                ) : null}
+              </button>
+              <GrimoirePopover
+                open={mobileMoreOpen}
+                onOpenChange={setMobileMoreOpen}
+                triggerRef={mobileMoreTriggerRef}
+                align="right"
+                ariaLabel={t('common:mobileHeader.moreTitle')}
+                testId="mobile-header-more-popover"
+                panelClassName="w-60 rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)] p-2 shadow-md"
+              >
+                <div className="flex flex-col divide-y divide-[var(--line)]/65">
+                  <div className="flex flex-col gap-1 pb-2">
+                    {announcementsAvailable ? (
+                      <button
+                        type="button"
+                        data-testid="mobile-more-announcements"
+                        onClick={() => {
+                          setMobileMoreOpen(false)
+                          openCenter(null)
+                        }}
+                        className="flex min-h-9 w-full items-center justify-between rounded-[2px] px-2.5 text-xs text-[var(--ink)] hover:bg-[var(--bg-panel)]"
+                      >
+                        <span>{t('common:mobileHeader.announcements')}</span>
+                        {unreadCount > 0 ? (
+                          <span className="rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#FBF8F0] tabular-nums">
+                            {unreadCount > 9 ? '9+' : unreadCount}
+                          </span>
+                        ) : null}
+                      </button>
+                    ) : null}
+                    {announcementsAvailable ? (
+                      <button
+                        type="button"
+                        data-testid="mobile-more-feedback"
+                        onClick={() => {
+                          setMobileMoreOpen(false)
+                          setFeedbackOpen(true)
+                        }}
+                        className="flex min-h-9 w-full items-center justify-between rounded-[2px] px-2.5 text-xs text-[var(--ink)] hover:bg-[var(--bg-panel)]"
+                      >
+                        <span>{t('common:mobileHeader.feedback')}</span>
+                      </button>
+                    ) : null}
+                    {directoryAvailable ? (
+                      <button
+                        type="button"
+                        data-testid="mobile-more-directory"
+                        onClick={() => {
+                          setMobileMoreOpen(false)
+                          setDirectoryOpen(true)
+                        }}
+                        className="flex min-h-9 w-full items-center justify-between rounded-[2px] px-2.5 text-xs text-[var(--ink)] hover:bg-[var(--bg-panel)]"
+                      >
+                        <span>{t('common:mobileHeader.directory')}</span>
+                      </button>
+                    ) : null}
+                    {sync.syncEnabled ? (
+                      <div className="flex items-center justify-between px-2.5 py-1.5 text-xs">
+                        <span className="text-[var(--ink-muted)]">
+                          {t('common:mobileHeader.syncStatus')}
+                        </span>
+                        <SyncStatusControl compact />
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-2">
+                    <span className="px-2 text-xs text-[var(--ink-muted)]">
+                      {t('common:mobileHeader.language')}
+                    </span>
+                    <LocaleSegmentedToggle
+                      motionOn={motionOn}
+                      scopeId="grimoire-locale-toggle-mobile"
+                      testIdPrefix="mobile-locale-toggle"
+                    />
+                  </div>
+                </div>
+              </GrimoirePopover>
             </div>
           </div>
 
@@ -535,16 +600,25 @@ export function AppShell() {
               )
             ) : null}
           </div>
-          {announcementsAvailable ? (
-            <button
-              type="button"
-              data-testid="footer-feedback-btn"
-              onClick={() => setFeedbackOpen(true)}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link
+              to="/legal"
+              data-testid="footer-legal-link"
               className="underline decoration-[var(--line)] underline-offset-2 transition-colors hover:text-[var(--ink)] touch-manipulation"
             >
-              {t('common:feedback.footerLink')}
-            </button>
-          ) : null}
+              {t('common:legal.footerLink')}
+            </Link>
+            {announcementsAvailable ? (
+              <button
+                type="button"
+                data-testid="footer-feedback-btn"
+                onClick={() => setFeedbackOpen(true)}
+                className="underline decoration-[var(--line)] underline-offset-2 transition-colors hover:text-[var(--ink)] touch-manipulation"
+              >
+                {t('common:feedback.footerLink')}
+              </button>
+            ) : null}
+          </div>
         </div>
       </footer>
 

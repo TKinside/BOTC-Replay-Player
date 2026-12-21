@@ -598,6 +598,23 @@ export function validateCreateUserGroupInput(
   }
 }
 
+export function validateDeleteAccountInput(
+  body: unknown,
+): ValidationResult<{ currentPassword: string; confirmHandle: string }> {
+  const obj = asObject(body)
+  if (!obj) return { ok: false, status: 400, error: '请求体格式无效' }
+  const currentPassword = typeof obj.currentPassword === 'string' ? obj.currentPassword : ''
+  if (!currentPassword) {
+    return { ok: false, status: 400, error: '请输入当前密码以确认注销' }
+  }
+  const rawHandle = typeof obj.confirmHandle === 'string' ? obj.confirmHandle : ''
+  const confirmHandle = rawHandle.trim().toLowerCase().replace(/^@+/, '')
+  if (!confirmHandle) {
+    return { ok: false, status: 400, error: '请输入你的用户名以确认注销' }
+  }
+  return { ok: true, value: { currentPassword, confirmHandle } }
+}
+
 export function validateUpdateUserGroupInput(
   body: unknown,
 ): ValidationResult<ValidUpdateUserGroupInput> {

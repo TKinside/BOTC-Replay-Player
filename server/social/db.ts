@@ -295,6 +295,12 @@ export type GetProfileResult =
       isOwner: boolean
       isBookmarked: boolean
       stats: PublicProfileStats | null
+      ownerTotals?: {
+        totalMatches: number
+        publicMatches: number
+        totalScripts: number
+        publicScripts: number
+      }
       matches: PublicProfileMatchSummary[]
       scripts: PublicProfileScriptSummary[]
     }
@@ -357,6 +363,32 @@ export interface SocialStore {
     clientId: string,
     visibility: ItemVisibility,
   ) => { ok: true; kind: ShareKind; clientId: string; visibility: ItemVisibility } | SocialErrorResult
+  batchUpdateVisibility: (
+    userId: string,
+    kind: ShareKind,
+    visibility: 'public' | 'private',
+  ) => { ok: true; kind: ShareKind; visibility: 'public' | 'private'; updatedCount: number } | SocialErrorResult
+  getShareOgInfo: (
+    slug: string,
+    nowIso?: string,
+  ) => {
+    slug: string
+    kind: ShareKind
+    title: string | null
+    scriptName: string
+    scriptVersion: string | null
+    hasPasscode: boolean
+    authorDisplayName: string | null
+    playerCount: number | null
+    winner: string | null
+  } | null
+  getProfileOgInfo: (handle: string) => {
+    handle: string
+    displayName: string
+    bio: string
+    publicMatchCount: number
+    publicScriptCount: number
+  } | null
   listShares: (
     userId: string,
     filter?: { kind?: ShareKind; clientId?: string },
@@ -605,6 +637,31 @@ export function createSocialStore(
       const stats =
         user.show_stats_on_profile === 1 || isOwner ? computeProfileStats(matchRows) : null
 
+      const ownerTotals = isOwner
+        ? (() => {
+            const counts = db
+              .prepare(`
+                SELECT
+                  (SELECT COUNT(*) FROM user_matches WHERE user_id = ? AND deleted_at IS NULL) AS total_matches,
+                  (SELECT COUNT(*) FROM user_matches WHERE user_id = ? AND deleted_at IS NULL AND visibility = 'public') AS public_matches,
+                  (SELECT COUNT(*) FROM user_scripts WHERE user_id = ? AND deleted_at IS NULL) AS total_scripts,
+                  (SELECT COUNT(*) FROM user_scripts WHERE user_id = ? AND deleted_at IS NULL AND visibility = 'public') AS public_scripts
+              `)
+              .get(user.id, user.id, user.id, user.id) as {
+              total_matches: number
+              public_matches: number
+              total_scripts: number
+              public_scripts: number
+            }
+            return {
+              totalMatches: Number(counts.total_matches) || 0,
+              publicMatches: Number(counts.public_matches) || 0,
+              totalScripts: Number(counts.total_scripts) || 0,
+              publicScripts: Number(counts.public_scripts) || 0,
+            }
+          })()
+        : undefined
+
       return {
         ok: true,
         profile: {
@@ -624,6 +681,7 @@ export function createSocialStore(
         isOwner,
         isBookmarked,
         stats,
+        ...(ownerTotals ? { ownerTotals } : {}),
         matches: matchRows.map((m) => ({
           clientId: m.client_id,
           title: m.title,
@@ -807,6 +865,19 @@ export function createSocialStore(
     },
 
     updateItemVisibility(userId, kind, clientId, visibility) {
+      if (visibility === 'public') {
+        const allowRow = db
+          .prepare('SELECT g.allow_public_profile FROM users u JOIN user_groups g ON g.id = u.group_id WHERE u.id = ?')
+          .get(userId) as { allow_public_profile: number } | undefined
+        if (!allowRow || allowRow.allow_public_profile !== 1) {
+          return {
+            ok: false,
+            status: 403,
+            code: 'PROFILE_PRIVATE',
+            error: '当前用户分组未开放公开展示权限',
+          }
+        }
+      }
       const info =
         kind === 'match'
           ? db
@@ -823,6 +894,100 @@ export function createSocialStore(
         return { ok: false, status: 404, code: 'NOT_FOUND', error: '未找到对应的云端记录' }
       }
       return { ok: true, kind, clientId, visibility }
+    },
+
+    batchUpdateVisibility(userId, kind, visibility) {
+      if (visibility === 'public') {
+        const allowRow = db
+          .prepare('SELECT g.allow_public_profile FROM users u JOIN user_groups g ON g.id = u.group_id WHERE u.id = ?')
+          .get(userId) as { allow_public_profile: number } | undefined
+        if (!allowRow || allowRow.allow_public_profile !== 1) {
+          return {
+            ok: false,
+            status: 403,
+            code: 'PROFILE_PRIVATE',
+            error: '当前用户分组未开放公开展示权限',
+          }
+        }
+      }
+      const info =
+        kind === 'match'
+          ? db
+              .prepare(
+                'UPDATE user_matches SET visibility = ? WHERE user_id = ? AND deleted_at IS NULL',
+              )
+              .run(visibility, userId)
+          : db
+              .prepare(
+                'UPDATE user_scripts SET visibility = ? WHERE user_id = ? AND deleted_at IS NULL',
+              )
+              .run(visibility, userId)
+      return {
+        ok: true,
+        kind,
+        visibility,
+        updatedCount: Number(info.changes) || 0,
+      }
+    },
+
+    getShareOgInfo(slug, nowIso = new Date().toISOString()) {
+      const row = findPublicShareStmt.get(slug) as PublicShareJoinRow | undefined
+      if (!row || row.revoked_at !== null || isShareExpired(row.expires_at, nowIso)) {
+        return null
+      }
+      const hasPasscode = Boolean(row.passcode_hash)
+      let playerCount: number | null = null
+      let winner: string | null = null
+      if (!hasPasscode && row.kind === 'match') {
+        try {
+          const body = JSON.parse(row.body_json) as {
+            players?: unknown[]
+            outcome?: { winner?: string }
+          }
+          if (Array.isArray(body.players)) playerCount = body.players.length
+          if (typeof body.outcome?.winner === 'string') winner = body.outcome.winner
+        } catch {
+          // ignore malformed preview payload
+        }
+      }
+      return {
+        slug: row.slug,
+        kind: row.kind as ShareKind,
+        title: row.title,
+        scriptName: row.script_name,
+        scriptVersion: row.script_version,
+        hasPasscode,
+        authorDisplayName: hasPasscode ? null : row.author_display_name,
+        playerCount,
+        winner,
+      }
+    },
+
+    getProfileOgInfo(handle) {
+      const clean = handle.trim().toLowerCase()
+      const row = findUserByHandleStmt.get(clean) as ProfileUserRow | undefined
+      if (
+        !row ||
+        row.status !== 'active' ||
+        row.profile_visibility !== 'public' ||
+        row.allow_public_profile !== 1
+      ) {
+        return null
+      }
+      const counts = db
+        .prepare(`
+          SELECT
+            (SELECT COUNT(*) FROM user_matches WHERE user_id = ? AND deleted_at IS NULL AND visibility = 'public') AS public_matches,
+            (SELECT COUNT(*) FROM user_scripts WHERE user_id = ? AND deleted_at IS NULL AND visibility = 'public') AS public_scripts
+        `)
+        .get(row.id, row.id) as { public_matches: number; public_scripts: number }
+      return {
+        handle: row.handle,
+        displayName: row.display_name,
+        bio: row.bio,
+        publicMatchCount: Number(counts.public_matches) || 0,
+        publicScriptCount: Number(counts.public_scripts) || 0,
+      }
     },
 
     listShares(userId, filter) {

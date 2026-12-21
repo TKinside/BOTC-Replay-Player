@@ -539,4 +539,60 @@ describe('Phase 3 social API: profiles, search, bookmarks, visibility & shares',
     h.userStore.updateGroup(grp.group.id, { allowPublicProfile: true })
     expect((await fetch(`${h.baseUrl}/api/profiles/alice`)).status).toBe(200)
   })
+
+  it('supports batch visibility toggling and keeps OG preview reads side-effect free', async () => {
+    const h = await createHarness()
+
+    h.userStore.updateSelfProfile(h.userA.id, { profileVisibility: 'public' })
+    const m = makeSampleMatch('batch-m1', { title: '批量测试局', winner: 'good' })
+    const mv = validateMatchUpsertBody('batch-m1', { baseVersion: null, match: m })
+    if (!mv.ok) throw new Error(mv.error)
+    h.syncStore.upsertMatch(h.userA, mv.value)
+
+    // Batch publish matches
+    const batchPub = await fetch(`${h.baseUrl}/api/social/visibility/match/batch`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'public' }),
+    })
+    expect(batchPub.status).toBe(200)
+    const batchPubJson = (await batchPub.json()) as { updatedCount: number }
+    expect(batchPubJson.updatedCount).toBe(1)
+
+    const profOwner = (await (
+      await fetch(`${h.baseUrl}/api/profiles/alice`, { headers: { Cookie: h.cookieA } })
+    ).json()) as { ownerTotals?: { totalMatches: number; publicMatches: number } }
+    expect(profOwner.ownerTotals?.totalMatches).toBe(1)
+    expect(profOwner.ownerTotals?.publicMatches).toBe(1)
+
+    // Batch hide matches
+    const batchPriv = await fetch(`${h.baseUrl}/api/social/visibility/match/batch`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'private' }),
+    })
+    expect(batchPriv.status).toBe(200)
+    const profGuest = (await (await fetch(`${h.baseUrl}/api/profiles/alice`)).json()) as { matches: unknown[] }
+    expect(profGuest.matches).toHaveLength(0)
+
+    // Share OG info read does NOT increment view_count
+    const shRes = await fetch(`${h.baseUrl}/api/shares`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'match', clientId: 'batch-m1', match: m }),
+    })
+    const slug = ((await shRes.json()) as { share: { slug: string } }).share.slug
+    const og1 = h.socialStore.getShareOgInfo(slug)
+    const og2 = h.socialStore.getShareOgInfo(slug)
+    expect(og1?.slug).toBe(slug)
+    expect(og2?.slug).toBe(slug)
+    const listAfter = (await (
+      await fetch(`${h.baseUrl}/api/shares`, { headers: { Cookie: h.cookieA } })
+    ).json()) as { items: Array<{ slug: string; viewCount: number }> }
+    expect(listAfter.items.find((i) => i.slug === slug)?.viewCount).toBe(0)
+
+    // Profile OG info returns null when profile is private
+    h.userStore.updateSelfProfile(h.userA.id, { profileVisibility: 'private' })
+    expect(h.socialStore.getProfileOgInfo('alice')).toBeNull()
+  })
 })

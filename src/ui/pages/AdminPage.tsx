@@ -18,6 +18,7 @@ import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { GrimoireConfirmDialog } from '../components/motion/GrimoireConfirmDialog'
 import { AdminFeedbackPanel } from '../components/feedback/AdminFeedbackPanel'
+import { AdminOverviewAndModerationPanel } from '../components/admin/AdminOverviewAndModerationPanel'
 import { AdminUsersAndBackupPanel } from '../components/admin/AdminUsersAndBackupPanel'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
@@ -136,8 +137,8 @@ export function AdminPage() {
   const motionOn = useMotionEnabled()
   const [session, setSession] = useState<AdminSessionResponse | null>(null)
   const [sessionLoading, setSessionLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<'announcements' | 'feedback' | 'accounts'>(
-    'announcements',
+  const [activeTab, setActiveTab] = useState<'overview' | 'announcements' | 'feedback' | 'accounts'>(
+    'overview',
   )
   const [pendingFeedbackCount, setPendingFeedbackCount] = useState(0)
 
@@ -457,10 +458,11 @@ export function AdminPage() {
         <div
           role="tablist"
           aria-label={t('admin:title')}
-          className="inline-flex w-fit items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/90 p-0.5"
+          className="grid w-full grid-cols-4 items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/90 p-0.5 sm:inline-flex sm:w-fit"
         >
           {(
             [
+              ['overview', t('admin:tabs.overview'), 0],
               ['announcements', t('admin:tabs.announcements'), 0],
               ['feedback', t('admin:tabs.feedback'), pendingFeedbackCount],
               ['accounts', t('admin:tabs.accounts'), 0],
@@ -475,7 +477,7 @@ export function AdminPage() {
                 aria-selected={active}
                 data-testid={`admin-tab-${tabId}`}
                 onClick={() => setActiveTab(tabId)}
-                className={`relative flex min-h-8 items-center gap-1.5 px-3.5 py-1 text-xs transition-colors ${
+                className={`relative flex min-h-8 items-center justify-center gap-1 whitespace-nowrap px-1.5 py-1 text-[11px] transition-colors sm:px-3.5 sm:text-xs ${
                   active
                     ? 'font-semibold text-[var(--accent)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -504,7 +506,9 @@ export function AdminPage() {
         </div>
       </LayoutGroup>
 
-      {activeTab === 'feedback' ? (
+      {activeTab === 'overview' ? (
+        <AdminOverviewAndModerationPanel onUnauthorized={handleUnauthorized} />
+      ) : activeTab === 'feedback' ? (
         <AdminFeedbackPanel
           onUnauthorized={handleUnauthorized}
           onCountsChange={handleFeedbackCountsChange}

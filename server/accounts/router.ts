@@ -9,6 +9,7 @@ import {
 } from '../announcements/auth.ts'
 import type { AnnouncementStore } from '../announcements/db.ts'
 import type { BackupScheduler } from '../cos/backupScheduler.ts'
+import type { CosClient } from '../cos/client.ts'
 import {
   buildClearUserSessionCookie,
   buildUserSessionCookie,
@@ -21,6 +22,7 @@ import {
   validateAdminUserPatch,
   validateChangePasswordInput,
   validateCreateUserGroupInput,
+  validateDeleteAccountInput,
   validateInviteCreateInput,
   validateLoginInput,
   validateRecoverInput,
@@ -36,6 +38,7 @@ export interface AccountRouterOptions {
   userStore: UserAccountStore
   adminSessionStore: Pick<AnnouncementStore, 'findValidSession'>
   backupScheduler: BackupScheduler
+  cosClient?: CosClient
   cosBackupConfigured: boolean
   cosMediaConfigured: boolean
   cookieSecure: boolean
@@ -348,6 +351,41 @@ function mountPublicAndAuthRoutes(
         return
       }
       res.status(200).json({ recoveryCodes: result.recoveryCodes })
+    },
+  )
+
+  router.delete(
+    '/api/auth/me',
+    guards.requireWriteOrigin,
+    express.json({ limit: '16kb' }),
+    async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store')
+      const current = guards.getCurrentUser(req)
+      if (!current) {
+        res.status(401).json({ error: '请先登录账号' })
+        return
+      }
+      const checked = validateDeleteAccountInput(req.body)
+      if (!checked.ok) {
+        res.status(checked.status).json({ error: checked.error })
+        return
+      }
+      const result = options.userStore.deleteUserSelf(
+        current.user.id,
+        checked.value.currentPassword,
+        checked.value.confirmHandle,
+      )
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error })
+        return
+      }
+      res.setHeader('Set-Cookie', buildClearUserSessionCookie(options.cookieSecure))
+      if (options.cosClient && result.deletedCosKeys.length > 0) {
+        await Promise.allSettled(
+          result.deletedCosKeys.map((key) => options.cosClient!.deleteObject('media', key)),
+        )
+      }
+      res.status(200).json({ ok: true })
     },
   )
 }

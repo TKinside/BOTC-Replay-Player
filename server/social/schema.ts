@@ -77,6 +77,20 @@ export function validateVisibilityKind(raw: unknown): ShareKind | null {
   return raw === 'match' || raw === 'script' ? raw : null
 }
 
+export function validateBatchVisibilityPatch(
+  body: unknown,
+): SocialValidationResult<'public' | 'private'> {
+  const obj = isPlainObject(body) ? body : null
+  if (!obj) {
+    return { ok: false, status: 400, error: '请求体格式无效' }
+  }
+  const vis = typeof obj.visibility === 'string' ? obj.visibility.trim() : ''
+  if (vis !== 'public' && vis !== 'private') {
+    return { ok: false, status: 400, error: '批量可见性仅支持设为公开或私密' }
+  }
+  return { ok: true, value: vis }
+}
+
 export function validateVisibilityPatch(body: unknown): SocialValidationResult<ItemVisibility> {
   const obj = isPlainObject(body) ? body : null
   if (!obj) {

@@ -18,6 +18,7 @@ const AdminPage = lazy(() => import('./pages/AdminPage'))
 const ReplayImportPage = lazy(() => import('./pages/ReplayImportPage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 const SharePage = lazy(() => import('./pages/SharePage'))
+const LegalPage = lazy(() => import('./pages/LegalPage'))
 
 /** Support GitHub Pages project sites via Vite `base`. */
 const basename = (import.meta.env.BASE_URL || '/').replace(/\/$/, '') || undefined
@@ -87,6 +88,18 @@ function AppRoutes() {
               }
             >
               <SharePage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="legal"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="panel" label={t('loading.legal')} />
+              }
+            >
+              <LegalPage />
             </Suspense>
           }
         />

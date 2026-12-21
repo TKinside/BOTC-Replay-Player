@@ -23,7 +23,8 @@
     "admin": "正在加载管理后台…",
     "import": "正在加载复盘搬家工作台…",
     "profile": "正在加载说书人主页…",
-    "share": "正在加载分享内容…"
+    "share": "正在加载分享内容…",
+    "legal": "正在加载使用说明与隐私政策…"
   },
   "actions": {
     "confirm": "确认",
@@ -382,5 +383,80 @@
       "loadFailed": "读取回收站失败",
       "actionFailed": "操作失败，请重试"
     }
+  },
+  "mobileHeader": {
+    "moreAria": "更多功能与设置",
+    "moreTitle": "快捷菜单",
+    "announcements": "站点公告",
+    "feedback": "意见反馈",
+    "directory": "说书人目录",
+    "language": "界面语言",
+    "syncStatus": "云端同步"
+  },
+  "legal": {
+    "footerLink": "使用说明与隐私政策",
+    "eyebrow": "TERMS & PRIVACY",
+    "title": "使用说明与隐私政策",
+    "updatedAt": "最后更新：2026 年 12 月",
+    "backHome": "返回对局列表",
+    "agreeRegisterPre": "我已阅读并同意",
+    "agreeRegisterLink": "《使用说明与隐私政策》",
+    "agreeRequired": "请先阅读并勾选同意《使用说明与隐私政策》",
+    "sections": {
+      "localFirstTitle": "1. 本地优先与匿名使用",
+      "localFirstBody": "本工具默认免登录使用，你的对局记录、自定义剧本、别名、成就模板与快捷键偏好均保存在你本机浏览器的 IndexedDB / localStorage 中。清理浏览器站点数据或更换域名会丢失本机未备份的记录，建议定期导出 JSON 备份。",
+      "cloudTitle": "2. 云端账号与对象存储",
+      "cloudBody": "注册并开启云同步后，你的对局、剧本、偏好与分享记录将存储于中国大陆（腾讯云广州）自托管数据库；上传的头像与复盘附图存储于腾讯云广州对象存储（COS）。本站仅收集运行所必需的用户名、昵称、可选邮箱与加密密码哈希，不接入任何第三方广告或统计追踪 SDK。",
+      "recoveryTitle": "3. 密码找回与安全",
+      "recoveryBody": "本站不发送商业邮件或短信。注册时生成的 8 组一次性恢复码是自助找回密码的唯一凭据，请离线妥善保存。如恢复码全部遗失，可联系站点管理员重置临时密码。密码与恢复码均采用单向加盐哈希存储，管理员亦无法查看明文。",
+      "sharingTitle": "4. 分享链接与内容规范",
+      "sharingBody": "个人主页与对局/剧本默认均为私密状态，仅在你主动开启公开或生成分享链接后他人可见。请勿上传违法违规、侵权或恶意脚本内容；对违规分享链接，站点管理员保留强制撤回权限。公开或口令分享均可在账号中心「我的分享」随时撤回。",
+      "deletionTitle": "5. 自助注销与数据删除",
+      "deletionBody": "你可随时在账号弹窗底部「注销云端账号」中永久删除你的云端账号、会话、云端对局/剧本、历史快照、回收站、书签、分享链接及已上传的 COS 图片资源。注销仅清理云端数据，不会清除你本机浏览器中已保存的复盘记录。"
+    }
+  },
+  "myShares": {
+    "tabProfile": "账号与资料",
+    "tabShares": "我的分享",
+    "filterAll": "全部",
+    "filterActive": "有效中",
+    "filterInactive": "已失效",
+    "empty": "还没有创建过分享链接",
+    "emptyHint": "在对局编辑页或剧本库中点击「分享」即可生成链接。",
+    "kindMatch": "对局",
+    "kindScript": "剧本",
+    "tagPasscode": "口令保护",
+    "tagBlind": "默认盲视",
+    "tagRevoked": "已撤回",
+    "tagExpired": "已过期",
+    "views": "{{count}} 次浏览",
+    "copyBtn": "复制链接",
+    "copiedBtn": "已复制",
+    "openBtn": "打开",
+    "revokeBtn": "撤回",
+    "revokeTitle": "撤回分享链接",
+    "revokeDesc": "确认撤回「{{title}}」的分享链接？撤回后他人将无法访问该链接，原对局/剧本不受影响。",
+    "loadFailed": "加载分享列表失败",
+    "actionFailed": "操作失败，请重试"
+  },
+  "deleteAccount": {
+    "toggle": "注销云端账号",
+    "heading": "永久注销云端账号",
+    "desc": "此操作将立即清空你的云端账号、同步对局与剧本、分享链接、书签及 COS 云图资源，且无法恢复。本机浏览器中已保存的复盘记录不受影响。",
+    "passwordLabel": "当前密码",
+    "passwordPlaceholder": "请输入当前密码",
+    "handleLabel": "输入用户名 @{{handle}} 确认",
+    "handlePlaceholder": "{{handle}}",
+    "submitBtn": "注销并清空云端数据",
+    "confirmTitle": "最终确认注销账号",
+    "confirmDesc": "确认永久注销 @{{handle}} 并删除全部云端数据？此操作不可撤销。"
+  },
+  "profileOwner": {
+    "summary": "当前已公开 {{publicCount}} / {{totalCount}}",
+    "publishAllBtn": "全部公开",
+    "hideAllBtn": "全部设为私密",
+    "busy": "处理中…",
+    "groupBlockedHint": "当前用户分组未开放公开展示权限",
+    "batchDone": "已更新 {{count}} 项可见性"
   }
 }

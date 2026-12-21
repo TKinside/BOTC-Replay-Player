@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'motion/react'
 import {
   formatByteSize,
@@ -12,6 +12,7 @@ import { computeMediaUsageRatio } from '@/lib/mediaContent'
 import { downloadTextFile } from '../../lib/fileDownload'
 import {
   changeAccountPassword,
+  deleteSelfAccount,
   loginAccount,
   recoverAccountPassword,
   regenerateRecoveryCodes,
@@ -31,9 +32,11 @@ import {
   motionSpring,
 } from '../../lib/motionPrefs'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
+import { GrimoireConfirmDialog } from '../motion/GrimoireConfirmDialog'
 import { GrimoireDialogSurface } from '../motion/GrimoireDialog'
 import { UserAvatar } from '../social/UserAvatar'
 import { UserGroupBadge } from '../social/UserGroupBadge'
+import { MySharesTab } from './MySharesTab'
 
 type AuthTab = 'login' | 'register' | 'recover'
 
@@ -197,7 +200,9 @@ function LoggedInAccountPanel({
   const { t } = useLocale()
   const navigate = useNavigate()
   const { capabilities, refresh } = useAuth()
+  const motionOn = useMotionEnabled()
   const sync = useCloudSync()
+  const [accountTab, setAccountTab] = useState<'profile' | 'shares'>('profile')
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarErr, setAvatarErr] = useState<string | null>(null)
@@ -216,6 +221,13 @@ function LoggedInAccountPanel({
   const [secBusy, setSecBusy] = useState(false)
   const [secMsg, setSecMsg] = useState<string | null>(null)
   const [secErr, setSecErr] = useState<string | null>(null)
+
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [delPwd, setDelPwd] = useState('')
+  const [delHandle, setDelHandle] = useState('')
+  const [delErr, setDelErr] = useState<string | null>(null)
+  const [delConfirmOpen, setDelConfirmOpen] = useState(false)
+  const [delBusy, setDelBusy] = useState(false)
 
   async function handleSaveProfile(e: FormEvent) {
     e.preventDefault()
@@ -321,8 +333,91 @@ function LoggedInAccountPanel({
     }
   }
 
+  async function handleConfirmDeleteAccount() {
+    setDelBusy(true)
+    setDelErr(null)
+    try {
+      await deleteSelfAccount({ currentPassword: delPwd, confirmHandle: delHandle })
+      setDelConfirmOpen(false)
+      await refresh()
+      onClose()
+    } catch (err) {
+      setDelConfirmOpen(false)
+      setDelErr(err instanceof Error ? err.message : t('common:auth.errActionFailed'))
+    } finally {
+      setDelBusy(false)
+    }
+  }
+
   return (
     <div className="space-y-4" data-testid="auth-account-panel">
+      <LayoutGroup id="auth-logged-in-tabs">
+        <div
+          role="tablist"
+          className="grid grid-cols-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5"
+        >
+          {(
+            [
+              ['profile', t('common:myShares.tabProfile')],
+              ['shares', t('common:myShares.tabShares')],
+            ] as const
+          ).map(([id, label]) => {
+            const active = accountTab === id
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`auth-account-tab-${id}`}
+                onClick={() => setAccountTab(id)}
+                className={`relative min-h-8 px-2 py-1 text-xs transition-colors touch-manipulation ${
+                  active
+                    ? 'font-semibold text-[var(--accent)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {active ? (
+                  <motion.span
+                    layoutId="auth-logged-in-tab-pill"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-elevated)]"
+                    transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                  />
+                ) : null}
+                <span className="relative z-10">{label}</span>
+              </button>
+            )
+          })}
+        </div>
+      </LayoutGroup>
+
+      <AnimatePresence mode="popLayout" initial={false}>
+        {accountTab === 'shares' ? (
+          <motion.div
+            key="logged-in-shares"
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0, transition: { duration: MOTION_DURATION.enter, ease: MOTION_EASE } }}
+            exit={
+              motionOn
+                ? { opacity: 0, y: -4, pointerEvents: 'none', transition: { duration: 0.14, ease: MOTION_EASE_IN } }
+                : undefined
+            }
+          >
+            <MySharesTab />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="logged-in-profile"
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0, transition: { duration: MOTION_DURATION.enter, ease: MOTION_EASE } }}
+            exit={
+              motionOn
+                ? { opacity: 0, y: -4, pointerEvents: 'none', transition: { duration: 0.14, ease: MOTION_EASE_IN } }
+                : undefined
+            }
+            className="space-y-4"
+          >
       <div className="space-y-2.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -633,6 +728,76 @@ function LoggedInAccountPanel({
           </div>
         ) : null}
       </div>
+
+      {/* Self-service account deletion danger zone */}
+      <div className="rounded-[2px] border border-[var(--danger)]/35 bg-[#F4E6E3]/35 px-3 py-2.5">
+        <button
+          type="button"
+          data-testid="auth-delete-account-toggle"
+          onClick={() => {
+            setDeleteOpen((v) => !v)
+            setDelErr(null)
+          }}
+          className="flex w-full items-center justify-between text-xs font-medium text-[var(--danger)]"
+        >
+          <span>{t('common:deleteAccount.toggle')}</span>
+          <span>{deleteOpen ? '▴' : '▾'}</span>
+        </button>
+        {deleteOpen ? (
+          <div className="mt-2.5 space-y-2 border-t border-[var(--danger)]/20 pt-2.5">
+            <p className="text-[11px] leading-relaxed text-[var(--ink-muted)]">
+              {t('common:deleteAccount.desc')}
+            </p>
+            <input
+              type="password"
+              autoComplete="current-password"
+              data-testid="auth-delete-password"
+              value={delPwd}
+              onChange={(e) => setDelPwd(e.target.value)}
+              placeholder={t('common:deleteAccount.passwordPlaceholder')}
+              className={INPUT_CLS}
+            />
+            <input
+              type="text"
+              data-testid="auth-delete-handle"
+              value={delHandle}
+              onChange={(e) => setDelHandle(e.target.value)}
+              placeholder={t('common:deleteAccount.handleLabel', { handle: user.handle })}
+              className={`${INPUT_CLS} font-mono`}
+            />
+            {delErr ? (
+              <p data-testid="auth-delete-error" className="text-xs text-[var(--danger)]">
+                {delErr}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              disabled={!delPwd || !delHandle.trim() || delBusy}
+              data-testid="auth-delete-submit"
+              onClick={() => setDelConfirmOpen(true)}
+              className="btn-danger w-full px-3 py-1.5 text-xs"
+            >
+              {t('common:deleteAccount.submitBtn')}
+            </button>
+          </div>
+        ) : null}
+      </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <GrimoireConfirmDialog
+        open={delConfirmOpen}
+        dialogKey="delete-account-confirm"
+        title={t('common:deleteAccount.confirmTitle')}
+        description={t('common:deleteAccount.confirmDesc', { handle: user.handle })}
+        tone="danger"
+        busy={delBusy}
+        onCancel={() => {
+          if (!delBusy) setDelConfirmOpen(false)
+        }}
+        onConfirm={() => void handleConfirmDeleteAccount()}
+      />
     </div>
   )
 }
@@ -660,6 +825,7 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
   const [recoveryCode, setRecoveryCode] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [website, setWebsite] = useState('')
+  const [agreeLegal, setAgreeLegal] = useState(false)
 
   const dismissLocked = pendingRecovery !== null
 
@@ -693,6 +859,10 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
 
   async function handleRegister(e: FormEvent) {
     e.preventDefault()
+    if (!agreeLegal) {
+      setError(t('common:legal.agreeRequired'))
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -745,7 +915,7 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
       onBackdropClick={() => {
         if (!dismissLocked && !busy) onClose()
       }}
-      panelClassName="relative max-h-[88vh] w-full max-w-md overflow-y-auto rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)] p-5 shadow-lg"
+      panelClassName="relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)] p-4 shadow-lg sm:p-5"
     >
       <TarotCornerBrackets className="z-10" />
       <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
@@ -1006,6 +1176,25 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
                           className={INPUT_CLS}
                         />
                       </div>
+                      <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-[var(--ink-muted)]">
+                        <input
+                          type="checkbox"
+                          data-testid="auth-register-agree-legal"
+                          checked={agreeLegal}
+                          onChange={(e) => setAgreeLegal(e.target.checked)}
+                          className="mt-0.5 shrink-0"
+                        />
+                        <span>
+                          {t('common:legal.agreeRegisterPre')}
+                          <Link
+                            to="/legal"
+                            onClick={onClose}
+                            className="text-[var(--crystal)] underline decoration-[var(--crystal)]/40 underline-offset-2"
+                          >
+                            {t('common:legal.agreeRegisterLink')}
+                          </Link>
+                        </span>
+                      </label>
                       {error ? (
                         <p
                           data-testid="auth-error-msg"
@@ -1016,7 +1205,7 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
                       ) : null}
                       <button
                         type="submit"
-                        disabled={busy}
+                        disabled={busy || !agreeLegal}
                         data-testid="auth-reg-submit"
                         className="btn-primary w-full px-4 py-2 text-sm"
                       >
