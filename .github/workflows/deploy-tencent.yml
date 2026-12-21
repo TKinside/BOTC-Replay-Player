@@ -72,10 +72,10 @@ jobs:
 
           SSH_CMD="ssh -i ~/.ssh/tencent_deploy_key -p $SSH_PORT -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 
-          echo "==> [1/4] Preparing remote directory ${DEPLOY_DIR}"
+          echo "==> [1/5] Preparing remote directory ${DEPLOY_DIR}"
           $SSH_CMD "${SSH_USER}@${SSH_HOST}" "mkdir -p '${DEPLOY_DIR}/data/uploads'"
 
-          echo "==> [2/4] Syncing repository via rsync (checksum + resume + retry)"
+          echo "==> [2/5] Syncing repository via rsync (checksum + resume + retry)"
           RSYNC_OK=0
           for attempt in 1 2 3; do
             echo "    rsync attempt ${attempt}/3..."
@@ -99,22 +99,30 @@ jobs:
             exit 1
           fi
 
-          echo "==> [3/4] Building and starting Docker Compose stack"
+          echo "==> [3/5] Building and starting Docker Compose stack"
           $SSH_CMD "${SSH_USER}@${SSH_HOST}" bash -s <<EOF
           set -euo pipefail
           cd '${DEPLOY_DIR}'
           BUILDKIT_PROGRESS=plain docker compose up -d --build --remove-orphans
-          echo "==> [4/4] Waiting for app container health check"
+          echo "==> [4/5] Waiting for app container health check"
+          HEALTHY=0
           for i in \$(seq 1 20); do
             if docker compose exec -T app node -e "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
               echo "App container healthy."
-              exit 0
+              HEALTHY=1
+              break
             fi
             sleep 2
           done
-          echo "Health check timed out." >&2
-          docker compose logs --tail=50 app
-          exit 1
+          if [ "\$HEALTHY" -ne 1 ]; then
+            echo "Health check timed out." >&2
+            docker compose logs --tail=50 app
+            exit 1
+          fi
+          echo "==> [5/5] Pruning dangling Docker images & BuildKit cache"
+          docker image prune -f || true
+          docker builder prune -f --keep-storage=2GB || true
+          docker system df || true
           EOF
 
       - name: Cleanup SSH key
