@@ -355,6 +355,70 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       `)
     },
   },
+  {
+    version: 5,
+    name: 'phase5_global_stats_facts',
+    up(db) {
+      db.exec(`
+        ALTER TABLE users ADD COLUMN stats_opt_in INTEGER NOT NULL DEFAULT 0 CHECK (stats_opt_in IN (0, 1));
+        ALTER TABLE users ADD COLUMN stats_excluded INTEGER NOT NULL DEFAULT 0 CHECK (stats_excluded IN (0, 1));
+        ALTER TABLE user_matches ADD COLUMN include_in_global_stats INTEGER NOT NULL DEFAULT 0 CHECK (include_in_global_stats IN (0, 1));
+        CREATE INDEX IF NOT EXISTS idx_user_matches_global_stats
+          ON user_matches (include_in_global_stats, deleted_at, user_id);
+
+        CREATE TABLE IF NOT EXISTS match_stats_facts (
+          match_row_id TEXT PRIMARY KEY REFERENCES user_matches(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          played_at TEXT NOT NULL,
+          played_month TEXT NOT NULL,
+          player_count INTEGER NOT NULL DEFAULT 0,
+          player_bucket TEXT NOT NULL
+            CHECK (player_bucket IN ('lt5', '5-6', '7-9', '10-12', '13+')),
+          assigned_role_count INTEGER NOT NULL DEFAULT 0,
+          effective_winner TEXT NOT NULL
+            CHECK (effective_winner IN ('good', 'evil', 'draw', 'custom', 'ended', 'ongoing')),
+          script_key TEXT NOT NULL,
+          script_name_zh TEXT NOT NULL,
+          script_name_en TEXT NOT NULL,
+          script_origin TEXT NOT NULL CHECK (script_origin IN ('official', 'custom')),
+          script_fingerprint TEXT NOT NULL,
+          script_version TEXT,
+          is_official_script INTEGER NOT NULL DEFAULT 0 CHECK (is_official_script IN (0, 1)),
+          is_eligible INTEGER NOT NULL DEFAULT 0 CHECK (is_eligible IN (0, 1)),
+          dedupe_signature TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_match_stats_facts_eligible_played
+          ON match_stats_facts (is_eligible, played_at DESC, user_id);
+        CREATE INDEX IF NOT EXISTS idx_match_stats_facts_script
+          ON match_stats_facts (is_eligible, script_key, player_bucket, played_at);
+        CREATE INDEX IF NOT EXISTS idx_match_stats_facts_user
+          ON match_stats_facts (user_id, is_eligible);
+
+        CREATE TABLE IF NOT EXISTS match_role_facts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          match_row_id TEXT NOT NULL REFERENCES user_matches(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          script_key TEXT NOT NULL,
+          role_key TEXT NOT NULL,
+          role_name_zh TEXT NOT NULL,
+          role_name_en TEXT NOT NULL,
+          role_faction TEXT NOT NULL,
+          is_official_role INTEGER NOT NULL DEFAULT 0 CHECK (is_official_role IN (0, 1)),
+          final_alignment TEXT NOT NULL
+            CHECK (final_alignment IN ('good', 'evil', 'custom', 'unknown')),
+          won INTEGER,
+          survived INTEGER NOT NULL DEFAULT 0 CHECK (survived IN (0, 1))
+        );
+        CREATE INDEX IF NOT EXISTS idx_match_role_facts_match
+          ON match_role_facts (match_row_id);
+        CREATE INDEX IF NOT EXISTS idx_match_role_facts_role
+          ON match_role_facts (role_key, script_key, user_id);
+        CREATE INDEX IF NOT EXISTS idx_match_role_facts_faction
+          ON match_role_facts (role_faction, is_official_role, role_key);
+      `)
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

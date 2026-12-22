@@ -36,6 +36,8 @@ import { cleanupOrphanMediaAssets, createMediaStore } from './server/media/db.ts
 import { createMediaRouter } from './server/media/router.ts'
 import { createSocialStore } from './server/social/db.ts'
 import { createSocialRouter } from './server/social/router.ts'
+import { createGlobalStatsStore } from './server/stats/db.ts'
+import { createGlobalStatsRouter } from './server/stats/router.ts'
 
 function readOptionalEnv(name: string): string | null {
   const val = process.env[name]?.trim()
@@ -69,7 +71,13 @@ async function startServer() {
   const store = createAnnouncementStore(db)
   const feedbackStore = createFeedbackStore(db)
   const userStore = createUserAccountStore(db, { resolveAvatarUrl })
-  const syncStore = createCloudSyncStore(db)
+  const globalStatsStore = createGlobalStatsStore(db, { resolveAvatarUrl })
+  globalStatsStore.backfillMissingFacts()
+  const syncStore = createCloudSyncStore(db, {
+    onMatchFactsChanged: (matchRowId, nowIso) => {
+      globalStatsStore.upsertFactsForMatchRow(matchRowId, nowIso)
+    },
+  })
   const socialStore = createSocialStore(db, { resolveAvatarUrl })
   const mediaStore = createMediaStore(db)
   const backupScheduler = createBackupScheduler({
@@ -159,6 +167,9 @@ async function startServer() {
       cosMediaConfigured: cosConfig.mediaConfigured,
       cookieSecure,
       allowedOrigins,
+      onStatsGovernanceChanged: () => {
+        globalStatsStore.invalidateCache()
+      },
     }),
   )
   app.use(
@@ -190,6 +201,13 @@ async function startServer() {
       mediaStore,
       userStore,
       cosClient,
+      allowedOrigins,
+    }),
+  )
+  app.use(
+    createGlobalStatsRouter({
+      statsStore: globalStatsStore,
+      userStore,
       allowedOrigins,
     }),
   )

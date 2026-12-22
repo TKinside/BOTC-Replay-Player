@@ -208,5 +208,123 @@
     "colGames": "参战场次",
     "colRate": "场均",
     "colBreakdown": "成就明细"
+  },
+  "scope": {
+    "ariaLabel": "统计范围切换",
+    "mine": "我的统计",
+    "global": "全站大榜"
+  },
+  "global": {
+    "gateTitle": "登录查看全站剧本与角色大榜",
+    "gateDesc": "全站大榜汇集自愿参与统计的说书人数据，仅展示脱敏后的剧本胜率、角色出场率、存活率与人数段分布，不公开玩家昵称、复盘日志或配图。",
+    "gateLoginBtn": "登录 / 注册云端账号",
+    "gateUnavailable": "当前部署未开启云端账号服务，暂无法查看全站大榜。",
+    "cacheHint": "全站汇总约每 {{minutes}} 分钟自动更新",
+    "loadFailed": "加载全站统计失败",
+    "retry": "重试",
+    "tabs": {
+      "ariaLabel": "全站大榜维度切换",
+      "overview": "总览",
+      "scripts": "剧本榜",
+      "roles": "角色榜",
+      "contributors": "贡献榜"
+    },
+    "contrib": {
+      "statusOn": "已参与全站统计",
+      "statusOff": "未参与全站统计",
+      "excludedBanner": "该账号已被管理员暂停全站统计资格，数据不会计入全站大榜。",
+      "summary": "已纳入 {{included}} / {{total}} 局（有效 {{eligible}} 局）",
+      "privacyHint": "与对局公开/私密独立：仅汇总剧本、角色与胜负，不公开玩家名、日志与配图。",
+      "enableBtn": "开启并自动计入新局",
+      "disableBtn": "退出全站统计",
+      "batchBtn": "将现有 {{count}} 局有效对局一并计入",
+      "batchConfirmTitle": "批量计入现有云端对局",
+      "batchConfirmDesc": "确认将你当前未纳入的 {{count}} 局云端对局（仅汇总有效完结对局的脱敏剧本/角色/胜负数据）加入全站统计？之后可随时单局排除或关闭总开关撤出。",
+      "manageMatchesBtn": "管理单局 ({{count}})",
+      "hideMatchesBtn": "收起单局列表",
+      "matchEligible": "有效",
+      "matchIneligible": "未达门槛",
+      "matchIncluded": "已计入",
+      "matchExcluded": "未计入",
+      "emptyCloudMatches": "云端暂无同步对局。",
+      "disableConfirmTitle": "退出全站统计",
+      "disableConfirmDesc": "关闭后你的全部对局将立即撤出全站大榜统计（不影响云端备份与公开主页）。确认关闭吗？"
+    },
+    "filters": {
+      "bucket": "人数段",
+      "bucketAll": "全部人数",
+      "bucket5_6": "5–6 人",
+      "bucket7_9": "7–9 人",
+      "bucket10_12": "10–12 人",
+      "bucket13p": "13+ 人",
+      "scope": "剧本范围",
+      "scopeAll": "全部（官方+自制）",
+      "scopeOfficial": "仅官方 5 本",
+      "scopeCustom": "仅自制剧本",
+      "minMatches": "最低场次",
+      "minOption": "≥ {{count}} 局",
+      "script": "筛选剧本",
+      "scriptAll": "全部上榜剧本",
+      "reset": "重置"
+    },
+    "kpi": {
+      "eligibleMatches": "有效对局总数",
+      "storytellers": "参与说书人",
+      "goodEvilRate": "全站善恶胜率",
+      "qualifiedScripts": "上榜剧本数",
+      "avgPlayers": "场均 {{count}} 人"
+    },
+    "badge": {
+      "official": "官方",
+      "custom": "自制",
+      "lowDiversity": "样本积累中"
+    },
+    "overview": {
+      "bucketTitle": "各人数段善恶胜率",
+      "bucketEmpty": "暂无符合筛选条件的人数段样本。",
+      "trendTitle": "近 12 个活跃月趋势",
+      "trendEmpty": "暂无足够月度样本。",
+      "matchesCount": "{{count}} 局",
+      "goodLabel": "善良胜率",
+      "evilLabel": "邪恶胜率"
+    },
+    "scripts": {
+      "empty": "当前筛选下暂无达到上榜门槛的剧本。",
+      "emptyHint": "官方剧本满最低场次即可上榜；自制剧本须至少 2 位不同说书人投稿且满最低场次。",
+      "colScript": "剧本",
+      "colType": "来源",
+      "colMatches": "场次",
+      "colStorytellers": "说书人",
+      "colGoodRate": "善良胜率",
+      "colAvgPlayers": "均人",
+      "drilldownHint": "点击剧本行查看该剧本专属角色与人数段分布",
+      "detailLoading": "正在加载剧本详情…",
+      "detailClose": "收起详情",
+      "detailBucketsTitle": "人数段胜率分布",
+      "detailRolesTitle": "剧本角色表现（按出场次数）"
+    },
+    "roles": {
+      "empty": "当前筛选下暂无达到上榜门槛的角色。",
+      "emptyHint": "官方角色满最低出场数即可上榜；自制角色须至少 2 位不同说书人贡献且满最低出场数。",
+      "factionAll": "全部",
+      "factionTownsfolk": "镇民",
+      "factionOutsider": "外来者",
+      "factionMinion": "爪牙",
+      "factionDemon": "恶魔",
+      "factionTraveler": "旅行者",
+      "colRole": "角色",
+      "colFaction": "阵营",
+      "colAppearances": "出场",
+      "colPickRate": "出场率",
+      "colWinRate": "胜率",
+      "colSurvivalRate": "存活率"
+    },
+    "contributors": {
+      "empty": "暂无已开启公开主页的贡献说书人。",
+      "privacyNote": "仅展示已开启公开主页且允许登录可见/公开访问的说书人；匿名贡献者仅计入全站总场次，不会在此露名。",
+      "colStoryteller": "说书人",
+      "colMatches": "有效贡献局数",
+      "colGoodRate": "善良胜率"
+    }
   }
 }

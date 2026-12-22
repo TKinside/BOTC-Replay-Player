@@ -341,8 +341,15 @@ function runInImmediateTx<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
+export interface CloudSyncStoreHooks {
+  onMatchFactsChanged?: (matchRowId: string, nowIso: string) => void
+}
+
 /** SQLite repository for Phase 2 cloud sync, snapshot history, and 30-day soft-delete trash. */
-export function createCloudSyncStore(db: DatabaseSync): CloudSyncStore {
+export function createCloudSyncStore(
+  db: DatabaseSync,
+  hooks?: CloudSyncStoreHooks,
+): CloudSyncStore {
   const upsertSnapshotStmt = db.prepare(`
     INSERT OR IGNORE INTO script_snapshots (
       content_hash, script_name, script_version, snapshot_json, byte_size, created_at
@@ -633,12 +640,17 @@ export function createCloudSyncStore(db: DatabaseSync): CloudSyncStore {
             }
           }
           const id = crypto.randomUUID()
+          const userOptRow = db
+            .prepare('SELECT stats_opt_in FROM users WHERE id = ?')
+            .get(user.id) as { stats_opt_in?: number } | undefined
+          const initialGlobalStats = userOptRow?.stats_opt_in === 1 ? 1 : 0
           db.prepare(`
             INSERT INTO user_matches (
               id, user_id, client_id, version, title, script_name, script_version,
               script_hash, player_count, event_count, winner, is_sample, visibility,
-              body_json, client_created_at, client_updated_at, server_updated_at, deleted_at
-            ) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 'private', ?, ?, ?, ?, NULL)
+              include_in_global_stats, body_json, client_created_at, client_updated_at,
+              server_updated_at, deleted_at
+            ) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 'private', ?, ?, ?, ?, ?, NULL)
           `).run(
             id,
             user.id,
@@ -651,11 +663,13 @@ export function createCloudSyncStore(db: DatabaseSync): CloudSyncStore {
             input.eventCount,
             input.winner,
             input.isSample ? 1 : 0,
+            initialGlobalStats,
             input.bodyJson,
             input.clientCreatedAt,
             input.clientUpdatedAt,
             nowIso,
           )
+          hooks?.onMatchFactsChanged?.(id, nowIso)
           return {
             ok: true,
             clientId: input.clientId,
@@ -745,6 +759,7 @@ export function createCloudSyncStore(db: DatabaseSync): CloudSyncStore {
           nowIso,
           existing.id,
         )
+        hooks?.onMatchFactsChanged?.(existing.id, nowIso)
 
         return {
           ok: true,
@@ -1121,6 +1136,7 @@ export function createCloudSyncStore(db: DatabaseSync): CloudSyncStore {
             SET version = ?, deleted_at = NULL, server_updated_at = ?
             WHERE id = ?
           `).run(nextVersion, nowIso, existing.id)
+          hooks?.onMatchFactsChanged?.(existing.id, nowIso)
           return {
             ok: true,
             kind,
@@ -1287,6 +1303,7 @@ export function createCloudSyncStore(db: DatabaseSync): CloudSyncStore {
           nowIso,
           existing.id,
         )
+        hooks?.onMatchFactsChanged?.(existing.id, nowIso)
 
         const rows = listMatchSnapsStmt.all(
           existing.id,

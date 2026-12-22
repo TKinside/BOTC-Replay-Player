@@ -30,6 +30,7 @@ COPY --from=builder /app/server.ts ./server.ts
 COPY --from=builder /app/server ./server
 COPY --from=builder /app/api ./api
 COPY --from=builder /app/scripts ./scripts
+COPY --from=builder /app/src/data ./src/data
 
 RUN mkdir -p /app/data/uploads && chown -R node:node /app
 

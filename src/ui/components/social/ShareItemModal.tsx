@@ -20,6 +20,10 @@ import {
   updateItemVisibility,
   updateShareLink,
 } from '../../lib/socialApi'
+import {
+  fetchMyGlobalStatsStatus,
+  updateMatchGlobalStatsOptIn,
+} from '../../lib/globalStatsApi'
 import { useAuth } from '../../hooks/useAuth'
 import { useLocale } from '../../hooks/useLocale'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
@@ -69,6 +73,8 @@ function ShareItemModalBody({
 
   const [visibility, setVisibility] = useState<SocialItemVisibility>(initialVisibility)
   const [savingVis, setSavingVis] = useState(false)
+  const [globalStatsIncluded, setGlobalStatsIncluded] = useState<boolean | null>(null)
+  const [savingGlobalStats, setSavingGlobalStats] = useState(false)
 
   const [links, setLinks] = useState<ShareRecordSummary[]>([])
   const [loadingLinks, setLoadingLinks] = useState(true)
@@ -118,6 +124,40 @@ function ShareItemModalBody({
       })
     return () => controller.abort()
   }, [kind, clientId])
+
+  useEffect(() => {
+    if (kind !== 'match' || !user) return
+    const controller = new AbortController()
+    void fetchMyGlobalStatsStatus(controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return
+        const found = res.matches.find((m) => m.clientId === clientId)
+        setGlobalStatsIncluded(found ? found.includeInGlobalStats : false)
+      })
+      .catch(() => {
+        // Non-blocking
+      })
+    return () => controller.abort()
+  }, [kind, clientId, user])
+
+  const handleToggleGlobalStats = useCallback(
+    async (next: boolean) => {
+      if (savingGlobalStats || globalStatsIncluded === null) return
+      setSavingGlobalStats(true)
+      setError(null)
+      const prev = globalStatsIncluded
+      setGlobalStatsIncluded(next)
+      try {
+        await updateMatchGlobalStatsOptIn(clientId, next)
+      } catch (err: unknown) {
+        setGlobalStatsIncluded(prev)
+        setError(err instanceof Error ? err.message : '更新全站统计状态失败')
+      } finally {
+        setSavingGlobalStats(false)
+      }
+    },
+    [savingGlobalStats, globalStatsIncluded, clientId],
+  )
 
   const handleVisibilityChange = useCallback(
     async (next: SocialItemVisibility) => {
@@ -318,6 +358,34 @@ function ShareItemModalBody({
               </p>
             ) : null}
           </section>
+
+          {kind === 'match' && user && globalStatsIncluded !== null ? (
+            <section className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs">
+              <label className="flex cursor-pointer items-start gap-2">
+                <input
+                  type="checkbox"
+                  disabled={savingGlobalStats}
+                  checked={globalStatsIncluded}
+                  data-testid="share-global-stats-toggle"
+                  onChange={(e) => void handleToggleGlobalStats(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span className="min-w-0">
+                  <span className="block font-medium text-[var(--ink)]">
+                    {t('common:share.globalStatsLabel')}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] leading-snug text-[var(--ink-muted)]">
+                    {t('common:share.globalStatsDesc')}
+                  </span>
+                  {!user.statsOptIn ? (
+                    <span className="mt-1 block text-[11px] text-[#7A5C22]">
+                      {t('common:share.globalStatsAccountOffHint')}
+                    </span>
+                  ) : null}
+                </span>
+              </label>
+            </section>
+          ) : null}
 
           <form
             onSubmit={(e) => void handleCreate(e)}

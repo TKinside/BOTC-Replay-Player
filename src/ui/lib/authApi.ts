@@ -295,6 +295,7 @@ export async function updateAdminUser(
   patch: {
     status?: UserAccountStatus
     groupId?: string
+    statsExcluded?: boolean
   },
 ): Promise<AdminUserSummary> {
   const data = await requestJson<{ user: AdminUserSummary }>(

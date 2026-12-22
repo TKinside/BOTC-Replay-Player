@@ -54,6 +54,18 @@ function AppRoutes() {
             </Suspense>
           }
         />
+        <Route
+          path="stats/global"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="stats" label={t('loading.stats')} />
+              }
+            >
+              <StatsPage />
+            </Suspense>
+          }
+        />
         <Route path="settings" element={<SettingsPage />} />
         <Route
           path="admin"

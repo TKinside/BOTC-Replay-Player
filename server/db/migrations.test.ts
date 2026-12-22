@@ -7,12 +7,12 @@ describe('server SQLite migrations', () => {
     const db = openAnnouncementDb(':memory:')
     try {
       const first = runServerMigrations(db, '2026-12-21T00:00:00.000Z')
-      expect(first.appliedVersions).toEqual([1, 2, 3, 4])
-      expect(first.currentVersion).toBe(4)
+      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5])
+      expect(first.currentVersion).toBe(5)
 
       const second = runServerMigrations(db, '2026-12-21T01:00:00.000Z')
       expect(second.appliedVersions).toEqual([])
-      expect(second.currentVersion).toBe(4)
+      expect(second.currentVersion).toBe(5)
 
       const modeRow = db
         .prepare("SELECT value_json FROM site_settings WHERE key = 'registration_mode'")
@@ -39,6 +39,8 @@ describe('server SQLite migrations', () => {
       expect(tables).toContain('user_bookmarks')
       expect(tables).toContain('media_assets')
       expect(tables).toContain('user_groups')
+      expect(tables).toContain('match_stats_facts')
+      expect(tables).toContain('match_role_facts')
 
       const groups = db
         .prepare('SELECT id, is_default, quota_matches, quota_shares FROM user_groups ORDER BY sort_order')
@@ -91,13 +93,19 @@ describe('server SQLite migrations', () => {
           revoked_at TEXT,
           created_at TEXT NOT NULL
         );
+        CREATE TABLE user_matches (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          client_id TEXT NOT NULL,
+          deleted_at TEXT
+        );
       `)
       db.prepare("INSERT INTO schema_migrations VALUES (1, 'v1', ?), (2, 'v2', ?), (3, 'v3', ?)").run(now, now, now)
       db.prepare("INSERT INTO users (id, handle, display_name, password_hash, created_at, updated_at) VALUES ('legacy1', 'legacy_user', 'Legacy', 'h', ?, ?)").run(now, now)
 
       const res = runServerMigrations(db, now)
-      expect(res.appliedVersions).toEqual([4])
-      expect(res.currentVersion).toBe(4)
+      expect(res.appliedVersions).toEqual([4, 5])
+      expect(res.currentVersion).toBe(5)
 
       const legacy = db.prepare("SELECT group_id FROM users WHERE id = 'legacy1'").get() as { group_id: string }
       expect(legacy.group_id).toBe('core')

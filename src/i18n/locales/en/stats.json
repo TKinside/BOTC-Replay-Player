@@ -208,5 +208,123 @@
     "colGames": "Games",
     "colRate": "Avg/Game",
     "colBreakdown": "Breakdown"
+  },
+  "scope": {
+    "ariaLabel": "Statistics scope",
+    "mine": "My Stats",
+    "global": "Global Stats"
+  },
+  "global": {
+    "gateTitle": "Sign in to view Global Stats",
+    "gateDesc": "The global leaderboard aggregates opted-in storyteller data with only anonymized script win rates, role pick rates, survival rates, and player-count distributions. Player names, logs, and images are never exposed.",
+    "gateLoginBtn": "Sign In / Register",
+    "gateUnavailable": "Cloud accounts are disabled on this deployment, so global stats are unavailable.",
+    "cacheHint": "Global totals refresh about every {{minutes}} min",
+    "loadFailed": "Failed to load global stats",
+    "retry": "Retry",
+    "tabs": {
+      "ariaLabel": "Global stats sections",
+      "overview": "Overview",
+      "scripts": "Scripts",
+      "roles": "Roles",
+      "contributors": "Contributors"
+    },
+    "contrib": {
+      "statusOn": "Opted into global stats",
+      "statusOff": "Not contributing",
+      "excludedBanner": "Global stats eligibility for this account has been paused by an administrator.",
+      "summary": "{{included}} / {{total}} matches included ({{eligible}} eligible)",
+      "privacyHint": "Separate from public/private profile listing: only anonymized script, role, and outcome facts are aggregated.",
+      "enableBtn": "Enable for new matches",
+      "disableBtn": "Opt out",
+      "batchBtn": "Include {{count}} existing eligible matches",
+      "batchConfirmTitle": "Include Existing Cloud Matches",
+      "batchConfirmDesc": "Include your {{count}} currently excluded cloud matches (only eligible finished games contribute anonymized script/role/outcome facts)? You can exclude individual matches or opt out anytime.",
+      "manageMatchesBtn": "Manage matches ({{count}})",
+      "hideMatchesBtn": "Hide matches",
+      "matchEligible": "Eligible",
+      "matchIneligible": "Ineligible",
+      "matchIncluded": "Included",
+      "matchExcluded": "Excluded",
+      "emptyCloudMatches": "No synced cloud matches yet.",
+      "disableConfirmTitle": "Opt Out of Global Stats",
+      "disableConfirmDesc": "All of your matches will be immediately removed from the global leaderboard (cloud backups and public profiles stay intact). Continue?"
+    },
+    "filters": {
+      "bucket": "Players",
+      "bucketAll": "All Sizes",
+      "bucket5_6": "5–6P",
+      "bucket7_9": "7–9P",
+      "bucket10_12": "10–12P",
+      "bucket13p": "13+P",
+      "scope": "Scripts",
+      "scopeAll": "All (Official + Custom)",
+      "scopeOfficial": "Official 5 Only",
+      "scopeCustom": "Custom Only",
+      "minMatches": "Min Games",
+      "minOption": "≥ {{count}}",
+      "script": "Script",
+      "scriptAll": "All Qualified Scripts",
+      "reset": "Reset"
+    },
+    "kpi": {
+      "eligibleMatches": "Eligible Matches",
+      "storytellers": "Storytellers",
+      "goodEvilRate": "Good / Evil Rate",
+      "qualifiedScripts": "Qualified Scripts",
+      "avgPlayers": "Avg {{count}}P"
+    },
+    "badge": {
+      "official": "Official",
+      "custom": "Custom",
+      "lowDiversity": "Growing sample"
+    },
+    "overview": {
+      "bucketTitle": "Win Rate by Player Count",
+      "bucketEmpty": "No player-count samples for the current filter.",
+      "trendTitle": "Last 12 Active Months",
+      "trendEmpty": "Not enough monthly samples yet.",
+      "matchesCount": "{{count}} games",
+      "goodLabel": "Good Rate",
+      "evilLabel": "Evil Rate"
+    },
+    "scripts": {
+      "empty": "No scripts meet the leaderboard threshold yet.",
+      "emptyHint": "Official scripts qualify once they reach the minimum game count; custom scripts require at least 2 distinct storytellers.",
+      "colScript": "Script",
+      "colType": "Type",
+      "colMatches": "Games",
+      "colStorytellers": "Storytellers",
+      "colGoodRate": "Good Rate",
+      "colAvgPlayers": "Avg P",
+      "drilldownHint": "Click a script row to inspect role performance and player-count breakdown",
+      "detailLoading": "Loading script breakdown…",
+      "detailClose": "Close details",
+      "detailBucketsTitle": "Win Rate by Player Count",
+      "detailRolesTitle": "Roles in This Script"
+    },
+    "roles": {
+      "empty": "No roles meet the leaderboard threshold yet.",
+      "emptyHint": "Official roles qualify once they reach the minimum appearance count; custom roles require at least 2 distinct storytellers.",
+      "factionAll": "All",
+      "factionTownsfolk": "Townsfolk",
+      "factionOutsider": "Outsider",
+      "factionMinion": "Minion",
+      "factionDemon": "Demon",
+      "factionTraveler": "Traveler",
+      "colRole": "Role",
+      "colFaction": "Faction",
+      "colAppearances": "Games",
+      "colPickRate": "Pick Rate",
+      "colWinRate": "Win Rate",
+      "colSurvivalRate": "Survival"
+    },
+    "contributors": {
+      "empty": "No opted-in storytellers with public profiles yet.",
+      "privacyNote": "Only storytellers with public or signed-in profiles are listed here; private contributors remain anonymous in the totals.",
+      "colStoryteller": "Storyteller",
+      "colMatches": "Eligible Games",
+      "colGoodRate": "Good Rate"
+    }
   }
 }

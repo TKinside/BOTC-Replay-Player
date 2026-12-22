@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { getMatchService } from '@/application'
 import { useLocale } from '../hooks/useLocale'
@@ -39,6 +39,7 @@ import {
   StatsKpiRuler,
   StatsOverviewSection,
 } from '../components/stats/StatsOverviewSection'
+import { GlobalStatsView } from '../components/stats/global/GlobalStatsView'
 
 type StatsViewTab = 'overview' | 'players' | 'scripts' | 'roles' | 'awards'
 
@@ -484,9 +485,11 @@ function StatsSegmentedTabBar({
   )
 }
 
-/** Cross-match statistics center page (`/stats`), lazy-loaded from App router. */
+/** Cross-match statistics center page (`/stats` and `/stats/global`), lazy-loaded from App router. */
 export function StatsPage() {
   const { locale, t } = useLocale()
+  const location = useLocation()
+  const isGlobal = location.pathname.replace(/\/+$/, '').endsWith('/global')
   const pageTransition = usePageTransition()
   const motionOn = useMotionEnabled()
   const [matches, setMatches] = useState<Match[]>([])
@@ -506,6 +509,7 @@ export function StatsPage() {
   const [aliasModalOpen, setAliasModalOpen] = useState(false)
 
   useEffect(() => {
+    if (isGlobal) return
     let cancelled = false
     void (async () => {
       try {
@@ -522,7 +526,7 @@ export function StatsPage() {
     return () => {
       cancelled = true
     }
-  }, [t])
+  }, [isGlobal, t])
 
   const summary = useMemo(
     () =>
@@ -551,8 +555,45 @@ export function StatsPage() {
   return (
     <div className="flex flex-col gap-3.5 sm:gap-5">
       <header className="flex flex-col justify-between gap-2 pt-0.5 sm:flex-row sm:items-end sm:gap-3 sm:pt-1">
-        <div className="min-w-0">
+        <div className="flex flex-wrap items-end gap-3 min-w-0">
           <h2 className="heading-page">{t('stats:title')}</h2>
+          <LayoutGroup id="stats-scope-switcher">
+            <div
+              role="navigation"
+              aria-label={t('stats:scope.ariaLabel')}
+              data-testid="stats-scope-switcher"
+              className="inline-flex rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5"
+            >
+              {(
+                [
+                  { id: 'mine', to: '/stats', label: t('stats:scope.mine'), active: !isGlobal },
+                  { id: 'global', to: '/stats/global', label: t('stats:scope.global'), active: isGlobal },
+                ] as const
+              ).map((item) => (
+                <Link
+                  key={item.id}
+                  to={item.to}
+                  data-testid={`stats-scope-${item.id}`}
+                  aria-current={item.active ? 'page' : undefined}
+                  className={`relative min-h-8 inline-flex items-center px-3 py-1 text-xs font-medium transition-colors ${
+                    item.active
+                      ? 'text-[var(--accent)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {item.active ? (
+                    <motion.span
+                      layoutId="stats-scope-active-pill"
+                      aria-hidden="true"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                      className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
+                    />
+                  ) : null}
+                  <span className="relative z-10">{item.label}</span>
+                </Link>
+              ))}
+            </div>
+          </LayoutGroup>
         </div>
 
         <Link
@@ -566,6 +607,10 @@ export function StatsPage() {
 
       <DraftingRuleDivider />
 
+      {isGlobal ? (
+        <GlobalStatsView />
+      ) : (
+        <>
       {error && (
         <p className="rounded-[2px] border border-[var(--danger)]/40 bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--danger)]">
           {error}
@@ -686,6 +731,8 @@ export function StatsPage() {
           />
         ) : null}
       </AnimatePresence>
+        </>
+      )}
     </div>
   )
 }

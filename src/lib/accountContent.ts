@@ -136,6 +136,7 @@ export interface AuthUser {
   emailVerified: boolean
   profileVisibility: ProfileVisibility
   showStatsOnProfile: boolean
+  statsOptIn?: boolean
   status: UserAccountStatus
   groupId: string
   groupName: string
@@ -175,6 +176,8 @@ export interface AdminUserSummary {
   displayName: string
   email: string | null
   profileVisibility: ProfileVisibility
+  statsOptIn?: boolean
+  statsExcluded?: boolean
   status: UserAccountStatus
   groupId: string
   groupName: string

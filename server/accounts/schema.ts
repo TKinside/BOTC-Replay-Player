@@ -104,6 +104,7 @@ export interface AuthUser {
   emailVerified: boolean
   profileVisibility: ProfileVisibility
   showStatsOnProfile: boolean
+  statsOptIn: boolean
   status: UserAccountStatus
   groupId: string
   groupName: string
@@ -138,6 +139,8 @@ export interface AdminUserSummary {
   displayName: string
   email: string | null
   profileVisibility: ProfileVisibility
+  statsOptIn: boolean
+  statsExcluded: boolean
   status: UserAccountStatus
   groupId: string
   groupName: string
@@ -467,6 +470,7 @@ export function validateInviteCreateInput(
 export interface AdminUserPatchInput {
   status?: UserAccountStatus
   groupId?: string
+  statsExcluded?: boolean
 }
 
 export function validateAdminUserPatch(
@@ -491,6 +495,12 @@ export function validateAdminUserPatch(
       return { ok: false, status: 400, error: '目标用户分组无效' }
     }
     patch.groupId = clean
+  }
+  if ('statsExcluded' in obj) {
+    if (typeof obj.statsExcluded !== 'boolean') {
+      return { ok: false, status: 400, error: 'statsExcluded 须为布尔值' }
+    }
+    patch.statsExcluded = obj.statsExcluded
   }
   if (Object.keys(patch).length === 0) {
     return { ok: false, status: 400, error: '没有需要更新的字段' }

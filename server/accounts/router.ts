@@ -46,6 +46,7 @@ export interface AccountRouterOptions {
   registerLimiter?: LoginRateLimiter
   loginLimiter?: LoginRateLimiter
   recoverLimiter?: LoginRateLimiter
+  onStatsGovernanceChanged?: () => void
 }
 
 function getClientIp(req: express.Request): string {
@@ -380,6 +381,7 @@ function mountPublicAndAuthRoutes(
         return
       }
       res.setHeader('Set-Cookie', buildClearUserSessionCookie(options.cookieSecure))
+      options.onStatsGovernanceChanged?.()
       if (options.cosClient && result.deletedCosKeys.length > 0) {
         await Promise.allSettled(
           result.deletedCosKeys.map((key) => options.cosClient!.deleteObject('media', key)),
@@ -553,6 +555,9 @@ function mountAdminAccountRoutes(
       if (!updated.ok) {
         res.status(updated.status).json({ error: updated.error })
         return
+      }
+      if (checked.value.statsExcluded !== undefined || checked.value.status !== undefined) {
+        options.onStatsGovernanceChanged?.()
       }
       res.status(200).json({ user: updated.user })
     },

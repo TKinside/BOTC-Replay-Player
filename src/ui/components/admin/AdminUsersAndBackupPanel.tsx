@@ -297,12 +297,14 @@ function UserRowCard({
   groups,
   onChangeGroup,
   onToggleStatus,
+  onToggleStatsExcluded,
   onResetPwd,
 }: {
   user: AdminUserSummary
   groups: readonly UserGroupSummary[]
   onChangeGroup: (userId: string, groupId: string) => Promise<void>
   onToggleStatus: (user: AdminUserSummary) => Promise<void>
+  onToggleStatsExcluded: (user: AdminUserSummary) => Promise<void>
   onResetPwd: (user: AdminUserSummary) => Promise<void>
 }) {
   const { t } = useLocale()
@@ -346,6 +348,15 @@ function UserRowCard({
                 ? t('admin:accounts.usersActive')
                 : t('admin:accounts.usersSuspended')}
             </span>
+            {user.statsExcluded ? (
+              <span className="rounded-[2px] border border-[var(--accent)]/35 bg-[#F4E6E3] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                {t('admin:accounts.usersStatsExcluded')}
+              </span>
+            ) : user.statsOptIn ? (
+              <span className="rounded-[2px] border border-[var(--crystal)]/35 bg-[var(--crystal)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
+                {t('admin:accounts.usersStatsOptIn')}
+              </span>
+            ) : null}
           </div>
           {user.email ? (
             <p className="mt-0.5 font-mono text-[11px] text-[var(--ink-muted)]">{user.email}</p>
@@ -371,6 +382,17 @@ function UserRowCard({
             {user.status === 'active'
               ? t('admin:accounts.usersSuspendBtn')
               : t('admin:accounts.usersActivateBtn')}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            data-testid={`admin-user-stats-toggle-${user.handle}`}
+            onClick={() => void onToggleStatsExcluded(user)}
+            className="btn-secondary px-2.5 py-1 text-[11px]"
+          >
+            {user.statsExcluded
+              ? t('admin:accounts.usersRestoreStatsBtn')
+              : t('admin:accounts.usersExcludeStatsBtn')}
           </button>
           <button
             type="button"
@@ -1067,6 +1089,16 @@ export function AdminUsersAndBackupPanel({
                   try {
                     const nextStatus = target.status === 'active' ? 'suspended' : 'active'
                     const updated = await updateAdminUser(target.id, { status: nextStatus })
+                    setUsers((prev) => prev.map((x) => (x.id === target.id ? updated : x)))
+                  } catch (err) {
+                    handleErr(err)
+                  }
+                }}
+                onToggleStatsExcluded={async (target) => {
+                  try {
+                    const updated = await updateAdminUser(target.id, {
+                      statsExcluded: !target.statsExcluded,
+                    })
                     setUsers((prev) => prev.map((x) => (x.id === target.id ? updated : x)))
                   } catch (err) {
                     handleErr(err)

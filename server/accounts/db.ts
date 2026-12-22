@@ -69,6 +69,8 @@ interface UserRow {
   recovery_hashes_json: string
   profile_visibility: string
   show_stats_on_profile: number
+  stats_opt_in?: number
+  stats_excluded?: number
   status: string
   group_id: string
   group_name: string
@@ -148,6 +150,7 @@ function mapGroupRow(row: GroupRow): UserGroupSummary {
 const USER_SELECT_WITH_GROUP = `
   u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.email, u.email_verified,
   u.password_hash, u.recovery_hashes_json, u.profile_visibility, u.show_stats_on_profile,
+  u.stats_opt_in, u.stats_excluded,
   u.status, u.group_id, u.used_media_bytes, u.created_at, u.updated_at,
   g.name AS group_name,
   g.quota_matches AS group_quota_matches,
@@ -192,6 +195,7 @@ function mapAuthUser(
     emailVerified: row.email_verified === 1,
     profileVisibility: row.profile_visibility as ProfileVisibility,
     showStatsOnProfile: row.show_stats_on_profile === 1,
+    statsOptIn: row.stats_opt_in === 1,
     status: row.status as UserAccountStatus,
     groupId: row.group_id,
     groupName: row.group_name,
@@ -219,6 +223,8 @@ function mapAdminUser(
     displayName: user.displayName,
     email: user.email,
     profileVisibility: user.profileVisibility,
+    statsOptIn: user.statsOptIn,
+    statsExcluded: row.stats_excluded === 1,
     status: user.status,
     groupId: user.groupId,
     groupName: user.groupName,
@@ -1104,6 +1110,10 @@ export function createUserAccountStore(
         }
         sets.push('group_id = ?')
         params.push(targetGroup.id)
+      }
+      if (patch.statsExcluded !== undefined) {
+        sets.push('stats_excluded = ?')
+        params.push(patch.statsExcluded ? 1 : 0)
       }
       sets.push('updated_at = ?')
       params.push(nowIso, userId)
