@@ -4701,6 +4701,161 @@ describe('Curated Batch 8: Shanyu Yulai (22 roles — 205/205 milestone)', () =>
   })
 })
 
+describe('Distilled generic & homebrew inference (unindexed zh-CN & en roles)', () => {
+  const hbRoles: RoleDef[] = [
+    { id: 'hbjudge', name: '自制判官', faction: 'townsfolk', source: 'script-json' },
+    { id: 'hbguard', name: '自制护卫', faction: 'townsfolk', source: 'script-json' },
+    { id: 'hbdrunk', name: '自制伪装者', faction: 'outsider', source: 'script-json' },
+    { id: 'hbseal', name: '自制封印者', faction: 'minion', source: 'script-json' },
+    { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'script-json' },
+  ]
+
+  function makeHbMatch(
+    phases: Match['phases'],
+    events: Match['events'],
+    players: Match['players'],
+  ): Match {
+    return {
+      schemaVersion: 1,
+      id: 'm-hb',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      script: { id: 's-hb', name: 'Homebrew', origin: { kind: 'townsquare-json' }, roles: hbRoles },
+      players,
+      phases,
+      events,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    }
+  }
+
+  it('infers structured Storyteller visit, forced execution survival branch, strict team-loses, endgame swap, cognitive override, substitute death, and target ability loss for Chinese homebrew roles', () => {
+    const visit = inferAbilitySuggestionReport({
+      id: 'hbvisit',
+      name: '自制访客',
+      ability: '每个白天限一次，你可以拜访说书人并获得一条线索。',
+    })
+    expect(visit.mechanics?.oncePerGame).toBe(false)
+    expect(visit.suggestions.map((s) => s.id)).toEqual(['fallback-visit-storyteller'])
+
+    const execRep = inferAbilitySuggestionReport({
+      id: 'hbjudge',
+      name: '自制判官',
+      ability: '违背规则的玩家可能会被立即处决。',
+    })
+    const execAct = execRep.suggestions.find((s) => s.id === 'fallback-forced-execution')?.action
+    if (execAct?.kind !== 'custom-quick-action') throw new Error('Expected fallback execution')
+    const survText = renderCustomQuickActionPipeline(execAct, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      branchPicks: { 'fallback-exec-outcome': ['exec-survive'] },
+      roles: hbRoles,
+      locale: 'zh-CN',
+    })
+    const execM = makeHbMatch(
+      [{ id: 'd1', kind: 'day', index: 1, label: 'D1' }],
+      [{ id: 'e1', typeId: 'custom', phaseId: 'd1', at: '2026-12-22T00:00:00.000Z', payload: {}, text: survText }],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'hbjudge' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+      ],
+    )
+    expect(deriveLivePlayerStatuses(execM).byPlayerId.get('p2')?.dead).toBe(false)
+    expect(findRecentExecutedPlayerId(execM, 'd1')).toBeUndefined()
+
+    const loseRepEvil = inferAbilitySuggestionReport(
+      { id: 'hblose', name: '自制忌者', ability: '如果你死于处决，你的阵营落败。' },
+      { actorAlignment: 'evil' },
+    )
+    const loseAct = loseRepEvil.suggestions.find((s) => s.id === 'fallback-team-loses')?.action
+    if (loseAct?.kind !== 'custom-quick-action') throw new Error('Expected fallback team loses')
+    const loseStep = loseAct.steps?.[0]
+    if (loseStep?.kind !== 'branch') throw new Error('Expected branch')
+    expect(loseStep.branches.map((b) => b.id)).toEqual(['evil-loses', 'good-loses'])
+    for (const b of loseStep.branches) {
+      expect(b.template).not.toContain('获胜')
+    }
+
+    const swapRep = inferAbilitySuggestionReport(
+      { id: 'hbswap', name: '自制反转者', ability: '胜负结果会被对调，即使你已死亡。' },
+      { phaseKind: 'end', phaseIndex: 9, actorDead: true },
+    )
+    expect(swapRep.primarySuggestions.map((s) => s.id)).toEqual(['fallback-invert-outcome'])
+
+    const cogRep = inferAbilitySuggestionReport(
+      { id: 'hbdrunk', name: '自制伪装者', ability: '你以为你是一个外来者，但你实际上不是。' },
+      { phaseKind: 'setup', phaseIndex: 0 },
+    )
+    expect(cogRep.primarySuggestions.map((s) => s.id)).toEqual(['fallback-cognitive-override'])
+
+    const guardRep = inferAbilitySuggestionReport({
+      id: 'hbguard',
+      name: '自制护卫',
+      ability: '每个夜晚*，你要选择一名玩家：如果他在今晚死亡，你代替他死亡。',
+    })
+    expect(guardRep.suggestions.map((s) => s.id)).toEqual([
+      'choose-guard',
+      'fallback-substitute-death',
+    ])
+
+    const sealRep = inferAbilitySuggestionReport({
+      id: 'hbseal',
+      name: '自制封印者',
+      ability: '每局游戏限一次，你可以让一名玩家失去自身能力。',
+    })
+    expect(sealRep.suggestions.some((s) => s.id === 'fallback-target-lose-ability')).toBe(true)
+  })
+
+  it('infers English homebrew roles cleanly with zero CJK leaks and guards passive defense', () => {
+    const zhRe = /[\u4e00-\u9fff]/
+    const cases = [
+      { id: 'en_passive', name: 'Mirror Guard', ability: 'When another player chooses you at night, nothing happens.' },
+      { id: 'en_visit', name: 'Chronicler', ability: 'Once per day, you may visit the Storyteller for a clue.' },
+      { id: 'en_exec', name: 'Marshal', ability: 'A player who speaks falsely may be executed immediately.' },
+      { id: 'en_lose', name: 'Martyr', ability: 'If you are executed, your team loses.' },
+      { id: 'en_role', name: 'Mimic', ability: 'Each night, choose a Townsfolk character to gain their ability.' },
+      { id: 'en_sub', name: 'Warden', ability: 'Each night*, choose a player: if they die, you die instead of them.' },
+      { id: 'en_swap', name: 'Trickster', ability: 'Win and lose conditions are reversed, even if you are dead.' },
+      { id: 'en_cog', name: 'Sleeper', ability: 'You think you are a Townsfolk, but you are a Minion.' },
+    ]
+    for (const c of cases) {
+      const rep = inferAbilitySuggestionReport(c, { locale: 'en' })
+      for (const s of rep.suggestions) {
+        expect(s.label, `${c.id}.label`).not.toMatch(zhRe)
+        expect(s.hint, `${c.id}.hint`).not.toMatch(zhRe)
+        if (s.action.kind === 'custom-quick-action') {
+          expect(s.action.template, `${c.id}.template`).not.toMatch(zhRe)
+        }
+      }
+    }
+
+    expect(
+      inferAbilitySuggestionReport(cases[0], { locale: 'en' }).suggestions,
+    ).toEqual([])
+    expect(
+      inferAbilitySuggestionReport(cases[1], { locale: 'en' }).suggestions.map((s) => s.id),
+    ).toEqual(['fallback-visit-storyteller'])
+    expect(
+      inferAbilitySuggestionReport(cases[2], { locale: 'en' }).suggestions.map((s) => s.id),
+    ).toEqual(['fallback-forced-execution'])
+    const enLose = inferAbilitySuggestionReport(cases[3], { locale: 'en', actorAlignment: 'good' })
+    expect(enLose.suggestions.map((s) => s.id)).toEqual(['fallback-team-loses'])
+    const enRole = inferAbilitySuggestionReport(cases[4], { locale: 'en' })
+    expect(enRole.suggestions[0]?.action).toEqual({ kind: 'choose-role', gainAbilityAfter: true })
+    expect(
+      inferAbilitySuggestionReport(cases[5], { locale: 'en' }).suggestions.map((s) => s.id),
+    ).toEqual(['choose-guard', 'fallback-substitute-death'])
+    expect(
+      inferAbilitySuggestionReport(cases[6], { locale: 'en', phaseKind: 'end', phaseIndex: 9, actorDead: true })
+        .primarySuggestions.map((s) => s.id),
+    ).toEqual(['fallback-invert-outcome'])
+    expect(
+      inferAbilitySuggestionReport(cases[7], { locale: 'en', phaseKind: 'setup', phaseIndex: 0 })
+        .primarySuggestions.map((s) => s.id),
+    ).toEqual(['fallback-cognitive-override'])
+  })
+})
+
 describe('Per-script custom quick action override', () => {
   it('promotes script custom quick actions over auto-inferred suggestions, supports zero-ability roles, and demotes used oncePerGame actions', () => {
     const customBlankRole: RoleDef = {

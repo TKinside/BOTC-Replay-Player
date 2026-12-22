@@ -415,26 +415,59 @@ export function inferMechanicsFromAbilityText(
   ) {
     add('day')
   }
+
+  // Only mark on-death / on-execution when THIS character dies or is executed (never for other players or active self-death cost)
+  const selfExecutedRe =
+    /(?:如果|若|当)?你(?:被处决|死于处决|死于这次处决)|(?:if|when)\s+you\s+(?:are\s+executed|die\s+by\s+execution)/i
+  const selfDeathTriggerRe =
+    /(?:如果|若|当)你(?:在(?:白天|夜晚))?死亡|在你死后|(?:if|when)\s+you\s+die\b/i
+  if (selfDeathTriggerRe.test(text) || selfExecutedRe.test(text)) {
+    add('on-death')
+    if (selfExecutedRe.test(text)) add('on-execution')
+  }
+
+  // Setup includes explicit setup tags, cognitive overrides, and entry-time aura drunk/poison
   if (
-    /当你死亡|如果你死亡|死于处决|被处决死亡|when you die|if you die|executed/i.test(
+    /游戏开始时|设置阶段|开局|\[.*[-+]|\bsetup\b|start\s+of\s+the\s+game|you\s+think\s+you\s+are|你以为你是一个?|与你邻近的[^。；;]{0,12}(?:醉酒|中毒)|all\s+\w+\s+are/i.test(
       text,
     )
   ) {
-    add('on-death')
-    if (/处决|execut/i.test(text)) add('on-execution')
-  }
-  if (/游戏开始时|设置阶段|\[.*[-+]|\bsetup\b/i.test(text)) {
     add('setup')
   }
   if (timing.length === 0) {
     add('passive')
   }
 
+  // Distinguish per-day / per-night limits from once-per-game limits, and avoid flagging composite loop+once roles as card-wide oncePerGame
+  const textWithoutCycleOnce = text.replace(
+    /每个(?:白天|夜晚)限一次|\bonce\s+per\s+(?:day|night)\b/gi,
+    '',
+  )
+  const hasOncePerGame = /每局(?:游戏)?限一次|每局限一次|\bonce\s+per\s+game\b/i.test(
+    textWithoutCycleOnce,
+  )
+  const sentences = text.split(/[。；;.!?]+/).map((s) => s.trim()).filter(Boolean)
+  const hasUnboundedRepeatingLoop = sentences.some(
+    (s) =>
+      /(?:每个夜晚\*?|在夜晚时\*|每个白天|each\s+night\*?|each\s+day)/i.test(s) &&
+      !/每局(?:游戏)?限一次|每局限一次|\bonce\s+per\s+game\b/i.test(s),
+  )
+  const oncePerGame = hasOncePerGame && !hasUnboundedRepeatingLoop
+
+  const explicitPersistDeadRe =
+    /即使你(?:已|已经)?死亡|即使你死于处决|即使你失去能力|在你死后|\beven\s+if\s+(?:you\s+are\s+)?dead\b|\bwhile\s+dead\b/i
+  const hasActiveRepeating =
+    timing.includes('first-night') ||
+    timing.includes('other-nights') ||
+    timing.includes('every-night') ||
+    timing.includes('day')
+  const worksWhileDead =
+    explicitPersistDeadRe.test(text) ||
+    (timing.includes('on-death') && !hasActiveRepeating)
+
   return {
     timing,
-    oncePerGame: /每局游戏限一次|每局限一次|限一次|once per game/i.test(text),
-    worksWhileDead: /即使你已死亡|当你死亡|死后|even if you are dead|while dead/i.test(
-      text,
-    ),
+    oncePerGame,
+    worksWhileDead,
   }
 }

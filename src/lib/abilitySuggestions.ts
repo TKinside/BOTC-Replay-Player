@@ -15,6 +15,7 @@ import {
   type ScopedGroupQuickAction,
 } from './customRoleQuickActions'
 import { resolveCuratedRoleSpec } from './curatedRoleSuggestions'
+import { makeCuratedActionSuggestion } from './curatedRoles/shared'
 import {
   parseLogText,
   stripTextColorMarkup,
@@ -1317,9 +1318,10 @@ function isDeferredConditionalTrigger(
   sentence: string,
 ): boolean {
   if (
-    /(?:明天|次日|下个黄昏|下个黎明|死于处决|被处决|发起提名|提名他|死亡时|在你死后|被[^，,]{0,6}杀死|先死于|下次)/.test(
+    /(?:明天|次日|今晚(?:死亡|被)|下个黄昏|下个黎明|死于处决|被处决|发起提名|提名他|死亡时|在你死后|被[^，,]{0,6}杀死|先死于|下次)/.test(
       condClause,
-    )
+    ) ||
+    /代替他死亡/.test(outcomeClause)
   ) {
     return true
   }
@@ -1789,16 +1791,74 @@ export function inferAbilitySuggestionReport(
   // Pure English homebrew role fallback when no Chinese wiki entry & no Chinese chars in ability text
   if (!zhWikiEntry && ability && !/[\u4e00-\u9fa5]/.test(ability)) {
     const suffix = inferNumberSuffix(ability, locale)
-    if (/\bchoose\b/i.test(ability)) {
-      const followUp = /\bpoison/i.test(ability)
+    // Strip passive "when/if another player chooses you" clauses so defensive roles never emit choose-players
+    const activeAbilityEn = ability.replace(
+      /\b(?:when|if|whenever)\s+(?:another|any|a)\s+player\s+chooses?\s+you\b[^.;!?]*/gi,
+      '',
+    )
+    if (/\bdie\s+instead\s+of\b/i.test(ability)) {
+      const noteStr = isEn ? 'guarded' : '守护'
+      push({
+        id: 'choose-guard',
+        label: isEn ? 'Choose 1 player (Guard)' : '选择 1 名玩家（守护）',
+        hint: isEn ? 'Logs guarding target for substitute death' : '记录要守护的目标玩家',
+        icon: 'choose',
+        badge: isEn ? 'Pre-filled' : '预填说明',
+        action: { kind: 'choose-players', expectedCount: 1, defaultNote: noteStr },
+      })
+      push(
+        makeCuratedActionSuggestion({
+          id: 'fallback-substitute-death',
+          label: isEn ? 'Die instead of protected player' : '代替被保护玩家死亡',
+          hint: isEn
+            ? 'Marks only this player dead; protected player stays alive'
+            : '仅标记自身死亡，不误标被保护玩家',
+          badge: isEn ? 'Substitute' : '替死结算',
+          icon: 'death-revive',
+          statusEffect: { target: 'actor', kind: 'dead' },
+          template: isEn
+            ? '{actor} died instead of {target:Protected player}'
+            : '{actor}代替{target:被保护玩家}死亡了',
+        }),
+      )
+    } else if (/\bchoose\s+(?:a|an)\s+(?:character|role|Townsfolk|Outsider|Minion|Demon)\b/i.test(activeAbilityEn)) {
+      const gainsAbility = /\bgain(?:s|ed)?\b[^.;!?]{0,20}\bability\b/i.test(ability)
+      push({
+        id: gainsAbility ? 'choose-role-gain-ability' : 'choose-role',
+        label: gainsAbility
+          ? isEn
+            ? 'Choose role (& gain ability)'
+            : '选择角色（同步记获得能力）'
+          : isEn
+            ? 'Choose role'
+            : '选择角色',
+        hint: gainsAbility
+          ? isEn
+            ? 'Logs choosing a role and gaining its ability'
+            : '点选角色并自动记录获得该角色能力'
+          : isEn
+            ? 'Pick a script role directly'
+            : '直接点选剧本角色',
+        icon: gainsAbility ? 'gain-ability' : 'choose',
+        badge: gainsAbility
+          ? isEn
+            ? '2-Step Chain'
+            : '二步串联'
+          : isEn
+            ? 'Direct'
+            : '直达',
+        action: { kind: 'choose-role', gainAbilityAfter: gainsAbility },
+      })
+    } else if (/\bchoose\b/i.test(activeAbilityEn)) {
+      const followUp = /\bpoison/i.test(activeAbilityEn)
         ? ({ kind: 'target-poisoned' } as const)
-        : /\bdrunk/i.test(ability)
+        : /\bdrunk/i.test(activeAbilityEn)
           ? ({ kind: 'target-drunk' } as const)
-          : /\bdie|dies|kill/i.test(ability)
+          : /\bdie|dies|kill/i.test(activeAbilityEn)
             ? ({ kind: 'target-died' } as const)
-            : /\bhow many\b/i.test(ability)
+            : /\bhow many\b/i.test(activeAbilityEn)
               ? ({ kind: 'learn-number', suggestedSuffix: suffix } as const)
-              : /\byes or no\b|\bif\b/i.test(ability)
+              : /\byes or no\b|\bif\b/i.test(activeAbilityEn)
                 ? ({ kind: 'learn-yes-no' } as const)
                 : undefined
       push({
@@ -1814,7 +1874,191 @@ export function inferAbilitySuggestionReport(
           ...(followUp ? { followUp } : {}),
         },
       })
-    } else if (/\bhow many\b|\bnumber\b/i.test(ability)) {
+    }
+    if (
+      /\bvisit\s+the\s+Storyteller\b/i.test(ability) &&
+      !/\b(?:Demon|Minion|other\s+players?)\s+(?:may|can)?\s*visit\s+the\s+Storyteller\b/i.test(
+        ability,
+      )
+    ) {
+      push(
+        makeCuratedActionSuggestion({
+          id: 'fallback-visit-storyteller',
+          label: isEn ? 'Visit Storyteller & record info' : '拜访说书人并记录得知内容',
+          hint: isEn
+            ? 'Structured daytime visit log with learned info'
+            : '结构化记录拜访说书人得知的信息或结果',
+          badge: isEn ? 'Day · Visit' : '白天 · 拜访',
+          icon: 'learn',
+          timingOverride: ['day'],
+          worksWhileDeadOverride: false,
+          template: isEn
+            ? '{actor} visited the Storyteller and learned: {text:Info or result}'
+            : '{actor}拜访了说书人，得知：{text:得知的信息或结果}',
+        }),
+      )
+    }
+    if (
+      /\b(?:executed\s+immediately|may\s+be\s+executed)\b/i.test(ability) &&
+      !/\bif\s+you\s+are\s+executed\b/i.test(ability)
+    ) {
+      push(
+        makeCuratedActionSuggestion({
+          id: 'fallback-forced-execution',
+          label: isEn ? 'Immediate execution (with survival branch)' : '触发立即处决（含免死分支）',
+          hint: isEn
+            ? 'Supports both executed-and-died and survived-execution'
+            : '支持「死于处决」与「被处决但免于死亡」双分支',
+          badge: isEn ? 'Execution' : '强制处决',
+          icon: 'death-revive',
+          template: isEn
+            ? '{actor} triggered an immediate execution on {target:Executed player}'
+            : '{actor}触发能力，立即处决{target:被处决玩家}',
+          steps: [
+            {
+              kind: 'template',
+              id: 'fallback-exec-target',
+              title: isEn ? 'Executed player' : '被处决玩家',
+              template: isEn
+                ? '{actor} triggered an immediate execution on {target:Executed player}'
+                : '{actor}触发能力，立即处决{target:被处决玩家}',
+            },
+            {
+              kind: 'branch',
+              id: 'fallback-exec-outcome',
+              title: isEn ? 'Execution outcome' : '处决结果',
+              prompt: isEn ? 'Did the executed player die?' : '选择被处决玩家是否死亡',
+              branches: [
+                {
+                  id: 'exec-die',
+                  label: isEn ? 'Executed and died' : '死于处决（同步记死亡）',
+                  template: isEn ? '{target} was executed and died' : '{target}死于处决',
+                  statusEffect: { target: 'target', kind: 'dead' },
+                },
+                {
+                  id: 'exec-survive',
+                  label: isEn ? 'Executed, but did not die' : '被处决，但免于死亡',
+                  template: isEn
+                    ? '{target} was executed, but did not die'
+                    : '{target}被处决，但免于死亡',
+                },
+              ],
+            },
+          ],
+        }),
+      )
+    }
+    if (/\byour\s+team\s+loses\b/i.test(ability)) {
+      const isEvil = ctx.actorAlignment === 'evil'
+      const goodLoses = {
+        id: 'good-loses',
+        label: isEn ? 'Good team loses' : '善良阵营落败',
+        template: isEn ? 'Due to {actor}, Good team loses' : '因{actor}能力，善良阵营落败',
+      }
+      const evilLoses = {
+        id: 'evil-loses',
+        label: isEn ? 'Evil team loses' : '邪恶阵营落败',
+        template: isEn ? 'Due to {actor}, Evil team loses' : '因{actor}能力，邪恶阵营落败',
+      }
+      push(
+        makeCuratedActionSuggestion({
+          id: 'fallback-team-loses',
+          label: isEn ? 'Team loses (by current alignment)' : '所在阵营落败（按当前阵营）',
+          hint: isEn
+            ? 'Records only the losing team without assuming the opposing team wins'
+            : '严格只记录落败方，不擅自附带对方阵营获胜',
+          badge: isEn ? 'Alignment' : '阵营结局',
+          icon: 'choose',
+          template: (isEvil ? evilLoses : goodLoses).template,
+          steps: [
+            {
+              kind: 'branch',
+              id: 'fallback-lose-team',
+              title: isEn ? 'Losing team' : '落败阵营',
+              prompt: isEn ? 'Select the losing team' : '选择当前落败阵营',
+              branches: isEvil ? [evilLoses, goodLoses] : [goodLoses, evilLoses],
+            },
+          ],
+        }),
+      )
+    }
+    if (/\b(?:win\s+and\s+lose\s+conditions\s+are\s+reversed|invert\w*\s+win)\b/i.test(ability)) {
+      push(
+        makeCuratedActionSuggestion({
+          id: 'fallback-invert-outcome',
+          label: isEn ? 'Invert win/loss outcome' : '终局对调胜负结果',
+          hint: isEn
+            ? 'Works even if dead and stays primary during the End phase'
+            : '死后仍生效且终局阶段保持主推',
+          badge: isEn ? 'Endgame' : '终局判定',
+          icon: 'role-change',
+          timingOverride: ['passive'],
+          worksWhileDeadOverride: true,
+          allowInEndPhase: true,
+          template: isEn
+            ? 'Evil would have won, but {actor} inverted the outcome; Good team wins'
+            : '原应邪恶阵营获胜，因{actor}能力对调胜负，最终善良阵营获胜',
+          steps: [
+            {
+              kind: 'branch',
+              id: 'fallback-invert-branch',
+              title: isEn ? 'Inverted outcome' : '对调结果',
+              prompt: isEn ? 'Choose which team originally won' : '选择原本获胜的阵营',
+              branches: [
+                {
+                  id: 'evil-to-good',
+                  label: isEn ? 'Evil would win → Good wins' : '原邪恶胜 → 善良阵营获胜',
+                  template: isEn
+                    ? 'Evil would have won, but {actor} inverted the outcome; Good team wins'
+                    : '原应邪恶阵营获胜，因{actor}能力对调胜负，最终善良阵营获胜',
+                },
+                {
+                  id: 'good-to-evil',
+                  label: isEn ? 'Good would win → Evil wins' : '原善良胜 → 邪恶阵营获胜',
+                  template: isEn
+                    ? 'Good would have won, but {actor} inverted the outcome; Evil team wins'
+                    : '原应善良阵营获胜，因{actor}能力对调胜负，最终邪恶阵营获胜',
+                },
+              ],
+            },
+          ],
+        }),
+      )
+    }
+    if (/\byou\s+think\s+you\s+are\s+(?:a|an)\b/i.test(ability)) {
+      push(
+        makeCuratedActionSuggestion({
+          id: 'fallback-cognitive-override',
+          label: isEn ? 'Setup: cognitive override' : '开局认知覆盖（以为自己是某角色）',
+          hint: isEn
+            ? 'Sets perceived role while keeping true identity'
+            : '设置表里角色并联动圆桌认知覆盖',
+          badge: isEn ? 'Setup' : '开局认知',
+          icon: 'role-change',
+          timingOverride: ['setup'],
+          template: isEn
+            ? '{actor} thinks they are {role:Perceived character}'
+            : `{actor}现在是@${role.name || '该角色'}（以为自己是{role:以为的角色}）`,
+        }),
+      )
+    }
+    if (/\bloses?\s+(?:their|his|her)\s+ability\b/i.test(ability)) {
+      push(
+        makeCuratedActionSuggestion({
+          id: 'fallback-target-lose-ability',
+          label: isEn ? 'Target loses own ability' : '使目标失去自身能力',
+          hint: isEn
+            ? 'Marks the target player as having lost their own ability'
+            : '自动联动目标玩家标记「失能」',
+          badge: isEn ? 'Ability Loss' : '目标失能',
+          icon: 'role-change',
+          template: isEn
+            ? 'Due to {actor}, {target:Player} lost their own ability'
+            : '因{actor}能力，{target:失去能力的玩家}失去了自身能力',
+        }),
+      )
+    }
+    if (suggestions.length === 0 && /\bhow many\b|\bnumber\b/i.test(ability)) {
       push({
         id: 'learn-number',
         label: isEn ? 'Learned a number' : '得知数字',
@@ -1823,7 +2067,7 @@ export function inferAbilitySuggestionReport(
         badge: isEn ? 'Direct' : '直达',
         action: { kind: 'learn-number', suggestedSuffix: suffix },
       })
-    } else if (/\bmad\b/i.test(ability)) {
+    } else if (suggestions.length === 0 && /\bmad\b/i.test(ability)) {
       push({
         id: 'mad',
         label: isEn ? 'Record Madness' : '记录疯狂',
@@ -2097,6 +2341,21 @@ export function inferAbilitySuggestionReport(
                 defaultNote: noteStr,
               },
             })
+            push(
+              makeCuratedActionSuggestion({
+                id: 'fallback-substitute-death',
+                label: isEn ? 'Die instead of protected player' : '代替被保护玩家死亡',
+                hint: isEn
+                  ? 'Marks only this player dead; protected player stays alive'
+                  : '仅标记自身死亡，不误标被保护玩家',
+                badge: isEn ? 'Substitute' : '替死结算',
+                icon: 'death-revive',
+                statusEffect: { target: 'actor', kind: 'dead' },
+                template: isEn
+                  ? '{actor} died instead of {target:Protected player}'
+                  : '{actor}代替{target:被保护玩家}死亡了',
+              }),
+            )
           } else if (isTargetProtectOutcome(outcomeClause, wikiCats)) {
             const defaultNote = /处决/.test(condClause + outcomeClause)
               ? isEn
@@ -3526,29 +3785,205 @@ export function inferAbilitySuggestionReport(
     })
   }
 
-  // 14. Visit Storyteller (Savant, Fisherman, Amnesiac, Wizard)
+  // 14. Structured Visit Storyteller (replaces empty 1-click visit shortcut)
   if (
-    wikiCats?.has('拜访说书人') &&
+    (wikiCats?.has('拜访说书人') || /拜访说书人/.test(ability)) &&
     !seen.has('learn-yes-no') &&
     !seen.has('choose-then-death') &&
-    !/恶魔可以拜访说书人/.test(ability)
+    !/(?:恶魔|爪牙|其他玩家)[^。；;]{0,8}拜访说书人/.test(ability)
   ) {
-    push({
-      id: 'instant-visit-storyteller',
-      label: isEn ? 'Visited the Storyteller' : '拜访了说书人',
-      hint: isEn
-        ? 'Logs "visited the Storyteller"; you can append learned details afterward'
-        : '直接记为「拜访了说书人」，可在草稿后继续补充得知内容',
-      icon: 'learn',
-      badge: isEn ? '1-Click' : '一键写入',
-      action: {
-        kind: 'instant-snippet',
-        buildSnippet: (actorToken) =>
-          isEn
-            ? `${actorToken} visited the Storyteller`
-            : `${actorToken}拜访了说书人`,
-      },
-    })
+    push(
+      makeCuratedActionSuggestion({
+        id: 'fallback-visit-storyteller',
+        label: isEn ? 'Visit Storyteller & record info' : '拜访说书人并记录得知内容',
+        hint: isEn
+          ? 'Structured daytime visit log with learned info'
+          : '直接填写拜访说书人得知的信息或结果',
+        badge: isEn ? 'Day · Visit' : '白天 · 拜访',
+        icon: 'learn',
+        timingOverride: ['day'],
+        worksWhileDeadOverride: false,
+        template: isEn
+          ? '{actor} visited the Storyteller and learned: {text:Info or result}'
+          : '{actor}拜访了说书人，得知：{text:得知的信息或结果}',
+      }),
+    )
+  }
+
+  // 15. Distilled homebrew patterns: forced execution (with survival branch), strict team-loses, endgame swap, cognitive override, target lose ability
+  if (
+    /(?:立即|立刻)?被处决|处决该玩家|立即处决/.test(ability) &&
+    !/^(?:如果|若|当)?你(?:被处决|死于处决)/.test(ability.trim()) &&
+    !seen.has('fallback-forced-execution')
+  ) {
+    push(
+      makeCuratedActionSuggestion({
+        id: 'fallback-forced-execution',
+        label: isEn ? 'Immediate execution (with survival branch)' : '触发立即处决（含免死分支）',
+        hint: isEn
+          ? 'Supports both executed-and-died and survived-execution'
+          : '支持「死于处决」与「被处决但免于死亡」双分支',
+        badge: isEn ? 'Execution' : '强制处决',
+        icon: 'death-revive',
+        template: isEn
+          ? '{actor} triggered an immediate execution on {target:Executed player}'
+          : '{actor}触发能力，立即处决{target:被处决玩家}',
+        steps: [
+          {
+            kind: 'template',
+            id: 'fallback-exec-target',
+            title: isEn ? 'Executed player' : '被处决玩家',
+            template: isEn
+              ? '{actor} triggered an immediate execution on {target:Executed player}'
+              : '{actor}触发能力，立即处决{target:被处决玩家}',
+          },
+          {
+            kind: 'branch',
+            id: 'fallback-exec-outcome',
+            title: isEn ? 'Execution outcome' : '处决结果',
+            prompt: isEn ? 'Did the executed player die?' : '选择被处决玩家是否死亡',
+            branches: [
+              {
+                id: 'exec-die',
+                label: isEn ? 'Executed and died' : '死于处决（同步记死亡）',
+                template: isEn ? '{target} was executed and died' : '{target}死于处决',
+                statusEffect: { target: 'target', kind: 'dead' },
+              },
+              {
+                id: 'exec-survive',
+                label: isEn ? 'Executed, but did not die' : '被处决，但免于死亡',
+                template: isEn
+                  ? '{target} was executed, but did not die'
+                  : '{target}被处决，但免于死亡',
+              },
+            ],
+          },
+        ],
+      }),
+    )
+  }
+
+  if (
+    /你的阵营落败|所在阵营落败/.test(ability) &&
+    !seen.has('choose-conditional-lose')
+  ) {
+    const isEvil = ctx.actorAlignment === 'evil'
+    const goodLoses = {
+      id: 'good-loses',
+      label: isEn ? 'Good team loses' : '善良阵营落败',
+      template: isEn ? 'Due to {actor}, Good team loses' : '因{actor}能力，善良阵营落败',
+    }
+    const evilLoses = {
+      id: 'evil-loses',
+      label: isEn ? 'Evil team loses' : '邪恶阵营落败',
+      template: isEn ? 'Due to {actor}, Evil team loses' : '因{actor}能力，邪恶阵营落败',
+    }
+    push(
+      makeCuratedActionSuggestion({
+        id: 'fallback-team-loses',
+        label: isEn ? 'Team loses (by current alignment)' : '所在阵营落败（按当前阵营）',
+        hint: isEn
+          ? 'Records only the losing team without assuming the opposing team wins'
+          : '严格只记录落败方，不擅自附带对方阵营获胜',
+        badge: isEn ? 'Alignment' : '阵营结局',
+        icon: 'choose',
+        template: (isEvil ? evilLoses : goodLoses).template,
+        steps: [
+          {
+            kind: 'branch',
+            id: 'fallback-lose-team',
+            title: isEn ? 'Losing team' : '落败阵营',
+            prompt: isEn ? 'Select the losing team' : '选择当前落败阵营',
+            branches: isEvil ? [evilLoses, goodLoses] : [goodLoses, evilLoses],
+          },
+        ],
+      }),
+    )
+  }
+
+  if (/胜负结果[^。；;]{0,8}对调|对调胜负/.test(ability)) {
+    push(
+      makeCuratedActionSuggestion({
+        id: 'fallback-invert-outcome',
+        label: isEn ? 'Invert win/loss outcome' : '终局对调胜负结果',
+        hint: isEn
+          ? 'Works even if dead and stays primary during the End phase'
+          : '死后仍生效且终局阶段保持主推',
+        badge: isEn ? 'Endgame' : '终局判定',
+        icon: 'role-change',
+        timingOverride: ['passive'],
+        worksWhileDeadOverride: true,
+        allowInEndPhase: true,
+        template: isEn
+          ? 'Evil would have won, but {actor} inverted the outcome; Good team wins'
+          : '原应邪恶阵营获胜，因{actor}能力对调胜负，最终善良阵营获胜',
+        steps: [
+          {
+            kind: 'branch',
+            id: 'fallback-invert-branch',
+            title: isEn ? 'Inverted outcome' : '对调结果',
+            prompt: isEn ? 'Choose which team originally won' : '选择原本获胜的阵营',
+            branches: [
+              {
+                id: 'evil-to-good',
+                label: isEn ? 'Evil would win → Good wins' : '原邪恶胜 → 善良阵营获胜',
+                template: isEn
+                  ? 'Evil would have won, but {actor} inverted the outcome; Good team wins'
+                  : '原应邪恶阵营获胜，因{actor}能力对调胜负，最终善良阵营获胜',
+              },
+              {
+                id: 'good-to-evil',
+                label: isEn ? 'Good would win → Evil wins' : '原善良胜 → 邪恶阵营获胜',
+                template: isEn
+                  ? 'Good would have won, but {actor} inverted the outcome; Evil team wins'
+                  : '原应善良阵营获胜，因{actor}能力对调胜负，最终邪恶阵营获胜',
+              },
+            ],
+          },
+        ],
+      }),
+    )
+  }
+
+  if (/你以为你是一个?[^。；;]{0,12}(?:角色|镇民|外来者|爪牙|恶魔)/.test(ability)) {
+    const safeRoleName = isEn ? 'this role' : role.name || '该角色'
+    push(
+      makeCuratedActionSuggestion({
+        id: 'fallback-cognitive-override',
+        label: isEn ? 'Setup: cognitive override' : '开局认知覆盖（以为自己是某角色）',
+        hint: isEn
+          ? 'Sets perceived role while keeping true identity'
+          : '设置表里角色并联动圆桌认知覆盖',
+        badge: isEn ? 'Setup' : '开局认知',
+        icon: 'role-change',
+        timingOverride: ['setup'],
+        template: isEn
+          ? '{actor} thinks they are {role:Perceived character}'
+          : `{actor}现在是@${safeRoleName}（以为自己是{role:以为的角色}）`,
+      }),
+    )
+  }
+
+  if (
+    /(?:使|令|让)[^。；;]{0,14}失去(?:自身)?能力|能力描述修改为[“"「]?你没有能力/.test(
+      ability,
+    ) &&
+    !seen.has('choose-conditional-preacher')
+  ) {
+    push(
+      makeCuratedActionSuggestion({
+        id: 'fallback-target-lose-ability',
+        label: isEn ? 'Target loses own ability' : '使目标失去自身能力',
+        hint: isEn
+          ? 'Marks the target player as having lost their own ability'
+          : '自动联动目标玩家标记「失能」',
+        badge: isEn ? 'Ability Loss' : '目标失能',
+        icon: 'role-change',
+        template: isEn
+          ? 'Due to {actor}, {target:Player} lost their own ability'
+          : '因{actor}能力，{target:失去能力的玩家}失去了自身能力',
+      }),
+    )
   }
 
   return finalizeAbilitySuggestionReport({
