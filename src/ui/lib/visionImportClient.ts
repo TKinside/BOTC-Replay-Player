@@ -60,6 +60,38 @@ export async function probeVisionProxyAvailable(): Promise<boolean> {
   }
 }
 
+/**
+ * Extract a concise human-readable error message from OpenAI-compatible or
+ * Google Gemini array-wrapped JSON error responses.
+ */
+export function extractVisionApiErrorMessage(rawText: string): string {
+  const trimmed = rawText.trim()
+  if (!trimmed) return ''
+  try {
+    const parsed = JSON.parse(trimmed) as unknown
+    const candidate = Array.isArray(parsed) ? parsed[0] : parsed
+    if (candidate && typeof candidate === 'object') {
+      const record = candidate as {
+        error?: string | { message?: string }
+        message?: string
+      }
+      const msg =
+        typeof record.error === 'string'
+          ? record.error
+          : typeof record.error?.message === 'string'
+            ? record.error.message
+            : typeof record.message === 'string'
+              ? record.message
+              : ''
+      if (msg.trim()) return msg.trim().slice(0, 180)
+    }
+    return ''
+  } catch {
+    if (trimmed.startsWith('<')) return ''
+    return trimmed.replace(/\s+/g, ' ').slice(0, 180)
+  }
+}
+
 async function callChatCompletion(
   config: VisionImportConfig,
   body: Record<string, unknown>,
@@ -102,7 +134,7 @@ async function callChatCompletion(
     if (!config.useServerProxy && err instanceof TypeError) {
       throw new VisionClientError(
         'cors-blocked',
-        'Direct browser request failed (possible CORS block). Try enabling the zero-log relay.',
+        'Direct browser request failed (CORS block or unreachable network). For domestic APIs try enabling the relay; for overseas APIs (Gemini/OpenAI) keep relay off and check your local proxy.',
       )
     }
     throw new VisionClientError('network-error', 'Network error while calling vision API')
@@ -110,26 +142,20 @@ async function callChatCompletion(
 
   const rawText = await res.text()
   if (!res.ok) {
-    let detail = `HTTP ${res.status}`
-    try {
-      const parsed = JSON.parse(rawText) as { error?: string | { message?: string } }
-      const msg =
-        typeof parsed.error === 'string'
-          ? parsed.error
-          : typeof parsed.error?.message === 'string'
-            ? parsed.error.message
-            : ''
-      if (msg) detail = `HTTP ${res.status}: ${msg.slice(0, 180)}`
-    } catch {
-      // keep status code only
-    }
+    const msg = extractVisionApiErrorMessage(rawText)
+    const detail = msg ? `HTTP ${res.status}: ${msg}` : `HTTP ${res.status}`
     throw new VisionClientError('http-error', detail, res.status)
   }
 
+  let finishReason: string | undefined
   try {
     const parsed = JSON.parse(rawText) as {
-      choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>
+      choices?: Array<{
+        finish_reason?: string
+        message?: { content?: string | Array<{ text?: string }> }
+      }>
     }
+    finishReason = parsed.choices?.[0]?.finish_reason
     const content = parsed.choices?.[0]?.message?.content
     if (typeof content === 'string' && content.trim()) {
       return content
@@ -144,6 +170,12 @@ async function callChatCompletion(
   } catch {
     throw new VisionClientError('parse-error', 'Upstream API returned non-JSON response')
   }
+  if (finishReason === 'length') {
+    throw new VisionClientError(
+      'empty-response',
+      'Vision model returned empty content (response truncated by token limit)',
+    )
+  }
   throw new VisionClientError('empty-response', 'Vision model returned empty content')
 }
 
@@ -157,8 +189,6 @@ export async function testVisionConnection(
     {
       model: config.model.trim(),
       messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
-      max_tokens: 16,
-      temperature: 0,
     },
     signal,
   )

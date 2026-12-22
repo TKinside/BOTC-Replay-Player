@@ -54,7 +54,8 @@
     "clearKey": "清空 Key",
     "privacyNote": "API Key 保存在独立的浏览器本地键中，不会写入对局备份 JSON，默认浏览器直连不经过本站服务器。",
     "proxyToggle": "启用本站无日志中转（仅用于解决接口跨域拦截）",
-    "proxyDesc": "仅转发 HTTPS 的 /chat/completions 请求，零落盘、不记录 Key 或图片内容。",
+    "proxyDesc": "仅转发 HTTPS 的 /chat/completions 请求，零落盘、不记录 Key 或图片内容。仅适用于国内接口跨域，Google / OpenAI 等海外接口请保持关闭并走本机代理直连。",
+    "overseasProxyWarning": "提示：国内服务器部署时，开启中转无法连接 Google / OpenAI 等海外接口（会报 HTTP 502）。请取消勾选，通过本机海外网络直连。",
     "proxyUnavailable": "当前为纯静态部署，无可用中转接口，将直接使用浏览器直连。",
     "testBtn": "测试连通",
     "testing": "测试中…",
@@ -69,7 +70,7 @@
     "recognizing": "识别中…",
     "cancelBtn": "取消",
     "progressBatch": "正在识别第 {{batch}}/{{batchTotal}} 批（切片 {{start}}–{{end}}/{{total}}）",
-    "corsHint": "浏览器直连被跨域拦截，可在上方勾选「启用本站无日志中转」后重试。",
+    "corsHint": "浏览器直连失败（跨域拦截或网络不可达）。国内接口可勾选「启用本站无日志中转」后重试；Google / OpenAI 等海外接口请保持关闭中转并检查本机代理。",
     "missingConfigHint": "请先展开配置并填写 Base URL、模型名与 API Key。"
   },
   "queue": {

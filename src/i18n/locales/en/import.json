@@ -54,7 +54,8 @@
     "clearKey": "Clear key",
     "privacyNote": "Stored under an isolated browser localStorage key, excluded from match backup JSONs, and sent directly from your browser by default.",
     "proxyToggle": "Use zero-log same-origin relay (for CORS-blocked endpoints)",
-    "proxyDesc": "Forwards HTTPS /chat/completions only, with zero disk storage and no key/image logging.",
+    "proxyDesc": "Forwards HTTPS /chat/completions only, with zero disk storage and no key/image logging. Best for domestic CORS-blocked APIs; keep off for Google / OpenAI when using a local proxy.",
+    "overseasProxyWarning": "Note: When hosted in mainland China, the relay cannot reach overseas APIs such as Google or OpenAI (HTTP 502). Keep relay unchecked and connect directly from your browser.",
     "proxyUnavailable": "Static deployment detected — relay unavailable; requests go direct from browser.",
     "testBtn": "Test connection",
     "testing": "Testing…",
@@ -69,7 +70,7 @@
     "recognizing": "Recognizing…",
     "cancelBtn": "Cancel",
     "progressBatch": "Batch {{batch}}/{{batchTotal}} (slices {{start}}–{{end}}/{{total}})",
-    "corsHint": "Direct browser call was blocked (likely CORS). Enable the zero-log relay above and retry.",
+    "corsHint": "Direct browser request failed (CORS block or unreachable network). For domestic APIs enable the zero-log relay above; for overseas APIs (Google / OpenAI) keep relay off and check your local proxy.",
     "missingConfigHint": "Please fill in Base URL, Model, and API Key first."
   },
   "queue": {

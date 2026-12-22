@@ -23,6 +23,7 @@ export interface VisionProviderPreset {
   defaultModel: string
   noteZh: string
   noteEn: string
+  overseas?: boolean
 }
 
 export const VISION_PROVIDER_PRESETS: readonly VisionProviderPreset[] = [
@@ -67,9 +68,10 @@ export const VISION_PROVIDER_PRESETS: readonly VisionProviderPreset[] = [
     labelZh: 'Google Gemini（兼容接口）',
     labelEn: 'Google Gemini (OpenAI-compat)',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-helium',
     noteZh: '长上下文强，需海外网络环境',
     noteEn: 'Strong long-context vision model',
+    overseas: true,
   },
   {
     id: 'openai',
@@ -79,6 +81,7 @@ export const VISION_PROVIDER_PRESETS: readonly VisionProviderPreset[] = [
     defaultModel: 'gpt-4o-mini',
     noteZh: '通用兼容接口，需海外网络环境',
     noteEn: 'Standard OpenAI vision endpoint',
+    overseas: true,
   },
   {
     id: 'custom',
@@ -112,6 +115,24 @@ export function resolveChatCompletionsUrl(baseUrl: string): string {
   if (!clean) return ''
   if (clean.endsWith('/chat/completions')) return clean
   return `${clean}/chat/completions`
+}
+
+const OVERSEAS_VISION_HOST_RE = /(?:^|\.)(?:generativelanguage\.googleapis\.com|api\.openai\.com)$/i
+
+export function isLikelyOverseasVisionEndpoint(
+  presetId: VisionProviderPresetId,
+  baseUrl: string,
+): boolean {
+  const preset = VISION_PROVIDER_PRESETS.find((p) => p.id === presetId)
+  if (preset?.overseas) return true
+  const trimmed = baseUrl.trim()
+  if (!trimmed) return false
+  try {
+    const hostname = new URL(trimmed).hostname
+    return OVERSEAS_VISION_HOST_RE.test(hostname)
+  } catch {
+    return false
+  }
 }
 
 export function loadVisionImportConfig(): VisionImportConfig {

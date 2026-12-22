@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLocale } from '../../hooks/useLocale'
 import {
   clearStoredVisionApiKey,
+  isLikelyOverseasVisionEndpoint,
   VISION_PROVIDER_PRESETS,
   type VisionImportConfig,
   type VisionProviderPresetId,
@@ -26,6 +27,10 @@ export function VisionConfigPanel({
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null)
 
   const activePreset = VISION_PROVIDER_PRESETS.find((p) => p.id === config.presetId)
+  const showOverseasProxyWarning =
+    proxyAvailable &&
+    config.useServerProxy &&
+    isLikelyOverseasVisionEndpoint(config.presetId, config.baseUrl)
 
   function handlePresetChange(presetId: VisionProviderPresetId) {
     const preset = VISION_PROVIDER_PRESETS.find((p) => p.id === presetId)
@@ -35,6 +40,7 @@ export function VisionConfigPanel({
       presetId,
       baseUrl: preset.id === 'custom' ? config.baseUrl : preset.baseUrl,
       model: preset.id === 'custom' ? config.model : preset.defaultModel,
+      useServerProxy: preset.overseas ? false : config.useServerProxy,
     })
     setTestResult(null)
   }
@@ -182,25 +188,35 @@ export function VisionConfigPanel({
           )}
 
           {proxyAvailable ? (
-            <label className="flex cursor-pointer items-start gap-2 rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-panel)]/70 px-2.5 py-2 select-none">
-              <input
-                type="checkbox"
-                data-testid="byok-proxy-toggle"
-                checked={config.useServerProxy}
-                onChange={(e) =>
-                  onChange({ ...config, useServerProxy: e.target.checked })
-                }
-                className="mt-0.5 size-3.5 shrink-0 accent-[var(--crystal)]"
-              />
-              <span className="min-w-0">
-                <span className="block text-xs font-medium text-[var(--ink)]">
-                  {t('byok.proxyToggle')}
+            <div className="flex flex-col gap-2">
+              <label className="flex cursor-pointer items-start gap-2 rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-panel)]/70 px-2.5 py-2 select-none">
+                <input
+                  type="checkbox"
+                  data-testid="byok-proxy-toggle"
+                  checked={config.useServerProxy}
+                  onChange={(e) =>
+                    onChange({ ...config, useServerProxy: e.target.checked })
+                  }
+                  className="mt-0.5 size-3.5 shrink-0 accent-[var(--crystal)]"
+                />
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium text-[var(--ink)]">
+                    {t('byok.proxyToggle')}
+                  </span>
+                  <span className="block text-[11px] text-[var(--ink-muted)]">
+                    {t('byok.proxyDesc')}
+                  </span>
                 </span>
-                <span className="block text-[11px] text-[var(--ink-muted)]">
-                  {t('byok.proxyDesc')}
-                </span>
-              </span>
-            </label>
+              </label>
+              {showOverseasProxyWarning && (
+                <p
+                  data-testid="byok-overseas-proxy-warning"
+                  className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--brass)]/10 px-2.5 py-1.5 text-[11px] text-[var(--ink)]"
+                >
+                  {t('byok.overseasProxyWarning')}
+                </p>
+              )}
+            </div>
           ) : (
             <p className="text-[11px] text-[var(--ink-muted)]">
               {t('byok.proxyUnavailable')}
