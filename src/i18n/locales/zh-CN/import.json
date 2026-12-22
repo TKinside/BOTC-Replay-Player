@@ -4,14 +4,18 @@
   "subtitle": "把微信小程序导出的复盘长图或截图批量搬进说书人手札，支持自动高清切片、免费外部 AI 识别与自填 API Key 直连识别，校对后一键入库。",
   "backToList": "← 返回对局列表",
   "steps": {
-    "s1": "1. 选定完整剧本",
+    "s1": "1. 剧本识别方式",
     "s2": "2. 切片与识别",
     "s3": "3. 对照校对并入库"
   },
   "scriptStep": {
+    "modeAria": "剧本匹配方式",
+    "modeAuto": "自动识别每局剧本（推荐）",
+    "modeFixed": "全部固定为同一剧本",
+    "autoDesc": "支持直接混传不同剧本的复盘图。每局会自动匹配官方 5 套与本地剧本库（共 {{libraryCount}} 套）；遇到库里没有的剧本时，会从内置 205 个官方角色百科自动补全图标、阵营与能力，未知自制角色保留原名。",
     "hint": "请先选定官方 5 套或本地剧本库中已导入的完整剧本。系统会把该剧本的全部角色名单注入识别提示词，确保图标、夜序与认知覆盖准确。",
     "selectedSummary": "当前剧本：{{name}}（共 {{count}} 个角色）",
-    "goLibrary": "没有这个剧本？去剧本库导入 JSON →"
+    "goLibrary": "管理本地剧本库 →"
   },
   "tracks": {
     "ariaLabel": "搬家识别方式",
@@ -28,7 +32,9 @@
     "sliceSummary": "已生成 {{count}} 张高清切片（{{width}}px 宽）",
     "downloadAll": "下载全部 {{count}} 张切片",
     "clearSlices": "清空切片",
-    "copyPrompt": "一键复制专属提示词（已注入 {{count}} 个角色）",
+    "copyPrompt": "一键复制专属提示词（{{label}}）",
+    "copyPromptAutoLabel": "自动识别剧本",
+    "copyPromptFixedLabel": "已注入 {{count}} 个角色",
     "copiedPrompt": "已复制提示词",
     "previewPrompt": "查看提示词",
     "hidePrompt": "收起提示词",
@@ -49,6 +55,13 @@
     "baseUrlPlaceholder": "https://dashscope.aliyuncs.com/compatible-mode/v1",
     "modelLabel": "模型名 / 接入点 ID",
     "modelPlaceholder": "qwen-vl-max-latest",
+    "intervalLabel": "请求间隔（防限流）",
+    "intervalOptions": {
+      "0": "0 秒（无间隔）",
+      "4": "4 秒（轻度缓冲）",
+      "8": "8 秒（稳妥防限流）",
+      "15": "15 秒（免费慢速）"
+    },
     "apiKeyLabel": "API Key（仅存本机）",
     "apiKeyPlaceholder": "sk-...",
     "clearKey": "清空 Key",
@@ -65,17 +78,43 @@
     "modeCombine": "多张截图合为 1 局",
     "dropTitle": "拖入或选择复盘长图 / 分段截图",
     "dropBtn": "选择图片",
-    "dropHint": "支持一次选中多张图片；超过 6 段切片的超长图会自动分批续传并去重。",
+    "dropHint": "支持一次选中 100+ 张图片；会自动压缩切片并按每批 ≤ 4 张 / ≤ 2.5 MB 分批识别。",
     "startBtn": "开始识别（{{count}} 局）",
+    "resumeBtn": "继续识别（{{count}} 局）",
     "recognizing": "识别中…",
-    "cancelBtn": "取消",
+    "cancelBtn": "暂停 / 取消",
     "progressBatch": "正在识别第 {{batch}}/{{batchTotal}} 批（切片 {{start}}–{{end}}/{{total}}）",
+    "waitingPacing": "请求缓冲中，{{sec}} 秒后继续…",
+    "waitingRateLimit": "触发限流，{{sec}} 秒后自动重试（第 {{attempt}}/{{max}} 次）…",
+    "waitingRetry": "网络波动，{{sec}} 秒后自动重试（第 {{attempt}}/{{max}} 次）…",
+    "quotaPausedTitle": "已触发接口额度上限，自动暂停剩余队列",
+    "quotaPausedDesc": "剩余未识别对局已保持「待识别」状态，已完成进度不会丢失。可切换至限额更高的模型（如 gemini-3.5-flash-lite）或更换服务商 / API Key 后点击「继续识别」。",
     "corsHint": "浏览器直连失败（跨域拦截或网络不可达）。国内接口可勾选「启用本站无日志中转」后重试；Google / OpenAI 等海外接口请保持关闭中转并检查本机代理。",
     "missingConfigHint": "请先展开配置并填写 Base URL、模型名与 API Key。"
   },
   "queue": {
     "title": "待校对队列（{{count}} 局）",
     "selectedCount": "已选 {{count}} 局",
+    "autoSaveClean": "零警告自动入库",
+    "autoSavedCounter": "已自动入库 {{count}} 局",
+    "progressSummary": "已入库 {{saved}} · 待校对 {{ready}} · 失败 {{error}} · 待识别 {{pending}}",
+    "filters": {
+      "all": "全部",
+      "ready": "待校对",
+      "warnings": "有待确认",
+      "error": "失败",
+      "pending": "待识别",
+      "saved": "已入库"
+    },
+    "emptyFilter": "当前筛选下没有对局。",
+    "retryAllFailed": "重试全部失败（{{count}}）",
+    "saveAllClean": "入库全部零警告（{{count}}）",
+    "scriptSource": {
+      "official": "官方匹配",
+      "library": "剧本库",
+      "auto": "自动组装",
+      "manual": "指定剧本"
+    },
     "status": {
       "pending": "待识别",
       "slicing": "切片中",
@@ -96,6 +135,19 @@
     "goMatches": "返回对局列表"
   },
   "review": {
+    "scriptBarTitle": "本局剧本",
+    "scriptSwitchAria": "切换本局剧本并重新匹配",
+    "scriptOptionAuto": "自动组装（全 205 官方百科 + 自制保留）",
+    "scriptGroupOfficial": "官方剧本",
+    "scriptGroupLibrary": "本地剧本库",
+    "scriptAutoSummary": "自动组装：{{official}} 个官方角色 + {{custom}} 个自制角色",
+    "scriptAutoNamePlaceholder": "输入剧本名称",
+    "saveScriptBtn": "保存到剧本库",
+    "savingScript": "保存中…",
+    "scriptSavedHint": "已存入本地剧本库",
+    "mismatchWarning": "当前剧本有 {{unmatched}}/{{total}} 名玩家的角色未匹配，可能选错了剧本。",
+    "switchToAutoBtn": "改用全百科自动组装（免重调 AI）",
+    "customRoleFactionAria": "选择临时自制角色阵营",
     "imagePaneTitle": "原图 / 切片对照",
     "zoomFit": "适应",
     "zoom100": "100%",

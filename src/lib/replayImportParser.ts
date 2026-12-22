@@ -19,6 +19,7 @@ export interface RawImportedSeat {
   seat?: number
   name?: string
   role?: string
+  roleFaction?: string
   overrideRole?: string
   alias?: string
 }
@@ -32,6 +33,7 @@ export interface RawImportedPhase {
 
 export interface RawImportedReplay {
   schema?: string
+  scriptName?: string
   title?: string
   playedAt?: string
   winner?: string
@@ -84,6 +86,7 @@ export interface ImportedPhaseDraft {
 
 export interface ImportedReplayDraft {
   id: string
+  scriptName?: string
   title: string
   playedAt?: string
   winner: 'good' | 'evil' | 'other' | 'unset'
@@ -93,6 +96,7 @@ export interface ImportedReplayDraft {
   players: ImportedSeatDraft[]
   phases: ImportedPhaseDraft[]
   issues: ImportDraftIssue[]
+  rawReplay?: RawImportedReplay
 }
 
 export type ExtractJsonResult =
@@ -118,9 +122,167 @@ function stripTrailingJsonCommas(text: string): string {
   return text.replace(/,\s*([}\]])/g, '$1')
 }
 
+function sanitizeJsonText(raw: string): string {
+  // Strip BOM and zero-width characters
+  let out = raw.replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\uFEFF]/g, '')
+  // Escape raw newline/carriage-return/tab characters appearing inside double-quoted JSON strings
+  let result = ''
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < out.length; i++) {
+    const ch = out[i]!
+    if (inString) {
+      if (escaped) {
+        result += ch
+        escaped = false
+      } else if (ch === '\\') {
+        result += ch
+        escaped = true
+      } else if (ch === '"') {
+        result += ch
+        inString = false
+      } else if (ch === '\n') {
+        result += '\\n'
+      } else if (ch === '\r') {
+        result += '\\r'
+      } else if (ch === '\t') {
+        result += '\\t'
+      } else if (ch.charCodeAt(0) < 0x20) {
+        result += ' '
+      } else {
+        result += ch
+      }
+    } else {
+      if (ch === '"') inString = true
+      result += ch
+    }
+  }
+  return result
+}
+
+/**
+ * Attempt to close a truncated JSON object/array by tracking open braces/brackets
+ * and dropping any trailing partial key/value token.
+ */
+export function repairTruncatedJson(candidate: string): string | null {
+  const startIdx = (() => {
+    const obj = candidate.indexOf('{')
+    const arr = candidate.indexOf('[')
+    if (obj < 0 && arr < 0) return -1
+    if (obj < 0) return arr
+    if (arr < 0) return obj
+    return Math.min(obj, arr)
+  })()
+  if (startIdx < 0) return null
+
+  const sliced = sanitizeJsonText(candidate.slice(startIdx)).trim()
+  if (!sliced) return null
+
+  const stack: Array<'{' | '['> = []
+  let inString = false
+  let escaped = false
+  let lastCleanEnd = -1
+
+  for (let i = 0; i < sliced.length; i++) {
+    const ch = sliced[i]!
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (ch === '\\') {
+        escaped = true
+      } else if (ch === '"') {
+        inString = false
+        lastCleanEnd = i
+      }
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+    } else if (ch === '{' || ch === '[') {
+      stack.push(ch)
+    } else if (ch === '}' || ch === ']') {
+      const expected = ch === '}' ? '{' : '['
+      if (stack[stack.length - 1] === expected) {
+        stack.pop()
+        lastCleanEnd = i
+      }
+    } else if (ch === ',' || /[0-9eE+\-.truefalsn]/.test(ch)) {
+      if (ch !== ',') lastCleanEnd = i
+    }
+  }
+
+  // First try closing directly if still inside a string or missing closers
+  const closeWith = (body: string): string => {
+    let trimmed = body.trimEnd()
+    // Remove trailing dangling commas or colons or incomplete key
+    trimmed = trimmed.replace(/,\s*$/, '')
+    trimmed = trimmed.replace(/:\s*$/, ': null')
+    const st: Array<'{' | '['> = []
+    let str = false
+    let esc = false
+    for (let i = 0; i < trimmed.length; i++) {
+      const c = trimmed[i]!
+      if (str) {
+        if (esc) esc = false
+        else if (c === '\\') esc = true
+        else if (c === '"') str = false
+      } else if (c === '"') {
+        str = true
+      } else if (c === '{' || c === '[') {
+        st.push(c)
+      } else if (c === '}' && st[st.length - 1] === '{') {
+        st.pop()
+      } else if (c === ']' && st[st.length - 1] === '[') {
+        st.pop()
+      }
+    }
+    if (str) trimmed += '"'
+    trimmed = trimmed.replace(/,\s*$/, '')
+    while (st.length > 0) {
+      const open = st.pop()!
+      trimmed += open === '{' ? '}' : ']'
+    }
+    return stripTrailingJsonCommas(trimmed)
+  }
+
+  const attempts: string[] = [closeWith(sliced)]
+  if (lastCleanEnd > 0 && lastCleanEnd < sliced.length - 1) {
+    attempts.push(closeWith(sliced.slice(0, lastCleanEnd + 1)))
+  }
+  // Drop back to the last comma outside quotes (removes trailing incomplete property/item)
+  let inS = false
+  let esc = false
+  let lastComma = -1
+  for (let i = 0; i < sliced.length; i++) {
+    const c = sliced[i]!
+    if (inS) {
+      if (esc) esc = false
+      else if (c === '\\') esc = true
+      else if (c === '"') inS = false
+    } else if (c === '"') {
+      inS = true
+    } else if (c === ',') {
+      lastComma = i
+    }
+  }
+  if (lastComma > 0) {
+    attempts.push(closeWith(sliced.slice(0, lastComma)))
+  }
+
+  for (const attempt of attempts) {
+    try {
+      JSON.parse(attempt)
+      return attempt
+    } catch {
+      // keep trying
+    }
+  }
+  return null
+}
+
 /** Extract one or more `RawImportedReplay` objects from noisy LLM output. */
 export function extractJsonPayloadFromAiText(rawText: string): ExtractJsonResult {
-  const trimmed = rawText.trim()
+  const trimmed = rawText.replace(/^\uFEFF/, '').trim()
   if (!trimmed) {
     return { ok: false, error: 'Empty input' }
   }
@@ -131,6 +293,11 @@ export function extractJsonPayloadFromAiText(rawText: string): ExtractJsonResult
   let m: RegExpExecArray | null
   while ((m = fenceRe.exec(trimmed)) !== null) {
     if (m[1]?.trim()) candidates.push(m[1].trim())
+  }
+  // Handle unclosed ```json fence (truncated output)
+  const openFenceMatch = trimmed.match(/```(?:json|JSON)?\s*([\s\S]+)$/)
+  if (openFenceMatch?.[1]?.trim()) {
+    candidates.push(openFenceMatch[1].trim())
   }
   candidates.push(trimmed)
 
@@ -146,39 +313,81 @@ export function extractJsonPayloadFromAiText(rawText: string): ExtractJsonResult
     candidates.push(trimmed.slice(firstObj, lastObj + 1))
   }
 
-  for (const candidate of candidates) {
-    const attempts = [candidate, stripTrailingJsonCommas(candidate)]
-    for (const attempt of attempts) {
-      try {
-        const parsed: unknown = JSON.parse(attempt)
-        if (Array.isArray(parsed)) {
-          const objects = parsed.filter(
-            (item): item is RawImportedReplay =>
-              Boolean(item) && typeof item === 'object' && !Array.isArray(item),
-          )
+  const isReplayObject = (val: unknown): val is RawImportedReplay => {
+    if (!val || typeof val !== 'object' || Array.isArray(val)) return false
+    const o = val as Record<string, unknown>
+    return (
+      'players' in o ||
+      'phases' in o ||
+      'scriptName' in o ||
+      'title' in o ||
+      'winner' in o ||
+      'demonBluffs' in o ||
+      'schema' in o
+    )
+  }
+
+  const tryParseResult = (jsonStr: string): ExtractJsonResult | null => {
+    try {
+      const parsed: unknown = JSON.parse(jsonStr)
+      if (Array.isArray(parsed)) {
+        const objects = parsed.filter(isReplayObject)
+        if (objects.length > 0) return { ok: true, items: objects }
+      } else if (parsed && typeof parsed === 'object') {
+        const obj = parsed as Record<string, unknown>
+        if (Array.isArray(obj.replays)) {
+          const objects = obj.replays.filter(isReplayObject)
           if (objects.length > 0) return { ok: true, items: objects }
-        } else if (parsed && typeof parsed === 'object') {
-          const obj = parsed as Record<string, unknown>
-          // Support wrapper `{ replays: [...] }` or `{ games: [...] }`
-          if (Array.isArray(obj.replays)) {
-            const objects = obj.replays.filter(
-              (item): item is RawImportedReplay =>
-                Boolean(item) && typeof item === 'object' && !Array.isArray(item),
-            )
-            if (objects.length > 0) return { ok: true, items: objects }
-          }
-          if (Array.isArray(obj.games)) {
-            const objects = obj.games.filter(
-              (item): item is RawImportedReplay =>
-                Boolean(item) && typeof item === 'object' && !Array.isArray(item),
-            )
-            if (objects.length > 0) return { ok: true, items: objects }
-          }
-          return { ok: true, items: [obj as RawImportedReplay] }
         }
-      } catch {
-        // try next candidate
+        if (Array.isArray(obj.games)) {
+          const objects = obj.games.filter(isReplayObject)
+          if (objects.length > 0) return { ok: true, items: objects }
+        }
+        if (isReplayObject(obj)) return { ok: true, items: [obj] }
       }
+    } catch {
+      return null
+    }
+    return null
+  }
+
+  // Build candidate priority: closed fences -> open fence (truncated) -> full text
+  const primaryCandidates: string[] = []
+  const fenceClosedRe = /```(?:json|JSON)?\s*([\s\S]*?)```/g
+  let fc: RegExpExecArray | null
+  while ((fc = fenceClosedRe.exec(trimmed)) !== null) {
+    if (fc[1]?.trim()) primaryCandidates.push(fc[1].trim())
+  }
+  const openFence = trimmed.match(/```(?:json|JSON)?\s*([\s\S]+)$/)
+  if (openFence?.[1]?.trim()) {
+    primaryCandidates.push(openFence[1].trim())
+  }
+  primaryCandidates.push(trimmed)
+
+  for (const candidate of primaryCandidates) {
+    const sanitized = sanitizeJsonText(candidate)
+    const attempts = [candidate, stripTrailingJsonCommas(candidate), sanitized, stripTrailingJsonCommas(sanitized)]
+    for (const attempt of attempts) {
+      const hit = tryParseResult(attempt)
+      if (hit) return hit
+    }
+  }
+
+  // Repair truncated outer JSON BEFORE falling back to inner `[...]` / `{...}` slicing
+  for (const candidate of primaryCandidates) {
+    const repaired = repairTruncatedJson(candidate)
+    if (!repaired) continue
+    const hit = tryParseResult(repaired)
+    if (hit) return hit
+  }
+
+  // Fallback: slice outermost `[ ... ]` or `{ ... }` (ignoring matches nested inside malformed wrappers)
+  for (const candidate of candidates) {
+    const sanitized = sanitizeJsonText(candidate)
+    const attempts = [candidate, stripTrailingJsonCommas(candidate), sanitized, stripTrailingJsonCommas(sanitized)]
+    for (const attempt of attempts) {
+      const hit = tryParseResult(attempt)
+      if (hit) return hit
     }
   }
 
@@ -526,6 +735,134 @@ export function recomputeDraftIssues(
 }
 
 /**
+ * Parse a single `RawImportedReplay` against a target `ScriptSnapshot`.
+ * Reused for zero-AI-cost script switching and re-matching inside the review workbench.
+ */
+export function parseRawReplayForScript(
+  raw: RawImportedReplay,
+  script: ScriptSnapshot,
+  options?: { defaultTitle?: string; idPrefix?: string; draftIndex?: number },
+): ImportedReplayDraft {
+  const matcher = buildScriptRoleMatcher(script.roles)
+  const prefix = options?.idPrefix ?? 'imp'
+  const draftIdx = options?.draftIndex ?? 0
+  const draftId = `${prefix}-${draftIdx + 1}`
+  const rawPlayers = Array.isArray(raw.players) ? raw.players : []
+  const players: ImportedSeatDraft[] = rawPlayers.map((p, pIdx) => {
+    const seatNum =
+      typeof p.seat === 'number' && Number.isInteger(p.seat) && p.seat > 0
+        ? p.seat
+        : pIdx + 1
+    const seatIndex = seatNum - 1
+    const name = (typeof p.name === 'string' && p.name.trim()) || `${seatNum}号玩家`
+    const matchedRole = matcher.match(p.role)
+    const matchedOverride = matcher.match(p.overrideRole)
+    return {
+      id: `p${seatNum}`,
+      seatIndex,
+      name,
+      ...(matchedRole ? { roleId: matchedRole.id } : {}),
+      ...(!matchedRole && p.role?.trim() ? { rawRoleText: p.role.trim() } : {}),
+      ...(matchedOverride ? { cognitiveOverrideRoleId: matchedOverride.id } : {}),
+      ...(!matchedOverride && p.overrideRole?.trim()
+        ? { rawOverrideText: p.overrideRole.trim() }
+        : {}),
+    }
+  })
+
+  // Ensure unique seat IDs & deterministic ascending seatIndex
+  players.sort((a, b) => a.seatIndex - b.seatIndex)
+  const seenIds = new Set<string>()
+  const normalizedPlayers = players.map((p, idx) => {
+    let id = p.id
+    if (seenIds.has(id)) id = `p${idx + 1}`
+    while (seenIds.has(id)) id = `${id}_${idx}`
+    seenIds.add(id)
+    return { ...p, id, seatIndex: idx }
+  })
+
+  const demonBluffRoleIds: string[] = []
+  const rawDemonBluffs: string[] = []
+  if (Array.isArray(raw.demonBluffs)) {
+    for (const item of raw.demonBluffs) {
+      if (typeof item !== 'string' || !item.trim()) continue
+      const hit = matcher.match(item)
+      if (hit) {
+        if (!demonBluffRoleIds.includes(hit.id) && demonBluffRoleIds.length < 3) {
+          demonBluffRoleIds.push(hit.id)
+        }
+      } else {
+        rawDemonBluffs.push(item.trim())
+      }
+    }
+  }
+
+  const fallbackIndexByKind: Record<PhaseKind, number> = {
+    setup: 1,
+    night: 0,
+    day: 0,
+    end: 0,
+  }
+  const rawPhases = Array.isArray(raw.phases) ? raw.phases : []
+  const phases: ImportedPhaseDraft[] = rawPhases.map((ph, phIdx) => {
+    const desc = parsePhaseDescriptor(ph, fallbackIndexByKind)
+    const phaseId =
+      desc.kind === 'setup'
+        ? 'phase-setup'
+        : `phase-${desc.kind}-${desc.index}-${phIdx}`
+    const rawEvents = Array.isArray(ph.events) ? ph.events : []
+    const events: ImportedEventDraft[] = rawEvents
+      .map((item) => (typeof item === 'string' ? item.trim() : ''))
+      .filter(Boolean)
+      .map((rawEventText, evIdx) => ({
+        id: `${phaseId}-ev-${evIdx + 1}`,
+        rawText: rawEventText,
+        text: normalizeImportedEventText(
+          rawEventText,
+          normalizedPlayers,
+          script.roles,
+        ),
+      }))
+    return {
+      id: phaseId,
+      kind: desc.kind,
+      index: desc.index,
+      label: normalizePhaseDisplayLabel(desc.kind, desc.index, desc.label),
+      events,
+    }
+  })
+
+  const win = normalizeWinner(raw.winner, raw.winnerNote)
+  const scriptName =
+    typeof raw.scriptName === 'string' && raw.scriptName.trim()
+      ? raw.scriptName.trim()
+      : undefined
+  const title =
+    (typeof raw.title === 'string' && raw.title.trim()) ||
+    scriptName ||
+    options?.defaultTitle ||
+    script.name
+
+  const draft: ImportedReplayDraft = {
+    id: draftId,
+    ...(scriptName ? { scriptName } : {}),
+    title,
+    ...(typeof raw.playedAt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw.playedAt.trim())
+      ? { playedAt: raw.playedAt.trim().slice(0, 10) }
+      : {}),
+    winner: win.winner,
+    ...(win.note ? { winnerNote: win.note } : {}),
+    demonBluffRoleIds,
+    rawDemonBluffs,
+    players: normalizedPlayers,
+    phases,
+    issues: [],
+    rawReplay: raw,
+  }
+  return recomputeDraftIssues(draft, script)
+}
+
+/**
  * Parse raw AI text (single or multi-game JSON) against the selected complete script snapshot.
  */
 export function parseImportedReplaysForScript(
@@ -536,118 +873,13 @@ export function parseImportedReplaysForScript(
   const extracted = extractJsonPayloadFromAiText(rawText)
   if (!extracted.ok) return extracted
 
-  const matcher = buildScriptRoleMatcher(script.roles)
-  const prefix = options?.idPrefix ?? 'imp'
-
-  const drafts: ImportedReplayDraft[] = extracted.items.map((raw, draftIdx) => {
-    const draftId = `${prefix}-${draftIdx + 1}`
-    const rawPlayers = Array.isArray(raw.players) ? raw.players : []
-    const players: ImportedSeatDraft[] = rawPlayers.map((p, pIdx) => {
-      const seatNum =
-        typeof p.seat === 'number' && Number.isInteger(p.seat) && p.seat > 0
-          ? p.seat
-          : pIdx + 1
-      const seatIndex = seatNum - 1
-      const name = (typeof p.name === 'string' && p.name.trim()) || `${seatNum}号玩家`
-      const matchedRole = matcher.match(p.role)
-      const matchedOverride = matcher.match(p.overrideRole)
-      return {
-        id: `p${seatNum}`,
-        seatIndex,
-        name,
-        ...(matchedRole ? { roleId: matchedRole.id } : {}),
-        ...(!matchedRole && p.role?.trim() ? { rawRoleText: p.role.trim() } : {}),
-        ...(matchedOverride ? { cognitiveOverrideRoleId: matchedOverride.id } : {}),
-        ...(!matchedOverride && p.overrideRole?.trim()
-          ? { rawOverrideText: p.overrideRole.trim() }
-          : {}),
-      }
-    })
-
-    // Ensure unique seat IDs & deterministic ascending seatIndex
-    players.sort((a, b) => a.seatIndex - b.seatIndex)
-    const seenIds = new Set<string>()
-    const normalizedPlayers = players.map((p, idx) => {
-      let id = p.id
-      if (seenIds.has(id)) id = `p${idx + 1}`
-      while (seenIds.has(id)) id = `${id}_${idx}`
-      seenIds.add(id)
-      return { ...p, id, seatIndex: idx }
-    })
-
-    const demonBluffRoleIds: string[] = []
-    const rawDemonBluffs: string[] = []
-    if (Array.isArray(raw.demonBluffs)) {
-      for (const item of raw.demonBluffs) {
-        if (typeof item !== 'string' || !item.trim()) continue
-        const hit = matcher.match(item)
-        if (hit) {
-          if (!demonBluffRoleIds.includes(hit.id) && demonBluffRoleIds.length < 3) {
-            demonBluffRoleIds.push(hit.id)
-          }
-        } else {
-          rawDemonBluffs.push(item.trim())
-        }
-      }
-    }
-
-    const fallbackIndexByKind: Record<PhaseKind, number> = {
-      setup: 1,
-      night: 0,
-      day: 0,
-      end: 0,
-    }
-    const rawPhases = Array.isArray(raw.phases) ? raw.phases : []
-    const phases: ImportedPhaseDraft[] = rawPhases.map((ph, phIdx) => {
-      const desc = parsePhaseDescriptor(ph, fallbackIndexByKind)
-      const phaseId =
-        desc.kind === 'setup'
-          ? 'phase-setup'
-          : `phase-${desc.kind}-${desc.index}-${phIdx}`
-      const rawEvents = Array.isArray(ph.events) ? ph.events : []
-      const events: ImportedEventDraft[] = rawEvents
-        .map((item) => (typeof item === 'string' ? item.trim() : ''))
-        .filter(Boolean)
-        .map((rawEventText, evIdx) => ({
-          id: `${phaseId}-ev-${evIdx + 1}`,
-          rawText: rawEventText,
-          text: normalizeImportedEventText(
-            rawEventText,
-            normalizedPlayers,
-            script.roles,
-          ),
-        }))
-      return {
-        id: phaseId,
-        kind: desc.kind,
-        index: desc.index,
-        label: normalizePhaseDisplayLabel(desc.kind, desc.index, desc.label),
-        events,
-      }
-    })
-
-    const win = normalizeWinner(raw.winner, raw.winnerNote)
-    const title =
-      (typeof raw.title === 'string' && raw.title.trim()) ||
-      options?.defaultTitle ||
-      script.name
-
-    const draft: ImportedReplayDraft = {
-      id: draftId,
-      title,
-      ...(typeof raw.playedAt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw.playedAt.trim())
-        ? { playedAt: raw.playedAt.trim().slice(0, 10) }
-        : {}),
-      winner: win.winner,
-      ...(win.note ? { winnerNote: win.note } : {}),
-      demonBluffRoleIds,
-      rawDemonBluffs,
-      players: normalizedPlayers,
-      phases,
-      issues: [],
-    }
-    return recomputeDraftIssues(draft, script)
-  })
+  const drafts = extracted.items.map((raw, draftIdx) =>
+    parseRawReplayForScript(raw, script, {
+      defaultTitle: options?.defaultTitle,
+      idPrefix: options?.idPrefix,
+      draftIndex: draftIdx,
+    }),
+  )
 
   return { ok: true, drafts }
 }
@@ -695,8 +927,42 @@ export function mergeContinuationReplayDraft(
     new Set([...base.demonBluffRoleIds, ...next.demonBluffRoleIds]),
   ).slice(0, 3)
 
+  const mergedRawReplay: RawImportedReplay | undefined =
+    base.rawReplay || next.rawReplay
+      ? {
+          ...(base.rawReplay ?? {}),
+          scriptName: base.rawReplay?.scriptName ?? next.rawReplay?.scriptName,
+          title: base.rawReplay?.title || next.rawReplay?.title,
+          playedAt: base.rawReplay?.playedAt ?? next.rawReplay?.playedAt,
+          winner:
+            base.rawReplay?.winner && base.rawReplay.winner !== 'unset'
+              ? base.rawReplay.winner
+              : next.rawReplay?.winner,
+          winnerNote: base.rawReplay?.winnerNote ?? next.rawReplay?.winnerNote,
+          demonBluffs: Array.from(
+            new Set([
+              ...(Array.isArray(base.rawReplay?.demonBluffs)
+                ? base.rawReplay!.demonBluffs.filter((x): x is string => typeof x === 'string')
+                : []),
+              ...(Array.isArray(next.rawReplay?.demonBluffs)
+                ? next.rawReplay!.demonBluffs.filter((x): x is string => typeof x === 'string')
+                : []),
+            ]),
+          ),
+          players:
+            Array.isArray(base.rawReplay?.players) && base.rawReplay!.players.length > 0
+              ? base.rawReplay!.players
+              : next.rawReplay?.players,
+          phases: [
+            ...(Array.isArray(base.rawReplay?.phases) ? base.rawReplay!.phases : []),
+            ...(Array.isArray(next.rawReplay?.phases) ? next.rawReplay!.phases : []),
+          ],
+        }
+      : undefined
+
   return {
     ...base,
+    scriptName: base.scriptName ?? next.scriptName,
     title: base.title || next.title,
     playedAt: base.playedAt ?? next.playedAt,
     winner: base.winner !== 'unset' ? base.winner : next.winner,
@@ -707,6 +973,7 @@ export function mergeContinuationReplayDraft(
     ),
     phases: mergedPhases,
     issues: [...base.issues],
+    ...(mergedRawReplay ? { rawReplay: mergedRawReplay } : {}),
   }
 }
 

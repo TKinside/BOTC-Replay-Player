@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { officialRoleLibrary } from '@/adapters/script/officialRoleLibrary'
 import { getMatchService } from '@/application/container'
+import type { FactionId } from '@/domain'
 import {
   downloadSliceImages,
   sliceLongImageFile,
@@ -10,10 +11,14 @@ import {
 } from '@/lib/longImageSlicer'
 import {
   buildMatchFromImportDraft,
-  parseImportedReplaysForScript,
-  type ImportedReplayDraft,
+  extractJsonPayloadFromAiText,
+  parseRawReplayForScript,
 } from '@/lib/replayImportParser'
 import { buildReplayImportPrompt } from '@/lib/replayImportPrompt'
+import {
+  resolveScriptForRawReplay,
+  type ResolvedImportScript,
+} from '@/lib/replayImportScriptResolver'
 import { localizeScriptName } from '@/lib/roleLocalization'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
@@ -28,6 +33,7 @@ import {
 import {
   probeVisionProxyAvailable,
   recognizeReplayImages,
+  sleepWithCountdown,
   VisionClientError,
 } from '../lib/visionImportClient'
 import {
@@ -40,32 +46,30 @@ import {
   HomeScriptSelector,
   type HomeLaunchScriptChoice,
 } from '../components/home/StorytellerHomeRail'
-import { ReplayDraftReviewPane } from '../components/import/ReplayDraftReviewPane'
+import {
+  ImportQueuePanel,
+  type ImportQueueViewItem,
+} from '../components/import/ImportQueuePanel'
+import {
+  ReplayDraftReviewPane,
+  type DraftScriptSwitchChoice,
+} from '../components/import/ReplayDraftReviewPane'
 import { VisionConfigPanel } from '../components/import/VisionConfigPanel'
 
 type ImportTrack = 'external-ai' | 'byok'
 type ByokGroupMode = 'per-image' | 'combine'
+type ScriptDetectMode = 'auto-script' | 'fixed-script'
 
-interface ImportQueueItem {
-  id: string
-  label: string
-  files: File[]
-  slices: ImageSlice[]
-  status: 'pending' | 'slicing' | 'recognizing' | 'ready' | 'error' | 'saved'
-  progressText?: string
-  error?: string
-  draft?: ImportedReplayDraft
-  selected: boolean
-  savedMatchId?: string
-}
+type ImportQueueItem = ImportQueueViewItem
 
 export function ReplayImportPage() {
   const { locale, t } = useLocale('import')
   const navigate = useNavigate()
   const pageTransition = usePageTransition()
   const motionOn = useMotionEnabled()
-  const { scripts: customScripts } = useCustomScripts()
+  const { scripts: customScripts, saveFromSnapshot } = useCustomScripts()
 
+  const [scriptMode, setScriptMode] = useState<ScriptDetectMode>('auto-script')
   const [selectedScript, setSelectedScript] = useState<HomeLaunchScriptChoice>({
     kind: 'official',
     editionId: 'tb',
@@ -95,7 +99,11 @@ export function ReplayImportPage() {
   // Shared review queue
   const [queue, setQueue] = useState<ImportQueueItem[]>([])
   const [activeQueueId, setActiveQueueId] = useState<string | null>(null)
+  const [autoSaveClean, setAutoSaveClean] = useState(true)
+  const [autoSavedCount, setAutoSavedCount] = useState(0)
+  const [quotaPausedReason, setQuotaPausedReason] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [savingScript, setSavingScript] = useState(false)
   const [savedNotice, setSavedNotice] = useState<{ count: number; lastId?: string } | null>(null)
 
   useEffect(() => {
@@ -107,6 +115,21 @@ export function ReplayImportPage() {
       cancelled = true
     }
   }, [])
+
+  const hasUnsavedDrafts = useMemo(
+    () => queue.some((q) => q.status === 'ready' && q.draft),
+    [queue],
+  )
+
+  useEffect(() => {
+    if (!runningByok && !hasUnsavedDrafts) return
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [hasUnsavedDrafts, runningByok])
 
   const effectiveSelectedScript: HomeLaunchScriptChoice = useMemo(
     () =>
@@ -134,14 +157,25 @@ export function ReplayImportPage() {
     return officialRoleLibrary.buildEditionSnapshot(editionId, locale)
   }, [activeSavedScript, effectiveSelectedScript, locale])
 
+  const knownScriptNames = useMemo(() => {
+    const official = officialRoleLibrary.listEditions(locale).map((e) => e.name)
+    const custom = customScripts.map((s) => s.name)
+    return Array.from(new Set([...official, ...custom]))
+  }, [customScripts, locale])
+
   const generatedPrompt = useMemo(
     () =>
-      buildReplayImportPrompt(activeScriptSnapshot, {
-        locale,
-        multiGame: false,
-        sliceCount: extSlices.length,
-      }),
-    [activeScriptSnapshot, locale, extSlices.length],
+      buildReplayImportPrompt(
+        scriptMode === 'fixed-script' ? activeScriptSnapshot : null,
+        {
+          locale,
+          multiGame: false,
+          sliceCount: extSlices.length,
+          mode: scriptMode,
+          knownScriptNames,
+        },
+      ),
+    [activeScriptSnapshot, extSlices.length, knownScriptNames, locale, scriptMode],
   )
 
   const activeItem =
@@ -150,10 +184,7 @@ export function ReplayImportPage() {
     queue[0] ??
     null
 
-  const readySelectedItems = useMemo(
-    () => queue.filter((item) => item.selected && item.draft && item.status !== 'saved'),
-    [queue],
-  )
+  const activeItemScript = activeItem?.resolvedScript?.snapshot ?? activeScriptSnapshot
 
   function updateVisionConfig(next: VisionImportConfig) {
     setVisionConfig(next)
@@ -193,22 +224,36 @@ export function ReplayImportPage() {
 
   function handleParsePastedJson() {
     setPasteError(null)
-    const result = parseImportedReplaysForScript(pasteText, activeScriptSnapshot, {
-      idPrefix: `paste-${Date.now()}`,
-    })
-    if (!result.ok) {
-      setPasteError(`${t('paste.parseErrorPrefix')}${result.error}`)
+    const extracted = extractJsonPayloadFromAiText(pasteText)
+    if (!extracted.ok) {
+      setPasteError(`${t('paste.parseErrorPrefix')}${extracted.error}`)
       return
     }
-    const newItems: ImportQueueItem[] = result.drafts.map((draft, idx) => ({
-      id: `q-${Date.now()}-${idx}`,
-      label: draft.title || `${activeScriptSnapshot.name} #${idx + 1}`,
-      files: [],
-      slices: idx === 0 ? extSlices : [],
-      status: 'ready',
-      draft,
-      selected: true,
-    }))
+    const nowStamp = Date.now()
+    const newItems: ImportQueueItem[] = extracted.items.map((raw, idx) => {
+      const resolvedScript = resolveScriptForRawReplay({
+        raw,
+        customScripts,
+        locale,
+        ...(scriptMode === 'fixed-script'
+          ? { forcedScript: { snapshot: activeScriptSnapshot, savedScript: activeSavedScript } }
+          : {}),
+      })
+      const draft = parseRawReplayForScript(raw, resolvedScript.snapshot, {
+        idPrefix: `paste-${nowStamp}`,
+        draftIndex: idx,
+      })
+      return {
+        id: `q-${nowStamp}-${idx}`,
+        label: draft.title || `${resolvedScript.snapshot.name} #${idx + 1}`,
+        files: [],
+        slices: idx === 0 ? extSlices : [],
+        status: 'ready',
+        draft,
+        resolvedScript,
+        selected: true,
+      }
+    })
     setQueue((prev) => [...prev, ...newItems])
     setActiveQueueId(newItems[0]?.id ?? null)
     setSavedNotice(null)
@@ -267,10 +312,40 @@ export function ReplayImportPage() {
     abortRef.current = controller
     setRunningByok(true)
     setSavedNotice(null)
+    setQuotaPausedReason(null)
+    setPasteError(null)
 
     try {
-      for (const item of candidates) {
+      for (let i = 0; i < candidates.length; i++) {
+        const item = candidates[i]!
         if (controller.signal.aborted) break
+
+        // Pacing buffer between consecutive games to prevent burst 429 limits
+        if (i > 0 && visionConfig.requestIntervalSec > 0) {
+          try {
+            await sleepWithCountdown(
+              visionConfig.requestIntervalSec,
+              controller.signal,
+              (remaining) => {
+                setQueue((prev) =>
+                  prev.map((q) =>
+                    q.id === item.id
+                      ? { ...q, progressText: t('byok.waitingPacing', { sec: remaining }) }
+                      : q,
+                  ),
+                )
+              },
+            )
+          } catch (waitErr) {
+            if (waitErr instanceof VisionClientError && waitErr.code === 'aborted') {
+              setQueue((prev) =>
+                prev.map((q) => (q.id === item.id ? { ...q, progressText: undefined } : q)),
+              )
+              break
+            }
+          }
+        }
+
         setQueue((prev) =>
           prev.map((q) =>
             q.id === item.id
@@ -284,7 +359,12 @@ export function ReplayImportPage() {
           if (slices.length === 0) {
             const collected: ImageSlice[] = []
             for (const file of item.files) {
-              collected.push(...(await sliceLongImageFile(file)))
+              collected.push(
+                ...(await sliceLongImageFile(file, {
+                  maxWidthPx: 1080,
+                  jpegQuality: 0.82,
+                })),
+              )
             }
             slices = collected
           }
@@ -295,9 +375,12 @@ export function ReplayImportPage() {
                 : q,
             ),
           )
-          const draft = await recognizeReplayImages({
+          const { draft, resolvedScript } = await recognizeReplayImages({
             slices,
-            script: activeScriptSnapshot,
+            script: scriptMode === 'fixed-script' ? activeScriptSnapshot : null,
+            savedScript: scriptMode === 'fixed-script' ? activeSavedScript : undefined,
+            customScripts,
+            knownScriptNames,
             config: visionConfig,
             locale,
             defaultTitle: item.label.replace(/\.[^.]+$/, ''),
@@ -321,7 +404,41 @@ export function ReplayImportPage() {
                 ),
               )
             },
+            onWait(info) {
+              const key =
+                info.reason === 'rate-limit'
+                  ? 'byok.waitingRateLimit'
+                  : info.reason === 'retry'
+                    ? 'byok.waitingRetry'
+                    : 'byok.waitingPacing'
+              setQueue((prev) =>
+                prev.map((q) =>
+                  q.id === item.id
+                    ? {
+                        ...q,
+                        progressText: t(key, {
+                          sec: info.waitSec,
+                          attempt: info.attempt ?? 1,
+                          max: info.maxAttempts ?? 2,
+                        }),
+                      }
+                    : q,
+                ),
+              )
+            },
           })
+
+          const warnCount = draft.issues.filter((iss) => iss.severity === 'warning').length
+          let autoSavedMatchId: string | undefined
+          if (autoSaveClean && warnCount === 0) {
+            const match = buildMatchFromImportDraft(draft, resolvedScript.snapshot, {
+              savedScript: resolvedScript.savedScript,
+            })
+            await getMatchService().importMatches([match], 'overwrite')
+            autoSavedMatchId = match.id
+            setAutoSavedCount((c) => c + 1)
+          }
+
           setQueue((prev) =>
             prev.map((q) =>
               q.id === item.id
@@ -329,20 +446,33 @@ export function ReplayImportPage() {
                     ...q,
                     slices,
                     draft,
+                    resolvedScript,
                     label: draft.title || q.label,
-                    status: 'ready',
+                    status: autoSavedMatchId ? 'saved' : 'ready',
+                    selected: autoSavedMatchId ? false : true,
+                    savedMatchId: autoSavedMatchId,
                     progressText: undefined,
                     error: undefined,
                   }
                 : q,
             ),
           )
-          setActiveQueueId(item.id)
+          if (!autoSavedMatchId) setActiveQueueId(item.id)
         } catch (err) {
           if (err instanceof VisionClientError && err.code === 'aborted') {
             setQueue((prev) =>
               prev.map((q) =>
                 q.id === item.id ? { ...q, status: 'pending', progressText: undefined } : q,
+              ),
+            )
+            break
+          }
+          if (err instanceof VisionClientError && err.code === 'quota-exhausted') {
+            // Circuit breaker: keep current and all remaining items pending so 100 games don't cascade red
+            setQuotaPausedReason(err.message)
+            setQueue((prev) =>
+              prev.map((q) =>
+                q.id === item.id ? { ...q, slices, status: 'pending', progressText: undefined } : q,
               ),
             )
             break
@@ -372,12 +502,14 @@ export function ReplayImportPage() {
     if (saving || itemsToSave.length === 0) return
     setSaving(true)
     try {
-      const built = itemsToSave.map((item) => ({
-        itemId: item.id,
-        match: buildMatchFromImportDraft(item.draft!, activeScriptSnapshot, {
-          savedScript: activeSavedScript,
-        }),
-      }))
+      const built = itemsToSave.map((item) => {
+        const script = item.resolvedScript?.snapshot ?? activeScriptSnapshot
+        const savedScript = item.resolvedScript?.savedScript
+        return {
+          itemId: item.id,
+          match: buildMatchFromImportDraft(item.draft!, script, { savedScript }),
+        }
+      })
       await getMatchService().importMatches(
         built.map((b) => b.match),
         'overwrite',
@@ -394,6 +526,99 @@ export function ReplayImportPage() {
       setSavedNotice({ count: built.length, lastId })
     } finally {
       setSaving(false)
+    }
+  }
+
+  function handleSwitchActiveScript(choice: DraftScriptSwitchChoice) {
+    if (!activeItem?.draft) return
+    const raw = activeItem.draft.rawReplay
+    if (!raw) return
+
+    let forcedScript:
+      | { snapshot: typeof activeScriptSnapshot; savedScript?: typeof activeSavedScript }
+      | undefined
+    if (choice.kind === 'official') {
+      forcedScript = {
+        snapshot: officialRoleLibrary.buildEditionSnapshot(choice.editionId, locale),
+      }
+    } else if (choice.kind === 'custom') {
+      const found = customScripts.find((s) => s.id === choice.scriptId)
+      if (!found) return
+      forcedScript = { snapshot: found.snapshot, savedScript: found }
+    }
+
+    const nextResolved = resolveScriptForRawReplay({
+      raw,
+      customScripts,
+      locale,
+      ...(forcedScript ? { forcedScript } : {}),
+    })
+    const nextDraft = parseRawReplayForScript(raw, nextResolved.snapshot, {
+      defaultTitle: activeItem.draft.title,
+      idPrefix: activeItem.id,
+    })
+
+    setQueue((prev) =>
+      prev.map((q) =>
+        q.id === activeItem.id
+          ? {
+              ...q,
+              draft: nextDraft,
+              resolvedScript: nextResolved,
+              label: nextDraft.title || q.label,
+            }
+          : q,
+      ),
+    )
+  }
+
+  function handleUpdateAutoScriptName(name: string) {
+    if (!activeItem?.resolvedScript) return
+    const nextResolved: ResolvedImportScript = {
+      ...activeItem.resolvedScript,
+      snapshot: { ...activeItem.resolvedScript.snapshot, name },
+    }
+    setQueue((prev) =>
+      prev.map((q) =>
+        q.id === activeItem.id ? { ...q, resolvedScript: nextResolved } : q,
+      ),
+    )
+  }
+
+  function handleUpdateCustomRoleFaction(roleId: string, faction: FactionId) {
+    if (!activeItem?.resolvedScript) return
+    const nextRoles = activeItem.resolvedScript.snapshot.roles.map((r) =>
+      r.id === roleId ? { ...r, faction } : r,
+    )
+    const nextResolved: ResolvedImportScript = {
+      ...activeItem.resolvedScript,
+      snapshot: { ...activeItem.resolvedScript.snapshot, roles: nextRoles },
+    }
+    setQueue((prev) =>
+      prev.map((q) =>
+        q.id === activeItem.id ? { ...q, resolvedScript: nextResolved } : q,
+      ),
+    )
+  }
+
+  async function handleSaveAssembledScript() {
+    if (!activeItem?.resolvedScript || savingScript) return
+    setSavingScript(true)
+    try {
+      const snap = activeItem.resolvedScript.snapshot
+      const res = await saveFromSnapshot(snap, snap.name)
+      const nextResolved: ResolvedImportScript = {
+        ...activeItem.resolvedScript,
+        source: 'library-match',
+        savedScript: res.script,
+      }
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.id === activeItem.id ? { ...q, resolvedScript: nextResolved } : q,
+        ),
+      )
+    } finally {
+      setSavingScript(false)
     }
   }
 
@@ -422,15 +647,43 @@ export function ReplayImportPage() {
         </div>
       </header>
 
-      {/* Step 1: Complete Script Selection */}
+      {/* Step 1: Script Detection Mode */}
       <section className="grimoire-sheet p-4">
         <TarotCornerBrackets />
         <div className="relative z-10 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="heading-card flex items-center gap-1.5">
-              <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
-              {t('steps.s1')}
-            </h3>
+            <div className="flex flex-wrap items-center gap-3">
+              <h3 className="heading-card flex items-center gap-1.5">
+                <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
+                {t('steps.s1')}
+              </h3>
+              <div
+                role="radiogroup"
+                aria-label={t('scriptStep.modeAria')}
+                className="inline-flex rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5 text-xs"
+              >
+                {(['auto-script', 'fixed-script'] as const).map((mode) => {
+                  const active = scriptMode === mode
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-testid={`import-script-mode-${mode}`}
+                      onClick={() => setScriptMode(mode)}
+                      className={`min-h-7 rounded-[2px] px-2.5 text-[11px] font-medium transition-colors ${
+                        active
+                          ? 'border border-[var(--brass)]/70 bg-[var(--bg-elevated)] text-[var(--ink)]'
+                          : 'border border-transparent text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {mode === 'auto-script' ? t('scriptStep.modeAuto') : t('scriptStep.modeFixed')}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
             <Link
               to="/settings#script-library"
               onClick={(e) => pageTransition(e, '/settings#script-library')}
@@ -439,24 +692,32 @@ export function ReplayImportPage() {
               {t('scriptStep.goLibrary')}
             </Link>
           </div>
-          <p className="text-xs text-[var(--ink-muted)]">{t('scriptStep.hint')}</p>
-          <div className="max-w-4xl">
-            <HomeScriptSelector
-              selectedScript={effectiveSelectedScript}
-              onSelectScript={setSelectedScript}
-              customScripts={customScripts}
-              motionOn={motionOn}
-              pageTransition={pageTransition}
-              scopeId="import-script-source"
-              testIdPrefix="import"
-            />
-          </div>
-          <p className="text-[11px] text-[var(--ink-muted)]">
-            {t('scriptStep.selectedSummary', {
-              name: localizeScriptName(activeScriptSnapshot, locale),
-              count: activeScriptSnapshot.roles.length,
-            })}
-          </p>
+          {scriptMode === 'auto-script' ? (
+            <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+              {t('scriptStep.autoDesc', { libraryCount: 5 + customScripts.length })}
+            </p>
+          ) : (
+            <>
+              <p className="text-xs text-[var(--ink-muted)]">{t('scriptStep.hint')}</p>
+              <div className="max-w-4xl">
+                <HomeScriptSelector
+                  selectedScript={effectiveSelectedScript}
+                  onSelectScript={setSelectedScript}
+                  customScripts={customScripts}
+                  motionOn={motionOn}
+                  pageTransition={pageTransition}
+                  scopeId="import-script-source"
+                  testIdPrefix="import"
+                />
+              </div>
+              <p className="text-[11px] text-[var(--ink-muted)]">
+                {t('scriptStep.selectedSummary', {
+                  name: localizeScriptName(activeScriptSnapshot, locale),
+                  count: activeScriptSnapshot.roles.length,
+                })}
+              </p>
+            </>
+          )}
         </div>
       </section>
 
@@ -636,7 +897,14 @@ export function ReplayImportPage() {
                   >
                     {promptCopied
                       ? t('slicer.copiedPrompt')
-                      : t('slicer.copyPrompt', { count: activeScriptSnapshot.roles.length })}
+                      : t('slicer.copyPrompt', {
+                          label:
+                            scriptMode === 'auto-script'
+                              ? t('slicer.copyPromptAutoLabel')
+                              : t('slicer.copyPromptFixedLabel', {
+                                  count: activeScriptSnapshot.roles.length,
+                                }),
+                        })}
                   </button>
                   <button
                     type="button"
@@ -778,176 +1046,63 @@ export function ReplayImportPage() {
       {/* Step 3: Batch Queue + Split Review Workbench */}
       {queue.length > 0 && (
         <section className="flex flex-col gap-3">
-          <div className="grimoire-sheet p-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h3 className="heading-card flex items-center gap-1.5">
-                  <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--crystal)]" />
-                  {t('steps.s3')} · {t('queue.title', { count: queue.length })}
-                </h3>
-                <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                  {t('queue.selectedCount', { count: readySelectedItems.length })}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {activeItem?.draft && activeItem.status !== 'saved' && (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    data-testid="import-save-current-btn"
-                    onClick={() => void saveItems([activeItem])}
-                    className="btn-primary min-h-8 px-3 text-xs disabled:opacity-50"
-                  >
-                    {saving ? t('queue.importing') : t('queue.importCurrent')}
-                  </button>
-                )}
-                {readySelectedItems.length > 1 && (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    data-testid="import-save-selected-btn"
-                    onClick={() => void saveItems(readySelectedItems)}
-                    className="btn-primary min-h-8 px-3 text-xs disabled:opacity-50"
-                  >
-                    {saving
-                      ? t('queue.importing')
-                      : t('queue.importSelected', { count: readySelectedItems.length })}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQueue([])
-                    setActiveQueueId(null)
-                    setSavedNotice(null)
-                  }}
-                  className="btn-secondary min-h-8 px-2.5 text-xs"
-                >
-                  {t('queue.clearBtn')}
-                </button>
-              </div>
-            </div>
-
-            {savedNotice && (
-              <div
-                data-testid="import-saved-banner"
-                className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--good)]/45 bg-[var(--good)]/10 px-3 py-2 text-xs text-[var(--good)]"
-              >
-                <span>{t('queue.savedBanner', { count: savedNotice.count })}</span>
-                <div className="flex items-center gap-2">
-                  {savedNotice.lastId && (
-                    <button
-                      type="button"
-                      data-testid="import-open-saved-match-btn"
-                      onClick={() => navigate(`/matches/${savedNotice.lastId}`)}
-                      className="font-medium underline underline-offset-2"
-                    >
-                      {t('queue.openLastMatch')}
-                    </button>
-                  )}
-                  <Link
-                    to="/"
-                    onClick={(e) => pageTransition(e, '/')}
-                    className="underline underline-offset-2"
-                  >
-                    {t('queue.goMatches')}
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {queue.map((item) => {
-                const isCurrent = activeItem?.id === item.id
-                const warnCount =
-                  item.draft?.issues.filter((i) => i.severity === 'warning').length ?? 0
-                return (
-                  <div
-                    key={item.id}
-                    className={`flex min-w-52 shrink-0 flex-col gap-1 rounded-[2px] border p-2 text-xs transition-colors ${
-                      isCurrent
-                        ? 'border-[var(--brass)] bg-[var(--bg-elevated)]'
-                        : 'border-[var(--line)] bg-[var(--bg-panel)]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={item.selected}
-                        disabled={!item.draft || item.status === 'saved'}
-                        onChange={(e) =>
-                          setQueue((prev) =>
-                            prev.map((q) =>
-                              q.id === item.id ? { ...q, selected: e.target.checked } : q,
-                            ),
-                          )
-                        }
-                        className="accent-[var(--brass)]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setActiveQueueId(item.id)}
-                        className="min-w-0 flex-1 truncate text-left font-medium text-[var(--ink)]"
-                      >
-                        {item.label}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={t('queue.removeBtn')}
-                        onClick={() =>
-                          setQueue((prev) => prev.filter((q) => q.id !== item.id))
-                        }
-                        className="text-[var(--ink-muted)] hover:text-[var(--accent)]"
-                      >
-                        ×
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                      <span
-                        className={`rounded-[2px] border px-1 py-0.5 ${
-                          item.status === 'saved'
-                            ? 'border-[var(--good)]/45 text-[var(--good)]'
-                            : item.status === 'error'
-                              ? 'border-[var(--accent)]/45 text-[var(--accent)]'
-                              : item.status === 'ready'
-                                ? 'border-[var(--crystal)]/45 text-[var(--crystal)]'
-                                : 'border-[var(--line)] text-[var(--ink-muted)]'
-                        }`}
-                      >
-                        {t(`queue.status.${item.status}`)}
-                      </span>
-                      {warnCount > 0 && (
-                        <span className="rounded-[2px] border border-amber-600/45 bg-amber-50 px-1 py-0.5 text-amber-900">
-                          {t('queue.issuesBadge', { count: warnCount })}
-                        </span>
-                      )}
-                      {item.status === 'error' && (
-                        <button
-                          type="button"
-                          onClick={() => void runByokQueue([item.id])}
-                          className="text-[var(--crystal)] underline"
-                        >
-                          {t('queue.retryBtn')}
-                        </button>
-                      )}
-                    </div>
-                    {item.progressText && (
-                      <p className="text-[10px] text-[var(--ink-muted)]">{item.progressText}</p>
-                    )}
-                    {item.error && (
-                      <p className="line-clamp-2 text-[10px] text-[var(--accent)]">{item.error}</p>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
+          <ImportQueuePanel
+            queue={queue}
+            activeItemId={activeItem?.id ?? null}
+            runningByok={runningByok}
+            saving={saving}
+            autoSaveClean={autoSaveClean}
+            autoSavedCount={autoSavedCount}
+            quotaPausedReason={quotaPausedReason}
+            savedNotice={savedNotice}
+            onChangeAutoSaveClean={setAutoSaveClean}
+            onSelectActive={setActiveQueueId}
+            onToggleSelected={(id, selected) =>
+              setQueue((prev) => prev.map((q) => (q.id === id ? { ...q, selected } : q)))
+            }
+            onRemoveItem={(id) => setQueue((prev) => prev.filter((q) => q.id !== id))}
+            onRetryItems={(ids) => void runByokQueue(ids)}
+            onStartOrResume={() => void runByokQueue()}
+            onPause={() => abortRef.current?.abort()}
+            onSaveCurrent={() => {
+              if (activeItem?.draft && activeItem.status !== 'saved') {
+                void saveItems([activeItem])
+              }
+            }}
+            onSaveSelected={() =>
+              void saveItems(
+                queue.filter((item) => item.selected && item.draft && item.status !== 'saved'),
+              )
+            }
+            onSaveAllClean={() =>
+              void saveItems(
+                queue.filter(
+                  (item) =>
+                    item.status === 'ready' &&
+                    item.draft &&
+                    item.draft.issues.filter((i) => i.severity === 'warning').length === 0,
+                ),
+              )
+            }
+            onClearQueue={() => {
+              setQueue([])
+              setActiveQueueId(null)
+              setSavedNotice(null)
+              setQuotaPausedReason(null)
+              setAutoSavedCount(0)
+            }}
+            onOpenLastMatch={(id) => navigate(`/matches/${id}`)}
+            onNavigateHome={(e) => pageTransition(e, '/')}
+          />
 
           {activeItem?.draft && (
             <ReplayDraftReviewPane
               draft={activeItem.draft}
-              script={activeScriptSnapshot}
+              script={activeItemScript}
+              resolvedScript={activeItem.resolvedScript}
+              customScripts={customScripts}
               slices={activeItem.slices}
+              savingScript={savingScript}
               onChange={(nextDraft) =>
                 setQueue((prev) =>
                   prev.map((q) =>
@@ -957,6 +1112,12 @@ export function ReplayImportPage() {
                   ),
                 )
               }
+              onSwitchScript={
+                activeItem.draft.rawReplay ? handleSwitchActiveScript : undefined
+              }
+              onUpdateAutoScriptName={handleUpdateAutoScriptName}
+              onUpdateCustomRoleFaction={handleUpdateCustomRoleFaction}
+              onSaveAssembledScript={handleSaveAssembledScript}
             />
           )}
         </section>

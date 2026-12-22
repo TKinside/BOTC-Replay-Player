@@ -8,6 +8,7 @@ import {
   mergeContinuationReplayDraft,
   normalizeImportedEventText,
   parseImportedReplaysForScript,
+  parseRawReplayForScript,
 } from './replayImportParser'
 import { buildReplayImportPrompt } from './replayImportPrompt'
 
@@ -188,5 +189,18 @@ describe('replayImportPrompt & replayImportParser', () => {
       TEST_SCRIPT.roles,
     )
     expect(text).toBe('@#p1 选择了 @#p2，@#p1发言。')
+  })
+
+  it('repairs truncated JSON outputs and escapes raw newlines inside strings', () => {
+    const truncated = '```json\n{"scriptName":"截断测试局","title":"周五局","players":[{"seat":1,"name":"甲","role":"占卜师"}],"phases":[{"kind":"night","index":1,"events":["第一行\n第二行","'
+    const res = extractJsonPayloadFromAiText(truncated)
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.items[0]?.scriptName).toBe('截断测试局')
+    expect(res.items[0]?.players).toHaveLength(1)
+
+    const draft = parseRawReplayForScript(res.items[0]!, TEST_SCRIPT)
+    expect(draft.scriptName).toBe('截断测试局')
+    expect(draft.rawReplay?.title).toBe('周五局')
   })
 })

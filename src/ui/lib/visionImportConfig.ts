@@ -69,8 +69,8 @@ export const VISION_PROVIDER_PRESETS: readonly VisionProviderPreset[] = [
     labelEn: 'Google Gemini (OpenAI-compat)',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     defaultModel: 'gemini-helium',
-    noteZh: '长上下文强，需海外网络环境',
-    noteEn: 'Strong long-context vision model',
+    noteZh: '长上下文强，需海外网络环境；免费层批量导入建议改用 gemini-3.5-flash-lite 并保留请求间隔',
+    noteEn: 'Strong long-context vision; for free-tier batches consider gemini-3.5-flash-lite with pacing',
     overseas: true,
   },
   {
@@ -100,6 +100,7 @@ export interface VisionImportConfig {
   model: string
   apiKey: string
   useServerProxy: boolean
+  requestIntervalSec: number
 }
 
 export const DEFAULT_VISION_IMPORT_CONFIG: VisionImportConfig = {
@@ -108,6 +109,7 @@ export const DEFAULT_VISION_IMPORT_CONFIG: VisionImportConfig = {
   model: VISION_PROVIDER_PRESETS[0]!.defaultModel,
   apiKey: '',
   useServerProxy: false,
+  requestIntervalSec: 0,
 }
 
 export function resolveChatCompletionsUrl(baseUrl: string): string {
@@ -142,12 +144,23 @@ export function loadVisionImportConfig(): VisionImportConfig {
     if (!raw) return { ...DEFAULT_VISION_IMPORT_CONFIG }
     const parsed = JSON.parse(raw) as Partial<VisionImportConfig>
     const presetValid = VISION_PROVIDER_PRESETS.some((p) => p.id === parsed.presetId)
+    const presetId: VisionProviderPresetId = presetValid ? parsed.presetId! : 'custom'
+    const intervalVal =
+      typeof parsed.requestIntervalSec === 'number' &&
+      Number.isFinite(parsed.requestIntervalSec) &&
+      parsed.requestIntervalSec >= 0 &&
+      parsed.requestIntervalSec <= 60
+        ? Math.round(parsed.requestIntervalSec)
+        : presetId === 'gemini'
+          ? 4
+          : 0
     return {
-      presetId: presetValid ? parsed.presetId! : 'custom',
+      presetId,
       baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : DEFAULT_VISION_IMPORT_CONFIG.baseUrl,
       model: typeof parsed.model === 'string' ? parsed.model : DEFAULT_VISION_IMPORT_CONFIG.model,
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
       useServerProxy: parsed.useServerProxy === true,
+      requestIntervalSec: intervalVal,
     }
   } catch {
     return { ...DEFAULT_VISION_IMPORT_CONFIG }

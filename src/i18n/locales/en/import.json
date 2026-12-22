@@ -4,14 +4,18 @@
   "subtitle": "Migrate historical Blood on the Clocktower replay long images or screenshots into Storyteller's Folio with smart blank-seam slicing, free external AI prompts, or BYOK direct vision calls.",
   "backToList": "← Back to Matches",
   "steps": {
-    "s1": "1. Select Script",
+    "s1": "1. Script Detection",
     "s2": "2. Slice & Recognize",
     "s3": "3. Review & Save"
   },
   "scriptStep": {
+    "modeAria": "Script matching mode",
+    "modeAuto": "Auto-detect per match (Recommended)",
+    "modeFixed": "Lock all to one script",
+    "autoDesc": "Drop replay images from different scripts in one batch. Each match is checked against the 5 official editions and your local library ({{libraryCount}} scripts), then assembled from the bundled 205-role Wiki with temp custom roles kept intact.",
     "hint": "Select one of the 5 official editions or a complete custom script from your library first. Its full role roster is injected into the prompt for higher accuracy.",
     "selectedSummary": "Selected script: {{name}} ({{count}} roles)",
-    "goLibrary": "Missing this script? Import JSON in Library →"
+    "goLibrary": "Manage Script Library →"
   },
   "tracks": {
     "ariaLabel": "Import method",
@@ -28,7 +32,9 @@
     "sliceSummary": "Generated {{count}} crisp slices ({{width}}px wide)",
     "downloadAll": "Download all {{count}} slices",
     "clearSlices": "Clear slices",
-    "copyPrompt": "Copy tailored prompt ({{count}} roles)",
+    "copyPrompt": "Copy tailored prompt ({{label}})",
+    "copyPromptAutoLabel": "auto-detect script",
+    "copyPromptFixedLabel": "{{count}} roles",
     "copiedPrompt": "Prompt copied",
     "previewPrompt": "View prompt",
     "hidePrompt": "Hide prompt",
@@ -49,6 +55,13 @@
     "baseUrlPlaceholder": "https://api.openai.com/v1",
     "modelLabel": "Model / Endpoint ID",
     "modelPlaceholder": "gpt-4o-mini",
+    "intervalLabel": "Request pacing",
+    "intervalOptions": {
+      "0": "0s (no delay)",
+      "4": "4s (light buffer)",
+      "8": "8s (safer pacing)",
+      "15": "15s (free-tier slow)"
+    },
     "apiKeyLabel": "API Key (local only)",
     "apiKeyPlaceholder": "sk-...",
     "clearKey": "Clear key",
@@ -65,17 +78,43 @@
     "modeCombine": "Combine screenshots into 1 match",
     "dropTitle": "Drop or select replay images / screenshots",
     "dropBtn": "Choose Images",
-    "dropHint": "Select multiple files at once. Long images with >6 slices are automatically batched with overlap deduplication.",
+    "dropHint": "Select 100+ files at once. Images are compressed and batched at ≤ 4 slices / ≤ 2.5 MB per call.",
     "startBtn": "Start Recognition ({{count}})",
+    "resumeBtn": "Resume ({{count}})",
     "recognizing": "Recognizing…",
-    "cancelBtn": "Cancel",
+    "cancelBtn": "Pause / Cancel",
     "progressBatch": "Batch {{batch}}/{{batchTotal}} (slices {{start}}–{{end}}/{{total}})",
+    "waitingPacing": "Pacing requests, resuming in {{sec}}s…",
+    "waitingRateLimit": "Rate limited, retrying in {{sec}}s (attempt {{attempt}}/{{max}})…",
+    "waitingRetry": "Network hiccup, retrying in {{sec}}s (attempt {{attempt}}/{{max}})…",
+    "quotaPausedTitle": "API quota reached — remaining queue paused",
+    "quotaPausedDesc": "Remaining games are kept as Pending so nothing is lost. Switch to a higher-quota model (e.g. gemini-3.5-flash-lite), provider, or API key, then click Resume.",
     "corsHint": "Direct browser request failed (CORS block or unreachable network). For domestic APIs enable the zero-log relay above; for overseas APIs (Google / OpenAI) keep relay off and check your local proxy.",
     "missingConfigHint": "Please fill in Base URL, Model, and API Key first."
   },
   "queue": {
     "title": "Review Queue ({{count}})",
     "selectedCount": "{{count}} selected",
+    "autoSaveClean": "Auto-save clean matches",
+    "autoSavedCounter": "{{count}} auto-saved",
+    "progressSummary": "{{saved}} saved · {{ready}} ready · {{error}} error · {{pending}} pending",
+    "filters": {
+      "all": "All",
+      "ready": "Ready",
+      "warnings": "To check",
+      "error": "Error",
+      "pending": "Pending",
+      "saved": "Saved"
+    },
+    "emptyFilter": "No matches in this filter.",
+    "retryAllFailed": "Retry Failed ({{count}})",
+    "saveAllClean": "Save Clean ({{count}})",
+    "scriptSource": {
+      "official": "Official",
+      "library": "Library",
+      "auto": "Auto",
+      "manual": "Locked"
+    },
     "status": {
       "pending": "Pending",
       "slicing": "Slicing",
@@ -96,6 +135,19 @@
     "goMatches": "Back to Matches"
   },
   "review": {
+    "scriptBarTitle": "Match Script",
+    "scriptSwitchAria": "Switch script for this match and re-match",
+    "scriptOptionAuto": "Auto-assemble (205 Wiki + custom roles)",
+    "scriptGroupOfficial": "Official Editions",
+    "scriptGroupLibrary": "Local Script Library",
+    "scriptAutoSummary": "Auto-assembled: {{official}} official + {{custom}} custom",
+    "scriptAutoNamePlaceholder": "Enter script name",
+    "saveScriptBtn": "Save to Library",
+    "savingScript": "Saving…",
+    "scriptSavedHint": "Saved to local library",
+    "mismatchWarning": "{{unmatched}}/{{total}} seated roles do not match this script. You may have picked the wrong script.",
+    "switchToAutoBtn": "Switch to auto-assemble (no AI re-run)",
+    "customRoleFactionAria": "Select faction for custom role",
     "imagePaneTitle": "Original / Slice Reference",
     "zoomFit": "Fit",
     "zoom100": "100%",

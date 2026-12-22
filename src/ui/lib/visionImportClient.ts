@@ -1,9 +1,10 @@
-import type { ScriptSnapshot } from '@/domain'
+import type { SavedCustomScript, ScriptSnapshot } from '@/domain'
 import type { AppLocale } from '@/i18n'
 import type { ImageSlice } from '@/lib/longImageSlicer'
 import {
+  extractJsonPayloadFromAiText,
   mergeContinuationReplayDraft,
-  parseImportedReplaysForScript,
+  parseRawReplayForScript,
   recomputeDraftIssues,
   type ImportedReplayDraft,
 } from '@/lib/replayImportParser'
@@ -12,29 +13,156 @@ import {
   buildReplayImportPrompt,
 } from '@/lib/replayImportPrompt'
 import {
+  resolveScriptForRawReplay,
+  type ResolvedImportScript,
+} from '@/lib/replayImportScriptResolver'
+import {
   resolveChatCompletionsUrl,
   type VisionImportConfig,
 } from './visionImportConfig'
 
-const MAX_SLICES_PER_BATCH = 6
+const MAX_SLICES_PER_BATCH = 4
+const MAX_BATCH_DATA_BYTES = 2_500_000
+const REQUEST_TIMEOUT_MS = 90_000
+const MAX_RETRY_ATTEMPTS = 2
 
 export type VisionClientErrorCode =
   | 'missing-config'
   | 'cors-blocked'
   | 'http-error'
+  | 'rate-limited'
+  | 'quota-exhausted'
+  | 'timeout'
   | 'empty-response'
   | 'parse-error'
   | 'network-error'
   | 'aborted'
 
+export interface VisionWaitInfo {
+  reason: 'rate-limit' | 'retry' | 'pacing'
+  waitSec: number
+  attempt?: number
+  maxAttempts?: number
+}
+
 export class VisionClientError extends Error {
   readonly code: VisionClientErrorCode
   readonly status?: number
-  constructor(code: VisionClientErrorCode, message: string, status?: number) {
+  readonly retryAfterSec?: number
+  constructor(
+    code: VisionClientErrorCode,
+    message: string,
+    status?: number,
+    retryAfterSec?: number,
+  ) {
     super(message)
     this.name = 'VisionClientError'
     this.code = code
     this.status = status
+    this.retryAfterSec = retryAfterSec
+  }
+}
+
+/** Group image slices into compact batches capped by both count and payload size. */
+export function chunkSlicesForVision(
+  slices: readonly ImageSlice[],
+  maxPerBatch = MAX_SLICES_PER_BATCH,
+  maxBatchBytes = MAX_BATCH_DATA_BYTES,
+): ImageSlice[][] {
+  if (slices.length === 0) return []
+  const batches: ImageSlice[][] = []
+  let current: ImageSlice[] = []
+  let currentBytes = 0
+
+  for (const slice of slices) {
+    const estBytes = slice.dataUrl.length || slice.sizeBytes * 1.34
+    if (
+      current.length > 0 &&
+      (current.length >= maxPerBatch || currentBytes + estBytes > maxBatchBytes)
+    ) {
+      batches.push(current)
+      current = []
+      currentBytes = 0
+    }
+    current.push(slice)
+    currentBytes += estBytes
+  }
+  if (current.length > 0) batches.push(current)
+  return batches
+}
+
+/** Parse a Retry-After header or provider message like "Please retry in 18.4s". */
+export function parseRetryAfterSeconds(
+  headerValue: string | null,
+  errorMessage: string,
+): number | undefined {
+  if (headerValue) {
+    const trimmed = headerValue.trim()
+    const asNum = Number(trimmed)
+    if (Number.isFinite(asNum) && asNum > 0) {
+      return Math.min(65, Math.ceil(asNum))
+    }
+    const asDate = Date.parse(trimmed)
+    if (Number.isFinite(asDate)) {
+      const diffSec = Math.ceil((asDate - Date.now()) / 1000)
+      if (diffSec > 0) return Math.min(65, diffSec)
+    }
+  }
+  const msgMatch = errorMessage.match(
+    /retry(?:\s+after|\s+in)?\s+([0-9]+(?:\.[0-9]+)?)\s*(?:s|sec|seconds?)\b/i,
+  )
+  if (msgMatch) {
+    const sec = Number(msgMatch[1])
+    if (Number.isFinite(sec) && sec > 0) {
+      return Math.min(65, Math.ceil(sec))
+    }
+  }
+  return undefined
+}
+
+/** Detect exhausted daily/billing quota errors where further blind retries are wasteful. */
+export function isQuotaExhaustedMessage(
+  status: number,
+  message: string,
+): boolean {
+  if (status !== 429 && status !== 402) return false
+  const lower = message.toLowerCase()
+  return (
+    lower.includes('exceeded your current quota') ||
+    lower.includes('insufficient_quota') ||
+    lower.includes('billing details') ||
+    lower.includes('quota exceeded') ||
+    lower.includes('limit: 0') ||
+    lower.includes('per day') ||
+    lower.includes('daily limit') ||
+    lower.includes('resource_exhausted')
+  )
+}
+
+/** Abort-aware countdown sleep emitting remaining seconds each tick. */
+export async function sleepWithCountdown(
+  totalSeconds: number,
+  signal: AbortSignal | undefined,
+  onTick?: (remainingSec: number) => void,
+): Promise<void> {
+  const whole = Math.max(0, Math.ceil(totalSeconds))
+  if (whole === 0) return
+  for (let remaining = whole; remaining > 0; remaining--) {
+    if (signal?.aborted) {
+      throw new VisionClientError('aborted', 'Request cancelled')
+    }
+    onTick?.(remaining)
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort)
+        resolve()
+      }, 1000)
+      const onAbort = () => {
+        clearTimeout(timer)
+        reject(new VisionClientError('aborted', 'Request cancelled'))
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+    })
   }
 }
 
@@ -96,6 +224,7 @@ async function callChatCompletion(
   config: VisionImportConfig,
   body: Record<string, unknown>,
   signal?: AbortSignal,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<string> {
   const endpointUrl = resolveChatCompletionsUrl(config.baseUrl)
   const apiKey = config.apiKey.trim()
@@ -107,14 +236,26 @@ async function callChatCompletion(
     )
   }
 
+  const reqController = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    reqController.abort()
+  }, timeoutMs)
+  const onExternalAbort = () => reqController.abort()
+  signal?.addEventListener('abort', onExternalAbort, { once: true })
+
   let res: Response
   try {
+    if (signal?.aborted) {
+      throw new VisionClientError('aborted', 'Request cancelled')
+    }
     if (config.useServerProxy) {
       res = await fetch('/api/vision-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ endpointUrl, apiKey, body }),
-        signal,
+        signal: reqController.signal,
       })
     } else {
       res = await fetch(endpointUrl, {
@@ -124,11 +265,18 @@ async function callChatCompletion(
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify(body),
-        signal,
+        signal: reqController.signal,
       })
     }
   } catch (err) {
+    if (err instanceof VisionClientError) throw err
     if (err instanceof Error && err.name === 'AbortError') {
+      if (timedOut) {
+        throw new VisionClientError(
+          'timeout',
+          `Vision API request timed out after ${Math.round(timeoutMs / 1000)}s`,
+        )
+      }
       throw new VisionClientError('aborted', 'Request cancelled')
     }
     if (!config.useServerProxy && err instanceof TypeError) {
@@ -138,12 +286,28 @@ async function callChatCompletion(
       )
     }
     throw new VisionClientError('network-error', 'Network error while calling vision API')
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onExternalAbort)
   }
 
   const rawText = await res.text()
   if (!res.ok) {
     const msg = extractVisionApiErrorMessage(rawText)
     const detail = msg ? `HTTP ${res.status}: ${msg}` : `HTTP ${res.status}`
+    if (res.status === 429 || res.status === 402) {
+      const retryAfterSec = parseRetryAfterSeconds(res.headers.get('retry-after'), msg)
+      const isHardQuota =
+        res.status === 402 ||
+        (msg.toLowerCase().includes('limit: 0') && !retryAfterSec) ||
+        (msg.toLowerCase().includes('insufficient_quota') && !retryAfterSec)
+      throw new VisionClientError(
+        isHardQuota ? 'quota-exhausted' : 'rate-limited',
+        detail,
+        res.status,
+        retryAfterSec,
+      )
+    }
     throw new VisionClientError('http-error', detail, res.status)
   }
 
@@ -179,6 +343,61 @@ async function callChatCompletion(
   throw new VisionClientError('empty-response', 'Vision model returned empty content')
 }
 
+async function callChatCompletionWithRetry(
+  config: VisionImportConfig,
+  body: Record<string, unknown>,
+  options?: {
+    signal?: AbortSignal
+    maxRetries?: number
+    onWait?: (info: VisionWaitInfo) => void
+  },
+): Promise<string> {
+  const maxRetries = options?.maxRetries ?? MAX_RETRY_ATTEMPTS
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await callChatCompletion(config, body, options?.signal)
+    } catch (err) {
+      if (!(err instanceof VisionClientError)) throw err
+      if (err.code === 'aborted' || err.code === 'missing-config' || err.code === 'quota-exhausted') {
+        throw err
+      }
+
+      const isRateLimit = err.code === 'rate-limited'
+      const isTransientHttp =
+        err.code === 'http-error' &&
+        (err.status === 500 || err.status === 502 || err.status === 503 || err.status === 504)
+      const isTransientNet = err.code === 'network-error' || err.code === 'timeout'
+
+      if (!isRateLimit && !isTransientHttp && !isTransientNet) {
+        throw err
+      }
+
+      if (attempt >= maxRetries) {
+        if (isRateLimit && isQuotaExhaustedMessage(err.status ?? 429, err.message)) {
+          throw new VisionClientError('quota-exhausted', err.message, err.status, err.retryAfterSec)
+        }
+        throw err
+      }
+
+      const waitSec = isRateLimit
+        ? err.retryAfterSec ?? (attempt === 0 ? 10 : 25)
+        : attempt === 0
+          ? 3
+          : 8
+
+      await sleepWithCountdown(waitSec, options?.signal, (remaining) => {
+        options?.onWait?.({
+          reason: isRateLimit ? 'rate-limit' : 'retry',
+          waitSec: remaining,
+          attempt: attempt + 1,
+          maxAttempts: maxRetries,
+        })
+      })
+    }
+  }
+  throw new VisionClientError('network-error', 'Vision request exhausted retries')
+}
+
 /** Lightweight connectivity test against the configured OpenAI-compatible model. */
 export async function testVisionConnection(
   config: VisionImportConfig,
@@ -202,53 +421,80 @@ export interface RecognizeProgress {
   sliceTotal: number
 }
 
+export interface RecognizeReplayResult {
+  draft: ImportedReplayDraft
+  resolvedScript: ResolvedImportScript
+}
+
 /**
- * Send one game's image slices (automatically chunked into batches of <= 6 slices)
- * to the configured BYOK vision model and merge continuation results cleanly.
+ * Send one game's image slices (chunked by count & payload size with automatic retry/backoff)
+ * to the configured BYOK vision model and resolve its script (fixed or auto-assembled).
  */
 export async function recognizeReplayImages(input: {
   slices: readonly ImageSlice[]
-  script: ScriptSnapshot
+  script: ScriptSnapshot | null
+  savedScript?: SavedCustomScript
+  customScripts?: readonly SavedCustomScript[]
+  knownScriptNames?: readonly string[]
   config: VisionImportConfig
   locale?: AppLocale
   defaultTitle?: string
   idPrefix?: string
   signal?: AbortSignal
   onProgress?: (progress: RecognizeProgress) => void
-}): Promise<ImportedReplayDraft> {
-  const { slices, script, config, locale = 'zh-CN', signal, onProgress } = input
+  onWait?: (info: VisionWaitInfo) => void
+}): Promise<RecognizeReplayResult> {
+  const {
+    slices,
+    script,
+    savedScript,
+    customScripts = [],
+    knownScriptNames,
+    config,
+    locale = 'zh-CN',
+    signal,
+    onProgress,
+    onWait,
+  } = input
   if (slices.length === 0) {
     throw new VisionClientError('missing-config', 'No image slices provided')
   }
 
-  const batchTotal = Math.ceil(slices.length / MAX_SLICES_PER_BATCH)
+  const batches = chunkSlicesForVision(slices)
+  const batchTotal = batches.length
+  let sliceCursor = 0
   let mergedDraft: ImportedReplayDraft | null = null
+  let resolvedScript: ResolvedImportScript | null = null
 
   for (let b = 0; b < batchTotal; b++) {
-    const start = b * MAX_SLICES_PER_BATCH
-    const batch = slices.slice(start, start + MAX_SLICES_PER_BATCH)
+    const batch = batches[b]!
+    const start = sliceCursor
+    sliceCursor += batch.length
     onProgress?.({
       batchIndex: b + 1,
       batchTotal,
       sliceStart: start + 1,
-      sliceEnd: start + batch.length,
+      sliceEnd: sliceCursor,
       sliceTotal: slices.length,
     })
 
+    const activeScriptForPrompt = resolvedScript?.snapshot ?? script
     const promptText =
       b === 0 || !mergedDraft
         ? buildReplayImportPrompt(script, {
             locale,
             multiGame: false,
             sliceCount: slices.length,
+            mode: script ? 'fixed-script' : 'auto-script',
+            knownScriptNames,
           })
         : buildContinuationSlicePrompt(
-            script,
+            activeScriptForPrompt,
             {
               playersSummary: mergedDraft.players
                 .map((p) => {
                   const r = p.roleId
-                    ? script.roles.find((sr) => sr.id === p.roleId)?.name ?? p.roleId
+                    ? activeScriptForPrompt?.roles.find((sr) => sr.id === p.roleId)?.name ?? p.roleId
                     : p.rawRoleText ?? ''
                   return `${p.seatIndex + 1}.${p.name}${r ? `(${r})` : ''}`
                 })
@@ -272,36 +518,84 @@ export async function recognizeReplayImages(input: {
       })),
     ]
 
-    const rawAiText = await callChatCompletion(
-      config,
-      {
-        model: config.model.trim(),
-        temperature: 0.1,
-        messages: [{ role: 'user', content: contentParts }],
-      },
-      signal,
-    )
+    let extracted = null
+    for (let parseAttempt = 0; parseAttempt < 2; parseAttempt++) {
+      const attemptPrompt =
+        parseAttempt === 0
+          ? contentParts
+          : [
+              {
+                type: 'text',
+                text: `${promptText}\n\n${
+                  locale === 'en'
+                    ? 'IMPORTANT: Your previous response was not valid JSON. Return ONLY a complete, valid JSON object matching botc-replay-import/v1.'
+                    : '重要：上一次返回不是合法 JSON。请仅输出完整且合法的 JSON 对象（botc-replay-import/v1），不要输出任何额外说明。'
+                }`,
+              },
+              ...batch.map((slice) => ({
+                type: 'image_url',
+                image_url: { url: slice.dataUrl },
+              })),
+            ]
 
-    const parsed = parseImportedReplaysForScript(rawAiText, script, {
-      defaultTitle: input.defaultTitle,
-      idPrefix: input.idPrefix,
-    })
-    if (!parsed.ok || parsed.drafts.length === 0) {
-      throw new VisionClientError(
-        'parse-error',
-        parsed.ok ? 'No replay object returned' : parsed.error,
+      const rawAiText = await callChatCompletionWithRetry(
+        config,
+        {
+          model: config.model.trim(),
+          temperature: 0.1,
+          messages: [{ role: 'user', content: attemptPrompt }],
+        },
+        { signal, onWait },
       )
+      const parsedJson = extractJsonPayloadFromAiText(rawAiText)
+      if (parsedJson.ok && parsedJson.items.length > 0) {
+        extracted = parsedJson.items[0]!
+        break
+      }
+      if (parseAttempt === 1) {
+        throw new VisionClientError(
+          'parse-error',
+          parsedJson.ok ? 'No replay object returned' : parsedJson.error,
+        )
+      }
     }
 
-    const batchDraft = parsed.drafts[0]!
-    mergedDraft = mergedDraft
-      ? recomputeDraftIssues(
-          mergeContinuationReplayDraft(mergedDraft, batchDraft),
-          script,
-          { renormalizeEvents: true },
-        )
-      : batchDraft
+    const rawReplay = extracted!
+    if (b === 0 || !mergedDraft || !resolvedScript) {
+      resolvedScript = resolveScriptForRawReplay({
+        raw: rawReplay,
+        customScripts,
+        locale,
+        ...(script ? { forcedScript: { snapshot: script, savedScript } } : {}),
+      })
+      mergedDraft = parseRawReplayForScript(rawReplay, resolvedScript.snapshot, {
+        defaultTitle: input.defaultTitle,
+        idPrefix: input.idPrefix,
+      })
+    } else {
+      const batchDraft = parseRawReplayForScript(rawReplay, resolvedScript.snapshot, {
+        defaultTitle: input.defaultTitle,
+        idPrefix: `${input.idPrefix ?? 'imp'}-b${b + 1}`,
+      })
+      mergedDraft = mergeContinuationReplayDraft(mergedDraft, batchDraft)
+      if (!script && resolvedScript.source === 'auto-assembled' && mergedDraft.rawReplay) {
+        // Re-resolve in case later slices revealed more roles or the script header
+        resolvedScript = resolveScriptForRawReplay({
+          raw: mergedDraft.rawReplay,
+          customScripts,
+          locale,
+        })
+        mergedDraft = parseRawReplayForScript(mergedDraft.rawReplay, resolvedScript.snapshot, {
+          defaultTitle: input.defaultTitle,
+          idPrefix: input.idPrefix,
+        })
+      } else {
+        mergedDraft = recomputeDraftIssues(mergedDraft, resolvedScript.snapshot, {
+          renormalizeEvents: true,
+        })
+      }
+    }
   }
 
-  return mergedDraft!
+  return { draft: mergedDraft!, resolvedScript: resolvedScript! }
 }

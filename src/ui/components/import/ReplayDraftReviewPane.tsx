@@ -1,5 +1,15 @@
 import { useMemo, useState } from 'react'
-import type { PhaseKind, RoleDef, ScriptSnapshot } from '@/domain'
+import type {
+  FactionId,
+  PhaseKind,
+  RoleDef,
+  SavedCustomScript,
+  ScriptSnapshot,
+} from '@/domain'
+import {
+  officialRoleLibrary,
+  type OfficialEditionId,
+} from '@/adapters/script/officialRoleLibrary'
 import type { ImageSlice } from '@/lib/longImageSlicer'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import {
@@ -9,17 +19,33 @@ import {
   type ImportedPhaseDraft,
   type ImportedReplayDraft,
 } from '@/lib/replayImportParser'
+import {
+  computeScriptMismatchSummary,
+  type ResolvedImportScript,
+} from '@/lib/replayImportScriptResolver'
 import { localizeRoleName } from '@/lib/roleLocalization'
 import { useLocale } from '../../hooks/useLocale'
 import { getFactionLabel } from '../../lib/factionColor'
 import { EventLogText } from '../EventLogText'
 import { RoleIcon } from '../RoleIcon'
 
+export type DraftScriptSwitchChoice =
+  | { kind: 'auto' }
+  | { kind: 'official'; editionId: OfficialEditionId }
+  | { kind: 'custom'; scriptId: string }
+
 export interface ReplayDraftReviewPaneProps {
   draft: ImportedReplayDraft
   script: ScriptSnapshot
+  resolvedScript?: ResolvedImportScript
+  customScripts?: readonly SavedCustomScript[]
   slices: readonly ImageSlice[]
+  savingScript?: boolean
   onChange: (next: ImportedReplayDraft) => void
+  onSwitchScript?: (choice: DraftScriptSwitchChoice) => void
+  onUpdateAutoScriptName?: (name: string) => void
+  onUpdateCustomRoleFaction?: (roleId: string, faction: FactionId) => void
+  onSaveAssembledScript?: () => Promise<void>
 }
 
 function ImageReferencePane({ slices }: { slices: readonly ImageSlice[] }) {
@@ -95,15 +121,71 @@ function ImageReferencePane({ slices }: { slices: readonly ImageSlice[] }) {
   )
 }
 
+const CUSTOM_FACTION_OPTIONS: readonly FactionId[] = [
+  'townsfolk',
+  'outsider',
+  'minion',
+  'demon',
+  'traveler',
+  'fabled',
+  'unknown',
+]
+
 /** Split-pane side-by-side review workbench for imported replay drafts. */
 export function ReplayDraftReviewPane({
   draft,
   script,
+  resolvedScript,
+  customScripts = [],
   slices,
+  savingScript = false,
   onChange,
+  onSwitchScript,
+  onUpdateAutoScriptName,
+  onUpdateCustomRoleFaction,
+  onSaveAssembledScript,
 }: ReplayDraftReviewPaneProps) {
   const { locale, t } = useLocale('import')
   const [editingEventId, setEditingEventId] = useState<string | null>(null)
+  const [scriptSavedNotice, setScriptSavedNotice] = useState(false)
+
+  const officialEditions = useMemo(
+    () => officialRoleLibrary.listEditions(locale),
+    [locale],
+  )
+  const mismatch = useMemo(() => computeScriptMismatchSummary(draft), [draft])
+  const showMismatchWarning =
+    Boolean(onSwitchScript) &&
+    resolvedScript?.source !== 'auto-assembled' &&
+    mismatch.unmatchedCount >= 2 &&
+    mismatch.ratio >= 0.4
+
+  const currentScriptSelectValue = useMemo(() => {
+    if (!resolvedScript || resolvedScript.source === 'auto-assembled') return 'auto'
+    if (resolvedScript.savedScript) return `custom:${resolvedScript.savedScript.id}`
+    if (script.origin.kind === 'official-library' && script.origin.editionId) {
+      return `official:${script.origin.editionId}`
+    }
+    return 'auto'
+  }, [resolvedScript, script.origin])
+
+  function handleScriptSelectChange(val: string) {
+    if (!onSwitchScript) return
+    setScriptSavedNotice(false)
+    if (val === 'auto') {
+      onSwitchScript({ kind: 'auto' })
+    } else if (val.startsWith('official:')) {
+      onSwitchScript({
+        kind: 'official',
+        editionId: val.slice('official:'.length) as OfficialEditionId,
+      })
+    } else if (val.startsWith('custom:')) {
+      onSwitchScript({
+        kind: 'custom',
+        scriptId: val.slice('custom:'.length),
+      })
+    }
+  }
 
   const roleById = useMemo(
     () => new Map(script.roles.map((r) => [r.id, r])),
@@ -276,6 +358,100 @@ export function ReplayDraftReviewPane({
       <ImageReferencePane slices={slices} />
 
       <div className="flex min-w-0 flex-col gap-4">
+        {/* Per-match Script Bar */}
+        {onSwitchScript && (
+          <section className="grimoire-sheet p-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="shrink-0 font-medium text-[var(--ink)]">
+                {t('review.scriptBarTitle')}
+              </span>
+              <select
+                aria-label={t('review.scriptSwitchAria')}
+                data-testid="import-review-script-select"
+                value={currentScriptSelectValue}
+                onChange={(e) => handleScriptSelectChange(e.target.value)}
+                className="min-h-8 min-w-44 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+              >
+                <option value="auto">{t('review.scriptOptionAuto')}</option>
+                <optgroup label={t('review.scriptGroupOfficial')}>
+                  {officialEditions.map((ed) => (
+                    <option key={ed.id} value={`official:${ed.id}`}>
+                      {ed.name}
+                    </option>
+                  ))}
+                </optgroup>
+                {customScripts.length > 0 && (
+                  <optgroup label={t('review.scriptGroupLibrary')}>
+                    {customScripts.map((s) => (
+                      <option key={s.id} value={`custom:${s.id}`}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+              {resolvedScript?.source === 'auto-assembled' && (
+                <>
+                  <input
+                    type="text"
+                    data-testid="import-auto-script-name-input"
+                    value={script.name}
+                    onChange={(e) => {
+                      setScriptSavedNotice(false)
+                      onUpdateAutoScriptName?.(e.target.value)
+                    }}
+                    placeholder={t('review.scriptAutoNamePlaceholder')}
+                    className="min-h-8 w-44 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+                  />
+                  {onSaveAssembledScript && (
+                    <button
+                      type="button"
+                      disabled={savingScript}
+                      data-testid="import-save-assembled-script-btn"
+                      onClick={() => {
+                        void onSaveAssembledScript().then(() => setScriptSavedNotice(true))
+                      }}
+                      className="btn-secondary min-h-8 px-2.5 text-[11px] disabled:opacity-50"
+                    >
+                      {savingScript ? t('review.savingScript') : t('review.saveScriptBtn')}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+            {resolvedScript?.source === 'auto-assembled' && (
+              <p className="mt-1.5 text-[11px] text-[var(--ink-muted)]">
+                {t('review.scriptAutoSummary', {
+                  official: resolvedScript.officialRoleCount,
+                  custom: resolvedScript.customRoleCount,
+                })}
+                {scriptSavedNotice ? ` · ${t('review.scriptSavedHint')}` : ''}
+              </p>
+            )}
+            {showMismatchWarning && (
+              <div
+                data-testid="import-script-mismatch-warning"
+                className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-amber-600/45 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900"
+              >
+                <span>
+                  {t('review.mismatchWarning', {
+                    unmatched: mismatch.unmatchedCount,
+                    total: mismatch.totalSeatsWithRole,
+                  })}
+                </span>
+                <button
+                  type="button"
+                  data-testid="import-switch-to-auto-btn"
+                  onClick={() => onSwitchScript({ kind: 'auto' })}
+                  className="font-medium text-[var(--crystal)] underline"
+                >
+                  {t('review.switchToAutoBtn')}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Match Meta */}
         <section className="grimoire-sheet p-4">
           <h3 className="heading-card mb-3 flex items-center gap-1.5">
@@ -465,6 +641,23 @@ export function ReplayDraftReviewPane({
                         </optgroup>
                       ))}
                     </select>
+                    {role?.source === 'user' && onUpdateCustomRoleFaction && (
+                      <select
+                        aria-label={t('review.customRoleFactionAria')}
+                        data-testid={`import-custom-faction-${seat.id}`}
+                        value={role.faction}
+                        onChange={(e) =>
+                          onUpdateCustomRoleFaction(role.id, e.target.value as FactionId)
+                        }
+                        className="min-h-8 w-20 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-panel)] px-1 text-[11px] text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+                      >
+                        {CUSTOM_FACTION_OPTIONS.map((f) => (
+                          <option key={f} value={f}>
+                            {getFactionLabel(f, locale)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <select
                       aria-label={`${seat.name} override`}
                       value={seat.cognitiveOverrideRoleId ?? ''}

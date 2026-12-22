@@ -41,6 +41,10 @@ export function VisionConfigPanel({
       baseUrl: preset.id === 'custom' ? config.baseUrl : preset.baseUrl,
       model: preset.id === 'custom' ? config.model : preset.defaultModel,
       useServerProxy: preset.overseas ? false : config.useServerProxy,
+      requestIntervalSec:
+        preset.overseas && config.requestIntervalSec === 0
+          ? 4
+          : config.requestIntervalSec,
     })
     setTestResult(null)
   }
@@ -146,7 +150,7 @@ export function VisionConfigPanel({
           </div>
 
           <div className="flex flex-wrap items-end gap-2">
-            <label className="flex min-w-60 flex-1 flex-col gap-1">
+            <label className="flex min-w-56 flex-1 flex-col gap-1">
               <span className="text-[11px] text-[var(--ink-muted)]">
                 {t('byok.apiKeyLabel')}
               </span>
@@ -159,6 +163,28 @@ export function VisionConfigPanel({
                 placeholder={t('byok.apiKeyPlaceholder')}
                 className="min-h-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
               />
+            </label>
+            <label className="flex w-40 shrink-0 flex-col gap-1">
+              <span className="text-[11px] text-[var(--ink-muted)]">
+                {t('byok.intervalLabel')}
+              </span>
+              <select
+                data-testid="byok-interval-select"
+                value={String(config.requestIntervalSec)}
+                onChange={(e) =>
+                  onChange({
+                    ...config,
+                    requestIntervalSec: Number(e.target.value) || 0,
+                  })
+                }
+                className="min-h-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+              >
+                {([0, 4, 8, 15] as const).map((sec) => (
+                  <option key={sec} value={String(sec)}>
+                    {t(`byok.intervalOptions.${sec}`)}
+                  </option>
+                ))}
+              </select>
             </label>
             <button
               type="button"
