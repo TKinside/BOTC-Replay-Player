@@ -19,6 +19,7 @@ import {
   collectCustomQuickActionPipelineStatusEffects,
   renderCustomQuickActionPipeline,
 } from './customRoleQuickActions'
+import { deriveLivePlayerStatuses } from './playerStatusSync'
 import { derivePlayerTimeline } from './playerTimeline'
 import { lookupWikiRole, WIKI_ROLE_INDEX } from './wikiRoleIndex'
 
@@ -1228,12 +1229,16 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
       expect(kinds).not.toContain('choose-role')
     }
 
-    for (const id of ['fearmonger', 'shabaloth']) {
-      const chooseActions = inferAbilitySuggestionReport(getWikiRoleDef(id)).suggestions.filter(
-        (s) => s.action.kind === 'choose-players',
-      )
-      expect(chooseActions).toHaveLength(1)
-    }
+    const fearmonger = inferAbilitySuggestionReport(getWikiRoleDef('fearmonger'))
+    expect(fearmonger.suggestions.map((s) => s.id)).toEqual([
+      'curated-fearmonger-choose',
+      'curated-fearmonger-execute',
+    ])
+
+    const shabalothChoose = inferAbilitySuggestionReport(getWikiRoleDef('shabaloth')).suggestions.filter(
+      (s) => s.action.kind === 'choose-players',
+    )
+    expect(shabalothChoose).toHaveLength(1)
   })
 
   it('infers exact number suffixes and quick notes across numeric, yes-no, learn, and choose roles', () => {
@@ -1403,7 +1408,7 @@ describe('205-role full audit regression & English leak guard', () => {
     })
     expect(sumN1.primarySuggestions.map((s) => s.action.kind)).toEqual(['learn-roles'])
     expect(
-      sumN1.suggestions.some((s) => s.id === 'choose-player-role-change'),
+      sumN1.suggestions.some((s) => s.id === 'curated-summoner-create-demon'),
     ).toBe(true)
     expect(sumN1.suggestions.some((s) => s.id === 'role-change')).toBe(false)
 
@@ -1412,12 +1417,9 @@ describe('205-role full audit regression & English leak guard', () => {
       phaseIndex: 3,
     })
     expect(sumN3.primarySuggestions.map((s) => s.id)).toEqual([
-      'choose-player-role-change',
+      'curated-summoner-create-demon',
     ])
-    expect(sumN3.primarySuggestions[0]?.action).toEqual({
-      kind: 'choose-player-and-role',
-      followUp: 'target-role-change',
-    })
+    expect(sumN3.primarySuggestions[0]?.action.kind).toBe('custom-quick-action')
 
     const fangshiN2 = inferAbilitySuggestionReport(getWikiRoleDef('fangshi'), {
       phaseKind: 'night',
@@ -1462,30 +1464,32 @@ describe('205-role full audit regression & English leak guard', () => {
 
     const organ = inferAbilitySuggestionReport(getWikiRoleDef('organgrinder'))
     expect(organ.suggestions.map((s) => s.id)).toEqual([
-      'instant-self-drunk',
-      'instant-self-sober',
+      'curated-organgrinder-drunk',
+      'curated-organgrinder-sober',
+      'curated-organgrinder-tally',
     ])
 
     const puzzle = inferAbilitySuggestionReport(getWikiRoleDef('puzzlemaster'))
     expect(puzzle.suggestions.map((s) => s.id)).toEqual([
-      'choose-guess-drunk',
-      'learn-players',
+      'curated-puzzlemaster-guess',
+      'curated-puzzlemaster-setup',
     ])
-    expect(puzzle.suggestions[1]?.action).toEqual({
-      kind: 'learn-players',
-      expectedCount: 1,
-    })
 
     for (const id of ['politician']) {
       const rep = inferAbilitySuggestionReport(getWikiRoleDef(id))
-      expect(rep.suggestions.some((s) => s.id === 'role-change')).toBe(true)
+      expect(rep.suggestions.some((s) => s.id === 'curated-politician-endgame')).toBe(true)
     }
   })
 
   it('eliminates false positives across Snitch, Hatter, gain-ability, and role-change roles', () => {
-    for (const id of ['snitch', 'hatter']) {
-      expect(inferAbilitySuggestionReport(getWikiRoleDef(id)).suggestions).toEqual([])
-    }
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('snitch')).suggestions.map((s) => s.id)).toEqual([
+      'curated-snitch-bluffs',
+    ])
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('snitch')).suggestions.some((s) => s.action.kind === 'learn-roles')).toBe(false)
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('hatter')).suggestions.map((s) => s.id)).toEqual([
+      'curated-hatter-tea-party',
+    ])
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('hatter')).suggestions.some((s) => s.action.kind === 'role-change')).toBe(false)
 
     for (const id of [
       'amnesiac',
@@ -2810,6 +2814,430 @@ describe('Curated Batch 4 — Experimental Townsfolk (30 roles)', () => {
     expect(
       collectCustomQuickActionPipelineStatusEffects(viDrunk, {}, { values: {}, actorPlayerIds: ['p1'] }),
     ).toEqual([{ playerId: 'p1', statusId: 'drunk', op: 'add' }])
+  })
+})
+
+describe('Curated Batch 5 — Experimental Outsiders & Minions (26 roles)', () => {
+  const expOmWikiRoles = WIKI_ROLE_INDEX.roles.filter(
+    (r) =>
+      r.edition === '实验性角色' &&
+      (r.faction === 'outsider' || r.faction === 'minion'),
+  )
+  const expOmRoles = [
+    ...expOmWikiRoles.map((r) => getWikiRoleDef(r.id)),
+    getWikiRoleDef('washerwoman'),
+    getWikiRoleDef('librarian'),
+    getWikiRoleDef('imp'),
+  ]
+
+  function makeBatch5Match(
+    phases: Match['phases'],
+    events: Match['events'],
+    players: Match['players'] = [
+      { id: 'p1', name: '甲', seatIndex: 0, roleId: 'widow' },
+      { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+      { id: 'p3', name: '丙', seatIndex: 2, roleId: 'imp' },
+      { id: 'p4', name: '丁', seatIndex: 3, roleId: 'librarian' },
+    ],
+  ): Match {
+    return {
+      schemaVersion: 1,
+      id: 'm-exp-om',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      script: {
+        id: 'exp-om-test',
+        origin: { kind: 'townsquare-json' },
+        name: '实验性外来者与爪牙',
+        roles: expOmRoles,
+      },
+      players,
+      phases,
+      events,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    }
+  }
+
+  it('registers all 26 Experimental Outsiders & Minions with >=1 suggestion each', () => {
+    expect(expOmWikiRoles).toHaveLength(26)
+    for (const r of expOmWikiRoles) {
+      expect(lookupCuratedRoleSpec(r.id), `missing curated spec: ${r.id}`).toBeDefined()
+      const rep = inferAbilitySuggestionReport(getWikiRoleDef(r.id), { locale: 'zh-CN' })
+      expect(rep.suggestions.length, `zero suggestions for ${r.id}`).toBeGreaterThan(0)
+    }
+  })
+
+  it('chains Widow Grimoire view + poison into one step (user override #23) and keeps N1 inform', () => {
+    const widowN1 = inferAbilitySuggestionReport(getWikiRoleDef('widow'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+      actorDead: false,
+    })
+    expect(widowN1.primarySuggestions.map((s) => s.id)).toEqual([
+      'curated-widow-grimoire-poison',
+      'curated-widow-inform-good',
+    ])
+    const action = widowN1.primarySuggestions[0]!.action
+    if (action.kind !== 'custom-quick-action') throw new Error('Expected Widow custom-quick-action')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(action, {}, { values: { target: 'p2' } }),
+    ).toEqual([{ playerId: 'p2', statusId: 'poisoned', op: 'add' }])
+    expect(
+      renderCustomQuickActionPipeline(action, {
+        actorToken: '@#p1',
+        values: { target: 'p2' },
+        roles: expOmRoles,
+        locale: 'zh-CN',
+      }),
+    ).toContain('查看了魔典并选择了@#p2，@#p2中毒了')
+  })
+
+  it('keeps Heretic and Politician primary during end phase while normal roles fold', () => {
+    for (const id of ['heretic', 'politician']) {
+      for (const actorDead of [false, true]) {
+        const rep = inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind: 'end',
+          phaseIndex: 1,
+          actorDead,
+        })
+        expect(rep.primarySuggestions, `${id} dead=${actorDead}`).toHaveLength(1)
+      }
+    }
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('zealot'), {
+        phaseKind: 'end',
+        phaseIndex: 1,
+        actorDead: false,
+      }).primarySuggestions,
+    ).toHaveLength(0)
+  })
+
+  it('splits Puzzlemaster alive-only guess from persistent setup drunk marker and keeps independent once-per-game', () => {
+    const pmAlive = inferAbilitySuggestionReport(getWikiRoleDef('puzzlemaster'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+      actorDead: false,
+    })
+    expect(pmAlive.primarySuggestions.map((s) => s.id)).toEqual(['curated-puzzlemaster-guess'])
+
+    const pmDead = inferAbilitySuggestionReport(getWikiRoleDef('puzzlemaster'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+      actorDead: true,
+    })
+    expect(pmDead.primarySuggestions).toHaveLength(0)
+    expect(
+      pmDead.secondarySuggestions.find((s) => s.id === 'curated-puzzlemaster-guess')?.relevanceReason,
+    ).toBe('玩家已死亡')
+
+    const pmSetup = inferAbilitySuggestionReport(getWikiRoleDef('puzzlemaster'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+      actorDead: true,
+    })
+    expect(pmSetup.primarySuggestions.map((s) => s.id)).toEqual(['curated-puzzlemaster-setup'])
+    const setupAction = pmSetup.primarySuggestions[0]!.action
+    if (setupAction.kind !== 'custom-quick-action') throw new Error('Expected Puzzlemaster setup')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(setupAction, {}, { values: { target: 'p2' } }),
+    ).toEqual([{ playerId: 'p2', statusId: 'drunk', op: 'add' }])
+
+    // Independent once-per-game flags
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('psychopath')).mechanics?.oncePerGame).toBe(false)
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('wraith')).mechanics?.oncePerGame).toBe(false)
+    const damselN1 = inferAbilitySuggestionReport(getWikiRoleDef('damsel'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+      usedCustomQuickActionIds: new Set(['curated-damsel-n1']),
+    })
+    expect(damselN1.secondarySuggestions.find((s) => s.id === 'curated-damsel-guess')?.relevanceReason).not.toBe('限次已用')
+  })
+
+  it('syncs Summoner, Boffin, Marionette, Mezepheles, Harpy, Xaan, Organ Grinder, Boomdandy, Psychopath, and Vizier with timeline & status engines', () => {
+    // Summoner N3: roleId + evil alignment
+    const sumAction = inferAbilitySuggestionReport(getWikiRoleDef('summoner'), {
+      phaseKind: 'night',
+      phaseIndex: 3,
+    }).primarySuggestions[0]!.action
+    if (sumAction.kind !== 'custom-quick-action') throw new Error('Expected Summoner create demon')
+    const sumText = renderCustomQuickActionPipeline(sumAction, {
+      actorToken: '@#p1',
+      values: { target: 'p2', role: 'imp' },
+      roles: expOmRoles,
+      locale: 'zh-CN',
+    })
+    const sumTl = derivePlayerTimeline(
+      makeBatch5Match(
+        [{ id: 'n3', kind: 'night', index: 3, label: '第 3 夜' }],
+        [{ id: 'e1', typeId: 'custom', phaseId: 'n3', at: '2026-12-22T00:00:00.000Z', payload: {}, text: sumText }],
+        [
+          { id: 'p1', name: '甲', seatIndex: 0, roleId: 'summoner' },
+          { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+        ],
+      ),
+    )
+    expect(sumTl.latestPlayers.find((p) => p.id === 'p2')?.roleId).toBe('imp')
+    expect(sumTl.latestPlayers.find((p) => p.id === 'p2')?.alignment).toBe('evil')
+
+    // Boffin (zh & en): Demon gains ability
+    for (const loc of ['zh-CN', 'en'] as const) {
+      const boffinAction = inferAbilitySuggestionReport(getWikiRoleDef('boffin'), {
+        phaseKind: 'night',
+        phaseIndex: 1,
+        locale: loc,
+      }).primarySuggestions[0]!.action
+      if (boffinAction.kind !== 'custom-quick-action') throw new Error('Expected Boffin')
+      const boffinText = renderCustomQuickActionPipeline(boffinAction, {
+        actorToken: '@#p1',
+        values: { target: 'p3', role: 'washerwoman' },
+        roles: expOmRoles,
+        locale: loc,
+      })
+      const tl = derivePlayerTimeline(
+        makeBatch5Match(
+          [{ id: 'n1', kind: 'night', index: 1, label: 'N1' }],
+          [{ id: 'e1', typeId: 'custom', phaseId: 'n1', at: '2026-12-22T00:00:00.000Z', payload: {}, text: boffinText }],
+          [
+            { id: 'p1', name: '甲', seatIndex: 0, roleId: 'boffin' },
+            { id: 'p3', name: '丙', seatIndex: 2, roleId: 'imp' },
+          ],
+        ),
+      )
+      expect(
+        tl.latestPlayers.find((p) => p.id === 'p3')?.gainedAbilities?.some((g) => g.kind === 'role' && g.roleId === 'washerwoman'),
+        `boffin ${loc}`,
+      ).toBe(true)
+    }
+
+    // Marionette (zh & en): cognitiveOverrideRoleId
+    for (const loc of ['zh-CN', 'en'] as const) {
+      const marAction = inferAbilitySuggestionReport(getWikiRoleDef('marionette'), {
+        phaseKind: 'setup',
+        phaseIndex: 0,
+        locale: loc,
+      }).primarySuggestions[0]!.action
+      if (marAction.kind !== 'custom-quick-action') throw new Error('Expected Marionette')
+      const marText = renderCustomQuickActionPipeline(marAction, {
+        actorToken: '@#p1',
+        values: { role: 'librarian' },
+        roles: expOmRoles,
+        locale: loc,
+      })
+      const tl = derivePlayerTimeline(
+        makeBatch5Match(
+          [{ id: 's0', kind: 'setup', index: 0, label: 'Setup' }],
+          [{ id: 'e1', typeId: 'custom', phaseId: 's0', at: '2026-12-22T00:00:00.000Z', payload: {}, text: marText }],
+          [{ id: 'p1', name: '甲', seatIndex: 0, roleId: 'librarian' }],
+        ),
+      )
+      expect(tl.latestPlayers.find((p) => p.id === 'p1')?.roleId, `marionette perceived role ${loc}`).toBe('librarian')
+      expect(
+        tl.latestPlayers.find((p) => p.id === 'p1')?.cognitiveOverrideRoleId,
+        `marionette true override ${loc}`,
+      ).toBe('marionette')
+    }
+
+    // Mezepheles: target turns evil & actor loses own ability
+    const mezAction = inferAbilitySuggestionReport(getWikiRoleDef('mezepheles'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    }).primarySuggestions[0]!.action
+    if (mezAction.kind !== 'custom-quick-action') throw new Error('Expected Mezepheles turn')
+    const mezText = renderCustomQuickActionPipeline(mezAction, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      roles: expOmRoles,
+      locale: 'zh-CN',
+    })
+    const mezTl = derivePlayerTimeline(
+      makeBatch5Match(
+        [{ id: 'n2', kind: 'night', index: 2, label: 'N2' }],
+        [{ id: 'e1', typeId: 'custom', phaseId: 'n2', at: '2026-12-22T00:00:00.000Z', payload: {}, text: mezText }],
+        [
+          { id: 'p1', name: '甲', seatIndex: 0, roleId: 'mezepheles' },
+          { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+        ],
+      ),
+    )
+    expect(mezTl.latestPlayers.find((p) => p.id === 'p2')?.alignment).toBe('evil')
+    expect(mezTl.latestPlayers.find((p) => p.id === 'p1')?.lostOwnAbility).toBe(true)
+
+    // Harpy: only target:1 becomes mad, never target:2
+    const harpyAction = inferAbilitySuggestionReport(getWikiRoleDef('harpy'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+    }).primarySuggestions[0]!.action
+    if (harpyAction.kind !== 'custom-quick-action') throw new Error('Expected Harpy')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(harpyAction, {}, { values: { 'target:1': 'p2', 'target:2': 'p4' } }),
+    ).toEqual([{ playerId: 'p2', statusId: 'mad', op: 'add' }])
+
+    // Xaan (zh & en): poisons all Townsfolk then clears at dusk
+    for (const loc of ['zh-CN', 'en'] as const) {
+      const xaanNight = inferAbilitySuggestionReport(getWikiRoleDef('xaan'), {
+        phaseKind: 'night',
+        phaseIndex: 2,
+        locale: loc,
+      }).primarySuggestions[0]!.action
+      const xaanDay = inferAbilitySuggestionReport(getWikiRoleDef('xaan'), {
+        phaseKind: 'day',
+        phaseIndex: 2,
+        locale: loc,
+      }).primarySuggestions[0]!.action
+      if (xaanNight.kind !== 'custom-quick-action' || xaanDay.kind !== 'custom-quick-action') {
+        throw new Error('Expected Xaan actions')
+      }
+      const pText = renderCustomQuickActionPipeline(xaanNight, { actorToken: '@#p1', values: {}, roles: expOmRoles, locale: loc })
+      const cText = renderCustomQuickActionPipeline(xaanDay, { actorToken: '@#p1', values: {}, roles: expOmRoles, locale: loc })
+      const xaanMatch1 = makeBatch5Match(
+        [{ id: 'n2', kind: 'night', index: 2, label: 'N2' }],
+        [{ id: 'e1', typeId: 'custom', phaseId: 'n2', at: '2026-12-22T00:00:00.000Z', payload: {}, text: pText }],
+        [
+          { id: 'p1', name: '甲', seatIndex: 0, roleId: 'xaan' },
+          { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+          { id: 'p4', name: '丁', seatIndex: 3, roleId: 'librarian' },
+        ],
+      )
+      const st1 = deriveLivePlayerStatuses(xaanMatch1)
+      expect(st1.byPlayerId.get('p2')?.conditions, `xaan poison p2 ${loc}`).toContain('poisoned')
+      expect(st1.byPlayerId.get('p4')?.conditions, `xaan poison p4 ${loc}`).toContain('poisoned')
+
+      const xaanMatch2 = makeBatch5Match(
+        [
+          { id: 'n2', kind: 'night', index: 2, label: 'N2' },
+          { id: 'd2', kind: 'day', index: 2, label: 'D2' },
+        ],
+        [
+          { id: 'e1', typeId: 'custom', phaseId: 'n2', at: '2026-12-22T00:00:00.000Z', payload: {}, text: pText },
+          { id: 'e2', typeId: 'custom', phaseId: 'd2', at: '2026-12-22T00:01:00.000Z', payload: {}, text: cText },
+        ],
+        [
+          { id: 'p1', name: '甲', seatIndex: 0, roleId: 'xaan' },
+          { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+          { id: 'p4', name: '丁', seatIndex: 3, roleId: 'librarian' },
+        ],
+      )
+      const st2 = deriveLivePlayerStatuses(xaanMatch2)
+      expect(st2.byPlayerId.get('p2')?.conditions, `xaan clear p2 ${loc}`).not.toContain('poisoned')
+      expect(st2.byPlayerId.get('p4')?.conditions, `xaan clear p4 ${loc}`).not.toContain('poisoned')
+    }
+
+    // Organ Grinder: drunk then sober clears self-drunk
+    const ogN = inferAbilitySuggestionReport(getWikiRoleDef('organgrinder'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+    }).primarySuggestions
+    const ogDrunk = ogN.find((s) => s.id === 'curated-organgrinder-drunk')!.action
+    const ogSober = ogN.find((s) => s.id === 'curated-organgrinder-sober')!.action
+    if (ogDrunk.kind !== 'custom-quick-action' || ogSober.kind !== 'custom-quick-action') {
+      throw new Error('Expected Organ Grinder')
+    }
+    const ogText1 = renderCustomQuickActionPipeline(ogDrunk, { actorToken: '@#p1', values: {}, roles: expOmRoles, locale: 'zh-CN' })
+    const ogText2 = renderCustomQuickActionPipeline(ogSober, { actorToken: '@#p1', values: {}, roles: expOmRoles, locale: 'zh-CN' })
+    const ogSt = deriveLivePlayerStatuses(
+      makeBatch5Match(
+        [
+          { id: 'n1', kind: 'night', index: 1, label: 'N1' },
+          { id: 'n2', kind: 'night', index: 2, label: 'N2' },
+        ],
+        [
+          { id: 'e1', typeId: 'custom', phaseId: 'n1', at: '2026-12-22T00:00:00.000Z', payload: {}, text: ogText1 },
+          { id: 'e2', typeId: 'custom', phaseId: 'n2', at: '2026-12-22T00:01:00.000Z', payload: {}, text: ogText2 },
+        ],
+        [{ id: 'p1', name: '甲', seatIndex: 0, roleId: 'organgrinder' }],
+      ),
+    )
+    expect(ogSt.byPlayerId.get('p1')?.conditions).not.toContain('drunk')
+
+    // Boomdandy: multi-select players + Step 2 target all get dead patch
+    const boomAction = inferAbilitySuggestionReport(getWikiRoleDef('boomdandy'), {
+      phaseKind: 'day',
+      phaseIndex: 2,
+    }).primarySuggestions[0]!.action
+    if (boomAction.kind !== 'custom-quick-action') throw new Error('Expected Boomdandy')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(
+        boomAction,
+        { 'boomdandy-countdown': ['pointed-dies'] },
+        { values: { players: ['p2', 'p4'], target: 'p3' } },
+      ),
+    ).toEqual([
+      { playerId: 'p2', statusId: 'dead', op: 'add' },
+      { playerId: 'p4', statusId: 'dead', op: 'add' },
+      { playerId: 'p3', statusId: 'dead', op: 'add' },
+    ])
+
+    // Psychopath roshambo win/tie and Vizier daytime immunity do NOT mark actor dead; Vizier exec matches findRecentExecutedPlayerId
+    const psyRoshambo = inferAbilitySuggestionReport(getWikiRoleDef('psychopath'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+    }).primarySuggestions.find((s) => s.id === 'curated-psychopath-roshambo')!.action
+    if (psyRoshambo.kind !== 'custom-quick-action') throw new Error('Expected Psychopath roshambo')
+    const psySurviveText = renderCustomQuickActionPipeline(psyRoshambo, {
+      actorToken: '@#p1',
+      values: {},
+      branchPicks: { 'psychopath-roshambo-result': ['win-or-tie'] },
+      roles: expOmRoles,
+      locale: 'zh-CN',
+    })
+    const vizDay = inferAbilitySuggestionReport(getWikiRoleDef('vizier'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+    }).primarySuggestions
+    const vizImmune = vizDay.find((s) => s.id === 'curated-vizier-immune')!.action
+    const vizExec = vizDay.find((s) => s.id === 'curated-vizier-execute')!.action
+    if (vizImmune.kind !== 'custom-quick-action' || vizExec.kind !== 'custom-quick-action') {
+      throw new Error('Expected Vizier')
+    }
+    const vizImmText = renderCustomQuickActionPipeline(vizImmune, { actorToken: '@#p1', values: {}, roles: expOmRoles, locale: 'zh-CN' })
+    const vizExecText = renderCustomQuickActionPipeline(vizExec, { actorToken: '@#p1', values: { target: 'p2' }, roles: expOmRoles, locale: 'zh-CN' })
+    const immMatch = makeBatch5Match(
+      [{ id: 'd1', kind: 'day', index: 1, label: 'D1' }],
+      [
+        { id: 'e1', typeId: 'custom', phaseId: 'd1', at: '2026-12-22T00:00:00.000Z', payload: {}, text: psySurviveText },
+        { id: 'e2', typeId: 'custom', phaseId: 'd1', at: '2026-12-22T00:01:00.000Z', payload: {}, text: vizImmText },
+        { id: 'e3', typeId: 'custom', phaseId: 'd1', at: '2026-12-22T00:02:00.000Z', payload: {}, text: vizExecText },
+      ],
+    )
+    expect(deriveLivePlayerStatuses(immMatch).byPlayerId.get('p1')?.dead).toBe(false)
+    expect(findRecentExecutedPlayerId(immMatch, 'd1')).toBe('p2')
+
+    // Alignment-rigorous branch ordering for Damsel, Goblin, and Politician
+    const damselEvil = inferAbilitySuggestionReport(getWikiRoleDef('damsel'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+      actorAlignment: 'evil',
+    }).primarySuggestions[0]!.action
+    const goblinGood = inferAbilitySuggestionReport(getWikiRoleDef('goblin'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+      actorAlignment: 'good',
+    }).primarySuggestions.find((s) => s.id === 'curated-goblin-executed')!.action
+    const polEvil = inferAbilitySuggestionReport(getWikiRoleDef('politician'), {
+      phaseKind: 'end',
+      phaseIndex: 1,
+      actorAlignment: 'evil',
+    }).primarySuggestions[0]!.action
+    if (
+      damselEvil.kind !== 'custom-quick-action' ||
+      goblinGood.kind !== 'custom-quick-action' ||
+      polEvil.kind !== 'custom-quick-action'
+    ) {
+      throw new Error('Expected custom quick actions')
+    }
+    const damselStep2 = damselEvil.steps?.[1]
+    const goblinStep1 = goblinGood.steps?.[0]
+    const polStep1 = polEvil.steps?.[0]
+    if (damselStep2?.kind === 'branch') {
+      expect(damselStep2.branches[1]?.id).toBe('guess-right-good-wins')
+    }
+    if (goblinStep1?.kind === 'branch') {
+      expect(goblinStep1.branches[0]?.id).toBe('good-wins')
+    }
+    if (polStep1?.kind === 'branch') {
+      expect(polStep1.branches[0]?.id).toBe('turn-good-win')
+    }
   })
 })
 

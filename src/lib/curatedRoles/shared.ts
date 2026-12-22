@@ -28,6 +28,7 @@ export function makeCuratedActionSuggestion(params: {
   oncePerGame?: boolean
   timingOverride?: AbilitySuggestion['timingOverride']
   worksWhileDeadOverride?: boolean
+  allowInEndPhase?: boolean
   exemptFromOnceDemotion?: boolean
   statusEffect?: {
     target: 'actor' | 'target'
@@ -46,6 +47,7 @@ export function makeCuratedActionSuggestion(params: {
     ...(params.worksWhileDeadOverride !== undefined
       ? { worksWhileDeadOverride: params.worksWhileDeadOverride }
       : {}),
+    ...(params.allowInEndPhase ? { allowInEndPhase: true } : {}),
     ...(params.exemptFromOnceDemotion
       ? { exemptFromOnceDemotion: true }
       : {}),

@@ -1,4 +1,5 @@
 import { BAD_MOON_RISING_CURATED_SPECS } from './curatedRoles/badMoonRising'
+import { EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS } from './curatedRoles/experimentalOutsidersMinions'
 import { EXPERIMENTAL_TOWNSFOLK_CURATED_SPECS } from './curatedRoles/experimentalTownsfolk'
 import { SECTS_AND_VIOLETS_CURATED_SPECS } from './curatedRoles/sectsAndViolets'
 import type { CuratedRoleSpec } from './curatedRoles/shared'
@@ -16,6 +17,7 @@ for (const spec of [
   ...BAD_MOON_RISING_CURATED_SPECS,
   ...SECTS_AND_VIOLETS_CURATED_SPECS,
   ...EXPERIMENTAL_TOWNSFOLK_CURATED_SPECS,
+  ...EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS,
 ]) {
   curatedMap.set(normalizeCuratedRoleId(spec.id), spec)
 }

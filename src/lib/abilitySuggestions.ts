@@ -258,6 +258,8 @@ export type AbilitySuggestion = {
   timingOverride?: WikiRoleTiming[]
   /** Optional per-suggestion dead-state override (e.g. Spy grimoire vs Spy registration). */
   worksWhileDeadOverride?: boolean
+  /** Keep suggestion primary during the `end` (game-over settlement) phase (e.g. Heretic / Politician). */
+  allowInEndPhase?: boolean
   /** Canonical role id that generated this suggestion (set by inferPlayerAbilitySuggestionReport). */
   sourceRoleId?: string
   /** True when this suggestion belongs to the currently clicked/guided night slot. */
@@ -930,6 +932,9 @@ function classifySuggestionRelevance(
   }
 
   if (ctx.phaseKind === 'end') {
+    if (suggestion.allowInEndPhase) {
+      return { ...suggestion, relevance: 'primary' }
+    }
     return {
       ...suggestion,
       relevance: 'secondary',
