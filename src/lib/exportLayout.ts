@@ -205,11 +205,13 @@ function splitHighlightedPlainText(
     ...GROUP_EXPORT_HIGHLIGHT_KEYWORDS.map((k) => ({
       word: k.word,
       color:
-        k.kind === 'evil'
-          ? palette.evilRed
-          : k.kind === 'good'
-            ? palette.goodBlue
-            : palette.fabledGold,
+        k.kind === 'all'
+          ? palette.allPlayersGreen
+          : k.kind === 'evil'
+            ? palette.evilRed
+            : k.kind === 'good'
+              ? palette.goodBlue
+              : palette.fabledGold,
       asciiWord: k.asciiWord,
     })),
     { word: '善良阵营', color: palette.goodBlue },

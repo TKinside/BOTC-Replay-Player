@@ -66,6 +66,7 @@ export interface ExportPalette {
   phaseSubtitle: string
   bodyText: string
   mutedText: string
+  allPlayersGreen: string
   goodBlue: string
   evilRed: string
   travelerPurple: string
@@ -97,6 +98,7 @@ export const CLASSIC_EXPORT_PALETTE: ExportPalette = {
   phaseSubtitle: '#aeb4bc',
   bodyText: '#222529',
   mutedText: '#7d838c',
+  allPlayersGreen: '#15803d',
   goodBlue: '#2b6fd6',
   evilRed: '#c93b3b',
   travelerPurple: '#9333ea',
@@ -128,6 +130,7 @@ export const PARCHMENT_EXPORT_PALETTE: ExportPalette = {
   phaseSubtitle: '#7c6e5c',
   bodyText: '#2b241d',
   mutedText: '#776a59',
+  allPlayersGreen: '#166534',
   goodBlue: '#255387',
   evilRed: '#9e2a2b',
   travelerPurple: '#6d3f8c',

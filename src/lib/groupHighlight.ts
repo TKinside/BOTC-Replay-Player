@@ -10,9 +10,9 @@ export type GroupEntityId =
   | 'evil-players'
   | 'storyteller'
 
-export type GroupEntityTone = 'neutral' | 'good' | 'evil' | 'storyteller'
+export type GroupEntityTone = 'neutral' | 'all' | 'good' | 'evil' | 'storyteller'
 
-export type GroupHighlightKind = 'good' | 'evil' | 'storyteller'
+export type GroupHighlightKind = 'all' | 'good' | 'evil' | 'storyteller'
 
 export interface GroupHighlightSegment {
   text: string
@@ -50,10 +50,14 @@ export const FACTION_GROUP_IDS: readonly GroupEntityId[] = [
   'demons',
 ]
 
+/** Deep mineral parchment green matching `--align-custom-1`. */
+export const ALL_PLAYERS_GREEN_INK = '#166534'
+
 /** Deep mineral parchment gold matching `FACTION_COLOR.fabled`. */
 export const STORYTELLER_GOLD_INK = '#8C6214'
 
 export const GROUP_HIGHLIGHT_UI_COLOR: Record<GroupHighlightKind, string> = {
+  all: ALL_PLAYERS_GREEN_INK,
   good: 'var(--good)',
   evil: 'var(--evil)',
   storyteller: STORYTELLER_GOLD_INK,
@@ -82,7 +86,7 @@ const GROUP_LABELS_EN: Record<GroupEntityId, string> = {
 }
 
 const GROUP_TONES: Record<GroupEntityId, GroupEntityTone> = {
-  'all-players': 'neutral',
+  'all-players': 'all',
   townsfolk: 'good',
   minions: 'evil',
   outsiders: 'good',
@@ -133,6 +137,7 @@ export interface GroupHighlightKeyword {
 
 export const GROUP_EXPORT_HIGHLIGHT_KEYWORDS: readonly GroupHighlightKeyword[] = (
   [
+    { word: '全体玩家', kind: 'all' },
     { word: '邪恶玩家', kind: 'evil' },
     { word: '善良玩家', kind: 'good' },
     { word: '外来者们', kind: 'good' },
@@ -142,6 +147,7 @@ export const GROUP_EXPORT_HIGHLIGHT_KEYWORDS: readonly GroupHighlightKeyword[] =
     { word: '说书人', kind: 'storyteller' },
     { word: 'Good players', kind: 'good', asciiWord: true },
     { word: 'Evil players', kind: 'evil', asciiWord: true },
+    { word: 'All players', kind: 'all', asciiWord: true },
     { word: 'Storyteller', kind: 'storyteller', asciiWord: true },
     { word: 'Townsfolk', kind: 'good', asciiWord: true },
     { word: 'Outsiders', kind: 'good', asciiWord: true },
@@ -179,9 +185,9 @@ const PRECOMPILED_KEYWORDS = GROUP_EXPORT_HIGHLIGHT_KEYWORDS.map((k) => ({
 
 /**
  * Split plain log text into segments highlighting canonical group labels and
- * Storyteller in red (evil/minions/demons), blue (good/townsfolk/outsiders),
- * or gold (storyteller). Preserves original casing and enforces ASCII word
- * boundaries on English terms.
+ * Storyteller in green (all-players), red (evil/minions/demons), blue
+ * (good/townsfolk/outsiders), or gold (storyteller). Preserves original casing
+ * and enforces ASCII word boundaries on English terms.
  */
 export function splitGroupHighlightedText(text: string): GroupHighlightSegment[] {
   if (!text) return []

@@ -600,8 +600,9 @@ export function readLogIcons(
 }
 
 export function toneClass(
-  tone: 'neutral' | 'good' | 'evil' | 'storyteller',
+  tone: 'neutral' | 'all' | 'good' | 'evil' | 'storyteller',
 ): string {
+  if (tone === 'all') return 'text-[#166534]'
   if (tone === 'good') return 'text-[var(--good)]'
   if (tone === 'evil') return 'text-[var(--evil)]'
   if (tone === 'storyteller') return 'text-[#8C6214]'

@@ -95,7 +95,7 @@ export type GroupEntityDef = {
 }
 
 export const GROUP_ENTITY_OPTIONS: GroupEntityDef[] = [
-  { id: 'all-players', label: '全体玩家', tone: 'neutral' },
+  { id: 'all-players', label: '全体玩家', tone: 'all' },
   { id: 'townsfolk', label: '镇民们', tone: 'good' },
   { id: 'minions', label: '爪牙们', tone: 'evil', hint: '小怪宝等行为' },
   { id: 'outsiders', label: '外来者们', tone: 'good' },
@@ -106,7 +106,7 @@ export const GROUP_ENTITY_OPTIONS: GroupEntityDef[] = [
 ]
 
 export const GROUP_ENTITY_OPTIONS_EN: GroupEntityDef[] = [
-  { id: 'all-players', label: 'All players', tone: 'neutral' },
+  { id: 'all-players', label: 'All players', tone: 'all' },
   { id: 'townsfolk', label: 'Townsfolk', tone: 'good' },
   { id: 'minions', label: 'Minions', tone: 'evil', hint: 'Lil’ Monsta & group acts' },
   { id: 'outsiders', label: 'Outsiders', tone: 'good' },
