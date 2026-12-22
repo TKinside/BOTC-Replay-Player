@@ -915,18 +915,8 @@ function classifySuggestionRelevance(
     }
   }
 
-  if (!ctx.phaseKind || isPurePassive) {
+  if (!ctx.phaseKind) {
     return { ...suggestion, relevance: 'primary' }
-  }
-
-  if (suggestion.id === 'instant-visit-storyteller') {
-    return ctx.phaseKind === 'day'
-      ? { ...suggestion, relevance: 'primary' }
-      : {
-          ...suggestion,
-          relevance: 'secondary',
-          relevanceReason: isEn ? 'Day action' : '白天动作',
-        }
   }
 
   if (ctx.phaseKind === 'setup') {
@@ -945,6 +935,20 @@ function classifySuggestionRelevance(
       relevance: 'secondary',
       relevanceReason: isEn ? 'Game ended' : '对局已结束',
     }
+  }
+
+  if (isPurePassive) {
+    return { ...suggestion, relevance: 'primary' }
+  }
+
+  if (suggestion.id === 'instant-visit-storyteller') {
+    return ctx.phaseKind === 'day'
+      ? { ...suggestion, relevance: 'primary' }
+      : {
+          ...suggestion,
+          relevance: 'secondary',
+          relevanceReason: isEn ? 'Day action' : '白天动作',
+        }
   }
 
   const isSetupOnly =

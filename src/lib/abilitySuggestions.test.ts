@@ -335,13 +335,14 @@ describe('inferAbilitySuggestions — Wiki index precision (BMR / SnV / Experime
     }
   })
 
-  it('博学者 -> curated 2-statement visit only (not once per game); 渔夫 -> instant 拜访了说书人', () => {
+  it('博学者 -> curated 2-statement visit only (not once per game); 渔夫 -> curated advice only (once per game)', () => {
     const savantRep = inferAbilitySuggestionReport({ id: 'savant', name: '博学者' })
     expect(savantRep.mechanics?.oncePerGame).toBe(false)
     expect(savantRep.suggestions.map((s) => s.id)).toEqual(['curated-savant-visit-info'])
 
-    const fishList = inferAbilitySuggestions({ id: 'fisherman', name: '渔夫' })
-    expect(fishList.some((s) => s.id === 'instant-visit-storyteller')).toBe(true)
+    const fishRep = inferAbilitySuggestionReport({ id: 'fisherman', name: '渔夫' })
+    expect(fishRep.mechanics?.oncePerGame).toBe(true)
+    expect(fishRep.suggestions.map((s) => s.id)).toEqual(['curated-fisherman-advice'])
   })
 
   it('侍女 -> choose 2 players then learn-number', () => {
@@ -605,7 +606,7 @@ describe('Conditional abilities (如果 / 若) — inference & live evaluation',
       expectedCount: 1,
       followUp: {
         kind: 'actor-died',
-        condition: { kind: 'manual', label: '当晚他醉酒或中毒' },
+        condition: { kind: 'manual', label: '当晚他醉酒、中毒或真实角色为酒鬼' },
       },
     })
   })
@@ -1153,12 +1154,13 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
     })
 
     const vi = inferAbilitySuggestionReport(getWikiRoleDef('villageidiot'))
-    expect(vi.suggestions).toHaveLength(1)
+    expect(vi.suggestions).toHaveLength(2)
     expect(vi.suggestions[0]?.action).toEqual({
       kind: 'choose-players',
       expectedCount: 1,
       followUp: { kind: 'learn-alignment' },
     })
+    expect(vi.suggestions[1]?.id).toBe('curated-vi-setup-drunk')
 
     const pixie = inferAbilitySuggestionReport(getWikiRoleDef('pixie'))
     expect(pixie.suggestions[0]?.action).toEqual({
@@ -1474,7 +1476,7 @@ describe('205-role full audit regression & English leak guard', () => {
       expectedCount: 1,
     })
 
-    for (const id of ['cultleader', 'politician']) {
+    for (const id of ['politician']) {
       const rep = inferAbilitySuggestionReport(getWikiRoleDef(id))
       expect(rep.suggestions.some((s) => s.id === 'role-change')).toBe(true)
     }
@@ -2518,6 +2520,296 @@ describe('Curated Batch 3 — Sects & Violets (25 roles)', () => {
       { playerId: 'p2', statusId: 'dead', op: 'add' },
       { playerId: 'p3', statusId: 'poisoned', op: 'add' },
     ])
+  })
+})
+
+describe('Curated Batch 4 — Experimental Townsfolk (30 roles)', () => {
+  const expTfWikiRoles = WIKI_ROLE_INDEX.roles.filter(
+    (r) => r.edition === '实验性角色' && r.faction === 'townsfolk',
+  )
+  const expTfRoles = expTfWikiRoles.map((r) => getWikiRoleDef(r.id))
+
+  it('registers all 30 Experimental Townsfolk with at least 1 suggestion each', () => {
+    expect(expTfWikiRoles).toHaveLength(30)
+    for (const r of expTfWikiRoles) {
+      expect(lookupCuratedRoleSpec(r.id), `missing curated spec: ${r.id}`).toBeDefined()
+      const rep = inferAbilitySuggestionReport(getWikiRoleDef(r.id), { locale: 'zh-CN' })
+      expect(rep.suggestions.length, `zero suggestions for ${r.id}`).toBeGreaterThan(0)
+    }
+  })
+
+  it('applies user overrides for Acrobat (#1), Alsaahir (#3), Amnesiac (#4), Lycanthrope (#20), and Pixie (#24)', () => {
+    // 1. 杂技演员: includes the Drunk wordplay condition
+    const acrobat = inferAbilitySuggestionReport(getWikiRoleDef('acrobat')).suggestions[0]!
+    if (acrobat.action.kind !== 'choose-players') throw new Error('Expected Acrobat choose-players')
+    expect(acrobat.action.followUp?.condition?.label).toBe('当晚他醉酒、中毒或真实角色为酒鬼')
+
+    // 3. 戏法师: non-oncePerGame, 4 evil-composition shapes (no specific role needed)
+    const alsaahir = inferAbilitySuggestionReport(getWikiRoleDef('alsaahir'), {
+      phaseKind: 'day',
+      phaseIndex: 2,
+      alreadyUsedOnceAbility: true,
+    })
+    expect(alsaahir.mechanics?.oncePerGame).toBe(false)
+    expect(alsaahir.primarySuggestions.map((s) => s.id)).toEqual(['curated-alsaahir-guess'])
+    const alsAction = alsaahir.primarySuggestions[0]!.action
+    if (alsAction.kind !== 'custom-quick-action') throw new Error('Expected Alsaahir action')
+    const shapeStep = alsAction.steps![0]!
+    if (shapeStep.kind !== 'branch') throw new Error('Expected Alsaahir branch step')
+    expect(shapeStep.branches.map((b) => b.id)).toEqual([
+      'demon-and-minions',
+      'minions-only',
+      'demons-only',
+      'no-evil',
+    ])
+    const multiDemonText = renderCustomQuickActionPipeline(alsAction, {
+      actorToken: '@#p1',
+      values: { 'players:1': ['p2', 'p3'], 'players:2': ['p4'] },
+      branchPicks: {
+        'alsaahir-guess-shape': ['demon-and-minions'],
+        'alsaahir-outcome': ['right'],
+      },
+      roles: expTfRoles,
+      locale: 'zh-CN',
+    })
+    expect(multiDemonText).toContain('@#p2、@#p3是恶魔')
+    expect(multiDemonText).toContain('@#p4是爪牙')
+    expect(parseVictoryOutcomeFromText(multiDemonText)?.winner).toBe('good')
+
+    const noDemonText = renderCustomQuickActionPipeline(alsAction, {
+      actorToken: '@#p1',
+      values: { 'players:2': ['p4', 'p5'] },
+      branchPicks: {
+        'alsaahir-guess-shape': ['minions-only'],
+        'alsaahir-outcome': ['wrong'],
+      },
+      roles: expTfRoles,
+      locale: 'zh-CN',
+    })
+    expect(noDemonText).toContain('场上无恶魔')
+    expect(noDemonText).toContain('@#p4、@#p5是爪牙')
+
+    const noEvilText = renderCustomQuickActionPipeline(alsAction, {
+      actorToken: '@#p1',
+      branchPicks: {
+        'alsaahir-guess-shape': ['no-evil'],
+        'alsaahir-outcome': ['right'],
+      },
+      roles: expTfRoles,
+      locale: 'zh-CN',
+    })
+    expect(noEvilText).toContain('没有恶魔也没有爪牙')
+    expect(parseVictoryOutcomeFromText(noEvilText)?.winner).toBe('good')
+
+    // 4. 失忆者: exact 4 accuracy options + setup ability authoring
+    const amnDay = inferAbilitySuggestionReport(getWikiRoleDef('amnesiac'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+    })
+    expect(amnDay.primarySuggestions.map((s) => s.id)).toEqual(['curated-amnesiac-guess'])
+    const amnAction = amnDay.primarySuggestions[0]!.action
+    if (amnAction.kind !== 'custom-quick-action') throw new Error('Expected Amnesiac action')
+    expect(amnAction.template).toContain('无关|有关|接近|完美')
+
+    const amnSetup = inferAbilitySuggestionReport(getWikiRoleDef('amnesiac'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    })
+    expect(amnSetup.primarySuggestions.map((s) => s.id)).toEqual(['curated-amnesiac-setup'])
+    expect(amnSetup.primarySuggestions[0]?.label).toBe('开局为失忆者编写能力')
+
+    // 20. 半兽人: setup marker 【失足】
+    const lycSetup = inferAbilitySuggestionReport(getWikiRoleDef('lycanthrope'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    })
+    expect(lycSetup.primarySuggestions.map((s) => s.id)).toEqual(['curated-lycanthrope-faux-paw'])
+    expect(lycSetup.primarySuggestions[0]?.label).toContain('失足')
+
+    const lycNight = inferAbilitySuggestionReport(getWikiRoleDef('lycanthrope'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    })
+    expect(lycNight.primarySuggestions.map((s) => s.id)).toEqual(['choose-then-death'])
+    expect(lycNight.secondarySuggestions.map((s) => s.id)).toEqual(['curated-lycanthrope-faux-paw'])
+
+    // 24. 小精灵: setup marker 【榜样】, N1 learn-roles, folds when dead
+    const pixieSetup = inferAbilitySuggestionReport(getWikiRoleDef('pixie'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    })
+    expect(pixieSetup.primarySuggestions.map((s) => s.id)).toEqual(['curated-pixie-role-model'])
+    expect(pixieSetup.primarySuggestions[0]?.label).toContain('榜样')
+
+    const pixieN1 = inferAbilitySuggestionReport(getWikiRoleDef('pixie'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+      actorDead: false,
+    })
+    expect(pixieN1.primarySuggestions.map((s) => s.id)).toContain('learn-roles')
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('pixie'), {
+        phaseKind: 'night',
+        phaseIndex: 2,
+        actorDead: true,
+      }).primarySuggestions,
+    ).toHaveLength(0)
+  })
+
+  it('enforces dead-state and timing fixes for Bounty Hunter, Cannibal, Choirboy, Atheist, Banshee, Farmer, and Poppy Grower', () => {
+    for (const [id, phaseKind, phaseIndex] of [
+      ['bountyhunter', 'night', 2],
+      ['cannibal', 'day', 2],
+      ['choirboy', 'night', 2],
+      ['pixie', 'night', 2],
+    ] as const) {
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind,
+          phaseIndex,
+          actorDead: true,
+        }).primarySuggestions,
+        `${id} should fold when dead`,
+      ).toHaveLength(0)
+    }
+
+    const athDeadDay = inferAbilitySuggestionReport(getWikiRoleDef('atheist'), {
+      phaseKind: 'day',
+      phaseIndex: 2,
+      actorDead: true,
+    })
+    expect(athDeadDay.primarySuggestions.map((s) => s.id)).toEqual(['curated-atheist-exec-st'])
+    const athAct = athDeadDay.primarySuggestions[0]!.action
+    if (athAct.kind !== 'instant-snippet') throw new Error('Expected Atheist snippet')
+    expect(parseVictoryOutcomeFromText(athAct.buildSnippet('@#p1'))?.winner).toBe('good')
+
+    for (const id of ['banshee', 'farmer', 'poppygrower']) {
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind: 'night',
+          phaseIndex: 2,
+          actorDead: false,
+        }).primarySuggestions,
+        `${id} on-death should fold while alive`,
+      ).toHaveLength(0)
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind: 'night',
+          phaseIndex: 2,
+          actorDead: true,
+        }).primarySuggestions.length,
+        `${id} on-death should appear when dead`,
+      ).toBeGreaterThan(0)
+    }
+  })
+
+  it('updates live timeline and status patches for Bounty Hunter, Engineer, Farmer, Huntsman, Cult Leader, Cannibal, and Village Idiot', () => {
+    const baseMatch = (events: Match['events']): Match => ({
+      schemaVersion: 1,
+      id: 'm-exp-tf',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: true, showSeatNumbers: true, allowAliases: false },
+      script: {
+        id: 'exp-tf',
+        origin: { kind: 'townsquare-json' },
+        name: '实验性镇民测试',
+        roles: [
+          ...expTfRoles,
+          getWikiRoleDef('imp'),
+          getWikiRoleDef('poisoner'),
+          getWikiRoleDef('damsel'),
+        ],
+      },
+      players: [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'bountyhunter' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'noble' },
+        { id: 'p3', name: '丙', seatIndex: 2, roleId: 'imp' },
+        { id: 'p4', name: '丁', seatIndex: 3, roleId: 'damsel' },
+      ],
+      phases: [{ id: 'n1', kind: 'night', index: 1, label: '第 1 夜' }],
+      events,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    })
+
+    // Bounty Hunter setup turns Townsfolk evil
+    const bhSetup = inferAbilitySuggestionReport(getWikiRoleDef('bountyhunter'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    }).primarySuggestions[0]!.action
+    if (bhSetup.kind !== 'custom-quick-action') throw new Error('Expected Bounty Hunter setup')
+    const bhText = renderCustomQuickActionPipeline(bhSetup, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      roles: expTfRoles,
+      locale: 'zh-CN',
+    })
+    expect(
+      derivePlayerTimeline(
+        baseMatch([{ id: 'e1', typeId: 'custom', phaseId: 'n1', at: '2026-12-22T00:00:00.000Z', payload: {}, text: bhText }]),
+      ).latestPlayers.find((p) => p.id === 'p2')?.alignment,
+    ).toBe('evil')
+
+    // Farmer death passes @农夫
+    const farmerAct = inferAbilitySuggestionReport(getWikiRoleDef('farmer'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      actorDead: true,
+    }).primarySuggestions[0]!.action
+    if (farmerAct.kind !== 'custom-quick-action') throw new Error('Expected Farmer action')
+    const farmerText = renderCustomQuickActionPipeline(farmerAct, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      roles: expTfRoles,
+      locale: 'zh-CN',
+    })
+    expect(
+      derivePlayerTimeline(
+        baseMatch([{ id: 'e1', typeId: 'custom', phaseId: 'n1', at: '2026-12-22T00:00:00.000Z', payload: {}, text: farmerText }]),
+      ).latestPlayers.find((p) => p.id === 'p2')?.roleId,
+    ).toBe('farmer')
+
+    // Huntsman specific transform updates Damsel to chosen Townsfolk
+    const huntAct = inferAbilitySuggestionReport(getWikiRoleDef('huntsman')).suggestions[1]!.action
+    if (huntAct.kind !== 'custom-quick-action') throw new Error('Expected Huntsman action')
+    const huntText = renderCustomQuickActionPipeline(huntAct, {
+      actorToken: '@#p1',
+      values: { target: 'p4', role: 'knight' },
+      roles: [...expTfRoles, getWikiRoleDef('damsel')],
+      locale: 'zh-CN',
+    })
+    expect(
+      derivePlayerTimeline(
+        baseMatch([{ id: 'e1', typeId: 'custom', phaseId: 'n1', at: '2026-12-22T00:00:00.000Z', payload: {}, text: huntText }]),
+      ).latestPlayers.find((p) => p.id === 'p4')?.roleId,
+    ).toBe('knight')
+
+    // Cult Leader alignment-aware victory order
+    const clEvil = inferAbilitySuggestionReport(getWikiRoleDef('cultleader'), {
+      actorAlignment: 'evil',
+      phaseKind: 'day',
+      phaseIndex: 2,
+    }).primarySuggestions[0]!
+    if (clEvil.action.kind !== 'custom-quick-action') throw new Error('Expected Cult Leader action')
+    const clBranch = clEvil.action.steps![0]!
+    if (clBranch.kind !== 'branch') throw new Error('Expected Cult Leader branch')
+    expect(clBranch.branches.map((b) => b.id)).toEqual(['failed', 'evil-wins', 'good-wins'])
+
+    // Cannibal poisoned & Village Idiot setup drunk status patches
+    const cannibalPoison = inferAbilitySuggestionReport(getWikiRoleDef('cannibal')).suggestions[1]!.action
+    if (cannibalPoison.kind !== 'custom-quick-action') throw new Error('Expected Cannibal poison action')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(cannibalPoison, {}, { values: {}, actorPlayerIds: ['p1'] }),
+    ).toEqual([{ playerId: 'p1', statusId: 'poisoned', op: 'add' }])
+
+    const viDrunk = inferAbilitySuggestionReport(getWikiRoleDef('villageidiot'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    }).primarySuggestions[0]!.action
+    if (viDrunk.kind !== 'custom-quick-action') throw new Error('Expected Village Idiot setup drunk')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(viDrunk, {}, { values: {}, actorPlayerIds: ['p1'] }),
+    ).toEqual([{ playerId: 'p1', statusId: 'drunk', op: 'add' }])
   })
 })
 
