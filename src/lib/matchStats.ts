@@ -18,9 +18,16 @@ import {
 } from './customTextCompose'
 import { deriveLivePlayerStatuses } from './playerStatusSync'
 import { derivePlayerTimeline, type EffectivePlayer } from './playerTimeline'
-import { localizeScriptName, localizeScriptRoles } from './roleLocalization'
+import {
+  getOfficialRoleChineseMeta,
+  getOfficialRoleEnglishOverlay,
+  isOfficialRoleUnmodifiedName,
+  localizeScriptName,
+  localizeScriptRoles,
+} from './roleLocalization'
 import {
   computeScriptContentFingerprint,
+  formatScriptNameWithVersion,
   getSavedScriptContentHash,
   normalizeScriptVersion,
   resolveScriptVersion,
@@ -84,6 +91,7 @@ export interface PlayerMatchHistoryItem {
 }
 
 export interface PlayerRoleBreakdown {
+  groupKey: string
   roleId: string
   role: RoleDef
   games: number
@@ -155,7 +163,25 @@ export interface ScriptStatRow {
   versions: ScriptVersionStatRow[]
 }
 
+export interface RoleVersionStatRow {
+  versionKey: string
+  label: string
+  isOfficial: boolean
+  roleId: string
+  role: RoleDef
+  sourceScripts: string[]
+  games: number
+  decidedGames: number
+  wins: number
+  losses: number
+  winRate: number | null
+  survivalCount: number
+  survivalRate: number
+  topPlayers: { displayName: string; count: number }[]
+}
+
 export interface RoleStatRow {
+  groupKey: string
   roleId: string
   role: RoleDef
   games: number
@@ -166,6 +192,7 @@ export interface RoleStatRow {
   survivalCount: number
   survivalRate: number
   topPlayers: { displayName: string; count: number }[]
+  versions: RoleVersionStatRow[]
 }
 
 export interface AwardMatchRef {
@@ -248,6 +275,16 @@ interface EffectiveAlignmentInfo {
   label: string
 }
 
+interface PlayerRoleAccumulator {
+  groupKey: string
+  role: RoleDef
+  isOfficial: boolean
+  lastPlayedMs: number
+  games: number
+  decidedGames: number
+  wins: number
+}
+
 interface PlayerAccumulator {
   key: string
   displayName: string
@@ -266,7 +303,7 @@ interface PlayerAccumulator {
   evilDecided: number
   evilWins: number
   survivalCount: number
-  roles: Map<string, { role: RoleDef; games: number; decidedGames: number; wins: number }>
+  roles: Map<string, PlayerRoleAccumulator>
   history: { sortMs: number; item: PlayerMatchHistoryItem }[]
 }
 
@@ -304,8 +341,29 @@ interface ScriptAccumulator {
   versions: Map<string, ScriptVersionAccumulator>
 }
 
+interface RoleScriptSourceAccumulator {
+  scriptName: string
+  scriptVersion?: string
+  count: number
+  latestMs: number
+}
+
+interface RoleVersionAccumulator {
+  versionKey: string
+  isOfficial: boolean
+  role: RoleDef
+  games: number
+  decidedGames: number
+  wins: number
+  losses: number
+  survivalCount: number
+  lastPlayedMs: number
+  playerCounts: Map<string, { displayName: string; count: number }>
+  scriptSources: Map<string, RoleScriptSourceAccumulator>
+}
+
 interface RoleAccumulator {
-  roleId: string
+  groupKey: string
   role: RoleDef
   games: number
   decidedGames: number
@@ -313,6 +371,14 @@ interface RoleAccumulator {
   losses: number
   survivalCount: number
   playerCounts: Map<string, { displayName: string; count: number }>
+  versions: Map<string, RoleVersionAccumulator>
+}
+
+interface StatsRoleIdentity {
+  groupKey: string
+  versionKey: string
+  isOfficial: boolean
+  role: RoleDef
 }
 
 const DAY_MS = 86_400_000
@@ -604,27 +670,212 @@ function getOrCreateScriptVersionAcc(
   return created
 }
 
+function normalizeAbilityKey(ability?: string): string {
+  return (ability ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[。．.]+$/g, '')
+    .trim()
+}
+
+function cleanRoleKeyForStats(id: string): string {
+  return id.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function fnv1a32Stats(input: string, seed: number): number {
+  let hash = seed >>> 0
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash >>> 0
+}
+
+function hashVersionText(input: string): string {
+  const hi = fnv1a32Stats(input, 0x811c9dc5).toString(16).padStart(8, '0')
+  const lo = fnv1a32Stats(`rv1:${input}`, 0x9e3779b1).toString(16).padStart(8, '0')
+  return `${hi}${lo}`
+}
+
+function buildRoleGroupKey(role: Pick<RoleDef, 'name' | 'faction'>): string {
+  return `${normalizeNameKey(role.name)}::${role.faction}`
+}
+
+function resolveStatsRoleIdentity(
+  rawRole: RoleDef,
+  localizedRole: RoleDef,
+): StatsRoleIdentity {
+  const rawAbilityNorm = normalizeAbilityKey(rawRole.ability)
+  const officialZhNorm = normalizeAbilityKey(
+    getOfficialRoleChineseMeta(rawRole.id)?.ability,
+  )
+  const officialEnNorm = normalizeAbilityKey(
+    getOfficialRoleEnglishOverlay(rawRole.id)?.ability,
+  )
+  const isOfficial =
+    rawRole.source === 'official' ||
+    (isOfficialRoleUnmodifiedName(rawRole) &&
+      (!rawAbilityNorm ||
+        rawAbilityNorm === officialZhNorm ||
+        rawAbilityNorm === officialEnNorm))
+
+  const role: RoleDef = isOfficial
+    ? localizedRole
+    : {
+        ...localizedRole,
+        ability: rawRole.ability ?? localizedRole.ability,
+        imageUrl: rawRole.imageUrl ?? localizedRole.imageUrl,
+        source: rawRole.source,
+      }
+  const versionKey = isOfficial
+    ? 'official'
+    : rawAbilityNorm
+      ? `custom:${hashVersionText(rawAbilityNorm)}`
+      : `custom-id:${cleanRoleKeyForStats(rawRole.id) || 'unnamed'}`
+
+  return {
+    groupKey: buildRoleGroupKey(role),
+    versionKey,
+    isOfficial,
+    role,
+  }
+}
+
 function getOrCreateRoleAcc(
   map: Map<string, RoleAccumulator>,
-  role: RoleDef,
+  identity: StatsRoleIdentity,
 ): RoleAccumulator {
-  const existing = map.get(role.id)
+  const existing = map.get(identity.groupKey)
   if (existing) {
-    existing.role = role
     return existing
   }
   const created: RoleAccumulator = {
-    roleId: role.id,
-    role,
+    groupKey: identity.groupKey,
+    role: identity.role,
     games: 0,
     decidedGames: 0,
     wins: 0,
     losses: 0,
     survivalCount: 0,
     playerCounts: new Map(),
+    versions: new Map(),
   }
-  map.set(role.id, created)
+  map.set(identity.groupKey, created)
   return created
+}
+
+function getOrCreateRoleVersionAcc(
+  roleAcc: RoleAccumulator,
+  identity: StatsRoleIdentity,
+): RoleVersionAccumulator {
+  const existing = roleAcc.versions.get(identity.versionKey)
+  if (existing) {
+    return existing
+  }
+  const created: RoleVersionAccumulator = {
+    versionKey: identity.versionKey,
+    isOfficial: identity.isOfficial,
+    role: identity.role,
+    games: 0,
+    decidedGames: 0,
+    wins: 0,
+    losses: 0,
+    survivalCount: 0,
+    lastPlayedMs: -1,
+    playerCounts: new Map(),
+    scriptSources: new Map(),
+  }
+  roleAcc.versions.set(identity.versionKey, created)
+  return created
+}
+
+function recordRoleParticipation(params: {
+  roleAccMap: Map<string, RoleAccumulator>
+  playerAcc: PlayerAccumulator
+  identity: StatsRoleIdentity
+  result: 'win' | 'loss' | 'draw' | 'ongoing'
+  survived: boolean
+  playedMs: number
+  scriptName: string
+  scriptVersion?: string
+}): void {
+  const {
+    roleAccMap,
+    playerAcc,
+    identity,
+    result,
+    survived,
+    playedMs,
+    scriptName,
+    scriptVersion,
+  } = params
+
+  const prevPRole = playerAcc.roles.get(identity.groupKey)
+  if (prevPRole) {
+    const shouldPromote =
+      (identity.isOfficial && !prevPRole.isOfficial) ||
+      (identity.isOfficial === prevPRole.isOfficial &&
+        playedMs >= prevPRole.lastPlayedMs)
+    if (shouldPromote) {
+      prevPRole.role = identity.role
+      prevPRole.isOfficial = identity.isOfficial
+      prevPRole.lastPlayedMs = playedMs
+    }
+    prevPRole.games += 1
+    if (result === 'win' || result === 'loss') {
+      prevPRole.decidedGames += 1
+      if (result === 'win') prevPRole.wins += 1
+    }
+  } else {
+    playerAcc.roles.set(identity.groupKey, {
+      groupKey: identity.groupKey,
+      role: identity.role,
+      isOfficial: identity.isOfficial,
+      lastPlayedMs: playedMs,
+      games: 1,
+      decidedGames: result === 'win' || result === 'loss' ? 1 : 0,
+      wins: result === 'win' ? 1 : 0,
+    })
+  }
+
+  const roleAcc = getOrCreateRoleAcc(roleAccMap, identity)
+  const verAcc = getOrCreateRoleVersionAcc(roleAcc, identity)
+  if (playedMs >= verAcc.lastPlayedMs) {
+    verAcc.role = identity.role
+    verAcc.lastPlayedMs = playedMs
+  }
+  for (const target of [roleAcc, verAcc]) {
+    target.games += 1
+    if (survived) target.survivalCount += 1
+    if (result === 'win') {
+      target.decidedGames += 1
+      target.wins += 1
+    } else if (result === 'loss') {
+      target.decidedGames += 1
+      target.losses += 1
+    }
+    const holder = target.playerCounts.get(playerAcc.key) ?? {
+      displayName: playerAcc.displayName,
+      count: 0,
+    }
+    holder.displayName = playerAcc.displayName
+    holder.count += 1
+    target.playerCounts.set(playerAcc.key, holder)
+  }
+
+  const srcKey = `${scriptName}::${scriptVersion ?? ''}`
+  const prevSrc = verAcc.scriptSources.get(srcKey)
+  if (prevSrc) {
+    prevSrc.count += 1
+    if (playedMs > prevSrc.latestMs) prevSrc.latestMs = playedMs
+  } else {
+    verAcc.scriptSources.set(srcKey, {
+      scriptName,
+      ...(scriptVersion ? { scriptVersion } : {}),
+      count: 1,
+      latestMs: playedMs,
+    })
+  }
 }
 
 function recordPlayerMatchParticipation(params: {
@@ -637,6 +888,7 @@ function recordPlayerMatchParticipation(params: {
   scriptVersion?: string
   playerAcc: PlayerAccumulator
   roleAccMap: Map<string, RoleAccumulator>
+  initialStatsRole: StatsRoleIdentity | undefined
   initialRole: RoleDef | undefined
   finalRole: RoleDef | undefined
   alignment: EffectiveAlignmentInfo
@@ -652,6 +904,7 @@ function recordPlayerMatchParticipation(params: {
     scriptVersion,
     playerAcc,
     roleAccMap,
+    initialStatsRole,
     initialRole,
     finalRole,
     alignment,
@@ -685,38 +938,17 @@ function recordPlayerMatchParticipation(params: {
     }
   }
 
-  if (initialRole) {
-    const pRole = playerAcc.roles.get(initialRole.id) ?? {
-      role: initialRole,
-      games: 0,
-      decidedGames: 0,
-      wins: 0,
-    }
-    pRole.role = initialRole
-    pRole.games += 1
-    if (result === 'win' || result === 'loss') {
-      pRole.decidedGames += 1
-      if (result === 'win') pRole.wins += 1
-    }
-    playerAcc.roles.set(initialRole.id, pRole)
-
-    const roleAcc = getOrCreateRoleAcc(roleAccMap, initialRole)
-    roleAcc.games += 1
-    if (survived) roleAcc.survivalCount += 1
-    if (result === 'win') {
-      roleAcc.decidedGames += 1
-      roleAcc.wins += 1
-    } else if (result === 'loss') {
-      roleAcc.decidedGames += 1
-      roleAcc.losses += 1
-    }
-    const holder = roleAcc.playerCounts.get(playerAcc.key) ?? {
-      displayName: playerAcc.displayName,
-      count: 0,
-    }
-    holder.displayName = playerAcc.displayName
-    holder.count += 1
-    roleAcc.playerCounts.set(playerAcc.key, holder)
+  if (initialStatsRole) {
+    recordRoleParticipation({
+      roleAccMap,
+      playerAcc,
+      identity: initialStatsRole,
+      result,
+      survived,
+      playedMs,
+      scriptName,
+      scriptVersion,
+    })
   }
 
   playerAcc.history.push({
@@ -750,9 +982,10 @@ function finalizePlayers(
 
   for (const acc of map.values()) {
     if (acc.games < minGames) continue
-    const allRoles: PlayerRoleBreakdown[] = [...acc.roles.entries()]
-      .map(([roleId, r]) => ({
-        roleId,
+    const allRoles: PlayerRoleBreakdown[] = [...acc.roles.values()]
+      .map((r) => ({
+        groupKey: r.groupKey,
+        roleId: r.role.id,
         role: r.role,
         games: r.games,
         decidedGames: r.decidedGames,
@@ -867,24 +1100,150 @@ function finalizeScripts(map: Map<string, ScriptAccumulator>): ScriptStatRow[] {
     )
 }
 
+function buildTopPlayers(
+  playerCounts: ReadonlyMap<string, { displayName: string; count: number }>,
+): { displayName: string; count: number }[] {
+  return [...playerCounts.values()]
+    .sort(
+      (a, b) =>
+        b.count - a.count ||
+        a.displayName.localeCompare(b.displayName, 'zh-Hans-CN'),
+    )
+    .slice(0, 2)
+}
+
+function finalizeRoleVersionLabel(
+  ver: RoleVersionAccumulator,
+  customScriptNameUsage: ReadonlyMap<string, number>,
+  lng: AppLocale,
+): { label: string; sourceScripts: string[] } {
+  const sortedSources = [...ver.scriptSources.values()].sort(
+    (a, b) => b.count - a.count || b.latestMs - a.latestMs,
+  )
+  const sourceScripts: string[] = []
+  const seenSource = new Set<string>()
+  const distinctScriptNames: string[] = []
+  const seenName = new Set<string>()
+  for (const src of sortedSources) {
+    const formatted = formatScriptNameWithVersion(src.scriptName, src.scriptVersion)
+    if (!seenSource.has(formatted)) {
+      seenSource.add(formatted)
+      sourceScripts.push(formatted)
+    }
+    if (!seenName.has(src.scriptName)) {
+      seenName.add(src.scriptName)
+      distinctScriptNames.push(src.scriptName)
+    }
+  }
+  if (ver.isOfficial) {
+    return {
+      label: tStatic('stats:roles.officialVersion', undefined, lng),
+      sourceScripts,
+    }
+  }
+  const primary = sortedSources[0]
+  if (!primary) {
+    return { label: ver.role.id, sourceScripts }
+  }
+  if (distinctScriptNames.length > 1) {
+    return {
+      label: tStatic(
+        'stats:roles.multiScriptSource',
+        {
+          name: distinctScriptNames[0],
+          count: distinctScriptNames.length,
+          more: distinctScriptNames.length - 1,
+        },
+        lng,
+      ),
+      sourceScripts,
+    }
+  }
+  const nameSharedByMultipleCustom =
+    (customScriptNameUsage.get(primary.scriptName) ?? 0) > 1
+  const label =
+    nameSharedByMultipleCustom || primary.scriptVersion
+      ? formatScriptNameWithVersion(primary.scriptName, primary.scriptVersion)
+      : primary.scriptName
+  return { label, sourceScripts }
+}
+
+function finalizeRoleVersions(
+  versionsMap: ReadonlyMap<string, RoleVersionAccumulator>,
+  lng: AppLocale,
+): RoleVersionStatRow[] {
+  const customScriptNameUsage = new Map<string, number>()
+  for (const ver of versionsMap.values()) {
+    if (ver.isOfficial) continue
+    const names = new Set<string>()
+    for (const src of ver.scriptSources.values()) names.add(src.scriptName)
+    for (const name of names) {
+      customScriptNameUsage.set(name, (customScriptNameUsage.get(name) ?? 0) + 1)
+    }
+  }
+
+  const rawRows = [...versionsMap.values()]
+    .map((ver) => {
+      const { label, sourceScripts } = finalizeRoleVersionLabel(
+        ver,
+        customScriptNameUsage,
+        lng,
+      )
+      return {
+        versionKey: ver.versionKey,
+        label,
+        isOfficial: ver.isOfficial,
+        roleId: ver.role.id,
+        role: ver.role,
+        sourceScripts,
+        games: ver.games,
+        decidedGames: ver.decidedGames,
+        wins: ver.wins,
+        losses: ver.losses,
+        winRate: computeRate(ver.wins, ver.decidedGames),
+        survivalCount: ver.survivalCount,
+        survivalRate: ver.games > 0 ? ver.survivalCount / ver.games : 0,
+        topPlayers: buildTopPlayers(ver.playerCounts),
+        lastPlayedMs: ver.lastPlayedMs,
+      }
+    })
+    .sort(
+      (a, b) =>
+        Number(b.isOfficial) - Number(a.isOfficial) ||
+        b.games - a.games ||
+        b.lastPlayedMs - a.lastPlayedMs ||
+        a.label.localeCompare(b.label, 'zh-Hans-CN'),
+    )
+
+  const labelCounts = new Map<string, number>()
+  for (const row of rawRows) {
+    labelCounts.set(row.label, (labelCounts.get(row.label) ?? 0) + 1)
+  }
+  const labelCursor = new Map<string, number>()
+  return rawRows.map(({ lastPlayedMs: _unused, ...row }) => {
+    const total = labelCounts.get(row.label) ?? 1
+    if (total <= 1) return row
+    const idx = (labelCursor.get(row.label) ?? 0) + 1
+    labelCursor.set(row.label, idx)
+    return { ...row, label: `${row.label} (#${idx})` }
+  })
+}
+
 function finalizeRoles(
   map: Map<string, RoleAccumulator>,
   minGames: number,
+  lng: AppLocale,
 ): RoleStatRow[] {
   const rows: RoleStatRow[] = []
   for (const acc of map.values()) {
     if (acc.games < minGames) continue
-    const topPlayers = [...acc.playerCounts.values()]
-      .sort(
-        (a, b) =>
-          b.count - a.count ||
-          a.displayName.localeCompare(b.displayName, 'zh-Hans-CN'),
-      )
-      .slice(0, 2)
+    const versions = finalizeRoleVersions(acc.versions, lng)
+    const repRole = versions[0]?.role ?? acc.role
 
     rows.push({
-      roleId: acc.roleId,
-      role: acc.role,
+      groupKey: acc.groupKey,
+      roleId: repRole.id,
+      role: repRole,
       games: acc.games,
       decidedGames: acc.decidedGames,
       wins: acc.wins,
@@ -892,7 +1251,8 @@ function finalizeRoles(
       winRate: computeRate(acc.wins, acc.decidedGames),
       survivalCount: acc.survivalCount,
       survivalRate: acc.games > 0 ? acc.survivalCount / acc.games : 0,
-      topPlayers,
+      topPlayers: buildTopPlayers(acc.playerCounts),
+      versions,
     })
   }
   return rows.sort(
@@ -1251,6 +1611,7 @@ export function computeMatchStats(
     const timeline = derivePlayerTimeline(match)
     const statusSync = deriveLivePlayerStatuses(match, timeline)
     const localizedRoles = localizeScriptRoles(match.script.roles, lng)
+    const rawRoleById = new Map(match.script.roles.map((r) => [r.id, r]))
     const roleById = new Map(localizedRoles.map((r) => [r.id, r]))
     const initialById = new Map(timeline.initialPlayers.map((p) => [p.id, p]))
     const latestById = new Map(timeline.latestPlayers.map((p) => [p.id, p]))
@@ -1266,6 +1627,12 @@ export function computeMatchStats(
       const initialPlayer = initialById.get(seat.id) ?? seat
       const latestPlayer = latestById.get(seat.id) ?? seat
       const initialRole = resolveSeatRoles(initialPlayer, roleById, lng).trueRole
+      const initialStatsRole = initialRole
+        ? resolveStatsRoleIdentity(
+            rawRoleById.get(initialRole.id) ?? initialRole,
+            initialRole,
+          )
+        : undefined
       const finalRole = resolveSeatRoles(latestPlayer, roleById, lng).trueRole
       const alignment = resolveEffectiveAlignment(latestPlayer, roleById, lng)
       const survived = !(statusSync.byPlayerId.get(seat.id)?.dead ?? false)
@@ -1280,6 +1647,7 @@ export function computeMatchStats(
         scriptVersion,
         playerAcc,
         roleAccMap,
+        initialStatsRole,
         initialRole,
         finalRole,
         alignment,
@@ -1368,7 +1736,7 @@ export function computeMatchStats(
   const minGames = Math.max(1, Math.floor(filter.minGames))
   const players = finalizePlayers(playerAccMap, totalMatches, minGames)
   const scripts = finalizeScripts(scriptAccMap)
-  const roles = finalizeRoles(roleAccMap, minGames)
+  const roles = finalizeRoles(roleAccMap, minGames, lng)
   const recentMatches = recentCandidates
     .sort((a, b) => b.sortMs - a.sortMs)
     .slice(0, 8)

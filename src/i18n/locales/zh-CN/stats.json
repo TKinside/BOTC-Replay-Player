@@ -165,7 +165,17 @@
     "appearances": "出场 {{count}} 次",
     "winRate": "胜率",
     "survival": "存活 {{pct}}",
-    "frequentPlayers": "常驻玩家："
+    "frequentPlayers": "常驻玩家：",
+    "allVersions": "全部版本 ({{count}})",
+    "allVersionsMenu": "全部版本（合并统计）",
+    "officialVersion": "官方版",
+    "multiScriptSource": "{{name}} 等 {{count}} 个剧本",
+    "versionPickerAria": "选择「{{name}}」的角色版本",
+    "versionMenuAria": "{{name}} 的角色版本列表",
+    "resetVersion": "全部",
+    "resetVersionAria": "切回「{{name}}」全部版本汇总",
+    "noAbility": "未填写能力描述",
+    "sourcePrefix": "来源："
   },
   "aliasModal": {
     "title": "玩家别名合并",

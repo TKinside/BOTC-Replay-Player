@@ -220,7 +220,7 @@ export function PlayerStatsSection({
                             {row.topRoles.length > 0 ? (
                               row.topRoles.map((r) => (
                                 <span
-                                  key={r.roleId}
+                                  key={r.groupKey}
                                   className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[11px]"
                                 >
                                   <RoleIcon role={r.role} size={18} />
@@ -411,7 +411,7 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
             <div className="flex flex-wrap gap-1.5">
               {player.allRoles.map((r) => (
                 <span
-                  key={r.roleId}
+                  key={r.groupKey}
                   className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
                 >
                   <RoleIcon role={r.role} size={20} />

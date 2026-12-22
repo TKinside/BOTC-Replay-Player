@@ -482,3 +482,234 @@ describe('computeMatchStats bilingual support', () => {
     })
   })
 })
+
+describe('computeMatchStats same-name role merging and versions', () => {
+  afterEach(() => {
+    setAppLocale('zh-CN', { persist: false })
+  })
+
+  it('merges same-name same-faction roles with different IDs, splits reworked official IDs, and keeps cross-faction roles separate', () => {
+    const officialChef: RoleDef = {
+      id: 'chef',
+      name: '厨师',
+      faction: 'townsfolk',
+      ability: '在你的首个夜晚，你会得知场上有多少对邪恶玩家邻座。',
+      source: 'official',
+    }
+    const customIdChef: RoleDef = {
+      id: 'chef_homebrew',
+      name: '厨师',
+      faction: 'townsfolk',
+      ability: '每个夜晚，你会得知一名存活玩家是否为邪恶阵营。',
+      source: 'script-json',
+    }
+    const reworkedOfficialChef: RoleDef = {
+      id: 'chef',
+      name: '厨师',
+      faction: 'townsfolk',
+      ability: '在你的首个夜晚，你会得知场上有多少名邪恶玩家。',
+      source: 'script-json',
+    }
+    const minionChef: RoleDef = {
+      id: 'chef_evil',
+      name: '厨师',
+      faction: 'minion',
+      ability: '每局游戏限一次，在夜晚时你可以让一名镇民中毒。',
+      source: 'script-json',
+    }
+
+    const mOfficial = makeMatch({
+      id: 'rn-1',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      script: {
+        origin: { kind: 'official-library', editionId: 'tb' },
+        id: 'tb',
+        name: '暗流涌动',
+        roles: [officialChef],
+      },
+      outcome: { winner: 'good' },
+      players: [{ id: 'p1', seatIndex: 0, name: 'Alice', roleId: 'chef' }],
+    })
+    // Same official chef in another script must NOT create a duplicate version
+    const mOfficialRepeat = makeMatch({
+      id: 'rn-2',
+      createdAt: '2026-12-02T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'custom-a',
+        name: '拓展本A',
+        roles: [officialChef],
+      },
+      outcome: { winner: 'evil' },
+      players: [{ id: 'p2', seatIndex: 0, name: 'Bob', roleId: 'chef' }],
+    })
+    // Custom ID sharing the same name + faction merges into the same RoleStatRow
+    const mCustomId = makeMatch({
+      id: 'rn-3',
+      createdAt: '2026-12-03T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'homebrew-x',
+        name: '自制剧本X',
+        roles: [customIdChef],
+      },
+      outcome: { winner: 'good' },
+      players: [{ id: 'p3', seatIndex: 0, name: 'Alice', roleId: 'chef_homebrew' }],
+    })
+    // Same custom ability appearing in a second script collapses into the same custom version
+    const mCustomIdRepeat = makeMatch({
+      id: 'rn-4',
+      createdAt: '2026-12-04T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'homebrew-y',
+        name: '自制剧本Y',
+        roles: [{ ...customIdChef, id: 'chef_homebrew_alt' }],
+      },
+      outcome: { winner: 'good' },
+      players: [{ id: 'p4', seatIndex: 0, name: 'Alice', roleId: 'chef_homebrew_alt' }],
+    })
+    // Reworked official role reusing official id + name must preserve custom ability and split version
+    const mReworked = makeMatch({
+      id: 'rn-5',
+      createdAt: '2026-12-05T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'rework-script',
+        name: '改版暗流',
+        version: 'v2',
+        roles: [reworkedOfficialChef],
+      },
+      outcome: { winner: 'evil' },
+      players: [{ id: 'p5', seatIndex: 0, name: 'Carol', roleId: 'chef' }],
+    })
+    // Same name in a different faction stays a separate card
+    const mMinion = makeMatch({
+      id: 'rn-6',
+      createdAt: '2026-12-06T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'evil-chef-script',
+        name: '黑暗厨房',
+        roles: [minionChef],
+      },
+      outcome: { winner: 'evil' },
+      players: [{ id: 'p6', seatIndex: 0, name: 'Dave', roleId: 'chef_evil' }],
+    })
+
+    const summary = computeMatchStats(
+      [mOfficial, mOfficialRepeat, mCustomId, mCustomIdRepeat, mReworked, mMinion],
+      { timeRange: 'all', minGames: 2 },
+    )
+
+    // Townsfolk chef has 5 merged games (passes minGames=2), minion chef has 1 (filtered out)
+    expect(summary.roles).toHaveLength(1)
+    const townsfolkChef = summary.roles[0]!
+    expect(townsfolkChef.groupKey).toBe('厨师::townsfolk')
+    expect(townsfolkChef.roleId).toBe('chef')
+    expect(townsfolkChef.games).toBe(5)
+    expect(townsfolkChef.wins).toBe(3)
+    expect(townsfolkChef.decidedGames).toBe(5)
+    expect(townsfolkChef.versions).toHaveLength(3)
+
+    // Official version comes first and collapsed across 2 scripts
+    const vOfficial = townsfolkChef.versions[0]!
+    expect(vOfficial.isOfficial).toBe(true)
+    expect(vOfficial.label).toBe('官方版')
+    expect(vOfficial.games).toBe(2)
+    expect(vOfficial.sourceScripts).toHaveLength(2)
+
+    // Same custom ability across 2 scripts collapsed into 1 version with multi-script label
+    const vCustomMerged = townsfolkChef.versions[1]!
+    expect(vCustomMerged.isOfficial).toBe(false)
+    expect(vCustomMerged.games).toBe(2)
+    expect(vCustomMerged.wins).toBe(2)
+    expect(vCustomMerged.label).toContain('等 2 个剧本')
+    expect(vCustomMerged.sourceScripts).toEqual(
+      expect.arrayContaining(['自制剧本X', '自制剧本Y']),
+    )
+
+    // Reworked official role kept its custom ability and stays visible even though games=1 < minGames=2
+    const vReworked = townsfolkChef.versions[2]!
+    expect(vReworked.isOfficial).toBe(false)
+    expect(vReworked.games).toBe(1)
+    expect(vReworked.label).toBe('改版暗流 · v2')
+    expect(vReworked.role.ability).toBe(reworkedOfficialChef.ability)
+
+    // With minGames=1, minion chef is a separate card
+    const allSummary = computeMatchStats(
+      [mOfficial, mCustomId, mMinion],
+      { timeRange: 'all', minGames: 1 },
+    )
+    expect(allSummary.roles.map((r) => r.groupKey).sort()).toEqual([
+      '厨师::minion',
+      '厨师::townsfolk',
+    ])
+
+    // Alice's player roles also merge same-name same-faction roles (rn-1 + rn-3 + rn-4 = 3 games)
+    const alice = summary.players.find((p) => p.key === 'alice')!
+    expect(alice.allRoles).toHaveLength(1)
+    expect(alice.allRoles[0]!.groupKey).toBe('厨师::townsfolk')
+    expect(alice.allRoles[0]!.games).toBe(3)
+    expect(alice.allRoles[0]!.wins).toBe(3)
+    expect(alice.topRoles[0]!.games).toBe(3)
+  })
+
+  it('uses English Official and multi-script labels under en locale', () => {
+    setAppLocale('en', { persist: false })
+    const officialChef: RoleDef = {
+      id: 'chef',
+      name: 'Chef',
+      faction: 'townsfolk',
+      source: 'official',
+    }
+    const customChef: RoleDef = {
+      id: 'chef_custom',
+      name: 'Chef',
+      faction: 'townsfolk',
+      ability: 'Each night, learn one evil player.',
+      source: 'script-json',
+    }
+    const m1 = makeMatch({
+      id: 'en-r1',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      script: {
+        origin: { kind: 'official-library', editionId: 'tb' },
+        id: 'tb',
+        name: 'Trouble Brewing',
+        roles: [officialChef],
+      },
+      outcome: { winner: 'good' },
+      players: [{ id: 'p1', seatIndex: 0, name: 'Alice', roleId: 'chef' }],
+    })
+    const m2 = makeMatch({
+      id: 'en-r2',
+      createdAt: '2026-12-02T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 's1',
+        name: 'Alpha',
+        roles: [customChef],
+      },
+      outcome: { winner: 'good' },
+      players: [{ id: 'p2', seatIndex: 0, name: 'Bob', roleId: 'chef_custom' }],
+    })
+    const m3 = makeMatch({
+      id: 'en-r3',
+      createdAt: '2026-12-03T10:00:00.000Z',
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 's2',
+        name: 'Beta',
+        roles: [customChef],
+      },
+      outcome: { winner: 'evil' },
+      players: [{ id: 'p3', seatIndex: 0, name: 'Carol', roleId: 'chef_custom' }],
+    })
+
+    const summary = computeMatchStats([m1, m2, m3], { timeRange: 'all', minGames: 1 })
+    expect(summary.roles).toHaveLength(1)
+    expect(summary.roles[0]!.versions[0]!.label).toBe('Official')
+    expect(summary.roles[0]!.versions[1]!.label).toBe('Beta +1 scripts')
+  })
+})

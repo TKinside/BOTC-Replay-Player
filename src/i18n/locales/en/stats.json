@@ -165,7 +165,17 @@
     "appearances": "{{count}} games",
     "winRate": "Win",
     "survival": "Surv {{pct}}",
-    "frequentPlayers": "Played by: "
+    "frequentPlayers": "Played by: ",
+    "allVersions": "All ({{count}})",
+    "allVersionsMenu": "All Versions (Combined)",
+    "officialVersion": "Official",
+    "multiScriptSource": "{{name}} +{{more}} scripts",
+    "versionPickerAria": "Select version for {{name}}",
+    "versionMenuAria": "Versions of {{name}}",
+    "resetVersion": "All",
+    "resetVersionAria": "Reset {{name}} to all versions",
+    "noAbility": "No ability description",
+    "sourcePrefix": "Source: "
   },
   "aliasModal": {
     "title": "Player Alias Merging",

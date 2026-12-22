@@ -7,6 +7,7 @@ import { formatPct } from '../../lib/echartsSetup'
 import { FACTION_COLOR, getFactionLabel } from '../../lib/factionColor'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { RoleIcon } from '../RoleIcon'
+import { RoleVersionPopover } from './RoleVersionPopover'
 
 type RoleSortKey = 'games' | 'winRate' | 'survivalRate'
 type FactionFilter = 'all' | FactionId
@@ -25,6 +26,107 @@ const FACTION_TAB_IDS: readonly FactionFilter[] = [
   'traveler',
 ]
 
+function RoleStatCard({
+  row,
+  selectedVersionKey,
+  onSelectVersion,
+}: {
+  row: RoleStatRow
+  selectedVersionKey: string | undefined
+  onSelectVersion: (versionKey: string | undefined) => void
+}) {
+  const { locale, t } = useLocale()
+  const activeVersion = selectedVersionKey
+    ? row.versions.find((v) => v.versionKey === selectedVersionKey)
+    : undefined
+  const display = activeVersion ?? row
+  const winPct =
+    display.winRate !== null ? Math.round(display.winRate * 100) : null
+  const inkColor = FACTION_COLOR[display.role.faction]
+  const hasMultipleVersions = row.versions.length > 1
+
+  return (
+    <div
+      data-testid={`role-stat-card-${row.groupKey}`}
+      className="flex items-start gap-3 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-3"
+    >
+      <RoleIcon role={display.role} size={34} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className="truncate text-sm font-semibold"
+            style={{ color: inkColor }}
+          >
+            {display.role.name}
+          </span>
+          <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
+            {getFactionLabel(display.role.faction, locale)}
+          </span>
+        </div>
+
+        {hasMultipleVersions ? (
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <RoleVersionPopover
+              row={row}
+              activeVersion={activeVersion}
+              onSelectVersion={onSelectVersion}
+            />
+          </div>
+        ) : null}
+
+        <div className="mt-1 flex items-center justify-between text-xs text-[var(--ink-muted)] tabular-nums">
+          <span>{t('stats:roles.appearances', { count: display.games })}</span>
+          <span>
+            {t('stats:roles.winRate')}{' '}
+            <strong className="text-[var(--ink)]">
+              {formatPct(display.winRate)}
+            </strong>
+            {display.decidedGames > 0 && (
+              <span className="ml-0.5 text-[10px]">
+                ({display.wins}/{display.decidedGames})
+              </span>
+            )}
+          </span>
+          <span>
+            {t('stats:roles.survival', { pct: formatPct(display.survivalRate) })}
+          </span>
+        </div>
+
+        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-deep)]">
+          {winPct !== null && (
+            <div
+              className="h-full w-full origin-left transition-transform duration-200"
+              style={{
+                transform: `scaleX(${winPct / 100})`,
+                backgroundColor: inkColor,
+              }}
+            />
+          )}
+        </div>
+
+        {display.topPlayers.length > 0 && (
+          <p className="mt-1.5 truncate text-[11px] text-[var(--ink-muted)]">
+            {t('stats:roles.frequentPlayers')}
+            {display.topPlayers
+              .map((tp) => `${tp.displayName}(${tp.count})`)
+              .join(locale === 'en' ? ', ' : '、')}
+          </p>
+        )}
+
+        {activeVersion ? (
+          <p
+            data-testid={`role-version-summary-${row.groupKey}`}
+            title={activeVersion.role.ability || undefined}
+            className="mt-1 line-clamp-1 text-[10px] text-[var(--ink-muted)]"
+          >
+            {activeVersion.role.ability?.trim() || t('stats:roles.noAbility')}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
 /** Role appearance & win/survival leaderboard strictly honoring untouched RoleIcon discs. */
 export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
   const { locale, t } = useLocale()
@@ -32,6 +134,9 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<RoleSortKey>('games')
   const [sortAsc, setSortAsc] = useState(false)
+  const [selectedVersions, setSelectedVersions] = useState<
+    Record<string, string>
+  >({})
 
   const countsByFaction = useMemo(() => {
     const map = new Map<FactionId, number>()
@@ -45,13 +150,15 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
     const q = query.trim().toLowerCase()
     const filtered = roles.filter((row) => {
       if (faction !== 'all' && row.role.faction !== faction) return false
-      if (
-        q &&
-        !getRoleMentionSearchNames(row.role).some((name) =>
-          name.toLowerCase().includes(q),
+      if (q) {
+        const matched = row.versions.some(
+          (ver) =>
+            ver.label.toLowerCase().includes(q) ||
+            getRoleMentionSearchNames(ver.role).some((name) =>
+              name.toLowerCase().includes(q),
+            ),
         )
-      ) {
-        return false
+        if (!matched) return false
       }
       return true
     })
@@ -64,6 +171,18 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
     })
     return filtered
   }, [roles, faction, query, sortKey, sortAsc])
+
+  function handleSelectVersion(groupKey: string, versionKey: string | undefined) {
+    setSelectedVersions((prev) => {
+      if (!versionKey) {
+        if (!(groupKey in prev)) return prev
+        const next = { ...prev }
+        delete next[groupKey]
+        return next
+      }
+      return { ...prev, [groupKey]: versionKey }
+    })
+  }
 
   function handleSort(key: RoleSortKey) {
     if (sortKey === key) {
@@ -164,71 +283,16 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleRoles.map((row) => {
-              const winPct =
-                row.winRate !== null ? Math.round(row.winRate * 100) : null
-              const inkColor = FACTION_COLOR[row.role.faction]
-              return (
-                <div
-                  key={row.roleId}
-                  className="flex items-start gap-3 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-3"
-                >
-                  <RoleIcon role={row.role} size={34} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className="truncate text-sm font-semibold"
-                        style={{ color: inkColor }}
-                      >
-                        {row.role.name}
-                      </span>
-                      <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
-                        {getFactionLabel(row.role.faction, locale)}
-                      </span>
-                    </div>
-
-                    <div className="mt-1 flex items-center justify-between text-xs text-[var(--ink-muted)] tabular-nums">
-                      <span>{t('stats:roles.appearances', { count: row.games })}</span>
-                      <span>
-                        {t('stats:roles.winRate')}{' '}
-                        <strong className="text-[var(--ink)]">
-                          {formatPct(row.winRate)}
-                        </strong>
-                        {row.decidedGames > 0 && (
-                          <span className="ml-0.5 text-[10px]">
-                            ({row.wins}/{row.decidedGames})
-                          </span>
-                        )}
-                      </span>
-                      <span>
-                        {t('stats:roles.survival', { pct: formatPct(row.survivalRate) })}
-                      </span>
-                    </div>
-
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-deep)]">
-                      {winPct !== null && (
-                        <div
-                          className="h-full w-full origin-left transition-transform duration-200"
-                          style={{
-                            transform: `scaleX(${winPct / 100})`,
-                            backgroundColor: inkColor,
-                          }}
-                        />
-                      )}
-                    </div>
-
-                    {row.topPlayers.length > 0 && (
-                      <p className="mt-1.5 truncate text-[11px] text-[var(--ink-muted)]">
-                        {t('stats:roles.frequentPlayers')}
-                        {row.topPlayers
-                          .map((tp) => `${tp.displayName}(${tp.count})`)
-                          .join(locale === 'en' ? ', ' : '、')}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
+            {visibleRoles.map((row) => (
+              <RoleStatCard
+                key={row.groupKey}
+                row={row}
+                selectedVersionKey={selectedVersions[row.groupKey]}
+                onSelectVersion={(versionKey) =>
+                  handleSelectVersion(row.groupKey, versionKey)
+                }
+              />
+            ))}
           </div>
         )}
       </div>
