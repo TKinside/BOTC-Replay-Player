@@ -23,23 +23,23 @@ export const EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS: readonly CuratedRoleS
           ? 'but the guess was wrong ("Guess used" placed; further guesses have no effect)'
           : '但猜测错误（放置「已被猜测」标记，后续猜测无效）',
       }
-      const evilWinsBranch = {
-        id: 'guess-right-evil-wins',
-        label: isEn ? 'Guess right (Evil wins)' : '猜测正确（邪恶阵营获胜）',
+      const goodLosesBranch = {
+        id: 'guess-right-good-loses',
+        label: isEn ? 'Guess right (Good team loses)' : '猜测正确（善良阵营落败）',
         template: isEn
-          ? 'the guess was correct; due to {actor}, Evil team wins'
-          : '猜测正确，因{actor}能力，邪恶阵营获胜',
+          ? 'the guess was correct; due to {actor}, Good team loses'
+          : '猜测正确，因{actor}能力，善良阵营落败',
       }
-      const goodWinsBranch = {
-        id: 'guess-right-good-wins',
-        label: isEn ? 'Guess right (Good wins)' : '猜测正确（善良阵营获胜）',
+      const evilLosesBranch = {
+        id: 'guess-right-evil-loses',
+        label: isEn ? 'Guess right (Evil team loses)' : '猜测正确（邪恶阵营落败）',
         template: isEn
-          ? 'the guess was correct; due to {actor}, Good team wins'
-          : '猜测正确，因{actor}能力，善良阵营获胜',
+          ? 'the guess was correct; due to {actor}, Evil team loses'
+          : '猜测正确，因{actor}能力，邪恶阵营落败',
       }
       const resultBranches = isEvil
-        ? [wrongBranch, goodWinsBranch, evilWinsBranch]
-        : [wrongBranch, evilWinsBranch, goodWinsBranch]
+        ? [wrongBranch, evilLosesBranch, goodLosesBranch]
+        : [wrongBranch, goodLosesBranch, evilLosesBranch]
       return [
         makeCuratedActionSuggestion({
           id: 'curated-damsel-guess',
@@ -146,11 +146,11 @@ export const EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS: readonly CuratedRoleS
                 {
                   id: 'survived',
                   label: isEn
-                    ? 'Demon or protected (voting continues)'
-                    : '是恶魔或受保护未死亡（投票继续）',
+                    ? 'Demon or protected (did not die)'
+                    : '是恶魔或受保护未死亡',
                   template: isEn
-                    ? 'but {target} did not die from Golem; voting continues'
-                    : '但{target}未因魔像能力死亡，投票继续',
+                    ? 'but {target} did not die from Golem'
+                    : '但{target}未因魔像能力死亡',
                 },
               ],
             },
@@ -804,44 +804,13 @@ export const EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS: readonly CuratedRoleS
               statusEffect: { target: 'target', kind: 'dead' },
             },
             {
-              kind: 'branch',
+              kind: 'template',
               id: 'boomdandy-countdown',
               title: isEn ? 'Countdown result' : '倒数十声结果',
-              prompt: isEn
-                ? 'Choose the most-pointed player and game result'
-                : '选择最终被最多手指指向的玩家及胜负结果',
-              branches: [
-                {
-                  id: 'pointed-dies',
-                  label: isEn
-                    ? 'Record pointed death only'
-                    : '仅记被指向最多者死亡',
-                  template: isEn
-                    ? 'After the countdown, {target:Most-pointed player} had the most fingers pointing at them and {target} died'
-                    : '倒数十声后，{target:被指向最多玩家}被最多手指指着，{target}死亡了',
-                  statusEffect: { target: 'target', kind: 'dead' },
-                },
-                {
-                  id: 'good-wins',
-                  label: isEn
-                    ? 'Pointed dies (Good wins)'
-                    : '被指向者死亡（善良阵营获胜）',
-                  template: isEn
-                    ? 'After the countdown, {target:Most-pointed player} had the most fingers pointing at them and {target} died; Good team wins'
-                    : '倒数十声后，{target:被指向最多玩家}被最多手指指着，{target}死亡了，善良阵营获胜',
-                  statusEffect: { target: 'target', kind: 'dead' },
-                },
-                {
-                  id: 'evil-wins',
-                  label: isEn
-                    ? 'Pointed dies (Evil wins)'
-                    : '被指向者死亡（邪恶阵营获胜）',
-                  template: isEn
-                    ? 'After the countdown, {target:Most-pointed player} had the most fingers pointing at them and {target} died; Evil team wins'
-                    : '倒数十声后，{target:被指向最多玩家}被最多手指指着，{target}死亡了，邪恶阵营获胜',
-                  statusEffect: { target: 'target', kind: 'dead' },
-                },
-              ],
+              template: isEn
+                ? 'After the countdown, {target:Most-pointed player} had the most fingers pointing at them and {target} died'
+                : '倒数十声后，{target:被指向最多玩家}被最多手指指着，{target}死亡了',
+              statusEffect: { target: 'target', kind: 'dead' },
             },
           ],
         }),
@@ -937,28 +906,28 @@ export const EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS: readonly CuratedRoleS
             {
               kind: 'branch',
               id: 'fearmonger-exec-outcome',
-              title: isEn ? 'Winning team' : '胜负结果',
+              title: isEn ? 'Losing team' : '落败阵营',
               prompt: isEn
-                ? 'Choose the winning team based on target alignment'
-                : '根据被处决目标的阵营选择获胜方',
+                ? 'Choose the losing team based on target alignment'
+                : '根据被处决目标的阵营选择落败方',
               branches: [
                 {
-                  id: 'target-good-evil-wins',
+                  id: 'target-good-loses',
                   label: isEn
-                    ? 'Target was Good (Evil wins)'
-                    : '目标善良（邪恶阵营获胜）',
+                    ? 'Target was Good (Good loses)'
+                    : '目标善良（善良阵营落败）',
                   template: isEn
-                    ? 'due to {actor}, Evil team wins'
-                    : '因{actor}能力，邪恶阵营获胜',
+                    ? 'due to {actor}, Good team loses'
+                    : '因{actor}能力，善良阵营落败',
                 },
                 {
-                  id: 'target-evil-good-wins',
+                  id: 'target-evil-loses',
                   label: isEn
-                    ? 'Target was Evil (Good wins)'
-                    : '目标邪恶（善良阵营获胜）',
+                    ? 'Target was Evil (Evil loses)'
+                    : '目标邪恶（邪恶阵营落败）',
                   template: isEn
-                    ? 'due to {actor}, Good team wins'
-                    : '因{actor}能力，善良阵营获胜',
+                    ? 'due to {actor}, Evil team loses'
+                    : '因{actor}能力，邪恶阵营落败',
                 },
               ],
             },
@@ -1370,8 +1339,8 @@ export const EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS: readonly CuratedRoleS
           timingOverride: ['day'],
           worksWhileDeadOverride: false,
           template: isEn
-            ? '{actor} was executed but did not die after winning or tying roshambo; the day ends'
-            : '{actor}被处决，但猜拳获胜/平局并未死亡，白天结束',
+            ? '{actor} was executed but did not die after winning or tying roshambo'
+            : '{actor}被处决，但猜拳获胜/平局并未死亡',
           steps: [
             {
               kind: 'branch',
@@ -1384,11 +1353,11 @@ export const EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS: readonly CuratedRoleS
                 {
                   id: 'win-or-tie',
                   label: isEn
-                    ? 'Win or tie (survives, day ends)'
-                    : '获胜/平局存活（不标死亡，白天结束）',
+                    ? 'Win or tie (survives)'
+                    : '获胜/平局存活（不标死亡）',
                   template: isEn
-                    ? '{actor} was executed but did not die after winning or tying roshambo; the day ends'
-                    : '{actor}被处决，但猜拳获胜/平局并未死亡，白天结束',
+                    ? '{actor} was executed but did not die after winning or tying roshambo'
+                    : '{actor}被处决，但猜拳获胜/平局并未死亡',
                 },
                 {
                   id: 'lose-dies',
@@ -1485,16 +1454,54 @@ export const EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS: readonly CuratedRoleS
             ? 'Force immediate execution (good voted)'
             : '强制立即处决被提名者（有善良玩家投票）',
           hint: isEn
-            ? 'Marks the nominee executed & dead immediately'
-            : '同步记录目标死于处决并关联当天处决目标',
-          badge: isEn ? 'Day · Exec' : '白天 · 处决',
+            ? 'Choose nominee, then record whether they died or survived execution'
+            : '选被提名玩家后选择死于处决或被处决但免于死亡',
+          badge: isEn ? 'Day · Branch' : '白天 · 分支',
           icon: 'death-revive',
           timingOverride: ['day'],
           worksWhileDeadOverride: false,
-          statusEffect: { target: 'target', kind: 'dead' },
           template: isEn
-            ? 'With good voting, {actor} forced an immediate execution; {target:Nominee} was executed and died'
-            : '有善良玩家参与投票，{actor}宣布强制处决，{target:被提名玩家}死于处决',
+            ? 'With good voting, {actor} forced an immediate execution of {target:Nominee}'
+            : '有善良玩家参与投票，{actor}宣布强制处决{target:被提名玩家}',
+          steps: [
+            {
+              kind: 'template',
+              id: 'vizier-exec-target',
+              title: isEn ? 'Nominee' : '选择被提名玩家',
+              template: isEn
+                ? 'With good voting, {actor} forced an immediate execution of {target:Nominee}'
+                : '有善良玩家参与投票，{actor}宣布强制处决{target:被提名玩家}',
+            },
+            {
+              kind: 'branch',
+              id: 'vizier-exec-outcome',
+              title: isEn ? 'Execution outcome' : '处决结果',
+              prompt: isEn
+                ? 'Did the nominee die from execution?'
+                : '选择本次强制处决的结果',
+              branches: [
+                {
+                  id: 'executed-dies',
+                  label: isEn
+                    ? 'Executed and died'
+                    : '死于处决（同步记死亡）',
+                  template: isEn
+                    ? '{target} was executed and died'
+                    : '{target}死于处决',
+                  statusEffect: { target: 'target', kind: 'dead' },
+                },
+                {
+                  id: 'executed-survived',
+                  label: isEn
+                    ? 'Executed, but did not die'
+                    : '被处决但免于死亡',
+                  template: isEn
+                    ? '{target} was executed but did not die'
+                    : '{target}被处决，但免于死亡',
+                },
+              ],
+            },
+          ],
         }),
         makeCuratedActionSuggestion({
           id: 'curated-vizier-immune',

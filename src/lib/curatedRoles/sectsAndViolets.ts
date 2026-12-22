@@ -609,20 +609,20 @@ export const SECTS_AND_VIOLETS_CURATED_SPECS: readonly CuratedRoleSpec[] = [
       const goodLosesBranch = {
         id: 'good-loses',
         label: isEn
-          ? 'Target is Evil — Good loses (Evil wins)'
-          : '目标是邪恶阵营，善良阵营落败（邪恶获胜）',
+          ? 'Target is Evil — Good team loses'
+          : '目标是邪恶阵营，善良阵营落败',
         template: isEn
-          ? 'target is Evil; Good team loses, Evil team wins'
-          : '目标为邪恶阵营，善良阵营落败，邪恶阵营获胜',
+          ? 'target is Evil; Good team loses'
+          : '目标为邪恶阵营，善良阵营落败',
       }
       const evilLosesBranch = {
         id: 'evil-loses',
         label: isEn
-          ? 'Target is Evil — Evil loses (Good wins)'
-          : '目标是邪恶阵营，邪恶阵营落败（善良获胜）',
+          ? 'Target is Evil — Evil team loses'
+          : '目标是邪恶阵营，邪恶阵营落败',
         template: isEn
-          ? 'target is Evil; Evil team loses, Good team wins'
-          : '目标为邪恶阵营，邪恶阵营落败，善良阵营获胜',
+          ? 'target is Evil; Evil team loses'
+          : '目标为邪恶阵营，邪恶阵营落败',
       }
       const branches = isEvil
         ? [safeBranch, evilLosesBranch, goodLosesBranch]

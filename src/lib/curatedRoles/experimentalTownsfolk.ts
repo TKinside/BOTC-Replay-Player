@@ -147,11 +147,11 @@ export const EXPERIMENTAL_TOWNSFOLK_CURATED_SPECS: readonly CuratedRoleSpec[] = 
                 {
                   id: 'wrong',
                   label: isEn
-                    ? 'Wrong (game continues)'
-                    : '猜测错误（游戏继续）',
+                    ? 'Wrong'
+                    : '猜测错误',
                   template: isEn
-                    ? 'guess was not exact; game continues'
-                    : '猜测未完全正确，游戏继续',
+                    ? 'guess was not exact'
+                    : '猜测未完全正确',
                 },
                 {
                   id: 'right',

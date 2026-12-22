@@ -1104,8 +1104,8 @@ export const BAD_MOON_RISING_CURATED_SPECS: readonly CuratedRoleSpec[] = [
           timingOverride: ['day'],
           worksWhileDeadOverride: false,
           template: isEn
-            ? '{target:Executed player} was executed on the Mastermind day; Good team loses, Evil team wins'
-            : '主谋日{target:被处决玩家}被处决，善良阵营落败，邪恶阵营获胜',
+            ? '{target:Executed player} was executed on the Mastermind day; Good team loses'
+            : '主谋日{target:被处决玩家}被处决，善良阵营落败',
           steps: [
             {
               kind: 'branch',
@@ -1118,31 +1118,31 @@ export const BAD_MOON_RISING_CURATED_SPECS: readonly CuratedRoleSpec[] = [
                 {
                   id: 'good-executed',
                   label: isEn
-                    ? 'Good player executed (Evil wins)'
-                    : '处决善良玩家（邪恶获胜）',
+                    ? 'Good player executed (Good loses)'
+                    : '处决善良玩家（善良阵营落败）',
                   template: isEn
-                    ? '{target:Executed player} was executed on the Mastermind day; Good team loses, Evil team wins'
-                    : '主谋日{target:被处决玩家}被处决，善良阵营落败，邪恶阵营获胜',
+                    ? '{target:Executed player} was executed on the Mastermind day; Good team loses'
+                    : '主谋日{target:被处决玩家}被处决，善良阵营落败',
                   statusEffect: { target: 'target', kind: 'dead' },
                 },
                 {
                   id: 'evil-executed',
                   label: isEn
-                    ? 'Evil player executed (Good wins)'
-                    : '处决邪恶玩家（善良获胜）',
+                    ? 'Evil player executed (Evil loses)'
+                    : '处决邪恶玩家（邪恶阵营落败）',
                   template: isEn
-                    ? '{target:Executed player} was executed on the Mastermind day; Evil team loses, Good team wins'
-                    : '主谋日{target:被处决玩家}被处决，邪恶阵营落败，善良阵营获胜',
+                    ? '{target:Executed player} was executed on the Mastermind day; Evil team loses'
+                    : '主谋日{target:被处决玩家}被处决，邪恶阵营落败',
                   statusEffect: { target: 'target', kind: 'dead' },
                 },
                 {
                   id: 'no-execution',
                   label: isEn
-                    ? 'No execution (Good wins)'
-                    : '无人处决（善良获胜）',
+                    ? 'No execution'
+                    : '无人处决',
                   template: isEn
-                    ? 'No one was executed on the Mastermind day; Good team wins'
-                    : '主谋日无人被处决，善良阵营获胜',
+                    ? 'No one was executed on the Mastermind day'
+                    : '主谋日无人被处决',
                 },
               ],
             },

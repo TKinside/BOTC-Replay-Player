@@ -351,12 +351,21 @@ export const TROUBLE_BREWING_CURATED_SPECS: readonly CuratedRoleSpec[] = [
                 {
                   id: 'townsfolk',
                   label: isEn
-                    ? 'Townsfolk (executed & loses ability)'
-                    : '是镇民（立刻处决并失能）',
+                    ? 'Townsfolk (executed & dies)'
+                    : '是镇民（死于处决并失能）',
                   template: isEn
                     ? '{target} was executed and died, {actor} lost their own ability'
                     : '{target}死于处决，{actor}失去了自身能力',
                   statusEffect: { target: 'target', kind: 'dead' },
+                },
+                {
+                  id: 'townsfolk-survived',
+                  label: isEn
+                    ? 'Townsfolk (executed, survived & loses ability)'
+                    : '是镇民（被处决但免于死亡并失能）',
+                  template: isEn
+                    ? '{target} was executed but did not die, {actor} lost their own ability'
+                    : '{target}被处决，但免于死亡，{actor}失去了自身能力',
                 },
                 {
                   id: 'non-townsfolk',
@@ -656,21 +665,21 @@ export const TROUBLE_BREWING_CURATED_SPECS: readonly CuratedRoleSpec[] = [
       const goodLosesBranch = {
         id: 'good-loses',
         label: isEn
-          ? 'Good team loses (Evil wins)'
-          : '善良阵营落败（邪恶获胜）',
+          ? 'Good team loses'
+          : '善良阵营落败',
         template: isEn
-          ? '{actor} was executed and died; Good team loses, Evil team wins'
-          : '{actor}死于处决，善良阵营落败，邪恶阵营获胜',
+          ? '{actor} was executed and died; Good team loses'
+          : '{actor}死于处决，善良阵营落败',
         statusEffect: { target: 'actor' as const, kind: 'dead' as const },
       }
       const evilLosesBranch = {
         id: 'evil-loses',
         label: isEn
-          ? 'Evil team loses (Good wins)'
-          : '邪恶阵营落败（善良获胜）',
+          ? 'Evil team loses'
+          : '邪恶阵营落败',
         template: isEn
-          ? '{actor} was executed and died; Evil team loses, Good team wins'
-          : '{actor}死于处决，邪恶阵营落败，善良阵营获胜',
+          ? '{actor} was executed and died; Evil team loses'
+          : '{actor}死于处决，邪恶阵营落败',
         statusEffect: { target: 'actor' as const, kind: 'dead' as const },
       }
       const branches = isEvil
@@ -827,34 +836,8 @@ export const TROUBLE_BREWING_CURATED_SPECS: readonly CuratedRoleSpec[] = [
           timingOverride: ['passive'],
           worksWhileDeadOverride: false,
           template: isEn
-            ? '{actor} took over as Demon and is now @Imp'
-            : '{actor}接任恶魔，{actor}现在是@小恶魔',
-          steps: [
-            {
-              kind: 'branch',
-              id: 'sw-demon-choice',
-              title: isEn ? 'Demon role' : '接任恶魔角色',
-              prompt: isEn
-                ? 'Choose which Demon role to become'
-                : '选择要接任的恶魔角色',
-              branches: [
-                {
-                  id: 'imp',
-                  label: isEn ? 'Become Imp' : '变为小恶魔',
-                  template: isEn
-                    ? '{actor} took over as Demon and is now @Imp'
-                    : '{actor}接任恶魔，{actor}现在是@小恶魔',
-                },
-                {
-                  id: 'other-demon',
-                  label: isEn ? 'Become another Demon' : '变为其他恶魔角色',
-                  template: isEn
-                    ? '{actor} took over as Demon and is now {role:Demon Role}'
-                    : '{actor}接任恶魔，{actor}现在是{role:恶魔角色}',
-                },
-              ],
-            },
-          ],
+            ? '{actor} took over as Demon and is now {role:Demon role}'
+            : '{actor}接任恶魔，{actor}现在是{role:恶魔角色}',
         }),
       ]
     },
