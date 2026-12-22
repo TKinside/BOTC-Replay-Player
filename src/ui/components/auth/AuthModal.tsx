@@ -1195,6 +1195,9 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
                           </Link>
                         </span>
                       </label>
+                      <p className="rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-panel)]/70 px-2.5 py-1.5 text-[11px] leading-snug text-[var(--ink-muted)]">
+                        {t('common:auth.registerDefaultPublicHint')}
+                      </p>
                       {error ? (
                         <p
                           data-testid="auth-error-msg"

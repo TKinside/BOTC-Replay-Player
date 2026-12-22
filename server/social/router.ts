@@ -12,6 +12,7 @@ import { validateClientId } from '../sync/schema.ts'
 import type { SocialStore } from './db.ts'
 import {
   DEFAULT_SEARCH_LIMIT,
+  parsePublicMatchesFeedQuery,
   validateBatchVisibilityPatch,
   validateCreateShareInput,
   validateHandleParam,
@@ -208,6 +209,19 @@ export function createSocialRouter(options: SocialRouterOptions): express.Router
       res.status(200).json(options.socialStore.removeBookmark(user.id, handleCheck.value))
     },
   )
+
+  // Must precede /api/social/visibility/*
+  router.get('/api/social/public-matches', requireUser, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    const query = parsePublicMatchesFeedQuery(req.query as Record<string, unknown>)
+    res.status(200).json(options.socialStore.listPublicMatches(query))
+  })
+
+  router.get('/api/social/my-matches', requireUser, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    const user = res.locals.authUser as AuthUser
+    res.status(200).json({ items: options.socialStore.listMyMatchesVisibility(user.id) })
+  })
 
   // Must precede /api/social/visibility/:kind/:clientId
   router.patch(

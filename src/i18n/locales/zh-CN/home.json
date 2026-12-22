@@ -40,11 +40,15 @@
     "log": "编写日志",
     "replay": "回放",
     "export": "长图导出",
-    "delete": "删除"
+    "delete": "删除",
+    "makePublic": "公开",
+    "makePrivate": "取消公开",
+    "togglingPublic": "切换中…"
   },
   "card": {
     "featuredBadge": "最近对局",
     "sampleBadge": "示例",
+    "publicBadge": "已公开",
     "updatedAt": "更新于 {{time}}",
     "latestLog": "最新记录",
     "noLog": "暂无记录",
@@ -63,7 +67,12 @@
   "errors": {
     "loadFailed": "加载失败",
     "createFailed": "创建失败",
-    "deleteFailed": "删除失败"
+    "deleteFailed": "删除失败",
+    "togglePublicFailed": "切换公开状态失败"
+  },
+  "toast": {
+    "madePublic": "已公开至公开复盘与个人主页",
+    "madePrivate": "已设为仅自己可见"
   },
   "rail": {
     "ariaLabel": "说书人快捷工具栏",

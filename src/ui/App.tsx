@@ -17,6 +17,7 @@ const StatsPage = lazy(() => import('./pages/StatsPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage'))
 const ReplayImportPage = lazy(() => import('./pages/ReplayImportPage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
+const PublicMatchesPage = lazy(() => import('./pages/PublicMatchesPage'))
 const SharePage = lazy(() => import('./pages/SharePage'))
 const LegalPage = lazy(() => import('./pages/LegalPage'))
 
@@ -39,6 +40,18 @@ function AppRoutes() {
               }
             >
               <ReplayImportPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="public"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="panel" label={t('loading.public')} />
+              }
+            >
+              <PublicMatchesPage />
             </Suspense>
           }
         />

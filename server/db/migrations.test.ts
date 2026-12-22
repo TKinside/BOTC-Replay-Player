@@ -7,12 +7,12 @@ describe('server SQLite migrations', () => {
     const db = openAnnouncementDb(':memory:')
     try {
       const first = runServerMigrations(db, '2026-12-21T00:00:00.000Z')
-      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5])
-      expect(first.currentVersion).toBe(5)
+      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5, 6])
+      expect(first.currentVersion).toBe(6)
 
       const second = runServerMigrations(db, '2026-12-21T01:00:00.000Z')
       expect(second.appliedVersions).toEqual([])
-      expect(second.currentVersion).toBe(5)
+      expect(second.currentVersion).toBe(6)
 
       const modeRow = db
         .prepare("SELECT value_json FROM site_settings WHERE key = 'registration_mode'")
@@ -41,6 +41,13 @@ describe('server SQLite migrations', () => {
       expect(tables).toContain('user_groups')
       expect(tables).toContain('match_stats_facts')
       expect(tables).toContain('match_role_facts')
+
+      const indexes = (
+        db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name")
+          .all() as Array<{ name: string }>
+      ).map((r) => r.name)
+      expect(indexes).toContain('idx_user_matches_public_feed')
 
       const groups = db
         .prepare('SELECT id, is_default, quota_matches, quota_shares FROM user_groups ORDER BY sort_order')
@@ -97,6 +104,9 @@ describe('server SQLite migrations', () => {
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
           client_id TEXT NOT NULL,
+          visibility TEXT NOT NULL DEFAULT 'private',
+          is_sample INTEGER NOT NULL DEFAULT 0,
+          client_updated_at TEXT NOT NULL DEFAULT '',
           deleted_at TEXT
         );
       `)
@@ -104,11 +114,15 @@ describe('server SQLite migrations', () => {
       db.prepare("INSERT INTO users (id, handle, display_name, password_hash, created_at, updated_at) VALUES ('legacy1', 'legacy_user', 'Legacy', 'h', ?, ?)").run(now, now)
 
       const res = runServerMigrations(db, now)
-      expect(res.appliedVersions).toEqual([4, 5])
-      expect(res.currentVersion).toBe(5)
+      expect(res.appliedVersions).toEqual([4, 5, 6])
+      expect(res.currentVersion).toBe(6)
 
-      const legacy = db.prepare("SELECT group_id FROM users WHERE id = 'legacy1'").get() as { group_id: string }
+      const legacy = db
+        .prepare("SELECT group_id, profile_visibility, show_stats_on_profile FROM users WHERE id = 'legacy1'")
+        .get() as { group_id: string; profile_visibility: string; show_stats_on_profile: number }
       expect(legacy.group_id).toBe('core')
+      expect(legacy.profile_visibility).toBe('public')
+      expect(legacy.show_stats_on_profile).toBe(1)
 
       // Unique default group constraint
       expect(() =>

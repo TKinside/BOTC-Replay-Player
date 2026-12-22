@@ -15,7 +15,6 @@ import {
   AuthHeaderButton,
   AuthModal,
 } from '../components/auth/AuthModal'
-import { StorytellerDirectoryModal } from '../components/social/StorytellerDirectoryModal'
 import { SyncStatusControl } from '../components/sync/SyncStatusControl'
 import { CloudMergeWizardModal } from '../components/sync/CloudMergeWizardModal'
 import { SyncConflictModal } from '../components/sync/SyncConflictModal'
@@ -58,8 +57,15 @@ import {
   motionTransition,
 } from '../lib/motionPrefs'
 
-const TOP_NAV_ITEMS = [
+const BASE_TOP_NAV_ITEMS = [
   { to: '/', labelKey: 'nav.matches' as const, end: true },
+  { to: '/stats', labelKey: 'nav.stats' as const, end: false },
+  { to: '/settings', labelKey: 'nav.settings' as const, end: false },
+] as const
+
+const SOCIAL_TOP_NAV_ITEMS = [
+  { to: '/', labelKey: 'nav.matches' as const, end: true },
+  { to: '/public', labelKey: 'nav.public' as const, end: false },
   { to: '/stats', labelKey: 'nav.stats' as const, end: false },
   { to: '/settings', labelKey: 'nav.settings' as const, end: false },
 ] as const
@@ -144,13 +150,13 @@ export function AppShell() {
   const [centerOpen, setCenterOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
-  const [directoryOpen, setDirectoryOpen] = useState(false)
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
   const mobileMoreTriggerRef = useRef<HTMLButtonElement | null>(null)
   const auth = useAuth()
   const sync = useCloudSync()
   const directoryAvailable =
     auth.capabilities.social || auth.capabilities.auth
+  const topNavItems = directoryAvailable ? SOCIAL_TOP_NAV_ITEMS : BASE_TOP_NAV_ITEMS
   const [focusAnnouncementId, setFocusAnnouncementId] = useState<string | null>(
     null,
   )
@@ -327,19 +333,6 @@ export function AppShell() {
                         <span>{t('common:mobileHeader.feedback')}</span>
                       </button>
                     ) : null}
-                    {directoryAvailable ? (
-                      <button
-                        type="button"
-                        data-testid="mobile-more-directory"
-                        onClick={() => {
-                          setMobileMoreOpen(false)
-                          setDirectoryOpen(true)
-                        }}
-                        className="flex min-h-9 w-full items-center justify-between rounded-[2px] px-2.5 text-xs text-[var(--ink)] hover:bg-[var(--bg-panel)]"
-                      >
-                        <span>{t('common:mobileHeader.directory')}</span>
-                      </button>
-                    ) : null}
                     {sync.syncEnabled ? (
                       <div className="flex items-center justify-between px-2.5 py-1.5 text-xs">
                         <span className="text-[var(--ink-muted)]">
@@ -367,9 +360,9 @@ export function AppShell() {
           <LayoutGroup id="grimoire-top-nav-mobile">
             <nav
               aria-label={t('nav.ariaLabel')}
-              className="grid grid-cols-3 items-center border-t border-[var(--line)]/75 px-1.5"
+              className={`grid ${directoryAvailable ? 'grid-cols-4' : 'grid-cols-3'} items-center border-t border-[var(--line)]/75 px-1.5`}
             >
-              {TOP_NAV_ITEMS.map((item) => (
+              {topNavItems.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
@@ -434,7 +427,7 @@ export function AppShell() {
 
           <LayoutGroup id="grimoire-top-nav">
             <nav aria-label={t('nav.ariaLabel')} className="flex shrink-0 items-center gap-0.5 sm:gap-4">
-              {TOP_NAV_ITEMS.map((item) => (
+              {topNavItems.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
@@ -479,34 +472,6 @@ export function AppShell() {
                   onClick={() => openCenter(null)}
                 />
               </>
-            ) : null}
-            {directoryAvailable ? (
-              <button
-                type="button"
-                data-testid="header-directory-btn"
-                aria-label={t('common:social.directoryAria')}
-                onClick={() => setDirectoryOpen(true)}
-                className="btn-secondary min-h-9 shrink-0 gap-1.5 px-2.5 py-1.5 text-xs touch-manipulation"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="size-4 shrink-0 text-[var(--crystal)]"
-                  aria-hidden="true"
-                >
-                  <circle cx="9" cy="8" r="3.2" />
-                  <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
-                  <circle cx="17" cy="9.5" r="2.5" />
-                  <path d="M15 19a4.5 4.5 0 0 1 5.5-4.4" />
-                </svg>
-                <span className="hidden whitespace-nowrap md:inline">
-                  {t('common:social.directoryBtn')}
-                </span>
-              </button>
             ) : null}
             {auth.authAvailable ? (
               <AuthHeaderButton user={auth.user} onClick={() => setAuthOpen(true)} />
@@ -641,11 +606,6 @@ export function AppShell() {
       <AuthModal
         open={auth.authAvailable && authOpen}
         onClose={() => setAuthOpen(false)}
-      />
-
-      <StorytellerDirectoryModal
-        open={directoryAvailable && directoryOpen}
-        onClose={() => setDirectoryOpen(false)}
       />
 
       <CloudMergeWizardModal suppressed={authOpen} />

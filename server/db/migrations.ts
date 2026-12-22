@@ -419,6 +419,19 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       `)
     },
   },
+  {
+    version: 6,
+    name: 'phase6_default_public_profiles',
+    up(db) {
+      db.exec(`
+        UPDATE users
+        SET profile_visibility = 'public', show_stats_on_profile = 1
+        WHERE profile_visibility = 'private';
+        CREATE INDEX IF NOT EXISTS idx_user_matches_public_feed
+          ON user_matches (visibility, deleted_at, is_sample, client_updated_at DESC);
+      `)
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

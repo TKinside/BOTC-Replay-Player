@@ -1,6 +1,9 @@
 import type { Match, SavedCustomScript } from '@/domain'
 import type {
+  MyMatchVisibilityItem,
   PublicAuthorSummary,
+  PublicMatchesFeedResponse,
+  PublicMatchWinnerFilter,
   PublicProfileResponse,
   ShareRecordSummary,
   ShareViewResponse,
@@ -136,6 +139,36 @@ export async function removeBookmark(
     `/api/bookmarks/${encodeURIComponent(handle.trim().toLowerCase())}`,
     { method: 'DELETE' },
   )
+}
+
+export async function fetchPublicMatchesFeed(
+  params: {
+    q?: string
+    scriptName?: string
+    winner?: PublicMatchWinnerFilter
+    page?: number
+    pageSize?: number
+  },
+  signal?: AbortSignal,
+): Promise<PublicMatchesFeedResponse> {
+  const qs = new URLSearchParams()
+  if (params.q?.trim()) qs.set('q', params.q.trim())
+  if (params.scriptName) qs.set('scriptName', params.scriptName)
+  if (params.winner && params.winner !== 'all') qs.set('winner', params.winner)
+  if (params.page && params.page > 1) qs.set('page', String(params.page))
+  if (params.pageSize) qs.set('pageSize', String(params.pageSize))
+  const query = qs.toString()
+  return socialRequest(`/api/social/public-matches${query ? `?${query}` : ''}`, { signal })
+}
+
+export async function fetchMyMatchesVisibility(
+  signal?: AbortSignal,
+): Promise<MyMatchVisibilityItem[]> {
+  const data = await socialRequest<{ items?: MyMatchVisibilityItem[] }>(
+    '/api/social/my-matches',
+    { signal },
+  )
+  return data.items ?? []
 }
 
 export async function updateItemVisibility(

@@ -151,6 +151,7 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
         id: string
         handle: string
         profileVisibility: string
+        showStatsOnProfile: boolean
         groupId: string
         groupName: string
         groupBadge: { label: string; tone: string } | null
@@ -159,7 +160,8 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
       recoveryCodes: string[]
     }
     expect(regData.user.handle).toBe('storyteller1')
-    expect(regData.user.profileVisibility).toBe('private')
+    expect(regData.user.profileVisibility).toBe('public')
+    expect(regData.user.showStatsOnProfile).toBe(true)
     expect(regData.user.groupId).toBe('core')
     expect(regData.user.groupName).toBe('核心群友')
     expect(regData.user.groupBadge).toEqual({ label: '核心群友', tone: 'crystal' })

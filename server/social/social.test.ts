@@ -154,7 +154,7 @@ afterEach(async () => {
 })
 
 describe('Phase 3 social API: profiles, search, bookmarks, visibility & shares', () => {
-  it('defaults profiles to private and enforces private / logged_in / public access rules', async () => {
+  it('defaults profiles to public and enforces private / logged_in / public access rules', async () => {
     const h = await createHarness()
 
     // Seed matches & scripts for Alice
@@ -180,7 +180,15 @@ describe('Phase 3 social API: profiles, search, bookmarks, visibility & shares',
     h.syncStore.upsertMatch(h.userA, m3.value)
     h.syncStore.upsertScript(h.userA, sc1.value)
 
-    // Default private -> anon gets 403, other user gets 403, owner gets 200
+    // Default public -> anon gets 200 and search includes Alice
+    expect((await fetch(`${h.baseUrl}/api/profiles/alice`)).status).toBe(200)
+    const searchDefault = (await (await fetch(`${h.baseUrl}/api/profiles/search?q=alice`)).json()) as {
+      items: Array<{ handle: string }>
+    }
+    expect(searchDefault.items.map((x) => x.handle)).toEqual(['alice'])
+
+    // Explicit private -> anon gets 403, other user gets 403, owner gets 200
+    h.userStore.updateSelfProfile(h.userA.id, { profileVisibility: 'private' })
     expect((await fetch(`${h.baseUrl}/api/profiles/alice`)).status).toBe(403)
     const bobPriv = await fetch(`${h.baseUrl}/api/profiles/alice`, { headers: { Cookie: h.cookieB } })
     expect(bobPriv.status).toBe(403)
@@ -201,13 +209,13 @@ describe('Phase 3 social API: profiles, search, bookmarks, visibility & shares',
     expect(anonLogged.status).toBe(401)
     expect(((await anonLogged.json()) as { code: string }).code).toBe('LOGIN_REQUIRED')
 
-    const searchAnonLogged = (await (await fetch(`${h.baseUrl}/api/profiles/search`)).json()) as {
+    const searchAnonLogged = (await (await fetch(`${h.baseUrl}/api/profiles/search?q=alice`)).json()) as {
       items: unknown[]
     }
     expect(searchAnonLogged.items).toHaveLength(0)
 
     const searchBobLogged = (
-      await (await fetch(`${h.baseUrl}/api/profiles/search?q=说书人`, { headers: { Cookie: h.cookieB } })).json()
+      await (await fetch(`${h.baseUrl}/api/profiles/search?q=alice`, { headers: { Cookie: h.cookieB } })).json()
     ) as { items: Array<{ handle: string }> }
     expect(searchBobLogged.items.map((x) => x.handle)).toEqual(['alice'])
 
@@ -283,6 +291,7 @@ describe('Phase 3 social API: profiles, search, bookmarks, visibility & shares',
     expect(selfRes.status).toBe(400)
 
     // Private target rejected
+    h.userStore.updateSelfProfile(h.userA.id, { profileVisibility: 'private' })
     const privRes = await fetch(`${h.baseUrl}/api/bookmarks/alice`, {
       method: 'POST',
       headers: { Origin: h.baseUrl, Cookie: h.cookieB },
@@ -594,5 +603,93 @@ describe('Phase 3 social API: profiles, search, bookmarks, visibility & shares',
     // Profile OG info returns null when profile is private
     h.userStore.updateSelfProfile(h.userA.id, { profileVisibility: 'private' })
     expect(h.socialStore.getProfileOgInfo('alice')).toBeNull()
+  })
+
+  it('serves authenticated public-matches plaza feed and my-matches visibility list', async () => {
+    const h = await createHarness()
+
+    expect((await fetch(`${h.baseUrl}/api/social/public-matches`)).status).toBe(401)
+    expect((await fetch(`${h.baseUrl}/api/social/my-matches`)).status).toBe(401)
+
+    const mGood = validateMatchUpsertBody('feed-good', {
+      baseVersion: null,
+      match: makeSampleMatch('feed-good', { title: '暗流好人胜', winner: 'good' }),
+    })
+    const mEvil = validateMatchUpsertBody('feed-evil', {
+      baseVersion: null,
+      match: makeSampleMatch('feed-evil', { title: '暗流邪恶胜', winner: 'evil' }),
+    })
+    const mSample = validateMatchUpsertBody('feed-sample', {
+      baseVersion: null,
+      match: makeSampleMatch('feed-sample', { title: '示例排除', winner: 'good', isSample: true }),
+    })
+    const mPriv = validateMatchUpsertBody('feed-priv', {
+      baseVersion: null,
+      match: makeSampleMatch('feed-priv', { title: '私密排除', winner: 'good' }),
+    })
+    if (!mGood.ok || !mEvil.ok || !mSample.ok || !mPriv.ok) throw new Error('validation failed')
+    h.syncStore.upsertMatch(h.userA, mGood.value)
+    h.syncStore.upsertMatch(h.userA, mSample.value)
+    h.syncStore.upsertMatch(h.userA, mPriv.value)
+    h.syncStore.upsertMatch(h.userB, mEvil.value)
+
+    await fetch(`${h.baseUrl}/api/social/visibility/match/feed-good`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'public' }),
+    })
+    await fetch(`${h.baseUrl}/api/social/visibility/match/feed-sample`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'public' }),
+    })
+    await fetch(`${h.baseUrl}/api/social/visibility/match/feed-evil`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieB, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'public' }),
+    })
+
+    // Feed shows feed-good and feed-evil, excludes sample and private
+    const feedRes = await fetch(`${h.baseUrl}/api/social/public-matches`, {
+      headers: { Cookie: h.cookieA },
+    })
+    expect(feedRes.status).toBe(200)
+    const feed = (await feedRes.json()) as {
+      items: Array<{ clientId: string; author: { handle: string } }>
+      total: number
+      availableScripts: Array<{ scriptName: string; count: number }>
+    }
+    expect(feed.total).toBe(2)
+    expect(feed.items.map((x) => x.clientId).sort()).toEqual(['feed-evil', 'feed-good'])
+    expect(feed.availableScripts[0]).toEqual({ scriptName: '暗流涌动', count: 2 })
+
+    // Filter by winner
+    const goodOnly = (await (
+      await fetch(`${h.baseUrl}/api/social/public-matches?winner=good`, {
+        headers: { Cookie: h.cookieA },
+      })
+    ).json()) as { items: Array<{ clientId: string }> }
+    expect(goodOnly.items.map((x) => x.clientId)).toEqual(['feed-good'])
+
+    // Setting Alice private removes her matches from plaza
+    h.userStore.updateSelfProfile(h.userA.id, { profileVisibility: 'private' })
+    const afterPriv = (await (
+      await fetch(`${h.baseUrl}/api/social/public-matches`, {
+        headers: { Cookie: h.cookieB },
+      })
+    ).json()) as { items: Array<{ clientId: string }> }
+    expect(afterPriv.items.map((x) => x.clientId)).toEqual(['feed-evil'])
+
+    // My matches returns all 3 active matches for Alice with visibility flags
+    const myRes = await fetch(`${h.baseUrl}/api/social/my-matches`, {
+      headers: { Cookie: h.cookieA },
+    })
+    expect(myRes.status).toBe(200)
+    const myBody = (await myRes.json()) as {
+      items: Array<{ clientId: string; visibility: string; isSample: boolean }>
+    }
+    expect(myBody.items).toHaveLength(3)
+    expect(myBody.items.find((x) => x.clientId === 'feed-priv')?.visibility).toBe('private')
+    expect(myBody.items.find((x) => x.clientId === 'feed-good')?.visibility).toBe('public')
   })
 })

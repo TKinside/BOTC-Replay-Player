@@ -8,8 +8,14 @@ import { generateNumberedPlayerNames } from '@/lib/quickAddPlayers'
 import { localizeScriptName } from '@/lib/roleLocalization'
 import { attachSavedScriptLink } from '@/lib/scriptVersioning'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useAuth } from '../hooks/useAuth'
+import { useCloudSync } from '../hooks/useCloudSync'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
+import { isSampleMatch } from '@/lib/sampleMatch'
+import type { SocialItemVisibility } from '@/lib/socialContent'
+import { fetchMyMatchesVisibility, updateItemVisibility } from '../lib/socialApi'
+import { pushCloudMatch } from '../lib/syncApi'
 import { getPlayerNameFormatConfig } from '../lib/appSettings'
 import { loadPlayerAliases } from '../lib/playerAliasStorage'
 import {
@@ -266,7 +272,29 @@ export function MatchListPage() {
   const pageTransition = usePageTransition()
   const motionOn = useMotionEnabled()
   const { settings } = useAppSettings()
+  const { user, capabilities } = useAuth()
+  const sync = useCloudSync()
   const { scripts: customScripts, markUsed } = useCustomScripts()
+  const [visibilityMap, setVisibilityMap] = useState<Map<string, SocialItemVisibility>>(
+    () => new Map(),
+  )
+  const [togglingPublicIds, setTogglingPublicIds] = useState<Set<string>>(() => new Set())
+  const [publicToast, setPublicToast] = useState<string | null>(null)
+  const canTogglePublic = Boolean(user && capabilities.social && user.allowPublicProfile !== false)
+
+  useEffect(() => {
+    if (!user || !capabilities.social) return
+    const controller = new AbortController()
+    void fetchMyMatchesVisibility(controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return
+        setVisibilityMap(new Map(list.map((item) => [item.clientId, item.visibility])))
+      })
+      .catch(() => {
+        // Non-blocking
+      })
+    return () => controller.abort()
+  }, [user, capabilities.social, sync.lastSyncedAt])
   const [matches, setMatches] = useState<Match[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
@@ -275,6 +303,40 @@ export function MatchListPage() {
   )
   const [deletingMatch, setDeletingMatch] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const handleToggleMatchPublic = useCallback(
+    async (match: Match) => {
+      if (!user || !capabilities.social || togglingPublicIds.has(match.id)) return
+      const currentVis = visibilityMap.get(match.id)
+      const nextVis: SocialItemVisibility = currentVis === 'public' ? 'private' : 'public'
+      setTogglingPublicIds((prev) => new Set(prev).add(match.id))
+      setError(null)
+      try {
+        if (nextVis === 'public' && !visibilityMap.has(match.id)) {
+          await pushCloudMatch({ match, baseVersion: null, force: true })
+        }
+        await updateItemVisibility('match', match.id, nextVis)
+        setVisibilityMap((prev) => {
+          const next = new Map(prev)
+          next.set(match.id, nextVis)
+          return next
+        })
+        setPublicToast(
+          nextVis === 'public' ? t('home:toast.madePublic') : t('home:toast.madePrivate'),
+        )
+        window.setTimeout(() => setPublicToast(null), 2400)
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : t('home:errors.togglePublicFailed'))
+      } finally {
+        setTogglingPublicIds((prev) => {
+          const next = new Set(prev)
+          next.delete(match.id)
+          return next
+        })
+      }
+    },
+    [user, capabilities.social, togglingPublicIds, visibilityMap, t],
+  )
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<MatchStatusFilter>('all')
   const [selectedScript, setSelectedScript] = useState<HomeLaunchScriptChoice>({
@@ -539,6 +601,16 @@ export function MatchListPage() {
           motionOn={motionOn}
         />
 
+        {publicToast ? (
+          <p
+            role="status"
+            data-testid="home-public-toast"
+            className="rounded-[2px] border border-[var(--crystal)]/35 bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--crystal)]"
+          >
+            {publicToast}
+          </p>
+        ) : null}
+
         {error ? (
           <p className="whitespace-pre-wrap rounded-[2px] border border-[var(--danger)]/40 bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--danger)]">
             {error}
@@ -568,6 +640,10 @@ export function MatchListPage() {
                   motionOn={motionOn}
                   pageTransition={pageTransition}
                   onDelete={() => setPendingDeleteMatch(featuredMatch)}
+                  isPublic={Boolean(user) && visibilityMap.get(featuredMatch.id) === 'public'}
+                  canTogglePublic={canTogglePublic && !isSampleMatch(featuredMatch)}
+                  togglingPublic={togglingPublicIds.has(featuredMatch.id)}
+                  onTogglePublic={() => void handleToggleMatchPublic(featuredMatch)}
                 />
               ) : null}
             </AnimatePresence>
@@ -583,6 +659,10 @@ export function MatchListPage() {
                       motionOn={motionOn}
                       pageTransition={pageTransition}
                       onDelete={() => setPendingDeleteMatch(match)}
+                      isPublic={Boolean(user) && visibilityMap.get(match.id) === 'public'}
+                      canTogglePublic={canTogglePublic && !isSampleMatch(match)}
+                      togglingPublic={togglingPublicIds.has(match.id)}
+                      onTogglePublic={() => void handleToggleMatchPublic(match)}
                     />
                   ))}
                 </AnimatePresence>

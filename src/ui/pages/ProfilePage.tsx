@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'motion/react'
-import { formatPhaseLabel, type FactionId, type Match, type RoleDef, type SavedCustomScript } from '@/domain'
-import { getCustomScriptService, getMatchService } from '@/application'
+import { type FactionId, type Match, type RoleDef, type SavedCustomScript } from '@/domain'
+import { getCustomScriptService } from '@/application'
 import { countScriptCustomQuickActions } from '@/lib/customRoleQuickActions'
 import { exportScriptSnapshotToTownsquareJson } from '@/lib/customScriptLibrary'
-import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
-import { derivePlayerTimeline } from '@/lib/playerTimeline'
-import { localizeRoleName, localizeScriptName } from '@/lib/roleLocalization'
+import { localizeRoleName } from '@/lib/roleLocalization'
 import {
   buildProfilePath,
   computeWinRatePercent,
@@ -17,7 +15,6 @@ import {
   type PublicProfileResponse,
   type PublicProfileScriptSummary,
 } from '@/lib/socialContent'
-import { getLongImageStyleConfig, getLogDisplayStyleConfig } from '../lib/appSettings'
 import { requestAuthModal } from '../lib/authApi'
 import { FACTION_COLOR, getFactionLabel } from '../lib/factionColor'
 import { downloadTextFile } from '../lib/fileDownload'
@@ -37,18 +34,15 @@ import {
   removeBookmark,
   SocialApiError,
 } from '../lib/socialApi'
-import { useAppSettings } from '../hooks/useAppSettings'
 import { useAuth } from '../hooks/useAuth'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { DraftingEmptyEmblem } from '../components/DraftingEmptyEmblem'
-import { EventLogText } from '../components/EventLogText'
 import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
-import { ReplayPlaybackPanel } from '../components/ReplayPlaybackPanel'
 import { RoleIcon } from '../components/RoleIcon'
-import { SeatingCircle } from '../components/SeatingCircle'
 import { GrimoireDialogSurface } from '../components/motion/GrimoireDialog'
+import { PublicMatchViewerModal } from '../components/social/PublicMatchViewerModal'
 import { UserAvatar } from '../components/social/UserAvatar'
 import { UserGroupBadge } from '../components/social/UserGroupBadge'
 
@@ -65,276 +59,12 @@ const FACTION_ORDER: readonly FactionId[] = [
   'unknown',
 ]
 
-function makeLocalMatchCopy(source: Match): Match {
-  const now = new Date().toISOString()
-  const rand = Math.random().toString(36).slice(2, 8)
-  return {
-    ...source,
-    id: `match_${Date.now()}_${rand}`,
-    createdAt: now,
-    updatedAt: now,
-  }
-}
-
 async function importScriptToLocalLibrary(script: SavedCustomScript): Promise<void> {
   const svc = getCustomScriptService()
   const res = await svc.saveFromSnapshot(script.snapshot, script.name)
   if (script.customRoleActions) {
     await svc.importRoleQuickActionsMap(res.script.id, script.customRoleActions, 'merge')
   }
-}
-
-function ReadOnlyMatchLogView({
-  match,
-  blindMode,
-}: {
-  match: Match
-  blindMode: boolean
-}) {
-  const { locale } = useLocale()
-  const { settings } = useAppSettings()
-  const displayStyle = useMemo(() => getLogDisplayStyleConfig(settings), [settings])
-  const timeline = useMemo(() => derivePlayerTimeline(match), [match])
-  const statusSync = useMemo(() => deriveLivePlayerStatuses(match, timeline), [match, timeline])
-
-  const displayMatch = useMemo<Match>(() => {
-    if (!blindMode) return match
-    return {
-      ...match,
-      players: match.players.map((p) => ({
-        ...p,
-        roleId: undefined,
-        cognitiveOverrideRoleId: undefined,
-      })),
-    }
-  }, [match, blindMode])
-
-  const displayPlayers = useMemo(() => {
-    if (!blindMode) return timeline.latestPlayers
-    return timeline.latestPlayers.map((p) => ({
-      ...p,
-      roleId: undefined,
-      cognitiveOverrideRoleId: undefined,
-      gainedAbilities: undefined,
-      claimedRoles: undefined,
-    }))
-  }, [timeline.latestPlayers, blindMode])
-
-  return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
-      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-3">
-        <SeatingCircle
-          match={displayMatch}
-          effectivePlayers={displayPlayers}
-          statusSync={statusSync}
-          onSelectPlayer={() => {}}
-          embedded
-          compact
-        />
-      </div>
-
-      <div className="space-y-3">
-        {match.phases.map((phase) => {
-          const events = match.events.filter((ev) => ev.phaseId === phase.id)
-          if (events.length === 0) return null
-          return (
-            <section
-              key={phase.id}
-              className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-3"
-            >
-              <h4 className="mb-2 border-b border-[var(--line)]/70 pb-1 text-xs font-semibold text-[var(--ink)]">
-                {phase.label || formatPhaseLabel(phase.kind, phase.index, locale)}
-              </h4>
-              <ol className="space-y-1.5 text-xs leading-relaxed text-[var(--ink)]">
-                {events.map((ev) => {
-                  const beforePlayers = timeline.playersBeforeEvent.get(ev.id) ?? timeline.initialPlayers
-                  const beforeStatuses = statusSync.statusBeforeEvent.get(ev.id) ?? statusSync.byPlayerId
-                  return (
-                    <li key={ev.id} className="rounded-[2px] bg-[var(--bg-panel)]/70 px-2.5 py-1.5">
-                      <EventLogText
-                        text={ev.text ?? ''}
-                        roles={match.script.roles}
-                        players={beforePlayers}
-                        playerStatuses={beforeStatuses}
-                        customStatusColors={statusSync.customStatusColors}
-                        displayStyle={displayStyle}
-                        maskPlayerRoles={blindMode}
-                      />
-                    </li>
-                  )
-                })}
-              </ol>
-            </section>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function MatchViewerModalBody({
-  match,
-  onClose,
-}: {
-  match: Match
-  onClose: () => void
-}) {
-  const { locale, t } = useLocale()
-  const { settings } = useAppSettings()
-  const isPresent = useIsPresent()
-  const exportStyle = useMemo(() => getLongImageStyleConfig(settings), [settings])
-
-  const [viewMode, setViewMode] = useState<'replay' | 'log'>('replay')
-  const [blindMode, setBlindMode] = useState(false)
-  const [exporting, setExporting] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!isPresent) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [isPresent, onClose])
-
-  const handleExportPng = async () => {
-    if (exporting) return
-    setExporting(true)
-    setError(null)
-    try {
-      const blob = await getMatchService().exportLongImage(match, {
-        style: exportStyle,
-        locale,
-      })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `${localizeScriptName(match.script, locale)}-${match.id}.png`
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-      URL.revokeObjectURL(url)
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '导出长图失败')
-    } finally {
-      setExporting(false)
-    }
-  }
-
-  const handleImportScript = async () => {
-    try {
-      await getCustomScriptService().saveFromSnapshot(match.script)
-      setNotice(t('common:profile.importedScript', { name: localizeScriptName(match.script, locale) }))
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '导入剧本失败')
-    }
-  }
-
-  const handleSaveCopy = async () => {
-    try {
-      await getMatchService().save(makeLocalMatchCopy(match))
-      setNotice(t('common:profile.savedMatchCopy'))
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '保存副本失败')
-    }
-  }
-
-  return (
-    <div className="relative p-4 sm:p-5">
-      <TarotCornerBrackets />
-      <div className="relative z-10 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
-          <div className="min-w-0">
-            <h3 className="heading-card truncate text-[var(--ink)]">
-              {match.title || localizeScriptName(match.script, locale)}
-            </h3>
-            <p className="text-[11px] text-[var(--ink-muted)]">
-              {localizeScriptName(match.script, locale)}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setViewMode(viewMode === 'replay' ? 'log' : 'replay')}
-              className="btn-secondary min-h-8 px-2.5 text-xs"
-            >
-              {viewMode === 'replay' ? t('common:share.tabLog') : t('common:share.tabReplay')}
-            </button>
-            {viewMode === 'log' ? (
-              <button
-                type="button"
-                onClick={() => setBlindMode((v) => !v)}
-                className="btn-secondary min-h-8 px-2.5 text-xs"
-              >
-                {blindMode ? t('common:share.blindToggleOff') : t('common:share.blindToggleOn')}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={() => void handleExportPng()}
-              className="btn-secondary min-h-8 px-2.5 text-xs"
-            >
-              {exporting ? t('common:share.exportingPngBtn') : t('common:share.exportPngBtn')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleImportScript()}
-              className="btn-secondary min-h-8 px-2.5 text-xs"
-            >
-              {t('common:profile.importScript')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleSaveCopy()}
-              className="btn-primary min-h-8 px-3 text-xs"
-            >
-              {t('common:profile.saveMatchCopy')}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t('common:actions.close')}
-              className="btn-ghost px-2 py-1 text-xs"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-
-        {notice ? (
-          <div className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-deep)] px-3 py-1.5 text-xs text-[var(--ink)]">
-            {notice}
-          </div>
-        ) : null}
-        {error ? (
-          <div
-            role="alert"
-            className="rounded-[2px] border border-[var(--danger)]/45 bg-[#F4E6E3]/80 px-3 py-1.5 text-xs text-[var(--danger)]"
-          >
-            {error}
-          </div>
-        ) : null}
-
-        {viewMode === 'replay' ? (
-          <ReplayPlaybackPanel
-            match={match}
-            exportStyle={exportStyle}
-            initialPerspective="omniscient"
-            onGoToLog={() => setViewMode('log')}
-          />
-        ) : (
-          <ReadOnlyMatchLogView match={match} blindMode={blindMode} />
-        )}
-      </div>
-    </div>
-  )
 }
 
 function ScriptViewerModalBody({
@@ -1127,23 +857,7 @@ export function ProfilePage() {
         </AnimatePresence>
       </div>
 
-      <AnimatePresence>
-        {activeMatch ? (
-          <GrimoireDialogSurface
-            key="profile-match-viewer-surface"
-            variant="center"
-            zIndexClass="z-40"
-            ariaLabel={activeMatch.title || activeMatch.script.name}
-            panelClassName="w-full max-w-5xl max-h-[92dvh] overflow-y-auto"
-            onBackdropClick={() => setActiveMatch(null)}
-          >
-            <MatchViewerModalBody
-              match={activeMatch}
-              onClose={() => setActiveMatch(null)}
-            />
-          </GrimoireDialogSurface>
-        ) : null}
-      </AnimatePresence>
+      <PublicMatchViewerModal match={activeMatch} onClose={() => setActiveMatch(null)} />
 
       <AnimatePresence>
         {activeScript ? (

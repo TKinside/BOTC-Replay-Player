@@ -97,6 +97,48 @@ export interface PublicProfileResponse {
   scripts: PublicProfileScriptSummary[]
 }
 
+export type PublicMatchWinnerFilter = 'all' | 'good' | 'evil' | 'ongoing'
+
+export interface PublicMatchFeedItem {
+  clientId: string
+  title: string | null
+  scriptName: string
+  scriptVersion: string | null
+  playerCount: number
+  eventCount: number
+  winner: 'good' | 'evil' | 'other' | 'unset' | null
+  createdAt: string
+  updatedAt: string
+  author: {
+    handle: string
+    displayName: string
+    avatarUrl?: string | null
+    groupBadge?: UserGroupBadge | null
+  }
+}
+
+export interface PublicMatchesFeedResponse {
+  items: PublicMatchFeedItem[]
+  total: number
+  page: number
+  pageSize: number
+  availableScripts: Array<{ scriptName: string; count: number }>
+}
+
+export interface MyMatchVisibilityItem {
+  clientId: string
+  title: string | null
+  scriptName: string
+  scriptVersion: string | null
+  playerCount: number
+  eventCount: number
+  winner: string | null
+  isSample: boolean
+  visibility: SocialItemVisibility
+  createdAt: string
+  updatedAt: string
+}
+
 export interface ShareRecordSummary {
   id: string
   slug: string

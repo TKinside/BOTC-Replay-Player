@@ -449,7 +449,7 @@ export function createUserAccountStore(
       password_hash, recovery_hashes_json, profile_visibility, show_stats_on_profile,
       status, group_id, quota_matches, quota_scripts, quota_media_bytes, used_media_bytes,
       created_at, updated_at
-    ) VALUES (?, ?, ?, '', NULL, ?, 0, ?, ?, 'private', 0, 'active', ?, ?, ?, ?, 0, ?, ?)
+    ) VALUES (?, ?, ?, '', NULL, ?, 0, ?, ?, 'public', 1, 'active', ?, ?, ?, ?, 0, ?, ?)
   `)
 
   const insertSessionStmt = db.prepare(`

@@ -9,8 +9,11 @@ import {
   isShareExpired,
   MAX_SEARCH_LIMIT,
   type ItemVisibility,
+  type MyMatchVisibilityItem,
   type OwnerShareItem,
   type ProfileSearchItem,
+  type PublicMatchesFeedQuery,
+  type PublicMatchesFeedResult,
   type PublicProfileAuthor,
   type PublicProfileMatchSummary,
   type PublicProfileScriptSummary,
@@ -335,6 +338,8 @@ export interface SocialStore {
     limit?: number
     viewerUserId: string | null
   }) => ProfileSearchItem[]
+  listPublicMatches: (query: PublicMatchesFeedQuery) => PublicMatchesFeedResult
+  listMyMatchesVisibility: (userId: string) => MyMatchVisibilityItem[]
   getProfile: (
     handle: string,
     viewerUserId: string | null,
@@ -587,6 +592,169 @@ export function createSocialStore(
         publicMatchCount: Number(row.public_match_count) || 0,
         publicScriptCount: Number(row.public_script_count) || 0,
         isBookmarked: viewerId !== null && row.is_bookmarked === 1,
+      }))
+    },
+
+    listPublicMatches(query) {
+      const baseWhere = [
+        'm.deleted_at IS NULL',
+        "m.visibility = 'public'",
+        'm.is_sample = 0',
+        "u.status = 'active'",
+        'g.allow_public_profile = 1',
+        "u.profile_visibility IN ('public', 'logged_in')",
+      ]
+      const whereParts = [...baseWhere]
+      const params: SQLInputValue[] = []
+
+      if (query.q) {
+        const like = `%${escapeLikePattern(query.q.toLowerCase())}%`
+        whereParts.push(
+          "(LOWER(COALESCE(m.title, '')) LIKE ? ESCAPE '\\' OR LOWER(m.script_name) LIKE ? ESCAPE '\\' OR LOWER(u.handle) LIKE ? ESCAPE '\\' OR LOWER(u.display_name) LIKE ? ESCAPE '\\')",
+        )
+        params.push(like, like, like, like)
+      }
+      if (query.scriptName) {
+        whereParts.push('m.script_name = ?')
+        params.push(query.scriptName)
+      }
+      if (query.winner === 'good') {
+        whereParts.push("m.winner = 'good'")
+      } else if (query.winner === 'evil') {
+        whereParts.push("m.winner = 'evil'")
+      } else if (query.winner === 'ongoing') {
+        whereParts.push("(m.winner IS NULL OR m.winner NOT IN ('good', 'evil'))")
+      }
+
+      const whereSql = whereParts.join(' AND ')
+      const countRow = db
+        .prepare(`
+          SELECT COUNT(*) AS cnt
+          FROM user_matches m
+          JOIN users u ON u.id = m.user_id
+          JOIN user_groups g ON g.id = u.group_id
+          WHERE ${whereSql}
+        `)
+        .get(...params) as { cnt: number }
+      const total = Number(countRow.cnt) || 0
+      const offset = (query.page - 1) * query.pageSize
+
+      const rows = db
+        .prepare(`
+          SELECT m.client_id, m.title, m.script_name, m.script_version,
+                 m.player_count, m.event_count, m.winner,
+                 m.client_created_at, m.client_updated_at,
+                 u.handle AS author_handle,
+                 u.display_name AS author_display_name,
+                 u.avatar_key AS author_avatar_key,
+                 g.name AS author_group_name,
+                 g.show_badge AS author_group_show_badge,
+                 g.badge_tone AS author_group_badge_tone
+          FROM user_matches m
+          JOIN users u ON u.id = m.user_id
+          JOIN user_groups g ON g.id = u.group_id
+          WHERE ${whereSql}
+          ORDER BY m.client_updated_at DESC, m.server_updated_at DESC
+          LIMIT ? OFFSET ?
+        `)
+        .all(...params, query.pageSize, offset) as unknown as Array<{
+        client_id: string
+        title: string | null
+        script_name: string
+        script_version: string | null
+        player_count: number
+        event_count: number
+        winner: string | null
+        client_created_at: string
+        client_updated_at: string
+        author_handle: string
+        author_display_name: string
+        author_avatar_key: string | null
+        author_group_name: string
+        author_group_show_badge: number
+        author_group_badge_tone: string
+      }>
+
+      const scriptRows = db
+        .prepare(`
+          SELECT m.script_name, COUNT(*) AS cnt
+          FROM user_matches m
+          JOIN users u ON u.id = m.user_id
+          JOIN user_groups g ON g.id = u.group_id
+          WHERE ${baseWhere.join(' AND ')}
+          GROUP BY m.script_name
+          ORDER BY cnt DESC, m.script_name ASC
+          LIMIT 50
+        `)
+        .all() as unknown as Array<{ script_name: string; cnt: number }>
+
+      return {
+        items: rows.map((row) => ({
+          clientId: row.client_id,
+          title: row.title,
+          scriptName: row.script_name,
+          scriptVersion: row.script_version,
+          playerCount: Number(row.player_count) || 0,
+          eventCount: Number(row.event_count) || 0,
+          winner: row.winner,
+          createdAt: row.client_created_at,
+          updatedAt: row.client_updated_at,
+          author: {
+            handle: row.author_handle,
+            displayName: row.author_display_name,
+            avatarUrl: resolveAvatarUrl(row.author_avatar_key),
+            groupBadge: mapSocialGroupBadge(
+              row.author_group_show_badge,
+              row.author_group_name,
+              row.author_group_badge_tone,
+            ),
+          },
+        })),
+        total,
+        page: query.page,
+        pageSize: query.pageSize,
+        availableScripts: scriptRows.map((r) => ({
+          scriptName: r.script_name,
+          count: Number(r.cnt) || 0,
+        })),
+      }
+    },
+
+    listMyMatchesVisibility(userId) {
+      const rows = db
+        .prepare(`
+          SELECT client_id, title, script_name, script_version,
+                 player_count, event_count, winner, is_sample, visibility,
+                 client_created_at, client_updated_at
+          FROM user_matches
+          WHERE user_id = ? AND deleted_at IS NULL
+          ORDER BY client_updated_at DESC, server_updated_at DESC
+        `)
+        .all(userId) as unknown as Array<{
+        client_id: string
+        title: string | null
+        script_name: string
+        script_version: string | null
+        player_count: number
+        event_count: number
+        winner: string | null
+        is_sample: number
+        visibility: string
+        client_created_at: string
+        client_updated_at: string
+      }>
+      return rows.map((row) => ({
+        clientId: row.client_id,
+        title: row.title,
+        scriptName: row.script_name,
+        scriptVersion: row.script_version,
+        playerCount: Number(row.player_count) || 0,
+        eventCount: Number(row.event_count) || 0,
+        winner: row.winner,
+        isSample: row.is_sample === 1,
+        visibility: row.visibility as ItemVisibility,
+        createdAt: row.client_created_at,
+        updatedAt: row.client_updated_at,
       }))
     },
 

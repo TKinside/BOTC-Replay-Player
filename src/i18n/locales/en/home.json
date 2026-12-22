@@ -40,11 +40,15 @@
     "log": "Log",
     "replay": "Replay",
     "export": "Export",
-    "delete": "Delete"
+    "delete": "Delete",
+    "makePublic": "Publish",
+    "makePrivate": "Unpublish",
+    "togglingPublic": "Updating…"
   },
   "card": {
     "featuredBadge": "Latest",
     "sampleBadge": "Demo",
+    "publicBadge": "Public",
     "updatedAt": "Updated {{time}}",
     "latestLog": "Latest Entry",
     "noLog": "No entries yet",
@@ -63,7 +67,12 @@
   "errors": {
     "loadFailed": "Failed to load",
     "createFailed": "Failed to create",
-    "deleteFailed": "Failed to delete"
+    "deleteFailed": "Failed to delete",
+    "togglePublicFailed": "Failed to update visibility"
+  },
+  "toast": {
+    "madePublic": "Published to Public Replays & your profile",
+    "madePrivate": "Set back to private"
   },
   "rail": {
     "ariaLabel": "Storyteller Quick Rail",

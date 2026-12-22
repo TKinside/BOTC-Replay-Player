@@ -160,12 +160,20 @@ function MatchQuickActions({
   pageTransition,
   onDelete,
   featured = false,
+  isPublic = false,
+  canTogglePublic = false,
+  togglingPublic = false,
+  onTogglePublic,
 }: {
   matchId: string
   hasEvents: boolean
   pageTransition: PageTransitionHandler
   onDelete: () => void
   featured?: boolean
+  isPublic?: boolean
+  canTogglePublic?: boolean
+  togglingPublic?: boolean
+  onTogglePublic?: () => void
 }) {
   const { t } = useLocale()
   const basePath = `/matches/${matchId}`
@@ -211,6 +219,25 @@ function MatchQuickActions({
         >
           {t('home:actions.export')}
         </Link>
+        {canTogglePublic && onTogglePublic ? (
+          <button
+            type="button"
+            disabled={togglingPublic}
+            data-testid="home-match-public-toggle"
+            onClick={onTogglePublic}
+            className={`min-h-8 rounded-[2px] border px-2.5 text-xs font-medium transition-colors touch-manipulation ${
+              isPublic
+                ? 'border-[var(--crystal)]/45 bg-[var(--crystal)]/10 text-[var(--crystal)] hover:border-[var(--crystal)]'
+                : 'border-[var(--line)]/80 bg-[var(--bg-panel)] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {togglingPublic
+              ? t('home:actions.togglingPublic')
+              : isPublic
+                ? t('home:actions.makePrivate')
+                : t('home:actions.makePublic')}
+          </button>
+        ) : null}
       </div>
       <button
         type="button"
@@ -242,11 +269,19 @@ export function FeaturedMatchCard({
   motionOn,
   pageTransition,
   onDelete,
+  isPublic = false,
+  canTogglePublic = false,
+  togglingPublic = false,
+  onTogglePublic,
 }: {
   match: Match
   motionOn: boolean
   pageTransition: PageTransitionHandler
   onDelete: () => void
+  isPublic?: boolean
+  canTogglePublic?: boolean
+  togglingPublic?: boolean
+  onTogglePublic?: () => void
 }) {
   const { locale, t } = useLocale()
   const { awards: customAwards } = useCustomAwards()
@@ -296,6 +331,14 @@ export function FeaturedMatchCard({
                 {t('home:card.sampleBadge')}
               </span>
             ) : null}
+            {isPublic ? (
+              <span
+                data-testid="home-match-public-badge"
+                className="inline-flex items-center rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--crystal)]/10 px-1.5 py-0.5 text-[11px] font-medium text-[var(--crystal)]"
+              >
+                {t('home:card.publicBadge')}
+              </span>
+            ) : null}
           </div>
           <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
             {t('home:card.updatedAt', { time: updatedText })}
@@ -341,6 +384,10 @@ export function FeaturedMatchCard({
           pageTransition={pageTransition}
           onDelete={onDelete}
           featured
+          isPublic={isPublic}
+          canTogglePublic={canTogglePublic}
+          togglingPublic={togglingPublic}
+          onTogglePublic={onTogglePublic}
         />
       </div>
     </motion.article>
@@ -353,12 +400,20 @@ export function CompactMatchCard({
   motionOn,
   pageTransition,
   onDelete,
+  isPublic = false,
+  canTogglePublic = false,
+  togglingPublic = false,
+  onTogglePublic,
 }: {
   match: Match
   index: number
   motionOn: boolean
   pageTransition: PageTransitionHandler
   onDelete: () => void
+  isPublic?: boolean
+  canTogglePublic?: boolean
+  togglingPublic?: boolean
+  onTogglePublic?: () => void
 }) {
   const { locale, t } = useLocale()
   const { awards: customAwards } = useCustomAwards()
@@ -408,6 +463,14 @@ export function CompactMatchCard({
                   {t('home:card.sampleBadge')}
                 </span>
               ) : null}
+              {isPublic ? (
+                <span
+                  data-testid="home-match-public-badge"
+                  className="rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--crystal)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]"
+                >
+                  {t('home:card.publicBadge')}
+                </span>
+              ) : null}
               <span
                 className={`rounded-[2px] border px-1.5 py-0.5 text-[11px] font-medium ${status.className}`}
               >
@@ -444,6 +507,10 @@ export function CompactMatchCard({
           hasEvents={match.events.length > 0}
           pageTransition={pageTransition}
           onDelete={onDelete}
+          isPublic={isPublic}
+          canTogglePublic={canTogglePublic}
+          togglingPublic={togglingPublic}
+          onTogglePublic={onTogglePublic}
         />
       </div>
     </motion.li>

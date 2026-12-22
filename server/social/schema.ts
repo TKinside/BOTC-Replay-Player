@@ -326,6 +326,81 @@ export interface PublicProfileAuthor {
   groupBadge: UserGroupBadge | null
 }
 
+export const PUBLIC_MATCH_WINNER_FILTERS = ['all', 'good', 'evil', 'ongoing'] as const
+export type PublicMatchWinnerFilter = (typeof PUBLIC_MATCH_WINNER_FILTERS)[number]
+
+export interface PublicMatchesFeedQuery {
+  q: string
+  scriptName: string
+  winner: PublicMatchWinnerFilter
+  page: number
+  pageSize: number
+}
+
+export interface PublicMatchFeedItem {
+  clientId: string
+  title: string | null
+  scriptName: string
+  scriptVersion: string | null
+  playerCount: number
+  eventCount: number
+  winner: string | null
+  createdAt: string
+  updatedAt: string
+  author: {
+    handle: string
+    displayName: string
+    avatarUrl: string | null
+    groupBadge: UserGroupBadge | null
+  }
+}
+
+export interface PublicMatchesFeedResult {
+  items: PublicMatchFeedItem[]
+  total: number
+  page: number
+  pageSize: number
+  availableScripts: Array<{ scriptName: string; count: number }>
+}
+
+export interface MyMatchVisibilityItem {
+  clientId: string
+  title: string | null
+  scriptName: string
+  scriptVersion: string | null
+  playerCount: number
+  eventCount: number
+  winner: string | null
+  isSample: boolean
+  visibility: ItemVisibility
+  createdAt: string
+  updatedAt: string
+}
+
+export function parsePublicMatchesFeedQuery(
+  raw: Record<string, unknown>,
+): PublicMatchesFeedQuery {
+  const q = typeof raw.q === 'string' ? raw.q.trim().slice(0, 80) : ''
+  const scriptName = typeof raw.scriptName === 'string' ? raw.scriptName.trim().slice(0, 120) : ''
+  const rawWinner = typeof raw.winner === 'string' ? raw.winner.trim() : 'all'
+  const winner: PublicMatchWinnerFilter = (
+    PUBLIC_MATCH_WINNER_FILTERS as readonly string[]
+  ).includes(rawWinner)
+    ? (rawWinner as PublicMatchWinnerFilter)
+    : 'all'
+  const parsedPage =
+    typeof raw.page === 'string' || typeof raw.page === 'number'
+      ? Number.parseInt(String(raw.page), 10)
+      : 1
+  const parsedSize =
+    typeof raw.pageSize === 'string' || typeof raw.pageSize === 'number'
+      ? Number.parseInt(String(raw.pageSize), 10)
+      : 20
+  const page = Number.isFinite(parsedPage) ? Math.max(1, parsedPage) : 1
+  const pageSize = Number.isFinite(parsedSize) ? Math.max(1, Math.min(50, parsedSize)) : 20
+  return { q, scriptName, winner, page, pageSize }
+}
+
 export interface OwnerShareItem {
   id: string
   slug: string
