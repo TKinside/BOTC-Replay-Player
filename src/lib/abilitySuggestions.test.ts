@@ -1116,6 +1116,7 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
       '得知：左侧',
       '得知：右侧',
       '得知：两侧相同',
+      '邻近有邪恶玩家：得知错误信息',
     ])
 
     const gen = inferAbilitySuggestionReport(getWikiRoleDef('general'))
@@ -1222,9 +1223,30 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
   })
 
   it('suppresses false positives on passive/non-acting/other-player clauses', () => {
-    for (const id of ['banxian', 'heshang', 'shijie', 'shusheng']) {
-      expect(inferAbilitySuggestionReport(getWikiRoleDef(id)).suggestions).toEqual([])
-    }
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('banxian')).suggestions.map((s) => s.id),
+    ).toEqual(['curated-banxian-redirect'])
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('heshang')).suggestions.map((s) => s.id),
+    ).toEqual(['curated-heshang-trigger'])
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('shijie')).suggestions.map((s) => s.id),
+    ).toEqual(['curated-shijie-redirect'])
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('shusheng')).suggestions.map((s) => s.id),
+    ).toEqual([
+      'curated-shusheng-guess',
+      'curated-shusheng-extra-kill',
+      'curated-shusheng-n1',
+    ])
+    // Synthetic unindexed passive role guard for generic heuristics
+    expect(
+      inferAbilitySuggestionReport({
+        id: 'synthpassiveguard',
+        name: '守静者',
+        ability: '任何在夜晚使用自身能力选择你的其他玩家，会改为选中另一名玩家。',
+      }).suggestions,
+    ).toEqual([])
     const goon = inferAbilitySuggestionReport(getWikiRoleDef('goon'))
     expect(goon.suggestions.map((s) => s.id)).toEqual(['curated-goon-first-target'])
 
@@ -1445,7 +1467,11 @@ describe('205-role full audit regression & English leak guard', () => {
     })
 
     const dianxiaoer = inferAbilitySuggestionReport(getWikiRoleDef('dianxiaoer'))
-    expect(dianxiaoer.suggestions[0]?.label).toBe('得知 2 名善良玩家（含 1 醉酒）')
+    expect(dianxiaoer.suggestions.map((s) => s.id)).toEqual([
+      'learn-players',
+      'curated-dianxiaoer-setup',
+    ])
+    expect(dianxiaoer.suggestions[0]?.label).toBe('首夜得知 2 名玩家（其中 1 人醉酒）')
     expect(
       inferRoleQuickNotes(getWikiRoleDef('dianxiaoer').ability).learnPlayersNote,
     ).toBe('其中有1人醉酒')
@@ -1461,12 +1487,11 @@ describe('205-role full audit regression & English leak guard', () => {
     })
 
     const geling = inferAbilitySuggestionReport(getWikiRoleDef('geling'))
-    expect(geling.suggestions[0]?.id).toBe('choose-players-deferred')
+    expect(geling.suggestions.map((s) => s.id)).toEqual([
+      'curated-geling-audience',
+      'curated-geling-night-death',
+    ])
     expect(geling.suggestions[0]?.timingOverride).toEqual(['day'])
-    expect(geling.suggestions[0]?.action).toEqual({
-      kind: 'choose-players',
-      defaultNote: '作为观众',
-    })
 
     const organ = inferAbilitySuggestionReport(getWikiRoleDef('organgrinder'))
     expect(organ.suggestions.map((s) => s.id)).toEqual([
@@ -1528,10 +1553,15 @@ describe('205-role full audit regression & English leak guard', () => {
     }
   })
 
-  it('has zero Chinese character leaks across all 205 wiki roles when locale is en', () => {
+  it('has zero Chinese character leaks across all 205 wiki roles and revised variants when locale is en', () => {
     const zhRe = /[\u4e00-\u9fff]/
     setAppLocale('en', { persist: false })
-    for (const r of WIKI_ROLE_INDEX.roles) {
+    const allRoleInputs = [
+      ...WIKI_ROLE_INDEX.roles.map((r) => ({ id: r.id, name: r.name, ability: r.ability })),
+      { id: 'xizigai', name: 'Xizi (Revised)', ability: '' },
+      { id: 'jinweijungai', name: 'Jinweijun (Revised)', ability: '' },
+    ]
+    for (const r of allRoleInputs) {
       const rep = inferAbilitySuggestionReport(
         { id: r.id, name: r.name, ability: r.ability },
         { locale: 'en' },
@@ -3663,6 +3693,537 @@ describe('Curated Batch 6 — Experimental Demons, Travelers & Qutler (29 roles)
         { values: { target: 'p2' } },
       ),
     ).toEqual([])
+  })
+})
+
+describe('Curated Batch 7: Huadeng Chushang (26 official roles + 2 revised variants)', () => {
+  const huadengIds = [
+    'banxian', 'bianlianshi', 'dagengren', 'dianxiaoer', 'geling', 'heshang', 'jinyiwei',
+    'langzhong', 'qintianjian', 'wudaozhe', 'xionghaizi', 'xizi', 'yinyangshi',
+    'nichen', 'shaxing', 'shijie', 'shusheng',
+    'ganshiren', 'humeiniang', 'jinweijun', 'yangguren',
+    'hundun', 'qiongqi', 'taotie', 'taowu',
+    'jiaohuazi',
+  ] as const
+
+  const batch7Roles: RoleDef[] = [
+    ...huadengIds.map((id) => getWikiRoleDef(id)),
+    { id: 'xizigai', name: '戏子（改）', faction: 'townsfolk', source: 'script-json' },
+    { id: 'jinweijungai', name: '禁卫军（改）', faction: 'minion', source: 'script-json' },
+    { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'script-json' },
+    { id: 'librarian', name: '图书管理员', faction: 'townsfolk', source: 'script-json' },
+    { id: 'butler', name: '管家', faction: 'outsider', source: 'script-json' },
+    { id: 'imp', name: '小恶魔', faction: 'demon', source: 'script-json' },
+    { id: 'poisoner', name: '投毒者', faction: 'minion', source: 'script-json' },
+  ]
+
+  function makeBatch7Match(
+    phases: Match['phases'],
+    events: Match['events'],
+    players: Match['players'],
+  ): Match {
+    return {
+      schemaVersion: 1,
+      id: 'm-batch7',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      script: {
+        id: 's-b7',
+        name: 'Batch 7',
+        origin: { kind: 'townsquare-json' },
+        roles: batch7Roles,
+      },
+      players,
+      phases,
+      events,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    }
+  }
+
+  it('registers all 26 Huadeng roles plus xizigai and jinweijungai variants', () => {
+    for (const id of [...huadengIds, 'xizigai', 'jinweijungai']) {
+      expect(lookupCuratedRoleSpec(id), `missing curated spec: ${id}`).toBeDefined()
+    }
+    const hdRoles = WIKI_ROLE_INDEX.roles.filter((r) => r.edition === '华灯初上')
+    expect(hdRoles).toHaveLength(26)
+    for (const r of hdRoles) {
+      expect(lookupCuratedRoleSpec(r.id), `missing edition role: ${r.id}`).toBeDefined()
+    }
+  })
+
+  it('aligns Dianxiaoer setup drunk strictly to target2 and allows evil targets (e.g. Vortox)', () => {
+    const setupRep = inferAbilitySuggestionReport(getWikiRoleDef('dianxiaoer'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    })
+    expect(setupRep.primarySuggestions[0]?.id).toBe('curated-dianxiaoer-setup')
+    const act = setupRep.primarySuggestions[0]!.action
+    if (act.kind !== 'custom-quick-action') throw new Error('Expected custom action')
+    const text = renderCustomQuickActionPipeline(act, {
+      actorToken: '@#p1',
+      values: { 'target:1': 'p2', 'target:2': 'p3' },
+      branchPicks: { 'dianxiaoer-setup-drunk-apply': ['apply-drunk'] },
+      roles: batch7Roles,
+      locale: 'zh-CN',
+    })
+    expect(text).toContain('@#p3醉酒了')
+    const match = makeBatch7Match(
+      [{ id: 's0', kind: 'setup', index: 0, label: 'Setup' }],
+      [{ id: 'e1', typeId: 'custom', phaseId: 's0', at: '2026-12-22T00:00:00.000Z', payload: {}, text }],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'dianxiaoer' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+        { id: 'p3', name: '丙', seatIndex: 2, roleId: 'imp' },
+      ],
+    )
+    const st = deriveLivePlayerStatuses(match)
+    expect(st.byPlayerId.get('p2')?.conditions).toEqual([])
+    expect(st.byPlayerId.get('p3')?.conditions).toEqual(['drunk'])
+    const effects = collectCustomQuickActionPipelineStatusEffects(
+      act,
+      { 'dianxiaoer-setup-drunk-apply': ['apply-drunk'] },
+      { values: { 'target:1': 'p2', 'target:2': 'p3' } },
+    )
+    expect(effects).toEqual([{ playerId: 'p3', statusId: 'drunk', op: 'add' }])
+  })
+
+  it('includes Qintianjian adjacent-evil false info branch in zh-CN and en', () => {
+    const qtjZh = inferAbilitySuggestionReport(getWikiRoleDef('qintianjian'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+      locale: 'zh-CN',
+    })
+    expect(qtjZh.primarySuggestions).toHaveLength(4)
+    const falseAct = qtjZh.primarySuggestions[3]!.action
+    if (falseAct.kind !== 'custom-quick-action') throw new Error('Expected Qintianjian false branch')
+    expect(
+      renderCustomQuickActionPipeline(falseAct, {
+        actorToken: '@#p1',
+        values: {},
+        branchPicks: { 'qintianjian-false-direction': ['false-right'] },
+        roles: batch7Roles,
+        locale: 'zh-CN',
+      }),
+    ).toBe('由于邻近的玩家中有邪恶阵营，@#p1得知错误信息：右侧')
+
+    const qtjEn = inferAbilitySuggestionReport(getWikiRoleDef('qintianjian'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+      locale: 'en',
+    })
+    const falseActEn = qtjEn.primarySuggestions[3]!.action
+    if (falseActEn.kind !== 'custom-quick-action') throw new Error('Expected Qintianjian en')
+    expect(
+      renderCustomQuickActionPipeline(falseActEn, {
+        actorToken: '@#p1',
+        values: {},
+        branchPicks: { 'qintianjian-false-direction': ['false-tie'] },
+        roles: batch7Roles,
+        locale: 'en',
+      }),
+    ).toBe('Because a neighbor is Evil, @#p1 learned false info: Both sides equal')
+  })
+
+  it('resolves Xizi (Revised) and Jinweijun (Revised) by id, name, and ability text', () => {
+    // Xizi (Revised) by id, name, and ability text
+    for (const roleInput of [
+      { id: 'xizigai', name: 'Xizi Revised', ability: '' },
+      { id: 'custom_x', name: '戏子（改）', ability: '' },
+      { id: 'xizi', name: '戏子', ability: '其他善良玩家醉酒（旅行者除外），你们互相认识且无法转变阵营，对调胜负结果，即使你失去能力。' },
+    ]) {
+      const rep = inferAbilitySuggestionReport(roleInput, { phaseKind: 'end', phaseIndex: 9 })
+      expect(rep.primarySuggestions.map((s) => s.id)).toEqual(['curated-xizigai-swap'])
+    }
+    // Original Xizi remains original
+    const origXizi = inferAbilitySuggestionReport(getWikiRoleDef('xizi'), {
+      phaseKind: 'end',
+      phaseIndex: 9,
+    })
+    expect(origXizi.primarySuggestions.map((s) => s.id)).toEqual(['curated-xizi-swap'])
+
+    // Xizi (Revised) setup multi-select marks drunk
+    const xzgSetup = inferAbilitySuggestionReport(
+      { id: 'xizigai', name: '戏子（改）', ability: '' },
+      { phaseKind: 'setup', phaseIndex: 0 },
+    )
+    const drunkAct = xzgSetup.primarySuggestions.find((s) => s.id === 'curated-xizigai-setup-drunk')?.action
+    if (drunkAct?.kind !== 'custom-quick-action') throw new Error('Expected xizigai setup')
+    const drunkText = renderCustomQuickActionPipeline(drunkAct, {
+      actorToken: '@#p1',
+      values: { players: ['p2', 'p3'] },
+      branchPicks: { 'xizigai-drunk-mode': ['select-good'] },
+      roles: batch7Roles,
+      locale: 'zh-CN',
+    })
+    const xzgMatch = makeBatch7Match(
+      [{ id: 's0', kind: 'setup', index: 0, label: 'Setup' }],
+      [{ id: 'e1', typeId: 'custom', phaseId: 's0', at: '2026-12-22T00:00:00.000Z', payload: {}, text: drunkText }],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'xizigai' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+        { id: 'p3', name: '丙', seatIndex: 2, roleId: 'librarian' },
+      ],
+    )
+    const xzgEffects = collectCustomQuickActionPipelineStatusEffects(
+      drunkAct,
+      { 'xizigai-drunk-mode': ['select-good'] },
+      { values: { players: ['p2', 'p3'] } },
+    )
+    expect(xzgEffects).toEqual([
+      { playerId: 'p2', statusId: 'drunk', op: 'add' },
+      { playerId: 'p3', statusId: 'drunk', op: 'add' },
+    ])
+    expect(deriveLivePlayerStatuses(xzgMatch).byPlayerId.get('p1')?.conditions).toEqual([])
+
+    // Jinweijun (Revised) by id, name, and ability text
+    for (const roleInput of [
+      { id: 'jinweijungai', name: 'Jinweijun Revised', ability: '' },
+      { id: 'custom_j', name: '禁卫军(改)', ability: '' },
+      { id: 'jinweijun', name: '禁卫军', ability: '在你的首个夜晚，你要选择存活或死亡。“疯狂”地想要这样做的玩家可能会立即被处决。' },
+    ]) {
+      const rep = inferAbilitySuggestionReport(roleInput, { phaseKind: 'night', phaseIndex: 1 })
+      expect(rep.primarySuggestions.map((s) => s.id)).toEqual([
+        'curated-jinweijungai-n1',
+        'curated-jinweijungai-execute',
+      ])
+    }
+    // Original Jinweijun execution survival branch
+    const jwjExec = inferAbilitySuggestionReport(getWikiRoleDef('jinweijun'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+    }).primarySuggestions[0]!.action
+    if (jwjExec.kind !== 'custom-quick-action') throw new Error('Expected jinweijun exec')
+    const jwjSurv = renderCustomQuickActionPipeline(jwjExec, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      branchPicks: { 'jinweijun-exec-outcome': ['exec-survive'] },
+      roles: batch7Roles,
+      locale: 'zh-CN',
+    })
+    const jwjMatch = makeBatch7Match(
+      [{ id: 'd1', kind: 'day', index: 1, label: 'D1' }],
+      [{ id: 'e1', typeId: 'custom', phaseId: 'd1', at: '2026-12-22T00:00:00.000Z', payload: {}, text: jwjSurv }],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'jinweijun' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+      ],
+    )
+    expect(deriveLivePlayerStatuses(jwjMatch).byPlayerId.get('p2')?.dead).toBe(false)
+    expect(findRecentExecutedPlayerId(jwjMatch, 'd1')).toBeUndefined()
+  })
+
+  it('verifies key mechanics: oncePerGame fixes, substitute death, alignment turns, cognitive override, ability gain/loss, poison/clear, and dead gating', () => {
+    // Shijie & Jiaohuazi are NOT once per game
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('shijie')).mechanics?.oncePerGame).toBe(false)
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('jiaohuazi')).mechanics?.oncePerGame).toBe(false)
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('ganshiren')).mechanics?.worksWhileDead).toBe(false)
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('jinyiwei')).mechanics?.worksWhileDead).toBe(false)
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('hundun')).mechanics?.worksWhileDead).toBe(false)
+
+    // Geling & Shusheng follow-up night actions stay primary after once-per-game daytime use
+    const gelingUsedN2 = inferAbilitySuggestionReport(getWikiRoleDef('geling'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      alreadyUsedOnceAbility: true,
+    })
+    expect(gelingUsedN2.primarySuggestions.map((s) => s.id)).toEqual(['curated-geling-night-death'])
+    const shushengUsedN2 = inferAbilitySuggestionReport(getWikiRoleDef('shusheng'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      alreadyUsedOnceAbility: true,
+    })
+    expect(shushengUsedN2.primarySuggestions.map((s) => s.id)).toEqual(['curated-shusheng-extra-kill'])
+
+    // Jinyiwei substitute death marks ONLY p1 dead (zh-CN & en)
+    for (const loc of ['zh-CN', 'en'] as const) {
+      const act = inferAbilitySuggestionReport(getWikiRoleDef('jinyiwei'), { locale: loc })
+        .suggestions.find((s) => s.id === 'curated-jinyiwei-substitute')!.action
+      if (act.kind !== 'custom-quick-action') throw new Error('Expected jinyiwei sub')
+      const text = renderCustomQuickActionPipeline(act, {
+        actorToken: '@#p1',
+        values: { target: 'p2' },
+        branchPicks: {},
+        roles: batch7Roles,
+        locale: loc,
+      })
+      const m = makeBatch7Match(
+        [{ id: 'n2', kind: 'night', index: 2, label: 'N2' }],
+        [{ id: 'e1', typeId: 'custom', phaseId: 'n2', at: '2026-12-22T00:00:00.000Z', payload: {}, text }],
+        [
+          { id: 'p1', name: '甲', seatIndex: 0, roleId: 'jinyiwei' },
+          { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+        ],
+      )
+      const st = deriveLivePlayerStatuses(m)
+      expect(st.byPlayerId.get('p1')?.dead, `jinyiwei p1 ${loc}`).toBe(true)
+      expect(st.byPlayerId.get('p2')?.dead, `jinyiwei p2 ${loc}`).toBe(false)
+    }
+
+    // Wudaozhe setup cognitive override -> transform to Townsfolk
+    const wdSetup = inferAbilitySuggestionReport(getWikiRoleDef('wudaozhe'), { phaseKind: 'setup', phaseIndex: 0 })
+      .primarySuggestions[0]!.action
+    const wdTrans = inferAbilitySuggestionReport(getWikiRoleDef('wudaozhe'), { phaseKind: 'day', phaseIndex: 1 })
+      .suggestions.find((s) => s.id === 'curated-wudaozhe-transform')!.action
+    if (wdSetup.kind !== 'custom-quick-action' || wdTrans.kind !== 'custom-quick-action') {
+      throw new Error('Expected wudaozhe actions')
+    }
+    const wdM = makeBatch7Match(
+      [
+        { id: 's0', kind: 'setup', index: 0, label: 'S0' },
+        { id: 'n1', kind: 'night', index: 1, label: 'N1' },
+      ],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 's0',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(wdSetup, {
+            actorToken: '@#p1',
+            values: { role: 'butler' },
+            branchPicks: {},
+            roles: batch7Roles,
+            locale: 'zh-CN',
+          }),
+        },
+        {
+          id: 'e2',
+          typeId: 'custom',
+          phaseId: 'n1',
+          at: '2026-12-22T00:01:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(wdTrans, {
+            actorToken: '@#p1',
+            values: { target: 'p2', role: 'washerwoman' },
+            branchPicks: {},
+            roles: batch7Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'wudaozhe' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'poisoner' },
+      ],
+    )
+    const wdTl = derivePlayerTimeline(wdM)
+    expect(wdTl.playersAfterPhase.get('s0')?.find((p) => p.id === 'p1')?.roleId).toBe('butler')
+    expect(wdTl.playersAfterPhase.get('s0')?.find((p) => p.id === 'p1')?.cognitiveOverrideRoleId).toBe('wudaozhe')
+    expect(wdTl.latestPlayers.find((p) => p.id === 'p1')?.roleId).toBe('washerwoman')
+
+    // Jiaohuazi beg gains ability, dawn clears gained abilities
+    const jhzBeg = inferAbilitySuggestionReport(getWikiRoleDef('jiaohuazi')).suggestions.find(
+      (s) => s.id === 'curated-jiaohuazi-beg',
+    )!.action
+    const jhzDawn = inferAbilitySuggestionReport(getWikiRoleDef('jiaohuazi')).suggestions.find(
+      (s) => s.id === 'curated-jiaohuazi-dawn-lose',
+    )!.action
+    if (jhzBeg.kind !== 'custom-quick-action' || jhzDawn.kind !== 'custom-quick-action') {
+      throw new Error('Expected jiaohuazi actions')
+    }
+    const jhzM = makeBatch7Match(
+      [
+        { id: 'd1', kind: 'day', index: 1, label: 'D1' },
+        { id: 'd2', kind: 'day', index: 2, label: 'D2' },
+      ],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'd1',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(jhzBeg, {
+            actorToken: '@#p1',
+            values: { target: 'p2', role: 'washerwoman' },
+            branchPicks: { 'jiaohuazi-beg-grant': ['grant-ability'] },
+            roles: batch7Roles,
+            locale: 'zh-CN',
+          }),
+        },
+        {
+          id: 'e2',
+          typeId: 'custom',
+          phaseId: 'd2',
+          at: '2026-12-22T00:01:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(jhzDawn, {
+            actorToken: '@#p1',
+            values: {},
+            branchPicks: {},
+            roles: batch7Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'jiaohuazi' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'librarian' },
+      ],
+    )
+    const jhzTl = derivePlayerTimeline(jhzM)
+    expect(
+      jhzTl.playersAfterPhase
+        .get('d1')
+        ?.find((p) => p.id === 'p1')
+        ?.gainedAbilities?.map((g) => (g.kind === 'role' ? g.roleId : undefined)),
+    ).toEqual(['washerwoman'])
+    expect(jhzTl.latestPlayers.find((p) => p.id === 'p1')?.gainedAbilities ?? []).toEqual([])
+
+    // Nichen & Humeiniang turn evil
+    for (const [roleId, actionId, picks] of [
+      ['nichen', 'curated-nichen-turn-evil', { 'nichen-who-first': ['actor-first'] }],
+      ['humeiniang', 'curated-humeiniang-turn-evil', {}],
+    ] as const) {
+      const act = inferAbilitySuggestionReport(getWikiRoleDef(roleId)).suggestions.find(
+        (s) => s.id === actionId,
+      )!.action
+      if (act.kind !== 'custom-quick-action') throw new Error(`Expected ${roleId}`)
+      const m = makeBatch7Match(
+        [{ id: 'n2', kind: 'night', index: 2, label: 'N2' }],
+        [
+          {
+            id: 'e1',
+            typeId: 'custom',
+            phaseId: 'n2',
+            at: '2026-12-22T00:00:00.000Z',
+            payload: {},
+            text: renderCustomQuickActionPipeline(act, {
+              actorToken: '@#p1',
+              values: { target: 'p2' },
+              branchPicks: picks,
+              roles: batch7Roles,
+              locale: 'zh-CN',
+            }),
+          },
+        ],
+        [
+          { id: 'p1', name: '甲', seatIndex: 0, roleId },
+          { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+        ],
+      )
+      expect(derivePlayerTimeline(m).latestPlayers.find((p) => p.id === 'p2')?.alignment, roleId).toBe('evil')
+    }
+
+    // Hundun poisons all Good and dusk clears poison
+    const hdPoison = inferAbilitySuggestionReport(getWikiRoleDef('hundun')).suggestions.find(
+      (s) => s.id === 'curated-hundun-poison',
+    )!.action
+    const hdClear = inferAbilitySuggestionReport(getWikiRoleDef('hundun')).suggestions.find(
+      (s) => s.id === 'curated-hundun-dusk-clear',
+    )!.action
+    if (hdPoison.kind !== 'custom-quick-action' || hdClear.kind !== 'custom-quick-action') {
+      throw new Error('Expected hundun actions')
+    }
+    const hdM = makeBatch7Match(
+      [
+        { id: 'n2', kind: 'night', index: 2, label: 'N2' },
+        { id: 'd2', kind: 'day', index: 2, label: 'D2' },
+      ],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'n2',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(hdPoison, {
+            actorToken: '@#p1',
+            values: {},
+            branchPicks: { 'hundun-poison-scope': ['all-good'] },
+            roles: batch7Roles,
+            locale: 'zh-CN',
+          }),
+        },
+        {
+          id: 'e2',
+          typeId: 'custom',
+          phaseId: 'd2',
+          at: '2026-12-22T00:01:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(hdClear, {
+            actorToken: '@#p1',
+            values: {},
+            branchPicks: {},
+            roles: batch7Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'hundun' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+      ],
+    )
+    const hdSt = deriveLivePlayerStatuses(hdM)
+    expect(hdSt.statusBeforeEvent.get('e2')?.get('p2')?.conditions).toContain('poisoned')
+    expect(hdSt.byPlayerId.get('p2')?.conditions).toEqual([])
+
+    // Qiongqi outsider-died marker does NOT re-trigger death; special night marks both dead
+    const qqMark = inferAbilitySuggestionReport(getWikiRoleDef('qiongqi')).suggestions.find(
+      (s) => s.id === 'curated-qiongqi-outsider-died',
+    )!.action
+    if (qqMark.kind !== 'custom-quick-action') throw new Error('Expected qiongqi mark')
+    for (const loc of ['zh-CN', 'en'] as const) {
+      const m = makeBatch7Match(
+        [{ id: 'd1', kind: 'day', index: 1, label: 'D1' }],
+        [
+          {
+            id: 'e1',
+            typeId: 'custom',
+            phaseId: 'd1',
+            at: '2026-12-22T00:00:00.000Z',
+            payload: {},
+            text: renderCustomQuickActionPipeline(qqMark, {
+              actorToken: '@#p1',
+              values: { target: 'p2' },
+              branchPicks: {},
+              roles: batch7Roles,
+              locale: loc,
+            }),
+          },
+        ],
+        [
+          { id: 'p1', name: '甲', seatIndex: 0, roleId: 'qiongqi' },
+          { id: 'p2', name: '乙', seatIndex: 1, roleId: 'butler' },
+        ],
+      )
+      expect(deriveLivePlayerStatuses(m).byPlayerId.get('p2')?.dead, `qiongqi mark ${loc}`).toBe(false)
+    }
+
+    // Taowu survive execution keeps Taowu alive and marks Minion lostOwnAbility
+    const twAct = inferAbilitySuggestionReport(getWikiRoleDef('taowu')).suggestions.find(
+      (s) => s.id === 'curated-taowu-survive',
+    )!.action
+    if (twAct.kind !== 'custom-quick-action') throw new Error('Expected taowu')
+    const twM = makeBatch7Match(
+      [{ id: 'd1', kind: 'day', index: 1, label: 'D1' }],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'd1',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(twAct, {
+            actorToken: '@#p1',
+            values: { target: 'p2' },
+            branchPicks: { 'taowu-survive-cause': ['survive-exec'] },
+            roles: batch7Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'taowu' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'poisoner' },
+      ],
+    )
+    expect(deriveLivePlayerStatuses(twM).byPlayerId.get('p1')?.dead).toBe(false)
+    expect(findRecentExecutedPlayerId(twM, 'd1')).toBeUndefined()
+    expect(derivePlayerTimeline(twM).latestPlayers.find((p) => p.id === 'p2')?.lostOwnAbility).toBe(true)
   })
 })
 

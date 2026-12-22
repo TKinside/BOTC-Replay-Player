@@ -9,6 +9,8 @@ import type { WikiRoleMechanics } from '../wikiRoleIndex'
 export interface CuratedRoleSpec {
   id: string
   edition: 'tb' | 'bmr' | 'snv' | 'exp' | 'traveler' | 'huadeng' | 'shanyu' | 'other'
+  /** Optional fallback ability text for official variant roles absent from wikiRoleIndex.json. */
+  fallbackAbility?: { zh: string; en: string }
   mechanics: Pick<WikiRoleMechanics, 'timing' | 'oncePerGame' | 'worksWhileDead'>
   buildSuggestions: (
     ctx: AbilitySuggestionContext,

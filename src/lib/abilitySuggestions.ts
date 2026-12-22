@@ -14,7 +14,7 @@ import {
   normalizeQuickActionSteps,
   type ScopedGroupQuickAction,
 } from './customRoleQuickActions'
-import { lookupCuratedRoleSpec } from './curatedRoleSuggestions'
+import { resolveCuratedRoleSpec } from './curatedRoleSuggestions'
 import {
   parseLogText,
   stripTextColorMarkup,
@@ -1704,7 +1704,8 @@ export function inferAbilitySuggestionReport(
     ctx.customQuickActionsByRoleId,
   )
 
-  if (!ability && !zhWikiEntry && customList.length === 0) {
+  const curated = resolveCuratedRoleSpec(role, zhWikiEntry?.id, scriptAbility)
+  if (!ability && !zhWikiEntry && !curated && customList.length === 0) {
     return {
       suggestions: [],
       primarySuggestions: [],
@@ -1716,7 +1717,7 @@ export function inferAbilitySuggestionReport(
     }
   }
 
-  if (!ability && !zhWikiEntry && customList.length > 0) {
+  if (!ability && !zhWikiEntry && !curated && customList.length > 0) {
     const customItems = customList.map((item) =>
       classifyCustomQuickActionSuggestion(item, ctx, locale),
     )
@@ -1735,9 +1736,14 @@ export function inferAbilitySuggestionReport(
     }
   }
 
+  const fallbackAbilityText = curated?.fallbackAbility
+    ? isEn
+      ? curated.fallbackAbility.en
+      : curated.fallbackAbility.zh
+    : ''
   const baseMechanics: WikiRoleMechanics =
-    zhWikiEntry?.mechanics ?? inferMechanicsFromAbilityText(ability)
-  const curated = zhWikiEntry ? lookupCuratedRoleSpec(zhWikiEntry.id) : undefined
+    zhWikiEntry?.mechanics ??
+    inferMechanicsFromAbilityText(ability || curated?.fallbackAbility?.zh || '')
   if (curated) {
     const mergedMechanics: WikiRoleMechanics = {
       ...baseMechanics,
@@ -1752,7 +1758,7 @@ export function inferAbilitySuggestionReport(
       impairment,
       jinxes,
       wikiEntry,
-      abilityText: displayAbilityText || ability,
+      abilityText: displayAbilityText || ability || fallbackAbilityText,
     })
   }
   const mechanics: WikiRoleMechanics = baseMechanics
