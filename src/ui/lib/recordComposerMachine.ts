@@ -33,6 +33,7 @@ import {
   extractCustomQuickActionPipelineTargets,
   hasAnyPipelineStatusEffect,
   isCustomQuickActionPipelineComplete,
+  isCustomQuickActionStatic,
   makeSubBranchPickKey,
   normalizeQuickActionSteps,
   renderCustomQuickActionPipeline,
@@ -4129,7 +4130,7 @@ function reduceAbilitySuggestion(
       }
     case 'custom-quick-action': {
       const allowSideEffect = !suppressSync
-      if (action.isStatic) {
+      if (action.isStatic && isCustomQuickActionStatic(action, locale)) {
         const rendered = renderCustomQuickActionTemplate(action.template, {
           actorToken: subject.actorToken,
           actionPrefix: claimMode ? claimTag : rawActionPrefix,
@@ -5483,7 +5484,7 @@ function reduceRecordComposerInner(
     case 'APPLY_SCRIPT_GLOBAL_QUICK_ACTION': {
       const act = action.suggestion.action
       if (act.kind !== 'custom-quick-action') return { state }
-      if (act.isStatic) {
+      if (act.isStatic && isCustomQuickActionStatic(act, getCurrentLocale())) {
         const rendered = renderCustomQuickActionTemplate(act.template, {
           actorToken: '',
           roles: ctx.match.script.roles,
@@ -5568,7 +5569,7 @@ function reduceRecordComposerInner(
           : memberTokensForGroup(ctx.match, ctx.activePhasePlayers, groupId)
       const actorToken = formatGroupActorLabel(groupId, memberTokens, locale)
       const hasStatus = hasAnyPipelineStatusEffect(act, {})
-      if (act.isStatic && !hasStatus) {
+      if (act.isStatic && !hasStatus && isCustomQuickActionStatic(act, locale)) {
         const rendered = renderCustomQuickActionTemplate(act.template, {
           actorToken,
           roles: ctx.match.script.roles,

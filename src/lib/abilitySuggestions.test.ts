@@ -14,9 +14,10 @@ import {
   inferRoleQuickNotes,
 } from './abilitySuggestions'
 import { parseVictoryOutcomeFromText } from '@/domain/matchOutcome'
-import { lookupCuratedRoleSpec } from './curatedRoleSuggestions'
+import { CURATED_ROLE_SPECS, lookupCuratedRoleSpec } from './curatedRoleSuggestions'
 import {
   collectCustomQuickActionPipelineStatusEffects,
+  isCustomQuickActionStatic,
   renderCustomQuickActionPipeline,
 } from './customRoleQuickActions'
 import { deriveLivePlayerStatuses } from './playerStatusSync'
@@ -2956,6 +2957,12 @@ describe('Curated Batch 5 — Experimental Outsiders & Minions (26 roles)', () =
     ])
     const action = widowN1.primarySuggestions[0]!.action
     if (action.kind !== 'custom-quick-action') throw new Error('Expected Widow custom-quick-action')
+    expect(action.isStatic).toBe(false)
+    const informAction = widowN1.primarySuggestions[1]!.action
+    if (informAction.kind !== 'custom-quick-action') {
+      throw new Error('Expected Widow inform custom-quick-action')
+    }
+    expect(informAction.isStatic).toBe(false)
     expect(
       collectCustomQuickActionPipelineStatusEffects(action, {}, { values: { target: 'p2' } }),
     ).toEqual([{ playerId: 'p2', statusId: 'poisoned', op: 'add' }])
@@ -2967,6 +2974,41 @@ describe('Curated Batch 5 — Experimental Outsiders & Minions (26 roles)', () =
         locale: 'zh-CN',
       }),
     ).toContain('查看了魔典并选择了@#p2，@#p2中毒了')
+  })
+
+  it('never marks curated or fallback custom-quick-action with interactive slots as static', () => {
+    const mismatches: string[] = []
+    for (const [roleId, spec] of CURATED_ROLE_SPECS.entries()) {
+      for (const locale of ['zh-CN', 'en'] as const) {
+        const list = spec.buildSuggestions({ locale }, locale)
+        for (const s of list) {
+          if (s.action.kind !== 'custom-quick-action') continue
+          const expectedStatic = isCustomQuickActionStatic(s.action, locale)
+          if (s.action.isStatic !== expectedStatic) {
+            mismatches.push(`${roleId}:${locale}:${s.id}(actual=${s.action.isStatic},expected=${expectedStatic})`)
+          }
+        }
+      }
+    }
+    expect(mismatches).toEqual([])
+
+    // Homebrew fallback generated via makeCuratedActionSuggestion
+    const fallbackRole = makeCustomRole(
+      'custom_visitor',
+      '访客',
+      '每个白天，你可以私下拜访说书人以得知一条信息。',
+    )
+    const fallbackRep = inferAbilitySuggestionReport(fallbackRole, {
+      phaseKind: 'day',
+      phaseIndex: 1,
+      actorDead: false,
+      locale: 'zh-CN',
+    })
+    const visit = fallbackRep.suggestions.find((s) => s.id === 'fallback-visit-storyteller')
+    expect(visit?.action.kind).toBe('custom-quick-action')
+    if (visit?.action.kind === 'custom-quick-action') {
+      expect(visit.action.isStatic).toBe(false)
+    }
   })
 
   it('keeps Heretic and Politician primary during end phase while normal roles fold', () => {

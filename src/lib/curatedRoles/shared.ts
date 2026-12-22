@@ -4,6 +4,7 @@ import type {
   AbilitySuggestion,
   AbilitySuggestionContext,
 } from '../abilitySuggestions'
+import { isCustomQuickActionStatic } from '../customRoleQuickActions'
 import type { WikiRoleMechanics } from '../wikiRoleIndex'
 
 export interface CuratedRoleSpec {
@@ -38,7 +39,11 @@ export function makeCuratedActionSuggestion(params: {
   }
 }): AbilitySuggestion {
   const hasSteps = Boolean(params.steps && params.steps.length > 0)
-  const isStatic = params.isStatic ?? !hasSteps
+  const computedStatic = isCustomQuickActionStatic({
+    template: params.template,
+    ...(hasSteps ? { steps: params.steps } : {}),
+  })
+  const isStatic = computedStatic && params.isStatic !== false
   return {
     id: params.id,
     label: params.label,

@@ -10,7 +10,11 @@ import {
 } from '@/lib/customTextCompose'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import { derivePlayerTimeline } from '@/lib/playerTimeline'
-import type { AbilitySuggestion } from '@/lib/abilitySuggestions'
+import {
+  inferAbilitySuggestionReport,
+  type AbilitySuggestion,
+} from '@/lib/abilitySuggestions'
+import { WIKI_ROLE_INDEX } from '@/lib/wikiRoleIndex'
 import {
   GLOBAL_RECORD_ACTIONS,
   GROUP_SUB_ACTIONS,
@@ -2215,5 +2219,111 @@ describe('recordComposerMachine', () => {
       ctx,
     )
     expect(loseOwnRes.state.text).toBe('@#p1失去了自身能力')
+  })
+
+  it('opens player picker for Widow N1 chained quick action and guards stale isStatic flags', () => {
+    const ctx = makeCtx()
+    const widowWiki = WIKI_ROLE_INDEX.roles.find((r) => r.id === 'widow')
+    if (!widowWiki) throw new Error('Missing widow wiki role')
+    const widowRep = inferAbilitySuggestionReport(
+      {
+        id: widowWiki.id,
+        name: widowWiki.name,
+        ability: widowWiki.ability,
+      },
+      { phaseKind: 'night', phaseIndex: 1, actorDead: false, locale: 'zh-CN' },
+    )
+    const chainSug = widowRep.primarySuggestions.find(
+      (s) => s.id === 'curated-widow-grimoire-poison',
+    )
+    const informSug = widowRep.primarySuggestions.find(
+      (s) => s.id === 'curated-widow-inform-good',
+    )
+    if (!chainSug || !informSug) throw new Error('Missing Widow suggestions')
+
+    // 1. Clicking chained Grimoire + poison opens custom-quick-action picker instead of committing
+    const openChain = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: chainSug },
+      ],
+      ctx,
+    )
+    expect(openChain.commitEvent).toBeUndefined()
+    expect(openChain.state.recordPicker).toBe('custom-quick-action')
+    expect(openChain.state.pending.pendingCustomQuickAction?.statusEffect).toEqual({
+      target: 'target',
+      kind: 'poisoned',
+    })
+    expect(openChain.state.pending.customQuickActionSyncStatus).toBe(true)
+
+    // 2. Picking p2 and confirming commits full text and poisoned status patch
+    const committedChain = runSteps(
+      openChain.state,
+      [
+        { type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: 'target', value: 'p2' },
+        { type: 'CONFIRM_CUSTOM_QUICK_ACTION', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(committedChain.commitEvent?.text).toBe(
+      '@#p1查看了魔典并选择了@#p2，@#p2中毒了。',
+    )
+    expect(committedChain.commitEvent?.statusApply).toEqual([
+      { playerId: 'p2', statusId: 'poisoned', op: 'add' },
+    ])
+
+    // 3. Widow inform good opens picker and commits on single-tap selection
+    const informRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: informSug },
+      ],
+      ctx,
+    )
+    expect(informRes.commitEvent).toBeUndefined()
+    expect(informRes.state.recordPicker).toBe('custom-quick-action')
+    const informDone = runSteps(
+      informRes.state,
+      [
+        {
+          type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+          key: 'target',
+          value: 'p2',
+          autoCommitIfSingleSlot: true,
+        },
+      ],
+      ctx,
+    )
+    expect(informDone.commitEvent?.text).toBe(
+      '@#p2得知了@寡妇在场（放置「得知」标记）。',
+    )
+
+    // 4. Defense-in-depth: stale isStatic=true with {target} still opens picker
+    const staleStatic: AbilitySuggestion = {
+      id: 'stale-static-target',
+      label: '错误静态标记测试',
+      hint: '',
+      icon: 'choose',
+      action: {
+        kind: 'custom-quick-action',
+        actionId: 'stale-static-target',
+        label: '错误静态标记测试',
+        template: '{actor}选择了{target:目标玩家}',
+        isStatic: true,
+      },
+    }
+    const staleRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: staleStatic },
+      ],
+      ctx,
+    )
+    expect(staleRes.commitEvent).toBeUndefined()
+    expect(staleRes.state.recordPicker).toBe('custom-quick-action')
   })
 })
