@@ -4,6 +4,7 @@ import { EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS } from './curatedRoles/exp
 import { EXPERIMENTAL_TOWNSFOLK_CURATED_SPECS } from './curatedRoles/experimentalTownsfolk'
 import { HUADENG_CHUSHANG_CURATED_SPECS } from './curatedRoles/huadengChushang'
 import { SECTS_AND_VIOLETS_CURATED_SPECS } from './curatedRoles/sectsAndViolets'
+import { SHANYU_YULAI_CURATED_SPECS } from './curatedRoles/shanyuYulai'
 import type { CuratedRoleSpec } from './curatedRoles/shared'
 import { TROUBLE_BREWING_CURATED_SPECS } from './curatedRoles/troubleBrewing'
 
@@ -26,6 +27,7 @@ for (const spec of [
   ...EXPERIMENTAL_OUTSIDERS_MINIONS_CURATED_SPECS,
   ...EXPERIMENTAL_DEMONS_TRAVELERS_CURATED_SPECS,
   ...HUADENG_CHUSHANG_CURATED_SPECS,
+  ...SHANYU_YULAI_CURATED_SPECS,
 ]) {
   curatedMap.set(normalizeCuratedRoleId(spec.id), spec)
 }

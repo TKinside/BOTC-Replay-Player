@@ -1150,10 +1150,11 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
     })
 
     const gd = inferAbilitySuggestionReport(getWikiRoleDef('gudiao'))
-    expect(gd.suggestions[0]?.action.kind).toBe('learn-roles')
-    expect(gd.suggestions[0]?.action).toEqual({
-      kind: 'learn-roles',
-    })
+    expect(gd.suggestions.map((s) => s.id)).toEqual([
+      'curated-gudiao-poison',
+      'curated-gudiao-reverse',
+      'curated-gudiao-register',
+    ])
 
     const vi = inferAbilitySuggestionReport(getWikiRoleDef('villageidiot'))
     expect(vi.suggestions).toHaveLength(2)
@@ -1484,6 +1485,7 @@ describe('205-role full audit regression & English leak guard', () => {
     expect(dianyuzhang.suggestions[0]?.action).toEqual({
       kind: 'choose-players',
       expectedCount: 3,
+      defaultNote: '放置「判罚」标记',
     })
 
     const geling = inferAbilitySuggestionReport(getWikiRoleDef('geling'))
@@ -4224,6 +4226,478 @@ describe('Curated Batch 7: Huadeng Chushang (26 official roles + 2 revised varia
     expect(deriveLivePlayerStatuses(twM).byPlayerId.get('p1')?.dead).toBe(false)
     expect(findRecentExecutedPlayerId(twM, 'd1')).toBeUndefined()
     expect(derivePlayerTimeline(twM).latestPlayers.find((p) => p.id === 'p2')?.lostOwnAbility).toBe(true)
+  })
+})
+
+describe('Curated Batch 8: Shanyu Yulai (22 roles — 205/205 milestone)', () => {
+  const shanyuIds = [
+    'bingbi', 'chongfei', 'daoshi', 'fangshi', 'limao', 'qianke',
+    'tixingguan', 'xuncha', 'yinluren', 'yishi', 'zhen', 'zhifu',
+    'jiubao', 'rulianshi',
+    'gudiao', 'huapi', 'mengpo', 'niangjiushi',
+    'baojunnew', 'dianyuzhang', 'guhuoniao', 'jianning',
+  ] as const
+
+  const batch8Roles: RoleDef[] = [
+    ...shanyuIds.map((id) => getWikiRoleDef(id)),
+    { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'script-json' },
+    { id: 'librarian', name: '图书管理员', faction: 'townsfolk', source: 'script-json' },
+    { id: 'imp', name: '小恶魔', faction: 'demon', source: 'script-json' },
+    { id: 'poisoner', name: '投毒者', faction: 'minion', source: 'script-json' },
+  ]
+
+  function makeBatch8Match(
+    phases: Match['phases'],
+    events: Match['events'],
+    players: Match['players'],
+  ): Match {
+    return {
+      schemaVersion: 1,
+      id: 'm-batch8',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      script: {
+        id: 's-b8',
+        name: 'Batch 8',
+        origin: { kind: 'townsquare-json' },
+        roles: batch8Roles,
+      },
+      players,
+      phases,
+      events,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    }
+  }
+
+  it('achieves 205/205 full coverage across wikiRoleIndex plus 2 revised variants', () => {
+    expect(WIKI_ROLE_INDEX.roles).toHaveLength(205)
+    for (const r of WIKI_ROLE_INDEX.roles) {
+      expect(lookupCuratedRoleSpec(r.id), `missing curated role: ${r.id}`).toBeDefined()
+    }
+    const shanyuRoles = WIKI_ROLE_INDEX.roles.filter((r) => r.edition === '山雨欲来')
+    expect(shanyuRoles).toHaveLength(22)
+    for (const id of shanyuIds) {
+      expect(lookupCuratedRoleSpec(id), `missing shanyu id: ${id}`).toBeDefined()
+    }
+  })
+
+  it('fixes worksWhileDead and independent oncePerGame flags across Shanyu Yulai', () => {
+    for (const id of ['daoshi', 'limao', 'rulianshi', 'mengpo', 'guhuoniao', 'jianning']) {
+      expect(inferAbilitySuggestionReport(getWikiRoleDef(id)).mechanics?.worksWhileDead, id).toBe(false)
+    }
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('gudiao')).mechanics?.oncePerGame).toBe(false)
+    expect(inferAbilitySuggestionReport(getWikiRoleDef('guhuoniao')).mechanics?.oncePerGame).toBe(false)
+
+    // Independent once-per-game actions do not fold nightly primary actions
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('gudiao'), {
+        phaseKind: 'night',
+        phaseIndex: 2,
+        alreadyUsedOnceAbility: true,
+      }).primarySuggestions[0]?.id,
+    ).toBe('curated-gudiao-poison')
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('guhuoniao'), {
+        phaseKind: 'night',
+        phaseIndex: 2,
+        alreadyUsedOnceAbility: true,
+      }).primarySuggestions[0]?.id,
+    ).toBe('choose-then-death')
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('tixingguan'), {
+        phaseKind: 'night',
+        phaseIndex: 2,
+        alreadyUsedOnceAbility: true,
+      }).primarySuggestions[0]?.id,
+    ).toBe('learn-player-is-role')
+  })
+
+  it('enforces Jianning user wording revision (#22) and kills only target2 when Good', () => {
+    const jnAct = inferAbilitySuggestionReport(getWikiRoleDef('jianning')).suggestions.find(
+      (s) => s.id === 'curated-jianning-minion-kill',
+    )!.action
+    if (jnAct.kind !== 'custom-quick-action') throw new Error('Expected jianning action')
+    const rendered = renderCustomQuickActionPipeline(jnAct, {
+      actorToken: '@#p1',
+      values: { 'target:1': 'p2', 'target:2': 'p3' },
+      branchPicks: { 'jianning-target-align': ['target-good'] },
+      roles: batch8Roles,
+      locale: 'zh-CN',
+    })
+    expect(rendered).toContain('因@#p1能力，当晚，死亡的爪牙@#p2')
+    const effects = collectCustomQuickActionPipelineStatusEffects(
+      jnAct,
+      { 'jianning-target-align': ['target-good'] },
+      { values: { 'target:1': 'p2', 'target:2': 'p3' } },
+    )
+    expect(effects).toEqual([{ playerId: 'p3', statusId: 'dead', op: 'add' }])
+
+    const m = makeBatch8Match(
+      [{ id: 'n2', kind: 'night', index: 2, label: 'N2' }],
+      [{ id: 'e1', typeId: 'custom', phaseId: 'n2', at: '2026-12-22T00:00:00.000Z', payload: {}, text: rendered }],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'jianning' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'poisoner' },
+        { id: 'p3', name: '丙', seatIndex: 2, roleId: 'washerwoman' },
+      ],
+    )
+    const st = deriveLivePlayerStatuses(m)
+    expect(st.byPlayerId.get('p2')?.dead).toBe(false)
+    expect(st.byPlayerId.get('p3')?.dead).toBe(true)
+  })
+
+  it('syncs Limao swap, Yishi ability loss, Jiubao drunk lifecycle, Rulianshi, Gudiao, Huapi, Mengpo, Dianyuzhang, and Guhuoniao', () => {
+    // Limao swaps roles with Prince
+    const limaoAct = inferAbilitySuggestionReport(getWikiRoleDef('limao')).suggestions.find(
+      (s) => s.id === 'curated-limao-swap',
+    )!.action
+    if (limaoAct.kind !== 'custom-quick-action') throw new Error('Expected limao swap')
+    const lmM = makeBatch8Match(
+      [{ id: 'n2', kind: 'night', index: 2, label: 'N2' }],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'n2',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(limaoAct, {
+            actorToken: '@#p1',
+            values: { target: 'p2', role: 'washerwoman' },
+            branchPicks: {},
+            roles: batch8Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'limao' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+      ],
+    )
+    const lmTl = derivePlayerTimeline(lmM)
+    expect(lmTl.latestPlayers.find((p) => p.id === 'p1')?.roleId).toBe('washerwoman')
+    expect(lmTl.latestPlayers.find((p) => p.id === 'p2')?.roleId).toBe('limao')
+
+    // Yishi loses own ability when learning both Yes & No
+    const ysAct = inferAbilitySuggestionReport(getWikiRoleDef('yishi')).suggestions.find(
+      (s) => s.id === 'curated-yishi-result',
+    )!.action
+    if (ysAct.kind !== 'custom-quick-action') throw new Error('Expected yishi result')
+    const ysM = makeBatch8Match(
+      [{ id: 'n2', kind: 'night', index: 2, label: 'N2' }],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'n2',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(ysAct, {
+            actorToken: '@#p1',
+            values: {},
+            branchPicks: { 'yishi-result-branch': ['yes-lose'] },
+            roles: batch8Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [{ id: 'p1', name: '甲', seatIndex: 0, roleId: 'yishi' }],
+    )
+    expect(derivePlayerTimeline(ysM).latestPlayers.find((p) => p.id === 'p1')?.lostOwnAbility).toBe(true)
+
+    // Jiubao: setup drunk, non-exec death sobers, shift moves drunk, exec persists
+    const jbSetup = inferAbilitySuggestionReport(getWikiRoleDef('jiubao')).suggestions.find(
+      (s) => s.id === 'curated-jiubao-drunk',
+    )!.action
+    const jbUpd = inferAbilitySuggestionReport(getWikiRoleDef('jiubao')).suggestions.find(
+      (s) => s.id === 'curated-jiubao-update',
+    )!.action
+    if (jbSetup.kind !== 'custom-quick-action' || jbUpd.kind !== 'custom-quick-action') {
+      throw new Error('Expected jiubao actions')
+    }
+    const jbSetupText = renderCustomQuickActionPipeline(jbSetup, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      branchPicks: {},
+      roles: batch8Roles,
+      locale: 'zh-CN',
+    })
+    const jbNonExec = renderCustomQuickActionPipeline(jbUpd, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      branchPicks: { 'jiubao-update-mode': ['non-exec-death'] },
+      roles: batch8Roles,
+      locale: 'zh-CN',
+    })
+    const jbShift = renderCustomQuickActionPipeline(jbUpd, {
+      actorToken: '@#p1',
+      values: { 'target:1': 'p2', 'target:2': 'p3' },
+      branchPicks: { 'jiubao-update-mode': ['neighbor-shift'] },
+      roles: batch8Roles,
+      locale: 'zh-CN',
+    })
+    const jbExec = renderCustomQuickActionPipeline(jbUpd, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      branchPicks: { 'jiubao-update-mode': ['exec-persist'] },
+      roles: batch8Roles,
+      locale: 'zh-CN',
+    })
+    const jbPlayers: Match['players'] = [
+      { id: 'p1', name: '甲', seatIndex: 0, roleId: 'jiubao' },
+      { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+      { id: 'p3', name: '丙', seatIndex: 2, roleId: 'librarian' },
+    ]
+    const jbNonExecM = makeBatch8Match(
+      [{ id: 's0', kind: 'setup', index: 0, label: 'S0' }, { id: 'n2', kind: 'night', index: 2, label: 'N2' }],
+      [
+        { id: 'e1', typeId: 'custom', phaseId: 's0', at: '2026-12-22T00:00:00.000Z', payload: {}, text: jbSetupText },
+        { id: 'e2', typeId: 'custom', phaseId: 'n2', at: '2026-12-22T00:01:00.000Z', payload: {}, text: jbNonExec },
+      ],
+      jbPlayers,
+    )
+    expect(deriveLivePlayerStatuses(jbNonExecM).byPlayerId.get('p2')?.conditions).toEqual([])
+    const jbShiftM = makeBatch8Match(
+      [{ id: 's0', kind: 'setup', index: 0, label: 'S0' }, { id: 'd1', kind: 'day', index: 1, label: 'D1' }],
+      [
+        { id: 'e1', typeId: 'custom', phaseId: 's0', at: '2026-12-22T00:00:00.000Z', payload: {}, text: jbSetupText },
+        { id: 'e2', typeId: 'custom', phaseId: 'd1', at: '2026-12-22T00:01:00.000Z', payload: {}, text: jbShift },
+      ],
+      jbPlayers,
+    )
+    const jbShiftSt = deriveLivePlayerStatuses(jbShiftM)
+    expect(jbShiftSt.byPlayerId.get('p2')?.conditions).toEqual([])
+    expect(jbShiftSt.byPlayerId.get('p3')?.conditions).toEqual(['drunk'])
+    const jbExecM = makeBatch8Match(
+      [{ id: 's0', kind: 'setup', index: 0, label: 'S0' }, { id: 'd1', kind: 'day', index: 1, label: 'D1' }],
+      [
+        { id: 'e1', typeId: 'custom', phaseId: 's0', at: '2026-12-22T00:00:00.000Z', payload: {}, text: jbSetupText },
+        { id: 'e2', typeId: 'custom', phaseId: 'd1', at: '2026-12-22T00:01:00.000Z', payload: {}, text: jbExec },
+      ],
+      jbPlayers,
+    )
+    expect(deriveLivePlayerStatuses(jbExecM).byPlayerId.get('p2')?.conditions).toEqual(['drunk'])
+
+    // Rulianshi becomes Evil Demon & loses ability at <=4 alive
+    const rlsAct = inferAbilitySuggestionReport(getWikiRoleDef('rulianshi')).suggestions.find(
+      (s) => s.id === 'curated-rulianshi-become-demon',
+    )!.action
+    const rlsLose = inferAbilitySuggestionReport(getWikiRoleDef('rulianshi')).suggestions.find(
+      (s) => s.id === 'curated-rulianshi-lose-ability',
+    )!.action
+    if (rlsAct.kind !== 'custom-quick-action' || rlsLose.kind !== 'custom-quick-action') {
+      throw new Error('Expected rulianshi actions')
+    }
+    const rlsM = makeBatch8Match(
+      [{ id: 'd1', kind: 'day', index: 1, label: 'D1' }],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'd1',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(rlsAct, {
+            actorToken: '@#p1',
+            values: { target: 'p2', role: 'imp' },
+            branchPicks: {},
+            roles: batch8Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'rulianshi' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'imp' },
+      ],
+    )
+    const rlsP1 = derivePlayerTimeline(rlsM).latestPlayers.find((p) => p.id === 'p1')
+    expect(rlsP1?.roleId).toBe('imp')
+    expect(rlsP1?.alignment).toBe('evil')
+
+    const rlsLoseM = makeBatch8Match(
+      [{ id: 'd2', kind: 'day', index: 2, label: 'D2' }],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'd2',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(rlsLose, {
+            actorToken: '@#p1',
+            values: {},
+            branchPicks: {},
+            roles: batch8Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [{ id: 'p1', name: '甲', seatIndex: 0, roleId: 'rulianshi' }],
+    )
+    expect(derivePlayerTimeline(rlsLoseM).latestPlayers.find((p) => p.id === 'p1')?.lostOwnAbility).toBe(true)
+
+    // Huapi marks dead then revives on rebirth
+    const hpCorpse = inferAbilitySuggestionReport(getWikiRoleDef('huapi')).suggestions.find(
+      (s) => s.id === 'curated-huapi-corpse',
+    )!.action
+    const hpRebirth = inferAbilitySuggestionReport(getWikiRoleDef('huapi')).suggestions.find(
+      (s) => s.id === 'curated-huapi-rebirth',
+    )!.action
+    if (hpCorpse.kind !== 'custom-quick-action' || hpRebirth.kind !== 'custom-quick-action') {
+      throw new Error('Expected huapi actions')
+    }
+    const hpM = makeBatch8Match(
+      [{ id: 'n1', kind: 'night', index: 1, label: 'N1' }, { id: 'n2', kind: 'night', index: 2, label: 'N2' }],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'n1',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(hpCorpse, {
+            actorToken: '@#p1',
+            values: { target: 'p2' },
+            branchPicks: {},
+            roles: batch8Roles,
+            locale: 'zh-CN',
+          }),
+        },
+        {
+          id: 'e2',
+          typeId: 'custom',
+          phaseId: 'n2',
+          at: '2026-12-22T00:01:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(hpRebirth, {
+            actorToken: '@#p1',
+            values: { target: 'p2' },
+            branchPicks: {},
+            roles: batch8Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'huapi' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+      ],
+    )
+    const hpSt = deriveLivePlayerStatuses(hpM)
+    expect(hpSt.statusBeforeEvent.get('e2')?.get('p2')?.dead).toBe(true)
+    expect(hpSt.byPlayerId.get('p2')?.dead).toBe(false)
+
+    // Mengpo option 1 loses own ability; option 2 kills; protected does not die
+    const mpAct = inferAbilitySuggestionReport(getWikiRoleDef('mengpo')).suggestions[0]!.action
+    if (mpAct.kind !== 'custom-quick-action') throw new Error('Expected mengpo action')
+    const mpOpt1M = makeBatch8Match(
+      [{ id: 'n2', kind: 'night', index: 2, label: 'N2' }],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'n2',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(mpAct, {
+            actorToken: '@#p1',
+            values: { target: 'p2' },
+            branchPicks: { 'mengpo-decision': ['opt-lose-ability'] },
+            roles: batch8Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'mengpo' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+      ],
+    )
+    expect(derivePlayerTimeline(mpOpt1M).latestPlayers.find((p) => p.id === 'p2')?.lostOwnAbility).toBe(true)
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(mpAct, { 'mengpo-decision': ['opt-die-keep'] }, { values: { target: 'p2' } }),
+    ).toEqual([{ playerId: 'p2', statusId: 'dead', op: 'add' }])
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(mpAct, { 'mengpo-decision': ['opt-die-protected'] }, { values: { target: 'p2' } }),
+    ).toEqual([])
+
+    // Dianyuzhang day mark does NOT re-trigger death (zh-CN & en); resolve kills remaining sentenced
+    const dyzMark = inferAbilitySuggestionReport(getWikiRoleDef('dianyuzhang')).suggestions.find(
+      (s) => s.id === 'curated-dianyuzhang-day-mark',
+    )!.action
+    if (dyzMark.kind !== 'custom-quick-action') throw new Error('Expected dianyuzhang mark')
+    for (const loc of ['zh-CN', 'en'] as const) {
+      const m = makeBatch8Match(
+        [{ id: 'd1', kind: 'day', index: 1, label: 'D1' }],
+        [
+          {
+            id: 'e1',
+            typeId: 'custom',
+            phaseId: 'd1',
+            at: '2026-12-22T00:00:00.000Z',
+            payload: {},
+            text: renderCustomQuickActionPipeline(dyzMark, {
+              actorToken: '@#p1',
+              values: { target: 'p2' },
+              branchPicks: {},
+              roles: batch8Roles,
+              locale: loc,
+            }),
+          },
+        ],
+        [
+          { id: 'p1', name: '甲', seatIndex: 0, roleId: 'dianyuzhang' },
+          { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+        ],
+      )
+      expect(deriveLivePlayerStatuses(m).byPlayerId.get('p2')?.dead, `dianyuzhang mark ${loc}`).toBe(false)
+    }
+
+    // Guhuoniao gains executed Minion ability
+    const ghnAct = inferAbilitySuggestionReport(getWikiRoleDef('guhuoniao')).suggestions.find(
+      (s) => s.id === 'curated-guhuoniao-gain',
+    )!.action
+    if (ghnAct.kind !== 'custom-quick-action') throw new Error('Expected guhuoniao gain')
+    const ghnM = makeBatch8Match(
+      [{ id: 'd1', kind: 'day', index: 1, label: 'D1' }],
+      [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'd1',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: renderCustomQuickActionPipeline(ghnAct, {
+            actorToken: '@#p1',
+            values: { target: 'p2', role: 'poisoner' },
+            branchPicks: {},
+            roles: batch8Roles,
+            locale: 'zh-CN',
+          }),
+        },
+      ],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'guhuoniao' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'poisoner' },
+      ],
+    )
+    expect(
+      derivePlayerTimeline(ghnM)
+        .latestPlayers.find((p) => p.id === 'p1')
+        ?.gainedAbilities?.map((g) => (g.kind === 'role' ? g.roleId : undefined)),
+    ).toEqual(['poisoner'])
+
+    // Gudiao poisons target
+    const gdPoison = inferAbilitySuggestionReport(getWikiRoleDef('gudiao')).suggestions.find(
+      (s) => s.id === 'curated-gudiao-poison',
+    )!.action
+    if (gdPoison.kind !== 'custom-quick-action') throw new Error('Expected gudiao poison')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(gdPoison, {}, { values: { target: 'p2', role: 'washerwoman' } }),
+    ).toEqual([{ playerId: 'p2', statusId: 'poisoned', op: 'add' }])
   })
 })
 
