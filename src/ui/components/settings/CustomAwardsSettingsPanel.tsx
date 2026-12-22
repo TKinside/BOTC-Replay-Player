@@ -1,12 +1,16 @@
 import { useState } from 'react'
-import type { AwardToneId, CustomAwardDef } from '@/domain'
+import type { AwardIconId, AwardToneId, CustomAwardDef } from '@/domain'
 import {
   AWARD_TONE_IDS,
   AWARD_TONE_PALETTE,
+  DEFAULT_AWARD_ICON,
   MAX_AWARD_DESC_LENGTH,
   MAX_AWARD_NAME_LENGTH,
+  normalizeAwardIcon,
 } from '@/lib/customAwards'
 import { useLocale } from '../../hooks/useLocale'
+import { AwardBadgeIcon } from '../AwardBadgeIcon'
+import { AwardIconPicker } from '../AwardIconPicker'
 import { DraftingEmptyEmblem } from '../DraftingEmptyEmblem'
 import { GrimoireConfirmDialog } from '../motion/GrimoireConfirmDialog'
 import { SettingsSectionFrame } from './SettingsPrimitives'
@@ -22,11 +26,17 @@ export function CustomAwardsSettingsPanel({
   onCreateAward: (input: {
     name: string
     tone: AwardToneId
+    icon?: AwardIconId
     description?: string
   }) => CustomAwardDef | null
   onUpdateAward: (
     id: string,
-    patch: { name?: string; tone?: AwardToneId; description?: string },
+    patch: {
+      name?: string
+      tone?: AwardToneId
+      icon?: AwardIconId
+      description?: string
+    },
   ) => void
   onDeleteAward: (id: string) => void
   onMoveAward: (id: string, delta: -1 | 1) => void
@@ -34,11 +44,13 @@ export function CustomAwardsSettingsPanel({
   const { t } = useLocale()
   const [name, setName] = useState('')
   const [tone, setTone] = useState<AwardToneId>('brass')
+  const [icon, setIcon] = useState<AwardIconId>(DEFAULT_AWARD_ICON)
   const [description, setDescription] = useState('')
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const [editTone, setEditTone] = useState<AwardToneId>('brass')
+  const [editIcon, setEditIcon] = useState<AwardIconId>(DEFAULT_AWARD_ICON)
   const [editDesc, setEditDesc] = useState('')
 
   const [pendingDelete, setPendingDelete] = useState<CustomAwardDef | null>(null)
@@ -49,17 +61,20 @@ export function CustomAwardsSettingsPanel({
     onCreateAward({
       name: name.trim(),
       tone,
+      icon,
       description: description.trim() || undefined,
     })
     setName('')
     setDescription('')
     setTone('brass')
+    setIcon(DEFAULT_AWARD_ICON)
   }
 
   function startEdit(item: CustomAwardDef) {
     setEditingId(item.id)
     setEditName(item.name)
     setEditTone(item.tone)
+    setEditIcon(normalizeAwardIcon(item.icon))
     setEditDesc(item.description ?? '')
   }
 
@@ -68,6 +83,7 @@ export function CustomAwardsSettingsPanel({
     onUpdateAward(editingId, {
       name: editName.trim(),
       tone: editTone,
+      icon: editIcon,
       description: editDesc.trim(),
     })
     setEditingId(null)
@@ -160,16 +176,29 @@ export function CustomAwardsSettingsPanel({
           </label>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {renderTonePicker(tone, setTone, 'settings-award-create')}
-          <button
-            type="submit"
-            disabled={!name.trim()}
-            data-testid="settings-award-create-btn"
-            className="btn-primary min-h-8 shrink-0 px-4 text-xs disabled:opacity-50"
-          >
-            {t('settings:awards.createBtn')}
-          </button>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-[var(--ink-muted)]">
+              {t('settings:awards.iconLabel')}
+            </span>
+            <AwardIconPicker
+              value={icon}
+              tone={tone}
+              onChange={setIcon}
+              testIdPrefix="settings-award-create"
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            {renderTonePicker(tone, setTone, 'settings-award-create')}
+            <button
+              type="submit"
+              disabled={!name.trim()}
+              data-testid="settings-award-create-btn"
+              className="btn-primary min-h-8 shrink-0 px-4 text-xs disabled:opacity-50"
+            >
+              {t('settings:awards.createBtn')}
+            </button>
+          </div>
         </div>
       </form>
 
@@ -215,6 +244,17 @@ export function CustomAwardsSettingsPanel({
                         className="min-h-8 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
                       />
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] text-[var(--ink-muted)]">
+                        {t('settings:awards.iconLabel')}
+                      </span>
+                      <AwardIconPicker
+                        value={editIcon}
+                        tone={editTone}
+                        onChange={setEditIcon}
+                        testIdPrefix="settings-award-edit"
+                      />
+                    </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       {renderTonePicker(editTone, setEditTone, 'settings-award-edit')}
                       <div className="flex items-center gap-1.5">
@@ -241,10 +281,10 @@ export function CustomAwardsSettingsPanel({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          aria-hidden="true"
-                          className="size-2 shrink-0 rotate-45"
-                          style={{ backgroundColor: style.bar }}
+                        <AwardBadgeIcon
+                          icon={award.icon}
+                          size={15}
+                          style={{ color: style.ink }}
                         />
                         <span className="font-semibold" style={{ color: style.ink }}>
                           {award.name}
@@ -254,7 +294,7 @@ export function CustomAwardsSettingsPanel({
                         </span>
                       </div>
                       {award.description ? (
-                        <p className="mt-1 pl-4 text-[11px] text-[var(--ink-muted)]">
+                        <p className="mt-1 pl-6 text-[11px] text-[var(--ink-muted)]">
                           {award.description}
                         </p>
                       ) : null}

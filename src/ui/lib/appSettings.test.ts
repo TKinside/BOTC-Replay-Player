@@ -164,6 +164,7 @@ describe('appSettings persistence', () => {
         showPhaseEnLabel: false,
         showInlineRoleIcons: false,
         showPlayerStatusTags: false,
+        showMatchAwards: false,
         deathMarkerStyle: 'strike-only',
       },
       storage,
@@ -188,6 +189,7 @@ describe('appSettings persistence', () => {
       exportTheme: 'parchment',
       watermarkMode: 'both',
       storytellerName: '川流 · Alice',
+      showMatchAwards: false,
     })
 
     storage.setItem(
@@ -200,6 +202,7 @@ describe('appSettings persistence', () => {
         logDensity: 'huge',
         deathMarkerStyle: 'bad',
         showPhaseEnLabel: 123,
+        showMatchAwards: 'yes',
       }),
     )
     const clean = loadAppSettings(storage)
@@ -210,5 +213,6 @@ describe('appSettings persistence', () => {
     expect(clean.logDensity).toBe('standard')
     expect(clean.deathMarkerStyle).toBe('shroud-and-strike')
     expect(clean.showPhaseEnLabel).toBe(true)
+    expect(clean.showMatchAwards).toBe(true)
   })
 })

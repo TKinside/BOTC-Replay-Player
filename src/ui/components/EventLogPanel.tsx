@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type {
+  CustomAwardDef,
   EventImageAttachment,
   GameEvent,
   ManualPlayerStatusOverrides,
@@ -74,6 +75,7 @@ import { CustomRoleQuickActionsModal } from './CustomRoleQuickActionsModal'
 import { EditEventModal } from './EditEventModal'
 import { EventLogText } from './EventLogText'
 import { LogCommandDesk } from './LogCommandDesk'
+import { MatchAwardsHonorRoll } from './MatchAwardsHonorRoll'
 import { PhaseComposer } from './PhaseComposer'
 import { PhaseTimeline } from './PhaseTimeline'
 import { PrivateChatModal } from './PrivateChatModal'
@@ -100,6 +102,8 @@ interface EventLogPanelProps {
   ) => void
   onUpdateEvent: (eventId: string, patch: UpdateEventPatch) => void
   onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
+  customAwards?: readonly CustomAwardDef[]
+  onOpenAwards?: () => void
   onRecordEvent: (input: {
     typeId: string
     text?: string
@@ -120,6 +124,8 @@ export function EventLogPanel({
   onReorderEvent,
   onUpdateEvent,
   onUpdateStatusOverrides,
+  customAwards,
+  onOpenAwards,
   onRecordEvent,
 }: EventLogPanelProps) {
   const { locale, t } = useLocale('composer')
@@ -1378,6 +1384,12 @@ export function EventLogPanel({
             setPinnedArcEventId((cur) => (cur === eventId ? null : eventId))
           }
         />
+        <MatchAwardsHonorRoll
+          match={match}
+          awards={customAwards}
+          onOpenManage={onOpenAwards}
+          className="mt-3"
+        />
       </div>
 
       {/* Mobile expandable floating bottom sheet for 圆桌状态 */}
@@ -1999,6 +2011,7 @@ export function EventLogPanel({
               })
             }}
             customRoleActionsManagerOpen={Boolean(quickActionModalTarget)}
+            onOpenAwardsModal={onOpenAwards}
             onSaveCustomTextAsQuickAction={(draft) =>
               handleSaveAsQuickAction(draft, activePhasePlayers)
             }

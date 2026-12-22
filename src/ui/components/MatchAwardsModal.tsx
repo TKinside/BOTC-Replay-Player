@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'motion/react'
 import {
   readMatchPlayerAwards,
+  type AwardIconId,
   type AwardToneId,
   type CustomAwardDef,
   type Match,
@@ -10,8 +11,11 @@ import {
 import {
   AWARD_TONE_IDS,
   AWARD_TONE_PALETTE,
+  DEFAULT_AWARD_ICON,
   MAX_AWARD_DESC_LENGTH,
   MAX_AWARD_NAME_LENGTH,
+  MAX_AWARD_NOTE_LENGTH,
+  normalizeAwardIcon,
 } from '@/lib/customAwards'
 import { localizeScriptRoles } from '@/lib/roleLocalization'
 import { useLocale } from '../hooks/useLocale'
@@ -22,6 +26,8 @@ import {
   MOTION_SPRINGS,
   motionSpring,
 } from '../lib/motionPrefs'
+import { AwardBadgeIcon } from './AwardBadgeIcon'
+import { AwardIconPicker } from './AwardIconPicker'
 import { GrimoireDialogSurface } from './motion/GrimoireDialog'
 import { GrimoireConfirmDialog } from './motion/GrimoireConfirmDialog'
 import { RoleIcon } from './RoleIcon'
@@ -32,22 +38,83 @@ export interface MatchAwardsModalProps {
   match: Match
   awards: readonly CustomAwardDef[]
   onToggleAward: (input: {
-    award: Pick<CustomAwardDef, 'id' | 'name' | 'tone'>
+    award: Pick<CustomAwardDef, 'id' | 'name' | 'tone' | 'icon' | 'description'>
     playerId: string
+    note?: string
+  }) => void
+  onUpdateAwardNote?: (input: {
+    awardId: string
+    playerId: string
+    note?: string
   }) => void
   onSetPlayerAwards: (entries: readonly MatchPlayerAwardEntry[]) => void
   onCreateAward: (input: {
     name: string
     tone: AwardToneId
+    icon?: AwardIconId
     description?: string
   }) => CustomAwardDef | null
   onUpdateAward: (
     id: string,
-    patch: { name?: string; tone?: AwardToneId; description?: string },
+    patch: {
+      name?: string
+      tone?: AwardToneId
+      icon?: AwardIconId
+      description?: string
+    },
   ) => void
   onDeleteAward: (id: string) => void
   onMoveAward: (id: string, delta: -1 | 1) => void
   onClose: () => void
+}
+
+function AwardGrantNoteInput({
+  seatNumber,
+  playerName,
+  initialNote,
+  testId,
+  onSave,
+}: {
+  seatNumber: number
+  playerName: string
+  initialNote: string
+  testId: string
+  onSave: (note: string) => void
+}) {
+  const { t } = useLocale()
+  const [draft, setDraft] = useState(initialNote)
+
+  function commit() {
+    const clean = draft.trim()
+    if (clean !== initialNote.trim()) {
+      onSave(clean)
+    }
+  }
+
+  return (
+    <label className="flex items-center gap-2 text-[11px]">
+      <span className="w-24 shrink-0 truncate text-[var(--ink-muted)]">
+        <span className="tabular-nums">{seatNumber}.</span> {playerName}
+      </span>
+      <input
+        type="text"
+        maxLength={MAX_AWARD_NOTE_LENGTH}
+        data-testid={testId}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            commit()
+            ;(e.currentTarget as HTMLInputElement).blur()
+          }
+        }}
+        placeholder={t('editor:awards.notePlaceholder')}
+        className="min-h-7 min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 text-[11px] text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+      />
+    </label>
+  )
 }
 
 function AwardToneSwatches({
@@ -101,22 +168,34 @@ function AwardCreateForm({
   onSubmit,
   testIdPrefix,
 }: {
-  onSubmit: (input: { name: string; tone: AwardToneId; description?: string }) => void
+  onSubmit: (input: {
+    name: string
+    tone: AwardToneId
+    icon?: AwardIconId
+    description?: string
+  }) => void
   testIdPrefix: string
 }) {
   const { t } = useLocale()
   const [name, setName] = useState('')
   const [tone, setTone] = useState<AwardToneId>('brass')
+  const [icon, setIcon] = useState<AwardIconId>(DEFAULT_AWARD_ICON)
   const [description, setDescription] = useState('')
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const clean = name.trim()
     if (!clean) return
-    onSubmit({ name: clean, tone, description: description.trim() || undefined })
+    onSubmit({
+      name: clean,
+      tone,
+      icon,
+      description: description.trim() || undefined,
+    })
     setName('')
     setDescription('')
     setTone('brass')
+    setIcon(DEFAULT_AWARD_ICON)
   }
 
   return (
@@ -154,6 +233,17 @@ function AwardCreateForm({
           />
         </label>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px] text-[var(--ink-muted)]">
+          {t('settings:awards.iconLabel')}
+        </span>
+        <AwardIconPicker
+          value={icon}
+          tone={tone}
+          onChange={setIcon}
+          testIdPrefix={testIdPrefix}
+        />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <AwardToneSwatches
           value={tone}
@@ -184,11 +274,17 @@ function MatchAwardManageList({
   onCreateAward: (input: {
     name: string
     tone: AwardToneId
+    icon?: AwardIconId
     description?: string
   }) => void
   onUpdateAward: (
     id: string,
-    patch: { name?: string; tone?: AwardToneId; description?: string },
+    patch: {
+      name?: string
+      tone?: AwardToneId
+      icon?: AwardIconId
+      description?: string
+    },
   ) => void
   onMoveAward: (id: string, delta: -1 | 1) => void
   onRequestDelete: (award: CustomAwardDef) => void
@@ -197,12 +293,14 @@ function MatchAwardManageList({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const [editTone, setEditTone] = useState<AwardToneId>('brass')
+  const [editIcon, setEditIcon] = useState<AwardIconId>(DEFAULT_AWARD_ICON)
   const [editDesc, setEditDesc] = useState('')
 
   function startEdit(award: CustomAwardDef) {
     setEditingId(award.id)
     setEditName(award.name)
     setEditTone(award.tone)
+    setEditIcon(normalizeAwardIcon(award.icon))
     setEditDesc(award.description ?? '')
   }
 
@@ -211,6 +309,7 @@ function MatchAwardManageList({
     onUpdateAward(editingId, {
       name: editName.trim(),
       tone: editTone,
+      icon: editIcon,
       description: editDesc.trim(),
     })
     setEditingId(null)
@@ -249,6 +348,17 @@ function MatchAwardManageList({
                       className="min-h-8 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
                     />
                   </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] text-[var(--ink-muted)]">
+                      {t('settings:awards.iconLabel')}
+                    </span>
+                    <AwardIconPicker
+                      value={editIcon}
+                      tone={editTone}
+                      onChange={setEditIcon}
+                      testIdPrefix={`modal-award-edit-${award.id}`}
+                    />
+                  </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <AwardToneSwatches
                       value={editTone}
@@ -277,10 +387,10 @@ function MatchAwardManageList({
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      aria-hidden="true"
-                      className="size-2 shrink-0 rotate-45"
-                      style={{ backgroundColor: style.bar }}
+                    <AwardBadgeIcon
+                      icon={award.icon}
+                      size={14}
+                      style={{ color: style.ink }}
                     />
                     <span className="font-semibold" style={{ color: style.ink }}>
                       {award.name}
@@ -339,6 +449,7 @@ export function MatchAwardsModal({
   match,
   awards,
   onToggleAward,
+  onUpdateAwardNote,
   onSetPlayerAwards,
   onCreateAward,
   onUpdateAward,
@@ -353,6 +464,10 @@ export function MatchAwardsModal({
   const [pendingDelete, setPendingDelete] = useState<CustomAwardDef | null>(null)
 
   const matchEntries = useMemo(() => readMatchPlayerAwards(match), [match])
+  const entryByKey = useMemo(
+    () => new Map(matchEntries.map((e) => [`${e.awardId}::${e.playerId}`, e])),
+    [matchEntries],
+  )
   const grantedKeySet = useMemo(
     () => new Set(matchEntries.map((e) => `${e.awardId}::${e.playerId}`)),
     [matchEntries],
@@ -396,6 +511,7 @@ export function MatchAwardsModal({
   function handleCreate(input: {
     name: string
     tone: AwardToneId
+    icon?: AwardIconId
     description?: string
   }) {
     const created = onCreateAward(input)
@@ -545,7 +661,12 @@ export function MatchAwardsModal({
                         style={{ borderLeftWidth: 3, borderLeftColor: style.bar }}
                       >
                         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                          <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <AwardBadgeIcon
+                              icon={award.icon}
+                              size={15}
+                              style={{ color: style.ink }}
+                            />
                             <h4
                               className="text-xs font-semibold"
                               style={{ color: style.ink }}
@@ -581,6 +702,8 @@ export function MatchAwardsModal({
                                       id: award.id,
                                       name: award.name,
                                       tone: award.tone,
+                                      icon: award.icon,
+                                      description: award.description,
                                     },
                                     playerId: player.id,
                                   })
@@ -621,6 +744,31 @@ export function MatchAwardsModal({
                             )
                           })}
                         </div>
+                        {onUpdateAwardNote && recipientCount > 0 ? (
+                          <div className="mt-2.5 flex flex-col gap-1.5 border-t border-[var(--line)]/65 pt-2">
+                            {orderedPlayers
+                              .filter((p) => grantedKeySet.has(`${award.id}::${p.id}`))
+                              .map((player) => {
+                                const entry = entryByKey.get(`${award.id}::${player.id}`)
+                                return (
+                                  <AwardGrantNoteInput
+                                    key={`${award.id}::${player.id}::${entry?.note ?? ''}`}
+                                    seatNumber={player.seatIndex + 1}
+                                    playerName={player.name}
+                                    initialNote={entry?.note ?? ''}
+                                    testId={`match-award-note-${award.id}-${player.id}`}
+                                    onSave={(nextNote) =>
+                                      onUpdateAwardNote({
+                                        awardId: award.id,
+                                        playerId: player.id,
+                                        note: nextNote,
+                                      })
+                                    }
+                                  />
+                                )
+                              })}
+                          </div>
+                        ) : null}
                       </section>
                     )
                   })}
@@ -647,9 +795,15 @@ export function MatchAwardsModal({
                                 color: style.ink,
                               }}
                             >
+                              <AwardBadgeIcon icon={entry.snapshotIcon} size={12} />
                               <span className="font-medium">{entry.snapshotName}</span>
                               <span>·</span>
                               <span>{p?.name ?? entry.playerId}</span>
+                              {entry.note ? (
+                                <span className="max-w-44 truncate opacity-80">
+                                  ({entry.note})
+                                </span>
+                              ) : null}
                               <button
                                 type="button"
                                 aria-label={t('editor:awards.removeArchivedAria')}

@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { AWARD_TONE_PALETTE } from '@/lib/customAwards'
 import type { AwardStatRow, PlayerAwardSummaryRow } from '@/lib/matchStats'
+import { useCustomAwards } from '../../hooks/useCustomAwards'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { usePageTransition } from '../../hooks/usePageTransition'
@@ -12,6 +13,7 @@ import {
   MOTION_SPRINGS,
   motionSpring,
 } from '../../lib/motionPrefs'
+import { AwardBadgeIcon } from '../AwardBadgeIcon'
 import { DraftingEmptyEmblem } from '../DraftingEmptyEmblem'
 
 type AwardsViewMode = 'by-award' | 'by-player'
@@ -31,6 +33,11 @@ export function StatsAwardsSection({
   totalAwardGrants: number
 }) {
   const { t } = useLocale()
+  const { awards: customAwards } = useCustomAwards()
+  const iconById = useMemo(
+    () => new Map(customAwards.map((a) => [a.id, a.icon])),
+    [customAwards],
+  )
   const motionOn = useMotionEnabled()
   const pageTransition = usePageTransition()
   const [mode, setMode] = useState<AwardsViewMode>('by-award')
@@ -153,10 +160,10 @@ export function StatsAwardsSection({
                     <header className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--line)]/75 pb-2.5">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            aria-hidden="true"
-                            className="size-2 shrink-0 rotate-45"
-                            style={{ backgroundColor: style.bar }}
+                          <AwardBadgeIcon
+                            icon={iconById.get(award.awardId)}
+                            size={15}
+                            style={{ color: style.ink }}
                           />
                           <h3 className="text-sm font-semibold" style={{ color: style.ink }}>
                             {award.name}
@@ -168,7 +175,7 @@ export function StatsAwardsSection({
                           ) : null}
                         </div>
                         {award.description ? (
-                          <p className="mt-1 pl-4 text-[11px] text-[var(--ink-muted)]">
+                          <p className="mt-1 pl-6 text-[11px] text-[var(--ink-muted)]">
                             {award.description}
                           </p>
                         ) : null}
@@ -287,6 +294,10 @@ export function StatsAwardsSection({
                                   color: style.ink,
                                 }}
                               >
+                                <AwardBadgeIcon
+                                  icon={iconById.get(item.awardId)}
+                                  size={12}
+                                />
                                 <span className="font-medium">{item.name}</span>
                                 <span>×{item.count}</span>
                                 {item.archived ? (

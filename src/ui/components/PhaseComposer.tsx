@@ -88,6 +88,7 @@ export interface PhaseComposerProps {
   }
   groupQuickActionsCount?: number
   onManageGroupQuickActions?: (groupId: GroupEntityId) => void
+  onOpenAwardsModal?: () => void
   customRoleActionsManagerOpen?: boolean
   onSaveCustomTextAsQuickAction?: (draft: {
     text: string
@@ -144,6 +145,7 @@ export function PhaseComposer({
   groupQuickActionReport,
   groupQuickActionsCount = 0,
   onManageGroupQuickActions,
+  onOpenAwardsModal,
   customRoleActionsManagerOpen = false,
   onSaveCustomTextAsQuickAction,
   learnNumberSuffixChips,
@@ -307,6 +309,7 @@ export function PhaseComposer({
     recordPicker === 'group-player-target' ||
     recordPicker === 'group-role-picker' ||
     recordPicker === 'group-multi-role-picker' ||
+    recordPicker === 'group-award-picker' ||
     recordPicker === 'global-announce-winner' ||
     recordPicker === 'global-announce-winner-custom' ||
     recordPicker === 'global-field-stats' ||
@@ -575,6 +578,7 @@ export function PhaseComposer({
                 groupQuickActionReport={groupQuickActionReport}
                 groupQuickActionsCount={groupQuickActionsCount}
                 onManageGroupQuickActions={onManageGroupQuickActions}
+                onOpenAwardsModal={onOpenAwardsModal}
               />
             ) : isChooseStep ? (
               <RecordChooseSteps

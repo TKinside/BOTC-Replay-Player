@@ -33,6 +33,7 @@ import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { DraftingEmptyEmblem } from '../components/DraftingEmptyEmblem'
 import { EventLogText } from '../components/EventLogText'
+import { MatchAwardsHonorRoll } from '../components/MatchAwardsHonorRoll'
 import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { ReplayPlaybackPanel } from '../components/ReplayPlaybackPanel'
@@ -188,6 +189,8 @@ function ShareLogView({
             )
           })}
         </div>
+
+        <MatchAwardsHonorRoll match={displayMatch} testId="share-awards-honor-roll" />
       </div>
     </div>
   )

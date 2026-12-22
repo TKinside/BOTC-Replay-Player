@@ -1,11 +1,14 @@
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
-import type { Match, Player, RoleDef } from '@/domain'
+import type { CustomAwardDef, Match, Player, RoleDef } from '@/domain'
 import type { AppLocale } from '@/i18n'
+import { AWARD_TONE_PALETTE, groupMatchAwards } from '@/lib/customAwards'
 import { localizeRoleDef, localizeScriptName } from '@/lib/roleLocalization'
 import { resolveScriptVersion } from '@/lib/scriptVersioning'
 import { isSampleMatch } from '@/lib/sampleMatch'
+import { useCustomAwards } from '../../hooks/useCustomAwards'
 import { useLocale } from '../../hooks/useLocale'
+import { AwardBadgeIcon } from '../AwardBadgeIcon'
 import { RoleIcon } from '../RoleIcon'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { resolveMatchStatusBadge } from '../../lib/matchStatusBadge'
@@ -53,6 +56,66 @@ function collectSeatRoles(
     items: matched.slice(0, limit),
     overflowCount: Math.max(0, matched.length - limit),
   }
+}
+
+function MatchAwardBadges({
+  match,
+  awards,
+  limit,
+}: {
+  match: Match
+  awards: readonly CustomAwardDef[]
+  limit: number
+}) {
+  const { locale } = useLocale()
+  const groups = groupMatchAwards(match, awards, locale)
+  if (groups.length === 0) return null
+
+  const items = groups.flatMap((group) =>
+    group.recipients.map((rec) => ({
+      key: `${group.awardId}::${rec.playerId}`,
+      name: group.name,
+      tone: group.tone,
+      icon: group.icon,
+      playerName: rec.playerName,
+      note: rec.note,
+    })),
+  )
+  const visible = items.slice(0, limit)
+  const overflow = Math.max(0, items.length - limit)
+
+  return (
+    <div
+      data-testid="match-card-award-badges"
+      className="flex flex-wrap items-center gap-1"
+    >
+      {visible.map((item) => {
+        const style = AWARD_TONE_PALETTE[item.tone]
+        return (
+          <span
+            key={item.key}
+            title={item.note ? `${item.name} · ${item.playerName}：${item.note}` : `${item.name} · ${item.playerName}`}
+            className="inline-flex max-w-44 items-center gap-1 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium"
+            style={{
+              borderColor: style.border,
+              backgroundColor: style.bg,
+              color: style.ink,
+            }}
+          >
+            <AwardBadgeIcon icon={item.icon} size={11} />
+            <span className="truncate">{item.name}</span>
+            <span className="opacity-70">·</span>
+            <span className="truncate font-normal">{item.playerName}</span>
+          </span>
+        )
+      })}
+      {overflow > 0 ? (
+        <span className="inline-flex items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] tabular-nums">
+          +{overflow}
+        </span>
+      ) : null}
+    </div>
+  )
 }
 
 function MatchRoleRow({
@@ -186,6 +249,7 @@ export function FeaturedMatchCard({
   onDelete: () => void
 }) {
   const { locale, t } = useLocale()
+  const { awards: customAwards } = useCustomAwards()
   const status = resolveMatchStatusBadge(match, locale)
   const phaseLabel = resolveCurrentPhaseLabel(match, locale)
   const latestLog = extractLatestLogPreview(match, 108, locale)
@@ -270,6 +334,7 @@ export function FeaturedMatchCard({
 
         <FeaturedLogSnippet latestLog={latestLog} />
         <MatchRoleRow match={match} maxIcons={12} iconSize={28} />
+        <MatchAwardBadges match={match} awards={customAwards} limit={3} />
         <MatchQuickActions
           matchId={match.id}
           hasEvents={match.events.length > 0}
@@ -296,6 +361,7 @@ export function CompactMatchCard({
   onDelete: () => void
 }) {
   const { locale, t } = useLocale()
+  const { awards: customAwards } = useCustomAwards()
   const status = resolveMatchStatusBadge(match, locale)
   const phaseLabel = resolveCurrentPhaseLabel(match, locale)
   const scriptDisplayName = localizeScriptName(match.script, locale)
@@ -366,6 +432,7 @@ export function CompactMatchCard({
           </p>
 
           <MatchRoleRow match={match} maxIcons={7} iconSize={24} />
+          <MatchAwardBadges match={match} awards={customAwards} limit={2} />
 
           <p className="mt-auto text-[11px] text-[var(--ink-muted)]/85 tabular-nums">
             {new Date(match.updatedAt).toLocaleString(locale)}

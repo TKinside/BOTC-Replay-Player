@@ -186,11 +186,25 @@ export type ManualPlayerStatusOverrides = Record<
 /** Mineral seal color tokens used by user-defined per-match awards. */
 export type AwardToneId = 'brass' | 'crimson' | 'crystal' | 'sage' | 'plum'
 
+/** Curated copperplate line icons for custom awards (shared between SVG and Canvas). */
+export type AwardIconId =
+  | 'medal'
+  | 'crown'
+  | 'eye'
+  | 'mask'
+  | 'shield'
+  | 'flame'
+  | 'skull'
+  | 'star'
+  | 'pig'
+  | 'clown'
+
 /** Reusable user-defined award template stored in local preferences and backups. */
 export interface CustomAwardDef {
   id: string
   name: string
   tone: AwardToneId
+  icon?: AwardIconId
   description?: string
   createdAt: string
   updatedAt: string
@@ -202,6 +216,20 @@ export interface MatchPlayerAwardEntry {
   playerId: string
   snapshotName: string
   snapshotTone: AwardToneId
+  snapshotIcon?: AwardIconId
+  snapshotDescription?: string
+  note?: string
+}
+
+/** Structured payload stored under `event.payload.awardGrant` for bidirectional timeline sync. */
+export interface AwardGrantEventPayload {
+  awardId: string
+  playerId: string
+  snapshotName: string
+  snapshotTone: AwardToneId
+  snapshotIcon?: AwardIconId
+  snapshotDescription?: string
+  note?: string
 }
 
 export interface EventImageAttachment {

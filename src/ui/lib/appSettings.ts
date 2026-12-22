@@ -97,6 +97,8 @@ export interface AppSettings {
   showScriptAuthor: boolean
   /** Whether to show configured Demon Bluffs strip below round table on long image. */
   showDemonBluffs: boolean
+  /** Whether to show the match awards honor roll section on long image. */
+  showMatchAwards: boolean
   /** Shared typography & spacing density for log timeline and long image. */
   logDensity: LogDensity
   /** Whether to show muted English phase subtitle (e.g. Night 1 / Day 1). */
@@ -130,6 +132,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   storytellerName: DEFAULT_LONG_IMAGE_STYLE.storytellerName,
   showScriptAuthor: DEFAULT_LONG_IMAGE_STYLE.showScriptAuthor,
   showDemonBluffs: DEFAULT_LONG_IMAGE_STYLE.showDemonBluffs,
+  showMatchAwards: DEFAULT_LONG_IMAGE_STYLE.showMatchAwards,
   logDensity: DEFAULT_LONG_IMAGE_STYLE.logDensity,
   showPhaseEnLabel: DEFAULT_LONG_IMAGE_STYLE.showPhaseEnLabel,
   showInlineRoleIcons: DEFAULT_LONG_IMAGE_STYLE.showInlineRoleIcons,
@@ -237,6 +240,7 @@ export function getLongImageStyleConfig(
     storytellerName: settings.storytellerName,
     showScriptAuthor: settings.showScriptAuthor,
     showDemonBluffs: settings.showDemonBluffs,
+    showMatchAwards: settings.showMatchAwards,
   }
 }
 
@@ -313,6 +317,10 @@ function normalizeAppSettings(raw: unknown): AppSettings {
       typeof obj.showDemonBluffs === 'boolean'
         ? obj.showDemonBluffs
         : DEFAULT_APP_SETTINGS.showDemonBluffs,
+    showMatchAwards:
+      typeof obj.showMatchAwards === 'boolean'
+        ? obj.showMatchAwards
+        : DEFAULT_APP_SETTINGS.showMatchAwards,
     logDensity: normalizeLogDensity(obj.logDensity),
     showPhaseEnLabel:
       typeof obj.showPhaseEnLabel === 'boolean'

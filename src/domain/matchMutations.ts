@@ -1,6 +1,9 @@
 import type {
+  AwardGrantEventPayload,
+  AwardIconId,
   AwardToneId,
   CustomAwardDef,
+  GameEvent,
   ManualPlayerStatusOverrides,
   Match,
   MatchPlayerAwardEntry,
@@ -17,10 +20,13 @@ export const PLAYER_STATUS_OVERRIDES_META_KEY = 'playerStatusOverrides'
 export const CUSTOM_SCRIPT_AUTHOR_META_KEY = 'customScriptAuthor'
 export const DEMON_BLUFFS_META_KEY = 'demonBluffRoleIds'
 export const PLAYER_AWARDS_META_KEY = 'playerAwards'
+export const AWARD_GRANT_EVENT_PAYLOAD_KEY = 'awardGrant'
 const MAX_MATCH_SCRIPT_AUTHOR_LENGTH = 36
 const MAX_MATCH_SCRIPT_VERSION_LENGTH = 24
 const MAX_DEMON_BLUFF_COUNT = 3
 const MAX_AWARD_SNAPSHOT_NAME_LENGTH = 16
+const MAX_AWARD_SNAPSHOT_DESC_LENGTH = 80
+const MAX_AWARD_NOTE_LENGTH = 80
 const VALID_AWARD_TONES = new Set<AwardToneId>([
   'brass',
   'crimson',
@@ -28,11 +34,85 @@ const VALID_AWARD_TONES = new Set<AwardToneId>([
   'sage',
   'plum',
 ])
+const VALID_AWARD_ICONS = new Set<AwardIconId>([
+  'medal',
+  'crown',
+  'eye',
+  'mask',
+  'shield',
+  'flame',
+  'skull',
+  'star',
+  'pig',
+  'clown',
+])
 
 function normalizeSnapshotTone(raw: unknown): AwardToneId {
   return typeof raw === 'string' && VALID_AWARD_TONES.has(raw as AwardToneId)
     ? (raw as AwardToneId)
     : 'brass'
+}
+
+function normalizeSnapshotIcon(raw: unknown): AwardIconId | undefined {
+  return typeof raw === 'string' && VALID_AWARD_ICONS.has(raw as AwardIconId)
+    ? (raw as AwardIconId)
+    : undefined
+}
+
+function normalizeBoundedSingleLine(raw: unknown, maxLen: number): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const clean = raw.replace(/\r?\n/g, ' ').trim().slice(0, maxLen)
+  return clean || undefined
+}
+
+function sanitizeAwardEntry(raw: unknown): MatchPlayerAwardEntry | null {
+  if (!raw || typeof raw !== 'object') return null
+  const rec = raw as Record<string, unknown>
+  const awardId = typeof rec.awardId === 'string' ? rec.awardId.trim() : ''
+  const playerId = typeof rec.playerId === 'string' ? rec.playerId.trim() : ''
+  const snapshotName = normalizeBoundedSingleLine(
+    rec.snapshotName,
+    MAX_AWARD_SNAPSHOT_NAME_LENGTH,
+  )
+  if (!awardId || !playerId || !snapshotName) return null
+  const snapshotIcon = normalizeSnapshotIcon(rec.snapshotIcon)
+  const snapshotDescription = normalizeBoundedSingleLine(
+    rec.snapshotDescription,
+    MAX_AWARD_SNAPSHOT_DESC_LENGTH,
+  )
+  const note = normalizeBoundedSingleLine(rec.note, MAX_AWARD_NOTE_LENGTH)
+  return {
+    awardId,
+    playerId,
+    snapshotName,
+    snapshotTone: normalizeSnapshotTone(rec.snapshotTone),
+    ...(snapshotIcon ? { snapshotIcon } : {}),
+    ...(snapshotDescription ? { snapshotDescription } : {}),
+    ...(note ? { note } : {}),
+  }
+}
+
+function awardEntriesEqual(
+  a: MatchPlayerAwardEntry,
+  b: MatchPlayerAwardEntry,
+): boolean {
+  return (
+    a.awardId === b.awardId &&
+    a.playerId === b.playerId &&
+    a.snapshotName === b.snapshotName &&
+    a.snapshotTone === b.snapshotTone &&
+    a.snapshotIcon === b.snapshotIcon &&
+    a.snapshotDescription === b.snapshotDescription &&
+    a.note === b.note
+  )
+}
+
+/** Read a validated `payload.awardGrant` descriptor from a timeline event. */
+export function readEventAwardGrant(
+  event: Pick<GameEvent, 'payload'>,
+): AwardGrantEventPayload | null {
+  const raw = event.payload?.[AWARD_GRANT_EVENT_PAYLOAD_KEY]
+  return sanitizeAwardEntry(raw)
 }
 
 /** Read deduplicated per-match player award grants from `match.meta`. */
@@ -44,29 +124,30 @@ export function readMatchPlayerAwards(
   const out: MatchPlayerAwardEntry[] = []
   const seen = new Set<string>()
   for (const item of raw) {
-    if (!item || typeof item !== 'object') continue
-    const rec = item as Record<string, unknown>
-    const awardId = typeof rec.awardId === 'string' ? rec.awardId.trim() : ''
-    const playerId = typeof rec.playerId === 'string' ? rec.playerId.trim() : ''
-    const snapshotName =
-      typeof rec.snapshotName === 'string'
-        ? rec.snapshotName.replace(/\r?\n/g, ' ').trim().slice(0, MAX_AWARD_SNAPSHOT_NAME_LENGTH)
-        : ''
-    if (!awardId || !playerId || !snapshotName) continue
-    const key = `${awardId}::${playerId}`
+    const clean = sanitizeAwardEntry(item)
+    if (!clean) continue
+    const key = `${clean.awardId}::${clean.playerId}`
     if (seen.has(key)) continue
     seen.add(key)
-    out.push({
-      awardId,
-      playerId,
-      snapshotName,
-      snapshotTone: normalizeSnapshotTone(rec.snapshotTone),
-    })
+    out.push(clean)
   }
   return out
 }
 
-/** Persist deduplicated player award entries in `match.meta`, filtering to current seat IDs. */
+function writeAwardEntriesToMeta(
+  meta: Record<string, unknown> | undefined,
+  cleaned: readonly MatchPlayerAwardEntry[],
+): Record<string, unknown> | undefined {
+  const nextMeta = { ...(meta ?? {}) }
+  if (cleaned.length === 0) {
+    delete nextMeta[PLAYER_AWARDS_META_KEY]
+  } else {
+    nextMeta[PLAYER_AWARDS_META_KEY] = cleaned
+  }
+  return Object.keys(nextMeta).length > 0 ? nextMeta : undefined
+}
+
+/** Persist deduplicated player award entries in `match.meta`, pruning linked timeline events for removed awards. */
 export function setMatchPlayerAwards(
   match: Match,
   entries: readonly MatchPlayerAwardEntry[],
@@ -75,58 +156,135 @@ export function setMatchPlayerAwards(
   const cleaned: MatchPlayerAwardEntry[] = []
   const seen = new Set<string>()
   for (const item of entries) {
-    const awardId = typeof item.awardId === 'string' ? item.awardId.trim() : ''
-    const playerId = typeof item.playerId === 'string' ? item.playerId.trim() : ''
-    const snapshotName =
-      typeof item.snapshotName === 'string'
-        ? item.snapshotName.replace(/\r?\n/g, ' ').trim().slice(0, MAX_AWARD_SNAPSHOT_NAME_LENGTH)
-        : ''
-    if (!awardId || !playerId || !snapshotName || !validPlayerIds.has(playerId)) continue
-    const key = `${awardId}::${playerId}`
+    const clean = sanitizeAwardEntry(item)
+    if (!clean || !validPlayerIds.has(clean.playerId)) continue
+    const key = `${clean.awardId}::${clean.playerId}`
     if (seen.has(key)) continue
     seen.add(key)
-    cleaned.push({
-      awardId,
-      playerId,
-      snapshotName,
-      snapshotTone: normalizeSnapshotTone(item.snapshotTone),
-    })
+    cleaned.push(clean)
   }
   const existing = readMatchPlayerAwards(match)
+  const removedKeys = new Set<string>()
+  for (const prev of existing) {
+    const key = `${prev.awardId}::${prev.playerId}`
+    if (!seen.has(key)) removedKeys.add(key)
+  }
+  const nextEvents =
+    removedKeys.size > 0
+      ? match.events.filter((ev) => {
+          const grant = readEventAwardGrant(ev)
+          if (!grant) return true
+          return !removedKeys.has(`${grant.awardId}::${grant.playerId}`)
+        })
+      : match.events
+  const eventsChanged = nextEvents.length !== match.events.length
   const hasKey = match.meta !== undefined && PLAYER_AWARDS_META_KEY in match.meta
-  if (
+  const awardsUnchanged =
     cleaned.length === existing.length &&
-    cleaned.every((item, idx) => {
-      const prev = existing[idx]!
-      return (
-        item.awardId === prev.awardId &&
-        item.playerId === prev.playerId &&
-        item.snapshotName === prev.snapshotName &&
-        item.snapshotTone === prev.snapshotTone
-      )
-    }) &&
+    cleaned.every((item, idx) => awardEntriesEqual(item, existing[idx]!)) &&
     (cleaned.length > 0 || !hasKey)
-  ) {
+  if (awardsUnchanged && !eventsChanged) {
     return match
   }
-  const nextMeta = { ...(match.meta ?? {}) }
-  if (cleaned.length === 0) {
-    delete nextMeta[PLAYER_AWARDS_META_KEY]
-  } else {
-    nextMeta[PLAYER_AWARDS_META_KEY] = cleaned
+  const nextMeta = writeAwardEntriesToMeta(match.meta, cleaned)
+  const base: Match = {
+    ...match,
+    events: nextEvents,
+    meta: nextMeta,
   }
+  return touchMatch(eventsChanged ? syncMatchOutcome(base) : base)
+}
+
+/** Insert or update one `(awardId, playerId)` grant in `match.meta` without pruning events. */
+export function upsertMatchPlayerAward(
+  match: Match,
+  entry: MatchPlayerAwardEntry,
+): Match {
+  const clean = sanitizeAwardEntry(entry)
+  if (!clean || !match.players.some((p) => p.id === clean.playerId)) return match
+  const existing = readMatchPlayerAwards(match)
+  const idx = existing.findIndex(
+    (item) => item.awardId === clean.awardId && item.playerId === clean.playerId,
+  )
+  if (idx >= 0) {
+    const prev = existing[idx]!
+    const merged: MatchPlayerAwardEntry = {
+      ...clean,
+      ...(clean.note !== undefined ? {} : prev.note ? { note: prev.note } : {}),
+    }
+    if (awardEntriesEqual(prev, merged)) return match
+    const next = existing.slice()
+    next[idx] = merged
+    return { ...match, meta: writeAwardEntriesToMeta(match.meta, next) }
+  }
+  return {
+    ...match,
+    meta: writeAwardEntriesToMeta(match.meta, [...existing, clean]),
+  }
+}
+
+/** Update the optional per-grant note on `(awardId, playerId)` and sync linked timeline events. */
+export function updateMatchPlayerAwardNote(
+  match: Match,
+  input: { awardId: string; playerId: string; note?: string },
+): Match {
+  const existing = readMatchPlayerAwards(match)
+  const idx = existing.findIndex(
+    (item) => item.awardId === input.awardId && item.playerId === input.playerId,
+  )
+  if (idx < 0) return match
+  const cleanNote = normalizeBoundedSingleLine(input.note, MAX_AWARD_NOTE_LENGTH)
+  const prev = existing[idx]!
+  const nextEntry: MatchPlayerAwardEntry = {
+    awardId: prev.awardId,
+    playerId: prev.playerId,
+    snapshotName: prev.snapshotName,
+    snapshotTone: prev.snapshotTone,
+    ...(prev.snapshotIcon ? { snapshotIcon: prev.snapshotIcon } : {}),
+    ...(prev.snapshotDescription ? { snapshotDescription: prev.snapshotDescription } : {}),
+    ...(cleanNote ? { note: cleanNote } : {}),
+  }
+  let eventsChanged = false
+  const nextEvents = match.events.map((ev) => {
+    const grant = readEventAwardGrant(ev)
+    if (!grant || grant.awardId !== input.awardId || grant.playerId !== input.playerId) {
+      return ev
+    }
+    if (grant.note === cleanNote) return ev
+    eventsChanged = true
+    const nextGrant: AwardGrantEventPayload = {
+      awardId: grant.awardId,
+      playerId: grant.playerId,
+      snapshotName: grant.snapshotName,
+      snapshotTone: grant.snapshotTone,
+      ...(grant.snapshotIcon ? { snapshotIcon: grant.snapshotIcon } : {}),
+      ...(grant.snapshotDescription
+        ? { snapshotDescription: grant.snapshotDescription }
+        : {}),
+      ...(cleanNote ? { note: cleanNote } : {}),
+    }
+    return {
+      ...ev,
+      payload: { ...ev.payload, [AWARD_GRANT_EVENT_PAYLOAD_KEY]: nextGrant },
+    }
+  })
+  if (awardEntriesEqual(prev, nextEntry) && !eventsChanged) return match
+  const nextAwards = existing.slice()
+  nextAwards[idx] = nextEntry
   return touchMatch({
     ...match,
-    meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+    events: nextEvents,
+    meta: writeAwardEntriesToMeta(match.meta, nextAwards),
   })
 }
 
-/** Toggle a single `(award, player)` grant on the match, refreshing snapshot metadata when granting. */
+/** Toggle a single `(award, player)` grant on the match, refreshing snapshots and pruning linked events on revoke. */
 export function toggleMatchPlayerAward(
   match: Match,
   input: {
-    award: Pick<CustomAwardDef, 'id' | 'name' | 'tone'>
+    award: Pick<CustomAwardDef, 'id' | 'name' | 'tone' | 'icon' | 'description'>
     playerId: string
+    note?: string
   },
 ): Match {
   const existing = readMatchPlayerAwards(match)
@@ -141,6 +299,12 @@ export function toggleMatchPlayerAward(
       ),
     )
   }
+  const snapshotIcon = normalizeSnapshotIcon(input.award.icon)
+  const snapshotDescription = normalizeBoundedSingleLine(
+    input.award.description,
+    MAX_AWARD_SNAPSHOT_DESC_LENGTH,
+  )
+  const note = normalizeBoundedSingleLine(input.note, MAX_AWARD_NOTE_LENGTH)
   return setMatchPlayerAwards(match, [
     ...existing,
     {
@@ -148,6 +312,9 @@ export function toggleMatchPlayerAward(
       playerId: input.playerId,
       snapshotName: input.award.name,
       snapshotTone: input.award.tone,
+      ...(snapshotIcon ? { snapshotIcon } : {}),
+      ...(snapshotDescription ? { snapshotDescription } : {}),
+      ...(note ? { note } : {}),
     },
   ])
 }

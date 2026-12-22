@@ -28,6 +28,7 @@ describe('exportStyle', () => {
       storytellerName: '',
       showScriptAuthor: true,
       showDemonBluffs: true,
+      showMatchAwards: true,
       logDensity: 'standard',
       showPhaseEnLabel: true,
       showInlineRoleIcons: true,
@@ -98,6 +99,7 @@ describe('exportStyle', () => {
     expect(normalized.watermarkText.length).toBe(MAX_WATERMARK_TEXT_LENGTH)
     expect(normalized.storytellerName.length).toBe(MAX_STORYTELLER_NAME_LENGTH)
     expect(normalized.showScriptAuthor).toBe(true)
+    expect(normalized.showMatchAwards).toBe(true)
     expect(normalized.showDemonBluffs).toBe(true)
     expect(normalized.logDensity).toBe('standard')
     expect(normalized.deathMarkerStyle).toBe('shroud-and-strike')

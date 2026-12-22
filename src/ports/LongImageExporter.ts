@@ -1,4 +1,4 @@
-import type { Match } from '@/domain'
+import type { CustomAwardDef, Match } from '@/domain'
 import type { LongImageStyleConfig } from '@/lib/exportStyle'
 
 export interface LongImageExportProgress {
@@ -24,6 +24,7 @@ export interface LongImageExportOptions {
   signal?: AbortSignal
   style?: Partial<LongImageStyleConfig>
   locale?: AppLocale
+  customAwards?: readonly CustomAwardDef[]
 }
 
 /**

@@ -1,7 +1,13 @@
 import { useState, type Dispatch } from 'react'
-import type { Match, RoleDef } from '@/domain'
+import type { CustomAwardDef, Match, RoleDef } from '@/domain'
 import type { AbilitySuggestion } from '@/lib/abilitySuggestions'
-import { resolvePlayerMentionColor } from '@/lib/customTextCompose'
+import {
+  AWARD_TONE_PALETTE,
+  MAX_AWARD_NOTE_LENGTH,
+} from '@/lib/customAwards'
+import { playerMentionToken, resolvePlayerMentionColor } from '@/lib/customTextCompose'
+import { useCustomAwards } from '../../hooks/useCustomAwards'
+import { AwardBadgeIcon } from '../AwardBadgeIcon'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import {
   previewCustomAlignmentColor,
@@ -15,6 +21,7 @@ import { getFactionLabel } from '../../lib/factionColor'
 import { DisclosureChevronIcon } from '../DraftingIcons'
 import { getFieldStatsReportOptions } from '../../lib/fieldStatsReport'
 import {
+  composeGrantAwardLogText,
   getAnnounceWinnerOptions,
   getGroupEntity,
   getGroupSubActions,
@@ -57,6 +64,7 @@ interface Props {
   }
   groupQuickActionsCount?: number
   onManageGroupQuickActions?: (groupId: GroupEntityId) => void
+  onOpenAwardsModal?: () => void
 }
 
 function GroupCustomQuickActionsSection({
@@ -335,6 +343,13 @@ function GroupSubActionIcon({
             <circle cx="10.5" cy="8" r="3" />
           </>
         )
+      case 'award':
+        return (
+          <>
+            <circle cx="8" cy="6.25" r="3.5" />
+            <path d="M5.75 9.3 4.75 13.75 8 12.1l3.25 1.65-1-4.45" />
+          </>
+        )
       case 'custom':
       default:
         return (
@@ -504,6 +519,205 @@ function GroupActionCard({
   )
 }
 
+function GroupAwardPickerStep({
+  match,
+  activePhasePlayers,
+  liveStatusSync,
+  endWithPeriod,
+  showQuickDigits,
+  dispatch,
+  onOpenAwardsModal,
+}: {
+  match: Match
+  activePhasePlayers: readonly EffectivePlayer[]
+  liveStatusSync: PlayerStatusSyncResult
+  endWithPeriod: boolean
+  showQuickDigits: boolean
+  dispatch: Dispatch<RecordComposerAction>
+  onOpenAwardsModal?: () => void
+}) {
+  const { locale, t } = useLocale()
+  const { awards } = useCustomAwards()
+  const [selectedAwardId, setSelectedAwardId] = useState<string>(
+    () => awards[0]?.id ?? '',
+  )
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string>('')
+  const [note, setNote] = useState('')
+
+  const selectedAward: CustomAwardDef | undefined =
+    awards.find((a) => a.id === selectedAwardId) ?? awards[0]
+
+  const previewText =
+    selectedAward && selectedPlayerId
+      ? `${composeGrantAwardLogText(
+          {
+            awardName: selectedAward.name,
+            awardTone: selectedAward.tone,
+            playerToken: playerMentionToken(selectedPlayerId),
+            note,
+          },
+          locale,
+        )}${endWithPeriod ? (locale === 'en' ? '.' : '。') : ''}`
+      : ''
+
+  if (awards.length === 0) {
+    return (
+      <div className="space-y-2.5">
+        <p className="rounded-[2px] border border-dashed border-[var(--brass)]/55 bg-[var(--bg-panel)]/70 px-3 py-3 text-xs leading-relaxed text-[var(--ink-muted)]">
+          {t('editor:awards.grantEmptyHint')}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {onOpenAwardsModal ? (
+            <button
+              type="button"
+              data-testid="group-award-open-manage-btn"
+              onClick={onOpenAwardsModal}
+              className="btn-primary min-h-9 flex-1 px-3 text-xs"
+            >
+              {t('editor:awards.grantOpenManage')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            data-composer-back="true"
+            onClick={() =>
+              dispatch({ type: 'NAVIGATE_BACK', target: 'group-from-award' })
+            }
+            className="btn-secondary min-h-9 px-3 text-xs text-[var(--ink-muted)]"
+          >
+            {t('composer:groupSteps.backToEntity', {
+              label: getGroupEntity('storyteller', locale).label,
+            })}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-3" data-testid="group-award-picker-step">
+      <div>
+        <p className="mb-1.5 text-xs font-medium text-[var(--ink-muted)]">
+          {t('editor:awards.grantPickAward')}
+        </p>
+        <div className="grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+          {awards.map((award) => {
+            const style = AWARD_TONE_PALETTE[award.tone]
+            const active = selectedAward?.id === award.id
+            return (
+              <button
+                key={award.id}
+                type="button"
+                aria-pressed={active}
+                data-testid={`group-award-option-${award.id}`}
+                onClick={() => setSelectedAwardId(award.id)}
+                className={`flex flex-col items-start gap-0.5 rounded-[2px] border px-2.5 py-2 text-left transition-colors touch-manipulation ${
+                  active
+                    ? 'font-semibold'
+                    : 'border-[var(--line)] bg-[var(--bg-elevated)] hover:border-[var(--brass)]/65'
+                }`}
+                style={
+                  active
+                    ? {
+                        borderColor: style.bar,
+                        backgroundColor: style.bg,
+                        color: style.ink,
+                      }
+                    : undefined
+                }
+              >
+                <span
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                  style={{ color: style.ink }}
+                >
+                  <AwardBadgeIcon icon={award.icon} size={14} />
+                  <span>{award.name}</span>
+                </span>
+                {award.description ? (
+                  <span className="line-clamp-1 text-[11px] font-normal text-[var(--ink-muted)]">
+                    {award.description}
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div>
+        <p className="mb-1.5 text-xs font-medium text-[var(--ink-muted)]">
+          {t('editor:awards.grantPickPlayer')}
+        </p>
+        <CompactSeatGrid
+          match={match}
+          players={activePhasePlayers}
+          liveStatusSync={liveStatusSync}
+          selectedIds={selectedPlayerId ? [selectedPlayerId] : []}
+          showQuickDigits={showQuickDigits}
+          onSelect={(player) => setSelectedPlayerId(player.id)}
+        />
+      </div>
+
+      <label className="flex flex-col gap-1 text-xs">
+        <span className="text-[11px] text-[var(--ink-muted)]">
+          {t('editor:awards.noteLabel')}
+        </span>
+        <input
+          type="text"
+          maxLength={MAX_AWARD_NOTE_LENGTH}
+          data-testid="group-award-note-input"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder={t('editor:awards.grantNotePlaceholder')}
+          className="min-h-9 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+        />
+      </label>
+
+      {previewText ? (
+        <div className="rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-panel)]/70 px-2.5 py-1.5 text-xs leading-relaxed">
+          <EventLogText
+            text={previewText}
+            roles={match.script.roles}
+            players={activePhasePlayers}
+          />
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={!selectedAward || !selectedPlayerId}
+          data-testid="group-award-submit-btn"
+          onClick={() => {
+            if (!selectedAward || !selectedPlayerId) return
+            dispatch({
+              type: 'COMMIT_GROUP_AWARD_GRANT',
+              award: selectedAward,
+              playerId: selectedPlayerId,
+              note,
+            })
+          }}
+          className="btn-primary min-h-10 flex-1 px-3 py-2 text-xs disabled:opacity-50"
+        >
+          {t('editor:awards.grantSubmit')}
+        </button>
+        <button
+          type="button"
+          data-composer-back="true"
+          onClick={() =>
+            dispatch({ type: 'NAVIGATE_BACK', target: 'group-from-award' })
+          }
+          className="btn-secondary min-h-10 px-3 py-2 text-xs text-[var(--ink-muted)]"
+        >
+          {t('composer:groupSteps.backToEntity', {
+            label: getGroupEntity('storyteller', locale).label,
+          })}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function RecordGroupSteps({
   match,
   timeline,
@@ -517,6 +731,7 @@ export function RecordGroupSteps({
   groupQuickActionReport,
   groupQuickActionsCount = 0,
   onManageGroupQuickActions,
+  onOpenAwardsModal,
 }: Props) {
   const { locale, t } = useLocale('composer')
   const { pending, recordPicker } = state
@@ -1075,6 +1290,20 @@ export function RecordGroupSteps({
         </div>
         </div>
       </div>
+    )
+  }
+
+  if (recordPicker === 'group-award-picker') {
+    return (
+      <GroupAwardPickerStep
+        match={match}
+        activePhasePlayers={activePhasePlayers}
+        liveStatusSync={liveStatusSync}
+        endWithPeriod={state.endWithPeriod}
+        showQuickDigits={showQuickDigits}
+        dispatch={dispatch}
+        onOpenAwardsModal={onOpenAwardsModal}
+      />
     )
   }
 

@@ -1,4 +1,5 @@
 import type {
+  CustomAwardDef,
   EventImageAttachment,
   FactionId,
   Match,
@@ -32,6 +33,7 @@ import {
   resolveGainedAbilityTags,
 } from './playerTimeline'
 import { readEventImages } from './imageAttachments'
+import { groupMatchAwards, type GroupedMatchAward } from './customAwards'
 import { GROUP_EXPORT_HIGHLIGHT_KEYWORDS } from './groupHighlight'
 import {
   localizeRoleDef,
@@ -113,6 +115,7 @@ export interface ExportDocument {
   logoUrl?: string
   seats: ExportRoundTableSeat[]
   demonBluffs?: RoleDef[]
+  awards?: GroupedMatchAward[]
   phases: ExportPhaseSection[]
   theme: ExportTheme
   palette: ExportPalette
@@ -402,6 +405,7 @@ export function buildExportDocument(
   match: Match,
   styleOverride?: Partial<LongImageStyleConfig>,
   locale: AppLocale = getCurrentLocale(),
+  customAwards?: readonly CustomAwardDef[],
 ): ExportDocument {
   const style = normalizeLongImageStyle(styleOverride)
   const palette = getExportPalette(style.exportTheme)
@@ -481,6 +485,9 @@ export function buildExportDocument(
         .map((roleId) => localizedRoleById.get(roleId))
         .filter((r): r is RoleDef => Boolean(r))
     : []
+  const awards = style.showMatchAwards
+    ? groupMatchAwards(match, customAwards ?? [], locale)
+    : []
 
   return {
     locale,
@@ -489,6 +496,7 @@ export function buildExportDocument(
     logoUrl: localizeScriptLogoUrl(match.script, locale),
     seats,
     ...(demonBluffs.length > 0 ? { demonBluffs } : {}),
+    ...(awards.length > 0 ? { awards } : {}),
     phases,
     theme: style.exportTheme,
     palette,

@@ -32,6 +32,7 @@ export interface LongImageStyleConfig extends LogDisplayStyleConfig {
   storytellerName: string
   showScriptAuthor: boolean
   showDemonBluffs: boolean
+  showMatchAwards: boolean
 }
 
 export const DEFAULT_LOG_DISPLAY_STYLE: LogDisplayStyleConfig = {
@@ -52,6 +53,7 @@ export const DEFAULT_LONG_IMAGE_STYLE: LongImageStyleConfig = {
   storytellerName: '',
   showScriptAuthor: true,
   showDemonBluffs: true,
+  showMatchAwards: true,
 }
 
 export interface ExportPalette {
@@ -336,6 +338,10 @@ export function normalizeLongImageStyle(
       typeof raw.showDemonBluffs === 'boolean'
         ? raw.showDemonBluffs
         : DEFAULT_LONG_IMAGE_STYLE.showDemonBluffs,
+    showMatchAwards:
+      typeof raw.showMatchAwards === 'boolean'
+        ? raw.showMatchAwards
+        : DEFAULT_LONG_IMAGE_STYLE.showMatchAwards,
   }
 }
 
@@ -375,6 +381,7 @@ export function hasNonDefaultExportStyle(
     style.storytellerName !== DEFAULT_LONG_IMAGE_STYLE.storytellerName ||
     style.showScriptAuthor !== DEFAULT_LONG_IMAGE_STYLE.showScriptAuthor ||
     style.showDemonBluffs !== DEFAULT_LONG_IMAGE_STYLE.showDemonBluffs ||
+    style.showMatchAwards !== DEFAULT_LONG_IMAGE_STYLE.showMatchAwards ||
     style.logDensity !== DEFAULT_LONG_IMAGE_STYLE.logDensity ||
     style.showPhaseEnLabel !== DEFAULT_LONG_IMAGE_STYLE.showPhaseEnLabel ||
     style.showInlineRoleIcons !== DEFAULT_LONG_IMAGE_STYLE.showInlineRoleIcons ||

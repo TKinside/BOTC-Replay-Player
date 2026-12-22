@@ -261,6 +261,8 @@
     "showScriptAuthorDesc": "Reads script JSON author; can be overridden or toggled per match",
     "showDemonBluffsTitle": "Show demon bluffs below round table",
     "showDemonBluffsDesc": "Renders a compact bluff strip between the round table and log when configured",
+    "showMatchAwardsTitle": "Show match awards at end of long image",
+    "showMatchAwardsDesc": "Renders a grouped honor roll after the log when awards are granted",
     "watermarkTitle": "Watermark & Footer",
     "watermarkAria": "Watermark display mode",
     "watermarkModes": {
@@ -299,6 +301,19 @@
     "description": "Create reusable per-match awards (e.g., MVP, Biggest Throw) and assign them from the match editor header",
     "nameLabel": "Award name (≤ 16 chars)",
     "namePlaceholder": "e.g., MVP, Biggest Throw, Best Bluff",
+    "iconLabel": "Icon",
+    "icons": {
+      "medal": "Medal",
+      "crown": "Crown",
+      "eye": "Insight",
+      "mask": "Mask",
+      "shield": "Shield",
+      "flame": "Flame",
+      "skull": "Skull",
+      "star": "Star",
+      "pig": "Pig",
+      "clown": "Clown"
+    },
     "descLabel": "Description (optional, ≤ 80 chars)",
     "descPlaceholder": "e.g., Match-winning play or deduction",
     "createBtn": "+ Create Award",

@@ -3,6 +3,8 @@ import {
   normalizeCustomAlignmentLabel,
   playerMentionToken,
 } from '@/lib/customTextCompose'
+import { AWARD_TONE_PALETTE } from '@/lib/customAwards'
+import type { AwardToneId } from '@/domain'
 import {
   ANY_PLAYER_GROUP_QUICK_ACTION_KEY,
   groupQuickActionKey,
@@ -260,6 +262,7 @@ export type GroupSubActionIconId =
   | 'babysit'
   | 'recognize'
   | 'learn'
+  | 'award'
   | 'custom'
 
 export type GroupSubActionStatusEffect =
@@ -277,6 +280,7 @@ export type GroupSubActionKind =
   | 'pick-role'
   | 'pick-player-then-role'
   | 'pick-multi-roles'
+  | 'grant-award'
   | 'sub-menu'
   | 'custom-composer'
 
@@ -676,6 +680,14 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
       kind: 'pick-player',
       playerPrompt: '选择了哪名玩家？ — 点选玩家',
     },
+    {
+      id: 'st-grant-award',
+      category: 'ruling',
+      label: '颁发成就',
+      hint: '写入日志并同步到本局成就',
+      icon: 'award',
+      kind: 'grant-award',
+    },
     // Category 3: setup-roles
     {
       id: 'st-change-player-role',
@@ -949,6 +961,10 @@ const GROUP_SUB_ACTION_EN_COPY: Record<
     hint: 'Exile from play & place shroud',
     playerPrompt: 'Exile which player? — Pick player',
   },
+  'st-grant-award': {
+    label: 'Grant award',
+    hint: 'Write log & sync to match awards',
+  },
   'st-custom': {
     label: 'Custom Storyteller log',
     hint: 'Freeform verb, targets & @/& mentions',
@@ -978,6 +994,27 @@ export function getGroupSubActions(
   return locale === 'en'
     ? list.map((a) => localizeGroupSubAction(a, locale))
     : list
+}
+
+/** Format a Storyteller award-grant log entry with mineral-colored award title. */
+export function composeGrantAwardLogText(
+  input: {
+    awardName: string
+    awardTone: AwardToneId
+    playerToken: string
+    note?: string
+  },
+  locale: AppLocale = getCurrentLocale(),
+): string {
+  const hex = AWARD_TONE_PALETTE[input.awardTone].ink
+  const cleanName = input.awardName.trim()
+  const cleanNote = input.note?.replace(/\r?\n/g, ' ').trim() ?? ''
+  if (locale === 'en') {
+    const colored = `[${hex}|${cleanName}]`
+    return `Storyteller awarded ${colored} to ${input.playerToken}${cleanNote ? `: ${cleanNote}` : ''}`
+  }
+  const colored = `[${hex}|【${cleanName}】]`
+  return `说书人向 ${input.playerToken} 颁发了成就${colored}${cleanNote ? `：${cleanNote}` : ''}`
 }
 
 /** Compose the log snippet for a group or storyteller sub-action. */

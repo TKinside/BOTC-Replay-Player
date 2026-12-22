@@ -1,6 +1,9 @@
 import {
+  AWARD_GRANT_EVENT_PAYLOAD_KEY,
   formatPhaseEnLabel,
   formatPhaseLabel,
+  type AwardGrantEventPayload,
+  type CustomAwardDef,
   type EventImageAttachment,
   type GameEvent,
   type Match,
@@ -9,6 +12,7 @@ import {
   type StatusPatch,
   type UpdateEventPatch,
 } from '@/domain'
+import { normalizeAwardNote } from '@/lib/customAwards'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import {
   buildCustomEffectSnippet,
@@ -75,6 +79,7 @@ import {
 } from './fieldStatsReport'
 import {
   composeAnnounceWinnerSnippet,
+  composeGrantAwardLogText,
   composeGroupSubActionSnippet,
   formatGroupActorLabel,
   getGroupEntity,
@@ -356,6 +361,12 @@ export type RecordComposerAction =
   | { type: 'TOGGLE_GROUP_MULTI_ROLE'; roleId: string; maxRoles: number }
   | { type: 'CLEAR_GROUP_MULTI_ROLES' }
   | { type: 'CONFIRM_GROUP_MULTI_ROLES'; commitDirectly: boolean }
+  | {
+      type: 'COMMIT_GROUP_AWARD_GRANT'
+      award: CustomAwardDef
+      playerId: string
+      note?: string
+    }
   | { type: 'PICK_GLOBAL_ACTION'; action: GlobalRecordActionDef }
   | { type: 'PICK_FIELD_STATS_REPORT'; optionId: FieldStatsReportOptionId }
   | { type: 'TOGGLE_TODAY_VOTE_PLAYER'; playerId: string }
@@ -505,6 +516,7 @@ export type RecordComposerAction =
         | 'group-from-player-target'
         | 'group-from-role-picker'
         | 'group-from-multi-role'
+  | 'group-from-award'
         | 'root-from-global'
         | 'root-from-multi-select'
         | 'announce-winner'
@@ -2431,6 +2443,18 @@ function reduceGroupAction(
               recordPicker: 'group-multi-role-picker',
             },
           }
+        case 'grant-award':
+          return {
+            state: {
+              ...state,
+              pending: {
+                ...pending,
+                pendingGroupActionId: sub.id,
+                pendingGroupTargetPlayerId: null,
+              },
+              recordPicker: 'group-award-picker',
+            },
+          }
         case 'custom-composer':
           return {
             state: {
@@ -2599,6 +2623,43 @@ function reduceGroupAction(
           pending: { ...pending, pendingGroupRoleIds: [] },
         },
       }
+    case 'COMMIT_GROUP_AWARD_GRANT': {
+      if (!state.session) return { state }
+      const { award, playerId } = action
+      const cleanNote = normalizeAwardNote(action.note)
+      const locale = getCurrentLocale()
+      const text = formatRecordFinalText(
+        composeGrantAwardLogText(
+          {
+            awardName: award.name,
+            awardTone: award.tone,
+            playerToken: playerMentionToken(playerId),
+            note: cleanNote,
+          },
+          locale,
+        ),
+        state.endWithPeriod,
+      )
+      const grantPayload: AwardGrantEventPayload = {
+        awardId: award.id,
+        playerId,
+        snapshotName: award.name,
+        snapshotTone: award.tone,
+        ...(award.icon ? { snapshotIcon: award.icon } : {}),
+        ...(award.description ? { snapshotDescription: award.description } : {}),
+        ...(cleanNote ? { note: cleanNote } : {}),
+      }
+      return {
+        state: resetComposerFields(state, { session: null }),
+        commitEvent: {
+          phaseId: state.session.phaseId,
+          typeId: 'announce',
+          text,
+          targetPlayerIds: [playerId],
+          payload: { [AWARD_GRANT_EVENT_PAYLOAD_KEY]: grantPayload },
+        },
+      }
+    }
     case 'CONFIRM_GROUP_MULTI_ROLES': {
       const groupId = pending.pendingGroupId
       const groupAction = findActiveGroupSubAction(
@@ -3580,12 +3641,14 @@ function reduceNavigateBack(
       }
     }
     case 'group-from-multi-role':
+    case 'group-from-award':
       return {
         ...state,
         pending: {
           ...pending,
           pendingGroupRoleIds: [],
           pendingGroupActionId: null,
+          pendingGroupTargetPlayerId: null,
           roleChangeQuery: '',
         },
         recordPicker: 'group-menu',
@@ -5170,6 +5233,7 @@ function reduceRecordComposerInner(
     case 'TOGGLE_GROUP_MULTI_ROLE':
     case 'CLEAR_GROUP_MULTI_ROLES':
     case 'CONFIRM_GROUP_MULTI_ROLES':
+    case 'COMMIT_GROUP_AWARD_GRANT':
       return reduceGroupAction(state, action, ctx)
 
     case 'PICK_GLOBAL_ACTION':
@@ -7321,6 +7385,11 @@ export function getComposerPromptText(
     pendingGroupAction
   ) {
     return `${pendingGroup.label} · ${pendingGroupAction.rolePrompt ?? (isEn ? 'Pick script role' : '点选剧本角色')}`
+  }
+  if (recordPicker === 'group-award-picker') {
+    return isEn
+      ? 'Grant Award — pick an award, player, and optional remark'
+      : '颁发成就 — 选择成就、获奖玩家与可选评语'
   }
   if (recordPicker === 'global-announce-winner') {
     return isEn

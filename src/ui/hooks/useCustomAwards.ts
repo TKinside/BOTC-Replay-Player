@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { AwardToneId, CustomAwardDef } from '@/domain'
+import type { AwardIconId, AwardToneId, CustomAwardDef } from '@/domain'
 import { mergeCustomAwardDefs } from '@/lib/customAwards'
 import {
   createCustomAwardDef,
@@ -29,7 +29,12 @@ export function useCustomAwards() {
   }, [])
 
   const createAward = useCallback(
-    (input: { name: string; tone: AwardToneId; description?: string }) => {
+    (input: {
+      name: string
+      tone: AwardToneId
+      icon?: AwardIconId
+      description?: string
+    }) => {
       const created = createCustomAwardDef(input)
       if (created) setAwards(loadCustomAwards())
       return created
@@ -38,7 +43,15 @@ export function useCustomAwards() {
   )
 
   const updateAward = useCallback(
-    (id: string, patch: { name?: string; tone?: AwardToneId; description?: string }) => {
+    (
+      id: string,
+      patch: {
+        name?: string
+        tone?: AwardToneId
+        icon?: AwardIconId
+        description?: string
+      },
+    ) => {
       setAwards(updateCustomAwardDef(id, patch))
     },
     [],

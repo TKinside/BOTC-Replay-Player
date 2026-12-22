@@ -1,8 +1,27 @@
-import type {
-  AwardToneId,
-  CustomAwardDef,
-  MatchPlayerAwardEntry,
+import {
+  readMatchPlayerAwards,
+  type AwardIconId,
+  type AwardToneId,
+  type CustomAwardDef,
+  type Match,
+  type MatchPlayerAwardEntry,
+  type RoleDef,
 } from '@/domain'
+import type { AppLocale } from '@/i18n'
+import {
+  AWARD_ICON_IDS,
+  DEFAULT_AWARD_ICON,
+  isAwardIconId,
+  normalizeAwardIcon,
+} from './awardIcons'
+import { localizeScriptRoles } from './roleLocalization'
+
+export {
+  AWARD_ICON_IDS,
+  DEFAULT_AWARD_ICON,
+  isAwardIconId,
+  normalizeAwardIcon,
+}
 
 export const AWARD_TONE_IDS: readonly AwardToneId[] = [
   'brass',
@@ -14,6 +33,7 @@ export const AWARD_TONE_IDS: readonly AwardToneId[] = [
 
 export const MAX_AWARD_NAME_LENGTH = 16
 export const MAX_AWARD_DESC_LENGTH = 80
+export const MAX_AWARD_NOTE_LENGTH = 80
 export const MAX_CUSTOM_AWARDS = 40
 
 export interface AwardToneStyle {
@@ -88,6 +108,12 @@ export function normalizeAwardDescription(raw: unknown): string | undefined {
   return clean || undefined
 }
 
+export function normalizeAwardNote(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const clean = raw.replace(/\r?\n/g, ' ').trim().slice(0, MAX_AWARD_NOTE_LENGTH)
+  return clean || undefined
+}
+
 /** Validate and normalize an arbitrary array into bounded `CustomAwardDef[]`. */
 export function sanitizeCustomAwardDefs(raw: unknown): CustomAwardDef[] {
   if (!Array.isArray(raw)) return []
@@ -111,10 +137,12 @@ export function sanitizeCustomAwardDefs(raw: unknown): CustomAwardDef[] {
         ? rec.updatedAt.trim()
         : createdAt
     const description = normalizeAwardDescription(rec.description)
+    const icon = isAwardIconId(rec.icon) ? rec.icon : undefined
     out.push({
       id,
       name,
       tone: normalizeAwardTone(rec.tone),
+      ...(icon ? { icon } : {}),
       ...(description ? { description } : {}),
       createdAt,
       updatedAt,
@@ -169,33 +197,130 @@ export interface ResolvedAwardDisplay {
   awardId: string
   name: string
   tone: AwardToneId
+  icon: AwardIconId
   description?: string
   archived: boolean
 }
 
 /**
  * Resolve display metadata for a match award grant:
- * - Active template in `awardById` => live name, tone, and description (`archived: false`)
- * - Deleted template => historical snapshot (`archived: true`)
+ * - Active template in `awardById` => live name, tone, icon, and description (`archived: false`)
+ * - Deleted/unloaded template (e.g. SharePage) => historical snapshot (`archived: true`)
  */
 export function resolveMatchAwardDisplay(
-  entry: Pick<MatchPlayerAwardEntry, 'awardId' | 'snapshotName' | 'snapshotTone'>,
+  entry: Pick<
+    MatchPlayerAwardEntry,
+    'awardId' | 'snapshotName' | 'snapshotTone' | 'snapshotIcon' | 'snapshotDescription'
+  >,
   awardById: ReadonlyMap<string, CustomAwardDef>,
 ): ResolvedAwardDisplay {
   const live = awardById.get(entry.awardId)
   if (live) {
+    const desc = live.description ?? normalizeAwardDescription(entry.snapshotDescription)
     return {
       awardId: live.id,
       name: live.name,
       tone: live.tone,
-      ...(live.description ? { description: live.description } : {}),
+      icon: normalizeAwardIcon(live.icon ?? entry.snapshotIcon),
+      ...(desc ? { description: desc } : {}),
       archived: false,
     }
   }
+  const snapDesc = normalizeAwardDescription(entry.snapshotDescription)
   return {
     awardId: entry.awardId,
     name: entry.snapshotName,
     tone: normalizeAwardTone(entry.snapshotTone),
+    icon: normalizeAwardIcon(entry.snapshotIcon),
+    ...(snapDesc ? { description: snapDesc } : {}),
     archived: true,
   }
+}
+
+export interface GroupedMatchAwardRecipient {
+  playerId: string
+  seatNumber: number
+  playerName: string
+  role?: RoleDef
+  overrideRole?: RoleDef
+  note?: string
+}
+
+export interface GroupedMatchAward {
+  awardId: string
+  name: string
+  tone: AwardToneId
+  icon: AwardIconId
+  description?: string
+  archived: boolean
+  recipients: GroupedMatchAwardRecipient[]
+}
+
+/**
+ * Group a match's player awards by award definition (active library order first,
+ * then archived/snapshot awards in grant order) with localized player roles.
+ * Passing a blind-masked `match` automatically hides recipient roles.
+ */
+export function groupMatchAwards(
+  match: Pick<Match, 'meta' | 'players' | 'script'>,
+  awards: readonly CustomAwardDef[] = [],
+  locale?: AppLocale,
+): GroupedMatchAward[] {
+  const entries = readMatchPlayerAwards(match)
+  if (entries.length === 0) return []
+
+  const awardById = new Map(awards.map((a) => [a.id, a]))
+  const orderById = new Map(awards.map((a, idx) => [a.id, idx]))
+  const playerById = new Map(match.players.map((p) => [p.id, p]))
+  const roleById = new Map(
+    localizeScriptRoles(match.script.roles, locale).map((r) => [r.id, r]),
+  )
+
+  const groups = new Map<string, GroupedMatchAward>()
+  const insertOrder: string[] = []
+  for (const entry of entries) {
+    const player = playerById.get(entry.playerId)
+    if (!player) continue
+    const resolved = resolveMatchAwardDisplay(entry, awardById)
+    let group = groups.get(resolved.awardId)
+    if (!group) {
+      group = {
+        awardId: resolved.awardId,
+        name: resolved.name,
+        tone: resolved.tone,
+        icon: resolved.icon,
+        ...(resolved.description ? { description: resolved.description } : {}),
+        archived: resolved.archived,
+        recipients: [],
+      }
+      groups.set(resolved.awardId, group)
+      insertOrder.push(resolved.awardId)
+    }
+    const role = player.roleId ? roleById.get(player.roleId) : undefined
+    const overrideRole = player.cognitiveOverrideRoleId
+      ? roleById.get(player.cognitiveOverrideRoleId)
+      : undefined
+    const note = normalizeAwardNote(entry.note)
+    group.recipients.push({
+      playerId: player.id,
+      seatNumber: player.seatIndex + 1,
+      playerName: player.name,
+      ...(role ? { role } : {}),
+      ...(overrideRole ? { overrideRole } : {}),
+      ...(note ? { note } : {}),
+    })
+  }
+
+  return insertOrder
+    .map((id) => groups.get(id)!)
+    .filter((g) => g.recipients.length > 0)
+    .sort((a, b) => {
+      const oa = orderById.get(a.awardId) ?? Number.MAX_SAFE_INTEGER
+      const ob = orderById.get(b.awardId) ?? Number.MAX_SAFE_INTEGER
+      return oa - ob
+    })
+    .map((g) => ({
+      ...g,
+      recipients: g.recipients.sort((a, b) => a.seatNumber - b.seatNumber),
+    }))
 }

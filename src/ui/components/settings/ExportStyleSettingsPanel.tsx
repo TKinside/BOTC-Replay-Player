@@ -613,6 +613,16 @@ export function ExportStyleSettingsPanel({
               onUpdate({ showDemonBluffs: !settings.showDemonBluffs })
             }
           />
+          <SettingSwitchRow
+            id="setting-show-match-awards"
+            title={t('settings:exportStyle.showMatchAwardsTitle')}
+            description={t('settings:exportStyle.showMatchAwardsDesc')}
+            checked={settings.showMatchAwards}
+            srLabel={t('settings:exportStyle.showMatchAwardsTitle')}
+            onToggle={() =>
+              onUpdate({ showMatchAwards: !settings.showMatchAwards })
+            }
+          />
         </div>
         <ExportWatermarkBlock settings={settings} onUpdate={onUpdate} />
         <LogStyleDisplayBlock settings={settings} onUpdate={onUpdate} />

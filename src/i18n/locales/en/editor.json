@@ -546,7 +546,17 @@
     "emptyPlayersHint": "Add players to the round table before granting awards.",
     "recipientCount": "{{count}} awarded",
     "archivedTitle": "Archived awards kept on this match (template deleted)",
-    "removeArchivedAria": "Remove archived award record"
+    "removeArchivedAria": "Remove archived award record",
+    "honorRollTitle": "Match Awards",
+    "editBtn": "Edit / Grant",
+    "noteLabel": "Remark (optional, ≤ 80 chars)",
+    "notePlaceholder": "Add a remark or reason for this match (optional)…",
+    "grantPickAward": "Select Award",
+    "grantPickPlayer": "Select Recipient",
+    "grantNotePlaceholder": "e.g., Nailed the demon on Day 1 (optional)",
+    "grantSubmit": "Write Log & Award",
+    "grantEmptyHint": "Your award library is empty. Create an award first before granting it in the timeline.",
+    "grantOpenManage": "Create Award"
   },
   "snapshots": {
     "buttonLabel": "History",

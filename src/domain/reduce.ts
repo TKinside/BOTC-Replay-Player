@@ -1,5 +1,11 @@
 import type { GameEvent, Match, MatchView, StatusPatch } from './types'
 import { resolveMatchOutcome, syncMatchOutcome } from './matchOutcome'
+import {
+  PLAYER_AWARDS_META_KEY,
+  readEventAwardGrant,
+  readMatchPlayerAwards,
+  upsertMatchPlayerAward,
+} from './matchMutations'
 
 export interface PlayerStatusView {
   playerId: string
@@ -67,25 +73,54 @@ export function reduceRichMatch(match: Match): RichMatchView {
   }
 }
 
-/** Append-only: return a new Match with one more event. */
+/** Append-only: return a new Match with one more event, syncing any awardGrant payload to `match.meta.playerAwards`. */
 export function appendEvent(
   match: Match,
   event: Match['events'][number],
 ): Match {
-  return syncMatchOutcome({
+  const base = syncMatchOutcome({
     ...match,
     updatedAt: event.at,
     events: [...match.events, event],
   })
+  const grant = readEventAwardGrant(event)
+  if (!grant) return base
+  const synced = upsertMatchPlayerAward(base, grant)
+  return synced === base ? base : { ...synced, updatedAt: event.at }
 }
 
-/** Remove one event by id (no-op if missing). Status views re-reduce from the rest. */
+/** Remove one event by id (no-op if missing). Syncs outcome and revokes unreferenced awardGrant metadata. */
 export function removeEvent(match: Match, eventId: string): Match {
-  if (!match.events.some((e) => e.id === eventId)) return match
+  const removed = match.events.find((e) => e.id === eventId)
+  if (!removed) return match
+  const nextEvents = match.events.filter((e) => e.id !== eventId)
+  const grant = readEventAwardGrant(removed)
+  let nextMeta = match.meta
+  if (grant) {
+    const stillGranted = nextEvents.some((ev) => {
+      const other = readEventAwardGrant(ev)
+      return (
+        other !== null &&
+        other.awardId === grant.awardId &&
+        other.playerId === grant.playerId
+      )
+    })
+    if (!stillGranted) {
+      const filtered = readMatchPlayerAwards(match).filter(
+        (item) =>
+          !(item.awardId === grant.awardId && item.playerId === grant.playerId),
+      )
+      const draftMeta = { ...(match.meta ?? {}) }
+      if (filtered.length === 0) delete draftMeta[PLAYER_AWARDS_META_KEY]
+      else draftMeta[PLAYER_AWARDS_META_KEY] = filtered
+      nextMeta = Object.keys(draftMeta).length > 0 ? draftMeta : undefined
+    }
+  }
   return touchMatch(
     syncMatchOutcome({
       ...match,
-      events: match.events.filter((e) => e.id !== eventId),
+      events: nextEvents,
+      meta: nextMeta,
     }),
   )
 }

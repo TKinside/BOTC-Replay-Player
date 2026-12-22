@@ -6,7 +6,9 @@ import {
   type Match,
 } from '@/domain'
 import { localizeScriptAuthor } from '@/lib/roleLocalization'
+import { useCustomAwards } from '@/ui/hooks/useCustomAwards'
 import { useLocale } from '@/ui/hooks/useLocale'
+import { MatchAwardsHonorRoll } from './MatchAwardsHonorRoll'
 import {
   buildExportDocument,
   type ExportInlineRun,
@@ -88,6 +90,7 @@ export function ExportPanel({
   onCancelExport,
 }: ExportPanelProps) {
   const { locale, t } = useLocale('export')
+  const { awards: customAwards } = useCustomAwards()
   const effectiveStyle = useMemo(
     () => normalizeLongImageStyle(style ?? DEFAULT_LONG_IMAGE_STYLE),
     [style],
@@ -151,8 +154,8 @@ export function ExportPanel({
   }, [match, authorDraft, persistedCustomAuthor])
 
   const doc = useMemo(
-    () => buildExportDocument(previewMatch, effectiveStyle, locale),
-    [previewMatch, effectiveStyle, locale],
+    () => buildExportDocument(previewMatch, effectiveStyle, locale, customAwards),
+    [previewMatch, effectiveStyle, locale, customAwards],
   )
   const [logoFailedUrl, setLogoFailedUrl] = useState<string | null>(null)
   const [, setFontReadyTick] = useState(0)
@@ -446,6 +449,19 @@ export function ExportPanel({
                   className="size-3.5 shrink-0 accent-[var(--accent)]"
                 />
                 <span>{t('controls.showDemonBluffsLabel')}</span>
+              </label>
+
+              <label className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 select-none text-[var(--ink-muted)]">
+                <input
+                  type="checkbox"
+                  data-testid="export-show-match-awards-toggle"
+                  checked={effectiveStyle.showMatchAwards}
+                  onChange={(e) =>
+                    onChangeStyle({ showMatchAwards: e.target.checked })
+                  }
+                  className="size-3.5 shrink-0 accent-[var(--accent)]"
+                />
+                <span>{t('controls.showMatchAwardsLabel')}</span>
               </label>
 
               <label className="flex items-center gap-1 text-[var(--ink-muted)]">
@@ -909,6 +925,23 @@ export function ExportPanel({
             />
           )}
         </div>
+
+        {doc.awards && doc.awards.length > 0 ? (
+          <div
+            data-testid="export-preview-awards"
+            className="border-t px-4 py-3"
+            style={{
+              backgroundColor: doc.palette.phaseWhite,
+              borderColor: doc.palette.footerBorder,
+            }}
+          >
+            <MatchAwardsHonorRoll
+              match={previewMatch}
+              awards={customAwards}
+              testId="export-preview-awards-honor-roll"
+            />
+          </div>
+        ) : null}
 
         {hasFooter && (
           <footer

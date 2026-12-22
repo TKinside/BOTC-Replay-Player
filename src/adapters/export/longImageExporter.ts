@@ -1,6 +1,8 @@
 import type { EventImageAttachment, Match, RoleDef } from '@/domain'
 import { getCurrentLocale, type AppLocale } from '@/i18n'
 import { localizeRoleName } from '@/lib/roleLocalization'
+import { AWARD_ICON_PATHS, normalizeAwardIcon } from '@/lib/awardIcons'
+import { AWARD_TONE_PALETTE, type GroupedMatchAward } from '@/lib/customAwards'
 import type {
   LongImageExporter,
   LongImageExportOptions,
@@ -156,7 +158,7 @@ export class HtmlLongImageExporter implements LongImageExporter {
     }
     const style = normalizeLongImageStyle(options?.style)
     if (typeof document === 'undefined') {
-      const doc = buildExportDocument(match, style, locale)
+      const doc = buildExportDocument(match, style, locale, options?.customAwards)
       return new Blob(
         [
           `${doc.scriptName}\n${doc.seats.map((s) => `${s.seatIndex + 1}. ${s.name}`).join('\n')}`,
@@ -173,7 +175,7 @@ export class HtmlLongImageExporter implements LongImageExporter {
       }
     }
 
-    const doc = buildExportDocument(match, style, locale)
+    const doc = buildExportDocument(match, style, locale, options?.customAwards)
     const [assets] = await Promise.all([
       preloadExportAssets(doc, {
         onProgress: report,
@@ -1069,6 +1071,12 @@ export function collectMatchExportAssetUrls(
   for (const role of doc.demonBluffs ?? []) {
     uniqueRoles.set(role.id, role)
   }
+  for (const group of doc.awards ?? []) {
+    for (const rec of group.recipients) {
+      if (rec.role) uniqueRoles.set(rec.role.id, rec.role)
+      if (rec.overrideRole) uniqueRoles.set(rec.overrideRole.id, rec.overrideRole)
+    }
+  }
   for (const phase of doc.phases) {
     for (const event of phase.events) {
       for (const run of event.runs) {
@@ -1328,6 +1336,12 @@ async function preloadExportAssets(
   }
   for (const role of doc.demonBluffs ?? []) {
     uniqueRoles.set(role.id, role)
+  }
+  for (const group of doc.awards ?? []) {
+    for (const rec of group.recipients) {
+      if (rec.role) uniqueRoles.set(rec.role.id, rec.role)
+      if (rec.overrideRole) uniqueRoles.set(rec.overrideRole.id, rec.overrideRole)
+    }
   }
   for (const phase of doc.phases) {
     for (const event of phase.events) {
@@ -1825,13 +1839,18 @@ function renderExportDocumentToCanvas(
   const measuredPhases = measurePhases(measureCtx, doc, assets, metrics)
   const phasesHeight = measuredPhases.reduce((sum, p) => sum + p.height, 0)
   const bodyMinHeight = Math.max(phasesHeight, 80)
+  const measuredAwards =
+    doc.awards && doc.awards.length > 0
+      ? measureAwardsSection(measureCtx, doc.awards, metrics)
+      : null
+  const awardsHeight = measuredAwards?.totalHeight ?? 0
   const hasFooter =
     doc.style.watermarkMode === 'footer' || doc.style.watermarkMode === 'both'
   const hasTiled =
     doc.style.watermarkMode === 'tiled' || doc.style.watermarkMode === 'both'
   const footerHeight = hasFooter ? FOOTER_HEIGHT : 0
   const totalHeight =
-    tableHeight + bluffsStripHeight + bodyMinHeight + footerHeight
+    tableHeight + bluffsStripHeight + bodyMinHeight + awardsHeight + footerHeight
 
   const scale = computeCanvasScale(metrics.width, totalHeight, desiredScale)
 
@@ -1879,6 +1898,18 @@ function renderExportDocumentToCanvas(
       phasesStartY,
       bodyMinHeight,
       doc.palette.tiledWatermark,
+    )
+  }
+
+  // 3b. Optional grouped Match Awards Honor Roll before footer
+  if (measuredAwards && doc.awards && doc.awards.length > 0) {
+    drawAwardsSection(
+      ctx,
+      measuredAwards,
+      doc,
+      assets,
+      tableHeight + bluffsStripHeight + bodyMinHeight,
+      metrics,
     )
   }
 
@@ -2624,6 +2655,189 @@ function drawTiledWatermark(
       ctx.restore()
     }
     rowIdx += 1
+  }
+  ctx.restore()
+}
+
+type MeasuredAwardGroup = {
+  group: GroupedMatchAward
+  descLines: string[]
+  recipientLines: Array<{
+    recipient: GroupedMatchAward['recipients'][number]
+    noteLines: string[]
+    height: number
+  }>
+  height: number
+}
+
+type MeasuredAwardsSection = {
+  groups: MeasuredAwardGroup[]
+  totalHeight: number
+}
+
+function wrapPlainTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string[] {
+  const clean = text.trim()
+  if (!clean) return []
+  const out: string[] = []
+  let line = ''
+  for (const ch of clean) {
+    const candidate = line + ch
+    if (line && ctx.measureText(candidate).width > maxWidth) {
+      out.push(line)
+      line = ch
+    } else {
+      line = candidate
+    }
+  }
+  if (line) out.push(line)
+  return out
+}
+
+function measureAwardsSection(
+  ctx: CanvasRenderingContext2D,
+  awards: readonly GroupedMatchAward[],
+  metrics: ExportMetrics,
+): MeasuredAwardsSection {
+  const cardWidth = metrics.contentWidth - 28
+  const groups: MeasuredAwardGroup[] = []
+  let innerHeight = 0
+
+  for (let i = 0; i < awards.length; i += 1) {
+    const group = awards[i]!
+    ctx.font = `400 11px ${FONT_STACK}`
+    const descLines = group.description
+      ? wrapPlainTextLines(ctx, group.description, cardWidth - 18)
+      : []
+    const recipientLines = group.recipients.map((recipient) => {
+      const noteText = recipient.note ? `— ${recipient.note}` : ''
+      const noteLines = noteText
+        ? wrapPlainTextLines(ctx, noteText, cardWidth - 46)
+        : []
+      const height = 22 + noteLines.length * 15
+      return { recipient, noteLines, height }
+    })
+    const headerH = 20 + descLines.length * 15
+    const recH = recipientLines.reduce((sum, r) => sum + r.height, 0)
+    const height = 10 + headerH + 4 + recH + 8
+    groups.push({ group, descLines, recipientLines, height })
+    innerHeight += height + (i < awards.length - 1 ? 8 : 0)
+  }
+
+  const totalHeight = 16 + 24 + 8 + innerHeight + 16
+  return { groups, totalHeight }
+}
+
+function drawAwardVectorIconCanvas(
+  ctx: CanvasRenderingContext2D,
+  icon: GroupedMatchAward['icon'],
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+) {
+  if (typeof Path2D === 'undefined') return
+  const paths = AWARD_ICON_PATHS[normalizeAwardIcon(icon)]
+  const scale = size / 16
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(scale, scale)
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.4
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  for (const d of paths) {
+    ctx.stroke(new Path2D(d))
+  }
+  ctx.restore()
+}
+
+function drawAwardsSection(
+  ctx: CanvasRenderingContext2D,
+  measured: MeasuredAwardsSection,
+  doc: ExportDocument,
+  assets: LoadedAssets,
+  startY: number,
+  metrics: ExportMetrics,
+) {
+  const { palette } = doc
+  const isEn = doc.locale === 'en'
+  ctx.save()
+  ctx.fillStyle = palette.phaseWhite
+  ctx.fillRect(0, startY, metrics.width, measured.totalHeight)
+
+  ctx.strokeStyle = palette.footerBorder
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(metrics.padX, startY + 0.5)
+  ctx.lineTo(metrics.width - metrics.padX, startY + 0.5)
+  ctx.stroke()
+
+  let y = startY + 16
+  drawAwardVectorIconCanvas(ctx, 'medal', metrics.padX, y + 2, 14, palette.fabledGold)
+  ctx.font = `600 13px ${FONT_STACK}`
+  ctx.fillStyle = palette.phaseTitle
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'top'
+  const heading = isEn ? 'Match Awards' : '本局成就'
+  ctx.fillText(heading, metrics.padX + 20, y + 2)
+  y += 24 + 8
+
+  for (const mg of measured.groups) {
+    const tone = AWARD_TONE_PALETTE[mg.group.tone]
+    ctx.fillStyle = doc.theme === 'parchment' ? '#efe7d6' : '#f7f8fa'
+    ctx.fillRect(metrics.padX, y, metrics.contentWidth, mg.height)
+    ctx.strokeStyle = palette.footerBorder
+    ctx.lineWidth = 1
+    ctx.strokeRect(metrics.padX + 0.5, y + 0.5, metrics.contentWidth - 1, mg.height - 1)
+    ctx.fillStyle = tone.bar
+    ctx.fillRect(metrics.padX, y, 3, mg.height)
+
+    let innerY = y + 10
+    drawAwardVectorIconCanvas(ctx, mg.group.icon, metrics.padX + 12, innerY, 14, tone.ink)
+    ctx.font = `600 12px ${FONT_STACK}`
+    ctx.fillStyle = tone.ink
+    ctx.fillText(mg.group.name, metrics.padX + 31, innerY + 1)
+    innerY += 20
+
+    ctx.font = `400 11px ${FONT_STACK}`
+    ctx.fillStyle = palette.mutedText
+    for (const line of mg.descLines) {
+      ctx.fillText(line, metrics.padX + 12, innerY)
+      innerY += 15
+    }
+    innerY += 4
+
+    for (const rl of mg.recipientLines) {
+      const rec = rl.recipient
+      const iconRole = rec.role ?? rec.overrideRole
+      let rx = metrics.padX + 12
+      if (iconRole) {
+        drawInlineRoleIcon(ctx, iconRole, assets, rx, innerY + 9, 16)
+        rx += 21
+      }
+      ctx.font = `600 12px ${FONT_STACK}`
+      ctx.fillStyle = palette.bodyText
+      const nameStr = `${rec.seatNumber}. ${rec.playerName}`
+      ctx.fillText(nameStr, rx, innerY + 2)
+      if (rec.role) {
+        rx += ctx.measureText(nameStr).width + 5
+        ctx.font = `400 11px ${FONT_STACK}`
+        ctx.fillStyle = palette.mutedText
+        ctx.fillText(`(${rec.role.name})`, rx, innerY + 3)
+      }
+      innerY += 22
+      ctx.font = `400 11px ${FONT_STACK}`
+      ctx.fillStyle = palette.mutedText
+      for (const noteLine of rl.noteLines) {
+        ctx.fillText(noteLine, metrics.padX + 33, innerY)
+        innerY += 15
+      }
+    }
+    y += mg.height + 8
   }
   ctx.restore()
 }

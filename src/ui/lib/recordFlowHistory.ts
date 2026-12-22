@@ -28,6 +28,7 @@ export type RecordPicker =
   | 'group-player-target'
   | 'group-role-picker'
   | 'group-multi-role-picker'
+  | 'group-award-picker'
   | 'global-announce-winner'
   | 'global-announce-winner-custom'
   | 'global-field-stats'

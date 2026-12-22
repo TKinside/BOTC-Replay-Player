@@ -1,5 +1,6 @@
-import type { AwardToneId, CustomAwardDef } from '@/domain'
+import type { AwardIconId, AwardToneId, CustomAwardDef } from '@/domain'
 import {
+  isAwardIconId,
   MAX_CUSTOM_AWARDS,
   normalizeAwardDescription,
   normalizeAwardName,
@@ -47,6 +48,7 @@ export function saveCustomAwards(awards: readonly CustomAwardDef[]): CustomAward
 export function createCustomAwardDef(input: {
   name: string
   tone: AwardToneId
+  icon?: AwardIconId
   description?: string
 }): CustomAwardDef | null {
   const name = normalizeAwardName(input.name)
@@ -55,10 +57,12 @@ export function createCustomAwardDef(input: {
   if (existing.length >= MAX_CUSTOM_AWARDS) return null
   const now = new Date().toISOString()
   const description = normalizeAwardDescription(input.description)
+  const icon = isAwardIconId(input.icon) ? input.icon : undefined
   const created: CustomAwardDef = {
     id: `award-${crypto.randomUUID()}`,
     name,
     tone: normalizeAwardTone(input.tone),
+    ...(icon ? { icon } : {}),
     ...(description ? { description } : {}),
     createdAt: now,
     updatedAt: now,
@@ -69,7 +73,12 @@ export function createCustomAwardDef(input: {
 
 export function updateCustomAwardDef(
   id: string,
-  patch: { name?: string; tone?: AwardToneId; description?: string },
+  patch: {
+    name?: string
+    tone?: AwardToneId
+    icon?: AwardIconId
+    description?: string
+  },
 ): CustomAwardDef[] {
   const existing = loadCustomAwards()
   const now = new Date().toISOString()
@@ -79,6 +88,12 @@ export function updateCustomAwardDef(
     const name = patch.name !== undefined ? normalizeAwardName(patch.name) : item.name
     if (!name) return item
     const tone = patch.tone !== undefined ? normalizeAwardTone(patch.tone) : item.tone
+    const icon =
+      patch.icon !== undefined
+        ? isAwardIconId(patch.icon)
+          ? patch.icon
+          : undefined
+        : item.icon
     const description =
       patch.description !== undefined
         ? normalizeAwardDescription(patch.description)
@@ -88,8 +103,8 @@ export function updateCustomAwardDef(
       ...item,
       name,
       tone,
-      ...(description ? { description } : {}),
-      ...(description ? {} : { description: undefined }),
+      ...(icon ? { icon } : { icon: undefined }),
+      ...(description ? { description } : { description: undefined }),
       updatedAt: now,
     }
   })

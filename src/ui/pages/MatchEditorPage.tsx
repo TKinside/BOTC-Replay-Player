@@ -498,6 +498,7 @@ export function MatchEditorPage() {
         },
         style: effectiveExportStyle,
         locale,
+        customAwards,
       })
       const url = URL.createObjectURL(blob)
       if (lastExportUrlRef.current) {
@@ -1668,6 +1669,8 @@ export function MatchEditorPage() {
               service.updatePlayerStatusOverrides(current, overrides),
             )
           }
+          customAwards={customAwards}
+          onOpenAwards={() => setAwardsModalOpen(true)}
           onRecordEvent={async (input) => {
             const saved = await run((current) =>
               service.recordEvent(current, input),
@@ -1813,6 +1816,9 @@ export function MatchEditorPage() {
             awards={customAwards}
             onToggleAward={(input) => {
               void run((current) => service.togglePlayerAward(current, input))
+            }}
+            onUpdateAwardNote={(input) => {
+              void run((current) => service.updatePlayerAwardNote(current, input))
             }}
             onSetPlayerAwards={(entries) => {
               void run((current) => service.setPlayerAwards(current, entries))

@@ -546,7 +546,17 @@
     "emptyPlayersHint": "本局还没有玩家，请先在圆桌中添加座位后再颁发成就。",
     "recipientCount": "{{count}} 人获奖",
     "archivedTitle": "本局保留的已归档成就（模板已删除）",
-    "removeArchivedAria": "移除这条已归档记录"
+    "removeArchivedAria": "移除这条已归档记录",
+    "honorRollTitle": "本局成就",
+    "editBtn": "编辑 / 颁发",
+    "noteLabel": "颁奖评语（可选，≤ 80 字）",
+    "notePlaceholder": "填写本局评语或理由（可选）…",
+    "grantPickAward": "选择成就",
+    "grantPickPlayer": "选择获奖玩家",
+    "grantNotePlaceholder": "例如：第一天精准排坑锁定恶魔（可选）",
+    "grantSubmit": "写入日志并颁发",
+    "grantEmptyHint": "成就库当前为空，先新建一个成就后再从时间线颁发。",
+    "grantOpenManage": "去新建成就"
   },
   "snapshots": {
     "buttonLabel": "历史版本",

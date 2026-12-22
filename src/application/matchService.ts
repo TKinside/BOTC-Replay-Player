@@ -18,6 +18,7 @@ import {
   setMatchDemonBluffs,
   setMatchPlayerAwards,
   toggleMatchPlayerAward,
+  updateMatchPlayerAwardNote,
   setMatchOutcome,
   setMatchScriptVersion,
   setScript,
@@ -317,11 +318,21 @@ export class MatchService {
   async togglePlayerAward(
     match: Match,
     input: {
-      award: Pick<CustomAwardDef, 'id' | 'name' | 'tone'>
+      award: Pick<CustomAwardDef, 'id' | 'name' | 'tone' | 'icon' | 'description'>
       playerId: string
+      note?: string
     },
   ): Promise<Match> {
     const next = toggleMatchPlayerAward(match, input)
+    if (next === match) return match
+    return this.save(next)
+  }
+
+  async updatePlayerAwardNote(
+    match: Match,
+    input: { awardId: string; playerId: string; note?: string },
+  ): Promise<Match> {
+    const next = updateMatchPlayerAwardNote(match, input)
     if (next === match) return match
     return this.save(next)
   }

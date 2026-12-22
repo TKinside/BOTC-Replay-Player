@@ -24,6 +24,7 @@
     "storytellerPlaceholder": "Optional signature (leave blank to hide)",
     "showAuthorLabel": "Show script author",
     "showDemonBluffsLabel": "Show demon bluffs",
+    "showMatchAwardsLabel": "Show match awards",
     "authorLabel": "Script author",
     "authorPlaceholderFallback": "Enter author (optional)",
     "authorPlaceholderFromScript": "Default: {{author}}",
@@ -54,6 +55,7 @@
     "logAria": "Long-image log preview",
     "storytellerBadge": "Storyteller",
     "demonBluffsLabel": "Demon Bluffs",
+    "awardsHeading": "Match Awards",
     "emptyPhase": "No entries in this phase.",
     "imageAlt": "Replay attachment"
   }

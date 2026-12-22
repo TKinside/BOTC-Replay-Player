@@ -261,6 +261,8 @@
     "showScriptAuthorDesc": "读取剧本 JSON 作者名，长图页可单局自定义或关闭",
     "showDemonBluffsTitle": "在长图圆桌下方显示恶魔伪装",
     "showDemonBluffsDesc": "已填写伪装角色时，在长图圆桌与日志之间显示最多 3 个伪装身份条",
+    "showMatchAwardsTitle": "在长图末尾显示本局成就",
+    "showMatchAwardsDesc": "本局颁发过成就时，在日志末尾展示按成就分组的荣誉栏",
     "watermarkTitle": "水印与落款",
     "watermarkAria": "水印显示模式",
     "watermarkModes": {
@@ -299,6 +301,19 @@
     "description": "创建跨剧本通用的单局奖项（如 MVP、最犯罪），写完复盘后在顶栏「成就」弹窗点选颁发",
     "nameLabel": "奖项名称（≤ 16 字）",
     "namePlaceholder": "例如：MVP、最犯罪、最佳演技",
+    "iconLabel": "图标",
+    "icons": {
+      "medal": "勋章",
+      "crown": "王冠",
+      "eye": "慧眼",
+      "mask": "面具",
+      "shield": "盾牌",
+      "flame": "火焰",
+      "skull": "骷髅",
+      "star": "星芒",
+      "pig": "小猪",
+      "clown": "小丑"
+    },
     "descLabel": "简短说明（可选，≤ 80 字）",
     "descPlaceholder": "例如：全场最关键带队或神级操作",
     "createBtn": "+ 新建成就",

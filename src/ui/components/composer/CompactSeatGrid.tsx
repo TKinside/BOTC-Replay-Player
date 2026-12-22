@@ -9,6 +9,7 @@ interface CompactSeatGridProps {
   match: Match
   players: readonly EffectivePlayer[]
   liveStatusSync?: PlayerStatusSyncResult
+  selectedIds?: readonly string[]
   showQuickDigits?: boolean
   onSelect: (player: EffectivePlayer) => void
   maxHeightClass?: string
@@ -22,6 +23,7 @@ export function CompactSeatGrid({
   match,
   players,
   liveStatusSync,
+  selectedIds,
   showQuickDigits = false,
   onSelect,
   maxHeightClass = 'max-h-60',
@@ -48,6 +50,7 @@ export function CompactSeatGrid({
           p.alignmentColor,
         )
         const dead = Boolean(liveStatusSync?.byPlayerId.get(p.id)?.dead)
+        const isSelected = selectedIds ? selectedIds.includes(p.id) : false
         const seatPrefix = match.settings.showSeatNumbers
           ? `${p.seatIndex + 1}. `
           : ''
@@ -56,11 +59,14 @@ export function CompactSeatGrid({
           <button
             key={p.id}
             type="button"
+            aria-pressed={selectedIds ? isSelected : undefined}
             data-quick-pick-index={idx < 9 ? idx + 1 : undefined}
             onClick={() => onSelect(p)}
-            className={`flex min-h-11 items-center justify-between gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-1.5 text-left transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation ${
-              dead ? 'opacity-70' : ''
-            }`}
+            className={`flex min-h-11 items-center justify-between gap-1.5 rounded-md border px-2.5 py-1.5 text-left transition active:scale-[0.98] touch-manipulation ${
+              isSelected
+                ? 'border-[var(--brass)] bg-[var(--bg-elevated)] ring-1 ring-[var(--brass)]/45'
+                : 'border-[var(--line)] bg-[var(--bg-deep)]/45 hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)]'
+            } ${dead ? 'opacity-70' : ''}`}
           >
             <span className="min-w-0 flex-1">
               <span
