@@ -15,7 +15,10 @@ import {
 } from './abilitySuggestions'
 import { parseVictoryOutcomeFromText } from '@/domain/matchOutcome'
 import { lookupCuratedRoleSpec } from './curatedRoleSuggestions'
-import { renderCustomQuickActionPipeline } from './customRoleQuickActions'
+import {
+  collectCustomQuickActionPipelineStatusEffects,
+  renderCustomQuickActionPipeline,
+} from './customRoleQuickActions'
 import { derivePlayerTimeline } from './playerTimeline'
 import { lookupWikiRole, WIKI_ROLE_INDEX } from './wikiRoleIndex'
 
@@ -304,13 +307,15 @@ describe('inferAbilitySuggestions — Wiki index precision (BMR / SnV / Experime
     })
   })
 
-  it('旅店老板 -> choose 2 players (施加保护), not mass-drunk', () => {
+  it('旅店老板 -> 2-step protect 2 players & drunk 1', () => {
     const list = inferAbilitySuggestions({ id: 'innkeeper', name: '旅店老板' })
-    expect(list[0]?.action).toEqual({
-      kind: 'choose-players',
-      expectedCount: 2,
-      defaultNote: '施加保护',
-    })
+    expect(list[0]?.id).toBe('curated-innkeeper-protect-drunk')
+    expect(list[0]?.action.kind).toBe('custom-quick-action')
+    if (list[0]?.action.kind === 'custom-quick-action') {
+      expect(list[0].action.steps).toHaveLength(2)
+      expect(list[0].action.steps?.[0]?.kind).toBe('template')
+      expect(list[0].action.steps?.[1]?.kind).toBe('branch')
+    }
   })
 
   it('痢蛭 -> emits BOTH target-died AND target-poisoned from its two sentences', () => {
@@ -387,13 +392,23 @@ describe('inferAbilitySuggestions — Wiki index precision (BMR / SnV / Experime
     })
   })
 
-  it('水手 -> choose 1 player with target-drunk (self 免死 does not override)', () => {
+  it('水手 -> 2-step self/target drunk branch + survival passive', () => {
     const list = inferAbilitySuggestions({ id: 'sailor', name: '水手' })
-    expect(list[0]?.action).toEqual({
-      kind: 'choose-players',
-      expectedCount: 1,
-      followUp: { kind: 'target-drunk' },
-    })
+    expect(list.map((s) => s.id)).toEqual([
+      'curated-sailor-drink',
+      'curated-sailor-no-death',
+    ])
+    expect(list[0]?.action.kind).toBe('custom-quick-action')
+    if (list[0]?.action.kind === 'custom-quick-action') {
+      const branchStep = list[0].action.steps?.[1]
+      expect(branchStep?.kind).toBe('branch')
+      if (branchStep?.kind === 'branch') {
+        expect(branchStep.branches.map((b) => b.id)).toEqual([
+          'actor-drunk',
+          'target-drunk',
+        ])
+      }
+    }
   })
 
   it('卖花女孩 / 女裁缝 -> yes-no flows', () => {
@@ -610,7 +625,9 @@ describe('Conditional abilities (如果 / 若) — inference & live evaluation',
     expect(moonchild[0]?.action).toEqual({
       kind: 'choose-players',
       expectedCount: 1,
+      defaultNote: '月之子死后公开选择',
     })
+    expect(moonchild[1]?.id).toBe('curated-moonchild-night-kill')
   })
 
   it('半兽人 (Lycanthrope) evaluates good-alignment condition', () => {
@@ -1197,11 +1214,11 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
   })
 
   it('suppresses false positives on passive/non-acting/other-player clauses', () => {
-    for (const id of ['banxian', 'heshang', 'shijie', 'shusheng', 'lunatic']) {
+    for (const id of ['banxian', 'heshang', 'shijie', 'shusheng']) {
       expect(inferAbilitySuggestionReport(getWikiRoleDef(id)).suggestions).toEqual([])
     }
     const goon = inferAbilitySuggestionReport(getWikiRoleDef('goon'))
-    expect(goon.suggestions.map((s) => s.action.kind)).toEqual(['role-change'])
+    expect(goon.suggestions.map((s) => s.id)).toEqual(['curated-goon-first-target'])
 
     for (const id of ['ravenkeeper', 'barber', 'cacklejack', 'limao', 'wudaozhe']) {
       const kinds = inferAbilitySuggestionReport(getWikiRoleDef(id)).suggestions.map(
@@ -1818,6 +1835,306 @@ describe('Curated Batch 1 — Trouble Brewing (22 roles)', () => {
     }
     const tl = derivePlayerTimeline(testMatch)
     expect(tl.latestPlayers.find((p) => p.id === 'p2')?.roleId).toBe('imp')
+  })
+})
+
+describe('Curated Batch 2 — Bad Moon Rising (25 roles)', () => {
+  const bmrWikiRoles = WIKI_ROLE_INDEX.roles.filter((r) => r.edition === '黯月初升')
+  const bmrRoles = bmrWikiRoles.map((r) => getWikiRoleDef(r.id))
+
+  it('registers all 25 Bad Moon Rising roles with at least 1 suggestion each', () => {
+    expect(bmrWikiRoles).toHaveLength(25)
+    for (const r of bmrWikiRoles) {
+      expect(lookupCuratedRoleSpec(r.id), `missing curated spec: ${r.id}`).toBeDefined()
+      const rep = inferAbilitySuggestionReport(getWikiRoleDef(r.id), { locale: 'zh-CN' })
+      expect(rep.suggestions.length, `zero suggestions for ${r.id}`).toBeGreaterThan(0)
+    }
+  })
+
+  it('enforces alive-only for Grandmother, Minstrel, and Mastermind while keeping Zombuul active on other nights', () => {
+    for (const [id, phaseKind, phaseIndex] of [
+      ['grandmother', 'night', 2],
+      ['minstrel', 'day', 1],
+      ['mastermind', 'day', 2],
+    ] as const) {
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind,
+          phaseIndex,
+          actorDead: true,
+        }).primarySuggestions,
+        `${id} should fold when dead`,
+      ).toHaveLength(0)
+    }
+
+    const zombuulDeadNight = inferAbilitySuggestionReport(getWikiRoleDef('zombuul'), {
+      phaseKind: 'night',
+      phaseIndex: 3,
+      actorDead: true,
+      alreadyUsedOnceAbility: true,
+      usedCustomQuickActionIds: new Set(['curated-zombuul-first-death']),
+    })
+    expect(zombuulDeadNight.primarySuggestions.map((s) => s.id)).toEqual([
+      'choose-then-death',
+    ])
+    expect(
+      zombuulDeadNight.secondarySuggestions.some(
+        (s) => s.id === 'curated-zombuul-first-death' && s.relevanceReason === '限次已用',
+      ),
+    ).toBe(true)
+
+    const zombuulDeadDay = inferAbilitySuggestionReport(getWikiRoleDef('zombuul'), {
+      phaseKind: 'day',
+      phaseIndex: 2,
+      actorDead: true,
+    })
+    expect(zombuulDeadDay.primarySuggestions).toHaveLength(0)
+    expect(
+      zombuulDeadDay.secondarySuggestions.some((s) => s.id === 'choose-then-death'),
+    ).toBe(true)
+  })
+
+  it('aligns phase timing for Gossip, Professor, Assassin, Shabaloth, Godfather, Tinker, and Moonchild', () => {
+    const gossipN1 = inferAbilitySuggestionReport(getWikiRoleDef('gossip'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+    })
+    expect(gossipN1.primarySuggestions).toHaveLength(0)
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('gossip'), {
+        phaseKind: 'day',
+        phaseIndex: 1,
+      }).primarySuggestions.map((s) => s.id),
+    ).toEqual(['curated-gossip-statement'])
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('gossip'), {
+        phaseKind: 'night',
+        phaseIndex: 2,
+      }).primarySuggestions.map((s) => s.id),
+    ).toEqual(['curated-gossip-kill'])
+
+    for (const id of ['professor', 'assassin', 'shabaloth']) {
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind: 'night',
+          phaseIndex: 1,
+        }).primarySuggestions,
+      ).toHaveLength(0)
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind: 'night',
+          phaseIndex: 2,
+        }).primarySuggestions.length,
+      ).toBeGreaterThan(0)
+    }
+
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('godfather'), {
+        phaseKind: 'setup',
+        phaseIndex: 0,
+      }).primarySuggestions.map((s) => s.id),
+    ).toEqual(['curated-godfather-setup'])
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('godfather'), {
+        phaseKind: 'night',
+        phaseIndex: 1,
+      }).primarySuggestions.map((s) => s.id),
+    ).toEqual(['learn-roles'])
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('godfather'), {
+        phaseKind: 'night',
+        phaseIndex: 2,
+      }).primarySuggestions.map((s) => s.id),
+    ).toEqual(['choose-then-death'])
+
+    for (const phaseKind of ['day', 'night'] as const) {
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef('tinker'), {
+          phaseKind,
+          phaseIndex: 1,
+        }).primarySuggestions.map((s) => s.id),
+      ).toEqual(['curated-tinker-die'])
+    }
+
+    const mcDeadDay = inferAbilitySuggestionReport(getWikiRoleDef('moonchild'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+      actorDead: true,
+    })
+    expect(mcDeadDay.primarySuggestions.map((s) => s.id)).toEqual([
+      'choose-players-deferred',
+    ])
+    expect(mcDeadDay.secondarySuggestions.map((s) => s.id)).toEqual([
+      'curated-moonchild-night-kill',
+    ])
+    const mcDeadN2 = inferAbilitySuggestionReport(getWikiRoleDef('moonchild'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      actorDead: true,
+    })
+    expect(mcDeadN2.primarySuggestions.map((s) => s.id)).toContain(
+      'curated-moonchild-night-kill',
+    )
+  })
+
+  it('applies exact multi-step status patches for Innkeeper, Pukka, Goon, and Shabaloth, and provides 3 Po actions', () => {
+    const ikAction = inferAbilitySuggestionReport(getWikiRoleDef('innkeeper')).suggestions[0]!.action
+    if (ikAction.kind !== 'custom-quick-action') throw new Error('Expected Innkeeper action')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(
+        ikAction,
+        { 'ik-drunk': ['drunk-1'] },
+        { values: { 'target:1': 'p2', 'target:2': 'p3' }, actorPlayerIds: ['p1'] },
+      ),
+    ).toEqual([{ playerId: 'p2', statusId: 'drunk', op: 'add' }])
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(
+        ikAction,
+        { 'ik-drunk': ['drunk-none'] },
+        { values: { 'target:1': 'p2', 'target:2': 'p3' }, actorPlayerIds: ['p1'] },
+      ),
+    ).toEqual([])
+
+    const pukkaAction = inferAbilitySuggestionReport(getWikiRoleDef('pukka')).suggestions[0]!.action
+    if (pukkaAction.kind !== 'custom-quick-action') throw new Error('Expected Pukka action')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(
+        pukkaAction,
+        {},
+        { values: { 'target:1': 'p2', 'target:2': 'p3' }, actorPlayerIds: ['p1'] },
+      ),
+    ).toEqual([
+      { playerId: 'p2', statusId: 'poisoned', op: 'add' },
+      { playerId: 'p3', statusId: 'dead', op: 'add' },
+    ])
+
+    const goonAction = inferAbilitySuggestionReport(getWikiRoleDef('goon')).suggestions[0]!.action
+    if (goonAction.kind !== 'custom-quick-action') throw new Error('Expected Goon action')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(
+        goonAction,
+        { 'goon-alignment': ['to-evil'] },
+        { values: { target: 'p2' }, actorPlayerIds: ['p1'] },
+      ),
+    ).toEqual([{ playerId: 'p2', statusId: 'drunk', op: 'add' }])
+    const goonText = renderCustomQuickActionPipeline(goonAction, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      branchPicks: { 'goon-alignment': ['to-evil'] },
+      roles: bmrRoles,
+      locale: 'zh-CN',
+    })
+    const goonMatch: Match = {
+      schemaVersion: 1,
+      id: 'm-goon',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      script: {
+        id: 'bmr',
+        origin: { kind: 'official-library', editionId: 'bmr' },
+        name: '黯月初升',
+        roles: bmrRoles,
+      },
+      players: [
+        { id: 'p1', name: '莽夫甲', seatIndex: 0, roleId: 'goon' },
+        { id: 'p2', name: '刺客乙', seatIndex: 1, roleId: 'assassin' },
+      ],
+      phases: [{ id: 'n2', kind: 'night', index: 2, label: '第 2 夜' }],
+      events: [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'n2',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: goonText,
+        },
+      ],
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    }
+    expect(derivePlayerTimeline(goonMatch).latestPlayers.find((p) => p.id === 'p1')?.alignment).toBe('evil')
+
+    const shabRevive = inferAbilitySuggestionReport(getWikiRoleDef('shabaloth')).suggestions.find(
+      (s) => s.id === 'curated-shabaloth-regurgitate',
+    )!
+    if (shabRevive.action.kind !== 'custom-quick-action') throw new Error('Expected Shabaloth revive')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(
+        shabRevive.action,
+        {},
+        { values: { target: 'p2' }, actorPlayerIds: ['p1'] },
+      ),
+    ).toEqual([{ playerId: 'p2', statusId: 'alive', op: 'add' }])
+
+    const poN2 = inferAbilitySuggestionReport(getWikiRoleDef('po'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    })
+    expect(poN2.primarySuggestions.map((s) => s.id)).toEqual([
+      'choose-then-death',
+      'curated-po-charge',
+      'curated-po-triple-kill',
+    ])
+  })
+
+  it('Mastermind 3 branches map to exact victory outcomes and survived-execution snippets do not trigger executed lookup', () => {
+    const mmOutcome = inferAbilitySuggestionReport(getWikiRoleDef('mastermind')).suggestions.find(
+      (s) => s.id === 'curated-mm-day-outcome',
+    )!
+    if (mmOutcome.action.kind !== 'custom-quick-action') throw new Error('Expected Mastermind outcome')
+    for (const [branchId, expectedWinner] of [
+      ['good-executed', 'evil'],
+      ['evil-executed', 'good'],
+      ['no-execution', 'good'],
+    ] as const) {
+      const text = renderCustomQuickActionPipeline(mmOutcome.action, {
+        actorToken: '@#p1',
+        values: { target: 'p2' },
+        branchPicks: { 'mm-outcome': [branchId] },
+        roles: bmrRoles,
+        locale: 'zh-CN',
+      })
+      expect(parseVictoryOutcomeFromText(text)?.winner, branchId).toBe(expectedWinner)
+    }
+
+    const survivedTexts = [
+      '@#p2被处决，但因@#p1能力免于死亡',
+      '@#p2被处决，但因弄臣能力首次免于死亡',
+      '@#p2被处决，但因水手能力免于死亡',
+    ]
+    for (const [idx, text] of survivedTexts.entries()) {
+      const m: Match = {
+        schemaVersion: 1,
+        id: `m-survive-${idx}`,
+        perspective: 'storyteller-omniscient',
+        settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+        script: {
+          id: 'bmr',
+          origin: { kind: 'official-library', editionId: 'bmr' },
+          name: '黯月初升',
+          roles: bmrRoles,
+        },
+        players: [
+          { id: 'p1', name: '甲', seatIndex: 0, roleId: 'pacifist' },
+          { id: 'p2', name: '乙', seatIndex: 1, roleId: 'fool' },
+        ],
+        phases: [{ id: 'd1', kind: 'day', index: 1, label: '第 1 天' }],
+        events: [
+          {
+            id: 'e1',
+            typeId: 'custom',
+            phaseId: 'd1',
+            at: '2026-12-22T00:00:00.000Z',
+            payload: {},
+            text,
+          },
+        ],
+        createdAt: '2026-12-22T00:00:00.000Z',
+        updatedAt: '2026-12-22T00:00:00.000Z',
+      }
+      expect(findRecentExecutedPlayerId(m, 'd1'), text).toBeUndefined()
+    }
   })
 })
 

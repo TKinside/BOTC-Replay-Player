@@ -1,7 +1,6 @@
-import {
-  TROUBLE_BREWING_CURATED_SPECS,
-  type CuratedRoleSpec,
-} from './curatedRoles/troubleBrewing'
+import { BAD_MOON_RISING_CURATED_SPECS } from './curatedRoles/badMoonRising'
+import type { CuratedRoleSpec } from './curatedRoles/shared'
+import { TROUBLE_BREWING_CURATED_SPECS } from './curatedRoles/troubleBrewing'
 
 export type { CuratedRoleSpec }
 
@@ -10,7 +9,10 @@ function normalizeCuratedRoleId(raw: string | undefined): string {
 }
 
 const curatedMap = new Map<string, CuratedRoleSpec>()
-for (const spec of TROUBLE_BREWING_CURATED_SPECS) {
+for (const spec of [
+  ...TROUBLE_BREWING_CURATED_SPECS,
+  ...BAD_MOON_RISING_CURATED_SPECS,
+]) {
   curatedMap.set(normalizeCuratedRoleId(spec.id), spec)
 }
 

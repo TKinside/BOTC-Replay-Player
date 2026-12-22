@@ -1,59 +1,9 @@
-import type { CustomQuickActionStep } from '@/domain'
-import type { AppLocale } from '@/i18n'
-import type {
-  AbilitySuggestion,
-  AbilitySuggestionContext,
-} from '../abilitySuggestions'
-import type { WikiRoleMechanics } from '../wikiRoleIndex'
+import {
+  makeCuratedActionSuggestion,
+  type CuratedRoleSpec,
+} from './shared'
 
-export interface CuratedRoleSpec {
-  id: string
-  edition: 'tb' | 'bmr' | 'snv' | 'exp' | 'traveler' | 'huadeng' | 'shanyu' | 'other'
-  mechanics: Pick<WikiRoleMechanics, 'timing' | 'oncePerGame' | 'worksWhileDead'>
-  buildSuggestions: (
-    ctx: AbilitySuggestionContext,
-    locale: AppLocale,
-  ) => AbilitySuggestion[]
-}
-
-function makeCuratedActionSuggestion(params: {
-  id: string
-  label: string
-  hint: string
-  badge: string
-  icon: AbilitySuggestion['icon']
-  template: string
-  steps: CustomQuickActionStep[]
-  oncePerGame?: boolean
-  timingOverride?: AbilitySuggestion['timingOverride']
-  worksWhileDeadOverride?: boolean
-  statusEffect?: {
-    target: 'actor' | 'target'
-    kind: 'dead' | 'revived' | 'poisoned' | 'drunk' | 'mad'
-  }
-}): AbilitySuggestion {
-  return {
-    id: params.id,
-    label: params.label,
-    hint: params.hint,
-    icon: params.icon,
-    badge: params.badge,
-    ...(params.timingOverride ? { timingOverride: params.timingOverride } : {}),
-    ...(params.worksWhileDeadOverride !== undefined
-      ? { worksWhileDeadOverride: params.worksWhileDeadOverride }
-      : {}),
-    action: {
-      kind: 'custom-quick-action',
-      actionId: params.id,
-      label: params.label,
-      template: params.template,
-      isStatic: false,
-      ...(params.oncePerGame ? { oncePerGame: true } : {}),
-      ...(params.statusEffect ? { statusEffect: params.statusEffect } : {}),
-      steps: params.steps,
-    },
-  }
-}
+export type { CuratedRoleSpec }
 
 export const TROUBLE_BREWING_CURATED_SPECS: readonly CuratedRoleSpec[] = [
   // 1. 洗衣妇 (Washerwoman)

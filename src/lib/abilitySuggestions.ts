@@ -891,17 +891,19 @@ function classifySuggestionRelevance(
     hasOnDeath && !hasFirstNight && !hasOtherNights && !hasEveryNight && !hasDay
 
   if (ctx.actorDead === true) {
-    if (hasOnDeath || worksWhileDead) {
+    if (hasOnDeath) {
       return {
         ...suggestion,
         relevance: 'primary',
-        badge: hasOnDeath ? (isEn ? 'On Death' : '死后触发') : suggestion.badge,
+        badge: isEn ? 'On Death' : '死后触发',
       }
     }
-    return {
-      ...suggestion,
-      relevance: 'secondary',
-      relevanceReason: isEn ? 'Player is dead' : '玩家已死亡',
+    if (!worksWhileDead) {
+      return {
+        ...suggestion,
+        relevance: 'secondary',
+        relevanceReason: isEn ? 'Player is dead' : '玩家已死亡',
+      }
     }
   }
 
