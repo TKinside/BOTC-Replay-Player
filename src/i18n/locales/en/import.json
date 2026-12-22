@@ -124,15 +124,37 @@
       "saved": "Saved"
     },
     "issuesBadge": "{{count}} to check",
+    "dirtyBadge": "Unsaved edits",
+    "enterQuickReview": "Quick Review ({{count}})",
     "retryBtn": "Retry",
     "removeBtn": "Remove",
     "clearBtn": "Clear queue",
     "importCurrent": "Save Current Match",
+    "updateCurrent": "Save Changes",
     "importSelected": "Save {{count}} Selected",
     "importing": "Saving…",
     "savedBanner": "Successfully saved {{count}} match(es).",
     "openLastMatch": "Open saved match →",
     "goMatches": "Back to Matches"
+  },
+  "quickReview": {
+    "progress": "Quick Review {{current}} / {{total}}",
+    "progressEmpty": "Quick Review",
+    "scopes": {
+      "unsaved": "Unsaved",
+      "warnings": "To check",
+      "all": "All (incl. saved)"
+    },
+    "exitBtn": "Exit Quick Review",
+    "prevBtn": "← Prev",
+    "nextBtn": "Next →",
+    "saveAndNext": "Save & Next",
+    "saveEditAndNext": "Save Changes & Next",
+    "savedSkipNext": "Saved · Next",
+    "removeBtn": "Remove",
+    "scopeComplete": "All items in this scope have been reviewed.",
+    "switchToAllBtn": "View all ({{count}})",
+    "shortcutHint": "Shortcuts: [ Prev · ] Next · Alt+Enter Save & Next · Esc Exit"
   },
   "review": {
     "scriptBarTitle": "Match Script",

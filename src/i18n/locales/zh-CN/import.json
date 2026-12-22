@@ -124,15 +124,37 @@
       "saved": "已入库"
     },
     "issuesBadge": "{{count}} 处待确认",
+    "dirtyBadge": "有未保存修改",
+    "enterQuickReview": "快速审阅（{{count}}）",
     "retryBtn": "重试",
     "removeBtn": "移除",
     "clearBtn": "清空队列",
     "importCurrent": "入库当前对局",
+    "updateCurrent": "保存修改",
     "importSelected": "批量入库已选 {{count}} 局",
     "importing": "入库中…",
     "savedBanner": "已成功入库 {{count}} 局对局。",
     "openLastMatch": "打开刚入库的对局 →",
     "goMatches": "返回对局列表"
+  },
+  "quickReview": {
+    "progress": "快速审阅 {{current}} / {{total}}",
+    "progressEmpty": "快速审阅",
+    "scopes": {
+      "unsaved": "待入库",
+      "warnings": "仅待确认",
+      "all": "全部（含已入库）"
+    },
+    "exitBtn": "退出快速审阅",
+    "prevBtn": "← 上一局",
+    "nextBtn": "下一局 →",
+    "saveAndNext": "确认入库并下一局",
+    "saveEditAndNext": "保存修改并下一局",
+    "savedSkipNext": "已入库 · 下一局",
+    "removeBtn": "移出队列",
+    "scopeComplete": "当前范围内已全部审阅完成。",
+    "switchToAllBtn": "查看全部（{{count}} 局）",
+    "shortcutHint": "快捷键：[ 上一局 · ] 下一局 · Alt+Enter 入库并下一局 · Esc 退出"
   },
   "review": {
     "scriptBarTitle": "本局剧本",

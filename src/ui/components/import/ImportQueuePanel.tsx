@@ -24,6 +24,7 @@ export interface ImportQueueViewItem {
   draft?: ImportedReplayDraft
   resolvedScript?: ResolvedImportScript
   selected: boolean
+  dirty?: boolean
   savedMatchId?: string
 }
 
@@ -47,6 +48,7 @@ export interface ImportQueuePanelProps {
   onSaveSelected: () => void
   onSaveAllClean: () => void
   onClearQueue: () => void
+  onEnterQuickReview?: () => void
   onOpenLastMatch: (id: string) => void
   onNavigateHome: (e: React.MouseEvent<HTMLAnchorElement>) => void
 }
@@ -89,6 +91,7 @@ export function ImportQueuePanel({
   onSaveSelected,
   onSaveAllClean,
   onClearQueue,
+  onEnterQuickReview,
   onOpenLastMatch,
   onNavigateHome,
 }: ImportQueuePanelProps) {
@@ -150,6 +153,9 @@ export function ImportQueuePanel({
   }, [filter, queue])
 
   const activeItem = queue.find((item) => item.id === activeItemId) ?? null
+  const reviewableCount = queue.filter(
+    (q) => q.draft && (q.status === 'ready' || q.status === 'saved'),
+  ).length
   const progressPct =
     counts.all > 0 ? Math.min(100, Math.round(((counts.saved + counts.ready + counts.error) / counts.all) * 100)) : 0
 
@@ -217,6 +223,17 @@ export function ImportQueuePanel({
             </button>
           )}
 
+          {onEnterQuickReview && reviewableCount > 0 && (
+            <button
+              type="button"
+              data-testid="import-enter-quick-review-btn"
+              onClick={onEnterQuickReview}
+              className="btn-secondary min-h-8 px-2.5 text-xs text-[var(--brass)]"
+            >
+              {t('queue.enterQuickReview', { count: reviewableCount })}
+            </button>
+          )}
+
           {counts.cleanReady > 0 && (
             <button
               type="button"
@@ -229,7 +246,7 @@ export function ImportQueuePanel({
             </button>
           )}
 
-          {activeItem?.draft && activeItem.status !== 'saved' && (
+          {activeItem?.draft && (activeItem.status !== 'saved' || activeItem.dirty) && (
             <button
               type="button"
               disabled={saving}
@@ -237,7 +254,11 @@ export function ImportQueuePanel({
               onClick={onSaveCurrent}
               className="btn-primary min-h-8 px-3 text-xs disabled:opacity-50"
             >
-              {saving ? t('queue.importing') : t('queue.importCurrent')}
+              {saving
+                ? t('queue.importing')
+                : activeItem.status === 'saved'
+                  ? t('queue.updateCurrent')
+                  : t('queue.importCurrent')}
             </button>
           )}
 
@@ -413,6 +434,11 @@ export function ImportQueuePanel({
                   >
                     {t(`queue.status.${item.status}`)}
                   </span>
+                  {item.status === 'saved' && item.dirty && (
+                    <span className="shrink-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--brass)]/10 px-1.5 py-0.5 text-[10px] text-[var(--ink)]">
+                      {t('queue.dirtyBadge')}
+                    </span>
+                  )}
                   {warnCount > 0 && (
                     <span className="shrink-0 rounded-[2px] border border-amber-600/45 bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-900">
                       {t('queue.issuesBadge', { count: warnCount })}

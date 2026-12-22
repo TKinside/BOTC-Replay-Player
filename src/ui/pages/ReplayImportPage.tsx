@@ -47,9 +47,16 @@ import {
   type HomeLaunchScriptChoice,
 } from '../components/home/StorytellerHomeRail'
 import {
+  filterQuickReviewIds,
+  getQuickReviewScopeCounts,
+  resolveNextReviewId,
+  type QuickReviewScope,
+} from '@/lib/importQuickReview'
+import {
   ImportQueuePanel,
   type ImportQueueViewItem,
 } from '../components/import/ImportQueuePanel'
+import { QuickReviewBar } from '../components/import/QuickReviewBar'
 import {
   ReplayDraftReviewPane,
   type DraftScriptSwitchChoice,
@@ -99,6 +106,9 @@ export function ReplayImportPage() {
   // Shared review queue
   const [queue, setQueue] = useState<ImportQueueItem[]>([])
   const [activeQueueId, setActiveQueueId] = useState<string | null>(null)
+  const [quickReviewMode, setQuickReviewMode] = useState(false)
+  const [quickReviewScope, setQuickReviewScope] = useState<QuickReviewScope>('unsaved')
+  const reviewAnchorRef = useRef<HTMLDivElement>(null)
   const [autoSaveClean, setAutoSaveClean] = useState(true)
   const [autoSavedCount, setAutoSavedCount] = useState(0)
   const [quotaPausedReason, setQuotaPausedReason] = useState<string | null>(null)
@@ -117,8 +127,33 @@ export function ReplayImportPage() {
   }, [])
 
   const hasUnsavedDrafts = useMemo(
-    () => queue.some((q) => q.status === 'ready' && q.draft),
+    () =>
+      queue.some(
+        (q) => q.draft && (q.status === 'ready' || (q.status === 'saved' && Boolean(q.dirty))),
+      ),
     [queue],
+  )
+
+  const quickReviewCandidates = useMemo(
+    () =>
+      queue.map((q) => ({
+        id: q.id,
+        status: q.status,
+        hasDraft: Boolean(q.draft),
+        warningCount: q.draft?.issues.filter((i) => i.severity === 'warning').length ?? 0,
+        dirty: q.dirty,
+      })),
+    [queue],
+  )
+
+  const quickReviewCounts = useMemo(
+    () => getQuickReviewScopeCounts(quickReviewCandidates),
+    [quickReviewCandidates],
+  )
+
+  const quickReviewIds = useMemo(
+    () => filterQuickReviewIds(quickReviewCandidates, quickReviewScope),
+    [quickReviewCandidates, quickReviewScope],
   )
 
   useEffect(() => {
@@ -183,8 +218,6 @@ export function ReplayImportPage() {
     queue.find((item) => item.draft) ??
     queue[0] ??
     null
-
-  const activeItemScript = activeItem?.resolvedScript?.snapshot ?? activeScriptSnapshot
 
   function updateVisionConfig(next: VisionImportConfig) {
     setVisionConfig(next)
@@ -507,7 +540,10 @@ export function ReplayImportPage() {
         const savedScript = item.resolvedScript?.savedScript
         return {
           itemId: item.id,
-          match: buildMatchFromImportDraft(item.draft!, script, { savedScript }),
+          match: buildMatchFromImportDraft(item.draft!, script, {
+            savedScript,
+            ...(item.savedMatchId ? { matchId: item.savedMatchId } : {}),
+          }),
         }
       })
       await getMatchService().importMatches(
@@ -518,7 +554,13 @@ export function ReplayImportPage() {
       setQueue((prev) =>
         prev.map((q) =>
           byItemId.has(q.id)
-            ? { ...q, status: 'saved', selected: false, savedMatchId: byItemId.get(q.id) }
+            ? {
+                ...q,
+                status: 'saved',
+                selected: false,
+                dirty: false,
+                savedMatchId: byItemId.get(q.id),
+              }
             : q,
         ),
       )
@@ -566,6 +608,7 @@ export function ReplayImportPage() {
               draft: nextDraft,
               resolvedScript: nextResolved,
               label: nextDraft.title || q.label,
+              ...(q.status === 'saved' ? { dirty: true } : {}),
             }
           : q,
       ),
@@ -580,7 +623,13 @@ export function ReplayImportPage() {
     }
     setQueue((prev) =>
       prev.map((q) =>
-        q.id === activeItem.id ? { ...q, resolvedScript: nextResolved } : q,
+        q.id === activeItem.id
+          ? {
+              ...q,
+              resolvedScript: nextResolved,
+              ...(q.status === 'saved' ? { dirty: true } : {}),
+            }
+          : q,
       ),
     )
   }
@@ -596,7 +645,13 @@ export function ReplayImportPage() {
     }
     setQueue((prev) =>
       prev.map((q) =>
-        q.id === activeItem.id ? { ...q, resolvedScript: nextResolved } : q,
+        q.id === activeItem.id
+          ? {
+              ...q,
+              resolvedScript: nextResolved,
+              ...(q.status === 'saved' ? { dirty: true } : {}),
+            }
+          : q,
       ),
     )
   }
@@ -626,6 +681,82 @@ export function ReplayImportPage() {
     (q) => q.status === 'pending' || q.status === 'error',
   ).length
 
+  const quickReviewCurrentId =
+    activeQueueId && quickReviewIds.includes(activeQueueId)
+      ? activeQueueId
+      : (quickReviewIds[0] ?? null)
+  const quickReviewCurrentIndex = quickReviewCurrentId
+    ? quickReviewIds.indexOf(quickReviewCurrentId)
+    : -1
+  const quickReviewCurrentItem = quickReviewCurrentId
+    ? (queue.find((q) => q.id === quickReviewCurrentId) ?? null)
+    : null
+  const displayReviewItem = quickReviewMode ? quickReviewCurrentItem : activeItem
+  const displayReviewScript = displayReviewItem?.resolvedScript?.snapshot ?? activeScriptSnapshot
+
+  function scrollReviewTop() {
+    reviewAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  function handleEnterQuickReview() {
+    const preferredScope: QuickReviewScope =
+      quickReviewCounts.unsaved > 0 ? 'unsaved' : 'all'
+    const ids = filterQuickReviewIds(quickReviewCandidates, preferredScope)
+    setQuickReviewScope(preferredScope)
+    setActiveQueueId(ids[0] ?? activeQueueId)
+    setQuickReviewMode(true)
+    setTimeout(scrollReviewTop, 60)
+  }
+
+  function handleQuickReviewChangeScope(nextScope: QuickReviewScope) {
+    const ids = filterQuickReviewIds(quickReviewCandidates, nextScope)
+    setQuickReviewScope(nextScope)
+    if (!activeQueueId || !ids.includes(activeQueueId)) {
+      setActiveQueueId(ids[0] ?? null)
+    }
+  }
+
+  function handleQuickReviewStep(delta: -1 | 1) {
+    if (quickReviewCurrentIndex < 0) return
+    const nextIdx = quickReviewCurrentIndex + delta
+    if (nextIdx < 0 || nextIdx >= quickReviewIds.length) return
+    setActiveQueueId(quickReviewIds[nextIdx]!)
+    scrollReviewTop()
+  }
+
+  async function handleQuickReviewSaveAndNext() {
+    if (!quickReviewCurrentItem?.draft || saving) return
+    const needsSave =
+      quickReviewCurrentItem.status !== 'saved' || Boolean(quickReviewCurrentItem.dirty)
+    if (!needsSave) {
+      handleQuickReviewStep(1)
+      return
+    }
+    const willLeaveScope = quickReviewScope === 'unsaved'
+    const nextId = resolveNextReviewId(
+      quickReviewIds,
+      quickReviewCurrentItem.id,
+      willLeaveScope,
+    )
+    await saveItems([quickReviewCurrentItem])
+    if (nextId) {
+      setActiveQueueId(nextId)
+      scrollReviewTop()
+    }
+  }
+
+  function handleQuickReviewRemoveAndNext() {
+    if (!quickReviewCurrentItem || saving) return
+    const nextId = resolveNextReviewId(
+      quickReviewIds,
+      quickReviewCurrentItem.id,
+      true,
+    )
+    setQueue((prev) => prev.filter((q) => q.id !== quickReviewCurrentItem.id))
+    setActiveQueueId(nextId)
+    scrollReviewTop()
+  }
+
   return (
     <div className="flex flex-col gap-4 pb-10">
       <header className="flex flex-wrap items-end justify-between gap-3 pt-0.5">
@@ -648,6 +779,7 @@ export function ReplayImportPage() {
       </header>
 
       {/* Step 1: Script Detection Mode */}
+      {!quickReviewMode && (
       <section className="grimoire-sheet p-4">
         <TarotCornerBrackets />
         <div className="relative z-10 flex flex-col gap-3">
@@ -720,8 +852,10 @@ export function ReplayImportPage() {
           )}
         </div>
       </section>
+      )}
 
       {/* Step 2: Dual-track input */}
+      {!quickReviewMode && (
       <section className="grimoire-sheet overflow-hidden p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h3 className="heading-card flex items-center gap-1.5">
@@ -1042,78 +1176,104 @@ export function ReplayImportPage() {
           </motion.div>
         </AnimatePresence>
       </section>
+      )}
 
       {/* Step 3: Batch Queue + Split Review Workbench */}
       {queue.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <ImportQueuePanel
-            queue={queue}
-            activeItemId={activeItem?.id ?? null}
-            runningByok={runningByok}
-            saving={saving}
-            autoSaveClean={autoSaveClean}
-            autoSavedCount={autoSavedCount}
-            quotaPausedReason={quotaPausedReason}
-            savedNotice={savedNotice}
-            onChangeAutoSaveClean={setAutoSaveClean}
-            onSelectActive={setActiveQueueId}
-            onToggleSelected={(id, selected) =>
-              setQueue((prev) => prev.map((q) => (q.id === id ? { ...q, selected } : q)))
-            }
-            onRemoveItem={(id) => setQueue((prev) => prev.filter((q) => q.id !== id))}
-            onRetryItems={(ids) => void runByokQueue(ids)}
-            onStartOrResume={() => void runByokQueue()}
-            onPause={() => abortRef.current?.abort()}
-            onSaveCurrent={() => {
-              if (activeItem?.draft && activeItem.status !== 'saved') {
-                void saveItems([activeItem])
+        <section ref={reviewAnchorRef} className="flex flex-col gap-3 scroll-mt-4">
+          {quickReviewMode ? (
+            <QuickReviewBar
+              scope={quickReviewScope}
+              counts={quickReviewCounts}
+              currentIndex={quickReviewCurrentIndex}
+              totalInScope={quickReviewIds.length}
+              currentItem={quickReviewCurrentItem}
+              saving={saving}
+              onChangeScope={handleQuickReviewChangeScope}
+              onPrev={() => handleQuickReviewStep(-1)}
+              onNext={() => handleQuickReviewStep(1)}
+              onSaveAndNext={() => void handleQuickReviewSaveAndNext()}
+              onRemoveAndNext={handleQuickReviewRemoveAndNext}
+              onExit={() => setQuickReviewMode(false)}
+            />
+          ) : (
+            <ImportQueuePanel
+              queue={queue}
+              activeItemId={activeItem?.id ?? null}
+              runningByok={runningByok}
+              saving={saving}
+              autoSaveClean={autoSaveClean}
+              autoSavedCount={autoSavedCount}
+              quotaPausedReason={quotaPausedReason}
+              savedNotice={savedNotice}
+              onChangeAutoSaveClean={setAutoSaveClean}
+              onSelectActive={setActiveQueueId}
+              onToggleSelected={(id, selected) =>
+                setQueue((prev) => prev.map((q) => (q.id === id ? { ...q, selected } : q)))
               }
-            }}
-            onSaveSelected={() =>
-              void saveItems(
-                queue.filter((item) => item.selected && item.draft && item.status !== 'saved'),
-              )
-            }
-            onSaveAllClean={() =>
-              void saveItems(
-                queue.filter(
-                  (item) =>
-                    item.status === 'ready' &&
-                    item.draft &&
-                    item.draft.issues.filter((i) => i.severity === 'warning').length === 0,
-                ),
-              )
-            }
-            onClearQueue={() => {
-              setQueue([])
-              setActiveQueueId(null)
-              setSavedNotice(null)
-              setQuotaPausedReason(null)
-              setAutoSavedCount(0)
-            }}
-            onOpenLastMatch={(id) => navigate(`/matches/${id}`)}
-            onNavigateHome={(e) => pageTransition(e, '/')}
-          />
+              onRemoveItem={(id) => setQueue((prev) => prev.filter((q) => q.id !== id))}
+              onRetryItems={(ids) => void runByokQueue(ids)}
+              onStartOrResume={() => void runByokQueue()}
+              onPause={() => abortRef.current?.abort()}
+              onSaveCurrent={() => {
+                if (activeItem?.draft && (activeItem.status !== 'saved' || activeItem.dirty)) {
+                  void saveItems([activeItem])
+                }
+              }}
+              onSaveSelected={() =>
+                void saveItems(
+                  queue.filter((item) => item.selected && item.draft && item.status !== 'saved'),
+                )
+              }
+              onSaveAllClean={() =>
+                void saveItems(
+                  queue.filter(
+                    (item) =>
+                      item.status === 'ready' &&
+                      item.draft &&
+                      item.draft.issues.filter((i) => i.severity === 'warning').length === 0,
+                  ),
+                )
+              }
+              onClearQueue={() => {
+                setQueue([])
+                setActiveQueueId(null)
+                setQuickReviewMode(false)
+                setSavedNotice(null)
+                setQuotaPausedReason(null)
+                setAutoSavedCount(0)
+              }}
+              onEnterQuickReview={handleEnterQuickReview}
+              onOpenLastMatch={(id) => navigate(`/matches/${id}`)}
+              onNavigateHome={(e) => pageTransition(e, '/')}
+            />
+          )}
 
-          {activeItem?.draft && (
+          {displayReviewItem?.draft && (
             <ReplayDraftReviewPane
-              draft={activeItem.draft}
-              script={activeItemScript}
-              resolvedScript={activeItem.resolvedScript}
+              key={displayReviewItem.id}
+              draft={displayReviewItem.draft}
+              script={displayReviewScript}
+              resolvedScript={displayReviewItem.resolvedScript}
               customScripts={customScripts}
-              slices={activeItem.slices}
+              slices={displayReviewItem.slices}
               savingScript={savingScript}
               onChange={(nextDraft) =>
                 setQueue((prev) =>
                   prev.map((q) =>
-                    q.id === activeItem.id
-                      ? { ...q, draft: nextDraft, label: nextDraft.title || q.label }
+                    q.id === displayReviewItem.id
+                      ? {
+                          ...q,
+                          draft: nextDraft,
+                          label: nextDraft.title || q.label,
+                          ...(q.status === 'saved' ? { dirty: true } : {}),
+                        }
                       : q,
                   ),
                 )
               }
               onSwitchScript={
-                activeItem.draft.rawReplay ? handleSwitchActiveScript : undefined
+                displayReviewItem.draft.rawReplay ? handleSwitchActiveScript : undefined
               }
               onUpdateAutoScriptName={handleUpdateAutoScriptName}
               onUpdateCustomRoleFaction={handleUpdateCustomRoleFaction}
