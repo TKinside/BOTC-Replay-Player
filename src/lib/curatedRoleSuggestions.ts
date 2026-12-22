@@ -1,4 +1,5 @@
 import { BAD_MOON_RISING_CURATED_SPECS } from './curatedRoles/badMoonRising'
+import { SECTS_AND_VIOLETS_CURATED_SPECS } from './curatedRoles/sectsAndViolets'
 import type { CuratedRoleSpec } from './curatedRoles/shared'
 import { TROUBLE_BREWING_CURATED_SPECS } from './curatedRoles/troubleBrewing'
 
@@ -12,6 +13,7 @@ const curatedMap = new Map<string, CuratedRoleSpec>()
 for (const spec of [
   ...TROUBLE_BREWING_CURATED_SPECS,
   ...BAD_MOON_RISING_CURATED_SPECS,
+  ...SECTS_AND_VIOLETS_CURATED_SPECS,
 ]) {
   curatedMap.set(normalizeCuratedRoleId(spec.id), spec)
 }

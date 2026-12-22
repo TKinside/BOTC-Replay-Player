@@ -75,9 +75,11 @@ describe('fangGu core & abilitySuggestions', () => {
       scriptRoles: snv.roles,
     })
 
-    expect(night2Report.suggestions).toHaveLength(1)
+    expect(night2Report.suggestions).toHaveLength(2)
     expect(night2Report.primarySuggestions).toHaveLength(1)
-    expect(night2Report.secondarySuggestions).toHaveLength(0)
+    expect(night2Report.secondarySuggestions.map((s) => s.id)).toEqual([
+      'curated-fanggu-setup',
+    ])
     expect(night2Report.primarySuggestions[0]?.id).toBe('choose-fanggu-kill')
     expect(night2Report.primarySuggestions[0]?.hint).toContain('全局限一次')
 

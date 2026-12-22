@@ -335,14 +335,13 @@ describe('inferAbilitySuggestions — Wiki index precision (BMR / SnV / Experime
     }
   })
 
-  it('博学者 / 渔夫 -> instant 拜访了说书人', () => {
-    for (const [id, name] of [
-      ['savant', '博学者'],
-      ['fisherman', '渔夫'],
-    ] as const) {
-      const list = inferAbilitySuggestions({ id, name })
-      expect(list.some((s) => s.id === 'instant-visit-storyteller')).toBe(true)
-    }
+  it('博学者 -> curated 2-statement visit only (not once per game); 渔夫 -> instant 拜访了说书人', () => {
+    const savantRep = inferAbilitySuggestionReport({ id: 'savant', name: '博学者' })
+    expect(savantRep.mechanics?.oncePerGame).toBe(false)
+    expect(savantRep.suggestions.map((s) => s.id)).toEqual(['curated-savant-visit-info'])
+
+    const fishList = inferAbilitySuggestions({ id: 'fisherman', name: '渔夫' })
+    expect(fishList.some((s) => s.id === 'instant-visit-storyteller')).toBe(true)
   })
 
   it('侍女 -> choose 2 players then learn-number', () => {
@@ -1130,7 +1129,7 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
     expect(hp.suggestions[0]?.action.kind).toBe('learn-players')
     expect(hp.suggestions[0]?.label).toBe('得知 1 名推荐交流玩家')
 
-    for (const id of ['tixingguan', 'eviltwin']) {
+    for (const id of ['tixingguan']) {
       const rep = inferAbilitySuggestionReport(getWikiRoleDef(id), {
         recentExecutedPlayerId: 'p2',
         recentExecutedPlayerName: '2号玩家',
@@ -2135,6 +2134,390 @@ describe('Curated Batch 2 — Bad Moon Rising (25 roles)', () => {
       }
       expect(findRecentExecutedPlayerId(m, 'd1'), text).toBeUndefined()
     }
+  })
+})
+
+describe('Curated Batch 3 — Sects & Violets (25 roles)', () => {
+  const snvWikiRoles = WIKI_ROLE_INDEX.roles.filter((r) => r.edition === '梦殒春宵')
+  const snvRoles = snvWikiRoles.map((r) => getWikiRoleDef(r.id))
+
+  it('registers all 25 Sects & Violets roles with at least 1 suggestion each', () => {
+    expect(snvWikiRoles).toHaveLength(25)
+    for (const r of snvWikiRoles) {
+      expect(lookupCuratedRoleSpec(r.id), `missing curated spec: ${r.id}`).toBeDefined()
+      const rep = inferAbilitySuggestionReport(getWikiRoleDef(r.id), { locale: 'zh-CN' })
+      expect(rep.suggestions.length, `zero suggestions for ${r.id}`).toBeGreaterThan(0)
+    }
+  })
+
+  it('applies user overrides for Savant (#8), Juggler (#12), and Evil Twin (#18)', () => {
+    // 8. 博学者: only 1 curated 2-statement suggestion, non-oncePerGame
+    const savant = inferAbilitySuggestionReport(getWikiRoleDef('savant'), {
+      phaseKind: 'day',
+      phaseIndex: 2,
+      alreadyUsedOnceAbility: true,
+    })
+    expect(savant.mechanics?.oncePerGame).toBe(false)
+    expect(savant.primarySuggestions.map((s) => s.id)).toEqual(['curated-savant-visit-info'])
+    expect(savant.secondarySuggestions).toHaveLength(0)
+
+    // 12. 杂耍艺人: 1-5 player-role guess pairs on day, independent once-per-game does not demote night count
+    const jugglerDay = inferAbilitySuggestionReport(getWikiRoleDef('juggler'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+    })
+    expect(jugglerDay.primarySuggestions.map((s) => s.id)).toEqual(['curated-juggler-guesses'])
+    const jugglerAction = jugglerDay.primarySuggestions[0]!.action
+    if (jugglerAction.kind !== 'custom-quick-action') throw new Error('Expected Juggler action')
+    const branchStep = jugglerAction.steps![0]!
+    if (branchStep.kind !== 'branch') throw new Error('Expected Juggler branch step')
+    expect(branchStep.branches.map((b) => b.id)).toEqual([
+      'count-1',
+      'count-2',
+      'count-3',
+      'count-4',
+      'count-5',
+    ])
+    const jugglerText3 = renderCustomQuickActionPipeline(jugglerAction, {
+      actorToken: '@#p1',
+      values: {
+        'target:1': 'p2',
+        'role:1': 'clockmaker',
+        'target:2': 'p3',
+        'role:2': 'dreamer',
+        'target:3': 'p4',
+        'role:3': 'vortox',
+      },
+      branchPicks: { 'juggler-guess-count': ['count-3'] },
+      roles: snvRoles,
+      locale: 'zh-CN',
+    })
+    expect(jugglerText3).toContain('@#p2是@钟表匠')
+    expect(jugglerText3).toContain('@#p3是@筑梦师')
+    expect(jugglerText3).toContain('@#p4是@涡流')
+    const jugglerMatch: Match = {
+      schemaVersion: 1,
+      id: 'm-juggler',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      script: {
+        id: 'snv',
+        origin: { kind: 'official-library', editionId: 'snv' },
+        name: '梦殒春宵',
+        roles: snvRoles,
+      },
+      players: [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'juggler' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'savant' },
+        { id: 'p3', name: '丙', seatIndex: 2, roleId: 'artist' },
+        { id: 'p4', name: '丁', seatIndex: 3, roleId: 'oracle' },
+      ],
+      phases: [{ id: 'd1', kind: 'day', index: 1, label: '第 1 天' }],
+      events: [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'd1',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: jugglerText3,
+        },
+      ],
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    }
+    expect(derivePlayerTimeline(jugglerMatch).latestPlayers.find((p) => p.id === 'p2')?.roleId).toBe('savant')
+
+    const jugglerDayUsed = inferAbilitySuggestionReport(getWikiRoleDef('juggler'), {
+      phaseKind: 'day',
+      phaseIndex: 2,
+      usedCustomQuickActionIds: new Set(['curated-juggler-guesses']),
+    })
+    expect(jugglerDayUsed.primarySuggestions).toHaveLength(0)
+    expect(jugglerDayUsed.secondarySuggestions[0]?.relevanceReason).toBe('限次已用')
+
+    const jugglerN2AfterGuess = inferAbilitySuggestionReport(getWikiRoleDef('juggler'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      usedCustomQuickActionIds: new Set(['curated-juggler-guesses']),
+    })
+    expect(jugglerN2AfterGuess.primarySuggestions.map((s) => s.id)).toEqual(['learn-number'])
+
+    // 18. 镜像双子: mutual learn on N1, Good Twin execution wins for Evil on day
+    const etN1 = inferAbilitySuggestionReport(getWikiRoleDef('eviltwin'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+    })
+    expect(etN1.primarySuggestions.map((s) => s.id)).toEqual(['curated-eviltwin-mutual-learn'])
+    const etLearnAction = etN1.primarySuggestions[0]!.action
+    if (etLearnAction.kind !== 'custom-quick-action') throw new Error('Expected Evil Twin learn action')
+    const etLearnText = renderCustomQuickActionPipeline(etLearnAction, {
+      actorToken: '@#p1',
+      values: { target: 'p2', role: 'clockmaker' },
+      roles: snvRoles,
+      locale: 'zh-CN',
+    })
+    expect(etLearnText).toContain('@#p1得知了@#p2是@钟表匠')
+    expect(etLearnText).toContain('@#p2得知了@#p1是@镜像双子')
+
+    const etDay = inferAbilitySuggestionReport(getWikiRoleDef('eviltwin'), {
+      phaseKind: 'day',
+      phaseIndex: 2,
+    })
+    expect(etDay.primarySuggestions.map((s) => s.id)).toEqual(['curated-eviltwin-good-executed'])
+    const etExecAction = etDay.primarySuggestions[0]!.action
+    if (etExecAction.kind !== 'custom-quick-action') throw new Error('Expected Evil Twin execution action')
+    const etExecText = renderCustomQuickActionPipeline(etExecAction, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      roles: snvRoles,
+      locale: 'zh-CN',
+    })
+    expect(parseVictoryOutcomeFromText(etExecText)?.winner).toBe('evil')
+  })
+
+  it('aligns timing and dead-state behavior for Flowergirl, Town Crier, Cerenovus, Sweetheart, Barber, and Vigormortis', () => {
+    for (const id of ['flowergirl', 'towncrier']) {
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind: 'day',
+          phaseIndex: 1,
+        }).primarySuggestions,
+      ).toHaveLength(0)
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind: 'night',
+          phaseIndex: 2,
+        }).primarySuggestions.map((s) => s.id),
+      ).toEqual(['learn-yes-no'])
+    }
+
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('cerenovus'), {
+        phaseKind: 'night',
+        phaseIndex: 1,
+      }).primarySuggestions.map((s) => s.id),
+    ).toEqual(['choose-player-role-mad'])
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('cerenovus'), {
+        phaseKind: 'day',
+        phaseIndex: 1,
+      }).primarySuggestions.map((s) => s.id),
+    ).toEqual(['curated-cerenovus-mad-execute'])
+
+    for (const id of ['sweetheart', 'barber']) {
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind: 'night',
+          phaseIndex: 2,
+          actorDead: false,
+        }).primarySuggestions,
+      ).toHaveLength(0)
+      expect(
+        inferAbilitySuggestionReport(getWikiRoleDef(id), {
+          phaseKind: 'night',
+          phaseIndex: 2,
+          actorDead: true,
+        }).primarySuggestions.length,
+      ).toBeGreaterThan(0)
+    }
+
+    // Barber swap updates both players in timeline
+    const barberAction = inferAbilitySuggestionReport(getWikiRoleDef('barber'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      actorDead: true,
+    }).primarySuggestions[0]!.action
+    if (barberAction.kind !== 'custom-quick-action') throw new Error('Expected Barber action')
+    const barberText = renderCustomQuickActionPipeline(barberAction, {
+      actorToken: '@#p1',
+      values: {
+        'target:1': 'p2',
+        'role:1': 'oracle',
+        'target:2': 'p3',
+        'role:2': 'dreamer',
+      },
+      branchPicks: { 'barber-outcome': ['swap'] },
+      roles: snvRoles,
+      locale: 'zh-CN',
+    })
+    const barberMatch: Match = {
+      schemaVersion: 1,
+      id: 'm-barber',
+      perspective: 'storyteller-omniscient',
+      settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+      script: {
+        id: 'snv',
+        origin: { kind: 'official-library', editionId: 'snv' },
+        name: '梦殒春宵',
+        roles: snvRoles,
+      },
+      players: [
+        { id: 'p1', name: '理发师', seatIndex: 0, roleId: 'barber' },
+        { id: 'p2', name: '甲', seatIndex: 1, roleId: 'dreamer' },
+        { id: 'p3', name: '乙', seatIndex: 2, roleId: 'oracle' },
+      ],
+      phases: [{ id: 'n2', kind: 'night', index: 2, label: '第 2 夜' }],
+      events: [
+        {
+          id: 'e1',
+          typeId: 'custom',
+          phaseId: 'n2',
+          at: '2026-12-22T00:00:00.000Z',
+          payload: {},
+          text: barberText,
+        },
+      ],
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    }
+    const barberTl = derivePlayerTimeline(barberMatch).latestPlayers
+    expect(barberTl.find((p) => p.id === 'p2')?.roleId).toBe('oracle')
+    expect(barberTl.find((p) => p.id === 'p3')?.roleId).toBe('dreamer')
+
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('vigormortis'), {
+        phaseKind: 'night',
+        phaseIndex: 2,
+        actorDead: true,
+      }).primarySuggestions,
+    ).toHaveLength(0)
+  })
+
+  it('supports Klutz alignment-aware outcomes, Mutant/Cerenovus executions, Vortox, No Dashii, Fang Gu, and Vigormortis patches', () => {
+    const klutzGood = inferAbilitySuggestionReport(getWikiRoleDef('klutz'), {
+      actorAlignment: 'good',
+      phaseKind: 'day',
+      phaseIndex: 2,
+      actorDead: true,
+    }).primarySuggestions[0]!
+    const klutzEvil = inferAbilitySuggestionReport(getWikiRoleDef('klutz'), {
+      actorAlignment: 'evil',
+      phaseKind: 'day',
+      phaseIndex: 2,
+      actorDead: true,
+    }).primarySuggestions[0]!
+    if (klutzGood.action.kind !== 'custom-quick-action' || klutzEvil.action.kind !== 'custom-quick-action') {
+      throw new Error('Expected Klutz actions')
+    }
+    const kgBranch = klutzGood.action.steps![1]!
+    const keBranch = klutzEvil.action.steps![1]!
+    if (kgBranch.kind !== 'branch' || keBranch.kind !== 'branch') {
+      throw new Error('Expected Klutz branch steps')
+    }
+    expect(kgBranch.branches.map((b) => b.id)).toEqual(['safe', 'good-loses', 'evil-loses'])
+    expect(keBranch.branches.map((b) => b.id)).toEqual(['safe', 'evil-loses', 'good-loses'])
+
+    const kgEvilTarget = renderCustomQuickActionPipeline(klutzGood.action, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      branchPicks: { 'klutz-outcome': ['good-loses'] },
+      roles: snvRoles,
+      locale: 'zh-CN',
+    })
+    expect(parseVictoryOutcomeFromText(kgEvilTarget)?.winner).toBe('evil')
+
+    const keEvilTarget = renderCustomQuickActionPipeline(klutzEvil.action, {
+      actorToken: '@#p1',
+      values: { target: 'p2' },
+      branchPicks: { 'klutz-outcome': ['evil-loses'] },
+      roles: snvRoles,
+      locale: 'zh-CN',
+    })
+    expect(parseVictoryOutcomeFromText(keEvilTarget)?.winner).toBe('good')
+
+    // Mutant & Cerenovus execution snippets match findRecentExecutedPlayerId
+    for (const text of [
+      '@#p2死于处决（因疯狂证明自己是外来者）',
+      '@#p2死于处决（因违反@#p1的疯狂要求）',
+    ]) {
+      const m: Match = {
+        schemaVersion: 1,
+        id: 'm-exec',
+        perspective: 'storyteller-omniscient',
+        settings: { showPrepPhase: false, showSeatNumbers: true, allowAliases: false },
+        script: {
+          id: 'snv',
+          origin: { kind: 'official-library', editionId: 'snv' },
+          name: '梦殒春宵',
+          roles: snvRoles,
+        },
+        players: [
+          { id: 'p1', name: '洗脑师', seatIndex: 0, roleId: 'cerenovus' },
+          { id: 'p2', name: '甲', seatIndex: 1, roleId: 'mutant' },
+        ],
+        phases: [{ id: 'd1', kind: 'day', index: 1, label: '第 1 天' }],
+        events: [
+          {
+            id: 'e1',
+            typeId: 'custom',
+            phaseId: 'd1',
+            at: '2026-12-22T00:00:00.000Z',
+            payload: {},
+            text,
+          },
+        ],
+        createdAt: '2026-12-22T00:00:00.000Z',
+        updatedAt: '2026-12-22T00:00:00.000Z',
+      }
+      expect(findRecentExecutedPlayerId(m, 'd1')).toBe('p2')
+    }
+
+    // Vortox no-execution day win
+    const vortoxDay = inferAbilitySuggestionReport(getWikiRoleDef('vortox'), {
+      phaseKind: 'day',
+      phaseIndex: 1,
+    }).primarySuggestions[0]!
+    if (vortoxDay.action.kind !== 'instant-snippet') throw new Error('Expected Vortox instant snippet')
+    expect(parseVictoryOutcomeFromText(vortoxDay.action.buildSnippet('@#p1'))?.winner).toBe('evil')
+
+    // No Dashii setup poisons both neighboring Townsfolk
+    const ndSetup = inferAbilitySuggestionReport(getWikiRoleDef('nodashii'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    }).primarySuggestions[0]!
+    if (ndSetup.action.kind !== 'custom-quick-action') throw new Error('Expected No Dashii setup')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(
+        ndSetup.action,
+        {},
+        { values: { 'target:1': 'p2', 'target:2': 'p3' }, actorPlayerIds: ['p1'] },
+      ),
+    ).toEqual([
+      { playerId: 'p2', statusId: 'poisoned', op: 'add' },
+      { playerId: 'p3', statusId: 'poisoned', op: 'add' },
+    ])
+
+    // Fang Gu setup & night smart link
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('fanggu'), {
+        phaseKind: 'setup',
+        phaseIndex: 0,
+      }).primarySuggestions.map((s) => s.id),
+    ).toEqual(['curated-fanggu-setup'])
+    expect(
+      inferAbilitySuggestionReport(getWikiRoleDef('fanggu'), {
+        phaseKind: 'night',
+        phaseIndex: 2,
+      }).primarySuggestions.map((s) => s.id),
+    ).toEqual(['choose-fanggu-kill'])
+
+    // Vigormortis kills minion (target1) & poisons ONLY neighboring Townsfolk (target2)
+    const vigorMinion = inferAbilitySuggestionReport(getWikiRoleDef('vigormortis'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    }).primarySuggestions.find((s) => s.id === 'curated-vigor-kill-minion')!
+    if (vigorMinion.action.kind !== 'custom-quick-action') throw new Error('Expected Vigormortis minion kill')
+    expect(
+      collectCustomQuickActionPipelineStatusEffects(
+        vigorMinion.action,
+        { 'vigor-poison-neighbor': ['poison-neighbor'] },
+        { values: { 'target:1': 'p2', 'target:2': 'p3' }, actorPlayerIds: ['p1'] },
+      ),
+    ).toEqual([
+      { playerId: 'p2', statusId: 'dead', op: 'add' },
+      { playerId: 'p3', statusId: 'poisoned', op: 'add' },
+    ])
   })
 })
 
