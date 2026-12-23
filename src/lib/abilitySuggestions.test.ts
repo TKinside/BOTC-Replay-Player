@@ -3443,13 +3443,54 @@ describe('Curated Batch 6 — Experimental Demons, Travelers & Qutler (29 roles)
     })
     expect(levFirst).not.toContain('游戏继续')
 
-    const lmSetup = inferAbilitySuggestionReport(getWikiRoleDef('lilmonsta'), {
+    const lmSetupRep = inferAbilitySuggestionReport(getWikiRoleDef('lilmonsta'), {
       phaseKind: 'setup',
       phaseIndex: 0,
-    }).primarySuggestions[0]!.action
-    if (lmSetup.kind !== 'custom-quick-action') throw new Error('Expected Lil Monsta setup')
-    expect(lmSetup.template).toBe('@小怪宝在场（+1 爪牙）')
-    expect(lmSetup.template).not.toContain('跳过')
+      locale: 'zh-CN',
+    })
+    const lmSetup = lmSetupRep.primarySuggestions[0]!
+    expect(lmSetup.id).toBe('curated-lilmonsta-setup')
+    if (lmSetup.action.kind !== 'custom-quick-action') throw new Error('Expected Lil Monsta setup')
+    expect(lmSetup.action.isStatic).toBe(true)
+    expect(lmSetup.action.template).toBe('@小怪宝在场（+1 爪牙，首夜跳过爪牙信息与恶魔信息环节）')
+
+    const lmSetupEn = inferAbilitySuggestionReport(getWikiRoleDef('lilmonsta'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+      locale: 'en',
+    }).primarySuggestions[0]!
+    if (lmSetupEn.action.kind !== 'custom-quick-action') throw new Error('Expected Lil Monsta setup en')
+    expect(lmSetupEn.action.template).toContain('skip Minion & Demon info')
+    expect(lmSetupEn.action.template).not.toMatch(/[\u4e00-\u9fff]/)
+
+    const lmN1 = inferAbilitySuggestionReport(getWikiRoleDef('lilmonsta'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+      locale: 'zh-CN',
+    })
+    expect(lmN1.primarySuggestions.map((s) => s.id)).toContain('curated-lilmonsta-babysit')
+    expect(lmN1.primarySuggestions.map((s) => s.id)).toContain('curated-lilmonsta-skip-info')
+    const lmSkip = lmN1.primarySuggestions.find((s) => s.id === 'curated-lilmonsta-skip-info')!
+    if (lmSkip.action.kind !== 'custom-quick-action') throw new Error('Expected Lil Monsta skip info')
+    expect(lmSkip.action.isStatic).toBe(true)
+    expect(lmSkip.action.template).toBe('首夜因@小怪宝在场，跳过爪牙信息与恶魔信息环节')
+
+    const lmSkipEn = inferAbilitySuggestionReport(getWikiRoleDef('lilmonsta'), {
+      phaseKind: 'night',
+      phaseIndex: 1,
+      locale: 'en',
+    }).primarySuggestions.find((s) => s.id === 'curated-lilmonsta-skip-info')!
+    if (lmSkipEn.action.kind !== 'custom-quick-action') throw new Error('Expected Lil Monsta skip info en')
+    expect(lmSkipEn.action.template).toContain('Minion info and Demon info are skipped')
+    expect(lmSkipEn.action.template).not.toMatch(/[\u4e00-\u9fff]/)
+
+    const lmN2 = inferAbilitySuggestionReport(getWikiRoleDef('lilmonsta'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+      locale: 'zh-CN',
+    })
+    expect(lmN2.primarySuggestions.map((s) => s.id)).not.toContain('curated-lilmonsta-skip-info')
+    expect(lmN2.secondarySuggestions.map((s) => s.id)).toContain('curated-lilmonsta-skip-info')
 
     const lleechHost = inferAbilitySuggestionReport(getWikiRoleDef('lleech'), {
       phaseKind: 'day',

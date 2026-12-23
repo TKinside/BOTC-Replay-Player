@@ -392,7 +392,7 @@ export const EXPERIMENTAL_DEMONS_TRAVELERS_CURATED_SPECS: readonly CuratedRoleSp
     },
   },
 
-  // 5. 小怪宝 (Lil' Monsta) — 吸收用户 5 号纠偏：不写跳过爪牙信息与恶魔信息环节
+  // 5. 小怪宝 (Lil' Monsta) — 首夜跳过爪牙信息与恶魔信息环节，并保留开局 +1 爪牙记录
   {
     id: 'lilmonsta',
     edition: 'exp',
@@ -415,6 +415,23 @@ export const EXPERIMENTAL_DEMONS_TRAVELERS_CURATED_SPECS: readonly CuratedRoleSp
           template: isEn
             ? 'Minions chose {target:Babysitter} to babysit @Lil\' Monsta ("Is the Demon" placed)'
             : '爪牙们决定由{target:照看玩家}照看@小怪宝（放置「是恶魔」标记）',
+        }),
+        makeCuratedActionSuggestion({
+          id: 'curated-lilmonsta-skip-info',
+          label: isEn
+            ? 'Night 1: skip Minion & Demon info'
+            : '首夜跳过爪牙信息与恶魔信息',
+          hint: isEn
+            ? 'One-click log skipping Minion info and Demon info on Night 1'
+            : '首夜一键记录因小怪宝在场跳过爪牙信息与恶魔信息环节',
+          badge: isEn ? '1-Click · N1' : '一键 · 首夜',
+          icon: 'learn',
+          timingOverride: ['first-night'],
+          worksWhileDeadOverride: false,
+          isStatic: true,
+          template: isEn
+            ? 'On Night 1, due to @Lil\' Monsta, Minion info and Demon info are skipped'
+            : '首夜因@小怪宝在场，跳过爪牙信息与恶魔信息环节',
         }),
         makeCuratedActionSuggestion({
           id: 'curated-lilmonsta-kill',
@@ -462,19 +479,19 @@ export const EXPERIMENTAL_DEMONS_TRAVELERS_CURATED_SPECS: readonly CuratedRoleSp
         makeCuratedActionSuggestion({
           id: 'curated-lilmonsta-setup',
           label: isEn
-            ? 'Setup: +1 Minion'
-            : '开局标记（+1 爪牙）',
+            ? 'Setup: +1 Minion (skip N1 evil info)'
+            : '开局标记（+1 爪牙，首夜跳过爪牙与恶魔信息）',
           hint: isEn
-            ? 'One-click setup marker for the extra Minion'
-            : '开局一键记录小怪宝增加 1 名爪牙',
+            ? 'One-click setup marker for +1 Minion and skipping Night 1 Minion & Demon info'
+            : '开局一键记录小怪宝增加 1 名爪牙，并跳过首夜爪牙信息与恶魔信息环节',
           badge: isEn ? 'Setup' : '开局标记',
           icon: 'choose',
           timingOverride: ['setup'],
           worksWhileDeadOverride: false,
           isStatic: true,
           template: isEn
-            ? '@Lil\' Monsta is in play (+1 Minion)'
-            : '@小怪宝在场（+1 爪牙）',
+            ? '@Lil\' Monsta is in play (+1 Minion; skip Minion & Demon info on Night 1)'
+            : '@小怪宝在场（+1 爪牙，首夜跳过爪牙信息与恶魔信息环节）',
         }),
       ]
     },
