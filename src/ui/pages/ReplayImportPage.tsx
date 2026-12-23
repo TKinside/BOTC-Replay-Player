@@ -5,6 +5,16 @@ import { officialRoleLibrary } from '@/adapters/script/officialRoleLibrary'
 import { getMatchService } from '@/application/container'
 import type { FactionId } from '@/domain'
 import {
+  buildImportedFileRecords,
+  collectQueuedFileKeys,
+  partitionIncomingImportFiles,
+  planWorkspaceSyncDiff,
+  toSourceFileMeta,
+  type ImportedFileRecord,
+  type ImportedSourceFileMeta,
+  type WorkspaceItemSnapshot,
+} from '@/lib/importWorkspace'
+import {
   downloadSliceImages,
   sliceLongImageFile,
   type ImageSlice,
@@ -41,6 +51,15 @@ import {
   saveVisionImportConfig,
   type VisionImportConfig,
 } from '../lib/visionImportConfig'
+import {
+  clearImportedFileRecords,
+  clearImportWorkspaceQueue,
+  deleteImportedFileRecord,
+  loadImportWorkspace,
+  saveImportedFileRecords,
+  syncImportWorkspaceDiff,
+  type ImportWorkspaceMeta,
+} from '../lib/importWorkspaceStorage'
 import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import {
   HomeScriptSelector,
@@ -55,6 +74,7 @@ import {
 import {
   ImportQueuePanel,
   type ImportQueueViewItem,
+  type QueuePersistState,
 } from '../components/import/ImportQueuePanel'
 import { QuickReviewBar } from '../components/import/QuickReviewBar'
 import {
@@ -85,6 +105,7 @@ export function ReplayImportPage() {
 
   // External AI track state
   const [extSlices, setExtSlices] = useState<ImageSlice[]>([])
+  const [extSourceFiles, setExtSourceFiles] = useState<ImportedSourceFileMeta[]>([])
   const [extSlicing, setExtSlicing] = useState(false)
   const [extSliceError, setExtSliceError] = useState<string | null>(null)
   const [promptCopied, setPromptCopied] = useState(false)
@@ -115,6 +136,150 @@ export function ReplayImportPage() {
   const [saving, setSaving] = useState(false)
   const [savingScript, setSavingScript] = useState(false)
   const [savedNotice, setSavedNotice] = useState<{ count: number; lastId?: string } | null>(null)
+
+  // Local IndexedDB workspace persistence & duplicate-file ledger
+  const [hydrated, setHydrated] = useState(false)
+  const [skipImportedFiles, setSkipImportedFiles] = useState(true)
+  const [importedHistory, setImportedHistory] = useState<ImportedFileRecord[]>([])
+  const [showImportedHistory, setShowImportedHistory] = useState(false)
+  const [skippedNotice, setSkippedNotice] = useState<{ history: File[]; queue: File[] } | null>(
+    null,
+  )
+  const [persistState, setPersistState] = useState<QueuePersistState>('idle')
+  const [restoredCount, setRestoredCount] = useState(0)
+
+  const persistedSnapRef = useRef<Map<string, WorkspaceItemSnapshot<ImportQueueItem>>>(new Map())
+  const lastPersistedMetaJsonRef = useRef<string | null>(null)
+  const pendingPersistRef = useRef(false)
+  const persistTimerRef = useRef<number | null>(null)
+  const persistChainRef = useRef<Promise<void>>(Promise.resolve())
+  const latestSyncRef = useRef<{ queue: ImportQueueItem[]; meta: ImportWorkspaceMeta } | null>(
+    null,
+  )
+
+  const importedKeySet = useMemo(
+    () => new Set(importedHistory.map((r) => r.key)),
+    [importedHistory],
+  )
+
+  const currentWorkspaceMeta: ImportWorkspaceMeta = useMemo(
+    () => ({
+      activeQueueId,
+      autoSaveClean,
+      skipImportedFiles,
+      track,
+      byokGroupMode,
+      scriptMode,
+    }),
+    [activeQueueId, autoSaveClean, byokGroupMode, scriptMode, skipImportedFiles, track],
+  )
+
+  function flushWorkspacePersist() {
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current)
+      persistTimerRef.current = null
+    }
+    if (!pendingPersistRef.current || !latestSyncRef.current) return
+    pendingPersistRef.current = false
+    const { queue: targetQueue, meta: targetMeta } = latestSyncRef.current
+    const metaJson = JSON.stringify(targetMeta)
+    const diff = planWorkspaceSyncDiff(persistedSnapRef.current, targetQueue)
+    const hasQueueMutation =
+      diff.upsertItems.length > 0 ||
+      diff.deleteIds.length > 0 ||
+      diff.upsertAssetItems.length > 0 ||
+      diff.deleteAssetIds.length > 0
+    if (!hasQueueMutation && metaJson === lastPersistedMetaJsonRef.current) {
+      return
+    }
+    // Optimistically advance snapshot so overlapping edits compute deltas cleanly.
+    persistedSnapRef.current = diff.nextSnapshot
+    lastPersistedMetaJsonRef.current = metaJson
+
+    persistChainRef.current = persistChainRef.current.then(async () => {
+      const res = await syncImportWorkspaceDiff({
+        meta: targetMeta,
+        upsertItems: diff.upsertItems,
+        deleteIds: diff.deleteIds,
+        upsertAssetItems: diff.upsertAssetItems,
+        deleteAssetIds: diff.deleteAssetIds,
+      })
+      if (!res.ok) {
+        setPersistState('error')
+      } else if (res.quotaTextOnly) {
+        setPersistState('quota-text-only')
+      } else {
+        setPersistState('saved')
+      }
+    })
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    void loadImportWorkspace().then((loaded) => {
+      if (cancelled) return
+      if (loaded.meta) {
+        setAutoSaveClean(loaded.meta.autoSaveClean)
+        setSkipImportedFiles(loaded.meta.skipImportedFiles)
+        setTrack(loaded.meta.track)
+        setByokGroupMode(loaded.meta.byokGroupMode)
+        setScriptMode(loaded.meta.scriptMode)
+        lastPersistedMetaJsonRef.current = JSON.stringify(loaded.meta)
+      }
+      if (loaded.importedFiles.length > 0) {
+        setImportedHistory(loaded.importedFiles)
+      }
+      if (loaded.queue.length > 0) {
+        persistedSnapRef.current = planWorkspaceSyncDiff(new Map(), loaded.queue).nextSnapshot
+        setQueue((prev) => (prev.length > 0 ? [...loaded.queue, ...prev] : loaded.queue))
+        const preferredActive =
+          loaded.meta?.activeQueueId &&
+          loaded.queue.some((q) => q.id === loaded.meta!.activeQueueId)
+            ? loaded.meta.activeQueueId
+            : loaded.queue[0]!.id
+        setActiveQueueId((cur) => cur ?? preferredActive)
+        setRestoredCount(loaded.queue.length)
+        setPersistState('saved')
+      }
+      setHydrated(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!hydrated) return
+    latestSyncRef.current = { queue, meta: currentWorkspaceMeta }
+    const diff = planWorkspaceSyncDiff(persistedSnapRef.current, queue)
+    const metaJson = JSON.stringify(currentWorkspaceMeta)
+    const hasQueueMutation =
+      diff.upsertItems.length > 0 ||
+      diff.deleteIds.length > 0 ||
+      diff.upsertAssetItems.length > 0 ||
+      diff.deleteAssetIds.length > 0
+    if (!hasQueueMutation && metaJson === lastPersistedMetaJsonRef.current) {
+      return
+    }
+    pendingPersistRef.current = true
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current)
+    }
+    persistTimerRef.current = window.setTimeout(() => {
+      flushWorkspacePersist()
+    }, 300)
+  }, [currentWorkspaceMeta, hydrated, queue])
+
+  useEffect(() => {
+    const onPageHide = () => {
+      flushWorkspacePersist()
+    }
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      window.removeEventListener('pagehide', onPageHide)
+      flushWorkspacePersist()
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -157,14 +322,16 @@ export function ReplayImportPage() {
   )
 
   useEffect(() => {
-    if (!runningByok && !hasUnsavedDrafts) return
     const handler = (e: BeforeUnloadEvent) => {
+      const shouldGuard =
+        runningByok || pendingPersistRef.current || (hasUnsavedDrafts && persistState === 'error')
+      if (!shouldGuard) return
       e.preventDefault()
       e.returnValue = ''
     }
     window.addEventListener('beforeunload', handler)
     return () => window.removeEventListener('beforeunload', handler)
-  }, [hasUnsavedDrafts, runningByok])
+  }, [hasUnsavedDrafts, persistState, runningByok])
 
   const effectiveSelectedScript: HomeLaunchScriptChoice = useMemo(
     () =>
@@ -240,6 +407,7 @@ export function ReplayImportPage() {
         nextSlices.push(...parts)
       }
       setExtSlices(nextSlices)
+      setExtSourceFiles(files.map(toSourceFileMeta))
     } catch (err) {
       setExtSliceError(err instanceof Error ? err.message : 'Slice failed')
     } finally {
@@ -284,6 +452,7 @@ export function ReplayImportPage() {
         label: draft.title || `${resolvedScript.snapshot.name} #${idx + 1}`,
         files: [],
         slices: idx === 0 ? extSlices : [],
+        ...(idx === 0 && extSourceFiles.length > 0 ? { sourceFiles: extSourceFiles } : {}),
         status: 'ready',
         draft,
         resolvedScript,
@@ -295,17 +464,17 @@ export function ReplayImportPage() {
     setSavedNotice(null)
   }
 
-  function handleByokFilesAdded(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return
-    const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'))
+  function appendByokFiles(files: File[]) {
     if (files.length === 0) return
+    const stamp = Date.now()
     if (byokGroupMode === 'combine') {
-      const id = `byok-${Date.now()}`
+      const id = `byok-${stamp}`
       const item: ImportQueueItem = {
         id,
         label: files.length === 1 ? files[0]!.name : `${files[0]!.name} (+${files.length - 1})`,
         files,
         slices: [],
+        sourceFiles: files.map(toSourceFileMeta),
         status: 'pending',
         selected: true,
       }
@@ -313,10 +482,11 @@ export function ReplayImportPage() {
       setActiveQueueId((cur) => cur ?? id)
     } else {
       const items: ImportQueueItem[] = files.map((file, idx) => ({
-        id: `byok-${Date.now()}-${idx}`,
+        id: `byok-${stamp}-${idx}`,
         label: file.name,
         files: [file],
         slices: [],
+        sourceFiles: [toSourceFileMeta(file)],
         status: 'pending',
         selected: true,
       }))
@@ -324,7 +494,53 @@ export function ReplayImportPage() {
       setActiveQueueId((cur) => cur ?? items[0]?.id ?? null)
     }
     setSavedNotice(null)
+  }
+
+  function handleByokFilesAdded(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return
+    const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'))
+    if (files.length === 0) return
+    const { accepted, skippedHistory, skippedQueue } = partitionIncomingImportFiles(files, {
+      skipImported: skipImportedFiles,
+      importedKeys: importedKeySet,
+      queuedKeys: collectQueuedFileKeys(queue),
+    })
+    appendByokFiles(accepted)
+    if (skippedHistory.length > 0 || skippedQueue.length > 0) {
+      setSkippedNotice({ history: skippedHistory, queue: skippedQueue })
+    } else {
+      setSkippedNotice(null)
+    }
     if (byokFileRef.current) byokFileRef.current.value = ''
+  }
+
+  function handleForceAddSkipped() {
+    if (!skippedNotice) return
+    const toAdd = [...skippedNotice.history, ...skippedNotice.queue]
+    appendByokFiles(toAdd)
+    setSkippedNotice(null)
+  }
+
+  function recordImportedFiles(
+    savedItems: readonly ImportQueueItem[],
+    matchIdByItemId?: ReadonlyMap<string, string>,
+  ) {
+    const records = buildImportedFileRecords(savedItems, matchIdByItemId)
+    if (records.length === 0) return
+    const addedKeys = new Set(records.map((r) => r.key))
+    setImportedHistory((prev) => [...records, ...prev.filter((r) => !addedKeys.has(r.key))])
+    void saveImportedFileRecords(records)
+  }
+
+  async function handleRemoveHistoryRecord(key: string) {
+    setImportedHistory((prev) => prev.filter((r) => r.key !== key))
+    await deleteImportedFileRecord(key)
+  }
+
+  async function handleClearImportedHistory() {
+    setImportedHistory([])
+    setShowImportedHistory(false)
+    await clearImportedFileRecords()
   }
 
   async function runByokQueue(targetIds?: string[]) {
@@ -391,6 +607,21 @@ export function ReplayImportPage() {
         )
 
         let slices = item.slices
+        if (slices.length === 0 && item.files.length === 0) {
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.id === item.id
+                ? {
+                    ...q,
+                    status: 'error',
+                    error: t('byok.missingImageAsset'),
+                    progressText: undefined,
+                  }
+                : q,
+            ),
+          )
+          continue
+        }
         try {
           if (slices.length === 0) {
             const collected: ImageSlice[] = []
@@ -473,6 +704,10 @@ export function ReplayImportPage() {
             await getMatchService().importMatches([match], 'overwrite')
             autoSavedMatchId = match.id
             setAutoSavedCount((c) => c + 1)
+            recordImportedFiles(
+              [{ ...item, draft, savedMatchId: autoSavedMatchId }],
+              new Map([[item.id, autoSavedMatchId]]),
+            )
           }
 
           setQueue((prev) =>
@@ -554,6 +789,7 @@ export function ReplayImportPage() {
         'overwrite',
       )
       const byItemId = new Map(built.map((b) => [b.itemId, b.match.id]))
+      recordImportedFiles(itemsToSave, byItemId)
       setQueue((prev) =>
         prev.map((q) =>
           byItemId.has(q.id)
@@ -975,7 +1211,10 @@ export function ReplayImportPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setExtSlices([])}
+                            onClick={() => {
+                              setExtSlices([])
+                              setExtSourceFiles([])
+                            }}
                             className="btn-secondary min-h-8 px-2.5 text-xs"
                           >
                             {t('slicer.clearSlices')}
@@ -1120,7 +1359,117 @@ export function ReplayImportPage() {
                       </span>
                     </label>
                   ))}
+                  <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--ink)] select-none">
+                    <input
+                      type="checkbox"
+                      data-testid="import-skip-duplicates-toggle"
+                      checked={skipImportedFiles}
+                      onChange={(e) => setSkipImportedFiles(e.target.checked)}
+                      className="accent-[var(--crystal)]"
+                    />
+                    <span>{t('byok.skipImportedToggle')}</span>
+                  </label>
+                  <button
+                    type="button"
+                    data-testid="import-history-toggle-btn"
+                    onClick={() => setShowImportedHistory((v) => !v)}
+                    className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums transition-colors hover:border-[var(--brass)]/60 hover:text-[var(--ink)]"
+                  >
+                    {t('byok.importedHistoryBtn', { count: importedHistory.length })}
+                  </button>
                 </div>
+
+                {showImportedHistory && (
+                  <div
+                    data-testid="import-history-panel"
+                    className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/80 p-2.5 text-xs"
+                  >
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] text-[var(--ink-muted)]">
+                        {t('byok.importedHistoryHint')}
+                      </p>
+                      {importedHistory.length > 0 && (
+                        <button
+                          type="button"
+                          data-testid="import-history-clear-btn"
+                          onClick={() => void handleClearImportedHistory()}
+                          className="text-[11px] text-[var(--accent)] hover:underline"
+                        >
+                          {t('byok.clearImportedHistoryBtn')}
+                        </button>
+                      )}
+                    </div>
+                    {importedHistory.length === 0 ? (
+                      <p className="text-[11px] text-[var(--ink-muted)]">
+                        {t('byok.importedHistoryEmpty')}
+                      </p>
+                    ) : (
+                      <ul className="flex max-h-40 flex-col divide-y divide-[var(--line)]/60 overflow-y-auto rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]/70">
+                        {importedHistory.map((rec) => (
+                          <li
+                            key={rec.key}
+                            className="flex items-center justify-between gap-2 px-2 py-1 text-[11px]"
+                          >
+                            <span className="min-w-0 flex-1 truncate text-[var(--ink)]">
+                              {rec.filename}
+                              {rec.matchTitle && rec.matchTitle !== rec.filename && (
+                                <span className="ml-1.5 text-[var(--ink-muted)]">
+                                  · {rec.matchTitle}
+                                </span>
+                              )}
+                            </span>
+                            <span className="shrink-0 text-[10px] text-[var(--ink-muted)] tabular-nums">
+                              {Math.max(1, Math.round(rec.fileSize / 1024))} KB
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={t('byok.removeHistoryItemAria')}
+                              onClick={() => void handleRemoveHistoryRecord(rec.key)}
+                              className="shrink-0 px-1 text-[var(--ink-muted)] hover:text-[var(--accent)]"
+                            >
+                              ×
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {skippedNotice && (skippedNotice.history.length > 0 || skippedNotice.queue.length > 0) && (
+                  <div
+                    data-testid="import-skipped-banner"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--brass)]/55 bg-[var(--brass)]/10 px-3 py-2 text-xs text-[var(--ink)]"
+                  >
+                    <span>
+                      {t('byok.skippedBanner', {
+                        total: skippedNotice.history.length + skippedNotice.queue.length,
+                        history: skippedNotice.history.length,
+                        queue: skippedNotice.queue.length,
+                      })}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="import-force-add-skipped-btn"
+                        onClick={handleForceAddSkipped}
+                        className="font-medium text-[var(--crystal)] underline underline-offset-2"
+                      >
+                        {t('byok.forceAddSkippedBtn', {
+                          count: skippedNotice.history.length + skippedNotice.queue.length,
+                        })}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t('queue.dismissRestoredAria')}
+                        onClick={() => setSkippedNotice(null)}
+                        className="px-1 text-[var(--ink-muted)] hover:text-[var(--accent)]"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div
                   onDragOver={(e) => e.preventDefault()}
@@ -1209,6 +1558,9 @@ export function ReplayImportPage() {
               autoSavedCount={autoSavedCount}
               quotaPausedReason={quotaPausedReason}
               savedNotice={savedNotice}
+              persistState={persistState}
+              restoredCount={restoredCount}
+              onDismissRestored={() => setRestoredCount(0)}
               onChangeAutoSaveClean={setAutoSaveClean}
               onSelectActive={setActiveQueueId}
               onToggleSelected={(id, selected) =>
@@ -1238,13 +1590,40 @@ export function ReplayImportPage() {
                   ),
                 )
               }
+              onClearSaved={() => {
+                setQueue((prev) => {
+                  const next = prev.filter((q) => !(q.status === 'saved' && !q.dirty))
+                  setActiveQueueId((cur) =>
+                    cur && next.some((q) => q.id === cur) ? cur : (next[0]?.id ?? null),
+                  )
+                  return next
+                })
+                setRestoredCount(0)
+              }}
               onClearQueue={() => {
+                if (persistTimerRef.current !== null) {
+                  window.clearTimeout(persistTimerRef.current)
+                  persistTimerRef.current = null
+                }
+                pendingPersistRef.current = false
+                persistedSnapRef.current = new Map()
+                const clearedMeta: ImportWorkspaceMeta = {
+                  ...currentWorkspaceMeta,
+                  activeQueueId: null,
+                }
+                lastPersistedMetaJsonRef.current = JSON.stringify(clearedMeta)
+                persistChainRef.current = persistChainRef.current.then(async () => {
+                  const ok = await clearImportWorkspaceQueue(clearedMeta)
+                  setPersistState(ok ? 'idle' : 'error')
+                })
                 setQueue([])
                 setActiveQueueId(null)
                 setQuickReviewMode(false)
                 setSavedNotice(null)
                 setQuotaPausedReason(null)
                 setAutoSavedCount(0)
+                setRestoredCount(0)
+                setSkippedNotice(null)
               }}
               onEnterQuickReview={handleEnterQuickReview}
               onOpenLastMatch={(id) => navigate(`/matches/${id}`)}

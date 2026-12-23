@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import type { ImportedSourceFileMeta } from '@/lib/importWorkspace'
 import type { ImageSlice } from '@/lib/longImageSlicer'
 import type { ImportedReplayDraft } from '@/lib/replayImportParser'
 import type { ResolvedImportScript } from '@/lib/replayImportScriptResolver'
@@ -26,7 +27,10 @@ export interface ImportQueueViewItem {
   selected: boolean
   dirty?: boolean
   savedMatchId?: string
+  sourceFiles?: ImportedSourceFileMeta[]
 }
+
+export type QueuePersistState = 'idle' | 'saved' | 'quota-text-only' | 'error'
 
 export interface ImportQueuePanelProps {
   queue: readonly ImportQueueViewItem[]
@@ -37,6 +41,9 @@ export interface ImportQueuePanelProps {
   autoSavedCount: number
   quotaPausedReason: string | null
   savedNotice: { count: number; lastId?: string } | null
+  persistState?: QueuePersistState
+  restoredCount?: number
+  onDismissRestored?: () => void
   onChangeAutoSaveClean: (next: boolean) => void
   onSelectActive: (id: string) => void
   onToggleSelected: (id: string, selected: boolean) => void
@@ -47,6 +54,7 @@ export interface ImportQueuePanelProps {
   onSaveCurrent: () => void
   onSaveSelected: () => void
   onSaveAllClean: () => void
+  onClearSaved?: () => void
   onClearQueue: () => void
   onEnterQuickReview?: () => void
   onOpenLastMatch: (id: string) => void
@@ -80,6 +88,9 @@ export function ImportQueuePanel({
   autoSavedCount,
   quotaPausedReason,
   savedNotice,
+  persistState = 'idle',
+  restoredCount = 0,
+  onDismissRestored,
   onChangeAutoSaveClean,
   onSelectActive,
   onToggleSelected,
@@ -90,6 +101,7 @@ export function ImportQueuePanel({
   onSaveCurrent,
   onSaveSelected,
   onSaveAllClean,
+  onClearSaved,
   onClearQueue,
   onEnterQuickReview,
   onOpenLastMatch,
@@ -156,6 +168,7 @@ export function ImportQueuePanel({
   const reviewableCount = queue.filter(
     (q) => q.draft && (q.status === 'ready' || q.status === 'saved'),
   ).length
+  const cleanSavedCount = queue.filter((q) => q.status === 'saved' && !q.dirty).length
   const progressPct =
     counts.all > 0 ? Math.min(100, Math.round(((counts.saved + counts.ready + counts.error) / counts.all) * 100)) : 0
 
@@ -176,6 +189,22 @@ export function ImportQueuePanel({
               className="rounded-[2px] border border-[var(--good)]/40 bg-[var(--good)]/10 px-1.5 py-0.5 text-[10px] text-[var(--good)] tabular-nums"
             >
               {t('queue.autoSavedCounter', { count: autoSavedCount })}
+            </span>
+          )}
+          {persistState !== 'idle' && (
+            <span
+              data-testid="import-persist-status"
+              className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] ${
+                persistState === 'saved'
+                  ? 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink-muted)]'
+                  : 'border-[var(--accent)]/45 bg-[var(--accent)]/10 text-[var(--accent)]'
+              }`}
+            >
+              {persistState === 'saved'
+                ? t('queue.persistSaved')
+                : persistState === 'quota-text-only'
+                  ? t('queue.persistQuotaTextOnly')
+                  : t('queue.persistError')}
             </span>
           )}
         </div>
@@ -276,6 +305,17 @@ export function ImportQueuePanel({
             </button>
           )}
 
+          {cleanSavedCount > 0 && onClearSaved && (
+            <button
+              type="button"
+              data-testid="import-clear-saved-btn"
+              onClick={onClearSaved}
+              className="btn-secondary min-h-8 px-2.5 text-xs"
+            >
+              {t('queue.clearSavedBtn', { count: cleanSavedCount })}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onClearQueue}
@@ -306,6 +346,25 @@ export function ImportQueuePanel({
           />
         </div>
       </div>
+
+      {restoredCount > 0 && (
+        <div
+          data-testid="import-restored-banner"
+          className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--brass)]/50 bg-[var(--brass)]/10 px-3 py-1.5 text-xs text-[var(--ink)]"
+        >
+          <span>{t('queue.restoredBanner', { count: restoredCount })}</span>
+          {onDismissRestored && (
+            <button
+              type="button"
+              aria-label={t('queue.dismissRestoredAria')}
+              onClick={onDismissRestored}
+              className="px-1 text-[var(--ink-muted)] hover:text-[var(--accent)]"
+            >
+              ×
+            </button>
+          )}
+        </div>
+      )}
 
       {quotaPausedReason && (
         <div
