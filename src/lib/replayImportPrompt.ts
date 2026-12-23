@@ -120,7 +120,7 @@ export function buildReplayImportPrompt(
       `2. Cross-check each player's STARTING role with early log lines formatted like "Name(Role)" or "Name(Role/Override)[Gained]". Mid-game role changes belong in events, NOT as the starting seat role.`,
       `3. For cognitive override roles (e.g. Drunk/Lunatic/Marionette): put the perceived role in "role" and the true override role in "overrideRole".`,
       `4. Preserve storyteller dialogue, player quotes, Savant dual info, and voting lines faithfully in "events".`,
-      `5. Normalize players cleanly as exact nicknames from "players" (e.g. "Alice chose Bob"), and use exact role names${autoMode ? ' as shown in the image' : ' from the roster above'}.`,
+      `5. Normalize players cleanly as exact nicknames from "players" (e.g. "Alice chose Bob"), and use exact role names${autoMode ? ' as shown in the image' : ' from the roster above'}. For state changes, use crisp canonical BOTC phrasing so auto-sync triggers reliably: "Alice died due to Bob's ability.", "Alice was executed.", "Alice became poisoned.", "Alice revived.", "Alice is now evil Imp.", "Alice gained the ability of Imp." Keep pure player chatter/opinions distinct from actual game events. Each event entry may be either a string or { "text": "...", "type": "announce" | "custom" } ("announce" for game actions/storyteller rulings, "custom" for freeform chatter/notes).`,
       `6. Extract up to 3 Demon bluffs in "demonBluffs" if shown (e.g. "showed 3 not-in-play roles" or bluff cards).`,
       `7. Set "winner" to "good" | "evil" | "other" | "unset" (use "other" with "winnerNote" for draw/custom wins).`,
       multiGame
@@ -174,7 +174,7 @@ export function buildReplayImportPrompt(
     `2. **交叉核对开局角色**：仅靠圆桌图标容易认错，请结合下方「准备阶段 / 第1夜 / 第1天」日志里的 \`昵称(角色)\`、\`昵称(角色)[额外能力]\` 交叉校准每位玩家的**开局角色**；中途被变身的角色（如第 3 夜从占卜师变成沙巴洛斯）不要覆盖开局角色，而是写入对应阶段的事件里。`,
     `3. **酒鬼 / 疯子 / 提线木偶**：\`role\` 填他**以为自己是**的假角色（表象），\`overrideRole\` 填他**真实**的认知覆盖角色（如 \`酒鬼\`、\`疯子\`）；普通角色省略 \`overrideRole\`。`,
     `4. **完整保留对局细节**：保留说书人对话、玩家发言、博学者双条信息、投票明细、胜负宣告；不要擅自总结或删减事件。`,
-    `5. **玩家与动作表达**：事件文本尽量使用玩家原昵称与${autoMode ? '准确的原始角色名' : '名单里的精确角色名'}；常见状态变化（死亡/复活/中毒/醉酒/疯狂/获得能力/失去能力/角色阵营变化/提名投票）尽量清晰写明主语与对象，以便导入后自动联动圆桌状态与回放星盘。`,
+    `5. **玩家与动作表达**：事件文本尽量使用玩家原昵称与${autoMode ? '准确的原始角色名' : '名单里的精确角色名'}。状态变化尽量采用清晰的钟楼标准句式以便自动联动圆桌帷幕与状态：如 \`玩家A 因 玩家B 的能力死亡了。\`、\`玩家A 被处决了。\`、\`玩家A 中毒了。\`、\`玩家A 复活了。\`、\`玩家A 现在是 邪恶阵营的 角色B。\`、\`玩家A 获得了 角色B 的能力。\`；\`events\` 每项既可写纯字符串，也可写 \`{ "text": "...", "type": "announce" | "custom" }\`（对局操作与说书人宣告标 \`announce\`，纯发言闲聊标 \`custom\`）。`,
     `6. **恶魔伪装与胜负**：若日志或底部有「恶魔伪装 / 不在场角色」，填入 \`demonBluffs\`（最多 3 个）；若文末有胜负宣告，将 \`winner\` 设为 \`good\` / \`evil\` / \`other\` / \`unset\`（平局或第三方胜利填 \`other\` 并在 \`winnerNote\` 注明）。`,
     multiGame
       ? `7. 若本次包含多局游戏，请输出包含多个对象的 JSON 数组 \`[ { ... }, { ... } ]\`。`

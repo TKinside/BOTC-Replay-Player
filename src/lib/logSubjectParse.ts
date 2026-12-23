@@ -188,6 +188,19 @@ export interface ResolvedSubjectClause {
   consumedUpToSegIndex: number
 }
 
+const CAUSE_PREFIX_RE = /^(?:因为|由于|因|受)\s*$/
+const EN_CAUSE_PREFIX_RE = /^(?:due\s+to|because\s+of|from)\s*$/i
+const ZH_ABILITY_TAIL_RE = /^(?:的能力|的技能|的效果)(?:而)?\s*[，,]?\s*/
+const ZH_ER_ACTION_TAIL_RE =
+  /^而(?=\s*(?:死亡|被处决|死于|复活|中毒|醉酒|疯狂|失去|恢复|现在是|变成|变为|变回|转为|成为|陷入|处于))/
+const INLINE_NON_PLAYER_CAUSE_ZH_RE =
+  /^(?:因为|由于|因)\s*(?:自身|自己|本身|说书人|恶魔|爪牙)?(?:的)?(?:能力|技能|效果)(?:而)?\s*[，,]?\s*(.+)$/
+const INLINE_NON_PLAYER_CAUSE_EN_RE =
+  /^(?:due\s+to|because\s+of|from)\s+(?:their\s+own|own|storyteller(?:'s|’s))\s+(?:ability|power|effect)(?:,|\s)+(.+)$/i
+const PASSIVE_BEI_ABILITY_RE = /^(?:的能力|的技能|的效果)\s*/
+const PASSIVE_BEI_VERB_RE =
+  /^(?:杀死|杀害|击杀|刀杀|刀了|斩杀|带走|毒死|炸死|处决|复活|投毒|下毒|毒了|毒到|灌醉|致疯)/
+
 function unwrapCauseAndPrefix(
   segments: readonly LogTextSegment[],
   rawPredicate: string,
@@ -212,13 +225,54 @@ function unwrapCauseAndPrefix(
   }
 
   const withoutTogether = trimmed.replace(TOGETHER_PREFIX_RE, '')
-  if (withoutTogether === '因' || /^(?:due to|from)\s*$/i.test(withoutTogether)) {
+
+  // Inline non-player cause inside same text segment: `因自身能力死亡了` / `因为说书人的能力死亡了`
+  const inlineCauseZh = withoutTogether.match(INLINE_NON_PLAYER_CAUSE_ZH_RE)
+  if (inlineCauseZh?.[1]) {
+    return {
+      predicateText: inlineCauseZh[1].replace(/^\s+/, ''),
+      predicateSegIndex: predicateSegIdx,
+      nextSegIndex: predicateSegIdx + 1,
+      isClaimedAction: false,
+      consumedUpToSegIndex: predicateSegIdx,
+    }
+  }
+  const inlineCauseEn = withoutTogether.match(INLINE_NON_PLAYER_CAUSE_EN_RE)
+  if (inlineCauseEn?.[1]) {
+    return {
+      predicateText: inlineCauseEn[1].replace(/^\s+/, ''),
+      predicateSegIndex: predicateSegIdx,
+      nextSegIndex: predicateSegIdx + 1,
+      isClaimedAction: false,
+      consumedUpToSegIndex: predicateSegIdx,
+    }
+  }
+
+  if (CAUSE_PREFIX_RE.test(withoutTogether) || EN_CAUSE_PREFIX_RE.test(withoutTogether)) {
     const causeSeg = segments[predicateSegIdx + 1]
     const afterCauseSeg = segments[predicateSegIdx + 2]
-    if (causeSeg?.kind === 'player' && afterCauseSeg?.kind === 'text') {
+    if (
+      (causeSeg?.kind === 'player' || causeSeg?.kind === 'role') &&
+      afterCauseSeg?.kind === 'text'
+    ) {
+      const causePlayerId =
+        causeSeg.kind === 'player' ? causeSeg.player.id : undefined
       const tail = afterCauseSeg.value.replace(/^\s+/, '')
-      if (tail.startsWith('的能力而')) {
-        const unwrapped = tail.slice('的能力而'.length).replace(/^\s+/, '')
+      if (tail.startsWith('而不会死亡')) {
+        const causeLabel =
+          causeSeg.kind === 'player' ? causeSeg.player.name : causeSeg.role.name
+        return {
+          predicateText: `因${causeLabel}${tail}`,
+          predicateSegIndex: predicateSegIdx + 2,
+          nextSegIndex: predicateSegIdx + 3,
+          causePlayerId,
+          isClaimedAction: false,
+          consumedUpToSegIndex: predicateSegIdx + 1,
+        }
+      }
+      const abilityTail = tail.match(ZH_ABILITY_TAIL_RE)
+      if (abilityTail) {
+        const unwrapped = tail.slice(abilityTail[0].length).replace(/^\s+/, '')
         const subSeg = segments[predicateSegIdx + 3]
         const afterSubSeg = segments[predicateSegIdx + 4]
         const isSubstituteDeath =
@@ -230,34 +284,24 @@ function unwrapCauseAndPrefix(
           predicateText: unwrapped,
           predicateSegIndex: predicateSegIdx + 2,
           nextSegIndex: predicateSegIdx + 3,
-          causePlayerId: causeSeg.player.id,
+          causePlayerId,
           isClaimedAction: false,
           consumedUpToSegIndex: isSubstituteDeath
             ? predicateSegIdx + 3
             : predicateSegIdx + 1,
         }
       }
-      if (tail.startsWith('的能力')) {
+      if (ZH_ER_ACTION_TAIL_RE.test(tail)) {
         return {
-          predicateText: tail.slice('的能力'.length).replace(/^\s+/, ''),
+          predicateText: tail.slice(1).replace(/^\s+/, ''),
           predicateSegIndex: predicateSegIdx + 2,
           nextSegIndex: predicateSegIdx + 3,
-          causePlayerId: causeSeg.player.id,
+          causePlayerId,
           isClaimedAction: false,
           consumedUpToSegIndex: predicateSegIdx + 1,
         }
       }
-      if (tail.startsWith('而不会死亡')) {
-        return {
-          predicateText: `因${causeSeg.player.name}${tail}`,
-          predicateSegIndex: predicateSegIdx + 2,
-          nextSegIndex: predicateSegIdx + 3,
-          causePlayerId: causeSeg.player.id,
-          isClaimedAction: false,
-          consumedUpToSegIndex: predicateSegIdx + 1,
-        }
-      }
-      const enAbilityMatch = tail.match(/^(?:'s|’s)\s+ability(?:,|\s)*(.*)$/i)
+      const enAbilityMatch = tail.match(/^(?:'s|’s)\s+(?:ability|power|effect)(?:,|\s)*(.*)$/i)
       if (enAbilityMatch) {
         const unwrapped = (enAbilityMatch[1] ?? '').replace(/^\s+/, '')
         const subSeg = segments[predicateSegIdx + 3]
@@ -270,12 +314,59 @@ function unwrapCauseAndPrefix(
           predicateText: unwrapped,
           predicateSegIndex: predicateSegIdx + 2,
           nextSegIndex: predicateSegIdx + 3,
-          causePlayerId: causeSeg.player.id,
+          causePlayerId,
           isClaimedAction: false,
           consumedUpToSegIndex: isSubstituteDeath
             ? predicateSegIdx + 3
             : predicateSegIdx + 1,
         }
+      }
+    }
+  }
+
+  // Passive `被` + player/role + optional `的能力` + state/life verb: `A被B杀死了`, `A被B的能力杀死了`
+  if (/^被\s*$/.test(withoutTogether)) {
+    const causeSeg = segments[predicateSegIdx + 1]
+    const afterCauseSeg = segments[predicateSegIdx + 2]
+    if (
+      (causeSeg?.kind === 'player' || causeSeg?.kind === 'role') &&
+      afterCauseSeg?.kind === 'text'
+    ) {
+      const causePlayerId =
+        causeSeg.kind === 'player' ? causeSeg.player.id : undefined
+      const rawTail = afterCauseSeg.value.replace(/^\s+/, '')
+      const stripped = rawTail.replace(PASSIVE_BEI_ABILITY_RE, '')
+      if (PASSIVE_BEI_VERB_RE.test(stripped)) {
+        return {
+          predicateText: `被${stripped}`,
+          predicateSegIndex: predicateSegIdx + 2,
+          nextSegIndex: predicateSegIdx + 3,
+          causePlayerId,
+          isClaimedAction: false,
+          consumedUpToSegIndex: predicateSegIdx + 1,
+        }
+      }
+    }
+  }
+
+  // `A死于B的能力` / `A死于B`
+  if (/^死于\s*$/.test(withoutTogether)) {
+    const causeSeg = segments[predicateSegIdx + 1]
+    const afterCauseSeg = segments[predicateSegIdx + 2]
+    if (causeSeg?.kind === 'player' || causeSeg?.kind === 'role') {
+      const causePlayerId =
+        causeSeg.kind === 'player' ? causeSeg.player.id : undefined
+      const tailText =
+        afterCauseSeg?.kind === 'text' ? afterCauseSeg.value : ''
+      return {
+        predicateText: `死于${tailText}`,
+        predicateSegIndex:
+          afterCauseSeg?.kind === 'text' ? predicateSegIdx + 2 : predicateSegIdx + 1,
+        nextSegIndex:
+          afterCauseSeg?.kind === 'text' ? predicateSegIdx + 3 : predicateSegIdx + 2,
+        causePlayerId,
+        isClaimedAction: false,
+        consumedUpToSegIndex: predicateSegIdx + 1,
       }
     }
   }

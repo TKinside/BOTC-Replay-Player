@@ -178,16 +178,25 @@ export function collectMentionedRoleNamesFromRawReplay(
     for (const phase of raw.phases) {
       if (!Array.isArray(phase.events)) continue
       for (const item of phase.events) {
-        if (typeof item !== 'string') continue
+        const evText =
+          typeof item === 'string'
+            ? item
+            : item &&
+                typeof item === 'object' &&
+                'text' in item &&
+                typeof (item as { text?: unknown }).text === 'string'
+              ? ((item as { text: string }).text)
+              : ''
+        if (!evText) continue
         parenRoleRe.lastIndex = 0
         let pm: RegExpExecArray | null
-        while ((pm = parenRoleRe.exec(item)) !== null) {
+        while ((pm = parenRoleRe.exec(evText)) !== null) {
           addIfCatalogRole(pm[1])
           if (pm[2]) addIfCatalogRole(pm[2])
         }
         actionRoleRe.lastIndex = 0
         let am: RegExpExecArray | null
-        while ((am = actionRoleRe.exec(item)) !== null) {
+        while ((am = actionRoleRe.exec(evText)) !== null) {
           addIfCatalogRole(am[1])
         }
       }

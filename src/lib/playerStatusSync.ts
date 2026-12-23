@@ -175,7 +175,55 @@ const SUMMARY_LINE_PREFIXES = [
 ] as const
 
 const DEATH_NEGATION_RE =
-  /(?:不会死亡|没有死亡|未死亡|免于死亡|未死)|\b(?:did not die|didn't die|was not killed|wasn't killed|were not killed|does not die|doesn't die|cannot die|can't die|survived|did not die from execution)\b/i
+  /(?:不会死亡|没有死亡|未死亡|免于死亡|未死|试图|尝试|未能|没能|没有被杀死|未被处决|未死于)|\b(?:did not die|didn't die|was not killed|wasn't killed|were not killed|does not die|doesn't die|cannot die|can't die|survived|did not die from execution|tried to kill|attempted to kill|failed to kill)\b/i
+const ACTIVE_LIST_CONN_RE = /^(?:[、和与及]|\s*(?:和|与|,|and|&)\s*)$/i
+const ACTIVE_KILL_VERB_RE =
+  /^(?:杀死|杀害|击杀|刀杀|刀|斩杀|毒死|炸死|带走|处决)了?\s*$/
+const ACTIVE_KILL_VERB_EN_RE = /^(?:killed|slayed|slain|executed)\s*$/i
+const ACTIVE_REVIVE_VERB_RE = /^复活了?\s*$/
+const ACTIVE_REVIVE_VERB_EN_RE = /^(?:revived|resurrected)\s*$/i
+const ACTIVE_POISON_VERB_RE = /^(?:投毒|下毒|毒害|毒)了?\s*$/
+const ACTIVE_POISON_VERB_EN_RE = /^poisoned\s*$/i
+const IMPERSONAL_KILL_BEFORE_RE =
+  /(?:^|[，,。；;：:\s])(?:说书人(?:宣布)?|今日|白天|当晚|夜晚|最终)?(?:处决了|杀死了|杀害了|击杀了|带走了|毒死了)\s*$/
+const IMPERSONAL_REVIVE_BEFORE_RE =
+  /(?:^|[，,。；;：:\s])(?:说书人(?:宣布)?|今日|白天|当晚|夜晚|最终)?复活了\s*$/
+const STATUS_NEGATION_RE = /(?:未|没有|不会|不再|解除)/
+
+function collectForwardPlayerGroup(
+  segments: ReturnType<typeof parseLogText>,
+  startIdx: number,
+): { playerIds: string[]; endIdx: number } {
+  const first = segments[startIdx]
+  if (first?.kind !== 'player') return { playerIds: [], endIdx: startIdx }
+  const playerIds: string[] = [first.player.id]
+  let idx = startIdx
+  while (idx + 2 < segments.length) {
+    const conn = segments[idx + 1]
+    const nextPlayer = segments[idx + 2]
+    if (
+      conn?.kind !== 'text' ||
+      nextPlayer?.kind !== 'player' ||
+      !ACTIVE_LIST_CONN_RE.test(conn.value)
+    ) {
+      break
+    }
+    if (!playerIds.includes(nextPlayer.player.id)) {
+      playerIds.push(nextPlayer.player.id)
+    }
+    idx += 2
+  }
+  return { playerIds, endIdx: idx }
+}
+
+function trailingClauseAfterTarget(
+  segments: ReturnType<typeof parseLogText>,
+  endPlayerIdx: number,
+): string {
+  const next = segments[endPlayerIdx + 1]
+  if (next?.kind !== 'text') return ''
+  return next.value.split(/[。！？\n]/)[0] ?? next.value
+}
 const RELEASE_CUSTOM_STATUS_RE =
   /^(?:解除「([^」]+)」状态|cleared status\s+(?:"([^"]+)"|'([^']+)'|“([^”]+)”|([^\s.,;]+)))/i
 
@@ -457,12 +505,78 @@ export function deriveLivePlayerStatuses(
         match.script.roles,
         eventPlayers,
       )
+      const handledTargetSegIndices = new Set<number>()
       for (const clause of clauses) {
         if (clause.isClaimedAction) continue
 
         const trimmed = clause.predicateText.replace(/^\s+/, '')
         if (!trimmed) continue
         const group = clause.playerIds
+
+        // Active transitive verb: `@#p2杀死了@#p1`, `@#p2复活了@#p1`, `@#p2投毒了@#p1`
+        const nextAfterPred = segments[clause.predicateSegIndex + 1]
+        if (nextAfterPred?.kind === 'player' && !DEATH_NEGATION_RE.test(trimmed)) {
+          const { playerIds: targetIds, endIdx } = collectForwardPlayerGroup(
+            segments,
+            clause.predicateSegIndex + 1,
+          )
+          const trail = trailingClauseAfterTarget(segments, endIdx)
+          if (
+            (ACTIVE_KILL_VERB_RE.test(trimmed) ||
+              ACTIVE_KILL_VERB_EN_RE.test(trimmed)) &&
+            !DEATH_NEGATION_RE.test(trail)
+          ) {
+            for (const pid of targetIds) {
+              recordLogStatus(
+                logActiveByKey,
+                logLastEventByKey,
+                pid,
+                DEAD_STATUS_KEY,
+                true,
+                event.id,
+              )
+            }
+            handledTargetSegIndices.add(clause.predicateSegIndex + 1)
+            sawLifeTextChange = true
+            continue
+          }
+          if (
+            ACTIVE_REVIVE_VERB_RE.test(trimmed) ||
+            ACTIVE_REVIVE_VERB_EN_RE.test(trimmed)
+          ) {
+            for (const pid of targetIds) {
+              recordLogStatus(
+                logActiveByKey,
+                logLastEventByKey,
+                pid,
+                DEAD_STATUS_KEY,
+                false,
+                event.id,
+              )
+            }
+            handledTargetSegIndices.add(clause.predicateSegIndex + 1)
+            sawLifeTextChange = true
+            continue
+          }
+          if (
+            (ACTIVE_POISON_VERB_RE.test(trimmed) ||
+              ACTIVE_POISON_VERB_EN_RE.test(trimmed)) &&
+            !STATUS_NEGATION_RE.test(trimmed)
+          ) {
+            for (const pid of targetIds) {
+              recordLogStatus(
+                logActiveByKey,
+                logLastEventByKey,
+                pid,
+                'poisoned',
+                true,
+                event.id,
+              )
+            }
+            handledTargetSegIndices.add(clause.predicateSegIndex + 1)
+            continue
+          }
+        }
 
         // Substitute death: `@#p1代替@#p2死亡(了)` or `@#p1 died instead of @#p2`
         const afterPlayer = segments[clause.predicateSegIndex + 1]
@@ -499,10 +613,10 @@ export function deriveLivePlayerStatuses(
           )
         if (!executedNoDeath && !DEATH_NEGATION_RE.test(head)) {
           if (
-            /^(?:再次|又)?(?:死亡了|死于处决了?|被处决了?|死亡(?:$|[\s：:(（]))/.test(
+            /^(?:再次|又)?(?:(?:夜晚|夜间|白天|当晚|当日)?死亡了|死于处决了?|死于[^\s，,。！？!?]*|被(?:处决|杀死|杀害|击杀|刀杀|刀了|斩杀|带走|毒死|炸死)了?|自杀了?|(?:夜晚|夜间|白天|当晚|当日)?死亡(?:$|[\s：:(（]))/.test(
               head,
             ) ||
-            /^(?:to\s+die\b|(?:again\s+)?(?:died|was\s+executed(?:\s+and\s+died)?|executed\s+and\s+died)(?:$|[\s.,;:(!?]))/i.test(
+            /^(?:to\s+die\b|(?:again\s+)?(?:died|was\s+executed(?:\s+and\s+died)?|executed\s+and\s+died|(?:was\s+)?(?:killed|slayed|slain)(?:\s+by\b)?)(?:$|[\s.,;:(!?]))/i.test(
               head,
             )
           ) {
@@ -558,6 +672,8 @@ export function deriveLivePlayerStatuses(
           }
         } else if (
           /^(?:再次|仍|又)?中毒(?:了|$|[\s：:(（])/.test(head) ||
+          (!STATUS_NEGATION_RE.test(head) &&
+            /^(?:再次|又)?被(?:投毒|下毒|毒了|毒到)/.test(head)) ||
           /^(?:to\s+become\s+poisoned\b|(?:became|is|still|was)\s+poisoned(?:$|[\s.,;:(!?]))/i.test(
             head,
           )
@@ -596,6 +712,8 @@ export function deriveLivePlayerStatuses(
           }
         } else if (
           /^(?:再次|仍|又)?醉酒(?:了|$|[\s：:(（])/.test(head) ||
+          (!STATUS_NEGATION_RE.test(head) &&
+            /^(?:再次|又)?被(?:灌醉|弄醉)/.test(head)) ||
           /^(?:to\s+become\s+drunk\b|(?:became|is|still|was)\s+drunk(?:$|[\s.,;:(!?]))/i.test(
             head,
           )
@@ -633,6 +751,8 @@ export function deriveLivePlayerStatuses(
           }
         } else if (
           /^(?:再次|仍|又)?(?:陷入|处于)?疯狂(?:了|$|[\s：:(（])/.test(head) ||
+          (!STATUS_NEGATION_RE.test(head) &&
+            /^(?:再次|又)?被致疯/.test(head)) ||
           /^(?:to\s+become\s+mad\b|(?:became|is|still|was)\s+mad(?:$|[\s.,;:(!?]))/i.test(
             head,
           )
@@ -700,6 +820,49 @@ export function deriveLivePlayerStatuses(
         }
       }
 
+      // Impersonal / Storyteller-led transitive verbs: `今日处决了@#p1。`, `说书人杀死了@#p1。`
+      for (let segIdx = 0; segIdx < segments.length - 1; segIdx += 1) {
+        if (handledTargetSegIndices.has(segIdx + 1)) continue
+        const beforeSeg = segments[segIdx]
+        const targetSeg = segments[segIdx + 1]
+        if (beforeSeg?.kind !== 'text' || targetSeg?.kind !== 'player') continue
+        // Skip if this text segment directly follows another player (already handled as clause verb)
+        if (segIdx > 0 && segments[segIdx - 1]?.kind === 'player') continue
+        const beforeVal = beforeSeg.value
+        if (beforeVal.includes('【声称】') || beforeVal.includes('[Claimed]')) continue
+        if (DEATH_NEGATION_RE.test(beforeVal)) continue
+        const { playerIds: targetIds, endIdx } = collectForwardPlayerGroup(
+          segments,
+          segIdx + 1,
+        )
+        const trail = trailingClauseAfterTarget(segments, endIdx)
+        if (IMPERSONAL_KILL_BEFORE_RE.test(beforeVal) && !DEATH_NEGATION_RE.test(trail)) {
+          for (const pid of targetIds) {
+            recordLogStatus(
+              logActiveByKey,
+              logLastEventByKey,
+              pid,
+              DEAD_STATUS_KEY,
+              true,
+              event.id,
+            )
+          }
+          sawLifeTextChange = true
+        } else if (IMPERSONAL_REVIVE_BEFORE_RE.test(beforeVal)) {
+          for (const pid of targetIds) {
+            recordLogStatus(
+              logActiveByKey,
+              logLastEventByKey,
+              pid,
+              DEAD_STATUS_KEY,
+              false,
+              event.id,
+            )
+          }
+          sawLifeTextChange = true
+        }
+      }
+
       // Role changes automatically clear native ability-loss (`失能`).
       const timelineChanges = extractPlayerStateChanges(plainText, {
         roles: match.script.roles,
@@ -722,7 +885,9 @@ export function deriveLivePlayerStatuses(
 
     if (
       !sawLifeTextChange &&
-      (event.typeId === 'death' || event.typeId === 'execute')
+      (event.typeId === 'death' ||
+        event.typeId === 'execute' ||
+        event.typeId === 'execution')
     ) {
       for (const pid of event.targetPlayerIds ?? event.actorPlayerIds ?? []) {
         recordLogStatus(

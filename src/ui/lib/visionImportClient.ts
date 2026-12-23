@@ -13,6 +13,7 @@ import {
   buildReplayImportPrompt,
 } from '@/lib/replayImportPrompt'
 import {
+  computeScriptMismatchSummary,
   resolveScriptForRawReplay,
   type ResolvedImportScript,
 } from '@/lib/replayImportScriptResolver'
@@ -578,8 +579,13 @@ export async function recognizeReplayImages(input: {
         idPrefix: `${input.idPrefix ?? 'imp'}-b${b + 1}`,
       })
       mergedDraft = mergeContinuationReplayDraft(mergedDraft, batchDraft)
-      if (!script && resolvedScript.source === 'auto-assembled' && mergedDraft.rawReplay) {
-        // Re-resolve in case later slices revealed more roles or the script header
+      if (
+        !script &&
+        mergedDraft.rawReplay &&
+        (resolvedScript.source === 'auto-assembled' ||
+          computeScriptMismatchSummary(mergedDraft).ratio >= 0.4)
+      ) {
+        // Re-resolve in case later slices revealed more roles or fixed an early wrong script guess
         resolvedScript = resolveScriptForRawReplay({
           raw: mergedDraft.rawReplay,
           customScripts,

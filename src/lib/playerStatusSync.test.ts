@@ -551,4 +551,143 @@ describe('deriveLivePlayerStatuses English & mixed-language logs', () => {
     expect(res.byPlayerId.get('p1')?.customStatuses).toEqual([])
     expect(res.byPlayerId.get('p2')?.customStatuses).toEqual([])
   })
+
+  it('handles 因为/由于, role/self causes, passive/active/impersonal kills, negations, claims, and execution typeId fallback', () => {
+    const match = makeMatch([
+      {
+        id: 'e-yinwei',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p1因为@#p2的能力死亡了。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-youyu',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p2由于@#p3的能力，死亡了。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-revive-p2',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '@#p3复活了@#p2。',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-role-cause',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p3因@小恶魔的能力死亡了。',
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-neg-try',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p1试图杀死@#p2，但没有死亡。',
+        at: '2026-01-01T00:05:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-neg-yinwei',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p2因为@#p3的能力不会死亡。',
+        at: '2026-01-01T00:06:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-claim-yinwei',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p2【声称】因为@#p3的能力死亡了。',
+        at: '2026-01-01T00:07:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-active-poison',
+        phaseId: 'n2',
+        typeId: 'announce',
+        text: '@#p1投毒了@#p2。',
+        at: '2026-01-01T00:08:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const res = deriveLivePlayerStatuses(match)
+    expect(res.byPlayerId.get('p1')?.dead).toBe(true)
+    expect(res.byPlayerId.get('p2')?.dead).toBe(false)
+    expect(res.byPlayerId.get('p2')?.conditions).toContain('poisoned')
+    expect(res.byPlayerId.get('p3')?.dead).toBe(true)
+
+    const passiveAndFallback = makeMatch([
+      {
+        id: 'p-self-cause',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p1因自身能力死亡了。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'p-passive-kill',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p2被@#p3的能力杀死了。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'p-passive-poison',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p3被@#p1投毒了。',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+    ])
+    const res2 = deriveLivePlayerStatuses(passiveAndFallback)
+    expect(res2.byPlayerId.get('p1')?.dead).toBe(true)
+    expect(res2.byPlayerId.get('p2')?.dead).toBe(true)
+    expect(res2.byPlayerId.get('p3')?.dead).toBe(false)
+    expect(res2.byPlayerId.get('p3')?.conditions).toContain('poisoned')
+
+    const activeKillAndExec = makeMatch([
+      {
+        id: 'a-kill',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p2杀死了@#p1。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'a-impersonal-exec',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: '今日处决了@#p2。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'a-exec-fallback',
+        phaseId: 'd1',
+        typeId: 'execution',
+        text: '处决结算',
+        targetPlayerIds: ['p3'],
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+    ])
+    const res3 = deriveLivePlayerStatuses(activeKillAndExec)
+    expect(res3.byPlayerId.get('p1')?.dead).toBe(true)
+    expect(res3.byPlayerId.get('p2')?.dead).toBe(true)
+    expect(res3.byPlayerId.get('p3')?.dead).toBe(true)
+  })
 })

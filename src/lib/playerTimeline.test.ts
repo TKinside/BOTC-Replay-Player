@@ -779,6 +779,45 @@ describe('derivePlayerTimeline English log transitions', () => {
     const latestB = timeline.latestPlayers.find((p) => p.id === 'p-b')!
     expect(latestB.lostOwnAbility).toBeUndefined()
   })
+
+  it('parses natural Chinese role/alignment transitions without creating fake custom alignments', () => {
+    const match = makeMatch([
+      {
+        id: 'zh-nat-1',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-a')}变成了邪恶的@小恶魔。`,
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'zh-nat-2',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-b')}转为邪恶阵营。`,
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'zh-nat-3',
+        phaseId: 'd1',
+        typeId: 'announce',
+        text: `${playerMentionToken('p-c')}变回了善良。`,
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const timeline = derivePlayerTimeline(match)
+    const a = timeline.latestPlayers.find((p) => p.id === 'p-a')!
+    const b = timeline.latestPlayers.find((p) => p.id === 'p-b')!
+    const c = timeline.latestPlayers.find((p) => p.id === 'p-c')!
+
+    expect(a.roleId).toBe('imp')
+    expect(a.alignment).toBe('evil')
+    expect(b.alignment).toBe('evil')
+    expect(c.alignment).toBe('good')
+  })
 })
 
 

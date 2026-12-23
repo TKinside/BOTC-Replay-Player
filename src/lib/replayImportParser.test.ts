@@ -4,6 +4,8 @@ import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
 import {
   buildMatchFromImportDraft,
+  classifyImportedEvent,
+  deriveImportedEventEffects,
   extractJsonPayloadFromAiText,
   mergeContinuationReplayDraft,
   normalizeImportedEventText,
@@ -202,5 +204,148 @@ describe('replayImportPrompt & replayImportParser', () => {
     const draft = parseRawReplayForScript(res.items[0]!, TEST_SCRIPT)
     expect(draft.scriptName).toBe('截断测试局')
     expect(draft.rawReplay?.title).toBe('周五局')
+  })
+
+  it('classifies announce vs custom, links 因为 ability deaths with cause actor/target, and produces effect chips', () => {
+    const rawJson = JSON.stringify({
+      title: '宣告与状态联动局',
+      winner: '善良阵营获胜',
+      players: [
+        { seat: 1, name: '玩家A', role: '占卜师' },
+        { seat: 2, name: '玩家B', role: '沙巴洛斯' },
+        { seat: 3, name: '小酒', role: '贵族' },
+      ],
+      phases: [
+        {
+          kind: 'night',
+          index: 1,
+          events: [
+            '玩家A因为玩家B的能力死亡了。',
+            { text: '说书人：今晚结束。', type: 'announce' },
+          ],
+        },
+        {
+          kind: 'day',
+          index: 1,
+          events: ['小酒(贵族) 说：我觉得玩家B不太对劲。'],
+        },
+        {
+          kind: 'end',
+          index: 1,
+          label: '结算阶段',
+          events: ['善良阵营获胜。'],
+        },
+      ],
+    })
+    const parsed = parseImportedReplaysForScript(rawJson, TEST_SCRIPT)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+
+    const draft = parsed.drafts[0]!
+    expect(draft.winner).toBe('good')
+    expect(draft.phases[0]?.events[0]?.typeId).toBe('announce')
+    expect(draft.phases[0]?.events[1]?.typeId).toBe('announce')
+    expect(draft.phases[1]?.events[0]?.typeId).toBe('custom')
+    expect(draft.phases[2]?.kind).toBe('end')
+    expect(classifyImportedEvent('@#p1 发言：今天天气不错')).toBe('custom')
+
+    const match = buildMatchFromImportDraft(draft, TEST_SCRIPT, { matchId: 'm1' })
+    const deathEv = match.events[0]!
+    expect(deathEv.typeId).toBe('announce')
+    expect(deathEv.actorPlayerIds).toEqual(['p2'])
+    expect(deathEv.targetPlayerIds).toEqual(['p1'])
+    expect(match.events[2]?.typeId).toBe('custom')
+
+    const timeline = derivePlayerTimeline(match)
+    const statusSync = deriveLivePlayerStatuses(match, timeline)
+    expect(statusSync.byPlayerId.get('p1')?.dead).toBe(true)
+    expect(statusSync.byPlayerId.get('p2')?.dead).toBe(false)
+
+    const effects = deriveImportedEventEffects(match, statusSync, timeline)
+    expect(effects.get(deathEv.id)?.diedPlayerIds).toEqual(['p1'])
+  })
+
+  it('protects role names from short Chinese nicknames, supports 1-char ASCII letters, and backfills missing starting roles', () => {
+    const scriptWithScarlet: ScriptSnapshot = {
+      ...TEST_SCRIPT,
+      roles: [
+        ...TEST_SCRIPT.roles,
+        { id: 'scarletwoman', name: '红唇女郎', faction: 'minion', source: 'official' },
+        { id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' },
+      ],
+    }
+
+    const protectedText = normalizeImportedEventText(
+      '红得知了红唇女郎，小选择了小恶魔。',
+      [
+        { id: 'p1', seatIndex: 0, name: '红' },
+        { id: 'p2', seatIndex: 1, name: '小' },
+      ],
+      scriptWithScarlet.roles,
+    )
+    expect(protectedText).toBe('@#p1得知了@红唇女郎，@#p2选择了@小恶魔。')
+
+    const asciiText = normalizeImportedEventText(
+      'A因为B的能力死亡了。',
+      [
+        { id: 'p1', seatIndex: 0, name: 'A' },
+        { id: 'p2', seatIndex: 1, name: 'B' },
+      ],
+      scriptWithScarlet.roles,
+    )
+    expect(asciiText).toBe('@#p1因为@#p2的能力死亡了。')
+
+    const backfilled = parseRawReplayForScript(
+      {
+        players: [{ seat: 1, name: '无角色甲' }],
+        phases: [
+          {
+            kind: 'setup',
+            index: 1,
+            events: ['无角色甲(占卜师) 准备就绪。'],
+          },
+        ],
+      },
+      scriptWithScarlet,
+    )
+    expect(backfilled.players[0]?.roleId).toBe('fortuneteller')
+  })
+
+  it('deduplicates rawReplay.phases across fuzzy overlap variants and merges newly seen players', () => {
+    const part1 = parseRawReplayForScript(
+      {
+        players: [{ seat: 1, name: '少白', role: '炼金术士' }],
+        phases: [
+          {
+            kind: 'night',
+            index: 1,
+            events: ['少白(炼金术士) 死亡了。'],
+          },
+        ],
+      },
+      TEST_SCRIPT,
+    )
+    const part2 = parseRawReplayForScript(
+      {
+        players: [
+          { seat: 1, name: '少白', role: '炼金术士' },
+          { seat: 2, name: '水月空', role: '卖花女孩' },
+        ],
+        phases: [
+          {
+            kind: 'night',
+            index: 1,
+            events: ['少白死亡了', '水月空 死亡了。'],
+          },
+        ],
+      },
+      TEST_SCRIPT,
+    )
+    const merged = mergeContinuationReplayDraft(part1, part2)
+    expect(merged.players).toHaveLength(2)
+    expect(merged.phases[0]?.events).toHaveLength(2)
+    expect(merged.rawReplay?.phases).toHaveLength(1)
+    expect(merged.rawReplay?.phases?.[0]?.events).toHaveLength(2)
+    expect(merged.rawReplay?.players).toHaveLength(2)
   })
 })

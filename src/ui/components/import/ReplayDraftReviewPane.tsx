@@ -11,11 +11,19 @@ import {
   type OfficialEditionId,
 } from '@/adapters/script/officialRoleLibrary'
 import type { ImageSlice } from '@/lib/longImageSlicer'
-import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
+import {
+  deriveLivePlayerStatuses,
+  formatPlayerStatusLabels,
+} from '@/lib/playerStatusSync'
+import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import {
   buildMatchFromImportDraft,
+  classifyImportedEvent,
+  deriveImportedEventEffects,
   normalizeImportedEventText,
   recomputeDraftIssues,
+  type ImportedEventEffectSummary,
+  type ImportedEventTypeId,
   type ImportedPhaseDraft,
   type ImportedReplayDraft,
 } from '@/lib/replayImportParser'
@@ -205,9 +213,36 @@ export function ReplayDraftReviewPane({
     () => buildMatchFromImportDraft(draft, script, { matchId: 'preview-import', nowIso: '2026-01-01T00:00:00.000Z' }),
     [draft, script],
   )
-  const liveStatusSync = useMemo(
-    () => deriveLivePlayerStatuses(previewMatch),
+  const previewTimeline = useMemo(
+    () => derivePlayerTimeline(previewMatch),
     [previewMatch],
+  )
+  const liveStatusSync = useMemo(
+    () => deriveLivePlayerStatuses(previewMatch, previewTimeline),
+    [previewMatch, previewTimeline],
+  )
+  const eventEffectsByDraftId = useMemo(() => {
+    const rawMap = deriveImportedEventEffects(
+      previewMatch,
+      liveStatusSync,
+      previewTimeline,
+    )
+    const byDraftId = new Map<string, ImportedEventEffectSummary>()
+    let seq = 0
+    for (const ph of draft.phases) {
+      for (const ev of ph.events) {
+        if (!ev.text.trim()) continue
+        seq += 1
+        const matchEvId = `ev-preview-import-${seq}`
+        const eff = rawMap.get(matchEvId)
+        if (eff) byDraftId.set(ev.id, eff)
+      }
+    }
+    return byDraftId
+  }, [draft.phases, previewMatch, liveStatusSync, previewTimeline])
+  const playerNameById = useMemo(
+    () => new Map(draft.players.map((p) => [p.id, p.name])),
+    [draft.players],
   )
 
   const aliveCount = useMemo(() => {
@@ -283,11 +318,39 @@ export function ReplayDraftReviewPane({
         : {
             ...ph,
             events: ph.events.map((ev) =>
-              ev.id === eventId ? { ...ev, text, rawText: text } : ev,
+              ev.id === eventId
+                ? {
+                    ...ev,
+                    text,
+                    rawText: text,
+                    typeId: ev.typeLocked ? ev.typeId : classifyImportedEvent(text),
+                  }
+                : ev,
             ),
           },
     )
     updateDraft({ ...draft, phases: nextPhases })
+  }
+
+  function toggleEventType(phaseId: string, eventId: string) {
+    const nextPhases = draft.phases.map((ph) =>
+      ph.id !== phaseId
+        ? ph
+        : {
+            ...ph,
+            events: ph.events.map((ev) => {
+              if (ev.id !== eventId) return ev
+              const nextType: ImportedEventTypeId =
+                ev.typeId === 'announce' ? 'custom' : 'announce'
+              return { ...ev, typeId: nextType, typeLocked: true }
+            }),
+          },
+    )
+    updateDraft({ ...draft, phases: nextPhases })
+  }
+
+  function formatPlayerNames(ids: readonly string[]): string {
+    return ids.map((id) => playerNameById.get(id) ?? id).join('、')
   }
 
   function deleteEvent(phaseId: string, eventId: string) {
@@ -306,7 +369,10 @@ export function ReplayDraftReviewPane({
         ? ph
         : {
             ...ph,
-            events: [...ph.events, { id: newId, text: '', rawText: '' }],
+            events: [
+              ...ph.events,
+              { id: newId, text: '', rawText: '', typeId: 'announce' as const },
+            ],
           },
     )
     updateDraft({ ...draft, phases: nextPhases })
@@ -585,6 +651,8 @@ export function ReplayDraftReviewPane({
                   : undefined
                 const hasRoleWarning = !role && Boolean(seat.rawRoleText)
                 const hasOverrideWarning = !overrideRole && Boolean(seat.rawOverrideText)
+                const seatStatus = liveStatusSync.byPlayerId.get(seat.id)
+                const seatCondLabels = formatPlayerStatusLabels(seatStatus, locale)
                 return (
                   <div
                     key={seat.id}
@@ -686,6 +754,26 @@ export function ReplayDraftReviewPane({
                         </optgroup>
                       ))}
                     </select>
+                    {(seatStatus?.dead || seatCondLabels.length > 0) && (
+                      <div
+                        data-testid={`import-seat-status-${seat.id}`}
+                        className="flex shrink-0 flex-wrap items-center gap-1"
+                      >
+                        {seatStatus?.dead && (
+                          <span className="rounded-[2px] border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                            {t('review.seatStatusDead')}
+                          </span>
+                        )}
+                        {seatCondLabels.map((lbl) => (
+                          <span
+                            key={lbl}
+                            className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]"
+                          >
+                            {lbl}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <div className="ml-auto flex shrink-0 items-center gap-0.5">
                       <button
                         type="button"
@@ -783,7 +871,9 @@ export function ReplayDraftReviewPane({
                           ? t('review.phaseSetup')
                           : phase.kind === 'night'
                             ? t('review.phaseNight', { index: phase.index })
-                            : t('review.phaseDay', { index: phase.index }))}
+                            : phase.kind === 'end'
+                              ? t('review.phaseEnd')
+                              : t('review.phaseDay', { index: phase.index }))}
                     </span>
                     <button
                       type="button"
@@ -801,6 +891,74 @@ export function ReplayDraftReviewPane({
                     <ul className="divide-y divide-[var(--line)]/60">
                       {phase.events.map((ev) => {
                         const isEditing = editingEventId === ev.id
+                        const isAnnounce = ev.typeId !== 'custom'
+                        const eff = eventEffectsByDraftId.get(ev.id)
+                        const effectPills: Array<{ key: string; label: string; tone: 'carmine' | 'crystal' | 'brass' }> = []
+                        if (eff) {
+                          if (eff.diedPlayerIds.length > 0) {
+                            effectPills.push({
+                              key: 'died',
+                              label: t('review.effectDied', { names: formatPlayerNames(eff.diedPlayerIds) }),
+                              tone: 'carmine',
+                            })
+                          }
+                          if (eff.revivedPlayerIds.length > 0) {
+                            effectPills.push({
+                              key: 'revived',
+                              label: t('review.effectRevived', { names: formatPlayerNames(eff.revivedPlayerIds) }),
+                              tone: 'crystal',
+                            })
+                          }
+                          if (eff.poisonedPlayerIds.length > 0) {
+                            effectPills.push({
+                              key: 'poisoned',
+                              label: t('review.effectPoisoned', { names: formatPlayerNames(eff.poisonedPlayerIds) }),
+                              tone: 'brass',
+                            })
+                          }
+                          if (eff.drunkPlayerIds.length > 0) {
+                            effectPills.push({
+                              key: 'drunk',
+                              label: t('review.effectDrunk', { names: formatPlayerNames(eff.drunkPlayerIds) }),
+                              tone: 'brass',
+                            })
+                          }
+                          if (eff.madPlayerIds.length > 0) {
+                            effectPills.push({
+                              key: 'mad',
+                              label: t('review.effectMad', { names: formatPlayerNames(eff.madPlayerIds) }),
+                              tone: 'brass',
+                            })
+                          }
+                          if (eff.roleChangedPlayerIds.length > 0) {
+                            effectPills.push({
+                              key: 'role',
+                              label: t('review.effectRoleChanged', { names: formatPlayerNames(eff.roleChangedPlayerIds) }),
+                              tone: 'crystal',
+                            })
+                          }
+                          if (eff.alignmentChangedPlayerIds.length > 0) {
+                            effectPills.push({
+                              key: 'align',
+                              label: t('review.effectAlignmentChanged', { names: formatPlayerNames(eff.alignmentChangedPlayerIds) }),
+                              tone: 'crystal',
+                            })
+                          }
+                          if (eff.gainedAbilityPlayerIds.length > 0) {
+                            effectPills.push({
+                              key: 'gain',
+                              label: t('review.effectGainedAbility', { names: formatPlayerNames(eff.gainedAbilityPlayerIds) }),
+                              tone: 'crystal',
+                            })
+                          }
+                          if (eff.lostAbilityPlayerIds.length > 0) {
+                            effectPills.push({
+                              key: 'lose',
+                              label: t('review.effectLostAbility', { names: formatPlayerNames(eff.lostAbilityPlayerIds) }),
+                              tone: 'carmine',
+                            })
+                          }
+                        }
                         return (
                           <li key={ev.id} className="px-3 py-2 text-xs">
                             {isEditing ? (
@@ -843,12 +1001,53 @@ export function ReplayDraftReviewPane({
                               </div>
                             ) : (
                               <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0 flex-1 leading-relaxed text-[var(--ink)]">
-                                  <EventLogText
-                                    text={ev.text || ev.rawText}
-                                    roles={script.roles}
-                                    players={previewMatch.players}
-                                  />
+                                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                                  <div className="flex items-start gap-2 leading-relaxed text-[var(--ink)]">
+                                    <button
+                                      type="button"
+                                      data-testid={`import-event-type-${ev.id}`}
+                                      aria-label={t('review.toggleEventTypeAria')}
+                                      title={t('review.toggleEventTypeAria')}
+                                      onClick={() => toggleEventType(phase.id, ev.id)}
+                                      className={`mt-0.5 shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[10px] leading-none transition-colors touch-manipulation ${
+                                        isAnnounce
+                                          ? 'border-[var(--brass)]/65 bg-[var(--bg-panel)] font-medium text-[var(--brass)] hover:border-[var(--brass)]'
+                                          : 'border-[var(--line)] bg-[var(--bg-deep)]/50 text-[var(--ink-muted)] hover:border-[var(--brass)]/50'
+                                      }`}
+                                    >
+                                      {isAnnounce
+                                        ? t('review.eventTypeAnnounce')
+                                        : t('review.eventTypeCustom')}
+                                    </button>
+                                    <div className="min-w-0 flex-1">
+                                      <EventLogText
+                                        text={ev.text || ev.rawText}
+                                        roles={script.roles}
+                                        players={previewMatch.players}
+                                      />
+                                    </div>
+                                  </div>
+                                  {effectPills.length > 0 && (
+                                    <div
+                                      data-testid={`import-event-effects-${ev.id}`}
+                                      className="flex flex-wrap gap-1 pl-11"
+                                    >
+                                      {effectPills.map((pill) => (
+                                        <span
+                                          key={pill.key}
+                                          className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] leading-tight ${
+                                            pill.tone === 'carmine'
+                                              ? 'border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]'
+                                              : pill.tone === 'crystal'
+                                                ? 'border-[var(--crystal)]/40 bg-[var(--crystal)]/10 text-[var(--crystal)]'
+                                                : 'border-[var(--brass)]/45 bg-[var(--brass)]/10 text-[#7A5D28]'
+                                          }`}
+                                        >
+                                          {pill.label}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1.5 text-[11px]">
                                   <button

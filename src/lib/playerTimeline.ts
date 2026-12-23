@@ -187,6 +187,10 @@ export type PlayerTimeline = {
 }
 
 const CHANGE_PREFIX = '现在是'
+const ZH_INLINE_CHANGE_PREFIX_RE =
+  /^(?:现在是|变成了?|变为了?|变回了?|转变为?|转为|成为了?|改成了?)\s*/
+const ZH_HAS_ANY_CHANGE_RE =
+  /(?:现在是|变成了?|变为了?|变回了?|转变为?|转为|成为了?|改成了?)/
 const GAIN_PREFIX = '获得了'
 const EN_GAIN_PREFIX_RE = /\bgained\s+(?:the\s+|a\s+)?/i
 const LOSE_PREFIX = '失去了'
@@ -314,12 +318,15 @@ function parseChangeAfterPrefix(
     return { roleId: nextSegmentRole.id, usedNextRoleSegment: true }
   }
 
-  // Case 2: `现在是善良阵营的@角色` / `现在是邪恶阵营的@角色` / `turned Good/Evil ...`
-  if (after.startsWith('善良阵营的') || after.startsWith('邪恶阵营的')) {
-    const alignment: PlayerAlignment = after.startsWith('善良阵营的')
-      ? 'good'
-      : 'evil'
-    const rest = after.slice('善良阵营的'.length)
+  // Case 2: `现在是善良阵营的@角色` / `变成邪恶的@角色` / `转为好人的@角色`
+  const zhAlignDeMatch = after.match(
+    /^(善良阵营|善良|好人阵营|好人|邪恶阵营|邪恶|坏人阵营|坏人)的/,
+  )
+  if (zhAlignDeMatch) {
+    const label = zhAlignDeMatch[1]!
+    const alignment: PlayerAlignment =
+      label.startsWith('善良') || label.startsWith('好人') ? 'good' : 'evil'
+    const rest = after.slice(zhAlignDeMatch[0].length)
     if (rest.trim().length === 0 && nextSegmentRole) {
       return { roleId: nextSegmentRole.id, alignment, usedNextRoleSegment: true }
     }
@@ -360,11 +367,11 @@ function parseChangeAfterPrefix(
     return { alignment }
   }
 
-  // Case 3: `现在是善良阵营` / `现在是邪恶阵营`
-  if (after.startsWith('善良阵营')) {
+  // Case 3: `现在是善良阵营` / `转为邪恶` / `变回了善良`
+  if (/^(?:善良阵营|善良|好人阵营|好人)(?:$|[\s，,。；;！!？?(（])/.test(after)) {
     return { alignment: 'good' }
   }
-  if (after.startsWith('邪恶阵营')) {
+  if (/^(?:邪恶阵营|邪恶|坏人阵营|坏人)(?:$|[\s，,。；;！!？?(（])/.test(after)) {
     return { alignment: 'evil' }
   }
 
@@ -571,7 +578,9 @@ export function extractPlayerStateChanges(
 
   const hasAnyRoleChange = Boolean(
     plainText &&
-      (plainText.includes(CHANGE_PREFIX) || enHasAnyChangeRe.test(plainText)),
+      (plainText.includes(CHANGE_PREFIX) ||
+        ZH_HAS_ANY_CHANGE_RE.test(plainText) ||
+        enHasAnyChangeRe.test(plainText)),
   )
   const hasGainAbility = Boolean(
     plainText &&
@@ -619,8 +628,9 @@ export function extractPlayerStateChanges(
       if (clause.isClaimedAction) continue
       const trimmed = clause.predicateText.replace(/^\s+/, '')
       let afterPrefix: string | null = null
-      if (trimmed.startsWith(CHANGE_PREFIX)) {
-        afterPrefix = trimmed.slice(CHANGE_PREFIX.length)
+      const zhChangeMatch = trimmed.match(ZH_INLINE_CHANGE_PREFIX_RE)
+      if (zhChangeMatch) {
+        afterPrefix = trimmed.slice(zhChangeMatch[0].length)
       } else {
         const enMatch = trimmed.match(enInlineChangePrefixRe)
         if (enMatch) {
