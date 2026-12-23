@@ -193,7 +193,10 @@ export function ReplayImportPage() {
   }, [activeSavedScript, effectiveSelectedScript, locale])
 
   const knownScriptNames = useMemo(() => {
-    const official = officialRoleLibrary.listEditions(locale).map((e) => e.name)
+    const official = officialRoleLibrary
+      .listEditions(locale)
+      .filter((e) => e.category !== 'collection')
+      .map((e) => e.name)
     const custom = customScripts.map((s) => s.name)
     return Array.from(new Set([...official, ...custom]))
   }, [customScripts, locale])

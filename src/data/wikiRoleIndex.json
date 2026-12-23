@@ -70,7 +70,9 @@
           }
         ],
         "howToRun": "除首个夜晚以外的每个夜晚，唤醒杂技演员。让杂技演员指向一名玩家。将“被选择”提示标记放置到所选玩家的角色标记旁。让杂技演员重新入睡。 如果被选择的玩家在当晚任何时刻醉酒或中毒，杂技演员死亡——在杂技演员的角色标记旁放置“死亡”提示标记并放置帷幕标记。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/8/8f/Acrobat.png",
+      "otherNight": 39
     },
     {
       "id": "alchemist",
@@ -101,7 +103,9 @@
           "学徒：善良学徒可以获得炼金术士的能力，进而获得一个爪牙的能力。",
           "赏金猎人：赏金猎人可以让炼金术士转变为邪恶，让爪牙能力回归邪恶阵营。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/5b/Alchemist.png",
+      "firstNight": 3
     },
     {
       "id": "alhadikhia",
@@ -136,7 +140,9 @@
           "“如果他们都存活”判断条件不会关注这些玩家是如何做出选择的，而只看在这些选择结算后玩家是否存活。选择“死去”的存活玩家如果受到免死能力的保护，会因此存活并计入“如果他们都存活”的判断条件。",
           "如果哈迪寂亚醉酒或中毒，他在使用自己的能力时不会产生任何效果：玩家们不会被告知哈迪寂亚的效果生效，哈迪寂亚的选择不会被宣布，被他选择的玩家不会被唤醒，不会有玩家因此被杀死或被复活，等等。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/0/09/Alhadikhia.png",
+      "otherNight": 33
     },
     {
       "id": "alsaahir",
@@ -159,7 +165,8 @@
           "相克规则：",
           "维齐尔：说书人不会宣布维齐尔在场。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/d/d6/Alsaahir.png"
     },
     {
       "id": "amnesiac",
@@ -309,7 +316,8 @@
           "炸弹人：在无神论者对局中，说书人有可能决定一名特定玩家将拥有炸弹人的能力，如果他被处决，将杀死除三名玩家外的所有玩家。如果你想这样做的话，你应该向玩家确认：如果他们认为这是无神论者的对局，他们可以指向说书人，并且作为炸弹人能力的一部分，会…",
           "侍臣/旅店老板/吟游诗人/解谜大师/水手/心上人：（通常来说）无神论者成功中毒或醉酒将立即结束游戏，因为没有存活恶魔，并且说书人不能再通过打破规则来阻止游戏结束。建议打破规则来阻止这种事情的发生，因为这可能会导致一个不愉快的结局。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/d/d7/Atheist.png"
     },
     {
       "id": "balloonist",
@@ -382,7 +390,9 @@
           "特定角色互动：",
           "官员：官员会让报丧女妖的每一票都算作三票。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/d/d3/Banshee.png",
+      "otherNight": 52.25
     },
     {
       "id": "banxian",
@@ -405,7 +415,8 @@
           "刺客：如果刺客攻击了半仙，半仙会直接死亡，并且不会将刺客的效果转移到邪恶玩家身上。",
           "恐惧之灵：如果恐惧之灵选择了半仙，是否播报能力取决于半仙转移结果的玩家是否与恐惧之灵之前的选择发生了变化。被半仙转移后，恐惧之灵的能力只会对转移后的目标生效（从某种意义上来说，也算是无效了，因为恐惧之灵的能力此时只能让邪恶阵营落败）。恐惧…"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/b/b7/Banxian.png"
     },
     {
       "id": "baojunnew",
@@ -435,7 +446,9 @@
           }
         ],
         "howToRun": "除了首个夜晚以外的每个夜晚，唤醒暴君。让暴君选择一名玩家。让暴君重新入睡。将“死亡”提示标记放置到该玩家的角色标记旁。如果暴君杀死了与爪牙邻近的玩家，将“暴虐”提示标记放置到暴君的角色标记旁。 如果唤醒暴君行动时标有“暴虐”，暴君可以选择至多两名玩家。如果暴君依次选择了两名玩家，按照选择的顺序，每名所选的玩家依次死亡，将“死亡”提示标记放置到这些玩家的角色标记旁。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/8/8c/Baojun_new.png",
+      "otherNight": 35.53
     },
     {
       "id": "barber",
@@ -576,7 +589,8 @@
           }
         ],
         "howToRun": "如果变脸师在某个白天“疯狂”地证明了自己是某个角色列表上的善良角色，且他此前未曾获得过这个善良角色的能力，那么从当晚起到下一个黄昏结束，变脸师可能会获得那个角色的能力。 如果说书人决定让变脸师获得能力，在当晚将变脸师角色标记更换为他获得能力的角色标记，并放置“是变脸师”提示标记。 对变脸师来说，合理的证明需要否定此前自己曾疯狂证明过的角色，并给出充足的“为什么伪装成之前的那个角色”的理由。因此通常来说，让变脸师在一局游戏中获得1-2次能力是比较合适的。当然，如果形势特殊，说书人也可以让变脸师多次获得能力，作为对变脸师卖力“表演”的奖励。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/4/49/Bianlianshi.png"
     },
     {
       "id": "bingbi",
@@ -610,7 +624,9 @@
         "rulesHighlights": [
           "针对角色简介的第三条的详细说明：根据中毒的处理步骤（参考中毒页面），如果秉笔在白天死亡时中毒，不会影响能力的触发条件和时机，秉笔仍然会在夜晚得知信息。而在夜晚时，如果秉笔已经清醒健康，则在获得信息时，会正常获得正确信息。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/2/2b/Bingbi.png",
+      "otherNight": 51.25
     },
     {
       "id": "bishop",
@@ -660,7 +676,9 @@
           "相克规则：",
           "异教领袖：如果恶魔拥有异教领袖的能力，他无法因为该能力转变为善良阵营。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/f/f1/Boffin.png",
+      "firstNight": 9.6
     },
     {
       "id": "bonecollector",
@@ -719,7 +737,8 @@
           "相克规则：",
           "瘟疫医生：如果说书人本应获得炸弹人的能力，改为一名玩家会变成炸弹人。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/b/b0/Boomdandy.png"
     },
     {
       "id": "bountyhunter",
@@ -758,7 +777,10 @@
           "如果赏金猎人醉酒或中毒或处于涡流在场的游戏中，在他能够得到信息的时候，你可以（在涡流在场时必须）向他给出错误信息并展示一名善良玩家。如果赏金猎人在之后清醒，他不会因此得知新的信息，即使他仍然认为那名善良玩家是邪恶的。当赏金猎人得知的玩家死…",
           "如果“被得知”的邪恶玩家在之后转变为善良，这不会影响赏金猎人，赏金猎人为了获得进一步信息仍然需要那名玩家死亡。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/e/ee/Bountyhunter.png",
+      "firstNight": 46,
+      "otherNight": 64
     },
     {
       "id": "bureaucrat",
@@ -857,7 +879,8 @@
           }
         ],
         "howToRun": "每个白天，笑匠要选择一名玩家，用笑匠的“不是我”提示标记来标记该玩家。 除首个夜晚以外的每个夜晚，用一个不同的角色标记替换任意一个玩家的角色标记。唤醒那名玩家，依次向他展示“你是”提示标记和新的角色标记，然后让他们重新入睡。 别忘了夜间行动顺序只是用作指引。笑匠的能力可以在夜晚的任何一个你需要的时间生效。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/5f/Cacklejack.png"
     },
     {
       "id": "cannibal",
@@ -1009,7 +1032,9 @@
         "oncePerGame": false,
         "worksWhileDead": true,
         "howToRun": "在进行游戏设置，将角色标记放进盲抽袋之前，如果国王不在即将要放入盲抽袋的这些角色之中，那么移除一个镇民角色标记，并加入国王。 除首个夜晚之外的每个夜晚，如果恶魔杀死了国王，在让恶魔重新入睡后唤醒唱诗男孩。对他指向一名恶魔玩家。然后让唱诗男孩重新入睡。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/f/f3/Choirboy.png",
+      "otherNight": 44
     },
     {
       "id": "chongfei",
@@ -1037,7 +1062,8 @@
           }
         ],
         "howToRun": "在游戏的任何时间，如果你决定为宠妃打破规则，决定打破规则的内容。然后，将“失去能力”标记放置在宠妃的角色标记旁。 随后，告诉宠妃打破规则的内容是什么。如有需要，放置“恃宠而骄”标记。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/3/30/Chongfei.png"
     },
     {
       "id": "clockmaker",
@@ -1137,7 +1163,10 @@
           "麻脸巫婆：被麻脸巫婆创造的邪恶异教领袖无法因为自身能力转变为善良阵营。",
           "科学怪人：如果恶魔拥有异教领袖的能力，他无法因为该能力转变为善良阵营。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/e/e1/Cultleader.png",
+      "firstNight": 48,
+      "otherNight": 66
     },
     {
       "id": "dagengren",
@@ -1170,7 +1199,9 @@
           "锦衣卫：锦衣卫无法保护打更人的死亡，因为打更人的免死会使得锦衣卫无法死亡。",
           "相克规则："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/d/db/Dagengren.png",
+      "otherNight": 17.86
     },
     {
       "id": "damsel",
@@ -1208,7 +1239,10 @@
           "特定角色互动：",
           "食人族：如果食人族获得落难少女的能力，爪牙可以通过猜测该玩家“是落难少女”让食人族玩家的阵营落败。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/b/b6/Damsel.png",
+      "firstNight": 31,
+      "otherNight": 46
     },
     {
       "id": "daoshi",
@@ -1242,7 +1276,9 @@
           "特定角色互动：",
           "小怪宝：如果道士选中了照顾小怪宝的玩家，道士会死亡，该玩家醉酒。小怪宝的能力不会受到任何影响。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/0/07/Daoshi.png",
+      "otherNight": 22.4
     },
     {
       "id": "deviant",
@@ -1323,7 +1359,9 @@
           "如果店小二因为其他角色的能力醉酒中毒，或受到涡流效果影响，使得店小二得知了错误信息，店小二仍然会让他所得知的两名玩家之中的一人醉酒（如果是店小二醉酒中毒导致的错误信息则需要店小二恢复健康清醒后）。这可能会因此导致邪恶玩家醉酒。然而，如果他…",
           "在店小二醉酒或中毒后，他所得知的玩家可能会发生变化。为了避免他醉酒的目标进行改变，说书人应该只调整店小二所得知的消息中，没有醉酒的那一名玩家。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/8/8d/Dianxiaoer.png",
+      "firstNight": 45.09
     },
     {
       "id": "dianyuzhang",
@@ -1365,7 +1403,10 @@
           "莽夫：典狱长造成死亡在他选择玩家之后。例如：典狱长第二个夜晚选择了未被选择过的莽夫，第一个夜晚他选择的玩家都不会死亡。但第三个夜晚，只要典狱长健康清醒，那么典狱长在第二个夜晚选择的玩家（包括莽夫在内），都会正常结算死亡。",
           "相克规则："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/d/db/Dianyuzhang.png",
+      "firstNight": 29.14,
+      "otherNight": 36.41
     },
     {
       "id": "dreamer",
@@ -1476,7 +1517,10 @@
           "侍女：爪牙/恶魔因为得知他们的新角色而被唤醒，不会被侍女探查，除非他们因为自身获得的新能力醒来。",
           "方古/小恶魔：如果工程师选择的时候，场上有复数的相同角色恶魔，这些相同角色的恶魔玩家都会改变角色。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/d/d8/Engineer.png",
+      "firstNight": 13,
+      "otherNight": 5
     },
     {
       "id": "eviltwin",
@@ -1612,7 +1656,10 @@
           }
         ],
         "howToRun": "在方士的首个夜晚，唤醒方士，让他选择一个数字。让方士重新入睡。在对应数量玩家的角色标记旁放置“得知”提示标记。 在对应“得知”标记数量的夜晚，唤醒方士，向其展示标有“得知”的角色标记，然后让方士重新入睡。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/f/f5/Fangshi.png",
+      "firstNight": 45.82,
+      "otherNight": 64.5
     },
     {
       "id": "farmer",
@@ -1636,7 +1683,9 @@
           "特定角色互动：",
           "食人族/哲学家/小精灵：如果获得农夫能力的玩家在夜晚死亡，他会让一个存活善良玩家变成农夫，而不是变成他原本实际的角色。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/3/3d/Farmer.png",
+      "otherNight": 48
     },
     {
       "id": "fearmonger",
@@ -1673,7 +1722,10 @@
           "瘟疫医生：如果说书人本应获得恐惧之灵的能力，改为一名爪牙玩家获得此能力，且他会得知此事。",
           "维齐尔：在恐惧之灵因为自己的能力被唤醒时，维齐尔会一同被唤醒。他会得知恐惧之灵选择了哪名玩家，并且无法使用自己的能力让那名玩家立即被处决。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/7/77/Fearmonger.png",
+      "firstNight": 26,
+      "otherNight": 17
     },
     {
       "id": "fisherman",
@@ -1853,7 +1905,8 @@
         "oncePerGame": true,
         "worksWhileDead": false,
         "howToRun": "每个白天限一次，黑帮可以宣布他想要使用自己的能力。如果他这么做了，询问他的邻近存活玩家之中是否有人同意黑帮使用能力。如果其中一名与黑帮邻近的存活玩家同意了，那么另一名与黑帮邻近的存活玩家就会死亡。如果两人均同意，那么由黑帮来决定杀死其中的哪一名玩家。如果两人均不同意，黑帮今天就无法再次使用他的能力。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/4/44/Gangster.png"
     },
     {
       "id": "ganshiren",
@@ -1880,7 +1933,8 @@
           "特定角色互动：",
           "守鸦人/贤者：“活尸”状态的守鸦人在夜晚转为死亡状态时，同样会被说书人唤醒并假装触发他的能力。这是因为守鸦人在玩家自身看来是在夜晚死亡的，满足守鸦人的能力的触发条件。如果恶魔导致了贤者从活尸转为死亡状态，同样也会触发贤者的唤醒。然而因为他…"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/7/7f/Ganshiren.png"
     },
     {
       "id": "geling",
@@ -1911,7 +1965,9 @@
           }
         ],
         "howToRun": "每局游戏限一次，歌伶可以在白天公开自己的角色。此时你需要让所有玩家安静，并宣布“想要成为歌伶观众的玩家请举手”或者类似的内容，同时高声宣布或默数倒计时。在倒计时结束后，让歌伶从仍然举手的玩家中选择哪些玩家成为自己的观众。如果恶魔成为了歌伶的观众，则将“死亡”提示标记放置在歌伶的角色标记旁。歌伶现在使用完了自己的能力，将“失去能力”提示标记放置在歌伶的角色标记旁，代表她无法再在白天使用自己的能力了。 在夜晚时，如果歌伶的角色标记旁放置了“死亡”提示标记，那么歌伶死亡。在黎明时宣布所有当晚死亡的玩家。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/54/Geling.png",
+      "otherNight": 42.5
     },
     {
       "id": "general",
@@ -1933,7 +1989,10 @@
         "oncePerGame": false,
         "worksWhileDead": false,
         "howToRun": "每个夜晚，唤醒将军。如果你认为善良阵营更具优势，给出拇指朝上的手势。如果你认为邪恶阵营更具优势，给出拇指朝下的手势。如果你不清楚哪一方更具优势，给出拇指水平指向一侧的手势。让将军重新入睡。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/6/6d/General.png",
+      "firstNight": 50,
+      "otherNight": 69
     },
     {
       "id": "gnome",
@@ -1958,7 +2017,8 @@
           }
         ],
         "howToRun": "当侏儒加入游戏时，通过将“同伴”提示标记放置到一个与侏儒相同阵营玩家的角色标记旁来表示侏儒的“同伴”。宣布这名玩家和侏儒的阵营相同。 如果这名玩家被提名，在投票开始前，如果侏儒宣布他要使用能力，提名同伴的玩家死亡。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/7/78/Gnome.png"
     },
     {
       "id": "goblin",
@@ -2066,7 +2126,8 @@
           "弄臣/水手/茶艺师/暴风捕手：在满足能力要求的情况下都可以阻止魔像造成的死亡。",
           "陌客：可以被当作恶魔，从而免于因魔像的能力而死。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/c/ce/Golem.png"
     },
     {
       "id": "goon",
@@ -2209,7 +2270,10 @@
           "如果被“蛊毒”的玩家不再是镇民或死亡了，这名玩家依然受到“蛊毒”的影响。",
           "部分角色的能力中，把“蛊毒”玩家当作是邪恶的蛊雕属于“可以但不建议”，例如小恶魔、涡流、传教士、工程师、罂粟种植者、帽匠等。说书人应当结合实际经验来进行判断，给玩家带来良好的游戏体验。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/56/Gudiao.png",
+      "firstNight": 18.5,
+      "otherNight": 17.43
     },
     {
       "id": "guhuoniao",
@@ -2247,7 +2311,9 @@
           "相克规则：",
           "驱魔人：一名已获得过爪牙能力的姑获鸟被驱魔人选中，他能够因为获得的爪牙能力而被唤醒。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/3/38/Guhuoniao.png",
+      "otherNight": 35.82
     },
     {
       "id": "gunslinger",
@@ -2329,7 +2395,10 @@
           }
         ],
         "howToRun": "每个夜晚，唤醒鹰身女妖。让鹰身女妖指向一名玩家，再指向另一名玩家。用“疯狂”提示标记标记第一名玩家，并用“第二名”提示标记标记第二名玩家。让鹰身女妖重新入睡。唤醒标记了“疯狂”的玩家。对他展示“该角色的能力对你生效”信息标记，以及鹰身女妖的角色标记。然后指向标记了“第二名”的玩家。让这名玩家重新入睡。 明天，如果标记了“疯狂”的玩家没有“疯狂”地证明标记了“第二名”的玩家是邪恶阵营，你可以杀死这两名玩家其中的一人或全部。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/1b/Harpy.png",
+      "firstNight": 26.2,
+      "otherNight": 19.46
     },
     {
       "id": "hatter",
@@ -2360,7 +2429,9 @@
           "如果帽匠在夜晚时由于恶魔的攻击而死亡，在茶会中产生的新恶魔在当晚无法再次攻击。",
           "相克规则："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/e/ee/Hatter.png",
+      "otherNight": 8
     },
     {
       "id": "heretic",
@@ -2387,7 +2458,8 @@
           "食人族：（参考最新的处决流程整理）如果异端分子被处决并导致游戏结束，食人族不会获得异端分子的能力。",
           "将军：将军的信息应该将异端分子考虑在内。如果善良阵营已经非常接近找出并处决恶魔，但异端分子在场，因为处决恶魔会导致邪恶阵营获胜，所以应该展示邪恶更有优势。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/8/81/Heretic.png"
     },
     {
       "id": "hermit",
@@ -2415,7 +2487,8 @@
         "rulesHighlights": [
           "相克规则：（如同角色简介中所写）如果隐士获得了具有相克规则的角色能力，那么这条相克规则对隐士也适用。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/1e/Hermit.png"
     },
     {
       "id": "heshang",
@@ -2446,7 +2519,8 @@
           "特定角色互动：",
           "诺-达鲺：如果在游戏开始时，诺-达鲺的中毒影响了与和尚邻近的镇民，和尚的能力在首个夜晚不会触发。如果诺-达鲺在游戏中途的某个夜晚被创造并将要影响与和尚邻近的镇民，和尚的能力会被触发，诺-达鲺的中毒能力（包括让另一侧的镇民中毒）会在下个黎明…"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/a/ae/Heshang.png"
     },
     {
       "id": "highpriestess",
@@ -2468,7 +2542,10 @@
         "oncePerGame": false,
         "worksWhileDead": false,
         "howToRun": "每个夜晚，唤醒女祭司。指向一名玩家。随后让女祭司重新入睡。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/8/86/Highpriestess.png",
+      "firstNight": 49,
+      "otherNight": 68.67
     },
     {
       "id": "huapi",
@@ -2506,7 +2583,9 @@
           "如果一名玩家在“活尸”状态已经使用过“每局游戏限一次”的能力，或者已经使用过“每局游戏限一次”的能力之后再进入“活尸”状态，即使画皮将他复活，该玩家也无法再次使用“每局游戏限一次”的能力。",
           "特定角色互动："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/59/Huapi.png",
+      "firstNight": 16.55
     },
     {
       "id": "humeiniang",
@@ -2546,7 +2625,10 @@
           "异端分子：互为克星的角色在同一时间里只能有其中一个角色在场。",
           "瘟疫医生：如果说书人本应获得狐媚娘的能力，改为一名爪牙玩家获得此能力，且他会得知此事。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/9/94/Humeiniang.png",
+      "firstNight": 27.4,
+      "otherNight": 19.68
     },
     {
       "id": "hundun",
@@ -2578,7 +2660,9 @@
           }
         ],
         "howToRun": "除首个夜晚外的每个夜晚，唤醒混沌。让混沌指向一名玩家。该玩家死亡，在他角色标记旁放置“死亡”提示标记（除非该玩家受到其他原因影响导致不会死亡）。让混沌重新入睡。 如果混沌成功杀死了与自己邻近的一名镇民玩家，在魔典中央放置混沌的“善良中毒”提示标记。从现在起，所有玩家只要是善良阵营（旅行者除外），就会处于中毒状态。 在下一个黄昏开始时，移除混沌的“善良中毒”提示标记。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/4/49/Hundun.png",
+      "otherNight": 34.35
     },
     {
       "id": "huntsman",
@@ -2609,7 +2693,10 @@
           "拥有落难少女能力的其他角色被巡山人选择，该玩家并不会变成一个不在场的镇民角色。",
           "特定角色互动："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/7/75/Huntsman.png",
+      "firstNight": 30,
+      "otherNight": 45
     },
     {
       "id": "imp",
@@ -2742,7 +2829,9 @@
           "僧侣、士兵无法免疫爪牙使用奸佞能力所造成的死亡。",
           "即使爪牙在死亡后角色发生了变化，当晚该玩家依然可以使用奸佞的能力选择一名玩家。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/3/3a/Jianning.png",
+      "otherNight": 36.12
     },
     {
       "id": "jiaohuazi",
@@ -2766,7 +2855,8 @@
           }
         ],
         "howToRun": "每个白天，如果叫花子声明使用他的能力，宣布让所有玩家安静。让叫花子选择一名其他玩家，随后，让该玩家从剧本角色列表上选择任意一个非恶魔角色。 如果你决定不让叫花子获得这个角色的能力，无事发生。 如果你决定让叫花子获得这个角色的能力，那么： 如果该角色在场，将叫花子的“乞讨”提示标记放置在该角色标记旁。如果该角色不在场，将该角色标记替换叫花子的角色标记，随后在该角色标记旁放置叫花子的“是叫花子”提示标记。从现在起，叫花子获得了该角色的能力。如果这个角色会在夜晚被唤醒，那么在对应角色将要行动时，唤醒叫花子。如果该角色已在场，你可以自由决定是先唤醒原角色对应的…"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/2/22/Jiaohuazi.png"
     },
     {
       "id": "jinweijun",
@@ -2785,7 +2875,8 @@
         "oncePerGame": false,
         "worksWhileDead": false,
         "howToRun": "在游戏里的任何时间（包括夜晚），如果你认为有任何玩家表达了想要死亡的想法，那么你就可以处决该玩家。向所有人宣布他被处决，在魔典中为他放置帷幕标记，并调整他在城镇广场上的生命标记状态。 在白天执行的处决惩罚计入每个白天的处决限制。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/55/Jinweijun.png"
     },
     {
       "id": "jinyiwei",
@@ -2816,7 +2907,9 @@
           "特定角色互动：",
           "方古：如果锦衣卫保护了方古，且尚未转化过的方古杀死了外来者，那么外来者和锦衣卫都会死亡。方古的转化能力会被锦衣卫阻止。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/3/38/Jinyiwei.png",
+      "otherNight": 17.96
     },
     {
       "id": "jiubao",
@@ -2846,7 +2939,8 @@
           }
         ],
         "howToRun": "在为首个夜晚进行准备时，让一名与酒保邻近的善良玩家（旅行者除外）醉酒——在他的角色标记旁放置“醉酒”标记。 如果酒保死于处决了，那么“醉酒”标记不会被移除。如果酒保因为非处决的原因死亡了，立即移除“醉酒”标记。 如果一名被酒保影响的善良玩家转为了邪恶，或者酒保变成了另一个角色，或者如果一个新的玩家变成了酒保，都会让与酒保现在邻近的善良玩家之一醉酒，而之前邻近但现在不邻近的善良玩家恢复清醒。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/c/c2/Jiubao.png"
     },
     {
       "id": "judge",
@@ -2944,7 +3038,10 @@
           "虽然在运作方式中没有提到，然而卡扎力在设置时也可以移除一部分原有的外来者，并用对应数量的镇民进行替换。",
           "特定角色互动："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/4/46/Kazali.png",
+      "firstNight": 4.8,
+      "otherNight": 34.06
     },
     {
       "id": "king",
@@ -2973,7 +3070,10 @@
           "食人族：如果食人族在场时国王死于处决，恶魔会在当晚被唤醒并告知这名食人族玩家是国王。",
           "侍女：直到死亡的玩家数量大于或等于存活的玩家数量，国王才会被唤醒，因此在此之前，侍女不会探查到国王，然后从国王被唤醒开始，才会被侍女的探查。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/1d/King.png",
+      "firstNight": 10,
+      "otherNight": 63
     },
     {
       "id": "klutz",
@@ -3028,7 +3128,9 @@
           }
         ],
         "howToRun": "在为首个夜晚进行准备时，将骑士的“得知”提示标记放置在任意两名非恶魔玩家的角色标记旁。 在首个夜晚，唤醒骑士，并指向标记有“得知”的两名玩家。让骑士重新入睡。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/6/6b/Knight.png",
+      "firstNight": 43
     },
     {
       "id": "langzhong",
@@ -3050,7 +3152,10 @@
         "oncePerGame": false,
         "worksWhileDead": false,
         "howToRun": "每个夜晚，唤醒郎中。让他指向任意一名除自己以外的玩家。将该玩家的能力相关的一个词语以纸条或电子设备等形式告知给郎中。然后让郎中重新入睡。 建议在游戏早期时尽量向郎中提供模糊的词语，避免郎中迅速确定对方的具体角色，从而为善良阵营积累大量的优势。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/e/eb/Langzhong.png",
+      "firstNight": 44.73,
+      "otherNight": 63.5
     },
     {
       "id": "legion",
@@ -3086,7 +3191,9 @@
           "工程师：如果工程师创造了军团，所有邪恶玩家会变成军团。如果军团在场，工程师失去能力并改为得知这一信息。",
           "传教士：如果传教士选中了军团，军团仍然保留能力，但传教士可能会得知自己选中了军团。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/2/25/Legion.png",
+      "otherNight": 23
     },
     {
       "id": "leviathan",
@@ -3200,7 +3307,10 @@
           "“非指向性”的死亡效果可以杀死小怪宝，例如麻脸巫婆、小怪宝等角色的能力。在这种情况下，小怪宝死亡，并会因此移除小怪宝的角色标记与所有提示标记。从现在起，小怪宝会被视作是“不在场”来处理。",
           "如果某个能力让一名玩家变成小怪宝，该玩家的角色不会发生变化，而是改为正在照看小怪宝。但如果是工程师选择让小怪宝在场，会让一名恶魔因此变成一个正在照看小怪宝的不在场爪牙。反之如果工程师选择了其他的恶魔而导致小怪宝需要发生角色变化，当前照看小…"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/3/39/Lilmonsta.png",
+      "firstNight": 15,
+      "otherNight": 35
     },
     {
       "id": "limao",
@@ -3232,7 +3342,9 @@
           "如果狸猫选择的“太子”是死亡触发能力的角色（比如贤者、守鸦人等），当“太子”死亡时，先触发该玩家的死亡触发能力，再结算狸猫交换角色。",
           "相克规则："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/a/a6/Limao.png",
+      "otherNight": 18.07
     },
     {
       "id": "lleech",
@@ -3269,7 +3381,10 @@
           "痢蛭仍然是恶魔，宿主仍然是他相应的角色类型，痢蛭对宿主的选择不会对他的角色产生任何改变。注意，宿主可以是任何存活玩家，不管是什么角色类型。",
           "特定角色互动："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/7/70/Lleech.png",
+      "firstNight": 16,
+      "otherNight": 34
     },
     {
       "id": "lordoftyphon",
@@ -3299,7 +3414,10 @@
           "如果游戏因堤丰之首而导致有4名邪恶爪牙在场，那么堤丰之首可以不在这5名邪恶玩家的正中间（但不能位于一连串邪恶角色玩家队列的两侧）。",
           "相克规则："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/18/Lordoftyphon.png",
+      "firstNight": 2.4,
+      "otherNight": 32.59
     },
     {
       "id": "lunatic",
@@ -3375,7 +3493,9 @@
           }
         ],
         "howToRun": "在为首个夜晚进行准备时，将半兽人的“失足”提示标记放置在任意善良角色标记旁，标记那名玩家为“失足”。 除首个夜晚之外的每个夜晚，唤醒半兽人。让他指向任意一名存活的玩家。让半兽人重新入睡。如果被选择的玩家是善良的，那名玩家死亡——在那名玩家的角色标记旁放置“死亡”标记。当晚，和平常一样唤醒恶魔进行选择，但是恶魔无法造成死亡。如果被选择的玩家是邪恶的，什么事都不会发生。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/c/c1/Lycanthrope.png",
+      "otherNight": 22
     },
     {
       "id": "magician",
@@ -3398,7 +3518,9 @@
           "赏金猎人：被赏金猎人转变为邪恶阵营的镇民不是爪牙或恶魔，因此魔术师不会因自身能力与该玩家发生互动。",
           "罂粟种植者：如果罂粟种植者死亡时魔术师还活着，他会影响爪牙/恶魔信息环节，就像他在首夜运作的那样。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/c/ca/Magician.png",
+      "firstNight": 5
     },
     {
       "id": "marionette",
@@ -3435,7 +3557,9 @@
           "瘟疫医生：如果说书人本应获得提线木偶的能力，改为一名与恶魔邻近的善良玩家变成提线木偶。",
           "小怪宝：如果提线木偶本应初始在场，他们会在恶魔之后进场并与恶魔邻座。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/3/3d/Marionette.png",
+      "firstNight": 12
     },
     {
       "id": "mastermind",
@@ -3574,7 +3698,9 @@
           "修改能力的结果是即时型效果，类似死亡、阵营变化或者角色变化。所以，即使孟婆因任何原因失去能力（中毒、醉酒或死亡等），因孟婆而修改能力描述的玩家依旧“没有能力”。",
           "如果决定死亡的玩家无法死亡，那么该玩家不会在下个黄昏失去自己的能力。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/e/e4/Mengpo.png",
+      "otherNight": 17.32
     },
     {
       "id": "mezepheles",
@@ -3614,7 +3740,10 @@
           }
         ],
         "howToRun": "在为首个夜晚做准备时，用纸条或手机便签或其他便捷的设备写下一个词语。在首个夜晚，唤醒灵言师，对他展示你写下的词语，然后让灵言师重新入睡。 当你首次听到有善良玩家说出这个关键词时，使用灵言师的“转为邪恶”提示标记标记那名玩家。 每个夜晚，如果有玩家被标记了“转为邪恶”提示标记，将他唤醒。对他展示“你是”信息标记和朝下的大拇指。让他重新入睡。将他的角色标记倒转放置。（这会表示他现在是邪恶阵营了。）灵言师失去能力——将灵言师的“失去能力”提示标记放置在灵言师角色标记旁，然后将他的夜晚标记从夜晚顺序表旁移除。 请选择绝对不会无意被说出的非常见词语。你甚至可以杜…"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/19/Mezepheles.png",
+      "firstNight": 27,
+      "otherNight": 18
     },
     {
       "id": "minstrel",
@@ -3761,7 +3890,10 @@
           "特定角色互动：",
           "涡流：涡流与酿酒师同时作用于某个镇民时，以酿酒师给出的合理信息为准。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/e/ea/Niangjiushi.png",
+      "firstNight": 29.71,
+      "otherNight": 18.71
     },
     {
       "id": "nichen",
@@ -3791,7 +3923,10 @@
           }
         ],
         "howToRun": "在首个夜晚，唤醒逆臣，让逆臣指向任意一名其他玩家。将“不共戴天”提示标记放置在被选择的玩家角色标记旁。让逆臣重新入睡。 如果逆臣先死于处决，那么标记了“不共戴天”的玩家在当晚会转变为邪恶阵营。如果被标记“不共戴天”的玩家先死于处决，那么逆臣在当晚会转变为邪恶阵营。 在任意一方转变为邪恶阵营后，唤醒角色对应的玩家，并向他展示“你是”信息标记、向下的大拇指，让他知道他属于邪恶阵营。让他重新入睡。在魔典上倒置他的角色标记。移除“不共戴天”提示标记。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/51/Nichen.png",
+      "firstNight": 38.5,
+      "otherNight": 19.79
     },
     {
       "id": "nightwatchman",
@@ -3826,7 +3961,10 @@
           "特定角色互动：",
           "学徒/食人族/哲学家/小精灵：仍然向被选择的玩家展示守夜人标记，即使是那名玩家是那些获得守夜人能力的角色。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/3/3f/Nightwatchman.png",
+      "firstNight": 47,
+      "otherNight": 65
     },
     {
       "id": "noble",
@@ -3860,7 +3998,9 @@
           "异教领袖：就算在首夜因为自身能力就变为邪恶，也不会被贵族当做邪恶玩家得知。因为异教领袖的首夜行动顺序在贵族之后，他在贵族在被唤醒时始终都是善良的。",
           "舞蛇人：可能在贵族醒来之前阵营发生交换，所以在贵族信息中需要展示新的阵营状态。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/59/Noble.png",
+      "firstNight": 44
     },
     {
       "id": "nodashii",
@@ -3922,7 +4062,9 @@
           "陌客：如果陌客被食人魔当作邪恶阵营，食人魔会得知自己转变为邪恶。",
           "间谍：间谍必定被食人魔当作邪恶阵营。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/c/c5/Ogre.png",
+      "firstNight": 48.5
     },
     {
       "id": "ojo",
@@ -3944,7 +4086,9 @@
           }
         ],
         "howToRun": "除首个夜晚以外的每个夜晚，唤醒奥赫。让奥赫指向角色列表上的一个角色标记。如果被选择的角色在场，对应的玩家死亡——使用“死亡”提示标记标记那名玩家。如果被选择的角色不在场，那么改为你来选择任意一名玩家，那名玩家死亡——使用“死亡”提示标记标记那名玩家。让奥赫重新入睡。 如果奥赫所在的剧本包含能够在同一个夜晚进行多次杀戮的恶魔，例如沙巴洛斯，并且奥赫选择了一个不在场的角色，你可以杀死超过一名玩家。这可以帮助奥赫伪装成另一种恶魔。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/9/96/Ojo.png",
+      "otherNight": 32.29
     },
     {
       "id": "oracle",
@@ -4001,7 +4145,10 @@
           "枪手：因为说书人能够决定在游戏中有哪些旅行者可以出场并被玩家选择作为自己的旅行者角色，因此避免枪手在有街头风琴手的剧本中出场是应对这两个角色的奇怪互动的最好方式。",
           "相克规则："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/f/ff/Organgrinder.png",
+      "firstNight": 21.5,
+      "otherNight": 18.93
     },
     {
       "id": "pacifist",
@@ -4117,7 +4264,9 @@
         "rulesHighlights": [
           "如果小精灵在得知信息时，因为醉酒中毒等原因导致得知了错误信息时，仍然会正常将他的“疯狂”标记放置在一名镇民玩家的角色标记旁。只要小精灵在那名玩家死亡时清醒健康，且说书人判断他足够疯狂，便能获得他所得知的那个镇民角色的能力（不一定是标记了“…"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/2/22/Pixie.png",
+      "firstNight": 29
     },
     {
       "id": "plaguedoctor",
@@ -4147,7 +4296,9 @@
           "男爵：如果说书人获得了男爵的能力，改为至多两名玩家会变成外来者。",
           "炸弹人：如果说书人本应获得炸弹人的能力，改为一名玩家会变成炸弹人。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/2/2d/Plaguedoctor.png",
+      "otherNight": 51.5
     },
     {
       "id": "po",
@@ -4228,7 +4379,8 @@
           "麻脸巫婆：被麻脸巫婆创造的邪恶政客无法因为自身能力转变为善良阵营。",
           "维齐尔：维齐尔的能力可能会将政客当作邪恶阵营。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/9/91/Politician.png"
     },
     {
       "id": "poppygrower",
@@ -4268,7 +4420,10 @@
           "将罂粟种植者变成另一个角色，或罂粟种植者死亡时处于中毒或醉酒状态，将不会导致爪牙/恶魔互认。",
           "特定角色互动："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/4/42/Poppygrower.png",
+      "firstNight": 4,
+      "otherNight": 3
     },
     {
       "id": "preacher",
@@ -4299,7 +4454,10 @@
           "如果传教士死亡，这些爪牙恢复能力。已经使用了“每局游戏限一次”的能力的爪牙无法再次使用能力。受传教士影响的爪牙不会被告知传教士已经死亡，但他们可能会在再次被唤醒时意识到这一点。",
           "如果传教士醉酒或中毒，因传教士失去能力的爪牙恢复能力，但会在传教士恢复健康清醒后再次失去能力。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/4/44/Preacher.png",
+      "firstNight": 14,
+      "otherNight": 6
     },
     {
       "id": "princess",
@@ -4332,7 +4490,9 @@
           "相克规则：",
           "食人族：如果食人族提名并处决了公主且公主因此死亡，当晚恶魔不会造成死亡。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/f/f2/Princess.png",
+      "otherNight": 23.2
     },
     {
       "id": "professor",
@@ -4392,7 +4552,8 @@
           "炼金术士：如果炼金术士获得精神病患者的能力并提名贞洁者而因此被处决，他将会和说书人猜拳。",
           "咖啡师：“行动两次”的效果将允许精神病患者在白天杀死2人（咖啡师可能会被立即流放），但如果在接下来的这个白天精神病患者被处决，仍然只会进行一次猜拳。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/6/63/Psychopath.png"
     },
     {
       "id": "pukka",
@@ -4467,7 +4628,8 @@
           "特定角色互动：",
           "哈迪寂亚/沙巴洛斯：如果解谜大师复活，因解谜大师而醉酒的玩家可以改变，解谜大师也会刷新猜测能力。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/1b/Puzzlemaster.png"
     },
     {
       "id": "qianke",
@@ -4497,7 +4659,10 @@
           "更多规则与细节详情请查看更换选择目标。",
           "特定角色互动："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/5b/Qianke.png",
+      "firstNight": 15.18,
+      "otherNight": 11
     },
     {
       "id": "qintianjian",
@@ -4521,7 +4686,9 @@
         "oncePerGame": false,
         "worksWhileDead": false,
         "howToRun": "在首个夜晚，唤醒钦天监。用大拇指水平指向钦天监的某一侧，告诉他与他距离最近的邪恶玩家位于这一侧；或用大拇指向下来告诉他，他左右两侧最近的邪恶玩家与他距离相等。如果钦天监与一名邪恶玩家相邻，则你需要向钦天监提供错误信息。让钦天监重新入睡。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/13/Qintianjian.png",
+      "firstNight": 46.55
     },
     {
       "id": "qiongqi",
@@ -4558,7 +4725,9 @@
           "驱魔人：如果白天有外来者死亡，且当晚驱魔人选中了穷奇，即使穷奇不会因为自己的能力被唤醒，仍然会有一名玩家因为穷奇的能力而死亡。",
           "赶尸人：如果穷奇的特殊行动攻击了与赶尸人邻近的镇民玩家，该玩家当前存活且能够死亡，那么该玩家会进入“死亡但被当作存活”状态（该状态由穷奇导致）。如果穷奇的特殊行动攻击了“死亡但被当作存活”的玩家，且该玩家能够死亡，该玩家会直接死亡。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/13/Qiongqi.png",
+      "otherNight": 34.65
     },
     {
       "id": "qutler",
@@ -4585,7 +4754,8 @@
           "对于Q宝的作弊行为，不要以“不好的事”来进行处罚，因为这样会导致游戏产生相对于正常情况的额外信息，这不利于玩家进行推理分析。“被视为作弊”其实更多地是一种基于社交上的措辞，是对于玩家不遵守游戏规则的一种客观的表达，但并不意味着作弊的玩家需…",
           "对于轮盘计票方式中，主人坐在Q宝下家的情况而导致Q宝可能无法参与投票的情况，有以下几种建议："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/c/c9/Qutler.png"
     },
     {
       "id": "ravenkeeper",
@@ -4662,7 +4832,9 @@
           "在第三个白天，要求流放旅行者不会立即杀死他。暴乱只会影响提名，所以对旅行者的流放表决应该照常进行。暴乱提名链一旦开始就不应该被打断，因此只有提名开始之前可以流放旅行者。",
           "特定角色互动："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/c/c0/Riot.png",
+      "otherNight": 72
     },
     {
       "id": "rulianshi",
@@ -4697,7 +4869,9 @@
           "方古：如果方古成功转化了外来者后被入殓师提名并死于处决，新方古仍然无法转化外来者，这是因为方古的转化外来者全局仅能生效一次。",
           "舞蛇人：如果舞蛇人选择了变成恶魔的原入殓师，舞蛇人会变成邪恶的恶魔，而非变成入殓师。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/9/9b/Rulianshi.png",
+      "otherNight": 19.89
     },
     {
       "id": "sage",
@@ -4945,7 +5119,9 @@
           }
         ],
         "howToRun": "如果煞星死亡，决定是否触发煞星的能力。如果煞星的能力被触发，则在当晚，额外选择一名玩家，并用“死亡”提示标记标记这名玩家。 在黎明时，如常宣布当晚死亡的玩家。（但不要说明死亡原因。）"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/b/b9/Shaxing.png",
+      "otherNight": 49.5
     },
     {
       "id": "shijie",
@@ -4974,7 +5150,8 @@
           "相克规则：",
           "痢蛭：痢蛭的宿主及其中毒效果无法被转移。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/6/67/Shijie.png"
     },
     {
       "id": "shugenja",
@@ -4997,7 +5174,9 @@
         "oncePerGame": false,
         "worksWhileDead": false,
         "howToRun": "在首个夜晚，唤醒修行者。用手指水平指向修行者的某一侧，告诉他与他距离最近的邪恶玩家位于这一侧。如果修行者两侧最近的邪恶玩家与他的距离相等，由你来决定告诉他什么样的信息，并用手指指向对应的一侧。让修行者重新入睡。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/3/3e/Shugenja.png",
+      "firstNight": 46.18
     },
     {
       "id": "shusheng",
@@ -5040,7 +5219,10 @@
           "相克规则（与华灯系列角色）：",
           "戏子（改）：书生不会因为戏子（改）的能力醉酒。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/d/db/Shusheng.png",
+      "firstNight": 14.73,
+      "otherNight": 36.71
     },
     {
       "id": "slayer",
@@ -5142,7 +5324,9 @@
           "相克规则（与华灯系列角色）：",
           "戏子（改）：告密者不会因为戏子（改）的能力醉酒。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/0/0c/Snitch.png",
+      "firstNight": 7
     },
     {
       "id": "soldier",
@@ -5223,7 +5407,9 @@
           }
         ],
         "howToRun": "在为首个夜晚进行准备时，将事务官的“得知”提示标记放置在任意一名善良玩家的角色标记旁。 在首个夜晚，唤醒事务官，并指向标记有“得知”的那名玩家。让事务官重新入睡。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/e/ee/Steward.png",
+      "firstNight": 42.5
     },
     {
       "id": "summoner",
@@ -5260,7 +5446,10 @@
           "理发师：如果理发师死亡但无恶魔在场，无事发生。",
           "莽夫：如果召唤师在创造恶魔时选择了莽夫，莽夫转为邪恶，且会与邪恶阵营一同落败，因为场上没有恶魔且召唤师醉酒了。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/2/2f/Summoner.png",
+      "firstNight": 13.59,
+      "otherNight": 20.5
     },
     {
       "id": "sweetheart",
@@ -5316,7 +5505,9 @@
         "rulesHighlights": [
           "被饕餮攻击而死亡的玩家，其死亡顺序依照饕餮的选择顺序进行。如果饕餮导致了多名玩家死亡，且其中一名玩家的能力使得饕餮在死亡结算中途中毒或醉酒（比如心上人），那么后续的其他玩家就不会再死亡。（但这种情况极为少见，此处仅做举例说明，不意味着鼓励…"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/8/85/Taotie.png",
+      "otherNight": 34.94
     },
     {
       "id": "taowu",
@@ -5350,7 +5541,10 @@
           "罂粟种植者：在罂粟种植者死亡后，梼杌仍然会因为自己的能力限制，而无法知道谁是爪牙。",
           "相克规则："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/52/Taowu.png",
+      "firstNight": 14.05,
+      "otherNight": 35.24
     },
     {
       "id": "tealady",
@@ -5463,7 +5657,9 @@
         "rulesHighlights": [
           "由于提刑官是回溯型能力，如果提刑官提名的玩家是恶魔，但在夜晚变成了非恶魔，提刑官会得知一个善良角色；反之，如果提刑官提名的玩家是非恶魔，但在夜晚变成了恶魔，提刑官会得知他在白天时的角色。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/15/Tixingguan.png",
+      "otherNight": 56.5
     },
     {
       "id": "towncrier",
@@ -5618,7 +5814,10 @@
           "只要村夫在场，即使村夫的在场数量不足3人，说书人都无法将村夫作为恶魔的伪装提供给恶魔。然而如果有酒鬼或是提线木偶以为自己是村夫，将村夫作为伪装提供给恶魔不算是“YBD”。",
           "根据角色标记的实物限制原则，当村夫数量为3人时，不建议再为学徒等角色提供村夫的角色能力。同时，如果有任何村夫在场，也不建议让酒鬼认为自己是村夫。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/7/78/Villageidiot.png",
+      "firstNight": 45.45,
+      "otherNight": 64
     },
     {
       "id": "virgin",
@@ -5687,7 +5886,9 @@
           "如果维齐尔在游戏中途被创造，所有玩家都会立即得知谁是维齐尔。然而如果维齐尔的角色中途发生了变化，玩家不会立即得知这一消息（因为暴露角色的能力来源消失了）。",
           "相克规则："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/0/09/Vizier.png",
+      "firstNight": 54
     },
     {
       "id": "vortox",
@@ -5872,7 +6073,10 @@
           }
         ],
         "howToRun": "当巫师通过文字或说话许愿时，决定实现或拒绝这个愿望。如果愿望被拒绝了，让巫师再许愿一次，或告诉他已经失去能力。 如果愿望被实现了，告诉巫师“你的愿望被实现了”， “你的愿望生效了”，点头，或给出手势来让巫师得知他的愿望被接受了。立即或在稍后的游戏中，你可以制造一个代价：实现一个适合本局游戏的能力的效果调整，来平衡这个愿望。立即或在稍后的游戏中，你可以公开宣布巫师已经完成了许愿，然后给善良阵营一些有关这个愿望的线索。 说书一局存在巫师的游戏是有技巧的。当所有愿望被满足时，愿望留下线索时，以及愿望伴随着代价时，都是巫师让所有玩家最欢乐的时刻！然而…… 如果…"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/c/c7/Wizard.png",
+      "firstNight": 19.5,
+      "otherNight": 17.75
     },
     {
       "id": "wraith",
@@ -5895,7 +6099,10 @@
           "魔术师：每次处决后，存活的魔术师可以公开猜测一名存活玩家是亡魂：如果猜对了，恶魔当晚必须选择亡魂。",
           "炼金术士：如果炼金术士本应获得亡魂的能力，那么他不会拥有该能力并改为亡魂一定在场。每次处决后，存活的炼金术士可以公开猜测一名存活玩家是亡魂：如果猜对了，恶魔当晚必须选择亡魂。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/7/7c/Wraith.png",
+      "firstNight": 7.2,
+      "otherNight": 2.5
     },
     {
       "id": "wudaozhe",
@@ -5927,7 +6134,8 @@
           "特定角色互动：",
           "诺-达鲺：如果在游戏开始时诺-达鲺与悟道者为邻座，悟道者会直接中毒，不会发生角色变化。如果在游戏过程中有玩家变成了邪恶的诺-达鲺且悟道者为与他邻近的镇民，悟道者会正常发生角色变化。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/a/a7/Wudaozhe.png"
     },
     {
       "id": "xaan",
@@ -5957,7 +6165,10 @@
           }
         ],
         "howToRun": "在游戏设置时，加入或移除任意数量的外来者角色标记，也可以不变。确认角色标记的总数量和玩家数量匹配。移除所有不需要使用的限的提示标记。 在首个夜晚，把“第一晚”提示标记放置在限的角色标记旁。在第二个夜晚，把“第二晚”提示标记替换“第一晚”提示标记。在第三个夜晚，把“第三晚”提示标记替换“第二晚”提示标记。在和初始外来者数量等同的那个夜晚，把“大限将至”提示标记放置在魔典中央，并在下个黄昏移除。当“大限将至”提示标记被放置时，所有镇民玩家中毒。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/b/b9/Xaan.png",
+      "firstNight": 16.77,
+      "otherNight": 17.11
     },
     {
       "id": "xionghaizi",
@@ -5982,7 +6193,10 @@
           }
         ],
         "howToRun": "每个夜晚，唤醒熊孩子，让他指向角色列表上的一个镇民角色图标。让熊孩子重新入睡。 如果他指向的角色在场，在对应的角色标记旁放置“捣蛋”提示标记。 如果放置了“捣蛋”提示标记的玩家，其自身角色能力将要产生信息时，改为产生错误信息。 在下个黄昏时，移除“捣蛋”提示标记。"
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/7/7a/Xionghaizi.png",
+      "firstNight": 30.29,
+      "otherNight": 18.82
     },
     {
       "id": "xizi",
@@ -6008,7 +6222,9 @@
           "间谍/教父/镜像双子/寡妇/提线木偶/亡魂/召唤师/麻脸巫婆：戏子与这些角色互为克星。互为克星的角色在同一时间里只能有其中一个角色在场。",
           "军团/利维坦/普卡/暴乱/僵怖/牙噶巴卜：通过常规方式难以自杀的恶魔，在戏子存在于剧本中时，可以在游戏中任意时候向说书人示意自己“想要死亡”。说书人会在当晚杀死这名玩家。（如果是多名玩家为恶魔，如军团，说书人会在其中一名玩家示意后在夜晚一…"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/13/Xizi.png",
+      "firstNight": 14.95
     },
     {
       "id": "xuncha",
@@ -6037,7 +6253,9 @@
           "特定角色互动：",
           "莽夫：如果巡察是当晚首个选择莽夫的玩家，巡察会因此醉酒，莽夫转变为巡察的阵营。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/c/cf/Xuncha.png",
+      "otherNight": 18.18
     },
     {
       "id": "yaggababble",
@@ -6075,7 +6293,10 @@
           "驱魔人：如果驱魔人选中了牙噶巴卜，那么牙噶巴卜在当晚无法造成死亡。",
           "相克规则（与华灯系列角色）："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/5/50/Yaggababble.png",
+      "firstNight": 28.57,
+      "otherNight": 33.76
     },
     {
       "id": "yangguren",
@@ -6107,7 +6328,9 @@
           "相克规则：",
           "瘟疫医生：如果说书人本应获得养蛊人的能力，改为一名爪牙玩家获得此能力，且他会得知此事。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/8/80/Yangguren.png",
+      "otherNight": 40.25
     },
     {
       "id": "yinluren",
@@ -6135,7 +6358,10 @@
           "小怪宝：如果一名邪恶玩家照顾了小怪宝，当晚因小怪宝能力死亡的玩家算作被邪恶玩家的能力影响了。",
           "相克规则："
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/0/03/Yinluren.png",
+      "firstNight": 50.5,
+      "otherNight": 70.5
     },
     {
       "id": "yinyangshi",
@@ -6167,7 +6393,9 @@
         "rulesHighlights": [
           "阴阳师的错误信息格式：两名善良角色和两名邪恶角色，但这些角色的在场数量不为2。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/d/d2/Yinyangshi.png",
+      "firstNight": 44.36
     },
     {
       "id": "yishi",
@@ -6204,7 +6432,9 @@
         "rulesHighlights": [
           "即使驿使在得知了是和否时处于醉酒或中毒状态，驿使也会失去能力。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/6/64/Yishi.png",
+      "otherNight": 65
     },
     {
       "id": "zealot",
@@ -6227,7 +6457,8 @@
           "食人族：如果食人族获得了狂热者的能力，他会得知这一信息。",
           "维齐尔：维齐尔的能力可能会将狂热者当作邪恶阵营。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/1/1a/Zealot.png"
     },
     {
       "id": "zhen",
@@ -6262,7 +6493,9 @@
           "相克规则：",
           "罂粟种植者：如果鸩选择了罂粟种植者，罂粟种植者不会因为鸩的能力中毒。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/4/43/Zhen.png",
+      "otherNight": 44.75
     },
     {
       "id": "zhifu",
@@ -6294,7 +6527,9 @@
         "rulesHighlights": [
           "知府关注的是死亡那一刻，该玩家的角色类型是否为非镇民且非旅行者，即使该死亡玩家在之后角色发生了变化。"
         ]
-      }
+      },
+      "imageUrl": "https://clocktower-wiki.gstonegames.com/images/c/c5/Zhifu.png",
+      "otherNight": 65.5
     },
     {
       "id": "zombuul",

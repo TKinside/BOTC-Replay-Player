@@ -82,7 +82,7 @@ export function countGroupCustomQuickActions(
 export const MAX_CUSTOM_QUICK_ACTION_STEPS = 6
 export const MAX_BRANCH_OPTIONS = 12
 
-export const OFFICIAL_EDITION_IDS = ['tb', 'bmr', 'snv', 'ngj', 'luf'] as const
+export const OFFICIAL_EDITION_IDS = ['tb', 'bmr', 'snv', 'ngj', 'luf', 'all-roles'] as const
 
 const OFFICIAL_EDITION_LABELS: Record<
   (typeof OFFICIAL_EDITION_IDS)[number],
@@ -93,6 +93,7 @@ const OFFICIAL_EDITION_LABELS: Record<
   snv: { zh: '梦殒春宵', en: 'Sects & Violets' },
   ngj: { zh: '无上愉悦·汀', en: 'No Greater Joy' },
   luf: { zh: '窃窃私语·汀', en: 'Laissez un Faire' },
+  'all-roles': { zh: '全角色合集', en: 'All Official Roles' },
 }
 
 export type CustomTemplateTokenKind =

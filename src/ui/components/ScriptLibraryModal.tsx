@@ -41,7 +41,7 @@ import {
   resolveScriptVersion,
   type SavedCustomScriptGroup,
 } from '@/lib/scriptVersioning'
-import { groupRolesByFaction } from '@/lib/roleAssignFlow'
+import { filterRolesByQuery, groupRolesByFaction } from '@/lib/roleAssignFlow'
 import { localizeScriptRoles } from '@/lib/roleLocalization'
 import { useCloudSync } from '../hooks/useCloudSync'
 import { useLocale } from '../hooks/useLocale'
@@ -320,12 +320,36 @@ function ModalRoleQuickGrid({
   onSelectRole: (role: RoleDef) => void
 }) {
   const { locale, t } = useLocale()
+  const [query, setQuery] = useState('')
+  const totalCount = useMemo(
+    () => groupedRoles.reduce((sum, [, list]) => sum + list.length, 0),
+    [groupedRoles],
+  )
+  const visibleGroups = useMemo(() => {
+    const trimmed = query.trim()
+    if (!trimmed) return groupedRoles
+    return groupedRoles
+      .map(([faction, list]) => [faction, filterRolesByQuery(list, trimmed)] as [string, RoleDef[]])
+      .filter(([, list]) => list.length > 0)
+  }, [groupedRoles, query])
+
   return (
     <div className="space-y-2 border-t border-[var(--line)]/65 pt-2.5">
-      <p className="text-[11px] text-[var(--ink-muted)]">
-        {t('editor:scriptLibrary.clickRoleHint')}
-      </p>
-      {groupedRoles.map(([faction, list]) => (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-[var(--ink-muted)]">
+          {t('editor:scriptLibrary.clickRoleHint')}
+        </p>
+        {totalCount > 40 ? (
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('editor:scriptLibrary.filterRolesPlaceholder')}
+            className="min-h-7 w-44 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+          />
+        ) : null}
+      </div>
+      {visibleGroups.map(([faction, list]) => (
         <div key={faction} className="space-y-1">
           <p className="text-[10px] font-medium text-[var(--ink-muted)]">
             {getFactionLabel(faction as FactionId, locale)} ({list.length})
@@ -391,14 +415,20 @@ function OfficialEditionCard({
 }) {
   const { locale, t } = useLocale()
   const countText =
-    edition.travelerCount > 0
-      ? t('editor:scriptLibrary.editionRolesMeta', {
+    edition.category === 'collection'
+      ? t('editor:scriptLibrary.collectionMeta', {
           core: edition.coreRoleCount,
           traveler: edition.travelerCount,
+          total: edition.roleIds.length,
         })
-      : t('editor:scriptLibrary.teensyMeta', {
-          core: edition.coreRoleCount,
-        })
+      : edition.travelerCount > 0
+        ? t('editor:scriptLibrary.editionRolesMeta', {
+            core: edition.coreRoleCount,
+            traveler: edition.travelerCount,
+          })
+        : t('editor:scriptLibrary.teensyMeta', {
+            core: edition.coreRoleCount,
+          })
   const qaCount = countScriptCustomQuickActions(roleActionsMap)
   const snapshot = useMemo(
     () =>
@@ -1300,6 +1330,10 @@ export function ScriptLibraryModal({
     () => editions.filter((e) => e.category === 'teensyville'),
     [editions],
   )
+  const collectionEditions = useMemo(
+    () => editions.filter((e) => e.category === 'collection'),
+    [editions],
+  )
   const currentEditionId =
     match.script.origin.kind === 'official-library'
       ? match.script.origin.editionId
@@ -1776,6 +1810,80 @@ export function ScriptLibraryModal({
                           ))}
                         </div>
                       </section>
+
+                      {collectionEditions.length > 0 ? (
+                        <section className="space-y-2">
+                          <h4 className="text-xs font-semibold tracking-wider text-[var(--ink-muted)]">
+                            {t('editor:scriptLibrary.officialCollectionSection')}
+                          </h4>
+                          <div className="grid grid-cols-1 gap-2.5">
+                            {collectionEditions.map((ed) => (
+                              <OfficialEditionCard
+                                key={ed.id}
+                                edition={ed}
+                                isCurrent={currentEditionId === ed.id}
+                                disabled={busy}
+                                expanded={expandedOfficialId === ed.id}
+                                roleActionsMap={officialRoleActions?.[ed.id]}
+                                onToggleExpand={
+                                  onUpdateOfficialRoleActions
+                                    ? () =>
+                                        setExpandedOfficialId((cur) =>
+                                          cur === ed.id ? null : ed.id,
+                                        )
+                                    : undefined
+                                }
+                                onConfigureRole={
+                                  onUpdateOfficialRoleActions
+                                    ? (allRoles, role) =>
+                                        setQaTarget({
+                                          kind: 'official',
+                                          edition: ed,
+                                          allRoles,
+                                          role,
+                                        })
+                                    : undefined
+                                }
+                                onConfigureGlobal={
+                                  onUpdateOfficialRoleActions
+                                    ? (allRoles) =>
+                                        setQaTarget({
+                                          kind: 'official',
+                                          edition: ed,
+                                          allRoles,
+                                          role: null,
+                                          isScriptGlobal: true,
+                                        })
+                                    : undefined
+                                }
+                                onConfigureGroups={
+                                  onUpdateOfficialRoleActions
+                                    ? (allRoles) =>
+                                        setQaTarget({
+                                          kind: 'official',
+                                          edition: ed,
+                                          allRoles,
+                                          role: null,
+                                          groupScopeKey: STORYTELLER_QUICK_ACTION_KEY,
+                                        })
+                                    : undefined
+                                }
+                                onImportSnippet={
+                                  onImportOfficialRoleActionsMap
+                                    ? (incoming, mode) =>
+                                        onImportOfficialRoleActionsMap(
+                                          ed.id,
+                                          incoming,
+                                          mode,
+                                        )
+                                    : undefined
+                                }
+                                onPick={(item) => void handlePickOfficial(item)}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      ) : null}
                     </div>
                   ) : customScripts.length === 0 ? (
                     <div className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-4 py-8 text-center">

@@ -51,9 +51,19 @@ export function TableRosterOverview({
     return out
   }, [sortedPlayers, match.script.roles, locale])
 
+  const isCollectionScript =
+    match.script.meta?.category === 'collection' ||
+    (match.script.origin.kind === 'official-library' &&
+      match.script.origin.editionId === 'all-roles')
+
   const scriptJinxes = useMemo(
-    () => findScriptJinxesWithInPlay(match.script.roles, inPlayRoles, locale),
-    [match.script.roles, inPlayRoles, locale],
+    () =>
+      findScriptJinxesWithInPlay(
+        isCollectionScript ? inPlayRoles : match.script.roles,
+        inPlayRoles,
+        locale,
+      ),
+    [isCollectionScript, match.script.roles, inPlayRoles, locale],
   )
   const hasInPlayJinx = scriptJinxes.some((item) => item.bothInPlay)
 

@@ -112,4 +112,25 @@ describe('roleLocalization bilingual logos, authors, and role icons', () => {
     }
     expect(localizeScriptAuthor(customScript, 'en')).toBe('说书人阿流')
   })
+
+  it('localizes all-roles collection metadata and non-core official role icons cleanly', () => {
+    const zhAll = officialRoleLibrary.buildEditionSnapshot('all-roles', 'zh-CN')
+    const enAll = officialRoleLibrary.buildEditionSnapshot('all-roles', 'en')
+
+    expect(localizeScriptName(zhAll, 'en')).toBe('All Official Roles')
+    expect(localizeScriptName(enAll, 'zh-CN')).toBe('全角色合集')
+    expect(localizeScriptAuthor(zhAll, 'en')).toBe('Official Complete Catalog')
+    expect(localizeScriptAuthor(enAll, 'zh-CN')).toBe('官方收录全集')
+    expect(localizeScriptLogoUrl(zhAll, 'en')).toBeUndefined()
+
+    const zhLilMonsta = officialRoleLibrary.getRoleSync('lilmonsta', 'zh-CN')!
+    const enLilMonsta = officialRoleLibrary.getRoleSync('lilmonsta', 'en')!
+    expect(zhLilMonsta.imageUrl).toMatch(/^https:\/\/clocktower-wiki\.gstonegames\.com\//)
+    expect(enLilMonsta.imageUrl).toMatch(/^https:\/\/wiki\.bloodontheclocktower\.com\//)
+    expect(localizeRoleDef(zhLilMonsta, 'en').imageUrl).toBe(enLilMonsta.imageUrl)
+    expect(localizeRoleDef(enLilMonsta, 'zh-CN').imageUrl).toBe(zhLilMonsta.imageUrl)
+
+    const zhLimao = officialRoleLibrary.getRoleSync('limao', 'zh-CN')!
+    expect(localizeRoleDef(zhLimao, 'en').imageUrl).toBe(zhLimao.imageUrl)
+  })
 })

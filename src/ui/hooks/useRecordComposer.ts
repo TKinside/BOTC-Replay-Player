@@ -497,6 +497,23 @@ export function useRecordComposer({
             state.session.editingEventId,
           )
         : undefined
+    const isCollectionScript =
+      match.script.meta?.category === 'collection' ||
+      (match.script.origin.kind === 'official-library' &&
+        match.script.origin.editionId === 'all-roles')
+    const jinxScopeRoles = isCollectionScript
+      ? activePhasePlayers.flatMap((seat) => {
+          const { mainRole, overrideRole } = resolveSeatRoles(
+            seat,
+            match.script.roles,
+            locale,
+          )
+          const list: RoleDef[] = []
+          if (mainRole) list.push(mainRole)
+          if (overrideRole) list.push(overrideRole)
+          return list
+        })
+      : match.script.roles
     return inferPlayerAbilitySuggestionReport(
       pendingPlayerEffectiveRole,
       pendingPlayerGainedRoles,
@@ -515,7 +532,7 @@ export function useRecordComposer({
         customQuickActionsByRoleId,
         usedCustomQuickActionIds,
         focusRoleId: state.session.focusAbilityRoleId,
-        scriptRoles: match.script.roles,
+        scriptRoles: jinxScopeRoles,
         locale,
       },
     )

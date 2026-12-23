@@ -88,6 +88,8 @@
     "selectedSummary": "已选：{{summary}}",
     "editionWithTravelers": "{{name}} · {{core}}核心 + {{traveler}}旅行者",
     "editionTeensy": "{{name}} · {{core}} 角色（小型）",
+    "editionCollection": "{{name}} · {{core}} 核心 + {{traveler}} 旅行者（全集）",
+    "collectionCountBadge": "{{count}} 角色",
     "defaultSeats": "默认座次",
     "seatEmpty": "空桌",
     "seatCount": "{{count}} 人",

@@ -143,4 +143,25 @@ describe('replayImportScriptResolver', () => {
     expect(summary.unmatchedCount).toBe(3)
     expect(summary.ratio).toBe(0.75)
   })
+
+  it('never auto-matches custom official-role mixes to the all-roles collection edition', () => {
+    const resolved = resolveScriptForRawReplay({
+      raw: {
+        scriptName: '自定义混搭剧本',
+        players: [
+          { seat: 1, name: 'A', role: '店小二' },
+          { seat: 2, name: 'B', role: '小怪宝' },
+          { seat: 3, name: 'C', role: '哈迪寂亚' },
+          { seat: 4, name: 'D', role: '钦天监' },
+        ],
+        phases: [],
+      },
+      customScripts: [],
+      locale: 'zh-CN',
+    })
+
+    expect(resolved.source).toBe('auto-assembled')
+    expect(resolved.snapshot.id).not.toBe('all-roles')
+    expect(resolved.officialRoleCount).toBe(4)
+  })
 })

@@ -319,7 +319,9 @@ export function resolveScriptForRawReplay(input: {
     nameKeys: string[]
   }
 
-  const officialEditions = officialRoleLibrary.listEditions(locale)
+  const officialEditions = officialRoleLibrary
+    .listEditions(locale)
+    .filter((ed) => ed.category !== 'collection')
   const candidates: CandidateEntry[] = [
     ...officialEditions.map((ed) => {
       const snap = officialRoleLibrary.buildEditionSnapshot(ed.id, locale)

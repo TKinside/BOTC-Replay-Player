@@ -39,7 +39,7 @@ import {
   getRoleMentionSearchNames,
   localizeScriptRoles,
 } from '@/lib/roleLocalization'
-import { groupRolesByFaction } from '@/lib/roleAssignFlow'
+import { filterRolesByQuery, groupRolesByFaction } from '@/lib/roleAssignFlow'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { downloadTextFile } from '../../lib/fileDownload'
@@ -289,12 +289,36 @@ function RoleQuickActionGrid({
   onSelectRole: (role: RoleDef) => void
 }) {
   const { locale, t } = useLocale()
+  const [query, setQuery] = useState('')
+  const totalCount = useMemo(
+    () => groupedRoles.reduce((sum, [, list]) => sum + list.length, 0),
+    [groupedRoles],
+  )
+  const visibleGroups = useMemo(() => {
+    const trimmed = query.trim()
+    if (!trimmed) return groupedRoles
+    return groupedRoles
+      .map(([faction, list]) => [faction, filterRolesByQuery(list, trimmed)] as [string, RoleDef[]])
+      .filter(([, list]) => list.length > 0)
+  }, [groupedRoles, query])
+
   return (
     <div className="mt-3 space-y-2.5 border-t border-[var(--line)]/70 pt-3">
-      <p className="text-[11px] text-[var(--ink-muted)]">
-        {t('settings:scripts.clickRoleQuickActionHint')}
-      </p>
-      {groupedRoles.map(([faction, list]) => (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-[var(--ink-muted)]">
+          {t('settings:scripts.clickRoleQuickActionHint')}
+        </p>
+        {totalCount > 40 ? (
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('settings:scripts.filterRolesPlaceholder')}
+            className="min-h-7 w-44 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+          />
+        ) : null}
+      </div>
+      {visibleGroups.map(([faction, list]) => (
         <div key={faction} className="space-y-1.5">
           <p className="text-[11px] font-medium text-[var(--ink-muted)]">
             {getFactionLabel(faction as FactionId, locale)} ({list.length})
@@ -821,17 +845,22 @@ function OfficialCatalogGrid({
 
   return (
     <div className="mt-6 border-t border-[var(--line)]/80 pt-5">
-      <h4 className="heading-card">{t('settings:scripts.officialHeading')}</h4>
+      <h4 className="heading-card">
+        {t('settings:scripts.officialHeading', { count: editions.length })}
+      </h4>
       <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {editions.map((ed) => {
           const isOpen = expandedEditionId === ed.id
           const qaCount = countScriptCustomQuickActions(
             officialRoleActions?.[ed.id],
           )
+          const expandFullRow = isOpen && ed.category === 'collection'
           return (
             <div
               key={ed.id}
-              className="rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/70 p-3 sm:col-span-1"
+              className={`rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/70 p-3 ${
+                expandFullRow ? 'sm:col-span-2' : 'sm:col-span-1'
+              }`}
             >
               <div className="flex items-start gap-3">
                 <ScriptLogoThumb logoUrl={ed.logoUrl} name={ed.name} />
@@ -841,14 +870,18 @@ function OfficialCatalogGrid({
                       {ed.name}
                     </span>
                     <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                      {ed.travelerCount > 0
-                        ? t('settings:scripts.officialWithTravelers', {
-                            core: ed.coreRoleCount,
-                            traveler: ed.travelerCount,
+                      {ed.category === 'collection'
+                        ? t('settings:scripts.officialCollection', {
+                            total: ed.roleIds.length,
                           })
-                        : t('settings:scripts.officialTeensy', {
-                            core: ed.coreRoleCount,
-                          })}
+                        : ed.travelerCount > 0
+                          ? t('settings:scripts.officialWithTravelers', {
+                              core: ed.coreRoleCount,
+                              traveler: ed.travelerCount,
+                            })
+                          : t('settings:scripts.officialTeensy', {
+                              core: ed.coreRoleCount,
+                            })}
                     </span>
                   </div>
                   <p className="mt-1 line-clamp-2 text-xs text-[var(--ink-muted)]">

@@ -1,8 +1,8 @@
 import type { FactionId, RoleDef } from '@/domain'
 import rawDataset from '@/data/officialScripts.json'
 
-export type OfficialEditionId = 'tb' | 'bmr' | 'snv' | 'ngj' | 'luf'
-export type OfficialEditionCategory = 'standard' | 'teensyville'
+export type OfficialEditionId = 'tb' | 'bmr' | 'snv' | 'ngj' | 'luf' | 'all-roles'
+export type OfficialEditionCategory = 'standard' | 'teensyville' | 'collection'
 
 export interface OfficialScriptRoleRaw {
   id: string

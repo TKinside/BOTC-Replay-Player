@@ -39,6 +39,9 @@ export interface WikiRoleEntry {
   faction: FactionId
   edition: string
   ability: string
+  imageUrl?: string
+  firstNight?: number
+  otherNight?: number
   categories: string[]
   infoSubtypes?: string[]
   infoNote?: string
@@ -83,6 +86,7 @@ interface WikiIndexEnDataset {
     {
       name: string
       ability?: string
+      imageUrl?: string
       reminders?: string[]
       rulesHighlights?: string[]
     }

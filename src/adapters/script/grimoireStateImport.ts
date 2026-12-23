@@ -71,6 +71,9 @@ const OFFICIAL_EDITION_ALIASES: Record<string, OfficialEditionId> = {
   nogreaterjoy: 'ngj',
   '窃窃私语': 'ngj',
   '窃窃私语·汀': 'ngj',
+  allroles: 'all-roles',
+  allofficialroles: 'all-roles',
+  '全角色合集': 'all-roles',
 }
 
 function isPlainRecord(val: unknown): val is Record<string, unknown> {

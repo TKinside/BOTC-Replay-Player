@@ -51,7 +51,8 @@
       "ability": "Each night*, if either good living neighbour is drunk or poisoned, you die.",
       "reminders": [
         "Dead"
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/b/b5/Icon_acrobat.png"
     },
     "alchemist": {
       "name": "Alchemist",
@@ -61,7 +62,8 @@
         "The Alchemist learns which ability this is on the first night.",
         "They are still a good Townsfolk. They win when good wins, and lose when good loses. They register as good and as the Alchemist.",
         "The Alchemist does not wake to learn who the other Minions are or who the Demon is, like Minions do."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/5/54/Icon_alchemist.png"
     },
     "alhadikhia": {
       "name": "Al-Hadikhia",
@@ -78,7 +80,8 @@
         "All players must be silent when the Al-Hadikhia acts at night. This period lasts from when the Storyteller first declares that a player has been chosen, until the Storyteller says that it ends.",
         "If the Al-Hadikhia chooses no one, no announcement is made and nobody dies to the Al-Hadikhia tonight.",
         "At night, the Storyteller asks players out loud if they choose to live. If they nod their head, they live. If they shake their head, they die. Players may be brought back to life this way."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/18/Icon_alhadikhia.png"
     },
     "alsaahir": {
       "name": "Alsaahir",
@@ -88,7 +91,8 @@
         "Other players may pretend to be the Alsaahir and make a guess. Like the Juggler or the Gossip, the Storyteller will briefly pretend that player is the Alsaahir.",
         "If the Alsaahir guesses the Demon player as the Demon, and the Minion players as Minions, the game ends immediately. The Alsaahir must guess all Demon and Minion players.",
         "The Alsaahir doesn't need to guess specific minion characters, nor specific Demon characters."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/8/8e/Icon_alsaahir.png"
     },
     "amnesiac": {
       "name": "Amnesiac",
@@ -127,7 +131,8 @@
         "Good wins if the Storyteller is executed. Any living player may nominate the Storyteller, and the Storyteller is executed if 50% or more of the living players vote.",
         "If the Atheist is not in play and the Storyteller is executed, evil wins.",
         "Good loses if just two players are alive."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/4/43/Icon_atheist.png"
     },
     "balloonist": {
       "name": "Balloonist",
@@ -154,7 +159,8 @@
         "When dead, they may nominate twice per day, even though dead players may normally not nominate at all.",
         "When dead, they may vote for any nomination they wish and do not need a vote token to do so. They may vote twice for the same nomination.",
         "The Banshee only gains these powers if they were killed by the Demon. Dying by execution or to a non-Demon ability does not count."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/63/Icon_banshee.png"
     },
     "barber": {
       "name": "Barber",
@@ -199,7 +205,8 @@
         "If the Demon is drunk or poisoned, the Demon keeps this good ability. If the Boffin is drunk or poisoned, the Demon temporarily loses this good ability.",
         "If the Demon dies and has an ability that functions while dead, such as the Sweetheart, the Demon keeps this ability.",
         "If a new Demon is created, such as via a Scarlet Woman or a Barber, this new Demon has an ability from the Boffin. This ability may be different to the previous Demon's ability."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/e0/Icon_boffin.png"
     },
     "bonecollector": {
       "name": "Bone Collector",
@@ -217,7 +224,8 @@
         "The Demon will be one of the remaining three players (otherwise, the game would be over).",
         "Afterward, there is no further nomination or execution today. Instead, the Storyteller counts down from ten and all players point at the player they want to die. When the countdown ends, the Storyteller counts the number of fingers pointed at each player. If it is a tie, the day ends (and evil probably wins due to the Demon killing that night).",
         "Even dead players who have no vote token may point."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/2/20/Icon_boomdandy.png"
     },
     "bountyhunter": {
       "name": "Bounty Hunter",
@@ -230,7 +238,8 @@
         "The Bounty Hunter only learns the evil player, not their character.",
         "If the Bounty Hunter is drunk or poisoned when they should learn a new player, the Storyteller may show them a good player. When the recently shown player dies, the Bounty Hunter learns a new player that night.",
         "The Bounty Hunter cannot learn the same evil player twice."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/5/5b/Icon_bountyhunter.png"
     },
     "bureaucrat": {
       "name": "Bureaucrat",
@@ -264,7 +273,8 @@
         "The Storyteller also chooses which character they become. This may be an in-play or a not-in-play character.",
         "Each day, the Cacklejack chooses a player that is immune - the Storyteller must choose a different player to change character that night.",
         "The Cacklejack may choose publicly or privately, but must choose during the day."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d7/Icon_cacklejack.png"
     },
     "cannibal": {
       "name": "Cannibal",
@@ -309,7 +319,8 @@
     },
     "choirboy": {
       "name": "Choirboy",
-      "ability": "If the Demon kills the King, you learn which player is the Demon. [+ the King]"
+      "ability": "If the Demon kills the King, you learn which player is the Demon. [+ the King]",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d9/Icon_choirboy.png"
     },
     "clockmaker": {
       "name": "Clockmaker",
@@ -343,7 +354,8 @@
         "Once per day, the Cult Leader may publicly choose to form a cult. If all good players vote to join the cult, the game ends immediately and the Cult Leader's team wins.",
         "The Cult Leader may form a cult at any point in the day.",
         "Voting to join a cult does not require a vote token."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/6c/Icon_cultleader.png"
     },
     "damsel": {
       "name": "Damsel",
@@ -356,7 +368,8 @@
         "No matter how many Minions are in play, they only get one guess, total. If a Minion makes a guess and is wrong, future guesses by this Minion or by other Minions don't count.",
         "If the Demon pretends to be a Minion making a guess, that doesn't count as a guess. Minions may still make a guess and win.",
         "Minions may make a guess at any time."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/dc/Icon_damsel.png"
     },
     "deviant": {
       "name": "Deviant",
@@ -396,7 +409,8 @@
         "When the Engineer creates new in-play characters, the Demon player remains the Demon, and the Minion players remain Minions. The number of evil players stays the same.",
         "If the Engineer tries to create an in-play character, that character stays as the same player. The Engineer doesn't learn this, and may not use their ability again.",
         "If creating Minions, the Engineer chooses the same number of Minions that should be in play for the number of players (see the Traveller sheet or the setup sheet)."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/b/b9/Icon_engineer.png"
     },
     "eviltwin": {
       "name": "Evil Twin",
@@ -445,7 +459,8 @@
         "Only players that are good can become Farmers this way.",
         "If this new Farmer also dies at night, another Farmer is created.",
         "Farmers that die during the day, such as by execution, do not create more Farmers."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/f/fe/Icon_farmer.png"
     },
     "fearmonger": {
       "name": "Fearmonger",
@@ -458,7 +473,8 @@
         "During other nights, each time the Fearmonger selects a new player, all players learn this. If the Fearmonger selects the same player as previously, the players learn nothing.",
         "The players only learn that the Fearmonger has acted, not which player was selected.",
         "If the Fearmonger nominates their chosen player, and that nomination results in their execution, the chosen player loses, their team loses, and the game ends."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/11/Icon_fearmonger.png"
     },
     "fisherman": {
       "name": "Fisherman",
@@ -498,11 +514,13 @@
     },
     "gangster": {
       "name": "Gangster",
-      "ability": "Once per day, you may choose to kill an alive neighbour, if your other alive neighbour agrees."
+      "ability": "Once per day, you may choose to kill an alive neighbour, if your other alive neighbour agrees.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/a5/Icon_gangster.png"
     },
     "general": {
       "name": "General",
-      "ability": "Each night, you learn which alignment the Storyteller believes is winning: good, evil, or neither."
+      "ability": "Each night, you learn which alignment the Storyteller believes is winning: good, evil, or neither.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/9/99/Icon_general.png"
     },
     "gnome": {
       "name": "Gnome",
@@ -512,7 +530,8 @@
         "When their amigo is nominated, it is the Gnome's responsibility to speak up. The Storyteller may not prompt them to use their ability.",
         "If their amigo changes alignment, the Gnome's alignment does not change.",
         "The Gnome may use their ability any number of times over the course of the game, including zero. Their amigo may still only be nominated once per day."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/e0/Icon_gnome.png"
     },
     "goblin": {
       "name": "Goblin",
@@ -546,7 +565,8 @@
       "ability": "You may only nominate once per game. When you do, if the nominee is not the Demon, they die.",
       "reminders": [
         "Can not nominate"
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/2/2b/Icon_golem.png"
     },
     "goon": {
       "name": "Goon",
@@ -598,7 +618,8 @@
         "A player chosen by the Harpy is affected by the ability until the Harpy acts on the following night.",
         "If the Storyteller decides to kill players with the Harpy ability, the Storyteller can kill either player, or both players.",
         "The Harpy can choose a dead player. If so, the Storyteller can kill just the living player, since dead players cannot die again."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d3/Icon_harpy.png"
     },
     "hatter": {
       "name": "Hatter",
@@ -608,7 +629,8 @@
         "They may choose not to change characters.",
         "If a player becomes a new character, they gain the new ability, even if it was a \"you start knowing\" ability or a once per game ability that had already been used.",
         "Once a player has changed character, their previous character ability has no further effect on the game."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/4/44/Icon_hatter.png"
     },
     "heretic": {
       "name": "Heretic",
@@ -618,7 +640,8 @@
         "If the game ends due to the evil team winning, then all evil players lose, and all good players win.",
         "The Heretic's ability applies to all victory conditions, including the game ending due to just two players being alive, the Demon dying, or an ability ending the game.",
         "The Heretic's ability functions even when the Heretic is dead, but not when the Heretic is drunk or poisoned."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/4/4a/Icon_heretic.png"
     },
     "hermit": {
       "name": "Hermit",
@@ -628,7 +651,8 @@
         "If a custom script has more than 4 Outsiders, the Hermit has all these Outsider abilities.",
         "If one of the Outsider abilities continues after death, such as the Recluse's, the Hermit keeps that ability when they die, but does not keep their other Outsider abilities.",
         "A Hermit with the Drunk ability does not know that they are the Hermit, and their other Outsider abilities function as normal. A Hermit with the Recluse ability can register as a different character etc."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/b/b4/Icon_hermit.png"
     },
     "highpriestess": {
       "name": "High Priestess",
@@ -638,7 +662,8 @@
         "The shown player can be alive or dead.",
         "The shown player can be good or evil.",
         "There are no official criteria that determine which player the Storyteller must show to the High Priestess. It is up to the Storyteller's judgement as to what they think will most benefit the High Priestess and the good team in general. It could be because the player has important information that has not been revealed yet. Or because the player is evil and has a bluff that doesn't make sense. Or because the player is trustworthy and needs to be trusted more. Or because the player is good but on the wrong track and needs to be corrected. Or something new."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/63/Icon_highpriestess.png"
     },
     "huntsman": {
       "name": "Huntsman",
@@ -651,7 +676,8 @@
         "If the Huntsman correctly chooses the Damsel at night, the Damsel becomes a not-in-play Townsfolk immediately. The Storyteller chooses which Townsfolk character, and the Damsel learns which one.",
         "When the Damsel becomes a Townsfolk, they gain that Townsfolk ability and lose the Damsel ability.",
         "The Huntsman gets one guess, and makes it at night."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/a1/Icon_huntsman.png"
     },
     "imp": {
       "name": "Imp",
@@ -712,7 +738,8 @@
         "The Storyteller can give the Minions' original good characters as bluffs to the Demon, since they are not in play.",
         "The Kazali acts at a time that is technically both during setup and during the first night.",
         "The Storyteller may keep the Kazali awake, or put the Kazali to sleep, when waking the Minions to tell them which Minion that they are."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/3/3c/Icon_kazali.png"
     },
     "king": {
       "name": "King",
@@ -722,7 +749,8 @@
         "At the start of the game, the Demon learns who the King is. If a King is created mid-game, the Demon learns who the King is that night.",
         "The King may not survive long enough to use their ability. Once the number of dead players is equal to or greater than the number of alive players, the King learns one alive character each night.",
         "The King may learn good or evil characters, and may even learn the same character more than once."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/dc/Icon_king.png"
     },
     "klutz": {
       "name": "Klutz",
@@ -735,7 +763,8 @@
         "On the first night, the Knight learns two players who are not the Demon.",
         "On subsequent nights, they learn nothing more.",
         "The Knight can learn Townsfolk, Outsiders or even Minions but does not learn which character type they are."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/8/8e/Icon_knight.png"
     },
     "legion": {
       "name": "Legion",
@@ -749,7 +778,8 @@
         "The players that are not Legion may be Townsfolk or Outsiders, in any combination.",
         "If at least one good player voted for the nomination, and that player is \"about to die\", then the execution happens as normal. If only evil players vote for a nomination, the vote tally for that nominee is zero.",
         "Each Legion registers as a Minion as well as a Demon."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/cb/Icon_legion.png"
     },
     "leviathan": {
       "name": "Leviathan",
@@ -785,7 +815,8 @@
         "If the Storyteller thinks it is funny, they may give this player the Lil' Monsta token, which they will need to hide in a pocket, under their hat, or somewhere appropriate. Players may not request that others empty their pockets.",
         "The player with the Lil' Monsta token \"is the Demon\". Good wins if they die. They register as a Demon for characters like the Fortune Teller etc.",
         "If a good player babysits Lil' Monsta, they \"are the Demon\" but they remain good. A dead player babysitting Lil' Monsta ends the game because the Demon \"is dead\"."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/c3/Icon_lilmonsta.png"
     },
     "lleech": {
       "name": "Lleech",
@@ -799,7 +830,8 @@
         "If this player is alive, the Lleech cannot die. If the Lleech is executed, the Storyteller tells the group that the player lives, but not why.",
         "If the player that the Lleech chose dies, the Lleech dies as well. If this means that only one or two players are left alive, good still wins, because the Demon is dead.",
         "From the second night onwards, players that the Lleech attacks die but are not poisoned."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/7/70/Icon_lleech.png"
     },
     "lordoftyphon": {
       "name": "Lord of Typhon",
@@ -809,7 +841,8 @@
         "All evil characters must be in the line at setup.",
         "Evil Travellers and Evil Townsfolk may be part of the line, but do not have to be.",
         "The Lord of Typhon must have an evil character on both sides. They cannot sit at the end of the line of evil characters."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/cf/Icon_lordoftyphon.png"
     },
     "lunatic": {
       "name": "Lunatic",
@@ -830,7 +863,8 @@
       "ability": "Each night*, choose a living player: if good, they die, but they are the only player that can die tonight.",
       "reminders": [
         "Dead"
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/9/92/Icon_lycanthrope.png"
     },
     "magician": {
       "name": "Magician",
@@ -840,7 +874,8 @@
         "On the first night, the Demon learns that the Magician player is one of its Minions.",
         "The Magician does not wake to learn anything.",
         "The Storyteller can point to the Magician and the evil players in any order, so that the evil players won't know which player is the Magician."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/9/93/Icon_magician.png"
     },
     "marionette": {
       "name": "Marionette",
@@ -850,7 +885,8 @@
         "The Marionette neighbors the Demon. There are no players sitting in between the Marionette and the Demon.",
         "The Demon knows which player is the Marionette.",
         "On the first night, the Marionette does not wake to learn the other evil players, and the other Minions do not learn the Marionette."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/cf/Icon_marionette.png"
     },
     "mastermind": {
       "name": "Mastermind",
@@ -894,7 +930,8 @@
       "reminders": [
         "Turns evil",
         "No ability"
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/f/f2/Icon_mezepheles.png"
     },
     "minstrel": {
       "name": "Minstrel",
@@ -935,14 +972,16 @@
       "ability": "Once per game, at night, choose a player: they learn who you are.",
       "reminders": [
         "No ability"
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/f/f0/Icon_nightwatchman.png"
     },
     "noble": {
       "name": "Noble",
       "ability": "You start knowing 3 players, 1 and only 1 of which is evil.",
       "reminders": [
         "Seen"
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/cc/Icon_noble.png"
     },
     "nodashii": {
       "name": "No Dashii",
@@ -960,7 +999,8 @@
         "The Ogre becomes the same alignment as their chosen player immediately on the first night, even if the Ogre is drunk or poisoned.",
         "The Ogre is not told their alignment at the beginning of the game.",
         "If the Ogre changes alignment by other means, the Ogre learns their new alignment, as normal."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/2/25/Icon_ogre.png"
     },
     "ojo": {
       "name": "Ojo",
@@ -970,7 +1010,8 @@
         "The Ojo can kill evil characters, if they wish.",
         "If there are multiple copies of a particular character in play, and the Ojo chooses that character to die, only one of those characters dies.",
         "If the Ojo chooses a character that is not in play, the Storyteller will almost always kill a living good player. It is possible, but uncommon, for the Storyteller to choose a dead player or an evil player to die."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/6f/Icon_ojo.png"
     },
     "oracle": {
       "name": "Oracle",
@@ -984,7 +1025,8 @@
         "The Storyteller does not count the votes out loud, and does not reveal how many players voted once voting is complete.",
         "The Storyteller doesn't reveal which player is \"about to die\".",
         "After nominations have closed, the Storyteller reveals which player is executed, as normal."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/6/61/Icon_organgrinder.png"
     },
     "pacifist": {
       "name": "Pacifist",
@@ -1018,7 +1060,8 @@
       "reminders": [
         "Mad",
         "Has ability"
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/d5/Icon_pixie.png"
     },
     "plaguedoctor": {
       "name": "Plague Doctor",
@@ -1028,7 +1071,8 @@
         "This ability is in effect for the rest of the game.",
         "Nothing else changes for the Storyteller – they don't become evil, they don't become a player, they are not a legitimate player to be targeted by other abilities, and they cannot vote or nominate.",
         "If the Plague Doctor is drunk or poisoned when they die, the Storyteller doesn't gain a Minion ability, even when the Plague Doctor becomes sober and healthy."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/e/e2/Icon_plaguedoctor.png"
     },
     "po": {
       "name": "Po",
@@ -1053,7 +1097,8 @@
         "The player needs to be very influential when determining who wins. Simply spreading false information or voting for good players is usually not enough – they need to be the player that was more responsible for the good team losing than any other good player, and preferably more responsible than any one evil player too. The Storyteller is the judge of whether the Politician's actions qualify.",
         "The Politician may still win with the good team, as normal.",
         "A drunk or poisoned Politician can not change teams."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/a3/Icon_politician.png"
     },
     "poppygrower": {
       "name": "Poppy Grower",
@@ -1066,7 +1111,8 @@
         "If the Poppy Grower dies, the Demon and Minions learn who each other are, as though it were the first night again.",
         "If the Poppy Grower becomes drunk or poisoned, Demons and Minions do not suddenly learn who each other are. If the Poppy Grower is drunk or poisoned when they die, Demons and Minions do not learn who each other are, since the Poppy Grower has no ability that night.",
         "An evil Traveller still learns which player is the Demon when that Traveller enters play."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/9/91/Icon_poppygrower.png"
     },
     "preacher": {
       "name": "Preacher",
@@ -1079,7 +1125,8 @@
         "If the Preacher chooses a player who is not a Minion, nothing happens.",
         "The Preacher may choose dead players.",
         "If the Preacher is drunk or poisoned at the time they choose a player, that player is not affected by the Preacher's ability."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/8/82/Icon_preacher.png"
     },
     "princess": {
       "name": "Princess",
@@ -1089,7 +1136,8 @@
         "The executed player does not have to die for the Princess ability to work.",
         "Exiles don’t count for the Princess ability.",
         "If the Princess is drunk during the day, then sober at night, they prevent the Demon from killing. If the Princess is sober during the day, but drunk at night, they do not."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/3/36/Icon_princess.png"
     },
     "professor": {
       "name": "Professor",
@@ -1107,7 +1155,8 @@
         "The Psychopath does not need to use this ability if they don't want to.",
         "The Psychopath can be nominated and voted for normally. If the Psychopath is executed, they might not die. They play Roshambo (Paper-Rock-Scissors) with the player that nominated them. The nominator needs to win for the Psychopath to die. Drawing or losing means the Psychopath lives.",
         "If the Psychopath is executed, this still counts as the one execution for the day. No more players may be nominated or executed today."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/a3/Icon_psychopath.png"
     },
     "pukka": {
       "name": "Pukka",
@@ -1129,7 +1178,8 @@
       "reminders": [
         "Drunk",
         "Guess used"
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/7/7a/Icon_puzzlemaster.png"
     },
     "ravenkeeper": {
       "name": "Ravenkeeper",
@@ -1157,7 +1207,8 @@
         "The player that was nominated must nominate again immediately or lose their chance to do so. The Storyteller counts down \"3... 2... 1...\" to let the player know how long they have to nominate, should they wish to. If they don't, the Storyteller nominates instead.",
         "The good team wins if all Riot players are dead. If the last Riot dies and only two players are alive, they do not nominate, and the good team wins.",
         "If nobody nominates on the 3rd day, the Storyteller makes the 1st nomination instead."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/2/2d/Icon_riot.png"
     },
     "sage": {
       "name": "Sage",
@@ -1221,7 +1272,8 @@
         "If the evil players are 'equidistant', that means that the closest evil player clockwise is the same number of steps away from the Shugenja as the closest evil player anti-clockwise.",
         "If the evil players are equidistant, the storyteller gives 'arbitrary' information to the Shugenja. This means that the Storyteller chooses whether to tell the Shugenja that the closest evil player is clockwise or anti-clockwise.",
         "The Shugenja doesn't know whether their information is arbitrary or not."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/11/Icon_shugenja.png"
     },
     "slayer": {
       "name": "Slayer",
@@ -1245,7 +1297,8 @@
     },
     "snitch": {
       "name": "Snitch",
-      "ability": "Minions start knowing 3 not-in-play characters."
+      "ability": "Minions start knowing 3 not-in-play characters.",
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/c/c1/Icon_snitch.png"
     },
     "soldier": {
       "name": "Soldier",
@@ -1270,7 +1323,8 @@
         "The Steward learns a player, but not their character.",
         "The Steward learns their information on the first night of the game.",
         "If created mid-game, then the Steward learns their information that night instead."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/f/fe/Icon_steward.png"
     },
     "summoner": {
       "name": "Summoner",
@@ -1280,7 +1334,8 @@
         "The new Demon does not learn which players are Minions, or vice versa. The evil players will need to talk amongst themselves to figure this out.",
         "Even though there is no Demon in play for two days, the game does not end. However, if the Summoner becomes unable to create a Demon (due to dying, becoming drunk on night 3 etc.) good wins.",
         "The newly created Demon acts on the same night that it is created."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/1a/Icon_summoner.png"
     },
     "sweetheart": {
       "name": "Sweetheart",
@@ -1348,7 +1403,8 @@
         "There may be one, two, or three Village Idiots in play, irrespective of the number of players.",
         "If there is only one Village Idiot in play, they are sober.",
         "The drunk Village Idiot may get true information."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/d/da/Icon_villageidiot.png"
     },
     "virgin": {
       "name": "Virgin",
@@ -1365,7 +1421,8 @@
         "During the day, the Vizier cannot die by any means.",
         "After a vote is tallied, if the Vizier chooses to execute the nominee (and at least one good player voted), they are executed immediately. This counts as the 1 execution allowed each day.",
         "After a vote is tallied, if the Vizier chooses to execute the nominee (and no good players voted), nothing happens."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/a/a4/Icon_vizier.png"
     },
     "vortox": {
       "name": "Vortox",
@@ -1418,7 +1475,8 @@
         "If the Storyteller tells the group that the Wizard has made a wish, they need not do so immediately, and can do so at any point later on.",
         "Many wishes have a price. The price changes the game in some way, or changes the wish in some way. It can be anything at all, and is decided by the Storyteller. The Storyteller may or may not tell the Wizard what the price is. The purpose of the price is to rebalance a wish that is unfair for the good team on a mechanical level.",
         "Many wishes leave a clue. The clue can be anything at all, is decided by the Storyteller, and is declared publicly. The purpose of a clue is to rebalance a wish that is unfair to the good team on an informational level."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/b/b5/Icon_wizard.png"
     },
     "wraith": {
       "name": "Wraith",
@@ -1428,7 +1486,8 @@
         "They may open their eyes fully, or just peek.",
         "The Storyteller wakes the Wraith when other evil players also wake, such as when the Demon kills a player, an evil Traveller uses their ability, or a Cult Leader learns that they are evil.",
         "When several players have their eyes open at once, they may communicate if they wish."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/8/8f/Icon_wraith.png"
     },
     "xaan": {
       "name": "Xaan",
@@ -1438,7 +1497,8 @@
         "There can be any number of Outsiders in play, but usually 1 to 4. This can be the normal number of Outsiders if the Xaan was not in play, or something different. This overrides other characters that add or remove Outsiders, such as the Baron.",
         "If the number of Outsiders changes during the game, the Xaan poisons on the night corresponding to the number of Outsiders during setup.",
         "The Xaan needs to be alive in order to poison."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/0/0c/Icon_xaan.png"
     },
     "yaggababble": {
       "name": "Yaggababble",
@@ -1448,7 +1508,8 @@
         "If the Yaggababble says this phrase, the Storyteller may kill a player any time afterwards, until dawn.",
         "The Yaggababble may say this phrase as a standalone sentence, or part of another sentence.",
         "The Yaggababble may say this phrase multiple times per day. If so, the Storyteller may kill multiple players."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/0/08/Icon_yaggababble.png"
     },
     "zealot": {
       "name": "Zealot",
@@ -1458,7 +1519,8 @@
         "Travellers count as alive players.",
         "The Zealot can vote like a normal dead player when dead.",
         "The Zealot does not need to vote for exiles."
-      ]
+      ],
+      "imageUrl": "https://wiki.bloodontheclocktower.com/images/1/16/Icon_zealot.png"
     },
     "zombuul": {
       "name": "Zombuul",

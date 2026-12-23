@@ -88,6 +88,8 @@
     "selectedSummary": "Selected: {{summary}}",
     "editionWithTravelers": "{{name}} · {{core}} + {{traveler}} Travelers",
     "editionTeensy": "{{name}} · {{core}} roles (Teensy)",
+    "editionCollection": "{{name}} · {{core}} + {{traveler}} Travelers (Full Pool)",
+    "collectionCountBadge": "{{count}} roles",
     "defaultSeats": "Default Seats",
     "seatEmpty": "Empty",
     "seatCount": "{{count}}P",

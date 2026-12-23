@@ -236,6 +236,7 @@ export function HomeScriptSelector({
   const editions = officialRoleLibrary.listEditions(locale)
   const standardEditions = editions.filter((e) => e.category === 'standard')
   const teensyEditions = editions.filter((e) => e.category === 'teensyville')
+  const collectionEditions = editions.filter((e) => e.category === 'collection')
 
   const activeCustom =
     selectedScript.kind === 'custom'
@@ -251,16 +252,22 @@ export function HomeScriptSelector({
   const summaryLabel = activeCustom
     ? `${activeCustom.name}${activeCustomVer ? ` · ${activeCustomVer}` : ''} · ${t('home:rail.rolesCount', { count: activeCustom.snapshot.roles.length })}`
     : activeEdition
-      ? activeEdition.travelerCount > 0
-        ? t('home:rail.editionWithTravelers', {
+      ? activeEdition.category === 'collection'
+        ? t('home:rail.editionCollection', {
             name: activeEdition.name,
             core: activeEdition.coreRoleCount,
             traveler: activeEdition.travelerCount,
           })
-        : t('home:rail.editionTeensy', {
-            name: activeEdition.name,
-            core: activeEdition.coreRoleCount,
-          })
+        : activeEdition.travelerCount > 0
+          ? t('home:rail.editionWithTravelers', {
+              name: activeEdition.name,
+              core: activeEdition.coreRoleCount,
+              traveler: activeEdition.travelerCount,
+            })
+          : t('home:rail.editionTeensy', {
+              name: activeEdition.name,
+              core: activeEdition.coreRoleCount,
+            })
       : officialRoleLibrary.getEdition('tb', locale)?.name ?? 'Trouble Brewing'
 
   return (
@@ -366,6 +373,39 @@ export function HomeScriptSelector({
               )
             })}
           </div>
+          {collectionEditions.length > 0 ? (
+            <div className="grid grid-cols-1 gap-1.5">
+              {collectionEditions.map((ed) => {
+                const active =
+                  selectedScript.kind === 'official' &&
+                  selectedScript.editionId === ed.id
+                return (
+                  <button
+                    key={ed.id}
+                    type="button"
+                    aria-pressed={active}
+                    title={ed.name}
+                    data-testid={`${testIdPrefix}-official-script-${ed.id}`}
+                    onClick={() =>
+                      onSelectScript({ kind: 'official', editionId: ed.id })
+                    }
+                    className={`flex min-h-8 items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1 text-xs transition-colors touch-manipulation ${
+                      active
+                        ? 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--accent)]'
+                        : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]/65'
+                    }`}
+                  >
+                    <span className="truncate">{ed.name}</span>
+                    <span className="shrink-0 text-[10px] font-normal text-[var(--ink-muted)] tabular-nums">
+                      {t('home:rail.collectionCountBadge', {
+                        count: ed.roleIds.length,
+                      })}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
         </div>
       ) : customScripts.length === 0 ? (
         <div className="flex flex-col items-center gap-1.5 rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)]/70 px-3 py-3 text-center">

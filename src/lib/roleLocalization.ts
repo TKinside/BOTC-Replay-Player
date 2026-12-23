@@ -5,7 +5,7 @@ import officialScriptsEnRaw from '@/data/officialScripts.en.json'
 import wikiRoleIndexZhRaw from '@/data/wikiRoleIndex.json'
 import wikiRoleIndexEnRaw from '@/data/wikiRoleIndex.en.json'
 
-type OfficialEditionId = 'tb' | 'bmr' | 'snv' | 'ngj' | 'luf'
+type OfficialEditionId = 'tb' | 'bmr' | 'snv' | 'ngj' | 'luf' | 'all-roles'
 
 export interface OfficialEditionLocaleMeta {
   name: string
@@ -91,6 +91,7 @@ for (const r of wikiRoleIndexZhRaw.roles as Array<{
   name: string
   aliases?: string[]
   ability?: string
+  imageUrl?: string
 }>) {
   const key = cleanRoleKey(r.id)
   if (!key) continue
@@ -100,14 +101,27 @@ for (const r of wikiRoleIndexZhRaw.roles as Array<{
       const merged = new Set([...(existing.aliases ?? []), ...r.aliases])
       existing.aliases = [...merged]
     }
+    if (!existing.imageUrl && r.imageUrl) {
+      existing.imageUrl = r.imageUrl
+    }
   } else {
     OFFICIAL_ROLES_ZH.set(key, {
       name: r.name,
       aliases: r.aliases,
       ability: r.ability,
+      ...(r.imageUrl ? { imageUrl: r.imageUrl } : {}),
     })
   }
 }
+
+OFFICIAL_EDITIONS_ZH.set('all-roles', {
+  name: '全角色合集',
+  author: '官方收录全集',
+  summary:
+    '收录全部 205 个官方角色（含三大基础剧本、实验性角色、华灯初上、山雨欲来与全部旅行者），开局即可检索指派。',
+  description:
+    '内置完整官方角色池，涵盖暗流涌动、黯月初升、梦殒春宵、实验性角色、华灯初上、山雨欲来及全部旅行者共 205 个官方收录角色，适合自由混搭或快速开局，无需额外导入剧本 JSON。',
+})
 
 const editionsEnRecord = (
   officialScriptsEnRaw as { editions: Record<string, OfficialEditionLocaleMeta> }
@@ -117,6 +131,14 @@ const OFFICIAL_EDITIONS_EN = new Map<OfficialEditionId, OfficialEditionLocaleMet
     [OfficialEditionId, OfficialEditionLocaleMeta]
   >,
 )
+OFFICIAL_EDITIONS_EN.set('all-roles', {
+  name: 'All Official Roles',
+  author: 'Official Complete Catalog',
+  summary:
+    'All 205 official roles across base editions, Experimental, Huadeng, Shanyu, and all Travelers—ready to assign without importing JSON.',
+  description:
+    'Built-in complete character pool containing all 205 bundled official Blood on the Clocktower roles (Trouble Brewing, Bad Moon Rising, Sects & Violets, Experimental, Huadeng, Shanyu, and all Travelers) for instant setup and freeform matches.',
+})
 
 const OFFICIAL_ROLES_EN = new Map<string, OfficialRoleEnglishOverlay>()
 const officialScriptRolesEn = (
@@ -142,7 +164,8 @@ function isOfficialEditionId(raw: string | undefined): raw is OfficialEditionId 
     raw === 'bmr' ||
     raw === 'snv' ||
     raw === 'ngj' ||
-    raw === 'luf'
+    raw === 'luf' ||
+    raw === 'all-roles'
   )
 }
 
@@ -392,8 +415,8 @@ export function localizeScriptLogoUrl(
   const editionId = resolveOfficialEditionId(script)
   if (!editionId) return rawLogo
 
-  const zhLogo = OFFICIAL_EDITIONS_ZH.get(editionId)?.logoUrl?.trim()
-  const enLogo = OFFICIAL_EDITIONS_EN.get(editionId)?.logoUrl?.trim()
+  const zhLogo = OFFICIAL_EDITIONS_ZH.get(editionId)?.logoUrl?.trim() || undefined
+  const enLogo = OFFICIAL_EDITIONS_EN.get(editionId)?.logoUrl?.trim() || undefined
 
   if (script.origin.kind === 'official-library') {
     return (lng === 'en' ? enLogo : zhLogo) ?? rawLogo
