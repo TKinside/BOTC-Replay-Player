@@ -68,6 +68,21 @@ export function GlobalKpiRuler({
               evil: overview.evilWins,
             })}
           </p>
+          {goodPct !== null && evilPct !== null ? (
+            <div
+              aria-hidden="true"
+              className="mt-1.5 flex h-[2px] w-full overflow-hidden bg-[var(--line)]/60"
+            >
+              <span
+                className="h-full bg-[var(--good)]"
+                style={{ width: `${goodPct}%` }}
+              />
+              <span
+                className="h-full bg-[var(--evil)]"
+                style={{ width: `${evilPct}%` }}
+              />
+            </div>
+          ) : null}
         </div>
 
         <div className="bg-[var(--bg-elevated)] px-3 py-2.5 sm:px-4 sm:py-3.5">

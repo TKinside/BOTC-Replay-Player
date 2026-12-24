@@ -354,7 +354,11 @@ export function RoleMentionInput({
             data-testid="text-color-toolbar"
             role="toolbar"
             aria-label={t('composer:mentionInput.colorBarAria')}
-            className={`fixed ${portalZIndexClass} flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-md`}
+            className={`fixed ${portalZIndexClass} flex max-w-full flex-wrap items-center gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-md`}
+            onPointerDown={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+            }}
             onMouseDown={(e) => {
               e.preventDefault()
               e.stopPropagation()
@@ -382,8 +386,15 @@ export function RoleMentionInput({
                       : 'border-black/20'
                   }`}
                   style={{ backgroundColor: preset.hex }}
+                  onPointerDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                  }}
                   onMouseDown={(e) => {
                     e.preventDefault()
+                    e.stopPropagation()
+                  }}
+                  onClick={(e) => {
                     e.stopPropagation()
                     applyColor(preset.hex)
                   }}
@@ -400,8 +411,15 @@ export function RoleMentionInput({
               title={t('composer:mentionInput.customColorTitle')}
               aria-label={t('composer:mentionInput.customColorTitle')}
               className="inline-flex h-6 items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 text-[11px] font-medium text-[var(--ink)] transition hover:border-[var(--brass)] touch-manipulation"
+              onPointerDown={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+              }}
               onMouseDown={(e) => {
                 e.preventDefault()
+                e.stopPropagation()
+              }}
+              onClick={(e) => {
                 e.stopPropagation()
                 lockedRangeRef.current = selection
                 setCustomPickerActive(true)
@@ -448,8 +466,15 @@ export function RoleMentionInput({
                 data-testid="text-color-clear"
                 title={t('composer:mentionInput.clearColorTitle')}
                 className="inline-flex h-6 items-center rounded border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] touch-manipulation"
+                onPointerDown={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                }}
                 onMouseDown={(e) => {
                   e.preventDefault()
+                  e.stopPropagation()
+                }}
+                onClick={(e) => {
                   e.stopPropagation()
                   clearSelectedColor()
                 }}
@@ -472,7 +497,7 @@ export function RoleMentionInput({
                 ? t('composer:mentionInput.pickerPlayerAria')
                 : t('composer:mentionInput.pickerRoleAria')
             }
-            className={`fixed ${portalZIndexClass} max-h-48 overflow-y-auto rounded-md border border-[var(--line)] bg-[var(--bg-panel)] py-1 shadow-lg`}
+            className={`fixed ${portalZIndexClass} max-h-48 overflow-y-auto rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] py-1 shadow-lg`}
             onClick={(e) => e.stopPropagation()}
           >
             {suggestions.map((item, i) => {
@@ -493,6 +518,8 @@ export function RoleMentionInput({
                       }`}
                       onMouseDown={(e) => {
                         e.preventDefault()
+                      }}
+                      onClick={(e) => {
                         e.stopPropagation()
                         applySuggestion(item)
                       }}
@@ -531,6 +558,8 @@ export function RoleMentionInput({
                     }`}
                     onMouseDown={(e) => {
                       e.preventDefault()
+                    }}
+                    onClick={(e) => {
                       e.stopPropagation()
                       applySuggestion(item)
                     }}

@@ -10,14 +10,14 @@ export const OPENING_PLAY_EVENT = 'botc:play-opening'
 
 /** Viewports narrower than this shorten the opening timeline. */
 export const INTRO_DESKTOP_MIN_WIDTH = 1024
-/** Non-skippable intro unfold duration on desktop, in seconds. */
-export const OPENING_DURATION_SEC = 2.1
-/** Editorial cut beat timing (tower -> cross-cutting title), in seconds. */
-export const OPENING_CUT_SEC = 1.38
+/** Pop-up book intro unfold duration on desktop, in seconds. */
+export const OPENING_DURATION_SEC = 1.5
+/** Editorial title settle beat timing, in seconds. */
+export const OPENING_CUT_SEC = 1.05
 /** Timeline multiplier applied below `INTRO_DESKTOP_MIN_WIDTH`. */
 export const OPENING_MOBILE_TIME_SCALE = 0.85
-/** Click-to-enter exit fade duration, in milliseconds. */
-export const OPENING_EXIT_DURATION_MS = 450
+/** Click-or-key exit fade duration, in milliseconds. */
+export const OPENING_EXIT_DURATION_MS = 350
 
 export type OpeningPhase = 'playing' | 'ready' | 'exiting'
 export type OpeningBeat = 'tower' | 'title'
@@ -62,7 +62,7 @@ export function resolveOpeningTimeScale(viewportWidth: number): number {
   return viewportWidth < INTRO_DESKTOP_MIN_WIDTH ? OPENING_MOBILE_TIME_SCALE : 1
 }
 
-/** Duration in ms before the unskippable intro settles into the clickable ready state. */
+/** Duration in ms before the pop-up intro settles into the calm ready state. */
 export function resolveOpeningReadyDelayMs(timeScale: number): number {
   const safeScale = Number.isFinite(timeScale) && timeScale > 0 ? timeScale : 1
   return Math.round(OPENING_DURATION_SEC * safeScale * 1000)
@@ -74,14 +74,14 @@ export function resolveOpeningCutDelayMs(timeScale: number): number {
   return Math.round(OPENING_CUT_SEC * safeScale * 1000)
 }
 
-/** User clicks/keys may only enter the site after playback completes. */
+/** Users may skip or enter immediately at any moment while playing or ready. */
 export function canEnterFromOpening(phase: OpeningPhase): boolean {
-  return phase === 'ready'
+  return phase === 'playing' || phase === 'ready'
 }
 
-/** Keyboard activation keys accepted when the opening gate is in `ready`. */
+/** Keyboard activation keys accepted to skip or enter from the opening gate. */
 export function isOpeningEnterKey(key: string): boolean {
-  return key === 'Enter' || key === ' '
+  return key === 'Enter' || key === ' ' || key === 'Escape'
 }
 
 /** Reads the per-session played flag; storage failures are treated as "not played". */

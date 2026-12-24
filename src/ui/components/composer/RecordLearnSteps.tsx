@@ -190,7 +190,7 @@ export function RecordLearnSteps({
 
   if (recordPicker === 'learn') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
+      <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
         {learnOptions.map((opt, i) => (
           <button
             key={opt.id}
@@ -223,6 +223,7 @@ export function RecordLearnSteps({
         ))}
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -239,7 +240,7 @@ export function RecordLearnSteps({
 
   if (recordPicker === 'learn-number') {
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         <label className="block text-xs text-[var(--ink-muted)]">
           {t('learnSteps.numberLabel')}
@@ -247,7 +248,7 @@ export function RecordLearnSteps({
             type="number"
             min={0}
             inputMode="numeric"
-            className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+            className="mt-1 min-h-11 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
             value={pending.learnNumberValue}
             onChange={(e) =>
               dispatch({ type: 'SET_LEARN_NUMBER_VALUE', value: e.target.value })
@@ -262,7 +263,7 @@ export function RecordLearnSteps({
               onClick={() =>
                 dispatch({ type: 'SET_LEARN_NUMBER_VALUE', value: String(n) })
               }
-              className={`min-h-9 min-w-9 rounded-md border px-2 text-sm touch-manipulation ${
+              className={`min-h-9 min-w-9 rounded-[2px] border px-2 text-sm touch-manipulation ${
                 pending.learnNumberValue === String(n)
                   ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
                   : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)]'
@@ -274,14 +275,21 @@ export function RecordLearnSteps({
         </div>
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
           {t('learnSteps.suffixLabel')}
-          <input
-            type="text"
-            className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+          <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+            {t('customAndImage.syntaxHint')}
+          </span>
+          <RoleMentionInput
+            rows={1}
+            portalZIndexClass="z-[70]"
+            className="mt-1 min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
             placeholder={t('learnSteps.numberPlaceholder')}
+            aria-label={t('learnSteps.suffixLabel')}
             value={pending.learnNumberSuffix}
-            onChange={(e) =>
-              dispatch({ type: 'SET_LEARN_NUMBER_SUFFIX', value: e.target.value })
+            onChange={(val) =>
+              dispatch({ type: 'SET_LEARN_NUMBER_SUFFIX', value: val })
             }
+            roles={match.script.roles}
+            players={activePhasePlayers}
           />
         </label>
         <QuickPresetChips
@@ -320,6 +328,7 @@ export function RecordLearnSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'learn-from-number' })
             }
@@ -336,18 +345,25 @@ export function RecordLearnSteps({
 
   if (recordPicker === 'learn-yes-no') {
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         <label className="block text-xs text-[var(--ink-muted)]">
           {t('learnSteps.yesNoNoteLabel')}
-          <input
-            type="text"
-            className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+          <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+            {t('customAndImage.syntaxHint')}
+          </span>
+          <RoleMentionInput
+            rows={1}
+            portalZIndexClass="z-[70]"
+            className="mt-1 min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
             placeholder={t('learnSteps.yesNoNotePlaceholder')}
+            aria-label={t('learnSteps.yesNoNoteLabel')}
             value={pending.learnYesNoNote}
-            onChange={(e) =>
-              dispatch({ type: 'SET_LEARN_YES_NO_NOTE', value: e.target.value })
+            onChange={(val) =>
+              dispatch({ type: 'SET_LEARN_YES_NO_NOTE', value: val })
             }
+            roles={match.script.roles}
+            players={activePhasePlayers}
           />
         </label>
         {quickNotePresets && (
@@ -370,7 +386,7 @@ export function RecordLearnSteps({
             onClick={() =>
               dispatch({ type: 'PICK_LEARN_YES_NO', yesNo: 'yes' })
             }
-            className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--good)] touch-manipulation"
+            className="min-h-12 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--good)] touch-manipulation"
           >
             {t('learnSteps.learnYesBtn')}
           </button>
@@ -379,17 +395,18 @@ export function RecordLearnSteps({
             onClick={() =>
               dispatch({ type: 'PICK_LEARN_YES_NO', yesNo: 'no' })
             }
-            className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--evil)] touch-manipulation"
+            className="min-h-12 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--evil)] touch-manipulation"
           >
             {t('learnSteps.learnNoBtn')}
           </button>
         </div>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'learn-from-yes-no' })
           }
-          className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+          className="mt-2 min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
         >
           {chainOmitActor
             ? t('learnSteps.backPrevStep')
@@ -438,7 +455,7 @@ export function RecordLearnSteps({
 
   if (recordPicker === 'learn-two-players-targets') {
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>
@@ -470,7 +487,7 @@ export function RecordLearnSteps({
                     playerId: p.id,
                   })
                 }
-                className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation ${
+                className={`flex min-h-10 items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1.5 text-left text-xs touch-manipulation ${
                   selected
                     ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
                     : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)]'
@@ -490,13 +507,14 @@ export function RecordLearnSteps({
         </div>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
               target: 'learn-from-two-targets',
             })
           }
-          className="mt-2.5 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+          className="mt-2.5 min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
         >
           {t('learnSteps.backToLearn')}
         </button>
@@ -509,7 +527,7 @@ export function RecordLearnSteps({
     recordPicker === 'learn-two-players-role'
   ) {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+      <div className="overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40">
         <div className="p-3">
           {truthBanner}
           {match.script.roles.length > 0 ? (
@@ -530,7 +548,7 @@ export function RecordLearnSteps({
                       query: e.target.value,
                     })
                   }
-                  className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                  className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
                 />
               </label>
               <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
@@ -553,7 +571,7 @@ export function RecordLearnSteps({
                               role,
                             })
                           }
-                          className="min-h-9 rounded-md touch-manipulation"
+                          className="min-h-9 rounded-[2px] touch-manipulation"
                         >
                           <RoleChip role={role} />
                         </button>
@@ -578,6 +596,7 @@ export function RecordLearnSteps({
         </div>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -596,7 +615,7 @@ export function RecordLearnSteps({
 
   if (recordPicker === 'learn-players') {
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>
@@ -625,7 +644,7 @@ export function RecordLearnSteps({
                 onClick={() =>
                   dispatch({ type: 'TOGGLE_LEARN_PLAYER', playerId: p.id })
                 }
-                className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation ${
+                className={`flex min-h-10 items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1.5 text-left text-xs touch-manipulation ${
                   selected
                     ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
                     : 'border-[var(--line)] bg-[var(--bg-panel)] text-[var(--ink)]'
@@ -645,14 +664,21 @@ export function RecordLearnSteps({
         </div>
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
           {t('learnSteps.playersNoteLabel')}
-          <input
-            type="text"
-            className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+          <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+            {t('customAndImage.syntaxHint')}
+          </span>
+          <RoleMentionInput
+            rows={1}
+            portalZIndexClass="z-[70]"
+            className="mt-1 min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
             placeholder={t('learnSteps.playersNotePlaceholder')}
+            aria-label={t('learnSteps.playersNoteLabel')}
             value={pending.learnNoteText}
-            onChange={(e) =>
-              dispatch({ type: 'SET_LEARN_NOTE_TEXT', value: e.target.value })
+            onChange={(val) =>
+              dispatch({ type: 'SET_LEARN_NOTE_TEXT', value: val })
             }
+            roles={match.script.roles}
+            players={activePhasePlayers}
           />
         </label>
         {quickNotePresets && (
@@ -692,6 +718,7 @@ export function RecordLearnSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'learn-from-players' })
             }
@@ -706,7 +733,7 @@ export function RecordLearnSteps({
 
   if (recordPicker === 'learn-roles') {
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         {match.script.roles.length > 0 ? (
           <>
@@ -742,7 +769,7 @@ export function RecordLearnSteps({
                     query: e.target.value,
                   })
                 }
-                className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
               />
             </label>
             <div className="flex max-h-48 flex-col gap-2.5 overflow-y-auto pr-0.5">
@@ -762,7 +789,7 @@ export function RecordLearnSteps({
                           onClick={() =>
                             dispatch({ type: 'TOGGLE_LEARN_ROLE', roleId: role.id })
                           }
-                          className={`min-h-9 rounded-md border px-0.5 py-0.5 touch-manipulation ${
+                          className={`min-h-9 rounded-[2px] border px-0.5 py-0.5 touch-manipulation ${
                             selected
                               ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)]'
                               : 'border-transparent'
@@ -784,14 +811,21 @@ export function RecordLearnSteps({
         )}
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
           {t('learnSteps.rolesNoteLabel')}
-          <input
-            type="text"
-            className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+          <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+            {t('customAndImage.syntaxHint')}
+          </span>
+          <RoleMentionInput
+            rows={1}
+            portalZIndexClass="z-[70]"
+            className="mt-1 min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
             placeholder={t('learnSteps.rolesNotePlaceholder')}
+            aria-label={t('learnSteps.rolesNoteLabel')}
             value={pending.learnNoteText}
-            onChange={(e) =>
-              dispatch({ type: 'SET_LEARN_NOTE_TEXT', value: e.target.value })
+            onChange={(val) =>
+              dispatch({ type: 'SET_LEARN_NOTE_TEXT', value: val })
             }
+            roles={match.script.roles}
+            players={activePhasePlayers}
           />
         </label>
         {quickNotePresets && (
@@ -831,6 +865,7 @@ export function RecordLearnSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'learn-from-roles' })
             }
@@ -847,12 +882,12 @@ export function RecordLearnSteps({
 
   if (recordPicker === 'learn-alignment') {
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {truthBanner}
         <label className="block text-xs text-[var(--ink-muted)]">
           {t('learnSteps.alignmentTargetLabel')}
           <select
-            className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+            className="mt-1 min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-1.5 text-base text-[var(--ink)] sm:text-sm"
             value={pending.learnAlignmentTargetId}
             onChange={(e) =>
               dispatch({
@@ -875,7 +910,7 @@ export function RecordLearnSteps({
             onClick={() =>
               dispatch({ type: 'PICK_LEARN_ALIGNMENT', alignment: 'good' })
             }
-            className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--good)] touch-manipulation"
+            className="min-h-12 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--good)] touch-manipulation"
           >
             {t('learnSteps.goodAlignment')}
           </button>
@@ -884,17 +919,18 @@ export function RecordLearnSteps({
             onClick={() =>
               dispatch({ type: 'PICK_LEARN_ALIGNMENT', alignment: 'evil' })
             }
-            className="min-h-12 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--evil)] touch-manipulation"
+            className="min-h-12 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--evil)] touch-manipulation"
           >
             {t('learnSteps.evilAlignment')}
           </button>
         </div>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'learn-from-alignment' })
           }
-          className="mt-2 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+          className="mt-2 min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink-muted)] touch-manipulation"
         >
           {chainOmitActor
             ? t('learnSteps.backPrevStep')
@@ -905,11 +941,15 @@ export function RecordLearnSteps({
   }
 
   return (
-    <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+    <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
       <label className="block text-xs text-[var(--ink-muted)]">
         {t('learnSteps.customLearnLabel')}
+        <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+          {t('customAndImage.syntaxHint')}
+        </span>
         <RoleMentionInput
-          className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+          portalZIndexClass="z-[70]"
+          className="mt-1 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
           rows={2}
           value={pending.customLearnText}
           onChange={(val) =>
@@ -944,6 +984,7 @@ export function RecordLearnSteps({
         </button>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'learn-from-custom' })
           }

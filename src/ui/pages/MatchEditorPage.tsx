@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   OUTCOME_SOURCE_META_KEY,
@@ -20,7 +20,7 @@ import {
   countUnassignedPlayers,
   findNextUnassignedPlayer,
 } from '@/lib/roleAssignFlow'
-import { localizeScriptName } from '@/lib/roleLocalization'
+import { localizeScriptLogoUrl, localizeScriptName } from '@/lib/roleLocalization'
 import { isSampleMatch } from '@/lib/sampleMatch'
 import {
   attachSavedScriptLink,
@@ -33,10 +33,11 @@ import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
 import { useMatch } from '../hooks/useMatch'
-import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { useMotionEnabled, useMotionLevel } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import {
+  MOTION_EASE,
   MOTION_SPRINGS,
   motionExitTransition,
   motionSpring,
@@ -83,6 +84,8 @@ import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
 import { OutcomeStampBadge } from '../components/motion/OutcomeStampBadge'
 import { GrimoirePopover } from '../components/motion/GrimoirePopover'
+import { ChapterOpeningCurtain } from '../components/motion/ChapterOpeningCurtain'
+import { ProcessProgressCard } from '../components/motion/ProcessProgressCard'
 import { ReplayPlaybackPanel } from '../components/ReplayPlaybackPanel'
 import {
   ExportPanel,
@@ -92,6 +95,47 @@ import { resolveMatchStatusBadge } from '../lib/matchStatusBadge'
 
 type Tab = 'table' | 'log' | 'replay' | 'export'
 
+interface EditorTabMotionCustom {
+  direction: number
+  immersive: boolean
+  enabled: boolean
+}
+
+const EDITOR_TAB_VARIANTS = {
+  initial: ({ direction, immersive, enabled }: EditorTabMotionCustom) => {
+    if (!enabled) {
+      return { opacity: 1, x: 0, y: 0, rotateY: 0 }
+    }
+    if (direction === 0) {
+      return { opacity: 0, x: 0, y: 8, rotateY: 0 }
+    }
+    return {
+      opacity: 0,
+      x: direction * 14,
+      y: 0,
+      rotateY: immersive ? direction * 2.2 : 0,
+    }
+  },
+  animate: ({ direction, enabled }: EditorTabMotionCustom) => ({
+    opacity: 1,
+    x: 0,
+    y: 0,
+    rotateY: 0,
+    transition: {
+      duration: enabled ? (direction === 0 ? 0.22 : 0.24) : 0,
+      ease: MOTION_EASE,
+    },
+  }),
+  exit: ({ direction, immersive, enabled }: EditorTabMotionCustom) => ({
+    opacity: 0,
+    x: enabled && direction !== 0 ? direction * -10 : 0,
+    y: 0,
+    rotateY: enabled && immersive && direction !== 0 ? direction * -2.2 : 0,
+    pointerEvents: 'none' as const,
+    transition: motionExitTransition(enabled, 0.15),
+  }),
+}
+
 function parseInitialEditorTab(raw: string | null): Tab {
   if (raw === 'log' || raw === 'replay' || raw === 'export' || raw === 'table') {
     return raw
@@ -99,9 +143,43 @@ function parseInitialEditorTab(raw: string | null): Tab {
   return 'table'
 }
 
+function resolveExportStageIndex(progress: string | null): number {
+  if (!progress) return 0
+  const lower = progress.toLowerCase()
+  if (
+    lower.includes('png') ||
+    lower.includes('encode') ||
+    lower.includes('finish') ||
+    lower.includes('导出') ||
+    lower.includes('生成') ||
+    lower.includes('保存') ||
+    lower.includes('编码')
+  ) {
+    return 2
+  }
+  if (
+    lower.includes('layout') ||
+    lower.includes('draw') ||
+    lower.includes('render') ||
+    lower.includes('排版') ||
+    lower.includes('绘制') ||
+    lower.includes('渲染') ||
+    lower.includes('布局')
+  ) {
+    return 1
+  }
+  return 0
+}
+
 export function MatchEditorPage() {
   const { matchId } = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  const hasNewMatchCurtain = Boolean(
+    (location.state as { newMatchCurtain?: boolean } | null)?.newMatchCurtain,
+  )
+  const [chapterCurtainOpen, setChapterCurtainOpen] = useState(hasNewMatchCurtain)
   const { locale, t } = useLocale()
   const { settings } = useAppSettings()
   const sync = useCloudSync()
@@ -128,6 +206,7 @@ export function MatchEditorPage() {
     importOfficialRoleQuickActionsMap,
     deleteScript: deleteCustomScript,
   } = useCustomScripts()
+  const motionLevel = useMotionLevel()
   const motionOn = useMotionEnabled()
   const pageTransition = usePageTransition()
   const { match, loading, error, update } = useMatch(matchId)
@@ -202,11 +281,17 @@ export function MatchEditorPage() {
   const [allMatchesForRoster, setAllMatchesForRoster] = useState<Match[]>([])
   const [mobileOutcomeOpen, setMobileOutcomeOpen] = useState(false)
   const [desktopOutcomeOpen, setDesktopOutcomeOpen] = useState(false)
+  const [desktopMoreToolsOpen, setDesktopMoreToolsOpen] = useState(false)
   const [scriptMenuOpen, setScriptMenuOpen] = useState(false)
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
+  const titleCanceledRef = useRef(false)
   const mobileOutcomeTriggerRef = useRef<HTMLButtonElement | null>(null)
   const desktopOutcomeTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const desktopMoreToolsTriggerRef = useRef<HTMLButtonElement | null>(null)
   const scriptMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [mobileAddPlayersOverride, setMobileAddPlayersOverride] = useState<boolean | null>(null)
+  const [desktopAddPlayersOverride, setDesktopAddPlayersOverride] = useState<boolean | null>(null)
   const [styleOverridesMatchId, setStyleOverridesMatchId] = useState(matchId)
   const [exportStyleOverrides, setExportStyleOverrides] = useState<
     Partial<LongImageStyleConfig>
@@ -215,11 +300,25 @@ export function MatchEditorPage() {
   if (styleOverridesMatchId !== matchId) {
     setStyleOverridesMatchId(matchId)
     setExportStyleOverrides({})
+    setEditingTitle(false)
+    setTitleDraft('')
+    setDesktopMoreToolsOpen(false)
+    setMobileAddPlayersOverride(null)
+    setDesktopAddPlayersOverride(null)
+    setChapterCurtainOpen(hasNewMatchCurtain)
     setTabState({
       active: parseInitialEditorTab(searchParams.get('tab')),
       dir: 'none',
     })
   }
+
+  useEffect(() => {
+    if (!hasNewMatchCurtain) return
+    navigate(location.pathname + location.search, {
+      replace: true,
+      state: null,
+    })
+  }, [hasNewMatchCurtain, location.pathname, location.search, navigate])
 
   const globalExportStyle = useMemo(
     () => getLongImageStyleConfig(settings),
@@ -544,6 +643,35 @@ export function MatchEditorPage() {
 
   const mobileAddPlayersExpanded =
     mobileAddPlayersOverride ?? match.players.length === 0
+  const desktopAddPlayersExpanded =
+    desktopAddPlayersOverride ?? (match.players.length === 0 || unassignedCount > 0)
+  const headerSpineColor =
+    resolvedOutcome?.kind === 'good'
+      ? '#35536B'
+      : resolvedOutcome?.kind === 'evil'
+        ? '#8E3B36'
+        : '#9C7A3C'
+
+  function startEditingTitle() {
+    titleCanceledRef.current = false
+    setTitleDraft(match?.title ?? '')
+    setEditingTitle(true)
+  }
+
+  function cancelTitleEdit() {
+    titleCanceledRef.current = true
+    setEditingTitle(false)
+  }
+
+  function commitTitleEdit() {
+    if (titleCanceledRef.current) {
+      titleCanceledRef.current = false
+      return
+    }
+    setEditingTitle(false)
+    const nextRaw = titleDraft
+    void run((current) => service.setTitle(current, nextRaw))
+  }
   const autoOutcomeLabel = resolvedOutcome
     ? resolvedOutcome.kind === 'good'
       ? t('editor:page.outcomeGood')
@@ -637,7 +765,12 @@ export function MatchEditorPage() {
 
   return (
     <div className="flex flex-col gap-3 lg:gap-5">
-      <div className="grimoire-sheet px-2.5 py-2 sm:px-4 sm:py-2.5 lg:sticky lg:top-0 lg:z-30">
+      <div className="grimoire-sheet relative overflow-x-clip py-2 pr-2.5 pl-3.5 sm:py-2.5 sm:pr-4 sm:pl-5 lg:sticky lg:top-0 lg:z-30">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+          style={{ backgroundColor: headerSpineColor }}
+        />
         {/* Mobile (< lg) compact 2-row drafting header */}
         <div className="flex flex-col lg:hidden">
           <div className="flex items-center justify-between gap-2">
@@ -651,9 +784,52 @@ export function MatchEditorPage() {
               >
                 ←
               </Link>
-              <h2 className="heading-card min-w-0 truncate text-sm font-semibold">
-                {displayMatchTitle}
-              </h2>
+              {editingTitle ? (
+                <input
+                  type="text"
+                  maxLength={80}
+                  autoFocus
+                  data-testid="mobile-editor-title-input"
+                  aria-label={t('editor:page.renameTitleAria')}
+                  placeholder={t('editor:page.renameTitlePlaceholder')}
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onBlur={commitTitleEdit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      commitTitleEdit()
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault()
+                      cancelTitleEdit()
+                    }
+                  }}
+                  className="min-h-7 min-w-0 flex-1 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] px-2 text-xs font-medium text-[var(--ink)] outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  data-testid="mobile-editor-title-edit-btn"
+                  aria-label={t('editor:page.renameTitleAria')}
+                  onClick={startEditingTitle}
+                  className="group flex min-w-0 items-center gap-1 rounded-[2px] px-1 py-0.5 text-left transition-colors hover:bg-[var(--bg-deep)]/60 touch-manipulation"
+                >
+                  <h2 className="heading-card min-w-0 truncate text-sm font-semibold">
+                    {displayMatchTitle}
+                  </h2>
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    className="size-3 shrink-0 text-[var(--ink-muted)] opacity-45 transition-opacity group-hover:opacity-100"
+                  >
+                    <path d="M11.2 2.4 13.6 4.8 5.2 13.2 2.4 13.6 2.8 10.8Z" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              )}
               <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/70 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)] tabular-nums">
                 {displayMatchTitle.trim() === localizedScriptName.trim()
                   ? t('editor:page.playerCountOnly', {
@@ -821,22 +997,65 @@ export function MatchEditorPage() {
         </div>
 
         {/* Desktop (>= lg) single-row header */}
-        <div className="hidden lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        <div className="hidden lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-3 lg:gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Link
               to="/"
               onClick={(e) => pageTransition(e, '/')}
-              className="text-xs font-medium text-[var(--accent-soft)] underline-offset-2 hover:underline"
+              className="shrink-0 whitespace-nowrap text-xs font-medium text-[var(--accent-soft)] underline-offset-2 hover:underline"
             >
               {t('editor:page.backToListFull')}
             </Link>
             <span aria-hidden="true" className="text-[var(--line)]">
               |
             </span>
-            <h2 className="heading-card max-w-[18rem] truncate sm:max-w-[24rem]">
-              {displayMatchTitle}
-            </h2>
-            <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/70 px-2 py-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
+            {editingTitle ? (
+              <input
+                type="text"
+                maxLength={80}
+                autoFocus
+                data-testid="editor-title-input"
+                aria-label={t('editor:page.renameTitleAria')}
+                placeholder={t('editor:page.renameTitlePlaceholder')}
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={commitTitleEdit}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    commitTitleEdit()
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault()
+                    cancelTitleEdit()
+                  }
+                }}
+                className="min-h-8 w-52 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] px-2 text-sm font-medium text-[var(--ink)] outline-none xl:w-64"
+              />
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="editor-title-edit-btn"
+                aria-label={t('editor:page.renameTitleAria')}
+                onClick={startEditingTitle}
+                className="group inline-flex min-w-0 max-w-[15.5rem] items-center gap-1.5 rounded-[2px] px-1 py-0.5 text-left transition-colors hover:bg-[var(--bg-deep)]/60 xl:max-w-[19.5rem] touch-manipulation"
+              >
+                <h2 className="heading-card min-w-0 truncate">
+                  {displayMatchTitle}
+                </h2>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                  className="size-3.5 shrink-0 text-[var(--ink-muted)] opacity-45 transition-opacity group-hover:opacity-100"
+                >
+                  <path d="M11.2 2.4 13.6 4.8 5.2 13.2 2.4 13.6 2.8 10.8Z" strokeLinejoin="round" />
+                </svg>
+              </button>
+            )}
+            <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/70 px-2 py-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
               {displayMatchTitle.trim() === localizedScriptName.trim()
                 ? t('editor:page.playerCountOnly', {
                     count: match.players.length,
@@ -849,7 +1068,7 @@ export function MatchEditorPage() {
             {resolveScriptVersion(match.script) ? (
               <span
                 data-testid="editor-script-version-badge"
-                className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ink-muted)]"
+                className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-[var(--ink-muted)]"
               >
                 {resolveScriptVersion(match.script)}
               </span>
@@ -863,7 +1082,7 @@ export function MatchEditorPage() {
               aria-expanded={desktopOutcomeOpen}
               aria-haspopup="menu"
               onClick={() => setDesktopOutcomeOpen((v) => !v)}
-              className="inline-flex min-h-8 items-center gap-1 rounded-[2px] px-0.5 transition-opacity hover:opacity-85 touch-manipulation"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-[2px] px-0.5 transition-opacity hover:opacity-85 touch-manipulation"
             >
               <OutcomeStampBadge status={resolveMatchStatusBadge(match, locale)} />
               <span
@@ -891,7 +1110,7 @@ export function MatchEditorPage() {
           <LayoutGroup id="grimoire-editor-tabs">
             <nav
               aria-label={t('editor:page.workspaceTabsAria')}
-              className="flex flex-wrap items-center gap-1"
+              className="flex shrink-0 items-center gap-0.5"
             >
               {(
                 [
@@ -916,7 +1135,7 @@ export function MatchEditorPage() {
                       setSelectedPlayerId(undefined)
                       setStatus(null)
                     }}
-                    className={`relative min-h-9 shrink-0 px-3 py-1.5 text-sm transition-colors touch-manipulation ${
+                    className={`relative min-h-9 shrink-0 whitespace-nowrap px-2.5 py-1.5 text-sm transition-colors touch-manipulation ${
                       active
                         ? 'font-semibold text-[var(--ink)]'
                         : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -941,51 +1160,36 @@ export function MatchEditorPage() {
             </nav>
           </LayoutGroup>
 
-          <div className="flex items-center gap-2.5">
-            <span className="hidden truncate text-[11px] text-[var(--ink-muted)] tabular-nums xl:inline">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="hidden truncate text-[11px] text-[var(--ink-muted)] tabular-nums 2xl:inline">
               {t('editor:page.autosaveMeta', {
                 time: new Date(match.updatedAt).toLocaleTimeString(),
                 count: match.events.length,
               })}
             </span>
             {sync.syncEnabled ? (
-              <>
-                <button
-                  type="button"
-                  data-testid="match-share-btn"
-                  aria-label={t('editor:shareBtn')}
-                  onClick={() => setShareModalOpen(true)}
-                  className="btn-secondary min-h-8 shrink-0 gap-1 px-2.5 text-xs text-[var(--ink)] touch-manipulation"
-                >
-                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--crystal)]">
-                    <circle cx="12" cy="3.5" r="1.75" />
-                    <circle cx="4" cy="8" r="1.75" />
-                    <circle cx="12" cy="12.5" r="1.75" />
-                    <path d="M5.6 7.1 10.4 4.4M5.6 8.9l4.8 2.7" strokeLinecap="round" />
-                  </svg>
-                  <span>{t('editor:shareBtn')}</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="desktop-match-snapshots-btn"
-                  aria-label={t('editor:snapshots.buttonAria')}
-                  onClick={() => setSnapshotsModalOpen(true)}
-                  className="btn-secondary min-h-8 shrink-0 gap-1 px-2.5 text-xs text-[var(--ink)] touch-manipulation"
-                >
-                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--crystal)]">
-                    <circle cx="8" cy="8" r="5.5" />
-                    <path d="M8 5v3l2 1.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  <span>{t('editor:snapshots.buttonLabel')}</span>
-                </button>
-              </>
+              <button
+                type="button"
+                data-testid="match-share-btn"
+                aria-label={t('editor:shareBtn')}
+                onClick={() => setShareModalOpen(true)}
+                className="btn-secondary min-h-8 shrink-0 gap-1 whitespace-nowrap px-2 text-xs text-[var(--ink)] touch-manipulation"
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--crystal)]">
+                  <circle cx="12" cy="3.5" r="1.75" />
+                  <circle cx="4" cy="8" r="1.75" />
+                  <circle cx="12" cy="12.5" r="1.75" />
+                  <path d="M5.6 7.1 10.4 4.4M5.6 8.9l4.8 2.7" strokeLinecap="round" />
+                </svg>
+                <span>{t('editor:shareBtn')}</span>
+              </button>
             ) : null}
             <button
               type="button"
               data-testid="desktop-match-awards-btn"
               aria-label={t('editor:awards.buttonAria')}
               onClick={() => setAwardsModalOpen(true)}
-              className="btn-secondary min-h-8 shrink-0 gap-1 px-2.5 text-xs text-[var(--ink)] touch-manipulation"
+              className="btn-secondary min-h-8 shrink-0 gap-1 whitespace-nowrap px-2 text-xs text-[var(--ink)] touch-manipulation"
             >
               <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--brass)]">
                 <circle cx="8" cy="6.25" r="3.75" />
@@ -998,16 +1202,68 @@ export function MatchEditorPage() {
                 </span>
               ) : null}
             </button>
-            <button
-              type="button"
-              data-testid="desktop-open-tour-btn"
-              aria-label={t('editor:tour.openBtnAria')}
-              onClick={() => setTourOpen(true)}
-              className="btn-secondary min-h-8 shrink-0 gap-1 px-2.5 text-xs text-[var(--crystal)] touch-manipulation"
-            >
-              <span aria-hidden="true" className="font-semibold">?</span>
-              <span>{t('editor:tour.openBtn')}</span>
-            </button>
+            <div className="relative shrink-0">
+              <button
+                ref={desktopMoreToolsTriggerRef}
+                type="button"
+                data-testid="desktop-more-tools-trigger"
+                aria-label={t('editor:page.moreToolsAria')}
+                aria-expanded={desktopMoreToolsOpen}
+                aria-haspopup="menu"
+                onClick={() => setDesktopMoreToolsOpen((v) => !v)}
+                className="btn-secondary min-h-8 shrink-0 gap-1 whitespace-nowrap px-2 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] touch-manipulation"
+              >
+                <span>{t('editor:page.moreToolsBtn')}</span>
+                <span aria-hidden="true" className="text-[10px] opacity-75">
+                  ▾
+                </span>
+              </button>
+              <GrimoirePopover
+                open={desktopMoreToolsOpen}
+                onOpenChange={setDesktopMoreToolsOpen}
+                triggerRef={desktopMoreToolsTriggerRef}
+                align="right"
+                widthClassName="w-44"
+                ariaLabel={t('editor:page.moreToolsAria')}
+                testId="desktop-more-tools-menu"
+              >
+                {sync.syncEnabled ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="desktop-match-snapshots-btn"
+                    aria-label={t('editor:snapshots.buttonAria')}
+                    onClick={() => {
+                      setDesktopMoreToolsOpen(false)
+                      setSnapshotsModalOpen(true)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-[2px] px-2.5 py-2 text-left text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-deep)]/70 touch-manipulation"
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 shrink-0 text-[var(--crystal)]">
+                      <circle cx="8" cy="8" r="5.5" />
+                      <path d="M8 5v3l2 1.5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span>{t('editor:snapshots.buttonLabel')}</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="desktop-open-tour-btn"
+                  aria-label={t('editor:tour.openBtnAria')}
+                  onClick={() => {
+                    setDesktopMoreToolsOpen(false)
+                    setTourOpen(true)
+                  }}
+                  className="flex w-full items-center gap-2 rounded-[2px] px-2.5 py-2 text-left text-xs font-medium text-[var(--crystal)] transition-colors hover:bg-[var(--bg-deep)]/70 touch-manipulation"
+                >
+                  <span aria-hidden="true" className="inline-flex size-3.5 shrink-0 items-center justify-center font-semibold">
+                    ?
+                  </span>
+                  <span>{t('editor:tour.openBtn')}</span>
+                </button>
+              </GrimoirePopover>
+            </div>
           </div>
         </div>
       </div>
@@ -1052,14 +1308,41 @@ export function MatchEditorPage() {
         />
       ) : null}
 
-      <div
-        key={tab}
-        data-tab-panel={tab}
-        data-tab-dir={tabState.dir}
-        className={
-          motionOn && tabState.dir !== 'none' ? 'grimoire-tab-enter' : undefined
-        }
-      >
+      <div className="relative overflow-x-clip" style={{ perspective: 1400 }}>
+        <AnimatePresence
+          initial={motionOn}
+          mode="popLayout"
+          custom={{
+            direction:
+              tabState.dir === 'backward'
+                ? -1
+                : tabState.dir === 'forward'
+                  ? 1
+                  : 0,
+            immersive: motionLevel === 'immersive',
+            enabled: motionOn,
+          }}
+        >
+          <motion.div
+            key={tab}
+            custom={{
+              direction:
+                tabState.dir === 'backward'
+                  ? -1
+                  : tabState.dir === 'forward'
+                    ? 1
+                    : 0,
+              immersive: motionLevel === 'immersive',
+              enabled: motionOn,
+            }}
+            variants={EDITOR_TAB_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            data-tab-panel={tab}
+            data-tab-dir={tabState.dir}
+            style={{ transformOrigin: 'center center' }}
+          >
         {tab === 'table' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.62fr)_minmax(20rem,1fr)] lg:items-stretch">
           <div
@@ -1371,7 +1654,12 @@ export function MatchEditorPage() {
                     <div className="flex min-w-0 items-center gap-2">
                       <h3 className="heading-section flex items-center gap-2">
                         <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
-                        {t('editor:page.addPlayersTitle')}
+                        <span className="lg:hidden">{t('editor:page.addPlayersTitle')}</span>
+                        <span className="hidden lg:inline">
+                          {match.players.length > 0 && !desktopAddPlayersExpanded
+                            ? t('editor:page.playersRosterTitle')
+                            : t('editor:page.addPlayersTitle')}
+                        </span>
                       </h3>
                       <span className="text-xs text-[var(--ink-muted)] tabular-nums">
                         {t('editor:page.currentCount', {
@@ -1385,6 +1673,21 @@ export function MatchEditorPage() {
                           count: match.script.roles.length,
                         })}
                       </span>
+                      {match.players.length > 0 ? (
+                        <button
+                          type="button"
+                          data-testid="desktop-add-players-toggle"
+                          aria-expanded={desktopAddPlayersExpanded}
+                          onClick={() =>
+                            setDesktopAddPlayersOverride(!desktopAddPlayersExpanded)
+                          }
+                          className="btn-ghost hidden min-h-7 shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-medium text-[var(--accent-soft)] lg:inline-flex"
+                        >
+                          {desktopAddPlayersExpanded
+                            ? t('editor:page.desktopAddPlayersCollapse')
+                            : `+ ${t('editor:page.desktopAddPlayersExpand')}`}
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         data-testid="mobile-add-players-toggle"
@@ -1531,9 +1834,7 @@ export function MatchEditorPage() {
                   </div>
 
                   <div
-                    className={
-                      mobileAddPlayersExpanded ? 'block' : 'hidden lg:block'
-                    }
+                    className={`${mobileAddPlayersExpanded ? 'block' : 'hidden'} ${desktopAddPlayersExpanded ? 'lg:block' : 'lg:hidden'}`}
                   >
                     <DraftingRuleDivider className="my-2.5" />
                     <AddPlayersPanel
@@ -1694,25 +1995,46 @@ export function MatchEditorPage() {
       )}
 
       {tab === 'export' && (
-        <ExportPanel
-          match={match}
-          busy={exporting}
-          progressLabel={exportProgress}
-          errorMessage={exportError}
-          lastExport={lastExport}
-          style={effectiveExportStyle}
-          hasOverrides={Object.keys(exportStyleOverrides).length > 0}
-          onChangeStyle={(patch) =>
-            setExportStyleOverrides((prev) => ({ ...prev, ...patch }))
-          }
-          onChangeScriptAuthor={(author) =>
-            run((current) => service.setCustomScriptAuthor(current, author))
-          }
-          onResetOverrides={() => setExportStyleOverrides({})}
-          onExportPng={() => void exportImage()}
-          onCancelExport={cancelExport}
-        />
+        <div className="flex flex-col gap-3">
+          {exporting ? (
+            <ProcessProgressCard
+              testId="export-long-image-progress-card"
+              title={t('editor:page.exportProgressTitle')}
+              detail={exportProgress ?? undefined}
+              stages={[
+                { id: 'assets', label: t('editor:page.exportStageAssets') },
+                { id: 'layout', label: t('editor:page.exportStageLayout') },
+                { id: 'render', label: t('editor:page.exportStageRender') },
+              ]}
+              activeStageIndex={resolveExportStageIndex(exportProgress)}
+              accent="brass"
+              onCancel={cancelExport}
+              cancelLabel={t('common:actions.cancel')}
+            />
+          ) : null}
+          <ExportPanel
+            match={match}
+            busy={exporting}
+            progressLabel={exportProgress}
+            errorMessage={exportError}
+            lastExport={lastExport}
+            style={effectiveExportStyle}
+            hasOverrides={Object.keys(exportStyleOverrides).length > 0}
+            onChangeStyle={(patch) =>
+              setExportStyleOverrides((prev) => ({ ...prev, ...patch }))
+            }
+            onChangeScriptAuthor={(author) =>
+              run((current) => service.setCustomScriptAuthor(current, author))
+            }
+            onResetOverrides={() => setExportStyleOverrides({})}
+            onExportPng={() => void exportImage()}
+            onCancelExport={cancelExport}
+          />
+        </div>
       )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
       <ScriptLibraryModal
         open={scriptLibraryOpen}
         match={match}
@@ -1844,13 +2166,18 @@ export function MatchEditorPage() {
         itemTitle={displayMatchTitle}
         match={match}
       />
-      </div>
       <WorkspaceSpotlightTour
         open={tourOpen}
         activeTab={tab}
         onSelectTab={switchWorkspaceTab}
         onStepChange={setActiveTourStepId}
         onClose={handleCloseTour}
+      />
+      <ChapterOpeningCurtain
+        open={chapterCurtainOpen}
+        title={displayMatchTitle}
+        logoUrl={localizeScriptLogoUrl(match.script, locale)}
+        onDone={() => setChapterCurtainOpen(false)}
       />
     </div>
   )

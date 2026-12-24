@@ -103,6 +103,10 @@
   },
   "queue": {
     "title": "Review Queue ({{count}})",
+    "processTitle": "Processing Replay Queue",
+    "stageSlice": "Slicing",
+    "stageRecognize": "Recognizing",
+    "stageAssemble": "Assembling",
     "selectedCount": "{{count}} selected",
     "autoSaveClean": "Auto-save clean matches",
     "autoSavedCounter": "{{count}} auto-saved",

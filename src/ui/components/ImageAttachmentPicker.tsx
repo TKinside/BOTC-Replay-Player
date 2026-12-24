@@ -28,7 +28,7 @@ export function ImageAttachmentPicker({
     <div
       className={
         compact
-          ? 'rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-2.5'
+          ? 'rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-2.5'
           : 'flex flex-col gap-2.5'
       }
     >
@@ -43,7 +43,7 @@ export function ImageAttachmentPicker({
         </span>
         <label
           htmlFor={inputId}
-          className={`inline-flex min-h-8 cursor-pointer items-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] touch-manipulation ${
+          className={`inline-flex min-h-8 cursor-pointer items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] touch-manipulation ${
             remaining === 0 || uploading ? 'pointer-events-none opacity-50' : ''
           }`}
         >
@@ -70,7 +70,7 @@ export function ImageAttachmentPicker({
       {!compact && images.length === 0 && (
         <label
           htmlFor={inputId}
-          className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/50 px-4 py-5 text-center transition-colors hover:border-[var(--accent-soft)]"
+          className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/50 px-4 py-5 text-center transition-colors hover:border-[var(--accent-soft)]"
         >
           <span className="text-sm font-medium text-[var(--ink)]">
             {uploading
@@ -98,7 +98,7 @@ export function ImageAttachmentPicker({
           {images.map((img, idx) => (
             <li
               key={img.id}
-              className="group relative overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]"
+              className="group relative overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]"
             >
               <img
                 src={img.dataUrl}

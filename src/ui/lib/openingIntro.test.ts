@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { buildBackupPayload } from '@/lib/matchBackup'
 import { APP_SETTINGS_STORAGE_KEY, DEFAULT_APP_SETTINGS, loadAppSettings } from './appSettings'
 import {
+  OPENING_CUT_SEC,
+  OPENING_DURATION_SEC,
+  OPENING_EXIT_DURATION_MS,
   OPENING_PLAY_EVENT,
   OPENING_SESSION_KEY,
   canEnterFromOpening,
@@ -59,21 +62,27 @@ describe('shouldAutoPlayOpening', () => {
     expect(shouldAutoPlayOpening({ ...base, pathname: '/admin/x' })).toBe(false)
     expect(shouldAutoPlayOpening({ ...base, pathname: '/u/alice' })).toBe(false)
     expect(shouldAutoPlayOpening({ ...base, pathname: '/s/abc1234567' })).toBe(false)
+    expect(shouldAutoPlayOpening({ ...base, pathname: '/legal' })).toBe(false)
+    expect(shouldAutoPlayOpening({ ...base, pathname: '/legal/privacy' })).toBe(false)
   })
 })
 
 describe('isAdminPath', () => {
   it('matches only the admin route segment', () => {
     expect(isAdminPath('/admin')).toBe(true)
+    expect(isAdminPath('/admin/panel')).toBe(true)
     expect(isAdminPath('/administrator')).toBe(false)
     expect(isAdminPath('/settings')).toBe(false)
   })
 })
 
 describe('isDirectPublicPath', () => {
-  it('matches /u/ and /s/ public landing routes only', () => {
+  it('matches /u/, /s/, and /legal direct public landing routes only', () => {
     expect(isDirectPublicPath('/u/alice')).toBe(true)
     expect(isDirectPublicPath('/s/abc123')).toBe(true)
+    expect(isDirectPublicPath('/legal')).toBe(true)
+    expect(isDirectPublicPath('/legal/terms')).toBe(true)
+    expect(isDirectPublicPath('/legalize')).toBe(false)
     expect(isDirectPublicPath('/settings')).toBe(false)
     expect(isDirectPublicPath('/stats')).toBe(false)
     expect(isDirectPublicPath('/matches/1')).toBe(false)
@@ -81,34 +90,41 @@ describe('isDirectPublicPath', () => {
 })
 
 describe('resolveOpeningTimeScale & ready delay', () => {
+  it('exposes the 1.5s / 1.05s / 350ms pop-up choreography timings', () => {
+    expect(OPENING_DURATION_SEC).toBe(1.5)
+    expect(OPENING_CUT_SEC).toBe(1.05)
+    expect(OPENING_EXIT_DURATION_MS).toBe(350)
+  })
+
   it('shortens the timeline below the desktop breakpoint', () => {
     expect(resolveOpeningTimeScale(1440)).toBe(1)
     expect(resolveOpeningTimeScale(1024)).toBe(1)
     expect(resolveOpeningTimeScale(1023)).toBe(0.85)
   })
 
-  it('computes ready and cut delays from 2.1s / 1.38s scaled durations', () => {
-    expect(resolveOpeningReadyDelayMs(1)).toBe(2100)
-    expect(resolveOpeningReadyDelayMs(0.85)).toBe(1785)
-    expect(resolveOpeningReadyDelayMs(0)).toBe(2100)
-    expect(resolveOpeningCutDelayMs(1)).toBe(1380)
-    expect(resolveOpeningCutDelayMs(0.85)).toBe(1173)
-    expect(resolveOpeningCutDelayMs(0)).toBe(1380)
+  it('computes ready and cut delays from 1.5s / 1.05s scaled durations', () => {
+    expect(resolveOpeningReadyDelayMs(1)).toBe(1500)
+    expect(resolveOpeningReadyDelayMs(0.85)).toBe(1275)
+    expect(resolveOpeningReadyDelayMs(0)).toBe(1500)
+    expect(resolveOpeningCutDelayMs(1)).toBe(1050)
+    expect(resolveOpeningCutDelayMs(0.85)).toBe(893)
+    expect(resolveOpeningCutDelayMs(0)).toBe(1050)
   })
 })
 
-describe('unskippable opening phase gate', () => {
-  it('allows entry only once playback settles into ready', () => {
-    expect(canEnterFromOpening('playing')).toBe(false)
+describe('instant-skip opening phase gate', () => {
+  it('allows immediate skip during playing as well as ready, but blocks exiting', () => {
+    expect(canEnterFromOpening('playing')).toBe(true)
     expect(canEnterFromOpening('ready')).toBe(true)
     expect(canEnterFromOpening('exiting')).toBe(false)
   })
 
-  it('accepts Enter and Space only as keyboard entry keys', () => {
+  it('accepts Enter, Space, and Escape as keyboard entry keys', () => {
     expect(isOpeningEnterKey('Enter')).toBe(true)
     expect(isOpeningEnterKey(' ')).toBe(true)
-    expect(isOpeningEnterKey('Escape')).toBe(false)
+    expect(isOpeningEnterKey('Escape')).toBe(true)
     expect(isOpeningEnterKey('a')).toBe(false)
+    expect(isOpeningEnterKey('Tab')).toBe(false)
   })
 })
 

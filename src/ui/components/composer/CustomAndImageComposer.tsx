@@ -9,6 +9,7 @@ import {
 } from '@/lib/customTextCompose'
 import { resolveSeatRoles } from '@/lib/cognitiveOverride'
 import type { EffectivePlayer } from '@/lib/playerTimeline'
+import { shouldAutoFocusRoleSearch } from '@/lib/roleAssignFlow'
 import { getCustomTextActionLabel, type CustomTextActionDef } from '@/registries'
 import { useLocale } from '../../hooks/useLocale'
 import {
@@ -47,6 +48,17 @@ interface Props {
   }) => void
 }
 
+function shouldAutoFocusInput(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return shouldAutoFocusRoleSearch({
+    hasFineHoverPointer: window.matchMedia('(hover: hover) and (pointer: fine)')
+      .matches,
+    hasCoarsePointer: window.matchMedia('(pointer: coarse)').matches,
+  })
+}
+
 export function CustomAndImageComposer({
   match,
   state,
@@ -83,7 +95,7 @@ export function CustomAndImageComposer({
             {t('customAndImage.syntaxHint')}
           </span>
           <RoleMentionInput
-            className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+            className="mt-1 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
             rows={2}
             value={state.text}
             onChange={(val) => dispatch({ type: 'SET_TEXT', text: val })}
@@ -110,7 +122,7 @@ export function CustomAndImageComposer({
         </label>
 
         {state.text.trim() ? (
-          <p className="rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]">
+          <p className="rounded-[2px] bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]">
             <span className="mr-2 text-xs text-[var(--ink-muted)]">
               {t('customAndImage.preview')}
             </span>
@@ -184,7 +196,7 @@ export function CustomAndImageComposer({
 
         <div className="text-xs text-[var(--ink-muted)]">
           <span>{t('customAndImage.actorLabel')}</span>
-          <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
+          <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
             {lockedActorPlayer ? (
               <span className="flex min-w-0 items-center gap-1.5 font-medium">
                 {displayRole && <RoleIcon role={displayRole} size={18} />}
@@ -218,8 +230,8 @@ export function CustomAndImageComposer({
             {t('customAndImage.syntaxHint')}
           </span>
           <RoleMentionInput
-            autoFocus
-            className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+            autoFocus={shouldAutoFocusInput()}
+            className="mt-1 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
             rows={4}
             value={state.text}
             onChange={(val) => dispatch({ type: 'SET_TEXT', text: val })}
@@ -248,7 +260,7 @@ export function CustomAndImageComposer({
         {finalCustomPreview ? (
           <p
             data-testid="custom-text-preview"
-            className="rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]"
+            className="rounded-[2px] bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]"
           >
             <span className="mr-2 text-xs text-[var(--ink-muted)]">
               {t('customAndImage.preview')}
@@ -285,6 +297,7 @@ export function CustomAndImageComposer({
         {(session.returnToPlayerId || session.returnToMultiPlayerIds?.length) && (
           <button
             type="button"
+            data-composer-back="true"
             onClick={backAction}
             className="btn-secondary min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
           >
@@ -302,7 +315,7 @@ export function CustomAndImageComposer({
           {session.lockedActorGroupId ? (
             <>
               <span>{t('customAndImage.actorLabel')}</span>
-              <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
+              <div className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm">
                 <span
                   className={`min-w-0 font-medium ${toneClass(
                     getGroupEntity(session.lockedActorGroupId, locale).tone,
@@ -336,7 +349,7 @@ export function CustomAndImageComposer({
                     type="button"
                     data-testid="custom-quick-multi-actor-toggle"
                     onClick={() => setShowQuickMultiActor((prev) => !prev)}
-                    className={`min-h-9 rounded-md border px-2 text-[11px] touch-manipulation ${
+                    className={`min-h-9 rounded-[2px] border px-2 text-[11px] touch-manipulation ${
                       showQuickMultiActor
                         ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
                         : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
@@ -347,7 +360,7 @@ export function CustomAndImageComposer({
                   <button
                     type="button"
                     onClick={() => dispatch({ type: 'ADD_ACTOR_SLOT' })}
-                    className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation"
+                    className="min-h-9 min-w-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation"
                     aria-label={t('customAndImage.addActorAria')}
                     title={t('customAndImage.addActorAria')}
                   >
@@ -365,7 +378,7 @@ export function CustomAndImageComposer({
                         ),
                       })
                     }
-                    className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation disabled:opacity-40"
+                    className="min-h-9 min-w-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation disabled:opacity-40"
                     aria-label={t('customAndImage.removeCurrentActorAria')}
                     title={t('customAndImage.removeCurrentActorAria')}
                   >
@@ -376,7 +389,7 @@ export function CustomAndImageComposer({
               {showQuickMultiActor && sortedPlayers.length > 0 && (
                 <div
                   data-testid="custom-quick-multi-actor-grid"
-                  className="mb-2 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)]/70 p-2"
+                  className="mb-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]/70 p-2"
                 >
                   <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
                     <span>
@@ -439,7 +452,7 @@ export function CustomAndImageComposer({
                 </div>
               )}
               {state.actorIds.length === 0 ? (
-                <p className="rounded-md border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-2 py-2 text-[var(--ink-muted)]">
+                <p className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-2 py-2 text-[var(--ink-muted)]">
                   {t('customAndImage.noActorSlot')}
                 </p>
               ) : (
@@ -447,7 +460,7 @@ export function CustomAndImageComposer({
                   {state.actorIds.map((aid, index) => (
                     <li key={`actor-slot-${index}`} className="flex gap-1.5">
                       <select
-                        className={`min-h-11 min-w-0 flex-1 rounded-md border px-2 py-2 text-base text-[var(--ink)] sm:text-sm ${
+                        className={`min-h-11 min-w-0 flex-1 rounded-[2px] border px-2 py-2 text-base text-[var(--ink)] sm:text-sm ${
                           state.pickField === 'actor' &&
                           state.actorSlotIndex === index
                             ? 'border-[var(--accent-soft)] bg-[var(--bg-deep)]'
@@ -493,7 +506,7 @@ export function CustomAndImageComposer({
                         onClick={() =>
                           dispatch({ type: 'REMOVE_ACTOR_SLOT', index })
                         }
-                        className="min-h-11 shrink-0 rounded-md border border-[var(--line)] px-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                        className="min-h-11 shrink-0 rounded-[2px] border border-[var(--line)] px-2 text-xs text-[var(--ink-muted)] touch-manipulation"
                         aria-label={t('customAndImage.removeActorAria', {
                           index: index + 1,
                         })}
@@ -520,7 +533,7 @@ export function CustomAndImageComposer({
             </span>
             <select
               aria-label={t('customAndImage.actionLabel')}
-              className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+              className="mt-1 min-h-11 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
               value={state.actionId}
               onChange={(e) =>
                 dispatch({ type: 'SET_ACTION_ID', actionId: e.target.value })
@@ -538,7 +551,7 @@ export function CustomAndImageComposer({
             </select>
           </label>
           {state.actionId === CUSTOM_ACTION_OPTION_ID && (
-            <div className="mt-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/60 p-2">
+            <div className="mt-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/60 p-2">
               <input
                 type="text"
                 value={state.customActionText}
@@ -550,7 +563,7 @@ export function CustomAndImageComposer({
                 }
                 placeholder={t('customAndImage.customActionPlaceholder')}
                 aria-label={t('customAndImage.customActionAria')}
-                className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base font-medium sm:text-sm"
+                className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base font-medium sm:text-sm"
                 style={
                   state.customActionColor
                     ? { color: state.customActionColor }
@@ -655,7 +668,7 @@ export function CustomAndImageComposer({
               <button
                 type="button"
                 onClick={() => dispatch({ type: 'ADD_TARGET_SLOT' })}
-                className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation"
+                className="min-h-9 min-w-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation"
                 aria-label={t('customAndImage.addTargetAria')}
                 title={t('customAndImage.addTargetAria')}
               >
@@ -673,7 +686,7 @@ export function CustomAndImageComposer({
                     ),
                   })
                 }
-                className="min-h-9 min-w-9 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation disabled:opacity-40"
+                className="min-h-9 min-w-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] text-sm text-[var(--ink)] touch-manipulation disabled:opacity-40"
                 aria-label={t('customAndImage.removeCurrentTargetAria')}
                 title={t('customAndImage.removeCurrentTargetAria')}
               >
@@ -682,7 +695,7 @@ export function CustomAndImageComposer({
             </div>
           </div>
           {state.targetIds.length === 0 ? (
-            <p className="rounded-md border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-2 py-2 text-[var(--ink-muted)]">
+            <p className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-2 py-2 text-[var(--ink-muted)]">
               {t('customAndImage.noTargetSlot')}
             </p>
           ) : (
@@ -690,7 +703,7 @@ export function CustomAndImageComposer({
               {state.targetIds.map((tid, index) => (
                 <li key={`target-slot-${index}`} className="flex gap-1.5">
                   <select
-                    className={`min-h-11 min-w-0 flex-1 rounded-md border px-2 py-2 text-base text-[var(--ink)] sm:text-sm ${
+                    className={`min-h-11 min-w-0 flex-1 rounded-[2px] border px-2 py-2 text-base text-[var(--ink)] sm:text-sm ${
                       state.pickField === 'target' &&
                       state.targetSlotIndex === index
                         ? 'border-[var(--accent-soft)] bg-[var(--bg-deep)]'
@@ -733,7 +746,7 @@ export function CustomAndImageComposer({
                     onClick={() =>
                       dispatch({ type: 'REMOVE_TARGET_SLOT', index })
                     }
-                    className="min-h-11 shrink-0 rounded-md border border-[var(--line)] px-2 text-xs text-[var(--ink-muted)] touch-manipulation"
+                    className="min-h-11 shrink-0 rounded-[2px] border border-[var(--line)] px-2 text-xs text-[var(--ink-muted)] touch-manipulation"
                     aria-label={t('customAndImage.removeTargetAria', {
                       index: index + 1,
                     })}
@@ -753,7 +766,7 @@ export function CustomAndImageComposer({
           {t('customAndImage.syntaxHint')}
         </span>
         <RoleMentionInput
-          className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+          className="mt-1 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
           rows={3}
           value={state.text}
           onChange={(val) => dispatch({ type: 'SET_TEXT', text: val })}
@@ -782,7 +795,7 @@ export function CustomAndImageComposer({
       {finalCustomPreview ? (
         <p
           data-testid="custom-text-preview"
-          className="mt-2 rounded-md bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]"
+          className="mt-2 rounded-[2px] bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]"
         >
           <span className="mr-2 text-xs text-[var(--ink-muted)]">
             {t('customAndImage.preview')}
@@ -842,6 +855,7 @@ export function CustomAndImageComposer({
       {session.returnToGroup && (
         <button
           type="button"
+          data-composer-back="true"
           onClick={() => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_GROUP' })}
           className="btn-secondary mt-2 min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >
@@ -852,6 +866,7 @@ export function CustomAndImageComposer({
       {session.returnToPlayerId && (
         <button
           type="button"
+          data-composer-back="true"
           onClick={() => dispatch({ type: 'RETURN_FROM_CUSTOM_TO_PLAYER' })}
           className="btn-secondary mt-2 min-h-10 w-full px-3 py-2 text-sm text-[var(--ink-muted)]"
         >

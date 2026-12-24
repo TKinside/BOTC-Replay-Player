@@ -9,6 +9,20 @@
     "ongoing": "Ongoing",
     "finished": "Ended"
   },
+  "group": {
+    "ariaLabel": "Group matches by",
+    "byScript": "By Script",
+    "byMonth": "By Month",
+    "flat": "Flat",
+    "expandAll": "Expand All",
+    "collapseAll": "Collapse All",
+    "summary": "{{groups}} groups · {{matches}} matches",
+    "expand": "Expand",
+    "collapse": "Collapse",
+    "goodShort": "Good {{count}}",
+    "evilShort": "Evil {{count}}",
+    "ongoingShort": "Live {{count}}"
+  },
   "empty": {
     "noMatches": "No matching matches",
     "emptyList": "No matches yet",

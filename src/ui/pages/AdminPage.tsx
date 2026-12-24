@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { LayoutGroup, motion } from 'motion/react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   EMPTY_TIPTAP_DOC,
   resolveAnnouncementLifecycle,
@@ -22,7 +22,13 @@ import { AdminOverviewAndModerationPanel } from '../components/admin/AdminOvervi
 import { AdminMaintenancePanel } from '../components/admin/AdminMaintenancePanel'
 import { AdminUsersAndBackupPanel } from '../components/admin/AdminUsersAndBackupPanel'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
-import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
+import {
+  MOTION_DURATION,
+  MOTION_SPRINGS,
+  motionExitTransition,
+  motionSpring,
+  motionTransition,
+} from '../lib/motionPrefs'
 import { fetchAdminFeedback } from '../lib/feedbackApi'
 import {
   adminLogin,
@@ -367,7 +373,11 @@ export function AdminPage() {
   if (!session.authenticated) {
     return (
       <div className="mx-auto my-10 w-full max-w-md">
-        <div className="grimoire-card relative p-6">
+        <div className="grimoire-card relative overflow-hidden py-6 pr-6 pl-7">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--accent)]"
+          />
           <TarotCornerBrackets className="z-10" />
           <p className="font-manuscript text-xs tracking-[0.08em] text-[var(--brass)]">
             {t('admin:loginEyebrow')}
@@ -392,7 +402,7 @@ export function AdminPage() {
                 data-testid="admin-password-input"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+                className="w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--brass)]"
                 placeholder={t('admin:passwordPlaceholder')}
               />
             </div>
@@ -507,7 +517,28 @@ export function AdminPage() {
         </div>
       </LayoutGroup>
 
-      {activeTab === 'overview' ? (
+      <div className="relative overflow-x-clip">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={activeTab}
+            role="tabpanel"
+            aria-labelledby={`admin-tab-${activeTab}`}
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={
+              motionOn
+                ? {
+                    opacity: 0,
+                    y: -4,
+                    pointerEvents: 'none',
+                    transition: motionExitTransition(motionOn, 0.13),
+                  }
+                : { opacity: 0, pointerEvents: 'none' }
+            }
+            transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+            className="flex flex-col gap-5"
+          >
+            {activeTab === 'overview' ? (
         <>
           <AdminMaintenancePanel onUnauthorized={handleUnauthorized} />
           <AdminOverviewAndModerationPanel onUnauthorized={handleUnauthorized} />
@@ -723,7 +754,7 @@ export function AdminPage() {
                 key={key}
                 type="button"
                 onClick={() => setFilter(key)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                className={`rounded-[2px] px-3 py-1.5 text-xs font-medium transition-colors ${
                   filter === key
                     ? 'border border-[var(--brass)] bg-[var(--bg-elevated)] text-[var(--accent)] shadow-2xs'
                     : 'border border-[var(--line)]/60 bg-[var(--bg-panel)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -842,6 +873,9 @@ export function AdminPage() {
           )}
         </>
       )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
 
       <GrimoireConfirmDialog
         open={pendingDeleteItem !== null}

@@ -297,7 +297,7 @@ export function RecordCustomActionStep({
       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
         <button
           type="button"
-          data-record-back-btn="true"
+          data-composer-back="true"
           data-testid="custom-qa-prev-btn"
           onClick={() =>
             stepIndex > 0

@@ -207,6 +207,7 @@ function LoggedInAccountPanel({
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarErr, setAvatarErr] = useState<string | null>(null)
   const [displayName, setDisplayName] = useState(user.displayName)
+  const [folioTitle, setFolioTitle] = useState(user.folioTitle ?? '')
   const [bio, setBio] = useState(user.bio)
   const [email, setEmail] = useState(user.email ?? '')
   const [visibility, setVisibility] = useState<ProfileVisibility>(user.profileVisibility)
@@ -237,6 +238,7 @@ function LoggedInAccountPanel({
     try {
       const res = await updateSelfProfile({
         displayName,
+        folioTitle: folioTitle.trim(),
         bio,
         email: email.trim() || null,
         profileVisibility: visibility,
@@ -609,6 +611,20 @@ function LoggedInAccountPanel({
               className={INPUT_CLS}
             />
           </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs text-[var(--ink-muted)]">
+            {t('common:publicPlaza.folioTitleLabel')}
+          </label>
+          <input
+            type="text"
+            maxLength={24}
+            data-testid="auth-folio-title-input"
+            value={folioTitle}
+            onChange={(e) => setFolioTitle(e.target.value)}
+            placeholder={t('common:publicPlaza.folioTitlePlaceholder')}
+            className={INPUT_CLS}
+          />
         </div>
         <div>
           <label className="mb-1 block text-xs text-[var(--ink-muted)]">

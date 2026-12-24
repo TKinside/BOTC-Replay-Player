@@ -21,6 +21,8 @@ import { loadPlayerAliases } from '../lib/playerAliasStorage'
 import {
   countMatchStatuses,
   filterMatches,
+  groupMatchesForArchive,
+  type MatchGroupMode,
   type MatchStatusCounts,
   type MatchStatusFilter,
 } from '../lib/matchListUtils'
@@ -44,6 +46,7 @@ import {
   CompactMatchCard,
   FeaturedMatchCard,
 } from '../components/home/MatchArchiveCards'
+import { MatchArchiveDrawerList } from '../components/home/MatchArchiveDrawerList'
 import {
   HomeScriptSelector,
   resolveSelectedScriptLabel,
@@ -60,11 +63,34 @@ const STATUS_FILTER_OPTIONS: readonly {
   { id: 'finished', labelKey: 'filter.finished' },
 ]
 
+const GROUP_MODE_STORAGE_KEY = 'botc:home-group-mode-v1'
+
+const GROUP_MODE_OPTIONS: readonly {
+  id: MatchGroupMode
+  labelKey: 'group.byScript' | 'group.byMonth' | 'group.flat'
+}[] = [
+  { id: 'script', labelKey: 'group.byScript' },
+  { id: 'month', labelKey: 'group.byMonth' },
+  { id: 'flat', labelKey: 'group.flat' },
+]
+
+function loadStoredGroupMode(): MatchGroupMode {
+  try {
+    const raw = window.localStorage.getItem(GROUP_MODE_STORAGE_KEY)
+    if (raw === 'script' || raw === 'month' || raw === 'flat') return raw
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'script'
+}
+
 function MatchArchiveToolbar({
   searchQuery,
   onSearchChange,
   statusFilter,
   onStatusFilterChange,
+  groupMode,
+  onGroupModeChange,
   counts,
   motionOn,
 }: {
@@ -72,13 +98,15 @@ function MatchArchiveToolbar({
   onSearchChange: (next: string) => void
   statusFilter: MatchStatusFilter
   onStatusFilterChange: (next: MatchStatusFilter) => void
+  groupMode: MatchGroupMode
+  onGroupModeChange: (next: MatchGroupMode) => void
   counts: MatchStatusCounts
   motionOn: boolean
 }) {
   const { t } = useLocale()
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="relative flex-1 sm:max-w-xs">
+    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="relative flex-1 lg:max-w-[230px]">
         <input
           type="search"
           value={searchQuery}
@@ -99,49 +127,90 @@ function MatchArchiveToolbar({
         ) : null}
       </div>
 
-      <LayoutGroup id="home-status-filter">
-        <div
-          role="tablist"
-          aria-label={t('home:statusFilterAria')}
-          className="inline-flex w-full shrink-0 items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 p-0.5 sm:w-auto"
-        >
-          {STATUS_FILTER_OPTIONS.map((opt) => {
-            const active = statusFilter === opt.id
-            const count = counts[opt.id]
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={`home-filter-${opt.id}`}
-                onClick={() => onStatusFilterChange(opt.id)}
-                className={`relative flex-1 px-3 py-1 text-xs transition-colors sm:flex-initial touch-manipulation ${
-                  active
-                    ? 'font-medium text-[var(--ink)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {active ? (
-                  <motion.span
-                    layoutId="home-status-filter-pill"
-                    data-testid="home-status-pill"
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)] shadow-xs"
-                    transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                  />
-                ) : null}
-                <span className="relative z-10 inline-flex items-center gap-1 whitespace-nowrap">
-                  <span>{t(`home:${opt.labelKey}`)}</span>
-                  <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                    {count}
+      <div className="flex flex-wrap items-center gap-2">
+        <LayoutGroup id="home-status-filter">
+          <div
+            role="tablist"
+            aria-label={t('home:statusFilterAria')}
+            className="inline-flex shrink-0 items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 p-0.5"
+          >
+            {STATUS_FILTER_OPTIONS.map((opt) => {
+              const active = statusFilter === opt.id
+              const count = counts[opt.id]
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`home-filter-${opt.id}`}
+                  onClick={() => onStatusFilterChange(opt.id)}
+                  className={`relative px-2.5 py-1 text-xs transition-colors touch-manipulation ${
+                    active
+                      ? 'font-medium text-[var(--ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="home-status-filter-pill"
+                      data-testid="home-status-pill"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)] shadow-xs"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    />
+                  ) : null}
+                  <span className="relative z-10 inline-flex items-center gap-1 whitespace-nowrap">
+                    <span>{t(`home:${opt.labelKey}`)}</span>
+                    <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                      {count}
+                    </span>
                   </span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      </LayoutGroup>
+                </button>
+              )
+            })}
+          </div>
+        </LayoutGroup>
+
+        <LayoutGroup id="home-group-mode">
+          <div
+            role="tablist"
+            aria-label={t('home:group.ariaLabel')}
+            className="inline-flex shrink-0 items-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 p-0.5"
+          >
+            {GROUP_MODE_OPTIONS.map((opt) => {
+              const active = groupMode === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`home-group-${opt.id}`}
+                  onClick={() => onGroupModeChange(opt.id)}
+                  className={`relative px-2.5 py-1 text-xs transition-colors touch-manipulation ${
+                    active
+                      ? 'font-medium text-[var(--ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="home-group-mode-pill"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)] shadow-xs"
+                      transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                    />
+                  ) : null}
+                  <span className="relative z-10 whitespace-nowrap">
+                    {t(`home:${opt.labelKey}`)}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </LayoutGroup>
+      </div>
     </div>
   )
 }
@@ -339,11 +408,34 @@ export function MatchListPage() {
   )
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<MatchStatusFilter>('all')
+  const [groupMode, setGroupMode] = useState<MatchGroupMode>(loadStoredGroupMode)
+  const [drawerExpandedKeys, setDrawerExpandedKeys] = useState<Set<string> | null>(
+    null,
+  )
+  const [searchExpandedKeys, setSearchExpandedKeys] = useState<Set<string> | null>(
+    null,
+  )
   const [selectedScript, setSelectedScript] = useState<HomeLaunchScriptChoice>({
     kind: 'official',
     editionId: 'tb',
   })
   const [mobileScriptPickerOpen, setMobileScriptPickerOpen] = useState(false)
+
+  const handleGroupModeChange = useCallback((next: MatchGroupMode) => {
+    setGroupMode(next)
+    setDrawerExpandedKeys(null)
+    setSearchExpandedKeys(null)
+    try {
+      window.localStorage.setItem(GROUP_MODE_STORAGE_KEY, next)
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [])
+
+  const handleSearchChange = useCallback((next: string) => {
+    setSearchQuery(next)
+    setSearchExpandedKeys(null)
+  }, [])
 
   const effectiveSelectedScript: HomeLaunchScriptChoice =
     selectedScript.kind === 'custom' &&
@@ -423,7 +515,7 @@ export function MatchListPage() {
           matchOptions,
         )
       }
-      navigate(`/matches/${match.id}`)
+      navigate(`/matches/${match.id}`, { state: { newMatchCurtain: true } })
     } catch (e) {
       setError(e instanceof Error ? e.message : t('home:errors.createFailed'))
       setCreating(false)
@@ -471,6 +563,60 @@ export function MatchListPage() {
     () => filterMatches(matches, searchQuery, statusFilter),
     [matches, searchQuery, statusFilter],
   )
+  const archiveGroups = useMemo(
+    () =>
+      groupMode === 'flat'
+        ? []
+        : groupMatchesForArchive(filteredMatches, groupMode, locale),
+    [filteredMatches, groupMode, locale],
+  )
+  const isSearching = searchQuery.trim() !== ''
+  const effectiveExpandedKeys = useMemo(() => {
+    if (groupMode === 'flat') return new Set<string>()
+    if (isSearching) {
+      return searchExpandedKeys ?? new Set(archiveGroups.map((g) => g.key))
+    }
+    if (drawerExpandedKeys !== null) return drawerExpandedKeys
+    return archiveGroups[0] ? new Set([archiveGroups[0].key]) : new Set<string>()
+  }, [
+    groupMode,
+    isSearching,
+    searchExpandedKeys,
+    drawerExpandedKeys,
+    archiveGroups,
+  ])
+
+  const handleToggleDrawerGroup = useCallback(
+    (key: string) => {
+      const next = new Set(effectiveExpandedKeys)
+      if (next.has(key)) {
+        next.delete(key)
+      } else {
+        next.add(key)
+      }
+      if (isSearching) {
+        setSearchExpandedKeys(next)
+      } else {
+        setDrawerExpandedKeys(next)
+      }
+    },
+    [effectiveExpandedKeys, isSearching],
+  )
+
+  const handleToggleAllDrawers = useCallback(() => {
+    const allOpen =
+      archiveGroups.length > 0 &&
+      archiveGroups.every((g) => effectiveExpandedKeys.has(g.key))
+    const next = allOpen
+      ? new Set<string>()
+      : new Set(archiveGroups.map((g) => g.key))
+    if (isSearching) {
+      setSearchExpandedKeys(next)
+    } else {
+      setDrawerExpandedKeys(next)
+    }
+  }, [archiveGroups, effectiveExpandedKeys, isSearching])
+
   const featuredMatch = filteredMatches[0] ?? null
   const remainingMatches = filteredMatches.slice(1)
 
@@ -594,9 +740,11 @@ export function MatchListPage() {
 
         <MatchArchiveToolbar
           searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={handleSearchChange}
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
+          groupMode={groupMode}
+          onGroupModeChange={handleGroupModeChange}
           counts={statusCounts}
           motionOn={motionOn}
         />
@@ -626,11 +774,11 @@ export function MatchListPage() {
             onCreateMatch={() => void createMatch()}
             onTrySampleMatch={() => void openSampleMatch(true)}
             onResetFilters={() => {
-              setSearchQuery('')
+              handleSearchChange('')
               setStatusFilter('all')
             }}
           />
-        ) : (
+        ) : groupMode === 'flat' ? (
           <div className="flex flex-col gap-4">
             <AnimatePresence mode="popLayout" initial={false}>
               {featuredMatch ? (
@@ -669,6 +817,26 @@ export function MatchListPage() {
               </ul>
             ) : null}
           </div>
+        ) : (
+          <MatchArchiveDrawerList
+            groups={archiveGroups}
+            mode={groupMode}
+            totalMatches={filteredMatches.length}
+            expandedKeys={effectiveExpandedKeys}
+            onToggleGroup={handleToggleDrawerGroup}
+            onToggleAll={handleToggleAllDrawers}
+            motionOn={motionOn}
+            pageTransition={pageTransition}
+            onDeleteMatch={(match) => setPendingDeleteMatch(match)}
+            isMatchPublic={(match) =>
+              Boolean(user) && visibilityMap.get(match.id) === 'public'
+            }
+            canToggleMatchPublic={(match) =>
+              canTogglePublic && !isSampleMatch(match)
+            }
+            isTogglingPublic={(match) => togglingPublicIds.has(match.id)}
+            onToggleMatchPublic={(match) => void handleToggleMatchPublic(match)}
+          />
         )}
       </section>
 

@@ -11,7 +11,22 @@ import {
   normalizeCustomAlignmentLabel,
   resolvePlayerMentionColor,
 } from '@/lib/customTextCompose'
-import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
+import {
+  NO_ABILITY_STATUS_LABEL,
+  type PlayerStatusSyncResult,
+} from '@/lib/playerStatusSync'
+import { shouldAutoFocusRoleSearch } from '@/lib/roleAssignFlow'
+
+function shouldAutoFocusInput(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return shouldAutoFocusRoleSearch({
+    hasFineHoverPointer: window.matchMedia('(hover: hover) and (pointer: fine)')
+      .matches,
+    hasCoarsePointer: window.matchMedia('(pointer: coarse)').matches,
+  })
+}
 import {
   previewCustomAlignmentColor,
   type EffectivePlayer,
@@ -32,6 +47,7 @@ import {
   getMadnessOptions,
   getNominateExecuteOptions,
   getPlayerRecordActions,
+  normalizeCustomStatusLabel,
   PlayerActionIcon,
   getRoleChangeOptions,
   getStatusAnomalyGroups,
@@ -238,7 +254,7 @@ export function RecordPlayerSteps({
     }
 
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>
             {t('playerSteps.checkedPlayersCount', { count: pickedCount })}
@@ -326,7 +342,7 @@ export function RecordPlayerSteps({
               return (
                 <label
                   key={p.id}
-                  className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs select-none transition ${
+                  className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-[2px] border px-2.5 py-1.5 text-xs select-none transition ${
                     checked
                       ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium'
                       : 'border-[var(--line)] bg-[var(--bg-panel)]'
@@ -373,6 +389,7 @@ export function RecordPlayerSteps({
         </button>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -399,7 +416,7 @@ export function RecordPlayerSteps({
             note={t('playerSteps.causeOnlyExecutionNote')}
           />
         )}
-        <div className="overflow-hidden rounded-md border border-[var(--line)]">
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
         {nominateExecuteOptions.map((opt, i) => (
           <button
             key={opt.id}
@@ -422,6 +439,7 @@ export function RecordPlayerSteps({
         ))}
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'nominate-execute' })
           }
@@ -469,7 +487,7 @@ export function RecordPlayerSteps({
           ? playerLogLabel(match, targetPlayer, locale)
           : t('playerSteps.playerTargetFallback')
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
           {locale === 'en'
             ? `${actorHeading} ${t('playerSteps.nominatedVerb')} ${targetLabel}`
@@ -492,7 +510,7 @@ export function RecordPlayerSteps({
             </button>
             <input
               type="number"
-              className="min-h-11 min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-center text-base text-[var(--ink)] tabular-nums sm:text-sm"
+              className="min-h-11 min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-center text-base text-[var(--ink)] tabular-nums sm:text-sm"
               value={pending.nominateVoteCount}
               onChange={(e) =>
                 dispatch({ type: 'SET_NOMINATE_VOTE_COUNT', value: e.target.value })
@@ -520,7 +538,7 @@ export function RecordPlayerSteps({
               onClick={() =>
                 dispatch({ type: 'SET_NOMINATE_VOTE_COUNT', value: String(n) })
               }
-              className={`min-h-9 min-w-9 rounded-md border px-2 text-sm tabular-nums touch-manipulation ${
+              className={`min-h-9 min-w-9 rounded-[2px] border px-2 text-sm tabular-nums touch-manipulation ${
                 pending.nominateVoteCount === String(n)
                   ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] text-[var(--accent-soft)]'
                   : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)]'
@@ -531,7 +549,7 @@ export function RecordPlayerSteps({
           ))}
         </div>
 
-        <div className="mt-3 rounded-md border border-[var(--line)] bg-[var(--bg-panel)]/70 p-2.5">
+        <div className="mt-3 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/70 p-2.5">
           <p className="mb-2 text-xs font-medium text-[var(--ink)]">
             {t('playerSteps.voterModeLabel')}
           </p>
@@ -551,7 +569,7 @@ export function RecordPlayerSteps({
               return (
                 <label
                   key={mode}
-                  className={`flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs select-none transition ${
+                  className={`flex min-h-9 cursor-pointer items-center gap-2 rounded-[2px] border px-2.5 py-1.5 text-xs select-none transition ${
                     active
                       ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--ink)]'
                       : 'border-[var(--line)] bg-[var(--bg-deep)]/40 text-[var(--ink-muted)]'
@@ -627,7 +645,7 @@ export function RecordPlayerSteps({
                     return (
                       <label
                         key={p.id}
-                        className={`flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-xs select-none transition ${
+                        className={`flex min-h-9 cursor-pointer items-center gap-2 rounded-[2px] border px-2 py-1.5 text-xs select-none transition ${
                           checked
                             ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)]'
                             : 'border-[var(--line)] bg-[var(--bg-deep)]/50'
@@ -678,12 +696,13 @@ export function RecordPlayerSteps({
             onClick={() =>
               dispatch({ type: 'CONFIRM_NOMINATE_VOTES', commitDirectly: false })
             }
-            className="min-h-10 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation"
+            className="min-h-10 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-xs text-[var(--ink)] touch-manipulation"
           >
             {t('modal.addToDraftContinue')}
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({
                 type: 'NAVIGATE_BACK',
@@ -723,7 +742,7 @@ export function RecordPlayerSteps({
               <p className="mb-1 px-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
                 {group.label}
               </p>
-              <div className="overflow-hidden rounded-md border border-[var(--line)]">
+              <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
                 {group.options.map((opt, i) => (
                   <button
                     key={opt.id}
@@ -779,10 +798,11 @@ export function RecordPlayerSteps({
         })}
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'player-from-status' })
           }
-          className="flex min-h-11 w-full items-center justify-center rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="flex min-h-11 w-full items-center justify-center rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
           {t('playerSteps.backToActions')}
         </button>
@@ -791,17 +811,112 @@ export function RecordPlayerSteps({
   }
 
   if (recordPicker === 'status-anomaly-custom') {
+    const isReleaseMode =
+      pending.pendingStatusOptionId === 'release-custom-status'
+    const activeCustomStatuses = pendingPlayer
+      ? (liveStatusSync.byPlayerId.get(pendingPlayer.id)?.customStatuses ?? [])
+      : []
+    const activeCustomSet = new Set(activeCustomStatuses)
+    const quickPickStatuses = isReleaseMode
+      ? activeCustomStatuses
+      : Array.from(liveStatusSync.customStatusColors.keys()).filter(
+          (lbl) => lbl !== NO_ABILITY_STATUS_LABEL && !activeCustomSet.has(lbl),
+        )
+    const normalizedCustomStatus = normalizeCustomStatusLabel(
+      pending.customStatusText,
+    )
+
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+        <div className="mb-2.5 inline-flex rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5 text-xs">
+          <button
+            type="button"
+            aria-pressed={!isReleaseMode}
+            data-testid="custom-status-mode-add"
+            onClick={() =>
+              dispatch({
+                type: 'SET_STATUS_ANOMALY_CUSTOM_MODE',
+                optionId: 'custom-status',
+              })
+            }
+            className={`min-h-8 rounded-[2px] px-2.5 py-1 text-xs transition-colors touch-manipulation ${
+              !isReleaseMode
+                ? 'bg-[var(--bg-elevated)] font-semibold text-[var(--ink)] shadow-xs'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {t('playerSteps.customStatusModeAdd')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={isReleaseMode}
+            data-testid="custom-status-mode-remove"
+            onClick={() =>
+              dispatch({
+                type: 'SET_STATUS_ANOMALY_CUSTOM_MODE',
+                optionId: 'release-custom-status',
+              })
+            }
+            className={`min-h-8 rounded-[2px] px-2.5 py-1 text-xs transition-colors touch-manipulation ${
+              isReleaseMode
+                ? 'bg-[var(--bg-elevated)] font-semibold text-[var(--ink)] shadow-xs'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {t('playerSteps.customStatusModeRemove')}
+          </button>
+        </div>
+
         <p className="mb-2 text-sm text-[var(--ink)]">
-          {actorHeading}…
+          {locale === 'en'
+            ? `${actorHeading} ${t(
+                isReleaseMode
+                  ? 'playerSteps.customStatusReleaseVerb'
+                  : 'playerSteps.customStatusGainVerb',
+              )}`
+            : `${actorHeading}${t(
+                isReleaseMode
+                  ? 'playerSteps.customStatusReleaseVerb'
+                  : 'playerSteps.customStatusGainVerb',
+              )}`}
         </p>
+
+        {quickPickStatuses.length > 0 && (
+          <div className="mb-2.5">
+            <p className="mb-1 text-[11px] text-[var(--ink-muted)]">
+              {t(
+                isReleaseMode
+                  ? 'playerSteps.customStatusQuickPickRemove'
+                  : 'playerSteps.customStatusQuickPickAdd',
+              )}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {quickPickStatuses.map((label) => (
+                <button
+                  key={label}
+                  type="button"
+                  data-testid={`custom-status-quick-chip-${label}`}
+                  onClick={() =>
+                    dispatch({
+                      type: 'SET_CUSTOM_STATUS_TEXT',
+                      value: normalizeCustomStatusLabel(label),
+                    })
+                  }
+                  className="min-h-7 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-0.5 text-xs text-[var(--ink)] transition-colors hover:border-[var(--brass)] touch-manipulation"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <label className="block text-xs text-[var(--ink-muted)]">
           {t('playerSteps.customStatusLabel')}
           <input
             type="text"
-            autoFocus
-            className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+            autoFocus={shouldAutoFocusInput()}
+            className="mt-1 min-h-11 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
             placeholder={t('playerSteps.customStatusPlaceholder')}
             value={pending.customStatusText}
             onChange={(e) =>
@@ -817,7 +932,7 @@ export function RecordPlayerSteps({
         </label>
         <button
           type="button"
-          disabled={!pending.customStatusText.trim()}
+          disabled={!normalizedCustomStatus}
           onClick={() =>
             dispatch({ type: 'CONFIRM_CUSTOM_STATUS', commitDirectly: true })
           }
@@ -828,7 +943,7 @@ export function RecordPlayerSteps({
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button
             type="button"
-            disabled={!pending.customStatusText.trim()}
+            disabled={!normalizedCustomStatus}
             onClick={() =>
               dispatch({ type: 'CONFIRM_CUSTOM_STATUS', commitDirectly: false })
             }
@@ -838,6 +953,7 @@ export function RecordPlayerSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'status-from-custom' })
             }
@@ -861,7 +977,7 @@ export function RecordPlayerSteps({
             dispatch={dispatch}
           />
         )}
-        <div className="overflow-hidden rounded-md border border-[var(--line)]">
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
         {deathReviveCategories.map((category, i) => (
           <button
             key={category.id}
@@ -884,6 +1000,7 @@ export function RecordPlayerSteps({
         ))}
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -910,7 +1027,7 @@ export function RecordPlayerSteps({
             dispatch={dispatch}
           />
         )}
-        <div className="overflow-hidden rounded-md border border-[var(--line)]">
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
         {pendingDeathReviveCategory.options.map((opt, i) => (
           <button
             key={opt.id}
@@ -927,6 +1044,7 @@ export function RecordPlayerSteps({
         ))}
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -1039,7 +1157,7 @@ export function RecordPlayerSteps({
             dispatch={dispatch}
           />
         )}
-        <div className="overflow-hidden rounded-md border border-[var(--line)]">
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
         {roleChangeOptions.map((opt, i) => (
           <button
             key={opt.id}
@@ -1056,6 +1174,7 @@ export function RecordPlayerSteps({
         ))}
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -1081,7 +1200,7 @@ export function RecordPlayerSteps({
       ? match.script.roles.find((r) => r.id === rcTargetPlayer.roleId)
       : undefined
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+      <div className="overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40">
         <div className="p-3">
           {match.script.roles.length > 0 ? (
             <>
@@ -1116,7 +1235,7 @@ export function RecordPlayerSteps({
                       query: e.target.value,
                     })
                   }
-                  className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                  className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
                 />
               </label>
               <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
@@ -1133,7 +1252,7 @@ export function RecordPlayerSteps({
                           onClick={() =>
                             dispatch({ type: 'PICK_ROLE_CHANGE_ROLE', role })
                           }
-                          className={`min-h-9 rounded-md touch-manipulation ${
+                          className={`min-h-9 rounded-[2px] touch-manipulation ${
                             pending.pendingRoleChangeOverrideEnabled &&
                             pending.pendingRoleChangeRoleId === role.id
                               ? 'ring-2 ring-[var(--accent)]'
@@ -1163,6 +1282,7 @@ export function RecordPlayerSteps({
         </div>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -1179,7 +1299,7 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'role-change-alignment') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
+      <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
         {alignmentChangeOptions.map((opt, i) => (
           <button
             key={opt.id}
@@ -1196,6 +1316,7 @@ export function RecordPlayerSteps({
         ))}
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -1214,7 +1335,7 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'role-change-alignment-custom') {
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
           {locale === 'en'
             ? `${actorHeading} ${t('playerSteps.nowIs')}${
@@ -1252,8 +1373,8 @@ export function RecordPlayerSteps({
           {t('playerSteps.customAlignmentLabel')}
           <input
             type="text"
-            autoFocus
-            className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+            autoFocus={shouldAutoFocusInput()}
+            className="mt-1 min-h-11 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
             placeholder={t('playerSteps.customAlignmentPlaceholder')}
             value={pending.customAlignmentText}
             onChange={(e) =>
@@ -1328,6 +1449,7 @@ export function RecordPlayerSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({
                 type: 'NAVIGATE_BACK',
@@ -1345,7 +1467,7 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'claim-role-picker') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+      <div className="overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40">
         <div className="p-3">
           {match.script.roles.length > 0 ? (
             <>
@@ -1365,7 +1487,7 @@ export function RecordPlayerSteps({
                       query: e.target.value,
                     })
                   }
-                  className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                  className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
                 />
               </label>
               <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
@@ -1382,7 +1504,7 @@ export function RecordPlayerSteps({
                           onClick={() =>
                             dispatch({ type: 'PICK_CLAIM_ROLE', role })
                           }
-                          className="min-h-9 rounded-md touch-manipulation"
+                          className="min-h-9 rounded-[2px] touch-manipulation"
                         >
                           <RoleChip role={role} />
                         </button>
@@ -1414,6 +1536,7 @@ export function RecordPlayerSteps({
         </button>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -1430,7 +1553,7 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'claim-role-custom') {
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
           {locale === 'en'
             ? `${actorHeading} ${t('playerSteps.claimVerb')}`
@@ -1438,21 +1561,23 @@ export function RecordPlayerSteps({
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
           {t('playerSteps.customClaimLabel')}
-          <input
-            type="text"
-            autoFocus
-            className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+          <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+            {t('customAndImage.syntaxHint')}
+          </span>
+          <RoleMentionInput
+            rows={3}
+            autoFocus={shouldAutoFocusInput()}
+            portalZIndexClass="z-[70]"
+            data-testid="claim-custom-mention-input"
+            className="mt-1 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
             placeholder={t('playerSteps.customClaimPlaceholder')}
+            aria-label={t('playerSteps.customClaimAria')}
             value={pending.customClaimText}
-            onChange={(e) =>
-              dispatch({ type: 'SET_CUSTOM_CLAIM_TEXT', value: e.target.value })
+            onChange={(val) =>
+              dispatch({ type: 'SET_CUSTOM_CLAIM_TEXT', value: val })
             }
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                dispatch({ type: 'CONFIRM_CUSTOM_CLAIM', commitDirectly: true })
-              }
-            }}
+            roles={match.script.roles}
+            players={activePhasePlayers}
           />
         </label>
         <button
@@ -1478,6 +1603,7 @@ export function RecordPlayerSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({
                 type: 'NAVIGATE_BACK',
@@ -1503,7 +1629,7 @@ export function RecordPlayerSteps({
         data-testid="claim-role-followup"
         className="flex flex-col gap-2.5"
       >
-        <div className="rounded-md border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/80 p-3">
+        <div className="rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/80 p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-[var(--crystal)]">
               {t('playerSteps.claimedRoleDoneBadge')}
@@ -1571,7 +1697,7 @@ export function RecordPlayerSteps({
         <section
           data-testid="claim-followup-suggestions"
           aria-label={t('playerSteps.claimSuggestionsAria')}
-          className="overflow-hidden rounded-md border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/65"
+          className="overflow-hidden rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/65"
         >
           <div className="border-b border-[var(--line)] px-3 py-2">
             <span className="text-xs font-medium text-[var(--crystal)]">
@@ -1677,6 +1803,7 @@ export function RecordPlayerSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({
                 type: 'NAVIGATE_BACK',
@@ -1716,7 +1843,7 @@ export function RecordPlayerSteps({
       ? playerOptionLabel(match, abilityTargetPlayer, locale)
       : actorHeading
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
           {locale === 'en'
             ? `${headingName} ${t(isLoseMode ? 'playerSteps.lostVerb' : 'playerSteps.gainedVerb')}`
@@ -1724,28 +1851,30 @@ export function RecordPlayerSteps({
         </p>
         <label className="block text-xs text-[var(--ink-muted)]">
           {t(isLoseMode ? 'playerSteps.customLoseAbilityLabel' : 'playerSteps.customAbilityLabel')}
-          <input
-            type="text"
-            autoFocus
-            className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+          <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+            {t('customAndImage.syntaxHint')}
+          </span>
+          <RoleMentionInput
+            rows={2}
+            autoFocus={shouldAutoFocusInput()}
+            portalZIndexClass="z-[70]"
+            data-testid="gain-ability-custom-mention-input"
+            className="mt-1 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
             placeholder={t(
               isLoseMode
                 ? 'playerSteps.customLoseAbilityPlaceholder'
                 : 'playerSteps.customAbilityPlaceholder',
             )}
+            aria-label={t('playerSteps.customAbilityAria')}
             value={pending.customAbilityText}
-            onChange={(e) =>
+            onChange={(val) =>
               dispatch({
                 type: 'SET_CUSTOM_ABILITY_TEXT',
-                value: e.target.value,
+                value: val,
               })
             }
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                dispatch({ type: 'CONFIRM_CUSTOM_ABILITY', commitDirectly: true })
-              }
-            }}
+            roles={match.script.roles}
+            players={activePhasePlayers}
           />
         </label>
         <button
@@ -1771,6 +1900,7 @@ export function RecordPlayerSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({
                 type: 'NAVIGATE_BACK',
@@ -1797,7 +1927,7 @@ export function RecordPlayerSteps({
             dispatch={dispatch}
           />
         )}
-        <div className="overflow-hidden rounded-md border border-[var(--line)]">
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
         {madnessOptions.map((opt, i) => (
           <button
             key={opt.id}
@@ -1817,6 +1947,7 @@ export function RecordPlayerSteps({
         ))}
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'status-from-mad' })
           }
@@ -1831,7 +1962,7 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'mad-role') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+      <div className="overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40">
         <div className="p-3">
           {match.script.roles.length > 0 ? (
             <>
@@ -1851,7 +1982,7 @@ export function RecordPlayerSteps({
                       query: e.target.value,
                     })
                   }
-                  className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                  className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
                 />
               </label>
               <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
@@ -1868,7 +1999,7 @@ export function RecordPlayerSteps({
                           onClick={() =>
                             dispatch({ type: 'PICK_MADNESS_ROLE', role })
                           }
-                          className="min-h-9 rounded-md touch-manipulation"
+                          className="min-h-9 rounded-[2px] touch-manipulation"
                         >
                           <RoleChip role={role} />
                         </button>
@@ -1893,6 +2024,7 @@ export function RecordPlayerSteps({
         </div>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'mad-from-substep' })
           }
@@ -1932,7 +2064,7 @@ export function RecordPlayerSteps({
 
   if (recordPicker === 'mad-custom') {
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <p className="mb-2 text-sm text-[var(--ink)]">
           {locale === 'en'
             ? `${actorHeading} ${t('playerSteps.madVerb')}`
@@ -1944,7 +2076,7 @@ export function RecordPlayerSteps({
             {t('customAndImage.syntaxHint')}
           </span>
           <RoleMentionInput
-            className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+            className="mt-1 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
             rows={2}
             value={pending.customMadText}
             onChange={(val) =>
@@ -1979,6 +2111,7 @@ export function RecordPlayerSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'mad-from-custom' })
             }
@@ -2001,8 +2134,8 @@ export function RecordPlayerSteps({
               {t('customAndImage.syntaxHint')}
             </span>
             <RoleMentionInput
-              autoFocus
-              className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+              autoFocus={shouldAutoFocusInput()}
+              className="mt-1 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
               rows={3}
               value={state.text}
               onChange={(val) => dispatch({ type: 'SET_TEXT', text: val })}
@@ -2040,6 +2173,7 @@ export function RecordPlayerSteps({
           {state.recordStepHistory.length > 0 && (
             <button
               type="button"
+              data-composer-back="true"
               onClick={() => dispatch({ type: 'UNDO_STEP' })}
               className="btn-secondary min-h-10 px-2 py-1.5 text-xs font-medium"
             >
@@ -2115,7 +2249,7 @@ export function RecordPlayerSteps({
         {isMultiPlayer && (
           <div
             data-testid="multi-player-subject-banner"
-            className="rounded-md border border-[var(--accent-soft)]/40 bg-[var(--bg-elevated)]/80 p-2.5 text-xs"
+            className="rounded-[2px] border border-[var(--accent-soft)]/40 bg-[var(--bg-elevated)]/80 p-2.5 text-xs"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
@@ -2179,7 +2313,7 @@ export function RecordPlayerSteps({
         {shouldShowRecommendations && (
           <section
             aria-label={t('playerSteps.suggestionsAria')}
-            className="overflow-hidden rounded-md border border-[var(--accent-soft)]/40 bg-[var(--bg-elevated)]/70"
+            className="overflow-hidden rounded-[2px] border border-[var(--accent-soft)]/40 bg-[var(--bg-elevated)]/70"
           >
             <div className="border-b border-[var(--line)]/80 px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2440,7 +2574,7 @@ export function RecordPlayerSteps({
           <section
             data-testid="claimed-ability-suggestions"
             aria-label={t('playerSteps.claimSuggestionsAria')}
-            className="overflow-hidden rounded-md border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/70"
+            className="overflow-hidden rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--bg-elevated)]/70"
           >
             <div className="border-b border-[var(--line)]/80 px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2574,7 +2708,7 @@ export function RecordPlayerSteps({
               onClick={() =>
                 dispatch({ type: 'PICK_PLAYER_ACTION', action: opt })
               }
-              className="flex min-h-11 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left text-xs text-[var(--ink)] transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation sm:text-sm"
+              className="flex min-h-11 items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left text-xs text-[var(--ink)] transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation sm:text-sm"
             >
               <PlayerActionIcon
                 id={opt.id}
@@ -2589,7 +2723,7 @@ export function RecordPlayerSteps({
             </button>
           ))}
         </div>
-        <div className="overflow-hidden rounded-md border border-[var(--line)]">
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
           {state.session?.entryPlayerId ? (
             <button
               type="button"
@@ -2619,7 +2753,7 @@ export function RecordPlayerSteps({
           <button
             type="button"
             onClick={() => dispatch({ type: 'ENTER_READY', openEditor: false })}
-            className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+            className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
           >
             {t('playerSteps.backToCurrentDraft')}
           </button>
@@ -2640,7 +2774,7 @@ export function RecordPlayerSteps({
       {hasGlobalCard ? (
         <section
           data-testid="script-global-quick-actions-section"
-          className="overflow-hidden rounded-md border border-[var(--brass)]/45 bg-[var(--bg-elevated)]"
+          className="overflow-hidden rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-elevated)]"
         >
           <div className="flex items-center justify-between gap-2 border-b border-[var(--line)]/70 bg-[var(--bg-panel)]/70 px-3 py-2">
             <span className="text-xs font-medium text-[var(--ink)]">
@@ -2733,7 +2867,7 @@ export function RecordPlayerSteps({
           type="button"
           data-testid="open-multi-player-select"
           onClick={() => dispatch({ type: 'OPEN_MULTI_PLAYER_SELECT' })}
-          className="flex min-h-12 w-full items-center justify-between gap-2 rounded-md border border-[var(--accent-soft)]/45 bg-[var(--bg-elevated)] px-3 py-2 text-left touch-manipulation hover:border-[var(--accent-soft)]"
+          className="flex min-h-12 w-full items-center justify-between gap-2 rounded-[2px] border border-[var(--accent-soft)]/45 bg-[var(--bg-elevated)] px-3 py-2 text-left touch-manipulation hover:border-[var(--accent-soft)]"
         >
           <span className="min-w-0">
             <span className="block text-sm font-medium text-[var(--ink)]">
@@ -2761,7 +2895,7 @@ export function RecordPlayerSteps({
               onClick={() =>
                 dispatch({ type: 'OPEN_GROUP_PICKER', groupId: opt.id })
               }
-              className={`min-h-11 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-sm touch-manipulation ${toneClass(opt.tone)}`}
+              className={`min-h-11 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2 text-sm touch-manipulation ${toneClass(opt.tone)}`}
             >
               {opt.label}
               {opt.hint && (
@@ -2778,7 +2912,7 @@ export function RecordPlayerSteps({
         <p className="mb-1.5 text-xs text-[var(--ink-muted)]">
           {t('playerSteps.globalFeatures')}
         </p>
-        <div className="overflow-hidden rounded-md border border-[var(--line)]">
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
           {globalRecordActions.map((action, i) => (
             <button
               key={action.id}
@@ -2819,7 +2953,7 @@ export function RecordPlayerSteps({
         <button
           type="button"
           onClick={() => dispatch({ type: 'ENTER_READY', openEditor: false })}
-          className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
+          className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink-muted)] touch-manipulation"
         >
           {t('playerSteps.backToCurrentDraft')}
         </button>

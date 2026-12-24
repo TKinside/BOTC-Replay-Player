@@ -4,7 +4,6 @@ import { motion } from 'motion/react'
 import type { PlayerStatRow } from '@/lib/matchStats'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
-import { DIALOG_MOTION_TOKENS } from '../../lib/dialogMotion'
 import {
   formatPct,
   GRIMOIRE_CHART_PALETTE,
@@ -250,7 +249,9 @@ export function PlayerStatsSection({
                             colSpan={7}
                             className="border-t border-[var(--line)]/70 bg-[var(--bg-deep)]/40 p-3 sm:p-4"
                           >
-                            <PlayerDetailDrawer player={row} />
+                            <div style={{ perspective: 1200 }}>
+                              <PlayerDetailDrawer player={row} />
+                            </div>
                           </td>
                         </tr>
                       )}
@@ -374,16 +375,10 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
 
   return (
     <motion.div
-      initial={
-        motionOn
-          ? { opacity: 0, y: -DIALOG_MOTION_TOKENS.drawerRevealOffsetPx }
-          : false
-      }
-      animate={{ opacity: 1, y: 0 }}
-      transition={motionTransition(
-        motionOn,
-        DIALOG_MOTION_TOKENS.drawerRevealDuration,
-      )}
+      style={{ transformOrigin: 'top center' }}
+      initial={motionOn ? { opacity: 0, rotateX: -5, y: -6 } : false}
+      animate={{ opacity: 1, rotateX: 0, y: 0 }}
+      transition={motionTransition(motionOn, 0.22)}
       className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start"
     >
       <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-3">

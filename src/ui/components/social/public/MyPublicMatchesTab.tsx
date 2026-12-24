@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { getMatchService } from '@/application'
 import type { Match } from '@/domain'
 import { buildProfilePath, type MyMatchVisibilityItem } from '@/lib/socialContent'
+import { updateSelfProfile } from '../../../lib/authApi'
 import {
   batchUpdateItemVisibility,
   fetchMyMatchesVisibility,
@@ -18,7 +19,7 @@ type FilterMode = 'all' | 'public' | 'private'
 
 /** Owner management tab for toggling match visibility, batch actions, and share links. */
 export function MyPublicMatchesTab() {
-  const { user } = useAuth()
+  const { user, setUser } = useAuth()
   const { t } = useLocale()
   const [items, setItems] = useState<MyMatchVisibilityItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -28,10 +29,19 @@ export function MyPublicMatchesTab() {
   const [copied, setCopied] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [folioTitleDraft, setFolioTitleDraft] = useState(user?.folioTitle ?? '')
+  const [savingFolioTitle, setSavingFolioTitle] = useState(false)
   const [shareState, setShareState] = useState<{
     item: MyMatchVisibilityItem
     match?: Match
   } | null>(null)
+
+  const serverFolioTitle = user?.folioTitle ?? ''
+  const [syncedFolioTitle, setSyncedFolioTitle] = useState(serverFolioTitle)
+  if (syncedFolioTitle !== serverFolioTitle) {
+    setSyncedFolioTitle(serverFolioTitle)
+    setFolioTitleDraft(serverFolioTitle)
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -127,6 +137,28 @@ export function MyPublicMatchesTab() {
     }
   }
 
+  const handleSaveFolioTitle = async (e: FormEvent) => {
+    e.preventDefault()
+    if (savingFolioTitle) return
+    setSavingFolioTitle(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const res = await updateSelfProfile({ folioTitle: folioTitleDraft.trim() })
+      setUser(res.user)
+      setFolioTitleDraft(res.user.folioTitle ?? '')
+      setNotice(t('common:publicPlaza.folioTitleSaved'))
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : t('common:publicPlaza.folioTitleSaveFailed'),
+      )
+    } finally {
+      setSavingFolioTitle(false)
+    }
+  }
+
+  const folioTitleChanged = folioTitleDraft.trim() !== (user.folioTitle ?? '').trim()
+
   return (
     <div className="space-y-4">
       <div className="grimoire-card relative space-y-2.5 p-4">
@@ -173,6 +205,35 @@ export function MyPublicMatchesTab() {
             {t('common:publicPlaza.mineProfilePrivateHint')}
           </p>
         ) : null}
+        <form
+          onSubmit={(e) => void handleSaveFolioTitle(e)}
+          className="relative z-10 flex flex-wrap items-center gap-2 border-t border-[var(--line)]/65 pt-2.5"
+        >
+          <label
+            htmlFor="my-public-folio-title-input"
+            className="shrink-0 text-xs font-medium text-[var(--ink)]"
+          >
+            {t('common:publicPlaza.folioTitleLabel')}
+          </label>
+          <input
+            id="my-public-folio-title-input"
+            type="text"
+            maxLength={24}
+            data-testid="my-public-folio-title-input"
+            value={folioTitleDraft}
+            onChange={(e) => setFolioTitleDraft(e.target.value)}
+            placeholder={t('common:publicPlaza.folioTitlePlaceholder')}
+            className="min-h-8 min-w-[200px] flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)] sm:max-w-xs"
+          />
+          <button
+            type="submit"
+            disabled={savingFolioTitle || !folioTitleChanged}
+            data-testid="my-public-folio-title-save"
+            className="btn-secondary min-h-8 px-3 text-xs"
+          >
+            {savingFolioTitle ? t('common:auth.submitting') : t('common:actions.save')}
+          </button>
+        </form>
         {notice ? (
           <p className="relative z-10 text-xs text-[#166534]">{notice}</p>
         ) : null}

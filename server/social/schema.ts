@@ -273,6 +273,7 @@ export function validatePasscodeVerifyInput(body: unknown): SocialValidationResu
 export interface ProfileSearchItem {
   handle: string
   displayName: string
+  folioTitle: string
   bio: string
   avatarUrl: string | null
   profileVisibility: ProfileVisibility
@@ -321,6 +322,7 @@ export interface PublicProfileStats {
 export interface PublicProfileAuthor {
   handle: string
   displayName: string
+  folioTitle: string
   avatarUrl: string | null
   profileVisibility: ProfileVisibility
   groupBadge: UserGroupBadge | null
@@ -333,8 +335,52 @@ export interface PublicMatchesFeedQuery {
   q: string
   scriptName: string
   winner: PublicMatchWinnerFilter
+  handle?: string
   page: number
   pageSize: number
+}
+
+export interface PublicStorytellersFeedQuery {
+  q: string
+  scriptName: string
+  winner: PublicMatchWinnerFilter
+  bookmarkedOnly: boolean
+}
+
+export interface PublicStorytellerFolioPreviewMatch {
+  clientId: string
+  title: string | null
+  scriptName: string
+  scriptVersion: string | null
+  playerCount: number
+  eventCount: number
+  winner: 'good' | 'evil' | 'other' | 'unset' | null
+  updatedAt: string
+}
+
+export interface PublicStorytellerFolioItem {
+  handle: string
+  displayName: string
+  folioTitle: string
+  bio: string
+  avatarUrl: string | null
+  groupBadge: UserGroupBadge | null
+  isBookmarked: boolean
+  publicMatchCount: number
+  matchingMatchCount: number
+  goodWins: number
+  evilWins: number
+  otherCount: number
+  latestUpdatedAt: string
+  topScripts: Array<{ scriptName: string; count: number }>
+  previewMatches: PublicStorytellerFolioPreviewMatch[]
+}
+
+export interface PublicStorytellersFeedResponse {
+  items: PublicStorytellerFolioItem[]
+  totalStorytellers: number
+  totalMatchingMatches: number
+  availableScripts: Array<{ scriptName: string; count: number }>
 }
 
 export interface PublicMatchFeedItem {
@@ -388,6 +434,10 @@ export function parsePublicMatchesFeedQuery(
   ).includes(rawWinner)
     ? (rawWinner as PublicMatchWinnerFilter)
     : 'all'
+  const normalizedHandle =
+    typeof raw.handle === 'string'
+      ? raw.handle.trim().replace(/^@+/, '').trim().toLowerCase().slice(0, 32)
+      : ''
   const parsedPage =
     typeof raw.page === 'string' || typeof raw.page === 'number'
       ? Number.parseInt(String(raw.page), 10)
@@ -398,7 +448,34 @@ export function parsePublicMatchesFeedQuery(
       : 20
   const page = Number.isFinite(parsedPage) ? Math.max(1, parsedPage) : 1
   const pageSize = Number.isFinite(parsedSize) ? Math.max(1, Math.min(50, parsedSize)) : 20
-  return { q, scriptName, winner, page, pageSize }
+  return {
+    q,
+    scriptName,
+    winner,
+    ...(normalizedHandle ? { handle: normalizedHandle } : {}),
+    page,
+    pageSize,
+  }
+}
+
+export function parsePublicStorytellersFeedQuery(
+  raw: Record<string, unknown>,
+): PublicStorytellersFeedQuery {
+  const q = typeof raw.q === 'string' ? raw.q.trim().slice(0, 80) : ''
+  const scriptName = typeof raw.scriptName === 'string' ? raw.scriptName.trim().slice(0, 120) : ''
+  const rawWinner = typeof raw.winner === 'string' ? raw.winner.trim() : 'all'
+  const winner: PublicMatchWinnerFilter = (
+    PUBLIC_MATCH_WINNER_FILTERS as readonly string[]
+  ).includes(rawWinner)
+    ? (rawWinner as PublicMatchWinnerFilter)
+    : 'all'
+  const rawBookmarked = raw.bookmarkedOnly
+  const bookmarkedOnly =
+    rawBookmarked === true ||
+    rawBookmarked === 1 ||
+    (typeof rawBookmarked === 'string' &&
+      ['1', 'true'].includes(rawBookmarked.trim().toLowerCase()))
+  return { q, scriptName, winner, bookmarkedOnly }
 }
 
 export interface OwnerShareItem {

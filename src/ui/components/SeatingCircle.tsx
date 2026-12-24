@@ -38,7 +38,7 @@ import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
 import { useLocale } from '../hooks/useLocale'
-import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { useMotionEnabled, useMotionLevel } from '../hooks/useMotionLevel'
 import { MOTION_EASE, MOTION_EASE_IN, MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
 import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
 import type {
@@ -80,6 +80,8 @@ interface SeatingCircleProps {
   embedded?: boolean
   /** Focused night mode for contextual night-order badges on circular seats. */
   nightFocus?: 'all' | 'first' | 'other'
+  /** Optional active phase kind for subtle Day / Night tabletop lighting. */
+  phaseKind?: PhaseKind
   /** Pre-computed table night-order ranks. */
   nightOrder?: TableNightOrderResult
   /** Pre-computed slot states (including exhausted & gained badges) for the active nightFocus. */
@@ -116,6 +118,7 @@ export function SeatingCircle({
   compact = false,
   embedded = false,
   nightFocus = 'all',
+  phaseKind,
   nightOrder,
   nightSlotsByPlayerId,
   nightProgress,
@@ -315,6 +318,9 @@ export function SeatingCircle({
   const showLogoImage = Boolean(
     scriptLogoUrl && logoFailedUrl !== scriptLogoUrl,
   )
+  const effectivePhaseKind: PhaseKind | undefined =
+    phaseKind ??
+    (nightFocus === 'first' || nightFocus === 'other' ? 'night' : undefined)
 
   const outerClass = compact && !embedded
     ? 'relative mx-auto w-full max-w-[24rem]'
@@ -324,6 +330,7 @@ export function SeatingCircle({
 
   return (
     <div className={outerClass}>
+      <TableAtmosphereBackdrop phaseKind={effectivePhaseKind} />
       {!compact && !embedded && <TarotCornerBrackets ornate />}
 
       <div
@@ -338,6 +345,7 @@ export function SeatingCircle({
         style={{ minHeight: geometry.minHeight }}
       >
         <AstrolabeBackdrop />
+        <TableAtmosphereIndicator phaseKind={effectivePhaseKind} />
 
         <RoundTableCenterpiece
           scriptName={localizeScriptName(match.script, locale)}
@@ -508,6 +516,122 @@ export function SeatingCircle({
   )
 }
 
+const AZIMUTH_CALIBRATION_TICKS = Array.from({ length: 48 }, (_, i) => {
+  const angleRad = ((i * 7.5 - 90) * Math.PI) / 180
+  const isCardinal = i % 12 === 0
+  const isMajor = i % 4 === 0
+  const rInner = isCardinal ? 366 : isMajor ? 369 : 373
+  const rOuter = isCardinal ? 384 : 382
+  return {
+    key: i,
+    x1: Number((400 + rInner * Math.cos(angleRad)).toFixed(2)),
+    y1: Number((400 + rInner * Math.sin(angleRad)).toFixed(2)),
+    x2: Number((400 + rOuter * Math.cos(angleRad)).toFixed(2)),
+    y2: Number((400 + rOuter * Math.sin(angleRad)).toFixed(2)),
+    isMajor,
+    isCardinal,
+  }
+})
+
+function TableAtmosphereBackdrop({ phaseKind }: { phaseKind?: PhaseKind }) {
+  const motionLevel = useMotionLevel()
+  const layerStrength = motionLevel === 'narrative' ? 0.8 : 1
+  const transition = {
+    duration: motionLevel === 'off' ? 0 : 0.42,
+    ease: MOTION_EASE,
+  }
+
+  return (
+    <>
+      {/* Day sunlit parchment wash (upper-left warmth) */}
+      <motion.div
+        aria-hidden="true"
+        initial={false}
+        animate={{ opacity: phaseKind === 'day' ? layerStrength : 0 }}
+        transition={transition}
+        className="table-atmosphere-layer z-0"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 26% 20%, rgb(255 251 241 / 0.58), transparent 64%)',
+        }}
+      />
+      {/* Night twilight perimeter vignette + candlelit center crystal glow */}
+      <motion.div
+        aria-hidden="true"
+        initial={false}
+        animate={{ opacity: phaseKind === 'night' ? layerStrength : 0 }}
+        transition={transition}
+        className="table-atmosphere-layer z-0"
+        style={{
+          backgroundImage:
+            'radial-gradient(ellipse 92% 92% at 50% 50%, transparent 44%, rgb(41 66 86 / 0.14) 100%), radial-gradient(circle at 50% 50%, rgb(201 169 110 / 0.22) 0%, rgb(201 169 110 / 0.07) 36%, transparent 62%)',
+        }}
+      />
+    </>
+  )
+}
+
+function TableAtmosphereIndicator({ phaseKind }: { phaseKind?: PhaseKind }) {
+  const motionLevel = useMotionLevel()
+  const atmosphere: 'day' | 'night' | 'neutral' =
+    phaseKind === 'day' ? 'day' : phaseKind === 'night' ? 'night' : 'neutral'
+  const transition = {
+    duration: motionLevel === 'off' ? 0 : 0.42,
+    ease: MOTION_EASE,
+  }
+
+  return (
+    <motion.div
+      aria-hidden="true"
+      data-testid="table-atmosphere-indicator"
+      data-phase-atmosphere={atmosphere}
+      initial={false}
+      animate={{ opacity: atmosphere === 'neutral' ? 0 : 0.72 }}
+      transition={transition}
+      className="pointer-events-none absolute top-2 right-2 z-20 select-none sm:top-2.5 sm:right-2.5"
+    >
+      {atmosphere === 'day' ? (
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 18 18"
+          fill="none"
+          className="text-[var(--brass)]"
+        >
+          <circle cx="9" cy="9" r="3.2" stroke="currentColor" strokeWidth="1" />
+          <path
+            d="M9 1.6v2.2M9 14.2v2.2M1.6 9h2.2M14.2 9h2.2M3.8 3.8l1.6 1.6M12.6 12.6l1.6 1.6M14.2 3.8l-1.6 1.6M5.4 12.6l-1.6 1.6"
+            stroke="currentColor"
+            strokeWidth="0.9"
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : atmosphere === 'night' ? (
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 18 18"
+          fill="none"
+          className="text-[var(--crystal)]"
+        >
+          <path
+            d="M11.8 3.3a5.8 5.8 0 1 0 3.2 9.4A4.6 4.6 0 0 1 11.8 3.3Z"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M13.6 4.2v2.4M12.4 5.4h2.4"
+            stroke="currentColor"
+            strokeWidth="0.85"
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : null}
+    </motion.div>
+  )
+}
+
 function AstrolabeBackdrop() {
   const flags = useAmbientRuntime()
   const outerRot = useMotionValue(0)
@@ -536,114 +660,149 @@ function AstrolabeBackdrop() {
       aria-hidden="true"
       data-testid="round-table-astrolabe"
       data-astrolabe-active={flags.runConstellations ? 'true' : 'false'}
-      className="pointer-events-none absolute inset-0 size-full text-[var(--brass)] opacity-[0.14] select-none"
+      className="pointer-events-none absolute inset-0 size-full text-[var(--brass)] select-none"
       fill="none"
       viewBox="0 0 800 800"
     >
-      <g transform="translate(400 400)">
-        <motion.g style={{ rotate: outerRot }}>
-          <g transform="translate(-400 -400)">
-            <circle
-              cx="400"
-              cy="400"
-              r="360"
-              stroke="currentColor"
-              strokeDasharray="2 7"
-              strokeWidth="1.1"
-            />
-          </g>
-        </motion.g>
-      </g>
-      <circle cx="400" cy="400" r="342" stroke="currentColor" strokeWidth="1.2" />
-      <g transform="translate(400 400)">
-        <motion.g style={{ rotate: innerRot }}>
-          <g transform="translate(-400 -400)">
-            <circle
-              cx="400"
-              cy="400"
-              r="298"
-              stroke="currentColor"
-              strokeDasharray="7 5"
-              strokeWidth="1"
-            />
-          </g>
-        </motion.g>
-      </g>
-      <circle cx="400" cy="400" r="228" stroke="currentColor" strokeWidth="0.85" />
+      {/* Recessed architectural drafting tabletop plinth disc */}
       <circle
         cx="400"
         cy="400"
-        r="164"
-        stroke="currentColor"
-        strokeDasharray="3 5"
-        strokeWidth="1"
+        r="342"
+        fill="rgb(239 232 216 / 0.38)"
+        stroke="rgb(191 169 138 / 0.42)"
+        strokeWidth="0.75"
       />
-      <line x1="400" y1="40" x2="400" y2="760" stroke="currentColor" strokeWidth="0.8" />
-      <line x1="40" y1="400" x2="760" y2="400" stroke="currentColor" strokeWidth="0.8" />
-      <line
-        x1="144"
-        y1="144"
-        x2="656"
-        y2="656"
-        stroke="currentColor"
-        strokeDasharray="4 6"
-        strokeWidth="0.65"
+      <circle
+        cx="400"
+        cy="400"
+        r="340.5"
+        stroke="rgb(251 248 240 / 0.65)"
+        strokeWidth="0.75"
       />
-      <line
-        x1="656"
-        y1="144"
-        x2="144"
-        y2="656"
-        stroke="currentColor"
-        strokeDasharray="4 6"
-        strokeWidth="0.65"
-      />
-      <text
-        x="400"
-        y="30"
-        textAnchor="middle"
-        fill="currentColor"
-        fontFamily="var(--font-serif)"
-        fontSize="15"
-        fontWeight="600"
-        letterSpacing="2"
-      >
-        XII
-      </text>
-      <text
-        x="772"
-        y="406"
-        textAnchor="middle"
-        fill="currentColor"
-        fontFamily="var(--font-serif)"
-        fontSize="15"
-        fontWeight="600"
-      >
-        III
-      </text>
-      <text
-        x="400"
-        y="784"
-        textAnchor="middle"
-        fill="currentColor"
-        fontFamily="var(--font-serif)"
-        fontSize="15"
-        fontWeight="600"
-        letterSpacing="2"
-      >
-        VI
-      </text>
-      <text
-        x="28"
-        y="406"
-        textAnchor="middle"
-        fill="currentColor"
-        fontFamily="var(--font-serif)"
-        fontSize="15"
-        fontWeight="600"
-      >
-        IX
-      </text>
+
+      {/* 48 peripheral azimuth calibration degree ticks */}
+      <g>
+        {AZIMUTH_CALIBRATION_TICKS.map((tick) => (
+          <line
+            key={tick.key}
+            x1={tick.x1}
+            y1={tick.y1}
+            x2={tick.x2}
+            y2={tick.y2}
+            stroke="currentColor"
+            strokeOpacity={tick.isCardinal ? 0.42 : tick.isMajor ? 0.3 : 0.18}
+            strokeWidth={tick.isCardinal ? 1.1 : tick.isMajor ? 0.9 : 0.7}
+          />
+        ))}
+      </g>
+
+      <g opacity="0.14">
+        <g transform="translate(400 400)">
+          <motion.g style={{ rotate: outerRot }}>
+            <g transform="translate(-400 -400)">
+              <circle
+                cx="400"
+                cy="400"
+                r="360"
+                stroke="currentColor"
+                strokeDasharray="2 7"
+                strokeWidth="1.1"
+              />
+            </g>
+          </motion.g>
+        </g>
+        <circle cx="400" cy="400" r="342" stroke="currentColor" strokeWidth="1.2" />
+        <g transform="translate(400 400)">
+          <motion.g style={{ rotate: innerRot }}>
+            <g transform="translate(-400 -400)">
+              <circle
+                cx="400"
+                cy="400"
+                r="298"
+                stroke="currentColor"
+                strokeDasharray="7 5"
+                strokeWidth="1"
+              />
+            </g>
+          </motion.g>
+        </g>
+        <circle cx="400" cy="400" r="228" stroke="currentColor" strokeWidth="0.85" />
+        <circle
+          cx="400"
+          cy="400"
+          r="164"
+          stroke="currentColor"
+          strokeDasharray="3 5"
+          strokeWidth="1"
+        />
+        <line x1="400" y1="40" x2="400" y2="760" stroke="currentColor" strokeWidth="0.8" />
+        <line x1="40" y1="400" x2="760" y2="400" stroke="currentColor" strokeWidth="0.8" />
+        <line
+          x1="144"
+          y1="144"
+          x2="656"
+          y2="656"
+          stroke="currentColor"
+          strokeDasharray="4 6"
+          strokeWidth="0.65"
+        />
+        <line
+          x1="656"
+          y1="144"
+          x2="144"
+          y2="656"
+          stroke="currentColor"
+          strokeDasharray="4 6"
+          strokeWidth="0.65"
+        />
+        <text
+          x="400"
+          y="30"
+          textAnchor="middle"
+          fill="currentColor"
+          fontFamily="var(--font-serif)"
+          fontSize="15"
+          fontWeight="600"
+          letterSpacing="2"
+        >
+          XII
+        </text>
+        <text
+          x="772"
+          y="406"
+          textAnchor="middle"
+          fill="currentColor"
+          fontFamily="var(--font-serif)"
+          fontSize="15"
+          fontWeight="600"
+        >
+          III
+        </text>
+        <text
+          x="400"
+          y="784"
+          textAnchor="middle"
+          fill="currentColor"
+          fontFamily="var(--font-serif)"
+          fontSize="15"
+          fontWeight="600"
+          letterSpacing="2"
+        >
+          VI
+        </text>
+        <text
+          x="28"
+          y="406"
+          textAnchor="middle"
+          fill="currentColor"
+          fontFamily="var(--font-serif)"
+          fontSize="15"
+          fontWeight="600"
+        >
+          IX
+        </text>
+      </g>
     </svg>
   )
 }
@@ -664,7 +823,53 @@ function RoundTableCenterpiece({
   centerSizeClass: string
 }) {
   const { t } = useLocale()
+  const motionOn = useMotionEnabled()
   const [hovered, setHovered] = useState(false)
+  const scriptKey = `${scriptName}|${logoUrl ?? ''}`
+  const prevScriptKeyRef = useRef(scriptKey)
+  const [recalSeq, setRecalSeq] = useState(0)
+
+  useEffect(() => {
+    if (prevScriptKeyRef.current !== scriptKey) {
+      prevScriptKeyRef.current = scriptKey
+      setRecalSeq((seq) => seq + 1)
+    }
+  }, [scriptKey])
+
+  const calibrationRing =
+    recalSeq > 0 && motionOn ? (
+      <svg
+        key={`recal-ring-${recalSeq}`}
+        aria-hidden="true"
+        data-testid="round-table-recalibration-ring"
+        viewBox="0 0 120 120"
+        fill="none"
+        className="pointer-events-none absolute -inset-2 z-20 size-[calc(100%+1rem)] select-none"
+      >
+        <g transform="translate(60 60)">
+          <motion.g
+            initial={{ rotate: 0, opacity: 0 }}
+            animate={{ rotate: 180, opacity: [0, 0.85, 0] }}
+            transition={{ duration: 0.38, ease: MOTION_EASE }}
+            style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+          >
+            <circle cx="0" cy="0" r="56" fill="transparent" />
+            <circle
+              cx="0"
+              cy="0"
+              r="53"
+              stroke="#9C7A3C"
+              strokeWidth="1"
+              strokeDasharray="6 4"
+            />
+            <polygon points="0,-55 2.5,-52.5 0,-50 -2.5,-52.5" fill="#8E3B36" />
+            <polygon points="0,50 2.5,52.5 0,55 -2.5,52.5" fill="#9C7A3C" />
+            <line x1="-55" y1="0" x2="-49" y2="0" stroke="#9C7A3C" strokeWidth="1" />
+            <line x1="49" y1="0" x2="55" y2="0" stroke="#9C7A3C" strokeWidth="1" />
+          </motion.g>
+        </g>
+      </svg>
+    ) : null
 
   if (logoUrl) {
     return (
@@ -676,13 +881,31 @@ function RoundTableCenterpiece({
           onMouseLeave={() => setHovered(false)}
         >
           <CrystalMistOverlay hovered={hovered} part="halo" />
-          <img
-            src={logoUrl}
-            alt={scriptName}
-            referrerPolicy="no-referrer"
-            onError={onLogoError}
-            className="relative z-10 max-h-[74%] max-w-[92%] object-contain drop-shadow-[0_2px_6px_rgb(43_36_29_/_0.14)]"
-          />
+          {calibrationRing}
+          <div className="relative z-10 flex max-h-[74%] w-full flex-1 items-center justify-center">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.img
+                key={logoUrl}
+                src={logoUrl}
+                alt={scriptName}
+                referrerPolicy="no-referrer"
+                onError={onLogoError}
+                initial={motionOn ? { opacity: 0, scale: 0.94 } : false}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={
+                  motionOn
+                    ? {
+                        opacity: 0,
+                        scale: 1.03,
+                        transition: { duration: 0.14, ease: MOTION_EASE_IN },
+                      }
+                    : { opacity: 0, transition: { duration: 0 } }
+                }
+                transition={{ duration: motionOn ? 0.22 : 0, ease: MOTION_EASE }}
+                className="max-h-full max-w-[92%] object-contain drop-shadow-[0_2px_6px_rgb(43_36_29_/_0.14)]"
+              />
+            </AnimatePresence>
+          </div>
           <span className="relative z-10 mt-1 text-[11px] font-medium text-[var(--ink-muted)] tabular-nums drop-shadow-[0_1px_1px_rgb(251_248_240_/_0.92)]">
             {t('editor:circle.playerCount', { count: playerCount })}
           </span>
@@ -695,6 +918,7 @@ function RoundTableCenterpiece({
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
       <div className={`relative ${centerSizeClass}`}>
         <CrystalMistOverlay hovered={hovered} part="halo" />
+        {calibrationRing}
         <div
           className="pointer-events-auto relative z-10 flex size-full flex-col items-center justify-center overflow-hidden rounded-full text-center ring-1 ring-[#6b543b]/45 shadow-[0_6px_18px_rgb(43_36_29_/_0.15)]"
           data-testid="round-table-center-disc"
@@ -709,13 +933,28 @@ function RoundTableCenterpiece({
           />
           <CrystalMistOverlay hovered={hovered} part="mist" />
           <div className="relative z-10 flex w-full flex-col items-center justify-center px-[16%]">
-            <div
-              className={`font-manuscript line-clamp-2 max-w-full break-words leading-snug font-semibold text-[var(--ink)] ${
-                compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
-              }`}
-            >
-              {scriptName}
-            </div>
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={scriptName}
+                initial={motionOn ? { opacity: 0, y: 4 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                exit={
+                  motionOn
+                    ? {
+                        opacity: 0,
+                        y: -4,
+                        transition: { duration: 0.14, ease: MOTION_EASE_IN },
+                      }
+                    : { opacity: 0, transition: { duration: 0 } }
+                }
+                transition={{ duration: motionOn ? 0.22 : 0, ease: MOTION_EASE }}
+                className={`font-manuscript line-clamp-2 max-w-full break-words leading-snug font-semibold text-[var(--ink)] ${
+                  compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                }`}
+              >
+                {scriptName}
+              </motion.div>
+            </AnimatePresence>
             <span
               aria-hidden="true"
               className="my-1 h-px w-7 bg-[var(--brass)]/60"
@@ -1048,13 +1287,46 @@ function SeatToken({
   const manageHintSuffix = onToggleManage
     ? t('editor:circle.manageHintSuffix')
     : ''
+  const isFocusedSeat =
+    !isDraggingSource &&
+    (selected || isNextNightActor || arcHighlightTone !== null)
+
+  const roleSig = `${role?.id ?? ''}|${overrideRole?.id ?? ''}|${effectiveAlignment}`
+  const prevRoleSigRef = useRef(roleSig)
+  const [flipSeq, setFlipSeq] = useState(0)
+  const flipRotateY = useMotionValue(0)
+
+  useEffect(() => {
+    if (prevRoleSigRef.current === roleSig) return
+    prevRoleSigRef.current = roleSig
+    setFlipSeq((seq) => seq + 1)
+    if (!motionOn) {
+      flipRotateY.set(0)
+      return
+    }
+    const ctrl = animate(flipRotateY, [0, 14, 0], {
+      duration: 0.36,
+      ease: MOTION_EASE,
+    })
+    return () => ctrl.stop()
+  }, [roleSig, motionOn, flipRotateY])
+
+  const seatDelay = motionOn ? Math.min(player.seatIndex, 12) * 0.02 : 0
 
   return (
-    <div
+    <motion.div
       data-testid={`seat-circle-token-${player.id}`}
       data-seat-player-id={player.id}
       data-next-actor={isNextNightActor ? 'true' : undefined}
-      style={{ ...style, width: tokenWidth }}
+      layout={motionOn && !isDraggingSource ? 'position' : false}
+      initial={motionOn ? { opacity: 0, scale: 0.88 } : false}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{
+        opacity: { duration: motionOn ? 0.22 : 0, delay: seatDelay, ease: MOTION_EASE },
+        scale: { duration: motionOn ? 0.24 : 0, delay: seatDelay, ease: MOTION_EASE },
+        layout: motionSpring(motionOn, MOTION_SPRINGS.smooth),
+      }}
+      style={{ ...style, width: tokenWidth, x: '-50%', y: '-50%' }}
       onContextMenu={
         onToggleManage
           ? (e) => {
@@ -1063,18 +1335,40 @@ function SeatToken({
             }
           : undefined
       }
-      className={`group absolute -translate-x-1/2 -translate-y-1/2 transition-opacity ${
+      className={`group absolute ${
         isNextNightActor || selected || managing || isDragSwapTarget
           ? 'z-20'
           : 'z-10 hover:z-20'
-      } ${
-        isDraggingSource
-          ? 'opacity-35'
-          : dimmedByNightFilter
-            ? 'opacity-45 hover:opacity-90'
-            : ''
       }`}
     >
+      <div
+        style={{ perspective: 600 }}
+        className={`relative ${
+          motionOn ? 'transition-transform duration-150 ease-out' : ''
+        } ${isFocusedSeat ? '-translate-y-0.5' : ''} ${
+          isDraggingSource
+            ? 'opacity-35'
+            : dimmedByNightFilter
+              ? 'opacity-45 hover:opacity-90'
+              : ''
+        }`}
+      >
+      <motion.div
+        style={{ rotateY: flipRotateY }}
+        className="relative"
+      >
+      {flipSeq > 0 && motionOn ? (
+        <motion.span
+          key={`role-flip-ring-${flipSeq}`}
+          aria-hidden="true"
+          data-testid={`seat-role-flip-ring-${player.id}`}
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: [0, 0.85, 0], scale: [0.96, 1.07] }}
+          transition={{ duration: 0.36, ease: MOTION_EASE }}
+          style={{ borderColor: alignmentColor ?? 'var(--brass)' }}
+          className="pointer-events-none absolute -inset-[3px] z-20 rounded-[5px] border"
+        />
+      ) : null}
       {isNextNightActor && nextHighlightLayoutId && (
         <motion.span
           layoutId={nextHighlightLayoutId}
@@ -1135,15 +1429,19 @@ function SeatToken({
         aria-pressed={selected}
         title={`${player.name} · ${roleLabel}${customAlignSuffix}${dead ? t('editor:circle.deadTag') : ''}${statusTitleSuffix}${manageHintSuffix}`}
         // Selection = outer container border only. Keep RoleIcon parchment disc untouched.
-        className={`relative z-10 flex w-full select-none flex-col items-center gap-0.5 rounded border bg-[var(--bg-elevated)]/92 px-1 py-1 text-center shadow-xs transition active:scale-95 ${
+        className={`relative z-10 flex w-full select-none flex-col items-center gap-0.5 rounded border bg-[var(--bg-elevated)]/92 px-1 py-1 text-center transition active:scale-95 ${
           draggable ? 'touch-none cursor-grab active:cursor-grabbing' : ''
+        } ${
+          isFocusedSeat
+            ? 'shadow-[0_6px_14px_-6px_rgb(43_36_29_/_0.26)]'
+            : 'shadow-xs'
         } ${
           isDragSwapTarget
             ? 'border-[var(--brass)] ring-1 ring-[var(--brass)]/45 shadow-sm'
             : selected
               ? selectionLayoutId
-                ? 'border-[var(--brass)] shadow-sm'
-                : 'border-[var(--brass)] ring-2 ring-[var(--brass)]/35 shadow-sm'
+                ? 'border-[var(--brass)]'
+                : 'border-[var(--brass)] ring-2 ring-[var(--brass)]/35'
               : managing
                 ? 'border-[var(--brass)] ring-1 ring-[var(--brass)]/45 shadow-xs'
                 : 'border-[var(--line)] hover:border-[var(--line-ornament)]'
@@ -1191,25 +1489,25 @@ function SeatToken({
         </span>
         {pillItems.length > 0 && (
           <span className="mt-0.5 flex max-w-full flex-wrap items-center justify-center gap-0.5">
-            <AnimatePresence>
+            <AnimatePresence initial={false}>
               {visiblePills.map((item) => (
                 <motion.span
                   key={item.key}
                   layout="position"
                   data-testid={`seat-status-pill-${player.id}-${item.label}`}
                   style={item.pillStyle}
-                  initial={motionOn ? { opacity: 0, scale: 0.72, y: 3 } : false}
+                  initial={motionOn ? { opacity: 0, scale: 0.72, y: -3 } : false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={
                     motionOn
                       ? {
                           opacity: 0,
                           scale: 0.78,
-                          transition: { duration: 0.14, ease: MOTION_EASE },
+                          transition: { duration: 0.12, ease: MOTION_EASE_IN },
                         }
                       : { opacity: 0, transition: { duration: 0 } }
                   }
-                  transition={motionOn ? NARRATIVE_SPRING.statusPill : { duration: 0 }}
+                  transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
                   className="max-w-[3.2rem] truncate rounded border px-1 py-px text-[8px] font-medium leading-none"
                 >
                   {item.label}
@@ -1279,7 +1577,7 @@ function SeatToken({
             e.stopPropagation()
             onToggleManage()
           }}
-          className={`absolute -right-1.5 -bottom-1.5 z-30 inline-flex size-5 items-center justify-center rounded-full border shadow-xs transition touch-manipulation ${
+          className={`absolute -right-1.5 -bottom-1.5 z-30 inline-flex size-6 items-center justify-center rounded-full border shadow-xs transition-colors touch-manipulation sm:size-5 ${
             managing
               ? 'border-[var(--brass)] bg-[var(--brass)] text-[#FBF8F0] opacity-100'
               : 'hover-reveal-actions border-[var(--line-ornament)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)] focus-visible:opacity-100'
@@ -1301,6 +1599,8 @@ function SeatToken({
           </svg>
         </button>
       )}
-    </div>
+      </motion.div>
+      </div>
+    </motion.div>
   )
 }

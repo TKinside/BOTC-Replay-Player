@@ -172,6 +172,7 @@ export async function recoverAccountPassword(payload: {
 
 export async function updateSelfProfile(patch: {
   displayName?: string
+  folioTitle?: string
   bio?: string
   email?: string | null
   profileVisibility?: ProfileVisibility
@@ -182,6 +183,8 @@ export async function updateSelfProfile(patch: {
     body: JSON.stringify(patch),
   })
 }
+
+export const updateMyProfile = updateSelfProfile
 
 export async function changeAccountPassword(payload: {
   currentPassword: string

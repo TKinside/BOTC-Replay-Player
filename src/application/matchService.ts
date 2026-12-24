@@ -190,6 +190,13 @@ export class MatchService {
     return next
   }
 
+  async setTitle(match: Match, rawTitle: string): Promise<Match> {
+    const trimmed = rawTitle.trim().slice(0, 80)
+    const nextTitle = trimmed.length > 0 ? trimmed : undefined
+    if ((match.title ?? undefined) === nextTitle) return match
+    return this.save({ ...match, title: nextTitle })
+  }
+
   async delete(id: string): Promise<void> {
     await this.repo.deleteMatch(id)
     this.emit({ kind: 'delete', matchId: id, source: 'local' })

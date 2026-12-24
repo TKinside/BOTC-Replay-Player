@@ -33,6 +33,21 @@ function statsOutcomeBadgeClasses(kind: StatsOutcomeKind): string {
   }
 }
 
+function statsOutcomeSpineColor(kind: StatsOutcomeKind): string {
+  switch (kind) {
+    case 'good':
+      return 'var(--good)'
+    case 'evil':
+      return 'var(--evil)'
+    case 'custom':
+    case 'ongoing':
+      return 'var(--brass)'
+    case 'draw':
+    case 'ended':
+      return 'var(--line)'
+  }
+}
+
 interface StatsOverviewSectionProps {
   summary: MatchStatsSummary
   hideKpi?: boolean
@@ -95,6 +110,21 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
               ? t('stats:kpi.customSuffix', { custom: summary.customWins })
               : ''}
           </p>
+          {goodPct !== null && evilPct !== null ? (
+            <div
+              aria-hidden="true"
+              className="mt-1.5 flex h-[2px] w-full overflow-hidden bg-[var(--line)]/60"
+            >
+              <span
+                className="h-full bg-[var(--good)]"
+                style={{ width: `${goodPct}%` }}
+              />
+              <span
+                className="h-full bg-[var(--evil)]"
+                style={{ width: `${evilPct}%` }}
+              />
+            </div>
+          ) : null}
         </div>
 
         <div className="bg-[var(--bg-elevated)] px-3 py-2.5 sm:px-4 sm:py-3.5">
@@ -358,8 +388,13 @@ export function StatsOverviewSection({
                   key={m.matchId}
                   to={`/matches/${m.matchId}`}
                   onClick={(e) => pageTransition(e, `/matches/${m.matchId}`)}
-                  className="flex flex-col justify-between gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2.5 transition-colors hover:border-[var(--brass)]"
+                  className="relative flex flex-col justify-between gap-1.5 overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] py-2.5 pr-3 pl-3.5 transition-colors hover:border-[var(--brass)]"
                 >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 w-[2px]"
+                    style={{ backgroundColor: statsOutcomeSpineColor(m.outcomeKind) }}
+                  />
                   <div className="flex items-start justify-between gap-2">
                     <span className="min-w-0 truncate text-xs font-medium text-[var(--ink)]">
                       {m.title}

@@ -7,12 +7,17 @@ describe('server SQLite migrations', () => {
     const db = openAnnouncementDb(':memory:')
     try {
       const first = runServerMigrations(db, '2026-12-21T00:00:00.000Z')
-      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5, 6])
-      expect(first.currentVersion).toBe(6)
+      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7])
+      expect(first.currentVersion).toBe(7)
 
       const second = runServerMigrations(db, '2026-12-21T01:00:00.000Z')
       expect(second.appliedVersions).toEqual([])
-      expect(second.currentVersion).toBe(6)
+      expect(second.currentVersion).toBe(7)
+
+      const userCols = (
+        db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
+      ).map((c) => c.name)
+      expect(userCols).toContain('folio_title')
 
       const modeRow = db
         .prepare("SELECT value_json FROM site_settings WHERE key = 'registration_mode'")
@@ -114,15 +119,16 @@ describe('server SQLite migrations', () => {
       db.prepare("INSERT INTO users (id, handle, display_name, password_hash, created_at, updated_at) VALUES ('legacy1', 'legacy_user', 'Legacy', 'h', ?, ?)").run(now, now)
 
       const res = runServerMigrations(db, now)
-      expect(res.appliedVersions).toEqual([4, 5, 6])
-      expect(res.currentVersion).toBe(6)
+      expect(res.appliedVersions).toEqual([4, 5, 6, 7])
+      expect(res.currentVersion).toBe(7)
 
       const legacy = db
-        .prepare("SELECT group_id, profile_visibility, show_stats_on_profile FROM users WHERE id = 'legacy1'")
-        .get() as { group_id: string; profile_visibility: string; show_stats_on_profile: number }
+        .prepare("SELECT group_id, profile_visibility, show_stats_on_profile, folio_title FROM users WHERE id = 'legacy1'")
+        .get() as { group_id: string; profile_visibility: string; show_stats_on_profile: number; folio_title: string }
       expect(legacy.group_id).toBe('core')
       expect(legacy.profile_visibility).toBe('public')
       expect(legacy.show_stats_on_profile).toBe(1)
+      expect(legacy.folio_title).toBe('')
 
       // Unique default group constraint
       expect(() =>

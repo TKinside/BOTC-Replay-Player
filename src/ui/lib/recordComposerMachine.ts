@@ -114,6 +114,7 @@ import {
   getNominateExecuteOptions,
   isPlayerRecordActionId,
   mergeRecordIcons,
+  normalizeCustomStatusLabel,
   type AlignmentChangeOption,
   type AlignmentChangeOptionId,
   type ChooseOption,
@@ -468,6 +469,10 @@ export type RecordComposerAction =
   | { type: 'CLEAR_NOMINATE_VOTERS' }
   | { type: 'CONFIRM_NOMINATE_VOTES'; commitDirectly: boolean }
   | { type: 'PICK_STATUS_ANOMALY_OPTION'; option: StatusAnomalyOption }
+  | {
+      type: 'SET_STATUS_ANOMALY_CUSTOM_MODE'
+      optionId: 'custom-status' | 'release-custom-status'
+    }
   | { type: 'RELEASE_CUSTOM_STATUS'; playerId: string; customLabel: string }
   | { type: 'SET_CUSTOM_STATUS_TEXT'; value: string }
   | { type: 'CONFIRM_CUSTOM_STATUS'; commitDirectly: boolean }
@@ -1263,13 +1268,14 @@ export function computeLiveStepPreview(
   if (
     recordPicker === 'status-anomaly-custom' &&
     pending.pendingStatusOptionId &&
-    pending.customStatusText.trim()
+    normalizeCustomStatusLabel(pending.customStatusText)
   ) {
+    const normalized = normalizeCustomStatusLabel(pending.customStatusText)
     return {
       snippet: composeStatusAnomalySnippet({
         actorName: actorToken,
         optionId: pending.pendingStatusOptionId,
-        customText: pending.customStatusText.trim(),
+        customText: normalized,
         causePlayerName,
         actionPrefix: resolveActionPrefix(state, subject, 'passive'),
       }),
@@ -6269,22 +6275,33 @@ function reduceRecordComposerInner(
         ),
       }
     }
+    case 'SET_STATUS_ANOMALY_CUSTOM_MODE':
+      return {
+        state: {
+          ...state,
+          pending: { ...pending, pendingStatusOptionId: action.optionId },
+        },
+      }
     case 'RELEASE_CUSTOM_STATUS': {
       const actor = ctx.match.players.find((p) => p.id === action.playerId)
       if (!actor) return { state }
-      const isEn = getCurrentLocale() === 'en'
+      const cleanLabel =
+        normalizeCustomStatusLabel(action.customLabel) ||
+        action.customLabel.trim()
       return {
         state: finishRecordAction(
           state,
-          isEn
-            ? `${playerMentionToken(actor.id)} cleared status "${action.customLabel}"`
-            : `${playerMentionToken(actor.id)}解除「${action.customLabel}」状态`,
+          composeStatusAnomalySnippet({
+            actorName: playerMentionToken(actor.id),
+            optionId: 'release-custom-status',
+            customText: cleanLabel,
+          }),
           'poison-drunk',
           false,
           [
             {
               playerId: actor.id,
-              statusId: customStatusKey(action.customLabel),
+              statusId: customStatusKey(cleanLabel),
               op: 'remove',
             },
           ],
@@ -6303,23 +6320,27 @@ function reduceRecordComposerInner(
       if (!subject || !pending.pendingStatusOptionId) {
         return { state: { ...state, recordPicker: 'status-anomaly' } }
       }
-      const custom = pending.customStatusText.trim()
+      const custom = normalizeCustomStatusLabel(pending.customStatusText)
       if (!custom) return { state }
+      const optionId =
+        pending.pendingStatusOptionId === 'release-custom-status'
+          ? 'release-custom-status'
+          : 'custom-status'
       const snippet = composeStatusAnomalySnippet({
         actorName: subject.actorToken,
-        optionId: pending.pendingStatusOptionId,
+        optionId,
         customText: custom,
         causePlayerName: resolveCauseToken(state),
         actionPrefix: resolveActionPrefix(state, subject, 'passive'),
       })
+      const statusOp: 'add' | 'remove' =
+        optionId === 'release-custom-status' ? 'remove' : 'add'
       const statusPatches: StatusPatch[] | undefined =
-        !pending.claimActionMode &&
-        pending.pendingStatusOptionId === 'custom-status' &&
-        subject.memberPlayerIds.length > 0
+        !pending.claimActionMode && subject.memberPlayerIds.length > 0
           ? subject.memberPlayerIds.map((playerId) => ({
               playerId,
               statusId: customStatusKey(custom),
-              op: 'add',
+              op: statusOp,
             }))
           : undefined
       if (action.commitDirectly) {

@@ -5,6 +5,7 @@ import type { ImageSlice } from '@/lib/longImageSlicer'
 import type { ImportedReplayDraft } from '@/lib/replayImportParser'
 import type { ResolvedImportScript } from '@/lib/replayImportScriptResolver'
 import { useLocale } from '../../hooks/useLocale'
+import { ProcessProgressCard } from '../motion/ProcessProgressCard'
 
 export type QueueStatusFilter =
   | 'all'
@@ -171,6 +172,20 @@ export function ImportQueuePanel({
   const cleanSavedCount = queue.filter((q) => q.status === 'saved' && !q.dirty).length
   const progressPct =
     counts.all > 0 ? Math.min(100, Math.round(((counts.saved + counts.ready + counts.error) / counts.all) * 100)) : 0
+  const processingItem =
+    queue.find((item) => item.status === 'slicing' || item.status === 'recognizing') ?? null
+  const showProcessCard = runningByok || processingItem !== null
+  const activeProcessStageIndex =
+    processingItem?.status === 'slicing'
+      ? 0
+      : processingItem?.status === 'recognizing'
+        ? 1
+        : 2
+  const processDetail = processingItem
+    ? processingItem.progressText
+      ? `${processingItem.label} · ${processingItem.progressText}`
+      : processingItem.label
+    : undefined
 
   return (
     <div className="grimoire-sheet p-3">
@@ -431,6 +446,28 @@ export function ImportQueuePanel({
           )
         })}
       </div>
+
+      {/* Active AI import process card */}
+      {showProcessCard ? (
+        <div className="mb-2.5">
+          <ProcessProgressCard
+            testId="import-byok-process-card"
+            title={t('queue.processTitle')}
+            detail={processDetail}
+            stages={[
+              { id: 'slice', label: t('queue.stageSlice') },
+              { id: 'recognize', label: t('queue.stageRecognize') },
+              { id: 'assemble', label: t('queue.stageAssemble') },
+            ]}
+            activeStageIndex={activeProcessStageIndex}
+            ratio={counts.all > 0 ? progressPct / 100 : undefined}
+            accent="crystal"
+            onCancel={runningByok ? onPause : undefined}
+            cancelLabel={t('byok.cancelBtn')}
+            compact
+          />
+        </div>
+      ) : null}
 
       {/* Compact vertical scrollable list */}
       {filteredQueue.length === 0 ? (

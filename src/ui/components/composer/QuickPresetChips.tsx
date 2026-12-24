@@ -29,7 +29,7 @@ export function QuickPresetChips({
             key={preset}
             type="button"
             onClick={() => onSelect(preset)}
-            className={`min-h-8 rounded-md border px-2 text-xs touch-manipulation ${
+            className={`min-h-8 rounded-[2px] border px-2 text-xs touch-manipulation ${
               isActive
                 ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium text-[var(--accent-soft)]'
                 : isSuggested

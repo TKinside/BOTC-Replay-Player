@@ -15,6 +15,7 @@ import {
   type PlayerTimeline,
 } from '@/lib/playerTimeline'
 import { normalizeCustomAlignmentLabel } from '@/lib/customTextCompose'
+import { shouldAutoFocusRoleSearch } from '@/lib/roleAssignFlow'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { getFactionLabel } from '../../lib/factionColor'
@@ -65,6 +66,17 @@ interface Props {
   groupQuickActionsCount?: number
   onManageGroupQuickActions?: (groupId: GroupEntityId) => void
   onOpenAwardsModal?: () => void
+}
+
+function shouldAutoFocusInput(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return shouldAutoFocusRoleSearch({
+    hasFineHoverPointer: window.matchMedia('(hover: hover) and (pointer: fine)')
+      .matches,
+    hasCoarsePointer: window.matchMedia('(pointer: coarse)').matches,
+  })
 }
 
 function GroupCustomQuickActionsSection({
@@ -409,7 +421,7 @@ function StorytellerRecipientBar({
   return (
     <div
       data-testid="st-recipient-bar"
-      className="flex flex-wrap items-center gap-1 rounded-md border border-[var(--line)]/85 bg-[var(--bg-elevated)]/75 px-2 py-1.5 text-[11px]"
+      className="flex flex-wrap items-center gap-1 rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-elevated)]/75 px-2 py-1.5 text-[11px]"
     >
       <span className="mr-0.5 shrink-0 font-medium text-[var(--ink-muted)]">
         {t('groupSteps.recipientLabel')}
@@ -479,7 +491,7 @@ function GroupActionCard({
         quickIndex !== undefined && quickIndex <= 9 ? quickIndex : undefined
       }
       onClick={onPick}
-      className={`flex min-h-12 items-start gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left transition ${toneBorder} hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation`}
+      className={`flex min-h-12 items-start gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left transition ${toneBorder} hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation`}
     >
       <GroupSubActionIcon
         id={action.icon}
@@ -806,7 +818,7 @@ export function RecordGroupSteps({
                   onClick={() =>
                     dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: customAction })
                   }
-                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/45 px-3 py-2 text-left transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] touch-manipulation"
+                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45 px-3 py-2 text-left transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] touch-manipulation"
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <GroupSubActionIcon id={customAction.icon} />
@@ -896,7 +908,7 @@ export function RecordGroupSteps({
           }
         />
         {showMembersHeader && (
-          <div className="rounded-md border border-[var(--line)] bg-[var(--bg-elevated)]/75 px-3 py-2 text-xs text-[var(--ink-muted)]">
+          <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]/75 px-3 py-2 text-xs text-[var(--ink-muted)]">
             <span>{t('groupSteps.includedPlayers')}</span>
             {(() => {
               const tokens = memberTokensForGroup(
@@ -952,7 +964,7 @@ export function RecordGroupSteps({
                   onClick={() =>
                     dispatch({ type: 'PICK_PLAYER_ACTION', action: opt })
                   }
-                  className="flex min-h-11 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left text-xs text-[var(--ink)] transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation sm:text-sm"
+                  className="flex min-h-11 items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45 px-2.5 py-2 text-left text-xs text-[var(--ink)] transition hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)] active:scale-[0.98] touch-manipulation sm:text-sm"
                 >
                   <PlayerActionIcon
                     id={opt.id}
@@ -1064,7 +1076,7 @@ export function RecordGroupSteps({
             onChange={handleRecipientChange}
           />
         )}
-        <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40">
           <div className="p-3">
             {match.script.roles.length > 0 ? (
               <>
@@ -1084,7 +1096,7 @@ export function RecordGroupSteps({
                         query: e.target.value,
                       })
                     }
-                    className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                    className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
                   />
                 </label>
                 <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
@@ -1101,7 +1113,7 @@ export function RecordGroupSteps({
                             onClick={() =>
                               dispatch({ type: 'PICK_GROUP_ROLE', role })
                             }
-                            className="min-h-9 rounded-md touch-manipulation"
+                            className="min-h-9 rounded-[2px] touch-manipulation"
                           >
                             <RoleChip role={role} />
                           </button>
@@ -1159,7 +1171,7 @@ export function RecordGroupSteps({
             onChange={handleRecipientChange}
           />
         )}
-        <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+        <div className="overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40">
           <div className="p-3">
           {match.script.roles.length > 0 ? (
             <>
@@ -1196,7 +1208,7 @@ export function RecordGroupSteps({
                       query: e.target.value,
                     })
                   }
-                  className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                  className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
                 />
               </label>
               <div className="flex max-h-52 flex-col gap-2.5 overflow-y-auto pr-0.5">
@@ -1226,7 +1238,7 @@ export function RecordGroupSteps({
                                 maxRoles,
                               })
                             }
-                            className={`min-h-9 rounded-md border px-0.5 py-0.5 touch-manipulation disabled:opacity-45 ${
+                            className={`min-h-9 rounded-[2px] border px-0.5 py-0.5 touch-manipulation disabled:opacity-45 ${
                               selected
                                 ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)]'
                                 : 'border-transparent'
@@ -1309,7 +1321,7 @@ export function RecordGroupSteps({
 
   if (recordPicker === 'global-announce-winner') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
+      <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
         {announceWinnerOptions.map((opt, i) => (
           <button
             key={opt.id}
@@ -1326,6 +1338,7 @@ export function RecordGroupSteps({
         ))}
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'root-from-global' })
           }
@@ -1339,13 +1352,13 @@ export function RecordGroupSteps({
 
   if (recordPicker === 'global-announce-winner-custom') {
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <label className="block text-xs text-[var(--ink-muted)]">
           {t('groupSteps.customWinnerLabel')}
           <input
             type="text"
-            autoFocus
-            className="mt-1 min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
+            autoFocus={shouldAutoFocusInput()}
+            className="mt-1 min-h-11 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-2 text-base text-[var(--ink)] sm:text-sm"
             placeholder={t('groupSteps.customWinnerPlaceholder')}
             value={pending.customWinnerText}
             onChange={(e) =>
@@ -1416,6 +1429,7 @@ export function RecordGroupSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({ type: 'NAVIGATE_BACK', target: 'announce-winner' })
             }
@@ -1432,7 +1446,7 @@ export function RecordGroupSteps({
     const autoSet = new Set(pending.todayVotesAutoIds)
     const selectedSet = new Set(pending.todayVotesSelectedIds)
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>
             {t('groupSteps.todayVotesSummary', {
@@ -1483,7 +1497,7 @@ export function RecordGroupSteps({
               return (
                 <label
                   key={p.id}
-                  className={`flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs select-none transition ${
+                  className={`flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-[2px] border px-2 py-1.5 text-xs select-none transition ${
                     checked
                       ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)]'
                       : 'border-[var(--line)] bg-[var(--bg-panel)]/50'
@@ -1544,6 +1558,7 @@ export function RecordGroupSteps({
           </button>
           <button
             type="button"
+            data-composer-back="true"
             onClick={() =>
               dispatch({
                 type: 'NAVIGATE_BACK',
@@ -1560,7 +1575,7 @@ export function RecordGroupSteps({
   }
 
   return (
-    <div className="overflow-hidden rounded-md border border-[var(--line)]">
+    <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
       {fieldStatsOptions.map((opt, i) => (
         <button
           key={opt.id}
@@ -1590,6 +1605,7 @@ export function RecordGroupSteps({
       ))}
       <button
         type="button"
+        data-composer-back="true"
         onClick={() =>
           dispatch({ type: 'NAVIGATE_BACK', target: 'root-from-global' })
         }

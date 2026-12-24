@@ -60,7 +60,7 @@ import {
   syncImportWorkspaceDiff,
   type ImportWorkspaceMeta,
 } from '../lib/importWorkspaceStorage'
-import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
+import { DraftingRuleDivider, TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import {
   HomeScriptSelector,
   type HomeLaunchScriptChoice,
@@ -88,6 +88,23 @@ type ByokGroupMode = 'per-image' | 'combine'
 type ScriptDetectMode = 'auto-script' | 'fixed-script'
 
 type ImportQueueItem = ImportQueueViewItem
+
+const QUICK_REVIEW_VARIANTS = {
+  enter: (dir: 1 | -1) => ({
+    opacity: 0,
+    x: dir * 18,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+  },
+  exit: (dir: 1 | -1) => ({
+    opacity: 0,
+    x: dir * -18,
+    pointerEvents: 'none' as const,
+    transition: { duration: 0.16, ease: MOTION_EASE_IN },
+  }),
+}
 
 export function ReplayImportPage() {
   const { locale, t } = useLocale('import')
@@ -129,6 +146,7 @@ export function ReplayImportPage() {
   const [activeQueueId, setActiveQueueId] = useState<string | null>(null)
   const [quickReviewMode, setQuickReviewMode] = useState(false)
   const [quickReviewScope, setQuickReviewScope] = useState<QuickReviewScope>('unsaved')
+  const [quickReviewDir, setQuickReviewDir] = useState<1 | -1>(1)
   const reviewAnchorRef = useRef<HTMLDivElement>(null)
   const [autoSaveClean, setAutoSaveClean] = useState(true)
   const [autoSavedCount, setAutoSavedCount] = useState(0)
@@ -959,12 +977,14 @@ export function ReplayImportPage() {
     if (quickReviewCurrentIndex < 0) return
     const nextIdx = quickReviewCurrentIndex + delta
     if (nextIdx < 0 || nextIdx >= quickReviewIds.length) return
+    setQuickReviewDir(delta)
     setActiveQueueId(quickReviewIds[nextIdx]!)
     scrollReviewTop()
   }
 
   async function handleQuickReviewSaveAndNext() {
     if (!quickReviewCurrentItem?.draft || saving) return
+    setQuickReviewDir(1)
     const needsSave =
       quickReviewCurrentItem.status !== 'saved' || Boolean(quickReviewCurrentItem.dirty)
     if (!needsSave) {
@@ -986,6 +1006,7 @@ export function ReplayImportPage() {
 
   function handleQuickReviewRemoveAndNext() {
     if (!quickReviewCurrentItem || saving) return
+    setQuickReviewDir(1)
     const nextId = resolveNextReviewId(
       quickReviewIds,
       quickReviewCurrentItem.id,
@@ -1017,9 +1038,15 @@ export function ReplayImportPage() {
         </div>
       </header>
 
+      <DraftingRuleDivider />
+
       {/* Step 1: Script Detection Mode */}
       {!quickReviewMode && (
-      <section className="grimoire-sheet p-4">
+      <section className="grimoire-sheet relative overflow-hidden py-4 pr-4 pl-5">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--accent)]"
+        />
         <TarotCornerBrackets />
         <div className="relative z-10 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1028,32 +1055,44 @@ export function ReplayImportPage() {
                 <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
                 {t('steps.s1')}
               </h3>
-              <div
-                role="radiogroup"
-                aria-label={t('scriptStep.modeAria')}
-                className="inline-flex rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5 text-xs"
-              >
-                {(['auto-script', 'fixed-script'] as const).map((mode) => {
-                  const active = scriptMode === mode
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      data-testid={`import-script-mode-${mode}`}
-                      onClick={() => setScriptMode(mode)}
-                      className={`min-h-7 rounded-[2px] px-2.5 text-[11px] font-medium transition-colors ${
-                        active
-                          ? 'border border-[var(--brass)]/70 bg-[var(--bg-elevated)] text-[var(--ink)]'
-                          : 'border border-transparent text-[var(--ink-muted)]'
-                      }`}
-                    >
-                      {mode === 'auto-script' ? t('scriptStep.modeAuto') : t('scriptStep.modeFixed')}
-                    </button>
-                  )
-                })}
-              </div>
+              <LayoutGroup id="import-script-mode-tabs">
+                <div
+                  role="radiogroup"
+                  aria-label={t('scriptStep.modeAria')}
+                  className="inline-flex rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5 text-xs"
+                >
+                  {(['auto-script', 'fixed-script'] as const).map((mode) => {
+                    const active = scriptMode === mode
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        data-testid={`import-script-mode-${mode}`}
+                        onClick={() => setScriptMode(mode)}
+                        className={`relative min-h-7 rounded-[2px] px-2.5 text-[11px] font-medium transition-colors touch-manipulation ${
+                          active
+                            ? 'text-[var(--ink)]'
+                            : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {active ? (
+                          <motion.span
+                            layoutId="import-script-mode-pill"
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/70 bg-[var(--bg-elevated)]"
+                            transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                          />
+                        ) : null}
+                        <span className="relative z-10">
+                          {mode === 'auto-script' ? t('scriptStep.modeAuto') : t('scriptStep.modeFixed')}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </LayoutGroup>
             </div>
             <Link
               to="/settings#script-library"
@@ -1095,7 +1134,11 @@ export function ReplayImportPage() {
 
       {/* Step 2: Dual-track input */}
       {!quickReviewMode && (
-      <section className="grimoire-sheet overflow-hidden p-4">
+      <section className="grimoire-sheet relative overflow-hidden py-4 pr-4 pl-5">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--brass)]"
+        />
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h3 className="heading-card flex items-center gap-1.5">
             <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
@@ -1632,35 +1675,80 @@ export function ReplayImportPage() {
           )}
 
           {displayReviewItem?.draft && (
-            <ReplayDraftReviewPane
-              key={displayReviewItem.id}
-              draft={displayReviewItem.draft}
-              script={displayReviewScript}
-              resolvedScript={displayReviewItem.resolvedScript}
-              customScripts={customScripts}
-              slices={displayReviewItem.slices}
-              savingScript={savingScript}
-              onChange={(nextDraft) =>
-                setQueue((prev) =>
-                  prev.map((q) =>
-                    q.id === displayReviewItem.id
-                      ? {
-                          ...q,
-                          draft: nextDraft,
-                          label: nextDraft.title || q.label,
-                          ...(q.status === 'saved' ? { dirty: true } : {}),
-                        }
-                      : q,
-                  ),
-                )
-              }
-              onSwitchScript={
-                displayReviewItem.draft.rawReplay ? handleSwitchActiveScript : undefined
-              }
-              onUpdateAutoScriptName={handleUpdateAutoScriptName}
-              onUpdateCustomRoleFaction={handleUpdateCustomRoleFaction}
-              onSaveAssembledScript={handleSaveAssembledScript}
-            />
+            quickReviewMode ? (
+              <div className="relative overflow-x-clip">
+                <AnimatePresence mode="popLayout" initial={false} custom={quickReviewDir}>
+                  <motion.div
+                    key={displayReviewItem.id}
+                    custom={quickReviewDir}
+                    variants={QUICK_REVIEW_VARIANTS}
+                    initial={motionOn ? 'enter' : false}
+                    animate="center"
+                    exit={motionOn ? 'exit' : { opacity: 0, pointerEvents: 'none' }}
+                    transition={motionOn ? { duration: 0.22, ease: MOTION_EASE } : { duration: 0 }}
+                  >
+                    <ReplayDraftReviewPane
+                      draft={displayReviewItem.draft}
+                      script={displayReviewScript}
+                      resolvedScript={displayReviewItem.resolvedScript}
+                      customScripts={customScripts}
+                      slices={displayReviewItem.slices}
+                      savingScript={savingScript}
+                      onChange={(nextDraft) =>
+                        setQueue((prev) =>
+                          prev.map((q) =>
+                            q.id === displayReviewItem.id
+                              ? {
+                                  ...q,
+                                  draft: nextDraft,
+                                  label: nextDraft.title || q.label,
+                                  ...(q.status === 'saved' ? { dirty: true } : {}),
+                                }
+                              : q,
+                          ),
+                        )
+                      }
+                      onSwitchScript={
+                        displayReviewItem.draft.rawReplay ? handleSwitchActiveScript : undefined
+                      }
+                      onUpdateAutoScriptName={handleUpdateAutoScriptName}
+                      onUpdateCustomRoleFaction={handleUpdateCustomRoleFaction}
+                      onSaveAssembledScript={handleSaveAssembledScript}
+                    />
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            ) : (
+              <ReplayDraftReviewPane
+                key={displayReviewItem.id}
+                draft={displayReviewItem.draft}
+                script={displayReviewScript}
+                resolvedScript={displayReviewItem.resolvedScript}
+                customScripts={customScripts}
+                slices={displayReviewItem.slices}
+                savingScript={savingScript}
+                onChange={(nextDraft) =>
+                  setQueue((prev) =>
+                    prev.map((q) =>
+                      q.id === displayReviewItem.id
+                        ? {
+                            ...q,
+                            draft: nextDraft,
+                            label: nextDraft.title || q.label,
+                            ...(q.status === 'saved' ? { dirty: true } : {}),
+                          }
+                        : q,
+                    ),
+                  )
+                }
+                onSwitchScript={
+                  displayReviewItem.draft.rawReplay ? handleSwitchActiveScript : undefined
+                }
+                onUpdateAutoScriptName={handleUpdateAutoScriptName}
+                onUpdateCustomRoleFaction={handleUpdateCustomRoleFaction}
+                onSaveAssembledScript={handleSaveAssembledScript}
+              />
+            )
           )}
         </section>
       )}

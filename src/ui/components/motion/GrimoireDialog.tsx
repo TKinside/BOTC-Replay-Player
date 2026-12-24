@@ -38,7 +38,7 @@ function resolvePanelMotion(variant: DialogMotionVariant, motionOn: boolean) {
   if (!motionOn) {
     return {
       initial: false as const,
-      animate: { opacity: 1, scale: 1, y: 0 },
+      animate: { opacity: 1, scale: 1, y: 0, rotateX: 0 },
       exit: undefined,
       transition: { duration: 0 },
     }
@@ -55,9 +55,21 @@ function resolvePanelMotion(variant: DialogMotionVariant, motionOn: boolean) {
 
   if (variant === 'sheet') {
     return {
-      initial: { opacity: 0, scale: 0.985, y: 14 },
-      animate: { opacity: 1, scale: 1, y: 0 },
-      exit: { opacity: 0, scale: 0.99, y: 10, transition: exitTransition },
+      initial: {
+        opacity: 0,
+        scale: 0.985,
+        y: 14,
+        rotateX: DIALOG_MOTION_TOKENS.unfoldRotateXDeg,
+      },
+      animate: { opacity: 1, scale: 1, y: 0, rotateX: 0 },
+      exit: {
+        opacity: 0,
+        scale: 0.99,
+        y: 10,
+        rotateX: DIALOG_MOTION_TOKENS.exitRotateXDeg,
+        pointerEvents: 'none' as const,
+        transition: exitTransition,
+      },
       transition: enterTransition,
     }
   }
@@ -65,7 +77,13 @@ function resolvePanelMotion(variant: DialogMotionVariant, motionOn: boolean) {
     return {
       initial: { opacity: 0, scale: 0.985, y: -8 },
       animate: { opacity: 1, scale: 1, y: 0 },
-      exit: { opacity: 0, scale: 0.99, y: -6, transition: exitTransition },
+      exit: {
+        opacity: 0,
+        scale: 0.99,
+        y: -6,
+        pointerEvents: 'none' as const,
+        transition: exitTransition,
+      },
       transition: enterTransition,
     }
   }
@@ -73,14 +91,32 @@ function resolvePanelMotion(variant: DialogMotionVariant, motionOn: boolean) {
     return {
       initial: { opacity: 0, scale: 0.96, y: 0 },
       animate: { opacity: 1, scale: 1, y: 0 },
-      exit: { opacity: 0, scale: 0.97, y: 0, transition: exitTransition },
+      exit: {
+        opacity: 0,
+        scale: 0.97,
+        y: 0,
+        pointerEvents: 'none' as const,
+        transition: exitTransition,
+      },
       transition: enterTransition,
     }
   }
   return {
-    initial: { opacity: 0, scale: 0.975, y: 6 },
-    animate: { opacity: 1, scale: 1, y: 0 },
-    exit: { opacity: 0, scale: 0.985, y: 4, transition: exitTransition },
+    initial: {
+      opacity: 0,
+      scale: 0.975,
+      y: 6,
+      rotateX: DIALOG_MOTION_TOKENS.unfoldRotateXDeg,
+    },
+    animate: { opacity: 1, scale: 1, y: 0, rotateX: 0 },
+    exit: {
+      opacity: 0,
+      scale: 0.985,
+      y: 4,
+      rotateX: DIALOG_MOTION_TOKENS.exitRotateXDeg,
+      pointerEvents: 'none' as const,
+      transition: exitTransition,
+    },
     transition: enterTransition,
   }
 }
@@ -110,11 +146,17 @@ export function GrimoireDialogSurface({
   const isPresent = useIsPresent()
   const motionOn = useMotionEnabled()
   const panelMotion = resolvePanelMotion(variant, motionOn)
-  const resolvedBackdropStyle: CSSProperties =
-    backdropStyle ?? {
+  const resolvedBackdropStyle: CSSProperties = {
+    perspective: `${DIALOG_MOTION_TOKENS.perspectivePx}px`,
+    ...(backdropStyle ?? {
       background:
         variant === 'lightbox' ? 'rgba(15, 17, 21, 0.82)' : 'var(--overlay)',
-    }
+    }),
+  }
+  const panelStyle: CSSProperties | undefined =
+    motionOn && (variant === 'center' || variant === 'sheet')
+      ? { transformOrigin: variant === 'sheet' ? '50% 85%' : '50% 30%' }
+      : undefined
 
   return (
     <motion.div
@@ -155,8 +197,11 @@ export function GrimoireDialogSurface({
         animate={panelMotion.animate}
         exit={panelMotion.exit}
         transition={panelMotion.transition}
+        style={panelStyle}
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={onPanelKeyDown}
+        onKeyDown={(e) => {
+          if (isPresent) onPanelKeyDown?.(e)
+        }}
         className={`${barePanel ? '' : 'grimoire-sheet shadow-lg outline-none'} ${panelClassName}`.trim()}
       >
         {children}

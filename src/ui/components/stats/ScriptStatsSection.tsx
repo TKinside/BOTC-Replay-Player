@@ -1,7 +1,9 @@
 import { Fragment, useMemo, useState } from 'react'
+import { motion } from 'motion/react'
 import type { ScriptStatRow } from '@/lib/matchStats'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
+import { motionTransition } from '../../lib/motionPrefs'
 import {
   formatPct,
   GRIMOIRE_AXIS_LINE,
@@ -251,9 +253,12 @@ export function ScriptStatsSection({
                               const verText =
                                 ver.versionLabel ?? t('stats:scripts.defaultVersion')
                               return (
-                                <tr
+                                <motion.tr
                                   key={`${row.scriptName}::${ver.versionKey}`}
                                   data-testid={`stats-script-version-row-${ver.versionKey}`}
+                                  initial={motionOn ? { opacity: 0, y: -4 } : false}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  transition={motionTransition(motionOn, 0.16)}
                                   onClick={() =>
                                     onSelectScriptVersion?.(row.scriptName, ver.versionKey)
                                   }
@@ -263,7 +268,7 @@ export function ScriptStatsSection({
                                       : 'bg-[var(--bg-deep)]/35 hover:bg-[var(--bg-deep)]/65'
                                   }`}
                                 >
-                                  <td className="border-l-2 border-l-[var(--brass)]/70 py-2 pr-3 pl-7 text-[11px] text-[var(--ink)]">
+                                  <td className="border-l-[3px] border-l-[var(--brass)]/75 py-2 pr-3 pl-7 text-[11px] text-[var(--ink)]">
                                     <span className="inline-flex items-center gap-1.5">
                                       <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.2 font-medium">
                                         {verText}
@@ -296,7 +301,7 @@ export function ScriptStatsSection({
                                   <td className="px-2.5 py-2 text-right text-[11px] text-[var(--ink-muted)]">
                                     {ver.avgNights.toFixed(1)} / {ver.avgDays.toFixed(1)}
                                   </td>
-                                </tr>
+                                </motion.tr>
                               )
                             })
                           : null}

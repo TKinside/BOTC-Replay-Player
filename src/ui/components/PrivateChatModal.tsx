@@ -258,7 +258,7 @@ export function PrivateChatModal({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2">
               {selectedIds.length === 0 ? (
                 <>
                   <span className="rounded border border-dashed border-[var(--line-ornament)] px-2 py-0.5 text-xs text-[var(--ink-muted)]">
@@ -323,7 +323,7 @@ export function PrivateChatModal({
 
           {/* Seat selection grid */}
           {sortedPlayers.length === 0 ? (
-            <p className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-3 text-xs text-[var(--ink-muted)]">
+            <p className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-3 text-xs text-[var(--ink-muted)]">
               {t('composer:privateChat.emptyTable')}
             </p>
           ) : (
@@ -346,7 +346,7 @@ export function PrivateChatModal({
                     data-testid={`private-chat-seat-${p.id}`}
                     aria-pressed={isSelected}
                     onClick={() => toggleParticipant(p.id)}
-                    className={`flex min-h-10 items-center justify-between gap-1.5 rounded-md border px-2.5 py-1.5 text-left transition active:scale-[0.98] touch-manipulation ${
+                    className={`flex min-h-10 items-center justify-between gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-left transition active:scale-[0.98] touch-manipulation ${
                       isSelected
                         ? 'border-[var(--accent)] bg-[var(--accent)]/[0.08] ring-1 ring-[var(--accent)]/30'
                         : 'border-[var(--line)] bg-[var(--bg-deep)]/45 hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)]'
@@ -430,7 +430,7 @@ export function PrivateChatModal({
               rows={3}
               aria-label={t('composer:privateChat.contentAria')}
               placeholder={t('composer:privateChat.contentPlaceholder')}
-              className="block w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base leading-relaxed text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 transition-colors focus:border-[var(--brass)] focus:outline-none sm:text-sm"
+              className="block w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base leading-relaxed text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 transition-colors focus:border-[var(--brass)] focus:outline-none sm:text-sm"
             />
           </div>
 
@@ -438,7 +438,7 @@ export function PrivateChatModal({
           {previewInput && previewInput.text && (
             <div
               data-testid="private-chat-preview"
-              className="rounded-md border border-[var(--line-ornament)]/60 bg-[var(--bg-panel)] px-3 py-2 text-xs leading-relaxed text-[var(--ink)]"
+              className="rounded-[2px] border border-[var(--line-ornament)]/60 bg-[var(--bg-panel)] px-3 py-2 text-xs leading-relaxed text-[var(--ink)]"
             >
               <span className="mr-1.5 text-[10px] font-medium text-[var(--ink-muted)]">
                 {t('composer:privateChat.preview')}

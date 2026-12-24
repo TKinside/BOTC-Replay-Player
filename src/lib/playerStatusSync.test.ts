@@ -690,4 +690,83 @@ describe('deriveLivePlayerStatuses English & mixed-language logs', () => {
     expect(res3.byPlayerId.get('p2')?.dead).toBe(true)
     expect(res3.byPlayerId.get('p3')?.dead).toBe(true)
   })
+
+  it('parses new 【XX】 custom status gain/release phrases, legacy release, EN equivalents, isolates 【声称】, and registers colors', () => {
+    const match = makeMatch([
+      {
+        id: 'e-gain-hanged',
+        phaseId: 'n1',
+        typeId: 'custom',
+        text: '@#p1获得状态：【倒吊人】。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-gain-legacy-shield',
+        phaseId: 'n1',
+        typeId: 'custom',
+        text: '@#p2获得状态：【保护】。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-claim-fake-status',
+        phaseId: 'n1',
+        typeId: 'custom',
+        text: '@#p1【声称】获得状态：【假状态】。',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-gain-en',
+        phaseId: 'n1',
+        typeId: 'custom',
+        text: '@#p3 gained status: [Marked].',
+        at: '2026-01-01T00:04:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const active = deriveLivePlayerStatuses(match)
+    expect(active.byPlayerId.get('p1')?.customStatuses).toEqual(['倒吊人'])
+    expect(active.byPlayerId.get('p2')?.customStatuses).toEqual(['保护'])
+    expect(active.byPlayerId.get('p3')?.customStatuses).toEqual(['Marked'])
+    expect(active.customStatusColors.has('倒吊人')).toBe(true)
+    expect(active.customStatusColors.has('保护')).toBe(true)
+    expect(active.customStatusColors.has('Marked')).toBe(true)
+    expect(active.customStatusColors.has('假状态')).toBe(false)
+
+    const afterRelease = makeMatch([
+      ...match.events,
+      {
+        id: 'e-rel-hanged',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: '@#p1解除状态：【倒吊人】。',
+        at: '2026-01-01T00:05:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-rel-legacy',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: '@#p2解除「保护」状态。',
+        at: '2026-01-01T00:06:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-rel-en',
+        phaseId: 'd1',
+        typeId: 'custom',
+        text: '@#p3 cleared status: [Marked].',
+        at: '2026-01-01T00:07:00.000Z',
+        payload: {},
+      },
+    ])
+
+    const released = deriveLivePlayerStatuses(afterRelease)
+    expect(released.byPlayerId.get('p1')?.customStatuses).toEqual([])
+    expect(released.byPlayerId.get('p2')?.customStatuses).toEqual([])
+    expect(released.byPlayerId.get('p3')?.customStatuses).toEqual([])
+  })
 })

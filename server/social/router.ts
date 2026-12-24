@@ -13,6 +13,7 @@ import type { SocialStore } from './db.ts'
 import {
   DEFAULT_SEARCH_LIMIT,
   parsePublicMatchesFeedQuery,
+  parsePublicStorytellersFeedQuery,
   validateBatchVisibilityPatch,
   validateCreateShareInput,
   validateHandleParam,
@@ -211,6 +212,13 @@ export function createSocialRouter(options: SocialRouterOptions): express.Router
   )
 
   // Must precede /api/social/visibility/*
+  router.get('/api/social/public-storytellers', requireUser, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    const user = res.locals.authUser as AuthUser
+    const query = parsePublicStorytellersFeedQuery(req.query as Record<string, unknown>)
+    res.status(200).json(options.socialStore.listPublicStorytellerFolios(user.id, query))
+  })
+
   router.get('/api/social/public-matches', requireUser, (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     const query = parsePublicMatchesFeedQuery(req.query as Record<string, unknown>)

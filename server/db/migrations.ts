@@ -432,6 +432,18 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       `)
     },
   },
+  {
+    version: 7,
+    name: 'phase7_user_folio_title',
+    up(db) {
+      const cols = db
+        .prepare('PRAGMA table_info(users)')
+        .all() as unknown as Array<{ name: string }>
+      if (!cols.some((c) => c.name === 'folio_title')) {
+        db.exec("ALTER TABLE users ADD COLUMN folio_title TEXT NOT NULL DEFAULT '';")
+      }
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

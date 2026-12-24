@@ -19,17 +19,104 @@ import {
   splitGroupHighlightedText,
 } from '@/lib/groupHighlight'
 import { localizeRoleName } from '@/lib/roleLocalization'
-import type { ColoredStatusTag, StatusColorSpec } from '@/lib/statusColors'
+import {
+  resolveCustomStatusColor,
+  type ColoredStatusTag,
+  type StatusColorSpec,
+} from '@/lib/statusColors'
 import {
   normalizeLogDisplayStyle,
   type LogDisplayStyleConfig,
 } from '@/lib/exportStyle'
 import { useLocale } from '../hooks/useLocale'
 import { toParchmentMentionInk } from '../lib/factionColor'
+import { statusColorToPillStyle } from '../lib/statusBadgeStyle'
 import { RoleIcon } from './RoleIcon'
 import { ShroudBadge } from './ShroudBadge'
 
 const CUSTOM_ABILITY_INK = '#92400e'
+
+type InlineLogToken =
+  | { kind: 'plain'; text: string }
+  | { kind: 'claim'; text: string }
+  | { kind: 'status'; verbPrefix: string; label: string; suffix: string }
+
+const INLINE_LOG_BADGE_RE =
+  /(【声称】|\[Claimed\])|(获得(?:以下)?状态|解除(?:以下)?状态)([：:]\s*)【([^】]+)】|(解除)「([^」]+)」(状态)|(gained status|cleared status)([：:]\s*)\[([^\]]+)\]|(cleared status)(\s+)"([^"]+)"/gi
+
+function splitInlineLogBadges(text: string): InlineLogToken[] {
+  const tokens: InlineLogToken[] = []
+  let lastIdx = 0
+  INLINE_LOG_BADGE_RE.lastIndex = 0
+  let m: RegExpExecArray | null
+  while ((m = INLINE_LOG_BADGE_RE.exec(text)) !== null) {
+    if (m.index > lastIdx) {
+      tokens.push({ kind: 'plain', text: text.slice(lastIdx, m.index) })
+    }
+    if (m[1]) {
+      tokens.push({ kind: 'claim', text: m[1] })
+    } else if (m[2] && m[4]) {
+      tokens.push({
+        kind: 'status',
+        verbPrefix: `${m[2]}${m[3] ?? ''}`,
+        label: m[4].trim(),
+        suffix: '',
+      })
+    } else if (m[5] && m[6]) {
+      tokens.push({
+        kind: 'status',
+        verbPrefix: m[5],
+        label: m[6].trim(),
+        suffix: m[7] ?? '',
+      })
+    } else if (m[8] && m[10]) {
+      tokens.push({
+        kind: 'status',
+        verbPrefix: `${m[8]}${m[9] ?? ''}`,
+        label: m[10].trim(),
+        suffix: '',
+      })
+    } else if (m[11] && m[13]) {
+      tokens.push({
+        kind: 'status',
+        verbPrefix: `${m[11]}${m[12] ?? ''}`,
+        label: m[13].trim(),
+        suffix: '',
+      })
+    } else {
+      tokens.push({ kind: 'plain', text: m[0] })
+    }
+    lastIdx = m.index + m[0].length
+  }
+  if (lastIdx < text.length) {
+    tokens.push({ kind: 'plain', text: text.slice(lastIdx) })
+  }
+  return tokens
+}
+
+function PlainTextWithGroupHighlight({ text }: { text: string }) {
+  const pieces = splitGroupHighlightedText(text)
+  if (pieces.length === 1 && !pieces[0]!.highlight) {
+    return <>{text}</>
+  }
+  return (
+    <>
+      {pieces.map((piece, j) =>
+        piece.highlight ? (
+          <span
+            key={`gh-${j}`}
+            className="font-medium"
+            style={{ color: GROUP_HIGHLIGHT_UI_COLOR[piece.highlight] }}
+          >
+            {piece.text}
+          </span>
+        ) : (
+          <span key={`gp-${j}`}>{piece.text}</span>
+        ),
+      )}
+    </>
+  )
+}
 
 function GainedAbilityBracket({
   tags,
@@ -135,25 +222,55 @@ export function EventLogText({
               </span>
             )
           }
-          const pieces = splitGroupHighlightedText(seg.value)
-          if (pieces.length === 1 && !pieces[0]!.highlight) {
-            return <span key={`t-${i}`}>{seg.value}</span>
+          const inlineTokens = splitInlineLogBadges(seg.value)
+          if (inlineTokens.length === 1 && inlineTokens[0]!.kind === 'plain') {
+            return (
+              <span key={`t-${i}`}>
+                <PlainTextWithGroupHighlight text={seg.value} />
+              </span>
+            )
           }
           return (
             <span key={`t-${i}`}>
-              {pieces.map((piece, j) =>
-                piece.highlight ? (
-                  <span
-                    key={`gh-${j}`}
-                    className="font-medium"
-                    style={{ color: GROUP_HIGHLIGHT_UI_COLOR[piece.highlight] }}
-                  >
-                    {piece.text}
-                  </span>
-                ) : (
-                  <span key={`gp-${j}`}>{piece.text}</span>
-                ),
-              )}
+              {inlineTokens.map((tok, k) => {
+                if (tok.kind === 'claim') {
+                  return (
+                    <span
+                      key={`cl-${k}`}
+                      data-testid="log-claim-tag"
+                      className="mx-0.5 inline-flex items-center rounded-[2px] border border-[var(--crystal)]/35 bg-[var(--crystal)]/[0.08] px-1 py-px text-[0.92em] font-semibold leading-none text-[var(--crystal)]"
+                    >
+                      {tok.text}
+                    </span>
+                  )
+                }
+                if (tok.kind === 'status') {
+                  return (
+                    <span key={`cs-${k}`}>
+                      <span className="font-medium text-[var(--ink)]">
+                        {tok.verbPrefix}
+                      </span>
+                      <span
+                        data-testid={`log-custom-status-tag-${tok.label}`}
+                        style={statusColorToPillStyle(
+                          resolveCustomStatusColor(tok.label, customStatusColors),
+                        )}
+                        className="mx-0.5 inline-flex items-center rounded-[2px] border px-1 py-px text-[0.9em] font-semibold leading-tight"
+                      >
+                        {tok.label}
+                      </span>
+                      {tok.suffix ? (
+                        <span className="font-medium text-[var(--ink)]">
+                          {tok.suffix}
+                        </span>
+                      ) : null}
+                    </span>
+                  )
+                }
+                return (
+                  <PlainTextWithGroupHighlight key={`pl-${k}`} text={tok.text} />
+                )
+              })}
             </span>
           )
         }

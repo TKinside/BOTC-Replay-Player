@@ -73,7 +73,20 @@
     "scriptVersionPlaceholder": "Optional, e.g. v1.2 / 2026-12",
     "scriptVersionAria": "Edit script version tag for this match",
     "createdNewVersionInLibrary": "Saved as new version of \"{{name}}\" ({{version}})",
-    "updatedSameVersionInLibrary": "Updated matching version of \"{{name}}\" in library"
+    "updatedSameVersionInLibrary": "Updated matching version of \"{{name}}\" in library",
+    "renameTitleAria": "Rename match title",
+    "renameTitlePlaceholder": "Match title (blank uses script name)",
+    "moreToolsBtn": "More",
+    "moreToolsAria": "More match tools",
+    "desktopAddPlayersExpand": "Add Players",
+    "desktopAddPlayersCollapse": "Hide Add",
+    "playersRosterTitle": "Players & Seats",
+    "chapterCurtainEyebrow": "NEW CHRONICLE",
+    "chapterCurtainSkipHint": "Click to skip",
+    "exportStageAssets": "Loading Icons",
+    "exportStageLayout": "Composing Layout",
+    "exportStageRender": "Rendering PNG",
+    "exportProgressTitle": "Rendering Replay Sheet"
   },
   "addPlayers": {
     "quickAddLabel": "Quick Add (default {{format}})",
@@ -200,7 +213,10 @@
     "modeSectionLabel": "Snapshot",
     "nightSectionLabel": "Night Order",
     "mutedMenuBtn": "Muted ({{count}})",
-    "mutedMenuAria": "View or restore muted night-order roles"
+    "mutedMenuAria": "View or restore muted night-order roles",
+    "customStatusesLabel": "Custom Statuses",
+    "customStatusActiveTitle": "Click to remove status",
+    "customStatusAddTitle": "Click to apply status"
   },
   "scriptImport": {
     "importFailed": "Import failed",
@@ -467,7 +483,19 @@
     "endingStats": "{{players}} players · {{events}} entries",
     "railTitle": "Timeline",
     "emptyTitle": "No log entries yet",
-    "goToLog": "Go to Event Log"
+    "goToLog": "Go to Event Log",
+    "focusFilterOnly": "Filter {{name}}",
+    "focusClear": "Clear",
+    "focusMatchesCount": "{{count}} matching",
+    "focusEmptyInRail": "No events mention this player",
+    "focusBlindNote": "Role hidden in blind view",
+    "focusAlive": "Alive",
+    "focusDead": "Dead",
+    "focusSeatHint": "Click any seat to inspect & filter",
+    "videoStageAssets": "Loading Assets",
+    "videoStageRender": "Rendering Frames",
+    "videoStageEncode": "Encoding Video",
+    "videoProgressTitle": "Exporting Replay Video"
   },
   "rosterOverview": {
     "tabsAria": "Seat roster and script jinx overview",

@@ -1,0 +1,504 @@
+/* ============================================================================
+ * Architectural Minimalist Pop-Up Opening Styles (3D Cuboid Folio Volume)
+ * Self-contained overlay styles for OpeningClocktower.tsx so index.css stays
+ * untouched. GPU-composited properties only (transform, opacity, clip-path).
+ * ========================================================================== */
+
+.botc-opening.popup-opening {
+  --stage-h: min(810px, 90vh);
+  --popup-tower-size: min(calc(var(--stage-h) * 0.68), 86vw);
+  --popup-book-w: min(calc(var(--stage-h) * 0.36), 40vw);
+  --popup-book-h: calc(var(--stage-h) * 0.295);
+  --page-thickness: 16px;
+  cursor: pointer;
+  background-color: #dfd6c3;
+  background-image: radial-gradient(
+    ellipse 80% 74% at 50% 42%,
+    #f5efe1 0%,
+    #efe8d8 44%,
+    #dfd6c3 100%
+  );
+  transition: opacity 350ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.botc-opening.popup-opening.is-exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Full architectural stage scaled proportionally to viewport height */
+.botc-opening.popup-opening .popup-stage {
+  position: relative;
+  z-index: 1;
+  width: min(860px, 94vw);
+  height: var(--stage-h);
+  pointer-events: none;
+  transform: scale(1);
+  opacity: 1;
+  transition:
+    transform 350ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 350ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.botc-opening.popup-opening.is-exiting .popup-stage {
+  transform: scale(0.975);
+  opacity: 0;
+}
+
+/* 3D perspective anchor for the 32px cuboid drafting folio pedestal.
+ * Offset +14px downward so after rotateX(64deg) projects the raised top page
+ * surface (z = +16px) upward by ~14.4px, the top crease rests dead-on 67%
+ * of --stage-h (Big Ben's stepped plinth datum). */
+.botc-opening.popup-opening .popup-book-anchor {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--stage-h) * 0.67 - 134px);
+  transform: translate(-50%, -50%);
+  perspective: 1500px;
+  perspective-origin: 50% 50%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Transform-only preserve-3d rig (never animate opacity here to prevent Chromium 3D flattening) */
+.botc-opening.popup-opening .popup-book-rig {
+  position: relative;
+  width: var(--popup-book-w);
+  height: var(--popup-book-h);
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+/* Soft desk contact shadow beneath the bottom hardcover boards (z = -2px) */
+.botc-opening.popup-opening .popup-book-shadow {
+  position: absolute;
+  left: -104%;
+  right: -4%;
+  top: 5%;
+  bottom: -14%;
+  border-radius: 6px;
+  background: radial-gradient(
+    ellipse 52% 48% at 50% 54%,
+    rgb(43 36 29 / 0.2) 0%,
+    rgb(43 36 29 / 0.08) 54%,
+    transparent 82%
+  );
+  transform: translateZ(-2px);
+  pointer-events: none;
+}
+
+/* ============================================================================
+ * Right Half Slab (world z = 0..16px)
+ * ========================================================================== */
+.botc-opening.popup-opening .popup-right-block {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+/* Bottom matte vellum-board hardcover with 3px overhang on top/right/bottom */
+.botc-opening.popup-opening .popup-right-board {
+  position: absolute;
+  inset: 0;
+  border-radius: 0 2px 2px 0;
+  background-color: #ddd2be;
+  border: 1px solid #2b241d;
+  border-left: 1px solid rgb(43 36 29 / 0.42);
+  transform: translateZ(0px);
+  box-shadow: 2px 4px 12px -6px rgb(43 36 29 / 0.22);
+}
+
+/* Top etched right drafting page raised cleanly to z = +16px */
+.botc-opening.popup-opening .popup-right-page {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  bottom: 3px;
+  left: 0;
+  background-color: #f6f1e5;
+  border: 1px solid #2b241d;
+  border-left: 1px solid rgb(43 36 29 / 0.34);
+  box-shadow: inset 14px 0 18px -14px rgb(43 36 29 / 0.16);
+  transform: translateZ(var(--page-thickness));
+  overflow: hidden;
+}
+
+/* ============================================================================
+ * Left Hinged Slab (pivots at world z = 16.5px; local z = 0..16px ->
+ * world 16.5..32.5px closed, 16.5..0.5px laid flat at -180deg)
+ * ========================================================================== */
+.botc-opening.popup-opening .popup-left-flap {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  will-change: transform;
+  z-index: 3;
+}
+
+/* Outer matte vellum blueprint cover board (local z = +16px, faces viewer at 0deg) */
+.botc-opening.popup-opening .popup-left-cover-board {
+  position: absolute;
+  inset: 0;
+  border-radius: 0 2px 2px 0;
+  background-color: #ece4d3;
+  background-image: linear-gradient(
+    90deg,
+    rgb(43 36 29 / 0.08) 0%,
+    rgb(43 36 29 / 0.02) 4%,
+    transparent 9%
+  );
+  border: 1px solid #2b241d;
+  transform: translateZ(var(--page-thickness));
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* Inner backing face of the left hardcover board so the 3px outer overhang
+ * remains visible symmetrically when laid flat at -180deg (world z = 0.9px) */
+.botc-opening.popup-opening .popup-left-board-back {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px 0 0 2px;
+  background-color: #ddd2be;
+  border: 1px solid #2b241d;
+  border-right: 1px solid rgb(43 36 29 / 0.42);
+  transform: translateZ(calc(var(--page-thickness) - 0.4px)) rotateY(180deg);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  box-shadow: -2px 4px 12px -6px rgb(43 36 29 / 0.22);
+}
+
+/* Inner etched left drafting page (local z = 0px, faces upward at world z = 16.5px when open) */
+.botc-opening.popup-opening .popup-left-inner-page {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  bottom: 3px;
+  left: 0;
+  background-color: #f6f1e5;
+  border: 1px solid #2b241d;
+  border-right: 1px solid rgb(43 36 29 / 0.34);
+  box-shadow: inset -14px 0 18px -14px rgb(43 36 29 / 0.16);
+  transform: rotateY(180deg);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+}
+
+.botc-opening.popup-opening .popup-cover-hairline {
+  position: absolute;
+  inset: 8px 8px 8px 14px;
+  border: 1px solid rgb(156 122 60 / 0.62);
+  pointer-events: none;
+}
+
+.botc-opening.popup-opening .popup-cover-spine-rule {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 9px;
+  width: 1px;
+  background-color: rgb(43 36 29 / 0.22);
+  pointer-events: none;
+}
+
+.botc-opening.popup-opening .popup-cover-glyph-svg,
+.botc-opening.popup-opening .popup-page-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* ============================================================================
+ * Shared 16px Extruded Cuboid Page-Edge Walls (local z = 0..+16px)
+ * ========================================================================== */
+
+/* Front (bottom) extruded page-edge wall: faces viewer directly at rotateX(64deg) */
+.botc-opening.popup-opening .popup-wall-bottom {
+  position: absolute;
+  left: 0;
+  right: 3px;
+  bottom: 3px;
+  height: var(--page-thickness);
+  transform-origin: bottom center;
+  transform: rotateX(-90deg);
+  backface-visibility: visible;
+  background-color: #f4ede0;
+  background-image: repeating-linear-gradient(
+    180deg,
+    #f4ede0 0px,
+    #f4ede0 1.5px,
+    #c7b99e 1.5px,
+    #c7b99e 2.5px
+  );
+  border-top: 1px solid #2b241d;
+  border-bottom: 1px solid #2b241d;
+  border-right: 1px solid rgb(43 36 29 / 0.72);
+  box-shadow: inset 0 0 0 100px rgb(43 36 29 / 0.03);
+  pointer-events: none;
+}
+
+/* Outer fore-edge wall (right flank on right slab; swinging / left flank on left slab) */
+.botc-opening.popup-opening .popup-wall-right {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  right: 3px;
+  width: var(--page-thickness);
+  transform-origin: right center;
+  transform: rotateY(90deg);
+  backface-visibility: visible;
+  background-color: #efe6d5;
+  background-image: repeating-linear-gradient(
+    90deg,
+    #f4ede0 0px,
+    #f4ede0 1.5px,
+    #c7b99e 1.5px,
+    #c7b99e 2.5px
+  );
+  border-left: 1px solid #2b241d;
+  border-right: 1px solid #2b241d;
+  border-top: 1px solid rgb(43 36 29 / 0.72);
+  border-bottom: 1px solid rgb(43 36 29 / 0.72);
+  box-shadow: inset 0 0 0 100px rgb(43 36 29 / 0.055);
+  pointer-events: none;
+}
+
+/* Top back-edge wall: subtle stacked paper edge visible during tilt & swing */
+.botc-opening.popup-opening .popup-wall-top {
+  position: absolute;
+  left: 0;
+  right: 3px;
+  top: 3px;
+  height: var(--page-thickness);
+  transform-origin: top center;
+  transform: rotateX(90deg);
+  backface-visibility: visible;
+  background-color: #ece3d0;
+  background-image: repeating-linear-gradient(
+    180deg,
+    #f4ede0 0px,
+    #f4ede0 1.5px,
+    #c7b99e 1.5px,
+    #c7b99e 2.5px
+  );
+  border-top: 1px solid #2b241d;
+  border-bottom: 1px solid #2b241d;
+  box-shadow: inset 0 0 0 100px rgb(43 36 29 / 0.06);
+  pointer-events: none;
+}
+
+/* Bound matte spine board wall at x = 0 closing the 32px closed spine volume */
+.botc-opening.popup-opening .popup-wall-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--page-thickness);
+  transform-origin: left center;
+  transform: rotateY(-90deg);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background-color: #ddd2be;
+  border-left: 1px solid #2b241d;
+  border-right: 1px solid #2b241d;
+  border-top: 1px solid #2b241d;
+  border-bottom: 1px solid #2b241d;
+  pointer-events: none;
+}
+
+/* Center structural spine binding cap joining the left and right 16px front walls */
+.botc-opening.popup-opening .popup-spine-cap-wrap {
+  position: absolute;
+  left: -5px;
+  width: 10px;
+  bottom: 2px;
+  height: calc(var(--page-thickness) + 1px);
+  transform-origin: bottom center;
+  transform: translateY(0.8px) rotateX(-90deg);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.botc-opening.popup-opening .popup-spine-cap {
+  width: 100%;
+  height: 100%;
+  background-color: #ddd2be;
+  border: 1px solid #2b241d;
+  box-shadow:
+    inset 2px 0 0 0 #ddd2be,
+    inset 3px 0 0 0 rgb(43 36 29 / 0.52),
+    inset -2px 0 0 0 #ddd2be,
+    inset -3px 0 0 0 rgb(43 36 29 / 0.52);
+  will-change: opacity, transform;
+}
+
+/* Subtle foundation contact shadow resting squarely on the raised z = +16px spine crease */
+.botc-opening.popup-opening .popup-plinth-shadow {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--stage-h) * 0.67);
+  width: min(176px, 34vw);
+  height: 18px;
+  margin-left: calc(min(176px, 34vw) / -2);
+  margin-top: -9px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgb(43 36 29 / 0.28) 0%,
+    rgb(43 36 29 / 0.1) 52%,
+    transparent 78%
+  );
+  pointer-events: none;
+  z-index: 3;
+  will-change: transform, opacity;
+}
+
+/* Big Ben blueprint extruding vertically out of the raised spine crease */
+.botc-opening.popup-opening .popup-tower-anchor {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--stage-h) * 0.025);
+  width: var(--popup-tower-size);
+  aspect-ratio: 1 / 1;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.botc-opening.popup-opening .popup-tower-plane {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  will-change: transform, clip-path, opacity;
+}
+
+/* Restrained warm golden radial wash blooming behind Big Ben's clock dial (y = 330/820 = 40.24%) */
+.botc-opening.popup-opening .popup-dial-glow {
+  position: absolute;
+  left: 50%;
+  top: 40.24%;
+  width: 34%;
+  height: 34%;
+  margin-left: -17%;
+  margin-top: -17%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgb(244 205 124 / 0.44) 0%,
+    rgb(214 166 84 / 0.18) 38%,
+    rgb(156 122 60 / 0.05) 64%,
+    transparent 78%
+  );
+  will-change: transform, opacity;
+}
+
+/* Override default SVG sizing & rise animation inside vertical extrusion plane */
+.botc-opening.popup-opening .op-tower-svg {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1 / 1;
+  display: block;
+  overflow: visible;
+}
+
+.botc-opening.popup-opening .op-tower-blueprint {
+  animation: none;
+  opacity: 1;
+}
+
+/* Title sits cleanly below the flattened book pedestal, so keep blueprint razor-crisp */
+.botc-opening.popup-opening .op-tower-blueprint.is-dimmed,
+.botc-opening.popup-opening .op-arcs-layer.is-dimmed,
+.botc-opening.popup-opening .op-nodes-layer.is-dimmed {
+  opacity: 1;
+}
+
+.botc-opening.popup-opening .op-lock-ring {
+  animation: botc-op-lock-ring calc(0.42s * var(--op-k)) var(--motion-ease) calc(1.02s * var(--op-k)) both;
+}
+
+/* Minimalist title band settled cleanly BELOW the 16px front wall of the flattened pedestal */
+.botc-opening.popup-opening .op-title-band-anchor {
+  position: absolute;
+  top: 86.5%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(84vw, 440px);
+  z-index: 6;
+  pointer-events: none;
+}
+
+.botc-opening.popup-opening .op-title-band {
+  width: 100%;
+  padding: 6px 16px;
+  background: transparent;
+}
+
+.botc-opening.popup-opening .op-title {
+  margin: 8px 0 3px;
+  font-size: clamp(20px, 2.5vw, 28px);
+  font-weight: 600;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+}
+
+.botc-opening.popup-opening .op-subtitle {
+  margin: 0 0 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.26em;
+  text-indent: 0.26em;
+}
+
+/* Quiet bottom enter/skip cue (available immediately, strengthens when settled) */
+.botc-opening.popup-opening .op-enter-cue {
+  bottom: max(16px, env(safe-area-inset-bottom));
+  font-size: 11.5px;
+  letter-spacing: 0.16em;
+  opacity: 0.56;
+  transition: opacity 280ms var(--motion-ease);
+}
+
+.botc-opening.popup-opening.is-ready .op-enter-cue {
+  opacity: 0.88;
+}
+
+.botc-opening.popup-opening.is-exiting .op-enter-cue {
+  opacity: 0;
+  transition-duration: 160ms;
+}
+
+@media (max-width: 640px) {
+  .botc-opening.popup-opening {
+    --stage-h: min(680px, 88vh);
+    --popup-tower-size: min(calc(var(--stage-h) * 0.62), 92vw);
+    --popup-book-w: min(calc(var(--stage-h) * 0.32), 42vw);
+    --popup-book-h: calc(var(--stage-h) * 0.27);
+  }
+
+  .botc-opening.popup-opening .op-title-band-anchor {
+    top: 87%;
+    width: min(90vw, 340px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .botc-opening.popup-opening,
+  .botc-opening.popup-opening *,
+  .botc-opening.popup-opening *::before,
+  .botc-opening.popup-opening *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

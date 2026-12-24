@@ -10,8 +10,10 @@ import { useCustomAwards } from '../../hooks/useCustomAwards'
 import { useLocale } from '../../hooks/useLocale'
 import { AwardBadgeIcon } from '../AwardBadgeIcon'
 import { RoleIcon } from '../RoleIcon'
-import { TarotCornerBrackets } from '../GrimoireOrnaments'
-import { resolveMatchStatusBadge } from '../../lib/matchStatusBadge'
+import {
+  resolveMatchStatusBadge,
+  type MatchStatusBadge,
+} from '../../lib/matchStatusBadge'
 import {
   extractLatestLogPreview,
   resolveCurrentPhaseLabel,
@@ -181,13 +183,21 @@ function MatchQuickActions({
   const replayPath = `${basePath}?tab=replay`
   const exportPath = `${basePath}?tab=export`
 
+  const btnPad = featured ? 'min-h-8 px-2.5 text-xs' : 'min-h-7 px-2 text-[11px]'
+  const rowGap = featured ? 'gap-2' : 'gap-1'
+  const groupGap = featured ? 'gap-1.5' : 'gap-1'
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)]/80 pt-3">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div
+      className={`flex items-center justify-between border-t border-[var(--line)]/80 pt-2.5 ${rowGap} ${
+        featured ? 'flex-wrap' : 'flex-wrap sm:flex-nowrap'
+      }`}
+    >
+      <div className={`flex min-w-0 flex-wrap items-center ${groupGap} ${featured ? '' : 'sm:flex-nowrap'}`}>
         <Link
           to={basePath}
           onClick={(e) => pageTransition(e, basePath)}
-          className="btn-secondary min-h-8 px-2.5 text-xs touch-manipulation"
+          className={`btn-secondary whitespace-nowrap ${btnPad} touch-manipulation`}
         >
           {t('home:actions.table')}
         </Link>
@@ -196,8 +206,8 @@ function MatchQuickActions({
           onClick={(e) => pageTransition(e, logPath)}
           className={
             featured
-              ? 'inline-flex min-h-8 items-center justify-center rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--crystal)]/8 px-2.5 text-xs font-medium text-[var(--crystal)] transition-colors hover:border-[var(--crystal)] hover:bg-[var(--crystal)]/14 touch-manipulation'
-              : 'btn-secondary min-h-8 px-2.5 text-xs text-[var(--crystal)] touch-manipulation'
+              ? `inline-flex items-center justify-center rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--crystal)]/8 font-medium whitespace-nowrap text-[var(--crystal)] transition-colors hover:border-[var(--crystal)] hover:bg-[var(--crystal)]/14 ${btnPad} touch-manipulation`
+              : `btn-secondary whitespace-nowrap text-[var(--crystal)] ${btnPad} touch-manipulation`
           }
         >
           {t('home:actions.log')}
@@ -207,7 +217,7 @@ function MatchQuickActions({
             to={replayPath}
             data-testid="home-quick-replay"
             onClick={(e) => pageTransition(e, replayPath)}
-            className="btn-secondary min-h-8 px-2.5 text-xs touch-manipulation"
+            className={`btn-secondary whitespace-nowrap ${btnPad} touch-manipulation`}
           >
             {t('home:actions.replay')}
           </Link>
@@ -215,7 +225,7 @@ function MatchQuickActions({
         <Link
           to={exportPath}
           onClick={(e) => pageTransition(e, exportPath)}
-          className="btn-ghost min-h-8 border border-[var(--line)]/75 px-2.5 text-xs touch-manipulation"
+          className={`btn-ghost border border-[var(--line)]/75 whitespace-nowrap ${btnPad} touch-manipulation`}
         >
           {t('home:actions.export')}
         </Link>
@@ -225,7 +235,7 @@ function MatchQuickActions({
             disabled={togglingPublic}
             data-testid="home-match-public-toggle"
             onClick={onTogglePublic}
-            className={`min-h-8 rounded-[2px] border px-2.5 text-xs font-medium transition-colors touch-manipulation ${
+            className={`rounded-[2px] border font-medium whitespace-nowrap transition-colors ${btnPad} touch-manipulation ${
               isPublic
                 ? 'border-[var(--crystal)]/45 bg-[var(--crystal)]/10 text-[var(--crystal)] hover:border-[var(--crystal)]'
                 : 'border-[var(--line)]/80 bg-[var(--bg-panel)] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)]'
@@ -242,7 +252,7 @@ function MatchQuickActions({
       <button
         type="button"
         onClick={onDelete}
-        className="btn-ghost-danger min-h-8 px-2.5 text-xs"
+        className={`btn-ghost-danger shrink-0 whitespace-nowrap ${btnPad}`}
       >
         {t('home:actions.delete')}
       </button>
@@ -250,10 +260,17 @@ function MatchQuickActions({
   )
 }
 
+function resolveOutcomeSpineColor(kind: MatchStatusBadge['kind']): string {
+  if (kind === 'good') return '#35536B'
+  if (kind === 'evil') return '#8E3B36'
+  if (kind === 'no-players') return '#BFA98A'
+  return '#9C7A3C'
+}
+
 function FeaturedLogSnippet({ latestLog }: { latestLog: string | null }) {
   const { t } = useLocale()
   return (
-    <div className="rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/75 px-3 py-2.5">
+    <div className="border-l-2 border-[var(--brass)]/75 bg-[var(--bg-panel)]/70 py-2 pr-3 pl-3">
       <p className="text-[11px] font-medium text-[var(--brass)]">
         {t('home:card.latestLog')}
       </p>
@@ -286,6 +303,7 @@ export function FeaturedMatchCard({
   const { locale, t } = useLocale()
   const { awards: customAwards } = useCustomAwards()
   const status = resolveMatchStatusBadge(match, locale)
+  const spineColor = resolveOutcomeSpineColor(status.kind)
   const phaseLabel = resolveCurrentPhaseLabel(match, locale)
   const latestLog = extractLatestLogPreview(match, 108, locale)
   const updatedText = new Date(match.updatedAt).toLocaleString(locale)
@@ -308,9 +326,13 @@ export function FeaturedMatchCard({
         opacity: motionTransition(motionOn, MOTION_DURATION.enter),
         y: motionTransition(motionOn, MOTION_DURATION.enter),
       }}
-      className="grimoire-sheet-interactive group overflow-hidden p-5"
+      className="folio-dossier-card group overflow-hidden py-5 pr-5 pl-6"
     >
-      <TarotCornerBrackets ornate />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+        style={{ backgroundColor: spineColor }}
+      />
       <div className="relative z-10 flex flex-col gap-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -352,7 +374,7 @@ export function FeaturedMatchCard({
         >
           <motion.h3
             layout="position"
-            className="font-manuscript text-xl font-semibold tracking-tight text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]"
+            className="font-manuscript text-xl font-semibold tracking-tight text-balance text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]"
           >
             {match.title || scriptDisplayName}
           </motion.h3>
@@ -418,6 +440,7 @@ export function CompactMatchCard({
   const { locale, t } = useLocale()
   const { awards: customAwards } = useCustomAwards()
   const status = resolveMatchStatusBadge(match, locale)
+  const spineColor = resolveOutcomeSpineColor(status.kind)
   const phaseLabel = resolveCurrentPhaseLabel(match, locale)
   const scriptDisplayName = localizeScriptName(match.script, locale)
   const scriptVersion = resolveScriptVersion(match.script)
@@ -438,10 +461,14 @@ export function CompactMatchCard({
         opacity: motionTransition(motionOn, MOTION_DURATION.enter, staggerDelay(index)),
         y: motionTransition(motionOn, MOTION_DURATION.enter, staggerDelay(index)),
       }}
-      className="grimoire-sheet-interactive group overflow-hidden p-4"
+      className="folio-dossier-card group overflow-hidden py-4 pr-4 pl-5"
     >
-      <TarotCornerBrackets />
-      <div className="relative z-10 flex h-full flex-col justify-between gap-3">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+        style={{ backgroundColor: spineColor }}
+      />
+      <div className="relative z-10 flex h-full flex-col justify-between gap-3.5">
         <Link
           to={`/matches/${match.id}`}
           onClick={(e) => pageTransition(e, `/matches/${match.id}`)}
@@ -450,7 +477,7 @@ export function CompactMatchCard({
           <div className="flex items-start justify-between gap-2">
             <motion.h3
               layout="position"
-              className="heading-card min-w-0 flex-1 truncate transition-colors group-hover:text-[var(--accent)]"
+              className="heading-card min-w-0 flex-1 truncate text-balance transition-colors group-hover:text-[var(--accent)]"
             >
               {match.title || scriptDisplayName}
             </motion.h3>

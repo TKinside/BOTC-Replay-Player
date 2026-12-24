@@ -59,6 +59,15 @@ export function ReplayPlaybackPanel({
     useState<ReplayPerspective>(initialPerspective)
   const [showPhaseWeb, setShowPhaseWeb] = useState(false)
   const [aspectRatio, setAspectRatio] = useState<ReplayAspectRatio>('16:9')
+  const [focusState, setFocusState] = useState<{
+    matchId: string
+    playerId: string | undefined
+    filterOnly: boolean
+  }>(() => ({
+    matchId: match.id,
+    playerId: undefined,
+    filterOnly: false,
+  }))
   const [exportProgress, setExportProgress] =
     useState<ReplayVideoExportProgress | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
@@ -98,6 +107,34 @@ export function ReplayPlaybackPanel({
       }),
     [timeline, aspectRatio, perspective, speed, fps, showPhaseWeb, locale],
   )
+
+  const selectedPlayerId =
+    focusState.matchId === match.id ? focusState.playerId : undefined
+  const filterBySelectedPlayer =
+    focusState.matchId === match.id && Boolean(focusState.playerId)
+      ? focusState.filterOnly
+      : false
+
+  const handleSelectPlayer = useCallback(
+    (playerId: string | undefined) => {
+      setFocusState((prev) => {
+        const activeId = prev.matchId === match.id ? prev.playerId : undefined
+        const activeFilter = prev.matchId === match.id ? prev.filterOnly : false
+        if (!playerId || playerId === activeId) {
+          return { matchId: match.id, playerId: undefined, filterOnly: false }
+        }
+        return { matchId: match.id, playerId, filterOnly: activeFilter }
+      })
+    },
+    [match.id],
+  )
+
+  const handleToggleFilterBySelectedPlayer = useCallback(() => {
+    setFocusState((prev) => {
+      if (prev.matchId !== match.id || !prev.playerId) return prev
+      return { ...prev, filterOnly: !prev.filterOnly }
+    })
+  }, [match.id])
 
   const clampedStepIndex = Math.min(stepIndex, timeline.totalSteps)
   const currentFrame =
@@ -473,6 +510,10 @@ export function ReplayPlaybackPanel({
           direction={direction}
           speed={speed}
           perspective={perspective}
+          selectedPlayerId={selectedPlayerId}
+          onSelectPlayer={handleSelectPlayer}
+          filterBySelectedPlayer={filterBySelectedPlayer}
+          onToggleFilterBySelectedPlayer={handleToggleFilterBySelectedPlayer}
         />
         <div className="relative flex min-h-0 flex-col">
           <div className="flex flex-1 flex-col lg:absolute lg:inset-0">
@@ -481,6 +522,8 @@ export function ReplayPlaybackPanel({
               timeline={timeline}
               stepIndex={clampedStepIndex}
               perspective={perspective}
+              focusedPlayerId={selectedPlayerId}
+              filterByFocusedPlayer={filterBySelectedPlayer}
               onSelectStep={handleJumpStep}
             />
           </div>

@@ -89,7 +89,11 @@ export function usePageTransition(): (
       if (dir === 'none') return
 
       e.preventDefault()
-      activeTransition?.skipTransition()
+      try {
+        activeTransition?.skipTransition()
+      } catch {
+        /* ignore */
+      }
 
       const root = document.documentElement
       root.dataset.pageDir = dir
@@ -109,10 +113,14 @@ export function usePageTransition(): (
         return committed
       })
       activeTransition = transition
-      void transition.finished.finally(() => {
-        if (activeTransition === transition) activeTransition = null
-        cleanup()
-      })
+      void transition.ready?.catch(() => undefined)
+      void transition.updateCallbackDone?.catch(() => undefined)
+      void transition.finished
+        .catch(() => undefined)
+        .finally(() => {
+          if (activeTransition === transition) activeTransition = null
+          cleanup()
+        })
     },
     [navigate, location.pathname, motionLevel],
   )

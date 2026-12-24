@@ -224,8 +224,21 @@ function trailingClauseAfterTarget(
   if (next?.kind !== 'text') return ''
   return next.value.split(/[。！？\n]/)[0] ?? next.value
 }
+const GAIN_CUSTOM_STATUS_RE =
+  /^(?:获得(?:以下)?状态[：:]\s*(?:【([^】]+)】|「([^」]+)」|([^\s，,。；;！!？?]+))|gained\s+status[：:]?\s*(?:\[([^\]]+)\]|"([^"]+)"|'([^']+)'|([^\s.,;]+)))/i
 const RELEASE_CUSTOM_STATUS_RE =
-  /^(?:解除「([^」]+)」状态|cleared status\s+(?:"([^"]+)"|'([^']+)'|“([^”]+)”|([^\s.,;]+)))/i
+  /^(?:解除(?:以下)?状态[：:]\s*(?:【([^】]+)】|「([^」]+)」|([^\s，,。；;！!？?]+))|解除「([^」]+)」状态|cleared\s+status[：:]?\s*(?:\[([^\]]+)\]|"([^"]+)"|'([^']+)'|“([^”]+)”|([^\s.,;]+)))/i
+
+function extractMatchedCustomStatus(
+  match: RegExpMatchArray | null,
+): string | undefined {
+  if (!match) return undefined
+  for (let i = 1; i < match.length; i += 1) {
+    const val = match[i]?.trim()
+    if (val) return val
+  }
+  return undefined
+}
 
 function isSummaryReportText(plain: string): boolean {
   const trimmed = plain.trim()
@@ -419,6 +432,7 @@ export function deriveLivePlayerStatuses(
   const overrides = readManualPlayerStatusOverrides(match)
   const statusBeforeEvent = new Map<string, Map<string, PlayerLiveStatus>>()
   const orderedEvents = orderEventsByPhases(match)
+  const orderedCustomLabels: string[] = []
 
   for (const event of orderedEvents) {
     statusBeforeEvent.set(
@@ -479,6 +493,7 @@ export function deriveLivePlayerStatuses(
         }
         const customLabel = parseCustomStatusKey(patch.statusId)
         if (customLabel) {
+          orderedCustomLabels.push(customLabel)
           recordLogStatus(
             logActiveByKey,
             logLastEventByKey,
@@ -769,25 +784,40 @@ export function deriveLivePlayerStatuses(
           }
         }
 
-        // Explicit custom-status removal phrase recorded by EventLogPanel.
-        const releaseMatch = head.match(RELEASE_CUSTOM_STATUS_RE)
-        const releasedLabel =
-          releaseMatch?.[1] ??
-          releaseMatch?.[2] ??
-          releaseMatch?.[3] ??
-          releaseMatch?.[4] ??
-          releaseMatch?.[5]
-        if (releasedLabel) {
-          const key = customStatusKey(releasedLabel)
+        // Explicit custom-status gain/removal phrases recorded in log text.
+        const gainedLabel = extractMatchedCustomStatus(
+          head.match(GAIN_CUSTOM_STATUS_RE),
+        )
+        if (gainedLabel) {
+          orderedCustomLabels.push(gainedLabel)
+          const key = customStatusKey(gainedLabel)
           for (const pid of group) {
             recordLogStatus(
               logActiveByKey,
               logLastEventByKey,
               pid,
               key,
-              false,
+              true,
               event.id,
             )
+          }
+        } else {
+          const releasedLabel = extractMatchedCustomStatus(
+            head.match(RELEASE_CUSTOM_STATUS_RE),
+          )
+          if (releasedLabel) {
+            orderedCustomLabels.push(releasedLabel)
+            const key = customStatusKey(releasedLabel)
+            for (const pid of group) {
+              recordLogStatus(
+                logActiveByKey,
+                logLastEventByKey,
+                pid,
+                key,
+                false,
+                event.id,
+              )
+            }
           }
         }
 
@@ -909,15 +939,13 @@ export function deriveLivePlayerStatuses(
     overrides,
   )
 
-  // Collect every custom status label seen in chronological event order + manual overrides
-  // so each distinct custom status gets its own unique, consistent color across the match.
-  const orderedCustomLabels: string[] = []
-  for (const event of orderedEvents) {
-    if (event.statusApply) {
-      for (const patch of event.statusApply) {
-        const label = parseCustomStatusKey(patch.statusId)
-        if (label) orderedCustomLabels.push(label)
-      }
+  // Collect every custom status label seen in chronological event order
+  // (from statusApply + log text parsing), plus any custom:* keys in logActiveByKey
+  // and manual overrides, so every custom status gets a consistent unique color.
+  for (const activeMap of logActiveByKey.values()) {
+    for (const key of activeMap.keys()) {
+      const label = parseCustomStatusKey(key)
+      if (label) orderedCustomLabels.push(label)
     }
   }
   for (const playerOverrides of Object.values(overrides)) {

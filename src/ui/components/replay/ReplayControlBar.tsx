@@ -15,6 +15,7 @@ import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
 import { GrimoirePopover } from '../motion/GrimoirePopover'
+import { ProcessProgressCard } from '../motion/ProcessProgressCard'
 
 export interface ReplayControlBarProps {
   timeline: ReplayTimeline
@@ -836,23 +837,28 @@ export function ReplayControlBar({
       />
 
       {isExporting && exportProgress ? (
-        <div
-          data-testid="replay-export-progress"
-          className="flex flex-col gap-1 border-t border-[var(--line)]/70 pt-2"
-        >
-          <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
-            <span>{exportProgress.label}</span>
-            <span className="tabular-nums">
-              {Math.round(exportProgress.ratio * 100)}%
-            </span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-deep)]">
-            <div
-              className="h-full origin-left bg-[var(--accent)] transition-transform duration-150"
-              style={{ transform: `scaleX(${exportProgress.ratio})` }}
-            />
-          </div>
-        </div>
+        <ProcessProgressCard
+          testId="replay-export-progress"
+          title={t('editor:replay.videoProgressTitle')}
+          detail={exportProgress.label}
+          stages={[
+            { id: 'assets', label: t('editor:replay.videoStageAssets') },
+            { id: 'render', label: t('editor:replay.videoStageRender') },
+            { id: 'encode', label: t('editor:replay.videoStageEncode') },
+          ]}
+          activeStageIndex={
+            exportProgress.phase === 'finalizing'
+              ? 2
+              : exportProgress.phase === 'encoding'
+                ? 1
+                : 0
+          }
+          ratio={exportProgress.ratio}
+          accent="accent"
+          onCancel={onCancelExport}
+          cancelLabel={t('editor:replay.cancelExport')}
+          compact
+        />
       ) : null}
 
       {!isExporting && exportError ? (

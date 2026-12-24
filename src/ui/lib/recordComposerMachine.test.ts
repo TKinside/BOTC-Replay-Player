@@ -410,7 +410,7 @@ describe('recordComposerMachine', () => {
       ],
       ctx,
     )
-    expect(added.commitEvent?.text).toContain('@#p1被保护')
+    expect(added.commitEvent?.text).toContain('@#p1获得状态：【被保护】')
     expect(added.commitEvent?.statusApply).toEqual([
       { playerId: 'p1', statusId: 'custom:被保护', op: 'add' },
     ])
@@ -428,9 +428,29 @@ describe('recordComposerMachine', () => {
       ],
       ctx,
     )
-    expect(removed.commitEvent?.text).toContain('解除「被保护」状态')
+    expect(removed.commitEvent?.text).toContain('解除状态：【被保护】')
     expect(removed.commitEvent?.statusApply).toEqual([
       { playerId: 'p1', statusId: 'custom:被保护', op: 'remove' },
+    ])
+
+    const removedViaMode = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'SELECT_SEAT', playerId: 'p1', defaultPhaseId: 'n1' },
+        { type: 'PICK_PLAYER_ACTION', action: statusAction },
+        { type: 'PICK_STATUS_ANOMALY_OPTION', option: customStatusOpt },
+        {
+          type: 'SET_STATUS_ANOMALY_CUSTOM_MODE',
+          optionId: 'release-custom-status',
+        },
+        { type: 'SET_CUSTOM_STATUS_TEXT', value: '【倒吊人】' },
+        { type: 'CONFIRM_CUSTOM_STATUS', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(removedViaMode.commitEvent?.text).toContain('@#p1解除状态：【倒吊人】')
+    expect(removedViaMode.commitEvent?.statusApply).toEqual([
+      { playerId: 'p1', statusId: 'custom:倒吊人', op: 'remove' },
     ])
   })
 
@@ -757,7 +777,7 @@ describe('recordComposerMachine', () => {
       ],
       ctx,
     )
-    expect(groupRes.commitEvent?.text).toBe('镇民们（@#p1、@#p2）受保护。')
+    expect(groupRes.commitEvent?.text).toBe('镇民们（@#p1、@#p2）获得状态：【受保护】。')
     expect(groupRes.commitEvent?.statusApply).toEqual([
       { playerId: 'p1', statusId: 'custom:受保护', op: 'add' },
       { playerId: 'p2', statusId: 'custom:受保护', op: 'add' },

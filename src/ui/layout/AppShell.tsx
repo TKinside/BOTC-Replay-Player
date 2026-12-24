@@ -58,6 +58,7 @@ import {
 import { useOpeningPlayback } from '../hooks/useOpeningPlayback'
 import {
   MOTION_DURATION,
+  MOTION_EASE,
   MOTION_SPRINGS,
   motionExitTransition,
   motionSpring,
@@ -173,6 +174,13 @@ export function AppShell() {
   )
   const [maintenanceRecovered, setMaintenanceRecovered] = useState(false)
   const prevBlockingRef = useRef(auth.maintenanceBlocking)
+  const [routeSweep, setRouteSweep] = useState<{ path: string; id: number }>(() => ({
+    path: location.pathname,
+    id: 0,
+  }))
+  if (routeSweep.path !== location.pathname) {
+    setRouteSweep({ path: location.pathname, id: routeSweep.id + 1 })
+  }
 
   useEffect(() => {
     const wasBlocking = prevBlockingRef.current
@@ -527,6 +535,28 @@ export function AppShell() {
             )}
           </div>
         </div>
+
+        {/* Route navigation hairline cursor along bottom edge of header */}
+        {routeSweep.id > 0 && motionOn ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] overflow-hidden"
+          >
+            <motion.span
+              key={routeSweep.id}
+              data-testid="route-sweep-bar"
+              initial={{ scaleX: 0, opacity: 0.95 }}
+              animate={{ scaleX: [0, 1, 1], opacity: [0.95, 0.95, 0] }}
+              transition={{
+                duration: 0.26,
+                times: [0, 0.72, 1],
+                ease: MOTION_EASE,
+              }}
+              style={{ transformOrigin: 'left center' }}
+              className="pointer-events-none absolute inset-0 bg-[var(--brass)]"
+            />
+          </div>
+        ) : null}
       </header>
 
       <AnimatePresence initial={false}>

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { useLocale } from '../../../hooks/useLocale'
+import { useMotionEnabled } from '../../../hooks/useMotionLevel'
 import {
   fetchGlobalScriptDetail,
   type GlobalScriptDetailPayload,
@@ -7,6 +9,7 @@ import {
   type GlobalStatsScriptItem,
 } from '../../../lib/globalStatsApi'
 import { FACTION_COLOR } from '../../../lib/factionColor'
+import { motionExitTransition, motionTransition } from '../../../lib/motionPrefs'
 import { TarotCornerBrackets } from '../../GrimoireOrnaments'
 
 const BUCKET_LABEL_KEYS = {
@@ -26,6 +29,7 @@ function ScriptDetailDrawer({
   onClose: () => void
 }) {
   const { locale, t } = useLocale()
+  const motionOn = useMotionEnabled()
   const { timeRange, playerBucket, minMatches } = filters
   const [detail, setDetail] = useState<GlobalScriptDetailPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -58,10 +62,29 @@ function ScriptDetailDrawer({
   }, [scriptKey, timeRange, playerBucket, minMatches, requestKey, t])
 
   return (
-    <div
+    <motion.div
       data-testid="global-script-detail"
-      className="grimoire-sheet relative space-y-4 p-4"
+      style={{ transformOrigin: 'top center' }}
+      initial={motionOn ? { opacity: 0, rotateX: -5, y: -6 } : false}
+      animate={{ opacity: 1, rotateX: 0, y: 0 }}
+      exit={
+        motionOn
+          ? {
+              opacity: 0,
+              rotateX: -3,
+              y: -4,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.13),
+            }
+          : { opacity: 0, pointerEvents: 'none' }
+      }
+      transition={motionTransition(motionOn, 0.22)}
+      className="grimoire-sheet relative space-y-4 overflow-hidden py-4 pr-4 pl-5"
     >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--crystal)]"
+      />
       <TarotCornerBrackets className="z-10" />
       <div className="relative z-10 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-2.5">
         <h4 className="font-manuscript text-base font-semibold text-[var(--ink)]">
@@ -164,7 +187,7 @@ function ScriptDetailDrawer({
           </div>
         </div>
       )}
-    </div>
+    </motion.div>
   )
 }
 
@@ -285,13 +308,18 @@ export function GlobalScriptSection({
         </div>
       </div>
 
-      {selectedKey ? (
-        <ScriptDetailDrawer
-          scriptKey={selectedKey}
-          filters={filters}
-          onClose={() => setSelectedKey(null)}
-        />
-      ) : null}
+      <div style={{ perspective: 1200 }}>
+        <AnimatePresence mode="popLayout" initial={false}>
+          {selectedKey ? (
+            <ScriptDetailDrawer
+              key={selectedKey}
+              scriptKey={selectedKey}
+              filters={filters}
+              onClose={() => setSelectedKey(null)}
+            />
+          ) : null}
+        </AnimatePresence>
+      </div>
     </div>
   )
 }

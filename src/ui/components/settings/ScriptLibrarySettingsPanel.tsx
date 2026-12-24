@@ -9,6 +9,7 @@ import type {
 import {
   officialRoleLibrary,
   type OfficialEdition,
+  type OfficialEditionId,
   type TownsquareParseOutcome,
 } from '@/adapters/script'
 import {
@@ -44,6 +45,7 @@ import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { downloadTextFile } from '../../lib/fileDownload'
 import { getFactionLabel } from '../../lib/factionColor'
+import { resolveFolioBinding } from '../../lib/folioTheme'
 import { CustomRoleQuickActionsModal } from '../CustomRoleQuickActionsModal'
 import { DisclosureChevronIcon, PinStarIcon } from '../DraftingIcons'
 import { DraftingEmptyEmblem } from '../DraftingEmptyEmblem'
@@ -52,6 +54,59 @@ import { ScriptLogoThumb } from '../ScriptLogoThumb'
 import { ScriptVersionDiffPanel } from '../ScriptVersionDiffPanel'
 import { GrimoireConfirmDialog } from '../motion/GrimoireConfirmDialog'
 import { SettingsSectionFrame } from './SettingsPrimitives'
+
+const OFFICIAL_SPINE_COLORS: Record<OfficialEditionId, string> = {
+  tb: '#8E3B36',
+  bmr: '#9C7A3C',
+  snv: '#35536B',
+  ngj: '#2F5A52',
+  luf: '#2F5A52',
+  'all-roles': '#4B4339',
+}
+
+function resolveOfficialSpineColor(editionId: OfficialEditionId): string {
+  return OFFICIAL_SPINE_COLORS[editionId] ?? '#4B4339'
+}
+
+function CopperplateSectionHeading({
+  title,
+  meta,
+}: {
+  title: string
+  meta?: string
+}) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span
+        aria-hidden="true"
+        className="size-1.5 shrink-0 rotate-45 bg-[var(--brass)]/75"
+      />
+      <h4 className="font-manuscript shrink-0 text-xs font-semibold tracking-[0.08em] text-[var(--ink-muted)]">
+        {title}
+      </h4>
+      <span aria-hidden="true" className="h-px flex-1 bg-[var(--line)]/85" />
+      {meta ? (
+        <span className="shrink-0 font-mono text-[10px] text-[var(--ink-muted)] tabular-nums">
+          {meta}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+function BookletLogoMat({
+  logoUrl,
+  name,
+}: {
+  logoUrl?: string
+  name: string
+}) {
+  return (
+    <div className="shrink-0 rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-panel)] p-0.5 shadow-[inset_0_0_0_1px_rgb(251_248_240/0.8)]">
+      <ScriptLogoThumb logoUrl={logoUrl} name={name} sizeClass="size-10" />
+    </div>
+  )
+}
 
 function SettingsPasteScriptBox({
   busy,
@@ -423,6 +478,7 @@ function SettingsScriptMetaForm({
 
 function SettingsCustomScriptCard({
   script,
+  spineColor,
   isPrimary,
   showPrimaryControls,
   baseDiffScript,
@@ -437,6 +493,7 @@ function SettingsCustomScriptCard({
   onImportSnippet,
 }: {
   script: SavedCustomScript
+  spineColor: string
   isPrimary?: boolean
   showPrimaryControls?: boolean
   baseDiffScript?: SavedCustomScript
@@ -499,14 +556,24 @@ function SettingsCustomScriptCard({
     }
   }
 
+  const bookletClass =
+    expanded || diffExpanded || renaming
+      ? 'rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] shadow-[2px_0_0_-1px_var(--bg-panel),2px_0_0_0_var(--line)]'
+      : 'folio-booklet-tile'
+
   return (
     <div
       data-testid={`settings-custom-script-${script.id}`}
-      className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-3.5"
+      className={`${bookletClass} relative overflow-hidden py-3.5 pr-3.5 pl-4`}
     >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+        style={{ backgroundColor: spineColor }}
+      />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-3">
-          <ScriptLogoThumb
+          <BookletLogoMat
             logoUrl={script.snapshot.logoUrl}
             name={script.name}
           />
@@ -529,36 +596,44 @@ function SettingsCustomScriptCard({
                     <PinStarIcon filled className="size-3" />
                   </span>
                 ) : null}
-                <h4 className="font-manuscript text-sm font-semibold text-[var(--ink)]">
+                <h4 className="font-manuscript text-[14.5px] font-semibold tracking-[0.01em] text-[var(--ink)]">
                   {script.name}
                 </h4>
                 {versionLabel ? (
-                  <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                  <span className="rounded-[2px] border border-[var(--line)]/90 bg-[var(--bg-panel)]/75 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink-muted)]">
                     {versionLabel}
                   </span>
                 ) : null}
                 {showPrimaryControls && isPrimary ? (
-                  <span className="rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--crystal)]/[0.08] px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
+                  <span className="rounded-[2px] border border-[var(--crystal)]/35 bg-[var(--crystal)]/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
                     {t('settings:scripts.primaryBadge')}
                   </span>
                 ) : null}
                 {totalQuickActions > 0 ? (
-                  <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+                  <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)]/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#7A5B22] tabular-nums">
                     {t('settings:scripts.customActionsBadge', {
                       count: totalQuickActions,
                     })}
                   </span>
                 ) : null}
-                <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                  {t('settings:scripts.countsLine', {
-                    t: counts.townsfolk,
-                    o: counts.outsider,
-                    m: counts.minion,
-                    d: counts.demon,
-                  })}
-                  {counts.traveler > 0
-                    ? t('settings:scripts.countsTraveler', { tr: counts.traveler })
-                    : ''}
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--ink-muted)] tabular-nums">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-[#35536B]"
+                  />
+                  <span>
+                    {t('settings:scripts.countsLine', {
+                      t: counts.townsfolk,
+                      o: counts.outsider,
+                      m: counts.minion,
+                      d: counts.demon,
+                    })}
+                    {counts.traveler > 0
+                      ? t('settings:scripts.countsTraveler', {
+                          tr: counts.traveler,
+                        })
+                      : ''}
+                  </span>
                 </span>
               </div>
             )}
@@ -724,11 +799,13 @@ function SettingsCustomScriptGroupSection({
   const motionOn = useMotionEnabled()
   const [expanded, setExpanded] = useState(false)
   const hasMultiple = group.versionCount > 1
+  const spineColor = resolveFolioBinding(group.nameKey).spineBg
 
   return (
     <div className="space-y-2">
       <SettingsCustomScriptCard
         script={group.primary}
+        spineColor={spineColor}
         isPrimary={hasMultiple}
         showPrimaryControls={hasMultiple}
         onTogglePin={onTogglePin}
@@ -742,7 +819,10 @@ function SettingsCustomScriptGroupSection({
         onImportSnippet={onImportSnippet}
       />
       {hasMultiple ? (
-        <div className="ml-3 border-l border-[var(--brass)]/40 pl-3">
+        <div
+          className="ml-3 border-l pl-3"
+          style={{ borderColor: `color-mix(in srgb, ${spineColor} 38%, transparent)` }}
+        >
           <button
             type="button"
             aria-expanded={expanded}
@@ -755,7 +835,7 @@ function SettingsCustomScriptGroupSection({
               motionOn={motionOn}
               className="size-3.5"
             />
-            <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+            <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink)] tabular-nums">
               {t('settings:scripts.versionCountBadge', {
                 count: group.versionCount,
               })}
@@ -774,6 +854,7 @@ function SettingsCustomScriptGroupSection({
                 <SettingsCustomScriptCard
                   key={versionScript.id}
                   script={versionScript}
+                  spineColor={spineColor}
                   isPrimary={false}
                   showPrimaryControls
                   baseDiffScript={group.primary}
@@ -831,6 +912,18 @@ function OfficialCatalogGrid({
     () => officialRoleLibrary.listEditions(locale),
     [locale],
   )
+  const standardEditions = useMemo(
+    () => editions.filter((e) => e.category === 'standard'),
+    [editions],
+  )
+  const teensyEditions = useMemo(
+    () => editions.filter((e) => e.category === 'teensyville'),
+    [editions],
+  )
+  const collectionEditions = useMemo(
+    () => editions.filter((e) => e.category === 'collection'),
+    [editions],
+  )
   const expandedSnapshot = useMemo(() => {
     if (!expandedEditionId) return null
     const ed = editions.find((e) => e.id === expandedEditionId)
@@ -843,114 +936,163 @@ function OfficialCatalogGrid({
     [expandedSnapshot],
   )
 
-  return (
-    <div className="mt-6 border-t border-[var(--line)]/80 pt-5">
-      <h4 className="heading-card">
-        {t('settings:scripts.officialHeading', { count: editions.length })}
-      </h4>
-      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {editions.map((ed) => {
-          const isOpen = expandedEditionId === ed.id
-          const qaCount = countScriptCustomQuickActions(
-            officialRoleActions?.[ed.id],
-          )
-          const expandFullRow = isOpen && ed.category === 'collection'
-          return (
-            <div
-              key={ed.id}
-              className={`rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/70 p-3 ${
-                expandFullRow ? 'sm:col-span-2' : 'sm:col-span-1'
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <ScriptLogoThumb logoUrl={ed.logoUrl} name={ed.name} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="font-manuscript text-sm font-semibold text-[var(--ink)]">
-                      {ed.name}
-                    </span>
-                    <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                      {ed.category === 'collection'
-                        ? t('settings:scripts.officialCollection', {
-                            total: ed.roleIds.length,
-                          })
-                        : ed.travelerCount > 0
-                          ? t('settings:scripts.officialWithTravelers', {
-                              core: ed.coreRoleCount,
-                              traveler: ed.travelerCount,
-                            })
-                          : t('settings:scripts.officialTeensy', {
-                              core: ed.coreRoleCount,
-                            })}
-                    </span>
-                  </div>
-                  <p className="mt-1 line-clamp-2 text-xs text-[var(--ink-muted)]">
-                    {ed.summary}
-                  </p>
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    {qaCount > 0 ? (
-                      <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
-                        {t('settings:scripts.customActionsBadge', {
-                          count: qaCount,
-                        })}
-                      </span>
-                    ) : (
-                      <span />
-                    )}
-                    {onConfigureOfficialRole ? (
-                      <button
-                        type="button"
-                        data-testid={`settings-official-expand-${ed.id}`}
-                        onClick={() =>
-                          setExpandedEditionId((cur) =>
-                            cur === ed.id ? null : ed.id,
-                          )
-                        }
-                        className="btn-ghost min-h-7 px-2 text-[11px]"
-                      >
-                        {isOpen
-                          ? t('settings:scripts.collapseRoles')
-                          : t('settings:scripts.expandRoles')}
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-              {isOpen && expandedSnapshot && onConfigureOfficialRole ? (
-                <>
-                  <QuickActionsSnippetBar
-                    scopeKey={`official-${ed.id}`}
-                    roleActionsMap={officialRoleActions?.[ed.id]}
-                    onConfigureGlobal={
-                      onConfigureOfficialGlobal
-                        ? () => onConfigureOfficialGlobal(ed, expandedSnapshot.roles)
-                        : undefined
-                    }
-                    onConfigureGroups={
-                      onConfigureOfficialGroups
-                        ? () => onConfigureOfficialGroups(ed, expandedSnapshot.roles)
-                        : undefined
-                    }
-                    onImportSnippet={
-                      onImportOfficialSnippet
-                        ? (incoming, mode) =>
-                            onImportOfficialSnippet(ed.id, incoming, mode)
-                        : undefined
-                    }
-                  />
-                  <RoleQuickActionGrid
-                    groupedRoles={expandedGroupedRoles}
-                    roleActionsMap={officialRoleActions?.[ed.id]}
-                    onSelectRole={(role) =>
-                      onConfigureOfficialRole(ed, expandedSnapshot.roles, role)
-                    }
-                  />
-                </>
+  function renderOfficialBooklet(ed: OfficialEdition) {
+    const isOpen = expandedEditionId === ed.id
+    const qaCount = countScriptCustomQuickActions(officialRoleActions?.[ed.id])
+    const spineColor = resolveOfficialSpineColor(ed.id)
+    const isAnthology = ed.category === 'collection'
+    const bookletClass = isOpen
+      ? 'rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] shadow-[2px_0_0_-1px_var(--bg-panel),2px_0_0_0_var(--line)]'
+      : 'folio-booklet-tile'
+
+    return (
+      <div
+        key={ed.id}
+        className={`${bookletClass} relative overflow-hidden py-3 pr-3 ${
+          isAnthology ? 'pl-[18px]' : 'pl-4'
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+          style={{ backgroundColor: spineColor }}
+        />
+        {isAnthology ? (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-[5px] w-px"
+            style={{ backgroundColor: 'rgb(75 67 57 / 0.34)' }}
+          />
+        ) : null}
+
+        <div className="flex items-start gap-3">
+          <BookletLogoMat logoUrl={ed.logoUrl} name={ed.name} />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-1.5">
+              <span className="font-manuscript text-[14.5px] font-semibold tracking-[0.01em] text-[var(--ink)]">
+                {ed.name}
+              </span>
+              <span className="font-mono text-[10.5px] text-[var(--ink-muted)] tabular-nums">
+                {ed.category === 'collection'
+                  ? t('settings:scripts.officialCollection', {
+                      total: ed.roleIds.length,
+                    })
+                  : ed.travelerCount > 0
+                    ? t('settings:scripts.officialWithTravelers', {
+                        core: ed.coreRoleCount,
+                        traveler: ed.travelerCount,
+                      })
+                    : t('settings:scripts.officialTeensy', {
+                        core: ed.coreRoleCount,
+                      })}
+              </span>
+            </div>
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--ink-muted)]">
+              {ed.summary}
+            </p>
+            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--line)]/60 pt-2">
+              {qaCount > 0 ? (
+                <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)]/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#7A5B22] tabular-nums">
+                  {t('settings:scripts.customActionsBadge', {
+                    count: qaCount,
+                  })}
+                </span>
+              ) : (
+                <span />
+              )}
+              {onConfigureOfficialRole ? (
+                <button
+                  type="button"
+                  data-testid={`settings-official-expand-${ed.id}`}
+                  onClick={() =>
+                    setExpandedEditionId((cur) =>
+                      cur === ed.id ? null : ed.id,
+                    )
+                  }
+                  className="btn-ghost min-h-7 px-2 text-[11px]"
+                >
+                  {isOpen
+                    ? t('settings:scripts.collapseRoles')
+                    : t('settings:scripts.expandRoles')}
+                </button>
               ) : null}
             </div>
-          )
-        })}
+          </div>
+        </div>
+        {isOpen && expandedSnapshot && onConfigureOfficialRole ? (
+          <>
+            <QuickActionsSnippetBar
+              scopeKey={`official-${ed.id}`}
+              roleActionsMap={officialRoleActions?.[ed.id]}
+              onConfigureGlobal={
+                onConfigureOfficialGlobal
+                  ? () => onConfigureOfficialGlobal(ed, expandedSnapshot.roles)
+                  : undefined
+              }
+              onConfigureGroups={
+                onConfigureOfficialGroups
+                  ? () => onConfigureOfficialGroups(ed, expandedSnapshot.roles)
+                  : undefined
+              }
+              onImportSnippet={
+                onImportOfficialSnippet
+                  ? (incoming, mode) =>
+                      onImportOfficialSnippet(ed.id, incoming, mode)
+                  : undefined
+              }
+            />
+            <RoleQuickActionGrid
+              groupedRoles={expandedGroupedRoles}
+              roleActionsMap={officialRoleActions?.[ed.id]}
+              onSelectRole={(role) =>
+                onConfigureOfficialRole(ed, expandedSnapshot.roles, role)
+              }
+            />
+          </>
+        ) : null}
       </div>
+    )
+  }
+
+  return (
+    <div className="mt-6 space-y-5 border-t border-[var(--line)]/80 pt-5">
+      <div className="flex items-baseline justify-between gap-2">
+        <h4 className="heading-card">
+          {t('settings:scripts.officialHeading', { count: editions.length })}
+        </h4>
+      </div>
+
+      <section className="space-y-2.5">
+        <CopperplateSectionHeading
+          title={t('editor:scriptLibrary.officialStandardSection')}
+          meta={`${standardEditions.length}`}
+        />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {standardEditions.map(renderOfficialBooklet)}
+        </div>
+      </section>
+
+      <section className="space-y-2.5">
+        <CopperplateSectionHeading
+          title={t('editor:scriptLibrary.officialTeensySection')}
+          meta={`${teensyEditions.length}`}
+        />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {teensyEditions.map(renderOfficialBooklet)}
+        </div>
+      </section>
+
+      {collectionEditions.length > 0 ? (
+        <section className="space-y-2.5">
+          <CopperplateSectionHeading
+            title={t('editor:scriptLibrary.officialCollectionSection')}
+            meta={`${collectionEditions[0]?.roleIds.length ?? 0}`}
+          />
+          <div className="grid grid-cols-1 gap-3">
+            {collectionEditions.map(renderOfficialBooklet)}
+          </div>
+        </section>
+      ) : null}
     </div>
   )
 }
@@ -1211,6 +1353,12 @@ export function ScriptLibrarySettingsPanel({
 
       {scripts.length > 0 ? (
         <div className="mt-4 flex flex-col gap-3">
+          <CopperplateSectionHeading
+            title={t('editor:scriptLibrary.customTab', {
+              count: scripts.length,
+            })}
+            meta={`${filteredGroups.length}`}
+          />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <input
               type="search"

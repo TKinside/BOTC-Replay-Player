@@ -1,4 +1,5 @@
 import { TarotCornerBrackets } from './GrimoireOrnaments'
+import { AstrolabeLoader } from './motion/AstrolabeLoader'
 
 export type GrimoireSkeletonVariant = 'home' | 'editor' | 'stats' | 'panel'
 
@@ -168,13 +169,20 @@ export function GrimoireSkeleton({
       aria-live="polite"
       aria-label={label}
       data-testid={`grimoire-skeleton-${variant}`}
-      className="w-full"
+      className="relative w-full"
     >
       <span className="sr-only">{label}</span>
-      {variant === 'home' ? <HomeSkeletonBody /> : null}
-      {variant === 'editor' ? <EditorSkeletonBody /> : null}
-      {variant === 'stats' ? <StatsSkeletonBody /> : null}
-      {variant === 'panel' ? <PanelSkeletonBody /> : null}
+      <div aria-hidden="true" className="opacity-55">
+        {variant === 'home' ? <HomeSkeletonBody /> : null}
+        {variant === 'editor' ? <EditorSkeletonBody /> : null}
+        {variant === 'stats' ? <StatsSkeletonBody /> : null}
+        {variant === 'panel' ? <PanelSkeletonBody /> : null}
+      </div>
+      <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
+        <div className="rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)]/95 px-5 py-3.5 shadow-[0_8px_22px_-12px_rgb(43_36_29_/_0.2)]">
+          <AstrolabeLoader label={label} delayMs={180} />
+        </div>
+      </div>
     </div>
   )
 }

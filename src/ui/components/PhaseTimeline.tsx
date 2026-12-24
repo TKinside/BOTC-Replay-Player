@@ -1029,7 +1029,7 @@ export function PhaseTimeline({
                   title={t('timeline.phaseToggleTitle')}
                   onClick={(e) => handleSummaryClick(phase.id, e.detail)}
                   onDoubleClick={() => handleSummaryDoubleClick(phase.id)}
-                  className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-[var(--bg-deep)]/50 touch-manipulation select-none lg:min-h-9 lg:py-1"
+                  className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-[2px] px-1 py-0.5 text-left transition-colors hover:bg-[var(--bg-deep)]/50 touch-manipulation select-none lg:min-h-9 lg:py-1"
                 >
                   <span className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                     <PhaseCodeStamp
@@ -1104,7 +1104,7 @@ export function PhaseTimeline({
               >
                 {events.length === 0 &&
                   (draggingEventId ? (
-                    <p className="rounded-md border border-dashed border-[var(--accent)]/50 bg-[var(--accent)]/5 px-3 py-2 text-center text-xs text-[var(--accent-soft)]">
+                    <p className="rounded-[2px] border border-dashed border-[var(--accent)]/50 bg-[var(--accent)]/5 px-3 py-2 text-center text-xs text-[var(--accent-soft)]">
                       {t('timeline.dropHere', { phase: phaseTitle })}
                     </p>
                   ) : (
@@ -1203,7 +1203,7 @@ export function PhaseTimeline({
                               cardEl: e.currentTarget,
                             })
                           }}
-                          className={`group relative flex cursor-grab items-start gap-2 rounded-md bg-[var(--bg-deep)]/60 transition-[color,background-color,opacity] active:cursor-grabbing ${itemDensityClass} ${
+                          className={`group relative flex cursor-grab flex-wrap items-start gap-x-2 gap-y-1.5 rounded-[2px] bg-[var(--bg-deep)]/60 transition-[color,background-color,opacity] active:cursor-grabbing sm:flex-nowrap ${itemDensityClass} ${
                             isDragging
                               ? 'opacity-45 ring-1 ring-dashed ring-[var(--accent)]'
                               : isArcPinned
@@ -1215,7 +1215,7 @@ export function PhaseTimeline({
                             <motion.span
                               aria-hidden="true"
                               data-testid="event-ink-highlight"
-                              className="pointer-events-none absolute inset-0 rounded-md bg-[var(--brass)]/[0.12] ring-1 ring-inset ring-[var(--brass)]/75"
+                              className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--brass)]/[0.12] ring-1 ring-inset ring-[var(--brass)]/75"
                               initial={{ opacity: 1 }}
                               animate={{ opacity: 0 }}
                               transition={{
@@ -1332,7 +1332,7 @@ export function PhaseTimeline({
                                     key={img.id}
                                     type="button"
                                     onClick={() => onOpenLightbox(img)}
-                                    className="relative overflow-hidden rounded-md border border-[var(--line)] bg-black/5 text-left transition-opacity hover:opacity-95 touch-manipulation"
+                                    className="relative overflow-hidden rounded-[2px] border border-[var(--line)] bg-black/5 text-left transition-opacity hover:opacity-95 touch-manipulation"
                                     aria-label={t('timeline.viewLargeImage', {
                                       index: imgIdx + 1,
                                     })}
@@ -1352,7 +1352,7 @@ export function PhaseTimeline({
                               </div>
                             )}
                           </div>
-                          <div className="hover-reveal-actions flex shrink-0 items-center gap-0.5">
+                          <div className="hover-reveal-actions flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto sm:gap-0.5">
                             {onTogglePinArcEvent && (
                               <button
                                 type="button"
@@ -1401,7 +1401,7 @@ export function PhaseTimeline({
                             <button
                               type="button"
                               onClick={() => onEditEvent(event.id)}
-                              className="btn-ghost min-h-8 shrink-0 px-2 text-xs text-[var(--accent-soft)]"
+                              className="btn-ghost min-h-9 shrink-0 px-2.5 text-xs text-[var(--accent-soft)] sm:min-h-8 sm:px-2"
                               aria-label={t('timeline.editEventAria')}
                             >
                               {t('timeline.edit')}
@@ -1409,7 +1409,7 @@ export function PhaseTimeline({
                             <button
                               type="button"
                               onClick={() => onRequestDeleteEvent(event.id)}
-                              className="btn-ghost-danger min-h-8 shrink-0 px-2 text-xs text-[var(--danger)]"
+                              className="btn-ghost-danger min-h-9 shrink-0 px-2.5 text-xs text-[var(--danger)] sm:min-h-8 sm:px-2"
                               aria-label={t('timeline.deleteEventAria')}
                             >
                               {t('timeline.delete')}
@@ -1447,7 +1447,7 @@ export function PhaseTimeline({
             }}
           >
             <div
-              className={`flex max-h-32 items-start gap-2 overflow-hidden rounded-md border border-[var(--brass)] bg-[var(--bg-elevated)] opacity-95 shadow-lg ring-1 ring-[var(--accent)]/25 ${itemDensityClass} ${
+              className={`flex max-h-32 items-start gap-2 overflow-hidden rounded-[2px] border border-[var(--brass)] bg-[var(--bg-elevated)] opacity-95 shadow-lg ring-1 ring-[var(--accent)]/25 ${itemDensityClass} ${
                 motionOn ? 'scale-[1.015]' : ''
               }`}
             >

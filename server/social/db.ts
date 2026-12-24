@@ -19,6 +19,10 @@ import {
   type PublicProfileScriptSummary,
   type PublicProfileStats,
   type PublicShareMeta,
+  type PublicStorytellerFolioItem,
+  type PublicStorytellerFolioPreviewMatch,
+  type PublicStorytellersFeedQuery,
+  type PublicStorytellersFeedResponse,
   type ShareKind,
   type ValidCreateShareInput,
   type ValidUpdateShareInput,
@@ -28,6 +32,7 @@ interface ProfileUserRow {
   id: string
   handle: string
   display_name: string
+  folio_title: string
   bio: string
   avatar_key: string | null
   profile_visibility: string
@@ -128,6 +133,7 @@ interface PublicShareJoinRow extends ShareRow {
   snapshot_json: string
   author_handle: string
   author_display_name: string
+  author_folio_title: string
   author_avatar_key: string | null
   author_profile_visibility: string
   author_allow_public_profile: number
@@ -158,6 +164,15 @@ function runInImmediateTx<T>(db: DatabaseSync, fn: () => T): T {
 
 function escapeLikePattern(input: string): string {
   return input.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+}
+
+function normalizeFolioWinner(
+  raw: string | null,
+): 'good' | 'evil' | 'other' | 'unset' | null {
+  if (raw === 'good' || raw === 'evil' || raw === 'other' || raw === 'unset') {
+    return raw
+  }
+  return null
 }
 
 function countSnapshotRoles(snapshotJson: string): number {
@@ -288,6 +303,7 @@ export type GetProfileResult =
       profile: {
         handle: string
         displayName: string
+        folioTitle: string
         bio: string
         avatarUrl: string | null
         profileVisibility: ProfileVisibility
@@ -339,6 +355,10 @@ export interface SocialStore {
     viewerUserId: string | null
   }) => ProfileSearchItem[]
   listPublicMatches: (query: PublicMatchesFeedQuery) => PublicMatchesFeedResult
+  listPublicStorytellerFolios: (
+    viewerUserId: string,
+    query: PublicStorytellersFeedQuery,
+  ) => PublicStorytellersFeedResponse
   listMyMatchesVisibility: (userId: string) => MyMatchVisibilityItem[]
   getProfile: (
     handle: string,
@@ -422,7 +442,7 @@ export function createSocialStore(
   const resolveAvatarUrl = options?.resolveAvatarUrl ?? (() => null)
 
   const findUserByHandleStmt = db.prepare(`
-    SELECT u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.profile_visibility,
+    SELECT u.id, u.handle, u.display_name, u.folio_title, u.bio, u.avatar_key, u.profile_visibility,
            u.show_stats_on_profile, u.status, u.created_at, u.updated_at,
            g.allow_public_profile,
            g.name AS group_name,
@@ -459,6 +479,7 @@ export function createSocialStore(
            ss.snapshot_json,
            u.handle AS author_handle,
            u.display_name AS author_display_name,
+           u.folio_title AS author_folio_title,
            u.avatar_key AS author_avatar_key,
            u.profile_visibility AS author_profile_visibility,
            g.allow_public_profile AS author_allow_public_profile,
@@ -520,6 +541,7 @@ export function createSocialStore(
       author: {
         handle: row.author_handle,
         displayName: row.author_display_name,
+        folioTitle: row.author_folio_title ?? '',
         avatarUrl: resolveAvatarUrl(row.author_avatar_key),
         profileVisibility:
           row.author_allow_public_profile === 1
@@ -559,7 +581,7 @@ export function createSocialStore(
 
       const rows = db
         .prepare(`
-          SELECT u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.profile_visibility,
+          SELECT u.id, u.handle, u.display_name, u.folio_title, u.bio, u.avatar_key, u.profile_visibility,
                  u.show_stats_on_profile, u.status, u.created_at, u.updated_at,
                  g.allow_public_profile,
                  g.name AS group_name,
@@ -581,6 +603,7 @@ export function createSocialStore(
       return rows.map((row) => ({
         handle: row.handle,
         displayName: row.display_name,
+        folioTitle: row.folio_title ?? '',
         bio: row.bio,
         avatarUrl: resolveAvatarUrl(row.avatar_key),
         profileVisibility: row.profile_visibility as ProfileVisibility,
@@ -604,9 +627,16 @@ export function createSocialStore(
         'g.allow_public_profile = 1',
         "u.profile_visibility IN ('public', 'logged_in')",
       ]
+      const normalizedHandle = query.handle
+        ? query.handle.trim().replace(/^@+/, '').trim().toLowerCase()
+        : ''
       const whereParts = [...baseWhere]
       const params: SQLInputValue[] = []
 
+      if (normalizedHandle) {
+        whereParts.push('LOWER(u.handle) = ?')
+        params.push(normalizedHandle)
+      }
       if (query.q) {
         const like = `%${escapeLikePattern(query.q.toLowerCase())}%`
         whereParts.push(
@@ -675,18 +705,25 @@ export function createSocialStore(
         author_group_badge_tone: string
       }>
 
+      const scriptWhere = [...baseWhere]
+      const scriptParams: SQLInputValue[] = []
+      if (normalizedHandle) {
+        scriptWhere.push('LOWER(u.handle) = ?')
+        scriptParams.push(normalizedHandle)
+      }
+
       const scriptRows = db
         .prepare(`
           SELECT m.script_name, COUNT(*) AS cnt
           FROM user_matches m
           JOIN users u ON u.id = m.user_id
           JOIN user_groups g ON g.id = u.group_id
-          WHERE ${baseWhere.join(' AND ')}
+          WHERE ${scriptWhere.join(' AND ')}
           GROUP BY m.script_name
           ORDER BY cnt DESC, m.script_name ASC
           LIMIT 50
         `)
-        .all() as unknown as Array<{ script_name: string; cnt: number }>
+        .all(...scriptParams) as unknown as Array<{ script_name: string; cnt: number }>
 
       return {
         items: rows.map((row) => ({
@@ -713,6 +750,242 @@ export function createSocialStore(
         total,
         page: query.page,
         pageSize: query.pageSize,
+        availableScripts: scriptRows.map((r) => ({
+          scriptName: r.script_name,
+          count: Number(r.cnt) || 0,
+        })),
+      }
+    },
+
+    listPublicStorytellerFolios(viewerUserId, query) {
+      const baseWhere = [
+        'm.deleted_at IS NULL',
+        "m.visibility = 'public'",
+        'm.is_sample = 0',
+        "u.status = 'active'",
+        'g.allow_public_profile = 1',
+        "u.profile_visibility IN ('public', 'logged_in')",
+      ]
+      const whereParts = [...baseWhere]
+      const params: SQLInputValue[] = [viewerUserId]
+
+      if (query.q) {
+        const like = `%${escapeLikePattern(query.q.toLowerCase())}%`
+        whereParts.push(
+          "(LOWER(COALESCE(m.title, '')) LIKE ? ESCAPE '\\' OR LOWER(m.script_name) LIKE ? ESCAPE '\\' OR LOWER(u.handle) LIKE ? ESCAPE '\\' OR LOWER(u.display_name) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(u.folio_title, '')) LIKE ? ESCAPE '\\')",
+        )
+        params.push(like, like, like, like, like)
+      }
+      if (query.scriptName) {
+        whereParts.push('m.script_name = ?')
+        params.push(query.scriptName)
+      }
+      if (query.winner === 'good') {
+        whereParts.push("m.winner = 'good'")
+      } else if (query.winner === 'evil') {
+        whereParts.push("m.winner = 'evil'")
+      } else if (query.winner === 'ongoing') {
+        whereParts.push("(m.winner IS NULL OR m.winner NOT IN ('good', 'evil'))")
+      }
+      if (query.bookmarkedOnly) {
+        whereParts.push(
+          'EXISTS (SELECT 1 FROM user_bookmarks b WHERE b.user_id = ? AND b.target_user_id = u.id)',
+        )
+        params.push(viewerUserId)
+      }
+
+      const rows = db
+        .prepare(`
+          SELECT m.client_id, m.title, m.script_name, m.script_version,
+                 m.player_count, m.event_count, m.winner,
+                 m.client_updated_at,
+                 u.id AS author_id,
+                 u.handle AS author_handle,
+                 u.display_name AS author_display_name,
+                 u.folio_title AS author_folio_title,
+                 u.bio AS author_bio,
+                 u.avatar_key AS author_avatar_key,
+                 g.name AS author_group_name,
+                 g.show_badge AS author_group_show_badge,
+                 g.badge_tone AS author_group_badge_tone,
+                 CASE WHEN EXISTS (
+                   SELECT 1 FROM user_bookmarks b
+                   WHERE b.user_id = ? AND b.target_user_id = u.id
+                 ) THEN 1 ELSE 0 END AS is_bookmarked
+          FROM user_matches m
+          JOIN users u ON u.id = m.user_id
+          JOIN user_groups g ON g.id = u.group_id
+          WHERE ${whereParts.join(' AND ')}
+          ORDER BY m.client_updated_at DESC, m.server_updated_at DESC
+        `)
+        .all(...params) as unknown as Array<{
+        client_id: string
+        title: string | null
+        script_name: string
+        script_version: string | null
+        player_count: number
+        event_count: number
+        winner: string | null
+        client_updated_at: string
+        author_id: string
+        author_handle: string
+        author_display_name: string
+        author_folio_title: string
+        author_bio: string
+        author_avatar_key: string | null
+        author_group_name: string
+        author_group_show_badge: number
+        author_group_badge_tone: string
+        is_bookmarked: number
+      }>
+
+      const publicCountsByUserId = new Map<string, number>()
+      if (rows.length > 0) {
+        const authorIds = Array.from(new Set(rows.map((r) => r.author_id)))
+        const placeholders = authorIds.map(() => '?').join(', ')
+        const countRows = db
+          .prepare(`
+            SELECT m.user_id, COUNT(*) AS cnt
+            FROM user_matches m
+            WHERE m.user_id IN (${placeholders})
+              AND m.deleted_at IS NULL
+              AND m.visibility = 'public'
+              AND m.is_sample = 0
+            GROUP BY m.user_id
+          `)
+          .all(...authorIds) as unknown as Array<{ user_id: string; cnt: number }>
+        for (const cr of countRows) {
+          publicCountsByUserId.set(cr.user_id, Number(cr.cnt) || 0)
+        }
+      }
+
+      const folioMap = new Map<
+        string,
+        {
+          handle: string
+          displayName: string
+          folioTitle: string
+          bio: string
+          avatarUrl: string | null
+          groupBadge: UserGroupBadge | null
+          isBookmarked: boolean
+          publicMatchCount: number
+          matchingMatchCount: number
+          goodWins: number
+          evilWins: number
+          otherCount: number
+          latestUpdatedAt: string
+          scriptCounts: Map<string, number>
+          previewMatches: PublicStorytellerFolioPreviewMatch[]
+        }
+      >()
+
+      for (const row of rows) {
+        let acc = folioMap.get(row.author_id)
+        if (!acc) {
+          acc = {
+            handle: row.author_handle,
+            displayName: row.author_display_name,
+            folioTitle: row.author_folio_title ?? '',
+            bio: row.author_bio,
+            avatarUrl: resolveAvatarUrl(row.author_avatar_key),
+            groupBadge: mapSocialGroupBadge(
+              row.author_group_show_badge,
+              row.author_group_name,
+              row.author_group_badge_tone,
+            ),
+            isBookmarked: row.is_bookmarked === 1,
+            publicMatchCount: publicCountsByUserId.get(row.author_id) ?? 0,
+            matchingMatchCount: 0,
+            goodWins: 0,
+            evilWins: 0,
+            otherCount: 0,
+            latestUpdatedAt: row.client_updated_at,
+            scriptCounts: new Map(),
+            previewMatches: [],
+          }
+          folioMap.set(row.author_id, acc)
+        }
+
+        acc.matchingMatchCount += 1
+        if (row.client_updated_at > acc.latestUpdatedAt) {
+          acc.latestUpdatedAt = row.client_updated_at
+        }
+        if (row.winner === 'good') {
+          acc.goodWins += 1
+        } else if (row.winner === 'evil') {
+          acc.evilWins += 1
+        } else {
+          acc.otherCount += 1
+        }
+
+        const scriptKey = row.script_name || '未命名剧本'
+        acc.scriptCounts.set(scriptKey, (acc.scriptCounts.get(scriptKey) ?? 0) + 1)
+
+        if (acc.previewMatches.length < 3) {
+          acc.previewMatches.push({
+            clientId: row.client_id,
+            title: row.title,
+            scriptName: row.script_name,
+            scriptVersion: row.script_version,
+            playerCount: Number(row.player_count) || 0,
+            eventCount: Number(row.event_count) || 0,
+            winner: normalizeFolioWinner(row.winner),
+            updatedAt: row.client_updated_at,
+          })
+        }
+      }
+
+      const items: PublicStorytellerFolioItem[] = Array.from(folioMap.values())
+        .filter((acc) => acc.matchingMatchCount >= 1)
+        .map((acc) => ({
+          handle: acc.handle,
+          displayName: acc.displayName,
+          folioTitle: acc.folioTitle,
+          bio: acc.bio,
+          avatarUrl: acc.avatarUrl,
+          groupBadge: acc.groupBadge,
+          isBookmarked: acc.isBookmarked,
+          publicMatchCount: acc.publicMatchCount,
+          matchingMatchCount: acc.matchingMatchCount,
+          goodWins: acc.goodWins,
+          evilWins: acc.evilWins,
+          otherCount: acc.otherCount,
+          latestUpdatedAt: acc.latestUpdatedAt,
+          topScripts: Array.from(acc.scriptCounts.entries())
+            .map(([scriptName, count]) => ({ scriptName, count }))
+            .sort((a, b) => b.count - a.count || a.scriptName.localeCompare(b.scriptName))
+            .slice(0, 3),
+          previewMatches: acc.previewMatches,
+        }))
+        .sort((a, b) => {
+          if (a.isBookmarked !== b.isBookmarked) return a.isBookmarked ? -1 : 1
+          if (a.latestUpdatedAt !== b.latestUpdatedAt) {
+            return b.latestUpdatedAt > a.latestUpdatedAt ? 1 : -1
+          }
+          if (a.matchingMatchCount !== b.matchingMatchCount) {
+            return b.matchingMatchCount - a.matchingMatchCount
+          }
+          return a.handle.localeCompare(b.handle)
+        })
+
+      const scriptRows = db
+        .prepare(`
+          SELECT m.script_name, COUNT(*) AS cnt
+          FROM user_matches m
+          JOIN users u ON u.id = m.user_id
+          JOIN user_groups g ON g.id = u.group_id
+          WHERE ${baseWhere.join(' AND ')}
+          GROUP BY m.script_name
+          ORDER BY cnt DESC, m.script_name ASC
+          LIMIT 50
+        `)
+        .all() as unknown as Array<{ script_name: string; cnt: number }>
+
+      return {
+        items,
+        totalStorytellers: items.length,
+        totalMatchingMatches: rows.length,
         availableScripts: scriptRows.map((r) => ({
           scriptName: r.script_name,
           count: Number(r.cnt) || 0,
@@ -835,6 +1108,7 @@ export function createSocialStore(
         profile: {
           handle: user.handle,
           displayName: user.display_name,
+          folioTitle: user.folio_title ?? '',
           bio: user.bio,
           avatarUrl: resolveAvatarUrl(user.avatar_key),
           profileVisibility: user.profile_visibility as ProfileVisibility,
@@ -895,6 +1169,7 @@ export function createSocialStore(
         author: {
           handle: user.handle,
           displayName: user.display_name,
+          folioTitle: user.folio_title ?? '',
           avatarUrl: resolveAvatarUrl(user.avatar_key),
           profileVisibility:
             user.allow_public_profile === 1
@@ -934,6 +1209,7 @@ export function createSocialStore(
         author: {
           handle: user.handle,
           displayName: user.display_name,
+          folioTitle: user.folio_title ?? '',
           avatarUrl: resolveAvatarUrl(user.avatar_key),
           profileVisibility:
             user.allow_public_profile === 1
@@ -952,7 +1228,7 @@ export function createSocialStore(
     listBookmarks(userId) {
       const rows = db
         .prepare(`
-          SELECT u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.profile_visibility,
+          SELECT u.id, u.handle, u.display_name, u.folio_title, u.bio, u.avatar_key, u.profile_visibility,
                  u.show_stats_on_profile, u.status, u.created_at, u.updated_at,
                  g.allow_public_profile,
                  g.name AS group_name,
@@ -981,6 +1257,7 @@ export function createSocialStore(
       return rows.map((row) => ({
         handle: row.handle,
         displayName: row.display_name,
+        folioTitle: row.folio_title ?? '',
         bio: row.bio,
         avatarUrl: resolveAvatarUrl(row.avatar_key),
         profileVisibility: row.profile_visibility as ProfileVisibility,

@@ -16,6 +16,7 @@ import {
 } from '@/lib/matchStats'
 import {
   MOTION_SPRINGS,
+  motionExitTransition,
   motionSpring,
   motionTransition,
 } from '../lib/motionPrefs'
@@ -673,50 +674,64 @@ export function StatsPage() {
             />
           </div>
 
-          <motion.div
-            key={activeTab}
-            role="tabpanel"
-            aria-labelledby={`stats-tab-${activeTab}`}
-            initial={motionOn ? { opacity: 0, y: 6 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            transition={motionTransition(motionOn, 0.18)}
-          >
-            {activeTab === 'overview' && (
-              <StatsOverviewSection summary={summary} hideKpi />
-            )}
-            {activeTab === 'players' && (
-              <PlayerStatsSection players={summary.players} minGames={minGames} />
-            )}
-            {activeTab === 'scripts' && (
-              <ScriptStatsSection
-                scripts={summary.scripts}
-                selectedScript={scriptName}
-                selectedVersion={scriptVersion}
-                onToggleScriptFilter={(target) => {
-                  setScriptName((cur) => (cur === target ? '' : target))
-                  setScriptVersion('')
-                }}
-                onSelectScriptVersion={(targetScript, targetVersionKey) => {
-                  if (scriptName === targetScript && scriptVersion === targetVersionKey) {
-                    setScriptVersion('')
-                    return
-                  }
-                  setScriptName(targetScript)
-                  setScriptVersion(targetVersionKey)
-                }}
-              />
-            )}
-            {activeTab === 'roles' && (
-              <RoleStatsSection roles={summary.roles} minGames={minGames} />
-            )}
-            {activeTab === 'awards' && (
-              <StatsAwardsSection
-                awards={summary.awards}
-                playerAwards={summary.playerAwards}
-                totalAwardGrants={summary.totalAwardGrants}
-              />
-            )}
-          </motion.div>
+          <div className="relative overflow-x-clip">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={activeTab}
+                role="tabpanel"
+                aria-labelledby={`stats-tab-${activeTab}`}
+                initial={motionOn ? { opacity: 0, y: 6 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                exit={
+                  motionOn
+                    ? {
+                        opacity: 0,
+                        y: -4,
+                        pointerEvents: 'none',
+                        transition: motionExitTransition(motionOn, 0.13),
+                      }
+                    : { opacity: 0, pointerEvents: 'none' }
+                }
+                transition={motionTransition(motionOn, 0.18)}
+              >
+                {activeTab === 'overview' && (
+                  <StatsOverviewSection summary={summary} hideKpi />
+                )}
+                {activeTab === 'players' && (
+                  <PlayerStatsSection players={summary.players} minGames={minGames} />
+                )}
+                {activeTab === 'scripts' && (
+                  <ScriptStatsSection
+                    scripts={summary.scripts}
+                    selectedScript={scriptName}
+                    selectedVersion={scriptVersion}
+                    onToggleScriptFilter={(target) => {
+                      setScriptName((cur) => (cur === target ? '' : target))
+                      setScriptVersion('')
+                    }}
+                    onSelectScriptVersion={(targetScript, targetVersionKey) => {
+                      if (scriptName === targetScript && scriptVersion === targetVersionKey) {
+                        setScriptVersion('')
+                        return
+                      }
+                      setScriptName(targetScript)
+                      setScriptVersion(targetVersionKey)
+                    }}
+                  />
+                )}
+                {activeTab === 'roles' && (
+                  <RoleStatsSection roles={summary.roles} minGames={minGames} />
+                )}
+                {activeTab === 'awards' && (
+                  <StatsAwardsSection
+                    awards={summary.awards}
+                    playerAwards={summary.playerAwards}
+                    totalAwardGrants={summary.totalAwardGrants}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </>
       )}
 

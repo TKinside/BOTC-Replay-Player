@@ -13,6 +13,7 @@ export type SocialItemVisibility = 'private' | 'unlisted' | 'public'
 export interface PublicAuthorSummary {
   handle: string
   displayName: string
+  folioTitle?: string
   avatarUrl: string | null
   profileVisibility: ProfileVisibility
   groupBadge?: UserGroupBadge | null
@@ -21,6 +22,7 @@ export interface PublicAuthorSummary {
 export interface StorytellerDirectoryItem {
   handle: string
   displayName: string
+  folioTitle?: string
   bio: string
   avatarUrl: string | null
   profileVisibility: ProfileVisibility
@@ -34,6 +36,7 @@ export interface StorytellerDirectoryItem {
 export interface PublicProfile {
   handle: string
   displayName: string
+  folioTitle?: string
   bio: string
   avatarUrl: string | null
   profileVisibility: ProfileVisibility
@@ -122,6 +125,42 @@ export interface PublicMatchesFeedResponse {
   total: number
   page: number
   pageSize: number
+  availableScripts: Array<{ scriptName: string; count: number }>
+}
+
+export interface PublicStorytellerFolioPreviewMatch {
+  clientId: string
+  title: string | null
+  scriptName: string
+  scriptVersion: string | null
+  playerCount: number
+  eventCount: number
+  winner: 'good' | 'evil' | 'other' | 'unset' | null
+  updatedAt: string
+}
+
+export interface PublicStorytellerFolioItem {
+  handle: string
+  displayName: string
+  folioTitle?: string
+  bio: string
+  avatarUrl: string | null
+  groupBadge: UserGroupBadge | null
+  isBookmarked: boolean
+  publicMatchCount: number
+  matchingMatchCount: number
+  goodWins: number
+  evilWins: number
+  otherCount: number
+  latestUpdatedAt: string
+  topScripts: Array<{ scriptName: string; count: number }>
+  previewMatches: PublicStorytellerFolioPreviewMatch[]
+}
+
+export interface PublicStorytellersFeedResponse {
+  items: PublicStorytellerFolioItem[]
+  totalStorytellers: number
+  totalMatchingMatches: number
   availableScripts: Array<{ scriptName: string; count: number }>
 }
 

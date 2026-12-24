@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion, type Variants } from 'motion/react'
 import type { EventImageAttachment, Match } from '@/domain'
+import { resolveSeatRoles } from '@/lib/cognitiveOverride'
 import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import {
   maskPlayersForBlindReplay,
@@ -10,12 +11,18 @@ import {
   type ReplayTimeline,
   type ReplayVideoSegment,
 } from '@/lib/replayPlayback'
-import { localizeRoleDef } from '@/lib/roleLocalization'
+import { localizeRoleDef, localizeRoleName } from '@/lib/roleLocalization'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { FACTION_COLOR } from '../../lib/factionColor'
 import { resolveMatchStatusBadge } from '../../lib/matchStatusBadge'
-import { MOTION_EASE, MOTION_EASE_IN } from '../../lib/motionPrefs'
+import {
+  MOTION_EASE,
+  MOTION_EASE_IN,
+  motionExitTransition,
+  motionTransition,
+} from '../../lib/motionPrefs'
+import { buildStatusPillItems } from '../../lib/statusBadgeStyle'
 import { EventLogText } from '../EventLogText'
 import { RoleIcon } from '../RoleIcon'
 import { SeatingCircle } from '../SeatingCircle'
@@ -63,6 +70,10 @@ export interface ReplayStageCardProps {
   direction: 1 | -1
   speed: ReplaySpeed
   perspective: ReplayPerspective
+  selectedPlayerId?: string
+  onSelectPlayer?: (playerId: string | undefined) => void
+  filterBySelectedPlayer?: boolean
+  onToggleFilterBySelectedPlayer?: () => void
 }
 
 export function ReplayStageCard({
@@ -73,10 +84,28 @@ export function ReplayStageCard({
   direction,
   speed,
   perspective,
+  selectedPlayerId: controlledSelectedPlayerId,
+  onSelectPlayer,
+  filterBySelectedPlayer = false,
+  onToggleFilterBySelectedPlayer,
 }: ReplayStageCardProps) {
   const { locale, t } = useLocale()
   const motionOn = useMotionEnabled()
-  const [selectedPlayerId, setSelectedPlayerId] = useState<string | undefined>()
+  const [internalSelectedPlayerId, setInternalSelectedPlayerId] = useState<
+    string | undefined
+  >()
+  const selectedPlayerId = onSelectPlayer
+    ? controlledSelectedPlayerId
+    : internalSelectedPlayerId
+  const handleSelectPlayer = (pid: string | undefined) => {
+    if (onSelectPlayer) {
+      onSelectPlayer(pid)
+    } else {
+      setInternalSelectedPlayerId((prev) =>
+        !pid || prev === pid ? undefined : pid,
+      )
+    }
+  }
   const [dismissedBannerKey, setDismissedBannerKey] = useState<string | null>(null)
   const [lightboxImage, setLightboxImage] =
     useState<EventImageAttachment | null>(null)
@@ -176,6 +205,53 @@ export function ReplayStageCard({
       ? `ending-${frame.stepIndex}`
       : `step-${frame.stepIndex}`
 
+  const focusedPlayerData = useMemo(() => {
+    if (!selectedPlayerId) return null
+    const player = displayPlayers.find((p) => p.id === selectedPlayerId)
+    if (!player) return null
+    const liveStatus = frame.statusesAfter.get(player.id)
+    const statusPills = buildStatusPillItems(
+      liveStatus,
+      timeline.customStatusColors,
+      locale,
+    )
+    if (perspective === 'blind') {
+      return {
+        player,
+        dead: Boolean(liveStatus?.dead),
+        statusPills,
+        mainRole: undefined,
+        overrideRole: undefined,
+      }
+    }
+    const rawPlayer =
+      frame.playersAfter.find((p) => p.id === selectedPlayerId) ?? player
+    const resolved = resolveSeatRoles(rawPlayer, match.script.roles, locale)
+    return {
+      player: rawPlayer,
+      dead: Boolean(liveStatus?.dead),
+      statusPills,
+      mainRole: resolved.mainRole,
+      overrideRole: resolved.overrideRole,
+    }
+  }, [
+    selectedPlayerId,
+    displayPlayers,
+    frame.playersAfter,
+    frame.statusesAfter,
+    timeline.customStatusColors,
+    locale,
+    perspective,
+    match.script.roles,
+  ])
+
+  const subtitlePhaseAccent =
+    frame.phase?.kind === 'night'
+      ? '#35536B'
+      : frame.phase?.kind === 'day'
+        ? '#9C7A3C'
+        : '#8E3B36'
+
   return (
     <div data-testid="replay-stage-card" className="flex flex-col gap-3">
       <SeatingCircle
@@ -183,13 +259,138 @@ export function ReplayStageCard({
         effectivePlayers={displayPlayers}
         statusSync={stageStatusSync}
         selectedPlayerId={selectedPlayerId}
-        onSelectPlayer={(pid) =>
-          setSelectedPlayerId((prev) => (prev === pid ? undefined : pid))
-        }
+        onSelectPlayer={(pid) => handleSelectPlayer(pid)}
+        phaseKind={frame.phase?.kind}
         narrativeArcs={segmentKind === 'phase-cut' ? null : frame.narrativeArcs}
         replayPhaseBanner={replayPhaseBanner}
         replayMotionScale={motionScale}
       />
+
+      {/* Focused player inspection & timeline filter strip */}
+      <AnimatePresence initial={false}>
+        {focusedPlayerData ? (
+          <motion.div
+            key={`focus-${focusedPlayerData.player.id}`}
+            data-testid="replay-player-focus-strip"
+            initial={motionOn ? { opacity: 0, y: -4 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={
+              motionOn
+                ? {
+                    opacity: 0,
+                    y: -3,
+                    pointerEvents: 'none',
+                    transition: motionExitTransition(true, 0.12),
+                  }
+                : { opacity: 0, pointerEvents: 'none' }
+            }
+            transition={motionTransition(motionOn, 0.18)}
+            className="grimoire-sheet flex flex-col gap-2.5 border-l-[3px] border-l-[var(--brass)] px-3 py-2.5 sm:flex-row sm:items-start sm:justify-between"
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              {perspective === 'omniscient' && focusedPlayerData.mainRole ? (
+                <RoleIcon
+                  role={focusedPlayerData.mainRole}
+                  badgeRole={focusedPlayerData.overrideRole}
+                  size={28}
+                  className="mt-0.5 shrink-0"
+                />
+              ) : null}
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.2 font-semibold text-[var(--ink-muted)] tabular-nums">
+                    #{focusedPlayerData.player.seatIndex + 1}
+                  </span>
+                  <span className="font-semibold text-[var(--ink)]">
+                    {focusedPlayerData.player.name}
+                  </span>
+                  {perspective === 'omniscient' &&
+                  focusedPlayerData.mainRole ? (
+                    <span
+                      className="font-medium"
+                      style={{
+                        color: FACTION_COLOR[focusedPlayerData.mainRole.faction],
+                      }}
+                    >
+                      {localizeRoleName(focusedPlayerData.mainRole, locale)}
+                    </span>
+                  ) : null}
+                  {perspective === 'omniscient' &&
+                  focusedPlayerData.overrideRole ? (
+                    <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-1.5 py-0.2 text-[10px] text-[var(--ink-muted)]">
+                      {t('common:matchReader.cognitiveOverrideTag', {
+                        role: localizeRoleName(
+                          focusedPlayerData.overrideRole,
+                          locale,
+                        ),
+                      })}
+                    </span>
+                  ) : null}
+                  <span
+                    className={`rounded-[2px] border px-1.5 py-0.2 text-[10px] font-medium ${
+                      focusedPlayerData.dead
+                        ? 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink-muted)]'
+                        : 'border-[var(--good)]/35 bg-[var(--good)]/10 text-[var(--good)]'
+                    }`}
+                  >
+                    {focusedPlayerData.dead
+                      ? t('editor:replay.focusDead')
+                      : t('editor:replay.focusAlive')}
+                  </span>
+                  {focusedPlayerData.statusPills.map((pill) => (
+                    <span
+                      key={pill.key}
+                      style={pill.pillStyle}
+                      className="rounded-[2px] border px-1.5 py-0.2 text-[10px] font-medium"
+                    >
+                      {pill.label}
+                    </span>
+                  ))}
+                </div>
+
+                {perspective === 'blind' ? (
+                  <p className="text-[11px] text-[var(--ink-muted)]">
+                    {t('editor:replay.focusBlindNote')}
+                  </p>
+                ) : (
+                  <p className="line-clamp-2 text-[11px] leading-snug text-[var(--ink-muted)]">
+                    {focusedPlayerData.mainRole?.ability ||
+                      t('common:matchReader.noAbilityText')}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onToggleFilterBySelectedPlayer ? (
+                <button
+                  type="button"
+                  data-testid="replay-focus-filter-toggle"
+                  aria-pressed={filterBySelectedPlayer}
+                  onClick={onToggleFilterBySelectedPlayer}
+                  className={`min-h-7 rounded-[2px] border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors touch-manipulation ${
+                    filterBySelectedPlayer
+                      ? 'border-[var(--brass)] bg-[var(--bg-panel)] text-[var(--accent)]'
+                      : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:border-[var(--brass)]/70 hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {t('editor:replay.focusFilterOnly', {
+                    name: focusedPlayerData.player.name,
+                  })}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                data-testid="replay-focus-clear"
+                onClick={() => handleSelectPlayer(undefined)}
+                className="btn-ghost min-h-7 px-2 py-0.5 text-[11px] whitespace-nowrap"
+              >
+                {t('editor:replay.focusClear')}
+              </button>
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {/* Omniscient readonly Demon Bluffs strip */}
       {bluffRoles.length > 0 ? (
@@ -222,7 +423,8 @@ export function ReplayStageCard({
       {/* Synchronized active subtitle card (fixed min-height + directional popLayout glide) */}
       <div
         data-testid="replay-subtitle-card"
-        className="grimoire-sheet relative min-h-[88px] overflow-hidden border-l-[3px] border-l-[var(--brass)] p-3.5"
+        style={{ borderLeftColor: subtitlePhaseAccent }}
+        className="grimoire-sheet relative min-h-[88px] overflow-hidden border-l-[3px] p-3.5"
       >
         <AnimatePresence mode="popLayout" initial={false} custom={subtitleCustom}>
           <motion.div

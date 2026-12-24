@@ -62,6 +62,7 @@ export const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 export const MIN_PASSWORD_LEN = 8
 export const MAX_PASSWORD_LEN = 128
 export const MAX_DISPLAY_NAME_LEN = 32
+export const MAX_FOLIO_TITLE_LEN = 24
 export const MAX_BIO_LEN = 200
 export const MAX_EMAIL_LEN = 120
 export const RECOVERY_CODE_COUNT = 8
@@ -97,6 +98,7 @@ export interface AuthUser {
   id: string
   handle: string
   displayName: string
+  folioTitle: string
   bio: string
   avatarKey: string | null
   avatarUrl: string | null
@@ -332,6 +334,7 @@ export function validateRecoverInput(body: unknown): ValidationResult<ValidRecov
 
 export interface SelfProfilePatch {
   displayName?: string
+  folioTitle?: string
   bio?: string
   email?: string | null
   profileVisibility?: ProfileVisibility
@@ -355,6 +358,24 @@ export function validateSelfProfilePatch(
       }
     }
     patch.displayName = clean
+  }
+  if ('folioTitle' in obj) {
+    if (
+      obj.folioTitle !== null &&
+      obj.folioTitle !== undefined &&
+      typeof obj.folioTitle !== 'string'
+    ) {
+      return { ok: false, status: 400, error: '公开复盘库名称格式无效' }
+    }
+    const clean = typeof obj.folioTitle === 'string' ? obj.folioTitle.trim() : ''
+    if (clean.length > MAX_FOLIO_TITLE_LEN) {
+      return {
+        ok: false,
+        status: 400,
+        error: `公开复盘库名称不能超过 ${MAX_FOLIO_TITLE_LEN} 个字符`,
+      }
+    }
+    patch.folioTitle = clean
   }
   if ('bio' in obj) {
     const clean = typeof obj.bio === 'string' ? obj.bio.trim() : ''

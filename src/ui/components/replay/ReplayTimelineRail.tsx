@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { LayoutGroup, motion } from 'motion/react'
 import type { Match } from '@/domain'
 import type { ReplayPerspective, ReplayTimeline } from '@/lib/replayPlayback'
+import { eventInvolvesPlayer } from '@/lib/replayPlayerFocus'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
@@ -12,6 +13,8 @@ export interface ReplayTimelineRailProps {
   timeline: ReplayTimeline
   stepIndex: number
   perspective: ReplayPerspective
+  focusedPlayerId?: string
+  filterByFocusedPlayer?: boolean
   onSelectStep: (stepIndex: number) => void
 }
 
@@ -20,6 +23,8 @@ export function ReplayTimelineRail({
   timeline,
   stepIndex,
   perspective,
+  focusedPlayerId,
+  filterByFocusedPlayer = false,
   onSelectStep,
 }: ReplayTimelineRailProps) {
   const { t } = useLocale()
@@ -27,6 +32,27 @@ export function ReplayTimelineRail({
   const activeItemRef = useRef<HTMLButtonElement | null>(null)
   const currentFrame = timeline.frames[stepIndex] ?? timeline.frames[0]!
   const activePhaseId = currentFrame.phase?.id
+
+  const matchedStepIndexes = useMemo(() => {
+    const matched = new Set<number>()
+    if (!focusedPlayerId) return matched
+    for (const frame of timeline.frames) {
+      if (
+        frame.event &&
+        eventInvolvesPlayer(frame.event, focusedPlayerId, frame.playersBefore)
+      ) {
+        matched.add(frame.stepIndex)
+      }
+    }
+    return matched
+  }, [timeline.frames, focusedPlayerId])
+
+  const visibleFrames = useMemo(() => {
+    if (!focusedPlayerId || !filterByFocusedPlayer) return timeline.frames
+    return timeline.frames.filter((frame) =>
+      matchedStepIndexes.has(frame.stepIndex),
+    )
+  }, [timeline.frames, focusedPlayerId, filterByFocusedPlayer, matchedStepIndexes])
 
   useEffect(() => {
     const el = activeItemRef.current
@@ -90,30 +116,58 @@ export function ReplayTimelineRail({
         </div>
       </LayoutGroup>
 
+      {/* Compact focus filter status strip when filtering by focused seat */}
+      {focusedPlayerId && filterByFocusedPlayer ? (
+        <div
+          data-testid="replay-rail-focus-banner"
+          className="flex shrink-0 items-center justify-between gap-2 rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-2.5 py-1.5 text-[11px] text-[var(--ink-muted)] tabular-nums"
+        >
+          <span>
+            {visibleFrames.length > 0
+              ? t('editor:replay.focusMatchesCount', {
+                  count: visibleFrames.length,
+                })
+              : t('editor:replay.focusEmptyInRail')}
+          </span>
+        </div>
+      ) : null}
+
       {/* Scrollable chronological list with shared brass spring indicator rail */}
       <LayoutGroup id="replay-timeline-active">
         <div
           data-testid="replay-timeline-list"
           className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5"
         >
-          {timeline.frames.map((frame) => {
-            const isActive = frame.stepIndex === stepIndex
-            const isFuture = frame.stepIndex > stepIndex
-            return (
-              <button
-                key={frame.stepIndex}
-                ref={isActive ? activeItemRef : undefined}
-                type="button"
-                data-testid={`replay-step-${frame.stepIndex}`}
-                onClick={() => onSelectStep(frame.stepIndex)}
-                className={`group relative flex shrink-0 flex-col gap-1 overflow-hidden rounded-[2px] border py-2 pr-2.5 pl-3 text-left transition-opacity ${
-                  isActive
-                    ? 'border-[var(--brass)] bg-[var(--bg-elevated)] shadow-xs'
-                    : isFuture
-                      ? 'border-[var(--line)]/60 bg-[var(--bg-deep)]/40 opacity-50 hover:opacity-85'
-                      : 'border-[var(--line)]/80 bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]'
-                }`}
-              >
+          {visibleFrames.length === 0 ? (
+            <p className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-6 text-center text-xs text-[var(--ink-muted)]">
+              {t('editor:replay.focusEmptyInRail')}
+            </p>
+          ) : (
+            visibleFrames.map((frame) => {
+              const isActive = frame.stepIndex === stepIndex
+              const isFuture = frame.stepIndex > stepIndex
+              const isFocusMatch =
+                Boolean(focusedPlayerId) &&
+                !filterByFocusedPlayer &&
+                matchedStepIndexes.has(frame.stepIndex)
+              return (
+                <button
+                  key={frame.stepIndex}
+                  ref={isActive ? activeItemRef : undefined}
+                  type="button"
+                  data-testid={`replay-step-${frame.stepIndex}`}
+                  data-focus-matched={isFocusMatch ? 'true' : undefined}
+                  onClick={() => onSelectStep(frame.stepIndex)}
+                  className={`group relative flex shrink-0 flex-col gap-1 overflow-hidden rounded-[2px] border py-2 pr-2.5 pl-3 text-left transition-opacity ${
+                    isActive
+                      ? 'border-[var(--brass)] bg-[var(--bg-elevated)] shadow-xs'
+                      : isFocusMatch
+                        ? 'border-[var(--brass)]/75 bg-[var(--bg-elevated)]'
+                        : isFuture
+                          ? 'border-[var(--line)]/60 bg-[var(--bg-deep)]/40 opacity-50 hover:opacity-85'
+                          : 'border-[var(--line)]/80 bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]'
+                  }`}
+                >
                 {isActive ? (
                   <motion.span
                     layoutId="replay-active-rail"
@@ -161,8 +215,9 @@ export function ReplayTimelineRail({
                   )}
                 </div>
               </button>
-            )
-          })}
+              )
+            })
+          )}
         </div>
       </LayoutGroup>
     </aside>

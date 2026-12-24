@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'motion/react'
 import { type FactionId, type Match, type RoleDef, type SavedCustomScript } from '@/domain'
 import { getCustomScriptService } from '@/application'
 import { countScriptCustomQuickActions } from '@/lib/customRoleQuickActions'
 import { exportScriptSnapshotToTownsquareJson } from '@/lib/customScriptLibrary'
-import { localizeRoleName } from '@/lib/roleLocalization'
+import { localizeRoleName, localizeScriptName } from '@/lib/roleLocalization'
 import {
   buildProfilePath,
   computeWinRatePercent,
@@ -15,9 +15,10 @@ import {
   type PublicProfileResponse,
   type PublicProfileScriptSummary,
 } from '@/lib/socialContent'
-import { requestAuthModal } from '../lib/authApi'
+import { requestAuthModal, updateSelfProfile } from '../lib/authApi'
 import { FACTION_COLOR, getFactionLabel } from '../lib/factionColor'
 import { downloadTextFile } from '../lib/fileDownload'
+import { resolveFolioBinding } from '../lib/folioTheme'
 import {
   MOTION_DURATION,
   MOTION_SPRINGS,
@@ -41,8 +42,12 @@ import { DraftingEmptyEmblem } from '../components/DraftingEmptyEmblem'
 import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { RoleIcon } from '../components/RoleIcon'
+import { FolioBookStage } from '../components/motion/FolioBookStage'
 import { GrimoireDialogSurface } from '../components/motion/GrimoireDialog'
-import { PublicMatchViewerModal } from '../components/social/PublicMatchViewerModal'
+import {
+  MatchReadOnlyStage,
+  type MatchReadOnlyStageAuthor,
+} from '../components/social/MatchReadOnlyStage'
 import { UserAvatar } from '../components/social/UserAvatar'
 import { UserGroupBadge } from '../components/social/UserGroupBadge'
 
@@ -229,13 +234,21 @@ function ScriptViewerModalBody({
   )
 }
 
+function outcomeSpineColor(winner: PublicProfileMatchSummary['winner']): string {
+  if (winner === 'good') return '#35536B'
+  if (winner === 'evil') return '#8E3B36'
+  return '#9C7A3C'
+}
+
 /** Public storyteller profile showcase page (`/u/:handle`). */
 export function ProfilePage() {
   const { handle = '' } = useParams<{ handle: string }>()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { locale, t } = useLocale()
   const motionOn = useMotionEnabled()
-  const { user } = useAuth()
+  const { user, setUser } = useAuth()
   const isLoggedIn = Boolean(user)
+  const selectedMatchId = (searchParams.get('m') ?? '').trim() || null
 
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<PublicProfileResponse | null>(null)
@@ -247,10 +260,30 @@ export function ProfilePage() {
   const [batchBusy, setBatchBusy] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
 
+  // Inline owner folio title rename state
+  const [renamingFolio, setRenamingFolio] = useState(false)
+  const [folioDraft, setFolioDraft] = useState('')
+  const [folioSaveBusy, setFolioSaveBusy] = useState(false)
+  const [folioRenameErr, setFolioRenameErr] = useState<string | null>(null)
+
   const [activeTab, setActiveTab] = useState<ProfileTab>('matches')
   const [filterQuery, setFilterQuery] = useState('')
 
-  const [activeMatch, setActiveMatch] = useState<Match | null>(null)
+  const [readerState, setReaderState] = useState<{
+    key: string
+    match: Match | null
+    author: MatchReadOnlyStageAuthor | null
+    error: string | null
+  }>({ key: '', match: null, author: null, error: null })
+  const [pageTurnDir, setPageTurnDir] = useState<1 | -1>(1)
+
+  const [wasReadingMatch, setWasReadingMatch] = useState(Boolean(selectedMatchId))
+  if (wasReadingMatch !== Boolean(selectedMatchId)) {
+    setWasReadingMatch(Boolean(selectedMatchId))
+    if (!selectedMatchId) {
+      setReaderState({ key: '', match: null, author: null, error: null })
+    }
+  }
   const [activeScript, setActiveScript] = useState<SavedCustomScript | null>(null)
   const [openingItemId, setOpeningItemId] = useState<string | null>(null)
   const [importedScriptIds, setImportedScriptIds] = useState<Set<string>>(() => new Set())
@@ -271,6 +304,8 @@ export function ProfilePage() {
       setErrorState(null)
       setErrorMsg(null)
       setData(null)
+      setRenamingFolio(false)
+      setFolioRenameErr(null)
       void fetchPublicProfile(handle, controller.signal)
         .then((res) => {
           if (!controller.signal.aborted) {
@@ -312,6 +347,73 @@ export function ProfilePage() {
     [data, filterQuery],
   )
 
+  const openProfileMatch = useCallback(
+    (clientId: string, replace = false) => {
+      const next = new URLSearchParams(searchParams)
+      next.set('m', clientId)
+      setSearchParams(next, replace ? { replace: true } : undefined)
+    },
+    [searchParams, setSearchParams],
+  )
+
+  const closeProfileMatch = useCallback(() => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('m')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
+
+  const profileHandle = data?.profile.handle ?? ''
+  const targetMatchKey =
+    profileHandle && selectedMatchId ? `${profileHandle}:${selectedMatchId}` : ''
+  const readerNavBusy = Boolean(targetMatchKey && readerState.key !== targetMatchKey)
+
+  useEffect(() => {
+    if (!profileHandle || !selectedMatchId) return
+    const controller = new AbortController()
+    const key = `${profileHandle}:${selectedMatchId}`
+    void fetchPublicProfileMatch(profileHandle, selectedMatchId, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setReaderState({
+            key,
+            match: res.match,
+            author: res.author,
+            error: null,
+          })
+        }
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) {
+          setReaderState({
+            key,
+            match: null,
+            author: null,
+            error: err instanceof Error ? err.message : t('common:publicPlaza.loadFailed'),
+          })
+        }
+      })
+    return () => controller.abort()
+  }, [profileHandle, selectedMatchId, t])
+
+  useEffect(() => {
+    if (!selectedMatchId || activeScript) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const activeEl = document.activeElement
+      if (
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        activeEl instanceof HTMLSelectElement
+      ) {
+        return
+      }
+      e.preventDefault()
+      closeProfileMatch()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedMatchId, activeScript, closeProfileMatch])
+
   const handleToggleBookmark = async () => {
     if (!data || bookmarkBusy) return
     if (!isLoggedIn) {
@@ -346,17 +448,9 @@ export function ProfilePage() {
     }
   }
 
-  const handleOpenMatch = async (item: PublicProfileMatchSummary) => {
-    if (!data || openingItemId) return
-    setOpeningItemId(item.clientId)
-    try {
-      const res = await fetchPublicProfileMatch(data.profile.handle, item.clientId)
-      setActiveMatch(res.match)
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : '加载对局失败')
-    } finally {
-      setOpeningItemId(null)
-    }
+  const handleOpenMatch = (item: PublicProfileMatchSummary) => {
+    setPageTurnDir(1)
+    openProfileMatch(item.clientId, false)
   }
 
   const handleOpenScript = async (item: PublicProfileScriptSummary) => {
@@ -400,6 +494,37 @@ export function ProfilePage() {
       showToast(err instanceof Error ? err.message : '操作失败')
     } finally {
       setBatchBusy(false)
+    }
+  }
+
+  const handleSaveFolioTitle = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!data || folioSaveBusy) return
+    setFolioSaveBusy(true)
+    setFolioRenameErr(null)
+    try {
+      const res = await updateSelfProfile({ folioTitle: folioDraft.trim() })
+      const nextTitle = res.user.folioTitle ?? ''
+      setUser(res.user)
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              profile: {
+                ...prev.profile,
+                folioTitle: nextTitle,
+              },
+            }
+          : prev,
+      )
+      setRenamingFolio(false)
+      showToast(t('common:publicPlaza.folioTitleSaved'))
+    } catch (err: unknown) {
+      setFolioRenameErr(
+        err instanceof Error ? err.message : t('common:publicPlaza.folioTitleSaveFailed'),
+      )
+    } finally {
+      setFolioSaveBusy(false)
     }
   }
 
@@ -455,6 +580,13 @@ export function ProfilePage() {
   }
 
   const { profile, isOwner, stats, matches, scripts } = data
+  const binding = resolveFolioBinding(profile.handle, profile.groupBadge?.tone ?? null)
+  const effectiveFolioTitle = isOwner
+    ? (user?.folioTitle ?? profile.folioTitle ?? '')
+    : (profile.folioTitle ?? '')
+  const displayFolioTitle =
+    effectiveFolioTitle.trim() ||
+    t('common:publicPlaza.defaultFolioTitle', { name: profile.displayName })
   const visLabel =
     profile.profileVisibility === 'public'
       ? t('common:profile.visibilityPublic')
@@ -465,11 +597,162 @@ export function ProfilePage() {
   const goodPct = stats ? computeWinRatePercent(stats.goodWins, decidedMatches) : 0
   const evilPct = stats ? computeWinRatePercent(stats.evilWins, decidedMatches) : 0
 
+  if (selectedMatchId) {
+    const navList = filteredMatches.some((m) => m.clientId === selectedMatchId)
+      ? filteredMatches
+      : matches
+    const currentIndex = navList.findIndex((m) => m.clientId === selectedMatchId)
+    const activeSummary = currentIndex >= 0 ? (navList[currentIndex] ?? null) : null
+    const hasPrev = currentIndex > 0
+    const hasNext = currentIndex >= 0 && currentIndex < navList.length - 1
+    const positionLabel =
+      currentIndex >= 0
+        ? t('common:matchReader.matchPosition', {
+            index: currentIndex + 1,
+            total: navList.length,
+          })
+        : undefined
+    const readerMatch = readerState.key.startsWith(`${profile.handle}:`)
+      ? readerState.match
+      : null
+    const readerError = readerState.key === targetMatchKey ? readerState.error : null
+    const readerAuthor: MatchReadOnlyStageAuthor =
+      (readerState.key.startsWith(`${profile.handle}:`) ? readerState.author : null) ?? {
+        handle: profile.handle,
+        displayName: profile.displayName,
+        avatarUrl: profile.avatarUrl,
+        groupBadge: profile.groupBadge,
+      }
+    const coverTitle =
+      activeSummary?.title ||
+      readerMatch?.title ||
+      activeSummary?.scriptName ||
+      (readerMatch ? localizeScriptName(readerMatch.script, locale) : displayFolioTitle)
+    const coverMeta =
+      activeSummary?.scriptName ||
+      (readerMatch ? localizeScriptName(readerMatch.script, locale) : undefined)
+
+    return (
+      <div className="mx-auto max-w-6xl space-y-3 py-2">
+        {toast ? (
+          <div
+            role="status"
+            className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--ink)]"
+          >
+            {toast}
+          </div>
+        ) : null}
+
+        <FolioBookStage
+          folioKey={`profile-reader:${profile.handle}`}
+          binding={binding}
+          coverTitle={coverTitle}
+          coverSubtitle={profile.displayName}
+          coverMeta={coverMeta}
+          coverAvatar={
+            <UserAvatar
+              avatarUrl={profile.avatarUrl}
+              displayName={profile.displayName}
+              handle={profile.handle}
+              size="md"
+            />
+          }
+        >
+          <div className="p-4 sm:p-6">
+            {readerError ? (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  data-testid="reader-back-btn"
+                  onClick={closeProfileMatch}
+                  className="btn-secondary min-h-8 px-2.5 text-xs"
+                >
+                  ← {t('common:matchReader.backToSpread')}
+                </button>
+                <p
+                  role="alert"
+                  className="rounded-[2px] border border-[var(--danger)]/40 bg-[#F4E6E3]/80 px-3 py-2 text-xs text-[var(--danger)]"
+                >
+                  {readerError}
+                </p>
+              </div>
+            ) : readerMatch ? (
+              <MatchReadOnlyStage
+                match={readerMatch}
+                author={readerAuthor}
+                backLabel={t('common:matchReader.backToSpread')}
+                onBack={closeProfileMatch}
+                positionLabel={positionLabel}
+                hasPrev={hasPrev}
+                hasNext={hasNext}
+                navBusy={readerNavBusy}
+                pageTurnDirection={pageTurnDir}
+                onPrev={
+                  hasPrev
+                    ? () => {
+                        setPageTurnDir(-1)
+                        openProfileMatch(navList[currentIndex - 1]!.clientId, true)
+                      }
+                    : undefined
+                }
+                onNext={
+                  hasNext
+                    ? () => {
+                        setPageTurnDir(1)
+                        openProfileMatch(navList[currentIndex + 1]!.clientId, true)
+                      }
+                    : undefined
+                }
+                spineColor={binding.spineBg}
+                onNotice={showToast}
+              />
+            ) : (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  data-testid="reader-back-btn"
+                  onClick={closeProfileMatch}
+                  className="btn-secondary min-h-8 px-2.5 text-xs"
+                >
+                  ← {t('common:matchReader.backToSpread')}
+                </button>
+                <GrimoireSkeleton variant="panel" label={t('common:loading.generic')} />
+              </div>
+            )}
+          </div>
+        </FolioBookStage>
+      </div>
+    )
+  }
+
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4 py-2">
-      <header className="grimoire-sheet relative p-5 sm:p-6">
-        <TarotCornerBrackets ornate />
-        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="folio-open-spread relative overflow-hidden p-5 pl-6 sm:p-6 sm:pl-7">
+        {/* Crisp 3px left mineral spine accent bar */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+          style={{ backgroundColor: binding.spineBg }}
+        />
+        {/* Subtle corner registration ticks */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-2 left-3 h-2 w-2 border-t border-l border-[var(--brass)]/50"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-2 right-2 h-2 w-2 border-t border-r border-[var(--brass)]/50"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-2 left-3 h-2 w-2 border-b border-l border-[var(--brass)]/50"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute right-2 bottom-2 h-2 w-2 border-r border-b border-[var(--brass)]/50"
+        />
+
+        <header className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-start gap-4">
             <UserAvatar
               avatarUrl={profile.avatarUrl}
@@ -477,18 +760,89 @@ export function ProfilePage() {
               handle={profile.handle}
               size="lg"
             />
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="heading-page truncate text-[var(--ink)]">
-                  {profile.displayName}
-                </h2>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              {renamingFolio ? (
+                <form
+                  onSubmit={(e) => void handleSaveFolioTitle(e)}
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    maxLength={24}
+                    autoFocus
+                    data-testid="profile-rename-folio-input"
+                    value={folioDraft}
+                    onChange={(e) => setFolioDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation()
+                        setRenamingFolio(false)
+                        setFolioRenameErr(null)
+                      }
+                    }}
+                    placeholder={t('common:publicPlaza.folioTitlePlaceholder')}
+                    className="min-h-8 min-w-[200px] flex-1 rounded-[2px] border border-[var(--brass)] bg-[var(--bg-panel)] px-2.5 py-1 text-sm text-[var(--ink)] outline-none sm:max-w-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={folioSaveBusy}
+                    data-testid="profile-rename-folio-save"
+                    className="btn-primary min-h-8 px-3 text-xs"
+                  >
+                    {folioSaveBusy ? t('common:auth.submitting') : t('common:actions.save')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={folioSaveBusy}
+                    onClick={() => {
+                      setRenamingFolio(false)
+                      setFolioRenameErr(null)
+                    }}
+                    className="btn-ghost min-h-8 px-2 text-xs"
+                  >
+                    {t('common:actions.cancel')}
+                  </button>
+                </form>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2
+                    data-testid="profile-folio-title"
+                    style={{ textWrap: 'balance' }}
+                    className="heading-page text-[var(--ink)]"
+                  >
+                    {displayFolioTitle}
+                  </h2>
+                  {isOwner ? (
+                    <button
+                      type="button"
+                      data-testid="profile-rename-folio-btn"
+                      onClick={() => {
+                        setFolioDraft(effectiveFolioTitle)
+                        setFolioRenameErr(null)
+                        setRenamingFolio(true)
+                      }}
+                      className="btn-ghost min-h-7 border border-[var(--line)] px-2 text-[11px] text-[var(--ink-muted)] hover:border-[var(--brass)] hover:text-[var(--ink)]"
+                    >
+                      {t('common:publicPlaza.folioRenameBtn')}
+                    </button>
+                  ) : null}
+                </div>
+              )}
+
+              {folioRenameErr ? (
+                <p className="text-xs text-[var(--danger)]">{folioRenameErr}</p>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
+                <span className="font-medium text-[var(--ink)]">{profile.displayName}</span>
                 <UserGroupBadge badge={profile.groupBadge} />
-                <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                <span className="font-mono">@{profile.handle}</span>
+                <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
                   {visLabel}
                 </span>
               </div>
-              <p className="font-mono text-xs text-[var(--ink-muted)]">@{profile.handle}</p>
-              <p className="max-w-2xl text-xs leading-relaxed text-[var(--ink)]">
+
+              <p className="max-w-2xl text-xs leading-relaxed text-[var(--ink-muted)]">
                 {profile.bio.trim() || t('common:social.noBio')}
               </p>
             </div>
@@ -526,8 +880,93 @@ export function ProfilePage() {
               </button>
             )}
           </div>
-        </div>
-      </header>
+        </header>
+
+        {stats !== null ? (
+          <section
+            data-testid="profile-stats-card"
+            className="relative z-10 mt-5 border-t border-[var(--line)]/80 pt-4"
+          >
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:items-end">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 tabular-nums">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-manuscript text-[28px] leading-none font-normal tracking-tight text-[var(--ink)]">
+                      {stats.totalMatches}
+                    </span>
+                    <span className="text-xs text-[var(--ink-muted)]">
+                      {locale === 'en' ? 'matches' : '局'}
+                    </span>
+                    <span aria-hidden="true" className="text-xs text-[var(--line-ornament)]">
+                      ·
+                    </span>
+                    <span className="text-[11px] text-[var(--ink-muted)]">
+                      {t('common:profile.statsTitle')}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-medium text-[#35536B]">
+                      {t('common:profile.statsGoodWins', { count: stats.goodWins })} ({goodPct}%)
+                    </span>
+                    <span className="text-[var(--line-ornament)]">·</span>
+                    <span className="font-medium text-[#8E3B36]">
+                      {t('common:profile.statsEvilWins', { count: stats.evilWins })} ({evilPct}%)
+                    </span>
+                  </div>
+                </div>
+
+                {/* Crisp 2px architectural Good/Evil hairline */}
+                <div className="flex h-[2px] w-full overflow-hidden bg-[var(--bg-deep)]">
+                  {decidedMatches > 0 ? (
+                    <>
+                      <motion.div
+                        initial={motionOn ? { scaleX: 0 } : false}
+                        animate={{ scaleX: 1 }}
+                        transition={motionTransition(motionOn, 0.36)}
+                        style={{
+                          width: `${goodPct}%`,
+                          transformOrigin: 'left center',
+                          backgroundColor: '#35536B',
+                        }}
+                        className="h-full"
+                      />
+                      <motion.div
+                        initial={motionOn ? { scaleX: 0 } : false}
+                        animate={{ scaleX: 1 }}
+                        transition={motionTransition(motionOn, 0.36)}
+                        style={{
+                          width: `${evilPct}%`,
+                          transformOrigin: 'right center',
+                          backgroundColor: '#8E3B36',
+                        }}
+                        className="h-full"
+                      />
+                    </>
+                  ) : (
+                    <span className="w-full bg-[var(--line)]" />
+                  )}
+                </div>
+              </div>
+
+              {stats.topScripts.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
+                  <span className="text-[11px] text-[var(--ink-muted)]">
+                    {t('common:profile.statsTopScripts')}:
+                  </span>
+                  {stats.topScripts.slice(0, 5).map((item) => (
+                    <span
+                      key={item.scriptName}
+                      className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 px-2 py-0.5 text-[11px] text-[var(--ink)] tabular-nums"
+                    >
+                      {item.scriptName} · {item.count}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+      </div>
 
       {toast ? (
         <div
@@ -536,68 +975,6 @@ export function ProfilePage() {
         >
           {toast}
         </div>
-      ) : null}
-
-      {stats !== null ? (
-        <section
-          data-testid="profile-stats-card"
-          className="grimoire-sheet relative p-4 sm:p-5"
-        >
-          <TarotCornerBrackets />
-          <div className="relative z-10 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="heading-card text-[var(--ink)]">
-                {t('common:profile.statsTitle')}
-              </h3>
-              <span className="text-xs font-semibold text-[var(--ink)] tabular-nums">
-                {t('common:profile.statsTotalMatches', { count: stats.totalMatches })}
-              </span>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs tabular-nums">
-                <span className="font-medium text-[var(--good)]">
-                  {t('common:profile.statsGoodWins', { count: stats.goodWins })} ({goodPct}%)
-                </span>
-                <span className="font-medium text-[var(--evil)]">
-                  {t('common:profile.statsEvilWins', { count: stats.evilWins })} ({evilPct}%)
-                </span>
-              </div>
-              <div className="flex h-2.5 w-full overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]">
-                <motion.div
-                  initial={motionOn ? { scaleX: 0 } : false}
-                  animate={{ scaleX: goodPct / 100 }}
-                  transition={motionTransition(motionOn, 0.45)}
-                  style={{ transformOrigin: 'left center' }}
-                  className="h-full w-full bg-[var(--good)]"
-                />
-                <motion.div
-                  initial={motionOn ? { scaleX: 0 } : false}
-                  animate={{ scaleX: evilPct / 100 }}
-                  transition={motionTransition(motionOn, 0.45)}
-                  style={{ transformOrigin: 'right center' }}
-                  className="h-full w-full bg-[var(--evil)]"
-                />
-              </div>
-            </div>
-
-            {stats.topScripts.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-[11px] text-[var(--ink-muted)]">
-                  {t('common:profile.statsTopScripts')}:
-                </span>
-                {stats.topScripts.slice(0, 5).map((item) => (
-                  <span
-                    key={item.scriptName}
-                    className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--ink)] tabular-nums"
-                  >
-                    {item.scriptName} · {item.count}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        </section>
       ) : null}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -740,40 +1117,56 @@ export function ProfilePage() {
                   {filteredMatches.map((m) => (
                     <li
                       key={m.clientId}
-                      className="grimoire-sheet flex flex-col justify-between gap-3 p-4"
+                      className="folio-dossier-card relative flex flex-col justify-between gap-3 overflow-hidden py-3.5 pr-4 pl-5"
                     >
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+                        style={{ backgroundColor: outcomeSpineColor(m.winner) }}
+                      />
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-start justify-between gap-2">
-                          <h4 className="min-w-0 truncate text-sm font-semibold text-[var(--ink)]">
+                          <h4 className="font-manuscript min-w-0 flex-1 truncate text-base font-semibold text-[var(--ink)]">
                             {m.title || m.scriptName}
                           </h4>
-                          {m.winner === 'good' || m.winner === 'evil' ? (
-                            <span
-                              className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium ${
-                                m.winner === 'good'
-                                  ? 'border-[var(--good)]/40 text-[var(--good)]'
-                                  : 'border-[var(--evil)]/40 text-[var(--evil)]'
-                              }`}
-                            >
-                              {m.winner === 'good'
-                                ? t('common:outcomeBadge.good')
-                                : t('common:outcomeBadge.evil')}
+                          <span
+                            className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium ${
+                              m.winner === 'good'
+                                ? 'border-[#35536B]/35 bg-[#35536B]/8 text-[#35536B]'
+                                : m.winner === 'evil'
+                                  ? 'border-[#8E3B36]/35 bg-[#8E3B36]/8 text-[#8E3B36]'
+                                  : 'border-[#9C7A3C]/35 bg-[#9C7A3C]/8 text-[#8A692F]'
+                            }`}
+                          >
+                            {m.winner === 'good'
+                              ? t('common:outcomeBadge.good')
+                              : m.winner === 'evil'
+                                ? t('common:outcomeBadge.evil')
+                                : m.winner === 'other'
+                                  ? t('common:publicPlaza.winnerOther')
+                                  : t('common:outcomeBadge.ongoing')}
+                          </span>
+                        </div>
+                        <p className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-muted)] tabular-nums">
+                          <span>{m.scriptName}</span>
+                          {m.scriptVersion ? (
+                            <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1 font-mono text-[10px]">
+                              {m.scriptVersion}
                             </span>
                           ) : null}
-                        </div>
-                        <p className="text-xs text-[var(--ink-muted)]">
-                          {m.scriptName}
-                          {m.scriptVersion ? ` (${m.scriptVersion})` : ''}
-                        </p>
-                        <p className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                          {m.playerCount}P · {m.eventCount} events
+                          <span>· {m.playerCount}P</span>
+                          <span>
+                            · {m.eventCount} {locale === 'en' ? 'logs' : '条'}
+                          </span>
                         </p>
                       </div>
-                      <div className="flex justify-end">
+                      <div className="flex items-center justify-between gap-2 border-t border-[var(--line)]/60 pt-2">
+                        <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                          {m.updatedAt.slice(0, 10)}
+                        </span>
                         <button
                           type="button"
-                          disabled={openingItemId === m.clientId}
-                          onClick={() => void handleOpenMatch(m)}
+                          onClick={() => handleOpenMatch(m)}
                           className="btn-secondary min-h-8 px-3 text-xs"
                         >
                           {t('common:profile.viewMatch')}
@@ -808,18 +1201,24 @@ export function ProfilePage() {
                 <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {filteredScripts.map((s) => {
                     const imported = importedScriptIds.has(s.clientId)
+                    const scriptSpine = resolveFolioBinding(s.name).spineBg
                     return (
                       <li
                         key={s.clientId}
-                        className="grimoire-sheet flex flex-col justify-between gap-3 p-4"
+                        className="folio-booklet-tile relative flex flex-col justify-between gap-3 overflow-hidden py-3.5 pr-4 pl-5"
                       >
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+                          style={{ backgroundColor: scriptSpine }}
+                        />
                         <button
                           type="button"
                           onClick={() => void handleOpenScript(s)}
-                          className="min-w-0 space-y-1 text-left"
+                          className="min-w-0 space-y-1 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brass)]"
                         >
                           <div className="flex flex-wrap items-center gap-2">
-                            <h4 className="truncate text-sm font-semibold text-[var(--ink)]">
+                            <h4 className="font-manuscript truncate text-base font-semibold text-[var(--ink)]">
                               {s.name}
                             </h4>
                             {s.scriptVersion ? (
@@ -835,7 +1234,10 @@ export function ProfilePage() {
                               : ''}
                           </p>
                         </button>
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex items-center justify-between gap-2 border-t border-[var(--line)]/60 pt-2">
+                          <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                            {s.updatedAt.slice(0, 10)}
+                          </span>
                           <button
                             type="button"
                             disabled={openingItemId === `import-${s.clientId}`}
@@ -856,8 +1258,6 @@ export function ProfilePage() {
           )}
         </AnimatePresence>
       </div>
-
-      <PublicMatchViewerModal match={activeMatch} onClose={() => setActiveMatch(null)} />
 
       <AnimatePresence>
         {activeScript ? (

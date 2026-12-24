@@ -12,6 +12,21 @@ import { getRoleMentionSearchNames, localizeScriptName } from '@/lib/roleLocaliz
 
 export type MatchStatusFilter = 'all' | 'ongoing' | 'finished'
 
+export type MatchGroupMode = 'script' | 'month' | 'flat'
+
+export interface MatchArchiveGroup {
+  key: string
+  label: string
+  sublabel?: string
+  editionId?: string
+  matches: Match[]
+  goodWins: number
+  evilWins: number
+  ongoingCount: number
+  latestUpdatedAt: string
+  outcomeDots: Array<'good' | 'evil' | 'ongoing'>
+}
+
 export interface MatchStatusCounts {
   all: number
   ongoing: number
@@ -171,4 +186,164 @@ export function extractLatestLogPreview(
     return `${expanded.slice(0, Math.max(1, maxChars - 1))}…`
   }
   return null
+}
+
+const OFFICIAL_EDITION_IDS: ReadonlySet<string> = new Set([
+  'tb',
+  'bmr',
+  'snv',
+  'ngj',
+  'luf',
+  'all-roles',
+])
+
+const EN_MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const
+
+function resolveMatchOfficialEditionId(match: Match): string | undefined {
+  if (match.script.origin.kind === 'official-library') {
+    if (
+      match.script.origin.editionId &&
+      OFFICIAL_EDITION_IDS.has(match.script.origin.editionId)
+    ) {
+      return match.script.origin.editionId
+    }
+    if (OFFICIAL_EDITION_IDS.has(match.script.id)) {
+      return match.script.id
+    }
+  }
+  if (OFFICIAL_EDITION_IDS.has(match.script.id)) {
+    return match.script.id
+  }
+  return undefined
+}
+
+function compareIsoDesc(a: string, b: string): number {
+  const ta = Date.parse(a)
+  const tb = Date.parse(b)
+  if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+    return tb - ta
+  }
+  return b.localeCompare(a)
+}
+
+function formatMonthBucket(
+  updatedAt: string,
+  locale: AppLocale,
+): { key: string; label: string } {
+  const d = new Date(updatedAt)
+  if (Number.isNaN(d.getTime())) {
+    return { key: '0000-00', label: '—' }
+  }
+  const year = d.getFullYear()
+  const month = d.getMonth() + 1
+  const key = `${year}-${String(month).padStart(2, '0')}`
+  const label =
+    locale === 'en'
+      ? `${EN_MONTH_SHORT[month - 1]} ${year}`
+      : `${year} 年 ${month} 月`
+  return { key, label }
+}
+
+/**
+ * Groups matches into vertical architectural index drawers by script name or month.
+ * Pure helper: preserves newest-first ordering within each group and computes
+ * Good / Evil / Ongoing tallies and up to 10 miniature outcome dots per group.
+ */
+export function groupMatchesForArchive(
+  matches: readonly Match[],
+  mode: 'script' | 'month',
+  locale: AppLocale,
+): MatchArchiveGroup[] {
+  const buckets = new Map<
+    string,
+    {
+      key: string
+      label: string
+      editionId?: string
+      matches: Match[]
+    }
+  >()
+
+  for (const match of matches) {
+    if (mode === 'script') {
+      const label = localizeScriptName(match.script, locale)
+      const key = label.trim().toLowerCase() || match.script.id
+      const editionId = resolveMatchOfficialEditionId(match)
+      const existing = buckets.get(key)
+      if (existing) {
+        existing.matches.push(match)
+        if (!existing.editionId && editionId) existing.editionId = editionId
+      } else {
+        buckets.set(key, { key, label, editionId, matches: [match] })
+      }
+    } else {
+      const { key, label } = formatMonthBucket(match.updatedAt, locale)
+      const existing = buckets.get(key)
+      if (existing) {
+        existing.matches.push(match)
+      } else {
+        buckets.set(key, { key, label, matches: [match] })
+      }
+    }
+  }
+
+  const groups: MatchArchiveGroup[] = []
+  for (const bucket of buckets.values()) {
+    const sorted = [...bucket.matches].sort((a, b) =>
+      compareIsoDesc(a.updatedAt, b.updatedAt),
+    )
+    let goodWins = 0
+    let evilWins = 0
+    let ongoingCount = 0
+    const outcomeDots: Array<'good' | 'evil' | 'ongoing'> = []
+
+    for (let i = 0; i < sorted.length; i += 1) {
+      const outcome = resolveMatchOutcome(sorted[i]!)
+      let dot: 'good' | 'evil' | 'ongoing' = 'ongoing'
+      if (outcome?.kind === 'good') {
+        goodWins += 1
+        dot = 'good'
+      } else if (outcome?.kind === 'evil') {
+        evilWins += 1
+        dot = 'evil'
+      } else if (outcome === null) {
+        ongoingCount += 1
+        dot = 'ongoing'
+      }
+      if (i < 10) outcomeDots.push(dot)
+    }
+
+    groups.push({
+      key: bucket.key,
+      label: bucket.label,
+      editionId: bucket.editionId,
+      matches: sorted,
+      goodWins,
+      evilWins,
+      ongoingCount,
+      latestUpdatedAt: sorted[0]?.updatedAt ?? '',
+      outcomeDots,
+    })
+  }
+
+  if (mode === 'month') {
+    groups.sort((a, b) => b.key.localeCompare(a.key))
+  } else {
+    groups.sort((a, b) => compareIsoDesc(a.latestUpdatedAt, b.latestUpdatedAt))
+  }
+
+  return groups
 }

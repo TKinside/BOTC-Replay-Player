@@ -194,7 +194,7 @@ export function EditEventModal({
           <select
             value={phaseId}
             onChange={(e) => setPhaseId(e.target.value)}
-            className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-1.5 text-sm text-[var(--ink)]"
+            className="mt-1 min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-1.5 text-sm text-[var(--ink)]"
           >
             {match.phases.map((p) => (
               <option key={p.id} value={p.id}>
@@ -211,7 +211,7 @@ export function EditEventModal({
           </span>
           <RoleMentionInput
             autoFocus
-            className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+            className="mt-1 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
             rows={4}
             value={draftText}
             onChange={setDraftText}
@@ -233,7 +233,7 @@ export function EditEventModal({
         </label>
 
         {finalPreview ? (
-          <div className="mt-2.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]">
+          <div className="mt-2.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/60 px-2.5 py-2 text-sm leading-snug text-[var(--ink)]">
             <span className="mr-2 text-xs text-[var(--ink-muted)]">
               {t('composer:editEvent.preview')}
             </span>

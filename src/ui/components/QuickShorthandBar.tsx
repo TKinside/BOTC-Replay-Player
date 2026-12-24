@@ -160,7 +160,7 @@ export function QuickShorthandBar({
             }}
             placeholder={t('composer:shorthand.placeholder')}
             aria-label={t('composer:shorthand.inputAria')}
-            className="min-h-11 min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--accent)] focus:outline-none sm:text-sm"
+            className="min-h-11 min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-3 py-2 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--accent)] focus:outline-none sm:text-sm"
           />
           <button
             type="submit"
@@ -196,7 +196,7 @@ export function QuickShorthandBar({
         {parsed && (
           <div
             data-testid="quick-shorthand-preview"
-            className="mt-2.5 rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/75 px-3 py-2"
+            className="mt-2.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/75 px-3 py-2"
           >
             <div className="mb-1 flex items-center justify-between gap-2">
               <span className="inline-flex items-center rounded border border-[var(--brass)]/45 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brass)]">

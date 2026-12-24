@@ -4,6 +4,7 @@ import {
   countMatchStatuses,
   extractLatestLogPreview,
   filterMatches,
+  groupMatchesForArchive,
   isMatchFinished,
   resolveCurrentPhaseLabel,
 } from './matchListUtils'
@@ -178,5 +179,79 @@ describe('matchListUtils', () => {
     })
     expect(extractLatestLogPreview(imgOnly)).toBe('［附图记录］')
     expect(extractLatestLogPreview(makeMatch())).toBeNull()
+  })
+
+  it('groups matches into archive drawers by script and by month', () => {
+    const tbGood = makeMatch({
+      id: 'g-tb-1',
+      title: '暗流一局',
+      outcome: { winner: 'good' },
+      meta: { outcomeSource: 'manual' },
+    })
+    tbGood.updatedAt = '2026-12-10T10:00:00.000Z'
+
+    const tbEvil = makeMatch({
+      id: 'g-tb-2',
+      title: '暗流二局',
+      outcome: { winner: 'evil' },
+      meta: { outcomeSource: 'manual' },
+    })
+    tbEvil.updatedAt = '2026-11-20T10:00:00.000Z'
+
+    const bmrOngoing = makeMatch({
+      id: 'g-bmr-1',
+      title: '黯月一局',
+      script: {
+        id: 'bmr',
+        origin: { kind: 'official-library', editionId: 'bmr' },
+        name: '黯月初升',
+        roles: [
+          {
+            id: 'grandmother',
+            name: '祖母',
+            faction: 'townsfolk',
+            source: 'official',
+          },
+        ],
+      },
+    })
+    bmrOngoing.updatedAt = '2026-12-22T12:00:00.000Z'
+
+    const byScript = groupMatchesForArchive(
+      [tbEvil, tbGood, bmrOngoing],
+      'script',
+      'zh-CN',
+    )
+    expect(byScript.map((g) => g.label)).toEqual(['黯月初升', '暗流涌动'])
+    expect(byScript[0]).toMatchObject({
+      editionId: 'bmr',
+      goodWins: 0,
+      evilWins: 0,
+      ongoingCount: 1,
+      outcomeDots: ['ongoing'],
+    })
+    expect(byScript[1]).toMatchObject({
+      editionId: 'tb',
+      goodWins: 1,
+      evilWins: 1,
+      ongoingCount: 0,
+      outcomeDots: ['good', 'evil'],
+    })
+    expect(byScript[1]?.matches.map((m) => m.id)).toEqual(['g-tb-1', 'g-tb-2'])
+
+    const byMonthZh = groupMatchesForArchive(
+      [tbEvil, tbGood, bmrOngoing],
+      'month',
+      'zh-CN',
+    )
+    expect(byMonthZh.map((g) => g.key)).toEqual(['2026-12', '2026-11'])
+    expect(byMonthZh.map((g) => g.label)).toEqual(['2026 年 12 月', '2026 年 11 月'])
+
+    const byMonthEn = groupMatchesForArchive(
+      [tbEvil, tbGood, bmrOngoing],
+      'month',
+      'en',
+    )
+    expect(byMonthEn.map((g) => g.label)).toEqual(['Dec 2026', 'Nov 2026'])
   })
 })

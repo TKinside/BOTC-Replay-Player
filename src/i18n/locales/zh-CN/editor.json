@@ -73,7 +73,20 @@
     "scriptVersionPlaceholder": "可选，如 v1.2 / 2026-12",
     "scriptVersionAria": "编辑当前对局剧本版本标签",
     "createdNewVersionInLibrary": "已自动存为「{{name}}」新版本（{{version}}）",
-    "updatedSameVersionInLibrary": "已更新剧本库中的「{{name}}」"
+    "updatedSameVersionInLibrary": "已更新剧本库中的「{{name}}」",
+    "renameTitleAria": "重命名对局标题",
+    "renameTitlePlaceholder": "输入对局标题（留空用剧本名）",
+    "moreToolsBtn": "更多",
+    "moreToolsAria": "更多对局工具",
+    "desktopAddPlayersExpand": "添加玩家",
+    "desktopAddPlayersCollapse": "收起添加",
+    "playersRosterTitle": "座次与玩家",
+    "chapterCurtainEyebrow": "新局启幕",
+    "chapterCurtainSkipHint": "点击跳过",
+    "exportStageAssets": "读取图标",
+    "exportStageLayout": "排版页码",
+    "exportStageRender": "落印导出",
+    "exportProgressTitle": "正在拓印复盘长图"
   },
   "addPlayers": {
     "quickAddLabel": "一键快添（默认 {{format}}）",
@@ -200,7 +213,10 @@
     "modeSectionLabel": "快照",
     "nightSectionLabel": "夜序",
     "mutedMenuBtn": "已暗置 ({{count}})",
-    "mutedMenuAria": "查看或恢复已暗置的夜序角色"
+    "mutedMenuAria": "查看或恢复已暗置的夜序角色",
+    "customStatusesLabel": "自定义状态",
+    "customStatusActiveTitle": "点击解除该状态",
+    "customStatusAddTitle": "点击为该玩家添加此状态"
   },
   "scriptImport": {
     "importFailed": "导入失败",
@@ -467,7 +483,19 @@
     "endingStats": "{{players}} 位玩家 · 共 {{events}} 条记录",
     "railTitle": "时间线",
     "emptyTitle": "暂无日志记录",
-    "goToLog": "前往编写日志"
+    "goToLog": "前往编写日志",
+    "focusFilterOnly": "只看 {{name}}",
+    "focusClear": "取消聚焦",
+    "focusMatchesCount": "相关 {{count}} 条",
+    "focusEmptyInRail": "时间线中暂无涉及该玩家的记录",
+    "focusBlindNote": "盲看视角已隐藏身份与技能",
+    "focusAlive": "存活",
+    "focusDead": "已死亡",
+    "focusSeatHint": "点击座位可查看角色并筛选记录",
+    "videoStageAssets": "预热素材",
+    "videoStageRender": "绘制帧序列",
+    "videoStageEncode": "封装视频",
+    "videoProgressTitle": "正在显影回放视频"
   },
   "rosterOverview": {
     "tabsAria": "座次与剧本相克速览",

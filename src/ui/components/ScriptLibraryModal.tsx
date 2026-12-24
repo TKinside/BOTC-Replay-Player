@@ -48,6 +48,7 @@ import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { getFactionLabel } from '../lib/factionColor'
 import { downloadTextFile } from '../lib/fileDownload'
+import { resolveFolioBinding } from '../lib/folioTheme'
 import {
   MOTION_EASE,
   MOTION_SPRINGS,
@@ -64,6 +65,59 @@ import { ScriptVersionDiffPanel } from './ScriptVersionDiffPanel'
 import { ShareItemModal } from './social/ShareItemModal'
 
 type LibraryTab = 'official' | 'custom'
+
+const OFFICIAL_SPINE_COLORS: Record<OfficialEditionId, string> = {
+  tb: '#8E3B36',
+  bmr: '#9C7A3C',
+  snv: '#35536B',
+  ngj: '#2F5A52',
+  luf: '#2F5A52',
+  'all-roles': '#4B4339',
+}
+
+function resolveOfficialSpineColor(editionId: OfficialEditionId): string {
+  return OFFICIAL_SPINE_COLORS[editionId] ?? '#4B4339'
+}
+
+function CopperplateSectionHeading({
+  title,
+  meta,
+}: {
+  title: string
+  meta?: string
+}) {
+  return (
+    <div className="flex items-center gap-2.5 pt-0.5">
+      <span
+        aria-hidden="true"
+        className="size-1.5 shrink-0 rotate-45 bg-[var(--brass)]/75"
+      />
+      <h4 className="font-manuscript shrink-0 text-xs font-semibold tracking-[0.08em] text-[var(--ink-muted)]">
+        {title}
+      </h4>
+      <span aria-hidden="true" className="h-px flex-1 bg-[var(--line)]/85" />
+      {meta ? (
+        <span className="shrink-0 font-mono text-[10px] text-[var(--ink-muted)] tabular-nums">
+          {meta}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+function BookletLogoMat({
+  logoUrl,
+  name,
+}: {
+  logoUrl?: string
+  name: string
+}) {
+  return (
+    <div className="shrink-0 rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-panel)] p-0.5 shadow-[inset_0_0_0_1px_rgb(251_248_240/0.8)]">
+      <ScriptLogoThumb logoUrl={logoUrl} name={name} sizeClass="size-10" />
+    </div>
+  )
+}
 
 type PendingSwitchTarget =
   | {
@@ -442,14 +496,35 @@ function OfficialEditionCard({
     [snapshot],
   )
 
+  const spineColor = resolveOfficialSpineColor(edition.id)
+  const isAnthology = edition.category === 'collection'
+  const bookletClass = expanded
+    ? 'rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] shadow-[2px_0_0_-1px_var(--bg-panel),2px_0_0_0_var(--line)]'
+    : 'folio-booklet-tile'
+
   return (
     <div
-      className={`grimoire-sheet flex flex-col gap-2 p-3 transition-colors ${
+      className={`${bookletClass} relative flex flex-col gap-2.5 overflow-hidden py-3 pr-3 ${
+        isAnthology ? 'pl-[18px]' : 'pl-4'
+      } ${
         isCurrent
-          ? 'border-[var(--brass)] bg-[var(--bg-panel)]'
-          : 'hover:border-[var(--brass)]/75'
+          ? 'border-[var(--brass)] bg-[var(--bg-panel)]/85'
+          : ''
       }`}
     >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+        style={{ backgroundColor: spineColor }}
+      />
+      {isAnthology ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-[5px] w-px"
+          style={{ backgroundColor: 'rgb(75 67 57 / 0.34)' }}
+        />
+      ) : null}
+
       <button
         type="button"
         disabled={disabled}
@@ -457,10 +532,10 @@ function OfficialEditionCard({
         onClick={() => onPick(edition)}
         className="flex items-start gap-3 text-left touch-manipulation"
       >
-        <ScriptLogoThumb logoUrl={edition.logoUrl} name={edition.name} />
+        <BookletLogoMat logoUrl={edition.logoUrl} name={edition.name} />
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="font-manuscript text-sm font-semibold text-[var(--ink)]">
+          <div className="flex flex-wrap items-baseline justify-between gap-1.5">
+            <span className="font-manuscript text-[14.5px] font-semibold tracking-[0.01em] text-[var(--ink)]">
               {edition.name}
             </span>
             {isCurrent ? (
@@ -468,7 +543,7 @@ function OfficialEditionCard({
                 {t('editor:scriptLibrary.currentInUse')}
               </span>
             ) : (
-              <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span className="font-mono text-[10.5px] text-[var(--ink-muted)] tabular-nums">
                 {countText}
               </span>
             )}
@@ -479,9 +554,9 @@ function OfficialEditionCard({
         </div>
       </button>
       {onToggleExpand && onConfigureRole ? (
-        <div className="flex items-center justify-between gap-2 border-t border-[var(--line)]/55 pt-1.5">
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--line)]/60 pt-2">
           {qaCount > 0 ? (
-            <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+            <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)]/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#7A5B22] tabular-nums">
               {t('editor:scriptLibrary.customActionsCount', { count: qaCount })}
             </span>
           ) : (
@@ -601,6 +676,7 @@ function CustomScriptMetaForm({
 
 function CustomScriptItem({
   script,
+  spineColor,
   isCurrent,
   isPrimary,
   showPrimaryControls,
@@ -619,6 +695,7 @@ function CustomScriptItem({
   onShare,
 }: {
   script: SavedCustomScript
+  spineColor: string
   isCurrent: boolean
   isPrimary?: boolean
   showPrimaryControls?: boolean
@@ -679,15 +756,25 @@ function CustomScriptItem({
     }
   }
 
+  const bookletClass =
+    rolesExpanded || diffExpanded || renaming
+      ? 'rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] shadow-[2px_0_0_-1px_var(--bg-panel),2px_0_0_0_var(--line)]'
+      : 'folio-booklet-tile'
+
   return (
     <div
       data-testid={`script-library-custom-${script.id}`}
-      className={`grimoire-sheet flex flex-col gap-2.5 p-3 transition-colors ${
-        isCurrent ? 'border-[var(--brass)] bg-[var(--bg-panel)]' : ''
+      className={`${bookletClass} relative flex flex-col gap-2.5 overflow-hidden py-3 pr-3 pl-4 ${
+        isCurrent ? 'border-[var(--brass)] bg-[var(--bg-panel)]/85' : ''
       }`}
     >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+        style={{ backgroundColor: spineColor }}
+      />
       <div className="flex items-start gap-3">
-        <ScriptLogoThumb
+        <BookletLogoMat
           logoUrl={script.snapshot.logoUrl}
           name={script.name}
         />
@@ -701,7 +788,7 @@ function CustomScriptItem({
               onCancel={() => setRenaming(false)}
             />
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 {script.pinned ? (
                   <span
@@ -711,16 +798,16 @@ function CustomScriptItem({
                     <PinStarIcon filled className="size-3" />
                   </span>
                 ) : null}
-                <span className="font-manuscript truncate text-sm font-semibold text-[var(--ink)]">
+                <span className="font-manuscript truncate text-[14.5px] font-semibold tracking-[0.01em] text-[var(--ink)]">
                   {script.name}
                 </span>
                 {versionLabel ? (
-                  <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                  <span className="rounded-[2px] border border-[var(--line)]/90 bg-[var(--bg-panel)]/75 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink-muted)]">
                     {versionLabel}
                   </span>
                 ) : null}
                 {showPrimaryControls && isPrimary ? (
-                  <span className="rounded-[2px] border border-[var(--crystal)]/40 bg-[var(--crystal)]/[0.08] px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
+                  <span className="rounded-[2px] border border-[var(--crystal)]/35 bg-[var(--crystal)]/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
                     {t('editor:scriptLibrary.primaryBadge')}
                   </span>
                 ) : null}
@@ -730,14 +817,14 @@ function CustomScriptItem({
                   </span>
                 ) : null}
                 {qaCount > 0 ? (
-                  <span className="rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+                  <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)]/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#7A5B22] tabular-nums">
                     {t('editor:scriptLibrary.customActionsCount', {
                       count: qaCount,
                     })}
                   </span>
                 ) : null}
               </div>
-              <span className="shrink-0 text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span className="shrink-0 font-mono text-[10.5px] text-[var(--ink-muted)] tabular-nums">
                 {t('editor:scriptLibrary.roleCount', {
                   count: script.snapshot.roles.length,
                 })}
@@ -752,8 +839,8 @@ function CustomScriptItem({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)]/65 pt-2">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--line)]/65 pt-2 sm:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-0.5">
           <button
             type="button"
             disabled={disabled}
@@ -762,7 +849,7 @@ function CustomScriptItem({
               setConfirmingDelete(false)
               onTogglePin(script.id)
             }}
-            className="btn-ghost min-h-8 px-2 text-[11px]"
+            className="btn-ghost min-h-7 whitespace-nowrap px-1.5 text-[11px]"
           >
             <PinStarIcon
               filled={Boolean(script.pinned)}
@@ -783,7 +870,7 @@ function CustomScriptItem({
                 setConfirmingDelete(false)
                 onSetPrimary(script.id)
               }}
-              className="btn-ghost min-h-8 px-2 text-[11px] text-[var(--crystal)]"
+              className="btn-ghost min-h-7 whitespace-nowrap px-1.5 text-[11px] text-[var(--crystal)]"
             >
               {t('editor:scriptLibrary.setPrimary')}
             </button>
@@ -796,7 +883,7 @@ function CustomScriptItem({
               setConfirmingDelete(false)
               setRenaming(true)
             }}
-            className="btn-ghost min-h-8 px-2 text-[11px]"
+            className="btn-ghost min-h-7 whitespace-nowrap px-1.5 text-[11px]"
           >
             {t('editor:scriptLibrary.rename')}
           </button>
@@ -813,7 +900,7 @@ function CustomScriptItem({
                 ),
               )
             }
-            className="btn-ghost min-h-8 px-2 text-[11px]"
+            className="btn-ghost min-h-7 whitespace-nowrap px-1.5 text-[11px]"
           >
             {t('editor:scriptLibrary.exportJson')}
           </button>
@@ -823,7 +910,7 @@ function CustomScriptItem({
               disabled={disabled}
               data-testid={`script-share-btn-${script.id}`}
               onClick={() => onShare(script)}
-              className="btn-ghost min-h-8 px-2 text-[11px] text-[var(--crystal)]"
+              className="btn-ghost min-h-7 whitespace-nowrap px-1.5 text-[11px] text-[var(--crystal)]"
             >
               {t('editor:shareBtn')}
             </button>
@@ -835,7 +922,7 @@ function CustomScriptItem({
               aria-expanded={diffExpanded}
               data-testid={`script-diff-toggle-${script.id}`}
               onClick={() => setDiffExpanded((v) => !v)}
-              className="btn-ghost min-h-8 px-2 text-[11px]"
+              className="btn-ghost min-h-7 whitespace-nowrap px-1.5 text-[11px]"
             >
               {diffExpanded
                 ? t('editor:scriptLibrary.diffHideBtn')
@@ -848,7 +935,7 @@ function CustomScriptItem({
               disabled={disabled}
               data-testid={`modal-custom-expand-${script.id}`}
               onClick={() => setRolesExpanded((v) => !v)}
-              className="btn-ghost min-h-8 px-2 text-[11px]"
+              className="btn-ghost min-h-7 whitespace-nowrap px-1.5 text-[11px]"
             >
               {rolesExpanded
                 ? t('editor:scriptLibrary.rolesCollapse')
@@ -876,7 +963,7 @@ function CustomScriptItem({
                     setConfirmingDelete(false)
                     onDelete(script.id)
                   }}
-                  className="btn-danger min-h-8 px-2 text-[11px]"
+                  className="btn-danger min-h-7 whitespace-nowrap px-2 text-[11px]"
                 >
                   {t('editor:scriptLibrary.confirmRemove')}
                 </button>
@@ -885,7 +972,7 @@ function CustomScriptItem({
                   disabled={disabled}
                   data-testid={`script-library-cancel-delete-${script.id}`}
                   onClick={() => setConfirmingDelete(false)}
-                  className="btn-ghost min-h-8 px-1.5 text-[11px]"
+                  className="btn-ghost min-h-7 whitespace-nowrap px-1.5 text-[11px]"
                 >
                   {t('editor:scriptLibrary.cancel')}
                 </button>
@@ -902,7 +989,7 @@ function CustomScriptItem({
                 disabled={disabled}
                 data-testid={`script-library-delete-${script.id}`}
                 onClick={() => setConfirmingDelete(true)}
-                className="btn-ghost-danger min-h-8 px-2 text-[11px] text-[var(--danger)]"
+                className="btn-ghost-danger min-h-7 whitespace-nowrap px-1.5 text-[11px] text-[var(--danger)]"
               >
                 {t('editor:scriptLibrary.delete')}
               </motion.button>
@@ -915,7 +1002,7 @@ function CustomScriptItem({
           disabled={disabled}
           data-testid={`script-library-apply-${script.id}`}
           onClick={() => onPick(script)}
-          className="btn-secondary min-h-8 px-3 text-xs font-medium"
+          className="btn-secondary min-h-7 shrink-0 whitespace-nowrap px-2.5 text-xs font-medium"
         >
           {t('editor:scriptLibrary.selectScript')}
         </button>
@@ -998,11 +1085,13 @@ function CustomScriptGroupSection({
   const motionOn = useMotionEnabled()
   const [expanded, setExpanded] = useState(false)
   const hasMultiple = group.versionCount > 1
+  const spineColor = resolveFolioBinding(group.nameKey).spineBg
 
   return (
     <div className="space-y-2">
       <CustomScriptItem
         script={group.primary}
+        spineColor={spineColor}
         isCurrent={currentScriptId === group.primary.id}
         isPrimary={hasMultiple}
         showPrimaryControls={hasMultiple}
@@ -1021,7 +1110,10 @@ function CustomScriptGroupSection({
       />
 
       {hasMultiple ? (
-        <div className="ml-3 border-l border-[var(--brass)]/40 pl-3">
+        <div
+          className="ml-3 border-l pl-3"
+          style={{ borderColor: `color-mix(in srgb, ${spineColor} 38%, transparent)` }}
+        >
           <button
             type="button"
             aria-expanded={expanded}
@@ -1034,7 +1126,7 @@ function CustomScriptGroupSection({
               motionOn={motionOn}
               className="size-3.5"
             />
-            <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[#7A5B22]">
+            <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink)] tabular-nums">
               {t('editor:scriptLibrary.versionCountBadge', {
                 count: group.versionCount,
               })}
@@ -1054,6 +1146,7 @@ function CustomScriptGroupSection({
                 <CustomScriptItem
                   key={versionScript.id}
                   script={versionScript}
+                  spineColor={spineColor}
                   isCurrent={currentScriptId === versionScript.id}
                   isPrimary={false}
                   showPrimaryControls
@@ -1666,12 +1759,13 @@ export function ScriptLibraryModal({
                   ) : null}
 
                   {activeTab === 'official' ? (
-                    <div className="space-y-4">
-                      <section className="space-y-2">
-                        <h4 className="text-xs font-semibold tracking-wider text-[var(--ink-muted)]">
-                          {t('editor:scriptLibrary.officialStandardSection')}
-                        </h4>
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-5">
+                      <section className="space-y-2.5">
+                        <CopperplateSectionHeading
+                          title={t('editor:scriptLibrary.officialStandardSection')}
+                          meta={`${standardEditions.length}`}
+                        />
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           {standardEditions.map((ed) => (
                             <OfficialEditionCard
                               key={ed.id}
@@ -1739,11 +1833,12 @@ export function ScriptLibraryModal({
                         </div>
                       </section>
 
-                      <section className="space-y-2">
-                        <h4 className="text-xs font-semibold tracking-wider text-[var(--ink-muted)]">
-                          {t('editor:scriptLibrary.officialTeensySection')}
-                        </h4>
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <section className="space-y-2.5">
+                        <CopperplateSectionHeading
+                          title={t('editor:scriptLibrary.officialTeensySection')}
+                          meta={`${teensyEditions.length}`}
+                        />
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           {teensyEditions.map((ed) => (
                             <OfficialEditionCard
                               key={ed.id}
@@ -1812,11 +1907,12 @@ export function ScriptLibraryModal({
                       </section>
 
                       {collectionEditions.length > 0 ? (
-                        <section className="space-y-2">
-                          <h4 className="text-xs font-semibold tracking-wider text-[var(--ink-muted)]">
-                            {t('editor:scriptLibrary.officialCollectionSection')}
-                          </h4>
-                          <div className="grid grid-cols-1 gap-2.5">
+                        <section className="space-y-2.5">
+                          <CopperplateSectionHeading
+                            title={t('editor:scriptLibrary.officialCollectionSection')}
+                            meta={`${collectionEditions[0]?.roleIds.length ?? 0}`}
+                          />
+                          <div className="grid grid-cols-1 gap-3">
                             {collectionEditions.map((ed) => (
                               <OfficialEditionCard
                                 key={ed.id}
@@ -1896,7 +1992,13 @@ export function ScriptLibraryModal({
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-2.5">
+                    <div className="space-y-3">
+                      <CopperplateSectionHeading
+                        title={t('editor:scriptLibrary.customTab', {
+                          count: customScripts.length,
+                        })}
+                        meta={`${scriptGroups.length}`}
+                      />
                       {scriptGroups.map((group) => (
                         <CustomScriptGroupSection
                           key={group.nameKey}

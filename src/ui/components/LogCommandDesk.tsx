@@ -417,7 +417,7 @@ export function LogCommandDesk({
                   type="button"
                   data-testid="quick-faction-summary-btn"
                   onClick={() => onOpenQuickFieldStats('faction-summary')}
-                  className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
+                  className="inline-flex h-8 items-center rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
                 >
                   {t('desk.factionSummary')}
                 </button>
@@ -431,7 +431,7 @@ export function LogCommandDesk({
                     onClick={() =>
                       onOpenQuickFieldStats('last-night-death-revive')
                     }
-                    className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
+                    className="inline-flex h-8 items-center rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
                   >
                     {t('desk.lastNight')}
                   </button>
@@ -439,7 +439,7 @@ export function LogCommandDesk({
                     type="button"
                     data-testid="quick-today-votes-btn"
                     onClick={() => onOpenQuickFieldStats('today-votes')}
-                    className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
+                    className="inline-flex h-8 items-center rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
                   >
                     {t('desk.todayVotes')}
                   </button>
@@ -447,7 +447,7 @@ export function LogCommandDesk({
                     type="button"
                     data-testid="quick-announce-winner-btn"
                     onClick={onOpenQuickAnnounceWinner}
-                    className="inline-flex h-8 items-center rounded-md border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
+                    className="inline-flex h-8 items-center rounded-[2px] border border-[var(--brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-panel)]"
                   >
                     {t('desk.announceWinner')}
                   </button>
@@ -467,7 +467,7 @@ export function LogCommandDesk({
                             roleId: nightProgress.nextActor!.roleId,
                           })
                         }
-                        className="inline-flex h-8 max-w-[13.5rem] items-center gap-1 rounded-md border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-2.5 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)]/[0.14]"
+                        className="inline-flex h-8 max-w-[13.5rem] items-center gap-1 rounded-[2px] border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-2.5 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)]/[0.14]"
                         title={t('desk.nextActorTitle', {
                           seat: nightProgress.nextActor.player.seatIndex + 1,
                           name: nightProgress.nextActor.player.name,
@@ -510,7 +510,7 @@ export function LogCommandDesk({
                       }
                       animate={{ opacity: 1, scale: 1 }}
                       transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--good)]/50 bg-[var(--good)]/10 px-2.5 text-[11px] font-medium text-[var(--good)] transition-colors hover:bg-[var(--good)]/20"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-[var(--good)]/50 bg-[var(--good)]/10 px-2.5 text-[11px] font-medium text-[var(--good)] transition-colors hover:bg-[var(--good)]/20"
                     >
                       <svg
                         aria-hidden="true"
@@ -723,7 +723,7 @@ export function LogCommandDesk({
                     }`
                   : t('desk.undoEmpty')
               }
-              className="btn-ghost inline-flex size-8 items-center justify-center rounded-md text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-35 disabled:cursor-not-allowed"
+              className="btn-ghost inline-flex size-8 items-center justify-center rounded-[2px] text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-35 disabled:cursor-not-allowed"
             >
               <svg
                 aria-hidden="true"
@@ -748,7 +748,7 @@ export function LogCommandDesk({
               aria-label={t('desk.searchFilterAria')}
               title={t('desk.searchFilterTitle')}
               onClick={onToggleFilterOpen}
-              className={`relative inline-flex size-8 items-center justify-center rounded-md border transition-colors ${
+              className={`relative inline-flex size-8 items-center justify-center rounded-[2px] border transition-colors ${
                 filterOpen || hasActiveFilter
                   ? 'border-[var(--brass)] bg-[var(--brass)]/12 text-[var(--ink)]'
                   : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-[var(--ink)]'
@@ -788,7 +788,7 @@ export function LogCommandDesk({
                 allPhasesExpanded ? t('desk.collapseOther') : t('desk.expandAll')
               }
               onClick={onToggleExpandAll}
-              className={`inline-flex size-8 items-center justify-center rounded-md border transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+              className={`inline-flex size-8 items-center justify-center rounded-[2px] border transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
                 allPhasesExpanded
                   ? 'border-[var(--brass)]/70 bg-[var(--brass)]/10 text-[var(--ink)]'
                   : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-[var(--ink)]'
@@ -826,7 +826,7 @@ export function LogCommandDesk({
               aria-label={t('desk.shortcutsAria')}
               title={t('desk.shortcutsAria')}
               onClick={onToggleShortcutHelp}
-              className={`inline-flex size-8 items-center justify-center rounded-md border text-xs font-semibold transition-colors ${
+              className={`inline-flex size-8 items-center justify-center rounded-[2px] border text-xs font-semibold transition-colors ${
                 shortcutHelpOpen
                   ? 'border-[var(--brass)] bg-[var(--brass)]/12 text-[var(--ink)]'
                   : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-[var(--ink)]'
@@ -892,7 +892,7 @@ export function LogCommandDesk({
                     value={filterQuery}
                     onChange={(e) => onChangeFilterQuery(e.target.value)}
                     placeholder={t('desk.searchPlaceholder')}
-                    className="h-8 w-full rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] pl-8 pr-2.5 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
+                    className="h-8 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] pl-8 pr-2.5 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
                   />
                 </div>
 

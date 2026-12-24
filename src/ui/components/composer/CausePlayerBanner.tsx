@@ -37,7 +37,7 @@ export function CausePlayerBanner({
   return (
     <div
       data-testid="cause-player-banner"
-      className="mb-2.5 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)]/70 px-2.5 py-2"
+      className="mb-2.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]/70 px-2.5 py-2"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="min-w-0 flex-1">
@@ -108,7 +108,7 @@ export function CausePlayerBanner({
                   })
                   setExpanded(false)
                 }}
-                className={`flex min-h-9 items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-xs touch-manipulation ${
+                className={`flex min-h-9 items-center justify-between gap-2 rounded-[2px] border px-2 py-1 text-left text-xs touch-manipulation ${
                   selected
                     ? 'border-[var(--accent-soft)] bg-[var(--bg-deep)] font-medium'
                     : 'border-[var(--line)] bg-[var(--bg-panel)]'

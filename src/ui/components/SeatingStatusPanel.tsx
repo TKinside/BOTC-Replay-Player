@@ -33,8 +33,12 @@ import {
 import { localizeRoleDef, localizeRoleName } from '@/lib/roleLocalization'
 import {
   addPlayerCustomStatusOverride,
+  customStatusKey,
   DEAD_STATUS_KEY,
   deriveLivePlayerStatuses,
+  localizeCustomStatusLabel,
+  NO_ABILITY_STATUS_KEY,
+  NO_ABILITY_STATUS_LABEL,
   readOnceAbilityOverride,
   removePlayerStatusOverride,
   resetPlayerStatusOverrides,
@@ -44,7 +48,7 @@ import {
   type PlayerLiveStatus,
   type PlayerStatusSyncResult,
 } from '@/lib/playerStatusSync'
-import type { StatusColorSpec } from '@/lib/statusColors'
+import { resolveCustomStatusColor, type StatusColorSpec } from '@/lib/statusColors'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
@@ -59,6 +63,7 @@ import { NARRATIVE_SPRING } from '../lib/narrativeMotion'
 import {
   buildStatusPillItems,
   getBuiltinConditionToggles,
+  statusColorToActiveButtonStyle,
 } from '../lib/statusBadgeStyle'
 import {
   getDefaultSeatingViewMode,
@@ -113,6 +118,30 @@ type Props = {
 
 type StatusPanelMode = 'realtime' | 'initial'
 type NightFocusMode = 'all' | 'first' | 'other'
+
+function normalizeCustomStatusInput(raw: string): string {
+  let s = raw.trim()
+  const pairs: ReadonlyArray<readonly [string, string]> = [
+    ['【', '】'],
+    ['「', '」'],
+    ['[', ']'],
+    ['"', '"'],
+    ['“', '”'],
+    ["'", "'"],
+  ]
+  let changed = true
+  while (changed && s.length >= 2) {
+    changed = false
+    for (const [open, close] of pairs) {
+      if (s.startsWith(open) && s.endsWith(close)) {
+        s = s.slice(open.length, s.length - close.length).trim()
+        changed = true
+        break
+      }
+    }
+  }
+  return s
+}
 
 /**
  * Sticky, scannable 圆桌状态 for the log tab.
@@ -169,7 +198,7 @@ export function SeatingStatusPanel({
 
   if (latestSorted.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-3 py-4 text-center text-xs text-[var(--ink-muted)]">
+      <div className="rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-panel)] px-3 py-4 text-center text-xs text-[var(--ink-muted)]">
         <p>{t('editor:seatingStatus.emptyPrompt')}</p>
         {variant === 'sheet' && onCloseSheet && (
           <button
@@ -369,6 +398,27 @@ function StatusPanelCard({
   const managingStatus = managingPlayer
     ? statusSync?.byPlayerId.get(managingPlayer.id)
     : undefined
+
+  const manageableCustomStatuses = useMemo(() => {
+    if (!managingPlayer || !statusSync) return []
+    const activeList = managingStatus?.customStatuses ?? []
+    const activeSet = new Set(activeList)
+    const result: Array<{ rawLabel: string; active: boolean }> = activeList.map(
+      (rawLabel) => ({ rawLabel, active: true }),
+    )
+    const playerLogKeys = statusSync.logLastEventByKey.get(managingPlayer.id)
+    for (const rawLabel of statusSync.customStatusColors.keys()) {
+      if (activeSet.has(rawLabel)) continue
+      if (
+        rawLabel === NO_ABILITY_STATUS_LABEL &&
+        !playerLogKeys?.has(NO_ABILITY_STATUS_KEY)
+      ) {
+        continue
+      }
+      result.push({ rawLabel, active: false })
+    }
+    return result
+  }, [managingPlayer, managingStatus?.customStatuses, statusSync])
 
   const managingNightAbilities = (() => {
     if (!managingPlayer) return []
@@ -1092,7 +1142,7 @@ function StatusPanelCard({
       {managingPlayer && statusSync && onUpdateStatusOverrides && (
         <div
           data-testid="seat-status-manager"
-          className="relative z-10 mb-2 shrink-0 rounded-md border border-[var(--brass)]/45 bg-[var(--bg-elevated)] p-2 shadow-xs"
+          className="relative z-10 mb-2 shrink-0 rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-elevated)] p-2 shadow-xs"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="truncate text-xs font-medium text-[var(--ink)]">
@@ -1263,18 +1313,71 @@ function StatusPanelCard({
             )}
           </div>
 
+          {manageableCustomStatuses.length > 0 && (
+            <div
+              data-testid="seat-status-custom-list"
+              className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-[var(--line)]/60 pt-1.5"
+            >
+              <span className="mr-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                {t('editor:seatingStatus.customStatusesLabel')}
+              </span>
+              {manageableCustomStatuses.map(({ rawLabel, active }) => {
+                const displayLabel = localizeCustomStatusLabel(rawLabel, locale)
+                const colorSpec = resolveCustomStatusColor(
+                  rawLabel,
+                  statusSync.customStatusColors,
+                )
+                return (
+                  <button
+                    key={rawLabel}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`seat-status-toggle-custom-${rawLabel}`}
+                    title={
+                      active
+                        ? t('editor:seatingStatus.customStatusActiveTitle')
+                        : t('editor:seatingStatus.customStatusAddTitle')
+                    }
+                    style={
+                      active
+                        ? statusColorToActiveButtonStyle(colorSpec)
+                        : undefined
+                    }
+                    onClick={() =>
+                      onUpdateStatusOverrides(
+                        togglePlayerStatusOverride(
+                          match,
+                          statusSync,
+                          managingPlayer.id,
+                          customStatusKey(rawLabel),
+                        ),
+                      )
+                    }
+                    className={
+                      active
+                        ? 'rounded-[2px] border px-2 py-1 text-[11px] transition-colors touch-manipulation'
+                        : 'rounded-[2px] border border-dashed border-[var(--line-ornament)] bg-[var(--bg-deep)]/65 px-2 py-1 text-[11px] text-[var(--ink-muted)] transition-colors hover:border-[var(--brass)] hover:text-[var(--ink)] touch-manipulation'
+                    }
+                  >
+                    {active ? `${displayLabel} ×` : `+ ${displayLabel}`}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
           <form
             className="mt-1.5 flex gap-1.5"
             onSubmit={(e) => {
               e.preventDefault()
-              const trimmed = customInput.trim()
-              if (!trimmed) return
+              const normalized = normalizeCustomStatusInput(customInput)
+              if (!normalized) return
               onUpdateStatusOverrides(
                 addPlayerCustomStatusOverride(
                   match,
                   statusSync,
                   managingPlayer.id,
-                  trimmed,
+                  normalized,
                 ),
               )
               setCustomInput('')
@@ -1286,12 +1389,12 @@ function StatusPanelCard({
               value={customInput}
               onChange={(e) => setCustomInput(e.target.value)}
               placeholder={t('editor:seatingStatus.customStatusPlaceholder')}
-              className="min-w-0 flex-1 rounded border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
+              className="min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/75 focus:border-[var(--brass)] focus:outline-none"
             />
             <button
               type="submit"
               data-testid="seat-status-custom-add"
-              disabled={!customInput.trim()}
+              disabled={!normalizeCustomStatusInput(customInput)}
               className="btn-secondary shrink-0 px-2.5 py-1 text-xs font-medium"
             >
               {t('editor:seatingStatus.add')}
@@ -1329,6 +1432,12 @@ function StatusPanelCard({
             embedded
             compact={isSheet}
             nightFocus={effectiveNightFocus}
+            phaseKind={
+              effectiveNightFocus === 'first' ||
+              effectiveNightFocus === 'other'
+                ? 'night'
+                : selectedPhase?.kind
+            }
             nightOrder={nightOrder}
             nightSlotsByPlayerId={
               effectiveNightFocus === 'first'
@@ -1629,7 +1738,7 @@ function SeatStatusChip({
     <li>
       <div
         data-testid={`seat-status-card-${player.id}`}
-        className={`relative flex flex-col rounded-md border transition-opacity ${
+        className={`relative flex flex-col rounded-[2px] border transition-opacity ${
           selected
             ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] ring-1 ring-[var(--accent-soft)]/50'
             : managing
@@ -1643,7 +1752,7 @@ function SeatStatusChip({
             layoutId={nextHighlightLayoutId}
             data-testid="night-next-highlight-card"
             aria-hidden="true"
-            className={`pointer-events-none absolute -inset-px z-0 rounded-md border-2 ${
+            className={`pointer-events-none absolute -inset-px z-0 rounded-[2px] border-2 ${
               nextHighlightTone === 'first'
                 ? 'border-[var(--accent)] bg-[var(--accent)]/[0.06] ring-1 ring-[var(--accent)]/30'
                 : 'border-[var(--crystal)] bg-[var(--crystal)]/[0.06] ring-1 ring-[var(--crystal)]/30'
@@ -1681,7 +1790,7 @@ function SeatStatusChip({
                   : t('editor:seatingStatus.manageTip')
               }
               onClick={onToggleManage}
-              className={`relative mr-1.5 inline-flex size-6 shrink-0 items-center justify-center rounded border text-[var(--ink-muted)] transition touch-manipulation ${
+              className={`relative mr-1.5 inline-flex size-8 shrink-0 items-center justify-center rounded-[2px] border text-[var(--ink-muted)] transition-colors touch-manipulation sm:size-6 ${
                 managing
                   ? 'border-[var(--brass)] bg-[var(--brass)]/15 text-[var(--ink)]'
                   : 'border-transparent hover:border-[var(--line)] hover:bg-[var(--bg-deep)] hover:text-[var(--ink)]'
@@ -1734,7 +1843,7 @@ function SeatStatusChip({
                   transition={
                     motionOn ? NARRATIVE_SPRING.statusPill : { duration: 0 }
                   }
-                  className="inline-flex max-w-full items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none"
+                  className="inline-flex max-w-full items-center gap-1 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium leading-none sm:gap-0.5"
                 >
                   <span className="truncate">{item.label}</span>
                   {onRemoveStatus && (
@@ -1744,7 +1853,7 @@ function SeatStatusChip({
                         label: item.label,
                       })}
                       onClick={() => onRemoveStatus(item.key)}
-                      className="ml-0.5 inline-flex size-3 shrink-0 items-center justify-center rounded-full opacity-70 hover:bg-black/10 hover:opacity-100 touch-manipulation"
+                      className="ml-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full opacity-75 hover:bg-black/10 hover:opacity-100 touch-manipulation sm:size-3 sm:opacity-70"
                     >
                       ×
                     </button>

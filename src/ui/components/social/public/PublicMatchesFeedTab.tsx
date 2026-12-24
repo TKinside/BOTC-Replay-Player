@@ -1,17 +1,27 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { LayoutGroup, motion } from 'motion/react'
 import type { Match } from '@/domain'
+import { localizeScriptName } from '@/lib/roleLocalization'
 import {
   buildProfilePath,
   type PublicMatchFeedItem,
   type PublicMatchesFeedResponse,
   type PublicMatchWinnerFilter,
 } from '@/lib/socialContent'
+import { resolveFolioBinding } from '../../../lib/folioTheme'
 import { fetchPublicMatchesFeed, fetchPublicProfileMatch } from '../../../lib/socialApi'
 import { useLocale } from '../../../hooks/useLocale'
+import { useMotionEnabled } from '../../../hooks/useMotionLevel'
+import { MOTION_SPRINGS, motionSpring } from '../../../lib/motionPrefs'
 import { TarotCornerBrackets } from '../../GrimoireOrnaments'
 import { DraftingEmptyEmblem } from '../../DraftingEmptyEmblem'
-import { PublicMatchViewerModal, type PublicMatchViewerAuthor } from '../PublicMatchViewerModal'
+import { GrimoireSkeleton } from '../../GrimoireSkeleton'
+import { FolioBookStage } from '../../motion/FolioBookStage'
+import {
+  MatchReadOnlyStage,
+  type MatchReadOnlyStageAuthor,
+} from '../MatchReadOnlyStage'
 import { UserAvatar } from '../UserAvatar'
 import { UserGroupBadge } from '../UserGroupBadge'
 
@@ -38,9 +48,24 @@ function winnerBadge(winner: string | null, t: (k: string) => string) {
   }
 }
 
-/** Authenticated plaza feed browsing all opted-in public match replays. */
-export function PublicMatchesFeedTab() {
+export interface PublicMatchesFeedTabProps {
+  selectedAuthorHandle?: string | null
+  selectedMatchId?: string | null
+  onOpenMatch?: (authorHandle: string, clientId: string, replace?: boolean) => void
+  onCloseMatch?: () => void
+  onSwitchToStorytellers?: () => void
+}
+
+/** Authenticated plaza feed browsing all opted-in public match replays with inline full-stage reader. */
+export function PublicMatchesFeedTab({
+  selectedAuthorHandle,
+  selectedMatchId,
+  onOpenMatch,
+  onCloseMatch,
+  onSwitchToStorytellers,
+}: PublicMatchesFeedTabProps = {}) {
   const { locale, t } = useLocale()
+  const motionOn = useMotionEnabled()
   const [q, setQ] = useState('')
   const [debouncedQ, setDebouncedQ] = useState('')
   const [scriptName, setScriptName] = useState('')
@@ -53,9 +78,49 @@ export function PublicMatchesFeedTab() {
   const reqKey = `${debouncedQ}|${scriptName}|${winner}|${page}`
   const loading = loadedKey !== reqKey
 
-  const [openingId, setOpeningId] = useState<string | null>(null)
-  const [activeMatch, setActiveMatch] = useState<Match | null>(null)
-  const [activeAuthor, setActiveAuthor] = useState<PublicMatchViewerAuthor | null>(null)
+  // Controlled/uncontrolled selected match state
+  const [localSelection, setLocalSelection] = useState<{
+    authorHandle: string
+    clientId: string
+  } | null>(null)
+  const isControlled =
+    selectedAuthorHandle !== undefined || selectedMatchId !== undefined
+  const activeAuthorHandle = isControlled
+    ? (selectedAuthorHandle ?? null)
+    : (localSelection?.authorHandle ?? null)
+  const activeMatchId = isControlled
+    ? (selectedMatchId ?? null)
+    : (localSelection?.clientId ?? null)
+
+  const [readerState, setReaderState] = useState<{
+    key: string
+    match: Match | null
+    author: MatchReadOnlyStageAuthor | null
+    error: string | null
+  }>({ key: '', match: null, author: null, error: null })
+  const [pageTurnDir, setPageTurnDir] = useState<1 | -1>(1)
+
+  const hasActiveMatch = Boolean(activeAuthorHandle && activeMatchId)
+  const [wasReadingMatch, setWasReadingMatch] = useState(hasActiveMatch)
+  if (wasReadingMatch !== hasActiveMatch) {
+    setWasReadingMatch(hasActiveMatch)
+    if (!hasActiveMatch) {
+      setReaderState({ key: '', match: null, author: null, error: null })
+    }
+  }
+
+  const openMatch = useCallback(
+    (authorHandle: string, clientId: string, replace = false) => {
+      if (onOpenMatch) onOpenMatch(authorHandle, clientId, replace)
+      else setLocalSelection({ authorHandle: authorHandle.trim().toLowerCase(), clientId })
+    },
+    [onOpenMatch],
+  )
+
+  const closeMatch = useCallback(() => {
+    if (onCloseMatch) onCloseMatch()
+    else setLocalSelection(null)
+  }, [onCloseMatch])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -87,20 +152,177 @@ export function PublicMatchesFeedTab() {
     return () => controller.abort()
   }, [debouncedQ, scriptName, winner, page, reqKey, t])
 
-  const handleOpenMatch = async (item: PublicMatchFeedItem) => {
-    if (openingId) return
-    const key = `${item.author.handle}:${item.clientId}`
-    setOpeningId(key)
-    setError(null)
-    try {
-      const res = await fetchPublicProfileMatch(item.author.handle, item.clientId)
-      setActiveMatch(res.match)
-      setActiveAuthor(res.author)
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t('common:publicPlaza.loadFailed'))
-    } finally {
-      setOpeningId(null)
+  const targetMatchKey =
+    activeAuthorHandle && activeMatchId ? `${activeAuthorHandle}:${activeMatchId}` : ''
+  const navBusy = Boolean(targetMatchKey && readerState.key !== targetMatchKey)
+
+  useEffect(() => {
+    if (!activeAuthorHandle || !activeMatchId) return
+    const controller = new AbortController()
+    const key = `${activeAuthorHandle}:${activeMatchId}`
+    void fetchPublicProfileMatch(activeAuthorHandle, activeMatchId, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setReaderState({
+            key,
+            match: res.match,
+            author: res.author,
+            error: null,
+          })
+        }
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) {
+          setReaderState({
+            key,
+            match: null,
+            author: null,
+            error: err instanceof Error ? err.message : t('common:publicPlaza.loadFailed'),
+          })
+        }
+      })
+    return () => controller.abort()
+  }, [activeAuthorHandle, activeMatchId, t])
+
+  useEffect(() => {
+    if (!targetMatchKey) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const activeEl = document.activeElement
+      if (
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        activeEl instanceof HTMLSelectElement
+      ) {
+        return
+      }
+      e.preventDefault()
+      closeMatch()
     }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [targetMatchKey, closeMatch])
+
+  const items = useMemo(() => data?.items ?? [], [data?.items])
+  const currentIndex = targetMatchKey
+    ? items.findIndex(
+        (item) =>
+          item.author.handle.toLowerCase() === activeAuthorHandle &&
+          item.clientId === activeMatchId,
+      )
+    : -1
+  const currentSummary: PublicMatchFeedItem | null =
+    currentIndex >= 0 ? (items[currentIndex] ?? null) : null
+  const hasPrev = currentIndex > 0
+  const hasNext = currentIndex >= 0 && currentIndex < items.length - 1
+  const positionLabel =
+    currentIndex >= 0
+      ? t('common:matchReader.matchPosition', {
+          index: currentIndex + 1,
+          total: items.length,
+        })
+      : undefined
+
+  if (activeAuthorHandle && activeMatchId) {
+    const readerMatch = readerState.match
+    const readerAuthor = readerState.author ?? currentSummary?.author ?? null
+    const readerError = readerState.key === targetMatchKey ? readerState.error : null
+    const binding = resolveFolioBinding(
+      readerAuthor?.handle || activeAuthorHandle,
+      readerAuthor?.groupBadge?.tone ?? null,
+    )
+    const coverTitle =
+      currentSummary?.title ||
+      readerMatch?.title ||
+      currentSummary?.scriptName ||
+      (readerMatch ? localizeScriptName(readerMatch.script, locale) : activeMatchId)
+    const coverMeta =
+      currentSummary?.scriptName ||
+      (readerMatch ? localizeScriptName(readerMatch.script, locale) : undefined)
+
+    return (
+      <FolioBookStage
+        folioKey="feed-reader"
+        binding={binding}
+        coverTitle={coverTitle}
+        coverSubtitle={readerAuthor?.displayName}
+        coverMeta={coverMeta}
+        coverAvatar={
+          readerAuthor ? (
+            <UserAvatar
+              avatarUrl={readerAuthor.avatarUrl}
+              displayName={readerAuthor.displayName}
+              handle={readerAuthor.handle}
+              size="md"
+            />
+          ) : undefined
+        }
+      >
+        <div className="p-4 sm:p-6">
+          {readerError ? (
+            <div className="space-y-3">
+              <button
+                type="button"
+                data-testid="reader-back-btn"
+                onClick={closeMatch}
+                className="btn-secondary min-h-8 px-2.5 text-xs"
+              >
+                ← {t('common:matchReader.backToList')}
+              </button>
+              <p
+                role="alert"
+                className="rounded-[2px] border border-[var(--danger)]/40 bg-[#F4E6E3]/80 px-3 py-2 text-xs text-[var(--danger)]"
+              >
+                {readerError}
+              </p>
+            </div>
+          ) : readerMatch ? (
+            <MatchReadOnlyStage
+              match={readerMatch}
+              author={readerAuthor}
+              backLabel={t('common:matchReader.backToList')}
+              onBack={closeMatch}
+              positionLabel={positionLabel}
+              hasPrev={hasPrev}
+              hasNext={hasNext}
+              navBusy={navBusy}
+              pageTurnDirection={pageTurnDir}
+              onPrev={
+                hasPrev
+                  ? () => {
+                      setPageTurnDir(-1)
+                      const prev = items[currentIndex - 1]!
+                      openMatch(prev.author.handle, prev.clientId, true)
+                    }
+                  : undefined
+              }
+              onNext={
+                hasNext
+                  ? () => {
+                      setPageTurnDir(1)
+                      const next = items[currentIndex + 1]!
+                      openMatch(next.author.handle, next.clientId, true)
+                    }
+                  : undefined
+              }
+              spineColor={binding.spineBg}
+            />
+          ) : (
+            <div className="space-y-3">
+              <button
+                type="button"
+                data-testid="reader-back-btn"
+                onClick={closeMatch}
+                className="btn-secondary min-h-8 px-2.5 text-xs"
+              >
+                ← {t('common:matchReader.backToList')}
+              </button>
+              <GrimoireSkeleton variant="panel" label={t('common:loading.generic')} />
+            </div>
+          )}
+        </div>
+      </FolioBookStage>
+    )
   }
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
@@ -162,6 +384,40 @@ export function PublicMatchesFeedTab() {
             {t('common:actions.reset')}
           </button>
         ) : null}
+        {onSwitchToStorytellers ? (
+          <LayoutGroup id="public-folio-view-mode">
+            <div
+              role="group"
+              aria-label={t('common:publicPlaza.viewModeAria')}
+              data-testid="public-folio-view-toggle"
+              className="ml-auto inline-flex shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={false}
+                data-testid="public-folio-view-storytellers"
+                onClick={onSwitchToStorytellers}
+                className="relative min-h-8 px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
+              >
+                <span className="relative z-10">{t('common:publicPlaza.viewStorytellers')}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={true}
+                data-testid="public-folio-view-timeline"
+                className="relative min-h-8 px-2.5 py-1 text-xs font-medium text-[var(--accent)] transition-colors"
+              >
+                <motion.span
+                  layoutId="public-folio-view-pill"
+                  aria-hidden="true"
+                  transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                  className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
+                />
+                <span className="relative z-10">{t('common:publicPlaza.viewTimeline')}</span>
+              </button>
+            </div>
+          </LayoutGroup>
+        ) : null}
       </div>
 
       {error ? (
@@ -193,18 +449,19 @@ export function PublicMatchesFeedTab() {
             {data.items.map((item) => {
               const badge = winnerBadge(item.winner, (k) => t(k as 'common:publicPlaza.winnerGood'))
               const itemKey = `${item.author.handle}:${item.clientId}`
-              const busy = openingId === itemKey
               return (
                 <article
                   key={itemKey}
                   data-testid={`public-feed-card-${item.clientId}`}
-                  className="grimoire-card relative flex flex-col justify-between gap-3 p-4 transition-colors hover:border-[var(--line-ornament)]"
+                  className="grimoire-sheet-interactive relative flex flex-col justify-between gap-3 p-4"
                 >
                   <TarotCornerBrackets className="z-10" />
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => void handleOpenMatch(item)}
+                    onClick={() => {
+                      setPageTurnDir(1)
+                      openMatch(item.author.handle, item.clientId, false)
+                    }}
                     className="relative z-10 flex flex-1 flex-col gap-1.5 text-left"
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -247,11 +504,13 @@ export function PublicMatchesFeedTab() {
                       </span>
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => void handleOpenMatch(item)}
+                        onClick={() => {
+                          setPageTurnDir(1)
+                          openMatch(item.author.handle, item.clientId, false)
+                        }}
                         className="btn-secondary min-h-7 px-2.5 text-[11px]"
                       >
-                        {busy ? t('common:loading.generic') : t('common:profile.viewMatch')}
+                        {t('common:profile.viewMatch')}
                       </button>
                     </div>
                   </div>
@@ -291,15 +550,6 @@ export function PublicMatchesFeedTab() {
           ) : null}
         </>
       )}
-
-      <PublicMatchViewerModal
-        match={activeMatch}
-        author={activeAuthor}
-        onClose={() => {
-          setActiveMatch(null)
-          setActiveAuthor(null)
-        }}
-      />
     </div>
   )
 }

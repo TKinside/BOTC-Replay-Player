@@ -1,48 +1,32 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { formatPhaseLabel, type FactionId, type Match, type RoleDef, type SavedCustomScript } from '@/domain'
-import { getCustomScriptService, getMatchService } from '@/application'
+import { type FactionId, type Match, type RoleDef, type SavedCustomScript } from '@/domain'
+import { getCustomScriptService } from '@/application'
 import { countScriptCustomQuickActions } from '@/lib/customRoleQuickActions'
 import { exportScriptSnapshotToTownsquareJson } from '@/lib/customScriptLibrary'
-import { deriveLivePlayerStatuses } from '@/lib/playerStatusSync'
-import { derivePlayerTimeline } from '@/lib/playerTimeline'
 import { localizeRoleName, localizeScriptName } from '@/lib/roleLocalization'
 import {
   buildProfilePath,
   formatShareExpiry,
   type PublicShareMeta,
 } from '@/lib/socialContent'
-import { getLogDisplayStyleConfig, getLongImageStyleConfig } from '../lib/appSettings'
 import { FACTION_COLOR, getFactionLabel } from '../lib/factionColor'
 import { downloadTextFile } from '../lib/fileDownload'
-import {
-  MOTION_DURATION,
-  MOTION_SPRINGS,
-  motionExitTransition,
-  motionSpring,
-  motionTransition,
-} from '../lib/motionPrefs'
+import { resolveFolioBinding, type FolioBindingPalette } from '../lib/folioTheme'
 import {
   fetchPublicShare,
   SocialApiError,
   verifyPublicSharePasscode,
 } from '../lib/socialApi'
-import { useAppSettings } from '../hooks/useAppSettings'
 import { useLocale } from '../hooks/useLocale'
-import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { DraftingEmptyEmblem } from '../components/DraftingEmptyEmblem'
-import { EventLogText } from '../components/EventLogText'
-import { MatchAwardsHonorRoll } from '../components/MatchAwardsHonorRoll'
 import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
-import { ReplayPlaybackPanel } from '../components/ReplayPlaybackPanel'
 import { RoleIcon } from '../components/RoleIcon'
-import { SeatingCircle } from '../components/SeatingCircle'
+import { FolioBookStage } from '../components/motion/FolioBookStage'
+import { MatchReadOnlyStage } from '../components/social/MatchReadOnlyStage'
 import { UserAvatar } from '../components/social/UserAvatar'
 import { UserGroupBadge } from '../components/social/UserGroupBadge'
-
-type ShareMatchTab = 'replay' | 'log'
 
 const FACTION_ORDER: readonly FactionId[] = [
   'townsfolk',
@@ -55,15 +39,43 @@ const FACTION_ORDER: readonly FactionId[] = [
   'unknown',
 ]
 
-function makeLocalMatchCopy(source: Match): Match {
-  const now = new Date().toISOString()
-  const rand = Math.random().toString(36).slice(2, 8)
-  return {
-    ...source,
-    id: `match_${Date.now()}_${rand}`,
-    createdAt: now,
-    updatedAt: now,
-  }
+function KeyholeCompassEmblem({ stroke }: { stroke: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="52"
+      height="52"
+      viewBox="0 0 52 52"
+      fill="none"
+      className="pointer-events-none shrink-0"
+    >
+      <circle cx="26" cy="26" r="22" stroke={stroke} strokeWidth="0.9" strokeOpacity="0.48" />
+      <circle
+        cx="26"
+        cy="26"
+        r="15.5"
+        stroke={stroke}
+        strokeWidth="0.75"
+        strokeDasharray="2.5 3"
+        strokeOpacity="0.45"
+      />
+      <path
+        d="M26 1.5v5.5M26 45v5.5M1.5 26h5.5M45 26h5.5"
+        stroke={stroke}
+        strokeWidth="0.85"
+        strokeOpacity="0.55"
+      />
+      {/* Minimalist keyhole glyph at compass center */}
+      <circle cx="26" cy="23" r="3.4" stroke={stroke} strokeWidth="1.1" strokeOpacity="0.85" />
+      <path
+        d="M24.2 26.1L23.2 32.5h5.6l-1-6.4"
+        stroke={stroke}
+        strokeWidth="1.05"
+        strokeLinejoin="round"
+        strokeOpacity="0.85"
+      />
+    </svg>
+  )
 }
 
 function AuthorChip({ share }: { share: PublicShareMeta }) {
@@ -92,117 +104,15 @@ function AuthorChip({ share }: { share: PublicShareMeta }) {
   )
 }
 
-function ShareLogView({
-  match,
-  blindMode,
-  onToggleBlind,
-}: {
-  match: Match
-  blindMode: boolean
-  onToggleBlind: () => void
-}) {
-  const { locale, t } = useLocale()
-  const { settings } = useAppSettings()
-  const displayStyle = useMemo(() => getLogDisplayStyleConfig(settings), [settings])
-  const timeline = useMemo(() => derivePlayerTimeline(match), [match])
-  const statusSync = useMemo(() => deriveLivePlayerStatuses(match, timeline), [match, timeline])
-
-  const displayMatch = useMemo<Match>(() => {
-    if (!blindMode) return match
-    return {
-      ...match,
-      players: match.players.map((p) => ({
-        ...p,
-        roleId: undefined,
-        cognitiveOverrideRoleId: undefined,
-      })),
-    }
-  }, [match, blindMode])
-
-  const displayPlayers = useMemo(() => {
-    if (!blindMode) return timeline.latestPlayers
-    return timeline.latestPlayers.map((p) => ({
-      ...p,
-      roleId: undefined,
-      cognitiveOverrideRoleId: undefined,
-      gainedAbilities: undefined,
-      claimedRoles: undefined,
-    }))
-  }, [timeline.latestPlayers, blindMode])
-
-  return (
-    <div className="space-y-3">
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={onToggleBlind}
-          className="btn-secondary min-h-8 px-3 text-xs"
-        >
-          {blindMode ? t('common:share.blindToggleOff') : t('common:share.blindToggleOn')}
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
-        <div className="grimoire-sheet p-3">
-          <SeatingCircle
-            match={displayMatch}
-            effectivePlayers={displayPlayers}
-            statusSync={statusSync}
-            onSelectPlayer={() => {}}
-            embedded
-            compact
-          />
-        </div>
-
-        <div className="space-y-3">
-          {match.phases.map((phase) => {
-            const events = match.events.filter((ev) => ev.phaseId === phase.id)
-            if (events.length === 0) return null
-            return (
-              <section
-                key={phase.id}
-                className="grimoire-sheet p-3.5"
-              >
-                <h4 className="mb-2 border-b border-[var(--line)]/70 pb-1 text-xs font-semibold text-[var(--ink)]">
-                  {phase.label || formatPhaseLabel(phase.kind, phase.index, locale)}
-                </h4>
-                <ol className="space-y-1.5 text-xs leading-relaxed text-[var(--ink)]">
-                  {events.map((ev) => {
-                    const beforePlayers = timeline.playersBeforeEvent.get(ev.id) ?? timeline.initialPlayers
-                    const beforeStatuses = statusSync.statusBeforeEvent.get(ev.id) ?? statusSync.byPlayerId
-                    return (
-                      <li key={ev.id} className="rounded-[2px] bg-[var(--bg-elevated)] px-2.5 py-1.5">
-                        <EventLogText
-                          text={ev.text ?? ''}
-                          roles={match.script.roles}
-                          players={beforePlayers}
-                          playerStatuses={beforeStatuses}
-                          customStatusColors={statusSync.customStatusColors}
-                          displayStyle={displayStyle}
-                          maskPlayerRoles={blindMode}
-                        />
-                      </li>
-                    )
-                  })}
-                </ol>
-              </section>
-            )
-          })}
-        </div>
-
-        <MatchAwardsHonorRoll match={displayMatch} testId="share-awards-honor-roll" />
-      </div>
-    </div>
-  )
-}
-
 function SharedScriptView({
   share,
   script,
+  binding,
   onImported,
 }: {
   share: PublicShareMeta
   script: SavedCustomScript
+  binding: FolioBindingPalette
   onImported: () => void
 }) {
   const { locale, t } = useLocale()
@@ -255,13 +165,33 @@ function SharedScriptView({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="grimoire-sheet relative p-5">
-        <TarotCornerBrackets ornate />
-        <div className="relative z-10 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <FolioBookStage
+      folioKey={share.slug}
+      binding={binding}
+      coverTitle={share.title || script.name || share.scriptName}
+      coverSubtitle={share.author?.displayName}
+      coverMeta={t('common:profile.roleCount', { count: script.snapshot.roles.length })}
+      coverAvatar={
+        share.author ? (
+          <UserAvatar
+            avatarUrl={share.author.avatarUrl}
+            displayName={share.author.displayName}
+            handle={share.author.handle}
+            size="md"
+          />
+        ) : undefined
+      }
+    >
+      <div className="space-y-4 p-4 sm:p-6">
+        <header className="flex flex-col gap-3 border-b border-[var(--line)] pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="heading-page truncate text-[var(--ink)]">{script.name}</h2>
+              <h2
+                style={{ textWrap: 'balance' }}
+                className="heading-page text-[var(--ink)]"
+              >
+                {script.name}
+              </h2>
               {script.version ? (
                 <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
                   {script.version}
@@ -298,54 +228,62 @@ function SharedScriptView({
               </button>
             ) : null}
           </div>
-        </div>
-      </div>
+        </header>
 
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-[2px] border border-[var(--danger)]/45 bg-[#F4E6E3]/80 px-3 py-2 text-xs text-[var(--danger)]"
-        >
-          {error}
-        </div>
-      ) : null}
+        {error ? (
+          <div
+            role="alert"
+            className="rounded-[2px] border border-[var(--danger)]/45 bg-[#F4E6E3]/80 px-3 py-2 text-xs text-[var(--danger)]"
+          >
+            {error}
+          </div>
+        ) : null}
 
-      <div className="space-y-4">
-        {groupedRoles.map(({ faction, roles }) => (
-          <section key={faction} className="grimoire-sheet p-4">
-            <h3
-              className="mb-3 border-b border-[var(--line)]/70 pb-1.5 text-xs font-semibold"
-              style={{ color: FACTION_COLOR[faction] }}
+        <div className="space-y-3.5">
+          {groupedRoles.map(({ faction, roles }) => (
+            <section
+              key={faction}
+              className="relative overflow-hidden rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/55 py-3.5 pr-4 pl-5"
             >
-              {getFactionLabel(faction, locale)} ({roles.length})
-            </h3>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {roles.map((role) => (
-                <div
-                  key={role.id}
-                  className="flex items-start gap-2.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5"
-                >
-                  <RoleIcon role={role} size={36} />
-                  <div className="min-w-0 flex-1">
-                    <div
-                      className="truncate text-xs font-semibold"
-                      style={{ color: FACTION_COLOR[role.faction] }}
-                    >
-                      {localizeRoleName(role, locale)}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+                style={{ backgroundColor: FACTION_COLOR[faction] }}
+              />
+              <h3
+                className="mb-3 border-b border-[var(--line)]/70 pb-1.5 text-xs font-semibold"
+                style={{ color: FACTION_COLOR[faction] }}
+              >
+                {getFactionLabel(faction, locale)} ({roles.length})
+              </h3>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {roles.map((role) => (
+                  <div
+                    key={role.id}
+                    className="flex items-start gap-2.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5"
+                  >
+                    <RoleIcon role={role} size={36} />
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className="truncate text-xs font-semibold"
+                        style={{ color: FACTION_COLOR[role.faction] }}
+                      >
+                        {localizeRoleName(role, locale)}
+                      </div>
+                      {role.ability ? (
+                        <p className="mt-0.5 line-clamp-3 text-[11px] leading-snug text-[var(--ink-muted)]">
+                          {role.ability}
+                        </p>
+                      ) : null}
                     </div>
-                    {role.ability ? (
-                      <p className="mt-0.5 line-clamp-3 text-[11px] leading-snug text-[var(--ink-muted)]">
-                        {role.ability}
-                      </p>
-                    ) : null}
                   </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        ))}
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
       </div>
-    </div>
+    </FolioBookStage>
   )
 }
 
@@ -353,9 +291,6 @@ function SharedScriptView({
 export function SharePage() {
   const { slug = '' } = useParams<{ slug: string }>()
   const { locale, t } = useLocale()
-  const motionOn = useMotionEnabled()
-  const { settings } = useAppSettings()
-  const exportStyle = useMemo(() => getLongImageStyleConfig(settings), [settings])
 
   const [loading, setLoading] = useState(true)
   const [invalidError, setInvalidError] = useState(false)
@@ -368,11 +303,7 @@ export function SharePage() {
   const [unlocking, setUnlocking] = useState(false)
   const [unlockError, setUnlockError] = useState<string | null>(null)
 
-  const [activeTab, setActiveTab] = useState<ShareMatchTab>('replay')
-  const [blindLogMode, setBlindLogMode] = useState(false)
-  const [exportingPng, setExportingPng] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
@@ -398,7 +329,6 @@ export function SharePage() {
         .then((res) => {
           if (controller.signal.aborted) return
           setShare(res.share)
-          setBlindLogMode(res.share.defaultBlind)
           if (res.locked) {
             setLocked(true)
           } else {
@@ -430,7 +360,6 @@ export function SharePage() {
     try {
       const res = await verifyPublicSharePasscode(slug, passcodeInput.trim())
       setShare(res.share)
-      setBlindLogMode(res.share.defaultBlind)
       if (!res.locked) {
         setLocked(false)
         setMatch(res.match ?? null)
@@ -446,52 +375,6 @@ export function SharePage() {
       )
     } finally {
       setUnlocking(false)
-    }
-  }
-
-  const handleExportPng = async () => {
-    if (!match || exportingPng) return
-    setExportingPng(true)
-    setActionError(null)
-    try {
-      const blob = await getMatchService().exportLongImage(match, {
-        style: exportStyle,
-        locale,
-      })
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `${localizeScriptName(match.script, locale)}-${match.id}.png`
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-      URL.revokeObjectURL(url)
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : '导出长图失败')
-    } finally {
-      setExportingPng(false)
-    }
-  }
-
-  const handleImportMatchScript = async () => {
-    if (!match) return
-    setActionError(null)
-    try {
-      await getCustomScriptService().saveFromSnapshot(match.script)
-      showToast(t('common:share.importedToast'))
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : '导入剧本失败')
-    }
-  }
-
-  const handleSaveMatchCopy = async () => {
-    if (!match) return
-    setActionError(null)
-    try {
-      await getMatchService().save(makeLocalMatchCopy(match))
-      showToast(t('common:share.savedCopyToast'))
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : '保存副本失败')
     }
   }
 
@@ -526,28 +409,67 @@ export function SharePage() {
     )
   }
 
+  const binding = resolveFolioBinding(
+    share.author?.handle || share.slug,
+    share.author?.groupBadge?.tone ?? null,
+  )
+
   if (locked) {
     return (
-      <div className="mx-auto max-w-md py-10">
+      <div className="mx-auto max-w-[400px] py-10">
         <form
           onSubmit={(e) => void handleUnlock(e)}
           data-testid="share-passcode-gate"
-          className="grimoire-sheet relative flex flex-col gap-4 p-6"
+          style={{
+            backgroundColor: binding.coverBg,
+            borderColor: binding.coverEdge,
+          }}
+          className="folio-dossier-card folio-cloth-texture relative flex flex-col gap-3.5 overflow-hidden px-7 py-7 pl-8"
         >
-          <TarotCornerBrackets ornate />
+          {/* Crisp 3px left mineral spine bar */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+            style={{ backgroundColor: binding.spineBg }}
+          />
+          {/* Quiet 1px inset brass drafting hairline frame */}
+          <span
+            aria-hidden="true"
+            style={{ borderColor: binding.foilBorder }}
+            className="pointer-events-none absolute top-3 right-3 bottom-3 left-5 rounded-[1px] border"
+          />
+          {/* Subtle corner registration ticks */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-2 left-3.5 h-2 w-2 border-t border-l border-[var(--brass)]/50"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-2 right-2 h-2 w-2 border-t border-r border-[var(--brass)]/50"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-2 left-3.5 h-2 w-2 border-b border-l border-[var(--brass)]/50"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2 bottom-2 h-2 w-2 border-r border-b border-[var(--brass)]/50"
+          />
+
           <div className="relative z-10 flex flex-col items-center gap-2 text-center">
-            <DraftingEmptyEmblem variant="scroll" className="size-10" />
-            <h2 className="heading-card text-[var(--ink)]">
-              {t('common:share.lockedTitle')}
-            </h2>
-            <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
-              {t('common:share.lockedDesc')}
-            </p>
-            <p className="mt-1 text-xs font-medium text-[var(--ink)]">
+            <KeyholeCompassEmblem stroke={binding.foilInk} />
+            <h2
+              style={{ textWrap: 'balance' }}
+              className="font-manuscript mt-1 text-lg font-semibold text-[var(--ink)]"
+            >
               {share.title || share.scriptName}
-            </p>
-            <AuthorChip share={share} />
+            </h2>
+            <div className="pt-0.5">
+              <AuthorChip share={share} />
+            </div>
           </div>
+
+          <div className="relative z-10 h-px w-full bg-[var(--line)]/75" />
 
           {unlockError ? (
             <div
@@ -558,7 +480,7 @@ export function SharePage() {
             </div>
           ) : null}
 
-          <div className="relative z-10 flex flex-col gap-2">
+          <div className="relative z-10 flex flex-col gap-2.5">
             <input
               type="password"
               autoFocus
@@ -566,7 +488,7 @@ export function SharePage() {
               onChange={(e) => setPasscodeInput(e.target.value)}
               data-testid="share-unlock-input"
               placeholder={t('common:share.passcodeInputPlaceholder')}
-              className="w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--brass)]"
+              className="w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--brass)]"
             />
             <button
               type="submit"
@@ -596,6 +518,7 @@ export function SharePage() {
         <SharedScriptView
           share={share}
           script={script}
+          binding={binding}
           onImported={() => showToast(t('common:share.importedToast'))}
         />
       </div>
@@ -607,65 +530,11 @@ export function SharePage() {
   }
 
   const expiryLabel = formatShareExpiry(share.expiresAt, locale)
+  const shareMatchTitle =
+    share.title || match.title || localizeScriptName(match.script, locale)
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4 py-2">
-      <header className="grimoire-sheet relative p-4 sm:p-5">
-        <TarotCornerBrackets ornate />
-        <div className="relative z-10 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="heading-page truncate text-[var(--ink)]">
-                {share.title || match.title || localizeScriptName(match.script, locale)}
-              </h2>
-              {share.defaultBlind ? (
-                <span className="rounded-[2px] border border-[var(--crystal)]/35 bg-[var(--bg-deep)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]">
-                  {t('common:share.blindBadge')}
-                </span>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5 text-xs text-[var(--ink-muted)] tabular-nums">
-              <AuthorChip share={share} />
-              <span>{localizeScriptName(match.script, locale)}</span>
-              <span>· {t('common:share.viewsCount', { count: share.viewCount })}</span>
-              {expiryLabel ? <span>· {expiryLabel}</span> : null}
-            </div>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={exportingPng}
-              data-testid="share-export-png-btn"
-              onClick={() => void handleExportPng()}
-              className="btn-secondary min-h-9 px-3 text-xs"
-            >
-              {exportingPng ? t('common:share.exportingPngBtn') : t('common:share.exportPngBtn')}
-            </button>
-            {share.allowImport ? (
-              <>
-                <button
-                  type="button"
-                  data-testid="share-import-script-btn"
-                  onClick={() => void handleImportMatchScript()}
-                  className="btn-secondary min-h-9 px-3 text-xs"
-                >
-                  {t('common:share.importScriptBtn')}
-                </button>
-                <button
-                  type="button"
-                  data-testid="share-save-match-btn"
-                  onClick={() => void handleSaveMatchCopy()}
-                  className="btn-primary min-h-9 px-3.5 text-xs"
-                >
-                  {t('common:share.saveCopyBtn')}
-                </button>
-              </>
-            ) : null}
-          </div>
-        </div>
-      </header>
-
+    <div className="mx-auto max-w-6xl space-y-3 py-2">
       {toast ? (
         <div
           role="status"
@@ -674,100 +543,38 @@ export function SharePage() {
           {toast}
         </div>
       ) : null}
-      {actionError ? (
-        <div
-          role="alert"
-          className="rounded-[2px] border border-[var(--danger)]/45 bg-[#F4E6E3]/80 px-3 py-2 text-xs text-[var(--danger)]"
-        >
-          {actionError}
-        </div>
-      ) : null}
 
-      <LayoutGroup id="share-match-tabs">
-        <div
-          role="tablist"
-          className="inline-flex w-full items-center gap-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-1 sm:w-auto sm:self-start"
-        >
-          {(
-            [
-              { id: 'replay', testId: 'share-tab-replay', label: t('common:share.tabReplay') },
-              { id: 'log', testId: 'share-tab-log', label: t('common:share.tabLog') },
-            ] as const
-          ).map((tab) => {
-            const active = activeTab === tab.id
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={tab.testId}
-                onClick={() => setActiveTab(tab.id)}
-                className={`relative flex-1 rounded-[2px] px-4 py-1.5 text-xs transition-colors sm:flex-initial ${
-                  active
-                    ? 'font-semibold text-[var(--ink)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {active ? (
-                  <motion.span
-                    layoutId="share-match-tab-pill"
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)] shadow-xs"
-                    transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                  />
-                ) : null}
-                <span className="relative z-10 whitespace-nowrap">{tab.label}</span>
-              </button>
-            )
-          })}
+      <FolioBookStage
+        folioKey={share.slug}
+        binding={binding}
+        coverTitle={shareMatchTitle}
+        coverSubtitle={share.author?.displayName}
+        coverMeta={localizeScriptName(match.script, locale)}
+        coverAvatar={
+          share.author ? (
+            <UserAvatar
+              avatarUrl={share.author.avatarUrl}
+              displayName={share.author.displayName}
+              handle={share.author.handle}
+              size="md"
+            />
+          ) : undefined
+        }
+      >
+        <div className="p-4 sm:p-6">
+          <MatchReadOnlyStage
+            match={match}
+            titleOverride={shareMatchTitle}
+            author={share.author}
+            defaultBlind={share.defaultBlind}
+            allowImport={share.allowImport}
+            viewCount={share.viewCount}
+            expiryLabel={expiryLabel}
+            spineColor={binding.spineBg}
+            onNotice={showToast}
+          />
         </div>
-      </LayoutGroup>
-
-      <div className="relative min-h-[280px]">
-        <AnimatePresence mode="popLayout" initial={false}>
-          {activeTab === 'replay' ? (
-            <motion.div
-              key="share-panel-replay"
-              role="tabpanel"
-              initial={motionOn ? { opacity: 0, y: 4 } : false}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{
-                opacity: 0,
-                pointerEvents: 'none',
-                transition: motionExitTransition(motionOn, MOTION_DURATION.exit),
-              }}
-              transition={motionTransition(motionOn, MOTION_DURATION.enter)}
-            >
-              <ReplayPlaybackPanel
-                match={match}
-                exportStyle={exportStyle}
-                initialPerspective={share.defaultBlind ? 'blind' : 'omniscient'}
-                onGoToLog={() => setActiveTab('log')}
-              />
-            </motion.div>
-          ) : (
-            <motion.div
-              key="share-panel-log"
-              role="tabpanel"
-              initial={motionOn ? { opacity: 0, y: 4 } : false}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{
-                opacity: 0,
-                pointerEvents: 'none',
-                transition: motionExitTransition(motionOn, MOTION_DURATION.exit),
-              }}
-              transition={motionTransition(motionOn, MOTION_DURATION.enter)}
-            >
-              <ShareLogView
-                match={match}
-                blindMode={blindLogMode}
-                onToggleBlind={() => setBlindLogMode((v) => !v)}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+      </FolioBookStage>
     </div>
   )
 }

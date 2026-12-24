@@ -70,7 +70,7 @@ export function RecordChooseSteps({
 
   if (recordPicker === 'choose') {
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)]">
+      <div className="overflow-hidden rounded-[2px] border border-[var(--line)]">
         {chooseOptions.map((opt, i) => (
           <button
             key={opt.id}
@@ -103,6 +103,7 @@ export function RecordChooseSteps({
         ))}
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -160,7 +161,7 @@ export function RecordChooseSteps({
       { id: 'none', label: t('chooseSteps.fangGuModeNone'), testId: 'fanggu-mode-none' },
     ]
     return (
-      <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
         {pendingTruthHint ? (
           <div className="mb-2.5">
             <TruthHelperBanner hint={pendingTruthHint} compact />
@@ -207,7 +208,7 @@ export function RecordChooseSteps({
                 onClick={() =>
                   dispatch({ type: 'TOGGLE_CHOOSE_PLAYER', playerId: p.id })
                 }
-                className={`flex min-h-10 items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs touch-manipulation transition ${
+                className={`flex min-h-10 items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1.5 text-left text-xs touch-manipulation transition ${
                   selected
                     ? 'border-[var(--accent-soft)] bg-[var(--bg-elevated)] font-medium'
                     : 'border-[var(--line)] bg-[var(--bg-panel)]'
@@ -229,7 +230,7 @@ export function RecordChooseSteps({
           })}
         </div>
         {isChooseWizardFollowUp(chooseFollowUp) && chooseFollowUp.condition && (
-          <div className="mt-3 rounded-md border border-[var(--accent-soft)]/35 bg-[var(--bg-elevated)]/70 px-2.5 py-2 text-xs text-[var(--ink-muted)]">
+          <div className="mt-3 rounded-[2px] border border-[var(--accent-soft)]/35 bg-[var(--bg-elevated)]/70 px-2.5 py-2 text-xs text-[var(--ink-muted)]">
             <span className="font-medium text-[var(--accent-soft)]">
               {t('chooseSteps.conditionActive', {
                 label: chooseFollowUp.condition.label,
@@ -243,7 +244,7 @@ export function RecordChooseSteps({
         {isFangGuPanel && (
           <div
             data-testid="fanggu-effect-panel"
-            className={`mt-3 rounded-md border px-2.5 py-2 transition-colors ${
+            className={`mt-3 rounded-[2px] border px-2.5 py-2 transition-colors ${
               chooseFangGuMode === 'jump'
                 ? 'border-[var(--accent)]/55 bg-[var(--accent)]/[0.06]'
                 : 'border-[var(--brass)]/45 bg-[var(--bg-elevated)]/80'
@@ -304,7 +305,7 @@ export function RecordChooseSteps({
         )}
         {!pending.claimActionMode && isChooseTargetEffectFollowUp(chooseFollowUp) && (
           <div
-            className={`mt-3 rounded-md border px-2.5 py-2 transition ${
+            className={`mt-3 rounded-[2px] border px-2.5 py-2 transition ${
               chooseConditionEval?.status === 'met'
                 ? 'border-[var(--good)]/55 bg-[var(--good)]/10'
                 : 'border-[var(--accent-soft)]/35 bg-[var(--bg-elevated)]/70'
@@ -361,14 +362,21 @@ export function RecordChooseSteps({
         )}
         <label className="mt-3 block text-xs text-[var(--ink-muted)]">
           {t('chooseSteps.noteLabel')}
-          <input
-            type="text"
-            className="mt-1 min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+          <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+            {t('customAndImage.syntaxHint')}
+          </span>
+          <RoleMentionInput
+            rows={1}
+            portalZIndexClass="z-[70]"
+            className="mt-1 min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
             placeholder={t('chooseSteps.notePlaceholder')}
+            aria-label={t('chooseSteps.noteLabel')}
             value={pending.chooseNoteText}
-            onChange={(e) =>
-              dispatch({ type: 'SET_CHOOSE_NOTE_TEXT', value: e.target.value })
+            onChange={(val) =>
+              dispatch({ type: 'SET_CHOOSE_NOTE_TEXT', value: val })
             }
+            roles={match.script.roles}
+            players={activePhasePlayers}
           />
         </label>
         {quickNotePresets && (
@@ -419,6 +427,7 @@ export function RecordChooseSteps({
               </button>
               <button
                 type="button"
+                data-composer-back="true"
                 onClick={() =>
                   dispatch({
                     type: 'NAVIGATE_BACK',
@@ -462,6 +471,7 @@ export function RecordChooseSteps({
               </button>
               <button
                 type="button"
+                data-composer-back="true"
                 onClick={() =>
                   dispatch({
                     type: 'NAVIGATE_BACK',
@@ -521,13 +531,13 @@ export function RecordChooseSteps({
       chooseRoleAutoCondition,
     } = abilityChain
     return (
-      <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40">
+      <div className="overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40">
         <div className="p-3">
           {((recordPicker === 'choose-role' &&
             (chooseRoleGainAbility || chooseRoleInPlayFollowUp)) ||
             (recordPicker === 'choose-player-role-role' &&
               choosePlayerRoleFollowUp)) && (
-            <div className="mb-2.5 rounded-md border border-[var(--accent-soft)]/35 bg-[var(--bg-elevated)]/70 px-2.5 py-2 text-xs text-[var(--accent-soft)]">
+            <div className="mb-2.5 rounded-[2px] border border-[var(--accent-soft)]/35 bg-[var(--bg-elevated)]/70 px-2.5 py-2 text-xs text-[var(--accent-soft)]">
               <p>
                 {recordPicker === 'choose-role'
                   ? chooseRoleGainAbility &&
@@ -621,7 +631,7 @@ export function RecordChooseSteps({
                       query: e.target.value,
                     })
                   }
-                  className="min-h-10 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
+                  className="min-h-10 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-base text-[var(--ink)] sm:text-sm"
                 />
               </label>
               <div className="flex max-h-60 flex-col gap-2.5 overflow-y-auto pr-0.5">
@@ -657,7 +667,7 @@ export function RecordChooseSteps({
                               onClick={() =>
                                 dispatch({ type: 'PICK_CHOOSE_ROLE', role })
                               }
-                              className="inline-flex min-h-9 items-center gap-1 rounded-md touch-manipulation"
+                              className="inline-flex min-h-9 items-center gap-1 rounded-[2px] touch-manipulation"
                             >
                               <RoleChip role={role} />
                               {isInPlay && (
@@ -694,6 +704,7 @@ export function RecordChooseSteps({
         </div>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',
@@ -711,11 +722,15 @@ export function RecordChooseSteps({
   }
 
   return (
-    <div className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
+    <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 p-3">
       <label className="block text-xs text-[var(--ink-muted)]">
         {t('chooseSteps.customChooseLabel')}
+        <span className="ml-1 font-normal text-[var(--ink-muted)]/80">
+          {t('customAndImage.syntaxHint')}
+        </span>
         <RoleMentionInput
-          className="mt-1 w-full rounded-md border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
+          portalZIndexClass="z-[70]"
+          className="mt-1 w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-base text-[var(--ink)] sm:text-sm"
           rows={2}
           value={pending.customChooseText}
           onChange={(val) =>
@@ -750,6 +765,7 @@ export function RecordChooseSteps({
         </button>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({ type: 'NAVIGATE_BACK', target: 'choose-from-custom' })
           }

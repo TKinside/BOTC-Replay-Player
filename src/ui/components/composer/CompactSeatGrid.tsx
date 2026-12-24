@@ -32,7 +32,7 @@ export function CompactSeatGrid({
 
   if (players.length === 0) {
     return (
-      <p className="rounded-md border border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-3 text-xs text-[var(--ink-muted)]">
+      <p className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 px-3 py-3 text-xs text-[var(--ink-muted)]">
         {t('composer:compactGrid.noPlayers')}
       </p>
     )
@@ -62,7 +62,7 @@ export function CompactSeatGrid({
             aria-pressed={selectedIds ? isSelected : undefined}
             data-quick-pick-index={idx < 9 ? idx + 1 : undefined}
             onClick={() => onSelect(p)}
-            className={`flex min-h-11 items-center justify-between gap-1.5 rounded-md border px-2.5 py-1.5 text-left transition active:scale-[0.98] touch-manipulation ${
+            className={`flex min-h-11 items-center justify-between gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-left transition active:scale-[0.98] touch-manipulation ${
               isSelected
                 ? 'border-[var(--brass)] bg-[var(--bg-elevated)] ring-1 ring-[var(--brass)]/45'
                 : 'border-[var(--line)] bg-[var(--bg-deep)]/45 hover:border-[var(--accent-soft)] hover:bg-[var(--bg-elevated)]'

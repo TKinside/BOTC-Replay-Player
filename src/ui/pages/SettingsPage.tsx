@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import { getCustomScriptService, getMatchService } from '@/application'
 import type {
   AwardToneId,
@@ -33,7 +33,7 @@ import {
   usePrefersReducedMotion,
 } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
-import { motionTransition } from '../lib/motionPrefs'
+import { motionExitTransition, motionTransition } from '../lib/motionPrefs'
 import {
   detectShortcutConflicts,
   eventToShortcutCombo,
@@ -619,15 +619,27 @@ export function SettingsPage() {
           }}
         />
 
-        <motion.div
-          key={activeSection}
-          role="tabpanel"
-          aria-labelledby={`settings-nav-${activeSection}`}
-          initial={motionOn ? { opacity: 0, y: 6 } : false}
-          animate={{ opacity: 1, y: 0 }}
-          transition={motionTransition(motionOn, 0.18)}
-          className="min-w-0"
-        >
+        <div className="relative min-w-0 overflow-x-clip">
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.div
+              key={activeSection}
+              role="tabpanel"
+              aria-labelledby={`settings-nav-${activeSection}`}
+              initial={motionOn ? { opacity: 0, y: 6 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={
+                motionOn
+                  ? {
+                      opacity: 0,
+                      y: -4,
+                      pointerEvents: 'none',
+                      transition: motionExitTransition(motionOn, 0.13),
+                    }
+                  : { opacity: 0, pointerEvents: 'none' }
+              }
+              transition={motionTransition(motionOn, 0.18)}
+              className="min-w-0"
+            >
           <ActiveSettingsSectionBody
             activeSection={activeSection}
             settings={settings}
@@ -700,7 +712,9 @@ export function SettingsPage() {
               {t('settings:rail.resetAll')}
             </button>
           </div>
-        </motion.div>
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </div>
     </div>
   )

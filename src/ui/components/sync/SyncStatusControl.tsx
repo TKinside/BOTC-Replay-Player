@@ -1,6 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { motion } from 'motion/react'
 import { useCloudSync } from '../../hooks/useCloudSync'
 import { useLocale } from '../../hooks/useLocale'
+import { useMotionEnabled } from '../../hooks/useMotionLevel'
+import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
 import { GrimoirePopover } from '../motion/GrimoirePopover'
 
 const STATUS_DOT: Record<string, string> = {
@@ -32,12 +35,109 @@ function QuotaBar({ used, limit }: { used: number; limit: number }) {
   )
 }
 
+function SyncStatusGlyph({
+  status,
+  flashSynced,
+  motionOn,
+  dotClass,
+}: {
+  status: string
+  flashSynced: boolean
+  motionOn: boolean
+  dotClass: string
+}) {
+  if (status === 'syncing') {
+    return (
+      <motion.svg
+        aria-hidden="true"
+        data-testid="sync-status-orbit"
+        width="14"
+        height="14"
+        viewBox="0 0 14 14"
+        fill="none"
+        className="shrink-0 text-[var(--brass)]"
+        style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+        animate={motionOn ? { rotate: 360 } : { rotate: 0 }}
+        transition={
+          motionOn
+            ? { duration: 1.6, repeat: Infinity, ease: 'linear' }
+            : { duration: 0 }
+        }
+      >
+        <circle cx="7" cy="7" r="6.5" fill="none" stroke="none" />
+        <circle
+          cx="7"
+          cy="7"
+          r="5"
+          stroke="currentColor"
+          strokeWidth="1"
+          strokeDasharray="19 8"
+          strokeLinecap="round"
+        />
+        <circle cx="7" cy="2" r="1.15" fill="currentColor" />
+      </motion.svg>
+    )
+  }
+
+  if (flashSynced) {
+    return (
+      <motion.svg
+        aria-hidden="true"
+        data-testid="sync-status-checkmark"
+        width="14"
+        height="14"
+        viewBox="0 0 14 14"
+        fill="none"
+        className="shrink-0 text-[#166534]"
+        initial={motionOn ? { scale: 0.75, opacity: 0 } : false}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+      >
+        <path
+          d="M2.6 7.3L5.6 10.2L11.4 4.1"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </motion.svg>
+    )
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`size-2 shrink-0 rotate-45 ${dotClass}`}
+    />
+  )
+}
+
 /** Header sync indicator + popover for cloud-authenticated users. */
 export function SyncStatusControl({ compact = false }: { compact?: boolean }) {
   const { t } = useLocale()
   const sync = useCloudSync()
+  const motionOn = useMotionEnabled()
   const [open, setOpen] = useState(false)
+  const [flashSynced, setFlashSynced] = useState(false)
+  const prevStatusRef = useRef(sync.status)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    const prev = prevStatusRef.current
+    prevStatusRef.current = sync.status
+    if (prev === 'syncing' && sync.status === 'synced') {
+      const showTimer = window.setTimeout(() => setFlashSynced(true), 0)
+      const hideTimer = window.setTimeout(() => setFlashSynced(false), 650)
+      return () => {
+        window.clearTimeout(showTimer)
+        window.clearTimeout(hideTimer)
+      }
+    }
+    if (sync.status !== 'synced') {
+      const resetTimer = window.setTimeout(() => setFlashSynced(false), 0)
+      return () => window.clearTimeout(resetTimer)
+    }
+  }, [sync.status])
 
   if (!sync.syncEnabled) return null
 
@@ -57,7 +157,12 @@ export function SyncStatusControl({ compact = false }: { compact?: boolean }) {
           compact ? 'px-2' : ''
         }`}
       >
-        <span aria-hidden="true" className={`size-2 shrink-0 rotate-45 ${dotClass}`} />
+        <SyncStatusGlyph
+          status={sync.status}
+          flashSynced={flashSynced}
+          motionOn={motionOn}
+          dotClass={dotClass}
+        />
         {!compact ? (
           <span className="whitespace-nowrap">
             {sync.status === 'conflict'

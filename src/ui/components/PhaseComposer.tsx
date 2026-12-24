@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch } from 'react'
+import { useEffect, useLayoutEffect, useRef, type Dispatch } from 'react'
 import { animate, useIsPresent } from 'motion/react'
 import { formatPhaseLabel, type Match, type Phase, type RoleDef } from '@/domain'
 import type {
@@ -172,6 +172,7 @@ export function PhaseComposer({
   const isEditing = Boolean(session?.editingEventId)
   const isPresent = useIsPresent()
   const dialogRef = useRef<HTMLDivElement>(null)
+  const bodyScrollRef = useRef<HTMLDivElement>(null)
   const stepRef = useRef<HTMLDivElement>(null)
   const prevStepMetaRef = useRef<{ key: string | null; depth: number }>({
     key: null,
@@ -180,6 +181,12 @@ export function PhaseComposer({
   const motionOn = useMotionEnabled()
   const stepKey = session ? `${session.mode}:${recordPicker}` : null
   const stepDepth = state.recordStepHistory.length
+
+  useLayoutEffect(() => {
+    if (bodyScrollRef.current) {
+      bodyScrollRef.current.scrollTop = 0
+    }
+  }, [stepKey])
 
   // Directional horizontal page-turn on wizard step change (forward +x, back -x).
   // Animates in place (no remount), preserving local focus and clearing transforms afterwards.
@@ -247,7 +254,7 @@ export function PhaseComposer({
       if (isEditableEventTarget(e.target)) return
 
       if (matchesShortcutEvent(e, shortcuts.stepBack)) {
-        const backBtn = findBackButton(container)
+        const backBtn = findComposerBackButton(container)
         if (backBtn) {
           e.preventDefault()
           e.stopPropagation()
@@ -338,6 +345,21 @@ export function PhaseComposer({
 
   const isCustomQuickActionStep = recordPicker === 'custom-quick-action'
 
+  const canGoBack =
+    session.mode === 'image'
+      ? false
+      : session.mode === 'custom'
+        ? Boolean(
+            session.returnToGroup ||
+              session.returnToPlayerId ||
+              session.returnToMultiPlayerIds?.length,
+          )
+        : recordPicker === 'root'
+          ? false
+          : recordPicker === 'ready'
+            ? state.recordStepHistory.length > 0
+            : true
+
   return (
     <GrimoireDialogSurface
       variant="sheet"
@@ -421,7 +443,7 @@ export function PhaseComposer({
                   phaseId: e.target.value,
                 })
               }
-              className="min-h-8 min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs text-[var(--ink)]"
+              className="min-h-8 min-w-0 flex-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs text-[var(--ink)]"
             >
               {match.phases.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -435,7 +457,7 @@ export function PhaseComposer({
         {!isEditing && nightGuidedActive && nightProgress && (
           <div
             data-testid="night-guided-banner"
-            className="mt-2 flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-[var(--accent)]/35 bg-[var(--accent)]/[0.06] px-2.5 py-1.5 text-[11px]"
+            className="mt-2 flex flex-wrap items-center justify-between gap-1.5 rounded-[2px] border border-[var(--accent)]/35 bg-[var(--accent)]/[0.06] px-2.5 py-1.5 text-[11px]"
           >
             <div className="min-w-0 flex-1">
               <span className="font-medium text-[var(--accent)]">
@@ -509,13 +531,16 @@ export function PhaseComposer({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+      <div
+        ref={bodyScrollRef}
+        className="min-h-0 flex-1 overflow-y-auto px-4 pb-4"
+      >
         {session.mode === 'record' ? (
           <>
             <div className="block text-xs text-[var(--ink-muted)]">
               {t('modal.recordContentLabel')}
               <div
-                className="mt-1 min-h-[4rem] w-full rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base leading-snug text-[var(--ink)] sm:text-sm"
+                className="mt-1 min-h-[4rem] w-full rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2.5 py-2 text-base leading-snug text-[var(--ink)] sm:text-sm"
                 aria-live="polite"
               >
                 {previewText.trim() ? (
@@ -672,13 +697,15 @@ export function PhaseComposer({
       >
         <button
           type="button"
+          data-testid="mobile-composer-back-btn"
+          disabled={!canGoBack}
           onClick={() => {
             const container = dialogRef.current
             if (!container) return
-            const backBtn = findBackButton(container)
+            const backBtn = findComposerBackButton(container)
             backBtn?.click()
           }}
-          className="btn-secondary min-h-10 px-3 py-1.5 text-xs text-[var(--ink)]"
+          className="btn-secondary min-h-10 px-3 py-1.5 text-xs text-[var(--ink)] disabled:opacity-40"
         >
           {t('modal.backStep')}
         </button>
@@ -718,23 +745,35 @@ export function PhaseComposer({
   )
 }
 
-function findBackButton(container: HTMLElement): HTMLButtonElement | null {
-  const explicit = container.querySelector<HTMLButtonElement>(
-    'button[data-composer-back="true"]:not(:disabled)',
+function findComposerBackButton(
+  container: HTMLElement,
+): HTMLButtonElement | null {
+  const isInsideThumbBar = (btn: HTMLButtonElement) =>
+    Boolean(btn.closest('[data-testid="mobile-composer-thumb-bar"]'))
+
+  const explicitButtons = Array.from(
+    container.querySelectorAll<HTMLButtonElement>(
+      'button[data-composer-back="true"]:not(:disabled)',
+    ),
   )
-  if (explicit) return explicit
+  for (const btn of explicitButtons) {
+    if (!isInsideThumbBar(btn)) return btn
+  }
+
   const buttons = Array.from(
     container.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
   )
   for (let i = buttons.length - 1; i >= 0; i -= 1) {
-    const label = buttons[i]?.textContent?.trim() ?? ''
+    const btn = buttons[i]!
+    if (isInsideThumbBar(btn)) continue
+    const label = btn.textContent?.trim() ?? ''
     if (
       label.startsWith('返回') ||
       label === 'Back' ||
       label.startsWith('Back to ') ||
       label === 'Previous Step'
     ) {
-      return buttons[i]!
+      return btn
     }
   }
   return null

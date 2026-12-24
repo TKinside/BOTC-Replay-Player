@@ -1701,7 +1701,7 @@ export function EventLogPanel({
                       setFilterOpen((v) => !v)
                       setMobileMoreOpen(false)
                     }}
-                    className={`min-h-9 rounded-md border px-2 py-1 text-xs font-medium transition-colors touch-manipulation ${
+                    className={`min-h-9 rounded-[2px] border px-2 py-1 text-xs font-medium transition-colors touch-manipulation ${
                       filterOpen || filterQuery.trim() || filterPlayerId
                         ? 'border-[var(--brass)] bg-[var(--brass)]/18 text-[var(--accent)]'
                         : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)]'
@@ -1749,7 +1749,7 @@ export function EventLogPanel({
                       roleId: nightProgress.nextActor!.roleId,
                     })
                   }}
-                  className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--accent)]/55 bg-[var(--accent)]/[0.08] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--accent)] touch-manipulation"
+                  className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-[2px] border border-[var(--accent)]/55 bg-[var(--accent)]/[0.08] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--accent)] touch-manipulation"
                 >
                   <span className="truncate">
                     {nightProgress.nextActor.source === 'gained'
@@ -1779,7 +1779,7 @@ export function EventLogPanel({
                     setNightGuidedActive(false)
                     onAdvancePhase()
                   }}
-                  className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-md border border-[var(--good)]/45 bg-[var(--good)]/10 px-2.5 py-1 text-left text-[11px] font-medium text-[var(--good)] touch-manipulation"
+                  className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-[2px] border border-[var(--good)]/45 bg-[var(--good)]/10 px-2.5 py-1 text-left text-[11px] font-medium text-[var(--good)] touch-manipulation"
                 >
                   <span className="truncate">
                     {t('logPanel.nightCompleteNextDay')}
@@ -1793,7 +1793,7 @@ export function EventLogPanel({
                   aria-label={t('logPanel.phaseSelectAria')}
                   value={effectiveSelectedPhaseId ?? ''}
                   onChange={(e) => setSelectedPhaseId(e.target.value)}
-                  className="min-h-8 min-w-0 max-w-[11rem] truncate rounded-md border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
+                  className="min-h-8 min-w-0 max-w-[11rem] truncate rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
                 >
                   {match.phases.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -1818,7 +1818,7 @@ export function EventLogPanel({
                 setMobileMoreOpen(false)
                 setMobileSeatingOpen((open) => !open)
               }}
-              className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors touch-manipulation ${
+              className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-[2px] border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors touch-manipulation ${
                 mobileSeatingOpen
                   ? 'border-[var(--brass)] bg-[var(--brass)]/18 text-[var(--ink)] shadow-xs'
                   : 'border-[var(--brass)]/65 bg-[var(--bg-panel)] text-[var(--ink)] hover:border-[var(--brass)]'
@@ -1899,7 +1899,7 @@ export function EventLogPanel({
                 setMobileSeatingOpen(false)
                 setMobileMoreOpen((open) => !open)
               }}
-              className={`relative inline-flex min-h-10 items-center justify-center gap-1 rounded-md border px-1.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors touch-manipulation ${
+              className={`relative inline-flex min-h-10 items-center justify-center gap-1 rounded-[2px] border px-1.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors touch-manipulation ${
                 mobileMoreOpen
                   ? 'border-[var(--brass)] bg-[var(--brass)]/18 text-[var(--accent)]'
                   : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]'

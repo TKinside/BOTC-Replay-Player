@@ -380,6 +380,7 @@ export function AbilityChangeStep({
         </button>
         <button
           type="button"
+          data-composer-back="true"
           onClick={() =>
             dispatch({
               type: 'NAVIGATE_BACK',

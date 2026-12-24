@@ -61,6 +61,7 @@ interface UserRow {
   id: string
   handle: string
   display_name: string
+  folio_title?: string
   bio: string
   avatar_key: string | null
   email: string | null
@@ -148,7 +149,7 @@ function mapGroupRow(row: GroupRow): UserGroupSummary {
 }
 
 const USER_SELECT_WITH_GROUP = `
-  u.id, u.handle, u.display_name, u.bio, u.avatar_key, u.email, u.email_verified,
+  u.id, u.handle, u.display_name, u.folio_title, u.bio, u.avatar_key, u.email, u.email_verified,
   u.password_hash, u.recovery_hashes_json, u.profile_visibility, u.show_stats_on_profile,
   u.stats_opt_in, u.stats_excluded,
   u.status, u.group_id, u.used_media_bytes, u.created_at, u.updated_at,
@@ -188,6 +189,7 @@ function mapAuthUser(
     id: row.id,
     handle: row.handle,
     displayName: row.display_name,
+    folioTitle: row.folio_title ?? '',
     bio: row.bio,
     avatarKey: row.avatar_key,
     avatarUrl: resolveAvatarUrl(row.avatar_key),
@@ -958,6 +960,10 @@ export function createUserAccountStore(
       if (patch.displayName !== undefined) {
         sets.push('display_name = ?')
         params.push(patch.displayName)
+      }
+      if (patch.folioTitle !== undefined) {
+        sets.push('folio_title = ?')
+        params.push(patch.folioTitle)
       }
       if (patch.bio !== undefined) {
         sets.push('bio = ?')

@@ -84,6 +84,7 @@ export const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 export const MIN_PASSWORD_LEN = 8
 export const MAX_PASSWORD_LEN = 128
 export const MAX_DISPLAY_NAME_LEN = 32
+export const MAX_FOLIO_TITLE_LEN = 24
 export const MAX_BIO_LEN = 200
 export const MAX_EMAIL_LEN = 120
 
@@ -137,6 +138,7 @@ export interface AuthUser {
   id: string
   handle: string
   displayName: string
+  folioTitle?: string
   bio: string
   avatarKey: string | null
   avatarUrl?: string | null

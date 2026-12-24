@@ -24,6 +24,7 @@ import {
   MOTION_SPRINGS,
   motionSpring,
 } from '../../lib/motionPrefs'
+import { resolveFolioBinding } from '../../lib/folioTheme'
 import { requestOpeningPlayback } from '../../lib/openingIntro'
 import { PinStarIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
@@ -82,6 +83,22 @@ export function resolveSelectedScriptLabel(
   return officialRoleLibrary.getEdition('tb', locale)?.name ?? 'Trouble Brewing'
 }
 
+function resolveOfficialSpineColor(editionId: OfficialEditionId): string {
+  switch (editionId) {
+    case 'tb':
+      return '#8E3B36'
+    case 'bmr':
+      return '#9C7A3C'
+    case 'snv':
+      return '#35536B'
+    case 'ngj':
+    case 'luf':
+      return '#2F5A52'
+    case 'all-roles':
+      return '#4B4339'
+  }
+}
+
 function HomeCustomScriptGroupRow({
   group,
   selectedScriptId,
@@ -99,23 +116,29 @@ function HomeCustomScriptGroupRow({
   const selectedInGroup = group.versions.find((v) => v.id === selectedScriptId)
   const displayVersion = selectedInGroup ?? group.primary
   const active = Boolean(selectedInGroup)
+  const spineColor = resolveFolioBinding(group.nameKey).spineBg
   const verLabel =
     normalizeScriptVersion(displayVersion.version ?? displayVersion.snapshot.version) ??
     t('home:rail.defaultVersion')
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-1.5">
       <button
         type="button"
         aria-pressed={active}
         data-testid={`${testIdPrefix}-custom-script-${displayVersion.id}`}
         onClick={() => onSelectScript(displayVersion.id)}
-        className={`flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1 text-left text-xs transition-colors touch-manipulation ${
+        className={`folio-booklet-tile flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden py-1 pr-2.5 pl-3.5 text-left text-xs touch-manipulation ${
           active
             ? 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--accent)]'
-            : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]/65'
+            : 'text-[var(--ink)]'
         }`}
       >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[2.5px]"
+          style={{ backgroundColor: spineColor }}
+        />
         <span className="flex min-w-0 items-center gap-1.5">
           {group.primary.pinned ? (
             <PinStarIcon filled className="size-3 shrink-0 text-[var(--brass)]" />
@@ -320,8 +343,8 @@ export function HomeScriptSelector({
       </div>
 
       {sourceTab === 'official' ? (
-        <div className="flex flex-col gap-1.5">
-          <div className="grid grid-cols-3 gap-1.5">
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {standardEditions.map((ed) => {
               const active =
                 selectedScript.kind === 'official' &&
@@ -336,18 +359,23 @@ export function HomeScriptSelector({
                   onClick={() =>
                     onSelectScript({ kind: 'official', editionId: ed.id })
                   }
-                  className={`min-h-8 truncate rounded-[2px] border px-2 py-1 text-center text-xs transition-colors touch-manipulation ${
+                  className={`folio-booklet-tile min-h-8 truncate overflow-hidden py-1 pr-2 pl-3 text-center text-xs touch-manipulation ${
                     active
                       ? 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--accent)]'
-                      : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]/65'
+                      : 'text-[var(--ink)]'
                   }`}
                 >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 w-[2.5px]"
+                    style={{ backgroundColor: resolveOfficialSpineColor(ed.id) }}
+                  />
                   {ed.name}
                 </button>
               )
             })}
           </div>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-2">
             {teensyEditions.map((ed) => {
               const active =
                 selectedScript.kind === 'official' &&
@@ -362,19 +390,24 @@ export function HomeScriptSelector({
                   onClick={() =>
                     onSelectScript({ kind: 'official', editionId: ed.id })
                   }
-                  className={`min-h-8 truncate rounded-[2px] border px-2 py-1 text-center text-xs transition-colors touch-manipulation ${
+                  className={`folio-booklet-tile min-h-8 truncate overflow-hidden py-1 pr-2 pl-3 text-center text-xs touch-manipulation ${
                     active
                       ? 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--accent)]'
-                      : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]/65'
+                      : 'text-[var(--ink)]'
                   }`}
                 >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 w-[2.5px]"
+                    style={{ backgroundColor: resolveOfficialSpineColor(ed.id) }}
+                  />
                   {ed.name}
                 </button>
               )
             })}
           </div>
           {collectionEditions.length > 0 ? (
-            <div className="grid grid-cols-1 gap-1.5">
+            <div className="grid grid-cols-1 gap-2">
               {collectionEditions.map((ed) => {
                 const active =
                   selectedScript.kind === 'official' &&
@@ -389,12 +422,19 @@ export function HomeScriptSelector({
                     onClick={() =>
                       onSelectScript({ kind: 'official', editionId: ed.id })
                     }
-                    className={`flex min-h-8 items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1 text-xs transition-colors touch-manipulation ${
+                    className={`folio-booklet-tile flex min-h-8 items-center justify-between gap-2 overflow-hidden py-1 pr-2.5 pl-3.5 text-xs touch-manipulation ${
                       active
                         ? 'border-[var(--brass)] bg-[var(--bg-panel)] font-semibold text-[var(--accent)]'
-                        : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]/65'
+                        : 'text-[var(--ink)]'
                     }`}
                   >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-[2.5px]"
+                      style={{
+                        backgroundColor: resolveOfficialSpineColor(ed.id),
+                      }}
+                    />
                     <span className="truncate">{ed.name}</span>
                     <span className="shrink-0 text-[10px] font-normal text-[var(--ink-muted)] tabular-nums">
                       {t('home:rail.collectionCountBadge', {
@@ -421,7 +461,7 @@ export function HomeScriptSelector({
           </Link>
         </div>
       ) : (
-        <div className="flex max-h-36 flex-col gap-1 overflow-y-auto pr-0.5">
+        <div className="flex max-h-36 flex-col gap-1.5 overflow-y-auto pr-1">
           {groupSavedCustomScripts(customScripts).map((group) => (
             <HomeCustomScriptGroupRow
               key={group.nameKey}
@@ -484,7 +524,7 @@ function NewMatchDeskCard({
   return (
     <section className="grimoire-sheet hidden p-4 xl:block">
       <TarotCornerBrackets />
-      <div className="relative z-10 flex flex-col gap-3">
+      <div className="relative z-10 flex flex-col gap-3.5">
         <div className="flex items-center justify-between gap-2">
           <h3 className="heading-card flex items-center gap-1.5">
             <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--accent)]" />
@@ -572,7 +612,7 @@ function CareerRulerCard({
   return (
     <section aria-label={t('home:rail.statsSummaryAria')} className="grimoire-sheet p-4">
       <TarotCornerBrackets />
-      <div className="relative z-10 flex flex-col gap-3">
+      <div className="relative z-10 flex flex-col gap-3.5">
         <div className="flex items-center justify-between gap-2">
           <h3 className="heading-card flex items-center gap-1.5">
             <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--brass)]" />
@@ -615,29 +655,29 @@ function CareerRulerCard({
         </div>
 
         {goodPct !== null && evilPct !== null ? (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between text-[11px] font-medium tabular-nums">
-              <span className="text-[var(--good)]">
+              <span className="text-[#35536B]">
                 {t('home:rail.goodLine', { wins: summaryStats.goodWins, pct: goodPct })}
               </span>
-              <span className="text-[var(--evil)]">
+              <span className="text-[#8E3B36]">
                 {t('home:rail.evilLine', { wins: summaryStats.evilWins, pct: evilPct })}
               </span>
             </div>
-            <div className="relative h-2 w-full overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]">
+            <div className="relative h-[2px] w-full overflow-hidden bg-[var(--line)]/65">
               <motion.div
                 initial={false}
                 animate={{ scaleX: goodPct / 100 }}
                 transition={motionSpring(motionOn, MOTION_SPRINGS.gentle)}
                 style={{ transformOrigin: 'left center' }}
-                className="absolute inset-y-0 left-0 w-full bg-[var(--good)]"
+                className="absolute inset-y-0 left-0 w-full bg-[#35536B]"
               />
               <motion.div
                 initial={false}
                 animate={{ scaleX: evilPct / 100 }}
                 transition={motionSpring(motionOn, MOTION_SPRINGS.gentle)}
                 style={{ transformOrigin: 'right center' }}
-                className="absolute inset-y-0 right-0 w-full bg-[var(--evil)]"
+                className="absolute inset-y-0 right-0 w-full bg-[#8E3B36]"
               />
             </div>
           </div>
@@ -672,7 +712,7 @@ function QuickUtilitiesCard({
   return (
     <section className="grimoire-sheet hidden p-4 xl:block">
       <TarotCornerBrackets />
-      <div className="relative z-10 flex flex-col gap-2">
+      <div className="relative z-10 flex flex-col gap-2.5">
         <h3 className="heading-card flex items-center gap-1.5">
           <span aria-hidden="true" className="size-1.5 rotate-45 bg-[var(--crystal)]" />
           {t('home:rail.quickLinks')}

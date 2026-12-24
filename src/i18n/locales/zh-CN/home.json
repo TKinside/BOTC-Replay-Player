@@ -9,6 +9,20 @@
     "ongoing": "进行中",
     "finished": "已完结"
   },
+  "group": {
+    "ariaLabel": "对局分组方式",
+    "byScript": "按剧本",
+    "byMonth": "按时间",
+    "flat": "平铺",
+    "expandAll": "全部展开",
+    "collapseAll": "全部收起",
+    "summary": "共 {{groups}} 组 · {{matches}} 局",
+    "expand": "展开",
+    "collapse": "收起",
+    "goodShort": "善 {{count}}",
+    "evilShort": "恶 {{count}}",
+    "ongoingShort": "进行中 {{count}}"
+  },
   "empty": {
     "noMatches": "无匹配对局",
     "emptyList": "暂无对局",

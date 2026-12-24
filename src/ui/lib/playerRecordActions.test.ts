@@ -24,6 +24,7 @@ import {
   LEARN_YES_NO_NOTE_PRESETS,
   MADNESS_OPTIONS,
   mergeRecordIcons,
+  normalizeCustomStatusLabel,
   PLAYER_RECORD_ACTIONS,
   ROLE_CHANGE_OPTIONS,
   STATUS_ANOMALY_GROUPS,
@@ -201,14 +202,59 @@ describe('composeStatusAnomalySnippet', () => {
     ).toBe('小黑恢复正常了（不再疯狂）')
   })
 
-  it('appends free-text custom status', () => {
+  it('appends free-text custom status and release phrases without altering builtins', () => {
     expect(
       composeStatusAnomalySnippet({
         actorName: '满城雪',
         optionId: 'custom-status',
         customText: '被迷住了',
       }),
-    ).toBe('满城雪被迷住了')
+    ).toBe('满城雪获得状态：【被迷住了】')
+    expect(
+      composeStatusAnomalySnippet({
+        actorName: '满城雪',
+        optionId: 'release-custom-status',
+        customText: '被迷住了',
+      }),
+    ).toBe('满城雪解除状态：【被迷住了】')
+    expect(normalizeCustomStatusLabel('【倒吊人】')).toBe('倒吊人')
+    expect(normalizeCustomStatusLabel('「被保护」')).toBe('被保护')
+    expect(
+      composeStatusAnomalySnippet({
+        actorName: '满城雪',
+        optionId: 'custom-status',
+        customText: '【倒吊人】',
+      }),
+    ).toBe('满城雪获得状态：【倒吊人】')
+    expect(
+      composeStatusAnomalySnippet(
+        {
+          actorName: 'Alice',
+          optionId: 'custom-status',
+          customText: 'Charmed',
+        },
+        'en',
+      ),
+    ).toBe('Alice gained status: [Charmed]')
+    expect(
+      composeStatusAnomalySnippet(
+        {
+          actorName: 'Alice',
+          optionId: 'release-custom-status',
+          customText: 'Charmed',
+        },
+        'en',
+      ),
+    ).toBe('Alice cleared status: [Charmed]')
+    expect(
+      composeStatusAnomalySnippet(
+        {
+          actorName: 'Alice',
+          optionId: 'poisoned',
+        },
+        'en',
+      ),
+    ).toBe('Alice became poisoned')
   })
 })
 
@@ -581,13 +627,44 @@ describe('composeClaimRoleSnippet and composeGainAbilitySnippet', () => {
         actorName: '@#p1',
         customClaim: '外来者',
       }),
-    ).toBe('@#p1声称自己是外来者')
+    ).toBe('@#p1【声称】外来者')
     expect(
       composeClaimRoleSnippet({
         actorName: '@#p1',
         customClaim: '自己是外来者',
       }),
-    ).toBe('@#p1声称自己是外来者')
+    ).toBe('@#p1【声称】自己是外来者')
+    expect(
+      composeClaimRoleSnippet({
+        actorName: '@#p1',
+        customClaim: '【声称】双身份（@洗衣妇/#小果）',
+      }),
+    ).toBe('@#p1【声称】双身份（@洗衣妇/#小果）')
+    expect(
+      composeClaimRoleSnippet({
+        actorName: '@#p1',
+        actionPrefix: '【声称】',
+        customClaim: '外来者',
+      }),
+    ).toBe('@#p1【声称】外来者')
+    expect(
+      composeClaimRoleSnippet(
+        {
+          actorName: '@#p1',
+          customClaim: 'Outsider',
+        },
+        'en',
+      ),
+    ).toBe('@#p1 [Claimed] Outsider')
+    expect(
+      composeClaimRoleSnippet(
+        {
+          actorName: '@#p1',
+          customClaim: '[Claimed] Outsider',
+        },
+        'en',
+      ),
+    ).toBe('@#p1 [Claimed] Outsider')
     expect(
       composeClaimRoleSnippet({
         actorName: '@#p1',

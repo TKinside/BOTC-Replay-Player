@@ -103,6 +103,10 @@
   },
   "queue": {
     "title": "待校对队列（{{count}} 局）",
+    "processTitle": "正在识别与整理复盘",
+    "stageSlice": "智能切片",
+    "stageRecognize": "识别座次与日志",
+    "stageAssemble": "匹配剧本与草稿",
     "selectedCount": "已选 {{count}} 局",
     "autoSaveClean": "零警告自动入库",
     "autoSavedCounter": "已自动入库 {{count}} 局",

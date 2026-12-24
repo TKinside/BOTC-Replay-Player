@@ -168,7 +168,7 @@ export function AnnouncementEditor({
     }`
 
   return (
-    <div className="rounded-md border border-[var(--line)] bg-[var(--bg-elevated)]">
+    <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2">
         <div className="flex flex-wrap items-center gap-1">
           <button

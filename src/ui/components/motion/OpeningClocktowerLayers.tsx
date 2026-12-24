@@ -82,11 +82,11 @@ export function RotatingDraftingArcs({
           initial={{ opacity: 0, rotate: AZIMUTH_RING_MOTION.startSweepDeg }}
           animate={{ opacity: 1, rotate: 0 }}
           transition={{
-            duration: AZIMUTH_RING_MOTION.sweepDurationSec * timeScale,
-            delay: AZIMUTH_RING_MOTION.sweepDelaySec * timeScale,
+            duration: AZIMUTH_RING_MOTION.sweepDurationSec * 0.58 * timeScale,
+            delay: (0.44 + AZIMUTH_RING_MOTION.sweepDelaySec * 0.5) * timeScale,
             ease: [0.16, 1, 0.3, 1],
           }}
-          style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+          style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
         >
           <circle cx="0" cy="0" r={AZIMUTH_RING_MOTION.radius + 12} fill="transparent" />
           {AZIMUTH_TICKS.map((t) => (
@@ -112,11 +112,11 @@ export function RotatingDraftingArcs({
             initial={{ opacity: 0, rotate: arc.startSweepDeg }}
             animate={{ opacity: 1, rotate: 0 }}
             transition={{
-              duration: arc.sweepDurationSec * timeScale,
-              delay: arc.sweepDelaySec * timeScale,
+              duration: arc.sweepDurationSec * 0.58 * timeScale,
+              delay: (0.44 + arc.sweepDelaySec * 0.55) * timeScale,
               ease: [0.16, 1, 0.3, 1],
             }}
-            style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+            style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
           >
             <circle cx="0" cy="0" r={arc.outerR + 2} fill="transparent" />
             <path
@@ -151,9 +151,9 @@ export function DraftingNodesLayer({
               type: 'spring',
               stiffness: 420,
               damping: 28,
-              delay: node.delaySec * timeScale,
+              delay: (0.48 + node.delaySec * 0.62) * timeScale,
             }}
-            style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+            style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
           >
             <circle cx="0" cy="0" r={node.size + 2} fill="transparent" />
             {node.kind === 'diamond' ? (
@@ -296,8 +296,8 @@ function BigBenClockStage({
               data-testid="opening-hour-hand"
               initial={{ rotate: -68 }}
               animate={{ rotate: 0 }}
-              transition={{ type: 'spring', stiffness: 190, damping: 18, delay: 0.48 * timeScale }}
-              style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+              transition={{ type: 'spring', stiffness: 220, damping: 19, delay: 0.76 * timeScale }}
+              style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
             >
               <circle cx="0" cy="0" r={30} fill="transparent" />
               <polygon points="0,-27 2.4,-7 0,9 -2.4,-7" fill={INK} />
@@ -306,8 +306,8 @@ function BigBenClockStage({
               data-testid="opening-minute-hand"
               initial={{ rotate: -168 }}
               animate={{ rotate: 0 }}
-              transition={{ type: 'spring', stiffness: 205, damping: 17, delay: 0.52 * timeScale }}
-              style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+              transition={{ type: 'spring', stiffness: 230, damping: 18, delay: 0.8 * timeScale }}
+              style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
             >
               <circle cx="0" cy="0" r={42} fill="transparent" />
               <polygon points="0,-39 1.6,-9 0,12 -1.6,-9" fill={CARMINE} />

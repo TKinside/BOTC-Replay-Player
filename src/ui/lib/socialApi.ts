@@ -5,6 +5,7 @@ import type {
   PublicMatchesFeedResponse,
   PublicMatchWinnerFilter,
   PublicProfileResponse,
+  PublicStorytellersFeedResponse,
   ShareRecordSummary,
   ShareViewResponse,
   SocialItemKind,
@@ -141,11 +142,30 @@ export async function removeBookmark(
   )
 }
 
+export async function fetchPublicStorytellersFeed(
+  params: {
+    q?: string
+    scriptName?: string
+    winner?: PublicMatchWinnerFilter
+    bookmarkedOnly?: boolean
+  },
+  signal?: AbortSignal,
+): Promise<PublicStorytellersFeedResponse> {
+  const qs = new URLSearchParams()
+  if (params.q?.trim()) qs.set('q', params.q.trim())
+  if (params.scriptName) qs.set('scriptName', params.scriptName)
+  if (params.winner && params.winner !== 'all') qs.set('winner', params.winner)
+  if (params.bookmarkedOnly) qs.set('bookmarkedOnly', '1')
+  const query = qs.toString()
+  return socialRequest(`/api/social/public-storytellers${query ? `?${query}` : ''}`, { signal })
+}
+
 export async function fetchPublicMatchesFeed(
   params: {
     q?: string
     scriptName?: string
     winner?: PublicMatchWinnerFilter
+    handle?: string
     page?: number
     pageSize?: number
   },
@@ -155,6 +175,8 @@ export async function fetchPublicMatchesFeed(
   if (params.q?.trim()) qs.set('q', params.q.trim())
   if (params.scriptName) qs.set('scriptName', params.scriptName)
   if (params.winner && params.winner !== 'all') qs.set('winner', params.winner)
+  const cleanHandle = params.handle?.trim().replace(/^@+/, '').trim().toLowerCase()
+  if (cleanHandle) qs.set('handle', cleanHandle)
   if (params.page && params.page > 1) qs.set('page', String(params.page))
   if (params.pageSize) qs.set('pageSize', String(params.pageSize))
   const query = qs.toString()

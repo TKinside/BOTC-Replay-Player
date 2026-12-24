@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { LayoutGroup, motion } from 'motion/react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { useAuth } from '../../../hooks/useAuth'
 import { useLocale } from '../../../hooks/useLocale'
 import { useMotionEnabled } from '../../../hooks/useMotionLevel'
 import {
   MOTION_SPRINGS,
+  motionExitTransition,
   motionSpring,
   motionTransition,
 } from '../../../lib/motionPrefs'
@@ -251,42 +252,56 @@ export function GlobalStatsView() {
             </span>
           </div>
 
-          <motion.div
-            key={tab}
-            role="tabpanel"
-            initial={motionOn ? { opacity: 0, y: 6 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            transition={motionTransition(motionOn, 0.18)}
-          >
-            {tab === 'overview' && (
-              <GlobalOverviewSection
-                buckets={stats.overview.playerBuckets}
-                trend={stats.overview.monthlyTrend}
-              />
-            )}
-            {tab === 'scripts' && (
-              <GlobalScriptSection
-                scripts={stats.scripts}
-                filters={{
-                  timeRange: filters.timeRange,
-                  playerBucket: filters.playerBucket,
-                  minMatches: filters.minMatches,
-                }}
-              />
-            )}
-            {tab === 'roles' && (
-              <GlobalRoleSection
-                roles={stats.roles}
-                faction={filters.faction}
-                onFactionChange={(faction) =>
-                  setFilters((prev) => ({ ...prev, faction }))
+          <div className="relative overflow-x-clip">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={tab}
+                role="tabpanel"
+                initial={motionOn ? { opacity: 0, y: 6 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                exit={
+                  motionOn
+                    ? {
+                        opacity: 0,
+                        y: -4,
+                        pointerEvents: 'none',
+                        transition: motionExitTransition(motionOn, 0.13),
+                      }
+                    : { opacity: 0, pointerEvents: 'none' }
                 }
-              />
-            )}
-            {tab === 'contributors' && (
-              <GlobalContributorsSection contributors={stats.contributors} />
-            )}
-          </motion.div>
+                transition={motionTransition(motionOn, 0.18)}
+              >
+                {tab === 'overview' && (
+                  <GlobalOverviewSection
+                    buckets={stats.overview.playerBuckets}
+                    trend={stats.overview.monthlyTrend}
+                  />
+                )}
+                {tab === 'scripts' && (
+                  <GlobalScriptSection
+                    scripts={stats.scripts}
+                    filters={{
+                      timeRange: filters.timeRange,
+                      playerBucket: filters.playerBucket,
+                      minMatches: filters.minMatches,
+                    }}
+                  />
+                )}
+                {tab === 'roles' && (
+                  <GlobalRoleSection
+                    roles={stats.roles}
+                    faction={filters.faction}
+                    onFactionChange={(faction) =>
+                      setFilters((prev) => ({ ...prev, faction }))
+                    }
+                  />
+                )}
+                {tab === 'contributors' && (
+                  <GlobalContributorsSection contributors={stats.contributors} />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </>
       ) : null}
     </div>

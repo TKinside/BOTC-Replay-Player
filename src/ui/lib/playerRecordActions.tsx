@@ -4,6 +4,7 @@ import {
   normalizeCustomAlignmentLabel,
   stripTextColorMarkup,
 } from '@/lib/customTextCompose'
+import { CLAIM_PREFIX_TAG, CLAIM_PREFIX_TAG_EN } from '@/lib/logSubjectParse'
 
 export type PlayerRecordActionId =
   | 'choose'
@@ -389,6 +390,7 @@ export type StatusAnomalyOptionId =
   | 'recover-drunk'
   | 'recover-mad'
   | 'custom-status'
+  | 'release-custom-status'
 
 export type StatusAnomalyGroupId = 'apply' | 'recover' | 'custom'
 
@@ -510,6 +512,33 @@ export function getStatusAnomalyGroups(
     : STATUS_ANOMALY_GROUPS
 }
 
+/** Trim whitespace and strip matching outer quote/bracket pairs around a custom status label. */
+export function normalizeCustomStatusLabel(raw: string): string {
+  let current = raw.trim()
+  const pairs: readonly [string, string][] = [
+    ['【', '】'],
+    ['「', '」'],
+    ['[', ']'],
+    ['"', '"'],
+    ['“', '”'],
+    ["'", "'"],
+  ]
+  let changed = true
+  while (changed && current.length >= 2) {
+    changed = false
+    for (const [open, close] of pairs) {
+      if (current.startsWith(open) && current.endsWith(close)) {
+        current = current
+          .slice(open.length, current.length - close.length)
+          .trim()
+        changed = true
+        break
+      }
+    }
+  }
+  return current
+}
+
 /** Build the draft snippet for a 状态异常 sub-option. */
 export function composeStatusAnomalySnippet(
   input: {
@@ -542,8 +571,16 @@ export function composeStatusAnomalySnippet(
       case 'recover-mad':
         return `${head}${causeEn}is no longer mad`
       case 'custom-status': {
-        const custom = input.customText?.trim() || ''
-        return `${head}${causeEn}${custom}`.trim()
+        const clean = normalizeCustomStatusLabel(input.customText ?? '')
+        return clean
+          ? `${head}${causeEn}gained status: [${clean}]`
+          : `${head}${causeEn}gained status`.trim()
+      }
+      case 'release-custom-status': {
+        const clean = normalizeCustomStatusLabel(input.customText ?? '')
+        return clean
+          ? `${head}${causeEn}cleared status: [${clean}]`
+          : `${head}${causeEn}cleared status`.trim()
       }
     }
   }
@@ -562,8 +599,16 @@ export function composeStatusAnomalySnippet(
     case 'recover-mad':
       return `${actor}${prefix}${causeEr}恢复正常了（不再疯狂）`
     case 'custom-status': {
-      const custom = input.customText?.trim() || ''
-      return `${actor}${prefix}${causeEr}${custom}`
+      const clean = normalizeCustomStatusLabel(input.customText ?? '')
+      return clean
+        ? `${actor}${prefix}${causeEr}获得状态：【${clean}】`
+        : `${actor}${prefix}${causeEr}获得状态`
+    }
+    case 'release-custom-status': {
+      const clean = normalizeCustomStatusLabel(input.customText ?? '')
+      return clean
+        ? `${actor}${prefix}${causeEr}解除状态：【${clean}】`
+        : `${actor}${prefix}${causeEr}解除状态`
     }
   }
 }
@@ -997,16 +1042,28 @@ export function composeClaimRoleSnippet(
   const actor = input.actorName.trim()
   const prefix = actor ? formatActionPrefix(input.actionPrefix) : ''
   const role = input.roleName?.trim()
-  const custom = (input.customClaim?.trim() ?? '').replace(/^自己是/, '')
+  const cleanCustom = (input.customClaim?.trim() ?? '')
+    .replace(/^(?:【声称】|\[Claimed\])\s*/i, '')
+    .trim()
+  const prefixHasClaimTag =
+    prefix.includes(CLAIM_PREFIX_TAG) || prefix.includes(CLAIM_PREFIX_TAG_EN)
   if (lng === 'en') {
     const lead = joinEnActorPrefix(actor, prefix)
     const head = lead ? `${lead} ` : ''
     if (role) return `${head}claimed to be ${role}`
-    if (custom) return `${head}claimed to be ${custom}`
+    if (cleanCustom) {
+      return prefixHasClaimTag
+        ? `${head}${cleanCustom}`
+        : `${head}${CLAIM_PREFIX_TAG_EN} ${cleanCustom}`
+    }
     return `${head}claimed their role`
   }
   if (role) return `${actor}${prefix}声称自己是${role}`
-  if (custom) return `${actor}${prefix}声称自己是${custom}`
+  if (cleanCustom) {
+    return prefixHasClaimTag
+      ? `${actor}${prefix}${cleanCustom}`
+      : `${actor}${prefix}${CLAIM_PREFIX_TAG}${cleanCustom}`
+  }
   return `${actor}${prefix}声称了自己的角色`
 }
 
