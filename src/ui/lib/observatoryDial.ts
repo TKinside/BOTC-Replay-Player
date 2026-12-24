@@ -9,6 +9,17 @@
 export const OBSERVATORY_DIAL_START_DEG = -105
 export const OBSERVATORY_DIAL_END_DEG = 105
 export const OBSERVATORY_DIAL_SPAN_DEG = 210
+export const BALANCE_MAX_TILT_DEG = 12
+export const BALANCE_HALF_BEAM = 68
+
+export interface BalanceScaleGeometry {
+  tiltAngleDeg: number
+  leftOffsetX: number
+  leftOffsetY: number
+  rightOffsetX: number
+  rightOffsetY: number
+  dominantSide: 'good' | 'evil' | 'even'
+}
 
 export interface ObservatoryDialGeometry {
   totalDecided: number
@@ -81,7 +92,7 @@ export function computeObservatoryDialGeometry(
   const splitAngleDeg = roundCoord(
     OBSERVATORY_DIAL_START_DEG + goodRate * OBSERVATORY_DIAL_SPAN_DEG,
   )
-  const needleAngleDeg = roundCoord((0.5 - goodRate) * OBSERVATORY_DIAL_SPAN_DEG)
+  const needleAngleDeg = splitAngleDeg
 
   return {
     totalDecided,
@@ -185,4 +196,61 @@ export function buildBezelTicks(
   }
 
   return ticks
+}
+
+/**
+ * Computes tilt angle and gravity-vertical pan offsets for a 1px copperplate balance scale.
+ * Convention: left pan = Good, right pan = Evil; higher win rate sinks slightly downward
+ * (`goodRate > 0.5` => `tiltAngleDeg < 0`, `leftOffsetY > 0`, `rightOffsetY < 0`).
+ */
+export function computeBalanceScaleGeometry(
+  goodRate: number | null,
+  halfBeamLength = BALANCE_HALF_BEAM,
+  maxTiltDeg = BALANCE_MAX_TILT_DEG,
+): BalanceScaleGeometry {
+  if (
+    goodRate === null ||
+    !Number.isFinite(goodRate) ||
+    !Number.isFinite(halfBeamLength) ||
+    halfBeamLength <= 0 ||
+    !Number.isFinite(maxTiltDeg) ||
+    maxTiltDeg <= 0
+  ) {
+    return {
+      tiltAngleDeg: 0,
+      leftOffsetX: 0,
+      leftOffsetY: 0,
+      rightOffsetX: 0,
+      rightOffsetY: 0,
+      dominantSide: 'even',
+    }
+  }
+
+  const clampedGood = Math.max(0, Math.min(1, goodRate))
+  const diff = clampedGood - 0.5
+  if (Math.abs(diff) < 1e-4) {
+    return {
+      tiltAngleDeg: 0,
+      leftOffsetX: 0,
+      leftOffsetY: 0,
+      rightOffsetX: 0,
+      rightOffsetY: 0,
+      dominantSide: 'even',
+    }
+  }
+
+  const magnitude = Math.min(maxTiltDeg, Math.pow(Math.abs(diff) * 2, 0.72) * maxTiltDeg)
+  const tiltAngleDeg = roundCoord(-Math.sign(diff) * magnitude)
+  const rad = (tiltAngleDeg * Math.PI) / 180
+  const dx = halfBeamLength * (1 - Math.cos(rad))
+  const dy = halfBeamLength * Math.sin(rad)
+
+  return {
+    tiltAngleDeg,
+    leftOffsetX: roundCoord(dx),
+    leftOffsetY: roundCoord(-dy),
+    rightOffsetX: roundCoord(-dx),
+    rightOffsetY: roundCoord(dy),
+    dominantSide: diff > 0 ? 'good' : 'evil',
+  }
 }

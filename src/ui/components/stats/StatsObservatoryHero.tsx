@@ -3,12 +3,9 @@ import { motion } from 'motion/react'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
 import {
-  buildBezelTicks,
-  buildSvgArcPath,
+  BALANCE_HALF_BEAM,
+  computeBalanceScaleGeometry,
   computeObservatoryDialGeometry,
-  OBSERVATORY_DIAL_END_DEG,
-  OBSERVATORY_DIAL_SPAN_DEG,
-  OBSERVATORY_DIAL_START_DEG,
 } from '../../lib/observatoryDial'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { CountUp } from './CountUp'
@@ -44,13 +41,12 @@ export interface StatsObservatoryHeroProps {
   testId?: string
 }
 
-const DIAL_CX = 100
-const DIAL_CY = 112
-const DIAL_OUTER_R = 76
-const DIAL_TICK_INNER_R = 64
-const DIAL_TICK_OUTER_R = 73
-const DIAL_ARC_R = 54
-const DIAL_INNER_GUIDE_R = 42
+const SCALE_PIVOT_X = 110
+const SCALE_PIVOT_Y = 34
+const SCALE_LEFT_X = SCALE_PIVOT_X - BALANCE_HALF_BEAM
+const SCALE_RIGHT_X = SCALE_PIVOT_X + BALANCE_HALF_BEAM
+const SCALE_PAN_DROP = 34
+const SCALE_BEAM_TICKS = [-48, -32, -16, 16, 32, 48] as const
 
 const THEME_RULE_COLOR = {
   personal: '#8E3B36',
@@ -92,7 +88,7 @@ export function StatsObservatoryHero({
   const motionOn = useMotionEnabled()
   const ruleColor = THEME_RULE_COLOR[theme]
 
-  const dial = useMemo(() => {
+  const balance = useMemo(() => {
     const geom = computeObservatoryDialGeometry(goodWins, evilWins, otherCount)
     const normalizedGood =
       goodRate !== null && Number.isFinite(goodRate)
@@ -100,89 +96,26 @@ export function StatsObservatoryHero({
         : geom.goodRate
     const hasData = normalizedGood !== null
     const safeGoodRate = normalizedGood ?? 0.5
-    const safeEvilRate =
-      evilRate !== null && Number.isFinite(evilRate)
-        ? Math.max(0, Math.min(1, evilRate))
-        : 1 - safeGoodRate
     const goodPct = hasData ? Math.round(safeGoodRate * 100) : null
     const evilPct =
       hasData && goodPct !== null
         ? Math.max(0, Math.min(100, 100 - goodPct))
-        : null
-    const splitAngleDeg = hasData
-      ? OBSERVATORY_DIAL_START_DEG + safeGoodRate * OBSERVATORY_DIAL_SPAN_DEG
-      : 0
-    const needleAngleDeg = hasData
-      ? (0.5 - safeGoodRate) * OBSERVATORY_DIAL_SPAN_DEG
-      : 0
+        : evilRate !== null && Number.isFinite(evilRate)
+          ? Math.max(0, Math.min(100, Math.round(evilRate * 100)))
+          : null
+    const scale = computeBalanceScaleGeometry(
+      hasData ? safeGoodRate : null,
+      BALANCE_HALF_BEAM,
+    )
 
     return {
       hasData,
       goodRate: safeGoodRate,
-      evilRate: safeEvilRate,
       goodPct,
       evilPct,
-      splitAngleDeg,
-      needleAngleDeg,
+      ...scale,
     }
   }, [goodWins, evilWins, otherCount, goodRate, evilRate])
-
-  const staticPaths = useMemo(() => {
-    return {
-      outerBezel: buildSvgArcPath(
-        DIAL_CX,
-        DIAL_CY,
-        DIAL_OUTER_R,
-        OBSERVATORY_DIAL_START_DEG,
-        OBSERVATORY_DIAL_END_DEG,
-      ),
-      trackArc: buildSvgArcPath(
-        DIAL_CX,
-        DIAL_CY,
-        DIAL_ARC_R,
-        OBSERVATORY_DIAL_START_DEG,
-        OBSERVATORY_DIAL_END_DEG,
-      ),
-      innerGuide: buildSvgArcPath(
-        DIAL_CX,
-        DIAL_CY,
-        DIAL_INNER_GUIDE_R,
-        OBSERVATORY_DIAL_START_DEG,
-        OBSERVATORY_DIAL_END_DEG,
-      ),
-      ticks: buildBezelTicks(
-        DIAL_CX,
-        DIAL_CY,
-        DIAL_TICK_INNER_R,
-        DIAL_TICK_OUTER_R,
-        OBSERVATORY_DIAL_START_DEG,
-        OBSERVATORY_DIAL_END_DEG,
-        12,
-      ),
-    }
-  }, [])
-
-  const goodArcPath = useMemo(() => {
-    if (!dial.hasData || dial.goodRate <= 0) return ''
-    return buildSvgArcPath(
-      DIAL_CX,
-      DIAL_CY,
-      DIAL_ARC_R,
-      OBSERVATORY_DIAL_START_DEG,
-      dial.splitAngleDeg,
-    )
-  }, [dial.hasData, dial.goodRate, dial.splitAngleDeg])
-
-  const evilArcPath = useMemo(() => {
-    if (!dial.hasData || dial.evilRate <= 0) return ''
-    return buildSvgArcPath(
-      DIAL_CX,
-      DIAL_CY,
-      DIAL_ARC_R,
-      dial.splitAngleDeg,
-      OBSERVATORY_DIAL_END_DEG,
-    )
-  }, [dial.hasData, dial.evilRate, dial.splitAngleDeg])
 
   return (
     <section
@@ -198,8 +131,8 @@ export function StatsObservatoryHero({
       <TarotCornerBrackets />
 
       <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)]">
-        {/* Left Observatory Dial Bay */}
-        <div className="flex flex-col items-center justify-between border-b border-[var(--line)] bg-[var(--bg-elevated)]/75 px-4 pt-3.5 pb-3 lg:border-r lg:border-b-0">
+        {/* Left 1px Copperplate Balance Scale Bay */}
+        <div className="flex flex-col items-center justify-between border-b border-[var(--line)] bg-[var(--bg-elevated)]/75 px-4 pt-3.5 pb-3.5 lg:border-r lg:border-b-0">
           <div className="flex w-full items-center justify-between gap-2 text-[11px]">
             <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink)]">
               <span
@@ -216,141 +149,273 @@ export function StatsObservatoryHero({
             ) : null}
           </div>
 
-          <div className="relative mt-1 flex w-full max-w-[228px] flex-col items-center">
+          <div className="mt-2 flex w-full max-w-[236px] flex-col items-center">
             <svg
               role="img"
               aria-label={
-                dial.goodPct !== null && dial.evilPct !== null
-                  ? `${dialTitle}: ${goodLabel} ${dial.goodPct}%, ${evilLabel} ${dial.evilPct}%`
+                balance.goodPct !== null && balance.evilPct !== null
+                  ? `${dialTitle}: ${goodLabel} ${balance.goodPct}%, ${evilLabel} ${balance.evilPct}%`
                   : `${dialTitle}: —`
               }
-              viewBox="0 0 200 164"
+              viewBox="0 0 220 112"
               className="h-auto w-full select-none"
               fill="none"
             >
-              {/* Outer calibrated brass bezel */}
-              <path
-                d={staticPaths.outerBezel}
-                stroke="var(--brass)"
-                strokeWidth="0.9"
-                strokeOpacity="0.65"
-              />
-              {/* 13 radial calibration ticks */}
-              {staticPaths.ticks.map((tick) => (
-                <line
-                  key={tick.index}
-                  x1={tick.x1}
-                  y1={tick.y1}
-                  x2={tick.x2}
-                  y2={tick.y2}
-                  stroke={tick.index === 6 ? ruleColor : 'var(--brass)'}
-                  strokeWidth={tick.isMajor ? 1.15 : 0.7}
-                  strokeOpacity={tick.isMajor ? 0.85 : 0.5}
-                />
-              ))}
-              {/* Zenith 50/50 brass diamond */}
-              <polygon
-                points="100,31 102.6,34.5 100,38 97.4,34.5"
-                fill="var(--brass)"
-                fillOpacity="0.85"
-              />
-              {/* Recessed track arc */}
-              <path
-                d={staticPaths.trackArc}
-                stroke="var(--line)"
-                strokeWidth="7"
-                strokeOpacity="0.55"
-                strokeLinecap="butt"
-              />
-              {/* Good / Evil mineral arcs */}
-              {goodArcPath ? (
-                <path
-                  d={goodArcPath}
-                  stroke="var(--good)"
-                  strokeWidth="7"
-                  strokeLinecap="butt"
-                />
-              ) : null}
-              {evilArcPath ? (
-                <path
-                  d={evilArcPath}
-                  stroke="var(--evil)"
-                  strokeWidth="7"
-                  strokeLinecap="butt"
-                />
-              ) : null}
-              {/* Inner dashed brass guide ring */}
-              <path
-                d={staticPaths.innerGuide}
-                stroke="var(--brass)"
-                strokeWidth="0.75"
-                strokeOpacity="0.5"
-                strokeDasharray="2.5 3.5"
-              />
-              {/* Baseline reference chord */}
+              {/* Faint horizontal equilibrium reference guide */}
               <line
                 x1="28"
-                y1="133"
-                x2="172"
-                y2="133"
+                y1={SCALE_PIVOT_Y}
+                x2="192"
+                y2={SCALE_PIVOT_Y}
                 stroke="var(--line)"
                 strokeWidth="0.75"
-                strokeOpacity="0.7"
+                strokeDasharray="2.5 3.5"
+                strokeOpacity="0.75"
               />
-              {/* Central brass equilibrium needle */}
+
+              {/* Top hollow brass zenith finial */}
+              <polygon
+                points={`${SCALE_PIVOT_X},7 ${SCALE_PIVOT_X + 3.5},11 ${SCALE_PIVOT_X},15 ${SCALE_PIVOT_X - 3.5},11`}
+                fill="var(--bg-elevated)"
+                stroke="var(--brass)"
+                strokeWidth="0.9"
+              />
+
+              {/* Static 1px vertical brass pillar & architectural twin base */}
+              <line
+                x1={SCALE_PIVOT_X}
+                y1="15"
+                x2={SCALE_PIVOT_X}
+                y2="96"
+                stroke="var(--brass)"
+                strokeWidth="1"
+                strokeOpacity="0.82"
+              />
+              <line
+                x1="82"
+                y1="96"
+                x2="138"
+                y2="96"
+                stroke="var(--brass)"
+                strokeWidth="1"
+                strokeOpacity="0.78"
+              />
+              <line
+                x1="72"
+                y1="99.5"
+                x2="148"
+                y2="99.5"
+                stroke="var(--brass)"
+                strokeWidth="0.75"
+                strokeOpacity="0.45"
+              />
+
+              {/* Tilting 1px copperplate balance beam */}
               <motion.g
-                data-testid="observatory-dial-needle"
+                data-testid="observatory-balance-beam"
                 initial={motionOn ? { rotate: 0 } : false}
-                animate={{ rotate: dial.needleAngleDeg }}
-                transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+                animate={{ rotate: balance.tiltAngleDeg }}
+                transition={motionSpring(motionOn, MOTION_SPRINGS.gentle)}
                 style={{
                   transformBox: 'fill-box',
                   transformOrigin: 'center',
                 }}
               >
                 <circle
-                  cx={DIAL_CX}
-                  cy={DIAL_CY}
-                  r={DIAL_OUTER_R}
+                  cx={SCALE_PIVOT_X}
+                  cy={SCALE_PIVOT_Y}
+                  r="76"
                   fill="none"
                   stroke="none"
                 />
-                <polygon
-                  points="100,52 102.4,112 100,122 97.6,112"
-                  fill="var(--brass)"
+                {/* Fine upward calibration pointer */}
+                <line
+                  x1={SCALE_PIVOT_X}
+                  y1={SCALE_PIVOT_Y - 13}
+                  x2={SCALE_PIVOT_X}
+                  y2={SCALE_PIVOT_Y}
+                  stroke="var(--brass)"
+                  strokeWidth="0.9"
                 />
-                <polygon
-                  points="100,52 101.2,112 100,112"
-                  fill="var(--ink)"
-                  fillOpacity="0.32"
+                {/* Primary 1.25px brass beam */}
+                <line
+                  x1={SCALE_LEFT_X}
+                  y1={SCALE_PIVOT_Y}
+                  x2={SCALE_RIGHT_X}
+                  y2={SCALE_PIVOT_Y}
+                  stroke="var(--brass)"
+                  strokeWidth="1.25"
+                />
+                {/* Symmetric hair-thin beam ticks */}
+                {SCALE_BEAM_TICKS.map((dx) => (
+                  <line
+                    key={dx}
+                    x1={SCALE_PIVOT_X + dx}
+                    y1={SCALE_PIVOT_Y - 2.4}
+                    x2={SCALE_PIVOT_X + dx}
+                    y2={SCALE_PIVOT_Y + 2.4}
+                    stroke="var(--brass)"
+                    strokeWidth="0.7"
+                    strokeOpacity="0.55"
+                  />
+                ))}
+                {/* End suspension eyelets */}
+                <circle
+                  cx={SCALE_LEFT_X}
+                  cy={SCALE_PIVOT_Y}
+                  r="2.2"
+                  fill="var(--bg-elevated)"
+                  stroke="var(--good)"
+                  strokeWidth="1"
+                />
+                <circle
+                  cx={SCALE_RIGHT_X}
+                  cy={SCALE_PIVOT_Y}
+                  r="2.2"
+                  fill="var(--bg-elevated)"
+                  stroke="var(--evil)"
+                  strokeWidth="1"
                 />
               </motion.g>
-              {/* Pivot hub */}
+
+              {/* Center pivot hub (stationary on top of beam) */}
               <circle
-                cx={DIAL_CX}
-                cy={DIAL_CY}
-                r="5.5"
+                cx={SCALE_PIVOT_X}
+                cy={SCALE_PIVOT_Y}
+                r="3.8"
                 fill="var(--bg-elevated)"
                 stroke="var(--brass)"
-                strokeWidth="1.25"
+                strokeWidth="1.15"
               />
-              <circle cx={DIAL_CX} cy={DIAL_CY} r="2" fill={ruleColor} />
+              <circle cx={SCALE_PIVOT_X} cy={SCALE_PIVOT_Y} r="1.4" fill={ruleColor} />
 
-              {/* Subtle Good/Evil hemisphere ticks at base corners */}
-              <circle cx="34" cy="143" r="2.2" fill="var(--good)" />
-              <circle cx="166" cy="143" r="2.2" fill="var(--evil)" />
+              {/* Left gravity-vertical Good pan */}
+              <motion.g
+                initial={false}
+                animate={{ x: balance.leftOffsetX, y: balance.leftOffsetY }}
+                transition={motionSpring(motionOn, MOTION_SPRINGS.gentle)}
+              >
+                <line
+                  x1={SCALE_LEFT_X}
+                  y1={SCALE_PIVOT_Y + 2}
+                  x2={SCALE_LEFT_X}
+                  y2={SCALE_PIVOT_Y + 14}
+                  stroke="var(--good)"
+                  strokeWidth="0.8"
+                  strokeOpacity="0.65"
+                />
+                <line
+                  x1={SCALE_LEFT_X}
+                  y1={SCALE_PIVOT_Y + 14}
+                  x2={SCALE_LEFT_X - 18}
+                  y2={SCALE_PIVOT_Y + SCALE_PAN_DROP}
+                  stroke="var(--good)"
+                  strokeWidth="0.75"
+                  strokeOpacity="0.55"
+                />
+                <line
+                  x1={SCALE_LEFT_X}
+                  y1={SCALE_PIVOT_Y + 14}
+                  x2={SCALE_LEFT_X + 18}
+                  y2={SCALE_PIVOT_Y + SCALE_PAN_DROP}
+                  stroke="var(--good)"
+                  strokeWidth="0.75"
+                  strokeOpacity="0.55"
+                />
+                <line
+                  x1={SCALE_LEFT_X - 20}
+                  y1={SCALE_PIVOT_Y + SCALE_PAN_DROP}
+                  x2={SCALE_LEFT_X + 20}
+                  y2={SCALE_PIVOT_Y + SCALE_PAN_DROP}
+                  stroke="var(--good)"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${SCALE_LEFT_X - 16} ${SCALE_PIVOT_Y + SCALE_PAN_DROP + 1} Q ${SCALE_LEFT_X} ${SCALE_PIVOT_Y + SCALE_PAN_DROP + 7} ${SCALE_LEFT_X + 16} ${SCALE_PIVOT_Y + SCALE_PAN_DROP + 1}`}
+                  stroke="var(--good)"
+                  strokeWidth="0.75"
+                  strokeOpacity="0.45"
+                />
+                {balance.dominantSide === 'good' ? (
+                  <polygon
+                    points={`${SCALE_LEFT_X},${SCALE_PIVOT_Y + SCALE_PAN_DROP - 10} ${SCALE_LEFT_X + 4.5},${SCALE_PIVOT_Y + SCALE_PAN_DROP - 5.5} ${SCALE_LEFT_X},${SCALE_PIVOT_Y + SCALE_PAN_DROP - 1} ${SCALE_LEFT_X - 4.5},${SCALE_PIVOT_Y + SCALE_PAN_DROP - 5.5}`}
+                    fill="var(--bg-elevated)"
+                    stroke="var(--good)"
+                    strokeWidth="1"
+                  />
+                ) : null}
+              </motion.g>
+
+              {/* Right gravity-vertical Evil pan */}
+              <motion.g
+                initial={false}
+                animate={{ x: balance.rightOffsetX, y: balance.rightOffsetY }}
+                transition={motionSpring(motionOn, MOTION_SPRINGS.gentle)}
+              >
+                <line
+                  x1={SCALE_RIGHT_X}
+                  y1={SCALE_PIVOT_Y + 2}
+                  x2={SCALE_RIGHT_X}
+                  y2={SCALE_PIVOT_Y + 14}
+                  stroke="var(--evil)"
+                  strokeWidth="0.8"
+                  strokeOpacity="0.65"
+                />
+                <line
+                  x1={SCALE_RIGHT_X}
+                  y1={SCALE_PIVOT_Y + 14}
+                  x2={SCALE_RIGHT_X - 18}
+                  y2={SCALE_PIVOT_Y + SCALE_PAN_DROP}
+                  stroke="var(--evil)"
+                  strokeWidth="0.75"
+                  strokeOpacity="0.55"
+                />
+                <line
+                  x1={SCALE_RIGHT_X}
+                  y1={SCALE_PIVOT_Y + 14}
+                  x2={SCALE_RIGHT_X + 18}
+                  y2={SCALE_PIVOT_Y + SCALE_PAN_DROP}
+                  stroke="var(--evil)"
+                  strokeWidth="0.75"
+                  strokeOpacity="0.55"
+                />
+                <line
+                  x1={SCALE_RIGHT_X - 20}
+                  y1={SCALE_PIVOT_Y + SCALE_PAN_DROP}
+                  x2={SCALE_RIGHT_X + 20}
+                  y2={SCALE_PIVOT_Y + SCALE_PAN_DROP}
+                  stroke="var(--evil)"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${SCALE_RIGHT_X - 16} ${SCALE_PIVOT_Y + SCALE_PAN_DROP + 1} Q ${SCALE_RIGHT_X} ${SCALE_PIVOT_Y + SCALE_PAN_DROP + 7} ${SCALE_RIGHT_X + 16} ${SCALE_PIVOT_Y + SCALE_PAN_DROP + 1}`}
+                  stroke="var(--evil)"
+                  strokeWidth="0.75"
+                  strokeOpacity="0.45"
+                />
+                {balance.dominantSide === 'evil' ? (
+                  <polygon
+                    points={`${SCALE_RIGHT_X},${SCALE_PIVOT_Y + SCALE_PAN_DROP - 10} ${SCALE_RIGHT_X + 4.5},${SCALE_PIVOT_Y + SCALE_PAN_DROP - 5.5} ${SCALE_RIGHT_X},${SCALE_PIVOT_Y + SCALE_PAN_DROP - 1} ${SCALE_RIGHT_X - 4.5},${SCALE_PIVOT_Y + SCALE_PAN_DROP - 5.5}`}
+                    fill="var(--bg-elevated)"
+                    stroke="var(--evil)"
+                    strokeWidth="1"
+                  />
+                ) : null}
+              </motion.g>
             </svg>
 
-            {/* Clean tabular-nums Good / Evil readout below the needle */}
-            <div className="-mt-4 flex w-full items-baseline justify-between gap-2 px-1 tabular-nums">
-              <div className="flex items-baseline gap-1">
+            {/* Facing serif Good / Evil readout directly below the scale */}
+            <div className="mt-1.5 flex w-full items-baseline justify-between gap-2 px-0.5 tabular-nums">
+              <div className="flex items-baseline gap-1.5">
                 <span className="text-[11px] text-[var(--ink-muted)]">
                   {goodLabel}
                 </span>
-                <span className="font-manuscript text-lg font-semibold text-[var(--good)]">
-                  {dial.goodPct !== null ? (
+                <span className="font-manuscript text-xl leading-none font-semibold text-[var(--good)]">
+                  {balance.goodPct !== null ? (
                     <>
-                      <CountUp value={dial.goodPct} />%
+                      <CountUp value={balance.goodPct} />%
                     </>
                   ) : (
                     '—'
@@ -360,11 +425,11 @@ export function StatsObservatoryHero({
 
               <span aria-hidden="true" className="h-3 w-px bg-[var(--line)]" />
 
-              <div className="flex items-baseline gap-1">
-                <span className="font-manuscript text-lg font-semibold text-[var(--evil)]">
-                  {dial.evilPct !== null ? (
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-manuscript text-xl leading-none font-semibold text-[var(--evil)]">
+                  {balance.evilPct !== null ? (
                     <>
-                      <CountUp value={dial.evilPct} />%
+                      <CountUp value={balance.evilPct} />%
                     </>
                   ) : (
                     '—'
@@ -376,7 +441,21 @@ export function StatsObservatoryHero({
               </div>
             </div>
 
-            <p className="mt-1 text-center text-[11px] text-[var(--ink-muted)] tabular-nums">
+            {/* 2px GPU scaleX equilibrium bar with crisp 50% brass center tick */}
+            <div className="relative mt-2 w-full">
+              <ObservatoryRateBar
+                ratio={balance.hasData ? balance.goodRate : null}
+                color="var(--good)"
+                secondaryColor="var(--evil)"
+                className="h-[2px]"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-1/2 h-2 w-px -translate-x-1/2 -translate-y-1/2 bg-[var(--brass)]"
+              />
+            </div>
+
+            <p className="mt-1.5 text-center text-[11px] text-[var(--ink-muted)] tabular-nums">
               {dialBreakdown}
             </p>
           </div>
