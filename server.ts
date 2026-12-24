@@ -38,6 +38,13 @@ import { createSocialStore } from './server/social/db.ts'
 import { createSocialRouter } from './server/social/router.ts'
 import { createGlobalStatsStore } from './server/stats/db.ts'
 import { createGlobalStatsRouter } from './server/stats/router.ts'
+import { createMaintenanceStore } from './server/maintenance/store.ts'
+import {
+  createMaintenanceGate,
+  hasValidAdminSession,
+  toPublicMaintenanceState,
+} from './server/maintenance/gate.ts'
+import { createMaintenanceRouter } from './server/maintenance/router.ts'
 
 function readOptionalEnv(name: string): string | null {
   const val = process.env[name]?.trim()
@@ -65,6 +72,7 @@ async function startServer() {
   const db = openAnnouncementDb(dbPath)
   initFeedbackSchema(db)
   runServerMigrations(db)
+  const maintenanceStore = createMaintenanceStore(db)
   const cosConfig = readCosConfigFromEnv()
   const cosClient = createCosClient(cosConfig)
   const resolveAvatarUrl = (key: string | null) => buildCosPublicUrl(cosConfig, key)
@@ -131,6 +139,13 @@ async function startServer() {
     res.status(200).json({ ok: true, timestamp: new Date().toISOString() })
   })
 
+  app.use(
+    createMaintenanceGate({
+      store: maintenanceStore,
+      adminSessionStore: store,
+    }),
+  )
+
   const siteInfo: SiteInfo = {
     icpBeian: readOptionalEnv('ICP_BEIAN'),
     mpsBeian: readOptionalEnv('MPS_BEIAN'),
@@ -170,6 +185,18 @@ async function startServer() {
       onStatsGovernanceChanged: () => {
         globalStatsStore.invalidateCache()
       },
+      getMaintenanceState: (req) =>
+        toPublicMaintenanceState(
+          maintenanceStore.get(),
+          hasValidAdminSession(req, store),
+        ),
+    }),
+  )
+  app.use(
+    createMaintenanceRouter({
+      store: maintenanceStore,
+      adminSessionStore: store,
+      allowedOrigins,
     }),
   )
   app.use(
@@ -250,7 +277,10 @@ async function startServer() {
     app.get('/s/:slug', (req, res) => {
       res.setHeader('Cache-Control', 'no-cache')
       const slug = typeof req.params.slug === 'string' ? req.params.slug.trim() : ''
-      const ogInfo = slug ? socialStore.getShareOgInfo(slug) : null
+      const ogInfo =
+        slug && !maintenanceStore.get().enabled
+          ? socialStore.getShareOgInfo(slug)
+          : null
       if (!ogInfo) {
         res.type('html').send(cachedIndexHtml)
         return
@@ -266,7 +296,10 @@ async function startServer() {
     app.get('/u/:handle', (req, res) => {
       res.setHeader('Cache-Control', 'no-cache')
       const handle = typeof req.params.handle === 'string' ? req.params.handle.trim() : ''
-      const ogInfo = handle ? socialStore.getProfileOgInfo(handle) : null
+      const ogInfo =
+        handle && !maintenanceStore.get().enabled
+          ? socialStore.getProfileOgInfo(handle)
+          : null
       if (!ogInfo) {
         res.type('html').send(cachedIndexHtml)
         return

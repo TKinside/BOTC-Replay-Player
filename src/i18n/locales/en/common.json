@@ -503,5 +503,19 @@
     "shareBtn": "Share",
     "batchPublicConfirmDesc": "Publish all {{count}} cloud matches? They will appear on Public Replays and your profile.",
     "batchPrivateConfirmDesc": "Set all {{count}} cloud matches back to private? Existing direct share links remain unaffected."
+  },
+  "maintenance": {
+    "dialogTitle": "Cloud service under maintenance",
+    "dialogDefaultDesc": "The server is upgrading. Sign-in, cloud sync, and sharing are temporarily paused.",
+    "etaChip": "Estimated recovery {{time}}",
+    "overdueLabel": "Maintenance is taking slightly longer",
+    "continueLocalBtn": "Continue with local tools",
+    "localSafeHint": "Local replays remain safe and sync automatically once service resumes.",
+    "localSafeShort": "Local tools remain available",
+    "bannerTitle": "Cloud maintenance",
+    "bannerEta": "ETA {{time}}",
+    "bannerNoEta": "Recovery time TBD",
+    "bannerBypass": "Maintenance mode active · Admin access bypassed",
+    "bannerRecovered": "Cloud service restored, syncing local changes"
   }
 }

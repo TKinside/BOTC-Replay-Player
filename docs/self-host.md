@@ -167,3 +167,28 @@ docker compose ps
 docker compose logs -f --tail=100 app
 docker compose logs -f --tail=100 caddy-prod
 ```
+
+---
+
+## 六、维护模式与宕机兜底页
+
+站点维护分为两层：
+
+1. **宕机兜底页（`deploy/maintenance.html`）**：当 `app` 容器停止或重建（返回 502/503/504）时，Caddy 自动对网页请求返回静态维护页（状态码 503、`Cache-Control: no-store`），对 `/api/*` 返回 `{"error":"服务暂时不可用，正在维护","code":"maintenance"}`。页面每 20 秒探测一次 `/api/health`，恢复后自动刷新。
+   - 重新生成静态页：`npm run build:maintenance`（修改 `MaintenanceOrrery` 或 `renderMaintenancePage.tsx` 后需执行并提交更新后的 `deploy/maintenance.html`）。
+   - Caddy 使用目录挂载（`./deploy:/etc/caddy/site:ro`），避免 `rsync` 替换文件后单文件挂载失步。
+2. **手动维护模式（`/admin` → 概览页顶部）**：状态保存在 SQLite `site_settings.maintenance_mode`，即时生效无需重启。开启后：
+   - 除 `/api/health`、`/api/capabilities`、`/api/announcements`、`/api/image-proxy`、`/api/vision-proxy` 及 `/api/admin/*` 外，所有 `/api/*` 返回 503（带 `Retry-After`）。
+   - 持有有效管理员会话（`botc_admin_session`）的请求不受拦截。
+   - 普通用户首次进入时弹出全屏维护说明，关闭后顶部常驻维护横幅，本机复盘记录仍可正常使用；维护结束后前端会在 60 秒内（或切回标签页时）自动恢复并补传待同步改动。
+
+### 兜底页实测命令
+
+部署完成后，可在服务器上临时停止并恢复 `app` 容器以验证兜底页效果：
+
+```bash
+cd /opt/botc-replay-player
+docker compose stop app
+# 打开 https://botc-replayer.top 确认显示维护页，/api/sync/bootstrap 返回 503
+docker compose start app
+```

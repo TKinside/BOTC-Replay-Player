@@ -221,7 +221,13 @@ function BigBenSpireAndBelfry() {
   )
 }
 
-function BigBenClockStage({ timeScale }: { timeScale: number }) {
+function BigBenClockStage({
+  timeScale,
+  staticHands = false,
+}: {
+  timeScale: number
+  staticHands?: boolean
+}) {
   const { cx, cy } = DIAL_CENTER
   return (
     <g>
@@ -273,26 +279,41 @@ function BigBenClockStage({ timeScale }: { timeScale: number }) {
 
       {/* Sharp Gothic mechanical hands locking crisply to midnight XII */}
       <g transform={`translate(${cx}, ${cy})`}>
-        <motion.g
-          data-testid="opening-hour-hand"
-          initial={{ rotate: -68 }}
-          animate={{ rotate: 0 }}
-          transition={{ type: 'spring', stiffness: 190, damping: 18, delay: 0.48 * timeScale }}
-          style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
-        >
-          <circle cx="0" cy="0" r={30} fill="transparent" />
-          <polygon points="0,-27 2.4,-7 0,9 -2.4,-7" fill={INK} />
-        </motion.g>
-        <motion.g
-          data-testid="opening-minute-hand"
-          initial={{ rotate: -168 }}
-          animate={{ rotate: 0 }}
-          transition={{ type: 'spring', stiffness: 205, damping: 17, delay: 0.52 * timeScale }}
-          style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
-        >
-          <circle cx="0" cy="0" r={42} fill="transparent" />
-          <polygon points="0,-39 1.6,-9 0,12 -1.6,-9" fill={CARMINE} />
-        </motion.g>
+        {staticHands ? (
+          <>
+            <g>
+              <circle cx="0" cy="0" r={30} fill="transparent" />
+              <polygon points="0,-27 2.4,-7 0,9 -2.4,-7" fill={INK} />
+            </g>
+            <g>
+              <circle cx="0" cy="0" r={42} fill="transparent" />
+              <polygon points="0,-39 1.6,-9 0,12 -1.6,-9" fill={CARMINE} />
+            </g>
+          </>
+        ) : (
+          <>
+            <motion.g
+              data-testid="opening-hour-hand"
+              initial={{ rotate: -68 }}
+              animate={{ rotate: 0 }}
+              transition={{ type: 'spring', stiffness: 190, damping: 18, delay: 0.48 * timeScale }}
+              style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+            >
+              <circle cx="0" cy="0" r={30} fill="transparent" />
+              <polygon points="0,-27 2.4,-7 0,9 -2.4,-7" fill={INK} />
+            </motion.g>
+            <motion.g
+              data-testid="opening-minute-hand"
+              initial={{ rotate: -168 }}
+              animate={{ rotate: 0 }}
+              transition={{ type: 'spring', stiffness: 205, damping: 17, delay: 0.52 * timeScale }}
+              style={{ originX: 0.5, originY: 0.5, transformBox: 'fill-box' }}
+            >
+              <circle cx="0" cy="0" r={42} fill="transparent" />
+              <polygon points="0,-39 1.6,-9 0,12 -1.6,-9" fill={CARMINE} />
+            </motion.g>
+          </>
+        )}
         <circle cx="0" cy="0" r="3.4" fill={PARCHMENT} stroke={INK} strokeWidth="1.2" />
         <circle cx="0" cy="0" r="1.4" fill={CARMINE} />
       </g>
@@ -362,6 +383,17 @@ export function SlenderBigBenBlueprint({
       <BigBenSpireAndBelfry />
       <BigBenFlutedShaft />
       <BigBenClockStage timeScale={timeScale} />
+    </g>
+  )
+}
+
+/** Static-hands Big Ben line blueprint safe for SSR / `renderToStaticMarkup` and maintenance orrery scenes. */
+export function StaticBigBenBlueprint({ className }: { className?: string }) {
+  return (
+    <g className={className}>
+      <BigBenSpireAndBelfry />
+      <BigBenFlutedShaft />
+      <BigBenClockStage timeScale={1} staticHands />
     </g>
   )
 }

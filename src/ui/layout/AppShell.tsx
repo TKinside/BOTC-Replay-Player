@@ -8,6 +8,12 @@ import {
 } from '../components/announcements/AnnouncementCenter'
 import { AnnouncementBanner } from '../components/announcements/AnnouncementBanner'
 import {
+  MaintenanceBanner,
+  type MaintenanceBannerMode,
+} from '../components/maintenance/MaintenanceBanner'
+import { MaintenanceNoticeDialog } from '../components/maintenance/MaintenanceNoticeDialog'
+import { readMaintenanceAck } from '@/lib/siteMaintenance'
+import {
   FeedbackHeaderButton,
   FeedbackModal,
 } from '../components/feedback/FeedbackModal'
@@ -53,6 +59,7 @@ import { useOpeningPlayback } from '../hooks/useOpeningPlayback'
 import {
   MOTION_DURATION,
   MOTION_SPRINGS,
+  motionExitTransition,
   motionSpring,
   motionTransition,
 } from '../lib/motionPrefs'
@@ -161,6 +168,36 @@ export function AppShell() {
     null,
   )
   const [brandHovered, setBrandHovered] = useState(false)
+  const [maintenanceAck, setMaintenanceAck] = useState<string | null>(() =>
+    readMaintenanceAck(),
+  )
+  const [maintenanceRecovered, setMaintenanceRecovered] = useState(false)
+  const prevBlockingRef = useRef(auth.maintenanceBlocking)
+
+  useEffect(() => {
+    const wasBlocking = prevBlockingRef.current
+    prevBlockingRef.current = auth.maintenanceBlocking
+    if (wasBlocking && !auth.maintenanceBlocking) {
+      const showTimer = window.setTimeout(() => setMaintenanceRecovered(true), 0)
+      const hideTimer = window.setTimeout(() => setMaintenanceRecovered(false), 4000)
+      return () => {
+        window.clearTimeout(showTimer)
+        window.clearTimeout(hideTimer)
+      }
+    }
+    if (auth.maintenanceBlocking) {
+      const resetTimer = window.setTimeout(() => setMaintenanceRecovered(false), 0)
+      return () => window.clearTimeout(resetTimer)
+    }
+  }, [auth.maintenanceBlocking])
+
+  const maintenanceBannerMode: MaintenanceBannerMode | null = auth.maintenanceBlocking
+    ? 'blocking'
+    : auth.capabilities.maintenance?.bypass
+      ? 'bypass'
+      : maintenanceRecovered
+        ? 'recovered'
+        : null
 
   useEffect(() => {
     let activeController: AbortController | null = null
@@ -493,6 +530,28 @@ export function AppShell() {
       </header>
 
       <AnimatePresence initial={false}>
+        {maintenanceBannerMode ? (
+          <motion.div
+            key={`maintenance-banner-${maintenanceBannerMode}`}
+            className="relative z-10"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              y: -8,
+              transition: motionExitTransition(
+                motionOn,
+                MOTION_DURATION.enter * 0.72,
+              ),
+            }}
+            transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+          >
+            <MaintenanceBanner
+              mode={maintenanceBannerMode}
+              maintenance={auth.capabilities.maintenance}
+            />
+          </motion.div>
+        ) : null}
         {activeBanner ? (
           <motion.div
             key={activeBanner.id}
@@ -606,6 +665,12 @@ export function AppShell() {
       <AuthModal
         open={auth.authAvailable && authOpen}
         onClose={() => setAuthOpen(false)}
+      />
+
+      <MaintenanceNoticeDialog
+        maintenance={auth.capabilities.maintenance}
+        ackStartedAt={maintenanceAck}
+        onAcknowledge={(startedAt) => setMaintenanceAck(startedAt)}
       />
 
       <CloudMergeWizardModal suppressed={authOpen} />

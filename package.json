@@ -8,6 +8,7 @@
     "dev": "tsx server.ts",
     "start": "NODE_ENV=production node server.ts",
     "build": "tsc -b && vite build",
+    "build:maintenance": "tsx --tsconfig tsconfig.app.json scripts/buildMaintenancePage.tsx",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",

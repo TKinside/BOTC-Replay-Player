@@ -247,5 +247,24 @@
     "revokeConfirmDesc": "确认撤回 @{{author}} 的分享链接 {{slug}}？作者原始对局/剧本不会被删除。",
     "loadFailed": "加载总览数据失败",
     "actionFailed": "操作失败，请重试"
+  },
+  "maintenance": {
+    "title": "站点维护模式",
+    "statusOn": "维护中",
+    "statusOff": "正常运行",
+    "hint": "开启后除健康检查、公告与管理接口外，全部云端接口返回 503；管理员会话不受拦截，无需重启容器。",
+    "messageLabel": "维护说明（选填，≤ 200 字）",
+    "messagePlaceholder": "例如：正在升级数据库结构，预计 20 分钟完成。",
+    "etaLabel": "预计恢复时间（选填）",
+    "enableBtn": "开启维护",
+    "saveBtn": "保存修改",
+    "disableBtn": "结束维护",
+    "saved": "已保存",
+    "confirmEnableTitle": "开启维护模式",
+    "confirmEnableDesc": "开启后普通用户的登录、云同步与分享接口将立即返回 503，本机复盘仍可正常使用。",
+    "confirmDisableTitle": "结束维护模式",
+    "confirmDisableDesc": "结束后将恢复全部云端接口访问，在线用户会在 60 秒内自动恢复同步。",
+    "errLoad": "读取维护状态失败",
+    "errSave": "更新维护状态失败"
   }
 }

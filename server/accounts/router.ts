@@ -47,6 +47,7 @@ export interface AccountRouterOptions {
   loginLimiter?: LoginRateLimiter
   recoverLimiter?: LoginRateLimiter
   onStatsGovernanceChanged?: () => void
+  getMaintenanceState?: (req: express.Request) => unknown
 }
 
 function getClientIp(req: express.Request): string {
@@ -105,7 +106,7 @@ function mountPublicAndAuthRoutes(
     recover: LoginRateLimiter
   },
 ): void {
-  router.get('/api/capabilities', (_req, res) => {
+  router.get('/api/capabilities', (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.status(200).json({
@@ -117,6 +118,7 @@ function mountPublicAndAuthRoutes(
       registrationMode: options.userStore.getRegistrationMode(),
       cosBackupConfigured: options.cosBackupConfigured,
       cosMediaConfigured: options.cosMediaConfigured,
+      maintenance: options.getMaintenanceState?.(req) ?? null,
     })
   })
 

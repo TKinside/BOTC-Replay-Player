@@ -32,6 +32,12 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      - name: Validate Caddy configs
+        run: |
+          for f in Caddyfile.prod Caddyfile.staging; do
+            docker run --rm -v "$PWD/deploy:/etc/caddy/site:ro" caddy:2-alpine caddy validate --config "/etc/caddy/site/$f" --adapter caddyfile
+          done
+
   deploy:
     needs: verify
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -119,7 +125,18 @@ jobs:
             docker compose logs --tail=50 app
             exit 1
           fi
-          echo "==> [5/5] Pruning dangling Docker images & BuildKit cache"
+          echo "==> [5/6] Refreshing running Caddy proxy config"
+          for svc in caddy-prod caddy-staging; do
+            profile=\${svc#caddy-}
+            if [ -n "\$(docker ps -q --filter "label=com.docker.compose.service=\$svc")" ]; then
+              if docker compose --profile "\$profile" up -d --no-deps "\$svc"; then
+                docker compose --profile "\$profile" exec -T "\$svc" caddy reload --config "/etc/caddy/site/Caddyfile.\$profile" --adapter caddyfile || echo "Warning: caddy reload failed for \$svc" >&2
+              else
+                echo "Warning: caddy refresh failed for \$svc" >&2
+              fi
+            fi
+          done
+          echo "==> [6/6] Pruning dangling Docker images & BuildKit cache"
           docker image prune -f || true
           docker builder prune -f --keep-storage=2GB || true
           docker system df || true

@@ -9,6 +9,7 @@ export async function GET(): Promise<Response> {
       registrationMode: 'closed',
       cosBackupConfigured: false,
       cosMediaConfigured: false,
+      maintenance: null,
     },
     {
       status: 200,

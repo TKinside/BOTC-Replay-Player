@@ -247,5 +247,24 @@
     "revokeConfirmDesc": "Force-revoke share {{slug}} by @{{author}}? Their original item remains untouched.",
     "loadFailed": "Failed to load overview stats",
     "actionFailed": "Operation failed, please try again"
+  },
+  "maintenance": {
+    "title": "Site Maintenance Mode",
+    "statusOn": "Active",
+    "statusOff": "Operational",
+    "hint": "When active, all cloud APIs except health, announcements, and admin return 503 immediately without restarting containers. Admin sessions bypass this gate.",
+    "messageLabel": "Notice (optional, ≤ 200 chars)",
+    "messagePlaceholder": "e.g. Upgrading database schema, estimated 20 minutes.",
+    "etaLabel": "Estimated recovery (optional)",
+    "enableBtn": "Enable maintenance",
+    "saveBtn": "Save changes",
+    "disableBtn": "End maintenance",
+    "saved": "Saved",
+    "confirmEnableTitle": "Enable maintenance mode",
+    "confirmEnableDesc": "Cloud sign-in, sync, and sharing APIs will return 503 for non-admin visitors immediately. Local replay editing remains available.",
+    "confirmDisableTitle": "End maintenance mode",
+    "confirmDisableDesc": "All cloud APIs will reopen immediately and online clients will resume syncing within 60 seconds.",
+    "errLoad": "Failed to load maintenance state",
+    "errSave": "Failed to update maintenance state"
   }
 }

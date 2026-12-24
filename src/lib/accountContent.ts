@@ -114,6 +114,13 @@ export const RESERVED_HANDLES: ReadonlySet<string> = new Set([
   'botc',
 ])
 
+export interface SiteMaintenanceState {
+  message: string
+  expectedEndAt: string | null
+  startedAt: string
+  bypass: boolean
+}
+
 export interface SiteCapabilities {
   available: boolean
   auth: boolean
@@ -123,6 +130,7 @@ export interface SiteCapabilities {
   registrationMode: RegistrationMode
   cosBackupConfigured: boolean
   cosMediaConfigured: boolean
+  maintenance: SiteMaintenanceState | null
 }
 
 export interface AuthUser {

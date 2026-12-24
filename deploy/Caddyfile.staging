@@ -1,4 +1,20 @@
 :80 {
 	encode zstd gzip
 	reverse_proxy app:3000
+	handle_errors 502 503 504 {
+		@api path /api/*
+		handle @api {
+			header Content-Type "application/json; charset=utf-8"
+			header Cache-Control "no-store"
+			respond `{"error":"服务暂时不可用，正在维护","code":"maintenance"}` 503
+		}
+		handle {
+			root * /etc/caddy/site
+			rewrite * /maintenance.html
+			header Cache-Control "no-store"
+			file_server {
+				status 503
+			}
+		}
+	}
 }

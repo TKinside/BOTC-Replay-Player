@@ -15,6 +15,7 @@ import type {
   UserAccountStatus,
   UserGroupSummary,
 } from '@/lib/accountContent'
+import { parseSiteMaintenance } from '@/lib/siteMaintenance'
 
 export const AUTH_CHANGED_EVENT = 'botc:auth-changed'
 export const AUTH_OPEN_EVENT = 'botc:open-auth-modal'
@@ -35,6 +36,7 @@ export const EMPTY_CAPABILITIES: SiteCapabilities = {
   registrationMode: 'closed',
   cosBackupConfigured: false,
   cosMediaConfigured: false,
+  maintenance: null,
 }
 
 export class AuthApiError extends Error {
@@ -105,6 +107,7 @@ export async function fetchSiteCapabilities(
       registrationMode: obj.registrationMode ?? 'invite_only',
       cosBackupConfigured: Boolean(obj.cosBackupConfigured),
       cosMediaConfigured: Boolean(obj.cosMediaConfigured),
+      maintenance: parseSiteMaintenance(obj.maintenance),
     }
   } catch {
     return EMPTY_CAPABILITIES
@@ -384,5 +387,30 @@ export async function revokeAdminShare(
 ): Promise<{ ok: true; slug: string; revokedAt: string }> {
   return requestJson(`/api/admin/shares/${encodeURIComponent(slug)}/revoke`, {
     method: 'POST',
+  })
+}
+
+export interface AdminMaintenanceState {
+  enabled: boolean
+  message: string
+  expectedEndAt: string | null
+  startedAt: string | null
+  updatedAt: string | null
+}
+
+export async function fetchAdminMaintenance(): Promise<{
+  maintenance: AdminMaintenanceState
+}> {
+  return requestJson('/api/admin/settings/maintenance')
+}
+
+export async function updateAdminMaintenance(payload: {
+  enabled: boolean
+  message: string
+  expectedEndAt: string | null
+}): Promise<{ maintenance: AdminMaintenanceState }> {
+  return requestJson('/api/admin/settings/maintenance', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
   })
 }

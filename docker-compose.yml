@@ -39,8 +39,9 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8080:80"
+    command: ["caddy", "run", "--config", "/etc/caddy/site/Caddyfile.staging", "--adapter", "caddyfile"]
     volumes:
-      - ./deploy/Caddyfile.staging:/etc/caddy/Caddyfile:ro
+      - ./deploy:/etc/caddy/site:ro
 
   caddy-prod:
     image: caddy:2-alpine
@@ -53,8 +54,9 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    command: ["caddy", "run", "--config", "/etc/caddy/site/Caddyfile.prod", "--adapter", "caddyfile"]
     volumes:
-      - ./deploy/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - ./deploy:/etc/caddy/site:ro
       - caddy_data:/data
       - caddy_config:/config
 

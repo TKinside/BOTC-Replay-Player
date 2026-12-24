@@ -223,6 +223,12 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
   const debounceTimerRef = useRef<number | null>(null)
   const lastPullMsRef = useRef(0)
   const flushRef = useRef<((options?: { forcePull?: boolean }) => Promise<void>) | null>(null)
+  const maintenanceBlockingRef = useRef(auth.maintenanceBlocking)
+  const prevMaintenanceBlockingRef = useRef(auth.maintenanceBlocking)
+
+  useEffect(() => {
+    maintenanceBlockingRef.current = auth.maintenanceBlocking
+  }, [auth.maintenanceBlocking])
 
   const commitMeta = useCallback(
     (next: UserSyncMeta) => {
@@ -258,6 +264,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
     async (options?: { forcePull?: boolean }) => {
       if (!userId || !metaRef.current) return
       if (!metaRef.current.initialized) return
+      if (maintenanceBlockingRef.current) return
       if (inFlightRef.current) {
         retriggerRef.current = true
         return
@@ -469,6 +476,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
 
   const schedulePush = useCallback(() => {
     if (!userId || !metaRef.current?.initialized) return
+    if (maintenanceBlockingRef.current) return
     clearDebounce()
     debounceTimerRef.current = window.setTimeout(() => {
       debounceTimerRef.current = null
@@ -484,6 +492,8 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
     setLastSyncedAt(loaded.lastSyncedAt)
     setConflicts([])
     setErrorMessage(null)
+
+    if (maintenanceBlockingRef.current) return
 
     if (loaded.initialized) {
       await flushAndPullInternal({ forcePull: true })
@@ -672,6 +682,18 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [clearDebounce, commitMeta, flushAndPullInternal, schedulePush, userId])
+
+  useEffect(() => {
+    const wasBlocking = prevMaintenanceBlockingRef.current
+    prevMaintenanceBlockingRef.current = auth.maintenanceBlocking
+    if (wasBlocking && !auth.maintenanceBlocking && userId) {
+      if (metaRef.current?.initialized) {
+        void flushAndPullInternal({ forcePull: true })
+      } else {
+        void bootstrapForUser()
+      }
+    }
+  }, [auth.maintenanceBlocking, bootstrapForUser, flushAndPullInternal, userId])
 
   const executeInitialMerge = useCallback(
     async (strategy: InitialMergeStrategy) => {

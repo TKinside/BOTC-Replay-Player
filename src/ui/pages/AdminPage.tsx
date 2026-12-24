@@ -19,6 +19,7 @@ import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { GrimoireConfirmDialog } from '../components/motion/GrimoireConfirmDialog'
 import { AdminFeedbackPanel } from '../components/feedback/AdminFeedbackPanel'
 import { AdminOverviewAndModerationPanel } from '../components/admin/AdminOverviewAndModerationPanel'
+import { AdminMaintenancePanel } from '../components/admin/AdminMaintenancePanel'
 import { AdminUsersAndBackupPanel } from '../components/admin/AdminUsersAndBackupPanel'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
@@ -507,7 +508,10 @@ export function AdminPage() {
       </LayoutGroup>
 
       {activeTab === 'overview' ? (
-        <AdminOverviewAndModerationPanel onUnauthorized={handleUnauthorized} />
+        <>
+          <AdminMaintenancePanel onUnauthorized={handleUnauthorized} />
+          <AdminOverviewAndModerationPanel onUnauthorized={handleUnauthorized} />
+        </>
       ) : activeTab === 'feedback' ? (
         <AdminFeedbackPanel
           onUnauthorized={handleUnauthorized}

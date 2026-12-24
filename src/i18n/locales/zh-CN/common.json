@@ -503,5 +503,19 @@
     "shareBtn": "分享",
     "batchPublicConfirmDesc": "确认将你云端的全部 {{count}} 局对局设为公开？公开后将在「公开复盘」广场与个人主页展示。",
     "batchPrivateConfirmDesc": "确认将你云端的全部 {{count}} 局对局设为仅自己可见？已生成的口令分享链接不受影响。"
+  },
+  "maintenance": {
+    "dialogTitle": "云端服务维护中",
+    "dialogDefaultDesc": "服务器正在升级，登录、云同步与分享功能暂时不可用。",
+    "etaChip": "预计 {{time}} 恢复",
+    "overdueLabel": "维护略有延长，请稍候",
+    "continueLocalBtn": "继续使用本地功能",
+    "localSafeHint": "本机复盘记录不受影响，维护结束后会自动恢复同步。",
+    "localSafeShort": "本机复盘照常可用",
+    "bannerTitle": "云端服务维护中",
+    "bannerEta": "预计 {{time}} 恢复",
+    "bannerNoEta": "恢复时间待定",
+    "bannerBypass": "维护模式已开启 · 管理员访问不受限",
+    "bannerRecovered": "云端服务已恢复，正在同步本机改动"
   }
 }
