@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
-import { MOTION_EASE } from '../../lib/motionPrefs'
+import { MOTION_EASE, motionExitTransition } from '../../lib/motionPrefs'
 
 export interface AstrolabeLoaderProps {
   label?: string
   delayMs?: number
+  framed?: boolean
   className?: string
 }
+
+const FRAMED_SHELL_CLS =
+  'rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)]/95 px-5 py-3.5 shadow-[0_8px_22px_-12px_rgb(43_36_29_/_0.2)]'
 
 const OUTER_TICKS = Array.from({ length: 12 }, (_, i) => {
   const rad = ((i * 30 - 90) * Math.PI) / 180
@@ -26,11 +30,12 @@ const OUTER_TICKS = Array.from({ length: 12 }, (_, i) => {
 
 /**
  * Minimalist 1px copperplate dual-ring astrolabe gear loader with optional
- * flicker-prevention delay (180ms default).
+ * parchment brass frame and flicker-prevention delay (0ms default).
  */
 export function AstrolabeLoader({
   label,
-  delayMs = 180,
+  delayMs = 0,
+  framed = false,
   className = '',
 }: AstrolabeLoaderProps) {
   const motionOn = useMotionEnabled()
@@ -48,10 +53,21 @@ export function AstrolabeLoader({
   return (
     <motion.div
       data-testid="astrolabe-loader"
-      initial={immediate ? false : { opacity: 0 }}
-      animate={{ opacity: visible ? 1 : 0 }}
-      transition={{ duration: immediate ? 0 : 0.2, ease: MOTION_EASE }}
-      className={`flex flex-col items-center gap-2 text-center select-none ${className}`.trim()}
+      initial={
+        motionOn && delayMs <= 0
+          ? { opacity: 0.92, scale: 0.97 }
+          : immediate
+            ? false
+            : { opacity: 0 }
+      }
+      animate={visible ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.97 }}
+      exit={{
+        opacity: 0,
+        scale: 0.97,
+        transition: motionExitTransition(motionOn, 0.15),
+      }}
+      transition={{ duration: motionOn ? 0.2 : 0, ease: MOTION_EASE }}
+      className={`flex flex-col items-center gap-2 text-center select-none ${framed ? FRAMED_SHELL_CLS : ''} ${className}`.trim()}
     >
       <svg
         aria-hidden="true"

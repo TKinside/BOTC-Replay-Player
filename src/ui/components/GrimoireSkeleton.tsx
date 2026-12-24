@@ -179,9 +179,7 @@ export function GrimoireSkeleton({
         {variant === 'panel' ? <PanelSkeletonBody /> : null}
       </div>
       <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
-        <div className="rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)]/95 px-5 py-3.5 shadow-[0_8px_22px_-12px_rgb(43_36_29_/_0.2)]">
-          <AstrolabeLoader label={label} delayMs={180} />
-        </div>
+        <AstrolabeLoader label={label} delayMs={0} framed />
       </div>
     </div>
   )

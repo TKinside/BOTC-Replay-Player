@@ -166,6 +166,7 @@ export async function fetchPublicMatchesFeed(
     scriptName?: string
     winner?: PublicMatchWinnerFilter
     handle?: string
+    date?: string
     page?: number
     pageSize?: number
   },
@@ -177,6 +178,8 @@ export async function fetchPublicMatchesFeed(
   if (params.winner && params.winner !== 'all') qs.set('winner', params.winner)
   const cleanHandle = params.handle?.trim().replace(/^@+/, '').trim().toLowerCase()
   if (cleanHandle) qs.set('handle', cleanHandle)
+  const cleanDate = params.date?.trim()
+  if (cleanDate && /^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) qs.set('date', cleanDate)
   if (params.page && params.page > 1) qs.set('page', String(params.page))
   if (params.pageSize) qs.set('pageSize', String(params.pageSize))
   const query = qs.toString()

@@ -27,6 +27,9 @@ describe('GrimoireSkeleton', () => {
       expect(html).toContain(`aria-label="${item.label}"`)
       expect(html).toContain(`<span class="sr-only">${item.label}</span>`)
       expect(html).toContain('grimoire-skeleton-bar')
+      expect(html).toContain('data-testid="astrolabe-loader"')
+      expect(html).toContain('<svg')
+      expect(html).not.toMatch(/opacity:\s*0(?![.\d])/)
     }
   })
 })

@@ -2,7 +2,10 @@ import { useLocale } from '../../../hooks/useLocale'
 import type { GlobalStatsPayload } from '../../../lib/globalStatsApi'
 import { CountUp } from '../CountUp'
 
-/** 4-cell architectural KPI summary ruler for the global leaderboard. */
+/**
+ * 4-cell architectural KPI summary ruler for the global leaderboard.
+ * Kept exported for compatibility; `StatsObservatoryHero` replaces its primary usage on `/stats/global`.
+ */
 export function GlobalKpiRuler({
   overview,
 }: {

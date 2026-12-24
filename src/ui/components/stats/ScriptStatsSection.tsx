@@ -18,6 +18,7 @@ import {
 import { DisclosureChevronIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { EChartBox } from './EChartBox'
+import { CopperplateRankSeal, ObservatoryRateBar } from './StatsLedgerTabs'
 
 interface ScriptStatsSectionProps {
   scripts: readonly ScriptStatRow[]
@@ -155,9 +156,12 @@ export function ScriptStatsSection({
             </div>
 
             <div className="overflow-x-auto rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]">
-              <table className="w-full min-w-[34rem] border-collapse text-left text-xs">
+              <table className="w-full min-w-[36rem] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-[var(--line)] bg-[var(--bg-deep)]/65 text-[var(--ink-muted)]">
+                    <th className="w-11 px-2.5 py-2 text-center font-medium">
+                      {t('stats:observatory.colRank')}
+                    </th>
                     <th className="px-3 py-2 font-medium">{t('stats:scripts.colScript')}</th>
                     <th className="px-2.5 py-2 font-medium text-right">{t('stats:scripts.colGames')}</th>
                     <th className="px-2.5 py-2 font-medium text-right">{t('stats:scripts.colGoodWinRate')}</th>
@@ -167,7 +171,7 @@ export function ScriptStatsSection({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--line)]/60 tabular-nums">
-                  {scripts.map((row) => {
+                  {scripts.map((row, idx) => {
                     const active = selectedScript === row.scriptName
                     const hasMultipleVersions = row.versions.length > 1
                     const isExpanded =
@@ -183,6 +187,11 @@ export function ScriptStatsSection({
                               : 'hover:bg-[var(--bg-deep)]/45'
                           }`}
                         >
+                          <td className="px-2.5 py-2.5 text-center">
+                            <div className="flex items-center justify-center">
+                              <CopperplateRankSeal rank={idx + 1} />
+                            </div>
+                          </td>
                           <td className="px-3 py-2.5 font-medium text-[var(--ink)]">
                             <div className="flex flex-wrap items-center gap-1.5">
                               {hasMultipleVersions ? (
@@ -228,10 +237,18 @@ export function ScriptStatsSection({
                           </td>
                           <td className="px-2.5 py-2.5 text-right">{row.games}</td>
                           <td className="px-2.5 py-2.5 text-right text-[var(--good)]">
-                            {formatPct(row.goodWinRate)}
-                            <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
-                              ({row.goodWins})
-                            </span>
+                            <div>
+                              {formatPct(row.goodWinRate)}
+                              <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
+                                ({row.goodWins})
+                              </span>
+                            </div>
+                            <ObservatoryRateBar
+                              ratio={row.goodWinRate}
+                              color="var(--good)"
+                              secondaryColor="var(--evil)"
+                              className="mt-1 h-[2px]"
+                            />
                           </td>
                           <td className="px-2.5 py-2.5 text-right text-[var(--evil)]">
                             {formatPct(row.evilWinRate)}
@@ -268,7 +285,10 @@ export function ScriptStatsSection({
                                       : 'bg-[var(--bg-deep)]/35 hover:bg-[var(--bg-deep)]/65'
                                   }`}
                                 >
-                                  <td className="border-l-[3px] border-l-[var(--brass)]/75 py-2 pr-3 pl-7 text-[11px] text-[var(--ink)]">
+                                  <td className="border-l-[3px] border-l-[var(--brass)]/75 px-2.5 py-2 text-center text-[10px] text-[var(--ink-muted)]">
+                                    ·
+                                  </td>
+                                  <td className="py-2 pr-3 pl-5 text-[11px] text-[var(--ink)]">
                                     <span className="inline-flex items-center gap-1.5">
                                       <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-1.5 py-0.2 font-medium">
                                         {verText}
@@ -284,10 +304,18 @@ export function ScriptStatsSection({
                                     {ver.games}
                                   </td>
                                   <td className="px-2.5 py-2 text-right text-[11px] text-[var(--good)]">
-                                    {formatPct(ver.goodWinRate)}
-                                    <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
-                                      ({ver.goodWins})
-                                    </span>
+                                    <div>
+                                      {formatPct(ver.goodWinRate)}
+                                      <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
+                                        ({ver.goodWins})
+                                      </span>
+                                    </div>
+                                    <ObservatoryRateBar
+                                      ratio={ver.goodWinRate}
+                                      color="var(--good)"
+                                      secondaryColor="var(--evil)"
+                                      className="mt-1 h-[2px]"
+                                    />
                                   </td>
                                   <td className="px-2.5 py-2 text-right text-[11px] text-[var(--evil)]">
                                     {formatPct(ver.evilWinRate)}

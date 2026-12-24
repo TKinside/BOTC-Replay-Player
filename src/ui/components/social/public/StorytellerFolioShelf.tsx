@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { LayoutGroup, motion } from 'motion/react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { Match } from '@/domain'
 import {
   buildProfilePath,
@@ -13,6 +13,7 @@ import { fetchPublicProfileMatch } from '../../../lib/socialApi'
 import { resolveFolioBinding, type FolioBindingPalette } from '../../../lib/folioTheme'
 import { useAuth } from '../../../hooks/useAuth'
 import { useLocale } from '../../../hooks/useLocale'
+import { useMinimumLoadingDuration } from '../../../hooks/useMinimumLoadingDuration'
 import { useMotionEnabled, useMotionLevel } from '../../../hooks/useMotionLevel'
 import {
   MOTION_DURATION,
@@ -545,6 +546,7 @@ export function StorytellerFolioShelf({
   const motionLevel = useMotionLevel()
   const motionOff = motionLevel === 'off'
   const finePointer = useFinePointer()
+  const showSkeleton = useMinimumLoadingDuration(loading && !data)
 
   const items = useMemo(() => data?.items ?? [], [data?.items])
   const isDirty = q !== '' || scriptName !== '' || winner !== 'all' || bookmarkedOnly
@@ -780,32 +782,68 @@ export function StorytellerFolioShelf({
         </p>
       ) : null}
 
-      {loading && !data ? (
-        <GrimoireSkeleton variant="panel" label={t('common:loading.public')} />
-      ) : items.length === 0 ? (
-        <div className="grimoire-sheet relative px-6 py-12 text-center">
-          <TarotCornerBrackets />
-          <div className="relative z-10 flex flex-col items-center gap-2.5">
-            <DraftingEmptyEmblem variant="folio" className="size-10 opacity-75" />
-            <p className="font-manuscript text-sm text-[var(--ink)]">
-              {t('common:publicPlaza.folioEmptyShelf')}
-            </p>
-            <p className="text-xs text-[var(--ink-muted)]">
-              {t('common:publicPlaza.folioEmptyShelfHint')}
-            </p>
-            {isDirty ? (
-              <button
-                type="button"
-                onClick={onResetFilters}
-                className="btn-secondary mt-1 min-h-8 px-3 text-xs"
-              >
-                {t('common:actions.reset')}
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3">
+      <div className="relative">
+        <AnimatePresence mode="popLayout" initial={false}>
+          {showSkeleton ? (
+            <motion.div
+              key="folio-skeleton"
+              initial={motionOn ? { opacity: 0 } : false}
+              animate={{ opacity: 1 }}
+              exit={{
+                opacity: 0,
+                pointerEvents: 'none',
+                transition: motionExitTransition(motionOn, MOTION_DURATION.exit),
+              }}
+              transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+            >
+              <GrimoireSkeleton variant="panel" label={t('common:loading.public')} />
+            </motion.div>
+          ) : items.length === 0 ? (
+            <motion.div
+              key="folio-empty"
+              initial={motionOn ? { opacity: 0, y: 6 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{
+                opacity: 0,
+                pointerEvents: 'none',
+                transition: motionExitTransition(motionOn, MOTION_DURATION.exit),
+              }}
+              transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+              className="grimoire-sheet relative px-6 py-12 text-center"
+            >
+              <TarotCornerBrackets />
+              <div className="relative z-10 flex flex-col items-center gap-2.5">
+                <DraftingEmptyEmblem variant="folio" className="size-10 opacity-75" />
+                <p className="font-manuscript text-sm text-[var(--ink)]">
+                  {t('common:publicPlaza.folioEmptyShelf')}
+                </p>
+                <p className="text-xs text-[var(--ink-muted)]">
+                  {t('common:publicPlaza.folioEmptyShelfHint')}
+                </p>
+                {isDirty ? (
+                  <button
+                    type="button"
+                    onClick={onResetFilters}
+                    className="btn-secondary mt-1 min-h-8 px-3 text-xs"
+                  >
+                    {t('common:actions.reset')}
+                  </button>
+                ) : null}
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="folio-shelf"
+              initial={motionOn ? { opacity: 0, y: 6 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{
+                opacity: 0,
+                pointerEvents: 'none',
+                transition: motionExitTransition(motionOn, MOTION_DURATION.exit),
+              }}
+              transition={motionTransition(motionOn, MOTION_DURATION.enter)}
+              className="space-y-3"
+            >
           {/* Minimalist 3D Perspective Folio Shelf Stage */}
           <section
             data-testid="storyteller-folio-shelf"
@@ -1131,8 +1169,10 @@ export function StorytellerFolioShelf({
               </div>
             </motion.div>
           ) : null}
-        </div>
-      )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       <PublicMatchViewerModal
         match={activeMatch}

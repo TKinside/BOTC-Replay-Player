@@ -565,4 +565,98 @@ describe('GET /api/social/public-storytellers & handle-scoped public-matches', (
     expect(res.items[0]?.handle).toBe('alice_folio')
     expect(res.items[0]?.folioTitle).toBe('暗流手札典藏')
   })
+
+  it('returns daily timelineBuckets with outcome counts, filters items/total by date while preserving buckets, and ignores invalid date', async () => {
+    const h = await createHarness()
+    const viewer = h.register('viewer', '观众')
+    const alice = h.register('alice_tl', 'Alice')
+    const bob = h.register('bob_tl', 'Bob')
+
+    h.seedMatch(alice.user, 'd1-good', {
+      title: 'Dec 20 Good',
+      scriptName: '暗流涌动',
+      winner: 'good',
+      updatedAt: '2026-12-20T09:00:00.000Z',
+      visibility: 'public',
+    })
+    h.seedMatch(alice.user, 'd1-evil', {
+      title: 'Dec 20 Evil',
+      scriptName: '黯月初升',
+      winner: 'evil',
+      updatedAt: '2026-12-20T15:30:00.000Z',
+      visibility: 'public',
+    })
+    h.seedMatch(bob.user, 'd1-other', {
+      title: 'Dec 20 Other',
+      scriptName: '暗流涌动',
+      winner: 'unset',
+      updatedAt: '2026-12-20T21:00:00.000Z',
+      visibility: 'public',
+    })
+    h.seedMatch(bob.user, 'd2-good', {
+      title: 'Dec 22 Good',
+      scriptName: '暗流涌动',
+      winner: 'good',
+      updatedAt: '2026-12-22T11:00:00.000Z',
+      visibility: 'public',
+    })
+    h.seedMatch(alice.user, 'd3-evil', {
+      title: 'Dec 23 Evil',
+      scriptName: '梦殒春宵',
+      winner: 'evil',
+      updatedAt: '2026-12-23T08:00:00.000Z',
+      visibility: 'public',
+    })
+
+    const full = (await (
+      await fetch(`${h.baseUrl}/api/social/public-matches`, {
+        headers: { Cookie: viewer.cookie },
+      })
+    ).json()) as PublicMatchesFeedResult
+
+    expect(full.total).toBe(5)
+    expect(full.timelineBuckets).toEqual([
+      { date: '2026-12-23', count: 1, goodWins: 0, evilWins: 1, otherCount: 0 },
+      { date: '2026-12-22', count: 1, goodWins: 1, evilWins: 0, otherCount: 0 },
+      { date: '2026-12-20', count: 3, goodWins: 1, evilWins: 1, otherCount: 1 },
+    ])
+
+    // Filtering by date narrows items & total while preserving full timelineBuckets
+    const filtered = (await (
+      await fetch(`${h.baseUrl}/api/social/public-matches?date=2026-12-20`, {
+        headers: { Cookie: viewer.cookie },
+      })
+    ).json()) as PublicMatchesFeedResult
+
+    expect(filtered.total).toBe(3)
+    expect(filtered.items.map((m) => m.clientId)).toEqual(['d1-other', 'd1-evil', 'd1-good'])
+    expect(filtered.timelineBuckets).toEqual(full.timelineBuckets)
+
+    // Combining date + scriptName filters both buckets (by scriptName) and items (by scriptName + date)
+    const combined = (await (
+      await fetch(
+        `${h.baseUrl}/api/social/public-matches?scriptName=${encodeURIComponent('暗流涌动')}&date=2026-12-22`,
+        { headers: { Cookie: viewer.cookie } },
+      )
+    ).json()) as PublicMatchesFeedResult
+
+    expect(combined.total).toBe(1)
+    expect(combined.items.map((m) => m.clientId)).toEqual(['d2-good'])
+    expect(combined.timelineBuckets).toEqual([
+      { date: '2026-12-22', count: 1, goodWins: 1, evilWins: 0, otherCount: 0 },
+      { date: '2026-12-20', count: 2, goodWins: 1, evilWins: 0, otherCount: 1 },
+    ])
+
+    // Invalid date parameter is ignored
+    for (const badDate of ['2026-12', '2026/12/20', 'not-a-date', '2026-12-20T00:00:00Z']) {
+      const ignored = (await (
+        await fetch(
+          `${h.baseUrl}/api/social/public-matches?date=${encodeURIComponent(badDate)}`,
+          { headers: { Cookie: viewer.cookie } },
+        )
+      ).json()) as PublicMatchesFeedResult
+      expect(ignored.total).toBe(5)
+      expect(ignored.timelineBuckets).toEqual(full.timelineBuckets)
+    }
+  })
 })

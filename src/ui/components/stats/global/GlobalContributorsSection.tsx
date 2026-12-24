@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useLocale } from '../../../hooks/useLocale'
 import type { GlobalStatsContributorItem } from '../../../lib/globalStatsApi'
 import { TarotCornerBrackets } from '../../GrimoireOrnaments'
+import { CopperplateRankSeal, ObservatoryRateBar } from '../StatsLedgerTabs'
 import { UserAvatar } from '../../social/UserAvatar'
 import { UserGroupBadge } from '../../social/UserGroupBadge'
 
@@ -44,9 +45,7 @@ export function GlobalContributorsSection({
                       to={`/u/${encodeURIComponent(c.handle)}`}
                       className="inline-flex items-center gap-2.5 text-[var(--ink)] hover:text-[var(--accent)]"
                     >
-                      <span className="w-5 text-center font-mono text-[11px] text-[var(--ink-muted)]">
-                        {idx + 1}
-                      </span>
+                      <CopperplateRankSeal rank={idx + 1} />
                       <UserAvatar
                         avatarUrl={c.avatarUrl}
                         displayName={c.displayName}
@@ -66,7 +65,19 @@ export function GlobalContributorsSection({
                     {c.eligibleMatches}
                   </td>
                   <td className="py-2.5 pl-2 text-right text-[var(--good)]">
-                    {c.goodRate !== null ? `${c.goodRate.toFixed(1)}%` : '—'}
+                    {c.goodRate !== null ? (
+                      <div className="ml-auto flex w-20 flex-col items-end gap-1">
+                        <span className="font-medium">{c.goodRate.toFixed(1)}%</span>
+                        <ObservatoryRateBar
+                          ratio={c.goodRate / 100}
+                          color="var(--good)"
+                          secondaryColor="var(--evil)"
+                          className="h-[3px]"
+                        />
+                      </div>
+                    ) : (
+                      <span className="text-[var(--ink-muted)]">—</span>
+                    )}
                   </td>
                 </tr>
               ))}

@@ -17,6 +17,7 @@ import { usePageTransition } from '../../hooks/usePageTransition'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { CountUp } from './CountUp'
 import { EChartBox } from './EChartBox'
+import { ObservatoryRateBar } from './StatsLedgerTabs'
 
 function statsOutcomeBadgeClasses(kind: StatsOutcomeKind): string {
   switch (kind) {
@@ -53,7 +54,10 @@ interface StatsOverviewSectionProps {
   hideKpi?: boolean
 }
 
-/** Crisp 1px 4-cell KPI architectural ruler kept pinned above segmented stats tabs. */
+/**
+ * Crisp 1px 4-cell KPI architectural ruler.
+ * Retained as a named export; `StatsObservatoryHero` replaces its primary usage on `/stats`.
+ */
 export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
   const { t } = useLocale()
   const goodPct =
@@ -111,19 +115,12 @@ export function StatsKpiRuler({ summary }: { summary: MatchStatsSummary }) {
               : ''}
           </p>
           {goodPct !== null && evilPct !== null ? (
-            <div
-              aria-hidden="true"
-              className="mt-1.5 flex h-[2px] w-full overflow-hidden bg-[var(--line)]/60"
-            >
-              <span
-                className="h-full bg-[var(--good)]"
-                style={{ width: `${goodPct}%` }}
-              />
-              <span
-                className="h-full bg-[var(--evil)]"
-                style={{ width: `${evilPct}%` }}
-              />
-            </div>
+            <ObservatoryRateBar
+              ratio={summary.goodWinRate}
+              color="var(--good)"
+              secondaryColor="var(--evil)"
+              className="mt-1.5 h-[2px]"
+            />
           ) : null}
         </div>
 

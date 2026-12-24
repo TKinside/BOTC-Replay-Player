@@ -336,6 +336,7 @@ export interface PublicMatchesFeedQuery {
   scriptName: string
   winner: PublicMatchWinnerFilter
   handle?: string
+  date?: string
   page: number
   pageSize: number
 }
@@ -401,12 +402,21 @@ export interface PublicMatchFeedItem {
   }
 }
 
+export interface PublicMatchesTimelineBucket {
+  date: string
+  count: number
+  goodWins: number
+  evilWins: number
+  otherCount: number
+}
+
 export interface PublicMatchesFeedResult {
   items: PublicMatchFeedItem[]
   total: number
   page: number
   pageSize: number
   availableScripts: Array<{ scriptName: string; count: number }>
+  timelineBuckets: PublicMatchesTimelineBucket[]
 }
 
 export interface MyMatchVisibilityItem {
@@ -438,6 +448,8 @@ export function parsePublicMatchesFeedQuery(
     typeof raw.handle === 'string'
       ? raw.handle.trim().replace(/^@+/, '').trim().toLowerCase().slice(0, 32)
       : ''
+  const rawDate = typeof raw.date === 'string' ? raw.date.trim() : ''
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : ''
   const parsedPage =
     typeof raw.page === 'string' || typeof raw.page === 'number'
       ? Number.parseInt(String(raw.page), 10)
@@ -453,6 +465,7 @@ export function parsePublicMatchesFeedQuery(
     scriptName,
     winner,
     ...(normalizedHandle ? { handle: normalizedHandle } : {}),
+    ...(date ? { date } : {}),
     page,
     pageSize,
   }

@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { LayoutGroup, motion } from 'motion/react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { Match } from '@/domain'
 import { localizeScriptName } from '@/lib/roleLocalization'
 import {
-  buildProfilePath,
   type PublicMatchFeedItem,
   type PublicMatchesFeedResponse,
   type PublicMatchWinnerFilter,
@@ -12,8 +10,14 @@ import {
 import { resolveFolioBinding } from '../../../lib/folioTheme'
 import { fetchPublicMatchesFeed, fetchPublicProfileMatch } from '../../../lib/socialApi'
 import { useLocale } from '../../../hooks/useLocale'
+import { useMinimumLoadingDuration } from '../../../hooks/useMinimumLoadingDuration'
 import { useMotionEnabled } from '../../../hooks/useMotionLevel'
-import { MOTION_SPRINGS, motionSpring } from '../../../lib/motionPrefs'
+import {
+  MOTION_SPRINGS,
+  motionExitTransition,
+  motionSpring,
+  motionTransition,
+} from '../../../lib/motionPrefs'
 import { TarotCornerBrackets } from '../../GrimoireOrnaments'
 import { DraftingEmptyEmblem } from '../../DraftingEmptyEmblem'
 import { GrimoireSkeleton } from '../../GrimoireSkeleton'
@@ -23,30 +27,11 @@ import {
   type MatchReadOnlyStageAuthor,
 } from '../MatchReadOnlyStage'
 import { UserAvatar } from '../UserAvatar'
-import { UserGroupBadge } from '../UserGroupBadge'
+import { PublicChronicleTimeline } from './PublicChronicleTimeline'
 
 const PAGE_SIZE = 12
 const SELECT_CLS =
   'min-h-9 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--ink)] outline-none focus:border-[var(--brass)]'
-
-function winnerBadge(winner: string | null, t: (k: string) => string) {
-  if (winner === 'good') {
-    return {
-      label: t('common:publicPlaza.winnerGood'),
-      cls: 'border-[var(--good)]/35 bg-[var(--good)]/10 text-[var(--good)]',
-    }
-  }
-  if (winner === 'evil') {
-    return {
-      label: t('common:publicPlaza.winnerEvil'),
-      cls: 'border-[var(--evil)]/35 bg-[var(--evil)]/10 text-[var(--evil)]',
-    }
-  }
-  return {
-    label: t('common:publicPlaza.winnerOther'),
-    cls: 'border-[var(--line)] bg-[var(--bg-deep)]/75 text-[var(--ink-muted)]',
-  }
-}
 
 export interface PublicMatchesFeedTabProps {
   selectedAuthorHandle?: string | null
@@ -70,13 +55,15 @@ export function PublicMatchesFeedTab({
   const [debouncedQ, setDebouncedQ] = useState('')
   const [scriptName, setScriptName] = useState('')
   const [winner, setWinner] = useState<PublicMatchWinnerFilter>('all')
+  const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [page, setPage] = useState(1)
 
   const [data, setData] = useState<PublicMatchesFeedResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadedKey, setLoadedKey] = useState('')
-  const reqKey = `${debouncedQ}|${scriptName}|${winner}|${page}`
+  const reqKey = `${debouncedQ}|${scriptName}|${winner}|${selectedDate ?? ''}|${page}`
   const loading = loadedKey !== reqKey
+  const showSkeleton = useMinimumLoadingDuration(loading && !data)
 
   // Controlled/uncontrolled selected match state
   const [localSelection, setLocalSelection] = useState<{
@@ -122,6 +109,11 @@ export function PublicMatchesFeedTab({
     else setLocalSelection(null)
   }, [onCloseMatch])
 
+  const handleSelectDate = useCallback((nextDate: string | null) => {
+    setSelectedDate(nextDate)
+    setPage(1)
+  }, [])
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQ(q.trim())
@@ -133,7 +125,14 @@ export function PublicMatchesFeedTab({
   useEffect(() => {
     const controller = new AbortController()
     void fetchPublicMatchesFeed(
-      { q: debouncedQ, scriptName, winner, page, pageSize: PAGE_SIZE },
+      {
+        q: debouncedQ,
+        scriptName,
+        winner,
+        date: selectedDate || undefined,
+        page,
+        pageSize: PAGE_SIZE,
+      },
       controller.signal,
     )
       .then((res) => {
@@ -150,7 +149,7 @@ export function PublicMatchesFeedTab({
         }
       })
     return () => controller.abort()
-  }, [debouncedQ, scriptName, winner, page, reqKey, t])
+  }, [debouncedQ, scriptName, winner, selectedDate, page, reqKey, t])
 
   const targetMatchKey =
     activeAuthorHandle && activeMatchId ? `${activeAuthorHandle}:${activeMatchId}` : ''
@@ -326,7 +325,13 @@ export function PublicMatchesFeedTab({
   }
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
-  const isDirty = q !== '' || scriptName !== '' || winner !== 'all'
+  const isDirty = q !== '' || scriptName !== '' || winner !== 'all' || selectedDate !== null
+  const hasChronicleContent = Boolean(
+    data &&
+      (data.items.length > 0 ||
+        (data.timelineBuckets && data.timelineBuckets.length > 0) ||
+        selectedDate !== null),
+  )
 
   return (
     <div className="space-y-4">
@@ -377,6 +382,7 @@ export function PublicMatchesFeedTab({
               setDebouncedQ('')
               setScriptName('')
               setWinner('all')
+              setSelectedDate(null)
               setPage(1)
             }}
             className="btn-ghost min-h-8 px-2.5 text-xs"
@@ -426,130 +432,101 @@ export function PublicMatchesFeedTab({
         </p>
       ) : null}
 
-      {loading && !data ? (
-        <p className="py-10 text-center text-xs text-[var(--ink-muted)]">
-          {t('common:loading.generic')}
-        </p>
-      ) : !data || data.items.length === 0 ? (
-        <div className="grimoire-sheet relative px-6 py-12 text-center">
-          <TarotCornerBrackets />
-          <div className="relative z-10 flex flex-col items-center gap-2.5">
-            <DraftingEmptyEmblem variant="folio" className="size-10 opacity-75" />
-            <p className="font-manuscript text-sm text-[var(--ink)]">
-              {t('common:publicPlaza.emptyFeed')}
-            </p>
-            <p className="text-xs text-[var(--ink-muted)]">
-              {t('common:publicPlaza.emptyFeedHint')}
-            </p>
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-            {data.items.map((item) => {
-              const badge = winnerBadge(item.winner, (k) => t(k as 'common:publicPlaza.winnerGood'))
-              const itemKey = `${item.author.handle}:${item.clientId}`
-              return (
-                <article
-                  key={itemKey}
-                  data-testid={`public-feed-card-${item.clientId}`}
-                  className="grimoire-sheet-interactive relative flex flex-col justify-between gap-3 p-4"
-                >
-                  <TarotCornerBrackets className="z-10" />
+      <AnimatePresence mode="popLayout" initial={false}>
+        {showSkeleton ? (
+          <motion.div
+            key="chronicle-loading"
+            initial={false}
+            animate={{ opacity: 1 }}
+            exit={{
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.15),
+            }}
+          >
+            <GrimoireSkeleton variant="panel" label={t('common:loading.public')} />
+          </motion.div>
+        ) : !hasChronicleContent || !data ? (
+          <motion.div
+            key="chronicle-empty"
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.15),
+            }}
+            transition={motionTransition(motionOn, 0.24)}
+            className="grimoire-sheet relative px-6 py-12 text-center"
+          >
+            <TarotCornerBrackets />
+            <div className="relative z-10 flex flex-col items-center gap-2.5">
+              <DraftingEmptyEmblem variant="folio" className="size-10 opacity-75" />
+              <p className="font-manuscript text-sm text-[var(--ink)]">
+                {t('common:publicPlaza.emptyFeed')}
+              </p>
+              <p className="text-xs text-[var(--ink-muted)]">
+                {t('common:publicPlaza.emptyFeedHint')}
+              </p>
+            </div>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="chronicle-content"
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.15),
+            }}
+            transition={motionTransition(motionOn, 0.24)}
+            className="space-y-4"
+          >
+            <PublicChronicleTimeline
+              items={data.items}
+              timelineBuckets={data.timelineBuckets}
+              totalMatches={data.total}
+              selectedDate={selectedDate}
+              onSelectDate={handleSelectDate}
+              onOpenMatch={(authorHandle, clientId) => {
+                setPageTurnDir(1)
+                openMatch(authorHandle, clientId, false)
+              }}
+            />
+
+            {totalPages > 1 ? (
+              <div className="flex items-center justify-between gap-2 pt-1 text-xs text-[var(--ink-muted)]">
+                <span className="tabular-nums">
+                  {t('common:publicPlaza.pageSummary', {
+                    page: data.page,
+                    totalPages,
+                    total: data.total,
+                  })}
+                </span>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setPageTurnDir(1)
-                      openMatch(item.author.handle, item.clientId, false)
-                    }}
-                    className="relative z-10 flex flex-1 flex-col gap-1.5 text-left"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="btn-secondary min-h-8 px-3 text-xs"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-manuscript min-w-0 flex-1 truncate text-base font-semibold text-[var(--ink)]">
-                        {item.title || item.scriptName}
-                      </h3>
-                      <span className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}`}>
-                        {badge.label}
-                      </span>
-                    </div>
-                    <p className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-muted)] tabular-nums">
-                      <span>{item.scriptName}</span>
-                      {item.scriptVersion ? (
-                        <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1 font-mono text-[10px]">
-                          {item.scriptVersion}
-                        </span>
-                      ) : null}
-                      <span>· {item.playerCount}P</span>
-                      <span>· {item.eventCount} {locale === 'en' ? 'logs' : '条'}</span>
-                    </p>
+                    {t('common:publicPlaza.prevPage')}
                   </button>
-
-                  <div className="relative z-10 flex items-center justify-between gap-2 border-t border-[var(--line)]/65 pt-2.5 text-xs">
-                    <Link
-                      to={buildProfilePath(item.author.handle)}
-                      className="inline-flex min-w-0 items-center gap-2 text-[var(--ink)] hover:text-[var(--accent)]"
-                    >
-                      <UserAvatar
-                        avatarUrl={item.author.avatarUrl}
-                        displayName={item.author.displayName}
-                        handle={item.author.handle}
-                        size="xs"
-                      />
-                      <span className="truncate font-medium">{item.author.displayName}</span>
-                      <UserGroupBadge badge={item.author.groupBadge ?? null} />
-                    </Link>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                        {item.updatedAt.slice(0, 10)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPageTurnDir(1)
-                          openMatch(item.author.handle, item.clientId, false)
-                        }}
-                        className="btn-secondary min-h-7 px-2.5 text-[11px]"
-                      >
-                        {t('common:profile.viewMatch')}
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-
-          {totalPages > 1 ? (
-            <div className="flex items-center justify-between gap-2 pt-1 text-xs text-[var(--ink-muted)]">
-              <span className="tabular-nums">
-                {t('common:publicPlaza.pageSummary', {
-                  page: data.page,
-                  totalPages,
-                  total: data.total,
-                })}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="btn-secondary min-h-8 px-3 text-xs"
-                >
-                  {t('common:publicPlaza.prevPage')}
-                </button>
-                <button
-                  type="button"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="btn-secondary min-h-8 px-3 text-xs"
-                >
-                  {t('common:publicPlaza.nextPage')}
-                </button>
+                  <button
+                    type="button"
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="btn-secondary min-h-8 px-3 text-xs"
+                  >
+                    {t('common:publicPlaza.nextPage')}
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : null}
-        </>
-      )}
+            ) : null}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

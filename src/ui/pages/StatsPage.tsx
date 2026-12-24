@@ -5,13 +5,13 @@ import { getMatchService } from '@/application'
 import { useLocale } from '../hooks/useLocale'
 import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
+import { useMinimumLoadingDuration } from '../hooks/useMinimumLoadingDuration'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
-import type { Match, } from '@/domain'
+import type { Match } from '@/domain'
 import {
   computeMatchStats,
   type AvailableScriptVersionOption,
-  type MatchStatsSummary,
   type StatsTimeRange,
 } from '@/lib/matchStats'
 import {
@@ -37,15 +37,22 @@ import { RoleStatsSection } from '../components/stats/RoleStatsSection'
 import { ScriptStatsSection } from '../components/stats/ScriptStatsSection'
 import { StatsAwardsSection } from '../components/stats/StatsAwardsSection'
 import {
-  StatsKpiRuler,
-  StatsOverviewSection,
-} from '../components/stats/StatsOverviewSection'
+  StatsLedgerStage,
+  StatsLedgerTabs,
+  type StatsLedgerTabItem,
+} from '../components/stats/StatsLedgerTabs'
+import {
+  StatsObservatoryHero,
+  type ObservatoryTelemetryMetric,
+} from '../components/stats/StatsObservatoryHero'
+import { StatsOverviewSection } from '../components/stats/StatsOverviewSection'
 import { GlobalStatsView } from '../components/stats/global/GlobalStatsView'
 
 type StatsViewTab = 'overview' | 'players' | 'scripts' | 'roles' | 'awards'
 
 const STATS_TAB_ITEMS: ReadonlyArray<{
   id: StatsViewTab
+  indexCode: string
   labelKey:
     | 'tabs.overview'
     | 'tabs.players'
@@ -53,11 +60,11 @@ const STATS_TAB_ITEMS: ReadonlyArray<{
     | 'tabs.roles'
     | 'tabs.awards'
 }> = [
-  { id: 'overview', labelKey: 'tabs.overview' },
-  { id: 'players', labelKey: 'tabs.players' },
-  { id: 'scripts', labelKey: 'tabs.scripts' },
-  { id: 'roles', labelKey: 'tabs.roles' },
-  { id: 'awards', labelKey: 'tabs.awards' },
+  { id: 'overview', indexCode: 'I', labelKey: 'tabs.overview' },
+  { id: 'players', indexCode: 'II', labelKey: 'tabs.players' },
+  { id: 'scripts', indexCode: 'III', labelKey: 'tabs.scripts' },
+  { id: 'roles', indexCode: 'IV', labelKey: 'tabs.roles' },
+  { id: 'awards', indexCode: 'V', labelKey: 'tabs.awards' },
 ]
 
 interface StatsFilterOption<T extends string | number> {
@@ -417,75 +424,6 @@ function StatsFilterRuler({
   )
 }
 
-function StatsSegmentedTabBar({
-  activeTab,
-  summary,
-  motionOn,
-  onSelectTab,
-}: {
-  activeTab: StatsViewTab
-  summary: MatchStatsSummary
-  motionOn: boolean
-  onSelectTab: (tab: StatsViewTab) => void
-}) {
-  const { t } = useLocale()
-  const counts: Record<StatsViewTab, number | null> = {
-    overview: null,
-    players: summary.players.length,
-    scripts: summary.scripts.length,
-    roles: summary.roles.length,
-    awards: summary.awards.length > 0 ? summary.awards.length : null,
-  }
-
-  return (
-    <LayoutGroup id="stats-view-tabs">
-      <div
-        role="tablist"
-        aria-label={t('stats:tabs.ariaLabel')}
-        className="inline-flex w-full flex-wrap items-center gap-1 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)]/85 p-1 sm:w-auto sm:flex-nowrap"
-      >
-        {STATS_TAB_ITEMS.map((item) => {
-          const active = activeTab === item.id
-          const count = counts[item.id]
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              data-testid={`stats-tab-${item.id}`}
-              onClick={() => onSelectTab(item.id)}
-              className={`relative flex-1 rounded-[2px] px-3.5 py-1.5 text-xs transition-colors sm:flex-initial touch-manipulation ${
-                active
-                  ? 'font-semibold text-[var(--ink)]'
-                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {active ? (
-                <motion.span
-                  layoutId="stats-view-tab-pill"
-                  data-testid="stats-tab-pill"
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)] shadow-xs"
-                  transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                />
-              ) : null}
-              <span className="relative z-10 inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
-                <span>{t(`stats:${item.labelKey}`)}</span>
-                {count !== null ? (
-                  <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                    {count}
-                  </span>
-                ) : null}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-    </LayoutGroup>
-  )
-}
-
 /** Cross-match statistics center page (`/stats` and `/stats/global`), lazy-loaded from App router. */
 export function StatsPage() {
   const { locale, t } = useLocale()
@@ -496,8 +434,10 @@ export function StatsPage() {
   const [matches, setMatches] = useState<Match[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const showSkeleton = useMinimumLoadingDuration(loading)
 
   const [activeTab, setActiveTab] = useState<StatsViewTab>('overview')
+  const [tabDirection, setTabDirection] = useState<1 | -1>(1)
   const [scriptName, setScriptName] = useState('')
   const [scriptVersion, setScriptVersion] = useState('')
   const [timeRange, setTimeRange] = useState<StatsTimeRange>('all')
@@ -547,6 +487,88 @@ export function StatsPage() {
     [matches, scriptName, scriptVersion, timeRange, minGames, aliasMap, locale, customScripts, customAwards],
   )
   const aliasCount = Object.keys(aliasMap).length
+
+  const ledgerTabItems = useMemo<ReadonlyArray<StatsLedgerTabItem<StatsViewTab>>>(() => {
+    const counts: Record<StatsViewTab, number | null> = {
+      overview: null,
+      players: summary.players.length,
+      scripts: summary.scripts.length,
+      roles: summary.roles.length,
+      awards: summary.awards.length > 0 ? summary.awards.length : null,
+    }
+    return STATS_TAB_ITEMS.map((item) => ({
+      id: item.id,
+      indexCode: item.indexCode,
+      label: t(`stats:${item.labelKey}`),
+      count: counts[item.id],
+    }))
+  }, [summary.players.length, summary.scripts.length, summary.roles.length, summary.awards.length, t])
+
+  const heroMetrics = useMemo<ReadonlyArray<ObservatoryTelemetryMetric>>(() => {
+    const playersUnit = t('stats:kpi.playersUnit') || undefined
+    return [
+      {
+        id: 'total-matches',
+        label: t('stats:kpi.totalMatches'),
+        value: summary.totalMatches,
+        sublabel: t('stats:kpi.finishedOngoing', {
+          finished: summary.finishedMatches,
+          ongoing: summary.ongoingMatches,
+        }),
+        ratio:
+          summary.totalMatches > 0
+            ? summary.finishedMatches / summary.totalMatches
+            : null,
+        tone: 'brass',
+      },
+      {
+        id: 'avg-players',
+        label: t('stats:kpi.avgPlayers'),
+        value: summary.avgPlayers,
+        decimals: 1,
+        suffix: playersUnit,
+        hasValue: summary.totalMatches > 0,
+        sublabel: t('stats:kpi.avgDuration', {
+          nights: summary.avgNights.toFixed(1),
+          days: summary.avgDays.toFixed(1),
+        }),
+        ratio:
+          summary.totalMatches > 0 ? Math.min(1, summary.avgPlayers / 15) : null,
+        tone: 'crystal',
+      },
+      {
+        id: 'players-and-scripts',
+        label: t('stats:kpi.playersAndScripts'),
+        value: summary.uniquePlayerCount,
+        suffix: playersUnit,
+        sublabel: t('stats:kpi.scriptCount', { count: summary.uniqueScriptCount }),
+        ratio:
+          summary.availableScripts.length > 0
+            ? Math.min(1, summary.uniqueScriptCount / summary.availableScripts.length)
+            : null,
+        tone: 'brass',
+      },
+    ]
+  }, [summary, t])
+
+  const dialBreakdown = `${t('stats:kpi.breakdown', {
+    good: summary.goodWins,
+    evil: summary.evilWins,
+  })}${
+    summary.draws > 0 ? t('stats:kpi.drawsSuffix', { draws: summary.draws }) : ''
+  }${
+    summary.customWins > 0
+      ? t('stats:kpi.customSuffix', { custom: summary.customWins })
+      : ''
+  }`
+
+  function handleSelectTab(nextTab: StatsViewTab) {
+    if (nextTab === activeTab) return
+    const prevIdx = STATS_TAB_ITEMS.findIndex((item) => item.id === activeTab)
+    const nextIdx = STATS_TAB_ITEMS.findIndex((item) => item.id === nextTab)
+    setTabDirection(nextIdx >= prevIdx ? 1 : -1)
+    setActiveTab(nextTab)
+  }
 
   function handleSaveAliases(next: Record<string, string>) {
     setAliasMap(next)
@@ -618,122 +640,156 @@ export function StatsPage() {
         </p>
       )}
 
-      {loading ? (
-        <GrimoireSkeleton variant="stats" label={t('common:loading.generic')} />
-      ) : matches.length === 0 ? (
-        <div className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center">
-          <TarotCornerBrackets ornate />
-          <div className="relative z-10 flex flex-col items-center gap-3">
-            <DraftingEmptyEmblem variant="folio" className="size-11 opacity-80" />
-            <p className="font-manuscript text-base text-[var(--ink)]">
-              {t('stats:empty')}
-            </p>
-            <Link
-              to="/"
-              onClick={(e) => pageTransition(e, '/')}
-              className="btn-primary mt-1 px-4 py-2 text-xs"
-            >
-              {t('stats:backToList')}
-            </Link>
-          </div>
-        </div>
-      ) : (
-        <>
-          <StatsFilterRuler
-            scriptName={scriptName}
-            scriptVersion={scriptVersion}
-            timeRange={timeRange}
-            minGames={minGames}
-            availableScripts={summary.availableScripts}
-            availableScriptVersions={summary.availableScriptVersions}
-            aliasCount={aliasCount}
-            onScriptChange={(nextScript) => {
-              setScriptName(nextScript)
-              setScriptVersion('')
+      <AnimatePresence mode="popLayout" initial={false}>
+        {showSkeleton ? (
+          <motion.div
+            key="personal-stats-loading"
+            initial={false}
+            animate={{ opacity: 1 }}
+            exit={{
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.15),
             }}
-            onScriptVersionChange={setScriptVersion}
-            onTimeRangeChange={setTimeRange}
-            onMinGamesChange={setMinGames}
-            onResetFilters={() => {
-              setScriptName('')
-              setScriptVersion('')
-              setTimeRange('all')
-              setMinGames(1)
+          >
+            <GrimoireSkeleton variant="stats" label={t('common:loading.generic')} />
+          </motion.div>
+        ) : matches.length === 0 ? (
+          <motion.div
+            key="personal-stats-empty"
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.14),
             }}
-            onOpenAliases={() => setAliasModalOpen(true)}
-          />
-
-          <StatsKpiRuler summary={summary} />
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <StatsSegmentedTabBar
-              activeTab={activeTab}
-              summary={summary}
-              motionOn={motionOn}
-              onSelectTab={setActiveTab}
-            />
-          </div>
-
-          <div className="relative overflow-x-clip">
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.div
-                key={activeTab}
-                role="tabpanel"
-                aria-labelledby={`stats-tab-${activeTab}`}
-                initial={motionOn ? { opacity: 0, y: 6 } : false}
-                animate={{ opacity: 1, y: 0 }}
-                exit={
-                  motionOn
-                    ? {
-                        opacity: 0,
-                        y: -4,
-                        pointerEvents: 'none',
-                        transition: motionExitTransition(motionOn, 0.13),
-                      }
-                    : { opacity: 0, pointerEvents: 'none' }
-                }
-                transition={motionTransition(motionOn, 0.18)}
+            transition={motionTransition(motionOn, 0.22)}
+            className="grimoire-sheet relative overflow-hidden px-6 py-12 text-center"
+          >
+            <TarotCornerBrackets ornate />
+            <div className="relative z-10 flex flex-col items-center gap-3">
+              <DraftingEmptyEmblem variant="folio" className="size-11 opacity-80" />
+              <p className="font-manuscript text-base text-[var(--ink)]">
+                {t('stats:empty')}
+              </p>
+              <Link
+                to="/"
+                onClick={(e) => pageTransition(e, '/')}
+                className="btn-primary mt-1 px-4 py-2 text-xs"
               >
-                {activeTab === 'overview' && (
-                  <StatsOverviewSection summary={summary} hideKpi />
-                )}
-                {activeTab === 'players' && (
-                  <PlayerStatsSection players={summary.players} minGames={minGames} />
-                )}
-                {activeTab === 'scripts' && (
-                  <ScriptStatsSection
-                    scripts={summary.scripts}
-                    selectedScript={scriptName}
-                    selectedVersion={scriptVersion}
-                    onToggleScriptFilter={(target) => {
-                      setScriptName((cur) => (cur === target ? '' : target))
+                {t('stats:backToList')}
+              </Link>
+            </div>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="personal-stats-ready"
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.14),
+            }}
+            transition={motionTransition(motionOn, 0.22)}
+            className="flex flex-col gap-3.5 sm:gap-5"
+          >
+            <StatsFilterRuler
+              scriptName={scriptName}
+              scriptVersion={scriptVersion}
+              timeRange={timeRange}
+              minGames={minGames}
+              availableScripts={summary.availableScripts}
+              availableScriptVersions={summary.availableScriptVersions}
+              aliasCount={aliasCount}
+              onScriptChange={(nextScript) => {
+                setScriptName(nextScript)
+                setScriptVersion('')
+              }}
+              onScriptVersionChange={setScriptVersion}
+              onTimeRangeChange={setTimeRange}
+              onMinGamesChange={setMinGames}
+              onResetFilters={() => {
+                setScriptName('')
+                setScriptVersion('')
+                setTimeRange('all')
+                setMinGames(1)
+              }}
+              onOpenAliases={() => setAliasModalOpen(true)}
+            />
+
+            <StatsObservatoryHero
+              theme="personal"
+              eyebrow={t('stats:observatory.personalEyebrow')}
+              ariaLabel={t('stats:kpi.ariaLabel')}
+              goodWins={summary.goodWins}
+              evilWins={summary.evilWins}
+              otherCount={summary.draws + summary.customWins}
+              goodRate={summary.goodWinRate}
+              evilRate={summary.evilWinRate}
+              dialTitle={t('stats:kpi.goodEvilWinRate')}
+              dialBreakdown={dialBreakdown}
+              goodLabel={t('stats:observatory.goodShort')}
+              evilLabel={t('stats:observatory.evilShort')}
+              metrics={heroMetrics}
+            />
+
+            <StatsLedgerTabs
+              groupId="stats-view-tabs"
+              ariaLabel={t('stats:tabs.ariaLabel')}
+              items={ledgerTabItems}
+              activeTab={activeTab}
+              onSelectTab={handleSelectTab}
+              theme="personal"
+              testIdPrefix="stats-tab"
+              pillTestId="stats-tab-pill"
+            />
+
+            <StatsLedgerStage
+              activeKey={activeTab}
+              direction={tabDirection}
+              ariaLabelledBy={`stats-tab-${activeTab}`}
+            >
+              {activeTab === 'overview' && (
+                <StatsOverviewSection summary={summary} hideKpi />
+              )}
+              {activeTab === 'players' && (
+                <PlayerStatsSection players={summary.players} minGames={minGames} />
+              )}
+              {activeTab === 'scripts' && (
+                <ScriptStatsSection
+                  scripts={summary.scripts}
+                  selectedScript={scriptName}
+                  selectedVersion={scriptVersion}
+                  onToggleScriptFilter={(target) => {
+                    setScriptName((cur) => (cur === target ? '' : target))
+                    setScriptVersion('')
+                  }}
+                  onSelectScriptVersion={(targetScript, targetVersionKey) => {
+                    if (scriptName === targetScript && scriptVersion === targetVersionKey) {
                       setScriptVersion('')
-                    }}
-                    onSelectScriptVersion={(targetScript, targetVersionKey) => {
-                      if (scriptName === targetScript && scriptVersion === targetVersionKey) {
-                        setScriptVersion('')
-                        return
-                      }
-                      setScriptName(targetScript)
-                      setScriptVersion(targetVersionKey)
-                    }}
-                  />
-                )}
-                {activeTab === 'roles' && (
-                  <RoleStatsSection roles={summary.roles} minGames={minGames} />
-                )}
-                {activeTab === 'awards' && (
-                  <StatsAwardsSection
-                    awards={summary.awards}
-                    playerAwards={summary.playerAwards}
-                    totalAwardGrants={summary.totalAwardGrants}
-                  />
-                )}
-              </motion.div>
-            </AnimatePresence>
-          </div>
-        </>
-      )}
+                      return
+                    }
+                    setScriptName(targetScript)
+                    setScriptVersion(targetVersionKey)
+                  }}
+                />
+              )}
+              {activeTab === 'roles' && (
+                <RoleStatsSection roles={summary.roles} minGames={minGames} />
+              )}
+              {activeTab === 'awards' && (
+                <StatsAwardsSection
+                  awards={summary.awards}
+                  playerAwards={summary.playerAwards}
+                  totalAwardGrants={summary.totalAwardGrants}
+                />
+              )}
+            </StatsLedgerStage>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {aliasModalOpen ? (

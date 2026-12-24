@@ -630,30 +630,76 @@ export function createSocialStore(
       const normalizedHandle = query.handle
         ? query.handle.trim().replace(/^@+/, '').trim().toLowerCase()
         : ''
-      const whereParts = [...baseWhere]
-      const params: SQLInputValue[] = []
+      const bucketWhereParts = [...baseWhere]
+      const bucketParams: SQLInputValue[] = []
 
       if (normalizedHandle) {
-        whereParts.push('LOWER(u.handle) = ?')
-        params.push(normalizedHandle)
+        bucketWhereParts.push('LOWER(u.handle) = ?')
+        bucketParams.push(normalizedHandle)
       }
       if (query.q) {
         const like = `%${escapeLikePattern(query.q.toLowerCase())}%`
-        whereParts.push(
+        bucketWhereParts.push(
           "(LOWER(COALESCE(m.title, '')) LIKE ? ESCAPE '\\' OR LOWER(m.script_name) LIKE ? ESCAPE '\\' OR LOWER(u.handle) LIKE ? ESCAPE '\\' OR LOWER(u.display_name) LIKE ? ESCAPE '\\')",
         )
-        params.push(like, like, like, like)
+        bucketParams.push(like, like, like, like)
       }
       if (query.scriptName) {
-        whereParts.push('m.script_name = ?')
-        params.push(query.scriptName)
+        bucketWhereParts.push('m.script_name = ?')
+        bucketParams.push(query.scriptName)
       }
       if (query.winner === 'good') {
-        whereParts.push("m.winner = 'good'")
+        bucketWhereParts.push("m.winner = 'good'")
       } else if (query.winner === 'evil') {
-        whereParts.push("m.winner = 'evil'")
+        bucketWhereParts.push("m.winner = 'evil'")
       } else if (query.winner === 'ongoing') {
-        whereParts.push("(m.winner IS NULL OR m.winner NOT IN ('good', 'evil'))")
+        bucketWhereParts.push("(m.winner IS NULL OR m.winner NOT IN ('good', 'evil'))")
+      }
+
+      const bucketWhereSql = bucketWhereParts.join(' AND ')
+      const bucketRows = db
+        .prepare(`
+          SELECT SUBSTR(m.client_updated_at, 1, 10) AS day_date,
+                 COUNT(*) AS cnt,
+                 SUM(CASE WHEN m.winner = 'good' THEN 1 ELSE 0 END) AS good_wins,
+                 SUM(CASE WHEN m.winner = 'evil' THEN 1 ELSE 0 END) AS evil_wins,
+                 SUM(CASE WHEN m.winner IS NULL OR m.winner NOT IN ('good', 'evil') THEN 1 ELSE 0 END) AS other_count
+          FROM user_matches m
+          JOIN users u ON u.id = m.user_id
+          JOIN user_groups g ON g.id = u.group_id
+          WHERE ${bucketWhereSql}
+            AND LENGTH(m.client_updated_at) >= 10
+          GROUP BY day_date
+          ORDER BY day_date DESC
+          LIMIT 90
+        `)
+        .all(...bucketParams) as unknown as Array<{
+        day_date: string
+        cnt: number
+        good_wins: number
+        evil_wins: number
+        other_count: number
+      }>
+
+      const whereParts = [...bucketWhereParts]
+      const params: SQLInputValue[] = [...bucketParams]
+      const cleanDate =
+        typeof query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.date.trim())
+          ? query.date.trim()
+          : ''
+      if (cleanDate) {
+        const parsedDay = new Date(`${cleanDate}T00:00:00.000Z`)
+        if (
+          Number.isFinite(parsedDay.getTime()) &&
+          parsedDay.toISOString().slice(0, 10) === cleanDate
+        ) {
+          parsedDay.setUTCDate(parsedDay.getUTCDate() + 1)
+          const nextDay = parsedDay.toISOString().slice(0, 10)
+          whereParts.push('m.client_updated_at >= ? AND m.client_updated_at < ?')
+          params.push(cleanDate, nextDay)
+        } else {
+          whereParts.push('1 = 0')
+        }
       }
 
       const whereSql = whereParts.join(' AND ')
@@ -753,6 +799,13 @@ export function createSocialStore(
         availableScripts: scriptRows.map((r) => ({
           scriptName: r.script_name,
           count: Number(r.cnt) || 0,
+        })),
+        timelineBuckets: bucketRows.map((b) => ({
+          date: b.day_date,
+          count: Number(b.cnt) || 0,
+          goodWins: Number(b.good_wins) || 0,
+          evilWins: Number(b.evil_wins) || 0,
+          otherCount: Number(b.other_count) || 0,
         })),
       }
     },

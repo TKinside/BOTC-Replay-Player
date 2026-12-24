@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useLocale } from '../../../hooks/useLocale'
+import { useMinimumLoadingDuration } from '../../../hooks/useMinimumLoadingDuration'
 import { useMotionEnabled } from '../../../hooks/useMotionLevel'
 import {
   fetchGlobalScriptDetail,
@@ -11,6 +12,8 @@ import {
 import { FACTION_COLOR } from '../../../lib/factionColor'
 import { motionExitTransition, motionTransition } from '../../../lib/motionPrefs'
 import { TarotCornerBrackets } from '../../GrimoireOrnaments'
+import { AstrolabeLoader } from '../../motion/AstrolabeLoader'
+import { CopperplateRankSeal, ObservatoryRateBar } from '../StatsLedgerTabs'
 
 const BUCKET_LABEL_KEYS = {
   '5-6': 'stats:global.filters.bucket5_6',
@@ -36,6 +39,7 @@ function ScriptDetailDrawer({
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
   const requestKey = `${scriptKey}:${timeRange}:${playerBucket}:${minMatches}`
   const loading = loadedKey !== requestKey
+  const showDetailLoading = useMinimumLoadingDuration(loading, 240)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -79,7 +83,7 @@ function ScriptDetailDrawer({
           : { opacity: 0, pointerEvents: 'none' }
       }
       transition={motionTransition(motionOn, 0.22)}
-      className="grimoire-sheet relative space-y-4 overflow-hidden py-4 pr-4 pl-5"
+      className="grimoire-sheet relative space-y-4 overflow-hidden pt-4 pr-4 pb-6 pl-5"
     >
       <span
         aria-hidden="true"
@@ -88,7 +92,7 @@ function ScriptDetailDrawer({
       <TarotCornerBrackets className="z-10" />
       <div className="relative z-10 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-2.5">
         <h4 className="font-manuscript text-base font-semibold text-[var(--ink)]">
-          {detail
+          {!showDetailLoading && detail
             ? locale === 'en'
               ? detail.script.nameEn
               : detail.script.nameZh
@@ -103,10 +107,13 @@ function ScriptDetailDrawer({
         </button>
       </div>
 
-      {loading ? (
-        <p className="relative z-10 py-6 text-center text-xs text-[var(--ink-muted)]">
-          {t('stats:global.scripts.detailLoading')}
-        </p>
+      {showDetailLoading ? (
+        <div className="relative z-10 flex justify-center py-6">
+          <AstrolabeLoader
+            label={t('stats:global.scripts.detailLoading')}
+            delayMs={0}
+          />
+        </div>
       ) : error || !detail ? (
         <p className="relative z-10 py-4 text-center text-xs text-[var(--danger)]">
           {error ?? t('stats:global.loadFailed')}
@@ -117,12 +124,12 @@ function ScriptDetailDrawer({
             {detail.playerBuckets.map((b) => (
               <div
                 key={b.bucket}
-                className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs tabular-nums"
+                className="flex flex-col gap-1.5 rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 text-xs tabular-nums"
               >
                 <div className="font-medium text-[var(--ink)]">
                   {t(BUCKET_LABEL_KEYS[b.bucket])}
                 </div>
-                <div className="mt-1 text-[var(--ink-muted)]">
+                <div className="text-[var(--ink-muted)]">
                   {t('stats:global.overview.matchesCount', { count: b.matches })}
                   {b.goodRate !== null ? (
                     <>
@@ -133,11 +140,17 @@ function ScriptDetailDrawer({
                     </>
                   ) : null}
                 </div>
+                <ObservatoryRateBar
+                  ratio={b.matches > 0 && b.goodRate !== null ? b.goodRate / 100 : null}
+                  color="var(--good)"
+                  secondaryColor="var(--evil)"
+                  className="mt-0.5 h-[3px]"
+                />
               </div>
             ))}
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto pb-1">
             <h5 className="mb-2 text-xs font-semibold text-[var(--ink)]">
               {t('stats:global.scripts.detailRolesTitle')}
             </h5>
@@ -227,6 +240,9 @@ export function GlobalScriptSection({
           <table className="w-full border-collapse text-xs">
             <thead>
               <tr className="border-b border-[var(--line)] text-left text-[11px] text-[var(--ink-muted)]">
+                <th className="w-9 py-2 pr-2 text-center font-medium">
+                  {t('stats:observatory.colRank', { defaultValue: '#' })}
+                </th>
                 <th className="py-2 pr-3 font-medium">{t('stats:global.scripts.colScript')}</th>
                 <th className="px-2 py-2 font-medium">{t('stats:global.scripts.colType')}</th>
                 <th className="px-2 py-2 text-right font-medium">
@@ -244,7 +260,7 @@ export function GlobalScriptSection({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--line)]/65 tabular-nums">
-              {scripts.map((s) => {
+              {scripts.map((s, idx) => {
                 const active = selectedKey === s.scriptKey
                 return (
                   <tr
@@ -257,6 +273,9 @@ export function GlobalScriptSection({
                         : 'hover:bg-[var(--bg-deep)]/55'
                     }`}
                   >
+                    <td className="w-9 py-2.5 pr-2 text-center">
+                      <CopperplateRankSeal rank={idx + 1} />
+                    </td>
                     <td className="py-2.5 pr-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-manuscript text-sm font-medium text-[var(--ink)]">
@@ -290,11 +309,19 @@ export function GlobalScriptSection({
                     </td>
                     <td className="px-2 py-2.5 text-right">
                       {s.goodRate !== null ? (
-                        <span className="font-medium text-[var(--good)]">
-                          {s.goodRate.toFixed(1)}%
-                        </span>
+                        <div className="ml-auto flex w-20 flex-col items-end gap-1">
+                          <span className="font-medium text-[var(--good)]">
+                            {s.goodRate.toFixed(1)}%
+                          </span>
+                          <ObservatoryRateBar
+                            ratio={s.goodRate / 100}
+                            color="var(--good)"
+                            secondaryColor="var(--evil)"
+                            className="h-[3px]"
+                          />
+                        </div>
                       ) : (
-                        '—'
+                        <span className="text-[var(--ink-muted)]">—</span>
                       )}
                     </td>
                     <td className="py-2.5 pl-2 text-right text-[var(--ink-muted)]">

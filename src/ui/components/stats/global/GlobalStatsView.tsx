@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import { useAuth } from '../../../hooks/useAuth'
 import { useLocale } from '../../../hooks/useLocale'
+import { useMinimumLoadingDuration } from '../../../hooks/useMinimumLoadingDuration'
 import { useMotionEnabled } from '../../../hooks/useMotionLevel'
 import {
-  MOTION_SPRINGS,
   motionExitTransition,
-  motionSpring,
   motionTransition,
 } from '../../../lib/motionPrefs'
 import {
@@ -20,10 +19,14 @@ import {
   type MyContributionStatusPayload,
 } from '../../../lib/globalStatsApi'
 import { GrimoireSkeleton } from '../../GrimoireSkeleton'
+import { StatsLedgerStage, StatsLedgerTabs } from '../StatsLedgerTabs'
+import {
+  StatsObservatoryHero,
+  type ObservatoryTelemetryMetric,
+} from '../StatsObservatoryHero'
 import { GlobalContributionBar } from './GlobalContributionBar'
 import { GlobalContributorsSection } from './GlobalContributorsSection'
 import { GlobalFilterRuler } from './GlobalFilterRuler'
-import { GlobalKpiRuler } from './GlobalKpiRuler'
 import { GlobalOverviewSection } from './GlobalOverviewSection'
 import { GlobalRoleSection } from './GlobalRoleSection'
 import { GlobalScriptSection } from './GlobalScriptSection'
@@ -32,11 +35,15 @@ import { GlobalStatsAuthGate } from './GlobalStatsAuthGate'
 type GlobalTabId = 'overview' | 'scripts' | 'roles' | 'contributors'
 
 const GLOBAL_TAB_ITEMS = [
-  { id: 'overview', labelKey: 'stats:global.tabs.overview' },
-  { id: 'scripts', labelKey: 'stats:global.tabs.scripts' },
-  { id: 'roles', labelKey: 'stats:global.tabs.roles' },
-  { id: 'contributors', labelKey: 'stats:global.tabs.contributors' },
-] as const satisfies ReadonlyArray<{ id: GlobalTabId; labelKey: string }>
+  { id: 'overview', labelKey: 'stats:global.tabs.overview', indexCode: 'I' },
+  { id: 'scripts', labelKey: 'stats:global.tabs.scripts', indexCode: 'II' },
+  { id: 'roles', labelKey: 'stats:global.tabs.roles', indexCode: 'III' },
+  { id: 'contributors', labelKey: 'stats:global.tabs.contributors', indexCode: 'IV' },
+] as const satisfies ReadonlyArray<{
+  id: GlobalTabId
+  labelKey: string
+  indexCode: string
+}>
 
 const DEFAULT_FILTERS: GlobalStatsFilterParams = {
   timeRange: 'all',
@@ -47,19 +54,41 @@ const DEFAULT_FILTERS: GlobalStatsFilterParams = {
   faction: 'all',
 }
 
-/** Container view for `/stats/global`: auth gate, contribution controls, filters, and tabs. */
+/** Container view for `/stats/global`: auth gate, contribution controls, filters, and observatory tabs. */
 export function GlobalStatsView() {
   const { loading: authLoading, authAvailable, user, setUser } = useAuth()
   const { t } = useLocale()
   const motionOn = useMotionEnabled()
 
-  const [tab, setTab] = useState<GlobalTabId>('overview')
+  const [tabState, setTabState] = useState<{
+    id: GlobalTabId
+    direction: 1 | -1
+  }>({ id: 'overview', direction: 1 })
   const [filters, setFilters] = useState<GlobalStatsFilterParams>(DEFAULT_FILTERS)
   const [stats, setStats] = useState<GlobalStatsPayload | null>(null)
   const [contrib, setContrib] = useState<MyContributionStatusPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const tab = tabState.id
+  const tabDirection = tabState.direction
+  const canLoadGlobalStats = authAvailable && Boolean(user)
+  const showInitialLoading = useMinimumLoadingDuration(
+    authLoading || (canLoadGlobalStats && loading && !stats),
+  )
+
+  function handleSelectTab(nextTab: GlobalTabId) {
+    setTabState((prev) => {
+      if (prev.id === nextTab) return prev
+      const prevIdx = GLOBAL_TAB_ITEMS.findIndex((item) => item.id === prev.id)
+      const nextIdx = GLOBAL_TAB_ITEMS.findIndex((item) => item.id === nextTab)
+      return {
+        id: nextTab,
+        direction: nextIdx >= prevIdx ? 1 : -1,
+      }
+    })
+  }
 
   const loadStats = useCallback(
     async (signal?: AbortSignal) => {
@@ -161,149 +190,245 @@ export function GlobalStatsView() {
     }
   }
 
-  if (authLoading) {
-    return <GrimoireSkeleton variant="stats" label={t('common:loading.generic')} />
-  }
-  if (!authAvailable || !user) {
-    return <GlobalStatsAuthGate />
-  }
-
   const refreshMinutes = Math.max(1, Math.round((stats?.cacheTtlSeconds ?? 180) / 60))
+  const viewKey = showInitialLoading
+    ? 'loading'
+    : !canLoadGlobalStats
+      ? 'auth-gate'
+      : 'ready'
+
+  const heroMetrics: ObservatoryTelemetryMetric[] = stats
+    ? [
+        {
+          id: 'eligible-matches',
+          label: t('stats:global.kpi.eligibleMatches'),
+          value: stats.overview.eligibleMatches,
+          sublabel:
+            stats.overview.eligibleMatches > 0
+              ? t('stats:global.kpi.avgPlayers', {
+                  count: stats.overview.avgPlayers.toFixed(1),
+                })
+              : '—',
+          ratio:
+            stats.overview.eligibleMatches > 0
+              ? Math.min(
+                  1,
+                  (stats.overview.goodWins + stats.overview.evilWins) /
+                    stats.overview.eligibleMatches,
+                )
+              : null,
+          tone: 'crystal',
+        },
+        {
+          id: 'storytellers',
+          label: t('stats:global.kpi.storytellers'),
+          value: stats.overview.storytellerCount,
+          ratio:
+            stats.overview.storytellerCount > 0
+              ? Math.min(
+                  1,
+                  Math.max(
+                    0.18,
+                    stats.overview.storytellerCount /
+                      Math.max(12, stats.overview.storytellerCount),
+                  ),
+                )
+              : null,
+          tone: 'brass',
+        },
+        {
+          id: 'qualified-scripts',
+          label: t('stats:global.kpi.qualifiedScripts'),
+          value: stats.overview.qualifiedScriptsCount,
+          ratio:
+            stats.overview.qualifiedScriptsCount > 0
+              ? Math.min(
+                  1,
+                  stats.overview.qualifiedScriptsCount /
+                    Math.max(
+                      stats.availableScripts.length,
+                      stats.overview.qualifiedScriptsCount,
+                      1,
+                    ),
+                )
+              : null,
+          tone: 'crystal',
+        },
+      ]
+    : []
 
   return (
-    <div className="flex flex-col gap-3.5 sm:gap-5" data-testid="global-stats-view">
-      <GlobalContributionBar
-        status={contrib}
-        busy={busy}
-        onToggleOptIn={(next) =>
-          runContribMutation(() => updateGlobalStatsPreference(next))
-        }
-        onBatchInclude={(include) =>
-          runContribMutation(() => batchUpdateGlobalStatsMatches(include))
-        }
-        onToggleMatch={handleToggleMatch}
-      />
-
-      <GlobalFilterRuler
-        filters={filters}
-        availableScripts={stats?.availableScripts ?? []}
-        onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-        onReset={() => setFilters(DEFAULT_FILTERS)}
-      />
-
-      {error ? (
-        <div className="flex items-center justify-between gap-2 rounded-[2px] border border-[var(--danger)]/40 bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--danger)]">
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => void loadStats()}
-            className="btn-secondary min-h-7 px-2.5 py-0.5 text-[11px]"
+    <div className="relative">
+      <AnimatePresence mode="popLayout" initial={false}>
+        {viewKey === 'loading' ? (
+          <motion.div
+            key="global-stats-loading"
+            initial={false}
+            animate={{ opacity: 1 }}
+            exit={{
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.15),
+            }}
           >
-            {t('stats:global.retry')}
-          </button>
-        </div>
-      ) : null}
+            <GrimoireSkeleton variant="stats" label={t('common:loading.generic')} />
+          </motion.div>
+        ) : viewKey === 'auth-gate' ? (
+          <motion.div
+            key="global-stats-auth-gate"
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.15),
+            }}
+            transition={motionTransition(motionOn, 0.24)}
+          >
+            <GlobalStatsAuthGate />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="global-stats-ready"
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.15),
+            }}
+            transition={motionTransition(motionOn, 0.24)}
+            className="flex flex-col gap-3.5 sm:gap-5"
+            data-testid="global-stats-view"
+          >
+            <GlobalContributionBar
+              status={contrib}
+              busy={busy}
+              onToggleOptIn={(next) =>
+                runContribMutation(() => updateGlobalStatsPreference(next))
+              }
+              onBatchInclude={(include) =>
+                runContribMutation(() => batchUpdateGlobalStatsMatches(include))
+              }
+              onToggleMatch={handleToggleMatch}
+            />
 
-      {loading && !stats ? (
-        <GrimoireSkeleton variant="stats" label={t('common:loading.generic')} />
-      ) : stats ? (
-        <>
-          <GlobalKpiRuler overview={stats.overview} />
+            <GlobalFilterRuler
+              filters={filters}
+              availableScripts={stats?.availableScripts ?? []}
+              onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+              onReset={() => setFilters(DEFAULT_FILTERS)}
+            />
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <LayoutGroup id="global-stats-tabs">
-              <div
-                role="tablist"
-                aria-label={t('stats:global.tabs.ariaLabel')}
-                className="inline-flex flex-wrap rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-0.5"
-              >
-                {GLOBAL_TAB_ITEMS.map((item) => {
-                  const active = tab === item.id
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      data-testid={`global-stats-tab-${item.id}`}
-                      onClick={() => setTab(item.id)}
-                      className={`relative min-h-8 px-3 py-1 text-xs font-medium transition-colors ${
-                        active
-                          ? 'text-[var(--accent)]'
-                          : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      {active ? (
-                        <motion.span
-                          layoutId="global-stats-active-tab"
-                          aria-hidden="true"
-                          transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
-                          className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
-                        />
-                      ) : null}
-                      <span className="relative z-10">{t(item.labelKey)}</span>
-                    </button>
-                  )
-                })}
+            {error ? (
+              <div className="flex items-center justify-between gap-2 rounded-[2px] border border-[var(--danger)]/40 bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--danger)]">
+                <span>{error}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadStats()}
+                  className="btn-secondary min-h-7 px-2.5 py-0.5 text-[11px]"
+                >
+                  {t('stats:global.retry')}
+                </button>
               </div>
-            </LayoutGroup>
-            <span className="text-[11px] text-[var(--ink-muted)]">
-              {t('stats:global.cacheHint', { minutes: refreshMinutes })}
-            </span>
-          </div>
+            ) : null}
 
-          <div className="relative overflow-x-clip">
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.div
-                key={tab}
-                role="tabpanel"
-                initial={motionOn ? { opacity: 0, y: 6 } : false}
-                animate={{ opacity: 1, y: 0 }}
-                exit={
-                  motionOn
-                    ? {
-                        opacity: 0,
-                        y: -4,
-                        pointerEvents: 'none',
-                        transition: motionExitTransition(motionOn, 0.13),
+            {stats ? (
+              <>
+                <StatsObservatoryHero
+                  theme="global"
+                  eyebrow={t('stats:observatory.globalEyebrow', {
+                    defaultValue: t('stats:scope.global'),
+                  })}
+                  ariaLabel={t('stats:kpi.ariaLabel')}
+                  goodWins={stats.overview.goodWins}
+                  evilWins={stats.overview.evilWins}
+                  goodRate={
+                    stats.overview.goodRate !== null
+                      ? stats.overview.goodRate / 100
+                      : null
+                  }
+                  evilRate={
+                    stats.overview.evilRate !== null
+                      ? stats.overview.evilRate / 100
+                      : null
+                  }
+                  dialTitle={t('stats:global.kpi.goodEvilRate')}
+                  dialBreakdown={t('stats:kpi.breakdown', {
+                    good: stats.overview.goodWins,
+                    evil: stats.overview.evilWins,
+                  })}
+                  goodLabel={t('stats:observatory.goodShort', {
+                    defaultValue: t('stats:global.overview.goodLabel'),
+                  })}
+                  evilLabel={t('stats:observatory.evilShort', {
+                    defaultValue: t('stats:global.overview.evilLabel'),
+                  })}
+                  metrics={heroMetrics}
+                />
+
+                <StatsLedgerTabs
+                  theme="global"
+                  groupId="global-stats-tabs"
+                  ariaLabel={t('stats:global.tabs.ariaLabel')}
+                  testIdPrefix="global-stats-tab"
+                  activeTab={tab}
+                  onSelectTab={handleSelectTab}
+                  items={GLOBAL_TAB_ITEMS.map((item) => ({
+                    id: item.id,
+                    label: t(item.labelKey),
+                    indexCode: item.indexCode,
+                    count:
+                      item.id === 'scripts'
+                        ? stats.scripts.length
+                        : item.id === 'roles'
+                          ? stats.roles.length
+                          : item.id === 'contributors'
+                            ? stats.contributors.length
+                            : null,
+                  }))}
+                  trailing={t('stats:global.cacheHint', { minutes: refreshMinutes })}
+                />
+
+                <StatsLedgerStage
+                  activeKey={tab}
+                  direction={tabDirection}
+                  ariaLabelledBy={`global-stats-tab-${tab}`}
+                >
+                  {tab === 'overview' && (
+                    <GlobalOverviewSection
+                      buckets={stats.overview.playerBuckets}
+                      trend={stats.overview.monthlyTrend}
+                    />
+                  )}
+                  {tab === 'scripts' && (
+                    <GlobalScriptSection
+                      scripts={stats.scripts}
+                      filters={{
+                        timeRange: filters.timeRange,
+                        playerBucket: filters.playerBucket,
+                        minMatches: filters.minMatches,
+                      }}
+                    />
+                  )}
+                  {tab === 'roles' && (
+                    <GlobalRoleSection
+                      roles={stats.roles}
+                      faction={filters.faction}
+                      onFactionChange={(faction) =>
+                        setFilters((prev) => ({ ...prev, faction }))
                       }
-                    : { opacity: 0, pointerEvents: 'none' }
-                }
-                transition={motionTransition(motionOn, 0.18)}
-              >
-                {tab === 'overview' && (
-                  <GlobalOverviewSection
-                    buckets={stats.overview.playerBuckets}
-                    trend={stats.overview.monthlyTrend}
-                  />
-                )}
-                {tab === 'scripts' && (
-                  <GlobalScriptSection
-                    scripts={stats.scripts}
-                    filters={{
-                      timeRange: filters.timeRange,
-                      playerBucket: filters.playerBucket,
-                      minMatches: filters.minMatches,
-                    }}
-                  />
-                )}
-                {tab === 'roles' && (
-                  <GlobalRoleSection
-                    roles={stats.roles}
-                    faction={filters.faction}
-                    onFactionChange={(faction) =>
-                      setFilters((prev) => ({ ...prev, faction }))
-                    }
-                  />
-                )}
-                {tab === 'contributors' && (
-                  <GlobalContributorsSection contributors={stats.contributors} />
-                )}
-              </motion.div>
-            </AnimatePresence>
-          </div>
-        </>
-      ) : null}
+                    />
+                  )}
+                  {tab === 'contributors' && (
+                    <GlobalContributorsSection contributors={stats.contributors} />
+                  )}
+                </StatsLedgerStage>
+              </>
+            ) : null}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

@@ -214,6 +214,13 @@
     "mine": "我的统计",
     "global": "全站大榜"
   },
+  "observatory": {
+    "personalEyebrow": "个人观测录",
+    "globalEyebrow": "全站观测录",
+    "goodShort": "善良",
+    "evilShort": "邪恶",
+    "colRank": "名次"
+  },
   "global": {
     "gateTitle": "登录查看全站剧本与角色大榜",
     "gateDesc": "全站大榜汇集自愿参与统计的说书人数据，仅展示脱敏后的剧本胜率、角色出场率、存活率与人数段分布，不公开玩家昵称、复盘日志或配图。",

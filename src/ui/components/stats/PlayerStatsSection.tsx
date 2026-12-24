@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import type { PlayerStatRow } from '@/lib/matchStats'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
@@ -11,11 +11,12 @@ import {
   type EChartsCoreOption,
 } from '../../lib/echartsSetup'
 import { FACTION_COLOR } from '../../lib/factionColor'
-import { motionTransition } from '../../lib/motionPrefs'
+import { motionExitTransition, motionTransition } from '../../lib/motionPrefs'
 import { DisclosureChevronIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { RoleIcon } from '../RoleIcon'
 import { EChartBox } from './EChartBox'
+import { CopperplateRankSeal, ObservatoryRateBar } from './StatsLedgerTabs'
 
 type PlayerSortKey =
   | 'games'
@@ -128,6 +129,9 @@ export function PlayerStatsSection({
             <table className="w-full min-w-[44rem] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[var(--line)] bg-[var(--bg-deep)]/65 text-[var(--ink-muted)]">
+                  <th className="w-11 px-2.5 py-2.5 text-center font-medium">
+                    {t('stats:observatory.colRank')}
+                  </th>
                   <th className="px-3 py-2.5 font-medium">{t('stats:players.colPlayer')}</th>
                   <th className="px-2.5 py-2.5 text-right font-medium">{t('stats:players.colGames')}</th>
                   <th className="px-2.5 py-2.5 text-right font-medium">{t('stats:players.colWinRate')}</th>
@@ -137,8 +141,8 @@ export function PlayerStatsSection({
                   <th className="px-3 py-2.5 font-medium">{t('stats:players.colTopRoles')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--line)]/65 tabular-nums">
-                {visiblePlayers.map((row) => {
+              <tbody className="tabular-nums">
+                {visiblePlayers.map((row, idx) => {
                   const isOpen = expandedKey === row.key
                   return (
                     <Fragment key={row.key}>
@@ -149,12 +153,17 @@ export function PlayerStatsSection({
                           )
                         }
                         aria-expanded={isOpen}
-                        className={`cursor-pointer transition-colors ${
+                        className={`cursor-pointer border-t border-[var(--line)]/65 first:border-t-0 transition-colors ${
                           isOpen
                             ? 'bg-[var(--accent)]/8'
                             : 'hover:bg-[var(--bg-deep)]/45'
                         }`}
                       >
+                        <td className="px-2.5 py-2.5 text-center">
+                          <div className="flex items-center justify-center">
+                            <CopperplateRankSeal rank={idx + 1} />
+                          </div>
+                        </td>
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-1.5">
                             <DisclosureChevronIcon
@@ -188,12 +197,19 @@ export function PlayerStatsSection({
                           )}
                         </td>
                         <td className="px-2.5 py-2.5 text-right font-medium text-[var(--ink)]">
-                          {formatPct(row.winRate)}
-                          {row.decidedGames > 0 && (
-                            <span className="ml-1 text-[10px] font-normal text-[var(--ink-muted)]">
-                              ({row.wins}/{row.decidedGames})
-                            </span>
-                          )}
+                          <div>
+                            {formatPct(row.winRate)}
+                            {row.decidedGames > 0 && (
+                              <span className="ml-1 text-[10px] font-normal text-[var(--ink-muted)]">
+                                ({row.wins}/{row.decidedGames})
+                              </span>
+                            )}
+                          </div>
+                          <ObservatoryRateBar
+                            ratio={row.winRate}
+                            color="var(--accent)"
+                            className="mt-1 h-[2px]"
+                          />
                         </td>
                         <td className="px-2.5 py-2.5 text-right text-[var(--good)]">
                           {formatPct(row.goodWinRate)}
@@ -243,18 +259,35 @@ export function PlayerStatsSection({
                           </div>
                         </td>
                       </tr>
-                      {isOpen && (
-                        <tr>
-                          <td
-                            colSpan={7}
-                            className="border-t border-[var(--line)]/70 bg-[var(--bg-deep)]/40 p-3 sm:p-4"
-                          >
-                            <div style={{ perspective: 1200 }}>
-                              <PlayerDetailDrawer player={row} />
-                            </div>
-                          </td>
-                        </tr>
-                      )}
+                      <tr className="border-0">
+                        <td colSpan={8} className="border-0 p-0">
+                          <div className="relative overflow-x-clip">
+                            <AnimatePresence mode="popLayout" initial={false}>
+                              {isOpen ? (
+                                <motion.div
+                                  key={row.key}
+                                  initial={motionOn ? { opacity: 0, y: -6 } : false}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={
+                                    motionOn
+                                      ? {
+                                          opacity: 0,
+                                          y: -4,
+                                          pointerEvents: 'none',
+                                          transition: motionExitTransition(motionOn, 0.14),
+                                        }
+                                      : { opacity: 0, pointerEvents: 'none' }
+                                  }
+                                  transition={motionTransition(motionOn, 0.22)}
+                                  className="border-t border-[var(--line)]/70 border-l-[3px] border-l-[var(--accent)] bg-[var(--bg-deep)]/40 p-3 sm:p-4"
+                                >
+                                  <PlayerDetailDrawer player={row} />
+                                </motion.div>
+                              ) : null}
+                            </AnimatePresence>
+                          </div>
+                        </td>
+                      </tr>
                     </Fragment>
                   )
                 })}
@@ -269,7 +302,6 @@ export function PlayerStatsSection({
 
 function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
   const { locale, t } = useLocale()
-  const motionOn = useMotionEnabled()
   const colon = locale === 'en' ? ': ' : '：'
   const radarOption = useMemo<EChartsCoreOption>(() => {
     const overallVal =
@@ -374,13 +406,7 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
           : null
 
   return (
-    <motion.div
-      style={{ transformOrigin: 'top center' }}
-      initial={motionOn ? { opacity: 0, rotateX: -5, y: -6 } : false}
-      animate={{ opacity: 1, rotateX: 0, y: 0 }}
-      transition={motionTransition(motionOn, 0.22)}
-      className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start"
-    >
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:items-start">
       <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] p-3">
         <p className="mb-1 text-xs font-medium text-[var(--ink)]">
           {t('stats:players.radarChartTitle')}
@@ -520,6 +546,6 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
           </ul>
         </div>
       </div>
-    </motion.div>
+    </div>
   )
 }

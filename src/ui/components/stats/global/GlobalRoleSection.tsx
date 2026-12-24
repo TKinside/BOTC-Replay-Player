@@ -6,6 +6,7 @@ import type {
   GlobalStatsRoleItem,
 } from '../../../lib/globalStatsApi'
 import { TarotCornerBrackets } from '../../GrimoireOrnaments'
+import { CopperplateRankSeal, ObservatoryRateBar } from '../StatsLedgerTabs'
 
 type RoleSortKey = 'appearances' | 'winRate' | 'survivalRate'
 
@@ -103,6 +104,9 @@ export function GlobalRoleSection({
             <table className="w-full border-collapse text-xs">
               <thead>
                 <tr className="border-b border-[var(--line)] text-left text-[11px] text-[var(--ink-muted)]">
+                  <th className="w-9 py-2 pr-2 text-center font-medium">
+                    {t('stats:observatory.colRank', { defaultValue: '#' })}
+                  </th>
                   <th className="py-2 pr-3 font-medium">{t('stats:global.roles.colRole')}</th>
                   <th className="px-2 py-2 font-medium">{t('stats:global.roles.colFaction')}</th>
                   <th className="px-2 py-2 text-right font-medium">
@@ -120,45 +124,64 @@ export function GlobalRoleSection({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--line)]/65 tabular-nums">
-                {sorted.map((r) => (
-                  <tr key={r.roleKey} className="hover:bg-[var(--bg-deep)]/45">
-                    <td className="py-2 pr-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className="font-medium"
-                          style={{ color: FACTION_COLOR[r.faction as keyof typeof FACTION_COLOR] ?? FACTION_COLOR.unknown }}
-                        >
-                          {locale === 'en' ? r.nameEn : r.nameZh}
-                        </span>
-                        {!r.isOfficial ? (
-                          <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/70 px-1 py-0.5 text-[10px] text-[var(--ink-muted)]">
-                            {t('stats:global.badge.custom')}
+                {sorted.map((r, idx) => {
+                  const factionColor =
+                    FACTION_COLOR[r.faction as keyof typeof FACTION_COLOR] ??
+                    FACTION_COLOR.unknown
+                  return (
+                    <tr key={r.roleKey} className="hover:bg-[var(--bg-deep)]/45">
+                      <td className="w-9 py-2 pr-2 text-center">
+                        <CopperplateRankSeal rank={idx + 1} />
+                      </td>
+                      <td className="py-2 pr-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className="font-medium"
+                            style={{ color: factionColor }}
+                          >
+                            {locale === 'en' ? r.nameEn : r.nameZh}
                           </span>
-                        ) : null}
-                        {r.lowDiversity ? (
-                          <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[#F7F0DE] px-1 py-0.5 text-[10px] text-[#7A5C22]">
-                            {t('stats:global.badge.lowDiversity')}
-                          </span>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td className="px-2 py-2 text-[var(--ink-muted)]">
-                      {t(`common:faction.${r.faction}`, { defaultValue: r.faction })}
-                    </td>
-                    <td className="px-2 py-2 text-right font-medium text-[var(--ink)]">
-                      {r.appearances}
-                    </td>
-                    <td className="px-2 py-2 text-right text-[var(--ink-muted)]">
-                      {r.pickRate !== null ? `${r.pickRate.toFixed(1)}%` : '—'}
-                    </td>
-                    <td className="px-2 py-2 text-right font-medium text-[var(--ink)]">
-                      {r.winRate !== null ? `${r.winRate.toFixed(1)}%` : '—'}
-                    </td>
-                    <td className="py-2 pl-2 text-right text-[var(--ink-muted)]">
-                      {r.survivalRate !== null ? `${r.survivalRate.toFixed(1)}%` : '—'}
-                    </td>
-                  </tr>
-                ))}
+                          {!r.isOfficial ? (
+                            <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/70 px-1 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                              {t('stats:global.badge.custom')}
+                            </span>
+                          ) : null}
+                          {r.lowDiversity ? (
+                            <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[#F7F0DE] px-1 py-0.5 text-[10px] text-[#7A5C22]">
+                              {t('stats:global.badge.lowDiversity')}
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="px-2 py-2 text-[var(--ink-muted)]">
+                        {t(`common:faction.${r.faction}`, { defaultValue: r.faction })}
+                      </td>
+                      <td className="px-2 py-2 text-right font-medium text-[var(--ink)]">
+                        {r.appearances}
+                      </td>
+                      <td className="px-2 py-2 text-right text-[var(--ink-muted)]">
+                        {r.pickRate !== null ? `${r.pickRate.toFixed(1)}%` : '—'}
+                      </td>
+                      <td className="px-2 py-2 text-right font-medium text-[var(--ink)]">
+                        {r.winRate !== null ? (
+                          <div className="ml-auto flex w-20 flex-col items-end gap-1">
+                            <span>{r.winRate.toFixed(1)}%</span>
+                            <ObservatoryRateBar
+                              ratio={r.winRate / 100}
+                              color={factionColor}
+                              className="h-[3px]"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-[var(--ink-muted)]">—</span>
+                        )}
+                      </td>
+                      <td className="py-2 pl-2 text-right text-[var(--ink-muted)]">
+                        {r.survivalRate !== null ? `${r.survivalRate.toFixed(1)}%` : '—'}
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>

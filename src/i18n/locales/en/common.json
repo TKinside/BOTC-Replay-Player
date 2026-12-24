@@ -535,7 +535,24 @@
     "folioTitlePlaceholder": "Leave blank for default name (max 24 chars)",
     "folioTitleSaved": "Library name updated",
     "folioTitleSaveFailed": "Failed to save library name",
-    "folioOpenShort": "Open"
+    "folioOpenShort": "Open",
+    "chronicle": {
+      "regionAria": "Chronometer and match chronicle",
+      "chronometerAria": "Filter public replays by date",
+      "summaryAll": "{{days}} active days · {{total}} public replays",
+      "summaryDate": "{{date}} · {{count}} replays",
+      "allDates": "All Dates",
+      "prevDate": "Earlier date",
+      "nextDate": "Later date",
+      "legendGood": "Good",
+      "legendEvil": "Evil",
+      "legendOther": "Other",
+      "dayMatchCount": "{{count}}",
+      "tickAria": "{{date}}, {{count}} replays (Good {{good}}, Evil {{evil}})",
+      "sealAria": "Filter by {{date}}, {{count}} replays",
+      "clearDateFilter": "Show all dates",
+      "emptySelectedDate": "No replays match the current filters on this date."
+    }
   },
   "maintenance": {
     "dialogTitle": "Cloud service under maintenance",

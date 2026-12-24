@@ -12,6 +12,7 @@ import {
 } from '../../../lib/echartsSetup'
 import { TarotCornerBrackets } from '../../GrimoireOrnaments'
 import { EChartBox } from '../EChartBox'
+import { ObservatoryRateBar } from '../StatsLedgerTabs'
 
 const BUCKET_LABEL_KEYS = {
   '5-6': 'stats:global.filters.bucket5_6',
@@ -92,38 +93,36 @@ export function GlobalOverviewSection({
           </p>
         ) : (
           <div className="relative z-10 space-y-3">
-            {buckets.map((b) => {
-              const goodW = b.goodRate ?? 50
-              return (
-                <div key={b.bucket} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs tabular-nums">
-                    <span className="font-medium text-[var(--ink)]">
-                      {t(BUCKET_LABEL_KEYS[b.bucket])}
-                    </span>
-                    <span className="text-[var(--ink-muted)]">
-                      {t('stats:global.overview.matchesCount', { count: b.matches })}
-                      {b.goodRate !== null
-                        ? ` · ${b.goodRate.toFixed(1)}% / ${(100 - b.goodRate).toFixed(1)}%`
-                        : ''}
-                    </span>
-                  </div>
-                  <div className="flex h-2.5 overflow-hidden rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]">
-                    {b.matches > 0 ? (
+            {buckets.map((b) => (
+              <div key={b.bucket} className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs tabular-nums">
+                  <span className="font-medium text-[var(--ink)]">
+                    {t(BUCKET_LABEL_KEYS[b.bucket])}
+                  </span>
+                  <span className="text-[var(--ink-muted)]">
+                    {t('stats:global.overview.matchesCount', { count: b.matches })}
+                    {b.goodRate !== null ? (
                       <>
-                        <div
-                          style={{ width: `${goodW}%` }}
-                          className="h-full bg-[var(--good)]/85"
-                        />
-                        <div
-                          style={{ width: `${100 - goodW}%` }}
-                          className="h-full bg-[var(--evil)]/85"
-                        />
+                        {' · '}
+                        <span className="text-[var(--good)]">
+                          {b.goodRate.toFixed(1)}%
+                        </span>
+                        {' / '}
+                        <span className="text-[var(--evil)]">
+                          {(100 - b.goodRate).toFixed(1)}%
+                        </span>
                       </>
                     ) : null}
-                  </div>
+                  </span>
                 </div>
-              )
-            })}
+                <ObservatoryRateBar
+                  ratio={b.matches > 0 && b.goodRate !== null ? b.goodRate / 100 : null}
+                  color="var(--good)"
+                  secondaryColor="var(--evil)"
+                  className="h-2 border border-[var(--line)]/70"
+                />
+              </div>
+            ))}
           </div>
         )}
       </section>

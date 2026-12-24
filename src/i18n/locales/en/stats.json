@@ -214,6 +214,13 @@
     "mine": "My Stats",
     "global": "Global Stats"
   },
+  "observatory": {
+    "personalEyebrow": "Personal Ledger",
+    "globalEyebrow": "Global Observatory",
+    "goodShort": "Good",
+    "evilShort": "Evil",
+    "colRank": "Rank"
+  },
   "global": {
     "gateTitle": "Sign in to view Global Stats",
     "gateDesc": "The global leaderboard aggregates opted-in storyteller data with only anonymized script win rates, role pick rates, survival rates, and player-count distributions. Player names, logs, and images are never exposed.",

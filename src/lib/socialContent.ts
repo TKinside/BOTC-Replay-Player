@@ -120,12 +120,21 @@ export interface PublicMatchFeedItem {
   }
 }
 
+export interface PublicMatchesTimelineBucket {
+  date: string
+  count: number
+  goodWins: number
+  evilWins: number
+  otherCount: number
+}
+
 export interface PublicMatchesFeedResponse {
   items: PublicMatchFeedItem[]
   total: number
   page: number
   pageSize: number
   availableScripts: Array<{ scriptName: string; count: number }>
+  timelineBuckets?: PublicMatchesTimelineBucket[]
 }
 
 export interface PublicStorytellerFolioPreviewMatch {

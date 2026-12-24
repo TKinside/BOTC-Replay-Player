@@ -15,6 +15,7 @@ import {
 } from '../../lib/motionPrefs'
 import { AwardBadgeIcon } from '../AwardBadgeIcon'
 import { DraftingEmptyEmblem } from '../DraftingEmptyEmblem'
+import { CopperplateRankSeal } from './StatsLedgerTabs'
 
 type AwardsViewMode = 'by-award' | 'by-player'
 
@@ -192,11 +193,11 @@ export function StatsAwardsSection({
                       {award.topRecipients.slice(0, 6).map((rec, idx) => (
                         <div
                           key={rec.playerKey}
-                          className="grid grid-cols-[1.25rem_minmax(0,7rem)_minmax(0,1fr)_auto] items-center gap-2 text-xs"
+                          className="grid grid-cols-[1.5rem_minmax(0,7rem)_minmax(0,1fr)_auto] items-center gap-2 text-xs"
                         >
-                          <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                            {idx + 1}.
-                          </span>
+                          <div className="flex items-center justify-center">
+                            <CopperplateRankSeal rank={idx + 1} />
+                          </div>
                           <span className="truncate font-medium text-[var(--ink)]">
                             {rec.displayName}
                           </span>
@@ -258,6 +259,9 @@ export function StatsAwardsSection({
               <table className="w-full min-w-[540px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-[var(--line)] bg-[var(--bg-panel)]/70 text-[11px] text-[var(--ink-muted)]">
+                    <th className="w-11 px-2.5 py-2.5 text-center font-medium">
+                      {t('stats:observatory.colRank')}
+                    </th>
                     <th className="px-3.5 py-2.5 font-medium">{t('stats:awards.colPlayer')}</th>
                     <th className="px-3 py-2.5 text-right font-medium">{t('stats:awards.colTotal')}</th>
                     <th className="px-3 py-2.5 text-right font-medium">{t('stats:awards.colGames')}</th>
@@ -266,8 +270,13 @@ export function StatsAwardsSection({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--line)]/65">
-                  {playerAwards.map((row) => (
+                  {playerAwards.map((row, idx) => (
                     <tr key={row.playerKey} className="hover:bg-[var(--bg-panel)]/45">
+                      <td className="px-2.5 py-2.5 text-center">
+                        <div className="flex items-center justify-center">
+                          <CopperplateRankSeal rank={idx + 1} />
+                        </div>
+                      </td>
                       <td className="px-3.5 py-2.5 font-semibold text-[var(--ink)]">
                         {row.displayName}
                       </td>

@@ -535,7 +535,24 @@
     "folioTitlePlaceholder": "留空则显示「昵称的公开复盘」（最多 24 字）",
     "folioTitleSaved": "复盘库名称已更新",
     "folioTitleSaveFailed": "保存复盘库名称失败",
-    "folioOpenShort": "翻开"
+    "folioOpenShort": "翻开",
+    "chronicle": {
+      "regionAria": "时间轴总览与编年对局",
+      "chronometerAria": "按日期筛选公开复盘",
+      "summaryAll": "共 {{days}} 个活跃日期 · {{total}} 局公开复盘",
+      "summaryDate": "{{date}} · 共 {{count}} 局",
+      "allDates": "全部日期",
+      "prevDate": "更早一天",
+      "nextDate": "更晚一天",
+      "legendGood": "善",
+      "legendEvil": "恶",
+      "legendOther": "其他",
+      "dayMatchCount": "{{count}} 局",
+      "tickAria": "{{date}}，共 {{count}} 局（善良胜 {{good}}，邪恶胜 {{evil}}）",
+      "sealAria": "按 {{date}} 筛选，共 {{count}} 局",
+      "clearDateFilter": "查看全部日期",
+      "emptySelectedDate": "该日期下暂无符合当前条件的复盘。"
+    }
   },
   "maintenance": {
     "dialogTitle": "云端服务维护中",

@@ -8,6 +8,7 @@ import { FACTION_COLOR, getFactionLabel } from '../../lib/factionColor'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { RoleIcon } from '../RoleIcon'
 import { RoleVersionPopover } from './RoleVersionPopover'
+import { CopperplateRankSeal, ObservatoryRateBar } from './StatsLedgerTabs'
 
 type RoleSortKey = 'games' | 'winRate' | 'survivalRate'
 type FactionFilter = 'all' | FactionId
@@ -28,10 +29,12 @@ const FACTION_TAB_IDS: readonly FactionFilter[] = [
 
 function RoleStatCard({
   row,
+  rank,
   selectedVersionKey,
   onSelectVersion,
 }: {
   row: RoleStatRow
+  rank: number
   selectedVersionKey: string | undefined
   onSelectVersion: (versionKey: string | undefined) => void
 }) {
@@ -40,8 +43,6 @@ function RoleStatCard({
     ? row.versions.find((v) => v.versionKey === selectedVersionKey)
     : undefined
   const display = activeVersion ?? row
-  const winPct =
-    display.winRate !== null ? Math.round(display.winRate * 100) : null
   const inkColor = FACTION_COLOR[display.role.faction]
   const hasMultipleVersions = row.versions.length > 1
 
@@ -53,12 +54,15 @@ function RoleStatCard({
       <RoleIcon role={display.role} size={34} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
-          <span
-            className="truncate text-sm font-semibold"
-            style={{ color: inkColor }}
-          >
-            {display.role.name}
-          </span>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <CopperplateRankSeal rank={rank} />
+            <span
+              className="truncate text-sm font-semibold"
+              style={{ color: inkColor }}
+            >
+              {display.role.name}
+            </span>
+          </div>
           <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
             {getFactionLabel(display.role.faction, locale)}
           </span>
@@ -92,17 +96,11 @@ function RoleStatCard({
           </span>
         </div>
 
-        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-deep)]">
-          {winPct !== null && (
-            <div
-              className="h-full w-full origin-left transition-transform duration-200"
-              style={{
-                transform: `scaleX(${winPct / 100})`,
-                backgroundColor: inkColor,
-              }}
-            />
-          )}
-        </div>
+        <ObservatoryRateBar
+          ratio={display.winRate}
+          color={inkColor}
+          className="mt-1.5 h-1.5"
+        />
 
         {display.topPlayers.length > 0 && (
           <p className="mt-1.5 truncate text-[11px] text-[var(--ink-muted)]">
@@ -283,10 +281,11 @@ export function RoleStatsSection({ roles, minGames }: RoleStatsSectionProps) {
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleRoles.map((row) => (
+            {visibleRoles.map((row, idx) => (
               <RoleStatCard
                 key={row.groupKey}
                 row={row}
+                rank={idx + 1}
                 selectedVersionKey={selectedVersions[row.groupKey]}
                 onSelectVersion={(versionKey) =>
                   handleSelectVersion(row.groupKey, versionKey)
