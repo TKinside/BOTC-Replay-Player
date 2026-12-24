@@ -446,6 +446,8 @@ export function SeatingCircle({
                 arcHighlightTone={arcHighlightTone}
                 nextHighlightLayoutId={nextHighlightLayoutId}
                 selectionLayoutId={selectionLayoutId}
+                enableSeatLayout={!embedded && !compact}
+                layoutDep={`${player.seatIndex}:${players.length}:${sizeMode}`}
                 style={{ left: `${x}%`, top: `${y}%` }}
                 draggable={canDragSwap}
                 isDraggingSource={dragVisual?.draggingPlayerId === player.id}
@@ -1215,6 +1217,8 @@ function SeatToken({
   arcHighlightTone = null,
   nextHighlightLayoutId,
   selectionLayoutId,
+  enableSeatLayout,
+  layoutDep,
   style,
   draggable = false,
   isDraggingSource = false,
@@ -1245,6 +1249,8 @@ function SeatToken({
   arcHighlightTone?: AstrolabeArcTone | null
   nextHighlightLayoutId?: string
   selectionLayoutId?: string
+  enableSeatLayout: boolean
+  layoutDep: string
   style: CSSProperties
   draggable?: boolean
   isDraggingSource?: boolean
@@ -1289,7 +1295,7 @@ function SeatToken({
     : ''
   const isFocusedSeat =
     !isDraggingSource &&
-    (selected || isNextNightActor || arcHighlightTone !== null)
+    (selected || isNextNightActor)
 
   const roleSig = `${role?.id ?? ''}|${overrideRole?.id ?? ''}|${effectiveAlignment}`
   const prevRoleSigRef = useRef(roleSig)
@@ -1318,7 +1324,8 @@ function SeatToken({
       data-testid={`seat-circle-token-${player.id}`}
       data-seat-player-id={player.id}
       data-next-actor={isNextNightActor ? 'true' : undefined}
-      layout={motionOn && !isDraggingSource ? 'position' : false}
+      layout={motionOn && enableSeatLayout && !isDraggingSource ? 'position' : false}
+      layoutDependency={enableSeatLayout ? layoutDep : undefined}
       initial={motionOn ? { opacity: 0, scale: 0.88 } : false}
       animate={{ opacity: 1, scale: 1 }}
       transition={{

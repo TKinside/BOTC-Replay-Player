@@ -686,10 +686,10 @@ export function deriveLivePlayerStatuses(
             )
           }
         } else if (
-          /^(?:再次|仍|又)?中毒(?:了|$|[\s：:(（])/.test(head) ||
+          /^(?:(?:开局|初始|默认|再次|仍|又)\s*)?中毒(?:了|$|[\s：:(（])/.test(head) ||
           (!STATUS_NEGATION_RE.test(head) &&
             /^(?:再次|又)?被(?:投毒|下毒|毒了|毒到)/.test(head)) ||
-          /^(?:to\s+become\s+poisoned\b|(?:became|is|still|was)\s+poisoned(?:$|[\s.,;:(!?]))/i.test(
+          /^(?:to\s+become\s+poisoned\b|(?:became|is|are|were|still|was|starts?|started)\s+poisoned(?:$|[\s.,;:(!?]))/i.test(
             head,
           )
         ) {
@@ -726,10 +726,10 @@ export function deriveLivePlayerStatuses(
             )
           }
         } else if (
-          /^(?:再次|仍|又)?醉酒(?:了|$|[\s：:(（])/.test(head) ||
+          /^(?:(?:开局|初始|默认|再次|仍|又)\s*)?醉酒(?:了|$|[\s：:(（])/.test(head) ||
           (!STATUS_NEGATION_RE.test(head) &&
-            /^(?:再次|又)?被(?:灌醉|弄醉)/.test(head)) ||
-          /^(?:to\s+become\s+drunk\b|(?:became|is|still|was)\s+drunk(?:$|[\s.,;:(!?]))/i.test(
+            /^(?:(?:为|是)?开局醉酒|(?:再次|又)?被(?:灌醉|弄醉))/.test(head)) ||
+          /^(?:to\s+become\s+drunk\b|(?:became|is|are|were|still|was|starts?|started)\s+drunk(?:$|[\s.,;:(!?]))/i.test(
             head,
           )
         ) {
@@ -765,10 +765,10 @@ export function deriveLivePlayerStatuses(
             )
           }
         } else if (
-          /^(?:再次|仍|又)?(?:陷入|处于)?疯狂(?:了|$|[\s：:(（])/.test(head) ||
+          /^(?:(?:开局|初始|默认|再次|仍|又)\s*)?(?:陷入|处于)?疯狂(?:了|$|[\s：:(（])/.test(head) ||
           (!STATUS_NEGATION_RE.test(head) &&
             /^(?:再次|又)?被致疯/.test(head)) ||
-          /^(?:to\s+become\s+mad\b|(?:became|is|still|was)\s+mad(?:$|[\s.,;:(!?]))/i.test(
+          /^(?:to\s+become\s+mad\b|(?:became|is|are|were|still|was|starts?|started)\s+mad(?:$|[\s.,;:(!?]))/i.test(
             head,
           )
         ) {

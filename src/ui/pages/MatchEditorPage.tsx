@@ -33,7 +33,7 @@ import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
 import { useMatch } from '../hooks/useMatch'
-import { useMotionEnabled, useMotionLevel } from '../hooks/useMotionLevel'
+import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import {
@@ -97,40 +97,36 @@ type Tab = 'table' | 'log' | 'replay' | 'export'
 
 interface EditorTabMotionCustom {
   direction: number
-  immersive: boolean
   enabled: boolean
 }
 
 const EDITOR_TAB_VARIANTS = {
-  initial: ({ direction, immersive, enabled }: EditorTabMotionCustom) => {
+  initial: ({ direction, enabled }: EditorTabMotionCustom) => {
     if (!enabled) {
-      return { opacity: 1, x: 0, y: 0, rotateY: 0 }
+      return { opacity: 1, x: 0, y: 0 }
     }
     if (direction === 0) {
-      return { opacity: 0, x: 0, y: 8, rotateY: 0 }
+      return { opacity: 0, x: 0, y: 8 }
     }
     return {
       opacity: 0,
       x: direction * 14,
       y: 0,
-      rotateY: immersive ? direction * 2.2 : 0,
     }
   },
   animate: ({ direction, enabled }: EditorTabMotionCustom) => ({
     opacity: 1,
     x: 0,
     y: 0,
-    rotateY: 0,
     transition: {
       duration: enabled ? (direction === 0 ? 0.22 : 0.24) : 0,
       ease: MOTION_EASE,
     },
   }),
-  exit: ({ direction, immersive, enabled }: EditorTabMotionCustom) => ({
+  exit: ({ direction, enabled }: EditorTabMotionCustom) => ({
     opacity: 0,
     x: enabled && direction !== 0 ? direction * -10 : 0,
     y: 0,
-    rotateY: enabled && immersive && direction !== 0 ? direction * -2.2 : 0,
     pointerEvents: 'none' as const,
     transition: motionExitTransition(enabled, 0.15),
   }),
@@ -206,7 +202,6 @@ export function MatchEditorPage() {
     importOfficialRoleQuickActionsMap,
     deleteScript: deleteCustomScript,
   } = useCustomScripts()
-  const motionLevel = useMotionLevel()
   const motionOn = useMotionEnabled()
   const pageTransition = usePageTransition()
   const { match, loading, error, update } = useMatch(matchId)
@@ -1308,7 +1303,7 @@ export function MatchEditorPage() {
         />
       ) : null}
 
-      <div className="relative overflow-x-clip" style={{ perspective: 1400 }}>
+      <div className="relative overflow-x-clip">
         <AnimatePresence
           initial={motionOn}
           mode="popLayout"
@@ -1319,7 +1314,6 @@ export function MatchEditorPage() {
                 : tabState.dir === 'forward'
                   ? 1
                   : 0,
-            immersive: motionLevel === 'immersive',
             enabled: motionOn,
           }}
         >
@@ -1332,7 +1326,6 @@ export function MatchEditorPage() {
                   : tabState.dir === 'forward'
                     ? 1
                     : 0,
-              immersive: motionLevel === 'immersive',
               enabled: motionOn,
             }}
             variants={EDITOR_TAB_VARIANTS}

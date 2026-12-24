@@ -1,4 +1,5 @@
 import type { CSSProperties, KeyboardEventHandler, ReactNode, Ref } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { MOTION_EASE, motionExitTransition } from '../../lib/motionPrefs'
@@ -158,7 +159,7 @@ export function GrimoireDialogSurface({
       ? { transformOrigin: variant === 'sheet' ? '50% 85%' : '50% 30%' }
       : undefined
 
-  return (
+  const content = (
     <motion.div
       data-motion-managed="true"
       data-testid={backdropTestId}
@@ -208,6 +209,7 @@ export function GrimoireDialogSurface({
       </motion.div>
     </motion.div>
   )
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content
 }
 
 export interface GrimoireDialogProps extends GrimoireDialogSurfaceProps {

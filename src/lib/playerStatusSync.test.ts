@@ -769,4 +769,69 @@ describe('deriveLivePlayerStatuses English & mixed-language logs', () => {
     expect(released.byPlayerId.get('p2')?.customStatuses).toEqual([])
     expect(released.byPlayerId.get('p3')?.customStatuses).toEqual([])
   })
+
+  it('syncs setup poisoned/drunk statuses from plain Chinese and English text without statusApply', () => {
+    const match = makeMatch([
+      {
+        id: 'e-nd-zh',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '受@#p1能力影响，邻近的两名镇民@#p2和@#p3开局中毒。',
+        at: '2026-01-01T00:00:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-vi-zh',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '场上存在多名村夫，@#p1为开局醉酒的村夫。',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-claim-neg',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p3【声称】开局中毒。',
+        at: '2026-01-01T00:02:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-claim-neg-2',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: '@#p1【声称】开局中毒。',
+        at: '2026-01-01T00:03:00.000Z',
+        payload: {},
+      },
+    ])
+    const zhSync = deriveLivePlayerStatuses(match)
+    expect(zhSync.byPlayerId.get('p2')?.conditions).toContain('poisoned')
+    expect(zhSync.byPlayerId.get('p3')?.conditions).toContain('poisoned')
+    expect(zhSync.byPlayerId.get('p1')?.conditions).toContain('drunk')
+    expect(zhSync.byPlayerId.get('p1')?.conditions).not.toContain('poisoned')
+
+    const enMatch = makeMatch([
+      {
+        id: 'e-nd-en',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: 'Due to @#p1, the 2 nearest Townsfolk neighbors @#p2 and @#p3 start poisoned.',
+        at: '2026-01-01T00:00:00.000Z',
+        payload: {},
+      },
+      {
+        id: 'e-vi-en',
+        phaseId: 'n1',
+        typeId: 'announce',
+        text: 'With multiple Village Idiots in play, @#p1 starts drunk.',
+        at: '2026-01-01T00:01:00.000Z',
+        payload: {},
+      },
+    ])
+    const enSync = deriveLivePlayerStatuses(enMatch)
+    expect(enSync.byPlayerId.get('p2')?.conditions).toContain('poisoned')
+    expect(enSync.byPlayerId.get('p3')?.conditions).toContain('poisoned')
+    expect(enSync.byPlayerId.get('p1')?.conditions).toContain('drunk')
+  })
 })

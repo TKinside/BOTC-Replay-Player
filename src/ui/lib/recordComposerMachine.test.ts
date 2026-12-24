@@ -2346,4 +2346,115 @@ describe('recordComposerMachine', () => {
     expect(staleRes.commitEvent).toBeUndefined()
     expect(staleRes.state.recordPicker).toBe('custom-quick-action')
   })
+
+  it('commits No Dashii setup quick action with poisoned status patches on confirm and autoCommit close', () => {
+    const base = createTestMatch()
+    const match: Match = {
+      ...base,
+      script: {
+        ...base.script,
+        roles: [
+          ...base.script.roles,
+          {
+            id: 'nodashii',
+            name: '诺-达鲺',
+            faction: 'demon',
+            source: 'official',
+            ability: '每个夜晚*，你要选择一名玩家：他死亡。与你邻近的两名镇民中毒。',
+          },
+        ],
+      },
+      players: [
+        { id: 'p1', seatIndex: 0, name: '1号', roleId: 'nodashii' },
+        { id: 'p2', seatIndex: 1, name: '2号', roleId: 'washerwoman' },
+        { id: 'p3', seatIndex: 2, name: '3号', roleId: 'fortuneteller' },
+        { id: 'p4', seatIndex: 3, name: '4号', roleId: 'poisoner' },
+      ],
+    }
+    const ctx = makeCtx(match)
+    const ndRole = match.script.roles.find((r) => r.id === 'nodashii')!
+    const ndSetup = inferAbilitySuggestionReport(ndRole, {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    }).primarySuggestions.find(
+      (s) => s.id === 'curated-nodashii-poison-neighbors',
+    )!
+    expect(ndSetup).toBeDefined()
+
+    const openState = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'setup', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: ndSetup },
+        { type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: 'target:1', value: 'p2' },
+        { type: 'SET_CUSTOM_QUICK_ACTION_VALUE', key: 'target:2', value: 'p3' },
+      ],
+      ctx,
+    ).state
+
+    // 1. Explicit confirm commits full text, targets, custom action ID, and poisoned patches
+    const confirmed = reduceRecordComposer(
+      openState,
+      { type: 'CONFIRM_CUSTOM_QUICK_ACTION', commitDirectly: true },
+      ctx,
+    )
+    expect(confirmed.state.session).toBeNull()
+    expect(confirmed.commitEvent?.text).toBe(
+      '受@#p1能力影响，邻近的两名镇民@#p2和@#p3开局中毒。',
+    )
+    expect(confirmed.commitEvent?.targetPlayerIds).toEqual(['p2', 'p3'])
+    expect(confirmed.commitEvent?.statusApply).toEqual([
+      { playerId: 'p2', statusId: 'poisoned', op: 'add' },
+      { playerId: 'p3', statusId: 'poisoned', op: 'add' },
+    ])
+    expect(confirmed.commitEvent?.payload?.customQuickActionIds).toEqual([
+      'curated-nodashii-poison-neighbors',
+    ])
+
+    // 2. CLOSE_COMPOSER with autoCommit (create mode) preserves status patches & targets
+    const autoCommitted = reduceRecordComposer(
+      openState,
+      { type: 'CLOSE_COMPOSER', autoCommit: true },
+      ctx,
+    )
+    expect(autoCommitted.state.session).toBeNull()
+    expect(autoCommitted.commitEvent?.targetPlayerIds).toEqual(['p2', 'p3'])
+    expect(autoCommitted.commitEvent?.statusApply).toEqual([
+      { playerId: 'p2', statusId: 'poisoned', op: 'add' },
+      { playerId: 'p3', statusId: 'poisoned', op: 'add' },
+    ])
+    expect(autoCommitted.commitEvent?.payload?.customQuickActionIds).toEqual([
+      'curated-nodashii-poison-neighbors',
+    ])
+
+    // 3. CLOSE_COMPOSER with autoCommit (edit mode) preserves status patches & targets
+    const editState: RecordComposerState = {
+      ...openState,
+      session: {
+        ...openState.session!,
+        editingEventId: 'ev-edit-nd',
+        editingOriginal: {
+          phaseId: 'setup',
+          text: '旧文本',
+          imagesCount: 0,
+        },
+      },
+      editDirty: true,
+    }
+    const autoUpdated = reduceRecordComposer(
+      editState,
+      { type: 'CLOSE_COMPOSER', autoCommit: true },
+      ctx,
+    )
+    expect(autoUpdated.state.session).toBeNull()
+    expect(autoUpdated.updateEvent?.eventId).toBe('ev-edit-nd')
+    expect(autoUpdated.updateEvent?.patch.targetPlayerIds).toEqual(['p2', 'p3'])
+    expect(autoUpdated.updateEvent?.patch.statusApply).toEqual([
+      { playerId: 'p2', statusId: 'poisoned', op: 'add' },
+      { playerId: 'p3', statusId: 'poisoned', op: 'add' },
+    ])
+    expect(
+      autoUpdated.updateEvent?.patch.payload?.customQuickActionIds,
+    ).toEqual(['curated-nodashii-poison-neighbors'])
+  })
 })

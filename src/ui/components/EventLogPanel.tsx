@@ -158,7 +158,6 @@ export function EventLogPanel({
   const [filterQuery, setFilterQuery] = useState('')
   const [filterPlayerId, setFilterPlayerId] = useState<string | null>(null)
   const [nightGuidedActive, setNightGuidedActive] = useState(false)
-  const [hoveredArcEventId, setHoveredArcEventId] = useState<string | null>(null)
   const [pinnedArcEventId, setPinnedArcEventId] = useState<string | null>(null)
   const [showPhaseWeb, setShowPhaseWeb] = useState(false)
   const [skippedNightActorsByPhase, setSkippedNightActorsByPhase] = useState<
@@ -1124,7 +1123,7 @@ export function EventLogPanel({
       ? pinnedArcEventId
       : null
 
-  const activeArcEventId = hoveredArcEventId ?? effectivePinnedArcEventId
+  const activeArcEventId = effectivePinnedArcEventId
 
   const selectedPhaseEvents = useMemo(
     () =>
@@ -1378,7 +1377,6 @@ export function EventLogPanel({
             setFilterPlayerId(null)
           }}
           displayStyle={logDisplayStyle}
-          onHoverEvent={setHoveredArcEventId}
           pinnedArcEventId={effectivePinnedArcEventId}
           onTogglePinArcEvent={(eventId) =>
             setPinnedArcEventId((cur) => (cur === eventId ? null : eventId))

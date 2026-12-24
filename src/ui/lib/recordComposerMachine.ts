@@ -4914,6 +4914,18 @@ function reduceRecordComposerInner(
           }
           return { state: resetComposerFields(state, { session: null }) }
         }
+        if (
+          state.recordPicker === 'custom-quick-action' &&
+          pending.pendingCustomQuickAction &&
+          isCustomQuickActionPipelineComplete(
+            pending.pendingCustomQuickAction,
+            pending.customQuickActionValues,
+            pending.customQuickActionBranchPicks,
+            getCurrentLocale(),
+          )
+        ) {
+          return finalizeCustomQuickActionStep(state, ctx, true)
+        }
         const liveStep = computeLiveStepPreview(state, ctx)
         const combinedText = liveStep
           ? appendRecordSnippet(state.text, liveStep.snippet)
@@ -4975,6 +4987,18 @@ function reduceRecordComposerInner(
           const submitted = reduceSubmitComposer(state, ctx)
           if (submitted.commitEvent) return submitted
           return { state: resetComposerFields(state, { session: null }) }
+        }
+        if (
+          state.recordPicker === 'custom-quick-action' &&
+          pending.pendingCustomQuickAction &&
+          isCustomQuickActionPipelineComplete(
+            pending.pendingCustomQuickAction,
+            pending.customQuickActionValues,
+            pending.customQuickActionBranchPicks,
+            getCurrentLocale(),
+          )
+        ) {
+          return finalizeCustomQuickActionStep(state, ctx, true)
         }
         const liveStep = computeLiveStepPreview(state, ctx)
         const combinedText = liveStep
