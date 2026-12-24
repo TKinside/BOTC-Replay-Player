@@ -205,16 +205,16 @@ export const HUADENG_CHUSHANG_CURATED_SPECS: readonly CuratedRoleSpec[] = [
           timingOverride: ['setup'],
           worksWhileDeadOverride: true,
           template: isEn
-            ? 'At setup, {actor} placed "Regular" on {target1:Regular (sober player)} and "Drunk" on {target2:Drunk player}'
-            : '开局准备，{actor}将「熟客」标记放于{target1:熟客（清醒玩家，可为任意阵营）}，将「醉酒」标记放于{target2:醉酒玩家（可为任意阵营）}',
+            ? "{target1:Regular (sober player)} is {actor}'s Regular, {target2:Drunk player} is {actor}'s Drunk"
+            : '{target1:熟客（清醒玩家，可为任意阵营）}是{actor}的「熟客」，{target2:醉酒玩家（可为任意阵营）}是{actor}的「醉酒」',
           steps: [
             {
               kind: 'template',
               id: 'dianxiaoer-setup-targets',
               title: isEn ? 'Regular & Drunk players' : '选择熟客与醉酒玩家',
               template: isEn
-                ? 'At setup, {actor} placed "Regular" on {target1:Regular (sober player)} and "Drunk" on {target2:Drunk player}'
-                : '开局准备，{actor}将「熟客」标记放于{target1:熟客（清醒玩家，可为任意阵营）}，将「醉酒」标记放于{target2:醉酒玩家（可为任意阵营）}',
+                ? "{target1:Regular (sober player)} is {actor}'s Regular, {target2:Drunk player} is {actor}'s Drunk"
+                : '{target1:熟客（清醒玩家，可为任意阵营）}是{actor}的「熟客」，{target2:醉酒玩家（可为任意阵营）}是{actor}的「醉酒」',
             },
             {
               kind: 'branch',

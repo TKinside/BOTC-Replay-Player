@@ -1241,22 +1241,22 @@ export const EXPERIMENTAL_TOWNSFOLK_CURATED_SPECS: readonly CuratedRoleSpec[] = 
             : '开局标记榜样（目标镇民玩家）',
           hint: isEn
             ? 'Pick the in-play Townsfolk player serving as the Pixie’s role model'
-            : '开局选择对应的在场镇民玩家作为小精灵的「榜样」',
+            : '开局标记对应的在场镇民玩家为小精灵的「榜样」',
           badge: isEn ? 'Setup' : '开局标记',
           icon: 'choose',
           timingOverride: ['setup'],
           worksWhileDeadOverride: false,
           template: isEn
-            ? "{target:Role Model player} is marked as {actor}'s Pixie target (Pixie gains their ability if they die while mad)"
-            : '{target:榜样玩家}被标记为{actor}的「榜样」（该镇民死亡时小精灵可继承其能力）',
+            ? "{target:Role Model player} is {actor}'s Role Model"
+            : '{target:榜样玩家}是{actor}的「榜样」',
           steps: [
             {
               kind: 'template',
               id: 'pixie-role-model-target',
               title: isEn ? 'Role Model' : '榜样玩家',
               template: isEn
-                ? "{target:Role Model player} is marked as {actor}'s Pixie target (Pixie gains their ability if they die while mad)"
-                : '{target:榜样玩家}被标记为{actor}的「榜样」（该镇民死亡时小精灵可继承其能力）',
+                ? "{target:Role Model player} is {actor}'s Role Model"
+                : '{target:榜样玩家}是{actor}的「榜样」',
             },
           ],
         }),

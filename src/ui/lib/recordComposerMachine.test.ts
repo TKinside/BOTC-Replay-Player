@@ -2535,4 +2535,55 @@ describe('recordComposerMachine', () => {
     expect(lycCommitted.commitEvent?.actorPlayerIds).toEqual(['p2'])
     expect(lycCommitted.commitEvent?.targetPlayerIds).toEqual(['p3'])
   })
+
+  it('auto-commits Pixie Role Model directly in 1 click', () => {
+    const baseMatch = createTestMatch()
+    const match: Match = {
+      ...baseMatch,
+      script: {
+        ...baseMatch.script,
+        roles: [
+          ...baseMatch.script.roles,
+          {
+            id: 'pixie',
+            name: '小精灵',
+            faction: 'townsfolk',
+            source: 'official',
+            ability: '在你的首个夜晚，你会得知一个在场的镇民角色。如果你“疯狂”地证明自己是该角色，当他死亡时你获得该角色的能力。',
+          },
+        ],
+      },
+      players: [
+        { id: 'p1', seatIndex: 0, name: '1号', roleId: 'pixie' },
+        { id: 'p2', seatIndex: 1, name: '2号', roleId: 'imp' },
+        { id: 'p3', seatIndex: 2, name: '3号', roleId: 'washerwoman' },
+      ],
+    }
+    const ctx = makeCtx(match)
+    const pixieRole = match.script.roles.find((r) => r.id === 'pixie')!
+    const pixieSetup = inferAbilitySuggestionReport(pixieRole, {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    }).primarySuggestions.find((s) => s.id === 'curated-pixie-role-model')!
+    expect(pixieSetup).toBeDefined()
+
+    const committed = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'setup', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: pixieSetup },
+        {
+          type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+          key: 'target',
+          value: 'p3',
+          autoCommitIfSingleSlot: true,
+        },
+      ],
+      ctx,
+    )
+    expect(committed.state.session).toBeNull()
+    expect(committed.commitEvent?.text).toBe('@#p3是@#p1的「榜样」。')
+    expect(committed.commitEvent?.actorPlayerIds).toEqual(['p1'])
+    expect(committed.commitEvent?.targetPlayerIds).toEqual(['p3'])
+  })
 })

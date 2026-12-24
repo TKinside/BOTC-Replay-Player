@@ -2768,6 +2768,34 @@ describe('Curated Batch 4 — Experimental Townsfolk (30 roles)', () => {
     })
     expect(pixieSetup.primarySuggestions.map((s) => s.id)).toEqual(['curated-pixie-role-model'])
     expect(pixieSetup.primarySuggestions[0]?.label).toContain('榜样')
+    expect(pixieSetup.primarySuggestions[0]?.action.kind).toBe('custom-quick-action')
+    if (pixieSetup.primarySuggestions[0]?.action.kind === 'custom-quick-action') {
+      expect(
+        renderCustomQuickActionPipeline(pixieSetup.primarySuggestions[0].action, {
+          actorToken: '@#p1',
+          values: { target: 'p2' },
+          roles: [],
+          locale: 'zh-CN',
+        }),
+      ).toBe('@#p2是@#p1的「榜样」')
+    }
+    const pixieSetupEn = inferAbilitySuggestionReport(getWikiRoleDef('pixie'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+      locale: 'en',
+    })
+    const pixieEnAct = pixieSetupEn.primarySuggestions[0]?.action
+    expect(pixieEnAct?.kind).toBe('custom-quick-action')
+    if (pixieEnAct?.kind === 'custom-quick-action') {
+      expect(
+        renderCustomQuickActionPipeline(pixieEnAct, {
+          actorToken: '@#p1',
+          values: { target: 'p2' },
+          roles: [],
+          locale: 'en',
+        }),
+      ).toBe("@#p2 is @#p1's Role Model")
+    }
 
     const pixieN1 = inferAbilitySuggestionReport(getWikiRoleDef('pixie'), {
       phaseKind: 'night',
@@ -3899,6 +3927,8 @@ describe('Curated Batch 7: Huadeng Chushang (26 official roles + 2 revised varia
       roles: batch7Roles,
       locale: 'zh-CN',
     })
+    expect(text).toContain('@#p2是@#p1的「熟客」，@#p3是@#p1的「醉酒」')
+    expect(text).not.toContain('将「熟客」标记放于')
     expect(text).toContain('@#p3醉酒了')
     const match = makeBatch7Match(
       [{ id: 's0', kind: 'setup', index: 0, label: 'Setup' }],
@@ -3910,6 +3940,7 @@ describe('Curated Batch 7: Huadeng Chushang (26 official roles + 2 revised varia
       ],
     )
     const st = deriveLivePlayerStatuses(match)
+    expect(st.byPlayerId.get('p1')?.conditions).toEqual([])
     expect(st.byPlayerId.get('p2')?.conditions).toEqual([])
     expect(st.byPlayerId.get('p3')?.conditions).toEqual(['drunk'])
     const effects = collectCustomQuickActionPipelineStatusEffects(
@@ -3918,6 +3949,45 @@ describe('Curated Batch 7: Huadeng Chushang (26 official roles + 2 revised varia
       { values: { 'target:1': 'p2', 'target:2': 'p3' } },
     )
     expect(effects).toEqual([{ playerId: 'p3', statusId: 'drunk', op: 'add' }])
+
+    // Impaired branch leaves all 3 players sober
+    const impairedText = renderCustomQuickActionPipeline(act, {
+      actorToken: '@#p1',
+      values: { 'target:1': 'p2', 'target:2': 'p3' },
+      branchPicks: { 'dianxiaoer-setup-drunk-apply': ['actor-impaired'] },
+      roles: batch7Roles,
+      locale: 'zh-CN',
+    })
+    const impairedMatch = makeBatch7Match(
+      [{ id: 's0', kind: 'setup', index: 0, label: 'Setup' }],
+      [{ id: 'e1', typeId: 'custom', phaseId: 's0', at: '2026-12-22T00:00:00.000Z', payload: {}, text: impairedText }],
+      [
+        { id: 'p1', name: '甲', seatIndex: 0, roleId: 'dianxiaoer' },
+        { id: 'p2', name: '乙', seatIndex: 1, roleId: 'washerwoman' },
+        { id: 'p3', name: '丙', seatIndex: 2, roleId: 'imp' },
+      ],
+    )
+    const impairedSt = deriveLivePlayerStatuses(impairedMatch)
+    expect(impairedSt.byPlayerId.get('p1')?.conditions).toEqual([])
+    expect(impairedSt.byPlayerId.get('p2')?.conditions).toEqual([])
+    expect(impairedSt.byPlayerId.get('p3')?.conditions).toEqual([])
+
+    // EN phrasing
+    const setupRepEn = inferAbilitySuggestionReport(getWikiRoleDef('dianxiaoer'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+      locale: 'en',
+    })
+    const actEn = setupRepEn.primarySuggestions[0]!.action
+    if (actEn.kind !== 'custom-quick-action') throw new Error('Expected custom action EN')
+    const textEn = renderCustomQuickActionPipeline(actEn, {
+      actorToken: '@#p1',
+      values: { 'target:1': 'p2', 'target:2': 'p3' },
+      branchPicks: { 'dianxiaoer-setup-drunk-apply': ['apply-drunk'] },
+      roles: batch7Roles,
+      locale: 'en',
+    })
+    expect(textEn).toContain("@#p2 is @#p1's Regular, @#p3 is @#p1's Drunk")
   })
 
   it('includes Qintianjian adjacent-evil false info branch in zh-CN and en', () => {
