@@ -2457,4 +2457,82 @@ describe('recordComposerMachine', () => {
       autoUpdated.updateEvent?.patch.payload?.customQuickActionIds,
     ).toEqual(['curated-nodashii-poison-neighbors'])
   })
+
+  it('auto-commits Fortune Teller Red Herring and Lycanthrope Faux Paw directly without "选择了"', () => {
+    const baseMatch = createTestMatch()
+    const match: Match = {
+      ...baseMatch,
+      script: {
+        ...baseMatch.script,
+        roles: [
+          ...baseMatch.script.roles,
+          {
+            id: 'lycanthrope',
+            name: '半兽人',
+            faction: 'townsfolk',
+            source: 'official',
+            ability: '每个夜晚*，你要选择一名存活玩家：如果他是善良的，他死亡，并且当晚恶魔不会造成死亡。会有一名善良玩家始终被当作邪恶阵营。',
+          },
+        ],
+      },
+      players: [
+        { id: 'p1', seatIndex: 0, name: '1号', roleId: 'fortuneteller' },
+        { id: 'p2', seatIndex: 1, name: '2号', roleId: 'lycanthrope' },
+        { id: 'p3', seatIndex: 2, name: '3号', roleId: 'washerwoman' },
+      ],
+    }
+    const ctx = makeCtx(match)
+
+    const ftRole = match.script.roles.find((r) => r.id === 'fortuneteller')!
+    const ftSetup = inferAbilitySuggestionReport(ftRole, {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    }).primarySuggestions.find((s) => s.id === 'curated-ft-red-herring')!
+    expect(ftSetup).toBeDefined()
+
+    const ftCommitted = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'setup', playerId: 'p1' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: ftSetup },
+        {
+          type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+          key: 'target',
+          value: 'p3',
+          autoCommitIfSingleSlot: true,
+        },
+      ],
+      ctx,
+    )
+    expect(ftCommitted.state.session).toBeNull()
+    expect(ftCommitted.commitEvent?.text).toBe('@#p3是@#p1的「干扰项」。')
+    expect(ftCommitted.commitEvent?.actorPlayerIds).toEqual(['p1'])
+    expect(ftCommitted.commitEvent?.targetPlayerIds).toEqual(['p3'])
+
+    const lycRole = match.script.roles.find((r) => r.id === 'lycanthrope')!
+    const lycSetup = inferAbilitySuggestionReport(lycRole, {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+    }).primarySuggestions.find((s) => s.id === 'curated-lycanthrope-faux-paw')!
+    expect(lycSetup).toBeDefined()
+
+    const lycCommitted = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'setup', playerId: 'p2' },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: lycSetup },
+        {
+          type: 'SET_CUSTOM_QUICK_ACTION_VALUE',
+          key: 'target',
+          value: 'p3',
+          autoCommitIfSingleSlot: true,
+        },
+      ],
+      ctx,
+    )
+    expect(lycCommitted.state.session).toBeNull()
+    expect(lycCommitted.commitEvent?.text).toBe('@#p3是@#p2的「失足」。')
+    expect(lycCommitted.commitEvent?.actorPlayerIds).toEqual(['p2'])
+    expect(lycCommitted.commitEvent?.targetPlayerIds).toEqual(['p3'])
+  })
 })

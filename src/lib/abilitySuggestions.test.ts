@@ -126,11 +126,29 @@ describe('inferAbilitySuggestions — Trouble Brewing coverage', () => {
       followUp: { kind: 'learn-yes-no' },
     })
     expect(list[1]?.label).toBe('标记干扰项')
-    expect(list[1]?.action).toEqual({
-      kind: 'choose-players',
-      expectedCount: 1,
-      defaultNote: '作为占卜师的干扰项',
-    })
+    expect(list[1]?.action.kind).toBe('custom-quick-action')
+    if (list[1]?.action.kind === 'custom-quick-action') {
+      expect(
+        renderCustomQuickActionPipeline(list[1].action, {
+          actorToken: '@#p1',
+          values: { target: 'p2' },
+          roles: [],
+          locale: 'zh-CN',
+        }),
+      ).toBe('@#p2是@#p1的「干扰项」')
+    }
+    const enList = inferAbilitySuggestions(getTbRole('占卜师'), { locale: 'en' })
+    expect(enList[1]?.action.kind).toBe('custom-quick-action')
+    if (enList[1]?.action.kind === 'custom-quick-action') {
+      expect(
+        renderCustomQuickActionPipeline(enList[1].action, {
+          actorToken: '@#p1',
+          values: { target: 'p2' },
+          roles: [],
+          locale: 'en',
+        }),
+      ).toBe("@#p2 is @#p1's Red Herring")
+    }
   })
 
   it('送葬者 recommends learn-player-is-role and auto-links recent executed player', () => {
@@ -2706,6 +2724,35 @@ describe('Curated Batch 4 — Experimental Townsfolk (30 roles)', () => {
     })
     expect(lycSetup.primarySuggestions.map((s) => s.id)).toEqual(['curated-lycanthrope-faux-paw'])
     expect(lycSetup.primarySuggestions[0]?.label).toContain('失足')
+    expect(lycSetup.primarySuggestions[0]?.action.kind).toBe('custom-quick-action')
+    if (lycSetup.primarySuggestions[0]?.action.kind === 'custom-quick-action') {
+      expect(
+        renderCustomQuickActionPipeline(lycSetup.primarySuggestions[0].action, {
+          actorToken: '@#p1',
+          values: { target: 'p2' },
+          roles: [],
+          locale: 'zh-CN',
+        }),
+      ).toBe('@#p2是@#p1的「失足」')
+    }
+
+    const lycSetupEn = inferAbilitySuggestionReport(getWikiRoleDef('lycanthrope'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+      locale: 'en',
+    })
+    const lycEnAct = lycSetupEn.primarySuggestions[0]?.action
+    expect(lycEnAct?.kind).toBe('custom-quick-action')
+    if (lycEnAct?.kind === 'custom-quick-action') {
+      expect(
+        renderCustomQuickActionPipeline(lycEnAct, {
+          actorToken: '@#p1',
+          values: { target: 'p2' },
+          roles: [],
+          locale: 'en',
+        }),
+      ).toBe("@#p2 is @#p1's Faux Paw")
+    }
 
     const lycNight = inferAbilitySuggestionReport(getWikiRoleDef('lycanthrope'), {
       phaseKind: 'night',

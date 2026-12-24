@@ -182,24 +182,30 @@ export const TROUBLE_BREWING_CURATED_SPECS: readonly CuratedRoleSpec[] = [
             followUp: { kind: 'learn-yes-no' },
           },
         },
-        {
+        makeCuratedActionSuggestion({
           id: 'curated-ft-red-herring',
           label: isEn ? 'Mark Red Herring' : '标记干扰项',
           hint: isEn
             ? 'Assign the good player who registers as a Demon to Fortune Teller'
-            : '开局标记一名会被占卜师当作恶魔的善良玩家，自动预填「作为占卜师的干扰项」',
-          icon: 'choose',
+            : '开局标记一名会被占卜师当作恶魔的善良玩家',
           badge: isEn ? 'Setup' : '开局标记',
+          icon: 'choose',
           timingOverride: ['setup'],
           worksWhileDeadOverride: false,
-          action: {
-            kind: 'choose-players',
-            expectedCount: 1,
-            defaultNote: isEn
-              ? 'as Fortune Teller Red Herring'
-              : '作为占卜师的干扰项',
-          },
-        },
+          template: isEn
+            ? "{target:Red Herring player} is {actor}'s Red Herring"
+            : '{target:干扰项玩家}是{actor}的「干扰项」',
+          steps: [
+            {
+              kind: 'template',
+              id: 'ft-red-herring-target',
+              title: isEn ? 'Red Herring player' : '干扰项玩家',
+              template: isEn
+                ? "{target:Red Herring player} is {actor}'s Red Herring"
+                : '{target:干扰项玩家}是{actor}的「干扰项」',
+            },
+          ],
+        }),
       ]
     },
   },

@@ -1041,22 +1041,22 @@ export const EXPERIMENTAL_TOWNSFOLK_CURATED_SPECS: readonly CuratedRoleSpec[] = 
             : '开局标记失足（被当作邪恶的善良玩家）',
           hint: isEn
             ? 'Pick the Good player permanently registering as Evil to the Lycanthrope'
-            : '开局选择始终被当作邪恶阵营判定的善良玩家（失足）',
+            : '开局标记一名始终被当作邪恶阵营判定的善良玩家（失足）',
           badge: isEn ? 'Setup' : '开局标记',
           icon: 'choose',
           timingOverride: ['setup'],
           worksWhileDeadOverride: false,
           template: isEn
-            ? "{target:Faux Paw player} is marked as {actor}'s Faux Paw (registers as Evil)"
-            : '{target:失足玩家}被标记为{actor}的「失足」（始终被当作邪恶阵营判定）',
+            ? "{target:Faux Paw player} is {actor}'s Faux Paw"
+            : '{target:失足玩家}是{actor}的「失足」',
           steps: [
             {
               kind: 'template',
               id: 'lyc-faux-paw-target',
               title: isEn ? 'Faux Paw player' : '失足玩家',
               template: isEn
-                ? "{target:Faux Paw player} is marked as {actor}'s Faux Paw (registers as Evil)"
-                : '{target:失足玩家}被标记为{actor}的「失足」（始终被当作邪恶阵营判定）',
+                ? "{target:Faux Paw player} is {actor}'s Faux Paw"
+                : '{target:失足玩家}是{actor}的「失足」',
             },
           ],
         }),
