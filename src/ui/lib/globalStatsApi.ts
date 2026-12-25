@@ -173,6 +173,35 @@ function buildFilterSearch(params: Partial<GlobalStatsFilterParams>): string {
   return str ? `?${str}` : ''
 }
 
+export interface GlobalStatsTeaserScriptItem {
+  scriptKey: string
+  nameZh: string
+  nameEn: string
+  isOfficial: boolean
+  matches: number
+  goodRate: number | null
+  evilRate: number | null
+}
+
+export interface GlobalStatsTeaserResponse {
+  totalMatches: number
+  decidedMatches: number
+  storytellerCount: number
+  scriptCount: number
+  goodWins: number
+  evilWins: number
+  goodRate: number | null
+  evilRate: number | null
+  topScripts: GlobalStatsTeaserScriptItem[]
+  generatedAt: string
+}
+
+export async function fetchGlobalStatsTeaser(
+  signal?: AbortSignal,
+): Promise<GlobalStatsTeaserResponse> {
+  return requestStatsJson('/api/stats/global/teaser', { signal })
+}
+
 export async function fetchGlobalStats(
   params: GlobalStatsFilterParams,
   signal?: AbortSignal,

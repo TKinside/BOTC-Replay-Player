@@ -47,6 +47,7 @@ import {
 } from '../../lib/recordComposerMachine'
 import { EventLogText } from '../EventLogText'
 import { RoleChip } from '../RoleChip'
+import { CopperLockIcon } from '../auth/FeatureUnlockGate'
 import { CompactSeatGrid } from './CompactSeatGrid'
 
 interface Props {
@@ -66,6 +67,8 @@ interface Props {
   groupQuickActionsCount?: number
   onManageGroupQuickActions?: (groupId: GroupEntityId) => void
   onOpenAwardsModal?: () => void
+  awardsLocked?: boolean
+  onAwardsLockedClick?: () => void
 }
 
 function shouldAutoFocusInput(): boolean {
@@ -472,11 +475,13 @@ function GroupActionCard({
   action,
   quickIndex,
   showQuickDigits,
+  locked = false,
   onPick,
 }: {
   action: GroupSubAction
   quickIndex?: number
   showQuickDigits: boolean
+  locked?: boolean
   onPick: () => void
 }) {
   const toneBorder =
@@ -516,12 +521,14 @@ function GroupActionCard({
         )}
       </span>
       <span className="flex shrink-0 items-center gap-1 self-center">
-        {action.kind === 'sub-menu' && (
+        {locked ? (
+          <CopperLockIcon className="size-3 text-[var(--brass)] opacity-75" />
+        ) : action.kind === 'sub-menu' ? (
           <span aria-hidden className="text-xs text-[var(--ink-muted)]">
             ›
           </span>
-        )}
-        {showQuickDigits && quickIndex !== undefined && quickIndex <= 9 && (
+        ) : null}
+        {!locked && showQuickDigits && quickIndex !== undefined && quickIndex <= 9 && (
           <kbd className="hidden rounded border border-[var(--line)] bg-[var(--bg-panel)] px-1 py-0.5 text-[10px] leading-none text-[var(--ink-muted)] lg:inline-flex">
             {quickIndex}
           </kbd>
@@ -744,6 +751,8 @@ export function RecordGroupSteps({
   groupQuickActionsCount = 0,
   onManageGroupQuickActions,
   onOpenAwardsModal,
+  awardsLocked = false,
+  onAwardsLockedClick,
 }: Props) {
   const { locale, t } = useLocale('composer')
   const { pending, recordPicker } = state
@@ -859,17 +868,26 @@ export function RecordGroupSteps({
                 )}
 
                 <div className="grid grid-cols-2 gap-1.5">
-                  {items.map((opt) => (
-                    <GroupActionCard
-                      key={opt.id}
-                      action={opt}
-                      quickIndex={quickIndexById.get(opt.id)}
-                      showQuickDigits={showQuickDigits}
-                      onPick={() =>
-                        dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: opt })
-                      }
-                    />
-                  ))}
+                  {items.map((opt) => {
+                    const isAwardLocked =
+                      awardsLocked && opt.kind === 'grant-award'
+                    return (
+                      <GroupActionCard
+                        key={opt.id}
+                        action={opt}
+                        quickIndex={quickIndexById.get(opt.id)}
+                        showQuickDigits={showQuickDigits}
+                        locked={isAwardLocked}
+                        onPick={() => {
+                          if (isAwardLocked) {
+                            onAwardsLockedClick?.()
+                            return
+                          }
+                          dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: opt })
+                        }}
+                      />
+                    )
+                  })}
                 </div>
               </section>
             )

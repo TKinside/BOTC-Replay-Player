@@ -27,6 +27,7 @@ import { FolioBookStage } from '../components/motion/FolioBookStage'
 import { MatchReadOnlyStage } from '../components/social/MatchReadOnlyStage'
 import { UserAvatar } from '../components/social/UserAvatar'
 import { UserGroupBadge } from '../components/social/UserGroupBadge'
+import { GuestShareConversionCard } from '../components/auth/FeatureUnlockGate'
 
 const FACTION_ORDER: readonly FactionId[] = [
   'townsfolk',
@@ -521,6 +522,7 @@ export function SharePage() {
           binding={binding}
           onImported={() => showToast(t('common:share.importedToast'))}
         />
+        <GuestShareConversionCard authorName={share.author?.displayName} />
       </div>
     )
   }
@@ -575,6 +577,7 @@ export function SharePage() {
           />
         </div>
       </FolioBookStage>
+      <GuestShareConversionCard authorName={share.author?.displayName} />
     </div>
   )
 }

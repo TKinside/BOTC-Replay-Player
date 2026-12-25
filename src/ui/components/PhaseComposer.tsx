@@ -89,6 +89,8 @@ export interface PhaseComposerProps {
   groupQuickActionsCount?: number
   onManageGroupQuickActions?: (groupId: GroupEntityId) => void
   onOpenAwardsModal?: () => void
+  awardsLocked?: boolean
+  onAwardsLockedClick?: () => void
   customRoleActionsManagerOpen?: boolean
   onSaveCustomTextAsQuickAction?: (draft: {
     text: string
@@ -146,6 +148,8 @@ export function PhaseComposer({
   groupQuickActionsCount = 0,
   onManageGroupQuickActions,
   onOpenAwardsModal,
+  awardsLocked = false,
+  onAwardsLockedClick,
   customRoleActionsManagerOpen = false,
   onSaveCustomTextAsQuickAction,
   learnNumberSuffixChips,
@@ -604,6 +608,8 @@ export function PhaseComposer({
                 groupQuickActionsCount={groupQuickActionsCount}
                 onManageGroupQuickActions={onManageGroupQuickActions}
                 onOpenAwardsModal={onOpenAwardsModal}
+                awardsLocked={awardsLocked}
+                onAwardsLockedClick={onAwardsLockedClick}
               />
             ) : isChooseStep ? (
               <RecordChooseSteps

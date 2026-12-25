@@ -36,6 +36,10 @@ import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
 import { requestFeedbackModal } from '../lib/feedbackApi'
 import {
+  CopperLockIcon,
+  useAccountFeatureGate,
+} from '../components/auth/FeatureUnlockGate'
+import {
   DraftingRuleDivider,
   TarotCornerBrackets,
 } from '../components/GrimoireOrnaments'
@@ -225,12 +229,14 @@ const HOME_ONBOARDING_STEP_KEYS = [
 function MatchListEmptyState({
   hasAnyMatches,
   creating,
+  importLocked = false,
   onCreateMatch,
   onTrySampleMatch,
   onResetFilters,
 }: {
   hasAnyMatches: boolean
   creating: boolean
+  importLocked?: boolean
   onCreateMatch: () => void
   onTrySampleMatch: () => void
   onResetFilters: () => void
@@ -323,9 +329,10 @@ function MatchListEmptyState({
           <Link
             to="/import"
             data-testid="home-empty-import-btn"
-            className="btn-secondary inline-flex min-h-10 items-center px-4 text-xs"
+            className="btn-secondary inline-flex min-h-10 items-center gap-1.5 px-4 text-xs"
           >
-            {t('home:rail.importReplays')}
+            <span>{t('home:rail.importReplays')}</span>
+            {importLocked ? <CopperLockIcon className="size-3 text-[var(--brass)] opacity-75" /> : null}
           </Link>
         </div>
       </div>
@@ -342,7 +349,15 @@ export function MatchListPage() {
   const motionOn = useMotionEnabled()
   const { settings } = useAppSettings()
   const { user, capabilities } = useAuth()
+  const gate = useAccountFeatureGate()
   const sync = useCloudSync()
+  const [syncBannerDismissed, setSyncBannerDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('botc:guest-sync-nudge-dismissed:v1') === '1'
+    } catch {
+      return false
+    }
+  })
   const { scripts: customScripts, markUsed } = useCustomScripts()
   const [visibilityMap, setVisibilityMap] = useState<Map<string, SocialItemVisibility>>(
     () => new Map(),
@@ -558,6 +573,12 @@ export function MatchListPage() {
       ),
     [matches],
   )
+  const realLocalMatchCount = useMemo(
+    () => matches.filter((m) => !isSampleMatch(m)).length,
+    [matches],
+  )
+  const showGuestSyncBanner =
+    !loading && gate.locked && realLocalMatchCount >= 1 && !syncBannerDismissed
   const statusCounts = useMemo(() => countMatchStatuses(matches), [matches])
   const filteredMatches = useMemo(
     () => filterMatches(matches, searchQuery, statusFilter),
@@ -749,6 +770,44 @@ export function MatchListPage() {
           motionOn={motionOn}
         />
 
+        {showGuestSyncBanner ? (
+          <div
+            data-testid="home-guest-sync-banner"
+            className="grimoire-sheet flex flex-wrap items-center justify-between gap-2.5 border-l-[3px] border-l-[var(--accent)] px-3.5 py-2.5"
+          >
+            <p className="min-w-0 flex-1 text-xs leading-relaxed text-[var(--ink)]">
+              {t('home:guestSyncBanner.text', { count: realLocalMatchCount })}
+            </p>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="home-guest-sync-cta"
+                onClick={gate.openUnlockModal}
+                className="btn-primary min-h-8 px-3 py-1 text-xs"
+              >
+                {gate.canRegister
+                  ? t('home:guestSyncBanner.registerBtn')
+                  : t('home:guestSyncBanner.loginBtn')}
+              </button>
+              <button
+                type="button"
+                aria-label={t('common:actions.close')}
+                onClick={() => {
+                  setSyncBannerDismissed(true)
+                  try {
+                    window.sessionStorage.setItem('botc:guest-sync-nudge-dismissed:v1', '1')
+                  } catch {
+                    // ignore storage errors
+                  }
+                }}
+                className="btn-ghost min-h-8 px-2 text-xs text-[var(--ink-muted)]"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {publicToast ? (
           <p
             role="status"
@@ -771,6 +830,7 @@ export function MatchListPage() {
           <MatchListEmptyState
             hasAnyMatches={matches.length > 0}
             creating={creating}
+            importLocked={gate.locked}
             onCreateMatch={() => void createMatch()}
             onTrySampleMatch={() => void openSampleMatch(true)}
             onResetFilters={() => {
@@ -849,6 +909,9 @@ export function MatchListPage() {
         summaryStats={summaryStats}
         motionOn={motionOn}
         feedbackAvailable={feedbackAvailable}
+        statsLocked={gate.locked}
+        canRegister={gate.canRegister}
+        onOpenUnlock={gate.openUnlockModal}
         onCreateMatch={() => void createMatch()}
         onTrySampleMatch={() => void openSampleMatch(true)}
         onOpenFeedback={requestFeedbackModal}

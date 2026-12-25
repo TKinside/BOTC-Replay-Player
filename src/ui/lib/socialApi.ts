@@ -4,6 +4,7 @@ import type {
   PublicAuthorSummary,
   PublicMatchesFeedResponse,
   PublicMatchWinnerFilter,
+  PublicPlazaTeaserResponse,
   PublicProfileResponse,
   PublicStorytellersFeedResponse,
   ShareRecordSummary,
@@ -184,6 +185,12 @@ export async function fetchPublicMatchesFeed(
   if (params.pageSize) qs.set('pageSize', String(params.pageSize))
   const query = qs.toString()
   return socialRequest(`/api/social/public-matches${query ? `?${query}` : ''}`, { signal })
+}
+
+export async function fetchPublicPlazaTeaser(
+  signal?: AbortSignal,
+): Promise<PublicPlazaTeaserResponse> {
+  return socialRequest('/api/social/public-teaser', { signal })
 }
 
 export async function fetchMyMatchesVisibility(

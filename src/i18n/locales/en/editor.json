@@ -618,5 +618,20 @@
       "pre_restore": "Pre-restore",
       "pre_overwrite": "Pre-overwrite"
     }
+  },
+  "replayGate": {
+    "title": "Sign Up to Unlock Replay & Video Export",
+    "desc": "Sign in to watch animated round-table playbacks, toggle spoiler-free blind view, and export 60fps MP4 replay videos.",
+    "highlights": {
+      "playback": "Animated table arcs and phase bubble playback",
+      "blind": "One-click switch between blind and omniscient views",
+      "video": "Offline 60fps MP4 / WebM video export",
+      "share": "Generate spoiler-free share links for players"
+    }
+  },
+  "postExportNudge": {
+    "text": "Long image saved. Create a free account to back up this match to the cloud, share a blind replay link, and unlock playback & stats.",
+    "registerBtn": "Sign Up Free",
+    "loginBtn": "Sign In"
   }
 }

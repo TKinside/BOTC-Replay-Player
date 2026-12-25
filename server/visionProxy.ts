@@ -6,8 +6,11 @@ import {
 } from '../api/_lib/visionProxy.ts'
 import {
   createLoginRateLimiter,
+  hashSessionToken,
   isAllowedWriteOrigin,
+  parseCookies,
 } from './announcements/auth.ts'
+import { USER_SESSION_COOKIE_NAME, type UserAccountStore } from './accounts/db.ts'
 
 export {
   forwardVisionChatCompletion,
@@ -17,6 +20,7 @@ export {
 
 export interface VisionProxyRouterOptions {
   allowedOrigins?: readonly string[]
+  userStore?: Pick<UserAccountStore, 'findValidUserSession'>
   fetchImpl?: typeof fetch
   rateLimitMax?: number
 }
@@ -52,6 +56,18 @@ export function createVisionProxyRouter(options?: VisionProxyRouterOptions) {
       if (!isAllowedWriteOrigin(origin, host, options?.allowedOrigins)) {
         res.status(403).json({ error: 'Cross-origin requests are not allowed' })
         return
+      }
+
+      if (options?.userStore) {
+        const cookies = parseCookies(req.headers.cookie)
+        const token = cookies[USER_SESSION_COOKIE_NAME]
+        const user = token
+          ? options.userStore.findValidUserSession(hashSessionToken(token))
+          : null
+        if (!user) {
+          res.status(401).json({ error: '请先登录云端账号后使用复盘搬家视觉中转' })
+          return
+        }
       }
 
       const clientIp = req.ip || req.socket.remoteAddress || 'unknown'

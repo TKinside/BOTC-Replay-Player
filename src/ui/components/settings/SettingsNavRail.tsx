@@ -6,6 +6,7 @@ import {
 } from '../../lib/settingsNav'
 import { MOTION_SPRINGS, motionSpring } from '../../lib/motionPrefs'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
+import { CopperLockIcon } from '../auth/FeatureUnlockGate'
 
 function SettingsNavBadge({
   secId,
@@ -13,6 +14,7 @@ function SettingsNavBadge({
   hasCustomSeatingDefaults,
   customScriptCount,
   customAwardCount,
+  awardsLocked,
   conflictTitle,
   customDotTitle,
 }: {
@@ -21,6 +23,7 @@ function SettingsNavBadge({
   hasCustomSeatingDefaults: boolean
   customScriptCount: number
   customAwardCount: number
+  awardsLocked: boolean
   conflictTitle: string
   customDotTitle: string
 }) {
@@ -50,12 +53,17 @@ function SettingsNavBadge({
       </span>
     )
   }
-  if (secId === 'awards' && customAwardCount > 0) {
-    return (
-      <span className="text-[10px] font-medium text-[var(--ink-muted)] tabular-nums">
-        {customAwardCount}
-      </span>
-    )
+  if (secId === 'awards') {
+    if (awardsLocked) {
+      return <CopperLockIcon className="size-3 text-[var(--brass)] opacity-75" />
+    }
+    if (customAwardCount > 0) {
+      return (
+        <span className="text-[10px] font-medium text-[var(--ink-muted)] tabular-nums">
+          {customAwardCount}
+        </span>
+      )
+    }
   }
   return null
 }
@@ -67,6 +75,7 @@ export function SettingsNavRail({
   hasCustomSeatingDefaults,
   customScriptCount,
   customAwardCount,
+  awardsLocked = false,
   motionOn,
   onResetAll,
 }: {
@@ -76,6 +85,7 @@ export function SettingsNavRail({
   hasCustomSeatingDefaults: boolean
   customScriptCount: number
   customAwardCount: number
+  awardsLocked?: boolean
   motionOn: boolean
   onResetAll: () => void
 }) {
@@ -138,6 +148,7 @@ export function SettingsNavRail({
                       hasCustomSeatingDefaults={hasCustomSeatingDefaults}
                       customScriptCount={customScriptCount}
                       customAwardCount={customAwardCount}
+                      awardsLocked={awardsLocked}
                       conflictTitle={conflictTitle}
                       customDotTitle={customDotTitle}
                     />
@@ -210,6 +221,7 @@ export function SettingsNavRail({
                         hasCustomSeatingDefaults={hasCustomSeatingDefaults}
                         customScriptCount={customScriptCount}
                         customAwardCount={customAwardCount}
+                        awardsLocked={awardsLocked}
                         conflictTitle={conflictTitle}
                         customDotTitle={customDotTitle}
                       />

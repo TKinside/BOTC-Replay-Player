@@ -14,6 +14,8 @@ import {
   type ProfileSearchItem,
   type PublicMatchesFeedQuery,
   type PublicMatchesFeedResult,
+  type PublicPlazaTeaserFolioItem,
+  type PublicPlazaTeaserPayload,
   type PublicProfileAuthor,
   type PublicProfileMatchSummary,
   type PublicProfileScriptSummary,
@@ -360,6 +362,7 @@ export interface SocialStore {
     query: PublicStorytellersFeedQuery,
   ) => PublicStorytellersFeedResponse
   listMyMatchesVisibility: (userId: string) => MyMatchVisibilityItem[]
+  getPublicTeaser: (nowMs?: number) => PublicPlazaTeaserPayload
   getProfile: (
     handle: string,
     viewerUserId: string | null,
@@ -440,6 +443,8 @@ export function createSocialStore(
   options?: SocialStoreOptions,
 ): SocialStore {
   const resolveAvatarUrl = options?.resolveAvatarUrl ?? (() => null)
+  const TEASER_TTL_MS = 3 * 60 * 1000
+  let teaserCache: { expiresAt: number; payload: PublicPlazaTeaserPayload } | null = null
 
   const findUserByHandleStmt = db.prepare(`
     SELECT u.id, u.handle, u.display_name, u.folio_title, u.bio, u.avatar_key, u.profile_visibility,
@@ -1044,6 +1049,120 @@ export function createSocialStore(
           count: Number(r.cnt) || 0,
         })),
       }
+    },
+
+    getPublicTeaser(nowMs = Date.now()) {
+      if (teaserCache && teaserCache.expiresAt > nowMs) {
+        return teaserCache.payload
+      }
+      const baseConds = [
+        "m.visibility = 'public'",
+        'm.deleted_at IS NULL',
+        'm.is_sample = 0',
+        "u.status = 'active'",
+        'g.allow_public_profile = 1',
+        "u.profile_visibility = 'public'",
+      ].join(' AND ')
+
+      const totals = db
+        .prepare(`
+          SELECT COUNT(*) AS total_matches,
+                 COUNT(DISTINCT m.user_id) AS total_storytellers
+          FROM user_matches m
+          JOIN users u ON u.id = m.user_id
+          JOIN user_groups g ON g.id = u.group_id
+          WHERE ${baseConds}
+        `)
+        .get() as { total_matches: number; total_storytellers: number }
+
+      const topScriptRows = db
+        .prepare(`
+          SELECT m.script_name, COUNT(*) AS cnt
+          FROM user_matches m
+          JOIN users u ON u.id = m.user_id
+          JOIN user_groups g ON g.id = u.group_id
+          WHERE ${baseConds}
+          GROUP BY m.script_name
+          ORDER BY cnt DESC, m.script_name ASC
+          LIMIT 5
+        `)
+        .all() as unknown as Array<{ script_name: string; cnt: number }>
+
+      const topAuthorRows = db
+        .prepare(`
+          SELECT u.id AS user_id,
+                 u.display_name,
+                 u.folio_title,
+                 g.show_badge AS group_show_badge,
+                 g.badge_tone AS group_badge_tone,
+                 COUNT(*) AS public_match_count,
+                 MAX(m.client_updated_at) AS latest_updated_at
+          FROM user_matches m
+          JOIN users u ON u.id = m.user_id
+          JOIN user_groups g ON g.id = u.group_id
+          WHERE ${baseConds}
+          GROUP BY u.id
+          ORDER BY public_match_count DESC, latest_updated_at DESC
+          LIMIT 3
+        `)
+        .all() as unknown as Array<{
+        user_id: string
+        display_name: string
+        folio_title: string
+        group_show_badge: number
+        group_badge_tone: string
+        public_match_count: number
+        latest_updated_at: string
+      }>
+
+      const authorScriptStmt = db.prepare(`
+        SELECT m.script_name, COUNT(*) AS cnt
+        FROM user_matches m
+        WHERE m.user_id = ?
+          AND m.visibility = 'public'
+          AND m.deleted_at IS NULL
+          AND m.is_sample = 0
+        GROUP BY m.script_name
+        ORDER BY cnt DESC, m.script_name ASC
+        LIMIT 3
+      `)
+
+      const featuredFolios: PublicPlazaTeaserFolioItem[] = topAuthorRows.map((row) => {
+        const scripts = authorScriptStmt.all(row.user_id) as unknown as Array<{
+          script_name: string
+          cnt: number
+        }>
+        const seedKey = crypto
+          .createHash('sha256')
+          .update(`folio-teaser:${row.user_id}`, 'utf8')
+          .digest('hex')
+          .slice(0, 12)
+        const groupBadgeTone =
+          row.group_show_badge === 1
+            ? (row.group_badge_tone as GroupBadgeTone)
+            : null
+        return {
+          folioTitle: row.folio_title ?? '',
+          displayName: row.display_name,
+          publicMatchCount: Number(row.public_match_count) || 0,
+          topScripts: scripts.map((s) => s.script_name),
+          groupBadgeTone,
+          seedKey,
+        }
+      })
+
+      const payload: PublicPlazaTeaserPayload = {
+        totalStorytellers: Number(totals.total_storytellers) || 0,
+        totalPublicMatches: Number(totals.total_matches) || 0,
+        topScripts: topScriptRows.map((r) => ({
+          scriptName: r.script_name,
+          count: Number(r.cnt) || 0,
+        })),
+        featuredFolios,
+        generatedAt: new Date(nowMs).toISOString(),
+      }
+      teaserCache = { expiresAt: nowMs + TEASER_TTL_MS, payload }
+      return payload
     },
 
     listMyMatchesVisibility(userId) {

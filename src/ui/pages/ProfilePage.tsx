@@ -15,7 +15,7 @@ import {
   type PublicProfileResponse,
   type PublicProfileScriptSummary,
 } from '@/lib/socialContent'
-import { requestAuthModal, updateSelfProfile } from '../lib/authApi'
+import { updateSelfProfile } from '../lib/authApi'
 import { FACTION_COLOR, getFactionLabel } from '../lib/factionColor'
 import { downloadTextFile } from '../lib/fileDownload'
 import { resolveFolioBinding } from '../lib/folioTheme'
@@ -43,6 +43,10 @@ import { TarotCornerBrackets } from '../components/GrimoireOrnaments'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { RoleIcon } from '../components/RoleIcon'
 import { FolioBookStage } from '../components/motion/FolioBookStage'
+import {
+  GuestShareConversionCard,
+  useAccountFeatureGate,
+} from '../components/auth/FeatureUnlockGate'
 import { GrimoireDialogSurface } from '../components/motion/GrimoireDialog'
 import {
   MatchReadOnlyStage,
@@ -247,6 +251,7 @@ export function ProfilePage() {
   const { locale, t } = useLocale()
   const motionOn = useMotionEnabled()
   const { user, setUser } = useAuth()
+  const gate = useAccountFeatureGate()
   const isLoggedIn = Boolean(user)
   const selectedMatchId = (searchParams.get('m') ?? '').trim() || null
 
@@ -417,7 +422,7 @@ export function ProfilePage() {
   const handleToggleBookmark = async () => {
     if (!data || bookmarkBusy) return
     if (!isLoggedIn) {
-      requestAuthModal()
+      gate.openUnlockModal()
       return
     }
     setBookmarkBusy(true)
@@ -564,7 +569,7 @@ export function ProfilePage() {
             {errorState === 'login_required' ? (
               <button
                 type="button"
-                onClick={() => requestAuthModal()}
+                onClick={gate.openUnlockModal}
                 className="btn-primary min-h-9 px-4 text-xs"
               >
                 {t('common:profile.loginNowBtn')}
@@ -859,7 +864,7 @@ export function ProfilePage() {
             {isOwner ? (
               <button
                 type="button"
-                onClick={() => requestAuthModal()}
+                onClick={gate.openUnlockModal}
                 className="btn-primary min-h-9 px-3.5 text-xs"
               >
                 {t('common:profile.editProfile')}
@@ -1276,6 +1281,10 @@ export function ProfilePage() {
           </GrimoireDialogSurface>
         ) : null}
       </AnimatePresence>
+
+      {!data.isOwner ? (
+        <GuestShareConversionCard authorName={data.profile.displayName} />
+      ) : null}
     </div>
   )
 }

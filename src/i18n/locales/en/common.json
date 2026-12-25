@@ -128,6 +128,8 @@
   },
   "auth": {
     "loginBtn": "Sign In",
+    "headerRegisterBtn": "Sign Up",
+    "loginOrRegisterShort": "Sign In",
     "accountAria": "Account & Sign In",
     "modalEyebrow": "CLOUD ACCOUNT · RECOVERY CODES",
     "modalTitle": "Account",
@@ -157,6 +159,11 @@
     "loginSubmit": "Sign In",
     "registerSubmit": "Create Account",
     "registerDefaultPublicHint": "New accounts default to a public profile with stats enabled. Individual matches remain private until you publish them.",
+    "optionalFieldsToggle": "Optional details (display name, email)",
+    "noAccountPrompt": "New here?",
+    "switchToRegister": "Create an account",
+    "hasAccountPrompt": "Already have an account?",
+    "switchToLogin": "Sign in",
     "recoverSubmit": "Verify & Reset Password",
     "submitting": "Processing…",
     "logoutBtn": "Sign Out",
@@ -165,6 +172,9 @@
     "recoveryCopyAll": "Copy All",
     "recoveryCopied": "All recovery codes copied",
     "recoveryDownload": "Download .txt",
+    "recoveryDownloadAndStart": "Download Codes & Continue",
+    "recoverySkipBtn": "Skip for Now",
+    "recoveryLaterHint": "You can regenerate recovery codes anytime in Account Settings.",
     "recoveryAckLabel": "I have safely stored these 8 recovery codes",
     "recoveryConfirmBtn": "Done",
     "recoveryRemaining": "Recovery codes remaining: {{count}}",
@@ -475,6 +485,9 @@
     "gateTitle": "Sign in to browse Public Replays",
     "gateDesc": "Sign in to explore shared match replays and interactive playbacks, bookmark storytellers, and manage which of your matches are public.",
     "gateLoginBtn": "Sign In / Register",
+    "gateRegisterBtn": "Sign Up to Browse Full Folios",
+    "teaserSummary": "{{storytellers}} public storytellers · {{matches}} public replays",
+    "teaserFolioCount": "{{count}} public replays",
     "gateUnavailable": "Cloud social features are disabled on this deployment.",
     "loadFailed": "Failed to load public content",
     "searchPlaceholder": "Search title, script, or storyteller…",
@@ -589,5 +602,19 @@
     "aliveLabel": "Alive",
     "deadLabel": "Dead",
     "cognitiveOverrideTag": "Thinks they are {{role}}"
+  },
+  "unlockGate": {
+    "eyebrow": "Account Required",
+    "defaultRegisterBtn": "Sign Up Free to Unlock",
+    "defaultLoginBtn": "Sign In to Unlock",
+    "haveAccountLogin": "Already have an account? Sign in",
+    "unavailable": "Cloud accounts are disabled on this deployment."
+  },
+  "shareConversion": {
+    "title": "Start Your Own Storyteller's Folio",
+    "desc": "Create a free account to sync replays to the cloud, unlock animated playbacks, match stats, and the public archive.",
+    "descWithAuthor": "Want to bookmark {{name}} or record and sync your own matches? Create a free account to unlock everything.",
+    "registerBtn": "Sign Up Free",
+    "loginBtn": "Sign In"
   }
 }

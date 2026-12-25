@@ -104,6 +104,8 @@ interface EventLogPanelProps {
   onUpdateStatusOverrides?: (overrides: ManualPlayerStatusOverrides) => void
   customAwards?: readonly CustomAwardDef[]
   onOpenAwards?: () => void
+  awardsLocked?: boolean
+  onAwardsLockedClick?: () => void
   onRecordEvent: (input: {
     typeId: string
     text?: string
@@ -126,6 +128,8 @@ export function EventLogPanel({
   onUpdateStatusOverrides,
   customAwards,
   onOpenAwards,
+  awardsLocked = false,
+  onAwardsLockedClick,
   onRecordEvent,
 }: EventLogPanelProps) {
   const { locale, t } = useLocale('composer')
@@ -2010,6 +2014,8 @@ export function EventLogPanel({
             }}
             customRoleActionsManagerOpen={Boolean(quickActionModalTarget)}
             onOpenAwardsModal={onOpenAwards}
+            awardsLocked={awardsLocked}
+            onAwardsLockedClick={onAwardsLockedClick}
             onSaveCustomTextAsQuickAction={(draft) =>
               handleSaveAsQuickAction(draft, activePhasePlayers)
             }

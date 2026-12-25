@@ -246,5 +246,15 @@
     "eventPlaceholder": "输入日志内容（支持 @#p1 引用玩家、@角色名）",
     "issuesEmptyPlayers": "尚未识别出任何玩家座次，请手动添加或核对 JSON。",
     "issuesEmptyEvents": "尚未识别出任何阶段日志。"
+  },
+  "gate": {
+    "title": "注册解锁复盘搬家工作台",
+    "desc": "登录后可将旧复盘长图自动切片并借助 AI 批量识别入库，自动同步至云端备份。",
+    "highlights": {
+      "slice": "超长复盘截图自动寻缝切片",
+      "autoScript": "自动识别剧本与 205 官方角色",
+      "queue": "百局批量队列与快捷键审阅",
+      "sync": "入库后自动云端备份防丢失"
+    }
   }
 }

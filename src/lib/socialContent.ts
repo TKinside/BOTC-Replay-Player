@@ -1,6 +1,7 @@
 import type { Match, SavedCustomScript } from '@/domain'
 import {
   normalizeHandleInput,
+  type GroupBadgeTone,
   type ProfileVisibility,
   type UserGroupBadge,
 } from './accountContent'
@@ -231,6 +232,23 @@ export type ShareViewResponse =
       match?: Match
       script?: SavedCustomScript
     }
+
+export interface PublicPlazaTeaserFolioItem {
+  folioTitle: string
+  displayName: string
+  publicMatchCount: number
+  topScripts: string[]
+  groupBadgeTone: GroupBadgeTone | null
+  seedKey: string
+}
+
+export interface PublicPlazaTeaserResponse {
+  totalStorytellers: number
+  totalPublicMatches: number
+  topScripts: Array<{ scriptName: string; count: number }>
+  featuredFolios: PublicPlazaTeaserFolioItem[]
+  generatedAt: string
+}
 
 export const SHARE_PASSCODE_MIN_LEN = 4
 export const SHARE_PASSCODE_MAX_LEN = 32

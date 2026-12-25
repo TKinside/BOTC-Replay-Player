@@ -618,5 +618,20 @@
       "pre_restore": "恢复前备份",
       "pre_overwrite": "覆盖前备份"
     }
+  },
+  "replayGate": {
+    "title": "注册解锁动态回放与视频导出",
+    "desc": "登录后可在线观看圆桌星盘动态推演、切换防剧透盲看视角，并导出 60fps MP4 回放视频。",
+    "highlights": {
+      "playback": "圆桌星盘连线与阶段气泡自动推演",
+      "blind": "盲看与全知视角一键切换",
+      "video": "60fps MP4 / WebM 离线视频导出",
+      "share": "生成在线盲视分享链接发给玩家"
+    }
+  },
+  "postExportNudge": {
+    "text": "长图已保存。免费注册即可自动云端备份本局、生成在线盲视分享链接，并解锁动态回放与对局统计。",
+    "registerBtn": "免费注册",
+    "loginBtn": "登录账号"
   }
 }

@@ -28,6 +28,7 @@ import { resolveFolioBinding } from '../../lib/folioTheme'
 import { requestOpeningPlayback } from '../../lib/openingIntro'
 import { PinStarIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
+import { CopperLockIcon } from '../auth/FeatureUnlockGate'
 import { GrimoirePopover } from '../motion/GrimoirePopover'
 import { CountUp } from '../stats/CountUp'
 
@@ -596,12 +597,68 @@ function CareerRulerCard({
   summaryStats,
   motionOn,
   pageTransition,
+  statsLocked = false,
+  canRegister = true,
+  onOpenUnlock,
 }: {
   summaryStats: MatchStatsSummary
   motionOn: boolean
   pageTransition: PageTransitionHandler
+  statsLocked?: boolean
+  canRegister?: boolean
+  onOpenUnlock?: () => void
 }) {
   const { t } = useLocale()
+  if (statsLocked) {
+    return (
+      <section
+        aria-label={t('home:rail.statsSummaryAria')}
+        data-testid="home-rail-stats-locked"
+        className="grimoire-sheet p-4"
+      >
+        <TarotCornerBrackets />
+        <div className="relative z-10 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="heading-card flex items-center gap-1.5">
+              <CopperLockIcon className="size-3.5 text-[var(--brass)]" />
+              {t('home:rail.winRateTitle')}
+            </h3>
+            <Link
+              to="/stats"
+              onClick={(e) => pageTransition(e, '/stats')}
+              className="text-[11px] font-medium text-[var(--crystal)] underline-offset-2 hover:underline"
+            >
+              {t('home:rail.lockedPreview')}
+            </Link>
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+            {summaryStats.totalMatches > 0
+              ? t('home:rail.lockedWithCount', { count: summaryStats.totalMatches })
+              : t('home:rail.lockedEmpty')}
+          </p>
+          <div
+            aria-hidden="true"
+            className="h-[2px] w-full overflow-hidden bg-[var(--line)]/65 opacity-60"
+          >
+            <div className="h-full w-1/2 bg-[#35536B]/55" />
+          </div>
+          {onOpenUnlock ? (
+            <button
+              type="button"
+              data-testid="home-rail-stats-unlock-btn"
+              onClick={onOpenUnlock}
+              className="btn-secondary min-h-8 w-full px-3 py-1.5 text-xs"
+            >
+              {canRegister
+                ? t('home:rail.lockedRegisterBtn')
+                : t('home:rail.lockedLoginBtn')}
+            </button>
+          ) : null}
+        </div>
+      </section>
+    )
+  }
+
   const goodPct =
     summaryStats.goodWinRate !== null
       ? Math.round(summaryStats.goodWinRate * 100)
@@ -696,6 +753,7 @@ function QuickUtilitiesCard({
   creating,
   customScriptCount,
   feedbackAvailable,
+  featuresLocked = false,
   pageTransition,
   onTrySampleMatch,
   onOpenFeedback,
@@ -704,6 +762,7 @@ function QuickUtilitiesCard({
   creating: boolean
   customScriptCount: number
   feedbackAvailable?: boolean
+  featuresLocked?: boolean
   pageTransition: PageTransitionHandler
   onTrySampleMatch: () => void
   onOpenFeedback?: () => void
@@ -736,7 +795,12 @@ function QuickUtilitiesCard({
             onClick={(e) => pageTransition(e, '/import')}
             className="flex min-h-9 items-center justify-between py-1.5 text-[var(--ink)] transition-colors hover:text-[var(--accent)] touch-manipulation"
           >
-            <span>{t('home:rail.importReplays')}</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span>{t('home:rail.importReplays')}</span>
+              {featuresLocked ? (
+                <CopperLockIcon className="size-3 text-[var(--brass)] opacity-75" />
+              ) : null}
+            </span>
             <span className="text-[11px] font-medium text-[var(--crystal)]">
               {t('home:rail.importReplaysAction')}
             </span>
@@ -809,6 +873,9 @@ export function StorytellerHomeRail({
   summaryStats,
   motionOn,
   feedbackAvailable,
+  statsLocked = false,
+  canRegister = true,
+  onOpenUnlock,
   onCreateMatch,
   onTrySampleMatch,
   onOpenFeedback,
@@ -822,6 +889,9 @@ export function StorytellerHomeRail({
   summaryStats: MatchStatsSummary
   motionOn: boolean
   feedbackAvailable?: boolean
+  statsLocked?: boolean
+  canRegister?: boolean
+  onOpenUnlock?: () => void
   onCreateMatch: () => void
   onTrySampleMatch: () => void
   onOpenFeedback?: () => void
@@ -847,12 +917,16 @@ export function StorytellerHomeRail({
         summaryStats={summaryStats}
         motionOn={motionOn}
         pageTransition={pageTransition}
+        statsLocked={statsLocked}
+        canRegister={canRegister}
+        onOpenUnlock={onOpenUnlock}
       />
       <QuickUtilitiesCard
         motionOn={motionOn}
         creating={creating}
         customScriptCount={customScripts.length}
         feedbackAvailable={feedbackAvailable}
+        featuresLocked={statsLocked}
         pageTransition={pageTransition}
         onTrySampleMatch={onTrySampleMatch}
         onOpenFeedback={onOpenFeedback}

@@ -83,6 +83,11 @@ import { AddPlayersPanel } from '../components/AddPlayersPanel'
 import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
 import { OutcomeStampBadge } from '../components/motion/OutcomeStampBadge'
+import {
+  CopperLockIcon,
+  FeatureUnlockGate,
+  useAccountFeatureGate,
+} from '../components/auth/FeatureUnlockGate'
 import { GrimoirePopover } from '../components/motion/GrimoirePopover'
 import { ChapterOpeningCurtain } from '../components/motion/ChapterOpeningCurtain'
 import { ProcessProgressCard } from '../components/motion/ProcessProgressCard'
@@ -203,6 +208,8 @@ export function MatchEditorPage() {
     deleteScript: deleteCustomScript,
   } = useCustomScripts()
   const motionOn = useMotionEnabled()
+  const gate = useAccountFeatureGate()
+  const featureLocked = gate.locked
   const pageTransition = usePageTransition()
   const { match, loading, error, update } = useMatch(matchId)
   const matchRef = useRef<Match | null>(null)
@@ -232,6 +239,7 @@ export function MatchEditorPage() {
   const [exportProgress, setExportProgress] = useState<string | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const [lastExport, setLastExport] = useState<ExportResultInfo | null>(null)
+  const [exportNudgeDismissed, setExportNudgeDismissed] = useState(false)
   const exportAbortRef = useRef<AbortController | null>(null)
   const lastExportUrlRef = useRef<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
@@ -912,13 +920,23 @@ export function MatchEditorPage() {
                 type="button"
                 data-testid="mobile-match-awards-btn"
                 aria-label={t('editor:awards.buttonAria')}
-                onClick={() => setAwardsModalOpen(true)}
+                onClick={() => {
+                  if (featureLocked) {
+                    gate.openUnlockModal()
+                    return
+                  }
+                  setAwardsModalOpen(true)
+                }}
                 className="btn-secondary inline-flex min-h-8 shrink-0 items-center gap-1 px-2 text-xs text-[var(--brass)] touch-manipulation"
               >
-                <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5">
-                  <circle cx="8" cy="6.25" r="3.75" />
-                  <path d="M5.75 9.5 4.75 14 8 12.25 11.25 14 10.25 9.5" strokeLinejoin="round" />
-                </svg>
+                {featureLocked ? (
+                  <CopperLockIcon className="size-3.5" />
+                ) : (
+                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5">
+                    <circle cx="8" cy="6.25" r="3.75" />
+                    <path d="M5.75 9.5 4.75 14 8 12.25 11.25 14 10.25 9.5" strokeLinejoin="round" />
+                  </svg>
+                )}
                 {readMatchPlayerAwards(match).length > 0 ? (
                   <span className="text-[10px] font-semibold tabular-nums">
                     {readMatchPlayerAwards(match).length}
@@ -971,7 +989,12 @@ export function MatchEditorPage() {
                         : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                     }`}
                   >
-                    <span className="whitespace-nowrap">{label}</span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span>{label}</span>
+                      {id === 'replay' && featureLocked ? (
+                        <CopperLockIcon className="size-2.5 opacity-70" />
+                      ) : null}
+                    </span>
                     {active ? (
                       <motion.span
                         layoutId="grimoire-editor-tab-indicator-mobile"
@@ -1136,7 +1159,12 @@ export function MatchEditorPage() {
                         : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                     }`}
                   >
-                    {label}
+                    <span className="inline-flex items-center gap-1">
+                      <span>{label}</span>
+                      {id === 'replay' && featureLocked ? (
+                        <CopperLockIcon className="size-3 opacity-65" />
+                      ) : null}
+                    </span>
                     {active ? (
                       <motion.span
                         layoutId="grimoire-editor-tab-indicator"
@@ -1183,13 +1211,23 @@ export function MatchEditorPage() {
               type="button"
               data-testid="desktop-match-awards-btn"
               aria-label={t('editor:awards.buttonAria')}
-              onClick={() => setAwardsModalOpen(true)}
+              onClick={() => {
+                if (featureLocked) {
+                  gate.openUnlockModal()
+                  return
+                }
+                setAwardsModalOpen(true)
+              }}
               className="btn-secondary min-h-8 shrink-0 gap-1 whitespace-nowrap px-2 text-xs text-[var(--ink)] touch-manipulation"
             >
-              <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--brass)]">
-                <circle cx="8" cy="6.25" r="3.75" />
-                <path d="M5.75 9.5 4.75 14 8 12.25 11.25 14 10.25 9.5" strokeLinejoin="round" />
-              </svg>
+              {featureLocked ? (
+                <CopperLockIcon className="size-3.5 text-[var(--brass)]" />
+              ) : (
+                <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 text-[var(--brass)]">
+                  <circle cx="8" cy="6.25" r="3.75" />
+                  <path d="M5.75 9.5 4.75 14 8 12.25 11.25 14 10.25 9.5" strokeLinejoin="round" />
+                </svg>
+              )}
               <span>{t('editor:awards.buttonLabel')}</span>
               {readMatchPlayerAwards(match).length > 0 ? (
                 <span className="rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-panel)] px-1 py-0.2 text-[10px] font-semibold text-[var(--brass)] tabular-nums">
@@ -1965,6 +2003,8 @@ export function MatchEditorPage() {
           }
           customAwards={customAwards}
           onOpenAwards={() => setAwardsModalOpen(true)}
+          awardsLocked={featureLocked}
+          onAwardsLockedClick={gate.openUnlockModal}
           onRecordEvent={async (input) => {
             const saved = await run((current) =>
               service.recordEvent(current, input),
@@ -1975,20 +2015,66 @@ export function MatchEditorPage() {
       )}
 
       {tab === 'replay' && (
-        <ReplayPlaybackPanel
-          match={match}
-          exportStyle={effectiveExportStyle}
-          onGoToLog={() =>
-            setTabState((prev) => ({
-              active: 'log',
-              dir: resolveEditorTabDirection(prev.active, 'log'),
-            }))
-          }
-        />
+        featureLocked ? (
+          <FeatureUnlockGate
+            testId="replay-tab-auth-gate"
+            loginBtnTestId="replay-tab-login-btn"
+            title={t('editor:replayGate.title')}
+            description={t('editor:replayGate.desc')}
+            highlights={[
+              t('editor:replayGate.highlights.playback'),
+              t('editor:replayGate.highlights.blind'),
+              t('editor:replayGate.highlights.video'),
+              t('editor:replayGate.highlights.share'),
+            ]}
+            emblemVariant="lens"
+          />
+        ) : (
+          <ReplayPlaybackPanel
+            match={match}
+            exportStyle={effectiveExportStyle}
+            onGoToLog={() =>
+              setTabState((prev) => ({
+                active: 'log',
+                dir: resolveEditorTabDirection(prev.active, 'log'),
+              }))
+            }
+          />
+        )
       )}
 
       {tab === 'export' && (
         <div className="flex flex-col gap-3">
+          {lastExport && featureLocked && !exportNudgeDismissed ? (
+            <div
+              data-testid="editor-post-export-nudge"
+              className="grimoire-sheet flex flex-wrap items-center justify-between gap-2.5 border-l-[3px] border-l-[var(--crystal)] px-3.5 py-2.5"
+            >
+              <p className="min-w-0 flex-1 text-xs leading-relaxed text-[var(--ink)]">
+                {t('editor:postExportNudge.text')}
+              </p>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="editor-post-export-nudge-cta"
+                  onClick={gate.openUnlockModal}
+                  className="btn-primary min-h-8 px-3 py-1 text-xs"
+                >
+                  {gate.canRegister
+                    ? t('editor:postExportNudge.registerBtn')
+                    : t('editor:postExportNudge.loginBtn')}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('common:actions.close')}
+                  onClick={() => setExportNudgeDismissed(true)}
+                  className="btn-ghost min-h-8 px-2 text-xs text-[var(--ink-muted)]"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          ) : null}
           {exporting ? (
             <ProcessProgressCard
               testId="export-long-image-progress-card"

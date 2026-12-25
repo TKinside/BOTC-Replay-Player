@@ -20,11 +20,26 @@ import { parseSiteMaintenance } from '@/lib/siteMaintenance'
 export const AUTH_CHANGED_EVENT = 'botc:auth-changed'
 export const AUTH_OPEN_EVENT = 'botc:open-auth-modal'
 
-/** Dispatches a global event asking AppShell to open the Account modal. */
-export function requestAuthModal(target?: EventTarget): void {
-  const dispatcher =
-    target ?? (typeof window !== 'undefined' ? window : undefined)
-  dispatcher?.dispatchEvent(new Event(AUTH_OPEN_EVENT))
+export type AuthModalInitialTab = 'login' | 'register' | 'recover'
+
+export interface RequestAuthModalOptions {
+  tab?: AuthModalInitialTab
+  target?: EventTarget
+}
+
+/** Dispatches a global event asking AppShell to open the Account modal on the requested tab. */
+export function requestAuthModal(optionsOrTarget?: RequestAuthModalOptions | EventTarget): void {
+  let tab: AuthModalInitialTab = 'login'
+  let target: EventTarget | undefined
+  if (optionsOrTarget && typeof (optionsOrTarget as EventTarget).dispatchEvent === 'function') {
+    target = optionsOrTarget as EventTarget
+  } else if (optionsOrTarget) {
+    const opts = optionsOrTarget as RequestAuthModalOptions
+    if (opts.tab) tab = opts.tab
+    target = opts.target
+  }
+  const dispatcher = target ?? (typeof window !== 'undefined' ? window : undefined)
+  dispatcher?.dispatchEvent(new CustomEvent<{ tab: AuthModalInitialTab }>(AUTH_OPEN_EVENT, { detail: { tab } }))
 }
 
 export const EMPTY_CAPABILITIES: SiteCapabilities = {

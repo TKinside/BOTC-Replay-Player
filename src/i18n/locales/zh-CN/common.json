@@ -128,6 +128,8 @@
   },
   "auth": {
     "loginBtn": "登录",
+    "headerRegisterBtn": "免费注册",
+    "loginOrRegisterShort": "登录 / 注册",
     "accountAria": "账号与登录",
     "modalEyebrow": "云端账号 · 恢复码保护",
     "modalTitle": "账号中心",
@@ -157,6 +159,11 @@
     "loginSubmit": "登录账号",
     "registerSubmit": "创建账号",
     "registerDefaultPublicHint": "注册后默认开启公开主页与战绩概览；单局复盘默认仅自己可见，可随时手动公开或调整隐私设置。",
+    "optionalFieldsToggle": "补充选填资料（昵称、邮箱）",
+    "noAccountPrompt": "还没有账号？",
+    "switchToRegister": "免费注册",
+    "hasAccountPrompt": "已有账号？",
+    "switchToLogin": "直接登录",
     "recoverSubmit": "验证恢复码并重置密码",
     "submitting": "处理中…",
     "logoutBtn": "退出登录",
@@ -165,6 +172,9 @@
     "recoveryCopyAll": "复制全部",
     "recoveryCopied": "已复制全部恢复码",
     "recoveryDownload": "下载文本备份",
+    "recoveryDownloadAndStart": "下载恢复码并进入",
+    "recoverySkipBtn": "暂不保存，直接开始",
+    "recoveryLaterHint": "后续随时可在右上角账号设置中重新生成恢复码。",
     "recoveryAckLabel": "我已将这 8 组恢复码妥善保存在安全位置",
     "recoveryConfirmBtn": "完成并进入",
     "recoveryRemaining": "剩余可用恢复码：{{count}} 组",
@@ -475,6 +485,9 @@
     "gateTitle": "登录浏览公开复盘",
     "gateDesc": "登录后可浏览全站说书人主动公开的复盘日志与互动回放、搜索收藏说书人，并在一处管理自己的公开对局。",
     "gateLoginBtn": "登录 / 注册云端账号",
+    "gateRegisterBtn": "免费注册，浏览完整手札",
+    "teaserSummary": "已汇集 {{storytellers}} 位公开说书人 · {{matches}} 局公开复盘",
+    "teaserFolioCount": "{{count}} 局公开复盘",
     "gateUnavailable": "当前部署未开启云端社交服务，暂无法访问公开复盘。",
     "loadFailed": "加载公开内容失败",
     "searchPlaceholder": "搜索标题、剧本或说书人…",
@@ -589,5 +602,19 @@
     "aliveLabel": "存活",
     "deadLabel": "已死亡",
     "cognitiveOverrideTag": "以为自己是 {{role}}"
+  },
+  "unlockGate": {
+    "eyebrow": "登录解锁",
+    "defaultRegisterBtn": "免费注册解锁",
+    "defaultLoginBtn": "登录账号解锁",
+    "haveAccountLogin": "已有账号？直接登录",
+    "unavailable": "当前部署未开启云端账号服务，暂不可用。"
+  },
+  "shareConversion": {
+    "title": "创建你的说书人手札",
+    "desc": "免费注册即可云端同步复盘记录、解锁动态回放、对局统计与公开复盘广场。",
+    "descWithAuthor": "想收藏 {{name}} 的更多复盘，或记录并同步你自己的对局？免费注册即可解锁全部功能。",
+    "registerBtn": "免费注册",
+    "loginBtn": "登录账号"
   }
 }

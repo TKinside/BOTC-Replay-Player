@@ -225,6 +225,9 @@
     "gateTitle": "登录查看全站剧本与角色大榜",
     "gateDesc": "全站大榜汇集自愿参与统计的说书人数据，仅展示脱敏后的剧本胜率、角色出场率、存活率与人数段分布，不公开玩家昵称、复盘日志或配图。",
     "gateLoginBtn": "登录 / 注册云端账号",
+    "gateRegisterBtn": "免费注册，查看完整大榜",
+    "teaserSummary": "全站已收录 {{matches}} 场有效对局 · {{storytellers}} 位说书人",
+    "teaserMatches": "{{count}} 局",
     "gateUnavailable": "当前部署未开启云端账号服务，暂无法查看全站大榜。",
     "cacheHint": "全站汇总约每 {{minutes}} 分钟自动更新",
     "loadFailed": "加载全站统计失败",
@@ -332,6 +335,17 @@
       "colStoryteller": "说书人",
       "colMatches": "有效贡献局数",
       "colGoodRate": "善良胜率"
+    }
+  },
+  "gate": {
+    "title": "注册解锁完整个人对局统计",
+    "desc": "登录后可将本机复盘同步至云端，查看个人观测仪、玩家五维雷达、剧本版本对比、角色胜率与成就排行。",
+    "localSummary": "已检测到本机 {{matches}} 场对局（涉及 {{players}} 位玩家、{{scripts}} 套剧本），注册后将保留并可一键云同步。",
+    "highlights": {
+      "overview": "总览走势与善恶平衡天平",
+      "players": "玩家出场率与五维胜率雷达",
+      "scripts": "剧本版本对比与角色表现榜",
+      "sync": "多端自动云同步与 30 天回收站"
     }
   }
 }

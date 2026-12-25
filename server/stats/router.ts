@@ -69,6 +69,13 @@ export function createGlobalStatsRouter(options: GlobalStatsRouterOptions): expr
     next()
   }
 
+  // Anonymous teaser summary; must precede /api/stats/global/scripts/:scriptKey
+  router.get('/api/stats/global/teaser', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=120')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.status(200).json(options.statsStore.getGlobalTeaser())
+  })
+
   router.get('/api/stats/global', requireUser, applyReadLimit, (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     const query = parseGlobalStatsQuery(req.query as Record<string, unknown>)

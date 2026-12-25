@@ -35,6 +35,11 @@ import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import { usePageTransition } from '../hooks/usePageTransition'
 import {
+  FeatureUnlockGate,
+  useAccountFeatureGate,
+} from '../components/auth/FeatureUnlockGate'
+import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
+import {
   MOTION_EASE,
   MOTION_EASE_IN,
   MOTION_SPRINGS,
@@ -108,6 +113,8 @@ const QUICK_REVIEW_VARIANTS = {
 
 export function ReplayImportPage() {
   const { locale, t } = useLocale('import')
+  const { t: tCommon } = useLocale('common')
+  const gate = useAccountFeatureGate()
   const navigate = useNavigate()
   const pageTransition = usePageTransition()
   const motionOn = useMotionEnabled()
@@ -233,6 +240,7 @@ export function ReplayImportPage() {
   }
 
   useEffect(() => {
+    if (gate.loading || gate.locked) return
     let cancelled = false
     void loadImportWorkspace().then((loaded) => {
       if (cancelled) return
@@ -264,10 +272,10 @@ export function ReplayImportPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [gate.loading, gate.locked])
 
   useEffect(() => {
-    if (!hydrated) return
+    if (!hydrated || gate.loading || gate.locked) return
     latestSyncRef.current = { queue, meta: currentWorkspaceMeta }
     const diff = planWorkspaceSyncDiff(persistedSnapRef.current, queue)
     const metaJson = JSON.stringify(currentWorkspaceMeta)
@@ -286,9 +294,10 @@ export function ReplayImportPage() {
     persistTimerRef.current = window.setTimeout(() => {
       flushWorkspacePersist()
     }, 300)
-  }, [currentWorkspaceMeta, hydrated, queue])
+  }, [currentWorkspaceMeta, hydrated, queue, gate.loading, gate.locked])
 
   useEffect(() => {
+    if (gate.loading || gate.locked) return
     const onPageHide = () => {
       flushWorkspacePersist()
     }
@@ -297,9 +306,10 @@ export function ReplayImportPage() {
       window.removeEventListener('pagehide', onPageHide)
       flushWorkspacePersist()
     }
-  }, [])
+  }, [gate.loading, gate.locked])
 
   useEffect(() => {
+    if (gate.loading || gate.locked) return
     let cancelled = false
     void probeVisionProxyAvailable().then((ok) => {
       if (!cancelled) setProxyAvailable(ok)
@@ -307,7 +317,7 @@ export function ReplayImportPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [gate.loading, gate.locked])
 
   const hasUnsavedDrafts = useMemo(
     () =>
@@ -1040,6 +1050,24 @@ export function ReplayImportPage() {
 
       <DraftingRuleDivider />
 
+      {gate.loading ? (
+        <GrimoireSkeleton variant="panel" label={tCommon('loading.generic')} />
+      ) : gate.locked ? (
+        <FeatureUnlockGate
+          testId="import-auth-gate"
+          loginBtnTestId="import-login-btn"
+          title={t('gate.title')}
+          description={t('gate.desc')}
+          highlights={[
+            t('gate.highlights.slice'),
+            t('gate.highlights.autoScript'),
+            t('gate.highlights.queue'),
+            t('gate.highlights.sync'),
+          ]}
+          emblemVariant="scroll"
+        />
+      ) : (
+      <>
       {/* Step 1: Script Detection Mode */}
       {!quickReviewMode && (
       <section className="grimoire-sheet relative overflow-hidden py-4 pr-4 pl-5">
@@ -1751,6 +1779,8 @@ export function ReplayImportPage() {
             )
           )}
         </section>
+      )}
+      </>
       )}
     </div>
   )

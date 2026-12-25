@@ -238,7 +238,7 @@ async function startServer() {
       allowedOrigins,
     }),
   )
-  app.use(createVisionProxyRouter({ allowedOrigins }))
+  app.use(createVisionProxyRouter({ allowedOrigins, userStore }))
 
   if (IS_PROD) {
     const distDir = path.resolve(__dirname, 'dist')

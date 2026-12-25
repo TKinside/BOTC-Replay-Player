@@ -246,5 +246,15 @@
     "eventPlaceholder": "Event text (@#p1 for players, @RoleName for roles)",
     "issuesEmptyPlayers": "No players detected yet. Add seats manually or check your JSON.",
     "issuesEmptyEvents": "No phase events detected yet."
+  },
+  "gate": {
+    "title": "Sign Up to Unlock Replay Migration",
+    "desc": "Sign in to slice long replay screenshots, batch-import past matches with AI, and sync them automatically to the cloud.",
+    "highlights": {
+      "slice": "Automatic seam-aware slicing for long screenshots",
+      "autoScript": "Auto-detect scripts and 205 official roles",
+      "queue": "Batch queue with keyboard-driven review",
+      "sync": "Automatic cloud backup right after import"
+    }
   }
 }

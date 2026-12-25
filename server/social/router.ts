@@ -212,6 +212,12 @@ export function createSocialRouter(options: SocialRouterOptions): express.Router
   )
 
   // Must precede /api/social/visibility/*
+  router.get('/api/social/public-teaser', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=120')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.status(200).json(options.socialStore.getPublicTeaser())
+  })
+
   router.get('/api/social/public-storytellers', requireUser, (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     const user = res.locals.authUser as AuthUser

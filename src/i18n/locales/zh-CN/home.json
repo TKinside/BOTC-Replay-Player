@@ -143,6 +143,16 @@
     "motionOff": "动效已关",
     "versionPickerAria": "切换「{{name}}」版本",
     "versionMenuAria": "{{name}} 可选版本",
-    "defaultVersion": "基础版"
+    "defaultVersion": "基础版",
+    "lockedPreview": "预览 →",
+    "lockedWithCount": "本机已记录 {{count}} 局复盘。登录后解锁完整胜率统计、角色排行与云端自动同步。",
+    "lockedEmpty": "登录后解锁生涯胜率统计、玩家雷达与云端同步保护。",
+    "lockedRegisterBtn": "免费注册解锁统计",
+    "lockedLoginBtn": "登录解锁统计"
+  },
+  "guestSyncBanner": {
+    "text": "当前 {{count}} 局复盘仅存在本机浏览器，清理缓存会导致丢失。免费注册即可自动云同步、享 30 天回收站保护，并解锁统计与回放。",
+    "registerBtn": "免费注册同步",
+    "loginBtn": "登录同步"
   }
 }

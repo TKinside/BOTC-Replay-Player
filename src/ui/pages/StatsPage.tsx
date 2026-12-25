@@ -47,6 +47,11 @@ import {
 } from '../components/stats/StatsObservatoryHero'
 import { StatsOverviewSection } from '../components/stats/StatsOverviewSection'
 import { GlobalStatsView } from '../components/stats/global/GlobalStatsView'
+import {
+  CopperLockIcon,
+  FeatureUnlockGate,
+  useAccountFeatureGate,
+} from '../components/auth/FeatureUnlockGate'
 
 type StatsViewTab = 'overview' | 'players' | 'scripts' | 'roles' | 'awards'
 
@@ -429,6 +434,7 @@ export function StatsPage() {
   const { locale, t } = useLocale()
   const location = useLocation()
   const isGlobal = location.pathname.replace(/\/+$/, '').endsWith('/global')
+  const gate = useAccountFeatureGate()
   const pageTransition = usePageTransition()
   const motionOn = useMotionEnabled()
   const [matches, setMatches] = useState<Match[]>([])
@@ -612,7 +618,10 @@ export function StatsPage() {
                       className="pointer-events-none absolute inset-0 rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)]"
                     />
                   ) : null}
-                  <span className="relative z-10">{item.label}</span>
+                  <span className="relative z-10 inline-flex items-center gap-1">
+                    <span>{item.label}</span>
+                    {gate.locked ? <CopperLockIcon className="size-3 opacity-65" /> : null}
+                  </span>
                 </Link>
               ))}
             </div>
@@ -641,7 +650,7 @@ export function StatsPage() {
       )}
 
       <AnimatePresence mode="popLayout" initial={false}>
-        {showSkeleton ? (
+        {showSkeleton || gate.loading ? (
           <motion.div
             key="personal-stats-loading"
             initial={false}
@@ -653,6 +662,65 @@ export function StatsPage() {
             }}
           >
             <GrimoireSkeleton variant="stats" label={t('common:loading.generic')} />
+          </motion.div>
+        ) : gate.locked ? (
+          <motion.div
+            key="personal-stats-locked"
+            initial={motionOn ? { opacity: 0, y: 6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: motionExitTransition(motionOn, 0.14),
+            }}
+            transition={motionTransition(motionOn, 0.22)}
+          >
+            <FeatureUnlockGate
+              testId="personal-stats-auth-gate"
+              loginBtnTestId="personal-stats-login-btn"
+              title={t('stats:gate.title')}
+              description={t('stats:gate.desc')}
+              localSummaryNote={
+                summary.totalMatches > 0
+                  ? t('stats:gate.localSummary', {
+                      matches: summary.totalMatches,
+                      players: summary.uniquePlayerCount,
+                      scripts: summary.uniqueScriptCount,
+                    })
+                  : undefined
+              }
+              highlights={[
+                t('stats:gate.highlights.overview'),
+                t('stats:gate.highlights.players'),
+                t('stats:gate.highlights.scripts'),
+                t('stats:gate.highlights.sync'),
+              ]}
+              emblemVariant="lens"
+              preview={
+                summary.totalMatches > 0 ? (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none select-none overflow-hidden rounded-[2px] border border-[var(--line)] opacity-75 blur-[3px]"
+                  >
+                    <StatsObservatoryHero
+                      theme="personal"
+                      eyebrow={t('stats:observatory.personalEyebrow')}
+                      ariaLabel=""
+                      goodWins={summary.goodWins}
+                      evilWins={summary.evilWins}
+                      otherCount={summary.draws + summary.customWins}
+                      goodRate={summary.goodWinRate}
+                      evilRate={summary.evilWinRate}
+                      dialTitle={t('stats:kpi.goodEvilWinRate')}
+                      dialBreakdown={dialBreakdown}
+                      goodLabel={t('stats:observatory.goodShort')}
+                      evilLabel={t('stats:observatory.evilShort')}
+                      metrics={heroMetrics}
+                    />
+                  </div>
+                ) : undefined
+              }
+            />
           </motion.div>
         ) : matches.length === 0 ? (
           <motion.div

@@ -18,6 +18,7 @@ import {
   regenerateRecoveryCodes,
   registerAccount,
   updateSelfProfile,
+  type AuthModalInitialTab,
 } from '../../lib/authApi'
 import { removeUserAvatar, uploadAvatarFile } from '../../lib/mediaApi'
 import { useAuth } from '../../hooks/useAuth'
@@ -101,7 +102,6 @@ function RecoveryCodesGate({
   onDone: () => void
 }) {
   const { t } = useLocale()
-  const [acked, setAcked] = useState(false)
   const [copied, setCopied] = useState(false)
 
   async function handleCopy() {
@@ -121,11 +121,11 @@ function RecoveryCodesGate({
 
   return (
     <div className="space-y-4" data-testid="auth-recovery-codes-gate">
-      <div className="rounded-[2px] border border-[var(--accent)]/40 bg-[#F4E6E3]/70 px-3 py-2.5">
-        <h3 className="heading-card text-[var(--accent)]">
+      <div className="rounded-[2px] border border-[var(--brass)]/45 bg-[var(--bg-panel)] px-3 py-2.5">
+        <h3 className="heading-card text-[var(--ink)]">
           {t('common:auth.recoveryTitle')}
         </h3>
-        <p className="mt-1 text-xs leading-relaxed text-[var(--ink)]">
+        <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
           {t('common:auth.recoveryDesc')}
         </p>
       </div>
@@ -142,6 +142,18 @@ function RecoveryCodesGate({
         ))}
       </div>
 
+      <button
+        type="button"
+        data-testid="auth-recovery-download-done-btn"
+        onClick={() => {
+          handleDownload()
+          onDone()
+        }}
+        className="btn-primary w-full px-4 py-2 text-sm"
+      >
+        {t('common:auth.recoveryDownloadAndStart')}
+      </button>
+
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -153,33 +165,17 @@ function RecoveryCodesGate({
         </button>
         <button
           type="button"
-          data-testid="auth-recovery-download-btn"
-          onClick={handleDownload}
-          className="btn-secondary flex-1 px-3 py-2 text-xs"
+          data-testid="auth-recovery-skip-btn"
+          onClick={onDone}
+          className="btn-ghost flex-1 border border-[var(--line)]/80 px-3 py-2 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
         >
-          {t('common:auth.recoveryDownload')}
+          {t('common:auth.recoverySkipBtn')}
         </button>
       </div>
 
-      <label className="flex cursor-pointer items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs text-[var(--ink)]">
-        <input
-          type="checkbox"
-          data-testid="auth-recovery-ack-checkbox"
-          checked={acked}
-          onChange={(e) => setAcked(e.target.checked)}
-        />
-        <span>{t('common:auth.recoveryAckLabel')}</span>
-      </label>
-
-      <button
-        type="button"
-        disabled={!acked}
-        data-testid="auth-recovery-done-btn"
-        onClick={onDone}
-        className="btn-primary w-full px-4 py-2 text-sm disabled:opacity-50"
-      >
-        {t('common:auth.recoveryConfirmBtn')}
-      </button>
+      <p className="text-center text-[11px] leading-snug text-[var(--ink-muted)]">
+        {t('common:auth.recoveryLaterHint')}
+      </p>
     </div>
   )
 }
@@ -818,19 +814,30 @@ function LoggedInAccountPanel({
   )
 }
 
-function AuthModalBody({ onClose }: { onClose: () => void }) {
+function AuthModalBody({
+  initialTab = 'login',
+  onClose,
+}: {
+  initialTab?: AuthModalInitialTab
+  onClose: () => void
+}) {
   const { t } = useLocale()
   const auth = useAuth()
   const motionOn = useMotionEnabled()
   const isPresent = useIsPresent()
 
-  const [tab, setTab] = useState<AuthTab>('login')
+  const regMode = auth.capabilities.registrationMode
+  const resolvedInitialTab: AuthTab =
+    initialTab === 'register' && regMode === 'closed' ? 'login' : initialTab
+
+  const [tab, setTab] = useState<AuthTab>(resolvedInitialTab)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pendingRecovery, setPendingRecovery] = useState<{
     handle: string
     codes: string[]
   } | null>(null)
+  const [showOptionalRegFields, setShowOptionalRegFields] = useState(false)
 
   const [identifier, setIdentifier] = useState('')
   const [handle, setHandle] = useState('')
@@ -843,19 +850,24 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
   const [website, setWebsite] = useState('')
   const [agreeLegal, setAgreeLegal] = useState(false)
 
-  const dismissLocked = pendingRecovery !== null
+  function handleDismiss() {
+    if (busy) return
+    if (pendingRecovery) setPendingRecovery(null)
+    onClose()
+  }
 
   useEffect(() => {
     if (!isPresent) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented && !dismissLocked && !busy) {
+      if (e.key === 'Escape' && !e.defaultPrevented && !busy) {
         e.preventDefault()
+        if (pendingRecovery) setPendingRecovery(null)
         onClose()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isPresent, dismissLocked, busy, onClose])
+  }, [isPresent, pendingRecovery, busy, onClose])
 
   async function handleLogin(e: FormEvent) {
     e.preventDefault()
@@ -921,16 +933,12 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const regMode = auth.capabilities.registrationMode
-
   return (
     <GrimoireDialogSurface
       variant="center"
       zIndexClass="z-50"
       ariaLabel={t('common:auth.modalTitle')}
-      onBackdropClick={() => {
-        if (!dismissLocked && !busy) onClose()
-      }}
+      onBackdropClick={handleDismiss}
       panelClassName="relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[2px] border border-[var(--brass)]/60 bg-[var(--bg-elevated)] p-4 shadow-lg sm:p-5"
     >
       <TarotCornerBrackets className="z-10" />
@@ -941,17 +949,15 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
           </p>
           <h2 className="heading-section mt-0.5">{t('common:auth.modalTitle')}</h2>
         </div>
-        {!dismissLocked ? (
-          <button
-            type="button"
-            data-testid="auth-modal-close-btn"
-            onClick={onClose}
-            aria-label={t('common:actions.close')}
-            className="btn-ghost px-2 py-1 text-xs"
-          >
-            ✕
-          </button>
-        ) : null}
+        <button
+          type="button"
+          data-testid="auth-modal-close-btn"
+          onClick={handleDismiss}
+          aria-label={t('common:actions.close')}
+          className="btn-ghost px-2 py-1 text-xs"
+        >
+          ✕
+        </button>
       </div>
 
       <div className="mt-4">
@@ -1087,6 +1093,22 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
                     >
                       {busy ? t('common:auth.submitting') : t('common:auth.loginSubmit')}
                     </button>
+                    {regMode !== 'closed' ? (
+                      <p className="pt-0.5 text-center text-xs text-[var(--ink-muted)]">
+                        {t('common:auth.noAccountPrompt')}{' '}
+                        <button
+                          type="button"
+                          data-testid="auth-switch-to-register"
+                          onClick={() => {
+                            setTab('register')
+                            setError(null)
+                          }}
+                          className="font-medium text-[var(--accent)] underline decoration-[var(--accent)]/40 underline-offset-2 hover:decoration-[var(--accent)]"
+                        >
+                          {t('common:auth.switchToRegister')}
+                        </button>
+                      </p>
+                    ) : null}
                   </form>
                 ) : tab === 'register' ? (
                   regMode === 'closed' ? (
@@ -1150,35 +1172,6 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
                       </div>
                       <div>
                         <label className="mb-1 block text-xs text-[var(--ink)]">
-                          {t('common:auth.displayNameLabel')}
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={32}
-                          data-testid="auth-reg-display-name"
-                          value={displayName}
-                          onChange={(e) => setDisplayName(e.target.value)}
-                          placeholder={t('common:auth.displayNamePlaceholder')}
-                          className={INPUT_CLS}
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs text-[var(--ink)]">
-                          {t('common:auth.emailLabel')}
-                        </label>
-                        <input
-                          type="email"
-                          maxLength={120}
-                          autoComplete="email"
-                          data-testid="auth-reg-email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder={t('common:auth.emailPlaceholder')}
-                          className={INPUT_CLS}
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs text-[var(--ink)]">
                           {t('common:auth.passwordLabel')}
                         </label>
                         <input
@@ -1191,6 +1184,54 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
                           placeholder={t('common:auth.passwordPlaceholder')}
                           className={INPUT_CLS}
                         />
+                      </div>
+                      <div>
+                        <button
+                          type="button"
+                          data-testid="auth-reg-optional-toggle"
+                          aria-expanded={showOptionalRegFields}
+                          onClick={() => setShowOptionalRegFields((v) => !v)}
+                          className="inline-flex items-center gap-1.5 text-xs text-[var(--crystal)] underline decoration-[var(--crystal)]/35 underline-offset-2 hover:decoration-[var(--crystal)]"
+                        >
+                          <span aria-hidden="true">{showOptionalRegFields ? '▾' : '▸'}</span>
+                          <span>{t('common:auth.optionalFieldsToggle')}</span>
+                        </button>
+                        {showOptionalRegFields ? (
+                          <div
+                            data-testid="auth-reg-optional-fields"
+                            className="mt-2.5 space-y-2.5 rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-panel)]/55 p-2.5"
+                          >
+                            <div>
+                              <label className="mb-1 block text-xs text-[var(--ink)]">
+                                {t('common:auth.displayNameLabel')}
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={32}
+                                data-testid="auth-reg-display-name"
+                                value={displayName}
+                                onChange={(e) => setDisplayName(e.target.value)}
+                                placeholder={t('common:auth.displayNamePlaceholder')}
+                                className={INPUT_CLS}
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-xs text-[var(--ink)]">
+                                {t('common:auth.emailLabel')}
+                              </label>
+                              <input
+                                type="email"
+                                maxLength={120}
+                                autoComplete="email"
+                                data-testid="auth-reg-email"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                placeholder={t('common:auth.emailPlaceholder')}
+                                className={INPUT_CLS}
+                              />
+                            </div>
+                          </div>
+                        ) : null}
                       </div>
                       <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-[var(--ink-muted)]">
                         <input
@@ -1230,6 +1271,20 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
                       >
                         {busy ? t('common:auth.submitting') : t('common:auth.registerSubmit')}
                       </button>
+                      <p className="pt-0.5 text-center text-xs text-[var(--ink-muted)]">
+                        {t('common:auth.hasAccountPrompt')}{' '}
+                        <button
+                          type="button"
+                          data-testid="auth-switch-to-login"
+                          onClick={() => {
+                            setTab('login')
+                            setError(null)
+                          }}
+                          className="font-medium text-[var(--crystal)] underline decoration-[var(--crystal)]/40 underline-offset-2 hover:decoration-[var(--crystal)]"
+                        >
+                          {t('common:auth.switchToLogin')}
+                        </button>
+                      </p>
                     </form>
                   )
                 ) : (
@@ -1311,14 +1366,22 @@ function AuthModalBody({ onClose }: { onClose: () => void }) {
 /** Modal dialog for user login, invite-gated registration, recovery codes, and self profile. */
 export function AuthModal({
   open,
+  initialTab = 'login',
   onClose,
 }: {
   open: boolean
+  initialTab?: AuthModalInitialTab
   onClose: () => void
 }) {
   return (
     <AnimatePresence>
-      {open ? <AuthModalBody key="auth-modal-body" onClose={onClose} /> : null}
+      {open ? (
+        <AuthModalBody
+          key={`auth-modal-body-${initialTab}`}
+          initialTab={initialTab}
+          onClose={onClose}
+        />
+      ) : null}
     </AnimatePresence>
   )
 }

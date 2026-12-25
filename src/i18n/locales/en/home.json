@@ -143,6 +143,16 @@
     "motionOff": "Motion Off",
     "versionPickerAria": "Select version for {{name}}",
     "versionMenuAria": "Versions for {{name}}",
-    "defaultVersion": "Base"
+    "defaultVersion": "Base",
+    "lockedPreview": "Preview →",
+    "lockedWithCount": "{{count}} local matches recorded. Sign in to unlock full win rates, role stats, and cloud sync.",
+    "lockedEmpty": "Sign in to unlock career win rates, player radar charts, and cloud sync.",
+    "lockedRegisterBtn": "Sign Up to Unlock Stats",
+    "lockedLoginBtn": "Sign In to Unlock Stats"
+  },
+  "guestSyncBanner": {
+    "text": "{{count}} local replay(s) are stored only in this browser and can be lost if site data is cleared. Sign up free for automatic cloud sync, 30-day trash recovery, stats, and replay.",
+    "registerBtn": "Sign Up & Sync",
+    "loginBtn": "Sign In & Sync"
   }
 }

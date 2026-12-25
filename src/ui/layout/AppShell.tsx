@@ -21,11 +21,12 @@ import {
   AuthHeaderButton,
   AuthModal,
 } from '../components/auth/AuthModal'
+import { CopperLockIcon } from '../components/auth/FeatureUnlockGate'
 import { SyncStatusControl } from '../components/sync/SyncStatusControl'
 import { CloudMergeWizardModal } from '../components/sync/CloudMergeWizardModal'
 import { SyncConflictModal } from '../components/sync/SyncConflictModal'
 import { CloudTrashModal } from '../components/sync/CloudTrashModal'
-import { AUTH_OPEN_EVENT } from '../lib/authApi'
+import { AUTH_OPEN_EVENT, type AuthModalInitialTab } from '../lib/authApi'
 import { FEEDBACK_OPEN_EVENT } from '../lib/feedbackApi'
 import { useAuth } from '../hooks/useAuth'
 import { useCloudSync } from '../hooks/useCloudSync'
@@ -158,6 +159,7 @@ export function AppShell() {
   const [centerOpen, setCenterOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
+  const [authInitialTab, setAuthInitialTab] = useState<AuthModalInitialTab>('login')
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
   const mobileMoreTriggerRef = useRef<HTMLButtonElement | null>(null)
   const auth = useAuth()
@@ -165,6 +167,12 @@ export function AppShell() {
   const directoryAvailable =
     auth.capabilities.social || auth.capabilities.auth
   const topNavItems = directoryAvailable ? SOCIAL_TOP_NAV_ITEMS : BASE_TOP_NAV_ITEMS
+  const canRegister = auth.capabilities.registrationMode !== 'closed'
+  const showNavLocks = !auth.loading && auth.authAvailable && !auth.user
+  const openAuthModal = (tab: AuthModalInitialTab = 'login') => {
+    setAuthInitialTab(tab === 'register' && !canRegister ? 'login' : tab)
+    setAuthOpen(true)
+  }
   const [focusAnnouncementId, setFocusAnnouncementId] = useState<string | null>(
     null,
   )
@@ -224,7 +232,11 @@ export function AppShell() {
     loadAnnouncements()
     window.addEventListener('botc:announcements-changed', loadAnnouncements)
     const onOpenFeedback = () => setFeedbackOpen(true)
-    const onOpenAuth = () => setAuthOpen(true)
+    const onOpenAuth = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ tab?: AuthModalInitialTab }>).detail
+      setAuthInitialTab(detail?.tab ?? 'login')
+      setAuthOpen(true)
+    }
     window.addEventListener(FEEDBACK_OPEN_EVENT, onOpenFeedback)
     window.addEventListener(AUTH_OPEN_EVENT, onOpenAuth)
     return () => {
@@ -301,11 +313,22 @@ export function AppShell() {
             </Link>
             <div className="flex shrink-0 items-center gap-1.5">
               {auth.authAvailable ? (
-                <AuthHeaderButton
-                  user={auth.user}
-                  testId="mobile-header-auth-btn"
-                  onClick={() => setAuthOpen(true)}
-                />
+                !auth.user && !auth.loading && canRegister ? (
+                  <button
+                    type="button"
+                    data-testid="mobile-header-auth-btn"
+                    onClick={() => openAuthModal('register')}
+                    className="btn-primary min-h-9 whitespace-nowrap px-2.5 py-1.5 text-xs touch-manipulation"
+                  >
+                    {t('common:auth.loginOrRegisterShort')}
+                  </button>
+                ) : (
+                  <AuthHeaderButton
+                    user={auth.user}
+                    testId="mobile-header-auth-btn"
+                    onClick={() => openAuthModal('login')}
+                  />
+                )
               ) : null}
               <button
                 ref={mobileMoreTriggerRef}
@@ -424,7 +447,12 @@ export function AppShell() {
                 >
                   {({ isActive }) => (
                     <>
-                      <span>{t(item.labelKey)}</span>
+                      <span className="inline-flex items-center gap-1">
+                        <span>{t(item.labelKey)}</span>
+                        {showNavLocks && (item.to === '/public' || item.to === '/stats') ? (
+                          <CopperLockIcon className="size-2.5 opacity-70" />
+                        ) : null}
+                      </span>
                       {isActive ? (
                         <motion.span
                           layoutId="grimoire-top-nav-indicator-mobile"
@@ -488,7 +516,12 @@ export function AppShell() {
                 >
                   {({ isActive }) => (
                     <>
-                      {t(item.labelKey)}
+                      <span className="inline-flex items-center gap-1">
+                        <span>{t(item.labelKey)}</span>
+                        {showNavLocks && (item.to === '/public' || item.to === '/stats') ? (
+                          <CopperLockIcon className="size-3 opacity-65" />
+                        ) : null}
+                      </span>
                       {isActive ? (
                         <motion.span
                           layoutId="grimoire-top-nav-indicator"
@@ -519,7 +552,28 @@ export function AppShell() {
               </>
             ) : null}
             {auth.authAvailable ? (
-              <AuthHeaderButton user={auth.user} onClick={() => setAuthOpen(true)} />
+              !auth.user && !auth.loading && canRegister ? (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="header-auth-btn"
+                    onClick={() => openAuthModal('login')}
+                    className="btn-secondary min-h-9 whitespace-nowrap px-2.5 py-1.5 text-xs touch-manipulation"
+                  >
+                    {t('common:auth.tabs.login')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="header-register-btn"
+                    onClick={() => openAuthModal('register')}
+                    className="btn-primary min-h-9 whitespace-nowrap px-3 py-1.5 text-xs touch-manipulation"
+                  >
+                    {t('common:auth.headerRegisterBtn')}
+                  </button>
+                </div>
+              ) : (
+                <AuthHeaderButton user={auth.user} onClick={() => openAuthModal('login')} />
+              )
             ) : null}
             <LocaleSegmentedToggle motionOn={motionOn} />
             {sync.syncEnabled ? (
@@ -694,6 +748,7 @@ export function AppShell() {
 
       <AuthModal
         open={auth.authAvailable && authOpen}
+        initialTab={authInitialTab}
         onClose={() => setAuthOpen(false)}
       />
 

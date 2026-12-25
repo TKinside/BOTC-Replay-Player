@@ -225,6 +225,9 @@
     "gateTitle": "Sign in to view Global Stats",
     "gateDesc": "The global leaderboard aggregates opted-in storyteller data with only anonymized script win rates, role pick rates, survival rates, and player-count distributions. Player names, logs, and images are never exposed.",
     "gateLoginBtn": "Sign In / Register",
+    "gateRegisterBtn": "Sign Up to View Full Leaderboard",
+    "teaserSummary": "{{matches}} eligible matches · {{storytellers}} storytellers",
+    "teaserMatches": "{{count}} games",
     "gateUnavailable": "Cloud accounts are disabled on this deployment, so global stats are unavailable.",
     "cacheHint": "Global totals refresh about every {{minutes}} min",
     "loadFailed": "Failed to load global stats",
@@ -332,6 +335,17 @@
       "colStoryteller": "Storyteller",
       "colMatches": "Eligible Games",
       "colGoodRate": "Good Rate"
+    }
+  },
+  "gate": {
+    "title": "Sign Up to Unlock Personal Match Stats",
+    "desc": "Sync your matches to unlock the personal observatory, player radar charts, script version comparisons, role win rates, and awards.",
+    "localSummary": "Detected {{matches}} local matches ({{players}} players, {{scripts}} scripts) ready to sync once you sign up.",
+    "highlights": {
+      "overview": "Trends and good/evil balance scale",
+      "players": "Player pick rates and five-axis radar",
+      "scripts": "Script version diffs and role win rates",
+      "sync": "Automatic cloud sync and 30-day trash"
     }
   }
 }

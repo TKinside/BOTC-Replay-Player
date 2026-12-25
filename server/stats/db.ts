@@ -1,7 +1,11 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import type { GroupBadgeTone, ProfileVisibility, UserGroupBadge } from '../accounts/schema.ts'
 import { extractMatchFacts } from './extractMatchFacts.ts'
-import { resolveTimeRangeCutoffIso, type GlobalStatsQuery } from './schema.ts'
+import {
+  resolveTimeRangeCutoffIso,
+  type GlobalStatsQuery,
+  type GlobalStatsTeaserPayload,
+} from './schema.ts'
 
 const CACHE_TTL_MS = 3 * 60 * 1000
 const MAX_CACHE_ENTRIES = 128
@@ -119,6 +123,7 @@ export interface GlobalStatsStore {
   upsertFactsForMatchRow(matchRowId: string, nowIso?: string): void
   backfillMissingFacts(nowIso?: string): number
   invalidateCache(): void
+  getGlobalTeaser(nowMs?: number): GlobalStatsTeaserPayload
   getGlobalStats(query: GlobalStatsQuery, nowMs?: number): GlobalStatsPayload
   getGlobalScriptDetail(
     scriptKey: string,
@@ -663,6 +668,70 @@ export function createGlobalStatsStore(
     upsertFactsForMatchRow,
     backfillMissingFacts,
     invalidateCache: () => cache.clear(),
+
+    getGlobalTeaser(nowMs = Date.now()) {
+      const cacheKey = 'teaser:v1'
+      const hit = cache.get(cacheKey, nowMs) as GlobalStatsTeaserPayload | undefined
+      if (hit) return hit
+
+      const base = buildBaseFilterClause(
+        {
+          timeRange: 'all',
+          playerBucket: 'all',
+          scope: 'all',
+          minMatches: 3,
+          scriptKey: null,
+          faction: 'all',
+        },
+        nowMs,
+      )
+      const overviewRow = db
+        .prepare(`
+          SELECT COUNT(*) AS eligible_matches,
+                 COUNT(DISTINCT f.user_id) AS storyteller_count,
+                 SUM(CASE WHEN f.effective_winner = 'good' THEN 1 ELSE 0 END) AS good_wins,
+                 SUM(CASE WHEN f.effective_winner = 'evil' THEN 1 ELSE 0 END) AS evil_wins
+          FROM match_stats_facts f
+          JOIN user_matches m ON m.id = f.match_row_id
+          JOIN users u ON u.id = f.user_id
+          WHERE ${base.sql}
+        `)
+        .get(...base.params) as {
+        eligible_matches: number
+        storyteller_count: number
+        good_wins: number
+        evil_wins: number
+      }
+      const goodWins = Number(overviewRow.good_wins) || 0
+      const evilWins = Number(overviewRow.evil_wins) || 0
+      const decidedMatches = goodWins + evilWins
+      const qualifiedScripts = queryScripts(base.sql, base.params, 3)
+      const payload: GlobalStatsTeaserPayload = {
+        totalMatches: Number(overviewRow.eligible_matches) || 0,
+        decidedMatches,
+        storytellerCount: Number(overviewRow.storyteller_count) || 0,
+        scriptCount: qualifiedScripts.length,
+        goodWins,
+        evilWins,
+        goodRate: pct(goodWins, decidedMatches),
+        evilRate: pct(evilWins, decidedMatches),
+        topScripts: qualifiedScripts.slice(0, 3).map((s) => {
+          const decided = s.goodWins + s.evilWins
+          return {
+            scriptKey: s.scriptKey,
+            nameZh: s.nameZh,
+            nameEn: s.nameEn,
+            isOfficial: s.isOfficial,
+            matches: s.matches,
+            goodRate: pct(s.goodWins, decided),
+            evilRate: pct(s.evilWins, decided),
+          }
+        }),
+        generatedAt: new Date(nowMs).toISOString(),
+      }
+      cache.set(cacheKey, payload, nowMs)
+      return payload
+    },
 
     getGlobalStats(query, nowMs = Date.now()) {
       const cacheKey = `global:${JSON.stringify(query)}`

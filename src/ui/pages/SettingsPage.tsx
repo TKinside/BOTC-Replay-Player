@@ -23,6 +23,7 @@ import { useAppSettings } from '../hooks/useAppSettings'
 import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
+import { useAccountFeatureGate } from '../components/auth/FeatureUnlockGate'
 import {
   hasCustomNewMatchDefaults,
   type AppSettings,
@@ -124,6 +125,7 @@ function ActiveSettingsSectionBody({
   capturingActionId,
   customScripts,
   customAwards,
+  awardsLocked,
   officialRoleActions,
   matchCount,
   aliasCount,
@@ -164,6 +166,7 @@ function ActiveSettingsSectionBody({
   capturingActionId: LogShortcutActionId | null
   customScripts: readonly SavedCustomScript[]
   customAwards: readonly CustomAwardDef[]
+  awardsLocked: boolean
   officialRoleActions: OfficialScriptQuickActionsStore
   matchCount: number | null
   aliasCount: number
@@ -275,6 +278,7 @@ function ActiveSettingsSectionBody({
       return (
         <CustomAwardsSettingsPanel
           awards={customAwards}
+          locked={awardsLocked}
           onCreateAward={onCreateAward}
           onUpdateAward={onUpdateAward}
           onDeleteAward={onDeleteAward}
@@ -309,6 +313,7 @@ function ActiveSettingsSectionBody({
 /** Top-level application settings page (`/settings`). */
 export function SettingsPage() {
   const { locale, t } = useLocale()
+  const gate = useAccountFeatureGate()
   const { settings, updateSettings, resetSettings } = useAppSettings()
   const {
     awards: customAwards,
@@ -612,6 +617,7 @@ export function SettingsPage() {
           hasCustomSeatingDefaults={hasCustomNewMatchDefaults(settings)}
           customScriptCount={customScripts.length}
           customAwardCount={customAwards.length}
+          awardsLocked={gate.locked}
           motionOn={motionOn}
           onResetAll={() => {
             setCapturingActionId(null)
@@ -651,6 +657,7 @@ export function SettingsPage() {
             capturingActionId={capturingActionId}
             customScripts={customScripts}
             customAwards={customAwards}
+            awardsLocked={gate.locked}
             officialRoleActions={officialRoleActions}
             matchCount={matchCount}
             aliasCount={aliasCount}

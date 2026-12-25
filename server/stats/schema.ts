@@ -106,3 +106,26 @@ export function resolveTimeRangeCutoffIso(
   const d = new Date(nowMs)
   return new Date(Date.UTC(d.getUTCFullYear(), 0, 1)).toISOString()
 }
+
+export interface GlobalStatsTeaserScriptItem {
+  scriptKey: string
+  nameZh: string
+  nameEn: string
+  isOfficial: boolean
+  matches: number
+  goodRate: number | null
+  evilRate: number | null
+}
+
+export interface GlobalStatsTeaserPayload {
+  totalMatches: number
+  decidedMatches: number
+  storytellerCount: number
+  scriptCount: number
+  goodWins: number
+  evilWins: number
+  goodRate: number | null
+  evilRate: number | null
+  topScripts: GlobalStatsTeaserScriptItem[]
+  generatedAt: string
+}

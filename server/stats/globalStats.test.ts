@@ -319,4 +319,51 @@ describe('globalStats store & router', () => {
       .get() as { cnt: number }
     expect(roleCount.cnt).toBe(5)
   })
+
+  it('serves anonymous global teaser with >=3 match and >=2 custom storyteller gates while keeping /api/stats/global 401', async () => {
+    const { user: u1 } = createUserAndSession('teaser_u1', 'public')
+    const { user: u2 } = createUserAndSession('teaser_u2', 'private')
+    statsStore.setUserStatsOptIn(u1.id, true)
+    statsStore.setUserStatsOptIn(u2.id, true)
+
+    // Official TB: 3 matches from u1 -> qualifies
+    pushMatch(u1, makeMatch('t-tb-1', TB_SCRIPT, 'good'))
+    pushMatch(u1, makeMatch('t-tb-2', TB_SCRIPT, 'good'))
+    pushMatch(u1, makeMatch('t-tb-3', TB_SCRIPT, 'evil'))
+    // Custom script: 3 matches from u1 only -> must NOT appear in topScripts
+    pushMatch(u1, makeMatch('t-cs-1', CUSTOM_SCRIPT, 'good'))
+    pushMatch(u1, makeMatch('t-cs-2', CUSTOM_SCRIPT, 'evil'))
+    pushMatch(u1, makeMatch('t-cs-3', CUSTOM_SCRIPT, 'evil'))
+    statsStore.invalidateCache()
+
+    expect((await fetch(`${baseUrl}/api/stats/global`)).status).toBe(401)
+
+    const teaserRes = await fetch(`${baseUrl}/api/stats/global/teaser`)
+    expect(teaserRes.status).toBe(200)
+    const raw = await teaserRes.text()
+    expect(raw).not.toContain('teaser_u1')
+    expect(raw).not.toContain('teaser_u2')
+    const teaser = JSON.parse(raw) as {
+      totalMatches: number
+      decidedMatches: number
+      storytellerCount: number
+      scriptCount: number
+      goodRate: number | null
+      evilRate: number | null
+      topScripts: Array<{ scriptKey: string; matches: number }>
+    }
+    expect(teaser.totalMatches).toBe(6)
+    expect(teaser.decidedMatches).toBe(6)
+    expect(teaser.storytellerCount).toBe(1)
+    expect(teaser.topScripts.map((s) => s.scriptKey)).toEqual(['official:tb'])
+    expect(teaser.scriptCount).toBe(1)
+
+    // Adding a 2nd storyteller makes custom script qualify
+    pushMatch(u2, makeMatch('t-cs-4', CUSTOM_SCRIPT, 'good'))
+    statsStore.invalidateCache()
+    const teaser2 = (await (await fetch(`${baseUrl}/api/stats/global/teaser`)).json()) as typeof teaser
+    expect(teaser2.storytellerCount).toBe(2)
+    expect(teaser2.scriptCount).toBe(2)
+    expect(teaser2.topScripts).toHaveLength(2)
+  })
 })

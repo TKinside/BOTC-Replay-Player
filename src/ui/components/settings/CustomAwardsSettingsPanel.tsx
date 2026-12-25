@@ -13,16 +13,19 @@ import { AwardBadgeIcon } from '../AwardBadgeIcon'
 import { AwardIconPicker } from '../AwardIconPicker'
 import { DraftingEmptyEmblem } from '../DraftingEmptyEmblem'
 import { GrimoireConfirmDialog } from '../motion/GrimoireConfirmDialog'
+import { FeatureUnlockGate } from '../auth/FeatureUnlockGate'
 import { SettingsSectionFrame } from './SettingsPrimitives'
 
 export function CustomAwardsSettingsPanel({
   awards,
+  locked = false,
   onCreateAward,
   onUpdateAward,
   onDeleteAward,
   onMoveAward,
 }: {
   awards: readonly CustomAwardDef[]
+  locked?: boolean
   onCreateAward: (input: {
     name: string
     tone: AwardToneId
@@ -132,6 +135,32 @@ export function CustomAwardsSettingsPanel({
           )
         })}
       </div>
+    )
+  }
+
+  if (locked) {
+    return (
+      <SettingsSectionFrame
+        headingId="settings-awards-heading"
+        title={t('settings:awards.title')}
+        description={t('settings:awards.description')}
+      >
+        <div className="mt-4">
+          <FeatureUnlockGate
+            testId="awards-settings-auth-gate"
+            loginBtnTestId="awards-settings-login-btn"
+            compact
+            title={t('settings:awards.gateTitle')}
+            description={t('settings:awards.gateDesc')}
+            localSummaryNote={
+              awards.length > 0
+                ? t('settings:awards.gateLocalNote', { count: awards.length })
+                : undefined
+            }
+            emblemVariant="scroll"
+          />
+        </div>
+      </SettingsSectionFrame>
     )
   }
 

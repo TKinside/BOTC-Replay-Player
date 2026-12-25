@@ -692,4 +692,76 @@ describe('Phase 3 social API: profiles, search, bookmarks, visibility & shares',
     expect(myBody.items.find((x) => x.clientId === 'feed-priv')?.visibility).toBe('private')
     expect(myBody.items.find((x) => x.clientId === 'feed-good')?.visibility).toBe('public')
   })
+
+  it('serves anonymous public-teaser without handles or private/sample records while keeping feeds 401', async () => {
+    const h = await createHarness()
+
+    const mGood = validateMatchUpsertBody('teaser-good', {
+      baseVersion: null,
+      match: makeSampleMatch('teaser-good', { title: '公开好人胜', winner: 'good' }),
+    })
+    const mSample = validateMatchUpsertBody('teaser-sample', {
+      baseVersion: null,
+      match: makeSampleMatch('teaser-sample', { title: '示例排除', winner: 'good', isSample: true }),
+    })
+    const mPriv = validateMatchUpsertBody('teaser-priv', {
+      baseVersion: null,
+      match: makeSampleMatch('teaser-priv', { title: '私密排除', winner: 'good' }),
+    })
+    const mEvil = validateMatchUpsertBody('teaser-evil', {
+      baseVersion: null,
+      match: makeSampleMatch('teaser-evil', { title: '公开邪恶胜', winner: 'evil' }),
+    })
+    if (!mGood.ok || !mSample.ok || !mPriv.ok || !mEvil.ok) throw new Error('validation failed')
+    h.syncStore.upsertMatch(h.userA, mGood.value)
+    h.syncStore.upsertMatch(h.userA, mSample.value)
+    h.syncStore.upsertMatch(h.userA, mPriv.value)
+    h.syncStore.upsertMatch(h.userB, mEvil.value)
+
+    await fetch(`${h.baseUrl}/api/social/visibility/match/teaser-good`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'public' }),
+    })
+    await fetch(`${h.baseUrl}/api/social/visibility/match/teaser-sample`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'public' }),
+    })
+    await fetch(`${h.baseUrl}/api/social/visibility/match/teaser-evil`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieB, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'public' }),
+    })
+    // Set userB profile private -> excluded from anonymous teaser
+    h.userStore.updateSelfProfile(h.userB.id, { profileVisibility: 'private' })
+
+    // Protected feeds remain 401
+    expect((await fetch(`${h.baseUrl}/api/social/public-matches`)).status).toBe(401)
+    expect((await fetch(`${h.baseUrl}/api/social/public-storytellers`)).status).toBe(401)
+
+    const teaserRes = await fetch(`${h.baseUrl}/api/social/public-teaser`)
+    expect(teaserRes.status).toBe(200)
+    const raw = await teaserRes.text()
+    expect(raw).not.toContain('"handle"')
+    expect(raw).not.toContain('"avatarUrl"')
+    const teaser = JSON.parse(raw) as {
+      totalStorytellers: number
+      totalPublicMatches: number
+      topScripts: Array<{ scriptName: string; count: number }>
+      featuredFolios: Array<{
+        folioTitle: string
+        displayName: string
+        publicMatchCount: number
+        topScripts: string[]
+        seedKey: string
+      }>
+    }
+    expect(teaser.totalStorytellers).toBe(1)
+    expect(teaser.totalPublicMatches).toBe(1)
+    expect(teaser.topScripts).toEqual([{ scriptName: '暗流涌动', count: 1 }])
+    expect(teaser.featuredFolios).toHaveLength(1)
+    expect(teaser.featuredFolios[0]?.publicMatchCount).toBe(1)
+    expect(teaser.featuredFolios[0]?.seedKey).toMatch(/^[0-9a-f]{12}$/)
+  })
 })

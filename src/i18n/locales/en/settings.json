@@ -333,6 +333,9 @@
       "crystal": "Crystal",
       "sage": "Sage",
       "plum": "Plum"
-    }
+    },
+    "gateTitle": "Sign Up to Unlock Custom Awards",
+    "gateDesc": "Sign in to create reusable match award templates, grant awards with notes inside replays, and sync them across devices.",
+    "gateLocalNote": "Your {{count}} existing local award template(s) and past match records are preserved and will unlock once you sign in."
   }
 }

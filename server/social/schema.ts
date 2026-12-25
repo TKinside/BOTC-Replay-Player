@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import type { ProfileVisibility, UserGroupBadge } from '../accounts/schema.ts'
+import type { GroupBadgeTone, ProfileVisibility, UserGroupBadge } from '../accounts/schema.ts'
 import {
   validateClientId,
   validateMatchUpsertBody,
@@ -431,6 +431,23 @@ export interface MyMatchVisibilityItem {
   visibility: ItemVisibility
   createdAt: string
   updatedAt: string
+}
+
+export interface PublicPlazaTeaserFolioItem {
+  folioTitle: string
+  displayName: string
+  publicMatchCount: number
+  topScripts: string[]
+  groupBadgeTone: GroupBadgeTone | null
+  seedKey: string
+}
+
+export interface PublicPlazaTeaserPayload {
+  totalStorytellers: number
+  totalPublicMatches: number
+  topScripts: Array<{ scriptName: string; count: number }>
+  featuredFolios: PublicPlazaTeaserFolioItem[]
+  generatedAt: string
 }
 
 export function parsePublicMatchesFeedQuery(
