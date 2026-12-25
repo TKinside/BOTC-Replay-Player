@@ -252,7 +252,7 @@ describe('replayVideoCanvas pure helpers', () => {
       match: SAMPLE_MATCH,
       timeline: tl,
       schedule,
-      timeMs: 1600,
+      timeMs: 2200,
       config,
       assets,
     })

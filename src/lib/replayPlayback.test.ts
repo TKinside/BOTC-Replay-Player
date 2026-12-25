@@ -191,9 +191,9 @@ describe('replayPlayback', () => {
 
     const d1x = computeReplayStepDurationMs(tl.frames[1]!, 1)
     const d4x = computeReplayStepDurationMs(tl.frames[1]!, 4)
-    expect(d1x).toBeGreaterThanOrEqual(1080)
-    expect(d1x).toBeLessThanOrEqual(2070)
-    expect(d4x).toBeGreaterThanOrEqual(260)
+    expect(d1x).toBeGreaterThanOrEqual(1620)
+    expect(d1x).toBeLessThanOrEqual(3105)
+    expect(d4x).toBeGreaterThanOrEqual(360)
     expect(d4x).toBeLessThan(d1x)
 
     // Long UUIDs must expand to display names so real matches never inflate to 4s/step
@@ -209,8 +209,8 @@ describe('replayPlayback', () => {
       },
     }
     expect(measureReplayReadableTextLength(uuidFrame)).toBeLessThan(20)
-    expect(computeReplayStepDurationMs(uuidFrame, 1)).toBeLessThanOrEqual(1450)
-    expect(computeReplayStepDurationMs(uuidFrame, 4)).toBeLessThanOrEqual(390)
+    expect(computeReplayStepDurationMs(uuidFrame, 1)).toBeLessThanOrEqual(2150)
+    expect(computeReplayStepDurationMs(uuidFrame, 4)).toBeLessThanOrEqual(560)
 
     const fast1x = buildReplayVideoSchedule(tl, {
       aspectRatio: '16:9',
@@ -257,14 +257,14 @@ describe('replayPlayback', () => {
       'ending:4',
     ])
 
-    const openCursor = resolveFrameAtTimeMs(tl, fast1x, 640)
+    const openCursor = resolveFrameAtTimeMs(tl, fast1x, 960)
     expect(openCursor.segment.kind).toBe('opening')
     expect(openCursor.frame.stepIndex).toBe(0)
     expect(openCursor.scrollFloatIndex).toBe(0)
     expect(openCursor.localProgress).toBeCloseTo(0.5, 4)
 
     const step1Start = findSegmentStartMsForStep(fast1x, 1)
-    expect(step1Start).toBe(1280)
+    expect(step1Start).toBe(1920)
     const step1Mid = resolveFrameAtTimeMs(tl, fast1x, step1Start + 150)
     expect(step1Mid.segment.kind).toBe('step')
     expect(step1Mid.scrollFloatIndex).toBeGreaterThan(0.4)

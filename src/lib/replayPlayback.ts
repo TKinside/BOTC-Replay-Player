@@ -481,13 +481,13 @@ export function computeReplayStepDurationMs(
 ): number {
   const safeSpeed = speed > 0 ? speed : 1
   if (!frame.event) {
-    return Math.round(Math.max(420, 1280 / safeSpeed))
+    return Math.round(Math.max(480, 1920 / safeSpeed))
   }
   const readableLen = measureReplayReadableTextLength(frame)
-  const textBonus = Math.min(780, Math.max(0, readableLen - 12) * 27)
-  const phaseBreath = frame.isPhaseTransition ? 210 : 0
-  const raw = (1080 + textBonus + phaseBreath) / safeSpeed
-  return Math.max(260, Math.min(3150, Math.round(raw)))
+  const textBonus = Math.min(1170, Math.max(0, readableLen - 12) * 40)
+  const phaseBreath = frame.isPhaseTransition ? 315 : 0
+  const raw = (1620 + textBonus + phaseBreath) / safeSpeed
+  return Math.max(360, Math.min(4725, Math.round(raw)))
 }
 
 export function easeOutExpo(t: number): number {
@@ -513,7 +513,7 @@ export function buildReplayVideoSchedule(
   const openingHoldMs =
     config.openingHoldMs !== undefined
       ? Math.max(200, config.openingHoldMs)
-      : Math.round(Math.max(420, 1280 / safeSpeed))
+      : Math.round(Math.max(480, 1920 / safeSpeed))
   const phaseCutMs =
     config.phaseCutHoldMs !== undefined && config.phaseCutHoldMs > 0
       ? Math.round(Math.max(140, Math.min(600, config.phaseCutHoldMs / safeSpeed)))
@@ -523,7 +523,7 @@ export function buildReplayVideoSchedule(
       ? Math.max(0, config.endingHoldMs ?? 0)
       : config.endingHoldMs !== undefined
         ? Math.max(240, config.endingHoldMs)
-        : Math.round(Math.max(600, 1770 / safeSpeed))
+        : Math.round(Math.max(660, 2650 / safeSpeed))
 
   const segments: ReplayVideoSegment[] = []
   let cursorMs = 0
