@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Archivist Console</string>
+    <string name="offline_title">Unable to reach server</string>
+    <string name="offline_desc">Check your network connection and tap Retry below.</string>
+    <string name="http_error_desc">Server returned an error (HTTP %1$d). Please try again later.</string>
+    <string name="retry_btn">Retry</string>
+    <string name="double_back_exit">Press back again to exit Archivist Console</string>
+    <string name="file_picker_unavailable">No file picker app available</string>
+    <string name="external_link_unavailable">No app available to open this link</string>
+</resources>
