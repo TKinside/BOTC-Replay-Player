@@ -3,7 +3,7 @@ ARG NPM_REGISTRY=https://registry.npmmirror.com
 
 WORKDIR /app
 COPY package.json ./
-RUN npm install --no-package-lock --registry="${NPM_REGISTRY}"
+RUN npm install --no-package-lock --no-audit --no-fund --registry="${NPM_REGISTRY}" && npm cache clean --force && rm -rf /root/.npm
 
 COPY tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts index.html ./
 COPY public ./public
@@ -13,7 +13,7 @@ COPY server ./server
 COPY api ./api
 COPY scripts ./scripts
 
-RUN npm run build && npm prune --omit=dev
+RUN npm run build && npm prune --omit=dev && rm -rf /root/.npm
 
 FROM node:24-alpine AS runner
 WORKDIR /app

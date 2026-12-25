@@ -136,9 +136,12 @@ jobs:
               fi
             fi
           done
-          echo "==> [6/6] Pruning dangling Docker images & BuildKit cache"
+          echo "==> [6/6] Pruning unused Docker images & BuildKit cache"
           docker image prune -f || true
-          docker builder prune -f --keep-storage=2GB || true
+          docker image prune -af --filter "until=168h" || true
+          if ! docker builder prune -af --max-used-space=1500MB; then
+            docker builder prune -af --keep-storage=1500MB || docker builder prune -af --filter "until=24h" || true
+          fi
           docker system df || true
           EOF
 

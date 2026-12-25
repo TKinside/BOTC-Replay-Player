@@ -29,6 +29,11 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   caddy-staging:
     image: caddy:2-alpine
@@ -42,6 +47,11 @@ services:
     command: ["caddy", "run", "--config", "/etc/caddy/site/Caddyfile.staging", "--adapter", "caddyfile"]
     volumes:
       - ./deploy:/etc/caddy/site:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   caddy-prod:
     image: caddy:2-alpine
@@ -59,6 +69,11 @@ services:
       - ./deploy:/etc/caddy/site:ro
       - caddy_data:/data
       - caddy_config:/config
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   caddy_data:
