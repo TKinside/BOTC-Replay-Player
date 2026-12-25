@@ -49,7 +49,6 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
           INPUT_VERSION_CODE: ${{ inputs.version_code }}
         run: |
@@ -60,8 +59,7 @@ jobs:
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           CLEAN_B64=$(printf '%s' "$KEYSTORE_B64" | tr -d ' \t\r\n')
           CLEAN_STORE_PASS=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
-          CLEAN_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-          if [[ -n "$CLEAN_B64" && -n "$CLEAN_STORE_PASS" && -n "$CLEAN_ALIAS" ]]; then
+          if [[ -n "$CLEAN_B64" && -n "$CLEAN_STORE_PASS" ]]; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "variant=release" >> "$GITHUB_OUTPUT"
           else
@@ -91,21 +89,29 @@ jobs:
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          RESOLVED_ALIAS_PATH: ${{ format('{0}/resolved_alias.txt', runner.temp) }}
         run: |
           set -euo pipefail
           echo "keystore_bytes=$(wc -c < "$KS_PATH" | tr -d ' ')"
           echo "keystore_sha256_prefix=$(sha256sum "$KS_PATH" | cut -c1-8)"
           cat <<'EOF' > "$RUNNER_TEMP/VerifyKeystore.java"
           import java.io.FileInputStream;
+          import java.nio.charset.StandardCharsets;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
           import java.security.Key;
           import java.security.KeyStore;
+          import java.util.ArrayList;
+          import java.util.Enumeration;
+          import java.util.List;
 
           public class VerifyKeystore {
-              public static void main(String[] args) {
+              public static void main(String[] args) throws Exception {
                   String ksPath = System.getenv("KS_PATH");
                   String rawStorePass = nonNull(System.getenv("KS_PASS"));
                   String rawAlias = nonNull(System.getenv("KS_ALIAS"));
                   String rawKeyPass = nonNull(System.getenv("KEY_PASS"));
+                  String resolvedAliasPath = System.getenv("RESOLVED_ALIAS_PATH");
 
                   String storePass = stripNewlines(rawStorePass);
                   String alias = rawAlias.trim();
@@ -142,22 +148,42 @@ jobs:
                       return;
                   }
 
-                  boolean aliasFound;
+                  String resolvedAlias;
                   try {
-                      aliasFound = ks.containsAlias(alias);
+                      if (!alias.isEmpty() && ks.containsAlias(alias) && ks.isKeyEntry(alias)) {
+                          resolvedAlias = alias;
+                          System.out.println("alias_found=true");
+                          System.out.println("alias_auto_resolved=false");
+                      } else {
+                          System.out.println("alias_found=" + (!alias.isEmpty() && ks.containsAlias(alias)));
+                          List<String> keyAliases = new ArrayList<>();
+                          Enumeration<String> allAliases = ks.aliases();
+                          while (allAliases.hasMoreElements()) {
+                              String candidate = allAliases.nextElement();
+                              if (ks.isKeyEntry(candidate)) {
+                                  keyAliases.add(candidate);
+                              }
+                          }
+                          System.out.println("key_entry_count=" + keyAliases.size());
+                          if (keyAliases.size() == 1) {
+                              resolvedAlias = keyAliases.get(0);
+                              System.out.println("alias_auto_resolved=true");
+                          } else {
+                              System.out.println("alias_auto_resolved=false");
+                              System.exit(1);
+                              return;
+                          }
+                      }
                   } catch (Exception e) {
                       System.out.println("alias_check=FAILED (" + e.getClass().getName() + ": " + e.getMessage() + ")");
                       System.exit(1);
                       return;
                   }
-                  System.out.println("alias_found=" + aliasFound);
-                  if (!aliasFound) {
-                      System.exit(1);
-                      return;
-                  }
+
+                  Files.writeString(Path.of(resolvedAliasPath), resolvedAlias, StandardCharsets.UTF_8);
 
                   try {
-                      Key key = ks.getKey(alias, effectiveKeyPass.toCharArray());
+                      Key key = ks.getKey(resolvedAlias, effectiveKeyPass.toCharArray());
                       if (key == null) {
                           System.out.println("key_decrypt=FAILED (null key)");
                           System.exit(1);
@@ -195,7 +221,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ steps.meta.outputs.signed }}" == "true" ]]; then
-            gradle --no-daemon :app:assembleRelease \
+            RESOLVED_KEY_ALIAS=$(cat "$RUNNER_TEMP/resolved_alias.txt")
+            ANDROID_KEY_ALIAS="$RESOLVED_KEY_ALIAS" gradle --no-daemon :app:assembleRelease \
               -PversionName="${{ steps.meta.outputs.version_name }}" \
               -PversionCode="${{ steps.meta.outputs.version_code }}"
           else
