@@ -81,18 +81,6 @@ function AppRoutes() {
         />
         <Route path="settings" element={<SettingsPage />} />
         <Route
-          path="admin"
-          element={
-            <Suspense
-              fallback={
-                <GrimoireSkeleton variant="panel" label={t('loading.admin')} />
-              }
-            >
-              <AdminPage />
-            </Suspense>
-          }
-        />
-        <Route
           path="u/:handle"
           element={
             <Suspense
@@ -130,6 +118,22 @@ function AppRoutes() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
+      <Route
+        path="admin/*"
+        element={
+          <Suspense
+            fallback={
+              <div className="flex min-h-screen items-center justify-center bg-[var(--bg-desk)] p-6">
+                <div className="w-full max-w-2xl">
+                  <GrimoireSkeleton variant="panel" label={t('loading.admin')} />
+                </div>
+              </div>
+            }
+          >
+            <AdminPage />
+          </Suspense>
+        }
+      />
     </Routes>
   )
 }

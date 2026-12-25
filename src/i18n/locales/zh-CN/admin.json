@@ -6,7 +6,7 @@
   "notConfiguredDescPre": "请先在服务器运行以下命令生成密码哈希，并写入环境变量",
   "notConfiguredDescPost": "后重启服务：",
   "loginEyebrow": "自托管站点管理",
-  "loginTitle": "公告后台登录",
+  "loginTitle": "司书控制台登录",
   "loginHint": "请输入管理员密码。连续失败 5 次后将触发 15 分钟冷却限制。",
   "passwordLabel": "管理员密码",
   "passwordPlaceholder": "请输入密码",
@@ -86,6 +86,7 @@
     "refreshBtn": "刷新",
     "loading": "正在加载意见反馈…",
     "empty": "暂无符合条件的用户反馈。",
+    "backToList": "返回反馈列表",
     "attachmentCount": "{{count}} 张截图",
     "contactField": "联系方式",
     "noContact": "未填写",
@@ -266,5 +267,84 @@
     "confirmDisableDesc": "结束后将恢复全部云端接口访问，在线用户会在 60 秒内自动恢复同步。",
     "errLoad": "读取维护状态失败",
     "errSave": "更新维护状态失败"
+  },
+  "shell": {
+    "brandTitle": "司书控制台",
+    "brandSubtitle": "说书人手札 · 独立管理端",
+    "backToSite": "返回前台",
+    "backToSiteFull": "返回前台站点",
+    "openMenu": "打开导航菜单",
+    "closeMenu": "关闭导航菜单",
+    "navAria": "管理控制台导航",
+    "mobileNavAria": "管理控制台底部导航",
+    "more": "更多",
+    "statusHealthy": "站点运行中",
+    "statusMaintenance": "站点维护中",
+    "langSwitch": "EN",
+    "logoutBtn": "退出后台",
+    "groups": {
+      "ops": "监控与运维",
+      "content": "内容与用户"
+    },
+    "nav": {
+      "overview": "运行总览",
+      "maintenance": "维护控制",
+      "backups": "备份与存储",
+      "announcements": "公告管理",
+      "feedback": "意见反馈",
+      "accounts": "账号与风控"
+    }
+  },
+  "sections": {
+    "overview": {
+      "title": "运行总览",
+      "subtitle": "核心指标、阈值告警、运行环境与磁盘容量快照。"
+    },
+    "maintenance": {
+      "title": "维护控制",
+      "subtitle": "实时切换云端接口维护门禁，无需重启容器。"
+    },
+    "backups": {
+      "title": "备份与存储",
+      "subtitle": "广州 COS 自动热备记录、手动触发与磁盘明细分布。"
+    },
+    "announcements": {
+      "title": "公告管理",
+      "subtitle": "发布更新日志、维护通知与顶栏横幅提示。"
+    },
+    "feedback": {
+      "title": "意见反馈",
+      "subtitle": "双栏分拣玩家问题报告、截图附件与处理备注。"
+    },
+    "accounts": {
+      "title": "账号与风控",
+      "subtitle": "统一管理用户账号、分组配额、邀请码与分享风控。"
+    }
+  },
+  "storageBreakdown": {
+    "title": "数据目录与宿主机占用明细",
+    "hint": "当宿主机总占用明显高于应用数据目录时，通常由 Docker 构建缓存、历史镜像或系统日志累积所致。",
+    "sqlite": "SQLite 数据库（含 WAL / SHM）",
+    "announcementUploads": "公告附件目录（uploads/）",
+    "feedbackUploads": "反馈截图目录（feedback-uploads/）",
+    "dataDirOther": "数据目录其他文件",
+    "hostNonApp": "宿主机非应用占用（镜像 / 缓存 / 日志等）",
+    "dockerHint": "排查提示：可在服务器执行 docker system df 查看构建缓存与镜像占用，按需清理。"
+  },
+  "runtime": {
+    "uptime": "进程运行时长",
+    "nodeVersion": "Node 运行时",
+    "env": "运行环境",
+    "maintenance": "维护门禁",
+    "generatedAt": "统计生成于 {{time}}",
+    "maintenanceOn": "已开启",
+    "maintenanceOff": "已关闭"
+  },
+  "accountsTabs": {
+    "aria": "账号与风控分区",
+    "users": "用户目录",
+    "groups": "分组策略",
+    "invites": "注册与邀请码",
+    "shares": "分享风控"
   }
 }

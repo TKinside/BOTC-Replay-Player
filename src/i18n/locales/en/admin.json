@@ -6,7 +6,7 @@
   "notConfiguredDescPre": "Run the command below on the server to generate a password hash and set",
   "notConfiguredDescPost": "before restarting the server:",
   "loginEyebrow": "SELF-HOSTED ADMIN",
-  "loginTitle": "Admin Login",
+  "loginTitle": "Console Sign In",
   "loginHint": "Enter the administrator password. 5 failed attempts trigger a 15-minute cooldown.",
   "passwordLabel": "Admin Password",
   "passwordPlaceholder": "Enter password",
@@ -86,6 +86,7 @@
     "refreshBtn": "Refresh",
     "loading": "Loading user feedback…",
     "empty": "No feedback items match current filters.",
+    "backToList": "Back to Feedback List",
     "attachmentCount": "{{count}} screenshot(s)",
     "contactField": "Contact",
     "noContact": "None",
@@ -266,5 +267,84 @@
     "confirmDisableDesc": "All cloud APIs will reopen immediately and online clients will resume syncing within 60 seconds.",
     "errLoad": "Failed to load maintenance state",
     "errSave": "Failed to update maintenance state"
+  },
+  "shell": {
+    "brandTitle": "Archivist Console",
+    "brandSubtitle": "Storyteller's Folio · Admin",
+    "backToSite": "Back to Site",
+    "backToSiteFull": "Return to Main Site",
+    "openMenu": "Open navigation menu",
+    "closeMenu": "Close navigation menu",
+    "navAria": "Admin console navigation",
+    "mobileNavAria": "Admin console bottom navigation",
+    "more": "More",
+    "statusHealthy": "Operational",
+    "statusMaintenance": "Maintenance On",
+    "langSwitch": "中",
+    "logoutBtn": "Sign Out",
+    "groups": {
+      "ops": "Ops & Health",
+      "content": "Content & Users"
+    },
+    "nav": {
+      "overview": "Overview",
+      "maintenance": "Maintenance",
+      "backups": "Backups & Disk",
+      "announcements": "Notices",
+      "feedback": "Feedback",
+      "accounts": "Accounts"
+    }
+  },
+  "sections": {
+    "overview": {
+      "title": "Overview",
+      "subtitle": "Core metrics, threshold alerts, runtime status, and capacity snapshot."
+    },
+    "maintenance": {
+      "title": "Maintenance",
+      "subtitle": "Toggle the cloud API maintenance gate immediately without restarting containers."
+    },
+    "backups": {
+      "title": "Backups & Disk",
+      "subtitle": "Tencent COS hot backup history, manual triggers, and disk breakdown."
+    },
+    "announcements": {
+      "title": "Notices",
+      "subtitle": "Publish changelogs, maintenance notices, and top-banner alerts."
+    },
+    "feedback": {
+      "title": "Feedback",
+      "subtitle": "Triage player bug reports, attached screenshots, and admin notes."
+    },
+    "accounts": {
+      "title": "Accounts",
+      "subtitle": "Manage user accounts, group quotas, invite codes, and share moderation."
+    }
+  },
+  "storageBreakdown": {
+    "title": "Data Directory & Host Disk Breakdown",
+    "hint": "When host disk usage far exceeds the app data directory, Docker build cache, old images, or system logs are usually responsible.",
+    "sqlite": "SQLite Database (incl. WAL / SHM)",
+    "announcementUploads": "Announcement Uploads (uploads/)",
+    "feedbackUploads": "Feedback Screenshots (feedback-uploads/)",
+    "dataDirOther": "Other Data Dir Files",
+    "hostNonApp": "Host Non-App Usage (images / cache / logs)",
+    "dockerHint": "Tip: run docker system df on the server to inspect BuildKit cache and image usage."
+  },
+  "runtime": {
+    "uptime": "Uptime",
+    "nodeVersion": "Node Runtime",
+    "env": "Environment",
+    "maintenance": "Maintenance Gate",
+    "generatedAt": "Generated {{time}}",
+    "maintenanceOn": "Enabled",
+    "maintenanceOff": "Disabled"
+  },
+  "accountsTabs": {
+    "aria": "Accounts & moderation sections",
+    "users": "Users",
+    "groups": "Groups",
+    "invites": "Signup & Invites",
+    "shares": "Share Moderation"
   }
 }

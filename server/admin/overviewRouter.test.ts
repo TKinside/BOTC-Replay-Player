@@ -118,12 +118,35 @@ describe('server/admin/overviewRouter', () => {
       },
     }
 
+    const uploadsDir = path.join(tmpDir, 'uploads')
+    const feedbackUploadsDir = path.join(tmpDir, 'feedback-uploads')
+    const otherDir = path.join(tmpDir, 'misc')
+    fs.mkdirSync(uploadsDir, { recursive: true })
+    fs.mkdirSync(feedbackUploadsDir, { recursive: true })
+    fs.mkdirSync(otherDir, { recursive: true })
+    fs.writeFileSync(path.join(uploadsDir, 'notice.png'), Buffer.alloc(1200))
+    fs.writeFileSync(path.join(feedbackUploadsDir, 'shot.png'), Buffer.alloc(2400))
+    fs.writeFileSync(path.join(otherDir, 'temp.bin'), Buffer.alloc(500))
+
+    const mockMaintenanceStore = {
+      get: () => ({
+        enabled: true,
+        message: '维护测试',
+        expectedEndAt: null,
+        startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }),
+    }
+
     const app = express()
     app.use(
       createAdminOverviewRouter({
         db,
         dbPath,
         dataDir: tmpDir,
+        uploadsDir,
+        feedbackUploadsDir,
+        maintenanceStore: mockMaintenanceStore,
         adminSessionStore: announcementStore,
         backupScheduler: mockBackup,
       }),
@@ -147,12 +170,31 @@ describe('server/admin/overviewRouter', () => {
     const ov = (await ovRes.json()) as {
       users: { total: number }
       content: { activeShares: number; totalShares: number }
-      storage: { sqliteBytes: number }
+      storage: {
+        sqliteBytes: number
+        announcementUploadsBytes: number
+        feedbackUploadsBytes: number
+        dataDirOtherBytes: number
+        hostNonAppBytes: number | null
+      }
+      runtime: {
+        uptimeSec: number
+        nodeVersion: string
+        nodeEnv: string
+        maintenanceEnabled: boolean
+      }
       alerts: Array<{ code: string }>
     }
     expect(ov.users.total).toBe(1)
     expect(ov.content.activeShares).toBe(1)
     expect(ov.storage.sqliteBytes).toBeGreaterThan(0)
+    expect(ov.storage.announcementUploadsBytes).toBe(1200)
+    expect(ov.storage.feedbackUploadsBytes).toBe(2400)
+    expect(ov.storage.dataDirOtherBytes).toBe(500)
+    expect(ov.runtime.uptimeSec).toBeGreaterThanOrEqual(0)
+    expect(ov.runtime.nodeVersion).toBe(process.version)
+    expect(ov.runtime.maintenanceEnabled).toBe(true)
+    expect(typeof ov.runtime.nodeEnv).toBe('string')
     expect(ov.alerts.some((a) => a.code === 'BACKUP_FAILED')).toBe(true)
     expect(ov.alerts.some((a) => a.code === 'BACKUP_STALE')).toBe(true)
 

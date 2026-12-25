@@ -139,14 +139,16 @@ function FeedbackListColumn({
   items,
   selectedId,
   onSelect,
+  className = '',
 }: {
   items: readonly FeedbackItem[]
   selectedId: string | null
   onSelect: (item: FeedbackItem) => void
+  className?: string
 }) {
   const { locale, t } = useLocale()
   return (
-    <div className="flex flex-col gap-2">
+    <div className={`flex-col gap-2 ${className || 'flex'}`}>
       {items.map((item) => {
         const active = item.id === selectedId
         return (
@@ -297,8 +299,8 @@ function FeedbackDetailPane({
       className="grimoire-card relative flex flex-col gap-4 p-4 sm:p-5"
     >
       <TarotCornerBrackets className="z-0" />
-      <div className="relative z-10 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--line)] pb-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="relative z-10 flex items-start justify-between gap-2 border-b border-[var(--line)] pb-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
           <span className={`rounded-[2px] border px-2 py-0.5 text-[11px] font-medium ${STATUS_BADGE_STYLE[item.status]}`}>
             {getFeedbackStatusLabel(item.status, locale)}
           </span>
@@ -314,7 +316,7 @@ function FeedbackDetailPane({
           disabled={busy}
           data-testid="admin-feedback-delete-btn"
           onClick={() => onDeleteRequest(item)}
-          className="btn-ghost-danger px-2.5 py-1 text-xs"
+          className="btn-ghost-danger shrink-0 whitespace-nowrap px-2.5 py-1 text-xs"
         >
           {t('common:actions.delete')}
         </button>
@@ -426,6 +428,7 @@ export function AdminFeedbackPanel({
   const ctrl = useAdminFeedbackController(onUnauthorized, onCountsChange)
   const [pendingDelete, setPendingDelete] = useState<FeedbackItem | null>(null)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+  const [mobileView, setMobileView] = useState<'list' | 'detail'>('list')
   const activeItem = ctrl.items.find((i) => i.id === ctrl.selectedId) ?? ctrl.items[0] ?? null
 
   const handleSave = async (id: string, status: FeedbackStatus, adminNote: string | null) => {
@@ -451,6 +454,7 @@ export function AdminFeedbackPanel({
     try {
       const res = await deleteAdminFeedback(targetId)
       setPendingDelete(null)
+      setMobileView('list')
       ctrl.setCounts(res.counts)
       onCountsChange(res.counts)
       await ctrl.loadList()
@@ -491,21 +495,49 @@ export function AdminFeedbackPanel({
           <p>{t('admin:feedback.empty')}</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(17rem,0.9fr)_minmax(0,1.4fr)]">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(19rem,0.85fr)_minmax(0,1.55fr)]">
           <FeedbackListColumn
             items={ctrl.items}
             selectedId={activeItem?.id ?? null}
-            onSelect={(item) => ctrl.setSelectedId(item.id)}
+            onSelect={(item) => {
+              ctrl.setSelectedId(item.id)
+              setMobileView('detail')
+            }}
+            className={mobileView === 'detail' ? 'hidden lg:flex' : 'flex'}
           />
           {activeItem ? (
-            <FeedbackDetailPane
-              key={`${activeItem.id}-${activeItem.updatedAt}`}
-              item={activeItem}
-              busy={ctrl.busy}
-              onSave={handleSave}
-              onDeleteRequest={setPendingDelete}
-              onOpenImage={setLightboxUrl}
-            />
+            <div
+              className={`min-w-0 flex-col gap-2.5 ${
+                mobileView === 'list' ? 'hidden lg:flex' : 'flex'
+              }`}
+            >
+              <button
+                type="button"
+                data-testid="admin-feedback-mobile-back"
+                onClick={() => setMobileView('list')}
+                className="btn-secondary inline-flex min-h-8 w-fit items-center gap-1.5 px-3 text-xs lg:hidden"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.5}
+                  className="size-3.5"
+                >
+                  <path d="M10 3.5 5.5 8 10 12.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>{t('admin:feedback.backToList')}</span>
+              </button>
+              <FeedbackDetailPane
+                key={`${activeItem.id}-${activeItem.updatedAt}`}
+                item={activeItem}
+                busy={ctrl.busy}
+                onSave={handleSave}
+                onDeleteRequest={setPendingDelete}
+                onOpenImage={setLightboxUrl}
+              />
+            </div>
           ) : null}
         </div>
       )}

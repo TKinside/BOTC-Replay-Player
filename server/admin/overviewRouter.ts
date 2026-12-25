@@ -10,6 +10,7 @@ import {
 } from '../announcements/auth.ts'
 import type { AnnouncementStore } from '../announcements/db.ts'
 import type { BackupScheduler } from '../cos/backupScheduler.ts'
+import type { MaintenanceStore } from '../maintenance/store.ts'
 import { validateShareSlugParam } from '../social/schema.ts'
 
 export const DEFAULT_COS_MEDIA_SOFT_CAP_BYTES = 50 * 1024 * 1024 * 1024 // 50 GB free tier
@@ -31,6 +32,9 @@ export interface AdminOverviewRouterOptions {
   db: DatabaseSync
   dbPath: string
   dataDir: string
+  uploadsDir?: string
+  feedbackUploadsDir?: string
+  maintenanceStore?: Pick<MaintenanceStore, 'get'>
   adminSessionStore: Pick<AnnouncementStore, 'findValidSession'>
   backupScheduler: BackupScheduler
   cosMediaSoftCapBytes?: number
@@ -43,6 +47,35 @@ function safeFileSize(filePath: string): number {
   } catch {
     return 0
   }
+}
+
+const MAX_DIR_SCAN_DEPTH = 4
+
+function safeDirSize(dirPath: string, depth = 0): number {
+  if (depth > MAX_DIR_SCAN_DEPTH) return 0
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(dirPath, { withFileTypes: true })
+  } catch {
+    return 0
+  }
+  let total = 0
+  for (const entry of entries) {
+    const fullPath = path.join(dirPath, entry.name)
+    let st: fs.Stats
+    try {
+      st = fs.lstatSync(fullPath)
+    } catch {
+      continue
+    }
+    if (st.isSymbolicLink()) continue
+    if (st.isFile()) {
+      total += st.size
+    } else if (st.isDirectory()) {
+      total += safeDirSize(fullPath, depth + 1)
+    }
+  }
+  return total
 }
 
 function readDiskStats(targetDir: string): {
@@ -234,11 +267,27 @@ export function createAdminOverviewRouter(
       total_share_views: number
     }
 
+    const resolvedDataDir = path.resolve(options.dataDir)
     const sqliteBytes =
       safeFileSize(options.dbPath) +
       safeFileSize(`${options.dbPath}-wal`) +
       safeFileSize(`${options.dbPath}-shm`)
-    const disk = readDiskStats(path.resolve(options.dataDir))
+    const announcementUploadsBytes = options.uploadsDir
+      ? safeDirSize(path.resolve(options.uploadsDir))
+      : 0
+    const feedbackUploadsBytes = options.feedbackUploadsDir
+      ? safeDirSize(path.resolve(options.feedbackUploadsDir))
+      : 0
+    const dataDirTotalBytes = safeDirSize(resolvedDataDir)
+    const dataDirOtherBytes = Math.max(
+      0,
+      dataDirTotalBytes - sqliteBytes - announcementUploadsBytes - feedbackUploadsBytes,
+    )
+    const disk = readDiskStats(resolvedDataDir)
+    const hostNonAppBytes =
+      disk.usedBytes !== null
+        ? Math.max(0, disk.usedBytes - dataDirTotalBytes)
+        : null
     const backupStatus = options.backupScheduler.getStatus()
     const softCapBytes =
       options.cosMediaSoftCapBytes && options.cosMediaSoftCapBytes > 0
@@ -246,6 +295,9 @@ export function createAdminOverviewRouter(
         : Number(process.env.COS_MEDIA_SOFT_CAP_BYTES) || DEFAULT_COS_MEDIA_SOFT_CAP_BYTES
     const usedMediaBytes = Math.max(0, Number(userCounts.used_media_bytes) || 0)
     const cosRatio = Math.max(0, Math.min(1, usedMediaBytes / softCapBytes))
+    const maintenanceEnabled = options.maintenanceStore
+      ? options.maintenanceStore.get().enabled
+      : false
 
     const alerts = buildAlerts({
       diskRatio: disk.usedRatio,
@@ -281,6 +333,10 @@ export function createAdminOverviewRouter(
       },
       storage: {
         sqliteBytes,
+        announcementUploadsBytes,
+        feedbackUploadsBytes,
+        dataDirOtherBytes,
+        hostNonAppBytes,
         diskTotalBytes: disk.totalBytes,
         diskFreeBytes: disk.freeBytes,
         diskUsedBytes: disk.usedBytes,
@@ -288,6 +344,12 @@ export function createAdminOverviewRouter(
         cosMediaUsedBytes: usedMediaBytes,
         cosMediaSoftCapBytes: softCapBytes,
         cosMediaRatio: cosRatio,
+      },
+      runtime: {
+        uptimeSec: Math.max(0, Math.floor(process.uptime())),
+        nodeVersion: process.version,
+        nodeEnv: process.env.NODE_ENV || 'development',
+        maintenanceEnabled,
       },
       backup: backupStatus,
       alerts,

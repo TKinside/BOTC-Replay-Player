@@ -28,11 +28,13 @@ function fromDateTimeLocalValue(value: string): string | null {
 
 export interface AdminMaintenancePanelProps {
   onUnauthorized: () => void
+  onStatusChange?: (enabled: boolean) => void
 }
 
 /** Admin control card for toggling manual maintenance mode without container restarts. */
 export function AdminMaintenancePanel({
   onUnauthorized,
+  onStatusChange,
 }: AdminMaintenancePanelProps) {
   const { t } = useLocale()
   const [state, setState] = useState<AdminMaintenanceState | null>(null)
@@ -43,11 +45,15 @@ export function AdminMaintenancePanel({
   const [error, setError] = useState<string | null>(null)
   const [confirmMode, setConfirmMode] = useState<'enable' | 'disable' | null>(null)
 
-  const applyLoaded = useCallback((next: AdminMaintenanceState) => {
-    setState(next)
-    setMessage(next.message)
-    setExpectedLocal(toDateTimeLocalValue(next.expectedEndAt))
-  }, [])
+  const applyLoaded = useCallback(
+    (next: AdminMaintenanceState) => {
+      setState(next)
+      setMessage(next.message)
+      setExpectedLocal(toDateTimeLocalValue(next.expectedEndAt))
+      onStatusChange?.(next.enabled)
+    },
+    [onStatusChange],
+  )
 
   const load = useCallback(async () => {
     try {
@@ -105,7 +111,7 @@ export function AdminMaintenancePanel({
   return (
     <section
       data-testid="admin-maintenance-panel"
-      className="grimoire-card relative mb-5 p-4"
+      className="grimoire-card relative mb-0 p-4 sm:p-5"
     >
       <TarotCornerBrackets className="z-10" />
       <div className="relative z-10 flex flex-col gap-3">

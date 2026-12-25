@@ -264,6 +264,10 @@ export interface AdminOverviewStats {
   }
   storage: {
     sqliteBytes: number
+    announcementUploadsBytes?: number
+    feedbackUploadsBytes?: number
+    dataDirOtherBytes?: number
+    hostNonAppBytes?: number | null
     diskTotalBytes: number | null
     diskFreeBytes: number | null
     diskUsedBytes: number | null
@@ -271,6 +275,12 @@ export interface AdminOverviewStats {
     cosMediaUsedBytes: number
     cosMediaSoftCapBytes: number
     cosMediaRatio: number
+  }
+  runtime?: {
+    uptimeSec: number
+    nodeVersion: string
+    nodeEnv: string
+    maintenanceEnabled: boolean
   }
   backup: BackupStatusSummary
   alerts: AdminOverviewAlert[]
