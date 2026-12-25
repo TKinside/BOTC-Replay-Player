@@ -50,7 +50,6 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
           INPUT_VERSION_CODE: ${{ inputs.version_code }}
         run: |
@@ -59,7 +58,10 @@ jobs:
           VERSION_CODE="${INPUT_VERSION_CODE:-${{ github.run_number }}}"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
-          if [[ -n "$KEYSTORE_B64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+          CLEAN_B64=$(printf '%s' "$KEYSTORE_B64" | tr -d ' \t\r\n')
+          CLEAN_STORE_PASS=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
+          CLEAN_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          if [[ -n "$CLEAN_B64" && -n "$CLEAN_STORE_PASS" && -n "$CLEAN_ALIAS" ]]; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "variant=release" >> "$GITHUB_OUTPUT"
           else
@@ -74,7 +76,115 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
           set -euo pipefail
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          CLEAN_B64=$(printf '%s' "$KEYSTORE_B64" | tr -d ' \t\r\n')
+          if [[ "$CLEAN_B64" != "$KEYSTORE_B64" ]]; then
+            echo "b64_whitespace_stripped=true"
+          else
+            echo "b64_whitespace_stripped=false"
+          fi
+          printf '%s' "$CLEAN_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+
+      - name: Verify release keystore
+        if: steps.meta.outputs.signed == 'true'
+        env:
+          KS_PATH: ${{ format('{0}/release.keystore', runner.temp) }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "keystore_bytes=$(wc -c < "$KS_PATH" | tr -d ' ')"
+          echo "keystore_sha256_prefix=$(sha256sum "$KS_PATH" | cut -c1-8)"
+          cat <<'EOF' > "$RUNNER_TEMP/VerifyKeystore.java"
+          import java.io.FileInputStream;
+          import java.security.Key;
+          import java.security.KeyStore;
+
+          public class VerifyKeystore {
+              public static void main(String[] args) {
+                  String ksPath = System.getenv("KS_PATH");
+                  String rawStorePass = nonNull(System.getenv("KS_PASS"));
+                  String rawAlias = nonNull(System.getenv("KS_ALIAS"));
+                  String rawKeyPass = nonNull(System.getenv("KEY_PASS"));
+
+                  String storePass = stripNewlines(rawStorePass);
+                  String alias = rawAlias.trim();
+                  String cleanKeyPass = stripNewlines(rawKeyPass);
+
+                  boolean storePassHadNewline = hasNewline(rawStorePass);
+                  boolean keyPassHadNewline = hasNewline(rawKeyPass);
+                  boolean aliasHadEdgeWhitespace = !rawAlias.equals(alias);
+                  boolean storePassHasEdgeSpace = !storePass.equals(storePass.trim());
+                  boolean keyPassHasEdgeSpace = !cleanKeyPass.equals(cleanKeyPass.trim());
+                  boolean keyPassFallbackToStore = cleanKeyPass.isEmpty();
+
+                  String effectiveKeyPass = keyPassFallbackToStore ? storePass : cleanKeyPass;
+                  boolean storeAndKeyPassEqual = storePass.equals(effectiveKeyPass);
+
+                  System.out.println("store_pass_had_newline=" + storePassHadNewline);
+                  System.out.println("key_pass_had_newline=" + keyPassHadNewline);
+                  System.out.println("alias_had_edge_whitespace=" + aliasHadEdgeWhitespace);
+                  System.out.println("store_pass_has_edge_space=" + storePassHasEdgeSpace);
+                  System.out.println("key_pass_has_edge_space=" + keyPassHasEdgeSpace);
+                  System.out.println("key_pass_fallback_to_store=" + keyPassFallbackToStore);
+                  System.out.println("store_and_key_pass_equal=" + storeAndKeyPassEqual);
+
+                  KeyStore ks;
+                  try {
+                      ks = KeyStore.getInstance(KeyStore.getDefaultType());
+                      try (FileInputStream fis = new FileInputStream(ksPath)) {
+                          ks.load(fis, storePass.toCharArray());
+                      }
+                      System.out.println("store_load=OK (type=" + ks.getType() + ", entries=" + ks.size() + ")");
+                  } catch (Exception e) {
+                      System.out.println("store_load=FAILED (" + e.getClass().getName() + ": " + e.getMessage() + ")");
+                      System.exit(1);
+                      return;
+                  }
+
+                  boolean aliasFound;
+                  try {
+                      aliasFound = ks.containsAlias(alias);
+                  } catch (Exception e) {
+                      System.out.println("alias_check=FAILED (" + e.getClass().getName() + ": " + e.getMessage() + ")");
+                      System.exit(1);
+                      return;
+                  }
+                  System.out.println("alias_found=" + aliasFound);
+                  if (!aliasFound) {
+                      System.exit(1);
+                      return;
+                  }
+
+                  try {
+                      Key key = ks.getKey(alias, effectiveKeyPass.toCharArray());
+                      if (key == null) {
+                          System.out.println("key_decrypt=FAILED (null key)");
+                          System.exit(1);
+                          return;
+                      }
+                      System.out.println("key_decrypt=OK (algorithm=" + key.getAlgorithm() + ")");
+                  } catch (Exception e) {
+                      System.out.println("key_decrypt=FAILED (" + e.getClass().getName() + ": " + e.getMessage() + ")");
+                      System.exit(1);
+                  }
+              }
+
+              private static String nonNull(String value) {
+                  return value == null ? "" : value;
+              }
+
+              private static boolean hasNewline(String value) {
+                  return value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0;
+              }
+
+              private static String stripNewlines(String value) {
+                  return value.replace("\r", "").replace("\n", "");
+              }
+          }
+          EOF
+          trap 'rm -f "$RUNNER_TEMP/VerifyKeystore.java"' EXIT
+          java "$RUNNER_TEMP/VerifyKeystore.java"
 
       - name: Build APK
         env:

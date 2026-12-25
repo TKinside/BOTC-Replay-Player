@@ -8,10 +8,13 @@ plugins {
 val appVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
 val appVersionName = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
-val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-val keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
-val keyAliasValue = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
-val keyPasswordValue = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.trim()?.takeIf { it.isNotBlank() }
+val keystorePassword =
+    System.getenv("ANDROID_KEYSTORE_PASSWORD")?.replace("\r", "")?.replace("\n", "")?.takeIf { it.isNotEmpty() }
+val keyAliasValue = System.getenv("ANDROID_KEY_ALIAS")?.trim()?.takeIf { it.isNotBlank() }
+val keyPasswordValue =
+    System.getenv("ANDROID_KEY_PASSWORD")?.replace("\r", "")?.replace("\n", "")?.takeIf { it.isNotEmpty() }
+        ?: keystorePassword
 val hasReleaseSigning =
     keystorePath != null &&
         keystorePassword != null &&
