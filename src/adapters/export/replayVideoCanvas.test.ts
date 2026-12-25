@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Match, RoleDef } from '@/domain'
-import { buildReplayTimeline } from '@/lib/replayPlayback'
+import { buildReplayTimeline, buildReplayVideoSchedule } from '@/lib/replayPlayback'
 import {
   buildReplayVideoFilename,
   computeArcCometProgress,
@@ -8,6 +8,7 @@ import {
   computeReplaySeatReveal,
   formatReplayEventPlainText,
   getReplayVideoMetrics,
+  renderReplayVideoFrame,
   REPLAY_VELLUM_PALETTE,
   wrapCanvasTextLines,
 } from './replayVideoCanvas'
@@ -179,5 +180,96 @@ describe('replayVideoCanvas pure helpers', () => {
     expect(fastMid.cometOpacity).toBe(1)
     const fastArrive = computeArcCometProgress(192, 240)
     expect(fastArrive.targetRingPulse).toBeGreaterThan(0)
+  })
+
+  it('renders opening, seat-anchored step, and ending frames with in-table bubble without var()', () => {
+    const filledColors: string[] = []
+    const strokedColors: string[] = []
+    const noop = () => {}
+    const mockCtx = {
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'top',
+      save: noop,
+      restore: noop,
+      beginPath: noop,
+      closePath: noop,
+      moveTo: noop,
+      lineTo: noop,
+      arc: noop,
+      arcTo: noop,
+      rect: noop,
+      clip: noop,
+      quadraticCurveTo: noop,
+      setLineDash: noop,
+      translate: noop,
+      rotate: noop,
+      scale: noop,
+      drawImage: noop,
+      fillRect: () => {
+        filledColors.push(String(mockCtx.fillStyle))
+      },
+      fill: () => {
+        filledColors.push(String(mockCtx.fillStyle))
+      },
+      stroke: () => {
+        strokedColors.push(String(mockCtx.strokeStyle))
+      },
+      fillText: noop,
+      measureText: (s: string) => ({ width: s.length * 8 }),
+    } as unknown as CanvasRenderingContext2D
+
+    const tl = buildReplayTimeline(SAMPLE_MATCH, { locale: 'zh-CN' })
+    const config = {
+      aspectRatio: '16:9' as const,
+      perspective: 'omniscient' as const,
+      speed: 1 as const,
+      locale: 'zh-CN' as const,
+    }
+    const schedule = buildReplayVideoSchedule(tl, config)
+    const assets = {
+      roleDiscBg: null,
+      overrideDiscBg: null,
+      logoImg: null,
+      roleIcons: new Map(),
+    }
+
+    const openCur = renderReplayVideoFrame(mockCtx, {
+      match: SAMPLE_MATCH,
+      timeline: tl,
+      schedule,
+      timeMs: 400,
+      config,
+      assets,
+    })
+    expect(openCur.segment.kind).toBe('opening')
+
+    const stepCur = renderReplayVideoFrame(mockCtx, {
+      match: SAMPLE_MATCH,
+      timeline: tl,
+      schedule,
+      timeMs: 1600,
+      config,
+      assets,
+    })
+    expect(stepCur.segment.kind).toBe('step')
+
+    const endCur = renderReplayVideoFrame(mockCtx, {
+      match: SAMPLE_MATCH,
+      timeline: tl,
+      schedule,
+      timeMs: schedule.totalDurationMs - 100,
+      config,
+      assets,
+    })
+    expect(endCur.segment.kind).toBe('ending')
+
+    for (const c of [...filledColors, ...strokedColors]) {
+      expect(c).not.toContain('var(')
+    }
   })
 })

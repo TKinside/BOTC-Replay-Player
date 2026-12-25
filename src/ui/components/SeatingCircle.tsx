@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, LayoutGroup, animate, motion, useMotionValue, useTransform } from 'motion/react'
@@ -105,6 +106,12 @@ interface SeatingCircleProps {
   } | null
   /** Optional animation duration multiplier (1 at 1x, smaller at 2x–4x) used only by Replay. */
   replayMotionScale?: number
+  /** Smoothly dims the center script logo/disc to a low-opacity watermark during replay steps. */
+  dimCenterpiece?: boolean
+  /** Optional replay overlay slot mounted inside the table inner ring above seats (z-25). */
+  centerOverlay?: ReactNode
+  /** Enlarges the full-size round table max width (used in Pure-Table Focus mode). */
+  expanded?: boolean
   /** Enables direct pointer drag-and-swap between two seats (Round Table tab only). */
   onSwapSeats?: (playerIdA: string, playerIdB: string) => void
 }
@@ -128,9 +135,13 @@ export function SeatingCircle({
   narrativeArcs = null,
   replayPhaseBanner = null,
   replayMotionScale = 1,
+  dimCenterpiece = false,
+  centerOverlay,
+  expanded = false,
   onSwapSeats,
 }: SeatingCircleProps) {
   const { locale, t } = useLocale()
+  const motionOn = useMotionEnabled()
   const players = useMemo(() => {
     const source = effectivePlayers ?? match.players
     return source.slice().sort((a, b) => a.seatIndex - b.seatIndex)
@@ -340,23 +351,35 @@ export function SeatingCircle({
             ? 'max-w-[23rem]'
             : embedded
               ? 'max-w-[33rem]'
-              : 'max-w-[32.5rem] 2xl:max-w-[37.5rem]'
+              : expanded
+                ? 'max-w-[33.5rem] 2xl:max-w-[40rem]'
+                : 'max-w-[32.5rem] 2xl:max-w-[37.5rem]'
         }`}
         style={{ minHeight: geometry.minHeight }}
       >
         <AstrolabeBackdrop />
         <TableAtmosphereIndicator phaseKind={effectivePhaseKind} />
 
-        <RoundTableCenterpiece
-          scriptName={localizeScriptName(match.script, locale)}
-          playerCount={players.length}
-          logoUrl={showLogoImage ? scriptLogoUrl : undefined}
-          onLogoError={() => {
-            if (scriptLogoUrl) setLogoFailedUrl(scriptLogoUrl)
-          }}
-          compact={compact || embedded}
-          centerSizeClass={geometry.centerSizeClass}
-        />
+        <motion.div
+          aria-hidden={dimCenterpiece || undefined}
+          initial={false}
+          animate={{ opacity: dimCenterpiece ? 0.14 : 1 }}
+          transition={{ duration: motionOn ? 0.24 : 0, ease: MOTION_EASE }}
+          className={`pointer-events-none absolute inset-0 ${
+            dimCenterpiece ? '[&_*]:!pointer-events-none' : ''
+          }`}
+        >
+          <RoundTableCenterpiece
+            scriptName={localizeScriptName(match.script, locale)}
+            playerCount={players.length}
+            logoUrl={showLogoImage ? scriptLogoUrl : undefined}
+            onLogoError={() => {
+              if (scriptLogoUrl) setLogoFailedUrl(scriptLogoUrl)
+            }}
+            compact={compact || embedded}
+            centerSizeClass={geometry.centerSizeClass}
+          />
+        </motion.div>
 
         <AstrolabeArcOverlay
           players={players}
@@ -476,6 +499,12 @@ export function SeatingCircle({
             {t('editor:circle.emptyHint')}
           </p>
         )}
+
+        {centerOverlay ? (
+          <div className="pointer-events-none absolute inset-0 z-[25]">
+            {centerOverlay}
+          </div>
+        ) : null}
 
         <ReplayStagePhaseRuler
           banner={replayPhaseBanner}

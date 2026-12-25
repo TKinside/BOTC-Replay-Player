@@ -25,6 +25,7 @@ export interface ReplayControlBarProps {
   fps: ReplayVideoFps
   perspective: ReplayPerspective
   showPhaseWeb: boolean
+  tableFocusMode: boolean
   aspectRatio: ReplayAspectRatio
   playheadRatio: MotionValue<number>
   exportProgress: ReplayVideoExportProgress | null
@@ -38,6 +39,7 @@ export interface ReplayControlBarProps {
   onChangeFps: (fps: ReplayVideoFps) => void
   onChangePerspective: (perspective: ReplayPerspective) => void
   onTogglePhaseWeb: () => void
+  onToggleTableFocusMode: () => void
   onChangeAspectRatio: (ratio: ReplayAspectRatio) => void
   onExportVideo: () => void
   onCancelExport: () => void
@@ -333,6 +335,7 @@ function ReplayDesktopSettings({
   speed,
   perspective,
   showPhaseWeb,
+  tableFocusMode,
   aspectRatio,
   fps,
   totalSteps,
@@ -341,6 +344,7 @@ function ReplayDesktopSettings({
   onChangeSpeed,
   onChangePerspective,
   onTogglePhaseWeb,
+  onToggleTableFocusMode,
   onChangeAspectRatio,
   onChangeFps,
   onExportVideo,
@@ -349,6 +353,7 @@ function ReplayDesktopSettings({
   speed: ReplaySpeed
   perspective: ReplayPerspective
   showPhaseWeb: boolean
+  tableFocusMode: boolean
   aspectRatio: ReplayAspectRatio
   fps: ReplayVideoFps
   totalSteps: number
@@ -357,6 +362,7 @@ function ReplayDesktopSettings({
   onChangeSpeed: (speed: ReplaySpeed) => void
   onChangePerspective: (perspective: ReplayPerspective) => void
   onTogglePhaseWeb: () => void
+  onToggleTableFocusMode: () => void
   onChangeAspectRatio: (ratio: ReplayAspectRatio) => void
   onChangeFps: (fps: ReplayVideoFps) => void
   onExportVideo: () => void
@@ -400,6 +406,21 @@ function ReplayDesktopSettings({
         }`}
       >
         {t('editor:replay.phaseWeb')}
+      </button>
+
+      <button
+        type="button"
+        data-testid="replay-table-focus-toggle"
+        aria-pressed={tableFocusMode}
+        title={t('editor:replay.tableFocusHint')}
+        onClick={onToggleTableFocusMode}
+        className={`min-h-8 rounded-[2px] border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+          tableFocusMode
+            ? 'border-[var(--brass)] bg-[var(--bg-elevated)] text-[var(--ink)]'
+            : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+        }`}
+      >
+        {t('editor:replay.tableFocus')}
       </button>
 
       {isExporting ? (
@@ -464,6 +485,7 @@ function ReplayMobileOptionsBody({
   speed,
   perspective,
   showPhaseWeb,
+  tableFocusMode,
   aspectRatio,
   fps,
   totalSteps,
@@ -471,6 +493,7 @@ function ReplayMobileOptionsBody({
   onChangeSpeed,
   onChangePerspective,
   onTogglePhaseWeb,
+  onToggleTableFocusMode,
   onChangeAspectRatio,
   onChangeFps,
   onStartExport,
@@ -478,6 +501,7 @@ function ReplayMobileOptionsBody({
   speed: ReplaySpeed
   perspective: ReplayPerspective
   showPhaseWeb: boolean
+  tableFocusMode: boolean
   aspectRatio: ReplayAspectRatio
   fps: ReplayVideoFps
   totalSteps: number
@@ -485,6 +509,7 @@ function ReplayMobileOptionsBody({
   onChangeSpeed: (speed: ReplaySpeed) => void
   onChangePerspective: (perspective: ReplayPerspective) => void
   onTogglePhaseWeb: () => void
+  onToggleTableFocusMode: () => void
   onChangeAspectRatio: (ratio: ReplayAspectRatio) => void
   onChangeFps: (fps: ReplayVideoFps) => void
   onStartExport: () => void
@@ -522,7 +547,7 @@ function ReplayMobileOptionsBody({
           onChange={onChangePerspective}
         />
       </div>
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--line)]/65 pb-2">
+      <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] text-[var(--ink-muted)]">
           {t('editor:replay.phaseWeb')}
         </span>
@@ -538,6 +563,24 @@ function ReplayMobileOptionsBody({
           }`}
         >
           {t('editor:replay.phaseWeb')}
+        </button>
+      </div>
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--line)]/65 pb-2">
+        <span className="text-[11px] text-[var(--ink-muted)]">
+          {t('editor:replay.tableFocus')}
+        </span>
+        <button
+          type="button"
+          data-testid="replay-mobile-table-focus-toggle"
+          aria-pressed={tableFocusMode}
+          onClick={onToggleTableFocusMode}
+          className={`min-h-7 rounded-[2px] border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+            tableFocusMode
+              ? 'border-[var(--brass)] bg-[var(--bg-elevated)] text-[var(--ink)]'
+              : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+          }`}
+        >
+          {t('editor:replay.tableFocus')}
         </button>
       </div>
       <ReplayExportConfigSection
@@ -558,6 +601,7 @@ function ReplayMobileOptionsPopover({
   speed,
   perspective,
   showPhaseWeb,
+  tableFocusMode,
   aspectRatio,
   fps,
   totalSteps,
@@ -566,6 +610,7 @@ function ReplayMobileOptionsPopover({
   onChangeSpeed,
   onChangePerspective,
   onTogglePhaseWeb,
+  onToggleTableFocusMode,
   onChangeAspectRatio,
   onChangeFps,
   onExportVideo,
@@ -574,6 +619,7 @@ function ReplayMobileOptionsPopover({
   speed: ReplaySpeed
   perspective: ReplayPerspective
   showPhaseWeb: boolean
+  tableFocusMode: boolean
   aspectRatio: ReplayAspectRatio
   fps: ReplayVideoFps
   totalSteps: number
@@ -582,6 +628,7 @@ function ReplayMobileOptionsPopover({
   onChangeSpeed: (speed: ReplaySpeed) => void
   onChangePerspective: (perspective: ReplayPerspective) => void
   onTogglePhaseWeb: () => void
+  onToggleTableFocusMode: () => void
   onChangeAspectRatio: (ratio: ReplayAspectRatio) => void
   onChangeFps: (fps: ReplayVideoFps) => void
   onExportVideo: () => void
@@ -634,6 +681,7 @@ function ReplayMobileOptionsPopover({
               speed={speed}
               perspective={perspective}
               showPhaseWeb={showPhaseWeb}
+              tableFocusMode={tableFocusMode}
               aspectRatio={aspectRatio}
               fps={fps}
               totalSteps={totalSteps}
@@ -641,6 +689,7 @@ function ReplayMobileOptionsPopover({
               onChangeSpeed={onChangeSpeed}
               onChangePerspective={onChangePerspective}
               onTogglePhaseWeb={onTogglePhaseWeb}
+              onToggleTableFocusMode={onToggleTableFocusMode}
               onChangeAspectRatio={onChangeAspectRatio}
               onChangeFps={onChangeFps}
               onStartExport={() => {
@@ -753,6 +802,7 @@ export function ReplayControlBar({
   fps,
   perspective,
   showPhaseWeb,
+  tableFocusMode,
   aspectRatio,
   playheadRatio,
   exportProgress,
@@ -766,6 +816,7 @@ export function ReplayControlBar({
   onChangeFps,
   onChangePerspective,
   onTogglePhaseWeb,
+  onToggleTableFocusMode,
   onChangeAspectRatio,
   onExportVideo,
   onCancelExport,
@@ -794,6 +845,7 @@ export function ReplayControlBar({
           speed={speed}
           perspective={perspective}
           showPhaseWeb={showPhaseWeb}
+          tableFocusMode={tableFocusMode}
           aspectRatio={aspectRatio}
           fps={fps}
           totalSteps={totalSteps}
@@ -802,6 +854,7 @@ export function ReplayControlBar({
           onChangeSpeed={onChangeSpeed}
           onChangePerspective={onChangePerspective}
           onTogglePhaseWeb={onTogglePhaseWeb}
+          onToggleTableFocusMode={onToggleTableFocusMode}
           onChangeAspectRatio={onChangeAspectRatio}
           onChangeFps={onChangeFps}
           onExportVideo={onExportVideo}
@@ -812,6 +865,7 @@ export function ReplayControlBar({
           speed={speed}
           perspective={perspective}
           showPhaseWeb={showPhaseWeb}
+          tableFocusMode={tableFocusMode}
           aspectRatio={aspectRatio}
           fps={fps}
           totalSteps={totalSteps}
@@ -820,6 +874,7 @@ export function ReplayControlBar({
           onChangeSpeed={onChangeSpeed}
           onChangePerspective={onChangePerspective}
           onTogglePhaseWeb={onTogglePhaseWeb}
+          onToggleTableFocusMode={onToggleTableFocusMode}
           onChangeAspectRatio={onChangeAspectRatio}
           onChangeFps={onChangeFps}
           onExportVideo={onExportVideo}

@@ -38,6 +38,10 @@ import {
   ASTROLABE_ARC_HEX,
   buildAstrolabeArcGeometries,
 } from '@/ui/lib/astrolabeArcs'
+import {
+  resolveReplayBubbleLayout,
+  type ReplayBubbleLayout,
+} from '@/ui/lib/replayBubbleLayout'
 import { SIGNATURE_FONT_STACK } from './signatureFont'
 
 export interface ReplayVideoColorPalette {
@@ -769,6 +773,181 @@ function drawPhaseCutOverlay(
   ctx.restore()
 }
 
+function drawTableSpeechBubble(
+  ctx: CanvasRenderingContext2D,
+  match: Match,
+  timeline: ReplayTimeline,
+  cursor: ResolvedVideoFrameCursor,
+  layout: ReplayBubbleLayout,
+  perspective: ReplayPerspective,
+  tableCenterX: number,
+  tableCenterY: number,
+  tableDiameter: number,
+  locale: AppLocale,
+) {
+  if (layout.mode === 'none') return
+  const palette = REPLAY_VELLUM_PALETTE
+  const { frame, segment, localTimeMs } = cursor
+  const enterDur = Math.min(220, Math.max(90, segment.durationMs * 0.3))
+  const enterT = easeOutCubic(Math.min(1, localTimeMs / enterDur))
+  if (enterT <= 0.01) return
+
+  const cx = tableCenterX + layout.offsetXRatio * tableDiameter
+  const cy = tableCenterY + layout.offsetYRatio * tableDiameter
+  const scale = 0.95 + 0.05 * enterT
+
+  if (layout.kind === 'ending') {
+    const outcome = timeline.outcome
+    let stampText = locale === 'en' ? 'Replay Complete' : '复盘完结'
+    let stampColor = palette.brass
+    if (outcome?.winner === 'good') {
+      stampText = locale === 'en' ? 'Good Wins' : '善良阵营胜'
+      stampColor = palette.crystal
+    } else if (outcome?.winner === 'evil') {
+      stampText = locale === 'en' ? 'Evil Wins' : '邪恶阵营胜'
+      stampColor = palette.accent
+    } else if (outcome?.winner === 'other') {
+      stampText =
+        outcome.note?.trim() || (locale === 'en' ? 'Draw / Ended' : '平局 · 已结束')
+      stampColor = palette.brass
+    }
+    const cardW = Math.min(tableDiameter * 0.56, 224)
+    const cardH = 84
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.scale(scale, scale)
+    ctx.globalAlpha = enterT
+    drawRoundedRectPath(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 2)
+    ctx.fillStyle = 'rgba(251, 248, 240, 0.96)'
+    ctx.fill()
+    ctx.strokeStyle = stampColor
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    drawRoundedRectPath(ctx, -cardW / 2 + 4, -cardH / 2 + 4, cardW - 8, cardH - 8, 2)
+    ctx.lineWidth = 0.8
+    ctx.stroke()
+    ctx.fillStyle = stampColor
+    ctx.font = `600 18px ${FONT_SERIF}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(stampText, 0, -9, cardW - 20)
+    ctx.fillStyle = palette.inkMuted
+    ctx.font = `500 10px ${FONT_SANS}`
+    const sub =
+      locale === 'en'
+        ? `${match.players.length} players · ${timeline.totalSteps} entries`
+        : `${match.players.length} 位玩家 · 共 ${timeline.totalSteps} 条记录`
+    ctx.fillText(sub, 0, 18, cardW - 20)
+    ctx.restore()
+    return
+  }
+
+  if (!frame.event) return
+  const plain = formatReplayEventPlainText(
+    frame.event,
+    frame.playersBefore,
+    match.script.roles,
+    perspective,
+    locale,
+  )
+  const maxCardW = Math.max(128, Math.round(layout.maxWidthRatio * tableDiameter))
+  const padX = 11
+  const padY = 8
+  const fontPx = 11.5
+  const lineH = 16
+  ctx.save()
+  ctx.font = `500 ${fontPx}px ${FONT_SANS}`
+  const maxLines = layout.mode === 'centered' ? 5 : 4
+  const lines = wrapCanvasTextLines(
+    plain || '—',
+    maxCardW - padX * 2,
+    (s) => ctx.measureText(s).width,
+    maxLines,
+  )
+  const maxMeasured = lines.reduce(
+    (acc, line) => Math.max(acc, ctx.measureText(line).width),
+    92,
+  )
+  const cardW = Math.min(maxCardW, Math.max(118, Math.ceil(maxMeasured + padX * 2 + 2)))
+  const cardH = padY * 2 + 17 + Math.max(1, lines.length) * lineH
+  const phaseColor =
+    frame.phase?.kind === 'night'
+      ? palette.crystal
+      : frame.phase?.kind === 'day'
+        ? palette.brass
+        : palette.accent
+
+  ctx.translate(cx, cy)
+  ctx.scale(scale, scale)
+  ctx.globalAlpha = enterT
+
+  const x0 = -cardW / 2
+  const y0 = -cardH / 2
+  drawRoundedRectPath(ctx, x0, y0, cardW, cardH, 2)
+  ctx.fillStyle = 'rgba(251, 248, 240, 0.96)'
+  ctx.fill()
+  ctx.strokeStyle = palette.line
+  ctx.lineWidth = 1
+  ctx.stroke()
+
+  // Phase-colored 3px left copperplate bar
+  ctx.fillStyle = phaseColor
+  ctx.fillRect(x0, y0, 3, cardH)
+
+  // Directional copperplate diamond beak pointing toward anchor seat
+  if (layout.pointerSide) {
+    const frac = layout.pointerOffsetPct / 100
+    let px = 0
+    let py = 0
+    let strokeColor = palette.line
+    if (layout.pointerSide === 'top') {
+      px = x0 + cardW * frac
+      py = y0
+    } else if (layout.pointerSide === 'bottom') {
+      px = x0 + cardW * frac
+      py = y0 + cardH
+    } else if (layout.pointerSide === 'left') {
+      px = x0
+      py = y0 + cardH * frac
+      strokeColor = phaseColor
+    } else {
+      px = x0 + cardW
+      py = y0 + cardH * frac
+    }
+    const r = 4.6
+    ctx.beginPath()
+    ctx.moveTo(px, py - r)
+    ctx.lineTo(px + r, py)
+    ctx.lineTo(px, py + r)
+    ctx.lineTo(px - r, py)
+    ctx.closePath()
+    ctx.fillStyle = palette.elevated
+    ctx.fill()
+    ctx.strokeStyle = strokeColor
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
+
+  // Header metadata row
+  ctx.fillStyle = palette.inkMuted
+  ctx.font = `600 9.5px ${FONT_SANS}`
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'top'
+  ctx.fillText(`${frame.phaseCode} · ${frame.phaseLabel}`, x0 + padX, y0 + padY)
+  ctx.textAlign = 'right'
+  ctx.fillText(`#${frame.stepIndex}`, x0 + cardW - padX + 2, y0 + padY)
+
+  // Body lines
+  ctx.fillStyle = palette.ink
+  ctx.font = `500 ${fontPx}px ${FONT_SANS}`
+  ctx.textAlign = 'left'
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, x0 + padX, y0 + padY + 17 + idx * lineH)
+  })
+
+  ctx.restore()
+}
+
 function drawTableStage(
   ctx: CanvasRenderingContext2D,
   match: Match,
@@ -858,7 +1037,27 @@ function drawTableStage(
   ctx.stroke()
   ctx.restore()
 
-  // Center frosted crystal ball (opens gently with opening progress)
+  const displayPlayers =
+    perspective === 'blind'
+      ? maskPlayersForBlindReplay(frame.playersAfter)
+      : frame.playersAfter
+  const sorted = displayPlayers.slice().sort((a, b) => a.seatIndex - b.seatIndex)
+  const tableDiameter = tableRadius * 2
+  const innerSafePx = Math.max(64, tableRadius - seatDiscRadius - 26)
+  const bubbleLayout = resolveReplayBubbleLayout({
+    frame,
+    segmentKind: segment.kind,
+    players: sorted,
+    roles: match.script.roles,
+    options: {
+      innerSafeRatio: innerSafePx / tableDiameter,
+      maxWidthRatio: 0.48,
+      centeredMaxWidthRatio: 0.58,
+      estHalfHeightRatio: 0.13,
+    },
+  })
+
+  // Center frosted crystal ball (full opacity at opening; dims to watermark when bubble shows)
   const crystalT = isOpening
     ? easeOutCubic(
         Math.max(
@@ -871,11 +1070,18 @@ function drawTableStage(
         ),
       )
     : 1
+  const bubbleFadeDur = Math.min(220, Math.max(90, segment.durationMs * 0.3))
+  const crystalDimAlpha =
+    bubbleLayout.mode === 'none'
+      ? 1
+      : segment.kind === 'step' && frame.stepIndex === 1
+        ? 1 - 0.84 * easeOutCubic(Math.min(1, localTimeMs / bubbleFadeDur))
+        : 0.16
   const crystalScale = 0.9 + 0.1 * crystalT
   ctx.save()
   ctx.translate(tableCenterX, tableCenterY)
   ctx.scale(crystalScale, crystalScale)
-  ctx.globalAlpha = crystalT
+  ctx.globalAlpha = crystalT * crystalDimAlpha
   ctx.beginPath()
   ctx.arc(0, 0, crystalRadius, 0, Math.PI * 2)
   ctx.fillStyle = palette.panel
@@ -919,11 +1125,6 @@ function drawTableStage(
   ctx.restore()
 
   // Astrolabe arcs (mapped from 800x800 geometry space using exact tableRadius)
-  const displayPlayers =
-    perspective === 'blind'
-      ? maskPlayersForBlindReplay(frame.playersAfter)
-      : frame.playersAfter
-  const sorted = displayPlayers.slice().sort((a, b) => a.seatIndex - b.seatIndex)
   const radiusPct = 36
   const scaleFactor = tableRadius / (radiusPct * 8)
 
@@ -1363,6 +1564,20 @@ function drawTableStage(
       ctx.restore()
     }
   }
+
+  // In-table directional speech bubble / ending outcome seal (mirrors web stage)
+  drawTableSpeechBubble(
+    ctx,
+    match,
+    timeline,
+    cursor,
+    bubbleLayout,
+    perspective,
+    tableCenterX,
+    tableCenterY,
+    tableDiameter,
+    locale,
+  )
 
   // Copperplate chapter transition banner overlay during phase-cut segments
   drawPhaseCutOverlay(ctx, cursor, tablePanel, tableCenterY, locale)

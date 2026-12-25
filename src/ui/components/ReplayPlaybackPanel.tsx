@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { animate, useMotionValue } from 'motion/react'
+import { LayoutGroup, animate, motion, useMotionValue } from 'motion/react'
 import type { Match } from '@/domain'
 import {
   exportReplayVideo,
@@ -21,6 +21,7 @@ import {
 } from '@/lib/replayPlayback'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
+import { MOTION_SPRINGS, motionSpring } from '../lib/motionPrefs'
 import { DraftingEmptyEmblem } from './DraftingEmptyEmblem'
 import { ReplayControlBar } from './replay/ReplayControlBar'
 import { ReplayStageCard } from './replay/ReplayStageCard'
@@ -58,6 +59,7 @@ export function ReplayPlaybackPanel({
   const [perspective, setPerspective] =
     useState<ReplayPerspective>(initialPerspective)
   const [showPhaseWeb, setShowPhaseWeb] = useState(false)
+  const [tableFocusMode, setTableFocusMode] = useState(false)
   const [aspectRatio, setAspectRatio] = useState<ReplayAspectRatio>('16:9')
   const [focusState, setFocusState] = useState<{
     matchId: string
@@ -79,6 +81,7 @@ export function ReplayPlaybackPanel({
   const exportAbortRef = useRef<AbortController | null>(null)
   const lastExportUrlRef = useRef<string | null>(null)
   const playheadMsRef = useRef(0)
+  const holdPauseRef = useRef(false)
   const lastReportedStepRef = useRef(0)
   const lastReportedKindRef = useRef<ReplayVideoSegment['kind']>('opening')
   const prevScheduleRef = useRef<typeof schedule | null>(null)
@@ -161,6 +164,10 @@ export function ReplayPlaybackPanel({
     [motionOn, playheadRatio, schedule, timeline],
   )
 
+  const handleHoldPlaybackChange = useCallback((held: boolean) => {
+    holdPauseRef.current = held
+  }, [])
+
   // Continuous 60fps rAF playback clock driving the unified ReplayVideoSchedule
   // without restarting the rAF loop on step transitions
   useEffect(() => {
@@ -170,6 +177,11 @@ export function ReplayPlaybackPanel({
     let lastNow = performance.now()
 
     const tick = (now: number) => {
+      if (holdPauseRef.current) {
+        lastNow = now
+        rafId = window.requestAnimationFrame(tick)
+        return
+      }
       const dtMs = Math.min(250, Math.max(0, now - lastNow))
       lastNow = now
       const nextMs = Math.min(
@@ -483,6 +495,7 @@ export function ReplayPlaybackPanel({
         fps={fps}
         perspective={perspective}
         showPhaseWeb={showPhaseWeb}
+        tableFocusMode={tableFocusMode}
         aspectRatio={aspectRatio}
         playheadRatio={playheadRatio}
         exportProgress={exportProgress}
@@ -496,39 +509,106 @@ export function ReplayPlaybackPanel({
         onChangeFps={setFps}
         onChangePerspective={setPerspective}
         onTogglePhaseWeb={() => setShowPhaseWeb((v) => !v)}
+        onToggleTableFocusMode={() => setTableFocusMode((v) => !v)}
         onChangeAspectRatio={setAspectRatio}
         onExportVideo={() => void handleExportVideo()}
         onCancelExport={handleCancelExport}
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)] lg:items-stretch">
-        <ReplayStageCard
-          match={match}
-          timeline={timeline}
-          frame={currentFrame}
-          segmentKind={segmentKind}
-          direction={direction}
-          speed={speed}
-          perspective={perspective}
-          selectedPlayerId={selectedPlayerId}
-          onSelectPlayer={handleSelectPlayer}
-          filterBySelectedPlayer={filterBySelectedPlayer}
-          onToggleFilterBySelectedPlayer={handleToggleFilterBySelectedPlayer}
-        />
-        <div className="relative flex min-h-0 flex-col">
-          <div className="flex flex-1 flex-col lg:absolute lg:inset-0">
-            <ReplayTimelineRail
-              match={match}
-              timeline={timeline}
-              stepIndex={clampedStepIndex}
-              perspective={perspective}
-              focusedPlayerId={selectedPlayerId}
-              filterByFocusedPlayer={filterBySelectedPlayer}
-              onSelectStep={handleJumpStep}
-            />
+      {tableFocusMode ? (
+        <div
+          data-testid="replay-table-focus-stage"
+          className="mx-auto flex w-full max-w-[40rem] flex-col gap-2 2xl:max-w-[46rem]"
+        >
+          <LayoutGroup id="replay-focus-phase-jumps">
+            <div
+              role="group"
+              aria-label={t('editor:replay.bubblePhaseBarAria')}
+              data-testid="replay-focus-phase-jumps"
+              className="grimoire-sheet flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1.5"
+            >
+              {timeline.phaseAnchors.map((anchor) => {
+                const isActive =
+                  clampedStepIndex > 0 && currentFrame.phase?.id === anchor.phaseId
+                return (
+                  <button
+                    key={anchor.phaseId}
+                    type="button"
+                    data-testid={`replay-focus-phase-${anchor.phaseId}`}
+                    disabled={anchor.eventCount === 0}
+                    onClick={() => handleJumpStep(anchor.firstStepIndex)}
+                    className={`relative min-h-7 rounded-[2px] border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-40 ${
+                      isActive
+                        ? 'border-[var(--brass)] text-[var(--ink)]'
+                        : 'border-[var(--line)] bg-[var(--bg-deep)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {isActive ? (
+                      <motion.span
+                        layoutId="replay-focus-phase-pill"
+                        aria-hidden="true"
+                        transition={motionSpring(motionOn, MOTION_SPRINGS.snappy)}
+                        className="pointer-events-none absolute inset-0 rounded-[2px] bg-[var(--bg-elevated)]"
+                      />
+                    ) : null}
+                    <span className="relative z-10 whitespace-nowrap">
+                      {anchor.phaseCode}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </LayoutGroup>
+
+          <ReplayStageCard
+            match={match}
+            timeline={timeline}
+            frame={currentFrame}
+            segmentKind={segmentKind}
+            direction={direction}
+            speed={speed}
+            perspective={perspective}
+            playing={playing}
+            expanded
+            onHoldPlaybackChange={handleHoldPlaybackChange}
+            selectedPlayerId={selectedPlayerId}
+            onSelectPlayer={handleSelectPlayer}
+            filterBySelectedPlayer={filterBySelectedPlayer}
+            onToggleFilterBySelectedPlayer={handleToggleFilterBySelectedPlayer}
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)] lg:items-stretch">
+          <ReplayStageCard
+            match={match}
+            timeline={timeline}
+            frame={currentFrame}
+            segmentKind={segmentKind}
+            direction={direction}
+            speed={speed}
+            perspective={perspective}
+            playing={playing}
+            onHoldPlaybackChange={handleHoldPlaybackChange}
+            selectedPlayerId={selectedPlayerId}
+            onSelectPlayer={handleSelectPlayer}
+            filterBySelectedPlayer={filterBySelectedPlayer}
+            onToggleFilterBySelectedPlayer={handleToggleFilterBySelectedPlayer}
+          />
+          <div className="relative flex min-h-0 flex-col">
+            <div className="flex flex-1 flex-col lg:absolute lg:inset-0">
+              <ReplayTimelineRail
+                match={match}
+                timeline={timeline}
+                stepIndex={clampedStepIndex}
+                perspective={perspective}
+                focusedPlayerId={selectedPlayerId}
+                filterByFocusedPlayer={filterBySelectedPlayer}
+                onSelectStep={handleJumpStep}
+              />
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }
