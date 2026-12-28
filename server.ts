@@ -47,6 +47,7 @@ import { createMediaRouter } from './server/media/router.ts'
 import { createSocialStore } from './server/social/db.ts'
 import { createSocialRouter } from './server/social/router.ts'
 import { createGlobalStatsStore } from './server/stats/db.ts'
+import { OFFICIAL_CATALOG_VERSION } from './server/stats/officialCatalog.ts'
 import { createGlobalStatsRouter } from './server/stats/router.ts'
 import { createLiveBridgeStore } from './server/liveBridge/store.ts'
 import { createLiveBridgeRouter } from './server/liveBridge/router.ts'
@@ -190,7 +191,13 @@ async function startServer() {
     },
   })
   const globalStatsStore = createGlobalStatsStore(db, { resolveAvatarUrl })
-  globalStatsStore.backfillMissingFacts()
+  const rebuiltFactsCount = globalStatsStore.ensureCatalogFactsUpToDate()
+  const backfilledFactsCount = globalStatsStore.backfillMissingFacts()
+  if (rebuiltFactsCount > 0 || backfilledFactsCount > 0) {
+    console.log(
+      `[INFO][GlobalStats][server.ts] catalog=v${OFFICIAL_CATALOG_VERSION} rebuilt=${rebuiltFactsCount} backfilled=${backfilledFactsCount}`,
+    )
+  }
   const syncStore = createCloudSyncStore(db, {
     onMatchFactsChanged: (matchRowId, nowIso) => {
       globalStatsStore.upsertFactsForMatchRow(matchRowId, nowIso)

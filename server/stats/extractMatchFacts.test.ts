@@ -182,4 +182,69 @@ describe('extractMatchFacts', () => {
     expect(facts?.isEligible).toBe(true)
     expect(facts?.roles.every((r) => !r.isOfficialRole && r.roleKey.startsWith('custom:'))).toBe(true)
   })
+
+  it('classifies legacy/revised official roles with divergent ability text as official', () => {
+    const legacyScript = JSON.stringify({
+      origin: { kind: 'townsquare-json' },
+      id: 'legacy-official-mix',
+      name: '旧版与改版混编',
+      roles: [
+        {
+          id: 'acrobat_old1',
+          name: '杂技演员（旧）',
+          faction: 'outsider',
+          source: 'script-json',
+          ability: '每个夜晚*，如果你醉酒或中毒且邻近有镇民，你死亡。',
+        },
+        {
+          id: 'custom_alsaahir',
+          name: '戏法师',
+          faction: 'townsfolk',
+          source: 'script-json',
+          ability: '每个白天你可以公开猜一次谁是坏人，全猜对则好人获胜。',
+        },
+        {
+          id: 'nichen_old',
+          name: '逆臣',
+          faction: 'outsider',
+          source: 'script-json',
+          ability: '首个夜晚选一名玩家，谁先死于处决另一人当晚转邪恶。',
+        },
+        {
+          id: 'gudiao_1',
+          name: '蛊雕',
+          faction: 'minion',
+          source: 'script-json',
+          ability: '每个夜晚，你要选择左或右：你得知该方向下一名存活镇民角色。',
+        },
+        {
+          id: 'imp',
+          name: '小恶魔',
+          faction: 'demon',
+          source: 'official',
+        },
+      ],
+    })
+    const matchJson = JSON.stringify({
+      createdAt: '2026-12-06T10:00:00.000Z',
+      players: [
+        { id: 'p1', seatIndex: 0, name: 'A', roleId: 'acrobat_old1' },
+        { id: 'p2', seatIndex: 1, name: 'B', roleId: 'custom_alsaahir' },
+        { id: 'p3', seatIndex: 2, name: 'C', roleId: 'nichen_old' },
+        { id: 'p4', seatIndex: 3, name: 'D', roleId: 'gudiao_1' },
+        { id: 'p5', seatIndex: 4, name: 'E', roleId: 'imp' },
+      ],
+      phases: [],
+      events: [],
+      outcome: { winner: 'good' },
+    })
+
+    const facts = extractMatchFacts(matchJson, legacyScript, '2026-12-06T10:00:00.000Z')
+    expect(facts?.isEligible).toBe(true)
+    expect(facts?.roles.every((r) => r.isOfficialRole && r.roleKey.startsWith('official:'))).toBe(true)
+    const acrobat = facts?.roles.find((r) => r.roleKey === 'official:acrobat')
+    expect(acrobat?.roleFaction).toBe('townsfolk')
+    expect(acrobat?.finalAlignment).toBe('good')
+    expect(acrobat?.won).toBe(1)
+  })
 })

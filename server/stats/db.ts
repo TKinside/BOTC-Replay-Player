@@ -1,6 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import type { GroupBadgeTone, ProfileVisibility, UserGroupBadge } from '../accounts/schema.ts'
 import { extractMatchFacts } from './extractMatchFacts.ts'
+import { OFFICIAL_CATALOG_VERSION } from './officialCatalog.ts'
 import {
   resolveTimeRangeCutoffIso,
   type GlobalStatsQuery,
@@ -10,6 +11,7 @@ import {
 const CACHE_TTL_MS = 3 * 60 * 1000
 const MAX_CACHE_ENTRIES = 128
 const BUCKET_ORDER = ['5-6', '7-9', '10-12', '13+'] as const
+const STATS_CATALOG_VERSION_KEY = 'stats_facts_catalog_version'
 
 export interface GlobalStatsBucketItem {
   bucket: (typeof BUCKET_ORDER)[number]
@@ -122,6 +124,8 @@ export interface MyContributionStatusPayload {
 export interface GlobalStatsStore {
   upsertFactsForMatchRow(matchRowId: string, nowIso?: string): void
   backfillMissingFacts(nowIso?: string): number
+  rebuildAllFacts(nowIso?: string): number
+  ensureCatalogFactsUpToDate(nowIso?: string): number
   invalidateCache(): void
   getGlobalTeaser(nowMs?: number): GlobalStatsTeaserPayload
   getGlobalStats(query: GlobalStatsQuery, nowMs?: number): GlobalStatsPayload
@@ -340,6 +344,58 @@ export function createGlobalStatsStore(
       throw err
     }
     return rows.length
+  }
+
+  function rebuildAllFacts(nowIso = new Date().toISOString()): number {
+    const rows = db
+      .prepare(`
+        SELECT id
+        FROM user_matches
+        WHERE deleted_at IS NULL
+      `)
+      .all() as unknown as Array<{ id: string }>
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      for (const r of rows) upsertFactsForMatchRow(r.id, nowIso)
+      db.prepare(`
+        INSERT INTO site_settings (key, value_json, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+          value_json = excluded.value_json,
+          updated_at = excluded.updated_at
+      `).run(STATS_CATALOG_VERSION_KEY, JSON.stringify(OFFICIAL_CATALOG_VERSION), nowIso)
+      db.exec('COMMIT')
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK')
+      } catch {
+        // Ignore rollback failure
+      }
+      throw err
+    }
+    cache.clear()
+    return rows.length
+  }
+
+  function ensureCatalogFactsUpToDate(nowIso = new Date().toISOString()): number {
+    const row = db
+      .prepare('SELECT value_json FROM site_settings WHERE key = ?')
+      .get(STATS_CATALOG_VERSION_KEY) as { value_json: string } | undefined
+    let currentVersion = 0
+    if (row?.value_json) {
+      try {
+        const parsed: unknown = JSON.parse(row.value_json)
+        if (typeof parsed === 'number' && Number.isInteger(parsed) && parsed > 0) {
+          currentVersion = parsed
+        }
+      } catch {
+        currentVersion = 0
+      }
+    }
+    if (currentVersion >= OFFICIAL_CATALOG_VERSION) {
+      return 0
+    }
+    return rebuildAllFacts(nowIso)
   }
 
   function backfillMissingForUser(userId: string, nowIso = new Date().toISOString()): void {
@@ -664,6 +720,8 @@ export function createGlobalStatsStore(
   return {
     upsertFactsForMatchRow,
     backfillMissingFacts,
+    rebuildAllFacts,
+    ensureCatalogFactsUpToDate,
     invalidateCache: () => cache.clear(),
 
     getGlobalTeaser(nowMs = Date.now()) {

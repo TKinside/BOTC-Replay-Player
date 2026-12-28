@@ -455,4 +455,251 @@ describe('globalStats store & router', () => {
     expect(cannibal?.canonicalId).toBe('cannibal')
     expect(cannibal?.faction).toBe('townsfolk')
   })
+
+  it('resolves revised/variant official roles, guards ID spoofing, and keeps homebrew custom', () => {
+    // 戏法师 (custom ID + variant translation)
+    expect(
+      resolveOfficialRole({
+        id: 'xifashi_v2',
+        name: '戏法师',
+        faction: 'townsfolk',
+        source: 'script-json',
+        ability: '白天公开猜测谁是邪恶方，猜对则善良直接获胜。',
+      })?.canonicalId,
+    ).toBe('alsaahir')
+
+    // 杂技演员 (official ID / old suffix / historical outsider faction)
+    expect(
+      resolveOfficialRole({
+        id: 'acrobat',
+        name: '杂技演员',
+        faction: 'outsider',
+        source: 'script-json',
+        ability: '每个夜晚*，你要选择一名玩家：如果他醉酒或中毒且是善良玩家，你死亡。',
+      })?.canonicalId,
+    ).toBe('acrobat')
+    expect(
+      resolveOfficialRole({
+        id: 'acrobat_old1',
+        name: '杂技演员（旧）',
+        faction: 'outsider',
+        source: 'script-json',
+        ability: '旧版能力描述',
+      })?.canonicalId,
+    ).toBe('acrobat')
+
+    // 逆臣 / 蛊雕 (revision tags & old ability wording)
+    expect(
+      resolveOfficialRole({
+        id: 'nichen_old',
+        name: '逆臣',
+        faction: 'outsider',
+        source: 'script-json',
+        ability: '首夜选一人，先死于处决者让对方转邪恶。',
+      })?.canonicalId,
+    ).toBe('nichen')
+    expect(
+      resolveOfficialRole({
+        id: 'gudiao_1',
+        name: '蛊雕',
+        faction: 'minion',
+        source: 'script-json',
+        ability: '每个夜晚，你要选择左或右：得知该方向下一名存活镇民的角色。',
+      })?.canonicalId,
+    ).toBe('gudiao')
+
+    // ID aliases & punctuation normalization
+    expect(resolveOfficialRole({ id: 'baojun', name: '暴君', faction: 'demon' })?.canonicalId).toBe(
+      'baojunnew',
+    )
+    expect(
+      resolveOfficialRole({ id: 'xizigai', name: '戏子（改）', faction: 'townsfolk' })?.canonicalId,
+    ).toBe('xizi')
+    expect(
+      resolveOfficialRole({ id: 'jinweijungai', name: '禁卫军（改）', faction: 'minion' })
+        ?.canonicalId,
+    ).toBe('jinweijun')
+    expect(
+      resolveOfficialRole({ id: 'nd', name: '诺达鲺', faction: 'demon' })?.canonicalId,
+    ).toBe('nodashii')
+
+    // 牧师 soft alias: matches preacher only when ability targets minions losing ability
+    expect(
+      resolveOfficialRole({
+        id: 'mushi',
+        name: '牧师',
+        faction: 'townsfolk',
+        source: 'script-json',
+        ability: '每个夜晚，选择一名玩家：如果他是爪牙，他得知被选中且失去能力。',
+      })?.canonicalId,
+    ).toBe('preacher')
+    expect(
+      resolveOfficialRole({
+        id: 'mushi_custom',
+        name: '牧师',
+        faction: 'townsfolk',
+        source: 'script-json',
+        ability: '每个夜晚，选择一名玩家，他今晚不会死亡。',
+      }),
+    ).toBeNull()
+
+    // Homebrew reusing an official icon ID with a renamed role must stay custom
+    expect(
+      resolveOfficialRole({
+        id: 'washerwoman',
+        name: '守墓人',
+        faction: 'townsfolk',
+        source: 'script-json',
+        ability: '',
+      }),
+    ).toBeNull()
+
+    // Homebrew colliding with an official name under a different faction must stay custom
+    expect(
+      resolveOfficialRole({
+        id: 'hb_witch',
+        name: '女巫',
+        faction: 'townsfolk',
+        source: 'script-json',
+        ability: '每晚查验一人。',
+      }),
+    ).toBeNull()
+
+    // Homebrew colliding with an official name and faction but unrelated ability must stay custom
+    expect(
+      resolveOfficialRole({
+        id: 'my_chef',
+        name: '厨师',
+        faction: 'townsfolk',
+        source: 'script-json',
+        ability: '每个夜晚，选择一名玩家做一道毒汤使他死亡。',
+      }),
+    ).toBeNull()
+
+    // Unofficial folk expansion roles must stay custom
+    for (const [id, name, faction] of [
+      ['daoke', '刀客', 'townsfolk'],
+      ['shiguan', '史官', 'townsfolk'],
+      ['shutong', '书童', 'outsider'],
+      ['catlegion', '猫猫军团', 'townsfolk'],
+      ['dubao', '毒爆', 'minion'],
+    ] as const) {
+      expect(
+        resolveOfficialRole({ id, name, faction, source: 'script-json', ability: '自定义能力' }),
+      ).toBeNull()
+    }
+  })
+
+  it('rebuilds stale match_role_facts automatically when catalog version advances', async () => {
+    const MIXED_SCRIPT = {
+      origin: { kind: 'townsquare-json' },
+      id: 'mixed-legacy-official',
+      name: '混编旧版官方测试本',
+      roles: [
+        {
+          id: 'acrobat_old1',
+          name: '杂技演员（旧）',
+          faction: 'outsider',
+          source: 'script-json',
+          ability: '每个夜晚*，选择一名玩家：如果他醉酒或中毒且你猜对了，你死亡。',
+        },
+        {
+          id: 'alsaahir_custom',
+          name: '戏法师',
+          faction: 'townsfolk',
+          source: 'script-json',
+          ability: '白天公开猜测邪恶玩家名单，猜对则善良阵营直接获胜。',
+        },
+        {
+          id: 'nichen_old',
+          name: '逆臣',
+          faction: 'outsider',
+          source: 'script-json',
+          ability: '首夜选一人，先被处决者让另一方转邪恶。',
+        },
+        {
+          id: 'gudiao_1',
+          name: '蛊雕',
+          faction: 'minion',
+          source: 'script-json',
+          ability: '每晚选左或右，得知该方向下一名存活镇民。',
+        },
+        {
+          id: 'daoke',
+          name: '刀客',
+          faction: 'townsfolk',
+          source: 'script-json',
+          ability: '首夜得知一个在场爪牙，白天可公开刀杀他。',
+        },
+      ],
+    }
+
+    const { user: u1, cookie: c1 } = createUserAndSession('rebuild_st1', 'public')
+    const { user: u2 } = createUserAndSession('rebuild_st2', 'public')
+    statsStore.setUserStatsOptIn(u1.id, true)
+    statsStore.setUserStatsOptIn(u2.id, true)
+    pushMatch(u1, makeMatch('rb-1', MIXED_SCRIPT, 'good'))
+    pushMatch(u2, makeMatch('rb-2', MIXED_SCRIPT, 'evil'))
+
+    // Simulate pre-upgrade stale rows classified as custom and missing version marker
+    db.prepare('DELETE FROM site_settings WHERE key = ?').run('stats_facts_catalog_version')
+    db.prepare(`
+      UPDATE match_role_facts
+      SET role_key = 'custom:' || substr(hex(role_key), 1, 16),
+          is_official_role = 0
+      WHERE role_name_zh IN ('杂技演员', '戏法师', '逆臣', '蛊雕')
+    `).run()
+
+    const rebuilt = statsStore.ensureCatalogFactsUpToDate()
+    expect(rebuilt).toBe(2)
+
+    const upgradedRows = db
+      .prepare(`
+        SELECT DISTINCT role_key, role_name_zh, is_official_role
+        FROM match_role_facts
+        ORDER BY role_name_zh
+      `)
+      .all() as unknown as Array<{
+      role_key: string
+      role_name_zh: string
+      is_official_role: number
+    }>
+    expect(upgradedRows.find((r) => r.role_name_zh === '杂技演员')).toEqual({
+      role_key: 'official:acrobat',
+      role_name_zh: '杂技演员',
+      is_official_role: 1,
+    })
+    expect(upgradedRows.find((r) => r.role_name_zh === '戏法师')).toEqual({
+      role_key: 'official:alsaahir',
+      role_name_zh: '戏法师',
+      is_official_role: 1,
+    })
+    expect(upgradedRows.find((r) => r.role_name_zh === '逆臣')).toEqual({
+      role_key: 'official:nichen',
+      role_name_zh: '逆臣',
+      is_official_role: 1,
+    })
+    expect(upgradedRows.find((r) => r.role_name_zh === '蛊雕')).toEqual({
+      role_key: 'official:gudiao',
+      role_name_zh: '蛊雕',
+      is_official_role: 1,
+    })
+    expect(upgradedRows.find((r) => r.role_name_zh === '刀客')?.is_official_role).toBe(0)
+
+    const res = await fetch(`${baseUrl}/api/stats/global?minMatches=1`, { headers: { Cookie: c1 } })
+    expect(res.status).toBe(200)
+    const data = (await res.json()) as {
+      roles: Array<{ roleKey: string; nameZh: string; isOfficial: boolean }>
+    }
+    expect(data.roles.filter((r) => r.isOfficial).map((r) => r.nameZh).sort()).toEqual([
+      '戏法师',
+      '杂技演员',
+      '蛊雕',
+      '逆臣',
+    ])
+    expect(data.roles.filter((r) => !r.isOfficial).map((r) => r.nameZh)).toEqual(['刀客'])
+
+    // Second check is a no-op once catalog version matches
+    expect(statsStore.ensureCatalogFactsUpToDate()).toBe(0)
+  })
 })
