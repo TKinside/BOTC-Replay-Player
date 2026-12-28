@@ -1,6 +1,10 @@
 export { listMatches } from './listMatches'
 export { createEmptyMatch } from './createEmptyMatch'
-export { MatchService, type MatchChangeEvent } from './matchService'
+export {
+  MatchService,
+  type BulkPlayerRenameResult,
+  type MatchChangeEvent,
+} from './matchService'
 export {
   CustomScriptService,
   type ScriptChangeEvent,

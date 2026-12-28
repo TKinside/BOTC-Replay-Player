@@ -54,6 +54,10 @@ import {
   type MatchImportConflictMode,
   type MatchImportPlan,
 } from '@/lib/matchBackup'
+import {
+  planBulkPlayerRename,
+  type BulkPlayerRenameConflict,
+} from '@/lib/playerRename'
 import { buildMatchSummary, type MatchSummary } from '@/lib/matchSummary'
 import { buildSampleMatch, findExistingSampleMatch } from '@/lib/sampleMatch'
 import type { AppLocale } from '@/i18n'
@@ -67,6 +71,14 @@ import { EventTypeRegistry } from '@/registries'
 export type MatchChangeEvent =
   | { kind: 'upsert'; matchId: string; match: Match; source: 'local' | 'remote' }
   | { kind: 'delete'; matchId: string; source: 'local' | 'remote' }
+
+export interface BulkPlayerRenameResult {
+  affectedMatchCount: number
+  renamedSeatCount: number
+  rewrittenEventCount: number
+  rewrittenMentionCount: number
+  skippedConflicts: BulkPlayerRenameConflict[]
+}
 
 /** Application façade — UI talks to this, not adapters directly. */
 export class MatchService {
@@ -235,6 +247,24 @@ export class MatchService {
       addedCount: plan.addedCount,
       overwrittenCount: plan.overwrittenCount,
       skippedCount: plan.skippedCount,
+    }
+  }
+
+  /** Bulk-rename matching player seats and explicit `#`/`&` mentions across local non-sample matches. */
+  async bulkRenamePlayers(
+    rawRules: Readonly<Record<string, string>>,
+  ): Promise<BulkPlayerRenameResult> {
+    const existing = await this.repo.listMatches()
+    const plan = planBulkPlayerRename(existing, rawRules)
+    for (const updated of plan.updatedMatches) {
+      await this.save(updated)
+    }
+    return {
+      affectedMatchCount: plan.affectedMatchCount,
+      renamedSeatCount: plan.renamedSeatCount,
+      rewrittenEventCount: plan.rewrittenEventCount,
+      rewrittenMentionCount: plan.rewrittenMentionCount,
+      skippedConflicts: plan.skippedConflicts,
     }
   }
 

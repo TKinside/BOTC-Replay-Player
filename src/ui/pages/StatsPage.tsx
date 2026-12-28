@@ -388,6 +388,14 @@ export function StatsPage() {
     savePlayerAliases(next)
   }
 
+  async function handleApplyRenameToMatches(rules: Record<string, string>) {
+    const service = getMatchService()
+    const result = await service.bulkRenamePlayers(rules)
+    const refreshed = await service.list()
+    setMatches(refreshed)
+    return result
+  }
+
   return (
     <div className="flex flex-col gap-3.5 sm:gap-5">
       <header className="flex flex-col justify-between gap-2 pt-0.5 sm:flex-row sm:items-end sm:gap-3 sm:pt-1">
@@ -672,7 +680,9 @@ export function StatsPage() {
             key="player-alias-shell"
             aliasMap={aliasMap}
             observedNames={summary.allObservedPlayerNames}
+            matches={matches}
             onSaveAliases={handleSaveAliases}
+            onApplyRenameToMatches={handleApplyRenameToMatches}
             onClose={() => setAliasModalOpen(false)}
           />
         ) : null}
