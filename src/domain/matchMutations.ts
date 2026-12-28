@@ -539,6 +539,33 @@ export function swapPlayerSeats(
   return touchMatch({ ...match, players: nextPlayers })
 }
 
+/** Move a player from `fromIndex` to `toIndex`, preserving all `player.id` UUIDs and re-indexing `seatIndex = 0..n-1`. */
+export function movePlayerSeat(
+  match: Match,
+  fromIndex: number,
+  toIndex: number,
+): Match {
+  const ordered = match.players
+    .slice()
+    .sort((a, b) => a.seatIndex - b.seatIndex)
+  if (
+    !Number.isInteger(fromIndex) ||
+    !Number.isInteger(toIndex) ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= ordered.length ||
+    toIndex >= ordered.length ||
+    fromIndex === toIndex
+  ) {
+    return match
+  }
+  const [moved] = ordered.splice(fromIndex, 1)
+  if (!moved) return match
+  ordered.splice(toIndex, 0, moved)
+  const nextPlayers = ordered.map((p, idx) => ({ ...p, seatIndex: idx }))
+  return touchMatch({ ...match, players: nextPlayers })
+}
+
 /** Randomly shuffle all seated players' `seatIndex` values while preserving stable IDs and assignments. */
 export function shufflePlayerSeats(
   match: Match,
@@ -562,6 +589,125 @@ export interface ReplaceOpeningSetupPlayerInput {
   name: string
   roleId?: string
   cognitiveOverrideRoleId?: string
+}
+
+export type ReconcileOpeningSetupPlayerInput = ReplaceOpeningSetupPlayerInput & {
+  existingPlayerId?: string
+}
+
+export interface ReconcileMatchOpeningSetupInput {
+  script?: ScriptSnapshot
+  players: readonly ReconcileOpeningSetupPlayerInput[]
+  demonBluffRoleIds?: readonly string[]
+  preserveExtraTailPlayers?: boolean
+  preserveEmptySeatNamesForIds?: ReadonlySet<string>
+}
+
+const GENERIC_EMPTY_SEAT_NAME_RE = /^(?:玩家\s*\d+|Player\s*\d+|空位|空座)$/i
+
+/**
+ * Losslessly reconcile opening setup (script, seat roster/assignments, and demon bluffs)
+ * while preserving existing `player.id` UUIDs (matched by `existingPlayerId` then `seatIndex`),
+ * so timeline mentions (`@#<playerId>`) remain intact.
+ */
+export function reconcileMatchOpeningSetup(
+  match: Match,
+  input: ReconcileMatchOpeningSetupInput,
+): Match {
+  const nextScript = input.script ?? match.script
+  const scriptChanged = Boolean(
+    input.script &&
+      (input.script.id !== match.script.id ||
+        input.script.name !== match.script.name),
+  )
+  const rawBaseMeta = scriptChanged
+    ? stripCustomScriptAuthorMeta(match.meta)
+    : match.meta
+  const baseMeta = rawBaseMeta ? { ...rawBaseMeta } : undefined
+  const normalizedBaseMeta =
+    baseMeta && Object.keys(baseMeta).length > 0 ? baseMeta : undefined
+
+  const existingOrdered = match.players
+    .slice()
+    .sort((a, b) => a.seatIndex - b.seatIndex)
+  const existingById = new Map(existingOrdered.map((p) => [p.id, p]))
+  const usedIds = new Set<string>()
+
+  const nextPlayers: Player[] = []
+
+  input.players.forEach((entry, idx) => {
+    let matched: Player | undefined
+    if (
+      entry.existingPlayerId &&
+      existingById.has(entry.existingPlayerId) &&
+      !usedIds.has(entry.existingPlayerId)
+    ) {
+      matched = existingById.get(entry.existingPlayerId)
+    } else {
+      const bySeat = existingOrdered[idx]
+      if (bySeat && !usedIds.has(bySeat.id)) {
+        matched = bySeat
+      }
+    }
+
+    const incomingName = entry.name.trim()
+    if (matched) {
+      usedIds.add(matched.id)
+      const keepPrevName = Boolean(
+        input.preserveEmptySeatNamesForIds?.has(matched.id) &&
+          (!incomingName || GENERIC_EMPTY_SEAT_NAME_RE.test(incomingName)),
+      )
+      const resolvedName = keepPrevName
+        ? matched.name
+        : incomingName || matched.name || `玩家${idx + 1}`
+      const updated: Player = {
+        ...matched,
+        seatIndex: nextPlayers.length,
+        name: resolvedName,
+      }
+      if (entry.roleId !== undefined) {
+        updated.roleId = entry.roleId
+      } else {
+        delete updated.roleId
+      }
+      if (entry.cognitiveOverrideRoleId !== undefined) {
+        updated.cognitiveOverrideRoleId = entry.cognitiveOverrideRoleId
+      } else {
+        delete updated.cognitiveOverrideRoleId
+      }
+      nextPlayers.push(updated)
+      return
+    }
+
+    const created = createPlayer(
+      incomingName || `玩家${nextPlayers.length + 1}`,
+      nextPlayers.length,
+      entry.roleId,
+    )
+    nextPlayers.push(
+      entry.cognitiveOverrideRoleId
+        ? { ...created, cognitiveOverrideRoleId: entry.cognitiveOverrideRoleId }
+        : created,
+    )
+  })
+
+  if (input.preserveExtraTailPlayers) {
+    for (const prev of existingOrdered) {
+      if (usedIds.has(prev.id)) continue
+      nextPlayers.push({ ...prev, seatIndex: nextPlayers.length })
+    }
+  }
+
+  const withSetup: Match = {
+    ...match,
+    script: nextScript,
+    players: nextPlayers,
+    meta: normalizedBaseMeta,
+  }
+  if (input.demonBluffRoleIds !== undefined) {
+    return touchMatch(setMatchDemonBluffs(withSetup, input.demonBluffRoleIds))
+  }
+  return touchMatch(withSetup)
 }
 
 /**

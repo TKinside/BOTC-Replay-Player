@@ -14,6 +14,7 @@ import {
   type UpdateEventPatch,
   removePlayer as domainRemovePlayer,
   replaceMatchOpeningSetup as domainReplaceMatchOpeningSetup,
+  reconcileMatchOpeningSetup as domainReconcileMatchOpeningSetup,
   setMatchCustomScriptAuthor,
   setMatchDemonBluffs,
   setMatchPlayerAwards,
@@ -24,10 +25,12 @@ import {
   setScript,
   shufflePlayerSeats as domainShufflePlayerSeats,
   swapPlayerSeats as domainSwapPlayerSeats,
+  movePlayerSeat as domainMovePlayerSeat,
   touchMatch,
   updatePlayer as domainUpdatePlayer,
   updatePlayerStatusOverrides as domainUpdatePlayerStatusOverrides,
   type ReplaceOpeningSetupPlayerInput,
+  type ReconcileMatchOpeningSetupInput,
   type CustomAwardDef,
   type MatchPlayerAwardEntry,
   type EventImageAttachment,
@@ -317,6 +320,16 @@ export class MatchService {
     return this.save(next)
   }
 
+  async movePlayerSeat(
+    match: Match,
+    fromIndex: number,
+    toIndex: number,
+  ): Promise<Match> {
+    const next = domainMovePlayerSeat(match, fromIndex, toIndex)
+    if (next === match) return match
+    return this.save(next)
+  }
+
   async shufflePlayerSeats(
     match: Match,
     rng?: () => number,
@@ -375,6 +388,13 @@ export class MatchService {
     },
   ): Promise<Match> {
     return this.save(domainReplaceMatchOpeningSetup(match, input))
+  }
+
+  async reconcileGrimoireSnapshot(
+    match: Match,
+    input: ReconcileMatchOpeningSetupInput,
+  ): Promise<Match> {
+    return this.save(domainReconcileMatchOpeningSetup(match, input))
   }
 
   async assignRole(

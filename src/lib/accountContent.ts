@@ -2,6 +2,36 @@ export type RegistrationMode = 'invite_only' | 'open' | 'closed'
 export type ProfileVisibility = 'private' | 'logged_in' | 'public'
 export type UserAccountStatus = 'active' | 'suspended'
 export type GroupBadgeTone = 'neutral' | 'crystal' | 'brass' | 'crimson' | 'sage'
+export type ExperimentalFeatureKey = 'grimoire_live_bridge'
+
+export interface ExperimentalFeatureMeta {
+  key: ExperimentalFeatureKey
+  desktopOnly?: boolean
+}
+
+export const EXPERIMENTAL_FEATURES_CATALOG: readonly ExperimentalFeatureMeta[] = [
+  {
+    key: 'grimoire_live_bridge',
+    desktopOnly: true,
+  },
+]
+
+export const EXPERIMENTAL_FEATURE_KEYS: readonly ExperimentalFeatureKey[] =
+  EXPERIMENTAL_FEATURES_CATALOG.map((item) => item.key)
+
+export function normalizeExperimentalFeatures(
+  raw: unknown,
+): ExperimentalFeatureKey[] {
+  if (!Array.isArray(raw)) return []
+  const allowed = new Set<string>(EXPERIMENTAL_FEATURE_KEYS)
+  const present = new Set<ExperimentalFeatureKey>()
+  for (const item of raw) {
+    if (typeof item === 'string' && allowed.has(item)) {
+      present.add(item as ExperimentalFeatureKey)
+    }
+  }
+  return EXPERIMENTAL_FEATURE_KEYS.filter((k) => present.has(k))
+}
 
 export const GROUP_BADGE_TONES: readonly GroupBadgeTone[] = [
   'neutral',
@@ -26,6 +56,8 @@ export interface UserGroupSummary {
   quotaMediaBytes: number
   quotaShares: number
   allowPublicProfile: boolean
+  allowLiveBridge: boolean
+  experimentalFeatures: ExperimentalFeatureKey[]
   showBadge: boolean
   badgeTone: GroupBadgeTone
   sortOrder: number
@@ -42,6 +74,8 @@ export interface CreateUserGroupPayload {
   quotaMediaMb: number
   quotaShares: number
   allowPublicProfile: boolean
+  allowLiveBridge?: boolean
+  experimentalFeatures?: ExperimentalFeatureKey[]
   showBadge: boolean
   badgeTone: GroupBadgeTone
   isDefault?: boolean
@@ -56,6 +90,8 @@ export interface UpdateUserGroupPayload {
   quotaMediaMb?: number
   quotaShares?: number
   allowPublicProfile?: boolean
+  allowLiveBridge?: boolean
+  experimentalFeatures?: ExperimentalFeatureKey[]
   showBadge?: boolean
   badgeTone?: GroupBadgeTone
   isDefault?: boolean
@@ -128,6 +164,7 @@ export interface SiteCapabilities {
   sync: boolean
   social: boolean
   media: boolean
+  liveBridge: boolean
   registrationMode: RegistrationMode
   cosBackupConfigured: boolean
   cosMediaConfigured: boolean
@@ -156,6 +193,8 @@ export interface AuthUser {
   quotaMediaBytes: number
   quotaShares: number
   allowPublicProfile: boolean
+  allowLiveBridge: boolean
+  experimentalFeatures: ExperimentalFeatureKey[]
   usedMediaBytes: number
   recoveryCodesRemaining: number
   createdAt: string
@@ -197,6 +236,8 @@ export interface AdminUserSummary {
   quotaMediaBytes: number
   quotaShares: number
   allowPublicProfile: boolean
+  allowLiveBridge?: boolean
+  experimentalFeatures?: ExperimentalFeatureKey[]
   usedMediaBytes: number
   recoveryCodesRemaining: number
   createdAt: string

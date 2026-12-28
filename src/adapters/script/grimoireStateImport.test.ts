@@ -46,6 +46,7 @@ describe('parseGrimoireStateJsonText', () => {
       {
         seatIndex: 0,
         player: { name: '阿徒', roleId: 'washerwoman' },
+        isSeated: false,
       },
       {
         seatIndex: 1,
@@ -54,10 +55,12 @@ describe('parseGrimoireStateJsonText', () => {
           roleId: 'empath',
           cognitiveOverrideRoleId: 'drunk',
         },
+        isSeated: false,
       },
       {
         seatIndex: 2,
         player: { name: '小果', roleId: 'imp' },
+        isSeated: false,
       },
     ])
   })
@@ -328,5 +331,135 @@ describe('parseGrimoireStateJsonText', () => {
     if (!res.ok) return
     expect(res.scriptSnapshot.version).toBe('v2')
     expect(res.scriptSnapshot.meta?.savedScriptId).toBe('saved-v2')
+  })
+
+  it('maps botcgrimoire.top edition id "all" with empty roles to built-in all-roles (205 roles)', () => {
+    const payload = JSON.stringify({
+      edition: { id: 'all' },
+      roles: '',
+      bluffs: ['noble'],
+      players: [
+        { name: '甲', role: 'noble' },
+        { name: '乙', role: 'mathematician' },
+        { name: '丙', role: 'fanggu' },
+      ],
+    })
+
+    const res = parseGrimoireStateJsonText(payload, {
+      currentScript: tbScript,
+      savedScripts: [],
+      locale: 'zh-CN',
+    })
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+
+    expect(res.warnings).toEqual([])
+    expect(res.scriptSnapshot.id).toBe('all-roles')
+    expect(res.scriptSnapshot.roles.length).toBeGreaterThanOrEqual(200)
+    expect(res.scriptChanged).toBe(true)
+    expect(res.demonBluffRoleIds).toEqual(['noble'])
+    expect(res.seats.map((s) => s.player.roleId)).toEqual([
+      'noble',
+      'mathematician',
+      'fanggu',
+    ])
+  })
+
+  it('strips "by 作者" suffix and links saved custom script via loose name and cross-name high overlap', () => {
+    const savedWx = {
+      id: 'saved-wx',
+      name: '无序宪章',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      snapshot: {
+        origin: { kind: 'townsquare-json' as const },
+        id: 'saved-wx',
+        name: '无序宪章',
+        roles: [
+          { id: 'arcanist', name: '秘仪师', faction: 'townsfolk' as const, ability: '旧能力描述', source: 'script-json' as const },
+          { id: 'fugitive', name: '逃犯', faction: 'townsfolk' as const, source: 'script-json' as const },
+          { id: 'tarotist', name: '塔罗师', faction: 'townsfolk' as const, source: 'script-json' as const },
+          { id: 'acrobat', name: '杂技演员', faction: 'outsider' as const, source: 'official' as const },
+          { id: 'noble', name: '贵族', faction: 'townsfolk' as const, source: 'official' as const },
+          { id: 'fanggu', name: '方古', faction: 'demon' as const, source: 'official' as const },
+        ],
+      },
+    }
+
+    const byAuthorPayload = JSON.stringify({
+      edition: { id: 'custom', name: '无序宪章 by 甘竹豆豉鲮鱼' },
+      roles: [
+        { '0': 'arcanist', '1': '秘仪师', '3': '精简后能力描述' },
+        { '0': 'fugitive', '1': '逃犯', '3': '逃犯能力' },
+        { '0': 'tarotist', '1': '塔罗师', '3': '塔罗师能力' },
+        { id: 'acrobat' },
+        { id: 'noble' },
+        { id: 'fanggu' },
+      ],
+      players: [
+        { name: '甲', role: 'arcanist' },
+        { name: '乙', role: 'fanggu' },
+      ],
+    })
+
+    const resByAuthor = parseGrimoireStateJsonText(byAuthorPayload, {
+      currentScript: tbScript,
+      savedScripts: [savedWx],
+      locale: 'zh-CN',
+    })
+    expect(resByAuthor.ok).toBe(true)
+    if (!resByAuthor.ok) return
+    expect(resByAuthor.scriptSnapshot.name).toBe('无序宪章')
+    expect(resByAuthor.scriptSnapshot.author).toBe('甘竹豆豉鲮鱼')
+    expect(resByAuthor.scriptSnapshot.meta?.savedScriptId).toBe('saved-wx')
+
+    const crossNamePayload = JSON.stringify({
+      edition: { id: 'custom', name: '临时房间剧本名' },
+      roles: [
+        { '0': 'arcanist', '1': '秘仪师', '3': '精简后能力描述' },
+        { '0': 'fugitive', '1': '逃犯', '3': '逃犯能力' },
+        { '0': 'tarotist', '1': '塔罗师', '3': '塔罗师能力' },
+        { id: 'acrobat' },
+        { id: 'noble' },
+        { id: 'fanggu' },
+        { id: 'chef' },
+      ],
+      players: [{ name: '甲', role: 'arcanist' }],
+    })
+    const resCross = parseGrimoireStateJsonText(crossNamePayload, {
+      currentScript: tbScript,
+      savedScripts: [savedWx],
+      locale: 'zh-CN',
+    })
+    expect(resCross.ok).toBe(true)
+    if (!resCross.ok) return
+    expect(resCross.scriptSnapshot.meta?.savedScriptId).toBe('saved-wx')
+  })
+
+  it('captures grimoirePlayerId and derives isSeated from non-empty player.id', () => {
+    const payload = JSON.stringify({
+      edition: { id: 'tb' },
+      players: [
+        { id: 'gr-101', name: 'Alice', role: 'chef' },
+        { id: '', name: '空座', role: 'empath' },
+        { name: 'NoId', role: 'imp' },
+      ],
+    })
+    const res = parseGrimoireStateJsonText(payload, {
+      currentScript: tbScript,
+      savedScripts: [],
+      locale: 'zh-CN',
+    })
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.seats[0]).toMatchObject({
+      seatIndex: 0,
+      grimoirePlayerId: 'gr-101',
+      isSeated: true,
+    })
+    expect(res.seats[1]?.grimoirePlayerId).toBeUndefined()
+    expect(res.seats[1]?.isSeated).toBe(false)
+    expect(res.seats[2]?.grimoirePlayerId).toBeUndefined()
+    expect(res.seats[2]?.isSeated).toBe(false)
   })
 })

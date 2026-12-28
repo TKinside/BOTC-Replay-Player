@@ -10,8 +10,10 @@ import { normalizeScriptNameKey } from '@/lib/customScriptLibrary'
 import {
   attachSavedScriptLink,
   computeScriptContentFingerprint,
+  computeScriptRoleOverlap,
   findBestMatchingSavedScript,
   getSavedScriptContentHash,
+  normalizeLooseScriptNameKey,
   normalizeScriptVersion,
 } from '@/lib/scriptVersioning'
 import { cleanRoleId } from './normalize'
@@ -25,6 +27,8 @@ import {
 export interface ParsedGrimoireOpeningSeat {
   seatIndex: number
   player: ReplaceOpeningSetupPlayerInput
+  grimoirePlayerId?: string
+  isSeated: boolean
   unresolvedRoleLabel?: string
 }
 
@@ -71,9 +75,31 @@ const OFFICIAL_EDITION_ALIASES: Record<string, OfficialEditionId> = {
   nogreaterjoy: 'ngj',
   '窃窃私语': 'ngj',
   '窃窃私语·汀': 'ngj',
+  all: 'all-roles',
   allroles: 'all-roles',
   allofficialroles: 'all-roles',
   '全角色合集': 'all-roles',
+}
+
+const EDITION_BY_AUTHOR_RE = /^(.+?)\s+(?:by|作者[:：]?)\s+(.+)$/iu
+
+function splitEditionTitleAndAuthor(
+  rawName: string,
+  rawAuthor: string,
+): { name: string; author: string } {
+  const cleanName = rawName.trim()
+  const cleanAuthor = rawAuthor.trim()
+  if (!cleanName || cleanAuthor) {
+    return { name: cleanName, author: cleanAuthor }
+  }
+  const match = EDITION_BY_AUTHOR_RE.exec(cleanName)
+  if (!match?.[1] || !match[2]) {
+    return { name: cleanName, author: cleanAuthor }
+  }
+  return {
+    name: match[1].trim(),
+    author: match[2].trim(),
+  }
 }
 
 function isPlainRecord(val: unknown): val is Record<string, unknown> {
@@ -280,13 +306,21 @@ export function parseGrimoireStateJsonText(
   const warnings: string[] = []
   const editionRaw = isPlainRecord(parsed.edition) ? parsed.edition : undefined
   const editionIdRaw = editionRaw ? readString(editionRaw.id) : ''
-  const editionNameRaw = editionRaw ? readString(editionRaw.name) : ''
+  const parsedEditionTitle = splitEditionTitleAndAuthor(
+    editionRaw ? readString(editionRaw.name) : '',
+    editionRaw ? readString(editionRaw.author) : '',
+  )
+  const editionNameRaw = parsedEditionTitle.name
+  const editionAuthorRaw = parsedEditionTitle.author
 
   let nextScript: ScriptSnapshot | undefined
   let scriptSourceLabel = ''
 
   const editionNameKey = editionNameRaw
     ? normalizeScriptNameKey(editionNameRaw)
+    : ''
+  const editionLooseKey = editionNameRaw
+    ? normalizeLooseScriptNameKey(editionNameRaw)
     : ''
   const editionVersion = editionRaw
     ? normalizeScriptVersion(editionRaw.version)
@@ -309,20 +343,23 @@ export function parseGrimoireStateJsonText(
         })
         .filter((r): r is RoleDef => r !== null)
     : []
-  const matchedSaved = editionNameRaw
-    ? findBestMatchingSavedScript(
-        {
-          name: editionNameRaw,
-          version: editionVersion,
-          roles: embeddedProbeRoles,
-        },
-        options.savedScripts,
-      )
-    : undefined
+  const preMatchedSaved =
+    editionNameRaw || embeddedProbeRoles.length >= 4
+      ? findBestMatchingSavedScript(
+          {
+            name: editionNameRaw,
+            version: editionVersion,
+            roles: embeddedProbeRoles,
+          },
+          options.savedScripts,
+        )
+      : undefined
   const matchedLocalScript =
-    matchedSaved?.snapshot ??
-    (editionNameKey &&
-    normalizeScriptNameKey(options.currentScript.name) === editionNameKey
+    preMatchedSaved?.snapshot ??
+    ((editionNameKey &&
+      normalizeScriptNameKey(options.currentScript.name) === editionNameKey) ||
+    (editionLooseKey &&
+      normalizeLooseScriptNameKey(options.currentScript.name) === editionLooseKey)
       ? options.currentScript
       : undefined)
 
@@ -369,10 +406,7 @@ export function parseGrimoireStateJsonText(
       )
     }
 
-    const authorMeta =
-      editionRaw && typeof editionRaw.author === 'string' && editionRaw.author.trim()
-        ? editionRaw.author.trim()
-        : matchedLocalScript?.author
+    const authorMeta = editionAuthorRaw || matchedLocalScript?.author
     const logoMeta =
       editionRaw && typeof editionRaw.logo === 'string' && editionRaw.logo.trim()
         ? editionRaw.logo.trim()
@@ -413,11 +447,33 @@ export function parseGrimoireStateJsonText(
       resolveOfficial: resolveOfficialForImport,
     })
     if (scriptRes.ok) {
+      const postMatchedSaved = findBestMatchingSavedScript(
+        scriptRes.snapshot,
+        options.savedScripts,
+      )
+      let shouldAttachSaved = false
+      if (postMatchedSaved) {
+        const sameHash =
+          computeScriptContentFingerprint(scriptRes.snapshot) ===
+          getSavedScriptContentHash(postMatchedSaved)
+        if (sameHash) {
+          shouldAttachSaved = true
+        } else {
+          const { overlap, jaccard } = computeScriptRoleOverlap(
+            scriptRes.snapshot.roles,
+            postMatchedSaved.snapshot.roles,
+          )
+          const sameLooseName =
+            Boolean(editionLooseKey) &&
+            normalizeLooseScriptNameKey(postMatchedSaved.name) === editionLooseKey
+          shouldAttachSaved =
+            (jaccard >= 0.85 && overlap >= 4) ||
+            (sameLooseName && jaccard >= 0.8 && overlap >= 2)
+        }
+      }
       nextScript =
-        matchedSaved &&
-        computeScriptContentFingerprint(scriptRes.snapshot) ===
-          getSavedScriptContentHash(matchedSaved)
-          ? attachSavedScriptLink(scriptRes.snapshot, matchedSaved)
+        postMatchedSaved && shouldAttachSaved
+          ? attachSavedScriptLink(scriptRes.snapshot, postMatchedSaved)
           : scriptRes.snapshot
       scriptSourceLabel = nextScript.name
       warnings.push(...scriptRes.warnings)
@@ -425,9 +481,9 @@ export function parseGrimoireStateJsonText(
   }
 
   // 3. Match saved custom script by best version/role match
-  if (!nextScript && matchedSaved) {
-    nextScript = attachSavedScriptLink(matchedSaved.snapshot, matchedSaved)
-    scriptSourceLabel = matchedSaved.name
+  if (!nextScript && preMatchedSaved) {
+    nextScript = attachSavedScriptLink(preMatchedSaved.snapshot, preMatchedSaved)
+    scriptSourceLabel = preMatchedSaved.name
   }
 
   // Merge extra fabled/loric roles into official/saved scripts when exported alongside `fabled`
@@ -477,6 +533,8 @@ export function parseGrimoireStateJsonText(
 
   parsed.players.forEach((rawPlayer, idx) => {
     if (!isPlainRecord(rawPlayer)) return
+    const rawId = readString(rawPlayer.id)
+    const isSeated = rawId.length > 0
     const rawName = readString(rawPlayer.name)
     const fallbackName = isEn ? `Player ${idx + 1}` : `玩家${idx + 1}`
     const name = rawName || fallbackName
@@ -518,6 +576,8 @@ export function parseGrimoireStateJsonText(
           ? { cognitiveOverrideRoleId: reminderCheck.overrideRoleId }
           : {}),
       },
+      ...(rawId ? { grimoirePlayerId: rawId } : {}),
+      isSeated,
       ...(roleHit.rawLabel && !roleHit.role
         ? { unresolvedRoleLabel: roleHit.rawLabel }
         : {}),

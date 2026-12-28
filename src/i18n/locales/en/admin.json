@@ -134,6 +134,18 @@
     "groupQuotaMediaMb": "Media (MB, 0=off)",
     "groupQuotaShares": "Active Shares (0=off)",
     "groupAllowPublic": "Allow public profile & directory search",
+    "groupAllowLiveBridge": "Allow Grimoire Live Bridge",
+    "groupLiveBridgeBadge": "Live Bridge",
+    "experimentalSectionTitle": "Experimental Features",
+    "experimentalSectionHint": "Unchecked features are completely hidden from this group and blocked at the API and asset layer.",
+    "experimentalDesktopOnly": "Desktop only",
+    "experimentalFeatures": {
+      "grimoire_live_bridge": {
+        "label": "Grimoire Live Bridge",
+        "description": "Connects to the online Grimoire to sync phases, reminders, private chats, and extension downloads.",
+        "badge": "Live Bridge"
+      }
+    },
     "groupShowBadge": "Show group badge publicly",
     "groupBadgeToneLabel": "Badge Tone",
     "groupBadgeTones": {

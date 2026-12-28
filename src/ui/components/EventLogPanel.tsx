@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type {
   CustomAwardDef,
@@ -128,6 +128,8 @@ interface EventLogPanelProps {
   onOpenAwards?: () => void
   awardsLocked?: boolean
   onAwardsLockedClick?: () => void
+  /** Optional desktop-only right-hand side drawer (e.g., Grimoire Live Bridge). */
+  sideDrawer?: ReactNode
   onRecordEvent: (input: {
     typeId: string
     text?: string
@@ -154,6 +156,7 @@ export function EventLogPanel({
   onOpenAwards,
   awardsLocked = false,
   onAwardsLockedClick,
+  sideDrawer,
   onRecordEvent,
 }: EventLogPanelProps) {
   const { locale, t } = useLocale(['composer', 'editor'])
@@ -1259,7 +1262,13 @@ export function EventLogPanel({
   }, [])
 
   return (
-    <div className="flex flex-col gap-0 pb-24 lg:grid lg:grid-cols-[minmax(22rem,25.5rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(27.5rem,30.5rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(33rem,36rem)_minmax(0,1fr)] 2xl:gap-6">
+    <div
+      className={
+        sideDrawer
+          ? 'flex flex-col gap-0 pb-24 lg:grid lg:grid-cols-[minmax(19.5rem,23rem)_minmax(0,1fr)_minmax(19.5rem,22.5rem)] lg:items-start lg:gap-4 lg:pb-0 xl:grid-cols-[minmax(23.5rem,26.5rem)_minmax(0,1fr)_minmax(21rem,23.5rem)] 2xl:grid-cols-[minmax(27.5rem,30.5rem)_minmax(0,1fr)_minmax(22rem,25rem)] 2xl:gap-5'
+          : 'flex flex-col gap-0 pb-24 lg:grid lg:grid-cols-[minmax(22rem,25.5rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(27.5rem,30.5rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(33rem,36rem)_minmax(0,1fr)] 2xl:gap-6'
+      }
+    >
       {/* Desktop persistent left sidebar for 圆桌状态 */}
       <div className="hidden lg:sticky lg:top-14 lg:z-10 lg:block lg:self-start">
         <SeatingStatusPanel
@@ -1469,6 +1478,10 @@ export function EventLogPanel({
           className="mt-3"
         />
       </div>
+
+      {sideDrawer ? (
+        <div className="hidden lg:block lg:min-w-0">{sideDrawer}</div>
+      ) : null}
 
       {/* Mobile expandable floating bottom sheet for 圆桌状态 */}
       <GrimoireDialog

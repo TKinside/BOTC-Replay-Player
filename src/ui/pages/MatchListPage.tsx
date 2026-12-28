@@ -7,6 +7,12 @@ import {
   computeHomeCareerSummary,
   type MatchSummary,
 } from '@/lib/matchSummary'
+import { officialRoleLibrary } from '@/adapters/script'
+import {
+  buildOccupancyMapFromSnapshot,
+  translateBridgeSnapshot,
+  type GrimoireBridgeEvent,
+} from '@/lib/liveBridge'
 import { generateNumberedPlayerNames } from '@/lib/quickAddPlayers'
 import { attachSavedScriptLink } from '@/lib/scriptVersioning'
 import { useAppSettings } from '../hooks/useAppSettings'
@@ -14,6 +20,11 @@ import { useAuth } from '../hooks/useAuth'
 import { useCloudSync } from '../hooks/useCloudSync'
 import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
+import { useLiveBridgeGate } from '../hooks/useDesktopOnlyGate'
+import {
+  liveBridgeController,
+  useLiveBridgeSession,
+} from '../hooks/useLiveBridgeSession'
 import { useLocale } from '../hooks/useLocale'
 import type { SocialItemVisibility } from '@/lib/socialContent'
 import {
@@ -54,6 +65,7 @@ import {
 import { DraftingEmptyEmblem } from '../components/DraftingEmptyEmblem'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
 import { GrimoireConfirmDialog } from '../components/motion/GrimoireConfirmDialog'
+import { LiveBridgeConnectModal } from '../components/liveBridge/LiveBridgeConnectModal'
 import {
   CompactMatchCard,
   FeaturedMatchCard,
@@ -361,6 +373,9 @@ export function MatchListPage() {
   const motionOn = useMotionEnabled()
   const { settings } = useAppSettings()
   const { user, capabilities } = useAuth()
+  const canUseLiveBridge = useLiveBridgeGate()
+  const [liveBridgeModalOpen, setLiveBridgeModalOpen] = useState(false)
+  const autoCreateHandledRef = useRef<string | null>(null)
   const gate = useAccountFeatureGate()
   const sync = useCloudSync()
   const [syncBannerDismissed, setSyncBannerDismissed] = useState(() => {
@@ -495,6 +510,91 @@ export function MatchListPage() {
     editionId: 'tb',
   })
   const [mobileScriptPickerOpen, setMobileScriptPickerOpen] = useState(false)
+
+  const handleHomeBridgeEvents = useCallback(
+    (events: GrimoireBridgeEvent[]) => {
+      if (!canUseLiveBridge) return
+      const snap = liveBridgeController.getSnapshot()
+      const activeBridgeId =
+        snap.roomId ?? (snap.connectionChannel === 'direct' ? 'direct' : null)
+      if (!activeBridgeId) return
+      const snapshotEvent = events.find((ev) => ev.kind === 'snapshot')
+      if (!snapshotEvent || snapshotEvent.kind !== 'snapshot') return
+
+      const dedupeKey = `${activeBridgeId}:${snapshotEvent.sessionNonce}:${snapshotEvent.seq}`
+      if (autoCreateHandledRef.current === dedupeKey) return
+      autoCreateHandledRef.current = dedupeKey
+
+      const currentRoomId = snap.roomId
+      void (async () => {
+        setError(null)
+        liveBridgeController.setError(null)
+        try {
+          const translated = translateBridgeSnapshot(snapshotEvent, {
+            currentScript: officialRoleLibrary.buildEditionSnapshot('tb', locale),
+            savedScripts: customScripts,
+            locale,
+          })
+          if (!translated.ok) {
+            autoCreateHandledRef.current = null
+            setError(translated.message)
+            liveBridgeController.setError(translated.message)
+            return
+          }
+          const service = getMatchService()
+          const created = await service.createFromScriptSnapshot(
+            translated.scriptSnapshot,
+            translated.roomLabel,
+            {
+              initialPhaseMode: translated.isNight
+                ? 'setup-and-night1'
+                : 'setup-only',
+            },
+          )
+          const applied = await service.applyGrimoireOpeningImport(created, {
+            script: translated.scriptSnapshot,
+            players: translated.seats.map((s) => s.player),
+            demonBluffRoleIds: translated.demonBluffRoleIds,
+          })
+          const saved = await service.save({
+            ...applied,
+            meta: {
+              ...(applied.meta ?? {}),
+              liveBridge: {
+                roomId: activeBridgeId,
+                lastAppliedSeq: snapshotEvent.seq,
+              },
+            },
+          })
+          liveBridgeController.setSeatOccupancy(
+            buildOccupancyMapFromSnapshot(saved, translated),
+          )
+          liveBridgeController.setSyncMode('setup_calibration', false)
+          liveBridgeController.bindToMatch(
+            saved.id,
+            snapshotEvent.seq,
+            translated.isNight,
+          )
+          setLiveBridgeModalOpen(false)
+          navigate(
+            currentRoomId
+              ? `/matches/${saved.id}?tab=log&liveBridgeRoom=${encodeURIComponent(currentRoomId)}`
+              : `/matches/${saved.id}?tab=log`,
+          )
+        } catch (err) {
+          autoCreateHandledRef.current = null
+          const msg = err instanceof Error ? err.message : t('home:errors.createFailed')
+          setError(msg)
+          liveBridgeController.setError(msg)
+        }
+      })()
+    },
+    [canUseLiveBridge, customScripts, locale, navigate, t],
+  )
+
+  const liveBridge = useLiveBridgeSession({
+    onEvents: canUseLiveBridge ? handleHomeBridgeEvents : undefined,
+  })
 
   const handleGroupModeChange = useCallback((next: MatchGroupMode) => {
     setGroupMode(next)
@@ -741,35 +841,72 @@ export function MatchListPage() {
                 {t('home:matchCount', { count: matches.length })}
               </span>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5 xl:hidden">
-              <Link
-                to="/import"
-                data-testid="mobile-home-import-btn"
-                onPointerEnter={() => preloadRoute('/import')}
-                onFocus={() => preloadRoute('/import')}
-                onClick={(e) => pageTransition(e, '/import')}
-                className="btn-secondary inline-flex min-h-8 shrink-0 items-center px-2.5 py-1 text-xs touch-manipulation"
-              >
-                {t('home:rail.importReplaysShort')}
-              </Link>
-              <button
-                type="button"
-                disabled={creating}
-                data-testid="mobile-home-guide-btn"
-                onClick={() => void openSampleMatch(true)}
-                className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs touch-manipulation"
-              >
-                {t('home:actions.guideShort')}
-              </button>
-              <button
-                type="button"
-                disabled={creating}
-                data-testid="mobile-home-new-match-btn"
-                onClick={() => void createMatch()}
-                className="btn-primary min-h-8 shrink-0 px-3 py-1 text-xs shadow-xs touch-manipulation"
-              >
-                {creating ? t('home:actions.creating') : t('home:actions.newMatchShort')}
-              </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {canUseLiveBridge ? (
+                <button
+                  type="button"
+                  data-testid="home-live-bridge-btn"
+                  title={t('home:liveBridge.connectBtnTitle')}
+                  onClick={() => {
+                    liveBridgeController.setMode('auto_create')
+                    liveBridgeController.setError(null)
+                    setLiveBridgeModalOpen(true)
+                    const hasActiveChannel =
+                      Boolean(liveBridge.roomId) ||
+                      liveBridge.connectionChannel === 'direct'
+                    if (
+                      !hasActiveChannel ||
+                      liveBridge.status === 'closed' ||
+                      liveBridge.status === 'error'
+                    ) {
+                      void liveBridge.createRoom('auto_create', null)
+                    }
+                  }}
+                  className="btn-secondary hidden min-h-8 shrink-0 items-center gap-1.5 border-[var(--brass)]/75 px-3 py-1 text-xs font-medium text-[var(--ink)] lg:inline-flex"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`size-1.5 rounded-full ${
+                      liveBridge.paired
+                        ? 'bg-[var(--crystal)]'
+                        : liveBridge.roomId
+                          ? 'bg-[var(--brass)]'
+                          : 'bg-[var(--accent)]'
+                    }`}
+                  />
+                  <span>{t('home:liveBridge.connectBtn')}</span>
+                </button>
+              ) : null}
+              <div className="flex shrink-0 items-center gap-1.5 xl:hidden">
+                <Link
+                  to="/import"
+                  data-testid="mobile-home-import-btn"
+                  onPointerEnter={() => preloadRoute('/import')}
+                  onFocus={() => preloadRoute('/import')}
+                  onClick={(e) => pageTransition(e, '/import')}
+                  className="btn-secondary inline-flex min-h-8 shrink-0 items-center px-2.5 py-1 text-xs touch-manipulation"
+                >
+                  {t('home:rail.importReplaysShort')}
+                </Link>
+                <button
+                  type="button"
+                  disabled={creating}
+                  data-testid="mobile-home-guide-btn"
+                  onClick={() => void openSampleMatch(true)}
+                  className="btn-secondary min-h-8 shrink-0 px-2.5 py-1 text-xs touch-manipulation"
+                >
+                  {t('home:actions.guideShort')}
+                </button>
+                <button
+                  type="button"
+                  disabled={creating}
+                  data-testid="mobile-home-new-match-btn"
+                  onClick={() => void createMatch()}
+                  className="btn-primary min-h-8 shrink-0 px-3 py-1 text-xs shadow-xs touch-manipulation"
+                >
+                  {creating ? t('home:actions.creating') : t('home:actions.newMatchShort')}
+                </button>
+              </div>
             </div>
           </div>
         </header>
@@ -1038,6 +1175,34 @@ export function MatchListPage() {
         onCancel={() => setPendingDeleteMatch(null)}
         onConfirm={() => void confirmDeleteMatch()}
       />
+
+      {canUseLiveBridge ? (
+        <LiveBridgeConnectModal
+          open={liveBridgeModalOpen}
+          mode="auto_create"
+          status={liveBridge.status}
+          roomId={liveBridge.roomId}
+          connectionChannel={liveBridge.connectionChannel}
+          extensionDetected={liveBridge.extensionDetected}
+          directGrimoireReady={liveBridge.directGrimoireReady}
+          directIsSpectator={liveBridge.directIsSpectator}
+          pairCode={liveBridge.pairCode}
+          pairCodeExpiresAt={liveBridge.pairCodeExpiresAt}
+          paired={liveBridge.paired}
+          error={liveBridge.error}
+          onCreateRoom={() => liveBridge.createRoom('auto_create', null)}
+          onConnectDirect={() =>
+            liveBridge.connectDirect({ mode: 'auto_create', matchId: null })
+          }
+          onRequestDirectSnapshot={() =>
+            liveBridge.requestDirectSnapshot({ mode: 'auto_create' })
+          }
+          onDisconnect={liveBridge.disconnect}
+          onPairSimulator={liveBridge.pairSimulator}
+          onPushSimulatedEvents={liveBridge.pushSimulatedEvents}
+          onClose={() => setLiveBridgeModalOpen(false)}
+        />
+      ) : null}
     </div>
   )
 }

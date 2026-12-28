@@ -12,8 +12,9 @@ COPY server.ts ./
 COPY server ./server
 COPY api ./api
 COPY scripts ./scripts
+COPY browser-bridge ./browser-bridge
 
-RUN npm run build && npm prune --omit=dev && rm -rf /root/.npm
+RUN npm run build && node browser-bridge/build.mjs && npm prune --omit=dev && rm -rf /root/.npm
 
 FROM node:24-alpine AS runner
 WORKDIR /app
@@ -31,6 +32,7 @@ COPY --from=builder /app/server ./server
 COPY --from=builder /app/api ./api
 COPY --from=builder /app/scripts ./scripts
 COPY --from=builder /app/src/data ./src/data
+COPY --from=builder /app/browser-bridge/dist ./browser-bridge/dist
 
 RUN mkdir -p /app/data/uploads && chown -R node:node /app
 

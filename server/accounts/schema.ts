@@ -4,6 +4,33 @@ export type RegistrationMode = 'invite_only' | 'open' | 'closed'
 export type ProfileVisibility = 'private' | 'logged_in' | 'public'
 export type UserAccountStatus = 'active' | 'suspended'
 export type GroupBadgeTone = 'neutral' | 'crystal' | 'brass' | 'crimson' | 'sage'
+export type ExperimentalFeatureKey = 'grimoire_live_bridge'
+
+export const EXPERIMENTAL_FEATURE_KEYS: readonly ExperimentalFeatureKey[] = [
+  'grimoire_live_bridge',
+]
+
+export function parseExperimentalFeaturesJson(raw: unknown): ExperimentalFeatureKey[] {
+  let list: unknown = raw
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return []
+    try {
+      list = JSON.parse(trimmed)
+    } catch {
+      return []
+    }
+  }
+  if (!Array.isArray(list)) return []
+  const allowed = new Set<string>(EXPERIMENTAL_FEATURE_KEYS)
+  const present = new Set<ExperimentalFeatureKey>()
+  for (const item of list) {
+    if (typeof item === 'string' && allowed.has(item)) {
+      present.add(item as ExperimentalFeatureKey)
+    }
+  }
+  return EXPERIMENTAL_FEATURE_KEYS.filter((k) => present.has(k))
+}
 
 export const GROUP_BADGE_TONES: readonly GroupBadgeTone[] = [
   'neutral',
@@ -32,6 +59,8 @@ export interface UserGroupSummary {
   quotaMediaBytes: number
   quotaShares: number
   allowPublicProfile: boolean
+  allowLiveBridge: boolean
+  experimentalFeatures: ExperimentalFeatureKey[]
   showBadge: boolean
   badgeTone: GroupBadgeTone
   sortOrder: number
@@ -116,6 +145,8 @@ export interface AuthUser {
   quotaMediaBytes: number
   quotaShares: number
   allowPublicProfile: boolean
+  allowLiveBridge: boolean
+  experimentalFeatures: ExperimentalFeatureKey[]
   usedMediaBytes: number
   recoveryCodesRemaining: number
   createdAt: string
@@ -152,6 +183,8 @@ export interface AdminUserSummary {
   quotaMediaBytes: number
   quotaShares: number
   allowPublicProfile: boolean
+  allowLiveBridge: boolean
+  experimentalFeatures: ExperimentalFeatureKey[]
   usedMediaBytes: number
   recoveryCodesRemaining: number
   createdAt: string
@@ -537,6 +570,8 @@ export interface ValidCreateUserGroupInput {
   quotaMediaBytes: number
   quotaShares: number
   allowPublicProfile: boolean
+  allowLiveBridge?: boolean
+  experimentalFeatures?: ExperimentalFeatureKey[]
   showBadge: boolean
   badgeTone: GroupBadgeTone
   isDefault: boolean
@@ -551,6 +586,8 @@ export interface ValidUpdateUserGroupInput {
   quotaMediaBytes?: number
   quotaShares?: number
   allowPublicProfile?: boolean
+  allowLiveBridge?: boolean
+  experimentalFeatures?: ExperimentalFeatureKey[]
   showBadge?: boolean
   badgeTone?: GroupBadgeTone
   isDefault?: boolean
@@ -596,6 +633,29 @@ export function validateCreateUserGroupInput(
   if (typeof obj.allowPublicProfile !== 'boolean') {
     return { ok: false, status: 400, error: '公开主页开关无效' }
   }
+  if (
+    'allowLiveBridge' in obj &&
+    obj.allowLiveBridge !== undefined &&
+    typeof obj.allowLiveBridge !== 'boolean'
+  ) {
+    return { ok: false, status: 400, error: '魔典实时联动开关无效' }
+  }
+  let experimentalFeatures: ExperimentalFeatureKey[] = []
+  if ('experimentalFeatures' in obj && obj.experimentalFeatures !== undefined) {
+    if (!Array.isArray(obj.experimentalFeatures)) {
+      return { ok: false, status: 400, error: '实验性功能清单须为数组' }
+    }
+    const allowedSet = new Set<string>(EXPERIMENTAL_FEATURE_KEYS)
+    for (const key of obj.experimentalFeatures) {
+      if (typeof key !== 'string' || !allowedSet.has(key)) {
+        return { ok: false, status: 400, error: '存在无效的实验性功能标识' }
+      }
+    }
+    experimentalFeatures = parseExperimentalFeaturesJson(obj.experimentalFeatures)
+  } else if (obj.allowLiveBridge === true) {
+    experimentalFeatures = ['grimoire_live_bridge']
+  }
+  const allowLiveBridge = experimentalFeatures.includes('grimoire_live_bridge')
   if (typeof obj.showBadge !== 'boolean') {
     return { ok: false, status: 400, error: '徽章显示开关无效' }
   }
@@ -621,6 +681,8 @@ export function validateCreateUserGroupInput(
       quotaMediaBytes: quotaMediaMb * 1024 * 1024,
       quotaShares,
       allowPublicProfile: obj.allowPublicProfile,
+      allowLiveBridge,
+      experimentalFeatures,
       showBadge: obj.showBadge,
       badgeTone: rawTone as GroupBadgeTone,
       isDefault,
@@ -700,6 +762,26 @@ export function validateUpdateUserGroupInput(
       return { ok: false, status: 400, error: '公开主页开关无效' }
     }
     patch.allowPublicProfile = obj.allowPublicProfile
+  }
+  if ('experimentalFeatures' in obj) {
+    if (!Array.isArray(obj.experimentalFeatures)) {
+      return { ok: false, status: 400, error: '实验性功能清单须为数组' }
+    }
+    const allowedSet = new Set<string>(EXPERIMENTAL_FEATURE_KEYS)
+    for (const key of obj.experimentalFeatures) {
+      if (typeof key !== 'string' || !allowedSet.has(key)) {
+        return { ok: false, status: 400, error: '存在无效的实验性功能标识' }
+      }
+    }
+    const normalized = parseExperimentalFeaturesJson(obj.experimentalFeatures)
+    patch.experimentalFeatures = normalized
+    patch.allowLiveBridge = normalized.includes('grimoire_live_bridge')
+  } else if ('allowLiveBridge' in obj) {
+    if (typeof obj.allowLiveBridge !== 'boolean') {
+      return { ok: false, status: 400, error: '魔典实时联动开关无效' }
+    }
+    patch.allowLiveBridge = obj.allowLiveBridge
+    patch.experimentalFeatures = obj.allowLiveBridge ? ['grimoire_live_bridge'] : []
   }
   if ('showBadge' in obj) {
     if (typeof obj.showBadge !== 'boolean') {

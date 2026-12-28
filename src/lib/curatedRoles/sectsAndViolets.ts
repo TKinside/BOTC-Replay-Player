@@ -1033,14 +1033,34 @@ export const SECTS_AND_VIOLETS_CURATED_SPECS: readonly CuratedRoleSpec[] = [
     },
   },
 
-  // 24. 涡流 (Vortox) — 次夜起击杀 + 白天无人被处决邪恶获胜
+  // 24. 涡流 (Vortox) — 开局镇民错误情报 + 次夜起击杀 + 白天无人被处决邪恶获胜
   {
     id: 'vortox',
     edition: 'snv',
-    mechanics: { timing: ['other-nights', 'day'], oncePerGame: false, worksWhileDead: false },
+    mechanics: { timing: ['other-nights', 'day', 'setup'], oncePerGame: false, worksWhileDead: false },
     buildSuggestions: (_ctx, locale) => {
       const isEn = locale === 'en'
       return [
+        {
+          id: 'curated-vortox-false-info',
+          label: isEn
+            ? 'Setup: all Townsfolk abilities yield false info'
+            : '所有镇民玩家的能力都会产生错误信息',
+          hint: isEn
+            ? 'Logs Vortox setup rule that all Townsfolk abilities yield false information'
+            : '开局一键记录涡流在场，所有镇民玩家的能力都会产生错误信息',
+          icon: 'poison-drunk',
+          badge: isEn ? 'Setup' : '开局标记',
+          timingOverride: ['setup'],
+          worksWhileDeadOverride: false,
+          action: {
+            kind: 'instant-snippet',
+            buildSnippet: (actorToken) =>
+              isEn
+                ? `${actorToken} is in play: all Townsfolk abilities yield false information`
+                : `${actorToken}在场，所有镇民玩家的能力都会产生错误信息`,
+          },
+        },
         {
           id: 'choose-then-death',
           label: isEn

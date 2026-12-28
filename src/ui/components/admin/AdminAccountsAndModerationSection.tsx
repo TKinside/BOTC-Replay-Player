@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
+  EXPERIMENTAL_FEATURES_CATALOG,
   formatByteSize,
   GROUP_BADGE_TONES,
   REGISTRATION_MODES,
@@ -9,6 +10,7 @@ import {
   type AdminUserSummary,
   type CreatedInviteCode,
   type CreateUserGroupPayload,
+  type ExperimentalFeatureKey,
   type GroupBadgeTone,
   type RegistrationMode,
   type UserAccountStatus,
@@ -67,6 +69,7 @@ interface GroupFormValues {
   quotaMediaMb: string
   quotaShares: string
   allowPublicProfile: boolean
+  experimentalFeatures: ExperimentalFeatureKey[]
   showBadge: boolean
   badgeTone: GroupBadgeTone
   isDefault: boolean
@@ -82,6 +85,7 @@ function makeInitialGroupForm(group?: UserGroupSummary): GroupFormValues {
       quotaMediaMb: '10',
       quotaShares: '20',
       allowPublicProfile: true,
+      experimentalFeatures: [],
       showBadge: true,
       badgeTone: 'sage',
       isDefault: false,
@@ -95,6 +99,7 @@ function makeInitialGroupForm(group?: UserGroupSummary): GroupFormValues {
     quotaMediaMb: String(Math.round(group.quotaMediaBytes / (1024 * 1024))),
     quotaShares: String(group.quotaShares),
     allowPublicProfile: group.allowPublicProfile,
+    experimentalFeatures: [...(group.experimentalFeatures ?? [])],
     showBadge: group.showBadge,
     badgeTone: group.badgeTone,
     isDefault: group.isDefault,
@@ -130,6 +135,7 @@ function GroupEditorForm({
         quotaMediaMb: Math.max(0, Number.parseInt(form.quotaMediaMb, 10) || 0),
         quotaShares: Math.max(0, Number.parseInt(form.quotaShares, 10) || 0),
         allowPublicProfile: form.allowPublicProfile,
+        experimentalFeatures: form.experimentalFeatures,
         showBadge: form.showBadge,
         badgeTone: form.badgeTone,
         isDefault: form.isDefault,
@@ -271,6 +277,57 @@ function GroupEditorForm({
           <span>{t('admin:accounts.groupIsDefault')}</span>
         </label>
       </div>
+
+      <fieldset
+        data-testid={`${testIdPrefix}-experimental-features`}
+        className="space-y-2 rounded-[2px] border border-[var(--crystal)]/35 bg-[var(--bg-panel)]/65 p-2.5"
+      >
+        <legend className="px-1 text-[11px] font-semibold text-[var(--crystal)]">
+          {t('admin:accounts.experimentalSectionTitle')}
+        </legend>
+        <p className="text-[11px] text-[var(--ink-muted)]">
+          {t('admin:accounts.experimentalSectionHint')}
+        </p>
+        <div className="space-y-1.5">
+          {EXPERIMENTAL_FEATURES_CATALOG.map((feat) => {
+            const checked = form.experimentalFeatures.includes(feat.key)
+            return (
+              <label
+                key={feat.key}
+                className="flex cursor-pointer items-start gap-2 rounded-[2px] border border-[var(--line)]/70 bg-[var(--bg-elevated)] px-2.5 py-2 text-xs text-[var(--ink)]"
+              >
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  data-testid={`${testIdPrefix}-exp-${feat.key}`}
+                  checked={checked}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      experimentalFeatures: e.target.checked
+                        ? Array.from(new Set([...p.experimentalFeatures, feat.key]))
+                        : p.experimentalFeatures.filter((k) => k !== feat.key),
+                    }))
+                  }
+                />
+                <span className="min-w-0 space-y-0.5">
+                  <span className="flex flex-wrap items-center gap-1.5 font-medium">
+                    <span>{t(`admin:accounts.experimentalFeatures.${feat.key}.label`)}</span>
+                    {feat.desktopOnly ? (
+                      <span className="rounded-[2px] border border-[var(--brass)]/45 bg-[#F7F0DE] px-1 py-0.5 text-[10px] font-normal text-[#7A5C22]">
+                        {t('admin:accounts.experimentalDesktopOnly')}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="block text-[11px] font-normal text-[var(--ink-muted)]">
+                    {t(`admin:accounts.experimentalFeatures.${feat.key}.description`)}
+                  </span>
+                </span>
+              </label>
+            )
+          })}
+        </div>
+      </fieldset>
 
       <div className="flex items-center justify-between gap-2 border-t border-[var(--line)]/60 pt-2">
         <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted)]">
@@ -912,6 +969,15 @@ export function AdminAccountsAndModerationSection({
                                   {t('admin:accounts.groupDefaultTag')}
                                 </span>
                               ) : null}
+                              {(grp.experimentalFeatures ?? []).map((featKey) => (
+                                <span
+                                  key={featKey}
+                                  data-testid={`group-exp-badge-${featKey}`}
+                                  className="rounded-[2px] border border-[var(--crystal)]/45 bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--crystal)]"
+                                >
+                                  {t(`admin:accounts.experimentalFeatures.${featKey}.badge`)}
+                                </span>
+                              ))}
                               <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
                                 {t('admin:accounts.groupMemberCount', { count: grp.memberCount })}
                               </span>

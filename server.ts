@@ -45,6 +45,8 @@ import { createSocialStore } from './server/social/db.ts'
 import { createSocialRouter } from './server/social/router.ts'
 import { createGlobalStatsStore } from './server/stats/db.ts'
 import { createGlobalStatsRouter } from './server/stats/router.ts'
+import { createLiveBridgeStore } from './server/liveBridge/store.ts'
+import { createLiveBridgeRouter } from './server/liveBridge/router.ts'
 import { createMaintenanceStore } from './server/maintenance/store.ts'
 import {
   createMaintenanceGate,
@@ -117,6 +119,7 @@ async function startServer() {
     },
   })
   const mediaStore = createMediaStore(db)
+  const liveBridgeStore = createLiveBridgeStore()
   const backupScheduler = createBackupScheduler({
     db,
     dbPath,
@@ -288,6 +291,13 @@ async function startServer() {
       allowedOrigins,
     }),
   )
+  app.use(
+    createLiveBridgeRouter({
+      store: liveBridgeStore,
+      userStore,
+      allowedOrigins,
+    }),
+  )
   app.use(createVisionProxyRouter({ allowedOrigins, userStore }))
 
   if (IS_PROD) {
@@ -385,6 +395,7 @@ async function startServer() {
     shuttingDown = true
     backupScheduler.stop()
     socialStore.flushViewCounts()
+    liveBridgeStore.shutdown()
     server.close(() => {
       socialStore.flushViewCounts()
       store.close()

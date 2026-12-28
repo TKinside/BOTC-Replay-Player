@@ -27,3 +27,6 @@ dist-ssr
 /data/
 .env
 !.env.example
+
+# Generated browser bridge bundles & extension zip
+browser-bridge/dist/

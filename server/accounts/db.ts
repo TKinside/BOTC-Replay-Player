@@ -13,6 +13,7 @@ import {
   generateTempPassword,
   hashInviteCode,
   hashRecoveryCode,
+  parseExperimentalFeaturesJson,
   REGISTRATION_MODES,
   type AdminInviteCodeItem,
   type AdminUserPatchInput,
@@ -80,6 +81,7 @@ interface UserRow {
   group_quota_media_bytes: number
   group_quota_shares: number
   group_allow_public_profile: number
+  group_experimental_features?: string
   group_show_badge: number
   group_badge_tone: string
   used_media_bytes: number
@@ -97,6 +99,7 @@ interface GroupRow {
   quota_media_bytes: number
   quota_shares: number
   allow_public_profile: number
+  experimental_features?: string
   show_badge: number
   badge_tone: string
   sort_order: number
@@ -129,6 +132,7 @@ function mapGroupBadge(
 }
 
 function mapGroupRow(row: GroupRow): UserGroupSummary {
+  const experimentalFeatures = parseExperimentalFeaturesJson(row.experimental_features)
   return {
     id: row.id,
     name: row.name,
@@ -139,6 +143,8 @@ function mapGroupRow(row: GroupRow): UserGroupSummary {
     quotaMediaBytes: Math.max(0, Number(row.quota_media_bytes) || 0),
     quotaShares: Math.max(0, Number(row.quota_shares) || 0),
     allowPublicProfile: row.allow_public_profile === 1,
+    allowLiveBridge: experimentalFeatures.includes('grimoire_live_bridge'),
+    experimentalFeatures,
     showBadge: row.show_badge === 1,
     badgeTone: row.badge_tone as GroupBadgeTone,
     sortOrder: Number(row.sort_order) || 100,
@@ -159,6 +165,7 @@ const USER_SELECT_WITH_GROUP = `
   g.quota_media_bytes AS group_quota_media_bytes,
   g.quota_shares AS group_quota_shares,
   g.allow_public_profile AS group_allow_public_profile,
+  g.experimental_features AS group_experimental_features,
   g.show_badge AS group_show_badge,
   g.badge_tone AS group_badge_tone
 `
@@ -185,6 +192,7 @@ function mapAuthUser(
     row.group_quota_shares !== undefined && row.group_quota_shares !== null
       ? Math.max(0, Number(row.group_quota_shares) || 0)
       : 0
+  const experimentalFeatures = parseExperimentalFeaturesJson(row.group_experimental_features)
   return {
     id: row.id,
     handle: row.handle,
@@ -207,6 +215,8 @@ function mapAuthUser(
     quotaMediaBytes,
     quotaShares,
     allowPublicProfile: row.group_allow_public_profile === 1,
+    allowLiveBridge: experimentalFeatures.includes('grimoire_live_bridge'),
+    experimentalFeatures,
     usedMediaBytes: Number(row.used_media_bytes) || 0,
     recoveryCodesRemaining: parseRecoveryHashes(row.recovery_hashes_json).length,
     createdAt: row.created_at,
@@ -236,6 +246,8 @@ function mapAdminUser(
     quotaMediaBytes: user.quotaMediaBytes,
     quotaShares: user.quotaShares,
     allowPublicProfile: user.allowPublicProfile,
+    allowLiveBridge: user.allowLiveBridge,
+    experimentalFeatures: user.experimentalFeatures,
     usedMediaBytes: user.usedMediaBytes,
     recoveryCodesRemaining: user.recoveryCodesRemaining,
     createdAt: user.createdAt,
@@ -522,9 +534,9 @@ export function createUserAccountStore(
           INSERT INTO user_groups (
             id, name, description, is_default,
             quota_matches, quota_scripts, quota_media_bytes, quota_shares,
-            allow_public_profile, show_badge, badge_tone, sort_order,
+            allow_public_profile, experimental_features, show_badge, badge_tone, sort_order,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           id,
           input.name,
@@ -535,6 +547,10 @@ export function createUserAccountStore(
           input.quotaMediaBytes,
           input.quotaShares,
           input.allowPublicProfile ? 1 : 0,
+          JSON.stringify(
+            input.experimentalFeatures ??
+              (input.allowLiveBridge ? ['grimoire_live_bridge'] : []),
+          ),
           input.showBadge ? 1 : 0,
           input.badgeTone,
           input.sortOrder,
@@ -605,6 +621,14 @@ export function createUserAccountStore(
         if (patch.allowPublicProfile !== undefined) {
           sets.push('allow_public_profile = ?')
           params.push(patch.allowPublicProfile ? 1 : 0)
+        }
+        if (patch.experimentalFeatures !== undefined) {
+          sets.push('experimental_features = ?')
+          params.push(JSON.stringify(patch.experimentalFeatures))
+        } else if (patch.allowLiveBridge !== undefined) {
+          const features = patch.allowLiveBridge ? ['grimoire_live_bridge'] : []
+          sets.push('experimental_features = ?')
+          params.push(JSON.stringify(features))
         }
         if (patch.showBadge !== undefined) {
           sets.push('show_badge = ?')

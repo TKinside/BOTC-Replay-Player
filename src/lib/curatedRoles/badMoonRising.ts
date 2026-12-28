@@ -1000,6 +1000,24 @@ export const BAD_MOON_RISING_CURATED_SPECS: readonly CuratedRoleSpec[] = [
           },
         },
         {
+          id: 'instant-no-outsiders',
+          label: isEn ? 'Learn: No Outsiders in play' : '得知：场上没有外来者',
+          hint: isEn
+            ? 'Logs "learned: no Outsiders in play" on Night 1'
+            : '首夜直接记为「得知了：场上没有外来者」',
+          icon: 'learn',
+          badge: isEn ? '1-Click' : '一键写入',
+          timingOverride: ['first-night'],
+          worksWhileDeadOverride: false,
+          action: {
+            kind: 'instant-snippet',
+            buildSnippet: (actorToken) =>
+              isEn
+                ? `${actorToken} learned: no Outsiders in play`
+                : `${actorToken}得知了：场上没有外来者`,
+          },
+        },
+        {
           id: 'choose-then-death',
           label: isEn
             ? 'Choose 1 player (auto-kill)'

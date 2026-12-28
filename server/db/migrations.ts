@@ -456,6 +456,28 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       `)
     },
   },
+  {
+    version: 9,
+    name: 'phase9_user_group_experimental_features',
+    up(db) {
+      const cols = db
+        .prepare('PRAGMA table_info(user_groups)')
+        .all() as unknown as Array<{ name: string }>
+      const hasExperimental = cols.some((c) => c.name === 'experimental_features')
+      if (!hasExperimental) {
+        db.exec(
+          "ALTER TABLE user_groups ADD COLUMN experimental_features TEXT NOT NULL DEFAULT '[]';",
+        )
+      }
+      if (cols.some((c) => c.name === 'allow_live_bridge')) {
+        db.exec(`
+          UPDATE user_groups
+          SET experimental_features = '["grimoire_live_bridge"]'
+          WHERE allow_live_bridge = 1 AND experimental_features = '[]';
+        `)
+      }
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

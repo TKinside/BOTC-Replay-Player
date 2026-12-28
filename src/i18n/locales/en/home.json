@@ -154,5 +154,9 @@
     "text": "{{count}} local replay(s) are stored only in this browser and can be lost if site data is cleared. Sign up free for automatic cloud sync, 30-day trash recovery, stats, and replay.",
     "registerBtn": "Sign Up & Sync",
     "loginBtn": "Sign In & Sync"
+  },
+  "liveBridge": {
+    "connectBtn": "Connect Grimoire",
+    "connectBtnTitle": "Connect online Grimoire to auto-create and sync a match (desktop only)"
   }
 }

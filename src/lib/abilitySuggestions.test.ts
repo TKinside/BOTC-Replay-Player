@@ -1291,7 +1291,10 @@ describe('205-role Wiki wording precision (audit regression coverage)', () => {
       phaseKind: 'night',
       phaseIndex: 1,
     })
-    expect(gfN1.primarySuggestions.map((s) => s.action.kind)).toEqual(['learn-roles'])
+    expect(gfN1.primarySuggestions.map((s) => s.action.kind)).toEqual([
+      'learn-roles',
+      'instant-snippet',
+    ])
     expect(gfN1.secondarySuggestions[0]?.relevanceReason).toBe('次夜起生效')
 
     const gfN2 = inferAbilitySuggestionReport(getWikiRoleDef('godfather'), {
@@ -2113,7 +2116,7 @@ describe('Curated Batch 2 — Bad Moon Rising (25 roles)', () => {
         phaseKind: 'night',
         phaseIndex: 1,
       }).primarySuggestions.map((s) => s.id),
-    ).toEqual(['learn-roles'])
+    ).toEqual(['learn-roles', 'instant-no-outsiders'])
     expect(
       inferAbilitySuggestionReport(getWikiRoleDef('godfather'), {
         phaseKind: 'night',
@@ -2644,11 +2647,46 @@ describe('Curated Batch 3 — Sects & Violets (25 roles)', () => {
       expect(findRecentExecutedPlayerId(m, 'd1')).toBe('p2')
     }
 
+    // Vortox setup false info rule (zh-CN + en zero CJK)
+    const vortoxSetupZh = inferAbilitySuggestionReport(getWikiRoleDef('vortox'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+      locale: 'zh-CN',
+    }).primarySuggestions[0]!
+    expect(vortoxSetupZh.id).toBe('curated-vortox-false-info')
+    if (vortoxSetupZh.action.kind !== 'instant-snippet') throw new Error('Expected Vortox setup instant snippet')
+    const vortoxSetupZhText = vortoxSetupZh.action.buildSnippet('@#p1')
+    expect(vortoxSetupZhText.startsWith('@#p1')).toBe(true)
+    expect(vortoxSetupZhText).toContain('所有镇民玩家的能力都会产生错误信息')
+    expect(parseVictoryOutcomeFromText(vortoxSetupZhText)).toBeNull()
+
+    const vortoxSetupEn = inferAbilitySuggestionReport(getWikiRoleDef('vortox'), {
+      phaseKind: 'setup',
+      phaseIndex: 0,
+      locale: 'en',
+    }).primarySuggestions[0]!
+    expect(vortoxSetupEn.id).toBe('curated-vortox-false-info')
+    if (vortoxSetupEn.action.kind !== 'instant-snippet') throw new Error('Expected Vortox setup EN instant snippet')
+    const vortoxSetupEnText = vortoxSetupEn.action.buildSnippet('@#p1')
+    expect(/[\u4e00-\u9fff]/.test(vortoxSetupEn.label)).toBe(false)
+    expect(/[\u4e00-\u9fff]/.test(vortoxSetupEn.hint ?? '')).toBe(false)
+    expect(/[\u4e00-\u9fff]/.test(vortoxSetupEn.badge ?? '')).toBe(false)
+    expect(/[\u4e00-\u9fff]/.test(vortoxSetupEnText)).toBe(false)
+    expect(parseVictoryOutcomeFromText(vortoxSetupEnText)).toBeNull()
+
+    // Vortox other-nights primary remains night kill
+    const vortoxNight = inferAbilitySuggestionReport(getWikiRoleDef('vortox'), {
+      phaseKind: 'night',
+      phaseIndex: 2,
+    }).primarySuggestions[0]!
+    expect(vortoxNight.id).toBe('choose-then-death')
+
     // Vortox no-execution day win
     const vortoxDay = inferAbilitySuggestionReport(getWikiRoleDef('vortox'), {
       phaseKind: 'day',
       phaseIndex: 1,
     }).primarySuggestions[0]!
+    expect(vortoxDay.id).toBe('curated-vortox-no-execution')
     if (vortoxDay.action.kind !== 'instant-snippet') throw new Error('Expected Vortox instant snippet')
     expect(parseVictoryOutcomeFromText(vortoxDay.action.buildSnippet('@#p1'))?.winner).toBe('evil')
 

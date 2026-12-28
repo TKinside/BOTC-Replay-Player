@@ -117,20 +117,22 @@ function mountPublicAndAuthRoutes(
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     const maintenance = options.getMaintenanceState?.(req) ?? null
+    const current = isMaintenanceBlocking(maintenance)
+      ? null
+      : guards.getCurrentUser(req)
     const authFields = isMaintenanceBlocking(maintenance)
       ? {}
-      : (() => {
-          const current = guards.getCurrentUser(req)
-          return {
-            authenticated: current !== null,
-            user: current?.user ?? null,
-          }
-        })()
+      : {
+          authenticated: current !== null,
+          user: current?.user ?? null,
+        }
     res.status(200).json({
       available: true,
       auth: true,
       sync: true,
       social: true,
+      liveBridge:
+        current?.user.experimentalFeatures.includes('grimoire_live_bridge') === true,
       media: options.cosMediaConfigured,
       registrationMode: options.userStore.getRegistrationMode(),
       cosBackupConfigured: options.cosBackupConfigured,

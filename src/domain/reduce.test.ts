@@ -18,8 +18,10 @@ import {
   assignRole,
   formatPhaseEnLabel,
   formatPhaseLabel,
+  movePlayerSeat,
   parsePlayerNames,
   readMatchDemonBluffs,
+  reconcileMatchOpeningSetup,
   removePhase,
   replaceMatchOpeningSetup,
   setMatchDemonBluffs,
@@ -589,6 +591,67 @@ describe('domain/matchMutations', () => {
     expect(replaced.players.map((p) => p.name)).toEqual(['新甲', '新乙'])
     expect(replaced.players[1]?.cognitiveOverrideRoleId).toBe('drunk')
     expect(readMatchDemonBluffs(replaced)).toEqual(['chef'])
+  })
+
+  it('moves player seats preserving all player UUIDs and re-indexing 0..n-1', () => {
+    let match = addPlayers(emptyMatch(), ['Carol', 'Dave'])
+    const [p1, p2, p3, p4] = match.players
+    match = assignRole(match, p4!.id, 'imp')
+
+    // Invalid / no-op moves return original match reference
+    expect(movePlayerSeat(match, 1, 1)).toBe(match)
+    expect(movePlayerSeat(match, -1, 2)).toBe(match)
+    expect(movePlayerSeat(match, 0, 99)).toBe(match)
+
+    const moved = movePlayerSeat(match, 3, 1)
+    expect(moved.players.map((p) => p.id)).toEqual([
+      p1!.id,
+      p4!.id,
+      p2!.id,
+      p3!.id,
+    ])
+    expect(moved.players.map((p) => p.seatIndex)).toEqual([0, 1, 2, 3])
+    expect(moved.players[1]?.roleId).toBe('imp')
+  })
+
+  it('reconciles opening setup losslessly preserving player UUIDs, tail players, and referenced empty seat names', () => {
+    let match = addPlayers(emptyMatch(), ['Carol'])
+    const [p1, p2, p3] = match.players
+    match = assignRole(match, p1!.id, 'chef')
+    match = assignRole(match, p2!.id, 'empath')
+
+    const reconciled = reconcileMatchOpeningSetup(match, {
+      players: [
+        { existingPlayerId: p2!.id, name: 'BobRenamed', roleId: 'fortuneteller' },
+        { name: '玩家2', roleId: 'poisoner' },
+      ],
+      demonBluffRoleIds: ['washerwoman', 'librarian'],
+      preserveExtraTailPlayers: true,
+      preserveEmptySeatNamesForIds: new Set([p1!.id]),
+    })
+
+    // p2 matched by existingPlayerId; seat index 1 matched p2? No, p2 used -> fallback matches p1? Let's verify exact seat order:
+    expect(reconciled.players[0]?.id).toBe(p2!.id)
+    expect(reconciled.players[0]?.name).toBe('BobRenamed')
+    expect(reconciled.players[0]?.roleId).toBe('fortuneteller')
+    // Existing players [p1, p2, p3]: seat 1 had p2 (already used), so seat 1 created a fresh player; p1 & p3 preserved in tail
+    expect(reconciled.players.map((p) => p.seatIndex)).toEqual([0, 1, 2, 3])
+    expect(reconciled.players.some((p) => p.id === p1!.id)).toBe(true)
+    expect(reconciled.players.some((p) => p.id === p3!.id)).toBe(true)
+    expect(readMatchDemonBluffs(reconciled)).toEqual(['washerwoman', 'librarian'])
+
+    // Direct seat-index match preserves UUID and referenced name when incoming seat is empty generic placeholder
+    const sameOrder = reconcileMatchOpeningSetup(match, {
+      players: [
+        { name: '玩家1', roleId: 'chef' },
+        { name: 'Bob2', roleId: 'empath', cognitiveOverrideRoleId: 'drunk' },
+      ],
+      preserveEmptySeatNamesForIds: new Set([p1!.id]),
+    })
+    expect(sameOrder.players.map((p) => p.id)).toEqual([p1!.id, p2!.id])
+    expect(sameOrder.players[0]?.name).toBe('Alice')
+    expect(sameOrder.players[1]?.name).toBe('Bob2')
+    expect(sameOrder.players[1]?.cognitiveOverrideRoleId).toBe('drunk')
   })
 })
 

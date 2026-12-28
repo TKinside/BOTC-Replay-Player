@@ -38,6 +38,56 @@ function normalizeNameKey(name: string): string {
   return name.trim().toLowerCase()
 }
 
+const OUTER_BRACKETS_RE = /^[《》【】[\]「」"'“”‘’]+|[《》【】[\]「」"'“”‘’]+$/g
+const TRAILING_AUTHOR_RE = /\s+(?:by|作者[:：]?)\s+.+$/iu
+const TRAILING_PAREN_AUTHOR_RE = /\s*[（(]\s*(?:by|作者[:：]?)\s*[^)）]+[)）]\s*$/iu
+const TRAILING_VERSION_RE = /\s*[-·•]?\s*v\d+(?:\.\d+)*\s*$/iu
+
+/**
+ * Looser script name key stripping outer brackets, trailing `by 作者` / `(作者：...)`,
+ * trailing `vX.Y` version suffixes, whitespace, and punctuation.
+ */
+export function normalizeLooseScriptNameKey(name: string): string {
+  let clean = name.trim()
+  for (let i = 0; i < 3; i += 1) {
+    const prev = clean
+    clean = clean
+      .replace(OUTER_BRACKETS_RE, '')
+      .replace(TRAILING_PAREN_AUTHOR_RE, '')
+      .replace(TRAILING_AUTHOR_RE, '')
+      .replace(TRAILING_VERSION_RE, '')
+      .trim()
+    if (clean === prev) break
+  }
+  return clean.replace(/[\s·・•_\-—–]/g, '').toLowerCase()
+}
+
+/** Compute role-ID set overlap and Jaccard similarity between two role lists. */
+export function computeScriptRoleOverlap(
+  aRoles: readonly Pick<RoleDef, 'id' | 'name'>[],
+  bRoles: readonly Pick<RoleDef, 'id' | 'name'>[],
+): { overlap: number; union: number; jaccard: number } {
+  const setA = new Set(
+    aRoles.map((r) => cleanRoleKey(r.id) || normalizeNameKey(r.name)).filter(Boolean),
+  )
+  const setB = new Set(
+    bRoles.map((r) => cleanRoleKey(r.id) || normalizeNameKey(r.name)).filter(Boolean),
+  )
+  if (setA.size === 0 || setB.size === 0) {
+    return { overlap: 0, union: Math.max(setA.size, setB.size), jaccard: 0 }
+  }
+  let overlap = 0
+  for (const key of setA) {
+    if (setB.has(key)) overlap += 1
+  }
+  const union = setA.size + setB.size - overlap
+  return {
+    overlap,
+    union,
+    jaccard: union > 0 ? overlap / union : 0,
+  }
+}
+
 function fnv1a32(input: string, seed: number): number {
   let hash = seed >>> 0
   for (let i = 0; i < input.length; i += 1) {
@@ -293,32 +343,10 @@ export function attachSavedScriptLink(
   }
 }
 
-/**
- * Find the best matching `SavedCustomScript` for a match/imported script snapshot:
- * 1. exact `meta.savedScriptId`
- * 2. same normalized name + exact `contentHash`
- * 3. same normalized name + exact `version`
- * 4. same normalized name + highest role-ID overlap
- * 5. same normalized name fallback (first/primary item)
- */
-export function findBestMatchingSavedScript(
+function pickBestSiblingMatch(
   script: Pick<ScriptSnapshot, 'name' | 'roles' | 'version' | 'meta'>,
-  savedScripts: readonly SavedCustomScript[],
+  siblings: readonly SavedCustomScript[],
 ): SavedCustomScript | undefined {
-  const savedId =
-    typeof script.meta?.savedScriptId === 'string'
-      ? script.meta.savedScriptId
-      : undefined
-  if (savedId) {
-    const byId = savedScripts.find((s) => s.id === savedId)
-    if (byId) return byId
-  }
-
-  const nameKey = normalizeNameKey(script.name)
-  if (!nameKey) return undefined
-  const siblings = savedScripts.filter(
-    (s) => normalizeNameKey(s.name) === nameKey,
-  )
   if (siblings.length === 0) return undefined
   if (siblings.length === 1) return siblings[0]
 
@@ -342,21 +370,15 @@ export function findBestMatchingSavedScript(
   }
 
   if (script.roles.length > 0) {
-    const incomingIds = new Set(
-      script.roles.map((r) => cleanRoleKey(r.id)).filter(Boolean),
-    )
     let best: SavedCustomScript | undefined
     let bestScore = -1
     for (const candidate of ordered) {
-      let overlap = 0
-      for (const r of candidate.snapshot.roles) {
-        if (incomingIds.has(cleanRoleKey(r.id))) overlap += 1
-      }
-      const union =
-        incomingIds.size + candidate.snapshot.roles.length - overlap
-      const score = union > 0 ? overlap / union : 0
-      if (score > bestScore) {
-        bestScore = score
+      const { jaccard } = computeScriptRoleOverlap(
+        script.roles,
+        candidate.snapshot.roles,
+      )
+      if (jaccard > bestScore) {
+        bestScore = jaccard
         best = candidate
       }
     }
@@ -364,4 +386,72 @@ export function findBestMatchingSavedScript(
   }
 
   return ordered[0]
+}
+
+/**
+ * Find the best matching `SavedCustomScript` for a match/imported script snapshot:
+ * 1. exact `meta.savedScriptId`
+ * 2. exact normalized name siblings (`contentHash` -> `version` -> overlap -> primary)
+ * 3. loose normalized name siblings (strips `by 作者`, brackets, trailing version)
+ * 4. cross-name exact `contentHash` (`>= 4` roles)
+ * 5. cross-name high role-ID overlap (`>= 6` roles, Jaccard `>= 0.85`)
+ */
+export function findBestMatchingSavedScript(
+  script: Pick<ScriptSnapshot, 'name' | 'roles' | 'version' | 'meta'>,
+  savedScripts: readonly SavedCustomScript[],
+): SavedCustomScript | undefined {
+  const savedId =
+    typeof script.meta?.savedScriptId === 'string'
+      ? script.meta.savedScriptId
+      : undefined
+  if (savedId) {
+    const byId = savedScripts.find((s) => s.id === savedId)
+    if (byId) return byId
+  }
+
+  const nameKey = normalizeNameKey(script.name)
+  if (nameKey) {
+    const exactSiblings = savedScripts.filter(
+      (s) => normalizeNameKey(s.name) === nameKey,
+    )
+    const exactHit = pickBestSiblingMatch(script, exactSiblings)
+    if (exactHit) return exactHit
+  }
+
+  const looseKey = normalizeLooseScriptNameKey(script.name)
+  if (looseKey) {
+    const looseSiblings = savedScripts.filter(
+      (s) => normalizeLooseScriptNameKey(s.name) === looseKey,
+    )
+    const looseHit = pickBestSiblingMatch(script, looseSiblings)
+    if (looseHit) return looseHit
+  }
+
+  if (script.roles.length >= 4) {
+    const orderedAll = savedScripts.slice().sort(compareSavedScriptsByRecency)
+    const incomingHash = computeScriptContentFingerprint(script)
+    const crossHashHit = orderedAll.find(
+      (s) => getSavedScriptContentHash(s) === incomingHash,
+    )
+    if (crossHashHit) return crossHashHit
+  }
+
+  if (script.roles.length >= 6) {
+    const orderedAll = savedScripts.slice().sort(compareSavedScriptsByRecency)
+    let best: SavedCustomScript | undefined
+    let bestScore = -1
+    for (const candidate of orderedAll) {
+      const { overlap, jaccard } = computeScriptRoleOverlap(
+        script.roles,
+        candidate.snapshot.roles,
+      )
+      if (overlap >= 6 && jaccard >= 0.85 && jaccard > bestScore) {
+        bestScore = jaccard
+        best = candidate
+      }
+    }
+    if (best) return best
+  }
+
+  return undefined
 }

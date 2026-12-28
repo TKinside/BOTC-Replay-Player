@@ -1,19 +1,21 @@
-import type {
-  AdminInviteCodeItem,
-  AdminOverviewStats,
-  AdminShareItem,
-  AdminUserSummary,
-  AuthUser,
-  BackupRunSummary,
-  BackupStatusSummary,
-  CreatedInviteCode,
-  CreateUserGroupPayload,
-  ProfileVisibility,
-  RegistrationMode,
-  SiteCapabilities,
-  UpdateUserGroupPayload,
-  UserAccountStatus,
-  UserGroupSummary,
+import {
+  normalizeExperimentalFeatures,
+  type AdminInviteCodeItem,
+  type AdminOverviewStats,
+  type AdminShareItem,
+  type AdminUserSummary,
+  type AuthUser,
+  type BackupRunSummary,
+  type BackupStatusSummary,
+  type CreatedInviteCode,
+  type CreateUserGroupPayload,
+  type ExperimentalFeatureKey,
+  type ProfileVisibility,
+  type RegistrationMode,
+  type SiteCapabilities,
+  type UpdateUserGroupPayload,
+  type UserAccountStatus,
+  type UserGroupSummary,
 } from '@/lib/accountContent'
 import { parseSiteMaintenance } from '@/lib/siteMaintenance'
 
@@ -48,6 +50,7 @@ export const EMPTY_CAPABILITIES: SiteCapabilities = {
   sync: false,
   social: false,
   media: false,
+  liveBridge: false,
   registrationMode: 'closed',
   cosBackupConfigured: false,
   cosMediaConfigured: false,
@@ -69,6 +72,7 @@ export function toSiteCapabilities(res: SiteCapabilitiesResponse): SiteCapabilit
     sync: res.sync,
     social: res.social,
     media: res.media,
+    liveBridge: res.liveBridge === true,
     registrationMode: res.registrationMode,
     cosBackupConfigured: res.cosBackupConfigured,
     cosMediaConfigured: res.cosMediaConfigured,
@@ -87,6 +91,7 @@ export function areSiteCapabilitiesEqual(
     a.sync !== b.sync ||
     a.social !== b.social ||
     a.media !== b.media ||
+    a.liveBridge !== b.liveBridge ||
     a.registrationMode !== b.registrationMode ||
     a.cosBackupConfigured !== b.cosBackupConfigured ||
     a.cosMediaConfigured !== b.cosMediaConfigured
@@ -103,6 +108,36 @@ export function areSiteCapabilitiesEqual(
     ma.startedAt === mb.startedAt &&
     ma.bypass === mb.bypass
   )
+}
+
+function normalizeAuthUser(raw: AuthUser): AuthUser {
+  const experimentalFeatures: ExperimentalFeatureKey[] = Array.isArray(
+    raw?.experimentalFeatures,
+  )
+    ? normalizeExperimentalFeatures(raw.experimentalFeatures)
+    : raw?.allowLiveBridge === true
+      ? ['grimoire_live_bridge']
+      : []
+  return {
+    ...raw,
+    experimentalFeatures,
+    allowLiveBridge: experimentalFeatures.includes('grimoire_live_bridge'),
+  }
+}
+
+function normalizeUserGroup(raw: UserGroupSummary): UserGroupSummary {
+  const experimentalFeatures: ExperimentalFeatureKey[] = Array.isArray(
+    raw?.experimentalFeatures,
+  )
+    ? normalizeExperimentalFeatures(raw.experimentalFeatures)
+    : raw?.allowLiveBridge === true
+      ? ['grimoire_live_bridge']
+      : []
+  return {
+    ...raw,
+    experimentalFeatures,
+    allowLiveBridge: experimentalFeatures.includes('grimoire_live_bridge'),
+  }
 }
 
 export class AuthApiError extends Error {
@@ -170,6 +205,7 @@ export async function fetchSiteCapabilities(
       sync: Boolean(obj.sync),
       social: Boolean(obj.social),
       media: Boolean(obj.media),
+      liveBridge: obj.liveBridge === true,
       registrationMode: obj.registrationMode ?? 'invite_only',
       cosBackupConfigured: Boolean(obj.cosBackupConfigured),
       cosMediaConfigured: Boolean(obj.cosMediaConfigured),
@@ -177,7 +213,8 @@ export async function fetchSiteCapabilities(
     }
     if (typeof obj.authenticated === 'boolean') {
       base.authenticated = obj.authenticated
-      base.user = obj.authenticated ? (obj.user ?? null) : null
+      base.user =
+        obj.authenticated && obj.user ? normalizeAuthUser(obj.user) : null
     }
     return base
   } catch {
@@ -196,7 +233,7 @@ export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser |
     const data = await readJsonSafe(res)
     if (typeof data !== 'object' || data === null) return null
     const obj = data as { authenticated?: boolean; user?: AuthUser | null }
-    return obj.authenticated ? (obj.user ?? null) : null
+    return obj.authenticated && obj.user ? normalizeAuthUser(obj.user) : null
   } catch {
     return null
   }
@@ -210,20 +247,25 @@ export async function registerAccount(payload: {
   inviteCode?: string
   website?: string
 }): Promise<{ user: AuthUser; recoveryCodes: string[] }> {
-  return requestJson('/api/auth/register', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  })
+  const data = await requestJson<{ user: AuthUser; recoveryCodes: string[] }>(
+    '/api/auth/register',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
+  return { ...data, user: normalizeAuthUser(data.user) }
 }
 
 export async function loginAccount(payload: {
   identifier: string
   password: string
 }): Promise<{ user: AuthUser }> {
-  return requestJson('/api/auth/login', {
+  const data = await requestJson<{ user: AuthUser }>('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
+  return { ...data, user: normalizeAuthUser(data.user) }
 }
 
 export async function logoutAccount(): Promise<void> {
@@ -235,10 +277,14 @@ export async function recoverAccountPassword(payload: {
   recoveryCode: string
   newPassword: string
 }): Promise<{ user: AuthUser; recoveryCodesRemaining: number }> {
-  return requestJson('/api/auth/recover', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  })
+  const data = await requestJson<{ user: AuthUser; recoveryCodesRemaining: number }>(
+    '/api/auth/recover',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
+  return { ...data, user: normalizeAuthUser(data.user) }
 }
 
 export async function updateSelfProfile(patch: {
@@ -249,10 +295,11 @@ export async function updateSelfProfile(patch: {
   profileVisibility?: ProfileVisibility
   showStatsOnProfile?: boolean
 }): Promise<{ user: AuthUser }> {
-  return requestJson('/api/auth/me', {
+  const data = await requestJson<{ user: AuthUser }>('/api/auth/me', {
     method: 'PATCH',
     body: JSON.stringify(patch),
   })
+  return { ...data, user: normalizeAuthUser(data.user) }
 }
 
 export const updateMyProfile = updateSelfProfile
@@ -297,7 +344,7 @@ export async function updateAdminRegistrationMode(
 
 export async function fetchAdminGroups(): Promise<UserGroupSummary[]> {
   const data = await requestJson<{ items: UserGroupSummary[] }>('/api/admin/groups')
-  return data.items ?? []
+  return (data.items ?? []).map(normalizeUserGroup)
 }
 
 export async function createAdminGroup(
@@ -307,7 +354,7 @@ export async function createAdminGroup(
     method: 'POST',
     body: JSON.stringify(payload),
   })
-  return data.group
+  return normalizeUserGroup(data.group)
 }
 
 export async function updateAdminGroup(
@@ -318,7 +365,7 @@ export async function updateAdminGroup(
     `/api/admin/groups/${encodeURIComponent(id)}`,
     { method: 'PATCH', body: JSON.stringify(patch) },
   )
-  return data.group
+  return normalizeUserGroup(data.group)
 }
 
 export async function deleteAdminGroup(

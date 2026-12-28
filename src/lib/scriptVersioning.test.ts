@@ -4,10 +4,12 @@ import {
   attachSavedScriptLink,
   compareScriptSnapshots,
   computeScriptContentFingerprint,
+  computeScriptRoleOverlap,
   findBestMatchingSavedScript,
   formatScriptNameWithVersion,
   getSavedScriptContentHash,
   groupSavedCustomScripts,
+  normalizeLooseScriptNameKey,
   normalizeScriptVersion,
   resolveScriptVersion,
   suggestNextVersionLabel,
@@ -215,5 +217,82 @@ describe('scriptVersioning', () => {
     expect(
       findBestMatchingSavedScript(makeSnapshot('无岸异象', []), [v1, v2])?.id,
     ).toBe('s-v1')
+  })
+
+  it('matches loose names (by author, brackets, version), cross-name exact hashes, and high overlap without false collisions', () => {
+    expect(normalizeLooseScriptNameKey('《无序宪章》 by 甘竹豆豉鲮鱼')).toBe('无序宪章')
+    expect(normalizeLooseScriptNameKey('无序宪章 (作者：甘竹豆豉鲮鱼)')).toBe('无序宪章')
+    expect(normalizeLooseScriptNameKey('无序宪章 - v1.2')).toBe('无序宪章')
+
+    const sixRoles: ScriptSnapshot['roles'] = [
+      { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'official' },
+      { id: 'librarian', name: '图书管理员', faction: 'townsfolk', source: 'official' },
+      { id: 'investigator', name: '调查员', faction: 'townsfolk', source: 'official' },
+      { id: 'empath', name: '共情者', faction: 'townsfolk', source: 'official' },
+      { id: 'poisoner', name: '投毒者', faction: 'minion', source: 'official' },
+      { id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' },
+    ]
+    const savedSix = makeSaved('s-wx', '无序宪章', sixRoles, {
+      updatedAt: '2026-12-15T00:00:00.000Z',
+    })
+    const savedSmall = makeSaved('s-small', '小本', BASE_ROLES)
+
+    expect(computeScriptRoleOverlap(sixRoles, BASE_ROLES)).toEqual({
+      overlap: 2,
+      union: 6,
+      jaccard: 2 / 6,
+    })
+
+    // Loose name match (`by 作者` suffix)
+    expect(
+      findBestMatchingSavedScript(
+        makeSnapshot('无序宪章 by 甘竹豆豉鲮鱼', sixRoles),
+        [savedSix],
+      )?.id,
+    ).toBe('s-wx')
+
+    // Cross-name exact contentHash match (>= 4 roles)
+    expect(
+      findBestMatchingSavedScript(
+        makeSnapshot('Completely Different Title', sixRoles),
+        [savedSix],
+      )?.id,
+    ).toBe('s-wx')
+
+    // Cross-name exact contentHash guard (< 4 roles must NOT collide)
+    expect(
+      findBestMatchingSavedScript(
+        makeSnapshot('Unrelated Tiny Script', BASE_ROLES),
+        [savedSmall],
+      ),
+    ).toBeUndefined()
+
+    // Cross-name high role-ID overlap (>= 6 roles, Jaccard >= 0.85)
+    const sevenRolesPlusOne: ScriptSnapshot['roles'] = [
+      ...sixRoles,
+      { id: 'chef', name: '厨师', faction: 'townsfolk', source: 'official' },
+    ]
+    expect(
+      findBestMatchingSavedScript(
+        makeSnapshot('Another Name', sevenRolesPlusOne),
+        [savedSix],
+      )?.id,
+    ).toBe('s-wx')
+
+    // Low overlap must NOT cross-name match
+    const lowOverlap: ScriptSnapshot['roles'] = [
+      sixRoles[0]!,
+      sixRoles[1]!,
+      { id: 'noble', name: '贵族', faction: 'townsfolk', source: 'official' },
+      { id: 'oracle', name: '神谕者', faction: 'townsfolk', source: 'official' },
+      { id: 'witch', name: '女巫', faction: 'minion', source: 'official' },
+      { id: 'fanggu', name: '方古', faction: 'demon', source: 'official' },
+    ]
+    expect(
+      findBestMatchingSavedScript(
+        makeSnapshot('Different Low Overlap', lowOverlap),
+        [savedSix],
+      ),
+    ).toBeUndefined()
   })
 })

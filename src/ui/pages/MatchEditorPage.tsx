@@ -29,9 +29,12 @@ import {
   type ManualPlayerStatusOverrides,
   type Match,
   type UpdateEventPatch,
+  type ReconcileOpeningSetupPlayerInput,
+  type RoleDef,
 } from '@/domain'
 import { getMatchService } from '@/application'
 import { warmMatchExportAssets } from '@/adapters/export'
+import { officialRoleLibrary } from '@/adapters/script'
 import type { LongImageExportSummary } from '@/ports'
 import {
   aggregateFrequentPlayerRoster,
@@ -49,10 +52,44 @@ import {
   findBestMatchingSavedScript,
   resolveScriptVersion,
 } from '@/lib/scriptVersioning'
+import { resolveMatchScriptCustomRoleActions } from '@/lib/customRoleQuickActions'
+import {
+  aggregateChatTurnsToPendingCards,
+  applyRosterSyncPlan,
+  buildNight1SetupActions,
+  buildOccupancyMapFromSnapshot,
+  buildSyncReviewItemsFromSeatDiff,
+  collectReferencedPlayerIds,
+  composeNight1SetupLogInput,
+  detectMissingNightInfoCards,
+  detectSnapshotConflict,
+  resolveHudQuickMentions,
+  resolveInitialSyncMode,
+  translateBridgePhaseToggle,
+  translateBridgeSnapshot,
+  translateBridgeVoteEvent,
+  type BridgeFilteredChatterItem,
+  type BridgeMissingInfoCard,
+  type BridgePendingCard,
+  type BridgeSeatOccupancyEntry,
+  type BridgeSnapshotTranslation,
+  type BridgeSyncReviewActionId,
+  type BridgeSyncReviewItem,
+  type GrimoireBridgeEvent,
+  type GrimoireBridgeStChatMessageEvent,
+  type LiveBridgeEventInput,
+  type LiveBridgeSyncMode,
+} from '@/lib/liveBridge'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useCloudSync } from '../hooks/useCloudSync'
 import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
+import { useLiveBridgeGate } from '../hooks/useDesktopOnlyGate'
+import { useGuidedBridgeConsole } from '../hooks/useGuidedBridgeConsole'
+import {
+  liveBridgeController,
+  useLiveBridgeSession,
+} from '../hooks/useLiveBridgeSession'
 import { useLocale } from '../hooks/useLocale'
 import { useMatch } from '../hooks/useMatch'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
@@ -102,6 +139,8 @@ import { ShareItemModal } from '../components/social/ShareItemModal'
 import { AddPlayersPanel } from '../components/AddPlayersPanel'
 import { PlayerEditor } from '../components/PlayerEditor'
 import { EventLogPanel } from '../components/EventLogPanel'
+import { LiveBridgeConnectModal } from '../components/liveBridge/LiveBridgeConnectModal'
+import { LiveBridgeDrawer } from '../components/liveBridge/LiveBridgeDrawer'
 import { OutcomeStampBadge } from '../components/motion/OutcomeStampBadge'
 import {
   CopperLockIcon,
@@ -224,6 +263,24 @@ function parseInitialEditorTab(raw: string | null): Tab {
   return 'table'
 }
 
+function matchScriptRoleIdForBridge(
+  rawRoleId: string | undefined,
+  roles: readonly RoleDef[],
+): string | undefined {
+  const trimmed = (rawRoleId ?? '').trim()
+  if (!trimmed) return undefined
+  const direct = roles.find((r) => r.id === trimmed)
+  if (direct) return direct.id
+  const clean = trimmed.toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (!clean) return undefined
+  const stripped = clean.replace(/old\d+$/iu, '')
+  const matched = roles.find((r) => {
+    const key = r.id.toLowerCase().replace(/[^a-z0-9]/g, '')
+    return key === clean || (stripped.length > 0 && key === stripped)
+  })
+  return matched?.id
+}
+
 function resolveExportStageIndex(progress: string | null): number {
   if (!progress) return 0
   const lower = progress.toLowerCase()
@@ -288,6 +345,8 @@ export function MatchEditorPage() {
     deleteScript: deleteCustomScript,
   } = useCustomScripts()
   const motionOn = useMotionEnabled()
+  const canUseLiveBridge = useLiveBridgeGate()
+  const [liveBridgeModalOpen, setLiveBridgeModalOpen] = useState(false)
   const gate = useAccountFeatureGate()
   const featureLocked = gate.locked
   const pageTransition = usePageTransition()
@@ -559,6 +618,8 @@ export function MatchEditorPage() {
     return !note || note === '平局' || note === 'draw' ? 'draw' : 'custom'
   }, [match])
 
+  const service = getMatchService()
+
   const run = useCallback(
     (
       action: (current: Match) => Promise<Match>,
@@ -785,6 +846,1020 @@ export function MatchEditorPage() {
     selectTab('log')
   }, [selectTab])
 
+  const guidedIncomingChatRef = useRef<
+    ((ev: GrimoireBridgeStChatMessageEvent) => { consumed: boolean }) | null
+  >(null)
+
+  const reconcileSnapshotWithOccupancy = useCallback(
+    async (
+      current: Match,
+      translated: Extract<BridgeSnapshotTranslation, { ok: true }>,
+      occupancyMap: Readonly<Record<string, BridgeSeatOccupancyEntry>>,
+      syncMode: LiveBridgeSyncMode,
+    ): Promise<Match> => {
+      const ordered = current.players
+        .slice()
+        .sort((a, b) => a.seatIndex - b.seatIndex)
+      const existingById = new Map(ordered.map((p) => [p.id, p]))
+      const playerIdByGrimoireId = new Map<string, string>()
+      for (const [pid, occ] of Object.entries(occupancyMap)) {
+        const gid = occ.grimoirePlayerId.trim()
+        if (gid && existingById.has(pid)) {
+          playerIdByGrimoireId.set(gid, pid)
+        }
+      }
+      const claimedIds = new Set<string>()
+      const reconcilePlayers: ReconcileOpeningSetupPlayerInput[] =
+        translated.seats.map((seat, idx) => {
+          const gid = (seat.grimoirePlayerId ?? '').trim()
+          let matchedId: string | undefined
+          if (gid) {
+            const byGid = playerIdByGrimoireId.get(gid)
+            if (byGid && !claimedIds.has(byGid)) {
+              matchedId = byGid
+            }
+          }
+          if (!matchedId) {
+            const bySeat = ordered[idx]?.id
+            if (bySeat && !claimedIds.has(bySeat)) {
+              matchedId = bySeat
+            }
+          }
+          if (matchedId) claimedIds.add(matchedId)
+          return {
+            ...seat.player,
+            ...(matchedId ? { existingPlayerId: matchedId } : {}),
+          }
+        })
+
+      const referencedIds = collectReferencedPlayerIds(current)
+      let next = await service.reconcileGrimoireSnapshot(current, {
+        script: translated.scriptChanged ? translated.scriptSnapshot : undefined,
+        players: reconcilePlayers,
+        demonBluffRoleIds: translated.demonBluffRoleIds,
+        preserveExtraTailPlayers: syncMode === 'live_recording',
+        preserveEmptySeatNamesForIds:
+          syncMode === 'live_recording' ? referencedIds : undefined,
+      })
+      if (
+        translated.isNight &&
+        next.phases.length === 1 &&
+        next.phases[0]?.kind === 'setup'
+      ) {
+        next = await service.advancePhase(next)
+      }
+      liveBridgeController.setSeatOccupancy(
+        buildOccupancyMapFromSnapshot(next, translated),
+      )
+      liveBridgeController.setSimulatorIsNight(translated.isNight)
+      return next
+    },
+    [service],
+  )
+
+  const handleAttachedBridgeEvents = useCallback(
+    (events: GrimoireBridgeEvent[]) => {
+      if (!canUseLiveBridge || events.length === 0) return
+      void run(async (initialMatch) => {
+        let current = initialMatch
+        const snap = liveBridgeController.getSnapshot()
+        const activeRoomId =
+          snap.roomId ?? (snap.connectionChannel === 'direct' ? 'direct' : null)
+        let maxSeq = 0
+
+        const persistMeta = async (target: Match, seq: number): Promise<Match> => {
+          if (!activeRoomId || seq <= 0) return target
+          const prevMeta = (target.meta ?? {}) as Record<string, unknown>
+          const prevBridge =
+            typeof prevMeta.liveBridge === 'object' && prevMeta.liveBridge !== null
+              ? (prevMeta.liveBridge as { roomId?: string; lastAppliedSeq?: number })
+              : {}
+          const nextSeq = Math.max(prevBridge.lastAppliedSeq ?? 0, seq)
+          if (
+            prevBridge.roomId === activeRoomId &&
+            prevBridge.lastAppliedSeq === nextSeq
+          ) {
+            return target
+          }
+          return service.save({
+            ...target,
+            meta: {
+              ...prevMeta,
+              liveBridge: {
+                roomId: activeRoomId,
+                lastAppliedSeq: nextSeq,
+              },
+            },
+          })
+        }
+
+        for (const ev of events) {
+          maxSeq = Math.max(maxSeq, ev.seq)
+          const latestSnap = liveBridgeController.getSnapshot()
+
+          if (ev.kind === 'snapshot') {
+            const translated = translateBridgeSnapshot(ev, {
+              currentScript: current.script,
+              savedScripts: customScripts,
+              locale,
+            })
+            if (translated.ok) {
+              if (current.players.length === 0) {
+                current = await service.applyGrimoireOpeningImport(current, {
+                  script: translated.scriptChanged
+                    ? translated.scriptSnapshot
+                    : undefined,
+                  players: translated.seats.map((s) => s.player),
+                  demonBluffRoleIds: translated.demonBluffRoleIds,
+                })
+                if (
+                  translated.isNight &&
+                  current.phases.length === 1 &&
+                  current.phases[0]?.kind === 'setup'
+                ) {
+                  current = await service.advancePhase(current)
+                }
+                liveBridgeController.setSeatOccupancy(
+                  buildOccupancyMapFromSnapshot(current, translated),
+                )
+                liveBridgeController.setSimulatorIsNight(translated.isNight)
+              } else {
+                const conflict = detectSnapshotConflict(current, translated)
+                if (conflict.hasConflict) {
+                  const nowIso = ev.occurredAt || new Date().toISOString()
+                  const activePhaseId =
+                    current.phases[current.phases.length - 1]?.id ?? 'setup'
+                  const conflictItem: BridgeSyncReviewItem = {
+                    id: `review:snapshot_conflict:${ev.seq}`,
+                    kind: 'snapshot_conflict',
+                    phaseId: activePhaseId,
+                    title: t('editor:liveBridge.syncReview.snapshotConflictTitle'),
+                    detail: conflict.scriptChanged
+                      ? t(
+                          'editor:liveBridge.syncReview.snapshotConflictDetailScript',
+                        )
+                      : t(
+                          'editor:liveBridge.syncReview.snapshotConflictDetailRoles',
+                          { count: conflict.changedRoleCount },
+                        ),
+                    dedupeKey: 'snapshot:conflict',
+                    actions: [
+                      {
+                        id: 'create_new_match',
+                        label: t(
+                          'editor:liveBridge.syncReview.actionCreateNewMatch',
+                        ),
+                        tone: 'primary',
+                      },
+                      {
+                        id: 'reconcile_current',
+                        label: t(
+                          'editor:liveBridge.syncReview.actionReconcileCurrent',
+                        ),
+                        tone: 'secondary',
+                      },
+                      {
+                        id: 'dismiss',
+                        label: t('editor:liveBridge.ignoreBtn'),
+                        tone: 'ghost',
+                      },
+                    ],
+                    snapshotEvent: ev,
+                    createdAt: nowIso,
+                    updatedAt: nowIso,
+                  }
+                  liveBridgeController.upsertSyncReviewItems([conflictItem])
+                } else {
+                  current = await reconcileSnapshotWithOccupancy(
+                    current,
+                    translated,
+                    latestSnap.seatOccupancyByPlayerId,
+                    latestSnap.syncMode,
+                  )
+                }
+              }
+            }
+            continue
+          }
+
+          if (ev.kind === 'roster_sync') {
+            const plan = applyRosterSyncPlan(
+              current,
+              ev,
+              latestSnap.seatOccupancyByPlayerId,
+              latestSnap.syncMode,
+              locale,
+            )
+            if (plan.matchChanged) {
+              current = await service.save(plan.nextMatch)
+            }
+            liveBridgeController.setSeatOccupancy(plan.nextOccupancyMap)
+            if (plan.reviewItems.length > 0) {
+              liveBridgeController.upsertSyncReviewItems(plan.reviewItems)
+            }
+            continue
+          }
+
+          if (ev.kind === 'phase_toggle') {
+            liveBridgeController.setSimulatorIsNight(ev.isNight)
+            const lastPhase = current.phases[current.phases.length - 1]
+            const prevPhase = current.phases[current.phases.length - 2]
+            const targetKind = ev.isNight ? 'night' : 'day'
+            if (
+              lastPhase &&
+              prevPhase &&
+              latestSnap.lastBridgeCreatedPhaseId === lastPhase.id &&
+              prevPhase.kind === targetKind &&
+              !current.events.some((e) => e.phaseId === lastPhase.id)
+            ) {
+              current = await service.removePhase(current, lastPhase.id)
+              liveBridgeController.setLastBridgeCreatedPhaseId(null)
+              continue
+            }
+
+            const toggle = translateBridgePhaseToggle(ev, current.phases, locale)
+            if (toggle.changed) {
+              current = await service.advancePhase(current)
+              let latestAfter = current.phases[current.phases.length - 1]
+              if (toggle.kind === 'day' && latestAfter?.kind === 'night') {
+                current = await service.advancePhase(current)
+                latestAfter = current.phases[current.phases.length - 1]
+              }
+              liveBridgeController.setLastBridgeCreatedPhaseId(
+                latestAfter?.id ?? null,
+              )
+              if (
+                latestAfter &&
+                ((latestAfter.kind === 'day' && latestAfter.index >= 1) ||
+                  (latestAfter.kind === 'night' && latestAfter.index >= 2)) &&
+                !latestSnap.syncModeManualOverride &&
+                latestSnap.syncMode === 'setup_calibration'
+              ) {
+                liveBridgeController.setSyncMode('live_recording', false)
+              }
+            }
+            continue
+          }
+
+          const activePhase = current.phases[current.phases.length - 1]
+          if (!activePhase) continue
+
+          if (ev.kind === 'vote_recorded') {
+            const voteInput = translateBridgeVoteEvent(ev, {
+              players: current.players,
+              locale,
+            })
+            current = await service.recordEvent(current, {
+              ...voteInput,
+              phaseId: activePhase.id,
+            })
+            if (
+              !latestSnap.syncModeManualOverride &&
+              latestSnap.syncMode === 'setup_calibration'
+            ) {
+              liveBridgeController.setSyncMode('live_recording', false)
+            }
+            continue
+          }
+
+          if (ev.kind === 'execution_marked' || ev.kind === 'seat_state_diff') {
+            if (latestSnap.syncMode === 'setup_calibration') {
+              if (
+                ev.kind === 'seat_state_diff' &&
+                ev.roleId !== undefined &&
+                ev.roleId !== ev.prevRoleId
+              ) {
+                const matchedPlayer = current.players.find(
+                  (p) => p.seatIndex === ev.seatIndex,
+                )
+                if (matchedPlayer) {
+                  const resolvedRoleId = matchScriptRoleIdForBridge(
+                    ev.roleId,
+                    current.script.roles,
+                  )
+                  current = await service.assignRole(
+                    current,
+                    matchedPlayer.id,
+                    resolvedRoleId,
+                  )
+                }
+              }
+              continue
+            }
+
+            const nowMs = Date.now()
+            const recentGuidedCommits =
+              liveBridgeController.getRecentGuidedStatusCommits(nowMs)
+            const reviewRes = buildSyncReviewItemsFromSeatDiff(
+              ev,
+              current,
+              activePhase.id,
+              recentGuidedCommits,
+              nowMs,
+              locale,
+              latestSnap.syncReviewItems,
+            )
+            if (reviewRes.clearDedupKeys.length > 0) {
+              liveBridgeController.clearSyncReviewItemsByDedupKeys(
+                reviewRes.clearDedupKeys,
+              )
+            }
+            if (reviewRes.items.length > 0) {
+              liveBridgeController.upsertSyncReviewItems(reviewRes.items)
+            }
+            continue
+          }
+
+          if (ev.kind === 'st_chat_message') {
+            const guidedResult = guidedIncomingChatRef.current?.(ev)
+            if (guidedResult?.consumed) {
+              continue
+            }
+            const existingInPhase = latestSnap.pendingCards.filter(
+              (c) => c.phaseId === activePhase.id,
+            )
+            const settled = liveBridgeController.getSettledPlayerIds(activePhase.id)
+            const agg = aggregateChatTurnsToPendingCards(
+              [ev],
+              {
+                match: current,
+                phase: activePhase,
+                settledPlayerIds: settled,
+                locale,
+              },
+              {
+                autoCommitSimpleQa: latestSnap.autoCommitSimpleQa,
+                existingCards: existingInPhase,
+              },
+            )
+            if (agg.discardedWraithCount > 0) {
+              liveBridgeController.incrementWraithStripped(agg.discardedWraithCount)
+            }
+            if (agg.filteredChatter.length > 0) {
+              liveBridgeController.appendFilteredChatter(agg.filteredChatter)
+            }
+            for (const card of agg.pendingCards) {
+              const hasStReply = card.turns.some(
+                (turn) => turn.direction === 'st_to_player',
+              )
+              if (card.autoCommitEligible && hasStReply) {
+                current = await service.recordEvent(current, {
+                  ...card.eventInput,
+                  phaseId: activePhase.id,
+                })
+                liveBridgeController.markPlayerSettled(
+                  activePhase.id,
+                  card.matchedPlayerId ?? card.playerId,
+                )
+                liveBridgeController.removePendingCard(card.id)
+              } else {
+                liveBridgeController.upsertPendingCards([card])
+              }
+            }
+          }
+        }
+
+        if (maxSeq > 0) {
+          current = await persistMeta(current, maxSeq)
+        }
+        return current
+      })
+    },
+    [
+      canUseLiveBridge,
+      customScripts,
+      locale,
+      reconcileSnapshotWithOccupancy,
+      run,
+      service,
+      t,
+    ],
+  )
+
+  const liveBridge = useLiveBridgeSession({
+    onEvents: canUseLiveBridge ? handleAttachedBridgeEvents : undefined,
+  })
+
+  const liveBridgeRoomParam = searchParams.get('liveBridgeRoom')
+  const attachedRoomKeyRef = useRef<string | null>(null)
+  const syncModeInitMatchIdRef = useRef<string | null>(null)
+  const loadedMatchId = match?.id
+  useEffect(() => {
+    if (!canUseLiveBridge || !loadedMatchId) return
+    if (syncModeInitMatchIdRef.current !== loadedMatchId) {
+      syncModeInitMatchIdRef.current = loadedMatchId
+      const currentMatch = matchRef.current
+      if (
+        currentMatch &&
+        !liveBridgeController.getSnapshot().syncModeManualOverride
+      ) {
+        liveBridgeController.setSyncMode(
+          resolveInitialSyncMode(currentMatch),
+          false,
+        )
+      }
+    }
+  }, [canUseLiveBridge, loadedMatchId])
+
+  useEffect(() => {
+    if (!canUseLiveBridge || !loadedMatchId || !liveBridgeRoomParam) return
+    const key = `${loadedMatchId}:${liveBridgeRoomParam}`
+    if (attachedRoomKeyRef.current === key) return
+    attachedRoomKeyRef.current = key
+    const currentMatch = matchRef.current
+    const savedMeta = currentMatch?.meta?.liveBridge as
+      | { roomId?: string; lastAppliedSeq?: number }
+      | undefined
+    const savedSeq =
+      savedMeta?.roomId === liveBridgeRoomParam &&
+      typeof savedMeta.lastAppliedSeq === 'number'
+        ? savedMeta.lastAppliedSeq
+        : 0
+    liveBridgeController.attachExistingRoom(
+      liveBridgeRoomParam,
+      loadedMatchId,
+      savedSeq,
+    )
+  }, [canUseLiveBridge, liveBridgeRoomParam, loadedMatchId])
+
+  const handleDisconnectLiveBridge = useCallback(async () => {
+    await liveBridgeController.disconnect()
+    if (searchParams.get('liveBridgeRoom')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('liveBridgeRoom')
+      setSearchParams(next, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
+
+  const handleSaveCurrentScriptToLibrary = useCallback(async () => {
+    const currentMatch = matchRef.current
+    if (!currentMatch) return
+    const res = await saveScriptToLibrary(currentMatch.script)
+    await run((current) =>
+      service.setScriptSnapshot(
+        current,
+        attachSavedScriptLink(current.script, res.script),
+      ),
+    )
+    setStatus(
+      res.outcome === 'created-version'
+        ? t('editor:page.createdNewVersionInLibrary', {
+            name: res.script.name,
+            version: res.script.version ?? '',
+          })
+        : res.outcome === 'updated-same'
+          ? t('editor:page.updatedSameVersionInLibrary', {
+              name: res.script.name,
+            })
+          : t('editor:page.savedToLibrary', {
+              name: res.script.name,
+            }),
+    )
+  }, [run, saveScriptToLibrary, service, t])
+
+  const latestActivePhase = match?.phases[match.phases.length - 1]
+  const matchCustomQuickActions = useMemo(
+    () =>
+      match
+        ? resolveMatchScriptCustomRoleActions(
+            match.script,
+            customScripts,
+            officialRoleActions,
+          )
+        : undefined,
+    [match, customScripts, officialRoleActions],
+  )
+
+  const handleRecordGuidedBridgeEvent = useCallback(
+    async (input: LiveBridgeEventInput, phaseId: string) => {
+      await run((current) =>
+        service.recordEvent(current, {
+          ...input,
+          phaseId,
+        }),
+      )
+      const snap = liveBridgeController.getSnapshot()
+      if (!snap.syncModeManualOverride && snap.syncMode === 'setup_calibration') {
+        liveBridgeController.setSyncMode('live_recording', false)
+      }
+    },
+    [run, service],
+  )
+
+  const handleResolveSyncReview = useCallback(
+    async (itemId: string, action: BridgeSyncReviewActionId) => {
+      const snap = liveBridgeController.getSnapshot()
+      const item = snap.syncReviewItems.find((x) => x.id === itemId)
+      if (!item) return
+
+      if (action === 'dismiss') {
+        liveBridgeController.removeSyncReviewItem(itemId)
+        return
+      }
+
+      if (action === 'create_new_match') {
+        if (!item.snapshotEvent) {
+          liveBridgeController.removeSyncReviewItem(itemId)
+          return
+        }
+        const snapEvent = item.snapshotEvent
+        const translated = translateBridgeSnapshot(snapEvent, {
+          currentScript: officialRoleLibrary.buildEditionSnapshot('tb', locale),
+          savedScripts: customScripts,
+          locale,
+        })
+        if (!translated.ok) {
+          setStatus(translated.message)
+          return
+        }
+        const activeBridgeId =
+          snap.roomId ?? (snap.connectionChannel === 'direct' ? 'direct' : 'live')
+        const created = await service.createFromScriptSnapshot(
+          translated.scriptSnapshot,
+          translated.roomLabel,
+          {
+            initialPhaseMode: translated.isNight
+              ? 'setup-and-night1'
+              : 'setup-only',
+          },
+        )
+        const applied = await service.applyGrimoireOpeningImport(created, {
+          script: translated.scriptSnapshot,
+          players: translated.seats.map((s) => s.player),
+          demonBluffRoleIds: translated.demonBluffRoleIds,
+        })
+        const saved = await service.save({
+          ...applied,
+          meta: {
+            ...(applied.meta ?? {}),
+            liveBridge: {
+              roomId: activeBridgeId,
+              lastAppliedSeq: snapEvent.seq,
+            },
+          },
+        })
+        liveBridgeController.clearAllSyncReviewItems()
+        liveBridgeController.setSeatOccupancy(
+          buildOccupancyMapFromSnapshot(saved, translated),
+        )
+        liveBridgeController.setSyncMode('setup_calibration', false)
+        liveBridgeController.setLastBridgeCreatedPhaseId(null)
+        liveBridgeController.bindToMatch(
+          saved.id,
+          snapEvent.seq,
+          translated.isNight,
+        )
+        navigate(
+          snap.roomId
+            ? `/matches/${saved.id}?tab=log&liveBridgeRoom=${encodeURIComponent(snap.roomId)}`
+            : `/matches/${saved.id}?tab=log`,
+        )
+        return
+      }
+
+      await run(async (current) => {
+        if (action === 'commit_log') {
+          if (!item.eventInput) {
+            liveBridgeController.removeSyncReviewItem(itemId)
+            return current
+          }
+          const targetPhase =
+            current.phases.find((p) => p.id === item.phaseId) ??
+            current.phases[current.phases.length - 1]
+          if (!targetPhase) return current
+          const next = await service.recordEvent(current, {
+            ...item.eventInput,
+            phaseId: targetPhase.id,
+          })
+          const latestSnap = liveBridgeController.getSnapshot()
+          if (
+            !latestSnap.syncModeManualOverride &&
+            latestSnap.syncMode === 'setup_calibration'
+          ) {
+            liveBridgeController.setSyncMode('live_recording', false)
+          }
+          liveBridgeController.removeSyncReviewItem(itemId)
+          return next
+        }
+
+        if (action === 'patch_base_setup') {
+          if (item.playerId) {
+            const resolvedRoleId = matchScriptRoleIdForBridge(
+              item.roleId,
+              current.script.roles,
+            )
+            const next = await service.assignRole(
+              current,
+              item.playerId,
+              resolvedRoleId,
+            )
+            liveBridgeController.removeSyncReviewItem(itemId)
+            return next
+          }
+          liveBridgeController.removeSyncReviewItem(itemId)
+          return current
+        }
+
+        if (action === 'set_cognitive_override') {
+          if (item.playerId && item.cognitiveOverrideRoleId) {
+            const next = await service.assignCognitiveOverrideRole(
+              current,
+              item.playerId,
+              item.cognitiveOverrideRoleId,
+            )
+            liveBridgeController.removeSyncReviewItem(itemId)
+            return next
+          }
+          liveBridgeController.removeSyncReviewItem(itemId)
+          return current
+        }
+
+        if (action === 'migrate_role_to_new_seat') {
+          if (item.fromPlayerId && item.toPlayerId) {
+            const fromPlayer = current.players.find(
+              (p) => p.id === item.fromPlayerId,
+            )
+            const toPlayer = current.players.find(
+              (p) => p.id === item.toPlayerId,
+            )
+            if (fromPlayer && toPlayer) {
+              let next = await service.updatePlayer(current, toPlayer.id, {
+                roleId: fromPlayer.roleId,
+                cognitiveOverrideRoleId: fromPlayer.cognitiveOverrideRoleId,
+              })
+              next = await service.updatePlayer(next, fromPlayer.id, {
+                roleId: undefined,
+                cognitiveOverrideRoleId: undefined,
+              })
+              liveBridgeController.removeSyncReviewItem(itemId)
+              return next
+            }
+          }
+          liveBridgeController.removeSyncReviewItem(itemId)
+          return current
+        }
+
+        if (action === 'remove_seat') {
+          if (item.playerId) {
+            const next = await service.removePlayer(current, item.playerId)
+            liveBridgeController.removeSyncReviewItem(itemId)
+            return next
+          }
+          liveBridgeController.removeSyncReviewItem(itemId)
+          return current
+        }
+
+        if (action === 'reconcile_current') {
+          if (item.snapshotEvent) {
+            const translated = translateBridgeSnapshot(item.snapshotEvent, {
+              currentScript: current.script,
+              savedScripts: customScripts,
+              locale,
+            })
+            if (translated.ok) {
+              const latestSnap = liveBridgeController.getSnapshot()
+              const next = await reconcileSnapshotWithOccupancy(
+                current,
+                translated,
+                latestSnap.seatOccupancyByPlayerId,
+                latestSnap.syncMode,
+              )
+              liveBridgeController.removeSyncReviewItem(itemId)
+              return next
+            }
+          }
+          liveBridgeController.removeSyncReviewItem(itemId)
+          return current
+        }
+
+        liveBridgeController.removeSyncReviewItem(itemId)
+        return current
+      })
+    },
+    [
+      customScripts,
+      locale,
+      navigate,
+      reconcileSnapshotWithOccupancy,
+      run,
+      service,
+    ],
+  )
+
+  const handleCommitPendingBridgeCard = useCallback(
+    async (card: BridgePendingCard, overrideText?: string) => {
+      await run(async (current) => {
+        const targetPhase =
+          current.phases.find((p) => p.id === card.phaseId) ??
+          current.phases[current.phases.length - 1]
+        if (!targetPhase) return current
+        const next = await service.recordEvent(current, {
+          ...card.eventInput,
+          text: overrideText ?? card.suggestedText,
+          phaseId: targetPhase.id,
+        })
+        liveBridgeController.markPlayerSettled(
+          targetPhase.id,
+          card.matchedPlayerId ?? card.playerId,
+        )
+        liveBridgeController.removePendingCard(card.id)
+        const latestSnap = liveBridgeController.getSnapshot()
+        if (
+          !latestSnap.syncModeManualOverride &&
+          latestSnap.syncMode === 'setup_calibration'
+        ) {
+          liveBridgeController.setSyncMode('live_recording', false)
+        }
+        return next
+      })
+    },
+    [run, service],
+  )
+
+  const handleCommitPassiveChatById = useCallback(
+    async (cardId: string) => {
+      const card = liveBridgeController
+        .getSnapshot()
+        .pendingCards.find((c) => c.id === cardId)
+      if (!card) return
+      await handleCommitPendingBridgeCard(card)
+    },
+    [handleCommitPendingBridgeCard],
+  )
+
+  const handleAddFreeLogFromHud = useCallback(
+    async (text: string, phaseId?: string) => {
+      const trimmed = text.trim()
+      if (!trimmed) return
+      await run(async (current) => {
+        const targetPhase =
+          (phaseId ? current.phases.find((p) => p.id === phaseId) : undefined) ??
+          current.phases[current.phases.length - 1]
+        if (!targetPhase) return current
+        const resolvedText = resolveHudQuickMentions(trimmed, current.players)
+        return service.recordEvent(current, {
+          typeId: 'custom',
+          phaseId: targetPhase.id,
+          text: resolvedText,
+        })
+      })
+      const snap = liveBridgeController.getSnapshot()
+      if (!snap.syncModeManualOverride && snap.syncMode === 'setup_calibration') {
+        liveBridgeController.setSyncMode('live_recording', false)
+      }
+    },
+    [run, service],
+  )
+
+  const handleDeleteLogFromHud = useCallback(
+    async (eventId: string) => {
+      if (!eventId) return
+      await run((current) => service.removeEvent(current, eventId))
+    },
+    [run, service],
+  )
+
+  const handleSetOutcomeFromHud = useCallback(
+    async (value: 'good' | 'evil' | 'draw' | 'auto') => {
+      await run((current) =>
+        service.setOutcome(
+          current,
+          value === 'auto'
+            ? undefined
+            : value === 'good'
+              ? { winner: 'good' }
+              : value === 'evil'
+                ? { winner: 'evil' }
+                : { winner: 'other', note: t('editor:page.outcomeDraw') },
+          'manual',
+        ),
+      )
+    },
+    [run, service, t],
+  )
+
+  const handleSetMatchTitleFromHud = useCallback(
+    async (title: string) => {
+      await run((current) => service.setTitle(current, title))
+    },
+    [run, service],
+  )
+
+  const handleEditLogFromHud = useCallback(
+    async (eventId: string, text: string) => {
+      const trimmed = text.trim()
+      if (!eventId || !trimmed) return
+      await run((current) => {
+        const resolved = resolveHudQuickMentions(trimmed, current.players)
+        return service.updateEvent(current, eventId, { text: resolved })
+      })
+    },
+    [run, service],
+  )
+
+  const handleAdvancePhaseFromHud = useCallback(async () => {
+    const next = await run((current) => service.advancePhase(current))
+    const latestAfter = next?.phases[next.phases.length - 1]
+    const snap = liveBridgeController.getSnapshot()
+    if (
+      latestAfter &&
+      ((latestAfter.kind === 'day' && latestAfter.index >= 1) ||
+        (latestAfter.kind === 'night' && latestAfter.index >= 2)) &&
+      !snap.syncModeManualOverride &&
+      snap.syncMode === 'setup_calibration'
+    ) {
+      liveBridgeController.setSyncMode('live_recording', false)
+    }
+  }, [run, service])
+
+  const handleSendNight1SetupFromHud = useCallback(
+    async (
+      setupKind: 'bluffs' | 'minion_info' | 'demon_info',
+      sendChat: boolean,
+    ) => {
+      const currentMatch = matchRef.current
+      if (!currentMatch) return
+      const targetPhase = currentMatch.phases[currentMatch.phases.length - 1]
+      if (!targetPhase) return
+
+      const snap = liveBridgeController.getSnapshot()
+      const setupActions = buildNight1SetupActions(
+        currentMatch,
+        targetPhase,
+        snap.seatOccupancyByPlayerId,
+        locale,
+      )
+      const action = setupActions.find((a) => a.kind === setupKind)
+      const logInput = composeNight1SetupLogInput(currentMatch, setupKind, locale)
+
+      if (
+        sendChat &&
+        snap.connectionChannel === 'direct' &&
+        snap.paired &&
+        action?.chatText
+      ) {
+        for (const recipient of action.recipients) {
+          if (!recipient.isSeated) continue
+          await liveBridgeController.sendDirectChat({
+            seatIndex: recipient.seatIndex,
+            playerId: recipient.playerId,
+            playerName: recipient.playerName,
+            text: action.chatText,
+          })
+        }
+      }
+
+      if (logInput) {
+        await run((current) => {
+          const setupPhase =
+            setupKind === 'bluffs'
+              ? current.phases.find((p) => p.kind === 'setup')
+              : undefined
+          const fallbackPhase = current.phases[current.phases.length - 1]
+          const recordPhaseId = setupPhase?.id ?? fallbackPhase?.id
+          if (!recordPhaseId) return Promise.resolve(current)
+          return service.recordEvent(current, {
+            ...logInput,
+            phaseId: recordPhaseId,
+          })
+        })
+        const latestSnap = liveBridgeController.getSnapshot()
+        if (
+          !latestSnap.syncModeManualOverride &&
+          latestSnap.syncMode === 'setup_calibration'
+        ) {
+          liveBridgeController.setSyncMode('live_recording', false)
+        }
+      }
+    },
+    [locale, run, service],
+  )
+
+  const missingNightInfoCards = useMemo<BridgeMissingInfoCard[]>(() => {
+    if (!canUseLiveBridge || !match || latestActivePhase?.kind !== 'night') {
+      return []
+    }
+    return detectMissingNightInfoCards({
+      match,
+      phase: latestActivePhase,
+      pendingCards: liveBridge.pendingCards,
+      locale,
+    })
+  }, [canUseLiveBridge, match, latestActivePhase, liveBridge.pendingCards, locale])
+
+  const handleCommitMissingBridgeCard = useCallback(
+    async (card: BridgeMissingInfoCard) => {
+      await run(async (current) => {
+        const targetPhase =
+          current.phases.find((p) => p.id === card.phaseId) ??
+          current.phases[current.phases.length - 1]
+        if (!targetPhase) return current
+        const next = await service.recordEvent(current, {
+          typeId: 'ability',
+          phaseId: targetPhase.id,
+          actorPlayerIds: [card.playerId],
+          text: card.suggestedText,
+          payload: {
+            liveBridge: {
+              kind: 'missing_info_quick_insert',
+              roleId: card.roleId,
+            },
+          },
+        })
+        liveBridgeController.markPlayerSettled(targetPhase.id, card.playerId)
+        return next
+      })
+    },
+    [run, service],
+  )
+
+  const unsavedCustomScriptName = useMemo(() => {
+    if (!match) return null
+    return match.script.origin.kind === 'townsquare-json' &&
+      !findBestMatchingSavedScript(match.script, customScripts)
+      ? match.script.name
+      : null
+  }, [match, customScripts])
+
+  const registerEditorTabHandler = liveBridge.registerEditorTabHandler
+  useEffect(() => {
+    if (!canUseLiveBridge) return
+    return registerEditorTabHandler((targetTab) => {
+      switchWorkspaceTab(targetTab)
+    })
+  }, [canUseLiveBridge, registerEditorTabHandler, switchWorkspaceTab])
+
+  const guidedConsole = useGuidedBridgeConsole({
+    enabled: Boolean(canUseLiveBridge && match && latestActivePhase),
+    match,
+    activePhase: latestActivePhase,
+    connected: Boolean(
+      liveBridge.paired &&
+        (liveBridge.roomId || liveBridge.connectionChannel === 'direct'),
+    ),
+    directConnected: Boolean(
+      liveBridge.connectionChannel === 'direct' && liveBridge.paired,
+    ),
+    passivePendingCount:
+      liveBridge.syncReviewItems.length + liveBridge.pendingCards.length,
+    syncMode: liveBridge.syncMode,
+    seatOccupancyByPlayerId: liveBridge.seatOccupancyByPlayerId,
+    syncReviewItems: liveBridge.syncReviewItems,
+    passiveChatCards: liveBridge.pendingCards,
+    missingNightInfoCards,
+    unsavedScriptName: unsavedCustomScriptName,
+    locale,
+    customQuickActionsByRoleId: matchCustomQuickActions,
+    onRecordEvent: handleRecordGuidedBridgeEvent,
+    onSetSyncMode: liveBridge.setSyncMode,
+    onResolveSyncReview: handleResolveSyncReview,
+    onCommitPassiveChat: handleCommitPassiveChatById,
+    onDismissPassiveChat: liveBridge.removePendingCard,
+    onCommitMissingInfoCard: handleCommitMissingBridgeCard,
+    onSaveScriptToLibrary: handleSaveCurrentScriptToLibrary,
+    onSetMatchTitle: handleSetMatchTitleFromHud,
+    onAddFreeLog: handleAddFreeLogFromHud,
+    onEditLog: handleEditLogFromHud,
+    onDeleteLog: handleDeleteLogFromHud,
+    onSetOutcome: handleSetOutcomeFromHud,
+    onAdvancePhase: handleAdvancePhaseFromHud,
+    onSendNight1Setup: handleSendNight1SetupFromHud,
+    sendDirectChat: liveBridge.sendDirectChat,
+    publishHudState: liveBridge.publishHudState,
+    registerHudCommandHandler: liveBridge.registerHudCommandHandler,
+  })
+
+  useEffect(() => {
+    guidedIncomingChatRef.current = guidedConsole.handleIncomingChatForGuided
+  }, [guidedConsole.handleIncomingChatForGuided])
+
+  const handleSalvageChatterItem = useCallback(
+    async (item: BridgeFilteredChatterItem) => {
+      await run(async (current) => {
+        const targetPhase =
+          current.phases.find((p) => p.id === item.phaseId) ??
+          current.phases[current.phases.length - 1]
+        if (!targetPhase) return current
+        const next = await service.recordEvent(current, {
+          typeId: 'custom',
+          phaseId: targetPhase.id,
+          actorPlayerIds: item.matchedPlayerId ? [item.matchedPlayerId] : undefined,
+          text: `${item.senderName}：${item.text}`,
+          payload: {
+            liveBridge: {
+              kind: 'salvaged_chatter',
+              seq: item.seq,
+              reason: item.reason,
+            },
+          },
+        })
+        liveBridgeController.removeFilteredChatterItem(item.id)
+        return next
+      })
+    },
+    [run, service],
+  )
+
   if (loading) {
     return (
       <GrimoireSkeleton variant="editor" label={t('editor:page.loading')} />
@@ -806,7 +1881,6 @@ export function MatchEditorPage() {
 
   const localizedScriptName = localizeScriptName(match.script, locale)
   const displayMatchTitle = match.title || localizedScriptName
-  const service = getMatchService()
 
   function startBatchRoleAssign() {
     const current = matchRef.current ?? match
@@ -1526,6 +2600,72 @@ export function MatchEditorPage() {
           </LayoutGroup>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {canUseLiveBridge ? (
+              <button
+                type="button"
+                data-testid="editor-live-bridge-pill"
+                aria-label={t('editor:liveBridge.pillAria')}
+                onClick={() => {
+                  const hasActiveChannel =
+                    Boolean(liveBridge.roomId) ||
+                    liveBridge.connectionChannel === 'direct'
+                  if (
+                    !hasActiveChannel ||
+                    liveBridge.status === 'closed' ||
+                    liveBridge.status === 'error'
+                  ) {
+                    setLiveBridgeModalOpen(true)
+                    if (liveBridge.connectionChannel !== 'direct') {
+                      void liveBridge.createRoom('attached', match.id)
+                    }
+                  } else if (tab !== 'log') {
+                    switchWorkspaceTab('log')
+                    liveBridge.setDrawerOpen(true)
+                  } else {
+                    liveBridge.toggleDrawer()
+                  }
+                }}
+                className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-2.5 text-xs font-medium transition-colors touch-manipulation ${
+                  liveBridge.paired
+                    ? 'border-[var(--crystal)]/70 bg-[var(--bg-elevated)] text-[var(--crystal)]'
+                    : liveBridge.roomId || liveBridge.connectionChannel === 'direct'
+                      ? 'border-[var(--brass)] bg-[var(--bg-panel)] text-[var(--ink)]'
+                      : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink)] hover:border-[var(--brass)]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`size-1.5 shrink-0 rounded-full ${
+                    liveBridge.status === 'connected'
+                      ? 'bg-[var(--crystal)]'
+                      : liveBridge.status === 'waiting_pair' ||
+                          liveBridge.status === 'creating'
+                        ? 'bg-[var(--brass)]'
+                        : 'bg-[var(--ink-muted)]/60'
+                  }`}
+                />
+                <span>{t('editor:liveBridge.pillLabel')}</span>
+                <span className="text-[10.5px] font-normal text-[var(--ink-muted)]">
+                  ·{' '}
+                  {liveBridge.status === 'connected'
+                    ? t('editor:liveBridge.stateConnected')
+                    : liveBridge.status === 'waiting_pair' ||
+                        liveBridge.status === 'creating'
+                      ? t('editor:liveBridge.stateWaiting')
+                      : liveBridge.status === 'paused'
+                        ? t('editor:liveBridge.statePaused')
+                        : t('editor:liveBridge.stateDisconnected')}
+                </span>
+                {liveBridge.syncReviewItems.length +
+                  liveBridge.pendingCards.length >
+                0 ? (
+                  <span className="rounded-[2px] border border-[var(--accent)]/60 bg-[var(--bg-panel)] px-1 py-0.2 text-[10px] font-semibold text-[var(--accent)] tabular-nums">
+                    {liveBridge.syncReviewItems.length +
+                      liveBridge.pendingCards.length}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
             <span className="hidden truncate text-[11px] text-[var(--ink-muted)] tabular-nums 2xl:inline">
               {t('editor:page.autosaveMeta', {
                 time: new Date(match.updatedAt).toLocaleTimeString(),
@@ -1705,6 +2845,53 @@ export function MatchEditorPage() {
               onOpenAwards={handleOpenAwardsModal}
               awardsLocked={featureLocked}
               onAwardsLockedClick={gate.openUnlockModal}
+              sideDrawer={
+                canUseLiveBridge && liveBridge.drawerOpen ? (
+                  <LiveBridgeDrawer
+                    match={match}
+                    activePhase={latestActivePhase}
+                    roomId={liveBridge.roomId}
+                    connectionChannel={liveBridge.connectionChannel}
+                    pairCode={liveBridge.pairCode}
+                    status={liveBridge.status}
+                    paired={liveBridge.paired}
+                    lastSeq={liveBridge.lastSeq}
+                    error={liveBridge.error}
+                    autoCommitSimpleQa={liveBridge.autoCommitSimpleQa}
+                    syncMode={liveBridge.syncMode}
+                    syncReviewItems={liveBridge.syncReviewItems}
+                    pendingCards={liveBridge.pendingCards}
+                    missingInfoCards={missingNightInfoCards}
+                    filteredChatter={liveBridge.filteredChatter}
+                    wraithStrippedCount={liveBridge.wraithStrippedCount}
+                    pendingDebouncedCount={liveBridge.pendingDebouncedCount}
+                    simulatorPaired={liveBridge.simulatorPaired}
+                    simulatorIsNight={liveBridge.simulatorIsNight}
+                    guidedConsole={guidedConsole}
+                    unsavedCustomScriptName={unsavedCustomScriptName}
+                    savingScriptToLibrary={busy}
+                    onSaveScriptToLibrary={handleSaveCurrentScriptToLibrary}
+                    onGuidedCommand={guidedConsole.executeGuidedCommand}
+                    onSetSyncMode={liveBridge.setSyncMode}
+                    onResolveSyncReview={handleResolveSyncReview}
+                    onOpenConnectModal={() => setLiveBridgeModalOpen(true)}
+                    onRequestDirectSnapshot={liveBridge.requestDirectSnapshot}
+                    onPause={liveBridge.pause}
+                    onResume={liveBridge.resume}
+                    onReconnect={liveBridge.reconnect}
+                    onDisconnect={handleDisconnectLiveBridge}
+                    onCloseDrawer={() => liveBridge.setDrawerOpen(false)}
+                    onToggleAutoCommit={liveBridge.setAutoCommitSimpleQa}
+                    onFlushDebouncer={liveBridge.flushDebouncerNow}
+                    onPairSimulator={liveBridge.pairSimulator}
+                    onPushSimulatedEvents={liveBridge.pushSimulatedEvents}
+                    onCommitPendingCard={handleCommitPendingBridgeCard}
+                    onDismissPendingCard={liveBridge.removePendingCard}
+                    onCommitMissingInfoCard={handleCommitMissingBridgeCard}
+                    onSalvageChatterItem={handleSalvageChatterItem}
+                  />
+                ) : undefined
+              }
               onRecordEvent={handleRecordEventLog}
             />
           </div>
@@ -1886,30 +3073,7 @@ export function MatchEditorPage() {
                               data-testid="save-current-script-btn"
                               onClick={() => {
                                 setScriptMenuOpen(false)
-                                void (async () => {
-                                  const res =
-                                    await saveScriptToLibrary(match.script)
-                                  await run((current) =>
-                                    service.setScriptSnapshot(
-                                      current,
-                                      attachSavedScriptLink(current.script, res.script),
-                                    ),
-                                  )
-                                  setStatus(
-                                    res.outcome === 'created-version'
-                                      ? t('editor:page.createdNewVersionInLibrary', {
-                                          name: res.script.name,
-                                          version: res.script.version ?? '',
-                                        })
-                                      : res.outcome === 'updated-same'
-                                        ? t('editor:page.updatedSameVersionInLibrary', {
-                                            name: res.script.name,
-                                          })
-                                        : t('editor:page.savedToLibrary', {
-                                            name: res.script.name,
-                                          }),
-                                  )
-                                })()
+                                void handleSaveCurrentScriptToLibrary()
                               }}
                               className="flex w-full items-center gap-1.5 rounded-[2px] px-2.5 py-2 text-left text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--bg-deep)]/70 touch-manipulation"
                             >
@@ -2648,6 +3812,35 @@ export function MatchEditorPage() {
         logoUrl={localizeScriptLogoUrl(match.script, locale)}
         onDone={() => setChapterCurtainOpen(false)}
       />
+      {canUseLiveBridge ? (
+        <LiveBridgeConnectModal
+          open={liveBridgeModalOpen}
+          mode="attached"
+          status={liveBridge.status}
+          roomId={liveBridge.roomId}
+          connectionChannel={liveBridge.connectionChannel}
+          extensionDetected={liveBridge.extensionDetected}
+          directGrimoireReady={liveBridge.directGrimoireReady}
+          directIsSpectator={liveBridge.directIsSpectator}
+          pairCode={liveBridge.pairCode}
+          pairCodeExpiresAt={liveBridge.pairCodeExpiresAt}
+          paired={liveBridge.paired}
+          error={liveBridge.error}
+          onCreateRoom={() => liveBridge.createRoom('attached', match.id)}
+          onConnectDirect={() =>
+            liveBridge.connectDirect({ mode: 'attached', matchId: match.id })
+          }
+          onRequestDirectSnapshot={liveBridge.requestDirectSnapshot}
+          onDisconnect={handleDisconnectLiveBridge}
+          onPairSimulator={liveBridge.pairSimulator}
+          onPushSimulatedEvents={liveBridge.pushSimulatedEvents}
+          onOpenDrawer={() => {
+            if (tab !== 'log') switchWorkspaceTab('log')
+            liveBridge.setDrawerOpen(true)
+          }}
+          onClose={() => setLiveBridgeModalOpen(false)}
+        />
+      ) : null}
     </div>
   )
 }

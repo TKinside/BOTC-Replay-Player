@@ -134,6 +134,18 @@
     "groupQuotaMediaMb": "图片空间(MB, 0禁用)",
     "groupQuotaShares": "活跃分享(0禁用)",
     "groupAllowPublic": "允许公开个人主页 / 被搜索",
+    "groupAllowLiveBridge": "允许使用魔典实时联动",
+    "groupLiveBridgeBadge": "魔典联动",
+    "experimentalSectionTitle": "可用实验性功能",
+    "experimentalSectionHint": "未勾选的功能对该用户组完全隐藏，且无法访问对应接口与下载资源。",
+    "experimentalDesktopOnly": "仅桌面端",
+    "experimentalFeatures": {
+      "grimoire_live_bridge": {
+        "label": "魔典实时联动",
+        "description": "连接在线魔典自动同步昼夜、标记与双向私聊记录，并提供扩展包下载。",
+        "badge": "魔典联动"
+      }
+    },
     "groupShowBadge": "前台展示分组徽章",
     "groupBadgeToneLabel": "徽章配色",
     "groupBadgeTones": {

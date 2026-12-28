@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>说书人手札 · 魔典联动记录仪</title>
+    <style>
+      :root {
+        --bg-panel: #F6F1E5;
+        --bg-elevated: #FBF8F0;
+        --ink: #2B241D;
+        --ink-muted: #6C5F51;
+        --accent: #8E3B36;
+        --accent-hover: #762E2A;
+        --brass: #9C7A3C;
+        --brass-line: rgba(156, 122, 60, 0.45);
+        --crystal: #35536B;
+        --ok: #2F6444;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        width: 344px;
+        background: var(--bg-panel);
+        color: var(--ink);
+        font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .wrap {
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--brass-line);
+      }
+
+      .title {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--ink);
+        letter-spacing: 0.02em;
+      }
+
+      .version {
+        font-size: 11px;
+        color: var(--ink-muted);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      .card {
+        background: var(--bg-elevated);
+        border: 1px solid var(--brass-line);
+        border-radius: 2px;
+        padding: 9px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .status-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .label {
+        font-size: 12px;
+        color: var(--ink-muted);
+      }
+
+      .value {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .value.ok {
+        color: var(--ok);
+      }
+
+      .value.warn {
+        color: var(--accent);
+      }
+
+      .value.crystal {
+        color: var(--crystal);
+      }
+
+      .tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        border: 1px solid var(--brass);
+        border-radius: 2px;
+        overflow: hidden;
+        background: var(--bg-elevated);
+      }
+
+      .tab-btn {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--ink-muted);
+        font-size: 12px;
+        font-weight: 600;
+        padding: 7px 8px;
+        cursor: pointer;
+      }
+
+      .tab-btn + .tab-btn {
+        border-left: 1px solid var(--brass-line);
+      }
+
+      .tab-btn.active {
+        background: var(--accent);
+        color: #FBF8F0;
+      }
+
+      .preset-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+
+      .btn {
+        appearance: none;
+        border: 1px solid var(--brass);
+        border-radius: 2px;
+        background: var(--bg-elevated);
+        color: var(--ink);
+        font-size: 12px;
+        font-weight: 600;
+        padding: 6px 10px;
+        cursor: pointer;
+        text-align: center;
+      }
+
+      .btn:hover:not(:disabled) {
+        background: #EFE7D4;
+      }
+
+      .btn:disabled {
+        opacity: 0.48;
+        cursor: not-allowed;
+      }
+
+      .btn-preset {
+        font-size: 11px;
+        padding: 5px 6px;
+        font-weight: 500;
+      }
+
+      .btn-preset.selected {
+        border-color: var(--accent);
+        color: var(--accent);
+        background: #F5EAE4;
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #FBF8F0;
+        padding: 8px 10px;
+        font-size: 13px;
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        background: var(--accent-hover);
+      }
+
+      .btn-secondary {
+        border-color: var(--crystal);
+        color: var(--crystal);
+      }
+
+      .input {
+        width: 100%;
+        border: 1px solid var(--brass-line);
+        border-radius: 2px;
+        background: #FFFDF8;
+        color: var(--ink);
+        padding: 6px 8px;
+        font-size: 12px;
+        outline: none;
+      }
+
+      .input:focus {
+        border-color: var(--brass);
+      }
+
+      .code-row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 6px;
+      }
+
+      .code-input {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        letter-spacing: 0.18em;
+        font-size: 14px;
+        font-weight: 700;
+        text-align: center;
+      }
+
+      .footer-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .counter {
+        font-size: 12px;
+        color: var(--ink-muted);
+      }
+
+      .counter strong {
+        color: var(--ink);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      .notice {
+        font-size: 12px;
+        padding: 6px 8px;
+        border-radius: 2px;
+        border: 1px solid var(--brass-line);
+        background: #F4ECDC;
+        color: var(--ink-muted);
+      }
+
+      .notice.error {
+        border-color: rgba(142, 59, 54, 0.55);
+        background: #F7EAE8;
+        color: var(--accent);
+      }
+
+      .hidden {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="header">
+        <div class="title">说书人手札 · 魔典联动记录仪</div>
+        <div class="version" id="ext-version">v0.5.2</div>
+      </div>
+
+      <div class="card">
+        <div class="status-row">
+          <span class="label">魔典页面</span>
+          <span class="value" id="grimoire-tab-status">检测中...</span>
+        </div>
+        <div class="status-row">
+          <span class="label">当前身份</span>
+          <span class="value" id="grimoire-role-status">-</span>
+        </div>
+        <div class="status-row">
+          <span class="label">联动状态</span>
+          <span class="value" id="link-status">未连接</span>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" id="tab-direct" role="tab">
+          同机直连
+        </button>
+        <button type="button" class="tab-btn" id="tab-relay" role="tab">
+          6 位配对码
+        </button>
+      </div>
+
+      <div class="card" id="panel-direct">
+        <div class="status-row">
+          <span class="label">说书人手札页面</span>
+          <span class="value" id="folio-tab-status">检测中...</span>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btn-direct-toggle">
+          连接同机手札
+        </button>
+      </div>
+
+      <div class="card hidden" id="panel-relay">
+        <div class="label">目标服务器</div>
+        <div class="preset-row">
+          <button
+            type="button"
+            class="btn btn-preset"
+            id="preset-local"
+            data-url="http://127.0.0.1:3010"
+          >
+            本地 127.0.0.1:3010
+          </button>
+          <button
+            type="button"
+            class="btn btn-preset"
+            id="preset-prod"
+            data-url="https://botc-replayer.top"
+          >
+            线上 botc-replayer.top
+          </button>
+        </div>
+        <input
+          type="url"
+          class="input"
+          id="input-server-url"
+          placeholder="https://botc-replayer.top"
+        />
+
+        <div class="label">6 位配对码</div>
+        <div class="code-row">
+          <input
+            type="text"
+            inputmode="numeric"
+            maxlength="6"
+            class="input code-input"
+            id="input-pair-code"
+            placeholder="000000"
+          />
+          <button type="button" class="btn btn-secondary" id="btn-relay-toggle">
+            连接
+          </button>
+        </div>
+        <div class="label hidden" id="relay-paired-info"></div>
+      </div>
+
+      <button type="button" class="btn btn-primary" id="btn-snapshot">
+        立即同步当前魔典（开局快照）
+      </button>
+
+      <button type="button" class="btn btn-secondary" id="btn-open-sidepanel">
+        打开侧边栏发令台
+      </button>
+
+      <div class="footer-row">
+        <button type="button" class="btn" id="btn-pause">暂停同步</button>
+        <div class="counter" id="synced-counter">
+          已同步 <strong>0</strong> 条
+        </div>
+      </div>
+
+      <div class="notice hidden" id="notice-bar"></div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>
