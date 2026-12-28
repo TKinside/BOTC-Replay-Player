@@ -41,12 +41,15 @@ const FOOTER_HEIGHT = 48
 const MAX_CANVAS_HEIGHT = 16000
 const MAX_CANVAS_AREA = 22_000_000
 const SAME_ORIGIN_TIMEOUT_MS = 2500
+const LOCAL_EVENT_IMAGE_TIMEOUT_MS = 8000
 const PROXY_TIMEOUT_MS = 9000
 const DIRECT_CORS_TIMEOUT_MS = 3500
 const IMG_FALLBACK_TIMEOUT_MS = 2500
 const PRELOAD_MIN_BUDGET_MS = 20000
 const PRELOAD_MAX_BUDGET_MS = 45000
+const PRELOAD_EVENT_IMAGES_MAX_BUDGET_MS = 60000
 const PRELOAD_PER_UNCACHED_ROLE_MS = 2200
+const PRELOAD_PER_REMOTE_EVENT_IMAGE_MS = 4000
 const PRELOAD_BASE_OVERHEAD_MS = 10000
 const LOGO_DIRECT_CORS_TIMEOUT_MS = 7000
 const LOGO_PROXY_TIMEOUT_MS = 16000
@@ -464,6 +467,67 @@ function remainingBudgetMs(ctx: AssetLoadContext): number {
   return Math.max(0, ctx.deadlineAt - Date.now())
 }
 
+function isRefererRequiredStorageHost(rawUrl: string): boolean {
+  const host = extractExternalHost(rawUrl)
+  if (!host) return false
+  return host === 'myqcloud.com' || host.endsWith('.myqcloud.com')
+}
+
+function getDirectCorsReferrerPolicies(url: string): readonly ReferrerPolicy[] {
+  return isRefererRequiredStorageHost(url)
+    ? (['strict-origin-when-cross-origin', 'no-referrer'] as const)
+    : (['no-referrer', 'strict-origin-when-cross-origin'] as const)
+}
+
+export function computePreloadBudgetMs(
+  uncachedRemoteRoleCount: number,
+  remoteEventImageCount: number,
+): number {
+  const maxBudgetMs =
+    remoteEventImageCount > 0
+      ? PRELOAD_EVENT_IMAGES_MAX_BUDGET_MS
+      : PRELOAD_MAX_BUDGET_MS
+  return Math.min(
+    maxBudgetMs,
+    Math.max(
+      PRELOAD_MIN_BUDGET_MS,
+      uncachedRemoteRoleCount * PRELOAD_PER_UNCACHED_ROLE_MS +
+        remoteEventImageCount * PRELOAD_PER_REMOTE_EVENT_IMAGE_MS +
+        PRELOAD_BASE_OVERHEAD_MS,
+    ),
+  )
+}
+
+async function loadCrossOriginImageWithReferrerFallback(
+  url: string,
+  maxTimeoutMs: number,
+  signal?: AbortSignal,
+  getRemainingBudget?: () => number,
+): Promise<HTMLImageElement | null> {
+  const firstBudget = getRemainingBudget
+    ? Math.min(maxTimeoutMs, getRemainingBudget())
+    : maxTimeoutMs
+  if (firstBudget <= 150 || signal?.aborted) return null
+  const first = await loadHtmlImage(url, {
+    timeoutMs: firstBudget,
+    crossOrigin: 'anonymous',
+    referrerPolicy: 'strict-origin-when-cross-origin',
+    signal,
+  })
+  if (first || signal?.aborted) return first
+  if (isRefererRequiredStorageHost(url)) return null
+  const secondBudget = getRemainingBudget
+    ? Math.min(maxTimeoutMs, getRemainingBudget())
+    : maxTimeoutMs
+  if (secondBudget <= 150 || signal?.aborted) return null
+  return loadHtmlImage(url, {
+    timeoutMs: secondBudget,
+    crossOrigin: 'anonymous',
+    referrerPolicy: 'no-referrer',
+    signal,
+  })
+}
+
 function loadHtmlImage(
   src: string,
   options: {
@@ -643,12 +707,14 @@ async function fetchImageBlobWithTimeout(
       if (response.status === 504) {
         return { kind: 'retryable', timedOut: true }
       }
-      // 400/403/404/413/415 from our proxy usually mean bad URL or non-image resource.
+      // Only structured JSON 400/413/415 from our proxy reliably indicate an invalid URL or non-image payload.
+      // HTML 404 (e.g. missing route/rewrite) and 403 must still fall back to direct CORS.
+      const errContentType = (response.headers.get('content-type') ?? '').toLowerCase()
       const skipFallbacks =
-        response.status === 400 ||
-        response.status === 404 ||
-        response.status === 413 ||
-        response.status === 415
+        errContentType.includes('application/json') &&
+        (response.status === 400 ||
+          response.status === 413 ||
+          response.status === 415)
       return { kind: 'fatal', skipFallbacks }
     }
     const contentType = (response.headers.get('content-type') ?? '')
@@ -718,18 +784,30 @@ function runLogoParallelRace(url: string): Promise<Blob | null> {
   const laneBController = new AbortController()
 
   const runDirectCorsLane = async (): Promise<Blob | null> => {
-    const outcome = await fetchImageBlobWithTimeout(
-      url,
-      {
-        mode: 'cors',
-        cache: 'no-store',
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-      },
-      LOGO_DIRECT_CORS_TIMEOUT_MS,
-      laneAController.signal,
-    )
-    return outcome.kind === 'ok' ? outcome.blob : null
+    const policies = getDirectCorsReferrerPolicies(url)
+    for (const referrerPolicy of policies) {
+      if (laneAController.signal.aborted) return null
+      const remaining = Math.min(
+        LOGO_DIRECT_CORS_TIMEOUT_MS,
+        Math.max(0, deadlineAt - Date.now()),
+      )
+      if (remaining <= 150) return null
+      const outcome = await fetchImageBlobWithTimeout(
+        url,
+        {
+          mode: 'cors',
+          cache: 'no-store',
+          credentials: 'omit',
+          referrerPolicy,
+        },
+        remaining,
+        laneAController.signal,
+      )
+      if (outcome.kind === 'ok') return outcome.blob
+      if (outcome.kind === 'fatal' && outcome.skipFallbacks) return null
+      if (outcome.kind === 'retryable' && outcome.timedOut) return null
+    }
+    return null
   }
 
   const runProxyLane = async (): Promise<Blob | null> => {
@@ -962,32 +1040,46 @@ async function fetchRoleIconWithRetryInternal(
   }
 
   // Fallback: direct CORS fetch in case the external host allows direct CORS
-  // even when /api/image-proxy hit a transient upstream error or timeout.
-  const directTimeout = options.ctx
-    ? Math.min(DIRECT_CORS_TIMEOUT_MS, remainingBudgetMs(options.ctx))
-    : DIRECT_CORS_TIMEOUT_MS
-  const directOutcome = await fetchImageBlobWithTimeout(
-    url,
-    {
-      mode: 'cors',
-      cache: 'no-store',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-    },
-    directTimeout,
-    options.ctx?.signal,
-  )
-  if (directOutcome.kind === 'ok') {
-    recordHostSuccess(options.ctx, host)
-    setLruBlob(
-      roleIconBlobCache,
+  // even when /api/image-proxy hit a transient upstream error, 403, or HTML 404.
+  const policies = getDirectCorsReferrerPolicies(url)
+  let directOutcome: FetchBlobOutcome = { kind: 'fatal' }
+  for (const referrerPolicy of policies) {
+    const directTimeout = options.ctx
+      ? Math.min(DIRECT_CORS_TIMEOUT_MS, remainingBudgetMs(options.ctx))
+      : DIRECT_CORS_TIMEOUT_MS
+    if (directTimeout <= 150) {
+      directOutcome = { kind: 'retryable', timedOut: true }
+      break
+    }
+    directOutcome = await fetchImageBlobWithTimeout(
       url,
-      directOutcome.blob,
-      ROLE_ICON_CACHE_MAX_ENTRIES,
-      ASSET_CACHE_TTL_MS,
+      {
+        mode: 'cors',
+        cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy,
+      },
+      directTimeout,
+      options.ctx?.signal,
     )
-    void writePersistentAssetBlob(url, directOutcome.blob)
-    return { blob: directOutcome.blob, timedOut: false, skipFallbacks: false }
+    if (directOutcome.kind === 'ok') {
+      recordHostSuccess(options.ctx, host)
+      setLruBlob(
+        roleIconBlobCache,
+        url,
+        directOutcome.blob,
+        ROLE_ICON_CACHE_MAX_ENTRIES,
+        ASSET_CACHE_TTL_MS,
+      )
+      void writePersistentAssetBlob(url, directOutcome.blob)
+      return { blob: directOutcome.blob, timedOut: false, skipFallbacks: false }
+    }
+    if (directOutcome.kind === 'fatal' && directOutcome.skipFallbacks) {
+      break
+    }
+    if (directOutcome.kind === 'retryable' && directOutcome.timedOut) {
+      break
+    }
   }
 
   const anyTimedOut = proxyTimedOut || Boolean(directOutcome.kind === 'retryable' && directOutcome.timedOut)
@@ -1052,13 +1144,14 @@ export async function fetchCanvasSafeRoleIconBlob(
   return raceWithAbort(shared, options.signal, null)
 }
 
-/** Collect external logo & unique role icon URLs used when exporting a match. */
+/** Collect external logo, unique role icon & event attachment URLs used when exporting a match. */
 export function collectMatchExportAssetUrls(
   match: Match,
   locale: AppLocale = getCurrentLocale(),
 ): {
   logoUrl?: string
   roleIconUrls: string[]
+  eventImageUrls: string[]
 } {
   const doc = buildExportDocument(match, undefined, locale)
   const uniqueRoles = new Map<string, RoleDef>()
@@ -1077,12 +1170,25 @@ export function collectMatchExportAssetUrls(
       if (rec.overrideRole) uniqueRoles.set(rec.overrideRole.id, rec.overrideRole)
     }
   }
+  const eventImageUrls: string[] = []
+  const seenEventImages = new Set<string>()
   for (const phase of doc.phases) {
     for (const event of phase.events) {
       for (const run of event.runs) {
         if (run.kind === 'role') uniqueRoles.set(run.role.id, run.role)
         else if (run.kind === 'player' && run.role) {
           uniqueRoles.set(run.role.id, run.role)
+        }
+      }
+      for (const att of event.images) {
+        const normalized = normalizeExportImageUrl(att.dataUrl)
+        if (
+          /^https?:\/\//i.test(normalized) &&
+          !isSameOriginOrData(normalized) &&
+          !seenEventImages.has(normalized)
+        ) {
+          seenEventImages.add(normalized)
+          eventImageUrls.push(normalized)
         }
       }
     }
@@ -1104,30 +1210,39 @@ export function collectMatchExportAssetUrls(
   return {
     logoUrl: doc.logoUrl,
     roleIconUrls,
+    eventImageUrls,
   }
 }
 
 /**
- * Silently pre-warm the match's script logo and remote role icons in idle time
- * with low concurrency so Long-Image Export completes with cached blobs.
+ * Silently pre-warm the match's script logo, remote role icons, and remote event
+ * images in idle time with low concurrency so Long-Image Export completes with cached blobs.
  */
 export function warmMatchExportAssets(
   match: Match,
   locale: AppLocale = getCurrentLocale(),
 ): void {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return
-  const { logoUrl, roleIconUrls } = collectMatchExportAssetUrls(match, locale)
+  const { logoUrl, roleIconUrls, eventImageUrls } = collectMatchExportAssetUrls(
+    match,
+    locale,
+  )
   if (logoUrl) {
     warmExportLogoCache(logoUrl)
   }
-  const pending = roleIconUrls.filter(
-    (url) =>
-      !getLruBlob(roleIconBlobCache, url) && !inFlightRoleIconFetches.has(url),
-  )
-  if (pending.length === 0) return
+  const combined: string[] = []
+  const seen = new Set<string>()
+  for (const url of [...roleIconUrls, ...eventImageUrls]) {
+    if (seen.has(url)) continue
+    seen.add(url)
+    if (!getLruBlob(roleIconBlobCache, url) && !inFlightRoleIconFetches.has(url)) {
+      combined.push(url)
+    }
+  }
+  if (combined.length === 0) return
 
   const startWarm = () => {
-    void mapWithConcurrency(pending, WARM_FETCH_CONCURRENCY, (url) =>
+    void mapWithConcurrency(combined, WARM_FETCH_CONCURRENCY, (url) =>
       fetchCanvasSafeRoleIconBlob(url, { maxRetries: 1 }).catch(() => null),
     )
   }
@@ -1178,12 +1293,11 @@ async function loadLogoCanvasSafeImage(
   }
 
   if (!ctx.signal?.aborted) {
-    const fallbackImg = await loadHtmlImage(url, {
-      timeoutMs: LOGO_IMG_FALLBACK_TIMEOUT_MS,
-      crossOrigin: 'anonymous',
-      referrerPolicy: 'no-referrer',
-      signal: ctx.signal,
-    })
+    const fallbackImg = await loadCrossOriginImageWithReferrerFallback(
+      url,
+      LOGO_IMG_FALLBACK_TIMEOUT_MS,
+      ctx.signal,
+    )
     if (fallbackImg) return fallbackImg
   }
 
@@ -1260,16 +1374,63 @@ async function loadCanvasSafeImageUncached(
 
   // 3. Final fallback: CORS-enabled <img> element (some CDNs accept image
   //    navigation headers that differ from Fetch API requests).
-  const fallbackImg = await loadHtmlImage(url, {
-    timeoutMs: Math.min(IMG_FALLBACK_TIMEOUT_MS, remainingBudgetMs(ctx)),
-    crossOrigin: 'anonymous',
-    referrerPolicy: 'no-referrer',
-    signal: ctx.signal,
-  })
+  const fallbackImg = await loadCrossOriginImageWithReferrerFallback(
+    url,
+    IMG_FALLBACK_TIMEOUT_MS,
+    ctx.signal,
+    () => remainingBudgetMs(ctx),
+  )
   if (fallbackImg) {
     recordHostSuccess(ctx, host)
   }
   return fallbackImg
+}
+
+async function loadEventImageAttachment(
+  rawUrl: string,
+  ctx: AssetLoadContext,
+): Promise<HTMLImageElement | null> {
+  const url = normalizeExportImageUrl(rawUrl)
+  if (!url || ctx.signal?.aborted) return null
+
+  const isDataOrBlob = /^data:/i.test(url) || /^blob:/i.test(url)
+  if (isSameOriginOrData(url) && isDataOrBlob) {
+    const existing = ctx.urlCache.get(url)
+    if (existing) return existing
+    const promise = (async (): Promise<HTMLImageElement | null> => {
+      const direct = await loadHtmlImage(url, {
+        timeoutMs: LOCAL_EVENT_IMAGE_TIMEOUT_MS,
+        signal: ctx.signal,
+      })
+      if (direct || ctx.signal?.aborted) return direct
+
+      if (/^data:/i.test(url) && typeof URL?.createObjectURL === 'function') {
+        let blob: Blob | null = null
+        try {
+          blob = dataUrlToBlob(url)
+        } catch {
+          blob = null
+        }
+        if (blob) {
+          const objectUrl = URL.createObjectURL(blob)
+          const retryImg = await loadHtmlImage(objectUrl, {
+            timeoutMs: LOCAL_EVENT_IMAGE_TIMEOUT_MS,
+            signal: ctx.signal,
+          })
+          if (retryImg) {
+            ctx.objectUrls.push(objectUrl)
+            return retryImg
+          }
+          URL.revokeObjectURL(objectUrl)
+        }
+      }
+      return null
+    })()
+    ctx.urlCache.set(url, promise)
+    return promise
+  }
+
+  return loadCanvasSafeImage(url, ctx)
 }
 
 function loadCanvasSafeImage(
@@ -1377,13 +1538,17 @@ async function preloadExportAssets(
     }
   }
 
-  const dynamicBudgetMs = Math.min(
-    PRELOAD_MAX_BUDGET_MS,
-    Math.max(
-      PRELOAD_MIN_BUDGET_MS,
-      uncachedRemoteRoleCount * PRELOAD_PER_UNCACHED_ROLE_MS +
-        PRELOAD_BASE_OVERHEAD_MS,
-    ),
+  let remoteEventImageCount = 0
+  for (const att of allAttachments) {
+    const normalized = normalizeExportImageUrl(att.dataUrl)
+    if (/^https?:\/\//i.test(normalized) && !isSameOriginOrData(normalized)) {
+      remoteEventImageCount += 1
+    }
+  }
+
+  const dynamicBudgetMs = computePreloadBudgetMs(
+    uncachedRemoteRoleCount,
+    remoteEventImageCount,
   )
   const ctx: AssetLoadContext = {
     objectUrls: [],
@@ -1435,7 +1600,16 @@ async function preloadExportAssets(
         allAttachments,
         ASSET_FETCH_CONCURRENCY,
         async (att) => {
-          const img = await loadCanvasSafeImage(att.dataUrl, ctx)
+          const img = await loadEventImageAttachment(att.dataUrl, ctx)
+          if (!img && !ctx.signal?.aborted) {
+            const normalized = normalizeExportImageUrl(att.dataUrl)
+            const hostOrKind = /^data:/i.test(normalized)
+              ? 'data'
+              : /^blob:/i.test(normalized)
+                ? 'blob'
+                : extractExternalHost(normalized) ?? 'local'
+            console.warn('[export] event image failed to load', hostOrKind)
+          }
           tickProgress()
           return [att.id, img] as const
         },
@@ -1452,6 +1626,8 @@ async function preloadExportAssets(
     objectUrls: ctx.objectUrls,
   }
 }
+
+export const preloadExportAssetsForTest = preloadExportAssets
 
 function roundTableHeightForSeats(
   seatCount: number,

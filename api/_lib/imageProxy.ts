@@ -661,7 +661,45 @@ async function fetchUpstreamOnce(
   })
 }
 
-async function fetchUpstreamImage(cacheKey: string): Promise<ProxiedImageResult> {
+export interface FetchProxiedImageOptions {
+  fallbackReferers?: readonly string[]
+}
+
+function sanitizeFallbackReferers(
+  targetOrigin: string,
+  fallbackReferers?: readonly string[],
+): string[] {
+  const candidates: string[] = []
+  const seen = new Set<string>()
+  const pushOrigin = (raw: string) => {
+    const trimmed = raw.trim()
+    if (!trimmed) return
+    try {
+      const parsed = new URL(trimmed)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return
+      const normalized = `${parsed.origin}/`
+      if (!seen.has(normalized)) {
+        seen.add(normalized)
+        candidates.push(normalized)
+      }
+    } catch {
+      // Ignore malformed fallback referer candidates
+    }
+  }
+
+  pushOrigin(targetOrigin)
+  if (fallbackReferers) {
+    for (const ref of fallbackReferers) {
+      pushOrigin(ref)
+    }
+  }
+  return candidates
+}
+
+async function fetchUpstreamImage(
+  cacheKey: string,
+  fallbackReferers?: readonly string[],
+): Promise<ProxiedImageResult> {
   const connectDeadlineAt = Date.now() + PROXY_CONNECT_TIMEOUT_MS
   const totalDeadlineAt = Date.now() + PROXY_STREAM_TIMEOUT_MS
   const remainingConnectMs = () =>
@@ -689,20 +727,24 @@ async function fetchUpstreamImage(cacheKey: string): Promise<ProxiedImageResult>
         throw new ProxyError(504, 'Upstream image request timed out')
       }
       response = await fetchUpstreamOnce(validated.url, firstBudget)
-      // Retry once with same-origin Referer for hotlink-protected CDNs that return 401/403 without Referer.
+      // Retry with same-origin and sanitized site Referers for hotlink-protected CDNs/COS returning 401/403.
       if (response.status === 401 || response.status === 403) {
-        try {
-          await response.body?.cancel()
-        } catch {
-          // ignore body cancel error
-        }
-        const retryBudget = remainingConnectMs()
-        if (retryBudget > 600) {
-          response = await fetchUpstreamOnce(
-            validated.url,
-            retryBudget,
-            `${validated.url.origin}/`,
-          )
+        const candidateReferers = sanitizeFallbackReferers(
+          validated.url.origin,
+          fallbackReferers,
+        )
+        for (const referer of candidateReferers) {
+          try {
+            await response.body?.cancel()
+          } catch {
+            // ignore body cancel error
+          }
+          const retryBudget = remainingConnectMs()
+          if (retryBudget <= 600) break
+          response = await fetchUpstreamOnce(validated.url, retryBudget, referer)
+          if (response.status !== 401 && response.status !== 403) {
+            break
+          }
         }
       }
     } catch (err) {
@@ -840,6 +882,7 @@ async function fetchUpstreamImage(cacheKey: string): Promise<ProxiedImageResult>
  */
 export async function fetchProxiedImage(
   rawUrl: string,
+  options?: FetchProxiedImageOptions,
 ): Promise<ProxiedImageResult> {
   const initialValidated = parseAndValidateProxyTargetUrl(rawUrl)
   if (!initialValidated.ok) {
@@ -863,7 +906,7 @@ export async function fetchProxiedImage(
     await acquireOutboundSlot()
     let result: ProxiedImageResult
     try {
-      result = await fetchUpstreamImage(cacheKey)
+      result = await fetchUpstreamImage(cacheKey, options?.fallbackReferers)
     } finally {
       releaseOutboundSlot()
     }

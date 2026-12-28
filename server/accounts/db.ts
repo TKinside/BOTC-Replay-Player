@@ -1084,9 +1084,10 @@ export function createUserAccountStore(
         db.prepare('DELETE FROM users WHERE id = ?').run(userId)
         db.exec(`
           DELETE FROM script_snapshots
-          WHERE content_hash NOT IN (SELECT script_hash FROM user_matches)
-            AND content_hash NOT IN (SELECT snapshot_hash FROM user_scripts)
-            AND content_hash NOT IN (SELECT script_hash FROM shares);
+          WHERE NOT EXISTS (SELECT 1 FROM user_matches m WHERE m.script_hash = script_snapshots.content_hash)
+            AND NOT EXISTS (SELECT 1 FROM match_snapshots ms WHERE ms.script_hash = script_snapshots.content_hash)
+            AND NOT EXISTS (SELECT 1 FROM user_scripts sc WHERE sc.snapshot_hash = script_snapshots.content_hash)
+            AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.script_hash = script_snapshots.content_hash);
         `)
         db.exec('COMMIT')
         onPublicDataChanged?.()

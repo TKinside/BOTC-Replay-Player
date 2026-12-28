@@ -1384,6 +1384,7 @@ export const PhaseTimeline = memo(function PhaseTimeline({
                                   >
                                     <img
                                       src={img.dataUrl}
+                                      referrerPolicy="strict-origin-when-cross-origin"
                                       alt={
                                         img.caption ??
                                         t('timeline.imageCaptionAlt', {

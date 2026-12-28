@@ -139,8 +139,6 @@
     "importReplaysShort": "Import",
     "feedback": "Feedback & Bugs",
     "feedbackAction": "Submit →",
-    "openingAnim": "Opening Intro",
-    "motionOff": "Motion Off",
     "versionPickerAria": "Select version for {{name}}",
     "versionMenuAria": "Versions for {{name}}",
     "defaultVersion": "Base",

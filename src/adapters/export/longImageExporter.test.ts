@@ -6,12 +6,14 @@ import {
   collectMatchExportAssetUrls,
   collectRoleImageCandidates,
   computeCanvasScale,
+  computePreloadBudgetMs,
   extractExternalHost,
   fetchCanvasSafeLogoBlob,
   fetchCanvasSafeRoleIconBlob,
   isHostCircuitOpen,
   isSameOriginOrData,
   normalizeExportImageUrl,
+  preloadExportAssetsForTest,
   tokenizeForWrap,
   warmExportLogoCache,
   warmMatchExportAssets,
@@ -1281,5 +1283,288 @@ describe('longImageExporter English & word-boundary wrapping support', () => {
     expect(assets.roleIconUrls).toContain(
       'https://wiki.bloodontheclocktower.com/images/d/d3/Icon_slayer.png',
     )
+  })
+})
+
+describe('event image attachment fallback, budget & local data URL decoding', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    clearExportAssetCachesForTest()
+  })
+
+  it('falls back to direct CORS with strict-origin-when-cross-origin for myqcloud when proxy returns 502 or HTML 404', async () => {
+    const seenDirectReferrerPolicies: Array<ReferrerPolicy | undefined> = []
+    let proxyStatus = 502
+    let proxyContentType = 'text/plain'
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/image-proxy')) {
+        return Promise.resolve(
+          new Response(proxyStatus === 404 ? '<html>404</html>' : 'bad gateway', {
+            status: proxyStatus,
+            headers: { 'content-type': proxyContentType },
+          }),
+        )
+      }
+      seenDirectReferrerPolicies.push(init?.referrerPolicy)
+      return Promise.resolve(
+        new Response(new Blob(['cos-photo'], { type: 'image/png' }), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        }),
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const cosUrl1 = 'https://botc-media.cos.ap-guangzhou.myqcloud.com/events/e1.png'
+    const blob1 = await fetchCanvasSafeRoleIconBlob(cosUrl1, { maxRetries: 0 })
+    expect(blob1).not.toBeNull()
+    expect(await blob1!.text()).toBe('cos-photo')
+    expect(seenDirectReferrerPolicies).toEqual(['strict-origin-when-cross-origin'])
+
+    proxyStatus = 404
+    proxyContentType = 'text/html; charset=utf-8'
+    const cosUrl2 = 'https://botc-media.cos.ap-guangzhou.myqcloud.com/events/e2.png'
+    const blob2 = await fetchCanvasSafeRoleIconBlob(cosUrl2, { maxRetries: 0 })
+    expect(blob2).not.toBeNull()
+    expect(await blob2!.text()).toBe('cos-photo')
+    expect(seenDirectReferrerPolicies).toEqual([
+      'strict-origin-when-cross-origin',
+      'strict-origin-when-cross-origin',
+    ])
+
+    // JSON 400/413/415 from proxy still skip direct CORS fallback
+    proxyStatus = 415
+    proxyContentType = 'application/json'
+    const cosUrl3 = 'https://botc-media.cos.ap-guangzhou.myqcloud.com/events/e3.png'
+    const blob3 = await fetchCanvasSafeRoleIconBlob(cosUrl3, { maxRetries: 0 })
+    expect(blob3).toBeNull()
+    expect(seenDirectReferrerPolicies).toHaveLength(2)
+  })
+
+  it('retries non-myqcloud direct CORS with strict-origin-when-cross-origin after 403 on no-referrer', async () => {
+    const seenPolicies: Array<ReferrerPolicy | undefined> = []
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/api/image-proxy')) {
+        return Promise.resolve(new Response('forbidden', { status: 403 }))
+      }
+      seenPolicies.push(init?.referrerPolicy)
+      if (init?.referrerPolicy === 'strict-origin-when-cross-origin') {
+        return Promise.resolve(
+          new Response(new Blob(['ok-img'], { type: 'image/png' }), {
+            status: 200,
+            headers: { 'content-type': 'image/png' },
+          }),
+        )
+      }
+      return Promise.resolve(new Response('forbidden', { status: 403 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const blob = await fetchCanvasSafeRoleIconBlob('https://img.example.org/pic.png', {
+      maxRetries: 0,
+    })
+    expect(blob).not.toBeNull()
+    expect(await blob!.text()).toBe('ok-img')
+    expect(seenPolicies).toEqual(['no-referrer', 'strict-origin-when-cross-origin'])
+  })
+
+  it('computes preload budget with +4000ms per remote event image and 60000ms cap when event images are present', () => {
+    expect(computePreloadBudgetMs(0, 0)).toBe(20000)
+    expect(computePreloadBudgetMs(20, 0)).toBe(45000)
+    expect(computePreloadBudgetMs(2, 3)).toBe(26400)
+    expect(computePreloadBudgetMs(20, 5)).toBe(60000)
+  })
+
+  it('includes remote event image URLs in collectMatchExportAssetUrls and warmMatchExportAssets', async () => {
+    const remoteEventUrl = 'https://botc-media.cos.ap-guangzhou.myqcloud.com/events/photo-1.png'
+    const match = sampleMatch({
+      events: [
+        {
+          id: 'e-att',
+          typeId: 'custom',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:10:00.000Z',
+          payload: {},
+          text: 'attached',
+          images: [
+            { id: 'img-local', dataUrl: 'data:image/png;base64,iVBORw0KGgo=', width: 100, height: 100 },
+            { id: 'img-remote-1', dataUrl: remoteEventUrl, width: 400, height: 300 },
+            { id: 'img-remote-2', dataUrl: remoteEventUrl, width: 400, height: 300 },
+          ],
+        },
+      ],
+    })
+
+    const collected = collectMatchExportAssetUrls(match)
+    expect(collected.eventImageUrls).toEqual([remoteEventUrl])
+
+    const seenUrls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        seenUrls.push(url)
+        return Promise.resolve(
+          new Response(new Blob(['img-ok'], { type: 'image/png' }), {
+            status: 200,
+            headers: { 'content-type': 'image/png' },
+          }),
+        )
+      }),
+    )
+    vi.stubGlobal('window', {
+      location: {
+        origin: 'https://botc-replay-player.vercel.app',
+        href: 'https://botc-replay-player.vercel.app/',
+        protocol: 'https:',
+      },
+      setTimeout: (cb: () => void) => {
+        cb()
+        return 1
+      },
+    })
+
+    warmMatchExportAssets(match)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(seenUrls.some((u) => u.includes(encodeURIComponent(remoteEventUrl)))).toBe(true)
+  })
+
+  it('decodes local data: event images with 8000ms timeout and retries via Blob object URL when direct img.src fails', async () => {
+    const createdObjectUrls: string[] = []
+    const revokedObjectUrls: string[] = []
+    const seenSrcs: string[] = []
+    const origSetTimeout = globalThis.setTimeout
+    const timeoutDelays: number[] = []
+
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      cb: (...args: unknown[]) => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (typeof ms === 'number') timeoutDelays.push(ms)
+      return origSetTimeout(cb, ms, ...args)
+    }) as typeof setTimeout)
+
+    class MockImage {
+      naturalWidth = 0
+      naturalHeight = 0
+      crossOrigin = ''
+      referrerPolicy = ''
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      private _src = ''
+      get src() {
+        return this._src
+      }
+      set src(val: string) {
+        this._src = val
+        seenSrcs.push(val)
+        queueMicrotask(() => {
+          if (val.startsWith('blob:mock-event-')) {
+            this.naturalWidth = 200
+            this.naturalHeight = 150
+            this.onload?.()
+          } else {
+            this.onerror?.()
+          }
+        })
+      }
+    }
+    vi.stubGlobal('Image', MockImage)
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn((blob: Blob) => {
+        expect(blob.size).toBeGreaterThan(0)
+        const objUrl = `blob:mock-event-${createdObjectUrls.length + 1}`
+        createdObjectUrls.push(objUrl)
+        return objUrl
+      }),
+      revokeObjectURL: vi.fn((u: string) => {
+        revokedObjectUrls.push(u)
+      }),
+    })
+
+    const dataUrl = 'data:image/png;base64,iVBORw0KGgo='
+    const match = sampleMatch({
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'local-att',
+        name: 'Local Attachment Test',
+        roles: [],
+      },
+      players: [],
+      events: [
+        {
+          id: 'e-local',
+          typeId: 'custom',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:10:00.000Z',
+          payload: {},
+          text: 'local photo',
+          images: [{ id: 'att-1', dataUrl, width: 200, height: 150 }],
+        },
+      ],
+    })
+    const doc = buildExportDocument(match)
+    const assets = await preloadExportAssetsForTest(doc)
+    const loaded = assets.eventImages.get('att-1')
+    expect(loaded).not.toBeNull()
+    expect(loaded?.naturalWidth).toBe(200)
+    expect(seenSrcs).toContain(dataUrl)
+    expect(createdObjectUrls).toEqual(['blob:mock-event-1'])
+    expect(assets.objectUrls).toContain('blob:mock-event-1')
+    expect(revokedObjectUrls).toEqual([])
+    expect(timeoutDelays).toContain(8000)
+  })
+
+  it('logs safe warning without full dataUrl when an event image fails to load', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    class FailingImage {
+      naturalWidth = 0
+      naturalHeight = 0
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      set src(_val: string) {
+        queueMicrotask(() => this.onerror?.())
+      }
+    }
+    vi.stubGlobal('Image', FailingImage)
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:mock-fail'),
+      revokeObjectURL: vi.fn(),
+    })
+
+    const secretLikeDataUrl = 'data:image/png;base64,iVBORw0KGgo='
+    const match = sampleMatch({
+      script: {
+        origin: { kind: 'townsquare-json' },
+        id: 'local-fail',
+        name: 'Local Fail Test',
+        roles: [],
+      },
+      players: [],
+      events: [
+        {
+          id: 'e-fail',
+          typeId: 'custom',
+          phaseId: 'night-1',
+          at: '2026-01-01T00:10:00.000Z',
+          payload: {},
+          text: 'fail photo',
+          images: [{ id: 'att-fail', dataUrl: secretLikeDataUrl, width: 100, height: 100 }],
+        },
+      ],
+    })
+    const doc = buildExportDocument(match)
+    const assets = await preloadExportAssetsForTest(doc)
+    expect(assets.eventImages.get('att-fail')).toBeNull()
+    expect(warnSpy).toHaveBeenCalledWith('[export] event image failed to load', 'data')
+    for (const call of warnSpy.mock.calls) {
+      expect(JSON.stringify(call)).not.toContain(secretLikeDataUrl)
+    }
   })
 })

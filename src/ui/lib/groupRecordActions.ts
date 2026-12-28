@@ -263,6 +263,7 @@ export type GroupSubActionIconId =
   | 'recognize'
   | 'learn'
   | 'award'
+  | 'use-ability'
   | 'custom'
 
 export type GroupSubActionStatusEffect =
@@ -740,6 +741,16 @@ export const GROUP_SUB_ACTIONS: Record<GroupEntityId, GroupSubAction[]> = {
       kind: 'pick-player',
       playerPrompt: '流放哪名玩家？ — 点选玩家',
     },
+    {
+      id: 'st-use-role-ability',
+      category: 'setup-roles',
+      label: '使用某角色的能力',
+      hint: '点选剧本角色并发动能力',
+      icon: 'use-ability',
+      logIcon: 'custom',
+      kind: 'pick-role',
+      rolePrompt: '使用哪个角色的能力？ — 点选剧本角色',
+    },
     // Category 4: custom
     {
       id: 'st-custom',
@@ -961,6 +972,11 @@ const GROUP_SUB_ACTION_EN_COPY: Record<
     hint: 'Exile from play & place shroud',
     playerPrompt: 'Exile which player? — Pick player',
   },
+  'st-use-role-ability': {
+    label: 'Use a role’s ability',
+    hint: 'Pick a role and trigger its actions',
+    rolePrompt: 'Which role’s ability? — Pick script role',
+  },
   'st-grant-award': {
     label: 'Grant award',
     hint: 'Write log & sync to match awards',
@@ -1156,6 +1172,10 @@ export function composeGroupSubActionSnippet(
         : `${actor}假装${role}在场`
     case 'st-exile-player':
       return isEn ? `${actor} exiled ${player}` : `${actor}流放了${player}`
+    case 'st-use-role-ability':
+      return isEn
+        ? `${actor} used ${role}’s ability`
+        : `${actor}使用了${role}的能力`
     case 'st-pick-one':
       return isEn ? `${actor} chose ${player}` : `${actor}选择了${player}`
     case 'st-make-mad':

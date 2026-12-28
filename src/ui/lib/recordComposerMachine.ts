@@ -360,6 +360,7 @@ export type RecordComposerAction =
   | { type: 'PICK_GROUP_SUB_ACTION'; action: GroupSubAction }
   | { type: 'PICK_GROUP_TARGET_PLAYER'; player: Player }
   | { type: 'PICK_GROUP_ROLE'; role: RoleDef }
+  | { type: 'CONFIRM_STORYTELLER_USE_ROLE_ABILITY'; commitDirectly: boolean }
   | { type: 'TOGGLE_GROUP_MULTI_ROLE'; roleId: string; maxRoles: number }
   | { type: 'CLEAR_GROUP_MULTI_ROLES' }
   | { type: 'CONFIRM_GROUP_MULTI_ROLES'; commitDirectly: boolean }
@@ -522,7 +523,9 @@ export type RecordComposerAction =
         | 'group-from-player-target'
         | 'group-from-role-picker'
         | 'group-from-multi-role'
-  | 'group-from-award'
+        | 'group-from-award'
+        | 'group-storyteller-ability-change-role'
+        | 'group-from-storyteller-ability'
         | 'root-from-global'
         | 'root-from-multi-select'
         | 'announce-winner'
@@ -758,6 +761,30 @@ export function resolveActiveSubject(
       ),
       memberPlayerIds,
       displayLabel: groupDef.label,
+    }
+  }
+  if (
+    pending.pendingGroupId === 'storyteller' &&
+    pending.pendingStorytellerAbilityRoleId
+  ) {
+    const role = ctx.match.script.roles.find(
+      (r) => r.id === pending.pendingStorytellerAbilityRoleId,
+    )
+    if (!role) return null
+    const locale = getCurrentLocale()
+    const isEn = locale === 'en'
+    const roleToken = roleMention(role)
+    const locName = localizeRoleName(role, locale)
+    return {
+      kind: 'group',
+      groupId: 'storyteller',
+      actorToken: isEn
+        ? `Storyteller (using ${roleToken}’s ability)`
+        : `说书人（使用${roleToken}的能力）`,
+      memberPlayerIds: [],
+      displayLabel: isEn
+        ? `Storyteller · ${locName}`
+        : `说书人 · 使用${locName}的能力`,
     }
   }
   if (
@@ -1532,6 +1559,12 @@ function resolveSubjectHomePicker(state: RecordComposerState): RecordPicker {
     return 'claim-role-followup'
   }
   if (
+    state.pending.pendingGroupId === 'storyteller' &&
+    state.pending.pendingStorytellerAbilityRoleId
+  ) {
+    return 'group-storyteller-ability'
+  }
+  if (
     state.pending.pendingPlayerId ||
     state.pending.pendingMultiPlayerIds.length > 0
   ) {
@@ -1572,6 +1605,9 @@ function commitRecordEvent(
   const finalText = formatRecordFinalText(draftText, state.endWithPeriod)
   if (!finalText && state.draftImages.length === 0) return { state }
   const filledActors = state.actorIds.filter(isPlayerActorOrTargetId)
+  const isStorytellerContext =
+    state.pending.pendingGroupId === 'storyteller' ||
+    state.session.lockedActorGroupId === 'storyteller'
   const resolvedSubjectActors =
     filledActors.length > 0 || !ctx
       ? filledActors
@@ -1579,7 +1615,7 @@ function commitRecordEvent(
   const subjectActors =
     resolvedSubjectActors.length > 0
       ? resolvedSubjectActors
-      : state.session.entryPlayerId
+      : !isStorytellerContext && state.session.entryPlayerId
         ? [state.session.entryPlayerId]
         : []
   const filledTargets = state.targetIds.filter((id) => id.length > 0)
@@ -2578,6 +2614,19 @@ function reduceGroupAction(
       if (!groupId || !groupAction) {
         return { state: { ...state, recordPicker: 'group-menu' } }
       }
+      if (groupAction.id === 'st-use-role-ability') {
+        return {
+          state: {
+            ...state,
+            pending: {
+              ...pending,
+              pendingStorytellerAbilityRoleId: action.role.id,
+              roleChangeQuery: '',
+            },
+            recordPicker: 'group-storyteller-ability',
+          },
+        }
+      }
       const recipientToken = groupAction.supportsRecipient
         ? resolveGroupRecipientToken(
             pending.pendingGroupRecipient,
@@ -2604,6 +2653,37 @@ function reduceGroupAction(
           }),
           groupAction.logIcon,
         ),
+      }
+    }
+    case 'CONFIRM_STORYTELLER_USE_ROLE_ABILITY': {
+      const roleId = pending.pendingStorytellerAbilityRoleId
+      const role = roleId
+        ? ctx.match.script.roles.find((r) => r.id === roleId)
+        : undefined
+      if (!state.session || pending.pendingGroupId !== 'storyteller' || !role) {
+        return { state: { ...state, recordPicker: 'group-menu' } }
+      }
+      const snippet = composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-use-role-ability',
+        roleMention: roleMention(role),
+      })
+      const baseStState: RecordComposerState = {
+        ...state,
+        actorIds: [groupEntitySelectValue('storyteller')],
+        targetIds: [],
+      }
+      if (action.commitDirectly) {
+        return commitRecordEvent(
+          baseStState,
+          appendRecordSnippet(baseStState.text, snippet),
+          mergeRecordIcons(baseStState.draftIcons, 'custom'),
+          undefined,
+          ctx,
+        )
+      }
+      return {
+        state: finishRecordAction(baseStState, snippet, 'custom'),
       }
     }
     case 'TOGGLE_GROUP_MULTI_ROLE': {
@@ -3656,6 +3736,27 @@ function reduceNavigateBack(
           pendingGroupRoleIds: [],
           pendingGroupActionId: null,
           pendingGroupTargetPlayerId: null,
+          roleChangeQuery: '',
+        },
+        recordPicker: 'group-menu',
+      }
+    case 'group-storyteller-ability-change-role':
+      return {
+        ...state,
+        pending: {
+          ...pending,
+          pendingStorytellerAbilityRoleId: null,
+          roleChangeQuery: '',
+        },
+        recordPicker: 'group-role-picker',
+      }
+    case 'group-from-storyteller-ability':
+      return {
+        ...state,
+        pending: {
+          ...pending,
+          pendingStorytellerAbilityRoleId: null,
+          pendingGroupActionId: null,
           roleChangeQuery: '',
         },
         recordPicker: 'group-menu',
@@ -5261,6 +5362,7 @@ function reduceRecordComposerInner(
     case 'PICK_GROUP_SUB_ACTION':
     case 'PICK_GROUP_TARGET_PLAYER':
     case 'PICK_GROUP_ROLE':
+    case 'CONFIRM_STORYTELLER_USE_ROLE_ABILITY':
     case 'TOGGLE_GROUP_MULTI_ROLE':
     case 'CLEAR_GROUP_MULTI_ROLES':
     case 'CONFIRM_GROUP_MULTI_ROLES':
@@ -7436,6 +7538,21 @@ export function getComposerPromptText(
     return isEn
       ? 'Grant Award — pick an award, player, and optional remark'
       : '颁发成就 — 选择成就、获奖玩家与可选评语'
+  }
+  if (recordPicker === 'group-storyteller-ability') {
+    const stRole = pending.pendingStorytellerAbilityRoleId
+      ? match.script.roles.find(
+          (r) => r.id === pending.pendingStorytellerAbilityRoleId,
+        )
+      : undefined
+    const roleLabel = stRole
+      ? localizeRoleName(stRole, locale)
+      : isEn
+        ? 'role'
+        : '角色'
+    return isEn
+      ? `Storyteller · Using ${roleLabel}’s ability — log directly or pick a quick action`
+      : `说书人 · 使用「${roleLabel}」的能力 — 可直接写入，或点选下方快捷操作`
   }
   if (recordPicker === 'global-announce-winner') {
     return isEn

@@ -15,6 +15,7 @@ import type { CustomTextActionDef } from '@/registries'
 import type {
   ClaimedAbilityContext,
   ComposerQuickNotePresets,
+  StorytellerAbilityContext,
 } from '../hooks/useRecordComposer'
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
@@ -87,6 +88,7 @@ export interface PhaseComposerProps {
     secondarySuggestions: AbilitySuggestion[]
   }
   groupQuickActionsCount?: number
+  storytellerAbilityContext?: StorytellerAbilityContext | null
   onManageGroupQuickActions?: (groupId: GroupEntityId) => void
   onOpenAwardsModal?: () => void
   awardsLocked?: boolean
@@ -146,6 +148,7 @@ export function PhaseComposer({
   onManageScriptGlobalQuickActions,
   groupQuickActionReport,
   groupQuickActionsCount = 0,
+  storytellerAbilityContext = null,
   onManageGroupQuickActions,
   onOpenAwardsModal,
   awardsLocked = false,
@@ -321,6 +324,7 @@ export function PhaseComposer({
     recordPicker === 'group-role-picker' ||
     recordPicker === 'group-multi-role-picker' ||
     recordPicker === 'group-award-picker' ||
+    recordPicker === 'group-storyteller-ability' ||
     recordPicker === 'global-announce-winner' ||
     recordPicker === 'global-announce-winner-custom' ||
     recordPicker === 'global-field-stats' ||
@@ -606,6 +610,7 @@ export function PhaseComposer({
                 showQuickDigits={enableQuickPickDigits}
                 groupQuickActionReport={groupQuickActionReport}
                 groupQuickActionsCount={groupQuickActionsCount}
+                storytellerAbilityContext={storytellerAbilityContext}
                 onManageGroupQuickActions={onManageGroupQuickActions}
                 onOpenAwardsModal={onOpenAwardsModal}
                 awardsLocked={awardsLocked}

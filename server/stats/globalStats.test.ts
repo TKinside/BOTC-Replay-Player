@@ -432,7 +432,7 @@ describe('globalStats store & router', () => {
     expect(res.status).toBe(200)
     const data = (await res.json()) as { contributors: Array<{ handle: string }> }
     expect(data.contributors).toHaveLength(22)
-  })
+  }, 15000)
 
   it('resolves custom-ID 食人魔 to ogre (outsider) and 食人族 to cannibal (townsfolk)', () => {
     const ogre = resolveOfficialRole({

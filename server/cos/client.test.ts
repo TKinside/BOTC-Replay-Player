@@ -108,4 +108,94 @@ describe('Tencent COS client', () => {
       ],
     })
   })
+
+  it('signs GET in getObject and enforces maxBytes limit on content-length and streamed bodies', async () => {
+    const calls: Array<{ url: string; method: string; headers: Record<string, string> }> = []
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02])
+    let mode: 'ok' | 'too-big-header' | 'too-big-stream' | 'forbidden' = 'ok'
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      calls.push({
+        url: typeof input === 'string' ? input : input.toString(),
+        method: init?.method ?? 'GET',
+        headers: (init?.headers ?? {}) as Record<string, string>,
+      })
+      if (mode === 'ok') {
+        return new Response(new Uint8Array(pngBytes), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png', 'Content-Length': String(pngBytes.byteLength) },
+        })
+      }
+      if (mode === 'too-big-header') {
+        return new Response(new Uint8Array(pngBytes), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png', 'Content-Length': '9999' },
+        })
+      }
+      if (mode === 'too-big-stream') {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(6))
+            controller.enqueue(new Uint8Array(6))
+            controller.close()
+          },
+        })
+        return new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        })
+      }
+      return new Response(
+        '<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>',
+        { status: 403, headers: { 'Content-Type': 'application/xml' } },
+      )
+    }
+
+    const client = createCosClient(
+      {
+        region: 'ap-guangzhou',
+        mediaBucket: 'botc-media-1',
+        backupBucket: 'botc-backup-1',
+        secretId: 'id1',
+        secretKey: 'key1',
+        backupConfigured: true,
+        mediaConfigured: true,
+      },
+      mockFetch,
+    )
+
+    const okRes = await client.getObject('botc-media-1', 'events/u1/img.png', 100)
+    expect(okRes.ok).toBe(true)
+    if (okRes.ok) {
+      expect(okRes.contentType).toBe('image/png')
+      expect(okRes.buffer.equals(pngBytes)).toBe(true)
+    }
+    expect(calls[0]?.method).toBe('GET')
+    expect(calls[0]?.headers.Authorization).toContain('q-sign-algorithm=sha1')
+    expect(calls[0]?.url).toBe('https://botc-media-1.cos.ap-guangzhou.myqcloud.com/events/u1/img.png')
+
+    mode = 'too-big-header'
+    const headerRes = await client.getObject('botc-media-1', 'events/u1/big.png', 100)
+    expect(headerRes).toEqual({
+      ok: false,
+      status: 413,
+      error: 'COS object exceeds maximum allowed size',
+    })
+
+    mode = 'too-big-stream'
+    const streamRes = await client.getObject('botc-media-1', 'events/u1/big2.png', 8)
+    expect(streamRes).toEqual({
+      ok: false,
+      status: 413,
+      error: 'COS object exceeds maximum allowed size',
+    })
+
+    mode = 'forbidden'
+    const errRes = await client.getObject('botc-media-1', 'events/u1/denied.png', 100)
+    expect(errRes).toEqual({
+      ok: false,
+      status: 403,
+      error: 'AccessDenied: Access Denied',
+    })
+  })
 })

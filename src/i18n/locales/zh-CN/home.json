@@ -139,8 +139,6 @@
     "importReplaysShort": "搬运复盘",
     "feedback": "意见反馈",
     "feedbackAction": "提交 →",
-    "openingAnim": "开场动画",
-    "motionOff": "动效已关",
     "versionPickerAria": "切换「{{name}}」版本",
     "versionMenuAria": "{{name}} 可选版本",
     "defaultVersion": "基础版",

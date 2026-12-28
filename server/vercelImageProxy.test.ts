@@ -1,6 +1,8 @@
+import dns from 'node:dns/promises'
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { clearImageProxyCaches } from '../api/_lib/imageProxy.js'
 import { GET } from '../api/image-proxy'
 
 describe('Vercel /api/image-proxy handler', () => {
@@ -70,5 +72,48 @@ describe('Vercel /api/image-proxy handler', () => {
     expect(source).not.toContain("from '../server/imageProxy'")
     expect(source).toContain('Vercel-CDN-Cache-Control')
     expect(source).toContain('s-maxage=2592000')
+  })
+
+  it('forwards sanitized site origin referers extracted from request headers to bypass upstream 403', async () => {
+    vi.spyOn(dns, 'lookup').mockResolvedValue([
+      { address: '93.184.216.34', family: 4 },
+    ] as never)
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
+    const seenReferers: Array<string | undefined> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      seenReferers.push(headers.Referer)
+      if (headers.Referer === 'https://botc.example.com/') {
+        return new Response(new Uint8Array(png), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        })
+      }
+      return new Response('forbidden', { status: 403 })
+    })
+
+    const res = await GET(
+      new Request(
+        'https://internal.local/api/image-proxy?url=https%3A%2F%2Fmedia.cos.ap-guangzhou.myqcloud.com%2Fev%2F1.png',
+        {
+          headers: {
+            'x-forwarded-proto': 'https',
+            host: 'botc.example.com',
+          },
+        },
+      ),
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Content-Type')).toBe('image/png')
+    expect(seenReferers).toEqual([
+      undefined,
+      'https://media.cos.ap-guangzhou.myqcloud.com/',
+      'https://botc.example.com/',
+    ])
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    clearImageProxyCaches()
   })
 })

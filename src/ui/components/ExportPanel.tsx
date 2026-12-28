@@ -892,6 +892,7 @@ export function ExportPanel({
                             <img
                               key={img.id}
                               src={img.dataUrl}
+                              referrerPolicy="strict-origin-when-cross-origin"
                               alt={img.caption || t('preview.imageAlt')}
                               className={`rounded-lg border object-contain ${
                                 event.images.length === 1

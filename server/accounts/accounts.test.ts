@@ -1,9 +1,11 @@
 import express from 'express'
 import http from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { DatabaseSync } from 'node:sqlite'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hashSessionToken, SESSION_COOKIE_NAME } from '../announcements/auth.ts'
 import { createAnnouncementStore, openAnnouncementDb } from '../announcements/db.ts'
 import { createBackupScheduler } from '../cos/backupScheduler.ts'
+import type { CosClient } from '../cos/client.ts'
 import { runServerMigrations } from '../db/migrations.ts'
 import { createUserAccountStore, USER_SESSION_COOKIE_NAME } from './db.ts'
 import { createAccountRouter } from './router.ts'
@@ -11,6 +13,7 @@ import { createAccountRouter } from './router.ts'
 interface TestHarness {
   baseUrl: string
   adminCookie: string
+  db: DatabaseSync
   close: () => Promise<void>
 }
 
@@ -18,6 +21,8 @@ const activeHarnesses: TestHarness[] = []
 
 async function createHarness(options?: {
   getMaintenanceState?: (req: express.Request) => unknown
+  cosClient?: CosClient
+  cosMediaConfigured?: boolean
 }): Promise<TestHarness> {
   const db = openAnnouncementDb(':memory:')
   runServerMigrations(db)
@@ -48,8 +53,9 @@ async function createHarness(options?: {
       userStore,
       adminSessionStore: adminStore,
       backupScheduler,
+      cosClient: options?.cosClient,
       cosBackupConfigured: false,
-      cosMediaConfigured: false,
+      cosMediaConfigured: options?.cosMediaConfigured ?? false,
       cookieSecure: false,
       ...(options?.getMaintenanceState
         ? { getMaintenanceState: options.getMaintenanceState }
@@ -64,6 +70,7 @@ async function createHarness(options?: {
   const harness: TestHarness = {
     baseUrl,
     adminCookie: `${SESSION_COOKIE_NAME}=${adminRawToken}`,
+    db,
     close: async () => {
       backupScheduler.stop()
       await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -522,5 +529,136 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
     ).json()) as { authenticated?: boolean; user?: { handle: string } | null }
     expect(capsBypass.authenticated).toBe(true)
     expect(capsBypass.user?.handle).toBe('caps_user')
+  })
+
+  it('deletes account cleanly while preserving another user match_snapshots and referenced script_snapshots', async () => {
+    const h = await createHarness()
+    const now = new Date().toISOString()
+    await fetch(`${h.baseUrl}/api/admin/settings/registration`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ registrationMode: 'open' }),
+    })
+
+    const regA = await fetch(`${h.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle: 'del_user_a', displayName: '用户A', password: 'password123' }),
+    })
+    expect(regA.status).toBe(201)
+    const userA = ((await regA.json()) as { user: { id: string } }).user
+    const cookieA = extractCookie(regA, USER_SESSION_COOKIE_NAME)
+
+    const regB = await fetch(`${h.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle: 'keep_user_b', displayName: '用户B', password: 'password123' }),
+    })
+    expect(regB.status).toBe(201)
+    const userB = ((await regB.json()) as { user: { id: string } }).user
+
+    const insertSnap = h.db.prepare(`
+      INSERT INTO script_snapshots (content_hash, script_name, script_version, snapshot_json, byte_size, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `)
+    insertSnap.run('hash_old_snap', '旧剧本', '1.0', '{}', 2, now)
+    insertSnap.run('hash_current_b', 'B当前剧本', '2.0', '{}', 2, now)
+    insertSnap.run('hash_only_a', 'A独有剧本', '1.0', '{}', 2, now)
+
+    const insertMatch = h.db.prepare(`
+      INSERT INTO user_matches (
+        id, user_id, client_id, version, title, script_name, script_version, script_hash,
+        player_count, event_count, winner, is_sample, visibility, body_json,
+        client_created_at, client_updated_at, server_updated_at, deleted_at
+      ) VALUES (?, ?, ?, 1, ?, ?, '1.0', ?, 7, 10, NULL, 0, 'private', '{}', ?, ?, ?, NULL)
+    `)
+    insertMatch.run('match_a', userA.id, 'cli_a', 'A对局', 'A独有剧本', 'hash_only_a', now, now, now)
+    insertMatch.run('match_b', userB.id, 'cli_b', 'B对局', 'B当前剧本', 'hash_current_b', now, now, now)
+
+    // hash_old_snap is referenced ONLY by user B's match_snapshots (absent from user_matches/user_scripts/shares)
+    h.db.prepare(`
+      INSERT INTO match_snapshots (
+        id, match_row_id, user_id, match_version, script_hash, title, script_name,
+        player_count, event_count, body_json, reason, created_at
+      ) VALUES (?, ?, ?, 1, ?, ?, ?, 7, 10, '{}', 'auto', ?)
+    `).run('snap_b_1', 'match_b', userB.id, 'hash_old_snap', 'B历史快照', '旧剧本', now)
+
+    const insertAsset = h.db.prepare(`
+      INSERT INTO media_assets (id, user_id, cos_key, kind, mime_type, byte_size, status, created_at)
+      VALUES (?, ?, ?, 'event_image', 'image/webp', 128, 'confirmed', ?)
+    `)
+    insertAsset.run('asset_a', userA.id, 'events/a-1.webp', now)
+    insertAsset.run('asset_b', userB.id, 'events/b-1.webp', now)
+
+    const delRes = await fetch(`${h.baseUrl}/api/auth/me`, {
+      method: 'DELETE',
+      headers: { Origin: h.baseUrl, Cookie: cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: 'password123', confirmHandle: 'del_user_a' }),
+    })
+    expect(delRes.status).toBe(200)
+
+    expect(h.db.prepare('SELECT id FROM users WHERE id = ?').get(userA.id)).toBeUndefined()
+    expect(h.db.prepare('SELECT id FROM media_assets WHERE user_id = ?').all(userA.id)).toHaveLength(0)
+    expect(h.db.prepare('SELECT content_hash FROM script_snapshots WHERE content_hash = ?').get('hash_only_a')).toBeUndefined()
+
+    expect(h.db.prepare('SELECT id FROM match_snapshots WHERE id = ?').get('snap_b_1')).toBeDefined()
+    expect(h.db.prepare('SELECT content_hash FROM script_snapshots WHERE content_hash = ?').get('hash_old_snap')).toBeDefined()
+    expect(h.db.prepare('SELECT content_hash FROM script_snapshots WHERE content_hash = ?').get('hash_current_b')).toBeDefined()
+    expect(h.db.prepare('SELECT id FROM media_assets WHERE user_id = ?').all(userB.id)).toHaveLength(1)
+  })
+
+  it('passes config.mediaBucket instead of hardcoded media to cosClient.deleteObject', async () => {
+    const mediaBucket = 'botc-media-test-1250000000'
+    const deleteObject = vi.fn(async () => ({ ok: true as const }))
+    const mockCosClient: CosClient = {
+      config: {
+        region: 'ap-guangzhou',
+        mediaBucket,
+        backupBucket: '',
+        secretId: 'test-secret-id',
+        secretKey: 'test-secret-key',
+        backupConfigured: false,
+        mediaConfigured: true,
+      },
+      putObject: vi.fn(async () => ({ ok: true as const, etag: null })),
+      getObject: vi.fn(async () => ({ ok: false as const, status: 404, error: 'Not Found' })),
+      headObject: vi.fn(async () => ({ ok: true as const, size: 0, contentType: null })),
+      deleteObject,
+      listObjects: vi.fn(async () => ({ ok: true as const, objects: [] })),
+      presignPutUrl: vi.fn(() => 'https://example.invalid/upload'),
+    }
+
+    const h = await createHarness({ cosClient: mockCosClient, cosMediaConfigured: true })
+    const now = new Date().toISOString()
+    await fetch(`${h.baseUrl}/api/admin/settings/registration`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ registrationMode: 'open' }),
+    })
+
+    const regRes = await fetch(`${h.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle: 'media_del_user', displayName: '媒体用户', password: 'password123' }),
+    })
+    expect(regRes.status).toBe(201)
+    const user = ((await regRes.json()) as { user: { id: string } }).user
+    const userCookie = extractCookie(regRes, USER_SESSION_COOKIE_NAME)
+
+    h.db.prepare('UPDATE users SET avatar_key = ? WHERE id = ?').run('avatars/media-del-user.webp', user.id)
+    h.db.prepare(`
+      INSERT INTO media_assets (id, user_id, cos_key, kind, mime_type, byte_size, status, created_at)
+      VALUES (?, ?, ?, 'event_image', 'image/webp', 256, 'confirmed', ?)
+    `).run('asset_media_1', user.id, 'events/media-del-1.webp', now)
+
+    const delRes = await fetch(`${h.baseUrl}/api/auth/me`, {
+      method: 'DELETE',
+      headers: { Origin: h.baseUrl, Cookie: userCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: 'password123', confirmHandle: 'media_del_user' }),
+    })
+    expect(delRes.status).toBe(200)
+    expect(deleteObject).toHaveBeenCalledTimes(2)
+    expect(deleteObject).toHaveBeenCalledWith(mediaBucket, 'events/media-del-1.webp')
+    expect(deleteObject).toHaveBeenCalledWith(mediaBucket, 'avatars/media-del-user.webp')
   })
 })

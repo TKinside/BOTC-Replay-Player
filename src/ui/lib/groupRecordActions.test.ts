@@ -385,5 +385,36 @@ describe('groupRecordActions English support', () => {
         'en',
       ),
     ).toBe('Game over, Neutral wins')
+
+    const stUseAbilityEn = getGroupSubActions('storyteller', 'en').find(
+      (a) => a.id === 'st-use-role-ability',
+    )!
+    expect(stUseAbilityEn.label).toBe('Use a role’s ability')
+    expect(
+      composeGroupSubActionSnippet(
+        {
+          groupId: 'storyteller',
+          actionId: stUseAbilityEn.id,
+          roleMention: '@Fortune Teller',
+        },
+        'en',
+      ),
+    ).toBe('Storyteller used @Fortune Teller’s ability')
+  })
+
+  it('includes st-use-role-ability under storyteller setup-roles and composes Chinese snippet', () => {
+    const action = GROUP_SUB_ACTIONS.storyteller.find(
+      (a) => a.id === 'st-use-role-ability',
+    )
+    expect(action).toBeDefined()
+    expect(action?.category).toBe('setup-roles')
+    expect(action?.kind).toBe('pick-role')
+    expect(
+      composeGroupSubActionSnippet({
+        groupId: 'storyteller',
+        actionId: 'st-use-role-ability',
+        roleMention: '@占卜师',
+      }),
+    ).toBe('说书人使用了@占卜师的能力')
   })
 })

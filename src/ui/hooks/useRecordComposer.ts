@@ -51,6 +51,7 @@ import {
 } from '../lib/nightGuidedFlow'
 import {
   formatGroupActorLabel,
+  getGroupEntity,
   resolveActorOrTargetMention,
 } from '../lib/groupRecordActions'
 import {
@@ -104,6 +105,12 @@ function prioritizePresets(
 export interface ClaimedAbilityContext {
   activeRole: RoleDef
   claimedRoles: RoleDef[]
+  report: AbilitySuggestionReport
+}
+
+export interface StorytellerAbilityContext {
+  role: RoleDef
+  actorLabel: string
   report: AbilitySuggestionReport
 }
 
@@ -786,6 +793,48 @@ export function useRecordComposer({
   ])
 
   const pendingGroupId = state.pending.pendingGroupId
+  const pendingStorytellerAbilityRoleId =
+    state.pending.pendingStorytellerAbilityRoleId
+  const storytellerAbilityContext = useMemo<StorytellerAbilityContext | null>(() => {
+    if (
+      !state.session ||
+      pendingGroupId !== 'storyteller' ||
+      !pendingStorytellerAbilityRoleId
+    ) {
+      return null
+    }
+    const role = match.script.roles.find(
+      (r) => r.id === pendingStorytellerAbilityRoleId,
+    )
+    if (!role) return null
+    const recentExecutedPlayerId = findRecentExecutedPlayerId(
+      match,
+      state.session.phaseId,
+      activePhasePlayers,
+    )
+    const recentExecutedPlayer = recentExecutedPlayerId
+      ? activePhasePlayers.find((p) => p.id === recentExecutedPlayerId)
+      : undefined
+    const report = inferAbilitySuggestionReport(role, {
+      recentExecutedPlayerId,
+      recentExecutedPlayerName: recentExecutedPlayer?.name,
+      customQuickActionsByRoleId,
+      locale,
+    })
+    return {
+      role,
+      actorLabel: getGroupEntity('storyteller', locale).label,
+      report,
+    }
+  }, [
+    state.session,
+    pendingGroupId,
+    pendingStorytellerAbilityRoleId,
+    match,
+    activePhasePlayers,
+    customQuickActionsByRoleId,
+    locale,
+  ])
   const pendingGroupQuickActions = useMemo(
     () =>
       pendingGroupId
@@ -841,6 +890,7 @@ export function useRecordComposer({
     pendingPlayer,
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
+    storytellerAbilityContext,
     scriptGlobalQuickActionReport,
     pendingGroupQuickActionReport,
     pendingGroupQuickActionsCount: pendingGroupQuickActions.length,

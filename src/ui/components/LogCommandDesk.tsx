@@ -255,7 +255,7 @@ export function LogCommandDesk({
   return (
     <div
       data-testid="log-composer-toolbar"
-      className="mb-3 hidden flex-col lg:sticky lg:top-14 lg:z-20 lg:flex"
+      className="mb-0 hidden flex-col lg:sticky lg:top-[var(--editor-sticky-top,4.125rem)] lg:z-20 lg:flex lg:bg-[var(--bg-desk)] lg:pb-3 xl:bg-[color-mix(in_srgb,var(--bg-panel)_35%,var(--bg-desk))]"
     >
       <div className="grimoire-sheet relative overflow-visible">
         {/* Top 2px contextual day/night/setup ribbon */}

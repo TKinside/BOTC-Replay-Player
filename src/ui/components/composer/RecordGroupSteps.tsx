@@ -15,14 +15,17 @@ import {
   type PlayerTimeline,
 } from '@/lib/playerTimeline'
 import { normalizeCustomAlignmentLabel } from '@/lib/customTextCompose'
+import { localizeRoleName } from '@/lib/roleLocalization'
 import { shouldAutoFocusRoleSearch } from '@/lib/roleAssignFlow'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
+import type { StorytellerAbilityContext } from '../../hooks/useRecordComposer'
 import { getFactionLabel } from '../../lib/factionColor'
 import { DisclosureChevronIcon } from '../DraftingIcons'
 import { getFieldStatsReportOptions } from '../../lib/fieldStatsReport'
 import {
   composeGrantAwardLogText,
+  composeGroupSubActionSnippet,
   getAnnounceWinnerOptions,
   getGroupEntity,
   getGroupSubActions,
@@ -65,6 +68,7 @@ interface Props {
     secondarySuggestions: AbilitySuggestion[]
   }
   groupQuickActionsCount?: number
+  storytellerAbilityContext?: StorytellerAbilityContext | null
   onManageGroupQuickActions?: (groupId: GroupEntityId) => void
   onOpenAwardsModal?: () => void
   awardsLocked?: boolean
@@ -363,6 +367,13 @@ function GroupSubActionIcon({
           <>
             <circle cx="8" cy="6.25" r="3.5" />
             <path d="M5.75 9.3 4.75 13.75 8 12.1l3.25 1.65-1-4.45" />
+          </>
+        )
+      case 'use-ability':
+        return (
+          <>
+            <path d="M8 2.2 9.2 6.1 13.1 7.3 9.2 8.5 8 12.4 6.8 8.5 2.9 7.3 6.8 6.1Z" />
+            <path d="M12.3 2.5v2M11.3 3.5h2" />
           </>
         )
       case 'custom':
@@ -737,6 +748,285 @@ function GroupAwardPickerStep({
   )
 }
 
+function StorytellerUseRoleAbilityStep({
+  context,
+  match,
+  activePhasePlayers,
+  isEditing,
+  dispatch,
+}: {
+  context: StorytellerAbilityContext
+  match: Match
+  activePhasePlayers: readonly EffectivePlayer[]
+  isEditing: boolean
+  dispatch: Dispatch<RecordComposerAction>
+}) {
+  const { locale, t } = useLocale('composer')
+  const motionOn = useMotionEnabled()
+  const [expandedSecondary, setExpandedSecondary] = useState(false)
+  const { role, report } = context
+  const primary = report.primarySuggestions ?? []
+  const secondary = report.secondarySuggestions ?? []
+  const directSnippet = composeGroupSubActionSnippet(
+    {
+      groupId: 'storyteller',
+      actionId: 'st-use-role-ability',
+      roleMention: `@${localizeRoleName(role, locale)}`,
+    },
+    locale,
+  )
+  const chooseAction = getPlayerRecordActions(locale).find((a) => a.id === 'choose')
+  const learnAction = getPlayerRecordActions(locale).find((a) => a.id === 'learn')
+
+  return (
+    <div
+      data-testid="storyteller-use-role-ability-step"
+      className="flex flex-col gap-2.5"
+    >
+      {/* Selected role header */}
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]/80 p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <RoleChip role={role} />
+          </div>
+          <button
+            type="button"
+            data-testid="storyteller-ability-change-role-btn"
+            onClick={() =>
+              dispatch({
+                type: 'NAVIGATE_BACK',
+                target: 'group-storyteller-ability-change-role',
+              })
+            }
+            className="btn-secondary shrink-0 px-2 py-1 text-[11px] text-[var(--ink-muted)]"
+          >
+            {t('groupSteps.storytellerAbilityChangeRole')}
+          </button>
+        </div>
+        {report.abilityText ? (
+          <p
+            className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-[var(--ink-muted)]"
+            title={report.abilityText}
+          >
+            {report.abilityText}
+          </p>
+        ) : null}
+      </div>
+
+      {/* Direct log card */}
+      <div className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/45 p-2.5">
+        <p className="text-[11px] font-medium text-[var(--ink-muted)]">
+          {t('groupSteps.storytellerAbilityDirectTitle')}
+        </p>
+        <div className="mt-1 rounded-[2px] border border-[var(--line)]/80 bg-[var(--bg-panel)] px-2 py-1.5 text-xs text-[var(--ink)]">
+          <EventLogText
+            text={directSnippet}
+            roles={match.script.roles}
+            players={activePhasePlayers}
+          />
+        </div>
+        <button
+          type="button"
+          data-testid="storyteller-ability-commit-direct-btn"
+          onClick={() =>
+            dispatch({
+              type: 'CONFIRM_STORYTELLER_USE_ROLE_ABILITY',
+              commitDirectly: true,
+            })
+          }
+          className="btn-primary mt-2 min-h-10 w-full px-3 py-2 text-sm"
+        >
+          {isEditing ? t('modal.saveChanges') : t('modal.writeRecord')}
+        </button>
+        <button
+          type="button"
+          data-testid="storyteller-ability-append-direct-btn"
+          onClick={() =>
+            dispatch({
+              type: 'CONFIRM_STORYTELLER_USE_ROLE_ABILITY',
+              commitDirectly: false,
+            })
+          }
+          className="btn-secondary mt-1.5 min-h-9 w-full px-3 py-1.5 text-xs"
+        >
+          {t('modal.addToDraftContinue')}
+        </button>
+      </div>
+
+      {/* Role quick-action suggestions */}
+      {primary.length > 0 || secondary.length > 0 ? (
+        <section
+          data-testid="storyteller-ability-suggestions"
+          className="overflow-hidden rounded-[2px] border border-[var(--accent-soft)]/40 bg-[var(--bg-elevated)]/70"
+        >
+          <div className="border-b border-[var(--line)]/75 px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-soft)]">
+            {t('groupSteps.storytellerAbilitySuggestionsTitle')}
+          </div>
+          <div>
+            {primary.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                data-testid={`storyteller-ability-suggestion-${s.id}`}
+                onClick={() =>
+                  dispatch({
+                    type: 'APPLY_ABILITY_SUGGESTION',
+                    suggestion: s,
+                  })
+                }
+                className={`flex min-h-10 w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-[var(--bg-deep)]/50 touch-manipulation ${
+                  idx > 0 ? 'border-t border-[var(--line)]/70' : ''
+                }`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-[var(--ink)]">
+                    {s.label}
+                  </span>
+                  {s.hint ? (
+                    <span className="block truncate text-[10px] text-[var(--ink-muted)]">
+                      {s.hint}
+                    </span>
+                  ) : null}
+                </span>
+                {s.badge ? (
+                  <span className="shrink-0 rounded-[2px] border border-[var(--brass)]/40 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                    {s.badge}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+          {secondary.length > 0 ? (
+            <div className="border-t border-[var(--line)]/70">
+              <button
+                type="button"
+                aria-expanded={expandedSecondary}
+                onClick={() => setExpandedSecondary((v) => !v)}
+                className="flex min-h-8 w-full items-center justify-between px-3 py-1 text-[11px] text-[var(--ink-muted)] hover:bg-[var(--bg-panel)]"
+              >
+                <span>
+                  {t('groupSteps.otherPhaseQuickCount', { count: secondary.length })}
+                </span>
+                <DisclosureChevronIcon
+                  open={expandedSecondary}
+                  motionOn={motionOn}
+                  className="size-3.5"
+                />
+              </button>
+              {expandedSecondary
+                ? secondary.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() =>
+                        dispatch({
+                          type: 'APPLY_ABILITY_SUGGESTION',
+                          suggestion: s,
+                        })
+                      }
+                      className="flex min-h-10 w-full items-center justify-between gap-2 border-t border-[var(--line)]/70 px-3 py-2 text-left transition-colors hover:bg-[var(--bg-deep)]/50 touch-manipulation"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs text-[var(--ink)]">
+                          {s.label}
+                        </span>
+                        {s.hint ? (
+                          <span className="block truncate text-[10px] text-[var(--ink-muted)]">
+                            {s.hint}
+                          </span>
+                        ) : null}
+                      </span>
+                      {s.badge ? (
+                        <span className="shrink-0 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                          {s.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  ))
+                : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* Generic action shortcuts */}
+      <section className="flex flex-col gap-1.5">
+        <span className="px-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
+          {t('groupSteps.storytellerAbilityGenericTitle')}
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {chooseAction ? (
+            <button
+              type="button"
+              data-testid="storyteller-ability-choose-btn"
+              onClick={() =>
+                dispatch({ type: 'PICK_PLAYER_ACTION', action: chooseAction })
+              }
+              className="flex min-h-10 items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-left text-xs text-[var(--ink)] transition-colors hover:border-[var(--brass)] touch-manipulation"
+            >
+              <PlayerActionIcon
+                id="choose"
+                className="size-3.5 shrink-0 text-[var(--ink-muted)]"
+              />
+              <span className="truncate">
+                {t('groupSteps.storytellerAbilityChoose')}
+              </span>
+            </button>
+          ) : null}
+          {learnAction ? (
+            <button
+              type="button"
+              data-testid="storyteller-ability-learn-btn"
+              onClick={() =>
+                dispatch({ type: 'PICK_PLAYER_ACTION', action: learnAction })
+              }
+              className="flex min-h-10 items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-panel)] px-2.5 py-2 text-left text-xs text-[var(--ink)] transition-colors hover:border-[var(--brass)] touch-manipulation"
+            >
+              <PlayerActionIcon
+                id="learn"
+                className="size-3.5 shrink-0 text-[var(--ink-muted)]"
+              />
+              <span className="truncate">
+                {t('groupSteps.storytellerAbilityLearn')}
+              </span>
+            </button>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          data-testid="storyteller-ability-custom-btn"
+          onClick={() => {
+            const customAction = getGroupSubActions('storyteller', locale).find(
+              (a) => a.id === 'st-custom',
+            )
+            if (customAction) {
+              dispatch({ type: 'PICK_GROUP_SUB_ACTION', action: customAction })
+            }
+          }}
+          className="flex min-h-9 w-full items-center gap-2 rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)]/40 px-2.5 py-1.5 text-left text-xs text-[var(--ink-muted)] transition-colors hover:border-[var(--brass)] hover:text-[var(--ink)] touch-manipulation"
+        >
+          <GroupSubActionIcon id="custom" className="size-3.5 shrink-0" />
+          <span>{t('groupSteps.storytellerAbilityCustom')}</span>
+        </button>
+      </section>
+
+      <button
+        type="button"
+        data-composer-back="true"
+        onClick={() =>
+          dispatch({
+            type: 'NAVIGATE_BACK',
+            target: 'group-from-storyteller-ability',
+          })
+        }
+        className="btn-secondary min-h-10 w-full px-3 py-2 text-xs text-[var(--ink-muted)]"
+      >
+        {t('groupSteps.storytellerAbilityBack')}
+      </button>
+    </div>
+  )
+}
+
 export function RecordGroupSteps({
   match,
   timeline,
@@ -749,6 +1039,7 @@ export function RecordGroupSteps({
   showQuickDigits = false,
   groupQuickActionReport,
   groupQuickActionsCount = 0,
+  storytellerAbilityContext = null,
   onManageGroupQuickActions,
   onOpenAwardsModal,
   awardsLocked = false,
@@ -1333,6 +1624,21 @@ export function RecordGroupSteps({
         showQuickDigits={showQuickDigits}
         dispatch={dispatch}
         onOpenAwardsModal={onOpenAwardsModal}
+      />
+    )
+  }
+
+  if (
+    recordPicker === 'group-storyteller-ability' &&
+    storytellerAbilityContext
+  ) {
+    return (
+      <StorytellerUseRoleAbilityStep
+        context={storytellerAbilityContext}
+        match={match}
+        activePhasePlayers={activePhasePlayers}
+        isEditing={isEditing}
+        dispatch={dispatch}
       />
     )
   }

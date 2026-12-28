@@ -4,7 +4,10 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   configureImageProxyDiskCache,
+  detectImageMimeFromBytes,
   fetchProxiedImage,
+  MAX_PROXY_IMAGE_BYTES,
+  parseAndValidateProxyTargetUrl,
   ProxyError,
 } from './server/imageProxy.ts'
 import { createAdminOverviewRouter } from './server/admin/overviewRouter.ts'
@@ -60,6 +63,79 @@ import { createMaintenanceRouter } from './server/maintenance/router.ts'
 function readOptionalEnv(name: string): string | null {
   const val = process.env[name]?.trim()
   return val ? val : null
+}
+
+function normalizeOriginCandidate(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed === 'null') return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return `${parsed.origin}/`
+  } catch {
+    return null
+  }
+}
+
+function extractProxyFallbackReferers(
+  req: express.Request,
+  extraOrigins?: readonly string[],
+): string[] {
+  const seen = new Set<string>()
+  const add = (candidate: string | null) => {
+    if (candidate && !seen.has(candidate)) {
+      seen.add(candidate)
+    }
+  }
+  const originHeader = req.get('origin')
+  const refererHeader = req.get('referer')
+  add(normalizeOriginCandidate(originHeader))
+  add(normalizeOriginCandidate(refererHeader))
+
+  const rawProto = (req.get('x-forwarded-proto') ?? '')
+    .split(',')[0]
+    ?.trim()
+    .toLowerCase()
+  const proto = rawProto === 'http' || rawProto === 'https' ? rawProto : req.protocol
+  const rawHost = req.get('host')?.trim()
+  if (rawHost && !/[/?#@\s\\]/.test(rawHost) && (proto === 'http' || proto === 'https')) {
+    add(normalizeOriginCandidate(`${proto}://${rawHost}`))
+  }
+
+  if (extraOrigins) {
+    for (const origin of extraOrigins) {
+      add(normalizeOriginCandidate(origin))
+    }
+  }
+  return [...seen]
+}
+
+function matchCosMediaKey(
+  validatedUrl: URL,
+  mediaBucket: string,
+  region: string,
+): string | null {
+  const expectedHost = `${mediaBucket}.cos.${region}.myqcloud.com`.toLowerCase()
+  if (
+    validatedUrl.protocol !== 'https:' ||
+    validatedUrl.hostname.toLowerCase() !== expectedHost ||
+    validatedUrl.port !== ''
+  ) {
+    return null
+  }
+  const rawKey = validatedUrl.pathname.replace(/^\/+/, '')
+  if (!rawKey) return null
+  let decodedKey: string
+  try {
+    decodedKey = decodeURIComponent(rawKey)
+  } catch {
+    return null
+  }
+  if (!decodedKey || decodedKey.includes('\0') || decodedKey.includes('..')) {
+    return null
+  }
+  return decodedKey
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -162,8 +238,50 @@ async function startServer() {
     imageProxyLimiter.recordFailure(clientIp)
 
     const rawUrl = typeof req.query.url === 'string' ? req.query.url : ''
+    const validated = parseAndValidateProxyTargetUrl(rawUrl)
+    if (!validated.ok) {
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.status(validated.status).json({ error: validated.reason })
+      return
+    }
+    const fallbackReferers = extractProxyFallbackReferers(req, allowedOrigins)
     try {
-      const { buffer, contentType } = await fetchProxiedImage(rawUrl)
+      if (cosClient.config.mediaConfigured) {
+        const cosKey = matchCosMediaKey(
+          validated.url,
+          cosConfig.mediaBucket,
+          cosConfig.region,
+        )
+        if (cosKey) {
+          const cosRes = await cosClient.getObject(
+            cosConfig.mediaBucket,
+            cosKey,
+            MAX_PROXY_IMAGE_BYTES,
+          )
+          if (cosRes.ok) {
+            const detectedMime = detectImageMimeFromBytes(cosRes.buffer)
+            if (detectedMime) {
+              res.setHeader('Content-Type', detectedMime)
+              res.setHeader('Content-Length', String(cosRes.buffer.byteLength))
+              res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=86400')
+              res.setHeader('X-Content-Type-Options', 'nosniff')
+              res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'")
+              res.status(200).send(cosRes.buffer)
+              return
+            }
+            console.warn(
+              '[image-proxy]',
+              415,
+              validated.url.hostname,
+              'COS object failed image magic-byte check',
+            )
+          }
+        }
+      }
+
+      const { buffer, contentType } = await fetchProxiedImage(rawUrl, {
+        fallbackReferers,
+      })
       res.setHeader('Content-Type', contentType)
       res.setHeader('Content-Length', String(buffer.byteLength))
       res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=86400')

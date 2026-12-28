@@ -33,6 +33,7 @@ function createMockCosClient(overrides?: { mediaConfigured?: boolean }): {
       objects.set(key, { size: body.byteLength, contentType })
       return { ok: true as const, etag: 'etag-1' }
     }),
+    getObject: vi.fn(async () => ({ ok: false as const, status: 404, error: 'Not Found' })),
     headObject: vi.fn(async (_bucket, key) => {
       const obj = objects.get(key)
       if (!obj) return { ok: false as const, status: 404, error: 'Not Found' }

@@ -319,6 +319,11 @@ function sanitizePendingState(
     merged.pendingGroupRoleIds,
     validRoleIds,
   )
+  merged.pendingStorytellerAbilityRoleId =
+    merged.pendingStorytellerAbilityRoleId &&
+    validRoleIds.has(merged.pendingStorytellerAbilityRoleId)
+      ? merged.pendingStorytellerAbilityRoleId
+      : null
   merged.todayVotesAutoIds = sanitizeIdList(
     merged.todayVotesAutoIds,
     validPlayerIds,
@@ -469,6 +474,12 @@ function normalizeRestoredPickerAndPending(
     return { picker: 'root', pending }
   }
 
+  if (
+    picker === 'group-storyteller-ability' &&
+    !pending.pendingStorytellerAbilityRoleId
+  ) {
+    return { picker: 'group-menu', pending }
+  }
   if (
     picker === 'choose-player-role-role' &&
     pending.choosePlayerIds.length === 0

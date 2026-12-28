@@ -292,4 +292,67 @@ describe('imageProxy caching, singleflight, concurrency & disk persistence', () 
         fs.readdirSync(cacheDir).filter((f) => f.endsWith('.meta.json')).length === 1,
     )
   })
+
+  it('retries 403 with deduplicated sanitized fallbackReferers and never caches 403 responses', async () => {
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'botc-img-ref-'))
+    tempDirs.push(cacheDir)
+    configureImageProxyDiskCache({ dir: cacheDir, maxBytes: 1024 * 1024 })
+
+    vi.spyOn(dns, 'lookup').mockResolvedValue([
+      { address: '93.184.216.34', family: 4 },
+    ] as never)
+
+    const png = makePngBuffer(64)
+    const seenReferers: Array<string | undefined> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      const ref = headers.Referer
+      seenReferers.push(ref)
+      if (ref === 'https://botc-replay-player.vercel.app/') {
+        return new Response(new Uint8Array(png), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        })
+      }
+      return new Response('forbidden', { status: 403 })
+    })
+
+    const url = 'https://botc-media.cos.ap-guangzhou.myqcloud.com/events/photo.png'
+    const res = await fetchProxiedImage(url, {
+      fallbackReferers: [
+        'javascript:alert(1)',
+        'https://botc-media.cos.ap-guangzhou.myqcloud.com/some/path',
+        'https://botc-replay-player.vercel.app/match/123',
+        'https://botc-replay-player.vercel.app',
+      ],
+    })
+    expect(res.contentType).toBe('image/png')
+    expect(seenReferers).toEqual([
+      undefined,
+      'https://botc-media.cos.ap-guangzhou.myqcloud.com/',
+      'https://botc-replay-player.vercel.app/',
+    ])
+
+    // When all candidates return 403, nothing is cached in memory or disk
+    const blockedUrl = 'https://blocked.example.com/denied.png'
+    let deniedCalls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      deniedCalls += 1
+      return new Response('forbidden', { status: 403 })
+    })
+    await expect(
+      fetchProxiedImage(blockedUrl, {
+        fallbackReferers: ['https://other-site.example.com'],
+      }),
+    ).rejects.toMatchObject({ status: 502 })
+    expect(deniedCalls).toBe(3)
+
+    // Repeat call must re-fetch rather than serving a cached failure
+    await expect(
+      fetchProxiedImage(blockedUrl, {
+        fallbackReferers: ['https://other-site.example.com'],
+      }),
+    ).rejects.toMatchObject({ status: 502 })
+    expect(deniedCalls).toBe(6)
+  })
 })

@@ -29,6 +29,7 @@ export type RecordPicker =
   | 'group-role-picker'
   | 'group-multi-role-picker'
   | 'group-award-picker'
+  | 'group-storyteller-ability'
   | 'global-announce-winner'
   | 'global-announce-winner-custom'
   | 'global-field-stats'
@@ -92,6 +93,7 @@ export interface RecordStepPendingState {
   pendingGroupRecipient: string | null
   pendingGroupTargetPlayerId: string | null
   pendingGroupRoleIds: string[]
+  pendingStorytellerAbilityRoleId: string | null
   customWinnerText: string
   todayVotesAutoIds: string[]
   todayVotesSelectedIds: string[]
@@ -165,6 +167,7 @@ export const EMPTY_RECORD_STEP_PENDING: RecordStepPendingState = {
   pendingGroupRecipient: null,
   pendingGroupTargetPlayerId: null,
   pendingGroupRoleIds: [],
+  pendingStorytellerAbilityRoleId: null,
   customWinnerText: '',
   todayVotesAutoIds: [],
   todayVotesSelectedIds: [],

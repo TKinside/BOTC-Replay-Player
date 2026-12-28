@@ -1,11 +1,52 @@
 import { fetchProxiedImage, ProxyError } from './_lib/imageProxy.js'
 
+function normalizeOriginCandidate(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed === 'null') return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return `${parsed.origin}/`
+  } catch {
+    return null
+  }
+}
+
+function extractFallbackReferers(request: Request, requestUrl: URL): string[] {
+  const seen = new Set<string>()
+  const add = (candidate: string | null) => {
+    if (candidate && !seen.has(candidate)) {
+      seen.add(candidate)
+    }
+  }
+  add(normalizeOriginCandidate(request.headers.get('origin')))
+  add(normalizeOriginCandidate(request.headers.get('referer')))
+
+  const rawProto = (request.headers.get('x-forwarded-proto') ?? '')
+    .split(',')[0]
+    ?.trim()
+    .toLowerCase()
+  const proto =
+    rawProto === 'http' || rawProto === 'https'
+      ? rawProto
+      : requestUrl.protocol.replace(/:$/, '')
+  const rawHost = request.headers.get('host')?.trim()
+  if (rawHost && !/[/?#@\s\\]/.test(rawHost)) {
+    add(normalizeOriginCandidate(`${proto}://${rawHost}`))
+  }
+  return [...seen]
+}
+
 export async function GET(request: Request): Promise<Response> {
   const requestUrl = new URL(request.url)
   const rawUrl = requestUrl.searchParams.get('url') ?? ''
+  const fallbackReferers = extractFallbackReferers(request, requestUrl)
 
   try {
-    const { buffer, contentType } = await fetchProxiedImage(rawUrl)
+    const { buffer, contentType } = await fetchProxiedImage(rawUrl, {
+      fallbackReferers,
+    })
     return new Response(new Uint8Array(buffer), {
       status: 200,
       headers: {

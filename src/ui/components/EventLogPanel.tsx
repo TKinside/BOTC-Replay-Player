@@ -545,6 +545,7 @@ export function EventLogPanel({
     pendingPlayer,
     pendingPlayerEffectiveRole,
     pendingAbilityReport,
+    storytellerAbilityContext,
     scriptGlobalQuickActionReport,
     pendingGroupQuickActionReport,
     pendingGroupQuickActionsCount,
@@ -1270,7 +1271,7 @@ export function EventLogPanel({
       }
     >
       {/* Desktop persistent left sidebar for 圆桌状态 */}
-      <div className="hidden lg:sticky lg:top-14 lg:z-10 lg:block lg:self-start">
+      <div className="hidden lg:sticky lg:top-[var(--editor-sticky-top,4.125rem)] lg:z-10 lg:block lg:self-start">
         <SeatingStatusPanel
           match={match}
           effectivePlayers={selectedPhasePlayers}
@@ -2084,6 +2085,7 @@ export function EventLogPanel({
             }
             groupQuickActionReport={pendingGroupQuickActionReport}
             groupQuickActionsCount={pendingGroupQuickActionsCount}
+            storytellerAbilityContext={storytellerAbilityContext}
             onManageGroupQuickActions={(groupId: GroupEntityId) => {
               const scopeKey =
                 groupId === 'storyteller'

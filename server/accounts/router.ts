@@ -393,20 +393,35 @@ function mountPublicAndAuthRoutes(
         res.status(checked.status).json({ error: checked.error })
         return
       }
-      const result = options.userStore.deleteUserSelf(
-        current.user.id,
-        checked.value.currentPassword,
-        checked.value.confirmHandle,
-      )
+      let result: ReturnType<typeof options.userStore.deleteUserSelf>
+      try {
+        result = options.userStore.deleteUserSelf(
+          current.user.id,
+          checked.value.currentPassword,
+          checked.value.confirmHandle,
+        )
+      } catch (err) {
+        const summary =
+          err instanceof Error ? `${err.name}: ${err.message}` : 'unknown error'
+        console.error('[accounts] deleteUserSelf failed:', summary)
+        res.status(500).json({ error: '注销账号失败，请稍后重试' })
+        return
+      }
       if (!result.ok) {
         res.status(result.status).json({ error: result.error })
         return
       }
       res.setHeader('Set-Cookie', buildClearUserSessionCookie(options.cookieSecure))
       options.onStatsGovernanceChanged?.()
-      if (options.cosClient && result.deletedCosKeys.length > 0) {
+      if (
+        options.cosClient &&
+        options.cosClient.config.mediaConfigured &&
+        result.deletedCosKeys.length > 0
+      ) {
         await Promise.allSettled(
-          result.deletedCosKeys.map((key) => options.cosClient!.deleteObject('media', key)),
+          result.deletedCosKeys.map((key) =>
+            options.cosClient!.deleteObject(options.cosClient!.config.mediaBucket, key),
+          ),
         )
       }
       res.status(200).json({ ok: true })

@@ -27,7 +27,6 @@ import {
   motionSpring,
 } from '../../lib/motionPrefs'
 import { resolveFolioBinding } from '../../lib/folioTheme'
-import { requestOpeningPlayback } from '../../lib/openingIntro'
 import { PinStarIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { CopperLockIcon } from '../auth/FeatureUnlockGate'
@@ -756,7 +755,6 @@ function CareerRulerCard({
 }
 
 function QuickUtilitiesCard({
-  motionOn,
   creating,
   customScriptCount,
   feedbackAvailable,
@@ -765,7 +763,6 @@ function QuickUtilitiesCard({
   onTrySampleMatch,
   onOpenFeedback,
 }: {
-  motionOn: boolean
   creating: boolean
   customScriptCount: number
   feedbackAvailable?: boolean
@@ -840,18 +837,6 @@ function QuickUtilitiesCard({
             <span>{t('home:rail.exportStyle')}</span>
             <span className="text-[var(--ink-muted)]">→</span>
           </Link>
-          <button
-            type="button"
-            disabled={!motionOn}
-            data-testid="home-replay-opening-btn"
-            onClick={() => requestOpeningPlayback()}
-            className="flex min-h-9 items-center justify-between py-1.5 text-left text-[var(--ink)] transition-colors hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 touch-manipulation"
-          >
-            <span>{t('home:rail.openingAnim')}</span>
-            <span className="text-[11px] text-[var(--ink-muted)]">
-              {motionOn ? t('common:actions.preview') : t('home:rail.motionOff')}
-            </span>
-          </button>
           {feedbackAvailable && onOpenFeedback ? (
             <button
               type="button"
@@ -929,7 +914,6 @@ export function StorytellerHomeRail({
         onOpenUnlock={onOpenUnlock}
       />
       <QuickUtilitiesCard
-        motionOn={motionOn}
         creating={creating}
         customScriptCount={customScripts.length}
         feedbackAvailable={feedbackAvailable}

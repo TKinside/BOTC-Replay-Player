@@ -25,6 +25,14 @@ export interface CosClient {
     body: Uint8Array | Buffer,
     contentType: string,
   ) => Promise<{ ok: true; etag: string | null } | { ok: false; status: number; error: string }>
+  getObject: (
+    bucket: string,
+    key: string,
+    maxBytes?: number,
+  ) => Promise<
+    | { ok: true; buffer: Buffer; contentType: string | null }
+    | { ok: false; status: number; error: string }
+  >
   headObject: (
     bucket: string,
     key: string,
@@ -326,6 +334,81 @@ export function createCosClient(
           ok: false,
           status: 502,
           error: err instanceof Error ? err.message : 'COS upload failed',
+        }
+      }
+    },
+
+    async getObject(bucket, key, maxBytes = 8 * 1024 * 1024) {
+      try {
+        const limit = Number.isFinite(maxBytes) && maxBytes > 0 ? Math.floor(maxBytes) : 8 * 1024 * 1024
+        const deadlineAt = Date.now() + COS_REQUEST_TIMEOUT_MS
+        const res = await executeSigned(bucket, 'GET', key)
+        if (!res.ok) {
+          const text = await res.text().catch(() => '')
+          return { ok: false, status: res.status, error: extractCosErrorMessage(res.status, text) }
+        }
+        const contentType = res.headers.get('content-type')
+        const lenHeader = res.headers.get('content-length')
+        const declaredLength = lenHeader ? Number.parseInt(lenHeader, 10) : NaN
+        if (Number.isFinite(declaredLength) && declaredLength > limit) {
+          await res.body?.cancel().catch(() => undefined)
+          return { ok: false, status: 413, error: 'COS object exceeds maximum allowed size' }
+        }
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader()
+          const chunks: Uint8Array[] = []
+          let totalBytes = 0
+          try {
+            while (true) {
+              const remainingMs = deadlineAt - Date.now()
+              if (remainingMs <= 0) {
+                await reader.cancel().catch(() => undefined)
+                return { ok: false, status: 504, error: 'COS object stream timed out' }
+              }
+              let timer: ReturnType<typeof setTimeout> | null = null
+              let readResult: { done: boolean; value?: Uint8Array }
+              try {
+                readResult = await Promise.race([
+                  reader.read(),
+                  new Promise<never>((_, reject) => {
+                    timer = setTimeout(() => reject(new Error('COS_STREAM_TIMEOUT')), remainingMs)
+                  }),
+                ])
+              } finally {
+                if (timer !== null) clearTimeout(timer)
+              }
+              if (readResult.done) break
+              if (!readResult.value) continue
+              totalBytes += readResult.value.byteLength
+              if (totalBytes > limit) {
+                await reader.cancel().catch(() => undefined)
+                return { ok: false, status: 413, error: 'COS object exceeds maximum allowed size' }
+              }
+              chunks.push(readResult.value)
+            }
+          } catch (err) {
+            await reader.cancel().catch(() => undefined)
+            if (err instanceof Error && err.message === 'COS_STREAM_TIMEOUT') {
+              return { ok: false, status: 504, error: 'COS object stream timed out' }
+            }
+            return {
+              ok: false,
+              status: 502,
+              error: err instanceof Error ? err.message : 'COS download failed',
+            }
+          }
+          return { ok: true, buffer: Buffer.concat(chunks, totalBytes), contentType }
+        }
+        const arrayBuf = await res.arrayBuffer()
+        if (arrayBuf.byteLength > limit) {
+          return { ok: false, status: 413, error: 'COS object exceeds maximum allowed size' }
+        }
+        return { ok: true, buffer: Buffer.from(arrayBuf), contentType }
+      } catch (err) {
+        return {
+          ok: false,
+          status: 502,
+          error: err instanceof Error ? err.message : 'COS download failed',
         }
       }
     },

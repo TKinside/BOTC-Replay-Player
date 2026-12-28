@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  type CSSProperties,
   useCallback,
   useEffect,
   useMemo,
@@ -465,6 +466,8 @@ export function MatchEditorPage() {
   const desktopOutcomeTriggerRef = useRef<HTMLButtonElement | null>(null)
   const desktopMoreToolsTriggerRef = useRef<HTMLButtonElement | null>(null)
   const scriptMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const editorHeaderRef = useRef<HTMLDivElement | null>(null)
+  const [editorStickyTop, setEditorStickyTop] = useState(66)
   const [mobileAddPlayersOverride, setMobileAddPlayersOverride] = useState<boolean | null>(null)
   const [desktopAddPlayersOverride, setDesktopAddPlayersOverride] = useState<boolean | null>(null)
   const [styleOverridesMatchId, setStyleOverridesMatchId] = useState(matchId)
@@ -496,6 +499,26 @@ export function MatchEditorPage() {
       state: null,
     })
   }, [hasNewMatchCurtain, location.pathname, location.search, navigate])
+
+  const hasMatch = Boolean(match)
+  useEffect(() => {
+    if (!hasMatch) return undefined
+    const el = editorHeaderRef.current
+    if (!el) return undefined
+    const update = () => {
+      const next = el.getBoundingClientRect().height
+      if (next > 0) {
+        setEditorStickyTop((prev) => (prev === next ? prev : next))
+      }
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+    }
+  }, [hasMatch])
 
   const globalExportStyle = useMemo(
     () => getLongImageStyleConfig(settings),
@@ -2199,8 +2222,15 @@ export function MatchEditorPage() {
   }
 
   return (
-    <div className="flex flex-col gap-3 lg:gap-5">
-      <div className="grimoire-sheet relative overflow-x-clip py-2 pr-2.5 pl-3.5 sm:py-2.5 sm:pr-4 sm:pl-5 lg:sticky lg:top-0 lg:z-30">
+    <div
+      className="flex flex-col gap-3 lg:gap-5"
+      style={{ '--editor-sticky-top': `${editorStickyTop}px` } as CSSProperties}
+    >
+      <div
+        ref={editorHeaderRef}
+        className="lg:sticky lg:top-0 lg:z-30 lg:-mb-2 lg:bg-[var(--bg-desk)] lg:pb-2 xl:bg-[color-mix(in_srgb,var(--bg-panel)_35%,var(--bg-desk))]"
+      >
+        <div className="grimoire-sheet relative overflow-x-clip py-2 pr-2.5 pl-3.5 sm:py-2.5 sm:pr-4 sm:pl-5">
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
@@ -2781,6 +2811,7 @@ export function MatchEditorPage() {
             </div>
           </div>
         </div>
+      </div>
       </div>
 
       <AnimatePresence initial={false}>

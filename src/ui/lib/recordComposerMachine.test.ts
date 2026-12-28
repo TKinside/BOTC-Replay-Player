@@ -2586,4 +2586,92 @@ describe('recordComposerMachine', () => {
     expect(committed.commitEvent?.actorPlayerIds).toEqual(['p1'])
     expect(committed.commitEvent?.targetPlayerIds).toEqual(['p3'])
   })
+
+  it('supports storyteller using a role ability directly, via quick suggestion, and navigating back', () => {
+    const match = createTestMatch()
+    const ctx = makeCtx(match)
+    const ftRole = match.script.roles.find((r) => r.id === 'fortuneteller')!
+    const useAbilityAction = GROUP_SUB_ACTIONS.storyteller.find(
+      (a) => a.id === 'st-use-role-ability',
+    )!
+
+    // 1. Direct commit from storyteller role ability screen
+    const directRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p1' },
+        { type: 'SWITCH_TO_ROOT_PICKER' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        { type: 'PICK_GROUP_SUB_ACTION', action: useAbilityAction },
+        { type: 'PICK_GROUP_ROLE', role: ftRole },
+        { type: 'CONFIRM_STORYTELLER_USE_ROLE_ABILITY', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(directRes.state.session).toBeNull()
+    expect(directRes.commitEvent?.text).toBe('说书人使用了@占卜师的能力。')
+    expect(directRes.commitEvent?.actorPlayerIds ?? []).toEqual([])
+
+    // 2. Back navigation: change role and return to storyteller menu
+    const changeRoleBack = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        { type: 'PICK_GROUP_SUB_ACTION', action: useAbilityAction },
+        { type: 'PICK_GROUP_ROLE', role: ftRole },
+        {
+          type: 'NAVIGATE_BACK',
+          target: 'group-storyteller-ability-change-role',
+        },
+      ],
+      ctx,
+    )
+    expect(changeRoleBack.state.recordPicker).toBe('group-role-picker')
+    expect(changeRoleBack.state.pending.pendingStorytellerAbilityRoleId).toBeNull()
+
+    const menuBack = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        { type: 'PICK_GROUP_SUB_ACTION', action: useAbilityAction },
+        { type: 'PICK_GROUP_ROLE', role: ftRole },
+        { type: 'NAVIGATE_BACK', target: 'group-from-storyteller-ability' },
+      ],
+      ctx,
+    )
+    expect(menuBack.state.recordPicker).toBe('group-menu')
+    expect(menuBack.state.pending.pendingStorytellerAbilityRoleId).toBeNull()
+    expect(menuBack.state.pending.pendingGroupActionId).toBeNull()
+
+    // 3. Applying a role suggestion (e.g. Poisoner poisoning p1) preserves storyteller actor and statusApply
+    const poisonerRole = match.script.roles.find((r) => r.id === 'poisoner')!
+    const poisonReport = inferAbilitySuggestionReport(poisonerRole, {
+      phaseKind: 'night',
+      phaseIndex: 1,
+    })
+    const poisonSuggestion = poisonReport.primarySuggestions.find(
+      (s) => s.action.kind === 'choose-players',
+    )!
+    expect(poisonSuggestion).toBeDefined()
+
+    const abilityRes = runSteps(
+      INITIAL_COMPOSER_STATE,
+      [
+        { type: 'OPEN_PLAYER_DIRECT', phaseId: 'n1', playerId: 'p2' },
+        { type: 'SWITCH_TO_ROOT_PICKER' },
+        { type: 'OPEN_GROUP_PICKER', groupId: 'storyteller' },
+        { type: 'PICK_GROUP_SUB_ACTION', action: useAbilityAction },
+        { type: 'PICK_GROUP_ROLE', role: poisonerRole },
+        { type: 'APPLY_ABILITY_SUGGESTION', suggestion: poisonSuggestion },
+        { type: 'TOGGLE_CHOOSE_PLAYER', playerId: 'p1' },
+        { type: 'CONFIRM_CHOOSE_PLAYERS', commitDirectly: true },
+      ],
+      ctx,
+    )
+    expect(abilityRes.state.session).toBeNull()
+    expect(abilityRes.commitEvent?.actorPlayerIds ?? []).toEqual([])
+    expect(abilityRes.commitEvent?.text).toContain('说书人（使用@投毒者的能力）')
+    expect(abilityRes.commitEvent?.text).toContain('@#p1')
+    expect(abilityRes.commitEvent?.text).toContain('@#p1中毒了')
+  })
 })
