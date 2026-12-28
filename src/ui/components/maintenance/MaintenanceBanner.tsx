@@ -66,17 +66,28 @@ export function MaintenanceBanner({
   }
 
   if (mode === 'bypass') {
+    const isFull = maintenance?.mode === 'full'
     return (
       <div
         role="status"
         data-testid="maintenance-banner-bypass"
-        className="relative z-10 border-b border-[var(--brass)]/45 bg-[#F2EBDC] text-xs text-[var(--ink)]"
+        className={`relative z-10 border-b text-xs ${
+          isFull
+            ? 'border-[var(--accent)]/45 bg-[#F4E6E3] text-[var(--accent)]'
+            : 'border-[var(--brass)]/45 bg-[#F2EBDC] text-[var(--ink)]'
+        }`}
       >
         <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-3 px-4 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
-            <GearGlyph className="shrink-0 text-[var(--brass)]" />
+            <GearGlyph
+              className={`shrink-0 ${
+                isFull ? 'text-[var(--accent)]' : 'text-[var(--brass)]'
+              }`}
+            />
             <span className="truncate font-medium">
-              {t('common:maintenance.bannerBypass')}
+              {isFull
+                ? t('common:maintenance.bannerBypassFull')
+                : t('common:maintenance.bannerBypass')}
             </span>
           </div>
         </div>

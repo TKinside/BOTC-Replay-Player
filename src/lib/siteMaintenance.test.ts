@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatMaintenanceEta,
+  isFullSiteShutdown,
   isMaintenanceBlocking,
   isMaintenanceOverdue,
   parseSiteMaintenance,
@@ -8,7 +9,7 @@ import {
 } from './siteMaintenance'
 
 describe('siteMaintenance', () => {
-  it('parses valid maintenance state and rejects malformed payloads', () => {
+  it('parses valid maintenance state, defaults missing mode to cloud, and rejects malformed payloads', () => {
     expect(parseSiteMaintenance(null)).toBeNull()
     expect(parseSiteMaintenance({})).toBeNull()
     expect(parseSiteMaintenance({ startedAt: '' })).toBeNull()
@@ -21,6 +22,7 @@ describe('siteMaintenance', () => {
         bypass: true,
       }),
     ).toEqual({
+      mode: 'cloud',
       message: '升级中',
       expectedEndAt: '2026-12-24T04:00:00.000Z',
       startedAt: '2026-12-24T01:00:00.000Z',
@@ -29,11 +31,13 @@ describe('siteMaintenance', () => {
 
     expect(
       parseSiteMaintenance({
+        mode: 'full',
         message: 123,
         expectedEndAt: 'invalid',
         startedAt: '2026-12-24T01:00:00.000Z',
       }),
     ).toEqual({
+      mode: 'full',
       message: '',
       expectedEndAt: null,
       startedAt: '2026-12-24T01:00:00.000Z',
@@ -41,18 +45,26 @@ describe('siteMaintenance', () => {
     })
   })
 
-  it('determines blocking, overdue, and one-time notice visibility', () => {
+  it('determines blocking, full-shutdown, overdue, and one-time notice visibility', () => {
     const active = {
+      mode: 'cloud' as const,
       message: '数据库迁移',
       expectedEndAt: '2026-12-24T03:00:00.000Z',
       startedAt: '2026-12-24T01:00:00.000Z',
       bypass: false,
     }
+    const fullShutdown = { ...active, mode: 'full' as const }
+    const fullBypassed = { ...fullShutdown, bypass: true }
     const bypassed = { ...active, bypass: true }
 
     expect(isMaintenanceBlocking(null)).toBe(false)
     expect(isMaintenanceBlocking(bypassed)).toBe(false)
     expect(isMaintenanceBlocking(active)).toBe(true)
+
+    expect(isFullSiteShutdown(null)).toBe(false)
+    expect(isFullSiteShutdown(active)).toBe(false)
+    expect(isFullSiteShutdown(fullBypassed)).toBe(false)
+    expect(isFullSiteShutdown(fullShutdown)).toBe(true)
 
     expect(isMaintenanceOverdue(active, Date.parse('2026-12-24T02:59:59.000Z'))).toBe(false)
     expect(isMaintenanceOverdue(active, Date.parse('2026-12-24T03:00:01.000Z'))).toBe(true)

@@ -14,7 +14,10 @@ import {
   type RegistrationMode,
   type SiteCapabilities,
 } from '@/lib/accountContent'
-import { isMaintenanceBlocking } from '@/lib/siteMaintenance'
+import {
+  isFullSiteShutdown,
+  isMaintenanceBlocking,
+} from '@/lib/siteMaintenance'
 import {
   AUTH_CHANGED_EVENT,
   EMPTY_CAPABILITIES,
@@ -115,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const everAvailableRef = useRef(false)
   const capabilitiesRef = useRef<SiteCapabilities>(EMPTY_CAPABILITIES)
   const lastPollMsRef = useRef(0)
+  const fullShutdownReloadingRef = useRef(false)
 
   const commitCapabilities = useCallback((next: SiteCapabilities) => {
     if (areSiteCapabilitiesEqual(capabilitiesRef.current, next)) {
@@ -193,10 +197,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nextBlocking = isMaintenanceBlocking(next.maintenance)
       const prevStarted = prev.maintenance?.startedAt ?? null
       const nextStarted = next.maintenance?.startedAt ?? null
+      const prevMode = prev.maintenance?.mode ?? null
+      const nextMode = next.maintenance?.mode ?? null
       if (
         prev.available !== next.available ||
         prevBlocking !== nextBlocking ||
-        prevStarted !== nextStarted
+        prevStarted !== nextStarted ||
+        prevMode !== nextMode
       ) {
         await refresh()
         return
@@ -232,6 +239,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const maintenanceBlocking = isMaintenanceBlocking(capabilities.maintenance)
+
+  useEffect(() => {
+    if (loading || !isFullSiteShutdown(capabilities.maintenance)) return
+    if (typeof window === 'undefined' || fullShutdownReloadingRef.current) return
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
+    const rawPath = window.location.pathname
+    const relPath =
+      base && rawPath.startsWith(base) ? rawPath.slice(base.length) || '/' : rawPath
+    if (relPath === '/admin' || relPath.startsWith('/admin/')) return
+    fullShutdownReloadingRef.current = true
+    window.location.reload()
+  }, [loading, capabilities.maintenance])
 
   const value = useMemo<AuthContextValue>(
     () => ({

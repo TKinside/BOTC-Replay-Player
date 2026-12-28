@@ -10,6 +10,7 @@ import {
   type CreatedInviteCode,
   type CreateUserGroupPayload,
   type ExperimentalFeatureKey,
+  type MaintenanceMode,
   type ProfileVisibility,
   type RegistrationMode,
   type SiteCapabilities,
@@ -103,6 +104,7 @@ export function areSiteCapabilitiesEqual(
   if (ma === mb) return true
   if (!ma || !mb) return false
   return (
+    ma.mode === mb.mode &&
     ma.message === mb.message &&
     ma.expectedEndAt === mb.expectedEndAt &&
     ma.startedAt === mb.startedAt &&
@@ -512,6 +514,7 @@ export async function revokeAdminShare(
 }
 
 export interface AdminMaintenanceState {
+  mode: MaintenanceMode
   enabled: boolean
   message: string
   expectedEndAt: string | null
@@ -526,12 +529,31 @@ export async function fetchAdminMaintenance(): Promise<{
 }
 
 export async function updateAdminMaintenance(payload: {
-  enabled: boolean
+  mode: MaintenanceMode
+  enabled?: boolean
   message: string
   expectedEndAt: string | null
 }): Promise<{ maintenance: AdminMaintenanceState }> {
   return requestJson('/api/admin/settings/maintenance', {
     method: 'PUT',
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      enabled: payload.mode !== 'off',
+    }),
   })
+}
+
+export function buildMaintenancePreviewUrl(params?: {
+  message?: string
+  expectedEndAt?: string | null
+}): string {
+  const qs = new URLSearchParams()
+  if (params?.message !== undefined) {
+    qs.set('message', params.message.trim())
+  }
+  if (params?.expectedEndAt !== undefined) {
+    qs.set('expectedEndAt', params.expectedEndAt ?? '')
+  }
+  const query = qs.toString()
+  return `/api/admin/settings/maintenance/preview${query ? `?${query}` : ''}`
 }

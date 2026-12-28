@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { formatByteSize, type AdminOverviewStats } from '@/lib/accountContent'
+import {
+  formatByteSize,
+  type AdminOverviewStats,
+  type MaintenanceMode,
+} from '@/lib/accountContent'
 import { formatUptimeDuration } from '../../lib/adminNav'
 import { AuthApiError, fetchAdminOverview } from '../../lib/authApi'
 import { useLocale } from '../../hooks/useLocale'
@@ -179,6 +183,7 @@ export interface AdminOverviewSectionProps {
   onTelemetryUpdate?: (telemetry: {
     alertCount: number
     maintenanceEnabled?: boolean
+    maintenanceMode?: MaintenanceMode
   }) => void
   refreshSignal?: number
 }
@@ -203,6 +208,7 @@ export function AdminOverviewSection({
       onTelemetryUpdate?.({
         alertCount: ov.alerts.length,
         maintenanceEnabled: ov.runtime?.maintenanceEnabled,
+        maintenanceMode: ov.runtime?.maintenanceMode,
       })
     } catch (err) {
       if (err instanceof AuthApiError && err.status === 401) {
@@ -277,14 +283,18 @@ export function AdminOverviewSection({
               <span>{t('admin:runtime.maintenance')}:</span>
               <strong
                 className={`font-semibold ${
-                  stats.runtime.maintenanceEnabled
+                  stats.runtime.maintenanceMode === 'full'
                     ? 'text-[var(--accent)]'
-                    : 'text-[var(--good)]'
+                    : stats.runtime.maintenanceEnabled
+                      ? 'text-[var(--brass)]'
+                      : 'text-[var(--good)]'
                 }`}
               >
-                {stats.runtime.maintenanceEnabled
-                  ? t('admin:runtime.maintenanceOn')
-                  : t('admin:runtime.maintenanceOff')}
+                {stats.runtime.maintenanceMode === 'full'
+                  ? t('admin:maintenance.statusFull')
+                  : stats.runtime.maintenanceEnabled
+                    ? t('admin:maintenance.statusCloud')
+                    : t('admin:runtime.maintenanceOff')}
               </strong>
             </span>
           </div>

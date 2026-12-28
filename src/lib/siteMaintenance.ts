@@ -12,6 +12,7 @@ export function parseSiteMaintenance(raw: unknown): SiteMaintenanceState | null 
       ? obj.expectedEndAt
       : null
   return {
+    mode: obj.mode === 'full' ? 'full' : 'cloud',
     message: typeof obj.message === 'string' ? obj.message.trim() : '',
     expectedEndAt,
     startedAt: obj.startedAt,
@@ -23,6 +24,14 @@ export function isMaintenanceBlocking(
   maintenance: SiteMaintenanceState | null | undefined,
 ): boolean {
   return Boolean(maintenance && !maintenance.bypass)
+}
+
+export function isFullSiteShutdown(
+  maintenance: SiteMaintenanceState | null | undefined,
+): boolean {
+  return Boolean(
+    maintenance && maintenance.mode === 'full' && !maintenance.bypass,
+  )
 }
 
 export function isMaintenanceOverdue(

@@ -33,6 +33,7 @@ COPY --from=builder /app/api ./api
 COPY --from=builder /app/scripts ./scripts
 COPY --from=builder /app/src/data ./src/data
 COPY --from=builder /app/browser-bridge/dist ./browser-bridge/dist
+COPY deploy/maintenance.html ./deploy/maintenance.html
 
 RUN mkdir -p /app/data/uploads && chown -R node:node /app
 

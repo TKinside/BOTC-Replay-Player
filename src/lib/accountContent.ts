@@ -1,4 +1,5 @@
 export type RegistrationMode = 'invite_only' | 'open' | 'closed'
+export type MaintenanceMode = 'off' | 'cloud' | 'full'
 export type ProfileVisibility = 'private' | 'logged_in' | 'public'
 export type UserAccountStatus = 'active' | 'suspended'
 export type GroupBadgeTone = 'neutral' | 'crystal' | 'brass' | 'crimson' | 'sage'
@@ -152,6 +153,7 @@ export const RESERVED_HANDLES: ReadonlySet<string> = new Set([
 ])
 
 export interface SiteMaintenanceState {
+  mode: 'cloud' | 'full'
   message: string
   expectedEndAt: string | null
   startedAt: string
@@ -322,6 +324,7 @@ export interface AdminOverviewStats {
     nodeVersion: string
     nodeEnv: string
     maintenanceEnabled: boolean
+    maintenanceMode?: MaintenanceMode
   }
   backup: BackupStatusSummary
   alerts: AdminOverviewAlert[]

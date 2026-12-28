@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
+import type { MaintenanceMode } from '@/lib/accountContent'
 import {
   ADMIN_MOBILE_PRIMARY_SECTIONS,
   ADMIN_NAV_GROUPS,
@@ -144,6 +145,7 @@ export interface AdminConsoleShellProps {
   alertCount: number
   pendingFeedbackCount: number
   maintenanceEnabled: boolean
+  maintenanceMode?: MaintenanceMode
   headerAction?: ReactNode
   onLogout: () => void
   children: ReactNode
@@ -154,6 +156,7 @@ function SidebarContent({
   alertCount,
   pendingFeedbackCount,
   maintenanceEnabled,
+  maintenanceMode,
   onNavigate,
   layoutGroupId,
 }: {
@@ -161,6 +164,7 @@ function SidebarContent({
   alertCount: number
   pendingFeedbackCount: number
   maintenanceEnabled: boolean
+  maintenanceMode?: MaintenanceMode
   onNavigate?: () => void
   layoutGroupId: string
 }) {
@@ -240,14 +244,18 @@ function SidebarContent({
                             <span
                               data-testid="admin-nav-maintenance-dot"
                               title={
-                                maintenanceEnabled
-                                  ? t('admin:shell.statusMaintenance')
-                                  : t('admin:shell.statusHealthy')
+                                maintenanceMode === 'full'
+                                  ? t('admin:shell.statusFullShutdown')
+                                  : maintenanceEnabled
+                                    ? t('admin:shell.statusMaintenance')
+                                    : t('admin:shell.statusHealthy')
                               }
                               className={`size-2 rounded-full ${
-                                maintenanceEnabled
+                                maintenanceMode === 'full'
                                   ? 'bg-[var(--accent)]'
-                                  : 'bg-[var(--good)]'
+                                  : maintenanceEnabled
+                                    ? 'bg-[var(--brass)]'
+                                    : 'bg-[var(--good)]'
                               }`}
                             />
                           ) : null}
@@ -301,6 +309,7 @@ export function AdminConsoleShell({
   alertCount,
   pendingFeedbackCount,
   maintenanceEnabled,
+  maintenanceMode,
   headerAction,
   onLogout,
   children,
@@ -330,6 +339,7 @@ export function AdminConsoleShell({
           alertCount={alertCount}
           pendingFeedbackCount={pendingFeedbackCount}
           maintenanceEnabled={maintenanceEnabled}
+          maintenanceMode={maintenanceMode}
           layoutGroupId="admin-sidebar-desktop"
         />
       </aside>
@@ -364,6 +374,7 @@ export function AdminConsoleShell({
                 alertCount={alertCount}
                 pendingFeedbackCount={pendingFeedbackCount}
                 maintenanceEnabled={maintenanceEnabled}
+                maintenanceMode={maintenanceMode}
                 onNavigate={() => setDrawerOpen(false)}
                 layoutGroupId="admin-sidebar-mobile"
               />
@@ -411,21 +422,29 @@ export function AdminConsoleShell({
               to="/admin/maintenance"
               data-testid="admin-topbar-maintenance-pill"
               className={`hidden min-h-7 items-center gap-1.5 whitespace-nowrap rounded-[2px] border px-2.5 text-[11px] font-medium transition-colors sm:inline-flex ${
-                maintenanceEnabled
-                  ? 'border-[var(--accent)]/45 bg-[#F4E6E3] text-[var(--accent)]'
-                  : 'border-[var(--good)]/35 bg-[#E7F0E9] text-[var(--good)]'
+                maintenanceMode === 'full'
+                  ? 'border-[var(--accent)]/50 bg-[#F4E6E3] text-[var(--accent)]'
+                  : maintenanceEnabled
+                    ? 'border-[var(--brass)]/50 bg-[#F2EBDC] text-[var(--ink)]'
+                    : 'border-[var(--good)]/35 bg-[#E7F0E9] text-[var(--good)]'
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`size-1.5 rounded-full ${
-                  maintenanceEnabled ? 'bg-[var(--accent)]' : 'bg-[var(--good)]'
+                  maintenanceMode === 'full'
+                    ? 'bg-[var(--accent)]'
+                    : maintenanceEnabled
+                      ? 'bg-[var(--brass)]'
+                      : 'bg-[var(--good)]'
                 }`}
               />
               <span>
-                {maintenanceEnabled
-                  ? t('admin:shell.statusMaintenance')
-                  : t('admin:shell.statusHealthy')}
+                {maintenanceMode === 'full'
+                  ? t('admin:shell.statusFullShutdown')
+                  : maintenanceEnabled
+                    ? t('admin:shell.statusMaintenance')
+                    : t('admin:shell.statusHealthy')}
               </span>
             </Link>
 
@@ -527,7 +546,11 @@ export function AdminConsoleShell({
                       <span
                         data-testid="admin-mobile-maintenance-dot"
                         className={`absolute -right-1.5 -top-0.5 size-2 rounded-full border border-[var(--bg-elevated)] ${
-                          maintenanceEnabled ? 'bg-[var(--accent)]' : 'bg-[var(--good)]'
+                          maintenanceMode === 'full'
+                            ? 'bg-[var(--accent)]'
+                            : maintenanceEnabled
+                              ? 'bg-[var(--brass)]'
+                              : 'bg-[var(--good)]'
                         }`}
                       />
                     ) : null}

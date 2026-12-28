@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { MaintenanceMode } from '@/lib/accountContent'
 import { useLocale } from '../../hooks/useLocale'
 import {
   AuthApiError,
+  buildMaintenancePreviewUrl,
   fetchAdminMaintenance,
   updateAdminMaintenance,
   type AdminMaintenanceState,
@@ -26,12 +28,14 @@ function fromDateTimeLocalValue(value: string): string | null {
   return new Date(ms).toISOString()
 }
 
+const MODE_OPTIONS: readonly MaintenanceMode[] = ['off', 'cloud', 'full']
+
 export interface AdminMaintenancePanelProps {
   onUnauthorized: () => void
-  onStatusChange?: (enabled: boolean) => void
+  onStatusChange?: (enabled: boolean, mode: MaintenanceMode) => void
 }
 
-/** Admin control card for toggling manual maintenance mode without container restarts. */
+/** Admin control card for switching between operational, cloud maintenance, and full-site shutdown. */
 export function AdminMaintenancePanel({
   onUnauthorized,
   onStatusChange,
@@ -43,14 +47,25 @@ export function AdminMaintenancePanel({
   const [busy, setBusy] = useState(false)
   const [savedFlag, setSavedFlag] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [confirmMode, setConfirmMode] = useState<'enable' | 'disable' | null>(null)
+  const [confirmMode, setConfirmMode] = useState<MaintenanceMode | null>(null)
 
   const applyLoaded = useCallback(
     (next: AdminMaintenanceState) => {
-      setState(next)
-      setMessage(next.message)
-      setExpectedLocal(toDateTimeLocalValue(next.expectedEndAt))
-      onStatusChange?.(next.enabled)
+      const normalizedMode: MaintenanceMode =
+        next.mode === 'full' || next.mode === 'cloud' || next.mode === 'off'
+          ? next.mode
+          : next.enabled
+            ? 'cloud'
+            : 'off'
+      const normalized: AdminMaintenanceState = {
+        ...next,
+        mode: normalizedMode,
+        enabled: normalizedMode !== 'off',
+      }
+      setState(normalized)
+      setMessage(normalized.message)
+      setExpectedLocal(toDateTimeLocalValue(normalized.expectedEndAt))
+      onStatusChange?.(normalized.enabled, normalized.mode)
     },
     [onStatusChange],
   )
@@ -77,15 +92,16 @@ export function AdminMaintenancePanel({
   }, [load])
 
   const submit = useCallback(
-    async (enabled: boolean) => {
+    async (mode: MaintenanceMode) => {
       setBusy(true)
       setError(null)
       setSavedFlag(false)
       try {
         const res = await updateAdminMaintenance({
-          enabled,
-          message: enabled ? message.trim() : '',
-          expectedEndAt: enabled ? fromDateTimeLocalValue(expectedLocal) : null,
+          mode,
+          message: mode === 'off' ? '' : message.trim(),
+          expectedEndAt:
+            mode === 'off' ? null : fromDateTimeLocalValue(expectedLocal),
         })
         applyLoaded(res.maintenance)
         setConfirmMode(null)
@@ -106,35 +122,57 @@ export function AdminMaintenancePanel({
     [applyLoaded, expectedLocal, message, onUnauthorized, t],
   )
 
-  const enabled = state?.enabled === true
+  const currentMode: MaintenanceMode = state?.mode ?? 'off'
+  const isFull = currentMode === 'full'
+  const isCloud = currentMode === 'cloud'
+  const isActive = currentMode !== 'off'
+
+  const handleOpenPreview = () => {
+    const url = buildMaintenancePreviewUrl({
+      message,
+      expectedEndAt: fromDateTimeLocalValue(expectedLocal),
+    })
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
 
   return (
     <section
       data-testid="admin-maintenance-panel"
-      className="grimoire-card relative mb-0 p-4 sm:p-5"
+      className={`grimoire-card relative mb-0 p-4 sm:p-5 ${
+        isFull ? 'border-[var(--accent)]/55' : ''
+      }`}
     >
       <TarotCornerBrackets className="z-10" />
-      <div className="relative z-10 flex flex-col gap-3">
+      <div className="relative z-10 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span
               aria-hidden="true"
               className={`size-2 rounded-full ${
-                enabled ? 'bg-[var(--accent)]' : 'bg-[var(--good)]'
+                isFull
+                  ? 'bg-[var(--accent)]'
+                  : isCloud
+                    ? 'bg-[var(--brass)]'
+                    : 'bg-[var(--good)]'
               }`}
             />
             <h3 className="heading-card">{t('admin:maintenance.title')}</h3>
             <span
               data-testid="admin-maintenance-status"
+              data-mode={currentMode}
               className={`rounded-[2px] border px-2 py-0.5 text-[11px] font-medium ${
-                enabled
-                  ? 'border-[var(--accent)]/45 bg-[#F4E6E3] text-[var(--accent)]'
-                  : 'border-[var(--good)]/35 bg-[#E7F0E9] text-[var(--good)]'
+                isFull
+                  ? 'border-[var(--accent)]/50 bg-[#F4E6E3] text-[var(--accent)]'
+                  : isCloud
+                    ? 'border-[var(--brass)]/50 bg-[#F2EBDC] text-[var(--ink)]'
+                    : 'border-[var(--good)]/35 bg-[#E7F0E9] text-[var(--good)]'
               }`}
             >
-              {enabled
-                ? t('admin:maintenance.statusOn')
-                : t('admin:maintenance.statusOff')}
+              {isFull
+                ? t('admin:maintenance.statusFull')
+                : isCloud
+                  ? t('admin:maintenance.statusCloud')
+                  : t('admin:maintenance.statusOff')}
             </span>
           </div>
           {savedFlag ? (
@@ -153,6 +191,65 @@ export function AdminMaintenancePanel({
             {error}
           </p>
         ) : null}
+
+        {/* Three-state mode selector */}
+        <div
+          role="radiogroup"
+          aria-label={t('admin:maintenance.modesAria')}
+          className="grid grid-cols-1 gap-2.5 md:grid-cols-3"
+        >
+          {MODE_OPTIONS.map((opt) => {
+            const selected = currentMode === opt
+            const optTone =
+              opt === 'full'
+                ? selected
+                  ? 'border-[var(--accent)] bg-[#F4E6E3]/80'
+                  : 'border-[var(--line)] bg-[var(--bg-elevated)] hover:border-[var(--accent)]/55'
+                : opt === 'cloud'
+                  ? selected
+                    ? 'border-[var(--brass)] bg-[#F2EBDC]/90'
+                    : 'border-[var(--line)] bg-[var(--bg-elevated)] hover:border-[var(--brass)]/65'
+                  : selected
+                    ? 'border-[var(--good)] bg-[#E7F0E9]/80'
+                    : 'border-[var(--line)] bg-[var(--bg-elevated)] hover:border-[var(--good)]/55'
+            const dotTone =
+              opt === 'full'
+                ? 'bg-[var(--accent)]'
+                : opt === 'cloud'
+                  ? 'bg-[var(--brass)]'
+                  : 'bg-[var(--good)]'
+            return (
+              <button
+                key={opt}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={busy || selected}
+                data-testid={`admin-maintenance-mode-${opt}`}
+                onClick={() => setConfirmMode(opt)}
+                className={`flex flex-col items-start gap-1 rounded-[2px] border p-3 text-left transition-colors disabled:cursor-default ${optTone}`}
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
+                    <span
+                      aria-hidden="true"
+                      className={`size-2 shrink-0 rounded-full ${dotTone}`}
+                    />
+                    {t(`admin:maintenance.modes.${opt}.label`)}
+                  </span>
+                  {selected ? (
+                    <span className="rounded-[2px] border border-current/25 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                      {t('admin:maintenance.currentTag')}
+                    </span>
+                  ) : null}
+                </div>
+                <span className="text-[11px] leading-relaxed text-[var(--ink-muted)]">
+                  {t(`admin:maintenance.modes.${opt}.desc`)}
+                </span>
+              </button>
+            )
+          })}
+        </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_240px]">
           <div className="flex flex-col gap-1">
@@ -198,38 +295,39 @@ export function AdminMaintenancePanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          {enabled ? (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                data-testid="admin-maintenance-save-btn"
-                onClick={() => void submit(true)}
-                className="btn-secondary min-h-8 px-3 text-xs disabled:opacity-50"
-              >
-                {t('admin:maintenance.saveBtn')}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                data-testid="admin-maintenance-disable-btn"
-                onClick={() => setConfirmMode('disable')}
-                className="btn-primary min-h-8 px-3.5 text-xs disabled:opacity-50"
-              >
-                {t('admin:maintenance.disableBtn')}
-              </button>
-            </>
-          ) : (
+          {isActive ? (
             <button
               type="button"
               disabled={busy}
-              data-testid="admin-maintenance-enable-btn"
-              onClick={() => setConfirmMode('enable')}
+              data-testid="admin-maintenance-save-btn"
+              onClick={() => void submit(currentMode)}
               className="btn-primary min-h-8 px-3.5 text-xs disabled:opacity-50"
             >
-              {t('admin:maintenance.enableBtn')}
+              {t('admin:maintenance.saveBtn')}
             </button>
-          )}
+          ) : null}
+
+          <button
+            type="button"
+            disabled={busy}
+            data-testid="admin-maintenance-preview-btn"
+            onClick={handleOpenPreview}
+            className="btn-secondary min-h-8 px-3 text-xs disabled:opacity-50"
+          >
+            {t('admin:maintenance.previewBtn')}
+          </button>
+
+          {isActive ? (
+            <button
+              type="button"
+              disabled={busy}
+              data-testid="admin-maintenance-disable-btn"
+              onClick={() => setConfirmMode('off')}
+              className="btn-secondary min-h-8 px-3 text-xs disabled:opacity-50"
+            >
+              {t('admin:maintenance.disableBtn')}
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -237,24 +335,32 @@ export function AdminMaintenancePanel({
         open={confirmMode !== null}
         dialogKey={`admin-maint-confirm-${confirmMode ?? 'none'}`}
         title={
-          confirmMode === 'disable'
-            ? t('admin:maintenance.confirmDisableTitle')
-            : t('admin:maintenance.confirmEnableTitle')
+          confirmMode === 'full'
+            ? t('admin:maintenance.confirmFullTitle')
+            : confirmMode === 'cloud'
+              ? t('admin:maintenance.confirmCloudTitle')
+              : t('admin:maintenance.confirmDisableTitle')
         }
         description={
-          confirmMode === 'disable'
-            ? t('admin:maintenance.confirmDisableDesc')
-            : t('admin:maintenance.confirmEnableDesc')
+          confirmMode === 'full'
+            ? t('admin:maintenance.confirmFullDesc')
+            : confirmMode === 'cloud'
+              ? t('admin:maintenance.confirmCloudDesc')
+              : t('admin:maintenance.confirmDisableDesc')
         }
         confirmLabel={
-          confirmMode === 'disable'
-            ? t('admin:maintenance.disableBtn')
-            : t('admin:maintenance.enableBtn')
+          confirmMode === 'full'
+            ? t('admin:maintenance.modes.full.label')
+            : confirmMode === 'cloud'
+              ? t('admin:maintenance.modes.cloud.label')
+              : t('admin:maintenance.disableBtn')
         }
-        tone={confirmMode === 'disable' ? 'primary' : 'danger'}
+        tone={confirmMode === 'off' ? 'primary' : 'danger'}
         busy={busy}
         testId="admin-maintenance-confirm-dialog"
-        onConfirm={() => void submit(confirmMode !== 'disable')}
+        onConfirm={() => {
+          if (confirmMode !== null) void submit(confirmMode)
+        }}
         onCancel={() => {
           if (!busy) setConfirmMode(null)
         }}

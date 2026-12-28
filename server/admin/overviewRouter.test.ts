@@ -130,6 +130,7 @@ describe('server/admin/overviewRouter', () => {
 
     const mockMaintenanceStore = {
       get: () => ({
+        mode: 'cloud' as const,
         enabled: true,
         message: '维护测试',
         expectedEndAt: null,

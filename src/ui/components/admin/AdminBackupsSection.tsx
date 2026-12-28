@@ -4,6 +4,7 @@ import {
   type AdminOverviewStats,
   type BackupRunSummary,
   type BackupStatusSummary,
+  type MaintenanceMode,
 } from '@/lib/accountContent'
 import {
   AuthApiError,
@@ -33,6 +34,7 @@ export interface AdminBackupsSectionProps {
   onTelemetryUpdate?: (telemetry: {
     alertCount: number
     maintenanceEnabled?: boolean
+    maintenanceMode?: MaintenanceMode
   }) => void
 }
 
@@ -74,6 +76,7 @@ export function AdminBackupsSection({
       onTelemetryUpdate?.({
         alertCount: ov.alerts.length,
         maintenanceEnabled: ov.runtime?.maintenanceEnabled,
+        maintenanceMode: ov.runtime?.maintenanceMode,
       })
     } catch (err) {
       handleErr(err)
@@ -103,6 +106,7 @@ export function AdminBackupsSection({
         onTelemetryUpdate?.({
           alertCount: ov.alerts.length,
           maintenanceEnabled: ov.runtime?.maintenanceEnabled,
+          maintenanceMode: ov.runtime?.maintenanceMode,
         })
       }
     } catch (err) {

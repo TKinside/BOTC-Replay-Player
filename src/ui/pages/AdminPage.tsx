@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
+import type { MaintenanceMode } from '@/lib/accountContent'
 import { useLocale } from '../hooks/useLocale'
 import { resolveAdminSectionFromPath } from '../lib/adminNav'
 import {
@@ -39,6 +40,7 @@ export function AdminPage() {
   const [pendingFeedbackCount, setPendingFeedbackCount] = useState(0)
   const [alertCount, setAlertCount] = useState(0)
   const [maintenanceEnabled, setMaintenanceEnabled] = useState(false)
+  const [maintenanceMode, setMaintenanceMode] = useState<MaintenanceMode>('off')
 
   const createNoticeHandlerRef = useRef<(() => void) | null>(null)
   const [noticeDraftOpen, setNoticeDraftOpen] = useState(false)
@@ -58,10 +60,22 @@ export function AdminPage() {
       setAlertCount(ovRes.alerts.length)
       if (ovRes.runtime) {
         setMaintenanceEnabled(ovRes.runtime.maintenanceEnabled)
+        setMaintenanceMode(
+          ovRes.runtime.maintenanceMode ??
+            (ovRes.runtime.maintenanceEnabled ? 'cloud' : 'off'),
+        )
       }
     }
     if (maintRes) {
-      setMaintenanceEnabled(maintRes.maintenance.enabled)
+      const m = maintRes.maintenance
+      const mode: MaintenanceMode =
+        m.mode === 'full' || m.mode === 'cloud' || m.mode === 'off'
+          ? m.mode
+          : m.enabled
+            ? 'cloud'
+            : 'off'
+      setMaintenanceEnabled(mode !== 'off')
+      setMaintenanceMode(mode)
     }
   }, [])
 
@@ -87,10 +101,19 @@ export function AdminPage() {
   }, [])
 
   const handleTelemetryUpdate = useCallback(
-    (telemetry: { alertCount: number; maintenanceEnabled?: boolean }) => {
+    (telemetry: {
+      alertCount: number
+      maintenanceEnabled?: boolean
+      maintenanceMode?: MaintenanceMode
+    }) => {
       setAlertCount(telemetry.alertCount)
       if (typeof telemetry.maintenanceEnabled === 'boolean') {
         setMaintenanceEnabled(telemetry.maintenanceEnabled)
+        if (telemetry.maintenanceMode) {
+          setMaintenanceMode(telemetry.maintenanceMode)
+        } else {
+          setMaintenanceMode(telemetry.maintenanceEnabled ? 'cloud' : 'off')
+        }
       }
     },
     [],
@@ -267,6 +290,7 @@ export function AdminPage() {
       alertCount={alertCount}
       pendingFeedbackCount={pendingFeedbackCount}
       maintenanceEnabled={maintenanceEnabled}
+      maintenanceMode={maintenanceMode}
       headerAction={headerAction}
       onLogout={() => void handleLogout()}
     >
@@ -278,7 +302,10 @@ export function AdminPage() {
       ) : activeSection === 'maintenance' ? (
         <AdminMaintenancePanel
           onUnauthorized={handleUnauthorized}
-          onStatusChange={setMaintenanceEnabled}
+          onStatusChange={(enabled, mode) => {
+            setMaintenanceEnabled(enabled)
+            setMaintenanceMode(mode)
+          }}
         />
       ) : activeSection === 'backups' ? (
         <AdminBackupsSection

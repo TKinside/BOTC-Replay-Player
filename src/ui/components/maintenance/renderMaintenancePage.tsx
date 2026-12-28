@@ -109,6 +109,25 @@ body {
   line-height: 1.65;
   color: var(--ink-muted);
 }
+.m-eta {
+  margin: 16px 0 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid rgba(156, 122, 60, 0.45);
+  border-radius: 2px;
+  background: rgba(156, 122, 60, 0.08);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.m-eta.m-eta-overdue {
+  border-color: rgba(142, 59, 54, 0.45);
+  background: rgba(142, 59, 54, 0.08);
+  color: var(--accent);
+}
 .m-status {
   margin: 24px 0 0;
   display: inline-flex;
@@ -193,18 +212,38 @@ const PROBE_SCRIPT = `(function () {
     var d = new Date();
     return pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
-  function check() {
+  function markChecking() {
+    if (label) label.textContent = '正在检查服务状态 · 上次检查 ' + nowLabel();
+  }
+  function fallbackHealth() {
     fetch('/api/health', { cache: 'no-store' })
       .then(function (res) {
         if (res && res.ok) {
           location.reload();
           return;
         }
-        if (label) label.textContent = '正在检查服务状态 · 上次检查 ' + nowLabel();
+        markChecking();
       })
-      .catch(function () {
-        if (label) label.textContent = '正在检查服务状态 · 上次检查 ' + nowLabel();
-      });
+      .catch(markChecking);
+  }
+  function check() {
+    fetch('/api/capabilities', { cache: 'no-store', credentials: 'same-origin' })
+      .then(function (res) {
+        if (!res) { markChecking(); return null; }
+        if (res.status === 404) { fallbackHealth(); return null; }
+        if (!res.ok) { markChecking(); return null; }
+        return res.json();
+      })
+      .then(function (data) {
+        if (!data) return;
+        var m = data.maintenance;
+        if (m && m.mode === 'full' && m.bypass !== true) {
+          markChecking();
+          return;
+        }
+        location.reload();
+      })
+      .catch(markChecking);
   }
   setTimeout(check, 3000);
   setInterval(check, 20000);
@@ -233,14 +272,15 @@ export function renderMaintenancePageHtml(): string {
     <p class="m-wordmark"><span class="m-diamond" aria-hidden="true"></span><span>说书人手札 · Storyteller's Folio</span></p>
     <h1 class="m-title">网站正在维护</h1>
     <div class="m-rule" aria-hidden="true"></div>
-    <p class="m-desc">服务器正在升级或重启，稍后会自动恢复访问。</p>
+    <p class="m-desc"><!--BOTC_MAINT_DESC_START-->服务器正在升级或重启，稍后会自动恢复访问。<!--BOTC_MAINT_DESC_END--></p>
     <p class="m-safe">你的复盘记录保存在本机浏览器中，不会因维护丢失。</p>
+    <!--BOTC_MAINT_ETA-->
     <div class="m-status"><span class="m-dot" aria-hidden="true"></span><span id="m-status-text">正在检查服务状态 · 上次检查 --:--</span></div>
     <p class="m-en">Maintenance in progress. This page reloads automatically once service resumes.</p>
   </section>
   <div class="m-stage" aria-hidden="true">${orrerySvg}</div>
 </main>
-<script>${PROBE_SCRIPT}</script>
+<!--BOTC_MAINT_SCRIPT_START--><script>${PROBE_SCRIPT}</script><!--BOTC_MAINT_SCRIPT_END-->
 </body>
 </html>
 `

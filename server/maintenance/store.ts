@@ -4,7 +4,11 @@ export const MAINTENANCE_SETTING_KEY = 'maintenance_mode'
 export const MAX_MAINTENANCE_MESSAGE_LENGTH = 200
 export const MAX_MAINTENANCE_DURATION_MS = 30 * 24 * 60 * 60 * 1000
 
+export const MAINTENANCE_MODES = ['off', 'cloud', 'full'] as const
+export type MaintenanceMode = (typeof MAINTENANCE_MODES)[number]
+
 export interface MaintenanceState {
+  mode: MaintenanceMode
   enabled: boolean
   message: string
   expectedEndAt: string | null
@@ -13,6 +17,7 @@ export interface MaintenanceState {
 }
 
 export interface MaintenanceUpdateInput {
+  mode: MaintenanceMode
   enabled: boolean
   message: string
   expectedEndAt: string | null
@@ -23,11 +28,16 @@ export type ValidateMaintenanceResult =
   | { ok: false; error: string }
 
 export const DEFAULT_MAINTENANCE_STATE: MaintenanceState = {
+  mode: 'off',
   enabled: false,
   message: '',
   expectedEndAt: null,
   startedAt: null,
   updatedAt: null,
+}
+
+function isMaintenanceMode(value: unknown): value is MaintenanceMode {
+  return typeof value === 'string' && (MAINTENANCE_MODES as readonly string[]).includes(value)
 }
 
 export function validateMaintenanceInput(
@@ -38,8 +48,29 @@ export function validateMaintenanceInput(
     return { ok: false, error: '请求体格式无效' }
   }
   const obj = raw as Record<string, unknown>
-  if (typeof obj.enabled !== 'boolean') {
-    return { ok: false, error: 'enabled 必须为布尔值' }
+
+  let mode: MaintenanceMode
+  if (obj.mode !== undefined) {
+    if (!isMaintenanceMode(obj.mode)) {
+      return { ok: false, error: 'mode 必须为 off、cloud 或 full' }
+    }
+    mode = obj.mode
+  } else if (typeof obj.enabled === 'boolean') {
+    mode = obj.enabled ? 'cloud' : 'off'
+  } else {
+    return { ok: false, error: '必须提供 mode 或布尔值 enabled' }
+  }
+
+  if (mode === 'off') {
+    return {
+      ok: true,
+      value: {
+        mode: 'off',
+        enabled: false,
+        message: '',
+        expectedEndAt: null,
+      },
+    }
   }
 
   let message = ''
@@ -78,7 +109,8 @@ export function validateMaintenanceInput(
   return {
     ok: true,
     value: {
-      enabled: obj.enabled,
+      mode,
+      enabled: true,
       message,
       expectedEndAt,
     },
@@ -99,12 +131,18 @@ function parseStoredState(
     if (!parsed || typeof parsed !== 'object') {
       return { ...DEFAULT_MAINTENANCE_STATE }
     }
-    const enabled = parsed.enabled === true
+    const mode: MaintenanceMode = isMaintenanceMode(parsed.mode)
+      ? parsed.mode
+      : parsed.enabled === true
+        ? 'cloud'
+        : 'off'
+    const enabled = mode !== 'off'
     const message =
-      typeof parsed.message === 'string'
+      enabled && typeof parsed.message === 'string'
         ? parsed.message.slice(0, MAX_MAINTENANCE_MESSAGE_LENGTH)
         : ''
     const expectedEndAt =
+      enabled &&
       typeof parsed.expectedEndAt === 'string' &&
       Number.isFinite(Date.parse(parsed.expectedEndAt))
         ? new Date(Date.parse(parsed.expectedEndAt)).toISOString()
@@ -116,6 +154,7 @@ function parseStoredState(
         ? new Date(Date.parse(parsed.startedAt)).toISOString()
         : null
     return {
+      mode,
       enabled,
       message,
       expectedEndAt,
@@ -161,15 +200,18 @@ export function createMaintenanceStore(db: DatabaseSync): MaintenanceStore {
 
     set(input, nowIso = new Date().toISOString()) {
       const current = cached ?? readFromDb()
-      const startedAt = input.enabled
+      const mode: MaintenanceMode = input.mode
+      const enabled = mode !== 'off'
+      const startedAt = enabled
         ? current.enabled && current.startedAt
           ? current.startedAt
           : nowIso
         : null
       const next: MaintenanceState = {
-        enabled: input.enabled,
-        message: input.message,
-        expectedEndAt: input.expectedEndAt,
+        mode,
+        enabled,
+        message: enabled ? input.message : '',
+        expectedEndAt: enabled ? input.expectedEndAt : null,
         startedAt,
         updatedAt: nowIso,
       }

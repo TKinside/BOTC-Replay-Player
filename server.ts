@@ -49,10 +49,12 @@ import { createLiveBridgeStore } from './server/liveBridge/store.ts'
 import { createLiveBridgeRouter } from './server/liveBridge/router.ts'
 import { createMaintenanceStore } from './server/maintenance/store.ts'
 import {
+  createFullSiteShutdownMiddleware,
   createMaintenanceGate,
   hasValidAdminSession,
   toPublicMaintenanceState,
 } from './server/maintenance/gate.ts'
+import { loadMaintenanceTemplateHtml } from './server/maintenance/pageHtml.ts'
 import { createMaintenanceRouter } from './server/maintenance/router.ts'
 
 function readOptionalEnv(name: string): string | null {
@@ -96,6 +98,9 @@ async function startServer() {
   initFeedbackSchema(db)
   runServerMigrations(db)
   const maintenanceStore = createMaintenanceStore(db)
+  const maintenanceTemplateHtml = loadMaintenanceTemplateHtml(
+    path.resolve(__dirname, 'deploy', 'maintenance.html'),
+  )
   const cosConfig = readCosConfigFromEnv()
   const cosClient = createCosClient(cosConfig)
   const resolveAvatarUrl = (key: string | null) => buildCosPublicUrl(cosConfig, key)
@@ -247,6 +252,7 @@ async function startServer() {
       store: maintenanceStore,
       adminSessionStore: store,
       allowedOrigins,
+      templateHtml: maintenanceTemplateHtml,
     }),
   )
   app.use(
@@ -299,6 +305,15 @@ async function startServer() {
     }),
   )
   app.use(createVisionProxyRouter({ allowedOrigins, userStore }))
+
+  app.use(
+    createFullSiteShutdownMiddleware({
+      store: maintenanceStore,
+      adminSessionStore: store,
+      templateHtml: maintenanceTemplateHtml,
+      isProd: IS_PROD,
+    }),
+  )
 
   if (IS_PROD) {
     const distDir = path.resolve(__dirname, 'dist')

@@ -295,9 +295,11 @@ export function createAdminOverviewRouter(
         : Number(process.env.COS_MEDIA_SOFT_CAP_BYTES) || DEFAULT_COS_MEDIA_SOFT_CAP_BYTES
     const usedMediaBytes = Math.max(0, Number(userCounts.used_media_bytes) || 0)
     const cosRatio = Math.max(0, Math.min(1, usedMediaBytes / softCapBytes))
-    const maintenanceEnabled = options.maintenanceStore
-      ? options.maintenanceStore.get().enabled
-      : false
+    const maintenanceState = options.maintenanceStore
+      ? options.maintenanceStore.get()
+      : null
+    const maintenanceEnabled = maintenanceState ? maintenanceState.enabled : false
+    const maintenanceMode = maintenanceState ? maintenanceState.mode : 'off'
 
     const alerts = buildAlerts({
       diskRatio: disk.usedRatio,
@@ -350,6 +352,7 @@ export function createAdminOverviewRouter(
         nodeVersion: process.version,
         nodeEnv: process.env.NODE_ENV || 'development',
         maintenanceEnabled,
+        maintenanceMode,
       },
       backup: backupStatus,
       alerts,
