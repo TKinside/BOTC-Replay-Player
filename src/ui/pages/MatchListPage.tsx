@@ -538,6 +538,7 @@ export function MatchListPage() {
           if (!translated.ok) {
             autoCreateHandledRef.current = null
             setError(translated.message)
+            liveBridgeController.setSnapshotWarnings([])
             liveBridgeController.setError(translated.message)
             return
           }
@@ -569,6 +570,7 @@ export function MatchListPage() {
           liveBridgeController.setSeatOccupancy(
             buildOccupancyMapFromSnapshot(saved, translated),
           )
+          liveBridgeController.setSnapshotWarnings(translated.warnings)
           liveBridgeController.setSyncMode('setup_calibration', false)
           liveBridgeController.bindToMatch(
             saved.id,
@@ -585,6 +587,7 @@ export function MatchListPage() {
           autoCreateHandledRef.current = null
           const msg = err instanceof Error ? err.message : t('home:errors.createFailed')
           setError(msg)
+          liveBridgeController.setSnapshotWarnings([])
           liveBridgeController.setError(msg)
         }
       })()

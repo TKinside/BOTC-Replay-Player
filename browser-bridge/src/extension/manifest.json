@@ -1,9 +1,14 @@
 {
   "manifest_version": 3,
   "name": "说书人手札 · 魔典联动记录仪",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "将 botcgrimoire.top 说书人魔典的开局快照、日夜切换、投票、标记变动与双向私聊发令台实时同步到说书人手札。",
-  "permissions": ["storage", "tabs", "scripting", "sidePanel"],
+  "permissions": [
+    "storage",
+    "tabs",
+    "scripting",
+    "sidePanel"
+  ],
   "host_permissions": [
     "https://botcgrimoire.top/*",
     "https://*.botcgrimoire.top/*",
@@ -28,7 +33,9 @@
         "https://botcgrimoire.top/*",
         "https://*.botcgrimoire.top/*"
       ],
-      "js": ["grimoire-main-probe.js"],
+      "js": [
+        "grimoire-main-probe.js"
+      ],
       "world": "MAIN",
       "run_at": "document_idle"
     },
@@ -37,7 +44,9 @@
         "https://botcgrimoire.top/*",
         "https://*.botcgrimoire.top/*"
       ],
-      "js": ["grimoire-content.js"],
+      "js": [
+        "grimoire-content.js"
+      ],
       "run_at": "document_idle"
     },
     {
@@ -46,7 +55,9 @@
         "http://127.0.0.1:3010/*",
         "http://localhost:3010/*"
       ],
-      "js": ["folio-content.js"],
+      "js": [
+        "folio-content.js"
+      ],
       "run_at": "document_idle"
     }
   ]

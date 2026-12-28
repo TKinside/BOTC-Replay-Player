@@ -23,6 +23,17 @@ import {
   pushLiveBridgeEvents,
   type SimulatorEventPayload,
 } from '../lib/liveBridgeApi'
+import {
+  clearLiveBridgeSession,
+  loadLiveBridgeSession,
+  saveLiveBridgeSession,
+} from '@/lib/liveBridge/sessionStorage'
+
+export const SSE_RECONNECT_BACKOFF_MS = [2000, 4000, 8000, 15000] as const
+export const MAX_SSE_RECONNECT_ATTEMPTS = 6
+
+const SESSION_PERSIST_DEBOUNCE_MS = 250
+const TERMINAL_PROBE_TIMEOUT_MS = 4000
 
 export type LiveBridgeSessionStatus =
   | 'disconnected'
@@ -80,6 +91,11 @@ export interface LiveBridgeSessionSnapshot {
   pendingDebouncedCount: number
   simulatorPaired: boolean
   simulatorIsNight: boolean
+  reconnecting: boolean
+  reconnectAttempt: number
+  maxReconnectAttempts: number
+  lastEventAt: string | null
+  snapshotWarnings: readonly string[]
 }
 
 const DIRECT_CHANNEL = 'botc-folio-direct'
@@ -121,6 +137,11 @@ const INITIAL_SNAPSHOT: LiveBridgeSessionSnapshot = {
   pendingDebouncedCount: 0,
   simulatorPaired: false,
   simulatorIsNight: true,
+  reconnecting: false,
+  reconnectAttempt: 0,
+  maxReconnectAttempts: MAX_SSE_RECONNECT_ATTEMPTS,
+  lastEventAt: null,
+  snapshotWarnings: [],
 }
 
 /**
@@ -136,6 +157,14 @@ class LiveBridgeController {
     phaseToggleDebounceMs: 3000,
   })
   private debounceTimerId: number | null = null
+  private reconnectTimerId: number | null = null
+  private persistTimerId: number | null = null
+  private probeAbortController: AbortController | null = null
+  private streamGeneration = 0
+  private terminalStreamClosed = false
+  private lastHydratedMatchId: string | null = null
+  private activeHookMounts = 0
+  private unloadListenerAttached = false
   private activeHandler: BridgeEventDispatchHandler | null = null
   private queuedEvents: GrimoireBridgeEvent[] = []
   private pausedEvents: GrimoireBridgeEvent[] = []
@@ -221,6 +250,9 @@ class LiveBridgeController {
         drawerOpen:
           this.state.mode === 'attached' ? true : this.state.drawerOpen,
         error: null,
+        reconnecting: false,
+        reconnectAttempt: 0,
+        lastEventAt: new Date().toISOString(),
       })
       return
     }
@@ -327,12 +359,16 @@ class LiveBridgeController {
   }): void {
     if (typeof window === 'undefined') return
     this.ensureDirectListener()
+    this.terminalStreamClosed = true
+    this.streamGeneration += 1
+    this.clearReconnectTimer()
     this.clearDebounceTimer()
     this.closeEventSourceOnly()
     this.debouncer.reset()
     this.queuedEvents = []
     this.pausedEvents = []
     this.settledByPhase.clear()
+    this.lastHydratedMatchId = null
 
     const nextMode = options?.mode ?? this.state.mode
     const nextMatchId =
@@ -505,8 +541,121 @@ class LiveBridgeController {
 
   getSnapshot = (): LiveBridgeSessionSnapshot => this.state
 
-  private setState(patch: Partial<LiveBridgeSessionSnapshot>): void {
-    this.state = { ...this.state, ...patch }
+  private hasPersistableSessionState(s: LiveBridgeSessionSnapshot): boolean {
+    if (!s.matchId) return false
+    return (
+      s.connectionChannel !== null ||
+      s.roomId !== null ||
+      s.pendingCards.length > 0 ||
+      s.syncReviewItems.length > 0 ||
+      s.lastSeq > 0 ||
+      Object.keys(s.seatOccupancyByPlayerId).length > 0 ||
+      s.syncMode !== 'setup_calibration' ||
+      s.autoCommitSimpleQa
+    )
+  }
+
+  private clearPersistTimer(): void {
+    if (this.persistTimerId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.persistTimerId)
+      this.persistTimerId = null
+    }
+  }
+
+  private flushPendingPersistNow(): void {
+    this.clearPersistTimer()
+    const s = this.state
+    if (!s.matchId || !this.hasPersistableSessionState(s)) return
+    saveLiveBridgeSession(s.matchId, {
+      connectionChannel: s.connectionChannel,
+      roomId: s.roomId,
+      lastSeq: s.lastSeq,
+      syncMode: s.syncMode,
+      autoCommitSimpleQa: s.autoCommitSimpleQa,
+      pendingCards: s.pendingCards,
+      syncReviewItems: s.syncReviewItems,
+      seatOccupancyByPlayerId: s.seatOccupancyByPlayerId,
+    })
+  }
+
+  private schedulePersistSession(): void {
+    if (!this.hasPersistableSessionState(this.state)) return
+    this.clearPersistTimer()
+    if (typeof window === 'undefined') {
+      this.flushPendingPersistNow()
+      return
+    }
+    this.persistTimerId = window.setTimeout(() => {
+      this.persistTimerId = null
+      this.flushPendingPersistNow()
+    }, SESSION_PERSIST_DEBOUNCE_MS)
+  }
+
+  private handlePageHide = (): void => {
+    if (this.persistTimerId !== null) {
+      this.flushPendingPersistNow()
+    }
+    this.clearReconnectTimer()
+  }
+
+  private ensureUnloadListener(): void {
+    if (typeof window === 'undefined' || this.unloadListenerAttached) return
+    this.unloadListenerAttached = true
+    window.addEventListener('pagehide', this.handlePageHide)
+  }
+
+  mountHook(): () => void {
+    this.activeHookMounts += 1
+    this.ensureUnloadListener()
+    return () => {
+      this.activeHookMounts = Math.max(0, this.activeHookMounts - 1)
+      queueMicrotask(() => {
+        if (this.activeHookMounts === 0) {
+          if (this.persistTimerId !== null) {
+            this.flushPendingPersistNow()
+          }
+          this.clearReconnectTimer()
+          if (this.state.reconnecting) {
+            this.setState({ reconnecting: false }, { skipPersist: true })
+          }
+        }
+      })
+    }
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimerId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.reconnectTimerId)
+      this.reconnectTimerId = null
+    }
+    if (this.probeAbortController) {
+      this.probeAbortController.abort()
+      this.probeAbortController = null
+    }
+  }
+
+  private setState(
+    patch: Partial<LiveBridgeSessionSnapshot>,
+    options?: { skipPersist?: boolean },
+  ): void {
+    const prev = this.state
+    const next: LiveBridgeSessionSnapshot = { ...prev, ...patch }
+    this.state = next
+    if (!options?.skipPersist && next.matchId) {
+      const persistedChanged =
+        next.matchId !== prev.matchId ||
+        next.connectionChannel !== prev.connectionChannel ||
+        next.roomId !== prev.roomId ||
+        next.lastSeq !== prev.lastSeq ||
+        next.syncMode !== prev.syncMode ||
+        next.autoCommitSimpleQa !== prev.autoCommitSimpleQa ||
+        next.pendingCards !== prev.pendingCards ||
+        next.syncReviewItems !== prev.syncReviewItems ||
+        next.seatOccupancyByPlayerId !== prev.seatOccupancyByPlayerId
+      if (persistedChanged) {
+        this.schedulePersistSession()
+      }
+    }
     for (const listener of this.listeners) {
       listener()
     }
@@ -552,8 +701,11 @@ class LiveBridgeController {
   }
 
   private ingestIncomingBridgeEvent(event: GrimoireBridgeEvent): void {
+    const nowIso = new Date().toISOString()
     if (event.seq > this.state.lastSeq) {
-      this.setState({ lastSeq: event.seq })
+      this.setState({ lastSeq: event.seq, lastEventAt: nowIso })
+    } else {
+      this.setState({ lastEventAt: nowIso }, { skipPersist: true })
     }
     if (this.state.status === 'paused') {
       this.pausedEvents.push(event)
@@ -567,8 +719,131 @@ class LiveBridgeController {
     }
   }
 
-  private openStream(roomId: string, afterSeq?: number): void {
+  private async probeStreamTerminalError(
+    roomId: string,
+    afterSeq: number,
+    generation: number,
+  ): Promise<{ terminal: true; message: string } | { terminal: false }> {
+    if (typeof fetch !== 'function') {
+      return { terminal: false }
+    }
+    if (this.probeAbortController) {
+      this.probeAbortController.abort()
+    }
+    const controller = new AbortController()
+    this.probeAbortController = controller
+    const timeoutId =
+      typeof window !== 'undefined'
+        ? window.setTimeout(() => controller.abort(), TERMINAL_PROBE_TIMEOUT_MS)
+        : null
+
+    try {
+      const url = buildLiveBridgeStreamUrl(roomId, afterSeq)
+      const res = await fetch(url, {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+      if (generation !== this.streamGeneration) {
+        controller.abort()
+        return { terminal: false }
+      }
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        let message =
+          res.status === 401
+            ? '请先登录云端账号'
+            : res.status === 403
+              ? '无权访问该联动房间'
+              : '联动房间不存在或已关闭'
+        try {
+          const data = (await res.json()) as { error?: unknown } | null
+          if (data && typeof data.error === 'string' && data.error.trim()) {
+            message = data.error.trim()
+          }
+        } catch {
+          // Use fallback message
+        }
+        return { terminal: true, message }
+      }
+      // Close any probed 200 SSE stream or non-terminal 5xx response immediately
+      controller.abort()
+      return { terminal: false }
+    } catch {
+      return { terminal: false }
+    } finally {
+      if (timeoutId !== null && typeof window !== 'undefined') {
+        window.clearTimeout(timeoutId)
+      }
+      if (this.probeAbortController === controller) {
+        this.probeAbortController = null
+      }
+    }
+  }
+
+  private scheduleSseReconnect(
+    roomId: string,
+    generation: number,
+    nextAttempt: number,
+  ): void {
+    if (
+      generation !== this.streamGeneration ||
+      this.terminalStreamClosed ||
+      this.state.connectionChannel !== 'relay' ||
+      this.state.roomId !== roomId
+    ) {
+      return
+    }
+    if (nextAttempt > MAX_SSE_RECONNECT_ATTEMPTS) {
+      this.clearReconnectTimer()
+      this.setState({
+        reconnecting: false,
+        reconnectAttempt: MAX_SSE_RECONNECT_ATTEMPTS,
+        status: 'error',
+        error: 'SSE stream closed',
+      })
+      return
+    }
+    const delayMs =
+      SSE_RECONNECT_BACKOFF_MS[
+        Math.min(nextAttempt - 1, SSE_RECONNECT_BACKOFF_MS.length - 1)
+      ]!
+    this.clearReconnectTimer()
+    this.setState({
+      reconnecting: true,
+      reconnectAttempt: nextAttempt,
+      error: null,
+    })
+    if (typeof window === 'undefined') return
+    this.reconnectTimerId = window.setTimeout(() => {
+      this.reconnectTimerId = null
+      if (
+        generation !== this.streamGeneration ||
+        this.terminalStreamClosed ||
+        this.state.connectionChannel !== 'relay' ||
+        this.state.roomId !== roomId
+      ) {
+        return
+      }
+      this.openStream(roomId, this.state.lastSeq, {
+        preserveReconnectAttempt: true,
+        generation,
+      })
+    }, delayMs)
+  }
+
+  private openStream(
+    roomId: string,
+    afterSeq?: number,
+    options?: { preserveReconnectAttempt?: boolean; generation?: number },
+  ): void {
     this.closeEventSourceOnly()
+    if (!options?.preserveReconnectAttempt) {
+      this.clearReconnectTimer()
+      this.terminalStreamClosed = false
+      this.streamGeneration += 1
+    }
+    const generation = options?.generation ?? this.streamGeneration
     if (typeof EventSource === 'undefined') return
 
     const url = buildLiveBridgeStreamUrl(roomId, afterSeq)
@@ -576,6 +851,7 @@ class LiveBridgeController {
     this.eventSource = es
 
     es.addEventListener('connected', (evt) => {
+      if (this.eventSource !== es || generation !== this.streamGeneration) return
       try {
         const data = JSON.parse((evt as MessageEvent<string>).data) as {
           roomId?: string
@@ -597,6 +873,9 @@ class LiveBridgeController {
                 ? 'connected'
                 : 'waiting_pair',
           error: null,
+          reconnecting: false,
+          reconnectAttempt: 0,
+          lastEventAt: new Date().toISOString(),
         })
       } catch {
         // Ignore malformed connected frame
@@ -604,6 +883,8 @@ class LiveBridgeController {
     })
 
     es.addEventListener('paired', (evt) => {
+      if (this.eventSource !== es || generation !== this.streamGeneration) return
+      const nowIso = new Date().toISOString()
       try {
         const data = JSON.parse((evt as MessageEvent<string>).data) as {
           sourceOrigin?: string
@@ -613,17 +894,24 @@ class LiveBridgeController {
           sourceOrigin: data.sourceOrigin ?? this.state.sourceOrigin,
           status: this.state.status === 'paused' ? 'paused' : 'connected',
           error: null,
+          reconnecting: false,
+          reconnectAttempt: 0,
+          lastEventAt: nowIso,
         })
       } catch {
         this.setState({
           paired: true,
           status: this.state.status === 'paused' ? 'paused' : 'connected',
           error: null,
+          reconnecting: false,
+          reconnectAttempt: 0,
+          lastEventAt: nowIso,
         })
       }
     })
 
     es.addEventListener('bridge_event', (evt) => {
+      if (this.eventSource !== es || generation !== this.streamGeneration) return
       try {
         const parsed = JSON.parse(
           (evt as MessageEvent<string>).data,
@@ -637,6 +925,7 @@ class LiveBridgeController {
     })
 
     es.addEventListener('closed', (evt) => {
+      if (this.eventSource !== es || generation !== this.streamGeneration) return
       let reason = ''
       try {
         const data = JSON.parse((evt as MessageEvent<string>).data) as {
@@ -646,22 +935,63 @@ class LiveBridgeController {
       } catch {
         // Ignore
       }
+      this.terminalStreamClosed = true
+      this.streamGeneration += 1
+      this.clearReconnectTimer()
       this.closeEventSourceOnly()
       this.setState({
         status: 'closed',
         error: reason || null,
+        reconnecting: false,
+        reconnectAttempt: 0,
       })
     })
 
     es.onerror = () => {
-      if (this.eventSource !== es) return
-      if (es.readyState === EventSource.CLOSED) {
+      if (this.eventSource !== es || generation !== this.streamGeneration) return
+      if (
+        this.terminalStreamClosed ||
+        this.state.connectionChannel !== 'relay' ||
+        this.state.roomId !== roomId
+      ) {
         this.closeEventSourceOnly()
-        this.setState({
-          status: 'error',
-          error: 'SSE stream closed',
-        })
+        return
       }
+      const wasClosed = es.readyState === EventSource.CLOSED
+      this.closeEventSourceOnly()
+      const nextAttempt = this.state.reconnectAttempt + 1
+
+      if (wasClosed) {
+        void this.probeStreamTerminalError(
+          roomId,
+          this.state.lastSeq,
+          generation,
+        ).then((probe) => {
+          if (
+            generation !== this.streamGeneration ||
+            this.terminalStreamClosed ||
+            this.state.connectionChannel !== 'relay' ||
+            this.state.roomId !== roomId
+          ) {
+            return
+          }
+          if (probe.terminal) {
+            this.terminalStreamClosed = true
+            this.clearReconnectTimer()
+            this.setState({
+              status: 'error',
+              error: probe.message,
+              reconnecting: false,
+              reconnectAttempt: 0,
+            })
+            return
+          }
+          this.scheduleSseReconnect(roomId, generation, nextAttempt)
+        })
+        return
+      }
+
+      this.scheduleSseReconnect(roomId, generation, nextAttempt)
     }
   }
 
@@ -683,6 +1013,9 @@ class LiveBridgeController {
     mode: 'auto_create' | 'attached'
     matchId?: string | null
   }): Promise<void> {
+    this.terminalStreamClosed = false
+    this.streamGeneration += 1
+    this.clearReconnectTimer()
     this.clearDebounceTimer()
     this.closeEventSourceOnly()
     this.debouncer.reset()
@@ -696,6 +1029,7 @@ class LiveBridgeController {
     this.simulatorRoomId = null
     this.simulatorSessionNonce = createSessionNonce()
     this.simulatorSeq = 0
+    this.lastHydratedMatchId = null
 
     this.setState({
       ...INITIAL_SNAPSHOT,
@@ -737,6 +1071,9 @@ class LiveBridgeController {
       })
       return
     }
+    this.terminalStreamClosed = false
+    this.streamGeneration += 1
+    this.clearReconnectTimer()
     this.clearDebounceTimer()
     this.closeEventSourceOnly()
     this.debouncer.reset()
@@ -770,11 +1107,121 @@ class LiveBridgeController {
 
   reconnect(): void {
     if (!this.state.roomId) return
+    this.terminalStreamClosed = false
+    this.clearReconnectTimer()
     this.setState({
       status: this.state.paired ? 'connected' : 'waiting_pair',
       error: null,
+      reconnecting: false,
+      reconnectAttempt: 0,
     })
     this.openStream(this.state.roomId, this.state.lastSeq)
+  }
+
+  hydrateMatchSession(matchId: string): boolean {
+    const cleanMatchId = matchId.trim()
+    if (!cleanMatchId) return false
+    if (
+      this.state.matchId === cleanMatchId &&
+      (this.eventSource !== null ||
+        (this.state.connectionChannel === 'direct' &&
+          this.state.status !== 'disconnected'))
+    ) {
+      return false
+    }
+    if (this.lastHydratedMatchId === cleanMatchId) {
+      return false
+    }
+
+    const persisted = loadLiveBridgeSession(cleanMatchId)
+    if (!persisted) return false
+
+    this.lastHydratedMatchId = cleanMatchId
+    const nextSeq = Math.max(this.state.lastSeq, persisted.lastSeq)
+    const hasPendingWork =
+      persisted.pendingCards.length > 0 || persisted.syncReviewItems.length > 0
+
+    if (persisted.connectionChannel === 'relay' && persisted.roomId) {
+      this.setState(
+        {
+          ...INITIAL_SNAPSHOT,
+          ...this.preserveExtensionState(),
+          matchId: cleanMatchId,
+          mode: 'attached',
+          connectionChannel: 'relay',
+          roomId: persisted.roomId,
+          lastSeq: nextSeq,
+          status: 'waiting_pair',
+          drawerOpen: true,
+          autoCommitSimpleQa: persisted.autoCommitSimpleQa,
+          syncMode: persisted.syncMode,
+          pendingCards: persisted.pendingCards,
+          syncReviewItems: persisted.syncReviewItems,
+          seatOccupancyByPlayerId: persisted.seatOccupancyByPlayerId,
+        },
+        { skipPersist: true },
+      )
+      this.openStream(persisted.roomId, nextSeq)
+      return true
+    }
+
+    if (persisted.connectionChannel === 'direct') {
+      this.setState(
+        {
+          ...INITIAL_SNAPSHOT,
+          ...this.preserveExtensionState(),
+          matchId: cleanMatchId,
+          mode: 'attached',
+          connectionChannel: 'direct',
+          roomId: null,
+          lastSeq: nextSeq,
+          status: 'waiting_pair',
+          drawerOpen: true,
+          autoCommitSimpleQa: persisted.autoCommitSimpleQa,
+          syncMode: persisted.syncMode,
+          pendingCards: persisted.pendingCards,
+          syncReviewItems: persisted.syncReviewItems,
+          seatOccupancyByPlayerId: persisted.seatOccupancyByPlayerId,
+        },
+        { skipPersist: true },
+      )
+      this.pingExtension()
+      return true
+    }
+
+    this.setState(
+      {
+        ...INITIAL_SNAPSHOT,
+        ...this.preserveExtensionState(),
+        matchId: cleanMatchId,
+        mode: 'attached',
+        connectionChannel: null,
+        roomId: null,
+        lastSeq: nextSeq,
+        status: 'disconnected',
+        drawerOpen: hasPendingWork,
+        autoCommitSimpleQa: persisted.autoCommitSimpleQa,
+        syncMode: persisted.syncMode,
+        pendingCards: persisted.pendingCards,
+        syncReviewItems: persisted.syncReviewItems,
+        seatOccupancyByPlayerId: persisted.seatOccupancyByPlayerId,
+      },
+      { skipPersist: true },
+    )
+    return true
+  }
+
+  setSnapshotWarnings(warnings: readonly string[]): void {
+    const cleaned = warnings
+      .map((w) => (typeof w === 'string' ? w.trim() : ''))
+      .filter((w) => w.length > 0)
+    if (
+      cleaned.length === this.state.snapshotWarnings.length &&
+      cleaned.every((w, idx) => w === this.state.snapshotWarnings[idx])
+    ) {
+      return
+    }
+    this.setState({ snapshotWarnings: cleaned }, { skipPersist: true })
   }
 
   pause(): void {
@@ -798,7 +1245,12 @@ class LiveBridgeController {
 
   async disconnect(): Promise<void> {
     const targetRoomId = this.state.roomId
+    const targetMatchId = this.state.matchId
     const wasDirect = this.state.connectionChannel === 'direct'
+    this.terminalStreamClosed = true
+    this.streamGeneration += 1
+    this.clearReconnectTimer()
+    this.clearPersistTimer()
     this.clearDebounceTimer()
     this.closeEventSourceOnly()
     this.debouncer.reset()
@@ -811,13 +1263,21 @@ class LiveBridgeController {
     this.simulatorToken = null
     this.simulatorRoomId = null
     this.simulatorSeq = 0
+    this.lastHydratedMatchId = null
+
+    if (targetMatchId) {
+      clearLiveBridgeSession(targetMatchId)
+    }
 
     const keepAutoCommit = this.state.autoCommitSimpleQa
-    this.setState({
-      ...INITIAL_SNAPSHOT,
-      ...this.preserveExtensionState(),
-      autoCommitSimpleQa: keepAutoCommit,
-    })
+    this.setState(
+      {
+        ...INITIAL_SNAPSHOT,
+        ...this.preserveExtensionState(),
+        autoCommitSimpleQa: keepAutoCommit,
+      },
+      { skipPersist: true },
+    )
 
     if (wasDirect && typeof window !== 'undefined') {
       window.postMessage(
@@ -1056,6 +1516,7 @@ export function useLiveBridgeSession(options?: {
 
   useEffect(() => {
     liveBridgeController.pingExtension()
+    return liveBridgeController.mountHook()
   }, [])
 
   const hasHandler = Boolean(options?.onEvents)
@@ -1180,6 +1641,15 @@ export function useLiveBridgeSession(options?: {
     (itemId: string) => liveBridgeController.removeFilteredChatterItem(itemId),
     [],
   )
+  const setSnapshotWarnings = useCallback(
+    (warnings: readonly string[]) =>
+      liveBridgeController.setSnapshotWarnings(warnings),
+    [],
+  )
+  const hydrateMatchSession = useCallback(
+    (matchId: string) => liveBridgeController.hydrateMatchSession(matchId),
+    [],
+  )
 
   return {
     ...snapshot,
@@ -1210,5 +1680,7 @@ export function useLiveBridgeSession(options?: {
     pushSimulatedEvents,
     removePendingCard,
     removeFilteredChatterItem,
+    setSnapshotWarnings,
+    hydrateMatchSession,
   }
 }

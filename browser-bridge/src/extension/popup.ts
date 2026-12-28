@@ -1,3 +1,5 @@
+import { EXTENSION_VERSION } from './version'
+
 interface PopupBridgeState {
   version: string
   mode: 'direct' | 'relay'
@@ -50,6 +52,8 @@ let currentState: PopupBridgeState | null = null
 let cachedWindowId: number | null = null
 let busy = false
 
+elVersion.textContent = `v${EXTENSION_VERSION}`
+
 // Pre-cache current windowId so chrome.sidePanel.open({ windowId }) fires synchronously inside click gesture
 chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   if (!chrome.runtime.lastError && tabs[0] && typeof tabs[0].windowId === 'number') {
@@ -86,7 +90,7 @@ function showNotice(text: string, isError = false): void {
 
 function render(s: PopupBridgeState, flashMessage?: { text: string; isError: boolean }): void {
   currentState = s
-  elVersion.textContent = `v${s.version}`
+  elVersion.textContent = `v${s.version || EXTENSION_VERSION}`
 
   // Grimoire tab status
   if (!s.grimoireDetected) {

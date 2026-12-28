@@ -260,9 +260,13 @@ if (!win[INSTALLED_FLAG]) {
         : null
     if (res.meta && typeof res.meta === 'object') {
       const m = res.meta as Partial<HudConnectionMeta>
+      const grimoireReady = Boolean(m.grimoireReady) || latestMeta.grimoireReady
+      const isSpectator = m.grimoireReady
+        ? Boolean(m.isSpectator)
+        : latestMeta.isSpectator
       latestMeta = {
-        grimoireReady: Boolean(m.grimoireReady),
-        isSpectator: Boolean(m.grimoireReady && m.isSpectator),
+        grimoireReady,
+        isSpectator: grimoireReady && isSpectator,
         directConnected: Boolean(m.directConnected),
         activeTabKind: m.activeTabKind,
         leftDockCollapsed: Boolean(m.leftDockCollapsed),

@@ -111,6 +111,7 @@ export interface LiveBridgeStore {
     afterSeq: number
     listener: LiveBridgeListener
   }) => LiveBridgeSubscribeResult | LiveBridgeErrorResult
+  touchRoom: (roomId: string) => boolean
   cleanupExpired: (nowMs?: number) => number
   getActiveRoomCount: () => number
   close: () => void
@@ -141,7 +142,7 @@ interface LiveBridgeRoom {
 export const DEFAULT_MAX_ROOMS = 200
 export const DEFAULT_MAX_EVENTS_PER_ROOM = 300
 export const DEFAULT_PAIR_CODE_TTL_MS = 10 * 60 * 1000
-export const DEFAULT_IDLE_TTL_MS = 30 * 60 * 1000
+export const DEFAULT_IDLE_TTL_MS = 3 * 60 * 60 * 1000
 export const DEFAULT_MAX_ROOM_AGE_MS = 8 * 60 * 60 * 1000
 export const DEFAULT_CLEANUP_INTERVAL_MS = 60 * 1000
 
@@ -528,6 +529,22 @@ export function createLiveBridgeStore(
           room.listeners.delete(listener)
         },
       }
+    },
+
+    touchRoom(roomId) {
+      const room = roomsById.get(roomId)
+      if (!room) return false
+      const nowMs = getNow()
+      if (nowMs - room.createdAtMs >= maxRoomAgeMs) {
+        destroyRoom(room, 'max_age_exceeded')
+        return false
+      }
+      if (nowMs - room.lastActivityAtMs >= idleTtlMs) {
+        destroyRoom(room, 'idle_timeout')
+        return false
+      }
+      room.lastActivityAtMs = nowMs
+      return true
     },
 
     cleanupExpired,

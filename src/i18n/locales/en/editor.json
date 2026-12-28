@@ -649,8 +649,11 @@
     "stateDisconnected": "Offline",
     "stateWaiting": "Waiting",
     "stateConnected": "Connected",
+    "stateReconnecting": "Reconnecting",
     "statePaused": "Paused",
     "stateClosed": "Closed",
+    "reconnectingBadge": "Connection lost, reconnecting…",
+    "reconnectingBadgeWithAttempt": "Connection lost, reconnecting ({{attempt}}/{{max}})",
     "modalEyebrow": "GRIMOIRE LIVE BRIDGE · LIVE SYNC",
     "modalTitleAutoCreate": "Connect Grimoire & Auto-Create",
     "modalTitleAttach": "Connect Grimoire Live Sync",
@@ -681,6 +684,12 @@
     "directConnectBtn": "Connect Open Grimoire",
     "directConnectedBadge": "Connected via Direct Extension",
     "directSyncSnapshotBtn": "Sync Snapshot",
+    "directAlignGrimoireBtn": "Re-align Grimoire",
+    "directAlignGrimoireTitle": "Re-read seats and roles from the open Grimoire to align this match",
+    "directZipReadmeNote": "The ZIP includes 使用说明.txt with setup steps. You can also open the User Guide at the top right anytime.",
+    "snapshotWarningsTitle": "Grimoire Sync Notice",
+    "dismissWarningsAria": "Dismiss Grimoire sync notice",
+    "dismissBtn": "Dismiss",
     "relaySectionTitle": "6-Digit Relay Code (Cross-Device / Userscript)",
     "simSectionTitle": "Built-in Grimoire Simulator (Real Relay)",
     "simSectionHint": "Pairs with the current code via the live relay API and sends an 8-player Trouble Brewing opening snapshot.",
@@ -823,6 +832,144 @@
       "sentFeedback": "Sent to Grimoire chat",
       "sentWraithSuffix": " (mirrored to {{count}} Wraith)",
       "committedFeedback": "Committed to replay log"
+    },
+    "guide": {
+      "openBtn": "Guide",
+      "openBtnAria": "Open Grimoire sync user guide",
+      "eyebrow": "GRIMOIRE SYNC · USER GUIDE",
+      "title": "Grimoire Sync Guide",
+      "subtitle": "Sync seats, roles, day/night phases, and Storyteller chats from your online Grimoire straight into your replay sheet.",
+      "tabsAria": "User guide sections",
+      "prevBtn": "Previous",
+      "nextBtn": "Next",
+      "doneBtn": "Close Guide",
+      "closeAria": "Close user guide",
+      "sections": {
+        "prep": {
+          "tab": "Before Start",
+          "title": "Before You Start",
+          "summary": "Check these three requirements before opening a room. Setup takes less than a minute.",
+          "items": {
+            "browser": {
+              "title": "Use desktop Chrome or Edge",
+              "body": "Same-machine direct connect uses a browser extension. Open both this replay sheet and your online Grimoire in desktop Chrome, Edge, or another Chromium browser."
+            },
+            "account": {
+              "title": "Sign in with an enabled account",
+              "body": "Sign in to an account with Grimoire Sync access enabled. The sync button stays hidden when signed out or without access."
+            },
+            "storyteller": {
+              "title": "Hold the Storyteller seat in the Grimoire",
+              "body": "Sync only runs when you are hosting as the Storyteller. In player or spectator view, the bridge stays dormant automatically."
+            }
+          },
+          "tip": "Tip: Keep the online Grimoire and this replay sheet in two tabs or side-by-side windows of the same browser for the smoothest workflow."
+        },
+        "install": {
+          "tab": "Install",
+          "title": "Install the Extension or Userscript",
+          "summary": "The browser extension is recommended for the most reliable link, in-Grimoire controls, and direct private chat sending.",
+          "items": {
+            "download": {
+              "title": "Step 1: Download and unzip the extension",
+              "body": "Click Download Extension (ZIP) in the connect dialog and unzip it to a permanent folder. The archive includes 使用说明.txt for offline reference."
+            },
+            "load": {
+              "title": "Step 2: Enable Developer Mode and load",
+              "body": "Open your browser's Extensions page, turn on Developer Mode, click Load unpacked, and select the extracted folder."
+            },
+            "refresh": {
+              "title": "Step 3: Refresh both tabs",
+              "body": "Refresh both the online Grimoire tab and this replay sheet once. Return to the connect dialog and you should see the extension detected badge."
+            },
+            "userscript": {
+              "title": "Alternative: Tampermonkey userscript",
+              "body": "If you cannot load a local extension or want to link across devices, install Tampermonkey, add the optional userscript from the connect dialog, and connect with a 6-digit pair code."
+            }
+          },
+          "tip": "Tip: Keep the unzipped extension folder in place after loading so your browser can load it on future restarts."
+        },
+        "connect": {
+          "tab": "Connect",
+          "title": "Choosing a Connection Mode",
+          "summary": "Use Same-Machine Direct when hosting on one computer. Use a 6-digit pair code across devices or with the userscript.",
+          "items": {
+            "direct": {
+              "title": "Option 1: Same-Machine Direct (Recommended)",
+              "body": "Once the extension is installed and tabs are refreshed, click Connect Open Grimoire with no code needed. Direct mode also lets the Guided Console send private prompts and replies straight into the Grimoire."
+            },
+            "pairCode": {
+              "title": "Option 2: 6-Digit Pair Code",
+              "body": "Click Create Pair Code and enter the 6 digits in your online Grimoire bridge panel. Best for cross-device setups or the Tampermonkey userscript."
+            },
+            "entry": {
+              "title": "Auto-create vs attach to a match",
+              "body": "Connecting from the Match List automatically creates a new match once the opening Grimoire arrives. Connecting inside an existing match attaches live sync to that match."
+            }
+          },
+          "tip": "Tip: If seats or roles ever drift mid-game in Direct mode, click Re-align Grimoire in the drawer to re-read the current Grimoire anytime."
+        },
+        "play": {
+          "tab": "Hosting",
+          "title": "Hosting Flow & Sync Rules",
+          "summary": "Understand the Guided Console, side drawer, and sync rules so you can run smooth nights without accidental log noise.",
+          "items": {
+            "guided": {
+              "title": "Left Guided Bar vs Right Drawer",
+              "body": "The Grimoire left bar and the drawer's Guided Console queue active night roles, show truth hints, send prompts, and commit clean logs. Switch to the Review tab to confirm incoming chats or Grimoire edits."
+            },
+            "modes": {
+              "title": "Base Setup vs Review Changes",
+              "body": "Keep Base Setup on while dealing roles and adjusting seats so edits update the table cleanly without logging. Switch to Review Changes once play starts so role swaps, deaths, and reminders wait for your confirmation."
+            },
+            "debounce": {
+              "title": "6-second undo buffer & chatter filter",
+              "body": "Reminder edits buffer for 6 seconds so accidental clicks undone in time cancel out, or click Flush Now to apply immediately. Wraith mirrors, rule questions, and casual chatter are tucked into the collapsible filter list and can still be promoted to the log."
+            }
+          },
+          "tip": "Tip: Auto-commit simple Q&A is off by default. Turn it on to auto-log bare numbers or yes/no replies while keeping complex chats in Review."
+        },
+        "script": {
+          "tab": "Scripts",
+          "title": "When a Script Is Not in Your Library",
+          "summary": "You do not need to pre-import custom or homebrew scripts. Connecting reads the script straight from the Grimoire.",
+          "items": {
+            "autoRead": {
+              "title": "Auto-read from Grimoire & one-click save",
+              "body": "Even if a custom script is missing from your library, connecting imports its roles and ability text directly from the Grimoire. Click Save to Library on the top banner in the drawer to keep it for future games."
+            },
+            "quickActions": {
+              "title": "When custom quick actions are not configured",
+              "body": "Newly read homebrew scripts start without script-specific quick actions, so the console falls back to general ability prompts. Use custom text in the console for unusual abilities, or save the script and add reusable quick actions later."
+            }
+          },
+          "tip": "Tip: Saving your frequent homebrew scripts and adding quick actions once lets future Grimoire games reuse them automatically."
+        },
+        "troubleshoot": {
+          "tab": "Fixes",
+          "title": "Common Issues & Fixes",
+          "summary": "If syncing stalls or will not connect, check these four common causes first.",
+          "items": {
+            "noExt": {
+              "title": "Browser extension not detected",
+              "body": "Confirm the extension is enabled on your browser's Extensions page and its folder is intact, then refresh both the online Grimoire and this replay sheet before reopening the dialog."
+            },
+            "spectator": {
+              "title": "Stuck in spectator mode (auto-dormant)",
+              "body": "Sync only activates for the Storyteller. Make sure you hold the Storyteller role rather than a spectator or player seat, then refresh the Grimoire tab if needed."
+            },
+            "conflict": {
+              "title": "New Match conflict when switching scripts",
+              "body": "When the Grimoire changes scripts or many seats differ, sync pauses to protect your current replay. Choose Create New Match for a new game, or Reconcile Current if you simply re-dealt."
+            },
+            "reconnect": {
+              "title": "Disconnections and auto-reconnect",
+              "body": "If the pair-code link hits a network blip, the drawer displays Reconnecting and retries automatically. If retries run out, click Reconnect or generate a fresh pair code; in Direct mode, click Re-align Grimoire to re-sync."
+            }
+          },
+          "tip": "Tip: Refreshing this replay tab preserves pending review items in the current browser tab so you can resume right away."
+        }
+      }
     }
   }
 }

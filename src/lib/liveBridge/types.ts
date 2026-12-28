@@ -363,6 +363,8 @@ export type BridgeSnapshotTranslation =
       cognitiveOverrideCount: number
       ignoredMidGameFlagsCount: number
       warnings: string[]
+      autoAssembledScript?: boolean
+      unresolvedRoleCount?: number
       isNight: boolean
       roomLabel?: string
       initialPhaseKind: 'night' | 'day'

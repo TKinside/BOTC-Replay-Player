@@ -11,7 +11,13 @@ import { runServerMigrations } from '../db/migrations.ts'
 import { createUserAccountStore, USER_SESSION_COOKIE_NAME } from '../accounts/db.ts'
 import { createAccountRouter } from '../accounts/router.ts'
 import { createLiveBridgeRouter } from './router.ts'
-import { createLiveBridgeStore, type GrimoireBridgeEvent, type LiveBridgeStore } from './store.ts'
+import {
+  createLiveBridgeStore,
+  DEFAULT_IDLE_TTL_MS,
+  DEFAULT_MAX_ROOM_AGE_MS,
+  type GrimoireBridgeEvent,
+  type LiveBridgeStore,
+} from './store.ts'
 
 interface SseFrame {
   id?: string
@@ -152,12 +158,13 @@ async function createHarness(options?: {
   heartbeatIntervalMs?: number
   userscriptPath?: string
   extensionZipPath?: string
+  store?: LiveBridgeStore
 }): Promise<TestHarness> {
   const db = openAnnouncementDb(':memory:')
   runServerMigrations(db)
   const adminStore = createAnnouncementStore(db)
   const userStore = createUserAccountStore(db)
-  const liveBridgeStore = createLiveBridgeStore()
+  const liveBridgeStore = options?.store ?? createLiveBridgeStore()
   const adminRawToken = 'admin-live-bridge-token'
   adminStore.createSession(
     hashSessionToken(adminRawToken),
@@ -1049,5 +1056,135 @@ describe('live-bridge store bounds and TTLs', () => {
     })
     expect(pushed).toEqual({ ok: true, accepted: 1, lastSeq: 1 })
     store.shutdown()
+  })
+
+  it('defaults idle TTL to 3 hours and supports touchRoom while enforcing the 8-hour maxRoomAgeMs cap', () => {
+    expect(DEFAULT_IDLE_TTL_MS).toBe(3 * 60 * 60 * 1000)
+    expect(DEFAULT_MAX_ROOM_AGE_MS).toBe(8 * 60 * 60 * 1000)
+
+    let nowMs = Date.parse('2026-12-28T08:00:00.000Z')
+    const store = createLiveBridgeStore({
+      cleanupIntervalMs: 0,
+      now: () => nowMs,
+    })
+
+    const rIdle = store.createRoom({
+      ownerUserId: 'u-idle',
+      hostDisplayName: 'Idle ST',
+      matchId: null,
+    })
+    const rTouched = store.createRoom({
+      ownerUserId: 'u-touch',
+      hostDisplayName: 'Active ST',
+      matchId: null,
+    })
+    expect(rIdle.ok).toBe(true)
+    expect(rTouched.ok).toBe(true)
+    if (!rIdle.ok || !rTouched.ok) throw new Error('unreachable')
+
+    expect(store.touchRoom('lbr_nonexistent')).toBe(false)
+
+    // Still alive well past old 30m idle limit (at 2h59m)
+    nowMs += 2 * 60 * 60 * 1000 + 59 * 60 * 1000
+    expect(store.cleanupExpired()).toBe(0)
+    expect(store.getActiveRoomCount()).toBe(2)
+
+    // Touch active room before 3h mark
+    expect(store.touchRoom(rTouched.roomId)).toBe(true)
+
+    // At 3h01m, untouched room expires from idle_timeout while touched room remains alive
+    nowMs += 2 * 60 * 1000
+    expect(store.cleanupExpired()).toBe(1)
+    expect(store.getActiveRoomCount()).toBe(1)
+
+    // Periodic touches keep room alive past 5h and 7h (well over 3h idle TTL)
+    nowMs += 2 * 60 * 60 * 1000 // ~5h01m
+    expect(store.touchRoom(rTouched.roomId)).toBe(true)
+    expect(store.cleanupExpired()).toBe(0)
+
+    nowMs += 2 * 60 * 60 * 1000 // ~7h01m
+    expect(store.touchRoom(rTouched.roomId)).toBe(true)
+    expect(store.cleanupExpired()).toBe(0)
+
+    // Subscribe to observe max_age_exceeded closure at 8h hard cap
+    const closedReasons: string[] = []
+    const sub = store.subscribe({
+      roomId: rTouched.roomId,
+      ownerUserId: 'u-touch',
+      afterSeq: 0,
+      listener: (msg) => {
+        if (msg.event === 'closed') closedReasons.push(msg.data.reason)
+      },
+    })
+    expect(sub.ok).toBe(true)
+
+    nowMs += 60 * 60 * 1000 // ~8h01m >= 8h hard cap
+    expect(store.touchRoom(rTouched.roomId)).toBe(false)
+    expect(closedReasons).toEqual(['max_age_exceeded'])
+    expect(store.getActiveRoomCount()).toBe(0)
+
+    store.shutdown()
+  })
+
+  it('invokes touchRoom on SSE heartbeat frames while connected and still closes on maxRoomAgeMs', async () => {
+    let nowMs = Date.parse('2026-12-28T09:00:00.000Z')
+    const store = createLiveBridgeStore({
+      idleTtlMs: 60_000,
+      maxRoomAgeMs: 180_000,
+      cleanupIntervalMs: 0,
+      now: () => nowMs,
+    })
+    const h = await createHarness({
+      store,
+      heartbeatIntervalMs: 25,
+    })
+
+    await fetch(`${h.baseUrl}/api/admin/groups/core`, {
+      method: 'PATCH',
+      headers: {
+        Origin: h.baseUrl,
+        Cookie: h.adminCookie,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ allowLiveBridge: true }),
+    })
+    const owner = await h.registerAndLogin('st_hb', '心跳说书人', 'core')
+
+    const createRes = await fetch(`${h.baseUrl}/api/live-bridge/rooms`, {
+      method: 'POST',
+      headers: {
+        Origin: h.baseUrl,
+        Cookie: owner.cookie,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ matchId: 'match-hb' }),
+    })
+    expect(createRes.status).toBe(201)
+    const { roomId } = (await createRes.json()) as { roomId: string }
+
+    const sse = await openSse(`${h.baseUrl}/api/live-bridge/rooms/${roomId}/stream`, {
+      Cookie: owner.cookie,
+    })
+    await sse.waitForCount(1)
+
+    // Advance 40s (under 60s idle TTL) and let heartbeat touch the room
+    nowMs += 40_000
+    await new Promise((resolve) => setTimeout(resolve, 75))
+
+    // Advance another 40s (80s total > 60s idle TTL, but only 40s since heartbeat touch)
+    nowMs += 40_000
+    expect(store.cleanupExpired()).toBe(0)
+    expect(store.getActiveRoomCount()).toBe(1)
+
+    // Advance past 180s maxRoomAgeMs -> next heartbeat enforces hard cap and emits closed frame
+    nowMs += 110_000
+    const frames = await sse.waitForCount(2)
+    expect(frames[1]).toEqual({
+      id: undefined,
+      event: 'closed',
+      data: { reason: 'max_age_exceeded' },
+    })
+    await sse.ended
+    expect(store.getActiveRoomCount()).toBe(0)
   })
 })

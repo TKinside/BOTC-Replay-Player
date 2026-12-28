@@ -462,4 +462,265 @@ describe('parseGrimoireStateJsonText', () => {
     expect(res.seats[2]?.grimoirePlayerId).toBeUndefined()
     expect(res.seats[2]?.isSeated).toBe(false)
   })
+
+  it('auto-assembles a ScriptSnapshot from seats/bluffs/fabled when custom edition has empty roles and is absent from library', () => {
+    const payload = JSON.stringify({
+      edition: { id: 'custom', name: '黑水异闻 by 匿名作者' },
+      roles: [],
+      bluffs: ['noble', '方古'],
+      fabled: [
+        { id: 'storyteller' },
+        { id: 'djinn' },
+        {
+          '0': 'house_rule',
+          '1': '房规传奇',
+          '3': '测试传奇规则。',
+          '13': 'fabled',
+        },
+      ],
+      players: [
+        { name: '甲', role: 'clockmaker' },
+        {
+          name: '乙',
+          role: 'empath',
+          reminders: [{ role: 'drunk', name: '是酒鬼' }],
+        },
+        {
+          name: '丙',
+          role: {
+            id: 'star_gazer',
+            name: '观星者',
+            team: 'townsfolk',
+            ability: '每个夜晚，得知一名玩家的阵营。',
+            firstNight: 18,
+          },
+        },
+        {
+          name: '丁',
+          role: {
+            '0': 'abyss_lord',
+            '1': '深渊领主',
+            '2': 'https://img.example.com/abyss.png',
+            '3': '每个夜晚*，选择一名玩家：他死亡。',
+            '13': 'demon',
+          },
+        },
+        { name: '戊', role: 'totally_unknown_homebrew' },
+        { name: '空座', role: {} },
+      ],
+    })
+
+    const res = parseGrimoireStateJsonText(payload, {
+      currentScript: tbScript,
+      savedScripts: [],
+      locale: 'zh-CN',
+    })
+
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+
+    expect(res.autoAssembledScript).toBe(true)
+    expect(res.scriptChanged).toBe(true)
+    expect(res.unresolvedRoleCount).toBe(1)
+    expect(res.scriptSnapshot.name).toBe('黑水异闻')
+    expect(res.scriptSnapshot.author).toBe('匿名作者')
+
+    const byId = new Map(res.scriptSnapshot.roles.map((r) => [r.id, r]))
+    expect(byId.get('clockmaker')?.name).toBe('钟表匠')
+    expect(byId.get('empath')?.name).toBe('共情者')
+    expect(byId.get('drunk')?.name).toBe('酒鬼')
+    expect(byId.get('noble')?.name).toBe('贵族')
+    expect(byId.get('fanggu')?.name).toBe('方古')
+    expect(byId.get('djinn')?.faction).toBe('fabled')
+    expect(byId.get('houserule')).toMatchObject({
+      name: '房规传奇',
+      faction: 'fabled',
+    })
+    expect(byId.has('storyteller')).toBe(false)
+    expect(byId.get('stargazer')).toMatchObject({
+      name: '观星者',
+      faction: 'townsfolk',
+      firstNight: 18,
+    })
+    expect(byId.get('abysslord')).toMatchObject({
+      name: '深渊领主',
+      faction: 'demon',
+      imageUrl: 'https://img.example.com/abyss.png',
+    })
+
+    expect(res.demonBluffRoleIds).toEqual(['noble', 'fanggu'])
+    expect(res.cognitiveOverrideCount).toBe(1)
+    expect(res.seats.map((s) => s.player)).toEqual([
+      { name: '甲', roleId: 'clockmaker' },
+      { name: '乙', roleId: 'empath', cognitiveOverrideRoleId: 'drunk' },
+      { name: '丙', roleId: 'stargazer' },
+      { name: '丁', roleId: 'abysslord' },
+      { name: '戊' },
+      { name: '空座' },
+    ])
+    expect(res.seats[4]?.unresolvedRoleLabel).toBe('totally_unknown_homebrew')
+    expect(res.warnings.some((w) => w.includes('自动拼装'))).toBe(true)
+  })
+
+  it('falls back to currentScript only when zero roles can be resolved from an unknown custom edition', () => {
+    const payload = JSON.stringify({
+      edition: { id: 'custom', name: '全未知剧本' },
+      players: [
+        { name: '甲', role: 'unknown_role_alpha' },
+        { name: '乙', role: { id: 'unknown_role_beta' } },
+      ],
+    })
+
+    const res = parseGrimoireStateJsonText(payload, {
+      currentScript: tbScript,
+      savedScripts: [],
+      locale: 'en',
+    })
+
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+
+    expect(res.autoAssembledScript).toBe(false)
+    expect(res.scriptChanged).toBe(false)
+    expect(res.scriptSnapshot.id).toBe('tb')
+    expect(res.unresolvedRoleCount).toBe(2)
+    expect(res.seats.map((s) => s.unresolvedRoleLabel)).toEqual([
+      'unknown_role_alpha',
+      'unknown_role_beta',
+    ])
+    expect(res.warnings.some((w) => w.includes('keeping current script'))).toBe(true)
+  })
+
+  it('auto-merges valid out-of-script seat and bluff roles into matched official scripts instead of dropping seats', () => {
+    const originalTbLength = tbScript.roles.length
+    const payload = JSON.stringify({
+      edition: { id: 'tb' },
+      bluffs: ['chef', 'noble'],
+      players: [
+        { name: '甲', role: 'washerwoman' },
+        { name: '乙', role: 'bonecollector' },
+        { name: '丙', role: '方古' },
+        {
+          name: '丁',
+          role: {
+            id: 'extra_traveler',
+            name: '自制旅者',
+            team: 'traveler',
+            ability: '每个白天可以发动一次能力。',
+          },
+        },
+      ],
+    })
+
+    const res = parseGrimoireStateJsonText(payload, {
+      currentScript: tbScript,
+      savedScripts: [],
+      locale: 'zh-CN',
+    })
+
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+
+    expect(res.autoAssembledScript).toBe(false)
+    expect(res.unresolvedRoleCount).toBe(0)
+    expect(res.scriptChanged).toBe(true)
+    expect(tbScript.roles.length).toBe(originalTbLength)
+    expect(res.scriptSnapshot.roles.length).toBe(originalTbLength + 4)
+    expect(res.seats.map((s) => s.player.roleId)).toEqual([
+      'washerwoman',
+      'bonecollector',
+      'fanggu',
+      'extratraveler',
+    ])
+    expect(res.demonBluffRoleIds).toEqual(['chef', 'noble'])
+    expect(res.warnings.some((w) => w.includes('剧本外角色'))).toBe(true)
+
+    const enRes = parseGrimoireStateJsonText(payload, {
+      currentScript: tbScript,
+      savedScripts: [],
+      locale: 'en',
+    })
+    expect(enRes.ok).toBe(true)
+    if (enRes.ok) {
+      expect(enRes.warnings.some((w) => w.includes('Auto-merged 4 out-of-script'))).toBe(true)
+    }
+  })
+
+  it('preserves standard official edition and saved local script priority before synthesis', () => {
+    const savedCustom = {
+      id: 'saved-night-watch',
+      name: '守夜人手记',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      snapshot: {
+        origin: { kind: 'townsquare-json' as const },
+        id: 'saved-night-watch',
+        name: '守夜人手记',
+        roles: [
+          { id: 'clockmaker', name: '钟表匠', faction: 'townsfolk' as const, source: 'official' as const },
+          { id: 'noble', name: '贵族', faction: 'townsfolk' as const, source: 'official' as const },
+          { id: 'witch', name: '女巫', faction: 'minion' as const, source: 'official' as const },
+          { id: 'fanggu', name: '方古', faction: 'demon' as const, source: 'official' as const },
+        ],
+      },
+    }
+
+    // 1. Official edition priority
+    const officialRes = parseGrimoireStateJsonText(
+      JSON.stringify({
+        edition: { id: 'snv' },
+        roles: [],
+        players: [{ name: '甲', role: 'savant' }],
+      }),
+      {
+        currentScript: tbScript,
+        savedScripts: [savedCustom],
+        locale: 'zh-CN',
+      },
+    )
+    expect(officialRes.ok).toBe(true)
+    if (officialRes.ok) {
+      expect(officialRes.autoAssembledScript).toBe(false)
+      expect(officialRes.unresolvedRoleCount).toBe(0)
+      expect(officialRes.scriptSnapshot.id).toBe('snv')
+      expect(officialRes.scriptSnapshot.roles.length).toBeGreaterThan(20)
+    }
+
+    // 2. Saved local script priority (with empty roles) + out-of-script traveler merge
+    const savedRes = parseGrimoireStateJsonText(
+      JSON.stringify({
+        edition: { id: 'custom', name: '守夜人手记' },
+        roles: [],
+        players: [
+          { name: '甲', role: 'clockmaker' },
+          { name: '乙', role: 'fanggu' },
+          { name: '丙', role: 'voudon' },
+        ],
+      }),
+      {
+        currentScript: tbScript,
+        savedScripts: [savedCustom],
+        locale: 'zh-CN',
+      },
+    )
+    expect(savedRes.ok).toBe(true)
+    if (savedRes.ok) {
+      expect(savedRes.autoAssembledScript).toBe(false)
+      expect(savedRes.unresolvedRoleCount).toBe(0)
+      expect(savedRes.scriptSnapshot.meta?.savedScriptId).toBe('saved-night-watch')
+      // All 4 saved roles preserved + 1 auto-merged traveler
+      expect(savedRes.scriptSnapshot.roles.map((r) => r.id)).toEqual([
+        'clockmaker',
+        'noble',
+        'witch',
+        'fanggu',
+        'voudon',
+      ])
+      expect(savedRes.seats.map((s) => s.player.roleId)).toEqual([
+        'clockmaker',
+        'fanggu',
+        'voudon',
+      ])
+    }
+  })
 })

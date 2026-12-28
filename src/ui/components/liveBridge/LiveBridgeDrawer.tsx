@@ -29,6 +29,7 @@ import {
 } from '../../lib/motionPrefs'
 import { EventLogText } from '../EventLogText'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
+import { LiveBridgeGuideModal } from './LiveBridgeGuideModal'
 import { LiveBridgeGuidedConsole } from './LiveBridgeGuidedConsole'
 import { LiveBridgeSimulatorBar } from './LiveBridgeSimulatorBar'
 
@@ -44,6 +45,10 @@ export interface LiveBridgeDrawerProps {
   paired: boolean
   lastSeq: number
   error: string | null
+  reconnecting?: boolean
+  reconnectAttempt?: number
+  maxReconnectAttempts?: number
+  snapshotWarnings?: readonly string[]
   autoCommitSimpleQa: boolean
   syncMode: LiveBridgeSyncMode
   syncReviewItems: readonly BridgeSyncReviewItem[]
@@ -96,6 +101,10 @@ export function LiveBridgeDrawer({
   paired,
   lastSeq,
   error,
+  reconnecting = false,
+  reconnectAttempt,
+  maxReconnectAttempts,
+  snapshotWarnings,
   autoCommitSimpleQa,
   syncMode,
   syncReviewItems,
@@ -133,13 +142,24 @@ export function LiveBridgeDrawer({
   const motionOn = useMotionEnabled()
   const [activeTab, setActiveTab] = useState<DrawerTab>('guided')
   const [chatterExpanded, setChatterExpanded] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const [dismissedWarningsKey, setDismissedWarningsKey] = useState<
+    string | null
+  >(null)
   const [polishingCardId, setPolishingCardId] = useState<string | null>(null)
   const [cardNoticeById, setCardNoticeById] = useState<Record<string, string>>(
     {},
   )
 
-  const statusDotClass =
-    status === 'connected'
+  const activeWarnings = snapshotWarnings ?? []
+  const warningsKey =
+    activeWarnings.length > 0 ? activeWarnings.join('\n') : ''
+  const showWarningsStrip =
+    warningsKey.length > 0 && dismissedWarningsKey !== warningsKey
+
+  const statusDotClass = reconnecting
+    ? 'bg-[var(--brass)]'
+    : status === 'connected'
       ? 'bg-[var(--crystal)]'
       : status === 'waiting_pair' || status === 'creating'
         ? 'bg-[var(--brass)]'
@@ -147,8 +167,9 @@ export function LiveBridgeDrawer({
           ? 'bg-[var(--ink-muted)]'
           : 'bg-[var(--danger)]'
 
-  const statusText =
-    status === 'connected'
+  const statusText = reconnecting
+    ? t('liveBridge.stateReconnecting')
+    : status === 'connected'
       ? t('liveBridge.stateConnected')
       : status === 'waiting_pair' || status === 'creating'
         ? t('liveBridge.stateWaiting')
@@ -157,6 +178,16 @@ export function LiveBridgeDrawer({
           : status === 'closed' || status === 'error'
             ? t('liveBridge.stateClosed')
             : t('liveBridge.stateDisconnected')
+
+  const reconnectingLabel =
+    typeof reconnectAttempt === 'number' &&
+    typeof maxReconnectAttempts === 'number' &&
+    maxReconnectAttempts > 0
+      ? t('liveBridge.reconnectingBadgeWithAttempt', {
+          attempt: Math.max(1, reconnectAttempt),
+          max: maxReconnectAttempts,
+        })
+      : t('liveBridge.reconnectingBadge')
 
   const phaseLabel = activePhase
     ? formatPhaseLabel(activePhase.kind, activePhase.index, locale)
@@ -228,14 +259,25 @@ export function LiveBridgeDrawer({
               {statusText}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onCloseDrawer}
-            aria-label={t('liveBridge.collapseAria')}
-            className="btn-ghost min-h-6 shrink-0 px-1.5 text-xs text-[var(--ink-muted)]"
-          >
-            ✕
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              data-testid="live-bridge-open-guide-btn"
+              onClick={() => setGuideOpen(true)}
+              aria-label={t('liveBridge.guide.openBtnAria')}
+              className="btn-secondary min-h-6 shrink-0 border-[var(--brass)]/70 px-2 py-0.5 text-[10px] text-[var(--ink)]"
+            >
+              {t('liveBridge.guide.openBtn')}
+            </button>
+            <button
+              type="button"
+              onClick={onCloseDrawer}
+              aria-label={t('liveBridge.collapseAria')}
+              className="btn-ghost min-h-6 shrink-0 px-1.5 text-xs text-[var(--ink-muted)]"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-[var(--ink-muted)]">
@@ -254,10 +296,11 @@ export function LiveBridgeDrawer({
               <button
                 type="button"
                 data-testid="live-bridge-direct-snapshot-btn"
+                title={t('liveBridge.directAlignGrimoireTitle')}
                 onClick={onRequestDirectSnapshot}
-                className="btn-secondary min-h-6 border-[var(--crystal)]/65 px-2 py-0.5 text-[10px] text-[var(--crystal)]"
+                className="btn-secondary min-h-6 border-[var(--crystal)]/75 bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--crystal)]"
               >
-                {t('liveBridge.directSyncSnapshotBtn')}
+                {t('liveBridge.directAlignGrimoireBtn')}
               </button>
             ) : null}
             <button
@@ -310,6 +353,22 @@ export function LiveBridgeDrawer({
             ) : null}
           </div>
         </div>
+
+        {reconnecting ? (
+          <div
+            role="status"
+            data-testid="live-bridge-reconnecting-badge"
+            className="mt-1.5 flex items-center gap-1.5 rounded-[2px] border border-[var(--brass)]/80 bg-[var(--bg-elevated)] px-2 py-1 text-[10.5px] font-medium text-[var(--accent)]"
+          >
+            <span
+              aria-hidden="true"
+              className="size-1.5 shrink-0 rotate-45 bg-[var(--brass)]"
+            />
+            <span className="min-w-0 leading-snug tabular-nums">
+              {reconnectingLabel}
+            </span>
+          </div>
+        ) : null}
 
         {error ? (
           <p className="mt-1.5 text-[10px] text-[var(--danger)]">{error}</p>
@@ -420,6 +479,56 @@ export function LiveBridgeDrawer({
 
       {/* Scrollable Body */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+        {/* Dismissible snapshot warnings notice strip */}
+        <AnimatePresence initial={false}>
+          {showWarningsStrip ? (
+            <motion.div
+              key="snapshot-warnings-strip"
+              role="status"
+              data-testid="live-bridge-snapshot-warnings"
+              initial={motionOn ? { opacity: 0, y: -4 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={
+                motionOn
+                  ? {
+                      opacity: 0,
+                      y: -4,
+                      transition: motionExitTransition(true, 0.14),
+                    }
+                  : { opacity: 0 }
+              }
+              transition={motionTransition(motionOn, 0.18)}
+              className="flex flex-col gap-1.5 rounded-[2px] border border-[var(--brass)]/80 bg-[var(--bg-panel)] px-2.5 py-2 text-[11px] text-[var(--ink)]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 font-semibold text-[var(--ink)]">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rotate-45 bg-[var(--brass)]"
+                  />
+                  <span>{t('liveBridge.snapshotWarningsTitle')}</span>
+                </span>
+                <button
+                  type="button"
+                  data-testid="live-bridge-dismiss-warnings-btn"
+                  aria-label={t('liveBridge.dismissWarningsAria')}
+                  onClick={() => setDismissedWarningsKey(warningsKey)}
+                  className="btn-ghost min-h-5 shrink-0 px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]"
+                >
+                  {t('liveBridge.dismissBtn')}
+                </button>
+              </div>
+              <ul className="flex flex-col gap-1 pl-3 text-[10.5px] leading-snug text-[var(--ink-muted)]">
+                {activeWarnings.map((warning, idx) => (
+                  <li key={`${idx}-${warning}`} className="list-disc">
+                    {warning}
+                  </li>
+                ))}
+              </ul>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+
         {/* Unsaved custom script banner */}
         {unsavedCustomScriptName && onSaveScriptToLibrary ? (
           <div
@@ -998,6 +1107,10 @@ export function LiveBridgeDrawer({
           )}
         </AnimatePresence>
       </div>
+      <LiveBridgeGuideModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+      />
     </motion.aside>
   )
 }

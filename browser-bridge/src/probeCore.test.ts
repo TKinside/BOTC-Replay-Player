@@ -155,6 +155,111 @@ describe('serializeTownsquareSnapshot', () => {
     assert.deepEqual(snap.edition, { id: 'custom-1', name: '自定义剧本', isOfficial: false })
     assert.deepEqual(snap.roles, customRoles)
   })
+
+  it('falls back to state.roles Map when customRolesStripped is empty or missing', () => {
+    const state = makeBaseState(false)
+    state.edition = { id: 'custom-map', name: '自制剧本Map', isOfficial: false }
+    state.roles = new Map<string, unknown>([
+      ['_meta', { id: '_meta', name: 'ignored' }],
+      ['washerwoman', 'washerwoman'],
+      [
+        'astrologer',
+        {
+          name: '占星家',
+          team: 'townsfolk',
+          ability: '每个夜晚，得知两名玩家是否同阵营。',
+          isCustom: true,
+        },
+      ],
+    ])
+
+    const snap = serializeTownsquareSnapshot(state, { customRolesStripped: [] })
+    assert.ok(Array.isArray(snap.roles))
+    assert.equal(snap.roles.length, 2)
+    assert.equal(snap.roles[0], 'washerwoman')
+    assert.deepEqual(snap.roles[1], {
+      id: 'astrologer',
+      name: '占星家',
+      team: 'townsfolk',
+      ability: '每个夜晚，得知两名玩家是否同阵营。',
+      isCustom: true,
+    })
+  })
+
+  it('falls back to state.roles Array and preserves seat custom roles missing from roles', () => {
+    const state = makeBaseState(false)
+    state.edition = { id: 'custom-arr', name: '自制剧本Array', isOfficial: false }
+    state.roles = [
+      'chef',
+      'homebrew_upgraded',
+      { id: 'oracle_hb', name: '神谕者', team: 'outsider', ability: '能力文本', isCustom: true },
+    ]
+    state.players!.players![0]!.role = {
+      id: 'homebrew_upgraded',
+      name: '升级自制角色',
+      team: 'townsfolk',
+      ability: '每晚查验一人。',
+      isCustom: true,
+    }
+    state.players!.players![1]!.role = {
+      id: 'shadow_demon',
+      name: '暗影恶魔',
+      team: 'demon',
+      ability: '每晚选择一名玩家死亡。',
+      edition: 'custom',
+    }
+
+    const snap = serializeTownsquareSnapshot(state, { customRolesStripped: '' })
+    assert.ok(Array.isArray(snap.roles))
+    const rolesArr = snap.roles as unknown[]
+    assert.equal(rolesArr.length, 4)
+    assert.equal(rolesArr[0], 'chef')
+    assert.deepEqual(rolesArr[1], {
+      id: 'homebrew_upgraded',
+      name: '升级自制角色',
+      team: 'townsfolk',
+      ability: '每晚查验一人。',
+      isCustom: true,
+    })
+    assert.deepEqual(rolesArr[2], {
+      id: 'oracle_hb',
+      name: '神谕者',
+      team: 'outsider',
+      ability: '能力文本',
+      isCustom: true,
+    })
+    assert.deepEqual(rolesArr[3], {
+      id: 'shadow_demon',
+      name: '暗影恶魔',
+      team: 'demon',
+      ability: '每晚选择一名玩家死亡。',
+      edition: 'custom',
+    })
+    assert.equal(snap.players[0]!.role, 'homebrew_upgraded')
+    assert.equal(snap.players[1]!.role, 'shadow_demon')
+  })
+
+  it('preserves full custom role object on players[].role when official edition has a custom seat role', () => {
+    const state = makeBaseState(false)
+    state.players!.players![2]!.role = {
+      id: 'custom_traveler',
+      name: '自制旅行者',
+      team: 'traveler',
+      ability: '白天可以触发特殊事件。',
+      isCustom: true,
+    }
+
+    const snap = serializeTownsquareSnapshot(state, {})
+    assert.equal(snap.roles, '')
+    assert.equal(snap.players[0]!.role, 'washerwoman')
+    assert.deepEqual(snap.players[2]!.role, {
+      id: 'custom_traveler',
+      name: '自制旅行者',
+      team: 'traveler',
+      ability: '白天可以触发特殊事件。',
+      isCustom: true,
+    })
+  })
 })
 
 describe('chat parsing, Wraith mirror & system group notice filtering', () => {

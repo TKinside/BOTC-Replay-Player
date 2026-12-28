@@ -701,6 +701,124 @@ describe('liveBridge translator & missing night info cards', () => {
     expect(bad.ok).toBe(false)
   })
 
+  it('propagates autoAssembledScript and unresolvedRoleCount through translateBridgeSnapshot', () => {
+    const currentScript = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN')
+
+    // 1. Missing custom script with empty roles -> auto-assembled from seats/bluffs
+    const autoAssembled = translateBridgeSnapshot(
+      {
+        kind: 'snapshot',
+        seq: 2,
+        sessionNonce: 's2',
+        occurredAt: '2026-01-01T00:01:00.000Z',
+        isNight: true,
+        grimoireJson: JSON.stringify({
+          edition: { id: 'custom', name: '未知自制本' },
+          roles: [],
+          bluffs: ['noble'],
+          players: [
+            { name: 'Alice', role: 'clockmaker' },
+            {
+              name: 'Bob',
+              role: {
+                id: 'moon_oracle',
+                name: '月谕者',
+                team: 'townsfolk',
+                ability: '每个夜晚得知一条月相信息。',
+              },
+            },
+            { name: 'Carol', role: 'mystery_unknown_role' },
+          ],
+        }),
+      },
+      { currentScript, locale: 'zh-CN' },
+    )
+    expect(autoAssembled.ok).toBe(true)
+    if (autoAssembled.ok) {
+      expect(autoAssembled.autoAssembledScript).toBe(true)
+      expect(autoAssembled.unresolvedRoleCount).toBe(1)
+      expect(autoAssembled.scriptChanged).toBe(true)
+      expect(autoAssembled.scriptSnapshot.name).toBe('未知自制本')
+      expect(autoAssembled.seats.map((s) => s.player.roleId)).toEqual([
+        'clockmaker',
+        'moonoracle',
+        undefined,
+      ])
+      expect(autoAssembled.demonBluffRoleIds).toEqual(['noble'])
+    }
+
+    // 2. Official script with out-of-script seat role auto-merged
+    const mergedOutOfScript = translateBridgeSnapshot(
+      {
+        kind: 'snapshot',
+        seq: 3,
+        sessionNonce: 's2',
+        occurredAt: '2026-01-01T00:02:00.000Z',
+        isNight: false,
+        grimoireJson: JSON.stringify({
+          edition: { id: 'tb' },
+          players: [
+            { name: 'Alice', role: 'chef' },
+            { name: 'Bob', role: 'bonecollector' },
+          ],
+        }),
+      },
+      { currentScript, locale: 'zh-CN' },
+    )
+    expect(mergedOutOfScript.ok).toBe(true)
+    if (mergedOutOfScript.ok) {
+      expect(mergedOutOfScript.autoAssembledScript).toBe(false)
+      expect(mergedOutOfScript.unresolvedRoleCount).toBe(0)
+      expect(mergedOutOfScript.seats.map((s) => s.player.roleId)).toEqual([
+        'chef',
+        'bonecollector',
+      ])
+      expect(mergedOutOfScript.warnings.some((w) => w.includes('剧本外角色'))).toBe(true)
+    }
+
+    // 3. Saved local script takes priority over synthesis
+    const savedScript = {
+      id: 'saved-bridge-1',
+      name: '已收藏剧本',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      snapshot: {
+        origin: { kind: 'townsquare-json' as const },
+        id: 'saved-bridge-1',
+        name: '已收藏剧本',
+        roles: [
+          { id: 'noble', name: '贵族', faction: 'townsfolk' as const, source: 'official' as const },
+          { id: 'fanggu', name: '方古', faction: 'demon' as const, source: 'official' as const },
+        ],
+      },
+    }
+    const savedHit = translateBridgeSnapshot(
+      {
+        kind: 'snapshot',
+        seq: 4,
+        sessionNonce: 's2',
+        occurredAt: '2026-01-01T00:03:00.000Z',
+        isNight: true,
+        grimoireJson: JSON.stringify({
+          edition: { id: 'custom', name: '已收藏剧本' },
+          roles: [],
+          players: [{ name: 'Alice', role: 'noble' }],
+        }),
+      },
+      { currentScript, savedScripts: [savedScript], locale: 'zh-CN' },
+    )
+    expect(savedHit.ok).toBe(true)
+    if (savedHit.ok) {
+      expect(savedHit.autoAssembledScript).toBe(false)
+      expect(savedHit.unresolvedRoleCount).toBe(0)
+      expect(savedHit.scriptSnapshot.meta?.savedScriptId).toBe('saved-bridge-1')
+      expect(savedHit.scriptSnapshot.roles.map((r) => r.id)).toEqual([
+        'noble',
+        'fanggu',
+      ])
+    }
+  })
+
   it('computes phase transitions N1 -> D1 -> N2 and idempotent repeats', () => {
     const setupOnly: Phase[] = [{ id: 'ph0', kind: 'setup', index: 0 }]
     const toN1 = translateBridgePhaseToggle(

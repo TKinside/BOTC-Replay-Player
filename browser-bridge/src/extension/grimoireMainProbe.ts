@@ -7,11 +7,12 @@ import {
   type TownsquareStatusSnapshot,
   type TownsquareStore,
 } from '../probeCore'
+import { EXTENSION_VERSION } from './version'
 
 const BRIDGE_CHANNEL = 'botc-grimoire-main-bridge'
 const LEGACY_INSTALLED_FLAG = '__BOTC_LIVE_BRIDGE_MAIN_PROBE_V1__'
 const PROBE_CTRL_KEY = '__BOTC_LIVE_BRIDGE_MAIN_PROBE_CTRL__'
-const PROBE_VERSION = '0.5.2'
+const PROBE_VERSION = EXTENSION_VERSION
 
 interface MainProbeController {
   version: string

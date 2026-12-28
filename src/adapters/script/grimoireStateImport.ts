@@ -1,4 +1,5 @@
 import type {
+  FactionId,
   ReplaceOpeningSetupPlayerInput,
   RoleDef,
   SavedCustomScript,
@@ -16,7 +17,8 @@ import {
   normalizeLooseScriptNameKey,
   normalizeScriptVersion,
 } from '@/lib/scriptVersioning'
-import { cleanRoleId } from './normalize'
+import { lookupWikiRole, type WikiRoleEntry } from '@/lib/wikiRoleIndex'
+import { cleanRoleId, mapTeamToFaction } from './normalize'
 import { officialRoleLibrary, type OfficialEditionId } from './officialRoleLibrary'
 import {
   expandCompressedTownsquareRole,
@@ -50,6 +52,8 @@ export type GrimoireStateParseOutcome =
       cognitiveOverrideCount: number
       ignoredMidGameFlagsCount: number
       warnings: string[]
+      autoAssembledScript?: boolean
+      unresolvedRoleCount?: number
     }
   | {
       ok: false
@@ -127,7 +131,8 @@ function buildRoleMatcher(
   const byName = new Map<string, RoleDef>()
   for (const r of scriptRoles) {
     byId.set(r.id, r)
-    byId.set(cleanRoleId(r.id), r)
+    const cleaned = cleanRoleId(r.id)
+    if (cleaned) byId.set(cleaned, r)
     const zh = r.name.trim().toLowerCase()
     if (zh) byName.set(zh, r)
     const rawName = typeof r.raw?.name === 'string' ? r.raw.name.trim().toLowerCase() : ''
@@ -141,25 +146,34 @@ function buildRoleMatcher(
       rawId = rawRef.trim()
       rawName = rawId
     } else if (isPlainRecord(rawRef)) {
-      rawId = readString(rawRef.id) || readString(rawRef.roleId)
-      rawName = readString(rawRef.name)
+      const expanded = expandCompressedTownsquareRole(rawRef)
+      rawId = readString(expanded.id) || readString(expanded.roleId)
+      rawName = readString(expanded.name)
     }
     const label = rawName || rawId
     if (!label) return {}
 
-    const strippedRawId = cleanRoleId(rawId).replace(/old\d+$/iu, '')
+    const cleanedRawId = cleanRoleId(rawId)
+    const strippedRawId = cleanedRawId.replace(/old\d+$/iu, '')
     const direct =
       byId.get(rawId) ??
-      byId.get(cleanRoleId(rawId)) ??
+      (cleanedRawId ? byId.get(cleanedRawId) : undefined) ??
       (strippedRawId ? byId.get(strippedRawId) : undefined) ??
       byName.get(rawName.toLowerCase()) ??
       byName.get(label.toLowerCase())
     if (direct) return { role: direct }
 
-    // Fallback via official catalog in case JSON uses English name against localized script
+    // Fallback via official catalog & Wiki index in case JSON uses English/Chinese name or alias
     const offById = officialRoleLibrary.getRoleSync(cleanRoleId(rawId || label))
     if (offById && byId.has(offById.id)) {
       return { role: byId.get(offById.id) }
+    }
+    const wikiHit = lookupWikiRole({ id: rawId, name: label })
+    if (wikiHit) {
+      const wikiCleanId = cleanRoleId(wikiHit.id)
+      const hitInScript =
+        byId.get(wikiHit.id) ?? (wikiCleanId ? byId.get(wikiCleanId) : undefined)
+      if (hitInScript) return { role: hitInScript }
     }
     const lowerLabel = label.toLowerCase()
     for (const off of officialRoleLibrary.listSync('en')) {
@@ -175,6 +189,181 @@ function buildRoleMatcher(
 
     return { rawLabel: label }
   }
+}
+
+function hasImageField(val: unknown): boolean {
+  if (typeof val === 'string') return val.trim().length > 0
+  if (Array.isArray(val)) {
+    return val.some((item) => typeof item === 'string' && item.trim().length > 0)
+  }
+  return false
+}
+
+function wikiEntryToRoleDef(wikiHit: WikiRoleEntry): RoleDef {
+  const setup = Boolean(wikiHit.mechanics?.timing.includes('setup'))
+  return {
+    id: cleanRoleId(wikiHit.id) || wikiHit.id,
+    name: wikiHit.name,
+    faction: wikiHit.faction,
+    ability: wikiHit.ability,
+    iconKey: wikiHit.id,
+    ...(wikiHit.imageUrl ? { imageUrl: wikiHit.imageUrl } : {}),
+    ...(typeof wikiHit.firstNight === 'number' && wikiHit.firstNight > 0
+      ? { firstNight: wikiHit.firstNight }
+      : {}),
+    ...(typeof wikiHit.otherNight === 'number' && wikiHit.otherNight > 0
+      ? { otherNight: wikiHit.otherNight }
+      : {}),
+    ...(wikiHit.mechanics?.reminders && wikiHit.mechanics.reminders.length > 0
+      ? { reminders: wikiHit.mechanics.reminders.map((r) => r.label) }
+      : {}),
+    source: 'official',
+    ...(setup ? { raw: { id: wikiHit.id, setup: true } } : {}),
+  }
+}
+
+function resolveCatalogOrWikiById(
+  rawId: string,
+  lng: AppLocale,
+): RoleDef | undefined {
+  if (!rawId) return undefined
+  const direct = resolveCatalogRoleFallback(rawId, lng)
+  if (direct) return direct
+  const wikiHit = lookupWikiRole({ id: rawId, name: '' }, lng)
+  if (!wikiHit) return undefined
+  return resolveCatalogRoleFallback(wikiHit.id, lng) ?? wikiEntryToRoleDef(wikiHit)
+}
+
+function resolveCatalogOrWikiByName(
+  rawName: string,
+  lng: AppLocale,
+): RoleDef | undefined {
+  if (!rawName) return undefined
+  const wikiHit = lookupWikiRole({ id: '', name: rawName }, lng)
+  if (wikiHit) {
+    return resolveCatalogRoleFallback(wikiHit.id, lng) ?? wikiEntryToRoleDef(wikiHit)
+  }
+  return resolveCatalogRoleFallback(rawName, lng)
+}
+
+function resolveStandaloneRoleRef(
+  rawRef: unknown,
+  lng: AppLocale,
+  defaultFaction?: FactionId,
+): RoleDef | undefined {
+  if (typeof rawRef === 'string') {
+    const trimmed = rawRef.trim()
+    if (!trimmed) return undefined
+    const clean = cleanRoleId(trimmed)
+    if (clean === 'meta' || clean === 'storyteller') return undefined
+    const catalogHit =
+      resolveCatalogOrWikiById(trimmed, lng) ??
+      resolveCatalogOrWikiByName(trimmed, lng)
+    if (catalogHit) return catalogHit
+    if (defaultFaction && clean) {
+      const parsedSingle = parseTownsquareScript(
+        [{ id: trimmed, team: defaultFaction }],
+        { resolveOfficial: (id) => resolveCatalogRoleFallback(id, lng) },
+      )
+      if (parsedSingle.ok && parsedSingle.snapshot.roles[0]) {
+        return parsedSingle.snapshot.roles[0]
+      }
+    }
+    return undefined
+  }
+
+  if (!isPlainRecord(rawRef)) return undefined
+
+  const isCompressed = !readString(rawRef.id) && readString(rawRef['0']).length > 0
+  const expanded = expandCompressedTownsquareRole(rawRef)
+  const rawId = readString(expanded.id) || readString(expanded.roleId)
+  const rawName = readString(expanded.name)
+  const clean = cleanRoleId(rawId)
+
+  if (clean === 'meta' || clean === 'storyteller') return undefined
+  if (!rawId && !rawName) return undefined
+
+  const editionTag = readString(expanded.edition).toLowerCase()
+  const rawAbility = readString(expanded.ability)
+  const factionFromObj = mapTeamToFaction(expanded.team)
+  const effectiveFaction =
+    factionFromObj !== 'unknown' ? factionFromObj : defaultFaction
+  const hasImage = hasImageField(expanded.image)
+  const isExplicitCustom = isCompressed || editionTag === 'custom'
+
+  const catalogById = resolveCatalogOrWikiById(rawId, lng)
+  if (catalogById && !isExplicitCustom) {
+    return catalogById
+  }
+
+  const hasCustomBody =
+    Boolean(clean) &&
+    (Boolean(defaultFaction) ||
+      effectiveFaction === 'fabled' ||
+      effectiveFaction === 'loric' ||
+      Boolean(rawName && (effectiveFaction || rawAbility || hasImage)) ||
+      Boolean(rawAbility && effectiveFaction))
+
+  if (hasCustomBody) {
+    const normalizedObj: Record<string, unknown> = {
+      ...expanded,
+      id: rawId,
+      ...(effectiveFaction && factionFromObj === 'unknown'
+        ? { team: effectiveFaction }
+        : {}),
+    }
+    const parsedSingle = parseTownsquareScript([normalizedObj], {
+      resolveOfficial: (id) => resolveCatalogRoleFallback(id, lng),
+    })
+    if (parsedSingle.ok && parsedSingle.snapshot.roles[0]) {
+      return parsedSingle.snapshot.roles[0]
+    }
+  }
+
+  if (catalogById) {
+    return catalogById
+  }
+
+  if (rawName) {
+    return resolveCatalogOrWikiByName(rawName, lng)
+  }
+
+  return undefined
+}
+
+function collectCognitiveOverrideRolesFromReminders(
+  remindersRaw: unknown,
+  lng: AppLocale,
+): RoleDef[] {
+  if (!Array.isArray(remindersRaw)) return []
+  const found: RoleDef[] = []
+  const seen = new Set<string>()
+  for (const item of remindersRaw) {
+    let roleHint = ''
+    let nameHint = ''
+    if (typeof item === 'string') {
+      nameHint = item.trim()
+    } else if (isPlainRecord(item)) {
+      roleHint = cleanRoleId(readString(item.role))
+      nameHint = readString(item.name)
+    }
+    const probe = `${roleHint} ${nameHint}`.trim()
+    if (!probe) continue
+    for (const rule of REMINDER_COGNITIVE_HINTS) {
+      const matchedCandidate =
+        (roleHint && rule.candidateRoleIds.includes(roleHint)
+          ? roleHint
+          : undefined) ??
+        (rule.pattern.test(probe) ? rule.candidateRoleIds[0] : undefined)
+      if (!matchedCandidate || seen.has(matchedCandidate)) continue
+      const roleDef = resolveCatalogRoleFallback(matchedCandidate, lng)
+      if (roleDef && isCognitiveOverrideRole(roleDef)) {
+        seen.add(matchedCandidate)
+        found.push(roleDef)
+      }
+    }
+  }
+  return found
 }
 
 const REMINDER_COGNITIVE_HINTS: Array<{
@@ -487,30 +676,108 @@ export function parseGrimoireStateJsonText(
   }
 
   // Merge extra fabled/loric roles into official/saved scripts when exported alongside `fabled`
-  if (nextScript && extraFabledEntries.length > 0) {
+  if (nextScript && Array.isArray(parsed.fabled) && parsed.fabled.length > 0) {
     const existingIds = new Set(nextScript.roles.map((r) => r.id))
-    const pendingFabled = extraFabledEntries.filter((f) => {
-      const c = cleanRoleId(readString(f.id))
-      return c && !existingIds.has(c)
-    })
-    if (pendingFabled.length > 0) {
-      const parsedFabled = parseTownsquareScript(pendingFabled, {
-        resolveOfficial: (id) => resolveCatalogRoleFallback(id, lng),
-      })
-      if (parsedFabled.ok && parsedFabled.snapshot.roles.length > 0) {
-        nextScript = {
-          ...nextScript,
-          roles: [...nextScript.roles, ...parsedFabled.snapshot.roles],
-        }
+    const mergedFabledRoles: RoleDef[] = []
+    for (const rawFabled of parsed.fabled) {
+      const resolved = resolveStandaloneRoleRef(rawFabled, lng, 'fabled')
+      if (resolved && !existingIds.has(resolved.id)) {
+        existingIds.add(resolved.id)
+        mergedFabledRoles.push(resolved)
+      }
+    }
+    if (mergedFabledRoles.length > 0) {
+      nextScript = {
+        ...nextScript,
+        roles: [...nextScript.roles, ...mergedFabledRoles],
       }
     }
   }
 
-  // 4. Fallback to current script
-  let scriptChanged = true
+  // 4. Dynamically synthesize a script from seats/bluffs/fabled when no official/embedded/saved script matched
+  let autoAssembledScript = false
+  if (!nextScript) {
+    const synthesizedRoles: RoleDef[] = []
+    const synthesizedIds = new Set<string>()
+    const addSynthesized = (roleDef: RoleDef | undefined) => {
+      if (!roleDef || synthesizedIds.has(roleDef.id)) return
+      synthesizedIds.add(roleDef.id)
+      synthesizedRoles.push(roleDef)
+    }
+
+    for (const rawPlayer of parsed.players) {
+      if (!isPlainRecord(rawPlayer)) continue
+      addSynthesized(resolveStandaloneRoleRef(rawPlayer.role, lng))
+      const combinedReminders = [
+        ...(Array.isArray(rawPlayer.reminders) ? rawPlayer.reminders : []),
+        ...(Array.isArray(rawPlayer.stReminders) ? rawPlayer.stReminders : []),
+      ]
+      for (const cogRole of collectCognitiveOverrideRolesFromReminders(
+        combinedReminders,
+        lng,
+      )) {
+        addSynthesized(cogRole)
+      }
+    }
+
+    if (Array.isArray(parsed.bluffs)) {
+      for (const rawBluff of parsed.bluffs) {
+        addSynthesized(resolveStandaloneRoleRef(rawBluff, lng))
+      }
+    }
+
+    if (Array.isArray(parsed.fabled)) {
+      for (const rawFabled of parsed.fabled) {
+        addSynthesized(resolveStandaloneRoleRef(rawFabled, lng, 'fabled'))
+      }
+    }
+
+    if (synthesizedRoles.length > 0) {
+      autoAssembledScript = true
+      const rawTitle =
+        editionNameRaw ||
+        (editionIdRaw && cleanRoleId(editionIdRaw) !== 'custom'
+          ? editionIdRaw
+          : '')
+      const scriptName =
+        rawTitle ||
+        (isEn ? 'Auto-Assembled Grimoire Script' : '魔典自动拼装剧本')
+      const logoMeta =
+        editionRaw &&
+        typeof editionRaw.logo === 'string' &&
+        editionRaw.logo.trim()
+          ? editionRaw.logo.trim()
+          : undefined
+      nextScript = {
+        origin: { kind: 'townsquare-json' },
+        id: cleanRoleId(scriptName) || 'custom',
+        name: scriptName,
+        ...(editionVersion ? { version: editionVersion } : {}),
+        ...(editionAuthorRaw ? { author: editionAuthorRaw } : {}),
+        ...(logoMeta ? { logoUrl: logoMeta } : {}),
+        roles: synthesizedRoles,
+        meta: {
+          id: '_meta',
+          name: scriptName,
+          ...(editionVersion ? { version: editionVersion } : {}),
+          ...(editionAuthorRaw ? { author: editionAuthorRaw } : {}),
+          ...(logoMeta ? { logo: logoMeta } : {}),
+          autoAssembled: true,
+        },
+      }
+      scriptSourceLabel = nextScript.name
+      const displayLabel = editionNameRaw || editionIdRaw || nextScript.name
+      warnings.push(
+        isEn
+          ? `Edition "${displayLabel}" is not in the library and has no embedded script; auto-assembled ${synthesizedRoles.length} role(s) from seats/bluffs.`
+          : `未在剧本库中找到「${displayLabel}」且魔典未附带完整角色表，已根据在座角色与伪装自动拼装 ${synthesizedRoles.length} 个角色。`,
+      )
+    }
+  }
+
+  // 5. Fallback to current script only when zero roles can be resolved at all
   if (!nextScript) {
     nextScript = options.currentScript
-    scriptChanged = false
     scriptSourceLabel = nextScript.name
     if (editionNameRaw || editionIdRaw) {
       warnings.push(
@@ -519,17 +786,62 @@ export function parseGrimoireStateJsonText(
           : `未找到匹配剧本「${editionNameRaw || editionIdRaw}」，已沿用当前剧本「${nextScript.name}」映射角色。`,
       )
     }
-  } else {
-    scriptChanged =
-      nextScript.id !== options.currentScript.id ||
-      nextScript.name !== options.currentScript.name ||
-      nextScript.roles.length !== options.currentScript.roles.length
   }
 
-  const matchRole = buildRoleMatcher(nextScript.roles)
+  // Auto-resolve & append valid out-of-script seat/bluff roles instead of dropping them
+  let matchRole = buildRoleMatcher(nextScript.roles)
+  const existingRoleIds = new Set(nextScript.roles.map((r) => r.id))
+  const autoMergedRoles: RoleDef[] = []
+  const tryAutoMergeRole = (rawRef: unknown) => {
+    const hit = matchRole(rawRef)
+    if (hit.role || !hit.rawLabel) return
+    const resolved = resolveStandaloneRoleRef(rawRef, lng)
+    if (resolved && !existingRoleIds.has(resolved.id)) {
+      existingRoleIds.add(resolved.id)
+      autoMergedRoles.push(resolved)
+    }
+  }
+
+  for (const rawPlayer of parsed.players) {
+    if (!isPlainRecord(rawPlayer)) continue
+    tryAutoMergeRole(rawPlayer.role)
+  }
+  if (Array.isArray(parsed.bluffs)) {
+    for (const rawBluff of parsed.bluffs) {
+      tryAutoMergeRole(rawBluff)
+    }
+  }
+
+  if (autoMergedRoles.length > 0) {
+    nextScript = {
+      ...nextScript,
+      roles: [...nextScript.roles, ...autoMergedRoles],
+    }
+    matchRole = buildRoleMatcher(nextScript.roles)
+    const mergedLabels = autoMergedRoles
+      .map((r) => r.name || r.id)
+      .join(isEn ? ', ' : '、')
+    warnings.push(
+      isEn
+        ? `Auto-merged ${autoMergedRoles.length} out-of-script role(s) into "${nextScript.name}": ${mergedLabels}.`
+        : `已自动补入 ${autoMergedRoles.length} 个剧本外角色到「${nextScript.name}」：${mergedLabels}。`,
+    )
+  }
+
+  const sameRoleIds =
+    nextScript.roles.length === options.currentScript.roles.length &&
+    nextScript.roles.every((r, i) => r.id === options.currentScript.roles[i]?.id)
+  const scriptChanged =
+    nextScript !== options.currentScript &&
+    (autoAssembledScript ||
+      nextScript.id !== options.currentScript.id ||
+      nextScript.name !== options.currentScript.name ||
+      !sameRoleIds)
+
   const seats: ParsedGrimoireOpeningSeat[] = []
   let cognitiveOverrideCount = 0
   let ignoredMidGameFlagsCount = 0
+  let unresolvedRoleCount = 0
 
   parsed.players.forEach((rawPlayer, idx) => {
     if (!isPlainRecord(rawPlayer)) return
@@ -542,6 +854,7 @@ export function parseGrimoireStateJsonText(
     const roleHit = matchRole(rawPlayer.role)
     const roleId = roleHit.role?.id
     if (roleHit.rawLabel && !roleHit.role) {
+      unresolvedRoleCount += 1
       warnings.push(
         isEn
           ? `Seat ${idx + 1} (${name}): role "${roleHit.rawLabel}" is not in "${nextScript.name}" and was left unassigned.`
@@ -617,5 +930,7 @@ export function parseGrimoireStateJsonText(
     cognitiveOverrideCount,
     ignoredMidGameFlagsCount,
     warnings,
+    autoAssembledScript,
+    unresolvedRoleCount,
   }
 }

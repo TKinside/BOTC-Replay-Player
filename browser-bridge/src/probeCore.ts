@@ -170,6 +170,7 @@ export interface TownsquareState {
     [key: string]: unknown
   }
   edition?: TownsquareEdition
+  roles?: Map<string, unknown> | unknown[] | Record<string, unknown>
   players?: {
     players?: TownsquarePlayer[]
     bluffs?: Array<TownsquareRoleRef | null | undefined>
@@ -429,9 +430,129 @@ export function normalizeReminderTokens(
   return out
 }
 
+const OFFICIAL_EDITION_IDS = new Set([
+  'tb',
+  'bmr',
+  'snv',
+  'luf',
+  'ngj',
+  'troublebrewing',
+  'badmoonrising',
+  'sectsandviolets',
+  'laissezunfaire',
+  'nogreaterjoy',
+])
+
+function normalizeRoleLookupKey(rawId: string): string {
+  return rawId.trim().toLowerCase()
+}
+
+function cloneSerializableRoleObject(
+  obj: Record<string, unknown>,
+  fallbackId?: string,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'function' || typeof v === 'symbol' || v === undefined) {
+      continue
+    }
+    out[k] = v
+  }
+  const hasId = typeof out.id === 'string' && out.id.trim().length > 0
+  const hasCompressedId =
+    typeof out['0'] === 'string' && out['0'].trim().length > 0
+  if (!hasId && !hasCompressedId && fallbackId && fallbackId.trim()) {
+    out.id = fallbackId.trim()
+  }
+  return out
+}
+
+function readRoleEntryId(entry: unknown, fallbackKey?: string): string {
+  if (typeof entry === 'string') return entry.trim()
+  if (isPlainRecord(entry)) {
+    if (typeof entry.id === 'string' && entry.id.trim()) return entry.id.trim()
+    if (typeof entry['0'] === 'string' && entry['0'].trim()) {
+      return entry['0'].trim()
+    }
+  }
+  return typeof fallbackKey === 'string' ? fallbackKey.trim() : ''
+}
+
+function hasRichRoleMetadata(obj: Record<string, unknown>): boolean {
+  if (typeof obj['0'] === 'string' && obj['0'].trim()) return true
+  return Boolean(
+    (typeof obj.ability === 'string' && obj.ability.trim()) ||
+      (typeof obj.team === 'string' && obj.team.trim()) ||
+      (typeof obj.firstNightReminder === 'string' &&
+        obj.firstNightReminder.trim()) ||
+      (typeof obj.otherNightReminder === 'string' &&
+        obj.otherNightReminder.trim()) ||
+      (typeof obj.image === 'string' && obj.image.trim()) ||
+      (Array.isArray(obj.image) && obj.image.length > 0) ||
+      (Array.isArray(obj.reminders) && obj.reminders.length > 0) ||
+      (Array.isArray(obj.remindersGlobal) && obj.remindersGlobal.length > 0),
+  )
+}
+
+function isCustomPlayerRoleObject(
+  role: unknown,
+): role is Record<string, unknown> {
+  if (!isPlainRecord(role)) return false
+  const id = readRoleId(role)
+  if (!id) return false
+  if (role.isCustom === true) return true
+  if (
+    typeof role.edition === 'string' &&
+    role.edition.trim().toLowerCase() === 'custom'
+  ) {
+    return true
+  }
+  if (role.isCustom === false) return false
+  if (
+    typeof role.edition === 'string' &&
+    OFFICIAL_EDITION_IDS.has(role.edition.trim().toLowerCase())
+  ) {
+    return false
+  }
+  return hasRichRoleMetadata(role)
+}
+
+function extractRolesFromState(rawRoles: unknown): unknown[] {
+  const out: unknown[] = []
+  const seen = new Set<string>()
+
+  const pushEntry = (entry: unknown, fallbackKey?: string) => {
+    const id = readRoleEntryId(entry, fallbackKey)
+    if (!id) return
+    const key = normalizeRoleLookupKey(id)
+    if (!key || key === '_meta' || key === 'meta' || seen.has(key)) return
+    seen.add(key)
+    if (typeof entry === 'string') {
+      out.push(id)
+      return
+    }
+    if (isPlainRecord(entry)) {
+      out.push(cloneSerializableRoleObject(entry, id))
+    }
+  }
+
+  if (rawRoles instanceof Map) {
+    for (const [k, v] of rawRoles.entries()) {
+      pushEntry(v, typeof k === 'string' ? k : undefined)
+    }
+  } else if (Array.isArray(rawRoles)) {
+    for (const item of rawRoles) {
+      pushEntry(item)
+    }
+  }
+
+  return out
+}
+
 /**
  * Exact snapshot JSON serializer matching `limpy01/townsquare` v3.3.1 `GameStateModal.vue`
- * and `parseGrimoireStateJsonText`.
+ * and `parseGrimoireStateJsonText`, with full-script fallback from `state.roles` and
+ * seat-level custom role metadata preservation.
  */
 export function serializeTownsquareSnapshot(
   state: TownsquareState,
@@ -449,7 +570,64 @@ export function serializeTownsquareSnapshot(
       ? { ...state.edition }
       : {}
 
-  const roles = isOfficial ? '' : (getters?.customRolesStripped ?? '')
+  const rawPlayers = Array.isArray(state.players?.players) ? state.players!.players! : []
+
+  let roles: unknown = ''
+  if (!isOfficial) {
+    let roleList: unknown[] | null = null
+    if (
+      Array.isArray(getters?.customRolesStripped) &&
+      getters.customRolesStripped.length > 0
+    ) {
+      roleList = [...getters.customRolesStripped]
+    } else {
+      const extracted = extractRolesFromState(state.roles)
+      if (extracted.length > 0) {
+        roleList = extracted
+      }
+    }
+
+    const roleIndexByKey = new Map<string, { idx: number; rich: boolean }>()
+    if (roleList) {
+      for (let i = 0; i < roleList.length; i++) {
+        const entry = roleList[i]
+        const id = readRoleEntryId(entry)
+        if (!id) continue
+        const key = normalizeRoleLookupKey(id)
+        if (!key || roleIndexByKey.has(key)) continue
+        const rich =
+          isPlainRecord(entry) &&
+          (hasRichRoleMetadata(entry) ||
+            (typeof entry.name === 'string' && entry.name.trim().length > 0))
+        roleIndexByKey.set(key, { idx: i, rich })
+      }
+    }
+
+    const ensureCustomRoleInList = (candidate: unknown) => {
+      if (!isCustomPlayerRoleObject(candidate)) return
+      const id = readRoleId(candidate)
+      const key = normalizeRoleLookupKey(id)
+      if (!key) return
+      const existing = roleIndexByKey.get(key)
+      if (!existing) {
+        if (!roleList) roleList = []
+        roleIndexByKey.set(key, { idx: roleList.length, rich: true })
+        roleList.push(cloneSerializableRoleObject(candidate, id))
+      } else if (!existing.rich && roleList) {
+        roleList[existing.idx] = cloneSerializableRoleObject(candidate, id)
+        existing.rich = true
+      }
+    }
+
+    for (const p of rawPlayers) {
+      ensureCustomRoleInList(p?.role)
+    }
+    for (const b of rawBluffs) {
+      ensureCustomRoleInList(b)
+    }
+
+    roles = roleList && roleList.length > 0 ? roleList : ''
+  }
 
   const rawFabled = Array.isArray(state.players?.fabled) ? state.players!.fabled! : []
   const fabled: Array<Record<string, unknown>> = []
@@ -462,14 +640,16 @@ export function serializeTownsquareSnapshot(
     }
   }
 
-  const rawPlayers = Array.isArray(state.players?.players) ? state.players!.players! : []
   const players = rawPlayers.map((p) => {
-    const roleVal =
-      typeof p?.role === 'string'
-        ? p.role || {}
-        : isPlainRecord(p?.role) && typeof p.role.id === 'string' && p.role.id
-          ? p.role.id
-          : {}
+    let roleVal: unknown = {}
+    if (typeof p?.role === 'string') {
+      roleVal = p.role || {}
+    } else if (isPlainRecord(p?.role) && typeof p.role.id === 'string' && p.role.id) {
+      roleVal =
+        isOfficial && isCustomPlayerRoleObject(p.role)
+          ? cloneSerializableRoleObject(p.role)
+          : p.role.id
+    }
     return {
       ...p,
       role: roleVal,

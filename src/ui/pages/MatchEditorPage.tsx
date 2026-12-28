@@ -935,6 +935,7 @@ export function MatchEditorPage() {
         buildOccupancyMapFromSnapshot(next, translated),
       )
       liveBridgeController.setSimulatorIsNight(translated.isNight)
+      liveBridgeController.setSnapshotWarnings(translated.warnings)
       return next
     },
     [service],
@@ -987,6 +988,7 @@ export function MatchEditorPage() {
               locale,
             })
             if (translated.ok) {
+              liveBridgeController.setSnapshotWarnings(translated.warnings)
               if (current.players.length === 0) {
                 current = await service.applyGrimoireOpeningImport(current, {
                   script: translated.scriptChanged
@@ -1267,12 +1269,15 @@ export function MatchEditorPage() {
   const attachedRoomKeyRef = useRef<string | null>(null)
   const syncModeInitMatchIdRef = useRef<string | null>(null)
   const loadedMatchId = match?.id
+  const { hydrateMatchSession } = liveBridge
   useEffect(() => {
     if (!canUseLiveBridge || !loadedMatchId) return
     if (syncModeInitMatchIdRef.current !== loadedMatchId) {
       syncModeInitMatchIdRef.current = loadedMatchId
+      const hydrated = hydrateMatchSession(loadedMatchId)
       const currentMatch = matchRef.current
       if (
+        !hydrated &&
         currentMatch &&
         !liveBridgeController.getSnapshot().syncModeManualOverride
       ) {
@@ -1282,7 +1287,7 @@ export function MatchEditorPage() {
         )
       }
     }
-  }, [canUseLiveBridge, loadedMatchId])
+  }, [canUseLiveBridge, hydrateMatchSession, loadedMatchId])
 
   useEffect(() => {
     if (!canUseLiveBridge || !loadedMatchId || !liveBridgeRoomParam) return
@@ -1425,6 +1430,7 @@ export function MatchEditorPage() {
         liveBridgeController.setSeatOccupancy(
           buildOccupancyMapFromSnapshot(saved, translated),
         )
+        liveBridgeController.setSnapshotWarnings(translated.warnings)
         liveBridgeController.setSyncMode('setup_calibration', false)
         liveBridgeController.setLastBridgeCreatedPhaseId(null)
         liveBridgeController.bindToMatch(
@@ -2888,6 +2894,10 @@ export function MatchEditorPage() {
                     paired={liveBridge.paired}
                     lastSeq={liveBridge.lastSeq}
                     error={liveBridge.error}
+                    reconnecting={liveBridge.reconnecting}
+                    reconnectAttempt={liveBridge.reconnectAttempt}
+                    maxReconnectAttempts={liveBridge.maxReconnectAttempts}
+                    snapshotWarnings={liveBridge.snapshotWarnings}
                     autoCommitSimpleQa={liveBridge.autoCommitSimpleQa}
                     syncMode={liveBridge.syncMode}
                     syncReviewItems={liveBridge.syncReviewItems}

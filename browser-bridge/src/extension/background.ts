@@ -8,6 +8,7 @@ import type {
   GuidedHudSyncState,
   HudConnectionMeta,
 } from './hudProtocol'
+import { EXTENSION_VERSION } from './version'
 
 type BridgeMode = 'direct' | 'relay'
 
@@ -27,13 +28,19 @@ interface PersistedBridgeState {
 }
 
 interface RuntimeStatusState {
-  grimoireTabId: number | null
+  boundGrimoireTabId: number | null
+  boundFolioTabId: number | null
   grimoireDetected: boolean
   grimoireStatus: TownsquareStatusSnapshot
   folioTabCount: number
   activeTabKind: 'grimoire' | 'folio' | 'other'
   rightSidePanelWidth: number | null
   grimoireTabZoom: number
+}
+
+interface PersistedBoundTabs {
+  boundGrimoireTabId: number | null
+  boundFolioTabId: number | null
 }
 
 interface TabMessageResult {
@@ -45,7 +52,8 @@ const STORAGE_KEY = 'botcLiveBridgeExtStateV1'
 const HUD_SESSION_STORAGE_KEY = 'botcLiveBridgeHudStateV1'
 const GRIMOIRE_STATUS_SESSION_KEY = 'botcLiveBridgeGrimoireStatusV1'
 const RIGHT_PANEL_WIDTH_SESSION_KEY = 'botcLiveBridgeRightPanelWidthV1'
-const EXTENSION_VERSION = '0.6.0'
+const BOUND_TABS_SESSION_KEY = 'botcLiveBridgeBoundTabsV1'
+const PAUSED_DIRECT_QUEUE_SESSION_KEY = 'botcLiveBridgePausedDirectQueueV1'
 const GRIMOIRE_ORIGIN = 'https://botcgrimoire.top'
 const GRIMOIRE_URL_PATTERNS = [
   'https://botcgrimoire.top/*',
@@ -84,7 +92,8 @@ const EMPTY_GRIMOIRE_STATUS: TownsquareStatusSnapshot = {
 let state: PersistedBridgeState = { ...DEFAULT_PERSISTED }
 let latestHudState: GuidedHudSyncState | null = null
 const runtime: RuntimeStatusState = {
-  grimoireTabId: null,
+  boundGrimoireTabId: null,
+  boundFolioTabId: null,
   grimoireDetected: false,
   grimoireStatus: { ...EMPTY_GRIMOIRE_STATUS },
   folioTabCount: 0,
@@ -216,7 +225,7 @@ function loadRightPanelWidthSession(): Promise<number | null> {
 }
 
 async function refreshGrimoireTabZoom(tabId?: number): Promise<number> {
-  const targetId = typeof tabId === 'number' ? tabId : runtime.grimoireTabId
+  const targetId = typeof tabId === 'number' ? tabId : runtime.boundGrimoireTabId
   if (typeof targetId !== 'number' || !chrome.tabs?.getZoom) {
     return runtime.grimoireTabZoom
   }
@@ -276,7 +285,7 @@ function scheduleDirectDebouncerFlush(kind: 'phase_toggle' | 'seat_state_diff'):
     void (async () => {
       await ensureLoaded()
       if (state.mode !== 'direct' || !state.directConnected || state.paused) return
-      await broadcastToFolioTabs({ type: 'flush_debouncer_due' })
+      await sendToBoundFolioTab({ type: 'flush_debouncer_due' })
     })()
   }, waitMs)
 }
@@ -350,6 +359,9 @@ async function focusOrOpenFolioTab(
 ): Promise<boolean> {
   const tabs = await resolveFolioTabs()
   const preferred =
+    (runtime.boundFolioTabId !== null
+      ? tabs.find((t) => t.id === runtime.boundFolioTabId)
+      : undefined) ??
     tabs.find((t) => typeof t.url === 'string' && t.url.includes('/matches/')) ??
     tabs[0]
   if (preferred && typeof preferred.id === 'number') {
@@ -464,6 +476,128 @@ function applyGrimoireStatus(raw: Partial<TownsquareStatusSnapshot>): void {
   saveGrimoireStatusSession(grimoireReady ? runtime.grimoireStatus : null)
 }
 
+function saveBoundTabsSession(): void {
+  try {
+    if (chrome.storage?.session) {
+      const payload: PersistedBoundTabs = {
+        boundGrimoireTabId: runtime.boundGrimoireTabId,
+        boundFolioTabId: runtime.boundFolioTabId,
+      }
+      chrome.storage.session.set({ [BOUND_TABS_SESSION_KEY]: payload }, () => {
+        void chrome.runtime.lastError
+      })
+    }
+  } catch {
+    // Session storage may be unavailable
+  }
+}
+
+function loadBoundTabsSession(): Promise<PersistedBoundTabs | null> {
+  return new Promise((resolve) => {
+    try {
+      if (!chrome.storage?.session) {
+        resolve(null)
+        return
+      }
+      chrome.storage.session.get([BOUND_TABS_SESSION_KEY], (res) => {
+        if (chrome.runtime.lastError) {
+          resolve(null)
+          return
+        }
+        const stored = res?.[BOUND_TABS_SESSION_KEY]
+        if (!stored || typeof stored !== 'object') {
+          resolve(null)
+          return
+        }
+        const raw = stored as Partial<PersistedBoundTabs>
+        resolve({
+          boundGrimoireTabId:
+            typeof raw.boundGrimoireTabId === 'number' &&
+            Number.isInteger(raw.boundGrimoireTabId)
+              ? raw.boundGrimoireTabId
+              : null,
+          boundFolioTabId:
+            typeof raw.boundFolioTabId === 'number' &&
+            Number.isInteger(raw.boundFolioTabId)
+              ? raw.boundFolioTabId
+              : null,
+        })
+      })
+    } catch {
+      resolve(null)
+    }
+  })
+}
+
+function setBoundGrimoireTabId(tabId: number | null): void {
+  const normalized = typeof tabId === 'number' && Number.isInteger(tabId) ? tabId : null
+  if (runtime.boundGrimoireTabId === normalized) return
+  runtime.boundGrimoireTabId = normalized
+  saveBoundTabsSession()
+}
+
+function setBoundFolioTabId(tabId: number | null): void {
+  const normalized = typeof tabId === 'number' && Number.isInteger(tabId) ? tabId : null
+  if (runtime.boundFolioTabId === normalized) return
+  runtime.boundFolioTabId = normalized
+  saveBoundTabsSession()
+}
+
+function savePausedDirectQueueSession(): void {
+  try {
+    if (chrome.storage?.session) {
+      chrome.storage.session.set(
+        { [PAUSED_DIRECT_QUEUE_SESSION_KEY]: pausedDirectQueue.slice(-MAX_PENDING_QUEUE) },
+        () => {
+          void chrome.runtime.lastError
+        },
+      )
+    }
+  } catch {
+    // Session storage may be unavailable
+  }
+}
+
+function loadPausedDirectQueueSession(): Promise<GrimoireBridgeEvent[]> {
+  return new Promise((resolve) => {
+    try {
+      if (!chrome.storage?.session) {
+        resolve([])
+        return
+      }
+      chrome.storage.session.get([PAUSED_DIRECT_QUEUE_SESSION_KEY], (res) => {
+        if (chrome.runtime.lastError) {
+          resolve([])
+          return
+        }
+        const stored = res?.[PAUSED_DIRECT_QUEUE_SESSION_KEY]
+        if (!Array.isArray(stored)) {
+          resolve([])
+          return
+        }
+        resolve(stored.slice(-MAX_PENDING_QUEUE) as GrimoireBridgeEvent[])
+      })
+    } catch {
+      resolve([])
+    }
+  })
+}
+
+function setPausedDirectQueue(next: GrimoireBridgeEvent[]): void {
+  pausedDirectQueue =
+    next.length > MAX_PENDING_QUEUE ? next.slice(-MAX_PENDING_QUEUE) : next
+  savePausedDirectQueueSession()
+}
+
+async function isTabOpenWithKind(
+  tabId: number | null,
+  kind: 'grimoire' | 'folio',
+): Promise<boolean> {
+  if (typeof tabId !== 'number') return false
+  const tab = await getTabSafe(tabId)
+  return Boolean(tab && classifyTabUrl(tab.url) === kind)
+}
+
 function saveHudStateSession(hudState: GuidedHudSyncState | null): void {
   try {
     if (chrome.storage?.session) {
@@ -547,6 +681,21 @@ function ensureLoaded(): Promise<void> {
       loadRightPanelWidthSession().then((width) => {
         if (width !== null && runtime.rightSidePanelWidth === null) {
           runtime.rightSidePanelWidth = width
+        }
+      }),
+      loadBoundTabsSession().then((tabs) => {
+        if (tabs) {
+          if (runtime.boundGrimoireTabId === null && tabs.boundGrimoireTabId !== null) {
+            runtime.boundGrimoireTabId = tabs.boundGrimoireTabId
+          }
+          if (runtime.boundFolioTabId === null && tabs.boundFolioTabId !== null) {
+            runtime.boundFolioTabId = tabs.boundFolioTabId
+          }
+        }
+      }),
+      loadPausedDirectQueueSession().then((queue) => {
+        if (queue.length > 0 && pausedDirectQueue.length === 0) {
+          pausedDirectQueue = queue.slice(-MAX_PENDING_QUEUE)
         }
       }),
     ]).then(() => undefined)
@@ -648,20 +797,20 @@ async function resolveGrimoireTab(): Promise<chrome.tabs.Tab | null> {
   const tabs = await queryTabs({ url: GRIMOIRE_URL_PATTERNS })
   runtime.grimoireDetected = tabs.length > 0
   if (tabs.length === 0) {
-    runtime.grimoireTabId = null
+    setBoundGrimoireTabId(null)
     runtime.grimoireStatus = { ...EMPTY_GRIMOIRE_STATUS }
     saveGrimoireStatusSession(null)
     return null
   }
   const existing =
-    runtime.grimoireTabId !== null
-      ? tabs.find((t) => t.id === runtime.grimoireTabId)
+    runtime.boundGrimoireTabId !== null
+      ? tabs.find((t) => t.id === runtime.boundGrimoireTabId)
       : undefined
   const active = tabs.find((t) => t.active)
   const chosen = existing ?? active ?? tabs[0]!
-  runtime.grimoireTabId = typeof chosen.id === 'number' ? chosen.id : null
-  if (runtime.grimoireTabId !== null) {
-    await refreshGrimoireTabZoom(runtime.grimoireTabId)
+  setBoundGrimoireTabId(typeof chosen.id === 'number' ? chosen.id : null)
+  if (runtime.boundGrimoireTabId !== null) {
+    await refreshGrimoireTabZoom(runtime.boundGrimoireTabId)
   }
   return chosen
 }
@@ -672,6 +821,72 @@ async function resolveFolioTabs(): Promise<chrome.tabs.Tab[]> {
   return tabs
 }
 
+async function resolveBoundFolioTab(
+  preferredTabId?: number | null,
+): Promise<chrome.tabs.Tab | null> {
+  const tabs = await resolveFolioTabs()
+  if (tabs.length === 0) {
+    setBoundFolioTabId(null)
+    return null
+  }
+
+  if (typeof preferredTabId === 'number') {
+    const preferred = tabs.find((t) => t.id === preferredTabId)
+    if (preferred && typeof preferred.id === 'number') {
+      setBoundFolioTabId(preferred.id)
+      return preferred
+    }
+  }
+
+  if (runtime.boundFolioTabId !== null) {
+    const bound = tabs.find((t) => t.id === runtime.boundFolioTabId)
+    if (bound) {
+      return bound
+    }
+  }
+
+  const fallback =
+    tabs.find((t) => t.active && typeof t.url === 'string' && t.url.includes('/matches/')) ??
+    tabs.find((t) => typeof t.url === 'string' && t.url.includes('/matches/')) ??
+    tabs.find((t) => t.active) ??
+    tabs[0]!
+  setBoundFolioTabId(typeof fallback.id === 'number' ? fallback.id : null)
+  return fallback
+}
+
+async function sendToFolioTab(
+  tabId: number,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
+  let res = await sendTabMessage(tabId, {
+    scope: 'to_folio',
+    ...payload,
+  })
+  if (!res.ok) {
+    const injected = await ensureFolioScriptsInjected(tabId)
+    if (injected) {
+      await delay(80)
+      res = await sendTabMessage(tabId, {
+        scope: 'to_folio',
+        ...payload,
+      })
+    }
+  }
+  return res.ok
+}
+
+async function sendToBoundFolioTab(
+  payload: Record<string, unknown>,
+  explicitTabId?: number | null,
+): Promise<boolean> {
+  if (typeof explicitTabId === 'number') {
+    return sendToFolioTab(explicitTabId, payload)
+  }
+  const tab = await resolveBoundFolioTab()
+  if (!tab || typeof tab.id !== 'number') return false
+  return sendToFolioTab(tab.id, payload)
+}
+
 async function broadcastToFolioTabs(
   payload: Record<string, unknown>,
 ): Promise<number> {
@@ -679,21 +894,9 @@ async function broadcastToFolioTabs(
   let delivered = 0
   for (const tab of tabs) {
     if (typeof tab.id !== 'number') continue
-    let res = await sendTabMessage(tab.id, {
-      scope: 'to_folio',
-      ...payload,
-    })
-    if (!res.ok) {
-      const injected = await ensureFolioScriptsInjected(tab.id)
-      if (injected) {
-        await delay(80)
-        res = await sendTabMessage(tab.id, {
-          scope: 'to_folio',
-          ...payload,
-        })
-      }
+    if (await sendToFolioTab(tab.id, payload)) {
+      delivered += 1
     }
-    if (res.ok) delivered += 1
   }
   return delivered
 }
@@ -701,13 +904,18 @@ async function broadcastToFolioTabs(
 async function broadcastHudState(): Promise<void> {
   const meta = buildHudMeta()
   const grimoireTabs = await queryTabs({ url: GRIMOIRE_URL_PATTERNS })
+  const lockGrimoireTab =
+    state.mode === 'direct' &&
+    state.directConnected &&
+    runtime.boundGrimoireTabId !== null
   for (const tab of grimoireTabs) {
     if (typeof tab.id !== 'number') continue
+    const isBound = !lockGrimoireTab || tab.id === runtime.boundGrimoireTabId
     await sendTabMessage(tab.id, {
       scope: 'to_grimoire',
       type: 'hud_state',
-      state: latestHudState,
-      meta,
+      state: isBound ? latestHudState : null,
+      meta: isBound ? meta : { ...meta, directConnected: false },
     })
   }
   try {
@@ -989,17 +1197,14 @@ async function handleIncomingGrimoireEvent(
   if (state.mode === 'direct') {
     if (!state.directConnected) return
     if (state.paused) {
-      pausedDirectQueue.push(event)
-      if (pausedDirectQueue.length > MAX_PENDING_QUEUE) {
-        pausedDirectQueue = pausedDirectQueue.slice(-MAX_PENDING_QUEUE)
-      }
+      setPausedDirectQueue([...pausedDirectQueue, event])
       return
     }
-    const delivered = await broadcastToFolioTabs({
+    const delivered = await sendToBoundFolioTab({
       type: 'direct_event',
       event,
     })
-    if (delivered > 0) {
+    if (delivered) {
       state.syncedCount += 1
       state.lastError = ''
       saveState()
@@ -1023,20 +1228,26 @@ async function handleIncomingGrimoireEvent(
   }
 }
 
-async function connectDirectMode(): Promise<{ ok: boolean; error?: string }> {
+async function connectDirectMode(
+  senderFolioTabId?: number | null,
+): Promise<{ ok: boolean; error?: string }> {
   await ensureLoaded()
-  let folioTabs = await resolveFolioTabs()
-  if (folioTabs.length === 0) {
-    await openBackgroundFolioTab()
-    folioTabs = await resolveFolioTabs()
+  const prevBoundFolioTabId = runtime.boundFolioTabId
+  const wasConnected = state.mode === 'direct' && state.directConnected
+  let folioTab = await resolveBoundFolioTab(senderFolioTabId)
+  if (!folioTab) {
+    const opened = await openBackgroundFolioTab()
+    folioTab = await resolveBoundFolioTab(
+      typeof opened?.id === 'number' ? opened.id : senderFolioTabId,
+    )
   }
-  if (folioTabs.length === 0) {
+  if (!folioTab || typeof folioTab.id !== 'number') {
     state.lastError = '未检测到打开的说书人手札页面，请先打开手札'
     saveState()
     return { ok: false, error: state.lastError }
   }
   const grimoireTab = await resolveGrimoireTab()
-  if (!grimoireTab) {
+  if (!grimoireTab || typeof grimoireTab.id !== 'number') {
     state.lastError = '未检测到打开的 botcgrimoire.top 魔典页面'
     saveState()
     return { ok: false, error: state.lastError }
@@ -1050,19 +1261,31 @@ async function connectDirectMode(): Promise<{ ok: boolean; error?: string }> {
     return { ok: false, error: state.lastError }
   }
 
+  if (
+    wasConnected &&
+    prevBoundFolioTabId !== null &&
+    prevBoundFolioTabId !== folioTab.id
+  ) {
+    await sendToFolioTab(prevBoundFolioTabId, { type: 'direct_disconnected' })
+  }
+
+  setBoundFolioTabId(folioTab.id)
+  setBoundGrimoireTabId(grimoireTab.id)
+  setPausedDirectQueue([])
+
   state.mode = 'direct'
   state.directConnected = true
   state.paused = false
   state.lastError = ''
   saveState()
 
-  await broadcastToFolioTabs({
+  await sendToBoundFolioTab({
     type: 'grimoire_status',
     grimoireReady: runtime.grimoireStatus.grimoireReady,
     isSpectator: runtime.grimoireStatus.grimoireReady && runtime.grimoireStatus.isSpectator,
     playerCount: runtime.grimoireStatus.playerCount,
   })
-  await broadcastToFolioTabs({
+  await sendToBoundFolioTab({
     type: 'direct_connected',
     sourceOrigin: GRIMOIRE_ORIGIN,
   })
@@ -1083,14 +1306,21 @@ async function disconnectDirectMode(): Promise<void> {
   await ensureLoaded()
   clearDirectDebouncerFlushTimers()
   const wasConnected = state.directConnected
+  const prevBoundFolioTabId = runtime.boundFolioTabId
   state.directConnected = false
-  pausedDirectQueue = []
+  setPausedDirectQueue([])
+  setBoundFolioTabId(null)
+  setBoundGrimoireTabId(null)
   latestHudState = null
   saveHudStateSession(null)
   saveGrimoireStatusSession(null)
   saveState()
   if (wasConnected) {
-    await broadcastToFolioTabs({ type: 'direct_disconnected' })
+    if (prevBoundFolioTabId !== null) {
+      await sendToFolioTab(prevBoundFolioTabId, { type: 'direct_disconnected' })
+    } else {
+      await broadcastToFolioTabs({ type: 'direct_disconnected' })
+    }
   }
   await broadcastHudState()
 }
@@ -1136,6 +1366,7 @@ async function pairRelayMode(
     }
 
     await disconnectDirectMode()
+    await resolveGrimoireTab()
     state.mode = 'relay'
     state.relayConnected = true
     state.roomId = data.roomId
@@ -1167,6 +1398,7 @@ async function disconnectRelayMode(): Promise<void> {
   state.pendingRelayQueue = []
   state.lastError = ''
   relayRetryAttempts = 0
+  setBoundGrimoireTabId(null)
   saveState()
 }
 
@@ -1191,11 +1423,16 @@ chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
   })()
 })
 
-  if (chrome.tabs?.onZoomChange) {
+if (chrome.tabs?.onZoomChange) {
   chrome.tabs.onZoomChange.addListener((info) => {
     void (async () => {
       await ensureLoaded()
-      if (runtime.grimoireTabId === null || info.tabId !== runtime.grimoireTabId) return
+      if (
+        runtime.boundGrimoireTabId === null ||
+        info.tabId !== runtime.boundGrimoireTabId
+      ) {
+        return
+      }
       const nextZoom = clampTabZoom(info.newZoomFactor)
       if (Math.abs(nextZoom - runtime.grimoireTabZoom) < 0.005) return
       runtime.grimoireTabZoom = nextZoom
@@ -1217,26 +1454,67 @@ if (chrome.windows?.onFocusChanged) {
 chrome.tabs.onRemoved.addListener((tabId) => {
   void (async () => {
     await ensureLoaded()
-    if (runtime.grimoireTabId === tabId) {
-      runtime.grimoireTabId = null
+    if (runtime.boundGrimoireTabId === tabId) {
+      setBoundGrimoireTabId(null)
       await resolveGrimoireTab()
-      await broadcastToFolioTabs({
+      const statusPayload = {
         type: 'grimoire_status',
         grimoireReady: runtime.grimoireStatus.grimoireReady,
-        isSpectator: runtime.grimoireStatus.grimoireReady && runtime.grimoireStatus.isSpectator,
+        isSpectator:
+          runtime.grimoireStatus.grimoireReady && runtime.grimoireStatus.isSpectator,
         playerCount: runtime.grimoireStatus.playerCount,
-      })
+      }
+      if (state.mode === 'direct' && state.directConnected) {
+        await sendToBoundFolioTab(statusPayload)
+      } else {
+        await broadcastToFolioTabs(statusPayload)
+      }
       await broadcastHudState()
-    } else {
+      return
+    }
+
+    if (runtime.boundFolioTabId === tabId) {
+      setBoundFolioTabId(null)
       const remainingFolio = await resolveFolioTabs()
       if (remainingFolio.length === 0 && state.directConnected) {
+        clearDirectDebouncerFlushTimers()
         state.directConnected = false
-        pausedDirectQueue = []
+        setPausedDirectQueue([])
         latestHudState = null
         saveHudStateSession(null)
         saveState()
         await broadcastHudState()
+      } else if (remainingFolio.length > 0 && state.directConnected) {
+        const nextBound = await resolveBoundFolioTab()
+        if (nextBound && typeof nextBound.id === 'number') {
+          await sendToFolioTab(nextBound.id, {
+            type: 'grimoire_status',
+            grimoireReady: runtime.grimoireStatus.grimoireReady,
+            isSpectator:
+              runtime.grimoireStatus.grimoireReady &&
+              runtime.grimoireStatus.isSpectator,
+            playerCount: runtime.grimoireStatus.playerCount,
+          })
+          await sendToFolioTab(nextBound.id, {
+            type: 'direct_connected',
+            sourceOrigin: GRIMOIRE_ORIGIN,
+          })
+        }
+        await broadcastHudState()
       }
+      return
+    }
+
+    const remainingFolio = await resolveFolioTabs()
+    if (remainingFolio.length === 0 && state.directConnected) {
+      clearDirectDebouncerFlushTimers()
+      state.directConnected = false
+      setBoundFolioTabId(null)
+      setPausedDirectQueue([])
+      latestHudState = null
+      saveHudStateSession(null)
+      saveState()
+      await broadcastHudState()
     }
   })()
 })
@@ -1249,6 +1527,22 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
     if (msg.type === 'request_hud_state') {
       void (async () => {
         await ensureLoaded()
+        const senderTabId = typeof sender.tab?.id === 'number' ? sender.tab.id : null
+        const isLockedElsewhere =
+          state.mode === 'direct' &&
+          state.directConnected &&
+          runtime.boundGrimoireTabId !== null &&
+          senderTabId !== null &&
+          senderTabId !== runtime.boundGrimoireTabId &&
+          (await isTabOpenWithKind(runtime.boundGrimoireTabId, 'grimoire'))
+        if (isLockedElsewhere) {
+          sendResponse({
+            ok: true,
+            state: null,
+            meta: { ...buildHudMeta(), directConnected: false },
+          })
+          return
+        }
         sendResponse({ ok: true, state: latestHudState, meta: buildHudMeta() })
       })()
       return true
@@ -1256,20 +1550,46 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
 
     void (async () => {
       await ensureLoaded()
-      if (typeof sender.tab?.id === 'number') {
-        runtime.grimoireTabId = sender.tab.id
+      const senderTabId = typeof sender.tab?.id === 'number' ? sender.tab.id : null
+      if (senderTabId !== null) {
         runtime.grimoireDetected = true
+        const isConnected =
+          (state.mode === 'direct' && state.directConnected) ||
+          (state.mode === 'relay' && state.relayConnected)
+        if (
+          runtime.boundGrimoireTabId !== null &&
+          runtime.boundGrimoireTabId !== senderTabId
+        ) {
+          const boundStillOpen = await isTabOpenWithKind(
+            runtime.boundGrimoireTabId,
+            'grimoire',
+          )
+          if (boundStillOpen && isConnected) {
+            // Bound grimoire tab is still alive while connected: ignore other grimoire tabs
+            return
+          }
+          if (!boundStillOpen || sender.tab?.active) {
+            setBoundGrimoireTabId(senderTabId)
+          }
+        } else if (runtime.boundGrimoireTabId === null) {
+          setBoundGrimoireTabId(senderTabId)
+        }
       }
 
       if (msg.type === 'grimoire_status' && msg.status && typeof msg.status === 'object') {
         applyGrimoireStatus(msg.status as Partial<TownsquareStatusSnapshot>)
-        await broadcastToFolioTabs({
+        const statusPayload = {
           type: 'grimoire_status',
           grimoireReady: runtime.grimoireStatus.grimoireReady,
           isSpectator:
             runtime.grimoireStatus.grimoireReady && runtime.grimoireStatus.isSpectator,
           playerCount: runtime.grimoireStatus.playerCount,
-        })
+        }
+        if (state.mode === 'direct' && state.directConnected) {
+          await sendToBoundFolioTab(statusPayload)
+        } else {
+          await broadcastToFolioTabs(statusPayload)
+        }
         await broadcastHudState()
         return
       }
@@ -1301,7 +1621,7 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
         saveState()
         await broadcastHudState()
         if (state.mode === 'direct') {
-          await broadcastToFolioTabs({
+          await sendToBoundFolioTab({
             type: 'direct_error',
             error: state.lastError,
           })
@@ -1312,9 +1632,21 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
   }
 
   if (msg.scope === 'folio') {
+    const senderTabId = typeof sender.tab?.id === 'number' ? sender.tab.id : null
+
     if (msg.type === 'folio_hud_state') {
       void (async () => {
         await ensureLoaded()
+        if (
+          state.mode === 'direct' &&
+          state.directConnected &&
+          runtime.boundFolioTabId !== null &&
+          senderTabId !== null &&
+          senderTabId !== runtime.boundFolioTabId &&
+          (await isTabOpenWithKind(runtime.boundFolioTabId, 'folio'))
+        ) {
+          return
+        }
         latestHudState =
           msg.state && typeof msg.state === 'object'
             ? (msg.state as GuidedHudSyncState)
@@ -1329,6 +1661,27 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
       await ensureLoaded()
       await resolveFolioTabs()
       if (msg.type === 'folio_ping') {
+        const isDirectConnected = state.mode === 'direct' && state.directConnected
+        let isBoundForSender = false
+        if (isDirectConnected) {
+          if (senderTabId !== null) {
+            if (runtime.boundFolioTabId === null) {
+              setBoundFolioTabId(senderTabId)
+            } else if (runtime.boundFolioTabId !== senderTabId) {
+              const boundStillOpen = await isTabOpenWithKind(
+                runtime.boundFolioTabId,
+                'folio',
+              )
+              if (!boundStillOpen) {
+                setBoundFolioTabId(senderTabId)
+              }
+            }
+            isBoundForSender = runtime.boundFolioTabId === senderTabId
+          } else {
+            isBoundForSender = true
+          }
+        }
+
         await requestGrimoireStatus()
         sendResponse({
           version: EXTENSION_VERSION,
@@ -1336,24 +1689,50 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
           isSpectator:
             runtime.grimoireStatus.grimoireReady && runtime.grimoireStatus.isSpectator,
           playerCount: runtime.grimoireStatus.playerCount,
-          directConnected: state.mode === 'direct' && state.directConnected,
+          directConnected: isBoundForSender,
+          ...(isBoundForSender ? { sourceOrigin: GRIMOIRE_ORIGIN } : {}),
         })
         return
       }
 
       if (msg.type === 'folio_direct_connect') {
-        const result = await connectDirectMode()
+        const result = await connectDirectMode(senderTabId)
         sendResponse(result)
         return
       }
 
       if (msg.type === 'folio_request_snapshot') {
+        if (
+          state.mode === 'direct' &&
+          state.directConnected &&
+          runtime.boundFolioTabId !== null &&
+          senderTabId !== null &&
+          senderTabId !== runtime.boundFolioTabId &&
+          (await isTabOpenWithKind(runtime.boundFolioTabId, 'folio'))
+        ) {
+          sendResponse({
+            ok: false,
+            error: '当前同机直连已锁定在另一个手札标签页，请先断开或在该页面操作',
+          })
+          return
+        }
         const result = await requestGrimoireSnapshot()
         sendResponse(result)
         return
       }
 
       if (msg.type === 'folio_direct_disconnect') {
+        if (
+          state.mode === 'direct' &&
+          state.directConnected &&
+          runtime.boundFolioTabId !== null &&
+          senderTabId !== null &&
+          senderTabId !== runtime.boundFolioTabId &&
+          (await isTabOpenWithKind(runtime.boundFolioTabId, 'folio'))
+        ) {
+          sendResponse({ ok: true })
+          return
+        }
         await disconnectDirectMode()
         sendResponse({ ok: true })
         return
@@ -1380,11 +1759,11 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
     void (async () => {
       await ensureLoaded()
       if (msg.type === 'hud_command' && msg.command && typeof msg.command === 'object') {
-        const delivered = await broadcastToFolioTabs({
+        const delivered = await sendToBoundFolioTab({
           type: 'hud_command',
           command: msg.command as GuidedHudCommand,
         })
-        sendResponse({ ok: delivered > 0 })
+        sendResponse({ ok: delivered })
         return
       }
 
@@ -1546,15 +1925,19 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
         saveState()
         if (!state.paused) {
           if (state.mode === 'direct' && state.directConnected && pausedDirectQueue.length > 0) {
-            const toFlush = pausedDirectQueue
-            pausedDirectQueue = []
-            for (const ev of toFlush) {
-              const delivered = await broadcastToFolioTabs({
+            const toFlush = [...pausedDirectQueue]
+            setPausedDirectQueue([])
+            for (let i = 0; i < toFlush.length; i++) {
+              const ev = toFlush[i]!
+              const delivered = await sendToBoundFolioTab({
                 type: 'direct_event',
                 event: ev,
               })
-              if (delivered > 0) {
+              if (delivered) {
                 state.syncedCount += 1
+              } else {
+                setPausedDirectQueue(toFlush.slice(i))
+                break
               }
             }
             saveState()

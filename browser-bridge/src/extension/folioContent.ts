@@ -1,5 +1,6 @@
+import { EXTENSION_VERSION } from './version'
+
 const FOLIO_DIRECT_CHANNEL = 'botc-folio-direct'
-const EXTENSION_VERSION = '0.5.2'
 const INSTALLED_FLAG = '__BOTC_LIVE_BRIDGE_FOLIO_CONTENT_V1__'
 
 interface FolioContentWindow extends Window {
@@ -52,6 +53,34 @@ function normalizeStatusFlags(res: Record<string, unknown> | undefined): {
   return { grimoireReady, isSpectator, playerCount }
 }
 
+function postPingHandshakeToPage(res: Record<string, unknown> | undefined): void {
+  const flags = normalizeStatusFlags(res)
+  postToFolioPage({
+    type: 'extension_hello',
+    version:
+      typeof res?.version === 'string' && res.version.trim()
+        ? res.version.trim()
+        : EXTENSION_VERSION,
+    grimoireReady: flags.grimoireReady,
+    isSpectator: flags.isSpectator,
+  })
+  postToFolioPage({
+    type: 'grimoire_status',
+    grimoireReady: flags.grimoireReady,
+    isSpectator: flags.isSpectator,
+    playerCount: flags.playerCount,
+  })
+  if (res?.directConnected === true) {
+    postToFolioPage({
+      type: 'direct_connected',
+      sourceOrigin:
+        typeof res.sourceOrigin === 'string' && res.sourceOrigin.trim()
+          ? res.sourceOrigin.trim()
+          : 'https://botcgrimoire.top',
+    })
+  }
+}
+
 if (!win[INSTALLED_FLAG]) {
   win[INSTALLED_FLAG] = true
 
@@ -62,25 +91,7 @@ if (!win[INSTALLED_FLAG]) {
 
     if (data.type === 'folio_ping') {
       sendToBackground({ scope: 'folio', type: 'folio_ping' }, (res) => {
-        const flags = normalizeStatusFlags(res)
-        postToFolioPage({
-          type: 'extension_hello',
-          version: EXTENSION_VERSION,
-          grimoireReady: flags.grimoireReady,
-          isSpectator: flags.isSpectator,
-        })
-        postToFolioPage({
-          type: 'grimoire_status',
-          grimoireReady: flags.grimoireReady,
-          isSpectator: flags.isSpectator,
-          playerCount: flags.playerCount,
-        })
-        if (res?.directConnected) {
-          postToFolioPage({
-            type: 'direct_connected',
-            sourceOrigin: 'https://botcgrimoire.top',
-          })
-        }
+        postPingHandshakeToPage(res)
       })
       return
     }
@@ -258,12 +269,6 @@ if (!win[INSTALLED_FLAG]) {
 
   // Proactively announce extension availability in case Folio already mounted
   sendToBackground({ scope: 'folio', type: 'folio_ping' }, (res) => {
-    const flags = normalizeStatusFlags(res)
-    postToFolioPage({
-      type: 'extension_hello',
-      version: EXTENSION_VERSION,
-      grimoireReady: flags.grimoireReady,
-      isSpectator: flags.isSpectator,
-    })
+    postPingHandshakeToPage(res)
   })
 }

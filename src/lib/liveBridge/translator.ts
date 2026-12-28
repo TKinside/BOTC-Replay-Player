@@ -139,6 +139,12 @@ export function translateBridgeSnapshot(
     cognitiveOverrideCount: parsed.cognitiveOverrideCount,
     ignoredMidGameFlagsCount: parsed.ignoredMidGameFlagsCount,
     warnings: parsed.warnings,
+    ...(parsed.autoAssembledScript !== undefined
+      ? { autoAssembledScript: parsed.autoAssembledScript }
+      : {}),
+    ...(parsed.unresolvedRoleCount !== undefined
+      ? { unresolvedRoleCount: parsed.unresolvedRoleCount }
+      : {}),
     isNight: event.isNight,
     ...(event.roomLabel ? { roomLabel: event.roomLabel } : {}),
     initialPhaseKind,

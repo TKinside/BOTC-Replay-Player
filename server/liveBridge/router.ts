@@ -521,6 +521,13 @@ export function createLiveBridgeRouter(
             cleanup()
             return
           }
+          if (!options.store.touchRoom(roomId)) {
+            cleanup()
+            if (!res.writableEnded) {
+              res.end()
+            }
+            return
+          }
           res.write(': ping\n\n')
         }, heartbeatIntervalMs)
         heartbeatTimer.unref()

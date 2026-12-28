@@ -10,11 +10,26 @@ const __dirname = path.dirname(__filename)
 const srcDir = path.join(__dirname, 'src')
 const distDir = path.join(__dirname, 'dist')
 const extDistDir = path.join(distDir, 'extension')
+const versionFilePath = path.join(srcDir, 'extension', 'version.ts')
 
-const USERSCRIPT_HEADER = `// ==UserScript==
+function readVersions() {
+  const source = fs.readFileSync(versionFilePath, 'utf8')
+  const extMatch = /EXTENSION_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(source)
+  const usMatch = /USERSCRIPT_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(source)
+  if (!extMatch?.[1] || !usMatch?.[1]) {
+    throw new Error(`Failed to parse versions from ${versionFilePath}`)
+  }
+  return {
+    extensionVersion: extMatch[1].trim(),
+    userscriptVersion: usMatch[1].trim(),
+  }
+}
+
+function buildUserscriptHeader(userscriptVersion) {
+  return `// ==UserScript==
 // @name         说书人手札 · 魔典联动记录仪
 // @namespace    https://botc-replayer.top/
-// @version      0.2.0
+// @version      ${userscriptVersion}
 // @description  将 botcgrimoire.top 说书人魔典的开局快照、日夜切换、投票、标记变动与私聊记录实时同步到说书人手札
 // @match        https://botcgrimoire.top/*
 // @grant        unsafeWindow
@@ -25,6 +40,7 @@ const USERSCRIPT_HEADER = `// ==UserScript==
 // @run-at       document-idle
 // ==/UserScript==
 `
+}
 
 function toLf(text) {
   return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
@@ -138,7 +154,16 @@ async function bundleToMemory(entryFile, format) {
   return toLf(first.text)
 }
 
+function syncSourceIfChanged(filePath, content) {
+  const normalized = toLf(content)
+  const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : ''
+  if (existing !== normalized) {
+    fs.writeFileSync(filePath, normalized, 'utf8')
+  }
+}
+
 async function main() {
+  const { extensionVersion, userscriptVersion } = readVersions()
   fs.rmSync(distDir, { recursive: true, force: true })
   fs.mkdirSync(extDistDir, { recursive: true })
 
@@ -180,24 +205,56 @@ async function main() {
     writeLfFile(item.outfile, code)
   }
 
-  for (const staticName of ['manifest.json', 'popup.html', 'sidepanel.html']) {
-    const srcPath = path.join(srcDir, 'extension', staticName)
-    const dstPath = path.join(extDistDir, staticName)
-    writeLfFile(dstPath, fs.readFileSync(srcPath, 'utf8'))
+  const manifestSrcPath = path.join(srcDir, 'extension', 'manifest.json')
+  const manifestObj = JSON.parse(fs.readFileSync(manifestSrcPath, 'utf8'))
+  manifestObj.version = extensionVersion
+  const manifestText = `${JSON.stringify(manifestObj, null, 2)}\n`
+  syncSourceIfChanged(manifestSrcPath, manifestText)
+  writeLfFile(path.join(extDistDir, 'manifest.json'), manifestText)
+
+  const popupSrcPath = path.join(srcDir, 'extension', 'popup.html')
+  const popupRaw = fs.readFileSync(popupSrcPath, 'utf8')
+  const popupSynced = popupRaw.replace(
+    /(id="ext-version">)[^<]*(<)/,
+    `$1v${extensionVersion}$2`,
+  )
+  if (!popupSynced.includes(`id="ext-version">v${extensionVersion}<`)) {
+    throw new Error(`Failed to sync version text in ${popupSrcPath}`)
   }
+  syncSourceIfChanged(popupSrcPath, popupSynced)
+  writeLfFile(path.join(extDistDir, 'popup.html'), popupSynced)
+
+  const sidepanelSrcPath = path.join(srcDir, 'extension', 'sidepanel.html')
+  writeLfFile(
+    path.join(extDistDir, 'sidepanel.html'),
+    fs.readFileSync(sidepanelSrcPath, 'utf8'),
+  )
+
+  const guideSrcPath = path.join(srcDir, 'extension', '使用说明.txt')
+  const guideRaw = fs.readFileSync(guideSrcPath, 'utf8')
+  const guideSynced = guideRaw.replace(
+    /（v\d+\.\d+\.\d+）/,
+    `（v${extensionVersion}）`,
+  )
+  syncSourceIfChanged(guideSrcPath, guideSynced)
+  writeLfFile(path.join(extDistDir, '使用说明.txt'), guideSynced)
 
   const userscriptBody = await bundleToMemory(
     path.join(srcDir, 'userscript', 'index.ts'),
     'iife',
   )
   const userscriptOut = path.join(distDir, 'botc-grimoire-bridge.user.js')
-  writeLfFile(userscriptOut, `${USERSCRIPT_HEADER}\n${userscriptBody}`)
+  writeLfFile(
+    userscriptOut,
+    `${buildUserscriptHeader(userscriptVersion)}\n${userscriptBody}`,
+  )
 
   const generatedFiles = [
     ...extensionEntries.map((e) => e.outfile),
     path.join(extDistDir, 'manifest.json'),
     path.join(extDistDir, 'popup.html'),
     path.join(extDistDir, 'sidepanel.html'),
+    path.join(extDistDir, '使用说明.txt'),
     userscriptOut,
   ]
 

@@ -8,6 +8,7 @@ import {
   buildSampleTbOpeningGrimoireJson,
   type SimulatorEventPayload,
 } from '../../lib/liveBridgeApi'
+import { LiveBridgeGuideModal } from './LiveBridgeGuideModal'
 
 export interface LiveBridgeConnectModalProps {
   open: boolean
@@ -67,15 +68,24 @@ export function LiveBridgeConnectModal({
   const [copied, setCopied] = useState(false)
   const [simBusy, setSimBusy] = useState(false)
   const [simError, setSimError] = useState<string | null>(null)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const [prevOpen, setPrevOpen] = useState(open)
+
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (!open) {
+      setGuideOpen(false)
+    }
+  }
 
   useEffect(() => {
-    if (!open) return
+    if (!open || guideOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, onClose])
+  }, [open, guideOpen, onClose])
 
   const expiresText = pairCodeExpiresAt
     ? new Date(pairCodeExpiresAt).toLocaleTimeString([], {
@@ -123,47 +133,59 @@ export function LiveBridgeConnectModal({
   }
 
   return (
-    <AnimatePresence>
-      {open ? (
-        <GrimoireDialogSurface
-          key="live-bridge-connect-modal"
-          variant="center"
-          zIndexClass="z-50"
-          testId="live-bridge-connect-modal"
-          ariaLabelledBy="live-bridge-connect-title"
-          onBackdropClick={onClose}
-          panelClassName="relative w-full max-w-lg overflow-hidden rounded-[2px] border border-[var(--brass)]/75 bg-[var(--bg-elevated)] p-5"
-        >
-          <TarotCornerBrackets ornate />
-          <div className="relative z-10 flex flex-col gap-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[10px] font-semibold tracking-[0.14em] text-[var(--brass)] uppercase">
-                  {t('liveBridge.modalEyebrow')}
-                </p>
-                <h3
-                  id="live-bridge-connect-title"
-                  className="font-manuscript mt-0.5 text-lg font-semibold text-[var(--ink)]"
-                >
-                  {mode === 'auto_create'
-                    ? t('liveBridge.modalTitleAutoCreate')
-                    : t('liveBridge.modalTitleAttach')}
-                </h3>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
-                  {mode === 'auto_create'
-                    ? t('liveBridge.modalDescAutoCreate')
-                    : t('liveBridge.modalDescAttach')}
-                </p>
+    <>
+      <AnimatePresence>
+        {open ? (
+          <GrimoireDialogSurface
+            key="live-bridge-connect-modal"
+            variant="center"
+            zIndexClass="z-50"
+            testId="live-bridge-connect-modal"
+            ariaLabelledBy="live-bridge-connect-title"
+            onBackdropClick={onClose}
+            panelClassName="relative w-full max-w-lg overflow-hidden rounded-[2px] border border-[var(--brass)]/75 bg-[var(--bg-elevated)] p-5"
+          >
+            <TarotCornerBrackets ornate />
+            <div className="relative z-10 flex flex-col gap-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold tracking-[0.14em] text-[var(--brass)] uppercase">
+                    {t('liveBridge.modalEyebrow')}
+                  </p>
+                  <h3
+                    id="live-bridge-connect-title"
+                    className="font-manuscript mt-0.5 text-lg font-semibold text-[var(--ink)]"
+                  >
+                    {mode === 'auto_create'
+                      ? t('liveBridge.modalTitleAutoCreate')
+                      : t('liveBridge.modalTitleAttach')}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
+                    {mode === 'auto_create'
+                      ? t('liveBridge.modalDescAutoCreate')
+                      : t('liveBridge.modalDescAttach')}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="live-bridge-open-guide-btn"
+                    onClick={() => setGuideOpen(true)}
+                    aria-label={t('liveBridge.guide.openBtnAria')}
+                    className="btn-secondary min-h-8 shrink-0 border-[var(--brass)]/70 px-2.5 text-xs text-[var(--ink)]"
+                  >
+                    {t('liveBridge.guide.openBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label={t('liveBridge.closeBtn')}
+                    className="btn-ghost min-h-8 shrink-0 px-2 text-xs text-[var(--ink-muted)]"
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={t('liveBridge.closeBtn')}
-                className="btn-ghost min-h-8 shrink-0 px-2 text-xs text-[var(--ink-muted)]"
-              >
-                ✕
-              </button>
-            </div>
 
             {error ? (
               <div
@@ -264,6 +286,12 @@ export function LiveBridgeConnectModal({
                       {t('liveBridge.directInstallUserscript')}
                     </a>
                   </div>
+                  <p
+                    data-testid="live-bridge-zip-readme-note"
+                    className="rounded-[2px] border border-[var(--line)]/85 bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--ink-muted)]"
+                  >
+                    {t('liveBridge.directZipReadmeNote')}
+                  </p>
                 </div>
               )}
             </div>
@@ -422,6 +450,11 @@ export function LiveBridgeConnectModal({
           </div>
         </GrimoireDialogSurface>
       ) : null}
-    </AnimatePresence>
+      </AnimatePresence>
+      <LiveBridgeGuideModal
+        open={open && guideOpen}
+        onClose={() => setGuideOpen(false)}
+      />
+    </>
   )
 }
