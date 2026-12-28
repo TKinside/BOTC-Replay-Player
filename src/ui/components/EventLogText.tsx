@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react'
 import type { RoleDef } from '@/domain'
 import {
   formatPlayerPlain,
@@ -185,7 +186,7 @@ function StatusTagBracket({
  * - `@#playerId` / bare player name → optional death shroud (before role icon) +
  *   role icon + `name(role)` + optional `【获得的能力】` + optional `[状态1 状态2]`
  */
-export function EventLogText({
+export const EventLogText = memo(function EventLogText({
   text,
   roles,
   players,
@@ -205,8 +206,14 @@ export function EventLogText({
   maskPlayerRoles?: boolean
 }) {
   const { locale, t } = useLocale()
-  const style = normalizeLogDisplayStyle(displayStyle)
-  const segments = parseLogText(text, { roles, players })
+  const style = useMemo(
+    () => normalizeLogDisplayStyle(displayStyle),
+    [displayStyle],
+  )
+  const segments = useMemo(
+    () => parseLogText(text, { roles, players }),
+    [text, roles, players],
+  )
   return (
     <span className="whitespace-pre-wrap break-words">
       {segments.map((seg, i) => {
@@ -404,4 +411,4 @@ export function EventLogText({
       })}
     </span>
   )
-}
+})

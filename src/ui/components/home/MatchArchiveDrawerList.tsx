@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import type { Match } from '@/domain'
+import type { CustomAwardDef } from '@/domain'
 import { useLocale } from '../../hooks/useLocale'
 import { resolveFolioBinding } from '../../lib/folioTheme'
-import type { MatchArchiveGroup } from '../../lib/matchListUtils'
+import type { MatchArchiveGroup, MatchListItem } from '../../lib/matchListUtils'
 import {
   MOTION_SPRINGS,
   motionExitTransition,
@@ -12,13 +13,16 @@ import {
 import { DisclosureChevronIcon } from '../DraftingIcons'
 import { CompactMatchCard } from './MatchArchiveCards'
 
+const PROGRESSIVE_DRAWER_THRESHOLD = 40
+const PROGRESSIVE_DRAWER_PAGE_SIZE = 30
+
 type PageTransitionHandler = (
   e: React.MouseEvent<HTMLAnchorElement>,
   to: string,
 ) => void
 
-function resolveDrawerSpineColor(
-  group: MatchArchiveGroup,
+function resolveDrawerSpineColor<T extends MatchListItem>(
+  group: MatchArchiveGroup<T>,
   mode: 'script' | 'month',
   index: number,
 ): string {
@@ -51,13 +55,14 @@ function formatIsoDateShort(iso: string): string {
   return `${year}-${month}-${day}`
 }
 
-export function MatchArchiveDrawerList({
+export function MatchArchiveDrawerList<T extends MatchListItem>({
   groups,
   mode,
   totalMatches,
   expandedKeys,
   onToggleGroup,
   onToggleAll,
+  customAwards,
   motionOn,
   pageTransition,
   onDeleteMatch,
@@ -66,21 +71,25 @@ export function MatchArchiveDrawerList({
   isTogglingPublic,
   onToggleMatchPublic,
 }: {
-  groups: readonly MatchArchiveGroup[]
+  groups: readonly MatchArchiveGroup<T>[]
   mode: 'script' | 'month'
   totalMatches: number
   expandedKeys: ReadonlySet<string>
   onToggleGroup: (key: string) => void
   onToggleAll: () => void
+  customAwards: readonly CustomAwardDef[]
   motionOn: boolean
   pageTransition: PageTransitionHandler
-  onDeleteMatch: (match: Match) => void
-  isMatchPublic: (match: Match) => boolean
-  canToggleMatchPublic: (match: Match) => boolean
-  isTogglingPublic: (match: Match) => boolean
-  onToggleMatchPublic: (match: Match) => void
+  onDeleteMatch: (match: T) => void
+  isMatchPublic: (match: T) => boolean
+  canToggleMatchPublic: (match: T) => boolean
+  isTogglingPublic: (match: T) => boolean
+  onToggleMatchPublic: (match: T) => void
 }) {
-  const { t } = useLocale()
+  const { locale, t } = useLocale()
+  const [groupVisibleLimits, setGroupVisibleLimits] = useState<
+    Record<string, number>
+  >({})
   const allExpanded =
     groups.length > 0 && groups.every((g) => expandedKeys.has(g.key))
 
@@ -140,6 +149,14 @@ export function MatchArchiveDrawerList({
             )
           }
           const dotSummaryTitle = dotTitleParts.join(' · ')
+          const shouldPaginate = group.matches.length > PROGRESSIVE_DRAWER_THRESHOLD
+          const visibleLimit = shouldPaginate
+            ? (groupVisibleLimits[group.key] ?? PROGRESSIVE_DRAWER_PAGE_SIZE)
+            : group.matches.length
+          const visibleMatches = shouldPaginate
+            ? group.matches.slice(0, visibleLimit)
+            : group.matches
+          const remainingCount = Math.max(0, group.matches.length - visibleMatches.length)
 
           return (
             <section
@@ -263,10 +280,11 @@ export function MatchArchiveDrawerList({
                       className="ml-2.5 border-l border-[var(--line-ornament)]/60 pt-2.5 pb-1 pl-3.5"
                     >
                       <ul className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                        {group.matches.map((match, matchIdx) => (
+                        {visibleMatches.map((match, matchIdx) => (
                           <CompactMatchCard
                             key={match.id}
                             match={match}
+                            customAwards={customAwards}
                             index={matchIdx}
                             motionOn={motionOn}
                             pageTransition={pageTransition}
@@ -278,6 +296,28 @@ export function MatchArchiveDrawerList({
                           />
                         ))}
                       </ul>
+                      {remainingCount > 0 ? (
+                        <div className="mt-3 flex justify-center">
+                          <button
+                            type="button"
+                            data-testid={`home-drawer-show-more-${idx}`}
+                            onClick={() =>
+                              setGroupVisibleLimits((prev) => ({
+                                ...prev,
+                                [group.key]:
+                                  (prev[group.key] ??
+                                    PROGRESSIVE_DRAWER_PAGE_SIZE) +
+                                  PROGRESSIVE_DRAWER_PAGE_SIZE,
+                              }))
+                            }
+                            className="btn-secondary min-h-8 border-[var(--brass)]/55 px-4 py-1 text-xs font-medium text-[var(--ink)] tabular-nums touch-manipulation"
+                          >
+                            {locale === 'en'
+                              ? `Show more (+${remainingCount})`
+                              : `显示更多 (+${remainingCount})`}
+                          </button>
+                        </div>
+                      ) : null}
                     </motion.div>
                   ) : null}
                 </AnimatePresence>

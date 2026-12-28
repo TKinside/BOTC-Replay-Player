@@ -357,9 +357,9 @@ export function StorytellerFolioSpread({
       groupBadge: storyteller.groupBadge,
     }
 
-  const stageFolioKey = activeMatchId
-    ? `spread-reader:${storyteller.handle}`
-    : `spread:${storyteller.handle}`
+  // Key strictly by storyteller identity so opening/switching matches inside an
+  // already-open folio never replays the 480ms 3D hardcover flip.
+  const stageFolioKey = `spread:${storyteller.handle}`
   const stageCoverTitle = activeMatchId
     ? activeSummary?.title ||
       activeReaderMatch?.title ||

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { Match } from '@/domain'
@@ -138,13 +138,13 @@ interface FolioCardProps {
   motionOff: boolean
   finePointer: boolean
   bookmarkBusy: boolean
-  onFocus: () => void
-  onOpen: () => void
-  onToggleBookmark: () => void
+  onFocusHandle: (handle: string) => void
+  onOpenItem: (item: PublicStorytellerFolioItem) => void
+  onToggleBookmarkItem: (handle: string, nextBookmarked: boolean) => void | Promise<void>
   consumeDragGuard: () => boolean
 }
 
-function FolioCoverCard({
+const FolioCoverCard = memo(function FolioCoverCard({
   item,
   index,
   offset,
@@ -156,9 +156,9 @@ function FolioCoverCard({
   motionOff,
   finePointer,
   bookmarkBusy,
-  onFocus,
-  onOpen,
-  onToggleBookmark,
+  onFocusHandle,
+  onOpenItem,
+  onToggleBookmarkItem,
   consumeDragGuard,
 }: FolioCardProps) {
   const { locale, t } = useLocale()
@@ -198,8 +198,8 @@ function FolioCoverCard({
 
   const handleCardClick = () => {
     if (consumeDragGuard()) return
-    if (isFocused) onOpen()
-    else onFocus()
+    if (isFocused) onOpenItem(item)
+    else onFocusHandle(item.handle)
   }
 
   return (
@@ -294,14 +294,14 @@ function FolioCoverCard({
         })}
       </div>
 
-      {/* Soft grounded desk contact shadow */}
+      {/* Soft grounded desk contact shadow (pure radial gradient, zero blur filter) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-2.5 left-3 right-1 h-3 rounded-full blur-[5px]"
+        className="pointer-events-none absolute -bottom-3.5 left-1 -right-1 h-5 rounded-full"
         style={{
           background: isFocused
-            ? 'radial-gradient(ellipse at center, rgb(43 36 29 / 0.24), transparent 72%)'
-            : 'radial-gradient(ellipse at center, rgb(43 36 29 / 0.14), transparent 70%)',
+            ? 'radial-gradient(ellipse 50% 48% at 50% 50%, rgb(43 36 29 / 0.22) 0%, rgb(43 36 29 / 0.11) 42%, rgb(43 36 29 / 0.03) 72%, transparent 100%)'
+            : 'radial-gradient(ellipse 50% 46% at 50% 50%, rgb(43 36 29 / 0.13) 0%, rgb(43 36 29 / 0.06) 45%, rgb(43 36 29 / 0.015) 74%, transparent 100%)',
         }}
       />
 
@@ -483,7 +483,7 @@ function FolioCoverCard({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
-            onToggleBookmark()
+            void onToggleBookmarkItem(item.handle, !item.isBookmarked)
           }}
           className={`absolute top-3 right-3 z-20 inline-flex size-7 cursor-pointer items-center justify-center rounded-[2px] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brass)] disabled:opacity-45 ${
             item.isBookmarked
@@ -496,7 +496,7 @@ function FolioCoverCard({
       ) : null}
     </motion.div>
   )
-}
+})
 
 export interface StorytellerFolioShelfProps {
   data: PublicStorytellersFeedResponse | null
@@ -1042,9 +1042,9 @@ export function StorytellerFolioShelf({
                   motionOff={motionOff}
                   finePointer={finePointer}
                   bookmarkBusy={bookmarkBusyHandle === item.handle}
-                  onFocus={() => onFocusHandleChange(item.handle)}
-                  onOpen={() => onOpenStoryteller(item)}
-                  onToggleBookmark={() => void onToggleBookmark(item.handle, !item.isBookmarked)}
+                  onFocusHandle={onFocusHandleChange}
+                  onOpenItem={onOpenStoryteller}
+                  onToggleBookmarkItem={onToggleBookmark}
                   consumeDragGuard={consumeDragGuard}
                 />
               ))}

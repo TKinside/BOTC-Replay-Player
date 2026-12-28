@@ -65,7 +65,11 @@ export function createSyncRouter(options: SyncRouterOptions): express.Router {
     const rawSince = typeof req.query.since === 'string' ? req.query.since.trim() : null
     const since =
       rawSince && Number.isFinite(Date.parse(rawSince)) ? rawSince : null
-    res.status(200).json(options.syncStore.getBootstrap(user, since))
+    const rawDedupe = req.query.dedupeScripts
+    const dedupeScripts = rawDedupe === '1' || rawDedupe === 'true'
+    res.status(200).json(
+      options.syncStore.getBootstrap(user, since, undefined, { dedupeScripts }),
+    )
   })
 
   router.put(

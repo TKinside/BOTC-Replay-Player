@@ -1,15 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enResources } from './enResources'
 import {
   DEFAULT_LOCALE,
   I18N_NAMESPACES,
   detectBrowserLocale,
+  ensureLocaleLoaded,
   getCurrentLocale,
   i18n,
   isEnglishLocale,
+  isLocaleLoaded,
   normalizeLocale,
   resources,
   resolveInitialLocale,
   setAppLocale,
+  setAppLocaleAsync,
   tStatic,
 } from './index'
 
@@ -61,26 +65,36 @@ describe('i18n runtime & resource parity', () => {
     }
   })
 
-  it('switches locale synchronously via setAppLocale and translates via tStatic', () => {
+  it('switches locale synchronously via setAppLocale and asynchronously via setAppLocaleAsync', async () => {
+    await ensureLocaleLoaded('en')
+    expect(isLocaleLoaded('zh-CN')).toBe(true)
+    expect(isLocaleLoaded('en')).toBe(true)
+
     setAppLocale('en', { persist: false })
     expect(getCurrentLocale()).toBe('en')
     expect(isEnglishLocale()).toBe(true)
     expect(tStatic('common:app.title')).toBe("Storyteller's Folio")
 
-    setAppLocale('zh-CN', { persist: false })
+    const switchedBack = await setAppLocaleAsync('zh-CN', { persist: false })
+    expect(switchedBack).toBe('zh-CN')
     expect(getCurrentLocale()).toBe('zh-CN')
     expect(isEnglishLocale()).toBe(false)
     expect(tStatic('common:app.title')).toBe('说书人手札')
     expect(tStatic('stats:kpi.playersUnit', undefined, 'en')).toBe('')
+
+    const switchedEn = await setAppLocaleAsync('en', { persist: false })
+    expect(switchedEn).toBe('en')
+    expect(tStatic('common:app.title')).toBe("Storyteller's Folio")
   })
 
-  it('maintains identical leaf keys across zh-CN and en in every namespace', () => {
+  it('maintains identical leaf keys across zh-CN and en in every namespace', async () => {
+    await ensureLocaleLoaded('en')
     for (const ns of I18N_NAMESPACES) {
       const zhKeys = collectLeafKeys(
         resources['zh-CN'][ns] as unknown as Record<string, unknown>,
       )
       const enKeys = collectLeafKeys(
-        resources.en[ns] as unknown as Record<string, unknown>,
+        enResources[ns] as unknown as Record<string, unknown>,
       )
       expect(enKeys, `key parity mismatch in namespace "${ns}"`).toEqual(zhKeys)
       expect(i18n.hasResourceBundle('en', ns)).toBe(true)

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type {
@@ -55,9 +55,15 @@ import { EventLogText } from './EventLogText'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { formatPhaseDraftingCode } from '../lib/astrolabeArcs'
 
-const SINGLE_CLICK_DELAY_MS = 220
-
 type DragMode = 'mouse' | 'touch-handle' | 'touch-body'
+
+interface CachedDragRects {
+  scrollY: number
+  containerLeft: number
+  containerRight: number
+  phases: DragPhaseRect[]
+  items: DragItemRect[]
+}
 
 interface DragSession {
   phase: 'pending' | 'active'
@@ -220,7 +226,7 @@ function PhaseIcon({ kind }: { kind: Phase['kind'] }) {
   )
 }
 
-export function PhaseTimeline({
+export const PhaseTimeline = memo(function PhaseTimeline({
   match,
   timeline,
   liveStatusSync,
@@ -264,7 +270,7 @@ export function PhaseTimeline({
   const [draggingMeta, setDraggingMeta] = useState<DraggingMeta | null>(null)
   const [dropTarget, setDropTarget] = useState<DragDropTarget | null>(null)
   const draggingEventId = draggingMeta?.eventId ?? null
-  const { locale, t } = useLocale('composer')
+  const { locale, t } = useLocale(['composer', 'editor'])
   const motionOn = useMotionEnabled()
   const timelineScopeId = useId()
   const [expandedOverride, setExpandedOverride] = useState<
@@ -282,13 +288,14 @@ export function PhaseTimeline({
     knownIds: new Set(match.events.map((e) => e.id)),
     freshIds: new Set(),
   }))
-  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const timelineContainerRef = useRef<HTMLDivElement | null>(null)
   const sectionRefs = useRef<Map<string, HTMLElement>>(new Map())
   const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const ghostRef = useRef<HTMLDivElement | null>(null)
   const dragSessionRef = useRef<DragSession | null>(null)
   const dropTargetRef = useRef<DragDropTarget | null>(null)
+  const cachedDragRectsRef = useRef<CachedDragRects | null>(null)
+  const dragMoveRafRef = useRef<number | null>(null)
   const suppressClickUntilRef = useRef(0)
   const autoScrollRafRef = useRef<number | null>(null)
   const savedBodyStylesRef = useRef<{
@@ -396,10 +403,14 @@ export function PhaseTimeline({
     }
   }
 
-  function measureDropTargetAt(
-    clientX: number,
-    clientY: number,
-  ): DragDropTarget | null {
+  function stopPendingDragMoveRaf() {
+    if (dragMoveRafRef.current !== null) {
+      cancelAnimationFrame(dragMoveRafRef.current)
+      dragMoveRafRef.current = null
+    }
+  }
+
+  function captureDragRectsCache(): CachedDragRects | null {
     const container = timelineContainerRef.current
     if (!container) return null
     const {
@@ -441,26 +452,86 @@ export function PhaseTimeline({
       }
     }
 
-    return resolveTimelineDropTarget({
-      clientX,
-      clientY,
+    return {
+      scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
       containerLeft: containerRect.left,
       containerRight: containerRect.right,
       phases,
       items,
+    }
+  }
+
+  function measureDropTargetAt(
+    clientX: number,
+    clientY: number,
+  ): DragDropTarget | null {
+    let cache = cachedDragRectsRef.current
+    if (!cache) {
+      cache = captureDragRectsCache()
+      cachedDragRectsRef.current = cache
+    }
+    if (!cache) return null
+
+    const scrollDeltaY =
+      (typeof window !== 'undefined' ? window.scrollY : 0) - cache.scrollY
+    if (scrollDeltaY === 0) {
+      return resolveTimelineDropTarget({
+        clientX,
+        clientY,
+        containerLeft: cache.containerLeft,
+        containerRight: cache.containerRight,
+        phases: cache.phases,
+        items: cache.items,
+      })
+    }
+
+    return resolveTimelineDropTarget({
+      clientX,
+      clientY,
+      containerLeft: cache.containerLeft,
+      containerRight: cache.containerRight,
+      phases: cache.phases.map((p) => ({
+        ...p,
+        top: p.top - scrollDeltaY,
+        bottom: p.bottom - scrollDeltaY,
+      })),
+      items: cache.items.map((item) => ({
+        ...item,
+        top: item.top - scrollDeltaY,
+        bottom: item.bottom - scrollDeltaY,
+      })),
     })
   }
 
-  function updateDragPosition(clientX: number, clientY: number) {
+  function applyDragPositionFrame() {
+    const session = dragSessionRef.current
+    if (!session || session.phase !== 'active') return
+    if (ghostRef.current) {
+      const y = session.lastY - session.offsetY
+      ghostRef.current.style.transform = `translate3d(${session.cardLeft}px, ${y}px, 0)`
+    }
+    syncDropTarget(measureDropTargetAt(session.lastX, session.lastY))
+  }
+
+  function updateDragPosition(
+    clientX: number,
+    clientY: number,
+    immediate = false,
+  ) {
     const session = dragSessionRef.current
     if (!session || session.phase !== 'active') return
     session.lastX = clientX
     session.lastY = clientY
-    if (ghostRef.current) {
-      const y = clientY - session.offsetY
-      ghostRef.current.style.transform = `translate3d(${session.cardLeft}px, ${y}px, 0)`
+    if (immediate) {
+      stopPendingDragMoveRaf()
+      applyDragPositionFrame()
+      return
     }
-    syncDropTarget(measureDropTargetAt(clientX, clientY))
+    if (dragMoveRafRef.current !== null) return
+    dragMoveRafRef.current = requestAnimationFrame(() => {
+      dragMoveRafRef.current = null
+      applyDragPositionFrame()
+    })
   }
 
   function startAutoScrollLoop() {
@@ -493,7 +564,9 @@ export function PhaseTimeline({
       clearTimeout(session.longPressTimer)
     }
     session?.cleanupListeners?.()
+    stopPendingDragMoveRaf()
     stopAutoScrollLoop()
+    cachedDragRectsRef.current = null
     restoreBodyStyles()
     setDraggingMeta(null)
     syncDropTarget(null)
@@ -529,6 +602,7 @@ export function PhaseTimeline({
       triggerTactilePulse()
     }
 
+    cachedDragRectsRef.current = captureDragRectsCache()
     const initialTop = session.lastY - session.offsetY
     setDraggingMeta({
       eventId: session.eventId,
@@ -638,9 +712,6 @@ export function PhaseTimeline({
 
   useEffect(() => {
     return () => {
-      if (clickTimerRef.current !== null) {
-        clearTimeout(clickTimerRef.current)
-      }
       dragCallbacksRef.current.cleanupDragSession()
     }
   }, [])
@@ -714,7 +785,7 @@ export function PhaseTimeline({
       const session = dragSessionRef.current
       if (!session || ev.pointerId !== session.pointerId) return
       if (session.phase === 'active') {
-        dragCallbacksRef.current.updateDragPosition(ev.clientX, ev.clientY)
+        dragCallbacksRef.current.updateDragPosition(ev.clientX, ev.clientY, true)
         dragCallbacksRef.current.commitDragSession()
       } else {
         dragCallbacksRef.current.cleanupDragSession()
@@ -835,13 +906,6 @@ export function PhaseTimeline({
     return () => window.cancelAnimationFrame(raf)
   }, [effectiveSelectedPhaseId, motionOn])
 
-  function clearPendingClick() {
-    if (clickTimerRef.current !== null) {
-      clearTimeout(clickTimerRef.current)
-      clickTimerRef.current = null
-    }
-  }
-
   function togglePhaseExpand(phaseId: string) {
     if (eventTrack.freshIds.size > 0) {
       setEventTrack((cur) => ({ ...cur, freshIds: new Set() }))
@@ -849,29 +913,7 @@ export function PhaseTimeline({
     setExpandedOverride((cur) => ({ ...cur, [phaseId]: !cur[phaseId] }))
   }
 
-  /**
-   * Delay mouse single-click expand/collapse briefly so a rapid double-click on a
-   * lower collapsed phase never expands on click #1 and shifts the header out from
-   * under the cursor before click #2 arrives. Keyboard activation (`detail === 0`)
-   * toggles immediately.
-   */
-  function handleSummaryClick(phaseId: string, detail: number) {
-    clearPendingClick()
-    if (detail === 0) {
-      togglePhaseExpand(phaseId)
-      return
-    }
-    if (detail >= 2) {
-      return
-    }
-    clickTimerRef.current = setTimeout(() => {
-      clickTimerRef.current = null
-      togglePhaseExpand(phaseId)
-    }, SINGLE_CLICK_DELAY_MS)
-  }
-
-  function handleSummaryDoubleClick(phaseId: string) {
-    clearPendingClick()
+  function handleSetActivePhase(phaseId: string) {
     const sectionEl = sectionRefs.current.get(phaseId)
     const prevTop = sectionEl?.getBoundingClientRect().top ?? null
 
@@ -1026,9 +1068,8 @@ export function PhaseTimeline({
                   type="button"
                   data-testid={`phase-summary-${phase.id}`}
                   aria-expanded={isExpanded}
-                  title={t('timeline.phaseToggleTitle')}
-                  onClick={(e) => handleSummaryClick(phase.id, e.detail)}
-                  onDoubleClick={() => handleSummaryDoubleClick(phase.id)}
+                  title={t('editor:timeline.phaseToggleTitle')}
+                  onClick={() => togglePhaseExpand(phase.id)}
                   className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-[2px] px-1 py-0.5 text-left transition-colors hover:bg-[var(--bg-deep)]/50 touch-manipulation select-none lg:min-h-9 lg:py-1"
                 >
                   <span className="flex min-w-0 items-center gap-1.5 sm:gap-2">
@@ -1074,13 +1115,17 @@ export function PhaseTimeline({
                 </button>
               )}
 
-              {!isSelected && isExpanded && (
+              {!isSelected && (
                 <button
                   type="button"
-                  onClick={() => onSelectPhase(phase.id)}
-                  className="btn-ghost min-h-8 shrink-0 px-2 py-1 text-xs text-[var(--accent-soft)]"
+                  data-testid={`phase-set-active-${phase.id}`}
+                  aria-label={t('editor:timeline.setActiveAria', {
+                    phase: phaseTitle,
+                  })}
+                  onClick={() => handleSetActivePhase(phase.id)}
+                  className="min-h-7 shrink-0 whitespace-nowrap rounded-[2px] border border-[var(--brass)]/55 bg-[var(--bg-elevated)]/85 px-2 py-0.5 text-[11px] font-medium text-[var(--accent-soft)] transition-colors hover:border-[var(--brass)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent)] touch-manipulation"
                 >
-                  {t('timeline.enterInPhase')}
+                  {t('editor:timeline.setActive')}
                 </button>
               )}
 
@@ -1493,4 +1538,4 @@ export function PhaseTimeline({
         )}
     </div>
   )
-}
+})

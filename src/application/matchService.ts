@@ -42,17 +42,16 @@ import type {
   LongImageExporter,
   LongImageExportOptions,
 } from '@/ports'
-import {
-  officialRoleLibrary,
-  parseTownsquareScriptText,
-  type OfficialEditionId,
-  type TownsquareParseOutcome,
+import type {
+  OfficialEditionId,
+  TownsquareParseOutcome,
 } from '@/adapters/script'
 import {
   planMatchImport,
   type MatchImportConflictMode,
   type MatchImportPlan,
 } from '@/lib/matchBackup'
+import { buildMatchSummary, type MatchSummary } from '@/lib/matchSummary'
 import { buildSampleMatch, findExistingSampleMatch } from '@/lib/sampleMatch'
 import type { AppLocale } from '@/i18n'
 import {
@@ -109,6 +108,14 @@ export class MatchService {
     return this.repo.listMatches()
   }
 
+  async listMatchSummaries(): Promise<MatchSummary[]> {
+    if (this.repo.listMatchSummaries) {
+      return this.repo.listMatchSummaries()
+    }
+    const all = await this.repo.listMatches()
+    return all.map(buildMatchSummary)
+  }
+
   get(id: string): Promise<Match | undefined> {
     return this.repo.getMatch(id)
   }
@@ -121,6 +128,9 @@ export class MatchService {
       'initialSeatNames' | 'initialPhaseMode'
     >,
   ): Promise<Match> {
+    const { officialRoleLibrary } = await import(
+      '@/adapters/script/officialRoleLibrary'
+    )
     const match = createEmptyMatch({
       title,
       script: officialRoleLibrary.buildEditionSnapshot(editionId),
@@ -167,6 +177,9 @@ export class MatchService {
     if (existing) {
       return { match: existing, created: false }
     }
+    const { officialRoleLibrary } = await import(
+      '@/adapters/script/officialRoleLibrary'
+    )
     const script = officialRoleLibrary.buildEditionSnapshot('tb', locale)
     const match = buildSampleMatch({ script, locale })
     await this.persistLocal(match)
@@ -177,6 +190,9 @@ export class MatchService {
     text: string,
     title?: string,
   ): Promise<{ match?: Match; parse: TownsquareParseOutcome }> {
+    const { parseTownsquareScriptText } = await import(
+      '@/adapters/script/townsquareJson'
+    )
     const parse = parseTownsquareScriptText(text)
     if (!parse.ok) return { parse }
     const match = createEmptyMatch({ title, script: parse.snapshot })
@@ -223,6 +239,9 @@ export class MatchService {
     match: Match,
     text: string,
   ): Promise<{ match?: Match; parse: TownsquareParseOutcome }> {
+    const { parseTownsquareScriptText } = await import(
+      '@/adapters/script/townsquareJson'
+    )
     const parse = parseTownsquareScriptText(text)
     if (!parse.ok) return { parse }
     const next = await this.save(setScript(match, parse.snapshot))
@@ -234,6 +253,9 @@ export class MatchService {
     editionId: OfficialEditionId,
     options?: { clearIncompatibleRoles?: boolean },
   ): Promise<Match> {
+    const { officialRoleLibrary } = await import(
+      '@/adapters/script/officialRoleLibrary'
+    )
     return this.save(
       setScript(
         match,

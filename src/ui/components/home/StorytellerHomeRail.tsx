@@ -4,10 +4,12 @@ import { LayoutGroup, motion } from 'motion/react'
 import type { SavedCustomScript } from '@/domain'
 import type { AppLocale } from '@/i18n'
 import {
-  officialRoleLibrary,
+  getOfficialEditionDisplayName,
+  getOfficialEditionMeta,
+  listOfficialEditionMeta,
   type OfficialEditionId,
-} from '@/adapters/script'
-import type { MatchStatsSummary } from '@/lib/matchStats'
+} from '@/adapters/script/officialEditionMeta'
+import type { HomeCareerSummary } from '@/lib/matchSummary'
 import { describePlayerNameFormat } from '@/lib/quickAddPlayers'
 import {
   groupSavedCustomScripts,
@@ -75,13 +77,12 @@ export function resolveSelectedScriptLabel(
       return ver ? `${chosen.name} · ${ver}` : chosen.name
     }
   } else {
-    const edition = officialRoleLibrary.getEdition(
-      selectedScript.editionId,
-      locale,
-    )
-    if (edition) return edition.name
+    const edition = getOfficialEditionMeta(selectedScript.editionId)
+    if (edition) {
+      return getOfficialEditionDisplayName(edition.id, locale)
+    }
   }
-  return officialRoleLibrary.getEdition('tb', locale)?.name ?? 'Trouble Brewing'
+  return getOfficialEditionDisplayName('tb', locale)
 }
 
 function resolveOfficialSpineColor(editionId: OfficialEditionId): string {
@@ -257,7 +258,10 @@ export function HomeScriptSelector({
       ? 'custom'
       : 'official',
   )
-  const editions = officialRoleLibrary.listEditions(locale)
+  const editions = listOfficialEditionMeta().map((ed) => ({
+    ...ed,
+    displayName: locale === 'en' ? ed.nameEn : ed.name,
+  }))
   const standardEditions = editions.filter((e) => e.category === 'standard')
   const teensyEditions = editions.filter((e) => e.category === 'teensyville')
   const collectionEditions = editions.filter((e) => e.category === 'collection')
@@ -266,33 +270,36 @@ export function HomeScriptSelector({
     selectedScript.kind === 'custom'
       ? customScripts.find((s) => s.id === selectedScript.scriptId)
       : undefined
-  const activeEdition =
+  const activeEditionMeta =
     selectedScript.kind === 'official'
-      ? officialRoleLibrary.getEdition(selectedScript.editionId, locale)
+      ? getOfficialEditionMeta(selectedScript.editionId)
       : undefined
+  const activeEditionName = activeEditionMeta
+    ? getOfficialEditionDisplayName(activeEditionMeta.id, locale)
+    : undefined
   const activeCustomVer = activeCustom
     ? normalizeScriptVersion(activeCustom.version ?? activeCustom.snapshot.version)
     : undefined
   const summaryLabel = activeCustom
     ? `${activeCustom.name}${activeCustomVer ? ` · ${activeCustomVer}` : ''} · ${t('home:rail.rolesCount', { count: activeCustom.snapshot.roles.length })}`
-    : activeEdition
-      ? activeEdition.category === 'collection'
+    : activeEditionMeta && activeEditionName
+      ? activeEditionMeta.category === 'collection'
         ? t('home:rail.editionCollection', {
-            name: activeEdition.name,
-            core: activeEdition.coreRoleCount,
-            traveler: activeEdition.travelerCount,
+            name: activeEditionName,
+            core: activeEditionMeta.coreRoleCount,
+            traveler: activeEditionMeta.travelerCount,
           })
-        : activeEdition.travelerCount > 0
+        : activeEditionMeta.travelerCount > 0
           ? t('home:rail.editionWithTravelers', {
-              name: activeEdition.name,
-              core: activeEdition.coreRoleCount,
-              traveler: activeEdition.travelerCount,
+              name: activeEditionName,
+              core: activeEditionMeta.coreRoleCount,
+              traveler: activeEditionMeta.travelerCount,
             })
           : t('home:rail.editionTeensy', {
-              name: activeEdition.name,
-              core: activeEdition.coreRoleCount,
+              name: activeEditionName,
+              core: activeEditionMeta.coreRoleCount,
             })
-      : officialRoleLibrary.getEdition('tb', locale)?.name ?? 'Trouble Brewing'
+      : getOfficialEditionDisplayName('tb', locale)
 
   return (
     <div className="flex flex-col gap-2">
@@ -355,7 +362,7 @@ export function HomeScriptSelector({
                   key={ed.id}
                   type="button"
                   aria-pressed={active}
-                  title={ed.name}
+                  title={ed.displayName}
                   data-testid={`${testIdPrefix}-official-script-${ed.id}`}
                   onClick={() =>
                     onSelectScript({ kind: 'official', editionId: ed.id })
@@ -371,7 +378,7 @@ export function HomeScriptSelector({
                     className="pointer-events-none absolute inset-y-0 left-0 w-[2.5px]"
                     style={{ backgroundColor: resolveOfficialSpineColor(ed.id) }}
                   />
-                  {ed.name}
+                  {ed.displayName}
                 </button>
               )
             })}
@@ -386,7 +393,7 @@ export function HomeScriptSelector({
                   key={ed.id}
                   type="button"
                   aria-pressed={active}
-                  title={ed.name}
+                  title={ed.displayName}
                   data-testid={`${testIdPrefix}-official-script-${ed.id}`}
                   onClick={() =>
                     onSelectScript({ kind: 'official', editionId: ed.id })
@@ -402,7 +409,7 @@ export function HomeScriptSelector({
                     className="pointer-events-none absolute inset-y-0 left-0 w-[2.5px]"
                     style={{ backgroundColor: resolveOfficialSpineColor(ed.id) }}
                   />
-                  {ed.name}
+                  {ed.displayName}
                 </button>
               )
             })}
@@ -418,7 +425,7 @@ export function HomeScriptSelector({
                     key={ed.id}
                     type="button"
                     aria-pressed={active}
-                    title={ed.name}
+                    title={ed.displayName}
                     data-testid={`${testIdPrefix}-official-script-${ed.id}`}
                     onClick={() =>
                       onSelectScript({ kind: 'official', editionId: ed.id })
@@ -436,10 +443,10 @@ export function HomeScriptSelector({
                         backgroundColor: resolveOfficialSpineColor(ed.id),
                       }}
                     />
-                    <span className="truncate">{ed.name}</span>
+                    <span className="truncate">{ed.displayName}</span>
                     <span className="shrink-0 text-[10px] font-normal text-[var(--ink-muted)] tabular-nums">
                       {t('home:rail.collectionCountBadge', {
-                        count: ed.roleIds.length,
+                        count: ed.roleCount,
                       })}
                     </span>
                   </button>
@@ -601,7 +608,7 @@ function CareerRulerCard({
   canRegister = true,
   onOpenUnlock,
 }: {
-  summaryStats: MatchStatsSummary
+  summaryStats: HomeCareerSummary
   motionOn: boolean
   pageTransition: PageTransitionHandler
   statsLocked?: boolean
@@ -886,7 +893,7 @@ export function StorytellerHomeRail({
   selectedScript: HomeLaunchScriptChoice
   onSelectScript: (next: HomeLaunchScriptChoice) => void
   customScripts: readonly SavedCustomScript[]
-  summaryStats: MatchStatsSummary
+  summaryStats: HomeCareerSummary
   motionOn: boolean
   feedbackAvailable?: boolean
   statsLocked?: boolean

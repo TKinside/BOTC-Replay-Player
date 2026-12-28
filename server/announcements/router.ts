@@ -1,5 +1,4 @@
 import express from 'express'
-import fs from 'node:fs'
 import path from 'node:path'
 import {
   buildClearSessionCookie,
@@ -298,17 +297,25 @@ export function createAnnouncementRouter(
       res.status(400).json({ error: '无效的文件路径' })
       return
     }
-    if (!fs.existsSync(filePath)) {
-      res.status(404).json({ error: '图片不存在' })
-      return
-    }
-    const bytes = fs.readFileSync(filePath)
     res.setHeader('Content-Type', mime)
-    res.setHeader('Content-Length', String(bytes.byteLength))
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'")
-    res.status(200).send(bytes)
+    res.sendFile(
+      filePath,
+      { cacheControl: false, dotfiles: 'deny' },
+      (err) => {
+        if (!err || res.headersSent) return
+        const code = (err as { code?: string }).code
+        const status = (err as { status?: number; statusCode?: number }).status ??
+          (err as { statusCode?: number }).statusCode
+        if (code === 'ENOENT' || status === 404) {
+          res.status(404).json({ error: '图片不存在' })
+          return
+        }
+        res.status(500).json({ error: '读取图片失败' })
+      },
+    )
   })
 
   // Scoped JSON/raw body parser error handler

@@ -382,6 +382,160 @@ interface StatsRoleIdentity {
 }
 
 const DAY_MS = 86_400_000
+const MATCH_STATS_EXTRACT_CACHE_MAX = 500
+
+interface ExtractedMatchSeatRow {
+  seatId: string
+  seatName: string
+  initialRole?: RoleDef
+  initialStatsRole?: StatsRoleIdentity
+  finalRole?: RoleDef
+  alignment: EffectiveAlignmentInfo
+  survived: boolean
+}
+
+interface ExtractedMatchStatsData {
+  outcome: StatsOutcomeInfo
+  scriptName: string
+  title: string
+  nightCount: number
+  dayCount: number
+  playerCount: number
+  seats: ExtractedMatchSeatRow[]
+}
+
+interface CachedMatchStatsEntry {
+  match: Match
+  signature: string
+  data: ExtractedMatchStatsData
+}
+
+const matchStatsExtractCache = new Map<string, CachedMatchStatsEntry>()
+
+function buildMatchStatsSignature(match: Match): string {
+  const firstEv = match.events[0]
+  const lastEv = match.events[match.events.length - 1]
+  const playersSig = match.players
+    .map(
+      (p) =>
+        `${p.id}:${p.name}:${p.roleId ?? ''}:${p.cognitiveOverrideRoleId ?? ''}`,
+    )
+    .join('|')
+  const outcomeSig = match.outcome
+    ? `${match.outcome.winner ?? ''}:${match.outcome.note ?? ''}`
+    : ''
+  const metaOverrides = match.meta?.playerStatusOverrides
+    ? JSON.stringify(match.meta.playerStatusOverrides)
+    : ''
+  return [
+    match.title ?? '',
+    match.script.id,
+    match.script.name,
+    String(match.script.roles.length),
+    String(match.phases.length),
+    String(match.events.length),
+    firstEv ? `${firstEv.id}:${(firstEv.text ?? '').length}` : '',
+    lastEv ? `${lastEv.id}:${(lastEv.text ?? '').length}` : '',
+    outcomeSig,
+    playersSig,
+    metaOverrides,
+  ].join('\u001f')
+}
+
+function extractMatchStatsData(
+  match: Match,
+  lng: AppLocale,
+): ExtractedMatchStatsData {
+  const cacheKey = `${match.id}::${match.updatedAt}::${lng}`
+  const existing = matchStatsExtractCache.get(cacheKey)
+  if (existing) {
+    if (existing.match === match) {
+      matchStatsExtractCache.delete(cacheKey)
+      matchStatsExtractCache.set(cacheKey, existing)
+      return existing.data
+    }
+    const sig = buildMatchStatsSignature(match)
+    if (existing.signature === sig) {
+      existing.match = match
+      matchStatsExtractCache.delete(cacheKey)
+      matchStatsExtractCache.set(cacheKey, existing)
+      return existing.data
+    }
+  }
+
+  const outcome = resolveStatsOutcome(match, lng)
+  const scriptName =
+    localizeScriptName(match.script, lng).trim() ||
+    (lng === 'en' ? 'Unnamed Script' : '未命名剧本')
+  const title = match.title?.trim() || scriptName
+  let nightCount = 0
+  let dayCount = 0
+  for (const phase of match.phases) {
+    if (phase.kind === 'night') nightCount += 1
+    else if (phase.kind === 'day') dayCount += 1
+  }
+  const playerCount = match.players.length
+
+  const timeline = derivePlayerTimeline(match)
+  const statusSync = deriveLivePlayerStatuses(match, timeline)
+  const localizedRoles = localizeScriptRoles(match.script.roles, lng)
+  const rawRoleById = new Map(match.script.roles.map((r) => [r.id, r]))
+  const roleById = new Map(localizedRoles.map((r) => [r.id, r]))
+  const initialById = new Map(timeline.initialPlayers.map((p) => [p.id, p]))
+  const latestById = new Map(timeline.latestPlayers.map((p) => [p.id, p]))
+
+  const seats: ExtractedMatchSeatRow[] = match.players.map((seat) => {
+    const initialPlayer = initialById.get(seat.id) ?? seat
+    const latestPlayer = latestById.get(seat.id) ?? seat
+    const initialRole = resolveSeatRoles(initialPlayer, roleById, lng).trueRole
+    const initialStatsRole = initialRole
+      ? resolveStatsRoleIdentity(
+          rawRoleById.get(initialRole.id) ?? initialRole,
+          initialRole,
+        )
+      : undefined
+    const finalRole = resolveSeatRoles(latestPlayer, roleById, lng).trueRole
+    const alignment = resolveEffectiveAlignment(latestPlayer, roleById, lng)
+    const survived = !(statusSync.byPlayerId.get(seat.id)?.dead ?? false)
+    return {
+      seatId: seat.id,
+      seatName: seat.name,
+      initialRole,
+      initialStatsRole,
+      finalRole,
+      alignment,
+      survived,
+    }
+  })
+
+  const data: ExtractedMatchStatsData = {
+    outcome,
+    scriptName,
+    title,
+    nightCount,
+    dayCount,
+    playerCount,
+    seats,
+  }
+
+  if (matchStatsExtractCache.size >= MATCH_STATS_EXTRACT_CACHE_MAX) {
+    const oldestKey = matchStatsExtractCache.keys().next().value
+    if (oldestKey !== undefined) {
+      matchStatsExtractCache.delete(oldestKey)
+    }
+  }
+  matchStatsExtractCache.set(cacheKey, {
+    match,
+    signature: buildMatchStatsSignature(match),
+    data,
+  })
+  return data
+}
+
+/** Clear the per-match stats extraction cache (primarily for tests or memory release). */
+export function clearMatchStatsCache(): void {
+  matchStatsExtractCache.clear()
+}
 
 function normalizeNameKey(name: string): string {
   return name.trim().toLowerCase()
@@ -1509,16 +1663,18 @@ export function computeMatchStats(
   const recentCandidates: { sortMs: number; point: TrendPoint }[] = []
 
   for (const { match, iso, ms } of filtered) {
-    const outcome = resolveStatsOutcome(match, lng)
-    const scriptName =
-      localizeScriptName(match.script, lng).trim() ||
-      (lng === 'en' ? 'Unnamed Script' : '未命名剧本')
+    const extracted = extractMatchStatsData(match, lng)
+    const {
+      outcome,
+      scriptName,
+      title,
+      nightCount,
+      dayCount,
+      playerCount,
+      seats,
+    } = extracted
     const resolvedVer = versionMap.get(match.id) ?? { versionKey: '__default__' }
     const scriptVersion = resolvedVer.versionLabel
-    const title = match.title?.trim() || scriptName
-    const nightCount = match.phases.filter((p) => p.kind === 'night').length
-    const dayCount = match.phases.filter((p) => p.kind === 'day').length
-    const playerCount = match.players.length
 
     totalPlayers += playerCount
     totalNights += nightCount
@@ -1608,34 +1764,14 @@ export function computeMatchStats(
       },
     })
 
-    const timeline = derivePlayerTimeline(match)
-    const statusSync = deriveLivePlayerStatuses(match, timeline)
-    const localizedRoles = localizeScriptRoles(match.script.roles, lng)
-    const rawRoleById = new Map(match.script.roles.map((r) => [r.id, r]))
-    const roleById = new Map(localizedRoles.map((r) => [r.id, r]))
-    const initialById = new Map(timeline.initialPlayers.map((p) => [p.id, p]))
-    const latestById = new Map(timeline.latestPlayers.map((p) => [p.id, p]))
-
-    for (const seat of match.players) {
-      const identity = resolveIdentity(seat.name, aliasMap, lng)
+    for (const seat of seats) {
+      const identity = resolveIdentity(seat.seatName, aliasMap, lng)
       const playerAcc = getOrCreatePlayerAcc(
         playerAccMap,
         identity,
         ms,
         aliasMap,
       )
-      const initialPlayer = initialById.get(seat.id) ?? seat
-      const latestPlayer = latestById.get(seat.id) ?? seat
-      const initialRole = resolveSeatRoles(initialPlayer, roleById, lng).trueRole
-      const initialStatsRole = initialRole
-        ? resolveStatsRoleIdentity(
-            rawRoleById.get(initialRole.id) ?? initialRole,
-            initialRole,
-          )
-        : undefined
-      const finalRole = resolveSeatRoles(latestPlayer, roleById, lng).trueRole
-      const alignment = resolveEffectiveAlignment(latestPlayer, roleById, lng)
-      const survived = !(statusSync.byPlayerId.get(seat.id)?.dead ?? false)
 
       recordPlayerMatchParticipation({
         match,
@@ -1647,11 +1783,11 @@ export function computeMatchStats(
         scriptVersion,
         playerAcc,
         roleAccMap,
-        initialStatsRole,
-        initialRole,
-        finalRole,
-        alignment,
-        survived,
+        initialStatsRole: seat.initialStatsRole,
+        initialRole: seat.initialRole,
+        finalRole: seat.finalRole,
+        alignment: seat.alignment,
+        survived: seat.survived,
       })
     }
 

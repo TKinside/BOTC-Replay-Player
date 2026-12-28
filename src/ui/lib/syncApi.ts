@@ -103,12 +103,158 @@ async function syncRequest<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T
 }
 
-export function fetchSyncBootstrap(
+type RawCloudMatchEnvelope = Omit<SyncBootstrapResponse['matches'][number], 'match'> & {
+  scriptHash?: string | null
+  match: (Omit<Match, 'script'> & { script?: Match['script']; scriptHash?: string }) | null
+}
+
+type RawCloudScriptEnvelope = Omit<SyncBootstrapResponse['scripts'][number], 'script'> & {
+  snapshotHash?: string | null
+  scriptHash?: string | null
+  script:
+    | (Omit<SavedCustomScript, 'snapshot'> & {
+        snapshot?: SavedCustomScript['snapshot']
+        snapshotHash?: string
+      })
+    | null
+}
+
+type RawSyncBootstrapResponse = Omit<SyncBootstrapResponse, 'matches' | 'scripts'> & {
+  scriptSnapshots?: Record<string, Match['script']>
+  matches: RawCloudMatchEnvelope[]
+  scripts: RawCloudScriptEnvelope[]
+}
+
+/**
+ * Reconstructs inline `match.script` (and `script.snapshot` if deduplicated)
+ * from the optional `scriptSnapshots` map returned when `?dedupeScripts=1` is active.
+ * Legacy responses without `scriptSnapshots` pass through untouched.
+ */
+function hydrateDedupedBootstrap(
+  raw: RawSyncBootstrapResponse,
+): SyncBootstrapResponse {
+  const snapshots =
+    raw.scriptSnapshots && typeof raw.scriptSnapshots === 'object'
+      ? raw.scriptSnapshots
+      : null
+
+  const matches = raw.matches.map((env) => {
+    const rawMatch = env.match
+    if (!rawMatch) {
+      return {
+        clientId: env.clientId,
+        version: env.version,
+        serverUpdatedAt: env.serverUpdatedAt,
+        deletedAt: env.deletedAt,
+        match: null,
+      }
+    }
+    let resolvedScript = rawMatch.script
+    if (!resolvedScript && snapshots) {
+      const hash = env.scriptHash ?? rawMatch.scriptHash
+      if (hash && Object.prototype.hasOwnProperty.call(snapshots, hash)) {
+        resolvedScript = snapshots[hash]
+      }
+    }
+    if (!resolvedScript) {
+      return {
+        clientId: env.clientId,
+        version: env.version,
+        serverUpdatedAt: env.serverUpdatedAt,
+        deletedAt: env.deletedAt,
+        match: null,
+      }
+    }
+    let hydratedMatch: Match
+    if ('scriptHash' in rawMatch) {
+      const rest = { ...rawMatch }
+      delete rest.scriptHash
+      hydratedMatch = { ...rest, script: resolvedScript } as Match
+    } else if (rawMatch.script === resolvedScript) {
+      hydratedMatch = rawMatch as Match
+    } else {
+      hydratedMatch = { ...rawMatch, script: resolvedScript } as Match
+    }
+    return {
+      clientId: env.clientId,
+      version: env.version,
+      serverUpdatedAt: env.serverUpdatedAt,
+      deletedAt: env.deletedAt,
+      match: hydratedMatch,
+    }
+  })
+
+  const scripts = raw.scripts.map((env) => {
+    const rawScript = env.script
+    if (!rawScript) {
+      return {
+        clientId: env.clientId,
+        version: env.version,
+        serverUpdatedAt: env.serverUpdatedAt,
+        deletedAt: env.deletedAt,
+        script: null,
+      }
+    }
+    let resolvedSnapshot = rawScript.snapshot
+    if (!resolvedSnapshot && snapshots) {
+      const hash = env.snapshotHash ?? env.scriptHash ?? rawScript.snapshotHash
+      if (hash && Object.prototype.hasOwnProperty.call(snapshots, hash)) {
+        resolvedSnapshot = snapshots[hash]
+      }
+    }
+    if (!resolvedSnapshot) {
+      return {
+        clientId: env.clientId,
+        version: env.version,
+        serverUpdatedAt: env.serverUpdatedAt,
+        deletedAt: env.deletedAt,
+        script: null,
+      }
+    }
+    let hydratedScript: SavedCustomScript
+    if ('snapshotHash' in rawScript) {
+      const rest = { ...rawScript }
+      delete rest.snapshotHash
+      hydratedScript = { ...rest, snapshot: resolvedSnapshot } as SavedCustomScript
+    } else if (rawScript.snapshot === resolvedSnapshot) {
+      hydratedScript = rawScript as SavedCustomScript
+    } else {
+      hydratedScript = { ...rawScript, snapshot: resolvedSnapshot } as SavedCustomScript
+    }
+    return {
+      clientId: env.clientId,
+      version: env.version,
+      serverUpdatedAt: env.serverUpdatedAt,
+      deletedAt: env.deletedAt,
+      script: hydratedScript,
+    }
+  })
+
+  return {
+    incremental: raw.incremental,
+    hasCloudData: raw.hasCloudData,
+    cursor: raw.cursor,
+    serverTime: raw.serverTime,
+    trashCount: raw.trashCount,
+    usage: raw.usage,
+    matches,
+    scripts,
+    preferences: raw.preferences,
+  }
+}
+
+export async function fetchSyncBootstrap(
   since?: string | null,
   signal?: AbortSignal,
 ): Promise<SyncBootstrapResponse> {
-  const qs = since ? `?since=${encodeURIComponent(since)}` : ''
-  return syncRequest<SyncBootstrapResponse>(`/api/sync/bootstrap${qs}`, { signal })
+  const params = new URLSearchParams()
+  if (since) params.set('since', since)
+  params.set('dedupeScripts', '1')
+  const raw = await syncRequest<RawSyncBootstrapResponse>(
+    `/api/sync/bootstrap?${params.toString()}`,
+    { signal },
+  )
+  return hydrateDedupedBootstrap(raw)
 }
 
 export function pushCloudMatch(params: {

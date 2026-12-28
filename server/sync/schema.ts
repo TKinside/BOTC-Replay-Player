@@ -391,6 +391,11 @@ export function validatePreferencesUpsertBody(
   }
 }
 
+/** Parse a split match `body_json` without re-attaching `script` (for deduped bootstrap). */
+export function hydrateMatchBodyOnly(bodyJson: string): Record<string, unknown> {
+  return JSON.parse(bodyJson) as Record<string, unknown>
+}
+
 /** Reconstruct a full Match object from split `body_json` and `snapshot_json`. */
 export function hydrateMatch(
   bodyJson: string,

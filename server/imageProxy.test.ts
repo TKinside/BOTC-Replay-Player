@@ -1,13 +1,20 @@
-import { describe, expect, it } from 'vitest'
+import dns from 'node:dns/promises'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  clearImageProxyCaches,
+  configureImageProxyDiskCache,
   detectImageMimeFromBytes,
+  fetchProxiedImage,
   isPrivateOrReservedIp,
   normalizeAllowedImageMime,
   parseAndValidateProxyTargetUrl,
   PROXY_CHUNK_IDLE_TIMEOUT_MS,
   PROXY_CONNECT_TIMEOUT_MS,
   PROXY_STREAM_TIMEOUT_MS,
-} from './imageProxy'
+} from './imageProxy.ts'
 
 describe('imageProxy security validation', () => {
   it('allows valid public http and https URLs on standard web ports', () => {
@@ -99,5 +106,190 @@ describe('imageProxy security validation', () => {
     expect(PROXY_STREAM_TIMEOUT_MS).toBeGreaterThan(PROXY_CONNECT_TIMEOUT_MS)
     expect(PROXY_CHUNK_IDLE_TIMEOUT_MS).toBeGreaterThanOrEqual(5000)
     expect(PROXY_CHUNK_IDLE_TIMEOUT_MS).toBeLessThanOrEqual(PROXY_STREAM_TIMEOUT_MS)
+  })
+})
+
+function makePngBuffer(totalBytes: number): Buffer {
+  const header = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  const pad = Buffer.alloc(Math.max(0, totalBytes - header.byteLength), 0x42)
+  return Buffer.concat([header, pad])
+}
+
+async function waitForCondition(check: () => boolean, timeoutMs = 1500): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    if (check()) return
+    await new Promise((r) => setTimeout(r, 15))
+  }
+  throw new Error('Timed out waiting for condition')
+}
+
+describe('imageProxy caching, singleflight, concurrency & disk persistence', () => {
+  const tempDirs: string[] = []
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    configureImageProxyDiskCache(null)
+    clearImageProxyCaches()
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('coalesces concurrent requests for the same URL via singleflight', async () => {
+    vi.spyOn(dns, 'lookup').mockResolvedValue([
+      { address: '93.184.216.34', family: 4 },
+    ] as never)
+
+    const png = makePngBuffer(64)
+    let fetchCalls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      fetchCalls += 1
+      await new Promise((r) => setTimeout(r, 40))
+      return new Response(new Uint8Array(png), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      })
+    })
+
+    const url = 'https://cdn.example.com/singleflight.png'
+    const results = await Promise.all([
+      fetchProxiedImage(url),
+      fetchProxiedImage(url),
+      fetchProxiedImage(url),
+    ])
+
+    expect(fetchCalls).toBe(1)
+    for (const res of results) {
+      expect(res.contentType).toBe('image/png')
+      expect(res.buffer.byteLength).toBe(64)
+    }
+  })
+
+  it('evicts oldest entries from memory LRU when byte cap is exceeded', async () => {
+    clearImageProxyCaches({ memoryMaxBytes: 150 })
+    vi.spyOn(dns, 'lookup').mockResolvedValue([
+      { address: '93.184.216.34', family: 4 },
+    ] as never)
+
+    const png = makePngBuffer(80)
+    const callsByUrl = new Map<string, number>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const u = String(input)
+      callsByUrl.set(u, (callsByUrl.get(u) ?? 0) + 1)
+      return new Response(new Uint8Array(png), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      })
+    })
+
+    const u1 = 'https://cdn.example.com/lru-1.png'
+    const u2 = 'https://cdn.example.com/lru-2.png'
+    await fetchProxiedImage(u1)
+    expect(callsByUrl.get(u1)).toBe(1)
+
+    // Hit u1 from memory cache
+    await fetchProxiedImage(u1)
+    expect(callsByUrl.get(u1)).toBe(1)
+
+    // Fetch u2 (80 + 80 = 160 > 150 -> evicts u1)
+    await fetchProxiedImage(u2)
+    expect(callsByUrl.get(u2)).toBe(1)
+
+    // u1 must now re-fetch upstream
+    await fetchProxiedImage(u1)
+    expect(callsByUrl.get(u1)).toBe(2)
+  })
+
+  it('caps simultaneous outbound upstream fetches via concurrency semaphore', async () => {
+    clearImageProxyCaches({ maxConcurrency: 2 })
+    vi.spyOn(dns, 'lookup').mockResolvedValue([
+      { address: '93.184.216.34', family: 4 },
+    ] as never)
+
+    const png = makePngBuffer(48)
+    let active = 0
+    let maxSeen = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      active += 1
+      maxSeen = Math.max(maxSeen, active)
+      await new Promise((r) => setTimeout(r, 35))
+      active -= 1
+      return new Response(new Uint8Array(png), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      })
+    })
+
+    await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        fetchProxiedImage(`https://cdn.example.com/sem-${i}.png`),
+      ),
+    )
+
+    expect(maxSeen).toBeLessThanOrEqual(2)
+    expect(maxSeen).toBe(2)
+  })
+
+  it('persists images to disk cache, serves hits after memory clear, updates lastAccessAt, and evicts oldest on byte overflow', async () => {
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'botc-img-cache-'))
+    tempDirs.push(cacheDir)
+    configureImageProxyDiskCache({ dir: cacheDir, maxBytes: 180 })
+
+    vi.spyOn(dns, 'lookup').mockResolvedValue([
+      { address: '93.184.216.34', family: 4 },
+    ] as never)
+
+    const png = makePngBuffer(100)
+    const callsByUrl = new Map<string, number>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const u = String(input)
+      callsByUrl.set(u, (callsByUrl.get(u) ?? 0) + 1)
+      return new Response(new Uint8Array(png), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      })
+    })
+
+    const u1 = 'https://cdn.example.com/disk-1.png'
+    const u2 = 'https://cdn.example.com/disk-2.png'
+    await fetchProxiedImage(u1)
+    expect(callsByUrl.get(u1)).toBe(1)
+
+    await waitForCondition(
+      () => fs.readdirSync(cacheDir).filter((f) => f.endsWith('.meta.json')).length === 1,
+    )
+    const metaFile1 = fs.readdirSync(cacheDir).find((f) => f.endsWith('.meta.json'))!
+    const metaBefore = JSON.parse(
+      fs.readFileSync(path.join(cacheDir, metaFile1), 'utf8'),
+    ) as { lastAccessAt: number; byteLength: number }
+    expect(metaBefore.byteLength).toBe(100)
+
+    // Clear memory cache -> next fetch must hit disk without calling upstream fetch
+    clearImageProxyCaches()
+    await new Promise((r) => setTimeout(r, 20))
+    const fromDisk = await fetchProxiedImage(u1)
+    expect(callsByUrl.get(u1)).toBe(1)
+    expect(fromDisk.contentType).toBe('image/png')
+    expect(fromDisk.buffer.byteLength).toBe(100)
+
+    await waitForCondition(() => {
+      try {
+        const metaAfter = JSON.parse(
+          fs.readFileSync(path.join(cacheDir, metaFile1), 'utf8'),
+        ) as { lastAccessAt: number }
+        return metaAfter.lastAccessAt > metaBefore.lastAccessAt
+      } catch {
+        return false
+      }
+    })
+
+    // Writing u2 (100 bytes; total 200 > maxBytes 180) evicts u1 from disk
+    await fetchProxiedImage(u2)
+    await waitForCondition(
+      () => !fs.existsSync(path.join(cacheDir, metaFile1)) &&
+        fs.readdirSync(cacheDir).filter((f) => f.endsWith('.meta.json')).length === 1,
+    )
   })
 })

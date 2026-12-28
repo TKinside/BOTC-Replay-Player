@@ -476,7 +476,15 @@ type RoleMentionEntry = {
   role: RoleDef
 }
 
+const roleMentionEntriesCache = new WeakMap<
+  readonly RoleDef[],
+  RoleMentionEntry[]
+>()
+
 function buildRoleMentionEntries(roles: readonly RoleDef[]): RoleMentionEntry[] {
+  const cached = roleMentionEntriesCache.get(roles)
+  if (cached) return cached
+
   const entries: RoleMentionEntry[] = []
   const seen = new Set<string>()
   for (const role of roles) {
@@ -490,6 +498,7 @@ function buildRoleMentionEntries(roles: readonly RoleDef[]): RoleMentionEntry[] 
     }
   }
   entries.sort((a, b) => b.matchName.length - a.matchName.length)
+  roleMentionEntriesCache.set(roles, entries)
   return entries
 }
 

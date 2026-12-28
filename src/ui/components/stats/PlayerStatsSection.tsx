@@ -1,22 +1,25 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import type { PlayerStatRow } from '@/lib/matchStats'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
+import type { EChartsCoreOption } from '../../lib/echartsSetup'
 import {
   formatPct,
   GRIMOIRE_CHART_PALETTE,
   GRIMOIRE_TOOLTIP_STYLE,
-  type EChartsCoreOption,
-} from '../../lib/echartsSetup'
+} from '../../lib/formatPct'
 import { FACTION_COLOR } from '../../lib/factionColor'
 import { motionExitTransition, motionTransition } from '../../lib/motionPrefs'
 import { DisclosureChevronIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { RoleIcon } from '../RoleIcon'
-import { EChartBox } from './EChartBox'
 import { CopperplateRankSeal, ObservatoryRateBar } from './StatsLedgerTabs'
+
+const EChartBox = lazy(() =>
+  import('./EChartBox').then((m) => ({ default: m.EChartBox })),
+)
 
 type PlayerSortKey =
   | 'games'
@@ -411,11 +414,21 @@ function PlayerDetailDrawer({ player }: { player: PlayerStatRow }) {
         <p className="mb-1 text-xs font-medium text-[var(--ink)]">
           {t('stats:players.radarChartTitle')}
         </p>
-        <EChartBox
-          option={radarOption}
-          height={220}
-          ariaLabel={t('stats:players.radarChartAria', { name: player.displayName })}
-        />
+        <Suspense
+          fallback={
+            <div
+              style={{ height: '220px' }}
+              className="w-full rounded-[2px] bg-[var(--bg-deep)]/35"
+              aria-hidden="true"
+            />
+          }
+        >
+          <EChartBox
+            option={radarOption}
+            height={220}
+            ariaLabel={t('stats:players.radarChartAria', { name: player.displayName })}
+          />
+        </Suspense>
         {missingAlignmentHint && (
           <p className="mt-1 text-center text-[11px] text-[var(--ink-muted)]">
             {missingAlignmentHint}

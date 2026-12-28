@@ -1,6 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@/i18n'
+import {
+  ensureLocaleLoaded,
+  resolveInitialLocale,
+  setAppLocale,
+} from '@/i18n'
 import { App } from '@/ui'
 import '@/ui/styles/index.css'
 
@@ -20,8 +24,24 @@ if (stashed) {
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+function mountApp() {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+}
+
+const initialLocale = resolveInitialLocale()
+if (initialLocale === 'en') {
+  void ensureLocaleLoaded('en')
+    .then(() => {
+      setAppLocale('en', { persist: false })
+    })
+    .catch(() => {
+      // Fall back cleanly to zh-CN if the English chunk fails to load.
+    })
+    .finally(mountApp)
+} else {
+  mountApp()
+}

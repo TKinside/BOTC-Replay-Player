@@ -1,20 +1,26 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { Match } from '@/domain'
 import { getMatchService } from '@/application'
-import { computeMatchStats } from '@/lib/matchStats'
+import {
+  computeHomeCareerSummary,
+  type MatchSummary,
+} from '@/lib/matchSummary'
 import { generateNumberedPlayerNames } from '@/lib/quickAddPlayers'
-import { localizeScriptName } from '@/lib/roleLocalization'
 import { attachSavedScriptLink } from '@/lib/scriptVersioning'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useAuth } from '../hooks/useAuth'
 import { useCloudSync } from '../hooks/useCloudSync'
+import { useCustomAwards } from '../hooks/useCustomAwards'
 import { useCustomScripts } from '../hooks/useCustomScripts'
 import { useLocale } from '../hooks/useLocale'
-import { isSampleMatch } from '@/lib/sampleMatch'
 import type { SocialItemVisibility } from '@/lib/socialContent'
-import { fetchMyMatchesVisibility, updateItemVisibility } from '../lib/socialApi'
+import {
+  fetchMyMatchesVisibility,
+  invalidateSocialCache,
+  updateItemVisibility,
+} from '../lib/socialApi'
 import { pushCloudMatch } from '../lib/syncApi'
 import { getPlayerNameFormatConfig } from '../lib/appSettings'
 import { loadPlayerAliases } from '../lib/playerAliasStorage'
@@ -22,10 +28,12 @@ import {
   countMatchStatuses,
   filterMatches,
   groupMatchesForArchive,
+  resolveMatchListScriptName,
   type MatchGroupMode,
   type MatchStatusCounts,
   type MatchStatusFilter,
 } from '../lib/matchListUtils'
+import { loadMatchEditorPage, preloadRoute } from '../lib/routePreload'
 import {
   MOTION_SPRINGS,
   motionExitTransition,
@@ -68,6 +76,8 @@ const STATUS_FILTER_OPTIONS: readonly {
 ]
 
 const GROUP_MODE_STORAGE_KEY = 'botc:home-group-mode-v1'
+const FLAT_PROGRESSIVE_THRESHOLD = 40
+const FLAT_PROGRESSIVE_PAGE_SIZE = 30
 
 const GROUP_MODE_OPTIONS: readonly {
   id: MatchGroupMode
@@ -329,6 +339,8 @@ function MatchListEmptyState({
           <Link
             to="/import"
             data-testid="home-empty-import-btn"
+            onPointerEnter={() => preloadRoute('/import')}
+            onFocus={() => preloadRoute('/import')}
             className="btn-secondary inline-flex min-h-10 items-center gap-1.5 px-4 text-xs"
           >
             <span>{t('home:rail.importReplays')}</span>
@@ -359,15 +371,41 @@ export function MatchListPage() {
     }
   })
   const { scripts: customScripts, markUsed } = useCustomScripts()
+  const { awards: customAwards } = useCustomAwards()
   const [visibilityMap, setVisibilityMap] = useState<Map<string, SocialItemVisibility>>(
     () => new Map(),
   )
   const [togglingPublicIds, setTogglingPublicIds] = useState<Set<string>>(() => new Set())
   const [publicToast, setPublicToast] = useState<string | null>(null)
   const canTogglePublic = Boolean(user && capabilities.social && user.allowPublicProfile !== false)
+  const visFetchStateRef = useRef<{ userId: string | null; syncedAt: string | null }>({
+    userId: null,
+    syncedAt: null,
+  })
+  const userId = user?.id ?? null
 
   useEffect(() => {
-    if (!user || !capabilities.social) return
+    if (!userId || !capabilities.social) {
+      visFetchStateRef.current = { userId: null, syncedAt: null }
+      return
+    }
+    const prev = visFetchStateRef.current
+    const sameUser = prev.userId === userId
+    // Skip duplicate fetch when initial cloud sync populates `lastSyncedAt` right after login.
+    if (sameUser && prev.syncedAt === null && sync.lastSyncedAt !== null) {
+      visFetchStateRef.current = { userId, syncedAt: sync.lastSyncedAt }
+      return
+    }
+    const isSubsequentSync =
+      sameUser && prev.syncedAt !== null && prev.syncedAt !== sync.lastSyncedAt
+    if (sameUser && prev.syncedAt === sync.lastSyncedAt) {
+      return
+    }
+    visFetchStateRef.current = { userId, syncedAt: sync.lastSyncedAt }
+    if (isSubsequentSync) {
+      invalidateSocialCache('social:my-matches')
+    }
+
     const controller = new AbortController()
     void fetchMyMatchesVisibility(controller.signal)
       .then((list) => {
@@ -378,31 +416,52 @@ export function MatchListPage() {
         // Non-blocking
       })
     return () => controller.abort()
-  }, [user, capabilities.social, sync.lastSyncedAt])
-  const [matches, setMatches] = useState<Match[]>([])
+  }, [userId, capabilities.social, sync.lastSyncedAt])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const warm = () => {
+      void loadMatchEditorPage().catch(() => {})
+    }
+    const idleWin = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof idleWin.requestIdleCallback === 'function') {
+      const id = idleWin.requestIdleCallback(warm, { timeout: 2500 })
+      return () => idleWin.cancelIdleCallback?.(id)
+    }
+    const timer = window.setTimeout(warm, 1200)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  const [matches, setMatches] = useState<MatchSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
-  const [pendingDeleteMatch, setPendingDeleteMatch] = useState<Match | null>(
+  const [pendingDeleteMatch, setPendingDeleteMatch] = useState<MatchSummary | null>(
     null,
   )
-  const [deletingMatch, setDeletingMatch] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const handleToggleMatchPublic = useCallback(
-    async (match: Match) => {
-      if (!user || !capabilities.social || togglingPublicIds.has(match.id)) return
-      const currentVis = visibilityMap.get(match.id)
+    async (summary: MatchSummary) => {
+      if (!user || !capabilities.social || togglingPublicIds.has(summary.id)) return
+      const currentVis = visibilityMap.get(summary.id)
       const nextVis: SocialItemVisibility = currentVis === 'public' ? 'private' : 'public'
-      setTogglingPublicIds((prev) => new Set(prev).add(match.id))
+      setTogglingPublicIds((prev) => new Set(prev).add(summary.id))
       setError(null)
       try {
-        if (nextVis === 'public' && !visibilityMap.has(match.id)) {
-          await pushCloudMatch({ match, baseVersion: null, force: true })
+        if (nextVis === 'public' && !visibilityMap.has(summary.id)) {
+          const fullMatch = await getMatchService().get(summary.id)
+          if (!fullMatch) {
+            throw new Error(t('home:errors.togglePublicFailed'))
+          }
+          await pushCloudMatch({ match: fullMatch, baseVersion: null, force: true })
         }
-        await updateItemVisibility('match', match.id, nextVis)
+        await updateItemVisibility('match', summary.id, nextVis)
         setVisibilityMap((prev) => {
           const next = new Map(prev)
-          next.set(match.id, nextVis)
+          next.set(summary.id, nextVis)
           return next
         })
         setPublicToast(
@@ -414,7 +473,7 @@ export function MatchListPage() {
       } finally {
         setTogglingPublicIds((prev) => {
           const next = new Set(prev)
-          next.delete(match.id)
+          next.delete(summary.id)
           return next
         })
       }
@@ -424,6 +483,7 @@ export function MatchListPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<MatchStatusFilter>('all')
   const [groupMode, setGroupMode] = useState<MatchGroupMode>(loadStoredGroupMode)
+  const [flatVisibleLimit, setFlatVisibleLimit] = useState(FLAT_PROGRESSIVE_PAGE_SIZE)
   const [drawerExpandedKeys, setDrawerExpandedKeys] = useState<Set<string> | null>(
     null,
   )
@@ -438,6 +498,7 @@ export function MatchListPage() {
 
   const handleGroupModeChange = useCallback((next: MatchGroupMode) => {
     setGroupMode(next)
+    setFlatVisibleLimit(FLAT_PROGRESSIVE_PAGE_SIZE)
     setDrawerExpandedKeys(null)
     setSearchExpandedKeys(null)
     try {
@@ -449,7 +510,13 @@ export function MatchListPage() {
 
   const handleSearchChange = useCallback((next: string) => {
     setSearchQuery(next)
+    setFlatVisibleLimit(FLAT_PROGRESSIVE_PAGE_SIZE)
     setSearchExpandedKeys(null)
+  }, [])
+
+  const handleStatusFilterChange = useCallback((next: MatchStatusFilter) => {
+    setStatusFilter(next)
+    setFlatVisibleLimit(FLAT_PROGRESSIVE_PAGE_SIZE)
   }, [])
 
   const effectiveSelectedScript: HomeLaunchScriptChoice =
@@ -458,23 +525,12 @@ export function MatchListPage() {
       ? { kind: 'official', editionId: 'tb' }
       : selectedScript
 
-  const reload = useCallback(async () => {
-    setLoading(true)
-    try {
-      setMatches(await getMatchService().list())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t('home:errors.loadFailed'))
-    } finally {
-      setLoading(false)
-    }
-  }, [t])
-
   useEffect(() => {
     let cancelled = false
     const service = getMatchService()
     const loadList = async () => {
       try {
-        const list = await service.list()
+        const list = await service.listMatchSummaries()
         if (!cancelled) setMatches(list)
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : t('home:errors.loadFailed'))
@@ -550,31 +606,50 @@ export function MatchListPage() {
   }
 
   async function confirmDeleteMatch() {
-    if (!pendingDeleteMatch || deletingMatch) return
+    if (!pendingDeleteMatch) return
     const target = pendingDeleteMatch
-    setDeletingMatch(true)
+    const prevIndex = matches.findIndex((m) => m.id === target.id)
+    const prevVis = visibilityMap.get(target.id)
+    setPendingDeleteMatch(null)
+    setError(null)
+    setMatches((prev) => prev.filter((m) => m.id !== target.id))
+    if (prevVis !== undefined) {
+      setVisibilityMap((prev) => {
+        const next = new Map(prev)
+        next.delete(target.id)
+        return next
+      })
+    }
     try {
       await getMatchService().delete(target.id)
-      setPendingDeleteMatch(null)
-      await reload()
     } catch (e) {
+      setMatches((prev) => {
+        if (prev.some((m) => m.id === target.id)) return prev
+        const restored = prev.slice()
+        const insertAt =
+          prevIndex >= 0 && prevIndex <= restored.length
+            ? prevIndex
+            : restored.length
+        restored.splice(insertAt, 0, target)
+        return restored
+      })
+      if (prevVis !== undefined) {
+        setVisibilityMap((prev) => {
+          const next = new Map(prev)
+          next.set(target.id, prevVis)
+          return next
+        })
+      }
       setError(e instanceof Error ? e.message : t('home:errors.deleteFailed'))
-    } finally {
-      setDeletingMatch(false)
     }
   }
 
   const summaryStats = useMemo(
-    () =>
-      computeMatchStats(
-        matches,
-        { timeRange: 'all', minGames: 1 },
-        loadPlayerAliases(),
-      ),
-    [matches],
+    () => computeHomeCareerSummary(matches, loadPlayerAliases(), locale),
+    [matches, locale],
   )
   const realLocalMatchCount = useMemo(
-    () => matches.filter((m) => !isSampleMatch(m)).length,
+    () => matches.filter((m) => !m.isSample).length,
     [matches],
   )
   const showGuestSyncBanner =
@@ -640,6 +715,14 @@ export function MatchListPage() {
 
   const featuredMatch = filteredMatches[0] ?? null
   const remainingMatches = filteredMatches.slice(1)
+  const paginateFlat = filteredMatches.length > FLAT_PROGRESSIVE_THRESHOLD
+  const visibleRemainingMatches = paginateFlat
+    ? remainingMatches.slice(0, Math.max(0, flatVisibleLimit - 1))
+    : remainingMatches
+  const flatRemainingCount = Math.max(
+    0,
+    remainingMatches.length - visibleRemainingMatches.length,
+  )
 
   const selectedScriptLabel = resolveSelectedScriptLabel(
     effectiveSelectedScript,
@@ -662,6 +745,8 @@ export function MatchListPage() {
               <Link
                 to="/import"
                 data-testid="mobile-home-import-btn"
+                onPointerEnter={() => preloadRoute('/import')}
+                onFocus={() => preloadRoute('/import')}
                 onClick={(e) => pageTransition(e, '/import')}
                 className="btn-secondary inline-flex min-h-8 shrink-0 items-center px-2.5 py-1 text-xs touch-manipulation"
               >
@@ -763,7 +848,7 @@ export function MatchListPage() {
           searchQuery={searchQuery}
           onSearchChange={handleSearchChange}
           statusFilter={statusFilter}
-          onStatusFilterChange={setStatusFilter}
+          onStatusFilterChange={handleStatusFilterChange}
           groupMode={groupMode}
           onGroupModeChange={handleGroupModeChange}
           counts={statusCounts}
@@ -840,41 +925,56 @@ export function MatchListPage() {
           />
         ) : groupMode === 'flat' ? (
           <div className="flex flex-col gap-4">
-            <AnimatePresence mode="popLayout" initial={false}>
-              {featuredMatch ? (
-                <FeaturedMatchCard
-                  key={featuredMatch.id}
-                  match={featuredMatch}
-                  motionOn={motionOn}
-                  pageTransition={pageTransition}
-                  onDelete={() => setPendingDeleteMatch(featuredMatch)}
-                  isPublic={Boolean(user) && visibilityMap.get(featuredMatch.id) === 'public'}
-                  canTogglePublic={canTogglePublic && !isSampleMatch(featuredMatch)}
-                  togglingPublic={togglingPublicIds.has(featuredMatch.id)}
-                  onTogglePublic={() => void handleToggleMatchPublic(featuredMatch)}
-                />
-              ) : null}
-            </AnimatePresence>
+            {featuredMatch ? (
+              <FeaturedMatchCard
+                key={featuredMatch.id}
+                match={featuredMatch}
+                customAwards={customAwards}
+                motionOn={motionOn}
+                pageTransition={pageTransition}
+                onDelete={() => setPendingDeleteMatch(featuredMatch)}
+                isPublic={Boolean(user) && visibilityMap.get(featuredMatch.id) === 'public'}
+                canTogglePublic={canTogglePublic && !featuredMatch.isSample}
+                togglingPublic={togglingPublicIds.has(featuredMatch.id)}
+                onTogglePublic={() => void handleToggleMatchPublic(featuredMatch)}
+              />
+            ) : null}
 
-            {remainingMatches.length > 0 ? (
+            {visibleRemainingMatches.length > 0 ? (
               <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <AnimatePresence mode="popLayout" initial={false}>
-                  {remainingMatches.map((match, index) => (
-                    <CompactMatchCard
-                      key={match.id}
-                      match={match}
-                      index={index}
-                      motionOn={motionOn}
-                      pageTransition={pageTransition}
-                      onDelete={() => setPendingDeleteMatch(match)}
-                      isPublic={Boolean(user) && visibilityMap.get(match.id) === 'public'}
-                      canTogglePublic={canTogglePublic && !isSampleMatch(match)}
-                      togglingPublic={togglingPublicIds.has(match.id)}
-                      onTogglePublic={() => void handleToggleMatchPublic(match)}
-                    />
-                  ))}
-                </AnimatePresence>
+                {visibleRemainingMatches.map((match, index) => (
+                  <CompactMatchCard
+                    key={match.id}
+                    match={match}
+                    customAwards={customAwards}
+                    index={index}
+                    motionOn={motionOn}
+                    pageTransition={pageTransition}
+                    onDelete={() => setPendingDeleteMatch(match)}
+                    isPublic={Boolean(user) && visibilityMap.get(match.id) === 'public'}
+                    canTogglePublic={canTogglePublic && !match.isSample}
+                    togglingPublic={togglingPublicIds.has(match.id)}
+                    onTogglePublic={() => void handleToggleMatchPublic(match)}
+                  />
+                ))}
               </ul>
+            ) : null}
+
+            {flatRemainingCount > 0 ? (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  data-testid="home-flat-show-more"
+                  onClick={() =>
+                    setFlatVisibleLimit((n) => n + FLAT_PROGRESSIVE_PAGE_SIZE)
+                  }
+                  className="btn-secondary min-h-9 border-[var(--brass)]/55 px-5 py-1.5 text-xs font-medium text-[var(--ink)] tabular-nums touch-manipulation"
+                >
+                  {locale === 'en'
+                    ? `Show more (+${flatRemainingCount})`
+                    : `显示更多 (+${flatRemainingCount})`}
+                </button>
+              </div>
             ) : null}
           </div>
         ) : (
@@ -885,6 +985,7 @@ export function MatchListPage() {
             expandedKeys={effectiveExpandedKeys}
             onToggleGroup={handleToggleDrawerGroup}
             onToggleAll={handleToggleAllDrawers}
+            customAwards={customAwards}
             motionOn={motionOn}
             pageTransition={pageTransition}
             onDeleteMatch={(match) => setPendingDeleteMatch(match)}
@@ -892,7 +993,7 @@ export function MatchListPage() {
               Boolean(user) && visibilityMap.get(match.id) === 'public'
             }
             canToggleMatchPublic={(match) =>
-              canTogglePublic && !isSampleMatch(match)
+              canTogglePublic && !match.isSample
             }
             isTogglingPublic={(match) => togglingPublicIds.has(match.id)}
             onToggleMatchPublic={(match) => void handleToggleMatchPublic(match)}
@@ -927,17 +1028,12 @@ export function MatchListPage() {
             ? t('home:deleteConfirm.description', {
                 name:
                   pendingDeleteMatch.title ||
-                  localizeScriptName(pendingDeleteMatch.script, locale),
+                  resolveMatchListScriptName(pendingDeleteMatch, locale),
               })
             : ''
         }
-        confirmLabel={
-          deletingMatch
-            ? t('home:deleteConfirm.deleting')
-            : t('home:deleteConfirm.title')
-        }
+        confirmLabel={t('home:deleteConfirm.title')}
         cancelLabel={t('common:actions.cancel')}
-        busy={deletingMatch}
         testId="delete-match-confirm-dialog"
         onCancel={() => setPendingDeleteMatch(null)}
         onConfirm={() => void confirmDeleteMatch()}

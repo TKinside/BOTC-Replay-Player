@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import { useLocale } from '../../../hooks/useLocale'
 import type { GlobalStatsBucketItem, GlobalStatsTrendItem } from '../../../lib/globalStatsApi'
+import type { EChartsCoreOption } from '../../../lib/echartsSetup'
 import {
   GRIMOIRE_AXIS_LINE,
   GRIMOIRE_AXIS_TICK,
@@ -8,11 +9,13 @@ import {
   GRIMOIRE_LEGEND_STYLE,
   GRIMOIRE_SPLIT_LINE,
   GRIMOIRE_TOOLTIP_STYLE,
-  type EChartsCoreOption,
-} from '../../../lib/echartsSetup'
+} from '../../../lib/formatPct'
 import { TarotCornerBrackets } from '../../GrimoireOrnaments'
-import { EChartBox } from '../EChartBox'
 import { ObservatoryRateBar } from '../StatsLedgerTabs'
+
+const EChartBox = lazy(() =>
+  import('../EChartBox').then((m) => ({ default: m.EChartBox })),
+)
 
 const BUCKET_LABEL_KEYS = {
   '5-6': 'stats:global.filters.bucket5_6',
@@ -138,11 +141,21 @@ export function GlobalOverviewSection({
           </p>
         ) : (
           <div className="relative z-10">
-            <EChartBox
-              option={trendOption}
-              height={220}
-              ariaLabel={t('stats:global.overview.trendTitle')}
-            />
+            <Suspense
+              fallback={
+                <div
+                  style={{ height: '220px' }}
+                  className="w-full rounded-[2px] bg-[var(--bg-deep)]/35"
+                  aria-hidden="true"
+                />
+              }
+            >
+              <EChartBox
+                option={trendOption}
+                height={220}
+                ariaLabel={t('stats:global.overview.trendTitle')}
+              />
+            </Suspense>
           </div>
         )}
       </section>

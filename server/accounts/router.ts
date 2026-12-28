@@ -54,6 +54,13 @@ function getClientIp(req: express.Request): string {
   return req.ip || req.socket?.remoteAddress || 'unknown'
 }
 
+function isMaintenanceBlocking(state: unknown): boolean {
+  if (!state || typeof state !== 'object') return false
+  const obj = state as { enabled?: unknown; bypass?: unknown }
+  if (obj.enabled === false) return false
+  return obj.bypass !== true
+}
+
 interface RouterGuards {
   requireWriteOrigin: express.RequestHandler
   requireAdminAuth: express.RequestHandler
@@ -109,6 +116,16 @@ function mountPublicAndAuthRoutes(
   router.get('/api/capabilities', (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
+    const maintenance = options.getMaintenanceState?.(req) ?? null
+    const authFields = isMaintenanceBlocking(maintenance)
+      ? {}
+      : (() => {
+          const current = guards.getCurrentUser(req)
+          return {
+            authenticated: current !== null,
+            user: current?.user ?? null,
+          }
+        })()
     res.status(200).json({
       available: true,
       auth: true,
@@ -118,7 +135,8 @@ function mountPublicAndAuthRoutes(
       registrationMode: options.userStore.getRegistrationMode(),
       cosBackupConfigured: options.cosBackupConfigured,
       cosMediaConfigured: options.cosMediaConfigured,
-      maintenance: options.getMaintenanceState?.(req) ?? null,
+      maintenance,
+      ...authFields,
     })
   })
 

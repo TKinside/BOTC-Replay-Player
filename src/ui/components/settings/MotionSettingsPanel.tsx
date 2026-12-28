@@ -1,5 +1,5 @@
 import { LayoutGroup, motion } from 'motion/react'
-import { SUPPORTED_LOCALES } from '@/i18n'
+import { setAppLocaleAsync, SUPPORTED_LOCALES } from '@/i18n'
 import { useLocale } from '../../hooks/useLocale'
 import type { AppSettings } from '../../lib/appSettings'
 import {
@@ -25,7 +25,7 @@ export function MotionSettingsPanel({
   prefersReducedMotion: boolean
   onUpdate: (patch: Partial<AppSettings>) => void
 }) {
-  const { locale, setLocale, t } = useLocale()
+  const { locale, t } = useLocale()
   const motionOn = effectiveMotionLevel !== 'off'
 
   return (
@@ -59,7 +59,9 @@ export function MotionSettingsPanel({
                   role="radio"
                   aria-checked={active}
                   data-testid={`setting-locale-${loc}`}
-                  onClick={() => setLocale(loc)}
+                  onClick={() => {
+                    void setAppLocaleAsync(loc)
+                  }}
                   className={`relative min-h-8 rounded-[2px] px-3 py-1 text-xs transition-colors touch-manipulation ${
                     active
                       ? 'font-medium text-[var(--accent)]'

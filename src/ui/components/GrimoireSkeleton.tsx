@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react'
+import { DEFAULT_LOADING_DELAY_MS } from '../hooks/useMinimumLoadingDuration'
 import { TarotCornerBrackets } from './GrimoireOrnaments'
 import { AstrolabeLoader } from './motion/AstrolabeLoader'
 
@@ -155,14 +157,24 @@ function PanelSkeletonBody() {
 
 /**
  * 1px copperplate structural skeleton shown while local IndexedDB or lazy route chunks resolve.
+ * Visually defers reveal by `delayMs` (150ms default) via GPU CSS keyframes so fast local reads
+ * never flash a skeleton while preserving `role="status"` and `sr-only` accessibility immediately.
  */
 export function GrimoireSkeleton({
   variant,
   label,
+  delayMs = DEFAULT_LOADING_DELAY_MS,
 }: {
   variant: GrimoireSkeletonVariant
   label: string
+  delayMs?: number
 }) {
+  const delayed = Number.isFinite(delayMs) && delayMs > 0
+  const revealStyle =
+    delayed && delayMs !== DEFAULT_LOADING_DELAY_MS
+      ? ({ '--skeleton-delay': `${delayMs}ms` } as CSSProperties)
+      : undefined
+
   return (
     <div
       role="status"
@@ -172,14 +184,19 @@ export function GrimoireSkeleton({
       className="relative w-full"
     >
       <span className="sr-only">{label}</span>
-      <div aria-hidden="true" className="opacity-55">
-        {variant === 'home' ? <HomeSkeletonBody /> : null}
-        {variant === 'editor' ? <EditorSkeletonBody /> : null}
-        {variant === 'stats' ? <StatsSkeletonBody /> : null}
-        {variant === 'panel' ? <PanelSkeletonBody /> : null}
-      </div>
-      <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
-        <AstrolabeLoader label={label} delayMs={0} framed />
+      <div
+        className={delayed ? 'grimoire-skeleton-reveal relative w-full' : 'relative w-full'}
+        style={revealStyle}
+      >
+        <div aria-hidden="true" className="opacity-55">
+          {variant === 'home' ? <HomeSkeletonBody /> : null}
+          {variant === 'editor' ? <EditorSkeletonBody /> : null}
+          {variant === 'stats' ? <StatsSkeletonBody /> : null}
+          {variant === 'panel' ? <PanelSkeletonBody /> : null}
+        </div>
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
+          <AstrolabeLoader label={label} delayMs={0} framed />
+        </div>
       </div>
     </div>
   )

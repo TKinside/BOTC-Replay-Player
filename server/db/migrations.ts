@@ -444,6 +444,18 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       }
     },
   },
+  {
+    version: 8,
+    name: 'phase8_sync_and_social_perf_indexes',
+    up(db) {
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_user_matches_user_server_updated
+          ON user_matches (user_id, server_updated_at);
+        CREATE INDEX IF NOT EXISTS idx_user_scripts_user_server_updated
+          ON user_scripts (user_id, server_updated_at);
+      `)
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

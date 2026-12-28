@@ -161,44 +161,15 @@ export function DefaultScriptEmblem({
 }
 
 const ASTROLABE_TICK_ANGLES = Array.from({ length: 24 }, (_, idx) => idx * 15)
-const WING_BREATH_PERIOD_S = 18
 const LENS_SPRING = { stiffness: 260, damping: 32, mass: 0.6 } as const
 const LENS_RADIUS_PX = 160
-
-function useBreathClock(running: boolean): MotionValue<number> {
-  const clock = useMotionValue(0)
-  const lastTsRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    if (!running) {
-      lastTsRef.current = null
-      return
-    }
-    let rafId = 0
-    const tick = (now: number) => {
-      if (lastTsRef.current !== null) {
-        const dt = Math.min(0.05, Math.max(0, (now - lastTsRef.current) / 1000))
-        clock.set(clock.get() + dt)
-      }
-      lastTsRef.current = now
-      rafId = window.requestAnimationFrame(tick)
-    }
-    rafId = window.requestAnimationFrame(tick)
-    return () => {
-      window.cancelAnimationFrame(rafId)
-      lastTsRef.current = null
-    }
-  }, [running, clock])
-
-  return clock
-}
 
 /**
  * Symmetrical folio-book margin etchings tucked beside the centered sheet:
  * - Left wing: sepia Gothic clocktower spire & lunar phases + faint meridian guide.
  * - Right wing: classical armillary sphere astrolabe + 1px slow vector cursor arc.
- * Breathes in 18s anti-phase (lunar vs solar) on spacious desktops, lights a 160px
- * candle lens under fine pointers, and dims silently on `/matches/*` routes.
+ * Breathes in 18s anti-phase (lunar vs solar) via pure GPU CSS `@keyframes`, lights
+ * a 160px candle lens under fine pointers, and dims silently on `/matches/*` routes.
  */
 export function WideMarginConstellations({
   dimmed = false,
@@ -209,22 +180,13 @@ export function WideMarginConstellations({
   const motionOn = useMotionEnabled()
   const leftRef = useRef<HTMLDivElement | null>(null)
   const rightRef = useRef<HTMLDivElement | null>(null)
-  const breathT = useBreathClock(flags.runConstellations && !dimmed)
-  const dimMix = useMotionValue(dimmed ? 1 : 0)
   const pointer = useWingPointer(leftRef, rightRef, motionOn)
-
-  useEffect(() => {
-    const ctrl = animate(dimMix, dimmed ? 1 : 0, {
-      duration: motionOn ? 0.3 : 0,
-      ease: MOTION_EASE,
-    })
-    return () => ctrl.stop()
-  }, [dimmed, dimMix, motionOn])
 
   return (
     <div
       data-testid="wide-margin-constellations"
       data-constellations-active={flags.runConstellations ? 'true' : 'false'}
+      data-breath-enabled={flags.ambientEnabled ? 'true' : 'false'}
       data-dimmed={dimmed ? 'true' : 'false'}
       aria-hidden="true"
       className="pointer-events-none fixed inset-y-0 left-0 right-0 z-0 hidden overflow-hidden select-none xl:block"
@@ -234,9 +196,6 @@ export function WideMarginConstellations({
         side="left"
         imageUrl={wingClocktowerUrl}
         dimmed={dimmed}
-        breathT={breathT}
-        dimMix={dimMix}
-        phase={0}
         lensActive={pointer.side === 'left'}
         pointerX={pointer.leftX}
         pointerY={pointer.leftY}
@@ -263,9 +222,6 @@ export function WideMarginConstellations({
         side="right"
         imageUrl={wingAstrolabeUrl}
         dimmed={dimmed}
-        breathT={breathT}
-        dimMix={dimMix}
-        phase={Math.PI}
         lensActive={pointer.side === 'right'}
         pointerX={pointer.rightX}
         pointerY={pointer.rightY}
@@ -284,9 +240,6 @@ interface EtchingWingProps {
   side: 'left' | 'right'
   imageUrl: string
   dimmed: boolean
-  breathT: MotionValue<number>
-  dimMix: MotionValue<number>
-  phase: number
   lensActive: boolean
   pointerX: MotionValue<number>
   pointerY: MotionValue<number>
@@ -298,20 +251,11 @@ function EtchingWing({
   side,
   imageUrl,
   dimmed,
-  breathT,
-  dimMix,
-  phase,
   lensActive,
   pointerX,
   pointerY,
   children,
 }: EtchingWingProps) {
-  const baseOpacity = useTransform([breathT, dimMix], ([t, m]: number[]) => {
-    const breath =
-      0.24 + 0.04 * Math.sin((2 * Math.PI * t) / WING_BREATH_PERIOD_S + phase)
-    return breath + (0.11 - breath) * m
-  })
-
   return (
     <div
       ref={ref}
@@ -320,13 +264,12 @@ function EtchingWing({
         side === 'left' ? 'left-0' : 'right-0'
       }`}
     >
-      <motion.div
+      <div
         data-testid={`wing-etching-base-${side}`}
-        className="grimoire-wing-etching"
+        className="grimoire-wing-etching grimoire-wing-breath"
         data-side={side}
         style={{
           backgroundImage: `url(${imageUrl})`,
-          opacity: baseOpacity,
         }}
       />
       <WingCandleLens
@@ -337,12 +280,12 @@ function EtchingWing({
         pointerX={pointerX}
         pointerY={pointerY}
       />
-      <motion.div
-        className="pointer-events-none absolute inset-0"
-        style={{ opacity: baseOpacity }}
+      <div
+        data-side={side}
+        className="grimoire-wing-breath pointer-events-none absolute inset-0"
       >
         {children}
-      </motion.div>
+      </div>
     </div>
   )
 }

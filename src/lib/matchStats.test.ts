@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Match, RoleDef } from '@/domain'
 import { setAppLocale } from '@/i18n'
-import { computeMatchStats } from './matchStats'
+import { clearMatchStatsCache, computeMatchStats } from './matchStats'
 import { SAMPLE_MATCH_META_KEY } from './sampleMatch'
 
 const ROLES: RoleDef[] = [
@@ -711,5 +711,37 @@ describe('computeMatchStats same-name role merging and versions', () => {
     expect(summary.roles).toHaveLength(1)
     expect(summary.roles[0]!.versions[0]!.label).toBe('Official')
     expect(summary.roles[0]!.versions[1]!.label).toBe('Beta +1 scripts')
+  })
+
+  it('memoizes per-match stats extraction safely across updatedAt and locale changes', () => {
+    clearMatchStatsCache()
+    const base = makeMatch({
+      id: 'cache-m1',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+      outcome: { winner: 'good' },
+      players: [{ id: 'p1', seatIndex: 0, name: 'Alice', roleId: 'washerwoman' }],
+    })
+
+    const zh1 = computeMatchStats([base], { timeRange: 'all', minGames: 1 }, undefined, 'zh-CN')
+    const zh2 = computeMatchStats([base], { timeRange: 'all', minGames: 1 }, undefined, 'zh-CN')
+    expect(zh2).toEqual(zh1)
+    expect(zh2.scripts[0]!.scriptName).toBe('暗流涌动')
+
+    const en1 = computeMatchStats([base], { timeRange: 'all', minGames: 1 }, undefined, 'en')
+    expect(en1.scripts[0]!.scriptName).toBe('Trouble Brewing')
+    expect(en1.roles[0]!.role.name).toBe('Washerwoman')
+
+    const updated = makeMatch({
+      id: 'cache-m1',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T11:00:00.000Z',
+      outcome: { winner: 'evil' },
+      players: [{ id: 'p1', seatIndex: 0, name: 'Alice', roleId: 'imp' }],
+    })
+    const zhUpdated = computeMatchStats([updated], { timeRange: 'all', minGames: 1 }, undefined, 'zh-CN')
+    expect(zhUpdated.evilWins).toBe(1)
+    expect(zhUpdated.goodWins).toBe(0)
+    expect(zhUpdated.roles[0]!.role.id).toBe('imp')
   })
 })

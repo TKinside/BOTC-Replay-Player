@@ -1,12 +1,34 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
+  assignCognitiveOverrideRole as domainAssignCognitiveOverrideRole,
+  assignRole as domainAssignRole,
   OUTCOME_SOURCE_META_KEY,
   readMatchDemonBluffs,
   readMatchPlayerAwards,
+  removeEvent as domainRemoveEvent,
+  reorderEvent as domainReorderEvent,
   resolveMatchOutcome,
+  setMatchDemonBluffs,
+  setMatchOutcome,
+  swapPlayerSeats as domainSwapPlayerSeats,
+  toggleMatchPlayerAward,
+  updateEvent as domainUpdateEvent,
+  updatePlayer as domainUpdatePlayer,
+  updatePlayerStatusOverrides as domainUpdatePlayerStatusOverrides,
+  type GameEvent,
+  type ManualPlayerStatusOverrides,
   type Match,
+  type UpdateEventPatch,
 } from '@/domain'
 import { getMatchService } from '@/application'
 import { warmMatchExportAssets } from '@/adapters/export'
@@ -73,9 +95,7 @@ import {
 import { SeatingCircle } from '../components/SeatingCircle'
 import { DemonBluffsBar } from '../components/DemonBluffsBar'
 import { TableRosterOverview } from '../components/TableRosterOverview'
-import { GrimoireImportModal } from '../components/GrimoireImportModal'
 import { ScriptJsonImport } from '../components/ScriptJsonImport'
-import { ScriptLibraryModal } from '../components/ScriptLibraryModal'
 import { MatchAwardsModal } from '../components/MatchAwardsModal'
 import { MatchSnapshotsModal } from '../components/sync/MatchSnapshotsModal'
 import { ShareItemModal } from '../components/social/ShareItemModal'
@@ -91,12 +111,72 @@ import {
 import { GrimoirePopover } from '../components/motion/GrimoirePopover'
 import { ChapterOpeningCurtain } from '../components/motion/ChapterOpeningCurtain'
 import { ProcessProgressCard } from '../components/motion/ProcessProgressCard'
-import { ReplayPlaybackPanel } from '../components/ReplayPlaybackPanel'
-import {
-  ExportPanel,
-  type ExportResultInfo,
-} from '../components/ExportPanel'
+import type { ExportResultInfo } from '../components/ExportPanel'
 import { resolveMatchStatusBadge } from '../lib/matchStatusBadge'
+
+const ReplayPlaybackPanel = lazy(() =>
+  import('../components/ReplayPlaybackPanel').then((m) => ({
+    default: m.ReplayPlaybackPanel,
+  })),
+)
+const ExportPanel = lazy(() =>
+  import('../components/ExportPanel').then((m) => ({
+    default: m.ExportPanel,
+  })),
+)
+const ScriptLibraryModal = lazy(() =>
+  import('../components/ScriptLibraryModal').then((m) => ({
+    default: m.ScriptLibraryModal,
+  })),
+)
+const GrimoireImportModal = lazy(() =>
+  import('../components/GrimoireImportModal').then((m) => ({
+    default: m.GrimoireImportModal,
+  })),
+)
+
+const TITLE_DEBOUNCE_MS = 300
+
+function insertEventAtPhaseIndex(
+  match: Match,
+  event: GameEvent,
+  phaseId: string,
+  indexInPhase: number,
+): Match {
+  if (match.events.some((e) => e.id === event.id)) return match
+  const restored: GameEvent =
+    event.phaseId === phaseId ? event : { ...event, phaseId }
+  const phaseEventIndices: number[] = []
+  for (let i = 0; i < match.events.length; i += 1) {
+    if (match.events[i]!.phaseId === phaseId) {
+      phaseEventIndices.push(i)
+    }
+  }
+  let insertAt: number
+  if (phaseEventIndices.length === 0) {
+    const targetPhasePos = match.phases.findIndex((p) => p.id === phaseId)
+    const phasePosById = new Map(match.phases.map((p, idx) => [p.id, idx]))
+    insertAt = match.events.length
+    if (targetPhasePos >= 0) {
+      for (let i = 0; i < match.events.length; i += 1) {
+        const pos = phasePosById.get(match.events[i]!.phaseId)
+        if (pos !== undefined && pos > targetPhasePos) {
+          insertAt = i
+          break
+        }
+      }
+    }
+  } else if (indexInPhase <= 0) {
+    insertAt = phaseEventIndices[0]!
+  } else if (indexInPhase >= phaseEventIndices.length) {
+    insertAt = phaseEventIndices[phaseEventIndices.length - 1]! + 1
+  } else {
+    insertAt = phaseEventIndices[indexInPhase]!
+  }
+  const nextEvents = match.events.slice()
+  nextEvents.splice(insertAt, 0, restored)
+  return { ...match, events: nextEvents }
+}
 
 type Tab = 'table' | 'log' | 'replay' | 'export'
 
@@ -213,6 +293,8 @@ export function MatchEditorPage() {
   const pageTransition = usePageTransition()
   const { match, loading, error, update } = useMatch(matchId)
   const matchRef = useRef<Match | null>(null)
+  const persistedMatchRef = useRef<Match | null>(null)
+  const pendingMutationsRef = useRef(0)
   const runQueueRef = useRef<Promise<unknown>>(Promise.resolve())
   const assignedInBatchRef = useRef<Set<string>>(new Set())
 
@@ -224,6 +306,10 @@ export function MatchEditorPage() {
     dir: 'none',
   }))
   const tab = tabState.active
+  const [logMounted, setLogMounted] = useState(() => tab === 'log')
+  if (tab === 'log' && !logMounted) {
+    setLogMounted(true)
+  }
   const [tourOpen, setTourOpen] = useState(() => searchParams.get('tour') === '1')
   const [awardsModalOpen, setAwardsModalOpen] = useState(false)
   const [snapshotsModalOpen, setSnapshotsModalOpen] = useState(false)
@@ -244,8 +330,9 @@ export function MatchEditorPage() {
   const lastExportUrlRef = useRef<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
 
-  const switchWorkspaceTab = useCallback(
-    (nextTab: EditorTourTab) => {
+  const selectTab = useCallback(
+    (nextTab: Tab) => {
+      if (nextTab === 'log') setLogMounted(true)
       setTabState((prev) => ({
         active: nextTab,
         dir: resolveEditorTabDirection(prev.active, nextTab),
@@ -253,8 +340,27 @@ export function MatchEditorPage() {
       setBatchAssignMode(false)
       setSelectedPlayerId(undefined)
       setStatus(null)
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if (nextTab === 'table') {
+            next.delete('tab')
+          } else {
+            next.set('tab', nextTab)
+          }
+          return next
+        },
+        { replace: true },
+      )
     },
-    [setTabState, setBatchAssignMode, setSelectedPlayerId, setStatus],
+    [setSearchParams],
+  )
+
+  const switchWorkspaceTab = useCallback(
+    (nextTab: EditorTourTab) => {
+      selectTab(nextTab)
+    },
+    [selectTab],
   )
 
   const handleCloseTour = useCallback(() => {
@@ -280,8 +386,12 @@ export function MatchEditorPage() {
     setTourHintDismissed(true)
   }, [setTourHintDismissed])
   const [scriptLibraryOpen, setScriptLibraryOpen] = useState(false)
+  const [scriptLibraryMounted, setScriptLibraryMounted] = useState(false)
   const [grimoireImportOpen, setGrimoireImportOpen] = useState(false)
-  const [allMatchesForRoster, setAllMatchesForRoster] = useState<Match[]>([])
+  const [grimoireImportMounted, setGrimoireImportMounted] = useState(false)
+  const [allMatchesForRoster, setAllMatchesForRoster] = useState<
+    Pick<Match, 'id' | 'title' | 'updatedAt' | 'players'>[]
+  >([])
   const [mobileOutcomeOpen, setMobileOutcomeOpen] = useState(false)
   const [desktopOutcomeOpen, setDesktopOutcomeOpen] = useState(false)
   const [desktopMoreToolsOpen, setDesktopMoreToolsOpen] = useState(false)
@@ -289,6 +399,9 @@ export function MatchEditorPage() {
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const titleCanceledRef = useRef(false)
+  const titleBeforeEditRef = useRef<string>('')
+  const titleDebounceRef = useRef<number | null>(null)
+  const pendingTitleDraftRef = useRef<string | null>(null)
   const mobileOutcomeTriggerRef = useRef<HTMLButtonElement | null>(null)
   const desktopOutcomeTriggerRef = useRef<HTMLButtonElement | null>(null)
   const desktopMoreToolsTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -301,6 +414,7 @@ export function MatchEditorPage() {
   >({})
 
   if (styleOverridesMatchId !== matchId) {
+    const nextInitialTab = parseInitialEditorTab(searchParams.get('tab'))
     setStyleOverridesMatchId(matchId)
     setExportStyleOverrides({})
     setEditingTitle(false)
@@ -310,9 +424,10 @@ export function MatchEditorPage() {
     setDesktopAddPlayersOverride(null)
     setChapterCurtainOpen(hasNewMatchCurtain)
     setTabState({
-      active: parseInitialEditorTab(searchParams.get('tab')),
+      active: nextInitialTab,
       dir: 'none',
     })
+    setLogMounted(nextInitialTab === 'log')
   }
 
   useEffect(() => {
@@ -352,15 +467,30 @@ export function MatchEditorPage() {
   }, [match, locale])
 
   useEffect(() => {
-    matchRef.current = match
+    if (pendingMutationsRef.current === 0) {
+      matchRef.current = match
+      persistedMatchRef.current = match
+    }
   }, [match])
 
   useEffect(() => {
     let cancelled = false
     void getMatchService()
-      .list()
-      .then((rows) => {
-        if (!cancelled) setAllMatchesForRoster(rows)
+      .listMatchSummaries()
+      .then((summaries) => {
+        if (cancelled) return
+        setAllMatchesForRoster(
+          summaries.map((s) => ({
+            id: s.id,
+            title: s.title,
+            updatedAt: s.updatedAt,
+            players: s.playerNames.map((name, seatIndex) => ({
+              id: `${s.id}-p-${seatIndex}`,
+              seatIndex,
+              name,
+            })),
+          })),
+        )
       })
       .catch(() => {
         // Ignore non-critical roster aggregation errors
@@ -368,7 +498,7 @@ export function MatchEditorPage() {
     return () => {
       cancelled = true
     }
-  }, [matchId, match?.updatedAt])
+  }, [])
 
   useEffect(() => {
     const current = matchRef.current
@@ -429,6 +559,232 @@ export function MatchEditorPage() {
     return !note || note === '平局' || note === 'draw' ? 'draw' : 'custom'
   }, [match])
 
+  const run = useCallback(
+    (
+      action: (current: Match) => Promise<Match>,
+      options?: {
+        blocking?: boolean
+        optimistic?: (current: Match) => Match
+      },
+    ): Promise<Match | undefined> => {
+      const blocking = options?.blocking === true
+      const optimisticTransform = options?.optimistic
+      pendingMutationsRef.current += 1
+      if (optimisticTransform && matchRef.current) {
+        const previewNext = optimisticTransform(matchRef.current)
+        if (previewNext !== matchRef.current) {
+          matchRef.current = previewNext
+          update(previewNext)
+        }
+      }
+      const task = runQueueRef.current.then(async () => {
+        const base = persistedMatchRef.current ?? matchRef.current
+        if (!base) {
+          pendingMutationsRef.current = Math.max(
+            0,
+            pendingMutationsRef.current - 1,
+          )
+          return undefined
+        }
+        if (blocking) setBusy(true)
+        setStatus(null)
+        try {
+          const next = await action(base)
+          persistedMatchRef.current = next
+          pendingMutationsRef.current = Math.max(
+            0,
+            pendingMutationsRef.current - 1,
+          )
+          if (pendingMutationsRef.current === 0) {
+            matchRef.current = next
+            update(next)
+          }
+          return next
+        } catch (e) {
+          pendingMutationsRef.current = Math.max(
+            0,
+            pendingMutationsRef.current - 1,
+          )
+          if (optimisticTransform && pendingMutationsRef.current === 0) {
+            const reverted = persistedMatchRef.current
+            if (reverted) {
+              matchRef.current = reverted
+              update(reverted)
+            }
+          }
+          const message =
+            e instanceof Error ? e.message : t('editor:page.actionFailed')
+          console.error('[MatchEditor]', message, e)
+          setStatus(message)
+          return undefined
+        } finally {
+          if (blocking) setBusy(false)
+        }
+      })
+      runQueueRef.current = task.catch(() => undefined)
+      return task
+    },
+    [t, update],
+  )
+
+  const persistTitleRaw = useCallback(
+    (rawTitle: string) => {
+      const service = getMatchService()
+      const trimmed = rawTitle.trim().slice(0, 80)
+      const nextTitle = trimmed.length > 0 ? trimmed : undefined
+      void run((current) => service.setTitle(current, rawTitle), {
+        optimistic: (current) =>
+          (current.title ?? undefined) === nextTitle
+            ? current
+            : { ...current, title: nextTitle },
+      })
+    },
+    [run],
+  )
+
+  const flushPendingTitleSave = useCallback(() => {
+    if (titleDebounceRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(titleDebounceRef.current)
+      titleDebounceRef.current = null
+    }
+    const pending = pendingTitleDraftRef.current
+    if (pending !== null) {
+      pendingTitleDraftRef.current = null
+      persistTitleRaw(pending)
+    }
+  }, [persistTitleRaw])
+
+  useEffect(() => {
+    return () => {
+      if (titleDebounceRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(titleDebounceRef.current)
+        titleDebounceRef.current = null
+      }
+      const pending = pendingTitleDraftRef.current
+      if (pending !== null) {
+        pendingTitleDraftRef.current = null
+        persistTitleRaw(pending)
+      }
+    }
+  }, [matchId, persistTitleRaw])
+
+  const handleSelectSeatOnTable = useCallback((id: string) => {
+    setBatchAssignMode(false)
+    setSelectedPlayerId((cur) => (cur === id ? undefined : id))
+  }, [])
+
+  const handleSwapSeatsOnTable = useCallback(
+    (playerIdA: string, playerIdB: string) => {
+      const service = getMatchService()
+      void run(
+        (current) => service.swapPlayerSeats(current, playerIdA, playerIdB),
+        {
+          optimistic: (current) =>
+            domainSwapPlayerSeats(current, playerIdA, playerIdB),
+        },
+      )
+    },
+    [run],
+  )
+
+  const handleAdvancePhaseLog = useCallback(() => {
+    const service = getMatchService()
+    void run((current) => service.advancePhase(current))
+  }, [run])
+
+  const handleRemovePhaseLog = useCallback(
+    (phaseId: string) => {
+      const service = getMatchService()
+      void run((current) => service.removePhase(current, phaseId))
+    },
+    [run],
+  )
+
+  const handleRemoveEventLog = useCallback(
+    (eventId: string) => {
+      const service = getMatchService()
+      void run((current) => service.removeEvent(current, eventId), {
+        optimistic: (current) => domainRemoveEvent(current, eventId),
+      })
+    },
+    [run],
+  )
+
+  const handleRestoreEventLog = useCallback(
+    (event: GameEvent, phaseId: string, indexInPhase: number) => {
+      const service = getMatchService()
+      void run(
+        (current) =>
+          service.save(
+            insertEventAtPhaseIndex(current, event, phaseId, indexInPhase),
+          ),
+        {
+          optimistic: (current) =>
+            insertEventAtPhaseIndex(current, event, phaseId, indexInPhase),
+        },
+      )
+    },
+    [run],
+  )
+
+  const handleReorderEventLog = useCallback(
+    (eventId: string, targetPhaseId: string, targetIndex: number) => {
+      const service = getMatchService()
+      void run(
+        (current) =>
+          service.reorderEvent(current, eventId, targetPhaseId, targetIndex),
+        {
+          optimistic: (current) =>
+            domainReorderEvent(current, eventId, targetPhaseId, targetIndex),
+        },
+      )
+    },
+    [run],
+  )
+
+  const handleUpdateEventLog = useCallback(
+    (eventId: string, patch: UpdateEventPatch) => {
+      const service = getMatchService()
+      void run((current) => service.updateEvent(current, eventId, patch), {
+        optimistic: (current) => domainUpdateEvent(current, eventId, patch),
+      })
+    },
+    [run],
+  )
+
+  const handleUpdateStatusOverridesLog = useCallback(
+    (overrides: ManualPlayerStatusOverrides) => {
+      const service = getMatchService()
+      void run(
+        (current) => service.updatePlayerStatusOverrides(current, overrides),
+        {
+          optimistic: (current) =>
+            domainUpdatePlayerStatusOverrides(current, overrides),
+        },
+      )
+    },
+    [run],
+  )
+
+  const handleRecordEventLog = useCallback(
+    async (
+      input: Parameters<ReturnType<typeof getMatchService>['recordEvent']>[1],
+    ) => {
+      const service = getMatchService()
+      const saved = await run((current) => service.recordEvent(current, input))
+      return saved?.events[saved.events.length - 1]
+    },
+    [run],
+  )
+
+  const handleOpenAwardsModal = useCallback(() => {
+    setAwardsModalOpen(true)
+  }, [])
+
+  const handleGoToLogFromReplay = useCallback(() => {
+    selectTab('log')
+  }, [selectTab])
+
   if (loading) {
     return (
       <GrimoireSkeleton variant="editor" label={t('editor:page.loading')} />
@@ -451,31 +807,6 @@ export function MatchEditorPage() {
   const localizedScriptName = localizeScriptName(match.script, locale)
   const displayMatchTitle = match.title || localizedScriptName
   const service = getMatchService()
-
-  function run(action: (current: Match) => Promise<Match>): Promise<Match | undefined> {
-    const task = runQueueRef.current.then(async () => {
-      const current = matchRef.current
-      if (!current) return undefined
-      setBusy(true)
-      setStatus(null)
-      try {
-        const next = await action(current)
-        matchRef.current = next
-        update(next)
-        return next
-      } catch (e) {
-        const message =
-          e instanceof Error ? e.message : t('editor:page.actionFailed')
-        console.error('[MatchEditor]', message, e)
-        setStatus(message)
-        return undefined
-      } finally {
-        setBusy(false)
-      }
-    })
-    runQueueRef.current = task.catch(() => undefined)
-    return task
-  }
 
   function startBatchRoleAssign() {
     const current = matchRef.current ?? match
@@ -657,13 +988,42 @@ export function MatchEditorPage() {
 
   function startEditingTitle() {
     titleCanceledRef.current = false
-    setTitleDraft(match?.title ?? '')
+    const currentTitle = match?.title ?? ''
+    titleBeforeEditRef.current = currentTitle
+    pendingTitleDraftRef.current = null
+    setTitleDraft(currentTitle)
     setEditingTitle(true)
+  }
+
+  function handleTitleDraftChange(next: string) {
+    setTitleDraft(next)
+    pendingTitleDraftRef.current = next
+    if (titleDebounceRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(titleDebounceRef.current)
+    }
+    if (typeof window !== 'undefined') {
+      titleDebounceRef.current = window.setTimeout(() => {
+        titleDebounceRef.current = null
+        const pending = pendingTitleDraftRef.current
+        if (pending !== null) {
+          pendingTitleDraftRef.current = null
+          persistTitleRaw(pending)
+        }
+      }, TITLE_DEBOUNCE_MS)
+    }
   }
 
   function cancelTitleEdit() {
     titleCanceledRef.current = true
+    if (titleDebounceRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(titleDebounceRef.current)
+      titleDebounceRef.current = null
+    }
+    pendingTitleDraftRef.current = null
     setEditingTitle(false)
+    if ((matchRef.current?.title ?? '') !== titleBeforeEditRef.current) {
+      persistTitleRaw(titleBeforeEditRef.current)
+    }
   }
 
   function commitTitleEdit() {
@@ -672,8 +1032,8 @@ export function MatchEditorPage() {
       return
     }
     setEditingTitle(false)
-    const nextRaw = titleDraft
-    void run((current) => service.setTitle(current, nextRaw))
+    pendingTitleDraftRef.current = titleDraft
+    flushPendingTitleSave()
   }
   const autoOutcomeLabel = resolvedOutcome
     ? resolvedOutcome.kind === 'good'
@@ -685,25 +1045,23 @@ export function MatchEditorPage() {
 
   const handleSelectOutcome = (val: string) => {
     if (val === 'custom') return
-    void run((current) => {
-      if (val === 'auto') {
-        return service.setOutcome(current, undefined)
-      }
-      if (val === 'good') {
-        return service.setOutcome(current, { winner: 'good' }, 'manual')
-      }
-      if (val === 'evil') {
-        return service.setOutcome(current, { winner: 'evil' }, 'manual')
-      }
-      if (val === 'draw') {
-        return service.setOutcome(
-          current,
-          { winner: 'other', note: t('editor:page.outcomeDraw') },
-          'manual',
-        )
-      }
-      return service.setOutcome(current, { winner: 'unset' }, 'manual')
-    })
+    const nextOutcome: Match['outcome'] | undefined =
+      val === 'auto'
+        ? undefined
+        : val === 'good'
+          ? { winner: 'good' }
+          : val === 'evil'
+            ? { winner: 'evil' }
+            : val === 'draw'
+              ? { winner: 'other', note: t('editor:page.outcomeDraw') }
+              : { winner: 'unset' }
+    void run(
+      (current) => service.setOutcome(current, nextOutcome, 'manual'),
+      {
+        optimistic: (current) =>
+          setMatchOutcome(current, nextOutcome, 'manual'),
+      },
+    )
   }
 
   const renderOutcomeMenuItems = (
@@ -796,7 +1154,7 @@ export function MatchEditorPage() {
                   aria-label={t('editor:page.renameTitleAria')}
                   placeholder={t('editor:page.renameTitlePlaceholder')}
                   value={titleDraft}
-                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onChange={(e) => handleTitleDraftChange(e.target.value)}
                   onBlur={commitTitleEdit}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -974,15 +1332,7 @@ export function MatchEditorPage() {
                     key={id}
                     type="button"
                     data-testid={`mobile-editor-tab-${id}`}
-                    onClick={() => {
-                      setTabState((prev) => ({
-                        active: id,
-                        dir: resolveEditorTabDirection(prev.active, id),
-                      }))
-                      setBatchAssignMode(false)
-                      setSelectedPlayerId(undefined)
-                      setStatus(null)
-                    }}
+                    onClick={() => selectTab(id)}
                     className={`relative flex min-h-9 items-center justify-center px-2 py-1 text-xs transition-colors touch-manipulation ${
                       active
                         ? 'font-semibold text-[var(--ink)]'
@@ -1036,7 +1386,7 @@ export function MatchEditorPage() {
                 aria-label={t('editor:page.renameTitleAria')}
                 placeholder={t('editor:page.renameTitlePlaceholder')}
                 value={titleDraft}
-                onChange={(e) => setTitleDraft(e.target.value)}
+                onChange={(e) => handleTitleDraftChange(e.target.value)}
                 onBlur={commitTitleEdit}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -1144,15 +1494,7 @@ export function MatchEditorPage() {
                     key={id}
                     type="button"
                     data-testid={`desktop-editor-tab-${id}`}
-                    onClick={() => {
-                      setTabState((prev) => ({
-                        active: id,
-                        dir: resolveEditorTabDirection(prev.active, id),
-                      }))
-                      setBatchAssignMode(false)
-                      setSelectedPlayerId(undefined)
-                      setStatus(null)
-                    }}
+                    onClick={() => selectTab(id)}
                     className={`relative min-h-9 shrink-0 whitespace-nowrap px-2.5 py-1.5 text-sm transition-colors touch-manipulation ${
                       active
                         ? 'font-semibold text-[var(--ink)]'
@@ -1342,6 +1684,32 @@ export function MatchEditorPage() {
       ) : null}
 
       <div className="relative overflow-x-clip">
+        {logMounted ? (
+          <div
+            key={`log-keepalive-${match.id}`}
+            data-tab-panel={tab === 'log' ? 'log' : undefined}
+            aria-hidden={tab !== 'log' || undefined}
+            className={tab === 'log' ? undefined : 'hidden'}
+          >
+            <EventLogPanel
+              match={match}
+              isActive={tab === 'log'}
+              onAdvancePhase={handleAdvancePhaseLog}
+              onRemovePhase={handleRemovePhaseLog}
+              onRemoveEvent={handleRemoveEventLog}
+              onRestoreEvent={handleRestoreEventLog}
+              onReorderEvent={handleReorderEventLog}
+              onUpdateEvent={handleUpdateEventLog}
+              onUpdateStatusOverrides={handleUpdateStatusOverridesLog}
+              customAwards={customAwards}
+              onOpenAwards={handleOpenAwardsModal}
+              awardsLocked={featureLocked}
+              onAwardsLockedClick={gate.openUnlockModal}
+              onRecordEvent={handleRecordEventLog}
+            />
+          </div>
+        ) : null}
+
         <AnimatePresence
           initial={motionOn}
           mode="popLayout"
@@ -1355,6 +1723,7 @@ export function MatchEditorPage() {
             enabled: motionOn,
           }}
         >
+          {tab !== 'log' ? (
           <motion.div
             key={tab}
             custom={{
@@ -1430,6 +1799,7 @@ export function MatchEditorPage() {
                           data-testid="open-script-library-btn"
                           onClick={() => {
                             setScriptMenuOpen(false)
+                            setScriptLibraryMounted(true)
                             setScriptLibraryOpen(true)
                           }}
                           className="flex w-full items-center justify-between gap-2 rounded-[2px] px-2.5 py-2 text-left text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-deep)]/70 touch-manipulation"
@@ -1443,6 +1813,7 @@ export function MatchEditorPage() {
                           data-testid="open-grimoire-import-btn"
                           onClick={() => {
                             setScriptMenuOpen(false)
+                            setGrimoireImportMounted(true)
                             setGrimoireImportOpen(true)
                           }}
                           className="flex w-full items-center justify-between gap-2 rounded-[2px] px-2.5 py-2 text-left text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-deep)]/70 touch-manipulation"
@@ -1593,45 +1964,44 @@ export function MatchEditorPage() {
                 )
               }}
               onImportJson={async (text) => {
-                const current = matchRef.current
+                const current = persistedMatchRef.current ?? matchRef.current
                 if (!current) {
                   return { summary: t('editor:page.matchNotLoaded'), failed: true }
                 }
-                const { match: next, parse } =
-                  await service.importScriptIntoMatch(current, text)
-                if (!parse.ok) {
-                  return {
-                    summary: t('editor:page.invalidScriptJson'),
-                    warnings: parse.errors,
-                    failed: true,
+                setBusy(true)
+                try {
+                  const { match: next, parse } =
+                    await service.importScriptIntoMatch(current, text)
+                  if (!parse.ok) {
+                    return {
+                      summary: t('editor:page.invalidScriptJson'),
+                      warnings: parse.errors,
+                      failed: true,
+                    }
                   }
-                }
-                if (next) {
-                  matchRef.current = next
-                  update(next)
-                }
-                return {
-                  summary: t('editor:page.importedScript', {
-                    name: localizeScriptName(parse.snapshot, locale),
-                    count: parse.snapshot.roles.length,
-                  }),
-                  warnings:
-                    parse.warnings.length > 0 ? parse.warnings : undefined,
+                  if (next) {
+                    persistedMatchRef.current = next
+                    matchRef.current = next
+                    update(next)
+                  }
+                  return {
+                    summary: t('editor:page.importedScript', {
+                      name: localizeScriptName(parse.snapshot, locale),
+                      count: parse.snapshot.roles.length,
+                    }),
+                    warnings:
+                      parse.warnings.length > 0 ? parse.warnings : undefined,
+                  }
+                } finally {
+                  setBusy(false)
                 }
               }}
             >
               <SeatingCircle
                 match={match}
                 selectedPlayerId={selectedPlayerId}
-                onSelectPlayer={(id) => {
-                  setBatchAssignMode(false)
-                  setSelectedPlayerId((cur) => (cur === id ? undefined : id))
-                }}
-                onSwapSeats={(playerIdA, playerIdB) => {
-                  void run((current) =>
-                    service.swapPlayerSeats(current, playerIdA, playerIdB),
-                  )
-                }}
+                onSelectPlayer={handleSelectSeatOnTable}
+                onSwapSeats={handleSwapSeatsOnTable}
               />
             </ScriptJsonImport>
 
@@ -1641,7 +2011,9 @@ export function MatchEditorPage() {
               bluffRoleIds={readMatchDemonBluffs(match)}
               disabled={busy}
               onChangeBluffs={(nextBluffs) => {
-                void run((current) => service.setDemonBluffs(current, nextBluffs))
+                void run((current) => service.setDemonBluffs(current, nextBluffs), {
+                  optimistic: (current) => setMatchDemonBluffs(current, nextBluffs),
+                })
               }}
               onWriteToSetup={() => {
                 void run(async (current) => {
@@ -1921,30 +2293,55 @@ export function MatchEditorPage() {
                 onCompleteAssign={handleCompleteRoleAssign}
                 onSkipSeat={handleSkipBatchSeat}
               onRename={(playerId, name) =>
-                void run((current) =>
-                  service.updatePlayer(current, playerId, { name }),
+                void run(
+                  (current) => service.updatePlayer(current, playerId, { name }),
+                  {
+                    optimistic: (current) =>
+                      domainUpdatePlayer(current, playerId, { name }),
+                  },
                 )
               }
               onAssignRole={(playerId, roleId) =>
-                void run((current) =>
-                  service.assignRole(current, playerId, roleId),
+                void run(
+                  (current) => service.assignRole(current, playerId, roleId),
+                  {
+                    optimistic: (current) =>
+                      domainAssignRole(current, playerId, roleId),
+                  },
                 )
               }
               onAssignCognitiveOverride={(playerId, cognitiveOverrideRoleId) =>
-                void run((current) =>
-                  service.assignCognitiveOverrideRole(
-                    current,
-                    playerId,
-                    cognitiveOverrideRoleId,
-                  ),
+                void run(
+                  (current) =>
+                    service.assignCognitiveOverrideRole(
+                      current,
+                      playerId,
+                      cognitiveOverrideRoleId,
+                    ),
+                  {
+                    optimistic: (current) =>
+                      domainAssignCognitiveOverrideRole(
+                        current,
+                        playerId,
+                        cognitiveOverrideRoleId,
+                      ),
+                  },
                 )
               }
               onClearRoles={(playerId) =>
-                void run((current) =>
-                  service.updatePlayer(current, playerId, {
-                    roleId: undefined,
-                    cognitiveOverrideRoleId: undefined,
-                  }),
+                void run(
+                  (current) =>
+                    service.updatePlayer(current, playerId, {
+                      roleId: undefined,
+                      cognitiveOverrideRoleId: undefined,
+                    }),
+                  {
+                    optimistic: (current) =>
+                      domainUpdatePlayer(current, playerId, {
+                        roleId: undefined,
+                        cognitiveOverrideRoleId: undefined,
+                      }),
+                  },
                 )
               }
               onRemove={(playerId) =>
@@ -1976,44 +2373,6 @@ export function MatchEditorPage() {
         </div>
       )}
 
-      {tab === 'log' && (
-        <EventLogPanel
-          match={match}
-          onAdvancePhase={() =>
-            void run((current) => service.advancePhase(current))
-          }
-          onRemovePhase={(phaseId) =>
-            void run((current) => service.removePhase(current, phaseId))
-          }
-          onRemoveEvent={(eventId) =>
-            void run((current) => service.removeEvent(current, eventId))
-          }
-          onReorderEvent={(eventId, targetPhaseId, targetIndex) =>
-            void run((current) =>
-              service.reorderEvent(current, eventId, targetPhaseId, targetIndex),
-            )
-          }
-          onUpdateEvent={(eventId, patch) =>
-            void run((current) => service.updateEvent(current, eventId, patch))
-          }
-          onUpdateStatusOverrides={(overrides) =>
-            void run((current) =>
-              service.updatePlayerStatusOverrides(current, overrides),
-            )
-          }
-          customAwards={customAwards}
-          onOpenAwards={() => setAwardsModalOpen(true)}
-          awardsLocked={featureLocked}
-          onAwardsLockedClick={gate.openUnlockModal}
-          onRecordEvent={async (input) => {
-            const saved = await run((current) =>
-              service.recordEvent(current, input),
-            )
-            return saved?.events[saved.events.length - 1]
-          }}
-        />
-      )}
-
       {tab === 'replay' && (
         featureLocked ? (
           <FeatureUnlockGate
@@ -2030,16 +2389,20 @@ export function MatchEditorPage() {
             emblemVariant="lens"
           />
         ) : (
-          <ReplayPlaybackPanel
-            match={match}
-            exportStyle={effectiveExportStyle}
-            onGoToLog={() =>
-              setTabState((prev) => ({
-                active: 'log',
-                dir: resolveEditorTabDirection(prev.active, 'log'),
-              }))
+          <Suspense
+            fallback={
+              <GrimoireSkeleton
+                variant="panel"
+                label={t('common:loading.generic')}
+              />
             }
-          />
+          >
+            <ReplayPlaybackPanel
+              match={match}
+              exportStyle={effectiveExportStyle}
+              onGoToLog={handleGoToLogFromReplay}
+            />
+          </Suspense>
         )
       )}
 
@@ -2091,124 +2454,149 @@ export function MatchEditorPage() {
               cancelLabel={t('common:actions.cancel')}
             />
           ) : null}
-          <ExportPanel
-            match={match}
-            busy={exporting}
-            progressLabel={exportProgress}
-            errorMessage={exportError}
-            lastExport={lastExport}
-            style={effectiveExportStyle}
-            hasOverrides={Object.keys(exportStyleOverrides).length > 0}
-            onChangeStyle={(patch) =>
-              setExportStyleOverrides((prev) => ({ ...prev, ...patch }))
+          <Suspense
+            fallback={
+              <GrimoireSkeleton
+                variant="panel"
+                label={t('common:loading.generic')}
+              />
             }
-            onChangeScriptAuthor={(author) =>
-              run((current) => service.setCustomScriptAuthor(current, author))
-            }
-            onResetOverrides={() => setExportStyleOverrides({})}
-            onExportPng={() => void exportImage()}
-            onCancelExport={cancelExport}
-          />
+          >
+            <ExportPanel
+              match={match}
+              busy={exporting}
+              progressLabel={exportProgress}
+              errorMessage={exportError}
+              lastExport={lastExport}
+              style={effectiveExportStyle}
+              hasOverrides={Object.keys(exportStyleOverrides).length > 0}
+              onChangeStyle={(patch) =>
+                setExportStyleOverrides((prev) => ({ ...prev, ...patch }))
+              }
+              onChangeScriptAuthor={(author) =>
+                run((current) => service.setCustomScriptAuthor(current, author))
+              }
+              onResetOverrides={() => setExportStyleOverrides({})}
+              onExportPng={() => void exportImage()}
+              onCancelExport={cancelExport}
+            />
+          </Suspense>
         </div>
       )}
           </motion.div>
+          ) : null}
         </AnimatePresence>
       </div>
-      <ScriptLibraryModal
-        open={scriptLibraryOpen}
-        match={match}
-        customScripts={customScripts}
-        officialRoleActions={officialRoleActions}
-        busy={busy}
-        onClose={() => setScriptLibraryOpen(false)}
-        onSelectOfficial={async (editionId, clearIncompatibleRoles) => {
-          const next = await run((current) =>
-            service.applyOfficialEdition(current, editionId, {
-              clearIncompatibleRoles,
-            }),
-          )
-          if (next) {
-            setStatus(
-              t('editor:page.switchedOfficial', {
-                name: localizeScriptName(next.script, locale),
-              }),
-            )
-          }
-        }}
-        onSelectCustom={async (script, clearIncompatibleRoles) => {
-          const next = await run((current) =>
-            service.setScriptSnapshot(
-              current,
-              attachSavedScriptLink(script.snapshot, script),
-              { clearIncompatibleRoles },
-            ),
-          )
-          if (next) {
-            void markCustomScriptUsed(script.id)
-            setStatus(
-              t('editor:page.switchedCustom', {
-                name: localizeScriptName(next.script, locale),
-              }),
-            )
-          }
-        }}
-        onImportCustomJson={importCustomScriptJson}
-        onTogglePin={async (id) => {
-          await togglePinCustomScript(id)
-        }}
-        onRenameCustom={async (id, nextName) => {
-          await renameCustomScript(id, nextName)
-        }}
-        onUpdateCustomMetadata={async (id, patch) => {
-          await updateScriptMetadata(id, patch)
-        }}
-        onSetPrimaryCustomVersion={async (id) => {
-          await setPrimaryCustomVersion(id)
-        }}
-        onUpdateCustomRoleActions={async (scriptId, roleId, actions) => {
-          await updateCustomRoleQuickActions(scriptId, roleId, actions)
-        }}
-        onUpdateOfficialRoleActions={(editionId, roleId, actions) => {
-          updateOfficialRoleQuickActions(editionId, roleId, actions)
-        }}
-        onImportCustomRoleActionsMap={async (scriptId, incoming, mode) => {
-          await importCustomRoleQuickActionsMap(scriptId, incoming, mode)
-        }}
-        onImportOfficialRoleActionsMap={(editionId, incoming, mode) => {
-          importOfficialRoleQuickActionsMap(editionId, incoming, mode)
-        }}
-        onDeleteCustom={async (id) => {
-          await deleteCustomScript(id)
-        }}
-      />
-      <GrimoireImportModal
-        open={grimoireImportOpen}
-        currentScript={match.script}
-        savedScripts={customScripts}
-        hasExistingPlayersOrEvents={
-          match.players.length > 0 || match.events.length > 0
-        }
-        busy={busy}
-        onConfirm={async (parsed) => {
-          await run(async (current) => {
-            const next = await service.applyGrimoireOpeningImport(current, {
-              script: parsed.scriptChanged ? parsed.scriptSnapshot : undefined,
-              players: parsed.seats.map((s) => s.player),
-              demonBluffRoleIds: parsed.demonBluffRoleIds,
-            })
-            setSelectedPlayerId(undefined)
-            setBatchAssignMode(false)
-            setStatus(
-              t('editor:grimoireImport.importedStatus', {
-                seats: parsed.seats.length,
-                bluffs: parsed.demonBluffRoleIds.length,
-              }),
-            )
-            return next
-          })
-        }}
-        onClose={() => setGrimoireImportOpen(false)}
-      />
+      {scriptLibraryMounted ? (
+        <Suspense fallback={null}>
+          <ScriptLibraryModal
+            open={scriptLibraryOpen}
+            match={match}
+            customScripts={customScripts}
+            officialRoleActions={officialRoleActions}
+            busy={busy}
+            onClose={() => setScriptLibraryOpen(false)}
+            onSelectOfficial={async (editionId, clearIncompatibleRoles) => {
+              const next = await run(
+                (current) =>
+                  service.applyOfficialEdition(current, editionId, {
+                    clearIncompatibleRoles,
+                  }),
+                { blocking: true },
+              )
+              if (next) {
+                setStatus(
+                  t('editor:page.switchedOfficial', {
+                    name: localizeScriptName(next.script, locale),
+                  }),
+                )
+              }
+            }}
+            onSelectCustom={async (script, clearIncompatibleRoles) => {
+              const next = await run(
+                (current) =>
+                  service.setScriptSnapshot(
+                    current,
+                    attachSavedScriptLink(script.snapshot, script),
+                    { clearIncompatibleRoles },
+                  ),
+                { blocking: true },
+              )
+              if (next) {
+                void markCustomScriptUsed(script.id)
+                setStatus(
+                  t('editor:page.switchedCustom', {
+                    name: localizeScriptName(next.script, locale),
+                  }),
+                )
+              }
+            }}
+            onImportCustomJson={importCustomScriptJson}
+            onTogglePin={async (id) => {
+              await togglePinCustomScript(id)
+            }}
+            onRenameCustom={async (id, nextName) => {
+              await renameCustomScript(id, nextName)
+            }}
+            onUpdateCustomMetadata={async (id, patch) => {
+              await updateScriptMetadata(id, patch)
+            }}
+            onSetPrimaryCustomVersion={async (id) => {
+              await setPrimaryCustomVersion(id)
+            }}
+            onUpdateCustomRoleActions={async (scriptId, roleId, actions) => {
+              await updateCustomRoleQuickActions(scriptId, roleId, actions)
+            }}
+            onUpdateOfficialRoleActions={(editionId, roleId, actions) => {
+              updateOfficialRoleQuickActions(editionId, roleId, actions)
+            }}
+            onImportCustomRoleActionsMap={async (scriptId, incoming, mode) => {
+              await importCustomRoleQuickActionsMap(scriptId, incoming, mode)
+            }}
+            onImportOfficialRoleActionsMap={(editionId, incoming, mode) => {
+              importOfficialRoleQuickActionsMap(editionId, incoming, mode)
+            }}
+            onDeleteCustom={async (id) => {
+              await deleteCustomScript(id)
+            }}
+          />
+        </Suspense>
+      ) : null}
+      {grimoireImportMounted ? (
+        <Suspense fallback={null}>
+          <GrimoireImportModal
+            open={grimoireImportOpen}
+            currentScript={match.script}
+            savedScripts={customScripts}
+            hasExistingPlayersOrEvents={
+              match.players.length > 0 || match.events.length > 0
+            }
+            busy={busy}
+            onConfirm={async (parsed) => {
+              await run(
+                async (current) => {
+                  const next = await service.applyGrimoireOpeningImport(current, {
+                    script: parsed.scriptChanged ? parsed.scriptSnapshot : undefined,
+                    players: parsed.seats.map((s) => s.player),
+                    demonBluffRoleIds: parsed.demonBluffRoleIds,
+                  })
+                  setSelectedPlayerId(undefined)
+                  setBatchAssignMode(false)
+                  setStatus(
+                    t('editor:grimoireImport.importedStatus', {
+                      seats: parsed.seats.length,
+                      bluffs: parsed.demonBluffRoleIds.length,
+                    }),
+                  )
+                  return next
+                },
+                { blocking: true },
+              )
+            }}
+            onClose={() => setGrimoireImportOpen(false)}
+          />
+        </Suspense>
+      ) : null}
       <AnimatePresence>
         {awardsModalOpen ? (
           <MatchAwardsModal
@@ -2216,7 +2604,9 @@ export function MatchEditorPage() {
             match={match}
             awards={customAwards}
             onToggleAward={(input) => {
-              void run((current) => service.togglePlayerAward(current, input))
+              void run((current) => service.togglePlayerAward(current, input), {
+                optimistic: (current) => toggleMatchPlayerAward(current, input),
+              })
             }}
             onUpdateAwardNote={(input) => {
               void run((current) => service.updatePlayerAwardNote(current, input))

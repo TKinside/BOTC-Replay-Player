@@ -148,6 +148,38 @@ const CloudSyncContext = createContext<CloudSyncContextValue>(DEFAULT_CONTEXT)
 
 const PUSH_DEBOUNCE_MS = 2500
 const VISIBILITY_PULL_THROTTLE_MS = 30_000
+const MATCH_PUSH_CONCURRENCY = 3
+
+function maxCursorIso(a: string, b?: string | null): string {
+  if (!b) return a
+  return b > a ? b : a
+}
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return
+  let nextIndex = 0
+  let firstError: unknown = null
+  const workerCount = Math.min(Math.max(1, concurrency), items.length)
+  const runners = Array.from({ length: workerCount }, async () => {
+    while (firstError === null) {
+      const idx = nextIndex
+      if (idx >= items.length) return
+      nextIndex = idx + 1
+      try {
+        await worker(items[idx]!)
+      } catch (err) {
+        if (firstError === null) firstError = err
+        return
+      }
+    }
+  })
+  await Promise.all(runners)
+  if (firstError !== null) throw firstError
+}
 
 function collectLocalPreferences(): CloudPreferencesPayload {
   return {
@@ -292,40 +324,50 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
           commitMeta(clearMatchQueued(metaRef.current, id, 0))
         }
 
-        // 2. Flush queued match upserts
-        for (const id of [...metaRef.current.dirtyMatchIds]) {
-          const localMatch = await matchService.get(id)
-          if (!localMatch) {
-            commitMeta(clearMatchQueued(metaRef.current, id))
-            continue
-          }
-          try {
-            const res = await pushCloudMatch({
-              match: localMatch,
-              baseVersion: metaRef.current.matchVersions[id] ?? null,
-            })
-            latestUsage = res.usage
-            commitMeta(clearMatchQueued(metaRef.current, id, res.version))
-            removeConflict(`match:${id}`)
-          } catch (err) {
-            if (err instanceof SyncConflictError && err.serverMatch) {
-              foundConflict = true
-              upsertConflict({
-                conflictId: `match:${id}`,
-                kind: 'match',
-                clientId: id,
-                localUpdatedAt: localMatch.updatedAt,
-                serverUpdatedAt: err.serverUpdatedAt,
-                serverVersion: err.serverVersion,
-                deletedOnServer: Boolean(err.deletedAt),
-                localMatch,
-                serverMatch: err.serverMatch,
-              })
-            } else {
-              throw err
+        // 2. Flush queued match upserts with bounded concurrency (3)
+        await runWithConcurrency(
+          [...metaRef.current.dirtyMatchIds],
+          MATCH_PUSH_CONCURRENCY,
+          async (id) => {
+            if (!metaRef.current) return
+            const localMatch = await matchService.get(id)
+            if (!localMatch) {
+              if (metaRef.current) {
+                commitMeta(clearMatchQueued(metaRef.current, id))
+              }
+              return
             }
-          }
-        }
+            try {
+              const baseVersion = metaRef.current?.matchVersions[id] ?? null
+              const res = await pushCloudMatch({
+                match: localMatch,
+                baseVersion,
+              })
+              latestUsage = res.usage
+              if (metaRef.current) {
+                commitMeta(clearMatchQueued(metaRef.current, id, res.version))
+              }
+              removeConflict(`match:${id}`)
+            } catch (err) {
+              if (err instanceof SyncConflictError && err.serverMatch) {
+                foundConflict = true
+                upsertConflict({
+                  conflictId: `match:${id}`,
+                  kind: 'match',
+                  clientId: id,
+                  localUpdatedAt: localMatch.updatedAt,
+                  serverUpdatedAt: err.serverUpdatedAt,
+                  serverVersion: err.serverVersion,
+                  deletedOnServer: Boolean(err.deletedAt),
+                  localMatch,
+                  serverMatch: err.serverMatch,
+                })
+              } else {
+                throw err
+              }
+            }
+          },
+        )
 
         // 3. Flush queued script deletes
         for (const id of [...metaRef.current.deletedScriptIds]) {
@@ -723,6 +765,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
         const matchVersions: Record<string, number> = {}
         const scriptVersions: Record<string, number> = {}
         let latestUsage: CloudUsageSummary | null = boot.usage
+        let latestCursor = boot.cursor
 
         for (const item of plan.matchesToPull) {
           await matchService.applyRemoteMatch(item.match)
@@ -731,19 +774,25 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
         for (const id of plan.localMatchIdsToDelete) {
           await matchService.deleteRemoteMatch(id)
         }
-        for (const item of plan.matchesToPush) {
-          const res = await pushCloudMatch({
-            match: item.match,
-            baseVersion: item.baseVersion,
-            force: item.force,
-            snapshotReason: item.force ? 'pre_overwrite' : 'auto',
-          })
-          matchVersions[item.match.id] = res.version
-          latestUsage = res.usage
-        }
+        await runWithConcurrency(
+          plan.matchesToPush,
+          MATCH_PUSH_CONCURRENCY,
+          async (item) => {
+            const res = await pushCloudMatch({
+              match: item.match,
+              baseVersion: item.baseVersion,
+              force: item.force,
+              snapshotReason: item.force ? 'pre_overwrite' : 'auto',
+            })
+            matchVersions[item.match.id] = res.version
+            latestUsage = res.usage
+            latestCursor = maxCursorIso(latestCursor, res.serverUpdatedAt)
+          },
+        )
         for (const id of plan.cloudMatchIdsToTrash) {
           const res = await deleteCloudMatch(id)
           latestUsage = res.usage
+          latestCursor = maxCursorIso(latestCursor, res.serverUpdatedAt)
         }
 
         for (const item of plan.scriptsToPull) {
@@ -761,10 +810,12 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
           })
           scriptVersions[item.script.id] = res.version
           latestUsage = res.usage
+          latestCursor = maxCursorIso(latestCursor, res.serverUpdatedAt)
         }
         for (const id of plan.cloudScriptIdsToTrash) {
           const res = await deleteCloudScript(id)
           latestUsage = res.usage
+          latestCursor = maxCursorIso(latestCursor, res.serverUpdatedAt)
         }
 
         applyRemotePreferences(plan.mergedPreferences, applyingRemotePrefsRef)
@@ -776,13 +827,13 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
             force: true,
           })
           prefsVersion = prefRes.version
+          latestCursor = maxCursorIso(latestCursor, prefRes.serverUpdatedAt)
         }
 
-        const refreshed = await fetchSyncBootstrap(null)
         pendingBootstrapRef.current = null
         commitMeta({
           initialized: true,
-          cursor: refreshed.cursor,
+          cursor: latestCursor,
           lastSyncedAt: new Date().toISOString(),
           matchVersions,
           scriptVersions,
@@ -793,8 +844,12 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
           deletedScriptIds: [],
           preferencesDirty: false,
         })
-        setUsage(latestUsage ?? refreshed.usage)
-        setTrashCount(refreshed.trashCount)
+        setUsage(latestUsage)
+        setTrashCount(
+          latestUsage
+            ? latestUsage.trashMatches + latestUsage.trashScripts
+            : boot.trashCount,
+        )
         setMergeWizard(null)
         setStatus('synced')
       } catch (err) {

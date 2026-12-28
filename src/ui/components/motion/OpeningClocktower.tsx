@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MutableRefObject 
 import { motion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 import {
-  OPENING_EXIT_DURATION_MS,
+  OPENING_FAST_EXIT_DURATION_MS,
   canEnterFromOpening,
   isOpeningEnterKey,
   resolveOpeningCutDelayMs,
@@ -45,6 +45,15 @@ function useOpeningGateEffects(
 
     const doneRef = { current: false }
     let exitTimer: number | null = null
+    let listenersDetached = false
+    let overflowRestored = false
+
+    const restoreOverflow = () => {
+      if (overflowRestored) return
+      overflowRestored = true
+      document.documentElement.style.overflow = prevHtmlOverflow
+      document.body.style.overflow = prevBodyOverflow
+    }
 
     const cutTimer = window.setTimeout(() => {
       if (phaseRef.current === 'playing') {
@@ -59,9 +68,38 @@ function useOpeningGateEffects(
       }
     }, resolveOpeningReadyDelayMs(timeScale))
 
+    const onPointerDown = (e: Event) => {
+      if (!canEnterFromOpening(phaseRef.current)) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      enterSite()
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!canEnterFromOpening(phaseRef.current)) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (isOpeningEnterKey(e.key)) enterSite()
+    }
+    const onWheel = (e: Event) => {
+      if (!canEnterFromOpening(phaseRef.current)) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
+
+    const detachGateListeners = () => {
+      if (listenersDetached) return
+      listenersDetached = true
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('wheel', onWheel, true)
+    }
+
     const enterSite = () => {
       if (!canEnterFromOpening(phaseRef.current) || doneRef.current) return
       phaseRef.current = 'exiting'
+      // Immediately release input capture & scroll lock so clicks pass through during exit fade.
+      detachGateListeners()
+      restoreOverflow()
       setPhase('exiting')
       window.clearTimeout(cutTimer)
       window.clearTimeout(readyTimer)
@@ -69,22 +107,7 @@ function useOpeningGateEffects(
         if (doneRef.current) return
         doneRef.current = true
         onDone()
-      }, OPENING_EXIT_DURATION_MS)
-    }
-
-    const onPointerDown = (e: Event) => {
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      enterSite()
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      if (isOpeningEnterKey(e.key)) enterSite()
-    }
-    const onWheel = (e: Event) => {
-      e.preventDefault()
-      e.stopImmediatePropagation()
+      }, OPENING_FAST_EXIT_DURATION_MS)
     }
 
     window.addEventListener('pointerdown', onPointerDown, true)
@@ -92,14 +115,11 @@ function useOpeningGateEffects(
     window.addEventListener('wheel', onWheel, { capture: true, passive: false })
 
     return () => {
-      document.documentElement.style.overflow = prevHtmlOverflow
-      document.body.style.overflow = prevBodyOverflow
+      restoreOverflow()
+      detachGateListeners()
       window.clearTimeout(cutTimer)
       window.clearTimeout(readyTimer)
       if (exitTimer !== null) window.clearTimeout(exitTimer)
-      window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('keydown', onKeyDown, true)
-      window.removeEventListener('wheel', onWheel, true)
     }
   }, [onDone, phaseRef, setBeat, setPhase, timeScale])
 }
@@ -543,9 +563,23 @@ export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps)
 
   useOpeningGateEffects(timeScale, phaseRef, setPhase, setBeat, onDone)
 
-  const style = { '--op-k': String(timeScale) } as CSSProperties
+  const isExiting = phase === 'exiting'
+  const style = {
+    '--op-k': String(timeScale),
+    ...(isExiting
+      ? {
+          pointerEvents: 'none',
+          transition: `opacity ${OPENING_FAST_EXIT_DURATION_MS}ms cubic-bezier(0.4, 0, 1, 1)`,
+        }
+      : null),
+  } as CSSProperties
+  const stageExitStyle: CSSProperties | undefined = isExiting
+    ? {
+        transition: `transform ${OPENING_FAST_EXIT_DURATION_MS}ms cubic-bezier(0.4, 0, 1, 1), opacity ${OPENING_FAST_EXIT_DURATION_MS}ms cubic-bezier(0.4, 0, 1, 1)`,
+      }
+    : undefined
   const stateClass =
-    phase === 'exiting' ? ' is-exiting' : phase === 'ready' ? ' is-ready' : ''
+    isExiting ? ' is-exiting' : phase === 'ready' ? ' is-ready' : ''
   const dimmed = beat === 'title'
   const enterCue = i18n.language.startsWith('en')
     ? 'Click anywhere or press Esc to enter'
@@ -563,7 +597,7 @@ export function OpeningClocktower({ timeScale, onDone }: OpeningClocktowerProps)
       <div className="op-paper-grain" />
       <CornerDraftingMarks />
 
-      <div className="popup-stage">
+      <div className="popup-stage" style={stageExitStyle}>
         <FlatDraftingFolioPedestal timeScale={timeScale} />
 
         {/* Subtle foundation contact shadow on the open pages right at Big Ben's plinth */}

@@ -1,4 +1,14 @@
 import type { UserGroupBadge } from '@/lib/accountContent'
+import { getOrFetch, invalidatePrefix } from './clientSwrCache'
+
+const GLOBAL_STATS_CACHE_PREFIX = 'global-stats:'
+
+/** Invalidate cached global stats responses (defaults to all `global-stats:` keys). */
+export function invalidateGlobalStatsCache(
+  prefix = GLOBAL_STATS_CACHE_PREFIX,
+): void {
+  invalidatePrefix(prefix)
+}
 
 export type GlobalStatsTimeRange = 'all' | '30d' | '90d' | 'year'
 export type GlobalStatsPlayerBucket = 'all' | '5-6' | '7-9' | '10-12' | '13+'
@@ -199,14 +209,23 @@ export interface GlobalStatsTeaserResponse {
 export async function fetchGlobalStatsTeaser(
   signal?: AbortSignal,
 ): Promise<GlobalStatsTeaserResponse> {
-  return requestStatsJson('/api/stats/global/teaser', { signal })
+  return getOrFetch(
+    `${GLOBAL_STATS_CACHE_PREFIX}teaser`,
+    () => requestStatsJson<GlobalStatsTeaserResponse>('/api/stats/global/teaser'),
+    { signal },
+  )
 }
 
 export async function fetchGlobalStats(
   params: GlobalStatsFilterParams,
   signal?: AbortSignal,
 ): Promise<GlobalStatsPayload> {
-  return requestStatsJson(`/api/stats/global${buildFilterSearch(params)}`, { signal })
+  const search = buildFilterSearch(params)
+  return getOrFetch(
+    `${GLOBAL_STATS_CACHE_PREFIX}main:${search}`,
+    () => requestStatsJson<GlobalStatsPayload>(`/api/stats/global${search}`),
+    { signal },
+  )
 }
 
 export async function fetchGlobalScriptDetail(
@@ -229,27 +248,43 @@ export async function fetchMyGlobalStatsStatus(
 export async function updateGlobalStatsPreference(
   statsOptIn: boolean,
 ): Promise<MyContributionStatusPayload> {
-  return requestStatsJson('/api/stats/global/preferences', {
-    method: 'PATCH',
-    body: JSON.stringify({ statsOptIn }),
-  })
+  const res = await requestStatsJson<MyContributionStatusPayload>(
+    '/api/stats/global/preferences',
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ statsOptIn }),
+    },
+  )
+  invalidateGlobalStatsCache()
+  return res
 }
 
 export async function batchUpdateGlobalStatsMatches(
   include: boolean,
 ): Promise<MyContributionStatusPayload> {
-  return requestStatsJson('/api/stats/global/matches/batch', {
-    method: 'POST',
-    body: JSON.stringify({ include }),
-  })
+  const res = await requestStatsJson<MyContributionStatusPayload>(
+    '/api/stats/global/matches/batch',
+    {
+      method: 'POST',
+      body: JSON.stringify({ include }),
+    },
+  )
+  invalidateGlobalStatsCache()
+  return res
 }
 
 export async function updateMatchGlobalStatsOptIn(
   clientId: string,
   include: boolean,
 ): Promise<{ clientId: string; includeInGlobalStats: boolean; isEligible: boolean }> {
-  return requestStatsJson(`/api/stats/global/matches/${encodeURIComponent(clientId)}`, {
+  const res = await requestStatsJson<{
+    clientId: string
+    includeInGlobalStats: boolean
+    isEligible: boolean
+  }>(`/api/stats/global/matches/${encodeURIComponent(clientId)}`, {
     method: 'PATCH',
     body: JSON.stringify({ include }),
   })
+  invalidateGlobalStatsCache()
+  return res
 }

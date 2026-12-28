@@ -71,6 +71,9 @@ export function openAnnouncementDb(dbPath: string): DatabaseSync {
     db.exec('PRAGMA journal_mode = WAL;')
     db.exec('PRAGMA synchronous = NORMAL;')
     db.exec('PRAGMA busy_timeout = 5000;')
+    db.exec('PRAGMA cache_size = -32000;')
+    db.exec('PRAGMA temp_store = MEMORY;')
+    db.exec('PRAGMA mmap_size = 268435456;')
   }
   db.exec(`
     PRAGMA foreign_keys = ON;

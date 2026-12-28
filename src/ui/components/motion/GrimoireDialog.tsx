@@ -1,7 +1,8 @@
-import type { CSSProperties, KeyboardEventHandler, ReactNode, Ref } from 'react'
+import { useEffect, type CSSProperties, type KeyboardEventHandler, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
+import { registerOpenModal } from '../../lib/ambientRuntimeStore'
 import { MOTION_EASE, motionExitTransition } from '../../lib/motionPrefs'
 import {
   DIALOG_MOTION_TOKENS,
@@ -146,6 +147,10 @@ export function GrimoireDialogSurface({
 }: GrimoireDialogSurfaceProps) {
   const isPresent = useIsPresent()
   const motionOn = useMotionEnabled()
+  useEffect(() => {
+    if (!isPresent) return
+    return registerOpenModal()
+  }, [isPresent])
   const panelMotion = resolvePanelMotion(variant, motionOn)
   const resolvedBackdropStyle: CSSProperties = {
     perspective: `${DIALOG_MOTION_TOKENS.perspectivePx}px`,

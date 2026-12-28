@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { RoleStatRow, RoleVersionStatRow } from '@/lib/matchStats'
 import { useLocale } from '../../hooks/useLocale'
-import { formatPct } from '../../lib/echartsSetup'
+import { formatPct } from '../../lib/formatPct'
 import { GrimoirePopover } from '../motion/GrimoirePopover'
 import { RoleIcon } from '../RoleIcon'
 

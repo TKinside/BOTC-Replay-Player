@@ -1,5 +1,8 @@
+import crypto from 'node:crypto'
 import dns from 'node:dns/promises'
+import fs from 'node:fs/promises'
 import net from 'node:net'
+import path from 'node:path'
 
 export const MAX_PROXY_IMAGE_BYTES = 8 * 1024 * 1024
 /** Fast connect/header timeout so unreachable hosts fail promptly. */
@@ -49,7 +52,9 @@ const BLOCKED_HOSTNAMES = new Set([
   'metadata.goog',
 ])
 
-const MAX_CACHE_ENTRIES = 120
+export const DEFAULT_MEMORY_CACHE_MAX_BYTES = 48 * 1024 * 1024
+export const MAX_SINGLE_CACHED_IMAGE_BYTES = 4 * 1024 * 1024
+export const DEFAULT_MAX_OUTBOUND_CONCURRENCY = 8
 const CACHE_TTL_MS = 10 * 60 * 1000
 
 interface CachedImageEntry {
@@ -58,13 +63,95 @@ interface CachedImageEntry {
   expiresAt: number
 }
 
+export interface ImageProxyDiskCacheConfig {
+  dir: string
+  maxBytes: number
+}
+
+interface DiskCacheMeta {
+  contentType: string
+  byteLength: number
+  fetchedAt: number
+  lastAccessAt: number
+  url?: string
+}
+
 const imageCache = new Map<string, CachedImageEntry>()
+const inFlightRequests = new Map<string, Promise<ProxiedImageResult>>()
+let memoryCacheBytes = 0
+let memoryCacheMaxBytes = DEFAULT_MEMORY_CACHE_MAX_BYTES
+let maxOutboundConcurrency = DEFAULT_MAX_OUTBOUND_CONCURRENCY
+let activeOutboundFetches = 0
+const outboundWaitQueue: Array<() => void> = []
+let diskCacheConfig: ImageProxyDiskCacheConfig | null = null
+let diskEvictionRunning = false
+let diskEvictionQueued = false
+
+/** Configure persistent disk caching for proxied images. Pass null or maxBytes <= 0 to disable. */
+export function configureImageProxyDiskCache(
+  config: ImageProxyDiskCacheConfig | null,
+): void {
+  if (
+    !config ||
+    typeof config.dir !== 'string' ||
+    !config.dir.trim() ||
+    !Number.isFinite(config.maxBytes) ||
+    config.maxBytes <= 0
+  ) {
+    diskCacheConfig = null
+    return
+  }
+  diskCacheConfig = {
+    dir: path.resolve(config.dir),
+    maxBytes: Math.floor(config.maxBytes),
+  }
+}
+
+/** Reset in-memory LRU cache, singleflight table, and optional test limits. */
+export function clearImageProxyCaches(options?: {
+  memoryMaxBytes?: number
+  maxConcurrency?: number
+}): void {
+  imageCache.clear()
+  memoryCacheBytes = 0
+  inFlightRequests.clear()
+  if (options?.memoryMaxBytes !== undefined) {
+    memoryCacheMaxBytes = Math.max(0, Math.floor(options.memoryMaxBytes))
+  } else {
+    memoryCacheMaxBytes = DEFAULT_MEMORY_CACHE_MAX_BYTES
+  }
+  if (options?.maxConcurrency !== undefined) {
+    maxOutboundConcurrency = Math.max(1, Math.floor(options.maxConcurrency))
+  } else {
+    maxOutboundConcurrency = DEFAULT_MAX_OUTBOUND_CONCURRENCY
+  }
+}
+
+function acquireOutboundSlot(): Promise<void> {
+  if (activeOutboundFetches < maxOutboundConcurrency) {
+    activeOutboundFetches += 1
+    return Promise.resolve()
+  }
+  return new Promise<void>((resolve) => {
+    outboundWaitQueue.push(resolve)
+  })
+}
+
+function releaseOutboundSlot(): void {
+  const next = outboundWaitQueue.shift()
+  if (next) {
+    next()
+  } else {
+    activeOutboundFetches = Math.max(0, activeOutboundFetches - 1)
+  }
+}
 
 function getCachedImage(url: string): ProxiedImageResult | null {
   const entry = imageCache.get(url)
   if (!entry) return null
   if (Date.now() > entry.expiresAt) {
     imageCache.delete(url)
+    memoryCacheBytes = Math.max(0, memoryCacheBytes - entry.buffer.byteLength)
     return null
   }
   // Refresh LRU order
@@ -74,16 +161,193 @@ function getCachedImage(url: string): ProxiedImageResult | null {
 }
 
 function setCachedImage(url: string, result: ProxiedImageResult): void {
-  if (result.buffer.byteLength > 4 * 1024 * 1024) return
-  if (imageCache.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = imageCache.keys().next().value
-    if (oldestKey !== undefined) imageCache.delete(oldestKey)
+  const byteLength = result.buffer.byteLength
+  if (
+    byteLength === 0 ||
+    byteLength > MAX_SINGLE_CACHED_IMAGE_BYTES ||
+    byteLength > memoryCacheMaxBytes
+  ) {
+    return
   }
+
+  const existing = imageCache.get(url)
+  if (existing) {
+    imageCache.delete(url)
+    memoryCacheBytes = Math.max(0, memoryCacheBytes - existing.buffer.byteLength)
+  }
+
+  const now = Date.now()
+  for (const [key, entry] of imageCache) {
+    if (memoryCacheBytes + byteLength <= memoryCacheMaxBytes) break
+    if (now > entry.expiresAt) {
+      imageCache.delete(key)
+      memoryCacheBytes = Math.max(0, memoryCacheBytes - entry.buffer.byteLength)
+    }
+  }
+
+  while (memoryCacheBytes + byteLength > memoryCacheMaxBytes && imageCache.size > 0) {
+    const oldestKey = imageCache.keys().next().value
+    if (oldestKey === undefined) break
+    const oldest = imageCache.get(oldestKey)
+    imageCache.delete(oldestKey)
+    if (oldest) {
+      memoryCacheBytes = Math.max(0, memoryCacheBytes - oldest.buffer.byteLength)
+    }
+  }
+
+  if (memoryCacheBytes + byteLength > memoryCacheMaxBytes) return
+
   imageCache.set(url, {
     buffer: result.buffer,
     contentType: result.contentType,
-    expiresAt: Date.now() + CACHE_TTL_MS,
+    expiresAt: now + CACHE_TTL_MS,
   })
+  memoryCacheBytes += byteLength
+}
+
+function getDiskCachePaths(
+  cfg: ImageProxyDiskCacheConfig,
+  url: string,
+): { binPath: string; metaPath: string } {
+  const keyHash = crypto.createHash('sha256').update(url, 'utf8').digest('hex')
+  return {
+    binPath: path.join(cfg.dir, `${keyHash}.bin`),
+    metaPath: path.join(cfg.dir, `${keyHash}.meta.json`),
+  }
+}
+
+async function writeFileAtomic(filePath: string, data: Buffer | string): Promise<void> {
+  const tmpPath = `${filePath}.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`
+  try {
+    await fs.writeFile(tmpPath, data)
+    await fs.rename(tmpPath, filePath)
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => undefined)
+    throw err
+  }
+}
+
+async function evictDiskCacheIfNeeded(cfg: ImageProxyDiskCacheConfig): Promise<void> {
+  if (diskEvictionRunning) {
+    diskEvictionQueued = true
+    return
+  }
+  diskEvictionRunning = true
+  try {
+    do {
+      diskEvictionQueued = false
+      let names: string[]
+      try {
+        names = await fs.readdir(cfg.dir)
+      } catch {
+        return
+      }
+      const entries: Array<{
+        binPath: string
+        metaPath: string
+        byteLength: number
+        lastAccessAt: number
+      }> = []
+      let totalBytes = 0
+
+      for (const name of names) {
+        if (!name.endsWith('.meta.json')) continue
+        const metaPath = path.join(cfg.dir, name)
+        const base = name.slice(0, -'.meta.json'.length)
+        const binPath = path.join(cfg.dir, `${base}.bin`)
+        try {
+          const raw = await fs.readFile(metaPath, 'utf8')
+          const parsed = JSON.parse(raw) as Partial<DiskCacheMeta>
+          const byteLength =
+            typeof parsed.byteLength === 'number' && Number.isFinite(parsed.byteLength) && parsed.byteLength >= 0
+              ? parsed.byteLength
+              : (await fs.stat(binPath)).size
+          const lastAccessAt =
+            typeof parsed.lastAccessAt === 'number' && Number.isFinite(parsed.lastAccessAt)
+              ? parsed.lastAccessAt
+              : (typeof parsed.fetchedAt === 'number' && Number.isFinite(parsed.fetchedAt)
+                  ? parsed.fetchedAt
+                  : 0)
+          entries.push({ binPath, metaPath, byteLength, lastAccessAt })
+          totalBytes += byteLength
+        } catch {
+          // Skip unreadable or racing files
+        }
+      }
+
+      if (totalBytes <= cfg.maxBytes) continue
+      entries.sort((a, b) => a.lastAccessAt - b.lastAccessAt)
+      for (const item of entries) {
+        if (totalBytes <= cfg.maxBytes) break
+        await fs.unlink(item.binPath).catch(() => undefined)
+        await fs.unlink(item.metaPath).catch(() => undefined)
+        totalBytes -= item.byteLength
+      }
+    } while (diskEvictionQueued)
+  } finally {
+    diskEvictionRunning = false
+  }
+}
+
+async function readDiskCache(url: string): Promise<ProxiedImageResult | null> {
+  const cfg = diskCacheConfig
+  if (!cfg) return null
+  const { binPath, metaPath } = getDiskCachePaths(cfg, url)
+  try {
+    const [rawMeta, buffer] = await Promise.all([
+      fs.readFile(metaPath, 'utf8'),
+      fs.readFile(binPath),
+    ])
+    const meta = JSON.parse(rawMeta) as Partial<DiskCacheMeta>
+    const contentType = normalizeAllowedImageMime(
+      typeof meta.contentType === 'string' ? meta.contentType : null,
+    )
+    if (!contentType || buffer.byteLength === 0) return null
+    if (
+      typeof meta.byteLength === 'number' &&
+      Number.isFinite(meta.byteLength) &&
+      meta.byteLength !== buffer.byteLength
+    ) {
+      return null
+    }
+    const updatedMeta: DiskCacheMeta = {
+      contentType,
+      byteLength: buffer.byteLength,
+      fetchedAt:
+        typeof meta.fetchedAt === 'number' && Number.isFinite(meta.fetchedAt)
+          ? meta.fetchedAt
+          : Date.now(),
+      lastAccessAt: Date.now(),
+      url: typeof meta.url === 'string' ? meta.url : url,
+    }
+    void writeFileAtomic(metaPath, JSON.stringify(updatedMeta)).catch(() => undefined)
+    return { buffer, contentType }
+  } catch {
+    return null
+  }
+}
+
+async function writeDiskCache(url: string, result: ProxiedImageResult): Promise<void> {
+  const cfg = diskCacheConfig
+  if (!cfg) return
+  if (result.buffer.byteLength === 0 || result.buffer.byteLength > cfg.maxBytes) return
+  try {
+    await fs.mkdir(cfg.dir, { recursive: true })
+    const { binPath, metaPath } = getDiskCachePaths(cfg, url)
+    const now = Date.now()
+    const meta: DiskCacheMeta = {
+      contentType: result.contentType,
+      byteLength: result.buffer.byteLength,
+      fetchedAt: now,
+      lastAccessAt: now,
+      url,
+    }
+    await writeFileAtomic(binPath, result.buffer)
+    await writeFileAtomic(metaPath, JSON.stringify(meta))
+    await evictDiskCacheIfNeeded(cfg)
+  } catch {
+    // Ignore disk I/O failures so image proxy never breaks
+  }
 }
 
 export type ProxyUrlValidationResult =
@@ -397,23 +661,7 @@ async function fetchUpstreamOnce(
   })
 }
 
-/**
- * Fetch an external image URL safely on the server with SSRF, redirect, MIME,
- * magic-byte, timeout, and byte-size protections so the client Canvas exporter
- * can render remote role icons and script logos without cross-origin tainting.
- */
-export async function fetchProxiedImage(
-  rawUrl: string,
-): Promise<ProxiedImageResult> {
-  const initialValidated = parseAndValidateProxyTargetUrl(rawUrl)
-  if (!initialValidated.ok) {
-    throw new ProxyError(initialValidated.status, initialValidated.reason)
-  }
-
-  const cacheKey = initialValidated.url.toString()
-  const cached = getCachedImage(cacheKey)
-  if (cached) return cached
-
+async function fetchUpstreamImage(cacheKey: string): Promise<ProxiedImageResult> {
   const connectDeadlineAt = Date.now() + PROXY_CONNECT_TIMEOUT_MS
   const totalDeadlineAt = Date.now() + PROXY_STREAM_TIMEOUT_MS
   const remainingConnectMs = () =>
@@ -576,13 +824,61 @@ export async function fetchProxiedImage(
       throw new ProxyError(415, 'Upstream resource is not a valid image')
     }
 
-    const result: ProxiedImageResult = {
+    return {
       buffer,
       contentType: detectedMime,
     }
-    setCachedImage(cacheKey, result)
-    return result
   }
 
   throw new ProxyError(502, 'Exceeded redirect limit')
+}
+
+/**
+ * Fetch an external image URL safely on the server with SSRF, redirect, MIME,
+ * magic-byte, timeout, and byte-size protections so the client Canvas exporter
+ * can render remote role icons and script logos without cross-origin tainting.
+ */
+export async function fetchProxiedImage(
+  rawUrl: string,
+): Promise<ProxiedImageResult> {
+  const initialValidated = parseAndValidateProxyTargetUrl(rawUrl)
+  if (!initialValidated.ok) {
+    throw new ProxyError(initialValidated.status, initialValidated.reason)
+  }
+
+  const cacheKey = initialValidated.url.toString()
+  const cached = getCachedImage(cacheKey)
+  if (cached) return cached
+
+  const existingInFlight = inFlightRequests.get(cacheKey)
+  if (existingInFlight) return existingInFlight
+
+  const task = (async (): Promise<ProxiedImageResult> => {
+    const diskHit = await readDiskCache(cacheKey)
+    if (diskHit) {
+      setCachedImage(cacheKey, diskHit)
+      return diskHit
+    }
+
+    await acquireOutboundSlot()
+    let result: ProxiedImageResult
+    try {
+      result = await fetchUpstreamImage(cacheKey)
+    } finally {
+      releaseOutboundSlot()
+    }
+
+    setCachedImage(cacheKey, result)
+    void writeDiskCache(cacheKey, result).catch(() => undefined)
+    return result
+  })()
+
+  inFlightRequests.set(cacheKey, task)
+  try {
+    return await task
+  } finally {
+    if (inFlightRequests.get(cacheKey) === task) {
+      inFlightRequests.delete(cacheKey)
+    }
+  }
 }

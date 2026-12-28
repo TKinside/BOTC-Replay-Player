@@ -8,19 +8,37 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { AuthUser, SiteCapabilities } from '@/lib/accountContent'
+import {
+  REGISTRATION_MODES,
+  type AuthUser,
+  type RegistrationMode,
+  type SiteCapabilities,
+} from '@/lib/accountContent'
 import { isMaintenanceBlocking } from '@/lib/siteMaintenance'
 import {
   AUTH_CHANGED_EVENT,
   EMPTY_CAPABILITIES,
+  areSiteCapabilitiesEqual,
   fetchCurrentUser,
   fetchSiteCapabilities,
   logoutAccount,
+  toSiteCapabilities,
 } from '../lib/authApi'
+
+export interface CapabilitiesLayoutHint {
+  available: boolean
+  auth: boolean
+  social: boolean
+  sync: boolean
+  media: boolean
+  registrationMode: RegistrationMode
+}
 
 export interface AuthContextValue {
   loading: boolean
   capabilities: SiteCapabilities
+  /** Session-cached layout hint strictly for initial 3/4-item top-nav stability; never unlocks features. */
+  capabilitiesHint: CapabilitiesLayoutHint | null
   authAvailable: boolean
   maintenanceBlocking: boolean
   user: AuthUser | null
@@ -32,6 +50,7 @@ export interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue>({
   loading: false,
   capabilities: EMPTY_CAPABILITIES,
+  capabilitiesHint: null,
   authAvailable: false,
   maintenanceBlocking: false,
   user: null,
@@ -41,33 +60,107 @@ const AuthContext = createContext<AuthContextValue>({
 })
 
 const MAINTENANCE_POLL_INTERVAL_MS = 60_000
+const CAPS_HINT_STORAGE_KEY = 'botc:caps-hint:v1'
+
+function loadCapabilitiesLayoutHint(): CapabilitiesLayoutHint | null {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return null
+    const raw = window.sessionStorage.getItem(CAPS_HINT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<CapabilitiesLayoutHint> | null
+    if (!parsed || typeof parsed !== 'object') return null
+    const registrationMode =
+      typeof parsed.registrationMode === 'string' &&
+      (REGISTRATION_MODES as readonly string[]).includes(parsed.registrationMode)
+        ? (parsed.registrationMode as RegistrationMode)
+        : 'closed'
+    return {
+      available: Boolean(parsed.available),
+      auth: Boolean(parsed.auth),
+      social: Boolean(parsed.social),
+      sync: Boolean(parsed.sync),
+      media: Boolean(parsed.media),
+      registrationMode,
+    }
+  } catch {
+    return null
+  }
+}
+
+function saveCapabilitiesLayoutHint(caps: SiteCapabilities): void {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return
+    const hint: CapabilitiesLayoutHint = {
+      available: caps.available,
+      auth: caps.auth,
+      social: caps.social,
+      sync: caps.sync,
+      media: caps.media,
+      registrationMode: caps.registrationMode,
+    }
+    window.sessionStorage.setItem(CAPS_HINT_STORAGE_KEY, JSON.stringify(hint))
+  } catch {
+    // Ignore storage errors in private/sandboxed browsing contexts.
+  }
+}
 
 /** Provides server capabilities and current user session state across the app. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [capabilities, setCapabilities] = useState<SiteCapabilities>(EMPTY_CAPABILITIES)
+  const [capabilitiesHint, setCapabilitiesHint] = useState<CapabilitiesLayoutHint | null>(
+    loadCapabilitiesLayoutHint,
+  )
   const [user, setUser] = useState<AuthUser | null>(null)
   const everAvailableRef = useRef(false)
   const capabilitiesRef = useRef<SiteCapabilities>(EMPTY_CAPABILITIES)
+  const lastPollMsRef = useRef(0)
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    const caps = await fetchSiteCapabilities(signal)
-    if (signal?.aborted) return
-    if (caps.available) everAvailableRef.current = true
-    capabilitiesRef.current = caps
-    setCapabilities(caps)
-    if (caps.available && caps.auth) {
-      if (!isMaintenanceBlocking(caps.maintenance)) {
-        const current = await fetchCurrentUser(signal)
-        if (signal?.aborted) return
-        setUser(current)
-      }
-      // When maintenance is blocking, preserve the currently displayed user session.
-    } else {
-      setUser(null)
+  const commitCapabilities = useCallback((next: SiteCapabilities) => {
+    if (areSiteCapabilitiesEqual(capabilitiesRef.current, next)) {
+      return
     }
-    setLoading(false)
+    capabilitiesRef.current = next
+    setCapabilities(next)
   }, [])
+
+  const refresh = useCallback(
+    async (signal?: AbortSignal) => {
+      const res = await fetchSiteCapabilities(signal)
+      if (signal?.aborted) return
+      lastPollMsRef.current = Date.now()
+      const caps = toSiteCapabilities(res)
+      if (caps.available) {
+        everAvailableRef.current = true
+      }
+      saveCapabilitiesLayoutHint(caps)
+      setCapabilitiesHint({
+        available: caps.available,
+        auth: caps.auth,
+        social: caps.social,
+        sync: caps.sync,
+        media: caps.media,
+        registrationMode: caps.registrationMode,
+      })
+      commitCapabilities(caps)
+      if (caps.available && caps.auth) {
+        if (!isMaintenanceBlocking(caps.maintenance)) {
+          if (typeof res.authenticated === 'boolean') {
+            setUser(res.authenticated ? (res.user ?? null) : null)
+          } else {
+            const current = await fetchCurrentUser(signal)
+            if (signal?.aborted) return
+            setUser(current)
+          }
+        }
+        // When maintenance is blocking, preserve the currently displayed user session.
+      } else {
+        setUser(null)
+      }
+      setLoading(false)
+    },
+    [commitCapabilities],
+  )
 
   useEffect(() => {
     const controller = new AbortController()
@@ -89,7 +182,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const poll = async () => {
       if (!everAvailableRef.current) return
-      const next = await fetchSiteCapabilities()
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return
+      }
+      lastPollMsRef.current = Date.now()
+      const res = await fetchSiteCapabilities()
+      const next = toSiteCapabilities(res)
       const prev = capabilitiesRef.current
       const prevBlocking = isMaintenanceBlocking(prev.maintenance)
       const nextBlocking = isMaintenanceBlocking(next.maintenance)
@@ -103,24 +201,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await refresh()
         return
       }
-      capabilitiesRef.current = next
-      setCapabilities(next)
+      saveCapabilitiesLayoutHint(next)
+      commitCapabilities(next)
     }
 
     const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
       void poll()
     }, MAINTENANCE_POLL_INTERVAL_MS)
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void poll()
-      }
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - lastPollMsRef.current < MAINTENANCE_POLL_INTERVAL_MS) return
+      void poll()
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [refresh])
+  }, [commitCapabilities, refresh])
 
   const logout = useCallback(async () => {
     try {
@@ -138,6 +237,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       loading,
       capabilities,
+      capabilitiesHint,
       authAvailable: capabilities.available && capabilities.auth,
       maintenanceBlocking,
       user,
@@ -145,7 +245,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser,
       logout,
     }),
-    [loading, capabilities, maintenanceBlocking, user, refresh, logout],
+    [loading, capabilities, capabilitiesHint, maintenanceBlocking, user, refresh, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

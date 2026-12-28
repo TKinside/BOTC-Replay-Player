@@ -429,4 +429,137 @@ describe('sync HTTP router', () => {
       db.close()
     }
   })
+
+  it('deduplicates match scripts in GET /api/sync/bootstrap?dedupeScripts=1 while preserving default hydrated format', async () => {
+    const { db, userStore, syncStore, userA } = setupTestContext()
+    try {
+      const m1 = validateMatchUpsertBody('m-dedupe-1', {
+        baseVersion: null,
+        match: makeSampleMatch('m-dedupe-1', { scriptName: '暗流涌动' }),
+      })
+      const m2 = validateMatchUpsertBody('m-dedupe-2', {
+        baseVersion: null,
+        match: makeSampleMatch('m-dedupe-2', { scriptName: '暗流涌动' }),
+      })
+      if (!m1.ok || !m2.ok) throw new Error('validation failed')
+      syncStore.upsertMatch(userA, m1.value, '2026-12-21T04:00:01.000Z')
+      syncStore.upsertMatch(userA, m2.value, '2026-12-21T04:00:02.000Z')
+
+      const app = express()
+      app.use(createSyncRouter({ syncStore, userStore }))
+      server = await new Promise<Server>((resolve) => {
+        const s = app.listen(0, '127.0.0.1', () => resolve(s))
+      })
+      const addr = server.address() as { port: number }
+      const base = `http://127.0.0.1:${addr.port}`
+      const rawToken = userStore.createUserSession(userA.id, 'Vitest')
+      const cookie = buildUserSessionCookie(rawToken, false).split(';')[0]!
+
+      // Default bootstrap keeps inline match.script and omits scriptSnapshots
+      const defaultRes = await fetch(`${base}/api/sync/bootstrap`, {
+        headers: { Cookie: cookie },
+      })
+      expect(defaultRes.status).toBe(200)
+      const defaultBody = (await defaultRes.json()) as {
+        matches: Array<{ clientId: string; scriptHash?: string; match: Record<string, unknown> | null }>
+        scriptSnapshots?: Record<string, unknown>
+      }
+      expect(defaultBody.scriptSnapshots).toBeUndefined()
+      expect(defaultBody.matches).toHaveLength(2)
+      expect((defaultBody.matches[0]!.match as { script?: { name?: string } }).script?.name).toBe('暗流涌动')
+
+      // Deduped bootstrap returns scriptSnapshots map once and omits inline match.script
+      const dedupedRes = await fetch(`${base}/api/sync/bootstrap?dedupeScripts=1`, {
+        headers: { Cookie: cookie },
+      })
+      expect(dedupedRes.status).toBe(200)
+      const dedupedBody = (await dedupedRes.json()) as {
+        matches: Array<{ clientId: string; scriptHash?: string; match: Record<string, unknown> | null }>
+        scriptSnapshots?: Record<string, { name?: string; roles?: unknown[] }>
+      }
+      expect(dedupedBody.scriptSnapshots).toBeDefined()
+      const hashKeys = Object.keys(dedupedBody.scriptSnapshots!)
+      expect(hashKeys).toHaveLength(1)
+      const sharedHash = hashKeys[0]!
+      expect(dedupedBody.scriptSnapshots![sharedHash]?.name).toBe('暗流涌动')
+      for (const env of dedupedBody.matches) {
+        expect(env.scriptHash).toBe(sharedHash)
+        expect(env.match).not.toBeNull()
+        expect('script' in env.match!).toBe(false)
+      }
+    } finally {
+      db.close()
+    }
+  })
+
+  it('invokes onPublicDataChanged hook on non-deduped mutations and computes merged getUsage counts', () => {
+    const db = openAnnouncementDb(':memory:')
+    try {
+      runServerMigrations(db, '2026-12-21T00:00:00.000Z')
+      const userStore = createUserAccountStore(db)
+      let invalidations = 0
+      const syncStore = createCloudSyncStore(db, {
+        onPublicDataChanged: () => {
+          invalidations += 1
+        },
+      })
+      const reg = userStore.registerUser({
+        handle: 'hook_user',
+        displayName: 'Hook User',
+        password: 'password-123',
+        email: null,
+        inviteCode: null,
+        requireInvite: false,
+      })
+      if (!reg.ok) throw new Error('register failed')
+
+      expect(syncStore.getUsage(reg.user)).toEqual({
+        usedMatches: 0,
+        quotaMatches: reg.user.quotaMatches,
+        usedScripts: 0,
+        quotaScripts: reg.user.quotaScripts,
+        trashMatches: 0,
+        trashScripts: 0,
+      })
+
+      const m1 = validateMatchUpsertBody('hm1', {
+        baseVersion: null,
+        match: makeSampleMatch('hm1'),
+      })
+      const sc1 = validateScriptUpsertBody('hs1', {
+        baseVersion: null,
+        script: makeSavedScript('hs1'),
+      })
+      if (!m1.ok || !sc1.ok) throw new Error('validation failed')
+
+      syncStore.upsertMatch(reg.user, m1.value, '2026-12-21T04:00:01.000Z')
+      expect(invalidations).toBe(1)
+      // Deduped retry should NOT invalidate again
+      syncStore.upsertMatch(reg.user, m1.value, '2026-12-21T04:00:02.000Z')
+      expect(invalidations).toBe(1)
+
+      syncStore.upsertScript(reg.user, sc1.value, '2026-12-21T04:00:03.000Z')
+      expect(invalidations).toBe(2)
+
+      syncStore.softDeleteMatch(reg.user, 'hm1', '2026-12-21T04:00:04.000Z')
+      expect(invalidations).toBe(3)
+      expect(syncStore.getUsage(reg.user)).toMatchObject({
+        usedMatches: 0,
+        trashMatches: 1,
+        usedScripts: 1,
+        trashScripts: 0,
+      })
+
+      syncStore.restoreTrashItem(reg.user, 'matches', 'hm1', '2026-12-21T04:00:05.000Z')
+      expect(invalidations).toBe(4)
+      expect(syncStore.getUsage(reg.user)).toMatchObject({
+        usedMatches: 1,
+        trashMatches: 0,
+        usedScripts: 1,
+        trashScripts: 0,
+      })
+    } finally {
+      db.close()
+    }
+  })
 })

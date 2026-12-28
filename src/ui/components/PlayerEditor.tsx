@@ -84,6 +84,11 @@ export function PlayerEditor({
   const bodyRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const onCloseRef = useRef(onClose)
+  const onRenameRef = useRef(onRename)
+  const renameTimerRef = useRef<number | null>(null)
+  const pendingRenameRef = useRef<{ playerId: string; name: string } | null>(
+    null,
+  )
   const prevSeatRef = useRef<{ id: string; seatIndex: number }>({
     id: player.id,
     seatIndex: player.seatIndex,
@@ -97,6 +102,18 @@ export function PlayerEditor({
   const [isCognitiveOverride, setIsCognitiveOverride] = useState(
     Boolean(player.cognitiveOverrideRoleId),
   )
+
+  function flushPendingRename() {
+    if (renameTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(renameTimerRef.current)
+      renameTimerRef.current = null
+    }
+    const pending = pendingRenameRef.current
+    if (pending) {
+      pendingRenameRef.current = null
+      onRenameRef.current(pending.playerId, pending.name)
+    }
+  }
 
   if (syncedPlayerId !== player.id) {
     setSyncedPlayerId(player.id)
@@ -142,7 +159,22 @@ export function PlayerEditor({
 
   useEffect(() => {
     onCloseRef.current = onClose
-  }, [onClose])
+    onRenameRef.current = onRename
+  }, [onClose, onRename])
+
+  useEffect(() => {
+    return () => {
+      if (renameTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(renameTimerRef.current)
+        renameTimerRef.current = null
+      }
+      const pending = pendingRenameRef.current
+      if (pending) {
+        pendingRenameRef.current = null
+        onRenameRef.current(pending.playerId, pending.name)
+      }
+    }
+  }, [player.id])
 
   useEffect(() => {
     if (!isPresent) return
@@ -333,7 +365,24 @@ export function PlayerEditor({
               onChange={(e) => {
                 const next = e.target.value
                 setNameDraft(next)
-                onRename(player.id, next)
+                pendingRenameRef.current = { playerId: player.id, name: next }
+                if (renameTimerRef.current !== null) {
+                  window.clearTimeout(renameTimerRef.current)
+                }
+                renameTimerRef.current = window.setTimeout(() => {
+                  renameTimerRef.current = null
+                  const pending = pendingRenameRef.current
+                  if (pending) {
+                    pendingRenameRef.current = null
+                    onRenameRef.current(pending.playerId, pending.name)
+                  }
+                }, 250)
+              }}
+              onBlur={flushPendingRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  flushPendingRename()
+                }
               }}
             />
           </label>

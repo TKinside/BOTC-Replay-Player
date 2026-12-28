@@ -16,7 +16,9 @@ interface TestHarness {
 
 const activeHarnesses: TestHarness[] = []
 
-async function createHarness(): Promise<TestHarness> {
+async function createHarness(options?: {
+  getMaintenanceState?: (req: express.Request) => unknown
+}): Promise<TestHarness> {
   const db = openAnnouncementDb(':memory:')
   runServerMigrations(db)
   const adminStore = createAnnouncementStore(db)
@@ -49,6 +51,9 @@ async function createHarness(): Promise<TestHarness> {
       cosBackupConfigured: false,
       cosMediaConfigured: false,
       cookieSecure: false,
+      ...(options?.getMaintenanceState
+        ? { getMaintenanceState: options.getMaintenanceState }
+        : {}),
     }),
   )
 
@@ -87,17 +92,21 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
     const h = await createHarness()
     const originHeaders = { Origin: h.baseUrl, 'Content-Type': 'application/json' }
 
-    // Capabilities defaults to invite_only
+    // Capabilities defaults to invite_only and includes cold-start auth state
     const capsRes = await fetch(`${h.baseUrl}/api/capabilities`)
     expect(capsRes.status).toBe(200)
     const caps = (await capsRes.json()) as {
       available: boolean
       auth: boolean
       registrationMode: string
+      authenticated?: boolean
+      user?: unknown
     }
     expect(caps.available).toBe(true)
     expect(caps.auth).toBe(true)
     expect(caps.registrationMode).toBe('invite_only')
+    expect(caps.authenticated).toBe(false)
+    expect(caps.user).toBeNull()
 
     // Register without invite code fails
     const noInvite = await fetch(`${h.baseUrl}/api/auth/register`, {
@@ -446,5 +455,72 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
       await fetch(`${h.baseUrl}/api/admin/users?q=bye_user`, { headers: { Cookie: h.adminCookie } })
     ).json()) as { total: number }
     expect(usersAfter.total).toBe(0)
+  })
+
+  it('merges authenticated/user into /api/capabilities when not in blocking maintenance and omits them during blocking maintenance', async () => {
+    let maintenanceState: {
+      message: string
+      expectedEndAt: string | null
+      startedAt: string
+      bypass: boolean
+    } | null = null
+
+    const h = await createHarness({
+      getMaintenanceState: () => maintenanceState,
+    })
+
+    // Switch registration mode to open -> verifies registrationMode cache updates immediately
+    await fetch(`${h.baseUrl}/api/admin/settings/registration`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ registrationMode: 'open' }),
+    })
+
+    const regRes = await fetch(`${h.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle: 'caps_user', displayName: '冷启动用户', password: 'password123' }),
+    })
+    expect(regRes.status).toBe(201)
+    const userCookie = extractCookie(regRes, USER_SESSION_COOKIE_NAME)
+
+    // Normal mode with user session: capabilities includes authenticated=true and user
+    const capsAuthed = (await (
+      await fetch(`${h.baseUrl}/api/capabilities`, { headers: { Cookie: userCookie } })
+    ).json()) as {
+      registrationMode: string
+      authenticated?: boolean
+      user?: { handle: string } | null
+      maintenance: unknown
+    }
+    expect(capsAuthed.registrationMode).toBe('open')
+    expect(capsAuthed.maintenance).toBeNull()
+    expect(capsAuthed.authenticated).toBe(true)
+    expect(capsAuthed.user?.handle).toBe('caps_user')
+
+    // Blocking maintenance (bypass: false): omit authenticated and user
+    maintenanceState = {
+      message: '维护升级中',
+      expectedEndAt: null,
+      startedAt: '2026-12-28T00:00:00.000Z',
+      bypass: false,
+    }
+    const capsBlocked = (await (
+      await fetch(`${h.baseUrl}/api/capabilities`, { headers: { Cookie: userCookie } })
+    ).json()) as Record<string, unknown>
+    expect(capsBlocked.maintenance).toEqual(maintenanceState)
+    expect('authenticated' in capsBlocked).toBe(false)
+    expect('user' in capsBlocked).toBe(false)
+
+    // Admin bypass maintenance (bypass: true): include authenticated and user
+    maintenanceState = {
+      ...maintenanceState,
+      bypass: true,
+    }
+    const capsBypass = (await (
+      await fetch(`${h.baseUrl}/api/capabilities`, { headers: { Cookie: userCookie } })
+    ).json()) as { authenticated?: boolean; user?: { handle: string } | null }
+    expect(capsBypass.authenticated).toBe(true)
+    expect(capsBypass.user?.handle).toBe('caps_user')
   })
 })

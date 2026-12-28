@@ -5,9 +5,62 @@ import {
   AMBIENT_DUST_COUNT,
   AMBIENT_DUST_MAX_DPR,
   createDustMotes,
-  stepDustMote,
   type DustMote,
 } from '../../lib/ambientMotion'
+
+/** Pre-rendered offscreen radial dust mote sprite size in CSS pixels. */
+const MOTE_SPRITE_SIZE = 64
+/** Target ~28fps redraw cadence for serene warm-gold drifting dust motes. */
+const TARGET_FRAME_INTERVAL_MS = 36
+
+let cachedMoteSprite: HTMLCanvasElement | null = null
+
+function getMoteSprite(): HTMLCanvasElement | null {
+  if (cachedMoteSprite) return cachedMoteSprite
+  if (typeof document === 'undefined') return null
+  const sprite = document.createElement('canvas')
+  sprite.width = MOTE_SPRITE_SIZE
+  sprite.height = MOTE_SPRITE_SIZE
+  const sctx = sprite.getContext('2d')
+  if (!sctx) return null
+  const half = MOTE_SPRITE_SIZE / 2
+  const grad = sctx.createRadialGradient(half, half, 0, half, half, half)
+  grad.addColorStop(0, 'rgba(224, 190, 122, 1)')
+  grad.addColorStop(0.55, 'rgba(196, 158, 86, 0.55)')
+  grad.addColorStop(1, 'rgba(196, 158, 86, 0)')
+  sctx.fillStyle = grad
+  sctx.beginPath()
+  sctx.arc(half, half, half, 0, Math.PI * 2)
+  sctx.fill()
+  cachedMoteSprite = sprite
+  return sprite
+}
+
+function advanceDustMoteInPlace(
+  mote: DustMote,
+  dtSec: number,
+  width: number,
+  height: number,
+): void {
+  const safeDt = Number.isFinite(dtSec) ? Math.min(0.05, Math.max(0, dtSec)) : 0
+  const w = Math.max(1, width)
+  const h = Math.max(1, height)
+  const margin = mote.radius * 2 + 4
+
+  let x = mote.x + mote.vx * safeDt
+  let y = mote.y + mote.vy * safeDt
+  const phase = (mote.phase + mote.twinkleSpeed * safeDt) % (Math.PI * 2)
+
+  if (x < -margin) x = w + margin
+  else if (x > w + margin) x = -margin
+
+  if (y < -margin) y = h + margin
+  else if (y > h + margin) y = -margin
+
+  mote.x = x
+  mote.y = y
+  mote.phase = phase
+}
 
 /**
  * Full-viewport desktop-only ambient atmosphere:
@@ -27,6 +80,7 @@ export function AmbientAtmosphere() {
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+    const sprite = getMoteSprite()
 
     let width = window.innerWidth
     let height = window.innerHeight
@@ -47,25 +101,17 @@ export function AmbientAtmosphere() {
 
     const drawMotes = () => {
       ctx.clearRect(0, 0, width, height)
-      for (const mote of motesRef.current) {
+      if (!sprite) return
+      const motes = motesRef.current
+      for (let i = 0; i < motes.length; i += 1) {
+        const mote = motes[i]!
         const twinkle = 0.72 + 0.28 * Math.sin(mote.phase)
         const alpha = mote.baseAlpha * twinkle
-        const grad = ctx.createRadialGradient(
-          mote.x,
-          mote.y,
-          0,
-          mote.x,
-          mote.y,
-          mote.radius * 2.2,
-        )
-        grad.addColorStop(0, `rgba(224, 190, 122, ${alpha.toFixed(3)})`)
-        grad.addColorStop(0.55, `rgba(196, 158, 86, ${(alpha * 0.55).toFixed(3)})`)
-        grad.addColorStop(1, 'rgba(196, 158, 86, 0)')
-        ctx.fillStyle = grad
-        ctx.beginPath()
-        ctx.arc(mote.x, mote.y, mote.radius * 2.2, 0, Math.PI * 2)
-        ctx.fill()
+        const r = mote.radius * 2.2
+        ctx.globalAlpha = alpha
+        ctx.drawImage(sprite, mote.x - r, mote.y - r, r * 2, r * 2)
       }
+      ctx.globalAlpha = 1
     }
 
     syncCanvasSize()
@@ -80,16 +126,19 @@ export function AmbientAtmosphere() {
     }
 
     let rafId = 0
-    let lastTime = performance.now()
+    let lastDrawTime = performance.now()
 
     const tick = (now: number) => {
-      const dtSec = (now - lastTime) / 1000
-      lastTime = now
-      motesRef.current = motesRef.current.map((mote) =>
-        stepDustMote(mote, dtSec, width, height),
-      )
-      drawMotes()
       rafId = window.requestAnimationFrame(tick)
+      const elapsedMs = now - lastDrawTime
+      if (elapsedMs < TARGET_FRAME_INTERVAL_MS) return
+      lastDrawTime = now
+      const dtSec = elapsedMs / 1000
+      const motes = motesRef.current
+      for (let i = 0; i < motes.length; i += 1) {
+        advanceDustMoteInPlace(motes[i]!, dtSec, width, height)
+      }
+      drawMotes()
     }
 
     rafId = window.requestAnimationFrame(tick)

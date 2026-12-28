@@ -7,12 +7,12 @@ describe('server SQLite migrations', () => {
     const db = openAnnouncementDb(':memory:')
     try {
       const first = runServerMigrations(db, '2026-12-21T00:00:00.000Z')
-      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7])
-      expect(first.currentVersion).toBe(7)
+      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+      expect(first.currentVersion).toBe(8)
 
       const second = runServerMigrations(db, '2026-12-21T01:00:00.000Z')
       expect(second.appliedVersions).toEqual([])
-      expect(second.currentVersion).toBe(7)
+      expect(second.currentVersion).toBe(8)
 
       const userCols = (
         db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
@@ -53,6 +53,8 @@ describe('server SQLite migrations', () => {
           .all() as Array<{ name: string }>
       ).map((r) => r.name)
       expect(indexes).toContain('idx_user_matches_public_feed')
+      expect(indexes).toContain('idx_user_matches_user_server_updated')
+      expect(indexes).toContain('idx_user_scripts_user_server_updated')
 
       const groups = db
         .prepare('SELECT id, is_default, quota_matches, quota_shares FROM user_groups ORDER BY sort_order')
@@ -112,6 +114,14 @@ describe('server SQLite migrations', () => {
           visibility TEXT NOT NULL DEFAULT 'private',
           is_sample INTEGER NOT NULL DEFAULT 0,
           client_updated_at TEXT NOT NULL DEFAULT '',
+          server_updated_at TEXT NOT NULL DEFAULT '',
+          deleted_at TEXT
+        );
+        CREATE TABLE user_scripts (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          client_id TEXT NOT NULL,
+          server_updated_at TEXT NOT NULL DEFAULT '',
           deleted_at TEXT
         );
       `)
@@ -119,8 +129,8 @@ describe('server SQLite migrations', () => {
       db.prepare("INSERT INTO users (id, handle, display_name, password_hash, created_at, updated_at) VALUES ('legacy1', 'legacy_user', 'Legacy', 'h', ?, ?)").run(now, now)
 
       const res = runServerMigrations(db, now)
-      expect(res.appliedVersions).toEqual([4, 5, 6, 7])
-      expect(res.currentVersion).toBe(7)
+      expect(res.appliedVersions).toEqual([4, 5, 6, 7, 8])
+      expect(res.currentVersion).toBe(8)
 
       const legacy = db
         .prepare("SELECT group_id, profile_visibility, show_stats_on_profile, folio_title FROM users WHERE id = 'legacy1'")

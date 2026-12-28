@@ -633,5 +633,14 @@
     "text": "长图已保存。免费注册即可自动云端备份本局、生成在线盲视分享链接，并解锁动态回放与对局统计。",
     "registerBtn": "免费注册",
     "loginBtn": "登录账号"
+  },
+  "timeline": {
+    "setActive": "设为当前",
+    "setActiveAria": "将「{{phase}}」设为当前录入阶段",
+    "phaseToggleTitle": "点击展开或收起此阶段"
+  },
+  "logUndo": {
+    "deletedToast": "已删除：{{preview}}",
+    "restore": "恢复"
   }
 }

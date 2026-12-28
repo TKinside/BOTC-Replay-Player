@@ -367,6 +367,7 @@ export interface UserAccountStore {
 
 export interface UserAccountStoreOptions {
   resolveAvatarUrl?: (key: string | null) => string | null
+  onPublicDataChanged?: () => void
 }
 
 /** SQLite repository for user accounts, invite codes, sessions, and registration settings. */
@@ -375,6 +376,8 @@ export function createUserAccountStore(
   options?: UserAccountStoreOptions,
 ): UserAccountStore {
   const resolveAvatarUrl = options?.resolveAvatarUrl ?? (() => null)
+  const onPublicDataChanged = options?.onPublicDataChanged
+  let cachedRegistrationMode: RegistrationMode | null = null
   const toAuthUser = (row: UserRow): AuthUser => mapAuthUser(row, resolveAvatarUrl)
   const toAdminUser = (row: UserRow): AdminUserSummary => mapAdminUser(row, resolveAvatarUrl)
   const getSettingStmt = db.prepare('SELECT value_json FROM site_settings WHERE key = ?')
@@ -471,26 +474,33 @@ export function createUserAccountStore(
 
   return {
     getRegistrationMode() {
+      if (cachedRegistrationMode !== null) {
+        return cachedRegistrationMode
+      }
       const row = getSettingStmt.get('registration_mode') as
         | { value_json: string }
         | undefined
-      if (!row) return 'invite_only'
-      try {
-        const parsed = JSON.parse(row.value_json) as unknown
-        if (
-          typeof parsed === 'string' &&
-          (REGISTRATION_MODES as readonly string[]).includes(parsed)
-        ) {
-          return parsed as RegistrationMode
+      let resolved: RegistrationMode = 'invite_only'
+      if (row) {
+        try {
+          const parsed = JSON.parse(row.value_json) as unknown
+          if (
+            typeof parsed === 'string' &&
+            (REGISTRATION_MODES as readonly string[]).includes(parsed)
+          ) {
+            resolved = parsed as RegistrationMode
+          }
+        } catch {
+          // Fallback to invite_only
         }
-      } catch {
-        // Fallback below
       }
-      return 'invite_only'
+      cachedRegistrationMode = resolved
+      return resolved
     },
 
     setRegistrationMode(mode, nowIso = new Date().toISOString()) {
       upsertSettingStmt.run('registration_mode', JSON.stringify(mode), nowIso)
+      cachedRegistrationMode = mode
       return mode
     },
 
@@ -617,6 +627,7 @@ export function createUserAccountStore(
         const updated = findGroupByIdStmt.get(groupId) as GroupRow | undefined
         db.exec('COMMIT')
         if (!updated) return { ok: false, status: 500, error: '更新分组失败' }
+        onPublicDataChanged?.()
         return { ok: true, group: mapGroupRow(updated) }
       } catch (err) {
         try {
@@ -652,6 +663,7 @@ export function createUserAccountStore(
         db.prepare('UPDATE invite_codes SET group_id = NULL WHERE group_id = ?').run(groupId)
         db.prepare('DELETE FROM user_groups WHERE id = ?').run(groupId)
         db.exec('COMMIT')
+        onPublicDataChanged?.()
         return { ok: true, migratedUsers: Number(moveInfo.changes) || 0 }
       } catch (err) {
         try {
@@ -988,9 +1000,11 @@ export function createUserAccountStore(
       params.push(nowIso, userId)
       db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...params)
       const updated = findUserByIdStmt.get(userId) as UserRow | undefined
-      return updated
-        ? { ok: true, user: toAuthUser(updated) }
-        : { ok: false, status: 500, error: '保存资料失败' }
+      if (updated) {
+        onPublicDataChanged?.()
+        return { ok: true, user: toAuthUser(updated) }
+      }
+      return { ok: false, status: 500, error: '保存资料失败' }
     },
 
     changePassword(userId, currentPassword, newPassword, nowIso = new Date().toISOString()) {
@@ -1051,6 +1065,7 @@ export function createUserAccountStore(
             AND content_hash NOT IN (SELECT script_hash FROM shares);
         `)
         db.exec('COMMIT')
+        onPublicDataChanged?.()
         return { ok: true, deletedCosKeys: Array.from(keySet) }
       } catch (err) {
         try {
@@ -1128,9 +1143,11 @@ export function createUserAccountStore(
         deleteUserSessionsStmt.run(userId)
       }
       const updated = findUserByIdStmt.get(userId) as UserRow | undefined
-      return updated
-        ? { ok: true, user: toAdminUser(updated) }
-        : { ok: false, status: 500, error: '更新账号失败' }
+      if (updated) {
+        onPublicDataChanged?.()
+        return { ok: true, user: toAdminUser(updated) }
+      }
+      return { ok: false, status: 500, error: '更新账号失败' }
     },
 
     resetUserPasswordAdmin(userId, nowIso = new Date().toISOString()) {

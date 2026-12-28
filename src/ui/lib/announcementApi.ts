@@ -111,7 +111,7 @@ export async function fetchPublicAnnouncements(
   try {
     const res = await fetch('/api/announcements', {
       method: 'GET',
-      cache: 'no-cache',
+      cache: 'default',
       signal: controller.signal,
     })
     if (!res.ok || !isJsonResponse(res)) {

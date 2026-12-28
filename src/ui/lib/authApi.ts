@@ -54,6 +54,57 @@ export const EMPTY_CAPABILITIES: SiteCapabilities = {
   maintenance: null,
 }
 
+export interface SiteCapabilitiesResponse extends SiteCapabilities {
+  /** Embedded by server when maintenance is not blocking, eliminating a serial `/api/auth/me` RTT. */
+  authenticated?: boolean
+  /** Embedded alongside `authenticated` when maintenance is not blocking. */
+  user?: AuthUser | null
+}
+
+/** Strips optional embedded session fields to yield pure `SiteCapabilities`. */
+export function toSiteCapabilities(res: SiteCapabilitiesResponse): SiteCapabilities {
+  return {
+    available: res.available,
+    auth: res.auth,
+    sync: res.sync,
+    social: res.social,
+    media: res.media,
+    registrationMode: res.registrationMode,
+    cosBackupConfigured: res.cosBackupConfigured,
+    cosMediaConfigured: res.cosMediaConfigured,
+    maintenance: res.maintenance,
+  }
+}
+
+/** Deep-compares two `SiteCapabilities` objects to avoid redundant context re-renders. */
+export function areSiteCapabilitiesEqual(
+  a: SiteCapabilities,
+  b: SiteCapabilities,
+): boolean {
+  if (
+    a.available !== b.available ||
+    a.auth !== b.auth ||
+    a.sync !== b.sync ||
+    a.social !== b.social ||
+    a.media !== b.media ||
+    a.registrationMode !== b.registrationMode ||
+    a.cosBackupConfigured !== b.cosBackupConfigured ||
+    a.cosMediaConfigured !== b.cosMediaConfigured
+  ) {
+    return false
+  }
+  const ma = a.maintenance
+  const mb = b.maintenance
+  if (ma === mb) return true
+  if (!ma || !mb) return false
+  return (
+    ma.message === mb.message &&
+    ma.expectedEndAt === mb.expectedEndAt &&
+    ma.startedAt === mb.startedAt &&
+    ma.bypass === mb.bypass
+  )
+}
+
 export class AuthApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -98,10 +149,10 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T
 }
 
-/** Probe server capabilities; safely degrades to `{ available: false }` on static hosts. */
+/** Probe server capabilities (and optional embedded session); safely degrades on static hosts. */
 export async function fetchSiteCapabilities(
   signal?: AbortSignal,
-): Promise<SiteCapabilities> {
+): Promise<SiteCapabilitiesResponse> {
   try {
     const res = await fetch('/api/capabilities', {
       credentials: 'same-origin',
@@ -111,9 +162,9 @@ export async function fetchSiteCapabilities(
     if (!res.ok) return EMPTY_CAPABILITIES
     const data = await readJsonSafe(res)
     if (typeof data !== 'object' || data === null) return EMPTY_CAPABILITIES
-    const obj = data as Partial<SiteCapabilities>
+    const obj = data as Partial<SiteCapabilitiesResponse>
     if (obj.available !== true) return EMPTY_CAPABILITIES
-    return {
+    const base: SiteCapabilitiesResponse = {
       available: true,
       auth: Boolean(obj.auth),
       sync: Boolean(obj.sync),
@@ -124,6 +175,11 @@ export async function fetchSiteCapabilities(
       cosMediaConfigured: Boolean(obj.cosMediaConfigured),
       maintenance: parseSiteMaintenance(obj.maintenance),
     }
+    if (typeof obj.authenticated === 'boolean') {
+      base.authenticated = obj.authenticated
+      base.user = obj.authenticated ? (obj.user ?? null) : null
+    }
+    return base
   } catch {
     return EMPTY_CAPABILITIES
   }

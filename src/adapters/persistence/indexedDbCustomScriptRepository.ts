@@ -13,15 +13,42 @@ interface CustomScriptsDb extends DBSchema {
 const SCRIPTS_DB_NAME = 'botc-replay-scripts'
 const SCRIPTS_DB_VERSION = 1
 
-async function getScriptsDb(): Promise<IDBPDatabase<CustomScriptsDb>> {
-  return openDB<CustomScriptsDb>(SCRIPTS_DB_NAME, SCRIPTS_DB_VERSION, {
-    upgrade(db) {
-      if (!db.objectStoreNames.contains('scripts')) {
-        const store = db.createObjectStore('scripts', { keyPath: 'id' })
-        store.createIndex('by-updatedAt', 'updatedAt')
-      }
-    },
-  })
+let cachedScriptsDbPromise: Promise<IDBPDatabase<CustomScriptsDb>> | null = null
+
+function getScriptsDb(): Promise<IDBPDatabase<CustomScriptsDb>> {
+  if (!cachedScriptsDbPromise) {
+    cachedScriptsDbPromise = openDB<CustomScriptsDb>(
+      SCRIPTS_DB_NAME,
+      SCRIPTS_DB_VERSION,
+      {
+        upgrade(db) {
+          if (!db.objectStoreNames.contains('scripts')) {
+            const store = db.createObjectStore('scripts', { keyPath: 'id' })
+            store.createIndex('by-updatedAt', 'updatedAt')
+          }
+        },
+        blocking() {
+          const pending = cachedScriptsDbPromise
+          cachedScriptsDbPromise = null
+          void pending?.then((db) => db.close()).catch(() => {})
+        },
+        terminated() {
+          cachedScriptsDbPromise = null
+        },
+      },
+    )
+      .then((db) => {
+        db.addEventListener('close', () => {
+          cachedScriptsDbPromise = null
+        })
+        return db
+      })
+      .catch((err) => {
+        cachedScriptsDbPromise = null
+        throw err
+      })
+  }
+  return cachedScriptsDbPromise
 }
 
 /**

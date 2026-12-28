@@ -53,6 +53,8 @@ import {
 import { useLocale } from '../hooks/useLocale'
 import { useMotionEnabled } from '../hooks/useMotionLevel'
 import {
+  isPageViewTransitionActive,
+  resolvePageRouteKey,
   usePageTransition,
   usePageTransitionSettle,
 } from '../hooks/usePageTransition'
@@ -65,6 +67,7 @@ import {
   motionSpring,
   motionTransition,
 } from '../lib/motionPrefs'
+import { preloadRoute } from '../lib/routePreload'
 
 const BASE_TOP_NAV_ITEMS = [
   { to: '/', labelKey: 'nav.matches' as const, end: true },
@@ -164,8 +167,12 @@ export function AppShell() {
   const mobileMoreTriggerRef = useRef<HTMLButtonElement | null>(null)
   const auth = useAuth()
   const sync = useCloudSync()
+  // Use sessionStorage layout hint strictly for initial 3/4-item top-nav stability while loading.
   const directoryAvailable =
-    auth.capabilities.social || auth.capabilities.auth
+    auth.capabilities.social ||
+    auth.capabilities.auth ||
+    (auth.loading &&
+      Boolean(auth.capabilitiesHint?.social || auth.capabilitiesHint?.auth))
   const topNavItems = directoryAvailable ? SOCIAL_TOP_NAV_ITEMS : BASE_TOP_NAV_ITEMS
   const canRegister = auth.capabilities.registrationMode !== 'closed'
   const showNavLocks = !auth.loading && auth.authAvailable && !auth.user
@@ -182,12 +189,14 @@ export function AppShell() {
   )
   const [maintenanceRecovered, setMaintenanceRecovered] = useState(false)
   const prevBlockingRef = useRef(auth.maintenanceBlocking)
+  const pageRouteKey = resolvePageRouteKey(location.pathname)
+  const skipFallbackFade = !motionOn || isPageViewTransitionActive()
   const [routeSweep, setRouteSweep] = useState<{ path: string; id: number }>(() => ({
-    path: location.pathname,
+    path: pageRouteKey,
     id: 0,
   }))
-  if (routeSweep.path !== location.pathname) {
-    setRouteSweep({ path: location.pathname, id: routeSweep.id + 1 })
+  if (routeSweep.path !== pageRouteKey) {
+    setRouteSweep({ path: pageRouteKey, id: routeSweep.id + 1 })
   }
 
   useEffect(() => {
@@ -436,6 +445,8 @@ export function AppShell() {
                   to={item.to}
                   end={item.end}
                   data-testid={`mobile-top-nav-${item.to === '/' ? 'matches' : item.to.slice(1)}`}
+                  onPointerEnter={() => preloadRoute(item.to)}
+                  onFocus={() => preloadRoute(item.to)}
                   onClick={(e) => pageTransition(e, item.to)}
                   className={({ isActive }) =>
                     `font-manuscript relative flex min-h-9 items-center justify-center px-1 py-1 text-xs tracking-[0.06em] whitespace-nowrap transition-colors touch-manipulation ${
@@ -505,6 +516,8 @@ export function AppShell() {
                   key={item.to}
                   to={item.to}
                   end={item.end}
+                  onPointerEnter={() => preloadRoute(item.to)}
+                  onFocus={() => preloadRoute(item.to)}
                   onClick={(e) => pageTransition(e, item.to)}
                   className={({ isActive }) =>
                     `font-manuscript relative min-h-9 shrink-0 whitespace-nowrap px-2.5 py-1.5 text-xs tracking-[0.08em] transition-colors sm:px-3 sm:text-sm sm:tracking-[0.1em] ${
@@ -662,14 +675,14 @@ export function AppShell() {
             : 'px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pb-[max(2rem,env(safe-area-inset-bottom))] sm:pt-5'
         }`}
       >
-        {/* Opacity-only fallback fade: a transform here would re-anchor fixed descendants. */}
+        {/* Opacity-only fallback fade when ViewTransition is inactive; shared key keeps /stats mounted. */}
         <motion.div
-          key={location.pathname}
+          key={pageRouteKey}
           data-page-fade
           className="flex flex-1 flex-col"
-          initial={motionOn ? { opacity: 0 } : false}
+          initial={skipFallbackFade ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={motionTransition(motionOn, 0.2)}
+          transition={motionTransition(!skipFallbackFade, 0.2)}
         >
           <Outlet context={{ feedbackAvailable: announcementsAvailable }} />
         </motion.div>

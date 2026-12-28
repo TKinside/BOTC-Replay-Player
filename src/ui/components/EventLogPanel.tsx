@@ -73,7 +73,6 @@ import {
 } from '../lib/recordFlowHistory'
 import { CustomRoleQuickActionsModal } from './CustomRoleQuickActionsModal'
 import { EditEventModal } from './EditEventModal'
-import { EventLogText } from './EventLogText'
 import { LogCommandDesk } from './LogCommandDesk'
 import { MatchAwardsHonorRoll } from './MatchAwardsHonorRoll'
 import { PhaseComposer } from './PhaseComposer'
@@ -90,11 +89,34 @@ import {
 /** Visibility window of the post-commit undo toast. */
 const UNDO_TOAST_MS = 5000
 
+type LogUndoEntry =
+  | {
+      kind: 'add'
+      key: string
+      eventId: string
+      preview: string
+    }
+  | {
+      kind: 'delete'
+      key: string
+      event: GameEvent
+      phaseId: string
+      indexInPhase: number
+      preview: string
+    }
+
 interface EventLogPanelProps {
   match: Match
+  /** Whether the Event Log tab is currently visible (used when kept mounted via CSS hidden). */
+  isActive?: boolean
   onAdvancePhase: () => void
   onRemovePhase: (phaseId: string) => void
   onRemoveEvent: (eventId: string) => void
+  onRestoreEvent?: (
+    event: GameEvent,
+    phaseId: string,
+    indexInPhase: number,
+  ) => void
   onReorderEvent: (
     eventId: string,
     targetPhaseId: string,
@@ -120,9 +142,11 @@ interface EventLogPanelProps {
 
 export function EventLogPanel({
   match,
+  isActive = true,
   onAdvancePhase,
   onRemovePhase,
   onRemoveEvent,
+  onRestoreEvent,
   onReorderEvent,
   onUpdateEvent,
   onUpdateStatusOverrides,
@@ -132,16 +156,13 @@ export function EventLogPanel({
   onAwardsLockedClick,
   onRecordEvent,
 }: EventLogPanelProps) {
-  const { locale, t } = useLocale('composer')
+  const { locale, t } = useLocale(['composer', 'editor'])
   const { settings, updateSettings } = useAppSettings()
   const logDisplayStyle = useMemo(
     () => getLogDisplayStyleConfig(settings),
     [settings],
   )
   const [editingEventId, setEditingEventId] = useState<string | null>(null)
-  const [pendingDeleteEventId, setPendingDeleteEventId] = useState<
-    string | null
-  >(null)
   const [pendingDeletePhaseId, setPendingDeletePhaseId] = useState<
     string | null
   >(null)
@@ -167,13 +188,8 @@ export function EventLogPanel({
   const [skippedNightActorsByPhase, setSkippedNightActorsByPhase] = useState<
     Record<string, string[]>
   >({})
-  const [undoStack, setUndoStack] = useState<
-    { eventId: string; preview: string }[]
-  >([])
-  const [undoToast, setUndoToast] = useState<{
-    eventId: string
-    preview: string
-  } | null>(null)
+  const [undoStack, setUndoStack] = useState<LogUndoEntry[]>([])
+  const [undoToast, setUndoToast] = useState<LogUndoEntry | null>(null)
   const undoTimerRef = useRef<number | null>(null)
   const motionOn = useMotionEnabled()
 
@@ -184,25 +200,37 @@ export function EventLogPanel({
     [],
   )
 
+  const scheduleUndoToast = useCallback((entry: LogUndoEntry) => {
+    setUndoToast(entry)
+    if (undoTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(undoTimerRef.current)
+    }
+    if (typeof window !== 'undefined') {
+      undoTimerRef.current = window.setTimeout(() => {
+        undoTimerRef.current = null
+        setUndoToast(null)
+      }, UNDO_TOAST_MS)
+    }
+  }, [])
+
   const pushUndoEntry = useCallback(
     (eventId: string, previewText: string) => {
       const cleanPreview = previewText.trim() || t('logPanel.newLogFallback')
+      const entry: LogUndoEntry = {
+        kind: 'add',
+        key: `add:${eventId}`,
+        eventId,
+        preview: cleanPreview,
+      }
       setUndoStack((prev) => [
-        { eventId, preview: cleanPreview },
-        ...prev.filter((item) => item.eventId !== eventId).slice(0, 4),
+        entry,
+        ...prev
+          .filter((item) => !(item.kind === 'add' && item.eventId === eventId))
+          .slice(0, 7),
       ])
-      setUndoToast({ eventId, preview: cleanPreview })
-      if (undoTimerRef.current !== null && typeof window !== 'undefined') {
-        window.clearTimeout(undoTimerRef.current)
-      }
-      if (typeof window !== 'undefined') {
-        undoTimerRef.current = window.setTimeout(() => {
-          undoTimerRef.current = null
-          setUndoToast(null)
-        }, UNDO_TOAST_MS)
-      }
+      scheduleUndoToast(entry)
     },
-    [t],
+    [t, scheduleUndoToast],
   )
 
   useEffect(() => {
@@ -530,6 +558,7 @@ export function EventLogPanel({
     match,
     timeline,
     liveStatusSync,
+    nightViewState,
     customQuickActionsByRoleId,
     defaultPhaseId: effectiveSelectedPhaseId,
     defaultNominateVoterMode: settings.lastNominateVoterMode,
@@ -606,28 +635,13 @@ export function EventLogPanel({
   const composerLiveStatusSync = useMemo(() => {
     const editingId = composer?.editingEventId
     if (!editingId) return liveStatusSync
-    const ordered: GameEvent[] = []
-    const seen = new Set<string>()
-    for (const p of match.phases) {
-      for (const e of match.events) {
-        if (e.phaseId === p.id) {
-          ordered.push(e)
-          seen.add(e.id)
-        }
-      }
+    const before = liveStatusSync.statusBeforeEvent.get(editingId)
+    if (!before) return liveStatusSync
+    return {
+      ...liveStatusSync,
+      byPlayerId: before,
     }
-    for (const e of match.events) {
-      if (!seen.has(e.id)) ordered.push(e)
-    }
-    const idx = ordered.findIndex((e) => e.id === editingId)
-    if (idx <= 0) {
-      return deriveLivePlayerStatuses({ ...match, events: [] })
-    }
-    return deriveLivePlayerStatuses({
-      ...match,
-      events: ordered.slice(0, idx),
-    })
-  }, [composer?.editingEventId, liveStatusSync, match])
+  }, [composer?.editingEventId, liveStatusSync])
 
   const isPlayerLockedCustom = Boolean(
     composer?.mode === 'custom' && composer.lockedActorPlayerId,
@@ -651,10 +665,6 @@ export function EventLogPanel({
       : isPlayerActorOrTargetId(selectedTargetId)
         ? selectedTargetId
         : undefined
-
-  const pendingDeleteEvent = pendingDeleteEventId
-    ? match.events.find((e) => e.id === pendingDeleteEventId)
-    : undefined
 
   const pendingDeletePhase = pendingDeletePhaseId
     ? match.phases.find((p) => p.id === pendingDeletePhaseId)
@@ -695,19 +705,67 @@ export function EventLogPanel({
     [match, timeline, dispatch],
   )
 
+  const handleDeleteEventImmediate = useCallback(
+    (eventId: string) => {
+      const curMatch = matchRef.current
+      const targetEvent = curMatch.events.find((e) => e.id === eventId)
+      if (!targetEvent) return
+      let indexInPhase = 0
+      for (const ev of curMatch.events) {
+        if (ev.id === eventId) break
+        if (ev.phaseId === targetEvent.phaseId) indexInPhase += 1
+      }
+      const rawPreview =
+        targetEvent.text?.trim() ||
+        (readEventImages(targetEvent).length > 0
+          ? t('logPanel.imageLogFallback')
+          : t('logPanel.newLogFallback'))
+      const entry: LogUndoEntry = {
+        kind: 'delete',
+        key: `del:${targetEvent.id}:${Date.now()}`,
+        event: targetEvent,
+        phaseId: targetEvent.phaseId,
+        indexInPhase,
+        preview: rawPreview,
+      }
+      setUndoStack((prev) => [
+        entry,
+        ...prev
+          .filter(
+            (item) =>
+              !(item.kind === 'add' && item.eventId === eventId) &&
+              !(item.kind === 'delete' && item.event.id === eventId),
+          )
+          .slice(0, 7),
+      ])
+      scheduleUndoToast(entry)
+      onRemoveEvent(eventId)
+    },
+    [onRemoveEvent, scheduleUndoToast, t],
+  )
+
   const handleUndoLatest = useCallback(() => {
     const existingIds = new Set(match.events.map((ev) => ev.id))
-    const target = undoStack.find((item) => existingIds.has(item.eventId))
+    const phaseIds = new Set(match.phases.map((p) => p.id))
+    const target = undoStack.find((item) =>
+      item.kind === 'add'
+        ? existingIds.has(item.eventId)
+        : Boolean(onRestoreEvent) &&
+          !existingIds.has(item.event.id) &&
+          phaseIds.has(item.phaseId),
+    )
     if (!target) {
       setUndoToast(null)
       return
     }
-    setUndoStack((prev) =>
-      prev.filter((item) => item.eventId !== target.eventId),
-    )
-    setUndoToast((cur) => (cur?.eventId === target.eventId ? null : cur))
-    onRemoveEvent(target.eventId)
-  }, [match.events, undoStack, onRemoveEvent])
+    setUndoStack((prev) => prev.filter((item) => item.key !== target.key))
+    setUndoToast((cur) => (cur?.key === target.key ? null : cur))
+    if (target.kind === 'add') {
+      onRemoveEvent(target.eventId)
+    } else {
+      onRestoreEvent?.(target.event, target.phaseId, target.indexInPhase)
+    }
+  }, [match.events, match.phases, undoStack, onRemoveEvent, onRestoreEvent])
 
   const openNightActorGuided = useCallback(
     (playerId: string, slot?: { slotKey: string; roleId: string }) => {
@@ -857,13 +915,13 @@ export function EventLogPanel({
   )
 
   useEffect(() => {
+    if (!isActive) return
     if (
       !composer &&
       !shorthandOpen &&
       !privateChatOpen &&
       !shortcutHelpOpen &&
       !mobileSeatingOpen &&
-      !pendingDeleteEventId &&
       !pendingDeletePhaseId &&
       !lightboxImage
     ) {
@@ -873,10 +931,6 @@ export function EventLogPanel({
       if (e.key !== 'Escape') return
       if (lightboxImage) {
         setLightboxImage(null)
-        return
-      }
-      if (pendingDeleteEventId) {
-        setPendingDeleteEventId(null)
         return
       }
       if (pendingDeletePhaseId) {
@@ -909,12 +963,12 @@ export function EventLogPanel({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [
+    isActive,
     composer,
     shorthandOpen,
     privateChatOpen,
     shortcutHelpOpen,
     mobileSeatingOpen,
-    pendingDeleteEventId,
     pendingDeletePhaseId,
     lightboxImage,
     dispatch,
@@ -924,14 +978,14 @@ export function EventLogPanel({
   const targetPhaseId =
     effectiveSelectedPhaseId ?? lastPhaseId ?? match.phases[0]?.id
 
-  // Desktop page-level keyboard shortcuts (disabled when modals are open or inputs are focused).
+  // Desktop page-level keyboard shortcuts (disabled when hidden, modals open, or inputs focused).
   useEffect(() => {
+    if (!isActive) return
     const anyModalOpen = Boolean(
       composer ||
         shorthandOpen ||
         privateChatOpen ||
         editingEventId ||
-        pendingDeleteEventId ||
         pendingDeletePhaseId ||
         lightboxImage ||
         mobileSeatingOpen,
@@ -1026,10 +1080,10 @@ export function EventLogPanel({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
+    isActive,
     composer,
     shorthandOpen,
     editingEventId,
-    pendingDeleteEventId,
     pendingDeletePhaseId,
     lightboxImage,
     mobileSeatingOpen,
@@ -1086,8 +1140,17 @@ export function EventLogPanel({
 
   const latestUndoEntry = useMemo(() => {
     const existingIds = new Set(match.events.map((ev) => ev.id))
-    return undoStack.find((item) => existingIds.has(item.eventId)) ?? null
-  }, [match.events, undoStack])
+    const phaseIds = new Set(match.phases.map((p) => p.id))
+    return (
+      undoStack.find((item) =>
+        item.kind === 'add'
+          ? existingIds.has(item.eventId)
+          : Boolean(onRestoreEvent) &&
+            !existingIds.has(item.event.id) &&
+            phaseIds.has(item.phaseId),
+      ) ?? null
+    )
+  }, [match.events, match.phases, undoStack, onRestoreEvent])
 
   const latestUndoPreviewText = useMemo(() => {
     if (!latestUndoEntry) return undefined
@@ -1174,6 +1237,27 @@ export function EventLogPanel({
     setPinnedArcEventId(null)
   }, [])
 
+  const handleTogglePhaseWeb = useCallback(() => {
+    setShowPhaseWeb((v) => !v)
+  }, [])
+
+  const handleDesktopSelectPlayer = useCallback(
+    (playerId: string) => {
+      setNightGuidedActive(false)
+      handleSeatClick(playerId)
+    },
+    [handleSeatClick],
+  )
+
+  const handleClearFilter = useCallback(() => {
+    setFilterQuery('')
+    setFilterPlayerId(null)
+  }, [])
+
+  const handleTogglePinArcEvent = useCallback((eventId: string) => {
+    setPinnedArcEventId((cur) => (cur === eventId ? null : eventId))
+  }, [])
+
   return (
     <div className="flex flex-col gap-0 pb-24 lg:grid lg:grid-cols-[minmax(22rem,25.5rem)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:pb-0 xl:grid-cols-[minmax(27.5rem,30.5rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(33rem,36rem)_minmax(0,1fr)] 2xl:gap-6">
       {/* Desktop persistent left sidebar for 圆桌状态 */}
@@ -1192,12 +1276,9 @@ export function EventLogPanel({
           narrativeArcs={seatingNarrativeArcs}
           showPhaseWeb={showPhaseWeb}
           phaseWebArcCount={phaseWebArcCount}
-          onTogglePhaseWeb={() => setShowPhaseWeb((v) => !v)}
+          onTogglePhaseWeb={handleTogglePhaseWeb}
           onSelectNightActor={openNightActorGuided}
-          onSelectPlayer={(playerId) => {
-            setNightGuidedActive(false)
-            handleSeatClick(playerId)
-          }}
+          onSelectPlayer={handleDesktopSelectPlayer}
         />
       </div>
 
@@ -1369,22 +1450,17 @@ export function EventLogPanel({
           canDeleteLast={canDeleteLast}
           onReorderEvent={onReorderEvent}
           onEditEvent={handleEditEvent}
-          onRequestDeleteEvent={setPendingDeleteEventId}
+          onRequestDeleteEvent={handleDeleteEventImmediate}
           onRequestDeletePhase={setPendingDeletePhaseId}
           onSelectPhase={handleSelectPhaseAndClearArc}
           onOpenLightbox={setLightboxImage}
           expandAllSignal={expandAllSignal}
           filterQuery={filterQuery}
           filterPlayerId={filterPlayerId}
-          onClearFilter={() => {
-            setFilterQuery('')
-            setFilterPlayerId(null)
-          }}
+          onClearFilter={handleClearFilter}
           displayStyle={logDisplayStyle}
           pinnedArcEventId={effectivePinnedArcEventId}
-          onTogglePinArcEvent={(eventId) =>
-            setPinnedArcEventId((cur) => (cur === eventId ? null : eventId))
-          }
+          onTogglePinArcEvent={handleTogglePinArcEvent}
         />
         <MatchAwardsHonorRoll
           match={match}
@@ -2150,7 +2226,7 @@ export function EventLogPanel({
       />
 
       <AnimatePresence>
-        {undoToast && (
+        {isActive && undoToast && (
           <motion.div
             key="log-undo-toast"
             data-testid="log-undo-toast"
@@ -2170,16 +2246,27 @@ export function EventLogPanel({
             className="fixed bottom-[6.25rem] left-1/2 z-[45] flex w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 overflow-hidden rounded-[2px] border border-[var(--brass)] bg-[var(--ink)] px-3.5 py-2 text-xs text-[#fbf8f0] shadow-md lg:bottom-5"
           >
             <span className="min-w-0 flex-1 truncate">
-              {t('logPanel.undoToast', {
-                preview: expandLogTextPlain(
-                  undoToast.preview,
-                  {
-                    roles: match.script.roles,
-                    players: timeline.latestPlayers,
-                  },
-                  locale,
-                ),
-              })}
+              {undoToast.kind === 'delete'
+                ? t('editor:logUndo.deletedToast', {
+                    preview: expandLogTextPlain(
+                      undoToast.preview,
+                      {
+                        roles: match.script.roles,
+                        players: timeline.latestPlayers,
+                      },
+                      locale,
+                    ),
+                  })
+                : t('logPanel.undoToast', {
+                    preview: expandLogTextPlain(
+                      undoToast.preview,
+                      {
+                        roles: match.script.roles,
+                        players: timeline.latestPlayers,
+                      },
+                      locale,
+                    ),
+                  })}
             </span>
             <button
               type="button"
@@ -2187,11 +2274,13 @@ export function EventLogPanel({
               onClick={handleUndoLatest}
               className="shrink-0 rounded border border-[#fbf8f0]/35 bg-white/10 px-2.5 py-1 text-xs font-medium text-[#fbf8f0] transition hover:bg-white/20 touch-manipulation"
             >
-              {t('logPanel.undo')}
+              {undoToast.kind === 'delete'
+                ? t('editor:logUndo.restore')
+                : t('logPanel.undo')}
             </button>
             {motionOn && (
               <motion.span
-                key={undoToast.eventId}
+                key={undoToast.key}
                 aria-hidden
                 data-testid="log-undo-countdown"
                 className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left bg-[var(--brass-light)]"
@@ -2252,69 +2341,6 @@ export function EventLogPanel({
           />
         ) : null}
       </AnimatePresence>
-
-      <GrimoireDialog
-        open={Boolean(pendingDeleteEvent)}
-        dialogKey="delete-event-dialog"
-        variant="center"
-        zIndexClass="z-50"
-        ariaLabelledBy="delete-event-dialog-title"
-        onBackdropClick={() => setPendingDeleteEventId(null)}
-        panelClassName="w-full max-w-sm p-4"
-      >
-        {pendingDeleteEvent ? (
-          <>
-            <h3 id="delete-event-dialog-title" className="heading-card">
-              {t('logPanel.confirmDeleteEventTitle')}
-            </h3>
-            {(pendingDeleteEvent.text ||
-              readEventImages(pendingDeleteEvent).length > 0) && (
-              <div className="mt-2.5 rounded border border-[var(--line)] bg-[var(--bg-deep)]/60 px-3 py-2 text-sm leading-snug text-[var(--ink)]">
-                {pendingDeleteEvent.text ? (
-                  <EventLogText
-                    text={pendingDeleteEvent.text}
-                    roles={match.script.roles}
-                    players={
-                      timeline.playersBeforeEvent.get(pendingDeleteEvent.id) ??
-                      timeline.initialPlayers
-                    }
-                  />
-                ) : null}
-                {readEventImages(pendingDeleteEvent).length > 0 && (
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    {t('logPanel.imageCountBadge', {
-                      count: readEventImages(pendingDeleteEvent).length,
-                    })}
-                  </p>
-                )}
-              </div>
-            )}
-            <p className="mt-2.5 text-xs leading-relaxed text-[var(--ink-muted)]">
-              {t('logPanel.deleteEventWarn')}
-            </p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingDeleteEventId(null)}
-                className="btn-secondary min-h-10 px-3 py-2 text-sm"
-              >
-                {t('modal.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const id = pendingDeleteEvent.id
-                  setPendingDeleteEventId(null)
-                  onRemoveEvent(id)
-                }}
-                className="btn-danger min-h-10 px-3 py-2 text-sm"
-              >
-                {t('logPanel.confirmDelete')}
-              </button>
-            </div>
-          </>
-        ) : null}
-      </GrimoireDialog>
 
       <GrimoireDialog
         open={Boolean(pendingDeletePhase)}

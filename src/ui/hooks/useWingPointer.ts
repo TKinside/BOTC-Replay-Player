@@ -13,14 +13,12 @@ export interface WingPointerState {
 
 const OFF_STAGE_POS = -999
 
-function hitTestWing(
-  el: HTMLDivElement | null,
+function hitTestCachedRect(
+  rect: DOMRect | null,
   clientX: number,
   clientY: number,
 ): { x: number; y: number } | null {
-  if (!el) return null
-  const rect = el.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return null
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null
   if (
     clientX < rect.left ||
     clientX > rect.right ||
@@ -34,7 +32,8 @@ function hitTestWing(
 
 /**
  * Tracks fine-pointer hover coordinates inside the left/right etching wings
- * via a single rAF-coalesced passive window listener, leaving DOM clicks unaffected.
+ * via cached DOMRects (updated via ResizeObserver + passive resize/scroll) and
+ * a single rAF-coalesced passive pointermove listener — zero layout reads on pointermove.
  */
 export function useWingPointer(
   leftRef: RefObject<HTMLDivElement | null>,
@@ -57,20 +56,45 @@ export function useWingPointer(
       window.matchMedia('(hover: hover) and (pointer: fine)').matches
     if (!fineHover) return
 
+    let leftRect: DOMRect | null = null
+    let rightRect: DOMRect | null = null
+    let measureRafId = 0
     let rafId = 0
     let latestX = 0
     let latestY = 0
 
+    const measureRects = () => {
+      measureRafId = 0
+      leftRect = leftRef.current ? leftRef.current.getBoundingClientRect() : null
+      rightRect = rightRef.current ? rightRef.current.getBoundingClientRect() : null
+    }
+
+    const scheduleMeasure = () => {
+      if (!measureRafId) {
+        measureRafId = window.requestAnimationFrame(measureRects)
+      }
+    }
+
+    // Initial rect capture outside pointermove hot path.
+    measureRects()
+
+    let resizeObserver: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(scheduleMeasure)
+      if (leftRef.current) resizeObserver.observe(leftRef.current)
+      if (rightRef.current) resizeObserver.observe(rightRef.current)
+    }
+
     const flush = () => {
       rafId = 0
-      const leftHit = hitTestWing(leftRef.current, latestX, latestY)
+      const leftHit = hitTestCachedRect(leftRect, latestX, latestY)
       if (leftHit) {
         leftX.set(leftHit.x)
         leftY.set(leftHit.y)
         setSide((prev) => (prev === 'left' ? prev : 'left'))
         return
       }
-      const rightHit = hitTestWing(rightRef.current, latestX, latestY)
+      const rightHit = hitTestCachedRect(rightRect, latestX, latestY)
       if (rightHit) {
         rightX.set(rightHit.x)
         rightY.set(rightHit.y)
@@ -96,11 +120,17 @@ export function useWingPointer(
     }
 
     window.addEventListener('pointermove', onPointerMove, { passive: true })
+    window.addEventListener('resize', scheduleMeasure, { passive: true })
+    window.addEventListener('scroll', scheduleMeasure, { passive: true, capture: true })
     document.documentElement.addEventListener('pointerleave', clearHover)
     window.addEventListener('blur', clearHover)
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId)
+      if (measureRafId) window.cancelAnimationFrame(measureRafId)
+      resizeObserver?.disconnect()
       window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('resize', scheduleMeasure)
+      window.removeEventListener('scroll', scheduleMeasure, true)
       document.documentElement.removeEventListener('pointerleave', clearHover)
       window.removeEventListener('blur', clearHover)
     }

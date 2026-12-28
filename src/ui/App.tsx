@@ -10,14 +10,25 @@ import { MotionProvider } from './components/MotionProvider'
 import { AuthProvider } from './hooks/useAuth'
 import { CloudSyncProvider } from './hooks/useCloudSync'
 import { MatchListPage } from './pages/MatchListPage'
-import { MatchEditorPage } from './pages/MatchEditorPage'
-import { SettingsPage } from './pages/SettingsPage'
+import {
+  loadMatchEditorPage,
+  loadPublicMatchesPage,
+  loadReplayImportPage,
+  loadSettingsPage,
+  loadStatsPage,
+} from './lib/routePreload'
 
-const StatsPage = lazy(() => import('./pages/StatsPage'))
+const MatchEditorPage = lazy(() =>
+  loadMatchEditorPage().then((m) => ({ default: m.MatchEditorPage })),
+)
+const SettingsPage = lazy(() =>
+  loadSettingsPage().then((m) => ({ default: m.SettingsPage })),
+)
+const StatsPage = lazy(loadStatsPage)
 const AdminPage = lazy(() => import('./pages/AdminPage'))
-const ReplayImportPage = lazy(() => import('./pages/ReplayImportPage'))
+const ReplayImportPage = lazy(loadReplayImportPage)
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
-const PublicMatchesPage = lazy(() => import('./pages/PublicMatchesPage'))
+const PublicMatchesPage = lazy(loadPublicMatchesPage)
 const SharePage = lazy(() => import('./pages/SharePage'))
 const LegalPage = lazy(() => import('./pages/LegalPage'))
 
@@ -30,7 +41,18 @@ function AppRoutes() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<MatchListPage />} />
-        <Route path="matches/:matchId" element={<MatchEditorPage />} />
+        <Route
+          path="matches/:matchId"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="panel" label={t('loading.generic')} />
+              }
+            >
+              <MatchEditorPage />
+            </Suspense>
+          }
+        />
         <Route
           path="import"
           element={
@@ -79,7 +101,18 @@ function AppRoutes() {
             </Suspense>
           }
         />
-        <Route path="settings" element={<SettingsPage />} />
+        <Route
+          path="settings"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="panel" label={t('loading.generic')} />
+              }
+            >
+              <SettingsPage />
+            </Suspense>
+          }
+        />
         <Route
           path="u/:handle"
           element={

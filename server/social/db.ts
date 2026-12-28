@@ -110,7 +110,7 @@ interface FullScriptRow {
   snapshot_json: string
 }
 
-interface ShareRow {
+interface OwnerShareRow {
   id: string
   slug: string
   user_id: string
@@ -120,7 +120,6 @@ interface ShareRow {
   script_name: string
   script_version: string | null
   script_hash: string
-  body_json: string
   passcode_hash: string | null
   default_blind: number
   allow_import: number
@@ -129,6 +128,10 @@ interface ShareRow {
   revoked_at: string | null
   created_at: string
   updated_at: string
+}
+
+interface ShareRow extends OwnerShareRow {
+  body_json: string
 }
 
 interface PublicShareJoinRow extends ShareRow {
@@ -201,7 +204,7 @@ function countQuickActions(customRoleActionsJson: string | null): number {
   }
 }
 
-function mapOwnerShare(row: ShareRow): OwnerShareItem {
+function mapOwnerShare(row: OwnerShareRow, pendingViews = 0): OwnerShareItem {
   return {
     id: row.id,
     slug: row.slug,
@@ -213,7 +216,7 @@ function mapOwnerShare(row: ShareRow): OwnerShareItem {
     hasPasscode: Boolean(row.passcode_hash),
     defaultBlind: row.default_blind === 1,
     allowImport: row.allow_import === 1,
-    viewCount: Number(row.view_count) || 0,
+    viewCount: (Number(row.view_count) || 0) + pendingViews,
     expiresAt: row.expires_at,
     revokedAt: row.revoked_at,
     createdAt: row.created_at,
@@ -435,6 +438,12 @@ export interface SocialStore {
   deleteShare: (userId: string, slug: string) => boolean
   getPublicShare: (slug: string, nowIso?: string) => PublicShareResult
   verifySharePasscode: (slug: string, passcode: string, nowIso?: string) => PublicShareResult
+  invalidatePublicCache: () => void
+  flushViewCounts: () => void
+}
+
+interface CachedStorytellerFolioBase extends Omit<PublicStorytellerFolioItem, 'isBookmarked'> {
+  authorId: string
 }
 
 /** SQLite repository for Phase 3 opted-in profiles, bookmarks, visibility, and share links. */
@@ -444,7 +453,42 @@ export function createSocialStore(
 ): SocialStore {
   const resolveAvatarUrl = options?.resolveAvatarUrl ?? (() => null)
   const TEASER_TTL_MS = 3 * 60 * 1000
+  const PUBLIC_CACHE_TTL_MS = 30 * 1000
+  const MAX_CACHED_MATCH_PAGES = 10
+  const VIEW_COUNT_FLUSH_INTERVAL_MS = 30 * 1000
+  const VIEW_COUNT_FLUSH_THRESHOLD = 20
+
   let teaserCache: { expiresAt: number; payload: PublicPlazaTeaserPayload } | null = null
+  const defaultMatchesPageCache = new Map<
+    string,
+    { expiresAt: number; payload: PublicMatchesFeedResult }
+  >()
+  let defaultTimelineBucketsCache: {
+    expiresAt: number
+    buckets: PublicMatchesFeedResult['timelineBuckets']
+  } | null = null
+  let defaultAvailableScriptsCache: {
+    expiresAt: number
+    scripts: PublicMatchesFeedResult['availableScripts']
+  } | null = null
+  let defaultStorytellersCache: {
+    expiresAt: number
+    folios: CachedStorytellerFolioBase[]
+    totalMatchingMatches: number
+    availableScripts: Array<{ scriptName: string; count: number }>
+  } | null = null
+
+  const pendingViewCounts = new Map<string, number>()
+  let pendingViewTotal = 0
+  let viewCountFlushTimer: ReturnType<typeof setTimeout> | null = null
+
+  function invalidatePublicCache(): void {
+    teaserCache = null
+    defaultMatchesPageCache.clear()
+    defaultTimelineBucketsCache = null
+    defaultAvailableScriptsCache = null
+    defaultStorytellersCache = null
+  }
 
   const findUserByHandleStmt = db.prepare(`
     SELECT u.id, u.handle, u.display_name, u.folio_title, u.bio, u.avatar_key, u.profile_visibility,
@@ -465,6 +509,9 @@ export function createSocialStore(
   `)
   const checkBookmarkStmt = db.prepare(
     'SELECT 1 AS hit FROM user_bookmarks WHERE user_id = ? AND target_user_id = ?',
+  )
+  const listViewerBookmarkIdsStmt = db.prepare(
+    'SELECT target_user_id FROM user_bookmarks WHERE user_id = ?',
   )
   const upsertSnapshotStmt = db.prepare(`
     INSERT OR IGNORE INTO script_snapshots (
@@ -497,9 +544,52 @@ export function createSocialStore(
     JOIN user_groups g ON g.id = u.group_id
     WHERE sh.slug = ?
   `)
-  const incShareViewStmt = db.prepare(
-    'UPDATE shares SET view_count = view_count + 1 WHERE id = ?',
+  const addShareViewStmt = db.prepare(
+    'UPDATE shares SET view_count = view_count + ? WHERE id = ?',
   )
+
+  function flushViewCounts(): void {
+    if (viewCountFlushTimer !== null) {
+      clearTimeout(viewCountFlushTimer)
+      viewCountFlushTimer = null
+    }
+    if (pendingViewCounts.size === 0) {
+      pendingViewTotal = 0
+      return
+    }
+    const entries = Array.from(pendingViewCounts.entries())
+    pendingViewCounts.clear()
+    pendingViewTotal = 0
+    try {
+      runInImmediateTx(db, () => {
+        for (const [shareId, delta] of entries) {
+          if (delta > 0) {
+            addShareViewStmt.run(delta, shareId)
+          }
+        }
+      })
+    } catch {
+      // Ignore flush errors if database is already closed during shutdown
+    }
+  }
+
+  function bufferShareView(shareId: string): void {
+    pendingViewCounts.set(shareId, (pendingViewCounts.get(shareId) ?? 0) + 1)
+    pendingViewTotal += 1
+    if (pendingViewTotal >= VIEW_COUNT_FLUSH_THRESHOLD) {
+      flushViewCounts()
+      return
+    }
+    if (viewCountFlushTimer === null) {
+      viewCountFlushTimer = setTimeout(() => {
+        viewCountFlushTimer = null
+        flushViewCounts()
+      }, VIEW_COUNT_FLUSH_INTERVAL_MS)
+      if (typeof viewCountFlushTimer.unref === 'function') {
+        viewCountFlushTimer.unref()
+      }
+    }
+  }
 
   function checkProfileAccess(
     handle: string,
@@ -540,7 +630,9 @@ export function createSocialStore(
       hasPasscode: Boolean(row.passcode_hash),
       defaultBlind: row.default_blind === 1,
       allowImport: row.allow_import === 1,
-      viewCount: viewCountOverride ?? (Number(row.view_count) || 0),
+      viewCount:
+        viewCountOverride ??
+        ((Number(row.view_count) || 0) + (pendingViewCounts.get(row.id) ?? 0)),
       expiresAt: row.expires_at,
       createdAt: row.created_at,
       author: {
@@ -624,6 +716,7 @@ export function createSocialStore(
     },
 
     listPublicMatches(query) {
+      const nowMs = Date.now()
       const baseWhere = [
         'm.deleted_at IS NULL',
         "m.visibility = 'public'",
@@ -635,11 +728,27 @@ export function createSocialStore(
       const normalizedHandle = query.handle
         ? query.handle.trim().replace(/^@+/, '').trim().toLowerCase()
         : ''
+      const cleanDate =
+        typeof query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.date.trim())
+          ? query.date.trim()
+          : ''
+      const isUnfilteredBase =
+        !normalizedHandle && !query.q && !query.scriptName && !query.winner
+      const isDefaultUnfilteredPage = isUnfilteredBase && !cleanDate
+      const pageCacheKey = `${query.page}:${query.pageSize}`
+
+      if (isDefaultUnfilteredPage) {
+        const cachedPage = defaultMatchesPageCache.get(pageCacheKey)
+        if (cachedPage && cachedPage.expiresAt > nowMs) {
+          return cachedPage.payload
+        }
+      }
+
       const bucketWhereParts = [...baseWhere]
       const bucketParams: SQLInputValue[] = []
 
       if (normalizedHandle) {
-        bucketWhereParts.push('LOWER(u.handle) = ?')
+        bucketWhereParts.push('u.handle = ?')
         bucketParams.push(normalizedHandle)
       }
       if (query.q) {
@@ -661,37 +770,55 @@ export function createSocialStore(
         bucketWhereParts.push("(m.winner IS NULL OR m.winner NOT IN ('good', 'evil'))")
       }
 
-      const bucketWhereSql = bucketWhereParts.join(' AND ')
-      const bucketRows = db
-        .prepare(`
-          SELECT SUBSTR(m.client_updated_at, 1, 10) AS day_date,
-                 COUNT(*) AS cnt,
-                 SUM(CASE WHEN m.winner = 'good' THEN 1 ELSE 0 END) AS good_wins,
-                 SUM(CASE WHEN m.winner = 'evil' THEN 1 ELSE 0 END) AS evil_wins,
-                 SUM(CASE WHEN m.winner IS NULL OR m.winner NOT IN ('good', 'evil') THEN 1 ELSE 0 END) AS other_count
-          FROM user_matches m
-          JOIN users u ON u.id = m.user_id
-          JOIN user_groups g ON g.id = u.group_id
-          WHERE ${bucketWhereSql}
-            AND LENGTH(m.client_updated_at) >= 10
-          GROUP BY day_date
-          ORDER BY day_date DESC
-          LIMIT 90
-        `)
-        .all(...bucketParams) as unknown as Array<{
-        day_date: string
-        cnt: number
-        good_wins: number
-        evil_wins: number
-        other_count: number
-      }>
+      let timelineBuckets: PublicMatchesFeedResult['timelineBuckets']
+      if (
+        isUnfilteredBase &&
+        defaultTimelineBucketsCache &&
+        defaultTimelineBucketsCache.expiresAt > nowMs
+      ) {
+        timelineBuckets = defaultTimelineBucketsCache.buckets
+      } else {
+        const bucketWhereSql = bucketWhereParts.join(' AND ')
+        const bucketRows = db
+          .prepare(`
+            SELECT SUBSTR(m.client_updated_at, 1, 10) AS day_date,
+                   COUNT(*) AS cnt,
+                   SUM(CASE WHEN m.winner = 'good' THEN 1 ELSE 0 END) AS good_wins,
+                   SUM(CASE WHEN m.winner = 'evil' THEN 1 ELSE 0 END) AS evil_wins,
+                   SUM(CASE WHEN m.winner IS NULL OR m.winner NOT IN ('good', 'evil') THEN 1 ELSE 0 END) AS other_count
+            FROM user_matches m
+            JOIN users u ON u.id = m.user_id
+            JOIN user_groups g ON g.id = u.group_id
+            WHERE ${bucketWhereSql}
+              AND LENGTH(m.client_updated_at) >= 10
+            GROUP BY day_date
+            ORDER BY day_date DESC
+            LIMIT 90
+          `)
+          .all(...bucketParams) as unknown as Array<{
+          day_date: string
+          cnt: number
+          good_wins: number
+          evil_wins: number
+          other_count: number
+        }>
+        timelineBuckets = bucketRows.map((b) => ({
+          date: b.day_date,
+          count: Number(b.cnt) || 0,
+          goodWins: Number(b.good_wins) || 0,
+          evilWins: Number(b.evil_wins) || 0,
+          otherCount: Number(b.other_count) || 0,
+        }))
+        if (isUnfilteredBase) {
+          defaultTimelineBucketsCache = {
+            expiresAt: nowMs + PUBLIC_CACHE_TTL_MS,
+            buckets: timelineBuckets,
+          }
+        }
+      }
 
       const whereParts = [...bucketWhereParts]
       const params: SQLInputValue[] = [...bucketParams]
-      const cleanDate =
-        typeof query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.date.trim())
-          ? query.date.trim()
-          : ''
       if (cleanDate) {
         const parsedDay = new Date(`${cleanDate}T00:00:00.000Z`)
         if (
@@ -756,27 +883,47 @@ export function createSocialStore(
         author_group_badge_tone: string
       }>
 
-      const scriptWhere = [...baseWhere]
-      const scriptParams: SQLInputValue[] = []
-      if (normalizedHandle) {
-        scriptWhere.push('LOWER(u.handle) = ?')
-        scriptParams.push(normalizedHandle)
+      let availableScripts: PublicMatchesFeedResult['availableScripts']
+      if (
+        !normalizedHandle &&
+        defaultAvailableScriptsCache &&
+        defaultAvailableScriptsCache.expiresAt > nowMs
+      ) {
+        availableScripts = defaultAvailableScriptsCache.scripts
+      } else {
+        const scriptWhere = [...baseWhere]
+        const scriptParams: SQLInputValue[] = []
+        if (normalizedHandle) {
+          scriptWhere.push('u.handle = ?')
+          scriptParams.push(normalizedHandle)
+        }
+
+        const scriptRows = db
+          .prepare(`
+            SELECT m.script_name, COUNT(*) AS cnt
+            FROM user_matches m
+            JOIN users u ON u.id = m.user_id
+            JOIN user_groups g ON g.id = u.group_id
+            WHERE ${scriptWhere.join(' AND ')}
+            GROUP BY m.script_name
+            ORDER BY cnt DESC, m.script_name ASC
+            LIMIT 50
+          `)
+          .all(...scriptParams) as unknown as Array<{ script_name: string; cnt: number }>
+
+        availableScripts = scriptRows.map((r) => ({
+          scriptName: r.script_name,
+          count: Number(r.cnt) || 0,
+        }))
+        if (!normalizedHandle) {
+          defaultAvailableScriptsCache = {
+            expiresAt: nowMs + PUBLIC_CACHE_TTL_MS,
+            scripts: availableScripts,
+          }
+        }
       }
 
-      const scriptRows = db
-        .prepare(`
-          SELECT m.script_name, COUNT(*) AS cnt
-          FROM user_matches m
-          JOIN users u ON u.id = m.user_id
-          JOIN user_groups g ON g.id = u.group_id
-          WHERE ${scriptWhere.join(' AND ')}
-          GROUP BY m.script_name
-          ORDER BY cnt DESC, m.script_name ASC
-          LIMIT 50
-        `)
-        .all(...scriptParams) as unknown as Array<{ script_name: string; cnt: number }>
-
-      return {
+      const payload: PublicMatchesFeedResult = {
         items: rows.map((row) => ({
           clientId: row.client_id,
           title: row.title,
@@ -801,21 +948,26 @@ export function createSocialStore(
         total,
         page: query.page,
         pageSize: query.pageSize,
-        availableScripts: scriptRows.map((r) => ({
-          scriptName: r.script_name,
-          count: Number(r.cnt) || 0,
-        })),
-        timelineBuckets: bucketRows.map((b) => ({
-          date: b.day_date,
-          count: Number(b.cnt) || 0,
-          goodWins: Number(b.good_wins) || 0,
-          evilWins: Number(b.evil_wins) || 0,
-          otherCount: Number(b.other_count) || 0,
-        })),
+        availableScripts,
+        timelineBuckets,
       }
+
+      if (isDefaultUnfilteredPage) {
+        if (defaultMatchesPageCache.size >= MAX_CACHED_MATCH_PAGES) {
+          const oldestKey = defaultMatchesPageCache.keys().next().value
+          if (oldestKey !== undefined) defaultMatchesPageCache.delete(oldestKey)
+        }
+        defaultMatchesPageCache.set(pageCacheKey, {
+          expiresAt: nowMs + PUBLIC_CACHE_TTL_MS,
+          payload,
+        })
+      }
+
+      return payload
     },
 
     listPublicStorytellerFolios(viewerUserId, query) {
+      const nowMs = Date.now()
       const baseWhere = [
         'm.deleted_at IS NULL',
         "m.visibility = 'public'",
@@ -824,9 +976,257 @@ export function createSocialStore(
         'g.allow_public_profile = 1',
         "u.profile_visibility IN ('public', 'logged_in')",
       ]
-      const whereParts = [...baseWhere]
-      const params: SQLInputValue[] = [viewerUserId]
 
+      const viewerBookmarkRows = listViewerBookmarkIdsStmt.all(viewerUserId) as unknown as Array<{
+        target_user_id: string
+      }>
+      const bookmarkedIds = new Set(viewerBookmarkRows.map((r) => r.target_user_id))
+
+      const isUnfilteredBase = !query.q && !query.scriptName && !query.winner
+
+      const sortFolioItems = (list: PublicStorytellerFolioItem[]) =>
+        list.sort((a, b) => {
+          if (a.isBookmarked !== b.isBookmarked) return a.isBookmarked ? -1 : 1
+          if (a.latestUpdatedAt !== b.latestUpdatedAt) {
+            return b.latestUpdatedAt > a.latestUpdatedAt ? 1 : -1
+          }
+          if (a.matchingMatchCount !== b.matchingMatchCount) {
+            return b.matchingMatchCount - a.matchingMatchCount
+          }
+          return a.handle.localeCompare(b.handle)
+        })
+
+      if (isUnfilteredBase) {
+        if (!defaultStorytellersCache || defaultStorytellersCache.expiresAt <= nowMs) {
+          const rows = db
+            .prepare(`
+              SELECT m.client_id, m.title, m.script_name, m.script_version,
+                     m.player_count, m.event_count, m.winner,
+                     m.client_updated_at,
+                     u.id AS author_id,
+                     u.handle AS author_handle,
+                     u.display_name AS author_display_name,
+                     u.folio_title AS author_folio_title,
+                     u.bio AS author_bio,
+                     u.avatar_key AS author_avatar_key,
+                     g.name AS author_group_name,
+                     g.show_badge AS author_group_show_badge,
+                     g.badge_tone AS author_group_badge_tone
+              FROM user_matches m
+              JOIN users u ON u.id = m.user_id
+              JOIN user_groups g ON g.id = u.group_id
+              WHERE ${baseWhere.join(' AND ')}
+              ORDER BY m.client_updated_at DESC, m.server_updated_at DESC
+            `)
+            .all() as unknown as Array<{
+            client_id: string
+            title: string | null
+            script_name: string
+            script_version: string | null
+            player_count: number
+            event_count: number
+            winner: string | null
+            client_updated_at: string
+            author_id: string
+            author_handle: string
+            author_display_name: string
+            author_folio_title: string
+            author_bio: string
+            author_avatar_key: string | null
+            author_group_name: string
+            author_group_show_badge: number
+            author_group_badge_tone: string
+          }>
+
+          const folioAccMap = new Map<
+            string,
+            {
+              authorId: string
+              handle: string
+              displayName: string
+              folioTitle: string
+              bio: string
+              avatarUrl: string | null
+              groupBadge: UserGroupBadge | null
+              matchingMatchCount: number
+              goodWins: number
+              evilWins: number
+              otherCount: number
+              latestUpdatedAt: string
+              scriptCounts: Map<string, number>
+              previewMatches: PublicStorytellerFolioPreviewMatch[]
+            }
+          >()
+          const globalScriptCounts = new Map<string, number>()
+
+          for (const row of rows) {
+            let acc = folioAccMap.get(row.author_id)
+            if (!acc) {
+              acc = {
+                authorId: row.author_id,
+                handle: row.author_handle,
+                displayName: row.author_display_name,
+                folioTitle: row.author_folio_title ?? '',
+                bio: row.author_bio,
+                avatarUrl: resolveAvatarUrl(row.author_avatar_key),
+                groupBadge: mapSocialGroupBadge(
+                  row.author_group_show_badge,
+                  row.author_group_name,
+                  row.author_group_badge_tone,
+                ),
+                matchingMatchCount: 0,
+                goodWins: 0,
+                evilWins: 0,
+                otherCount: 0,
+                latestUpdatedAt: row.client_updated_at,
+                scriptCounts: new Map(),
+                previewMatches: [],
+              }
+              folioAccMap.set(row.author_id, acc)
+            }
+
+            acc.matchingMatchCount += 1
+            if (row.client_updated_at > acc.latestUpdatedAt) {
+              acc.latestUpdatedAt = row.client_updated_at
+            }
+            if (row.winner === 'good') {
+              acc.goodWins += 1
+            } else if (row.winner === 'evil') {
+              acc.evilWins += 1
+            } else {
+              acc.otherCount += 1
+            }
+
+            const scriptKey = row.script_name || '未命名剧本'
+            acc.scriptCounts.set(scriptKey, (acc.scriptCounts.get(scriptKey) ?? 0) + 1)
+            globalScriptCounts.set(
+              row.script_name,
+              (globalScriptCounts.get(row.script_name) ?? 0) + 1,
+            )
+
+            if (acc.previewMatches.length < 3) {
+              acc.previewMatches.push({
+                clientId: row.client_id,
+                title: row.title,
+                scriptName: row.script_name,
+                scriptVersion: row.script_version,
+                playerCount: Number(row.player_count) || 0,
+                eventCount: Number(row.event_count) || 0,
+                winner: normalizeFolioWinner(row.winner),
+                updatedAt: row.client_updated_at,
+              })
+            }
+          }
+
+          const folios: CachedStorytellerFolioBase[] = Array.from(folioAccMap.values()).map(
+            (acc) => ({
+              authorId: acc.authorId,
+              handle: acc.handle,
+              displayName: acc.displayName,
+              folioTitle: acc.folioTitle,
+              bio: acc.bio,
+              avatarUrl: acc.avatarUrl,
+              groupBadge: acc.groupBadge,
+              publicMatchCount: acc.matchingMatchCount,
+              matchingMatchCount: acc.matchingMatchCount,
+              goodWins: acc.goodWins,
+              evilWins: acc.evilWins,
+              otherCount: acc.otherCount,
+              latestUpdatedAt: acc.latestUpdatedAt,
+              topScripts: Array.from(acc.scriptCounts.entries())
+                .map(([scriptName, count]) => ({ scriptName, count }))
+                .sort((a, b) => b.count - a.count || a.scriptName.localeCompare(b.scriptName))
+                .slice(0, 3),
+              previewMatches: acc.previewMatches,
+            }),
+          )
+
+          const availableScripts = Array.from(globalScriptCounts.entries())
+            .map(([scriptName, count]) => ({ scriptName, count }))
+            .sort(
+              (a, b) =>
+                b.count - a.count ||
+                (a.scriptName < b.scriptName ? -1 : a.scriptName > b.scriptName ? 1 : 0),
+            )
+            .slice(0, 50)
+
+          defaultStorytellersCache = {
+            expiresAt: nowMs + PUBLIC_CACHE_TTL_MS,
+            folios,
+            totalMatchingMatches: rows.length,
+            availableScripts,
+          }
+          defaultAvailableScriptsCache = {
+            expiresAt: nowMs + PUBLIC_CACHE_TTL_MS,
+            scripts: availableScripts,
+          }
+        }
+
+        const items: PublicStorytellerFolioItem[] = []
+        let totalMatchingMatches = 0
+        for (const base of defaultStorytellersCache.folios) {
+          const isBookmarked = bookmarkedIds.has(base.authorId)
+          if (query.bookmarkedOnly && !isBookmarked) continue
+          const { authorId: _authorId, ...rest } = base
+          items.push({ ...rest, isBookmarked })
+          totalMatchingMatches += base.matchingMatchCount
+        }
+        sortFolioItems(items)
+
+        return {
+          items,
+          totalStorytellers: items.length,
+          totalMatchingMatches: query.bookmarkedOnly
+            ? totalMatchingMatches
+            : defaultStorytellersCache.totalMatchingMatches,
+          availableScripts: defaultStorytellersCache.availableScripts,
+        }
+      }
+
+      const getAvailableScripts = (): Array<{ scriptName: string; count: number }> => {
+        if (defaultAvailableScriptsCache && defaultAvailableScriptsCache.expiresAt > nowMs) {
+          return defaultAvailableScriptsCache.scripts
+        }
+        const scriptRows = db
+          .prepare(`
+            SELECT m.script_name, COUNT(*) AS cnt
+            FROM user_matches m
+            JOIN users u ON u.id = m.user_id
+            JOIN user_groups g ON g.id = u.group_id
+            WHERE ${baseWhere.join(' AND ')}
+            GROUP BY m.script_name
+            ORDER BY cnt DESC, m.script_name ASC
+            LIMIT 50
+          `)
+          .all() as unknown as Array<{ script_name: string; cnt: number }>
+        const scripts = scriptRows.map((r) => ({
+          scriptName: r.script_name,
+          count: Number(r.cnt) || 0,
+        }))
+        defaultAvailableScriptsCache = {
+          expiresAt: nowMs + PUBLIC_CACHE_TTL_MS,
+          scripts,
+        }
+        return scripts
+      }
+
+      if (query.bookmarkedOnly && bookmarkedIds.size === 0) {
+        return {
+          items: [],
+          totalStorytellers: 0,
+          totalMatchingMatches: 0,
+          availableScripts: getAvailableScripts(),
+        }
+      }
+
+      const whereParts = [...baseWhere]
+      const params: SQLInputValue[] = []
+      let bookmarkJoinSql = ''
+
+      if (query.bookmarkedOnly) {
+        bookmarkJoinSql = 'JOIN user_bookmarks b ON b.user_id = ? AND b.target_user_id = u.id'
+        params.push(viewerUserId)
+      }
       if (query.q) {
         const like = `%${escapeLikePattern(query.q.toLowerCase())}%`
         whereParts.push(
@@ -845,12 +1245,6 @@ export function createSocialStore(
       } else if (query.winner === 'ongoing') {
         whereParts.push("(m.winner IS NULL OR m.winner NOT IN ('good', 'evil'))")
       }
-      if (query.bookmarkedOnly) {
-        whereParts.push(
-          'EXISTS (SELECT 1 FROM user_bookmarks b WHERE b.user_id = ? AND b.target_user_id = u.id)',
-        )
-        params.push(viewerUserId)
-      }
 
       const rows = db
         .prepare(`
@@ -865,14 +1259,11 @@ export function createSocialStore(
                  u.avatar_key AS author_avatar_key,
                  g.name AS author_group_name,
                  g.show_badge AS author_group_show_badge,
-                 g.badge_tone AS author_group_badge_tone,
-                 CASE WHEN EXISTS (
-                   SELECT 1 FROM user_bookmarks b
-                   WHERE b.user_id = ? AND b.target_user_id = u.id
-                 ) THEN 1 ELSE 0 END AS is_bookmarked
+                 g.badge_tone AS author_group_badge_tone
           FROM user_matches m
           JOIN users u ON u.id = m.user_id
           JOIN user_groups g ON g.id = u.group_id
+          ${bookmarkJoinSql}
           WHERE ${whereParts.join(' AND ')}
           ORDER BY m.client_updated_at DESC, m.server_updated_at DESC
         `)
@@ -894,7 +1285,6 @@ export function createSocialStore(
         author_group_name: string
         author_group_show_badge: number
         author_group_badge_tone: string
-        is_bookmarked: number
       }>
 
       const publicCountsByUserId = new Map<string, number>()
@@ -952,7 +1342,7 @@ export function createSocialStore(
               row.author_group_name,
               row.author_group_badge_tone,
             ),
-            isBookmarked: row.is_bookmarked === 1,
+            isBookmarked: bookmarkedIds.has(row.author_id),
             publicMatchCount: publicCountsByUserId.get(row.author_id) ?? 0,
             matchingMatchCount: 0,
             goodWins: 0,
@@ -1016,38 +1406,13 @@ export function createSocialStore(
             .slice(0, 3),
           previewMatches: acc.previewMatches,
         }))
-        .sort((a, b) => {
-          if (a.isBookmarked !== b.isBookmarked) return a.isBookmarked ? -1 : 1
-          if (a.latestUpdatedAt !== b.latestUpdatedAt) {
-            return b.latestUpdatedAt > a.latestUpdatedAt ? 1 : -1
-          }
-          if (a.matchingMatchCount !== b.matchingMatchCount) {
-            return b.matchingMatchCount - a.matchingMatchCount
-          }
-          return a.handle.localeCompare(b.handle)
-        })
-
-      const scriptRows = db
-        .prepare(`
-          SELECT m.script_name, COUNT(*) AS cnt
-          FROM user_matches m
-          JOIN users u ON u.id = m.user_id
-          JOIN user_groups g ON g.id = u.group_id
-          WHERE ${baseWhere.join(' AND ')}
-          GROUP BY m.script_name
-          ORDER BY cnt DESC, m.script_name ASC
-          LIMIT 50
-        `)
-        .all() as unknown as Array<{ script_name: string; cnt: number }>
+      sortFolioItems(items)
 
       return {
         items,
         totalStorytellers: items.length,
         totalMatchingMatches: rows.length,
-        availableScripts: scriptRows.map((r) => ({
-          scriptName: r.script_name,
-          count: Number(r.cnt) || 0,
-        })),
+        availableScripts: getAvailableScripts(),
       }
     },
 
@@ -1466,6 +1831,7 @@ export function createSocialStore(
         INSERT OR IGNORE INTO user_bookmarks (user_id, target_user_id, created_at)
         VALUES (?, ?, ?)
       `).run(userId, target.id, nowIso)
+      invalidatePublicCache()
       return { ok: true, handle: target.handle, isBookmarked: true }
     },
 
@@ -1477,6 +1843,7 @@ export function createSocialStore(
           userId,
           target.id,
         )
+        invalidatePublicCache()
       }
       return { ok: true, handle: target?.handle ?? cleanHandle, isBookmarked: false }
     },
@@ -1510,6 +1877,7 @@ export function createSocialStore(
       if (Number(info.changes) === 0) {
         return { ok: false, status: 404, code: 'NOT_FOUND', error: '未找到对应的云端记录' }
       }
+      invalidatePublicCache()
       return { ok: true, kind, clientId, visibility }
     },
 
@@ -1539,11 +1907,15 @@ export function createSocialStore(
                 'UPDATE user_scripts SET visibility = ? WHERE user_id = ? AND deleted_at IS NULL',
               )
               .run(visibility, userId)
+      const updatedCount = Number(info.changes) || 0
+      if (updatedCount > 0) {
+        invalidatePublicCache()
+      }
       return {
         ok: true,
         kind,
         visibility,
-        updatedCount: Number(info.changes) || 0,
+        updatedCount,
       }
     },
 
@@ -1620,13 +1992,16 @@ export function createSocialStore(
       }
       const rows = db
         .prepare(`
-          SELECT * FROM shares
+          SELECT id, slug, user_id, kind, client_id, title, script_name, script_version,
+                 script_hash, passcode_hash, default_blind, allow_import, view_count,
+                 expires_at, revoked_at, created_at, updated_at
+          FROM shares
           WHERE ${whereParts.join(' AND ')}
           ORDER BY created_at DESC
           LIMIT 250
         `)
-        .all(...params) as unknown as ShareRow[]
-      return rows.map(mapOwnerShare)
+        .all(...params) as unknown as OwnerShareRow[]
+      return rows.map((row) => mapOwnerShare(row, pendingViewCounts.get(row.id) ?? 0))
     },
 
     createShare(user, input, nowIso = new Date().toISOString()) {
@@ -1841,7 +2216,7 @@ export function createSocialStore(
       params.push(nowIso, existing.id)
       db.prepare(`UPDATE shares SET ${sets.join(', ')} WHERE id = ?`).run(...params)
       const updated = findShareBySlugStmt.get(slug) as unknown as ShareRow
-      return { ok: true, share: mapOwnerShare(updated) }
+      return { ok: true, share: mapOwnerShare(updated, pendingViewCounts.get(updated.id) ?? 0) }
     },
 
     deleteShare(userId, slug) {
@@ -1865,8 +2240,8 @@ export function createSocialStore(
       if (row.passcode_hash) {
         return { ok: true, locked: true, share: mapPublicShareMeta(row) }
       }
-      incShareViewStmt.run(row.id)
-      const nextViews = (Number(row.view_count) || 0) + 1
+      const nextViews = (Number(row.view_count) || 0) + (pendingViewCounts.get(row.id) ?? 0) + 1
+      bufferShareView(row.id)
       const payload = hydrateSharePayload(row.kind as ShareKind, row.body_json, row.snapshot_json)
       return {
         ok: true,
@@ -1890,8 +2265,8 @@ export function createSocialStore(
       if (row.passcode_hash && !verifyAdminPassword(passcode, row.passcode_hash)) {
         return { ok: false, status: 403, error: '访问密码错误' }
       }
-      incShareViewStmt.run(row.id)
-      const nextViews = (Number(row.view_count) || 0) + 1
+      const nextViews = (Number(row.view_count) || 0) + (pendingViewCounts.get(row.id) ?? 0) + 1
+      bufferShareView(row.id)
       const payload = hydrateSharePayload(row.kind as ShareKind, row.body_json, row.snapshot_json)
       return {
         ok: true,
@@ -1900,5 +2275,8 @@ export function createSocialStore(
         ...payload,
       }
     },
+
+    invalidatePublicCache,
+    flushViewCounts,
   }
 }

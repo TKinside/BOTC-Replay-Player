@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { memo, useId, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   readMatchDemonBluffs,
@@ -147,7 +147,7 @@ function normalizeCustomStatusInput(raw: string): string {
  * Sticky, scannable 圆桌状态 for the log tab.
  * Renders a single card with a 实时/开局 view toggle and viewport-constrained seat scroll.
  */
-export function SeatingStatusPanel({
+export const SeatingStatusPanel = memo(function SeatingStatusPanel({
   match,
   effectivePlayers,
   initialPlayers,
@@ -255,7 +255,7 @@ export function SeatingStatusPanel({
       />
     </div>
   )
-}
+})
 
 function StatusPanelCard({
   match,

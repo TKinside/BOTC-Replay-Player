@@ -2,14 +2,21 @@ import express from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fetchProxiedImage, ProxyError } from './server/imageProxy.ts'
+import {
+  configureImageProxyDiskCache,
+  fetchProxiedImage,
+  ProxyError,
+} from './server/imageProxy.ts'
 import { createAdminOverviewRouter } from './server/admin/overviewRouter.ts'
 import {
   buildProfileOgMeta,
   buildShareOgMeta,
   injectOgMetaIntoHtml,
 } from './server/meta/ogHtml.ts'
-import { resolveCookieSecure } from './server/announcements/auth.ts'
+import {
+  createLoginRateLimiter,
+  resolveCookieSecure,
+} from './server/announcements/auth.ts'
 import {
   createAnnouncementStore,
   openAnnouncementDb,
@@ -66,6 +73,20 @@ async function startServer() {
   const dataDir = process.env.DATA_DIR
     ? path.resolve(process.env.DATA_DIR)
     : path.resolve(__dirname, 'data')
+  const rawImageProxyCacheMb = process.env.IMAGE_PROXY_DISK_CACHE_MB?.trim()
+  const imageProxyCacheMb =
+    rawImageProxyCacheMb !== undefined && rawImageProxyCacheMb !== ''
+      ? Number(rawImageProxyCacheMb)
+      : 512
+  if (Number.isFinite(imageProxyCacheMb) && imageProxyCacheMb > 0) {
+    configureImageProxyDiskCache({
+      dir: path.join(dataDir, 'image-proxy-cache'),
+      maxBytes: Math.floor(imageProxyCacheMb * 1024 * 1024),
+    })
+  } else {
+    configureImageProxyDiskCache(null)
+  }
+
   const dbPath = path.join(dataDir, 'botc.sqlite')
   const uploadsDir = path.join(dataDir, 'uploads')
   const feedbackUploadsDir = path.join(dataDir, 'feedback-uploads')
@@ -78,15 +99,23 @@ async function startServer() {
   const resolveAvatarUrl = (key: string | null) => buildCosPublicUrl(cosConfig, key)
   const store = createAnnouncementStore(db)
   const feedbackStore = createFeedbackStore(db)
-  const userStore = createUserAccountStore(db, { resolveAvatarUrl })
+  const socialStore = createSocialStore(db, { resolveAvatarUrl })
+  const userStore = createUserAccountStore(db, {
+    resolveAvatarUrl,
+    onPublicDataChanged: () => {
+      socialStore.invalidatePublicCache()
+    },
+  })
   const globalStatsStore = createGlobalStatsStore(db, { resolveAvatarUrl })
   globalStatsStore.backfillMissingFacts()
   const syncStore = createCloudSyncStore(db, {
     onMatchFactsChanged: (matchRowId, nowIso) => {
       globalStatsStore.upsertFactsForMatchRow(matchRowId, nowIso)
     },
+    onPublicDataChanged: () => {
+      socialStore.invalidatePublicCache()
+    },
   })
-  const socialStore = createSocialStore(db, { resolveAvatarUrl })
   const mediaStore = createMediaStore(db)
   const backupScheduler = createBackupScheduler({
     db,
@@ -106,7 +135,24 @@ async function startServer() {
         .filter(Boolean)
     : undefined
 
+  const imageProxyLimiter = createLoginRateLimiter({
+    windowMs: 60 * 1000,
+    maxAttempts: 180,
+  })
+
   app.get('/api/image-proxy', async (req, res) => {
+    const clientIp = req.ip || req.socket?.remoteAddress || 'unknown'
+    const limitCheck = imageProxyLimiter.check(clientIp)
+    if (!limitCheck.allowed) {
+      res.setHeader('Retry-After', String(limitCheck.retryAfterSec))
+      res.status(429).json({
+        error: 'Too many image proxy requests',
+        retryAfterSec: limitCheck.retryAfterSec,
+      })
+      return
+    }
+    imageProxyLimiter.recordFailure(clientIp)
+
     const rawUrl = typeof req.query.url === 'string' ? req.query.url : ''
     try {
       const { buffer, contentType } = await fetchProxiedImage(rawUrl)
@@ -184,6 +230,7 @@ async function startServer() {
       allowedOrigins,
       onStatsGovernanceChanged: () => {
         globalStatsStore.invalidateCache()
+        socialStore.invalidatePublicCache()
       },
       getMaintenanceState: (req) =>
         toPublicMaintenanceState(
@@ -317,7 +364,7 @@ async function startServer() {
 
     app.get('{*splat}', (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache')
-      res.sendFile(indexHtmlPath)
+      res.type('html').send(cachedIndexHtml)
     })
   } else {
     const { createServer: createViteServer } = await import('vite')
@@ -337,12 +384,15 @@ async function startServer() {
     if (shuttingDown) return
     shuttingDown = true
     backupScheduler.stop()
+    socialStore.flushViewCounts()
     server.close(() => {
+      socialStore.flushViewCounts()
       store.close()
       process.exit(0)
     })
     setTimeout(() => {
       try {
+        socialStore.flushViewCounts()
         store.close()
       } catch {
         // ignore double close

@@ -45,7 +45,10 @@ import type { PlayerStatusSyncResult } from '@/lib/playerStatusSync'
 import type { PlayerTimeline } from '@/lib/playerTimeline'
 import { lookupWikiRole } from '@/lib/wikiRoleIndex'
 import { CustomTextActionRegistry } from '@/registries'
-import { computeTableNightViewState } from '../lib/nightGuidedFlow'
+import {
+  computeTableNightViewState,
+  type TableNightViewState,
+} from '../lib/nightGuidedFlow'
 import {
   formatGroupActorLabel,
   resolveActorOrTargetMention,
@@ -108,6 +111,8 @@ export interface UseRecordComposerOptions {
   match: Match
   timeline: PlayerTimeline
   liveStatusSync?: PlayerStatusSyncResult
+  /** Optional precomputed night view state for `defaultPhaseId` to avoid redundant recalculation. */
+  nightViewState?: TableNightViewState | null
   customQuickActionsByRoleId?: ScriptCustomRoleActionsMap
   defaultPhaseId?: string
   defaultNominateVoterMode?: NominateVoterRecordMode
@@ -130,6 +135,7 @@ export function useRecordComposer({
   match,
   timeline,
   liveStatusSync,
+  nightViewState,
   customQuickActionsByRoleId,
   defaultPhaseId,
   defaultNominateVoterMode,
@@ -145,31 +151,34 @@ export function useRecordComposer({
   const [state, setState] = useState<RecordComposerState>(INITIAL_COMPOSER_STATE)
   const stateRef = useRef<RecordComposerState>(state)
 
+  const sessionPhaseId = state.session?.phaseId
+  const sessionEditingEventId = state.session?.editingEventId
+  const sessionFocusAbilityRoleId = state.session?.focusAbilityRoleId
+
   const activePhasePlayers = useMemo(() => {
-    if (!state.session) return timeline.latestPlayers
-    if (state.session.editingEventId) {
+    if (!sessionPhaseId) return timeline.latestPlayers
+    if (sessionEditingEventId) {
       return (
-        timeline.playersBeforeEvent.get(state.session.editingEventId) ??
+        timeline.playersBeforeEvent.get(sessionEditingEventId) ??
         timeline.initialPlayers
       )
     }
     return (
-      timeline.playersAfterPhase.get(state.session.phaseId) ??
+      timeline.playersAfterPhase.get(sessionPhaseId) ??
       timeline.latestPlayers
     )
-  }, [state.session, timeline])
+  }, [sessionPhaseId, sessionEditingEventId, timeline])
 
   const effectiveLiveStatusSync = useMemo(() => {
     if (!liveStatusSync) return undefined
-    const editingId = state.session?.editingEventId
-    if (!editingId) return liveStatusSync
-    const before = liveStatusSync.statusBeforeEvent.get(editingId)
+    if (!sessionEditingEventId) return liveStatusSync
+    const before = liveStatusSync.statusBeforeEvent.get(sessionEditingEventId)
     if (!before) return liveStatusSync
     return {
       ...liveStatusSync,
       byPlayerId: before,
     }
-  }, [liveStatusSync, state.session?.editingEventId])
+  }, [liveStatusSync, sessionEditingEventId])
 
   const ctxRef = useRef<RecordComposerContext>({
     match,
@@ -419,26 +428,26 @@ export function useRecordComposer({
 
   const activePhaseObj = useMemo(
     () =>
-      state.session
-        ? match.phases.find((p) => p.id === state.session?.phaseId)
+      sessionPhaseId
+        ? match.phases.find((p) => p.id === sessionPhaseId)
         : undefined,
-    [match.phases, state.session],
+    [match.phases, sessionPhaseId],
   )
 
   const fangGuJumpState = useMemo<FangGuJumpState>(
     () =>
       deriveGlobalFangGuJumpState(match, {
-        upToPhaseId: state.session?.phaseId,
-        excludeEventId: state.session?.editingEventId,
+        upToPhaseId: sessionPhaseId,
+        excludeEventId: sessionEditingEventId,
         timeline,
       }),
-    [match, state.session?.phaseId, state.session?.editingEventId, timeline],
+    [match, sessionPhaseId, sessionEditingEventId, timeline],
   )
 
   const pendingAbilityReport = useMemo<AbilitySuggestionReport>(() => {
     if (
       (!pendingPlayerEffectiveRole && pendingPlayerGainedRoles.length === 0) ||
-      !state.session
+      !sessionPhaseId
     ) {
       return {
         suggestions: [] as AbilitySuggestion[],
@@ -450,7 +459,7 @@ export function useRecordComposer({
     }
     const recentExecutedPlayerId = findRecentExecutedPlayerId(
       match,
-      state.session.phaseId,
+      sessionPhaseId,
       activePhasePlayers,
     )
     const recentExecutedPlayer = recentExecutedPlayerId
@@ -459,26 +468,28 @@ export function useRecordComposer({
     const actorStatus = pendingPlayer
       ? effectiveLiveStatusSync?.byPlayerId.get(pendingPlayer.id)
       : undefined
-    const alreadyUsedOnceAbility =
-      pendingPlayer && state.session
-        ? hasPlayerUsedOnceAbility(
-            match,
-            state.session.phaseId,
-            pendingPlayer.id,
-            state.session.editingEventId,
-            activePhasePlayers,
-          )
-        : false
+    const alreadyUsedOnceAbility = pendingPlayer
+      ? hasPlayerUsedOnceAbility(
+          match,
+          sessionPhaseId,
+          pendingPlayer.id,
+          sessionEditingEventId,
+          activePhasePlayers,
+        )
+      : false
     const usedOnceByRoleId = new Map<string, boolean>()
-    if (pendingPlayer && state.session && !state.session.editingEventId) {
-      const nightView = computeTableNightViewState({
-        match,
-        phase: activePhaseObj,
-        players: activePhasePlayers,
-        liveStatusSync: effectiveLiveStatusSync,
-        customQuickActionsByRoleId,
-        timeline,
-      })
+    if (pendingPlayer && !sessionEditingEventId) {
+      const nightView =
+        nightViewState && sessionPhaseId === defaultPhaseId
+          ? nightViewState
+          : computeTableNightViewState({
+              match,
+              phase: activePhaseObj,
+              players: activePhasePlayers,
+              liveStatusSync: effectiveLiveStatusSync,
+              customQuickActionsByRoleId,
+              timeline,
+            })
       for (const s of [
         ...(nightView.firstSlotsByPlayerId.get(pendingPlayer.id) ?? []),
         ...(nightView.otherSlotsByPlayerId.get(pendingPlayer.id) ?? []),
@@ -488,15 +499,14 @@ export function useRecordComposer({
         }
       }
     }
-    const usedCustomQuickActionIds =
-      pendingPlayer && state.session
-        ? collectUsedCustomQuickActionIds(
-            match,
-            state.session.phaseId,
-            pendingPlayer.id,
-            state.session.editingEventId,
-          )
-        : undefined
+    const usedCustomQuickActionIds = pendingPlayer
+      ? collectUsedCustomQuickActionIds(
+          match,
+          sessionPhaseId,
+          pendingPlayer.id,
+          sessionEditingEventId,
+        )
+      : undefined
     const isCollectionScript =
       match.script.meta?.category === 'collection' ||
       (match.script.origin.kind === 'official-library' &&
@@ -531,7 +541,7 @@ export function useRecordComposer({
         fangGuJumpUsed: fangGuJumpState.used,
         customQuickActionsByRoleId,
         usedCustomQuickActionIds,
-        focusRoleId: state.session.focusAbilityRoleId,
+        focusRoleId: sessionFocusAbilityRoleId,
         scriptRoles: jinxScopeRoles,
         locale,
       },
@@ -542,12 +552,16 @@ export function useRecordComposer({
     pendingPlayer,
     pendingPlayerResolved,
     effectiveLiveStatusSync,
+    nightViewState,
+    defaultPhaseId,
     activePhaseObj,
     match,
     timeline,
     fangGuJumpState.used,
     customQuickActionsByRoleId,
-    state.session,
+    sessionPhaseId,
+    sessionEditingEventId,
+    sessionFocusAbilityRoleId,
     activePhasePlayers,
     locale,
   ])
@@ -745,11 +759,11 @@ export function useRecordComposer({
   const scriptGlobalQuickActionReport = useMemo(() => {
     const actions =
       customQuickActionsByRoleId?.[SCRIPT_GLOBAL_QUICK_ACTION_ROLE_ID] ?? []
-    const usedIds = state.session
+    const usedIds = sessionPhaseId
       ? collectUsedScriptGlobalQuickActionIds(
           match,
-          state.session.phaseId,
-          state.session.editingEventId,
+          sessionPhaseId,
+          sessionEditingEventId,
         )
       : undefined
     return buildScriptGlobalQuickActionSuggestions(
@@ -764,7 +778,8 @@ export function useRecordComposer({
     )
   }, [
     customQuickActionsByRoleId,
-    state.session,
+    sessionPhaseId,
+    sessionEditingEventId,
     match,
     activePhaseObj,
     locale,
@@ -782,12 +797,12 @@ export function useRecordComposer({
     if (!pendingGroupId || pendingGroupQuickActions.length === 0) {
       return { primarySuggestions: [], secondarySuggestions: [] }
     }
-    const usedIds = state.session
+    const usedIds = sessionPhaseId
       ? collectUsedGroupQuickActionIds(
           match,
-          state.session.phaseId,
+          sessionPhaseId,
           pendingGroupId,
-          state.session.editingEventId,
+          sessionEditingEventId,
         )
       : undefined
     return buildGroupQuickActionSuggestions(
@@ -803,7 +818,8 @@ export function useRecordComposer({
   }, [
     pendingGroupId,
     pendingGroupQuickActions,
-    state.session,
+    sessionPhaseId,
+    sessionEditingEventId,
     match,
     activePhaseObj,
     locale,

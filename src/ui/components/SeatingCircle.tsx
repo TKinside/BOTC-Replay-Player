@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useId,
   useMemo,
@@ -35,7 +36,7 @@ import {
   localizeScriptName,
 } from '@/lib/roleLocalization'
 import type { StatusColorSpec } from '@/lib/statusColors'
-import tableCenterDiscUrl from '@/assets/images/table_center_disc_1796289245605.jpg'
+import tableCenterDiscUrl from '@/assets/images/table-center-disc.webp'
 import { toParchmentMentionInk } from '../lib/factionColor'
 import { useAmbientRuntime } from '../hooks/useAmbientRuntime'
 import { useLocale } from '../hooks/useLocale'
@@ -116,7 +117,7 @@ interface SeatingCircleProps {
   onSwapSeats?: (playerIdA: string, playerIdB: string) => void
 }
 
-export function SeatingCircle({
+export const SeatingCircle = memo(function SeatingCircle({
   match,
   effectivePlayers,
   statusSync: statusSyncProp,
@@ -545,7 +546,7 @@ export function SeatingCircle({
         : null}
     </div>
   )
-}
+})
 
 const AZIMUTH_CALIBRATION_TICKS = Array.from({ length: 48 }, (_, i) => {
   const angleRad = ((i * 7.5 - 90) * Math.PI) / 180

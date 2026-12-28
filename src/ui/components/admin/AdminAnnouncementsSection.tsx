@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   EMPTY_TIPTAP_DOC,
   resolveAnnouncementLifecycle,
@@ -17,11 +17,16 @@ import {
   fetchAdminAnnouncements,
   updateAdminAnnouncement,
 } from '../../lib/announcementApi'
-import { AnnouncementEditor } from '../announcements/AnnouncementEditor'
 import { TiptapJsonView } from '../announcements/TiptapJsonView'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { GrimoireSkeleton } from '../GrimoireSkeleton'
 import { GrimoireConfirmDialog } from '../motion/GrimoireConfirmDialog'
+
+const AnnouncementEditor = lazy(() =>
+  import('../announcements/AnnouncementEditor').then((m) => ({
+    default: m.AnnouncementEditor,
+  })),
+)
 
 function isoToLocalDatetimeInput(iso: string | null): string {
   if (!iso) return ''
@@ -412,13 +417,22 @@ export function AdminAnnouncementsSection({
           <label className="mb-1.5 block text-xs font-medium text-[var(--ink)]">
             {t('admin:fieldBody')}
           </label>
-          <AnnouncementEditor
-            key={draft.instanceKey}
-            value={draft.body}
-            onChange={(nextDoc) =>
-              setDraft((prev) => (prev ? { ...prev, body: nextDoc } : prev))
+          <Suspense
+            fallback={
+              <GrimoireSkeleton
+                variant="panel"
+                label={t('common:loading.generic')}
+              />
             }
-          />
+          >
+            <AnnouncementEditor
+              key={draft.instanceKey}
+              value={draft.body}
+              onChange={(nextDoc) =>
+                setDraft((prev) => (prev ? { ...prev, body: nextDoc } : prev))
+              }
+            />
+          </Suspense>
         </div>
 
         {formError ? (

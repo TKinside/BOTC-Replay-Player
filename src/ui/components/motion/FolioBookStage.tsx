@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type JSX, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { useMotionLevel } from '../../hooks/useMotionLevel'
 import { MOTION_EASE, MOTION_EASE_OUT_EXPO } from '../../lib/motionPrefs'
@@ -237,6 +237,7 @@ function FolioBookStageInner({
 }: FolioBookStageInnerProps) {
   const motionLevel = useMotionLevel()
   const [flapDone, setFlapDone] = useState(false)
+  const handleFlapComplete = useCallback(() => setFlapDone(true), [])
   const showFlap = motionLevel === 'immersive' && !flapDone
 
   const spreadMotion =
@@ -300,7 +301,7 @@ function FolioBookStageInner({
           coverSubtitle={coverSubtitle}
           coverMeta={coverMeta}
           coverAvatar={coverAvatar}
-          onComplete={() => setFlapDone(true)}
+          onComplete={handleFlapComplete}
         />
       ) : null}
     </div>

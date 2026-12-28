@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef, type RefObject } from 'react'
 import { LayoutGroup, motion } from 'motion/react'
-import type { Match } from '@/domain'
-import type { ReplayPerspective, ReplayTimeline } from '@/lib/replayPlayback'
+import type { Match, RoleDef } from '@/domain'
+import type {
+  ReplayFrame,
+  ReplayPerspective,
+  ReplayTimeline,
+} from '@/lib/replayPlayback'
+import type { StatusColorSpec } from '@/lib/statusColors'
 import { eventInvolvesPlayer } from '@/lib/replayPlayerFocus'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
@@ -18,7 +23,100 @@ export interface ReplayTimelineRailProps {
   onSelectStep: (stepIndex: number) => void
 }
 
-export function ReplayTimelineRail({
+const ReplayTimelineStepRow = memo(function ReplayTimelineStepRow({
+  frame,
+  isActive,
+  isFuture,
+  isFocusMatch,
+  maskPlayerRoles,
+  roles,
+  customStatusColors,
+  playerCount,
+  motionOn,
+  activeItemRef,
+  onSelectStep,
+}: {
+  frame: ReplayFrame
+  isActive: boolean
+  isFuture: boolean
+  isFocusMatch: boolean
+  maskPlayerRoles: boolean
+  roles: readonly RoleDef[]
+  customStatusColors: ReadonlyMap<string, StatusColorSpec>
+  playerCount: number
+  motionOn: boolean
+  activeItemRef?: RefObject<HTMLButtonElement | null>
+  onSelectStep: (stepIndex: number) => void
+}) {
+  const { t } = useLocale()
+  return (
+    <button
+      ref={isActive ? activeItemRef : undefined}
+      type="button"
+      data-testid={`replay-step-${frame.stepIndex}`}
+      data-focus-matched={isFocusMatch ? 'true' : undefined}
+      onClick={() => onSelectStep(frame.stepIndex)}
+      className={`group relative flex shrink-0 flex-col gap-1 overflow-hidden rounded-[2px] border py-2 pr-2.5 pl-3 text-left transition-opacity ${
+        isActive
+          ? 'border-[var(--brass)] bg-[var(--bg-elevated)] shadow-xs'
+          : isFocusMatch
+            ? 'border-[var(--brass)]/75 bg-[var(--bg-elevated)]'
+            : isFuture
+              ? 'border-[var(--line)]/60 bg-[var(--bg-deep)]/40 opacity-50 hover:opacity-85'
+              : 'border-[var(--line)]/80 bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]'
+      }`}
+    >
+      {isActive ? (
+        <motion.span
+          layoutId="replay-active-rail"
+          data-testid="replay-active-rail"
+          aria-hidden="true"
+          transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
+          className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--accent)]"
+        />
+      ) : null}
+      <div className="flex w-full items-center gap-1.5 text-[11px]">
+        <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.2 font-semibold text-[var(--ink-muted)] tabular-nums">
+          {frame.phaseCode}
+        </span>
+        <span className="text-[var(--ink-muted)]">
+          {frame.stepIndex === 0
+            ? t('editor:replay.openingLabel')
+            : frame.phaseLabel}
+        </span>
+        <span className="ml-auto text-[10px] text-[var(--ink-muted)] tabular-nums">
+          #{frame.stepIndex}
+        </span>
+      </div>
+
+      <div className="text-xs leading-relaxed text-[var(--ink)]">
+        {frame.event ? (
+          frame.event.text ? (
+            <EventLogText
+              text={frame.event.text}
+              roles={roles}
+              players={frame.playersBefore}
+              playerStatuses={frame.statusesBefore}
+              customStatusColors={customStatusColors}
+              maskPlayerRoles={maskPlayerRoles}
+              iconSize={14}
+            />
+          ) : (
+            <span className="text-[var(--ink-muted)]">—</span>
+          )
+        ) : (
+          <span className="text-[var(--ink-muted)]">
+            {t('editor:replay.openingSummary', {
+              count: playerCount,
+            })}
+          </span>
+        )}
+      </div>
+    </button>
+  )
+})
+
+export const ReplayTimelineRail = memo(function ReplayTimelineRail({
   match,
   timeline,
   stepIndex,
@@ -62,6 +160,8 @@ export function ReplayTimelineRail({
       behavior: motionOn ? 'smooth' : 'auto',
     })
   }, [stepIndex, motionOn])
+
+  const maskPlayerRoles = perspective === 'blind'
 
   return (
     <aside
@@ -151,70 +251,20 @@ export function ReplayTimelineRail({
                 !filterByFocusedPlayer &&
                 matchedStepIndexes.has(frame.stepIndex)
               return (
-                <button
+                <ReplayTimelineStepRow
                   key={frame.stepIndex}
-                  ref={isActive ? activeItemRef : undefined}
-                  type="button"
-                  data-testid={`replay-step-${frame.stepIndex}`}
-                  data-focus-matched={isFocusMatch ? 'true' : undefined}
-                  onClick={() => onSelectStep(frame.stepIndex)}
-                  className={`group relative flex shrink-0 flex-col gap-1 overflow-hidden rounded-[2px] border py-2 pr-2.5 pl-3 text-left transition-opacity ${
-                    isActive
-                      ? 'border-[var(--brass)] bg-[var(--bg-elevated)] shadow-xs'
-                      : isFocusMatch
-                        ? 'border-[var(--brass)]/75 bg-[var(--bg-elevated)]'
-                        : isFuture
-                          ? 'border-[var(--line)]/60 bg-[var(--bg-deep)]/40 opacity-50 hover:opacity-85'
-                          : 'border-[var(--line)]/80 bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]'
-                  }`}
-                >
-                {isActive ? (
-                  <motion.span
-                    layoutId="replay-active-rail"
-                    data-testid="replay-active-rail"
-                    aria-hidden="true"
-                    transition={motionSpring(motionOn, MOTION_SPRINGS.smooth)}
-                    className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[var(--accent)]"
-                  />
-                ) : null}
-                <div className="flex w-full items-center gap-1.5 text-[11px]">
-                  <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1 py-0.2 font-semibold text-[var(--ink-muted)] tabular-nums">
-                    {frame.phaseCode}
-                  </span>
-                  <span className="text-[var(--ink-muted)]">
-                    {frame.stepIndex === 0
-                      ? t('editor:replay.openingLabel')
-                      : frame.phaseLabel}
-                  </span>
-                  <span className="ml-auto text-[10px] text-[var(--ink-muted)] tabular-nums">
-                    #{frame.stepIndex}
-                  </span>
-                </div>
-
-                <div className="text-xs leading-relaxed text-[var(--ink)]">
-                  {frame.event ? (
-                    frame.event.text ? (
-                      <EventLogText
-                        text={frame.event.text}
-                        roles={match.script.roles}
-                        players={frame.playersBefore}
-                        playerStatuses={frame.statusesBefore}
-                        customStatusColors={timeline.customStatusColors}
-                        maskPlayerRoles={perspective === 'blind'}
-                        iconSize={14}
-                      />
-                    ) : (
-                      <span className="text-[var(--ink-muted)]">—</span>
-                    )
-                  ) : (
-                    <span className="text-[var(--ink-muted)]">
-                      {t('editor:replay.openingSummary', {
-                        count: match.players.length,
-                      })}
-                    </span>
-                  )}
-                </div>
-              </button>
+                  frame={frame}
+                  isActive={isActive}
+                  isFuture={isFuture}
+                  isFocusMatch={isFocusMatch}
+                  maskPlayerRoles={maskPlayerRoles}
+                  roles={match.script.roles}
+                  customStatusColors={timeline.customStatusColors}
+                  playerCount={match.players.length}
+                  motionOn={motionOn}
+                  activeItemRef={isActive ? activeItemRef : undefined}
+                  onSelectStep={onSelectStep}
+                />
               )
             })
           )}
@@ -222,4 +272,4 @@ export function ReplayTimelineRail({
       </LayoutGroup>
     </aside>
   )
-}
+})

@@ -88,9 +88,14 @@ async function createHarness(): Promise<Harness> {
   runServerMigrations(db, '2026-12-21T00:00:00.000Z')
   const resolveAvatarUrl = (key: string | null) =>
     key ? `https://media-bucket.cos.ap-guangzhou.myqcloud.com/${key}` : null
-  const userStore = createUserAccountStore(db, { resolveAvatarUrl })
-  const syncStore = createCloudSyncStore(db)
   const socialStore = createSocialStore(db, { resolveAvatarUrl })
+  const userStore = createUserAccountStore(db, {
+    resolveAvatarUrl,
+    onPublicDataChanged: () => socialStore.invalidatePublicCache(),
+  })
+  const syncStore = createCloudSyncStore(db, {
+    onPublicDataChanged: () => socialStore.invalidatePublicCache(),
+  })
 
   const regA = userStore.registerUser({
     handle: 'alice',
@@ -763,5 +768,95 @@ describe('Phase 3 social API: profiles, search, bookmarks, visibility & shares',
     expect(teaser.featuredFolios).toHaveLength(1)
     expect(teaser.featuredFolios[0]?.publicMatchCount).toBe(1)
     expect(teaser.featuredFolios[0]?.seedKey).toMatch(/^[0-9a-f]{12}$/)
+  })
+
+  it('buffers share view_count increments in memory, flushes on threshold or explicit flushViewCounts, and invalidates plaza TTL caches on writes', async () => {
+    const h = await createHarness()
+
+    const m1 = validateMatchUpsertBody('cache-m1', {
+      baseVersion: null,
+      match: makeSampleMatch('cache-m1', { title: '缓存对局1', winner: 'good' }),
+    })
+    if (!m1.ok) throw new Error('validation failed')
+    h.syncStore.upsertMatch(h.userA, m1.value)
+
+    await fetch(`${h.baseUrl}/api/social/visibility/match/cache-m1`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'public' }),
+    })
+
+    // Warm public-matches and public-storytellers TTL caches
+    const feed1 = (await (
+      await fetch(`${h.baseUrl}/api/social/public-matches`, { headers: { Cookie: h.cookieB } })
+    ).json()) as { total: number }
+    const st1 = (await (
+      await fetch(`${h.baseUrl}/api/social/public-storytellers`, { headers: { Cookie: h.cookieB } })
+    ).json()) as { totalStorytellers: number }
+    expect(feed1.total).toBe(1)
+    expect(st1.totalStorytellers).toBe(1)
+
+    // Unpublish invalidates caches immediately
+    await fetch(`${h.baseUrl}/api/social/visibility/match/cache-m1`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'private' }),
+    })
+    const feed2 = (await (
+      await fetch(`${h.baseUrl}/api/social/public-matches`, { headers: { Cookie: h.cookieB } })
+    ).json()) as { total: number }
+    const st2 = (await (
+      await fetch(`${h.baseUrl}/api/social/public-storytellers`, { headers: { Cookie: h.cookieB } })
+    ).json()) as { totalStorytellers: number }
+    expect(feed2.total).toBe(0)
+    expect(st2.totalStorytellers).toBe(0)
+
+    // Create share and verify buffered view_count behavior
+    const createRes = await fetch(`${h.baseUrl}/api/shares`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, Cookie: h.cookieA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'match',
+        clientId: 'cache-m1',
+        match: makeSampleMatch('cache-m1', { title: '缓存对局1', winner: 'good' }),
+      }),
+    })
+    expect(createRes.status).toBe(201)
+    const slug = ((await createRes.json()) as { share: { slug: string } }).share.slug
+
+    // 3 public views stay buffered in memory while API responses reflect live counts
+    for (let i = 1; i <= 3; i++) {
+      const res = await fetch(`${h.baseUrl}/api/s/${slug}`)
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as { share: { viewCount: number } }
+      expect(body.share.viewCount).toBe(i)
+    }
+    const dbBeforeFlush = h.db
+      .prepare('SELECT view_count FROM shares WHERE slug = ?')
+      .get(slug) as { view_count: number }
+    expect(dbBeforeFlush.view_count).toBe(0)
+
+    // listShares reflects buffered count and omits body_json
+    const listBefore = (await (
+      await fetch(`${h.baseUrl}/api/shares`, { headers: { Cookie: h.cookieA } })
+    ).json()) as { items: Array<{ slug: string; viewCount: number; body_json?: unknown }> }
+    expect(listBefore.items[0]?.viewCount).toBe(3)
+    expect(listBefore.items[0]?.body_json).toBeUndefined()
+
+    // Explicit flush persists to SQLite
+    h.socialStore.flushViewCounts()
+    const dbAfterFlush = h.db
+      .prepare('SELECT view_count FROM shares WHERE slug = ?')
+      .get(slug) as { view_count: number }
+    expect(dbAfterFlush.view_count).toBe(3)
+
+    // 20 more views trigger automatic threshold flush
+    for (let i = 0; i < 20; i++) {
+      await fetch(`${h.baseUrl}/api/s/${slug}`)
+    }
+    const dbAfterThreshold = h.db
+      .prepare('SELECT view_count FROM shares WHERE slug = ?')
+      .get(slug) as { view_count: number }
+    expect(dbAfterThreshold.view_count).toBe(23)
   })
 })

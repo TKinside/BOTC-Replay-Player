@@ -633,5 +633,14 @@
     "text": "Long image saved. Create a free account to back up this match to the cloud, share a blind replay link, and unlock playback & stats.",
     "registerBtn": "Sign Up Free",
     "loginBtn": "Sign In"
+  },
+  "timeline": {
+    "setActive": "Set active",
+    "setActiveAria": "Set \"{{phase}}\" as active logging phase",
+    "phaseToggleTitle": "Click to expand or collapse this phase"
+  },
+  "logUndo": {
+    "deletedToast": "Deleted: {{preview}}",
+    "restore": "Restore"
   }
 }

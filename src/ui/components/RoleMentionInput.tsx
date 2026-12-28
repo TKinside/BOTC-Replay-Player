@@ -202,11 +202,23 @@ export function RoleMentionInput({
     }
 
     updatePosition()
-    window.addEventListener('scroll', updatePosition, true)
-    window.addEventListener('resize', updatePosition)
+    let rafId: number | null = null
+    const scheduleUpdate = () => {
+      if (rafId !== null) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        updatePosition()
+      })
+    }
+    window.addEventListener('scroll', scheduleUpdate, {
+      capture: true,
+      passive: true,
+    })
+    window.addEventListener('resize', scheduleUpdate, { passive: true })
     return () => {
-      window.removeEventListener('scroll', updatePosition, true)
-      window.removeEventListener('resize', updatePosition)
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+      window.removeEventListener('scroll', scheduleUpdate, true)
+      window.removeEventListener('resize', scheduleUpdate)
     }
   }, [mentionDropdownOpen, showColorBar, suggestions.length, selectionHasColor])
 

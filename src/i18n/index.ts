@@ -19,16 +19,6 @@ import zhComposer from './locales/zh-CN/composer.json'
 import zhExport from './locales/zh-CN/export.json'
 import zhImport from './locales/zh-CN/import.json'
 
-import enCommon from './locales/en/common.json'
-import enHome from './locales/en/home.json'
-import enStats from './locales/en/stats.json'
-import enSettings from './locales/en/settings.json'
-import enAdmin from './locales/en/admin.json'
-import enEditor from './locales/en/editor.json'
-import enComposer from './locales/en/composer.json'
-import enExport from './locales/en/export.json'
-import enImport from './locales/en/import.json'
-
 export * from './locale'
 export type { AppI18nResources } from './types'
 
@@ -46,29 +36,20 @@ export const I18N_NAMESPACES = [
 
 export type I18nNamespace = (typeof I18N_NAMESPACES)[number]
 
+export const zhResources = {
+  common: zhCommon,
+  home: zhHome,
+  stats: zhStats,
+  settings: zhSettings,
+  admin: zhAdmin,
+  editor: zhEditor,
+  composer: zhComposer,
+  export: zhExport,
+  import: zhImport,
+} as const
+
 export const resources = {
-  'zh-CN': {
-    common: zhCommon,
-    home: zhHome,
-    stats: zhStats,
-    settings: zhSettings,
-    admin: zhAdmin,
-    editor: zhEditor,
-    composer: zhComposer,
-    export: zhExport,
-    import: zhImport,
-  },
-  en: {
-    common: enCommon,
-    home: enHome,
-    stats: enStats,
-    settings: enSettings,
-    admin: enAdmin,
-    editor: enEditor,
-    composer: enComposer,
-    export: enExport,
-    import: enImport,
-  },
+  'zh-CN': zhResources,
 } as const
 
 export const i18n = i18next.createInstance()
@@ -76,8 +57,10 @@ export const i18n = i18next.createInstance()
 const initialLocale = resolveInitialLocale()
 
 void i18n.init({
-  resources,
-  lng: initialLocale,
+  resources: {
+    'zh-CN': zhResources,
+  },
+  lng: initialLocale === 'en' ? DEFAULT_LOCALE : initialLocale,
   fallbackLng: DEFAULT_LOCALE,
   defaultNS: 'common',
   ns: [...I18N_NAMESPACES],
@@ -88,6 +71,40 @@ void i18n.init({
   },
 })
 
+let enLoaded = false
+let enLoadPromise: Promise<void> | null = null
+let localeSwitchSeq = 0
+
+/** Returns true when all translation namespaces for `locale` are loaded in i18next. */
+export function isLocaleLoaded(locale: AppLocale): boolean {
+  if (locale === 'zh-CN') return true
+  return enLoaded
+}
+
+/**
+ * Idempotently lazy-load all 9 namespaces for the given locale.
+ * `zh-CN` is bundled statically; `en` is dynamically imported on demand.
+ */
+export function ensureLocaleLoaded(locale: AppLocale): Promise<void> {
+  if (locale !== 'en' || enLoaded) {
+    return Promise.resolve()
+  }
+  if (!enLoadPromise) {
+    enLoadPromise = import('./enResources')
+      .then(({ enResources }) => {
+        for (const ns of I18N_NAMESPACES) {
+          i18n.addResourceBundle('en', ns, enResources[ns], true, true)
+        }
+        enLoaded = true
+      })
+      .catch((err) => {
+        enLoadPromise = null
+        throw err
+      })
+  }
+  return enLoadPromise
+}
+
 /** Sync `<html lang>` and `document.title` to match the active locale. */
 export function syncDocumentLocale(locale: AppLocale): void {
   if (typeof document === 'undefined') return
@@ -95,7 +112,7 @@ export function syncDocumentLocale(locale: AppLocale): void {
   document.title = i18n.t('common:app.documentTitle', { lng: locale })
 }
 
-syncDocumentLocale(initialLocale)
+syncDocumentLocale(initialLocale === 'en' && !enLoaded ? DEFAULT_LOCALE : initialLocale)
 
 /** Return the currently active AppLocale (guaranteed `'zh-CN' | 'en'`). */
 export function getCurrentLocale(): AppLocale {
@@ -107,15 +124,10 @@ export function isEnglishLocale(locale?: AppLocale): boolean {
   return (locale ?? getCurrentLocale()) === 'en'
 }
 
-/**
- * Switch the active interface locale synchronously, optionally persisting to
- * `localStorage` (true by default) and syncing document metadata.
- */
-export function setAppLocale(
-  next: AppLocale,
+function applyLocaleSync(
+  normalized: AppLocale,
   options?: { persist?: boolean },
 ): AppLocale {
-  const normalized = normalizeLocale(next) ?? DEFAULT_LOCALE
   if (i18n.language !== normalized) {
     void i18n.changeLanguage(normalized)
   }
@@ -129,6 +141,42 @@ export function setAppLocale(
     )
   }
   return normalized
+}
+
+/**
+ * Switch the active interface locale synchronously when already loaded.
+ * If switching to `'en'` before its chunk is loaded, triggers dynamic loading
+ * and completes the switch once the bundle arrives.
+ */
+export function setAppLocale(
+  next: AppLocale,
+  options?: { persist?: boolean },
+): AppLocale {
+  const normalized = normalizeLocale(next) ?? DEFAULT_LOCALE
+  const seq = ++localeSwitchSeq
+  if (normalized === 'en' && !enLoaded) {
+    if (options?.persist !== false) {
+      saveStoredLocale(normalized)
+    }
+    void ensureLocaleLoaded('en').then(() => {
+      if (seq !== localeSwitchSeq) return
+      applyLocaleSync(normalized, options)
+    })
+    return normalized
+  }
+  return applyLocaleSync(normalized, options)
+}
+
+/**
+ * Ensure the target locale's resource bundle is loaded, then switch to it.
+ */
+export async function setAppLocaleAsync(
+  next: AppLocale,
+  options?: { persist?: boolean },
+): Promise<AppLocale> {
+  const normalized = normalizeLocale(next) ?? DEFAULT_LOCALE
+  await ensureLocaleLoaded(normalized)
+  return setAppLocale(normalized, options)
 }
 
 /**

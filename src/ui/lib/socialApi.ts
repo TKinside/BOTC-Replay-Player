@@ -13,6 +13,14 @@ import type {
   SocialItemVisibility,
   StorytellerDirectoryItem,
 } from '@/lib/socialContent'
+import { getOrFetch, invalidatePrefix } from './clientSwrCache'
+
+const SOCIAL_CACHE_PREFIX = 'social:'
+
+/** Invalidate cached social feed & visibility responses (defaults to all `social:` keys). */
+export function invalidateSocialCache(prefix = SOCIAL_CACHE_PREFIX): void {
+  invalidatePrefix(prefix)
+}
 
 export class SocialApiError extends Error {
   status: number
@@ -128,19 +136,23 @@ export async function fetchBookmarks(
 export async function addBookmark(
   handle: string,
 ): Promise<{ ok: true; isBookmarked: true }> {
-  return socialRequest(
+  const res = await socialRequest<{ ok: true; isBookmarked: true }>(
     `/api/bookmarks/${encodeURIComponent(handle.trim().toLowerCase())}`,
     { method: 'POST' },
   )
+  invalidateSocialCache()
+  return res
 }
 
 export async function removeBookmark(
   handle: string,
 ): Promise<{ ok: true; isBookmarked: false }> {
-  return socialRequest(
+  const res = await socialRequest<{ ok: true; isBookmarked: false }>(
     `/api/bookmarks/${encodeURIComponent(handle.trim().toLowerCase())}`,
     { method: 'DELETE' },
   )
+  invalidateSocialCache()
+  return res
 }
 
 export async function fetchPublicStorytellersFeed(
@@ -158,7 +170,12 @@ export async function fetchPublicStorytellersFeed(
   if (params.winner && params.winner !== 'all') qs.set('winner', params.winner)
   if (params.bookmarkedOnly) qs.set('bookmarkedOnly', '1')
   const query = qs.toString()
-  return socialRequest(`/api/social/public-storytellers${query ? `?${query}` : ''}`, { signal })
+  const url = `/api/social/public-storytellers${query ? `?${query}` : ''}`
+  return getOrFetch(
+    `${SOCIAL_CACHE_PREFIX}public-storytellers:${query}`,
+    () => socialRequest<PublicStorytellersFeedResponse>(url),
+    { signal },
+  )
 }
 
 export async function fetchPublicMatchesFeed(
@@ -184,23 +201,40 @@ export async function fetchPublicMatchesFeed(
   if (params.page && params.page > 1) qs.set('page', String(params.page))
   if (params.pageSize) qs.set('pageSize', String(params.pageSize))
   const query = qs.toString()
-  return socialRequest(`/api/social/public-matches${query ? `?${query}` : ''}`, { signal })
+  const url = `/api/social/public-matches${query ? `?${query}` : ''}`
+  return getOrFetch(
+    `${SOCIAL_CACHE_PREFIX}public-matches:${query}`,
+    () => socialRequest<PublicMatchesFeedResponse>(url),
+    { signal },
+  )
 }
 
 export async function fetchPublicPlazaTeaser(
   signal?: AbortSignal,
 ): Promise<PublicPlazaTeaserResponse> {
-  return socialRequest('/api/social/public-teaser', { signal })
+  return getOrFetch(
+    `${SOCIAL_CACHE_PREFIX}public-teaser`,
+    () =>
+      socialRequest<PublicPlazaTeaserResponse>('/api/social/public-teaser', {
+        cache: 'default',
+      }),
+    { signal },
+  )
 }
 
 export async function fetchMyMatchesVisibility(
   signal?: AbortSignal,
 ): Promise<MyMatchVisibilityItem[]> {
-  const data = await socialRequest<{ items?: MyMatchVisibilityItem[] }>(
-    '/api/social/my-matches',
+  return getOrFetch(
+    `${SOCIAL_CACHE_PREFIX}my-matches`,
+    async () => {
+      const data = await socialRequest<{ items?: MyMatchVisibilityItem[] }>(
+        '/api/social/my-matches',
+      )
+      return data.items ?? []
+    },
     { signal },
   )
-  return data.items ?? []
 }
 
 export async function updateItemVisibility(
@@ -213,13 +247,17 @@ export async function updateItemVisibility(
   clientId: string
   visibility: SocialItemVisibility
 }> {
-  return socialRequest(
-    `/api/social/visibility/${kind}/${encodeURIComponent(clientId)}`,
-    {
-      method: 'PATCH',
-      body: JSON.stringify({ visibility }),
-    },
-  )
+  const res = await socialRequest<{
+    ok: true
+    kind: SocialItemKind
+    clientId: string
+    visibility: SocialItemVisibility
+  }>(`/api/social/visibility/${kind}/${encodeURIComponent(clientId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ visibility }),
+  })
+  invalidateSocialCache()
+  return res
 }
 
 export async function batchUpdateItemVisibility(
@@ -231,10 +269,17 @@ export async function batchUpdateItemVisibility(
   visibility: 'public' | 'private'
   updatedCount: number
 }> {
-  return socialRequest(`/api/social/visibility/${kind}/batch`, {
+  const res = await socialRequest<{
+    ok: true
+    kind: SocialItemKind
+    visibility: 'public' | 'private'
+    updatedCount: number
+  }>(`/api/social/visibility/${kind}/batch`, {
     method: 'PATCH',
     body: JSON.stringify({ visibility }),
   })
+  invalidateSocialCache()
+  return res
 }
 
 export async function fetchAllMyShares(
@@ -270,10 +315,12 @@ export async function createShareLink(payload: {
   match?: Match
   script?: SavedCustomScript
 }): Promise<{ share: ShareRecordSummary }> {
-  return socialRequest('/api/shares', {
+  const res = await socialRequest<{ share: ShareRecordSummary }>('/api/shares', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
+  invalidateSocialCache()
+  return res
 }
 
 export async function updateShareLink(
@@ -285,16 +332,26 @@ export async function updateShareLink(
     revoked?: boolean
   },
 ): Promise<{ share: ShareRecordSummary }> {
-  return socialRequest(`/api/shares/${encodeURIComponent(slug)}`, {
-    method: 'PATCH',
-    body: JSON.stringify(patch),
-  })
+  const res = await socialRequest<{ share: ShareRecordSummary }>(
+    `/api/shares/${encodeURIComponent(slug)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    },
+  )
+  invalidateSocialCache()
+  return res
 }
 
 export async function deleteShareLink(slug: string): Promise<{ ok: true }> {
-  return socialRequest(`/api/shares/${encodeURIComponent(slug)}`, {
-    method: 'DELETE',
-  })
+  const res = await socialRequest<{ ok: true }>(
+    `/api/shares/${encodeURIComponent(slug)}`,
+    {
+      method: 'DELETE',
+    },
+  )
+  invalidateSocialCache()
+  return res
 }
 
 export async function fetchPublicShare(

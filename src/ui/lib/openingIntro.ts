@@ -16,8 +16,10 @@ export const OPENING_DURATION_SEC = 1.5
 export const OPENING_CUT_SEC = 1.05
 /** Timeline multiplier applied below `INTRO_DESKTOP_MIN_WIDTH`. */
 export const OPENING_MOBILE_TIME_SCALE = 0.85
-/** Click-or-key exit fade duration, in milliseconds. */
+/** Click-or-key exit fade duration constant (legacy export), in milliseconds. */
 export const OPENING_EXIT_DURATION_MS = 350
+/** Tightened non-blocking exit fade duration used by OpeningClocktower, in milliseconds. */
+export const OPENING_FAST_EXIT_DURATION_MS = 220
 
 export type OpeningPhase = 'playing' | 'ready' | 'exiting'
 export type OpeningBeat = 'tower' | 'title'

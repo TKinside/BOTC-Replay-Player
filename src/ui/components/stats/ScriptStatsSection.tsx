@@ -1,9 +1,10 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import type { ScriptStatRow } from '@/lib/matchStats'
 import { useLocale } from '../../hooks/useLocale'
 import { useMotionEnabled } from '../../hooks/useMotionLevel'
 import { motionTransition } from '../../lib/motionPrefs'
+import type { EChartsCoreOption } from '../../lib/echartsSetup'
 import {
   formatPct,
   GRIMOIRE_AXIS_LINE,
@@ -13,12 +14,14 @@ import {
   GRIMOIRE_LEGEND_STYLE,
   GRIMOIRE_SPLIT_LINE,
   GRIMOIRE_TOOLTIP_STYLE,
-  type EChartsCoreOption,
-} from '../../lib/echartsSetup'
+} from '../../lib/formatPct'
 import { DisclosureChevronIcon } from '../DraftingIcons'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
-import { EChartBox } from './EChartBox'
 import { CopperplateRankSeal, ObservatoryRateBar } from './StatsLedgerTabs'
+
+const EChartBox = lazy(() =>
+  import('./EChartBox').then((m) => ({ default: m.EChartBox })),
+)
 
 interface ScriptStatsSectionProps {
   scripts: readonly ScriptStatRow[]
@@ -148,11 +151,21 @@ export function ScriptStatsSection({
               <p className="mb-1 text-xs font-medium text-[var(--ink-muted)]">
                 {t('stats:scripts.barTitle', { count: chartScripts.length })}
               </p>
-              <EChartBox
-                option={barOption}
-                height={240}
-                ariaLabel={t('stats:scripts.barAria')}
-              />
+              <Suspense
+                fallback={
+                  <div
+                    style={{ height: '240px' }}
+                    className="w-full rounded-[2px] bg-[var(--bg-deep)]/35"
+                    aria-hidden="true"
+                  />
+                }
+              >
+                <EChartBox
+                  option={barOption}
+                  height={240}
+                  ariaLabel={t('stats:scripts.barAria')}
+                />
+              </Suspense>
             </div>
 
             <div className="overflow-x-auto rounded-[2px] border border-[var(--line)] bg-[var(--bg-elevated)]">

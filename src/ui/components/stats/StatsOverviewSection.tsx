@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import type { MatchStatsSummary, StatsOutcomeKind } from '@/lib/matchStats'
 import { useLocale } from '../../hooks/useLocale'
+import type { EChartsCoreOption } from '../../lib/echartsSetup'
 import {
   formatPct,
   GRIMOIRE_AXIS_LINE,
@@ -11,13 +12,15 @@ import {
   GRIMOIRE_LEGEND_STYLE,
   GRIMOIRE_SPLIT_LINE,
   GRIMOIRE_TOOLTIP_STYLE,
-  type EChartsCoreOption,
-} from '../../lib/echartsSetup'
+} from '../../lib/formatPct'
 import { usePageTransition } from '../../hooks/usePageTransition'
 import { TarotCornerBrackets } from '../GrimoireOrnaments'
 import { CountUp } from './CountUp'
-import { EChartBox } from './EChartBox'
 import { ObservatoryRateBar } from './StatsLedgerTabs'
+
+const EChartBox = lazy(() =>
+  import('./EChartBox').then((m) => ({ default: m.EChartBox })),
+)
 
 function statsOutcomeBadgeClasses(kind: StatsOutcomeKind): string {
   switch (kind) {
@@ -337,11 +340,21 @@ export function StatsOverviewSection({
               <h2 className="heading-section">{t('stats:overview.trendTitle')}</h2>
             </div>
             {summary.trend.length > 0 ? (
-              <EChartBox
-                option={trendOption}
-                height={260}
-                ariaLabel={t('stats:overview.trendAria')}
-              />
+              <Suspense
+                fallback={
+                  <div
+                    style={{ height: '260px' }}
+                    className="w-full rounded-[2px] bg-[var(--bg-deep)]/35"
+                    aria-hidden="true"
+                  />
+                }
+              >
+                <EChartBox
+                  option={trendOption}
+                  height={260}
+                  ariaLabel={t('stats:overview.trendAria')}
+                />
+              </Suspense>
             ) : (
               <p className="flex h-[260px] items-center justify-center rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 text-center text-xs text-[var(--ink-muted)]">
                 {t('stats:overview.noFinished')}
@@ -360,11 +373,21 @@ export function StatsOverviewSection({
               </span>
             </div>
             {summary.finishedMatches > 0 ? (
-              <EChartBox
-                option={donutOption}
-                height={260}
-                ariaLabel={t('stats:overview.distAria')}
-              />
+              <Suspense
+                fallback={
+                  <div
+                    style={{ height: '260px' }}
+                    className="w-full rounded-[2px] bg-[var(--bg-deep)]/35"
+                    aria-hidden="true"
+                  />
+                }
+              >
+                <EChartBox
+                  option={donutOption}
+                  height={260}
+                  ariaLabel={t('stats:overview.distAria')}
+                />
+              </Suspense>
             ) : (
               <p className="flex h-[260px] items-center justify-center rounded-[2px] border border-dashed border-[var(--line)] bg-[var(--bg-deep)]/40 px-4 text-center text-xs text-[var(--ink-muted)]">
                 {t('stats:overview.noFinished')}

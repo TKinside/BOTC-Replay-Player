@@ -1,31 +1,35 @@
+import { memo } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
-import type { CustomAwardDef, Match, Player, RoleDef } from '@/domain'
+import type { CustomAwardDef, Player, RoleDef } from '@/domain'
 import type { AppLocale } from '@/i18n'
-import { AWARD_TONE_PALETTE, groupMatchAwards } from '@/lib/customAwards'
-import { localizeRoleDef, localizeScriptName } from '@/lib/roleLocalization'
+import {
+  AWARD_TONE_PALETTE,
+  groupMatchAwards,
+  resolveMatchAwardDisplay,
+} from '@/lib/customAwards'
+import { localizeRoleDef } from '@/lib/roleLocalization'
 import { resolveScriptVersion } from '@/lib/scriptVersioning'
 import { isSampleMatch } from '@/lib/sampleMatch'
-import { useCustomAwards } from '../../hooks/useCustomAwards'
 import { useLocale } from '../../hooks/useLocale'
 import { AwardBadgeIcon } from '../AwardBadgeIcon'
 import { RoleIcon } from '../RoleIcon'
-import {
-  resolveMatchStatusBadge,
-  type MatchStatusBadge,
-} from '../../lib/matchStatusBadge'
+import type { MatchStatusBadge } from '../../lib/matchStatusBadge'
 import {
   extractLatestLogPreview,
+  isMatchSummary,
   resolveCurrentPhaseLabel,
+  resolveMatchListScriptName,
+  resolveMatchListStatusBadge,
+  type MatchListItem,
 } from '../../lib/matchListUtils'
 import {
   MOTION_DURATION,
-  MOTION_SPRINGS,
   motionExitTransition,
-  motionSpring,
   motionTransition,
   staggerDelay,
 } from '../../lib/motionPrefs'
+import { preloadRoute } from '../../lib/routePreload'
 
 type PageTransitionHandler = (
   e: React.MouseEvent<HTMLAnchorElement>,
@@ -38,13 +42,23 @@ interface SeatRoleEntry {
 }
 
 function collectSeatRoles(
-  match: Match,
+  match: MatchListItem,
   limit: number,
   locale: AppLocale,
 ): {
   items: SeatRoleEntry[]
   overflowCount: number
 } {
+  if (isMatchSummary(match)) {
+    const items = match.seatRolePreviews.slice(0, limit).map((entry) => ({
+      playerId: entry.playerId,
+      role: localizeRoleDef(entry.role as RoleDef, locale),
+    }))
+    return {
+      items,
+      overflowCount: Math.max(0, match.assignedSeatCount - items.length),
+    }
+  }
   const roleById = new Map(
     match.script.roles.map((r) => [r.id, localizeRoleDef(r, locale)]),
   )
@@ -65,24 +79,56 @@ function MatchAwardBadges({
   awards,
   limit,
 }: {
-  match: Match
+  match: MatchListItem
   awards: readonly CustomAwardDef[]
   limit: number
 }) {
   const { locale } = useLocale()
-  const groups = groupMatchAwards(match, awards, locale)
-  if (groups.length === 0) return null
+  let items: Array<{
+    key: string
+    name: string
+    tone: CustomAwardDef['tone']
+    icon: ReturnType<typeof resolveMatchAwardDisplay>['icon']
+    playerName: string
+    note?: string
+  }>
 
-  const items = groups.flatMap((group) =>
-    group.recipients.map((rec) => ({
-      key: `${group.awardId}::${rec.playerId}`,
-      name: group.name,
-      tone: group.tone,
-      icon: group.icon,
-      playerName: rec.playerName,
-      note: rec.note,
-    })),
-  )
+  if (isMatchSummary(match)) {
+    if (match.awardEntries.length === 0) return null
+    const awardById = new Map(awards.map((a) => [a.id, a]))
+    const orderById = new Map(awards.map((a, idx) => [a.id, idx]))
+    const sorted = [...match.awardEntries].sort((a, b) => {
+      const oa = orderById.get(a.awardId) ?? Number.MAX_SAFE_INTEGER
+      const ob = orderById.get(b.awardId) ?? Number.MAX_SAFE_INTEGER
+      if (oa !== ob) return oa - ob
+      return a.seatNumber - b.seatNumber
+    })
+    items = sorted.map((entry) => {
+      const resolved = resolveMatchAwardDisplay(entry, awardById)
+      return {
+        key: `${resolved.awardId}::${entry.playerId}`,
+        name: resolved.name,
+        tone: resolved.tone,
+        icon: resolved.icon,
+        playerName: entry.playerName,
+        note: entry.note,
+      }
+    })
+  } else {
+    const groups = groupMatchAwards(match, awards, locale)
+    if (groups.length === 0) return null
+    items = groups.flatMap((group) =>
+      group.recipients.map((rec) => ({
+        key: `${group.awardId}::${rec.playerId}`,
+        name: group.name,
+        tone: group.tone,
+        icon: group.icon,
+        playerName: rec.playerName,
+        note: rec.note,
+      })),
+    )
+  }
+
   const visible = items.slice(0, limit)
   const overflow = Math.max(0, items.length - limit)
 
@@ -125,7 +171,7 @@ function MatchRoleRow({
   maxIcons,
   iconSize,
 }: {
-  match: Match
+  match: MatchListItem
   maxIcons: number
   iconSize: number
 }) {
@@ -140,10 +186,7 @@ function MatchRoleRow({
   }
 
   return (
-    <motion.div
-      layout="position"
-      className="flex flex-wrap items-center gap-1.5"
-    >
+    <div className="flex flex-wrap items-center gap-1.5">
       {items.map(({ playerId, role }) => (
         <RoleIcon key={playerId} role={role} size={iconSize} />
       ))}
@@ -152,7 +195,7 @@ function MatchRoleRow({
           +{overflowCount}
         </span>
       ) : null}
-    </motion.div>
+    </div>
   )
 }
 
@@ -182,6 +225,7 @@ function MatchQuickActions({
   const logPath = `${basePath}?tab=log`
   const replayPath = `${basePath}?tab=replay`
   const exportPath = `${basePath}?tab=export`
+  const preloadEditor = () => preloadRoute(basePath)
 
   const btnPad = featured ? 'min-h-8 px-2.5 text-xs' : 'min-h-7 px-2 text-[11px]'
   const rowGap = featured ? 'gap-2' : 'gap-1'
@@ -196,6 +240,8 @@ function MatchQuickActions({
       <div className={`flex min-w-0 flex-wrap items-center ${groupGap} ${featured ? '' : 'sm:flex-nowrap'}`}>
         <Link
           to={basePath}
+          onPointerEnter={preloadEditor}
+          onFocus={preloadEditor}
           onClick={(e) => pageTransition(e, basePath)}
           className={`btn-secondary whitespace-nowrap ${btnPad} touch-manipulation`}
         >
@@ -203,6 +249,8 @@ function MatchQuickActions({
         </Link>
         <Link
           to={logPath}
+          onPointerEnter={preloadEditor}
+          onFocus={preloadEditor}
           onClick={(e) => pageTransition(e, logPath)}
           className={
             featured
@@ -216,6 +264,8 @@ function MatchQuickActions({
           <Link
             to={replayPath}
             data-testid="home-quick-replay"
+            onPointerEnter={preloadEditor}
+            onFocus={preloadEditor}
             onClick={(e) => pageTransition(e, replayPath)}
             className={`btn-secondary whitespace-nowrap ${btnPad} touch-manipulation`}
           >
@@ -224,6 +274,8 @@ function MatchQuickActions({
         ) : null}
         <Link
           to={exportPath}
+          onPointerEnter={preloadEditor}
+          onFocus={preloadEditor}
           onClick={(e) => pageTransition(e, exportPath)}
           className={`btn-ghost border border-[var(--line)]/75 whitespace-nowrap ${btnPad} touch-manipulation`}
         >
@@ -281,8 +333,9 @@ function FeaturedLogSnippet({ latestLog }: { latestLog: string | null }) {
   )
 }
 
-export function FeaturedMatchCard({
+export const FeaturedMatchCard = memo(function FeaturedMatchCard({
   match,
+  customAwards,
   motionOn,
   pageTransition,
   onDelete,
@@ -291,7 +344,8 @@ export function FeaturedMatchCard({
   togglingPublic = false,
   onTogglePublic,
 }: {
-  match: Match
+  match: MatchListItem
+  customAwards: readonly CustomAwardDef[]
   motionOn: boolean
   pageTransition: PageTransitionHandler
   onDelete: () => void
@@ -301,18 +355,30 @@ export function FeaturedMatchCard({
   onTogglePublic?: () => void
 }) {
   const { locale, t } = useLocale()
-  const { awards: customAwards } = useCustomAwards()
-  const status = resolveMatchStatusBadge(match, locale)
+  const status = resolveMatchListStatusBadge(match, locale)
   const spineColor = resolveOutcomeSpineColor(status.kind)
   const phaseLabel = resolveCurrentPhaseLabel(match, locale)
   const latestLog = extractLatestLogPreview(match, 108, locale)
   const updatedText = new Date(match.updatedAt).toLocaleString(locale)
-  const scriptDisplayName = localizeScriptName(match.script, locale)
-  const scriptVersion = resolveScriptVersion(match.script)
+  const scriptDisplayName = resolveMatchListScriptName(match, locale)
+  const scriptVersion = isMatchSummary(match)
+    ? match.scriptVersion
+    : resolveScriptVersion(match.script)
+  const isSample = isMatchSummary(match) ? match.isSample : isSampleMatch(match)
+  const playerCount = isMatchSummary(match)
+    ? match.playerCount
+    : match.players.length
+  const eventCount = isMatchSummary(match)
+    ? match.eventCount
+    : match.events.length
+  const hasEvents = isMatchSummary(match)
+    ? match.hasEvents
+    : match.events.length > 0
+  const matchPath = `/matches/${match.id}`
+  const preloadEditor = () => preloadRoute(matchPath)
 
   return (
     <motion.article
-      layout="position"
       data-testid="home-featured-match"
       initial={motionOn ? { opacity: 0, y: 8 } : false}
       animate={{ opacity: 1, y: 0 }}
@@ -322,7 +388,6 @@ export function FeaturedMatchCard({
           : { opacity: 0 }
       }
       transition={{
-        layout: motionSpring(motionOn, MOTION_SPRINGS.smooth),
         opacity: motionTransition(motionOn, MOTION_DURATION.enter),
         y: motionTransition(motionOn, MOTION_DURATION.enter),
       }}
@@ -345,7 +410,7 @@ export function FeaturedMatchCard({
             >
               {status.label}
             </span>
-            {isSampleMatch(match) ? (
+            {isSample ? (
               <span
                 data-testid="sample-match-badge"
                 className="inline-flex items-center rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--brass)]"
@@ -368,20 +433,16 @@ export function FeaturedMatchCard({
         </div>
 
         <Link
-          to={`/matches/${match.id}`}
-          onClick={(e) => pageTransition(e, `/matches/${match.id}`)}
+          to={matchPath}
+          onPointerEnter={preloadEditor}
+          onFocus={preloadEditor}
+          onClick={(e) => pageTransition(e, matchPath)}
           className="flex flex-col gap-2 touch-manipulation"
         >
-          <motion.h3
-            layout="position"
-            className="font-manuscript text-xl font-semibold tracking-tight text-balance text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]"
-          >
+          <h3 className="font-manuscript text-xl font-semibold tracking-tight text-balance text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]">
             {match.title || scriptDisplayName}
-          </motion.h3>
-          <motion.p
-            layout="position"
-            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ink-muted)] tabular-nums"
-          >
+          </h3>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ink-muted)] tabular-nums">
             <span className="font-medium text-[var(--ink)]">{scriptDisplayName}</span>
             {scriptVersion ? (
               <span className="rounded-[2px] border border-[var(--line)] bg-[var(--bg-deep)] px-1.5 py-0.2 text-[10px] font-medium text-[var(--ink-muted)]">
@@ -389,12 +450,12 @@ export function FeaturedMatchCard({
               </span>
             ) : null}
             <span aria-hidden="true" className="text-[var(--line-ornament)]">·</span>
-            <span>{t('home:card.playersCount', { count: match.players.length })}</span>
+            <span>{t('home:card.playersCount', { count: playerCount })}</span>
             <span aria-hidden="true" className="text-[var(--line-ornament)]">·</span>
             <span>{phaseLabel}</span>
             <span aria-hidden="true" className="text-[var(--line-ornament)]">·</span>
-            <span>{t('home:card.eventsCount', { count: match.events.length })}</span>
-          </motion.p>
+            <span>{t('home:card.eventsCount', { count: eventCount })}</span>
+          </p>
         </Link>
 
         <FeaturedLogSnippet latestLog={latestLog} />
@@ -402,7 +463,7 @@ export function FeaturedMatchCard({
         <MatchAwardBadges match={match} awards={customAwards} limit={3} />
         <MatchQuickActions
           matchId={match.id}
-          hasEvents={match.events.length > 0}
+          hasEvents={hasEvents}
           pageTransition={pageTransition}
           onDelete={onDelete}
           featured
@@ -414,10 +475,11 @@ export function FeaturedMatchCard({
       </div>
     </motion.article>
   )
-}
+})
 
-export function CompactMatchCard({
+export const CompactMatchCard = memo(function CompactMatchCard({
   match,
+  customAwards,
   index,
   motionOn,
   pageTransition,
@@ -427,7 +489,8 @@ export function CompactMatchCard({
   togglingPublic = false,
   onTogglePublic,
 }: {
-  match: Match
+  match: MatchListItem
+  customAwards: readonly CustomAwardDef[]
   index: number
   motionOn: boolean
   pageTransition: PageTransitionHandler
@@ -438,16 +501,29 @@ export function CompactMatchCard({
   onTogglePublic?: () => void
 }) {
   const { locale, t } = useLocale()
-  const { awards: customAwards } = useCustomAwards()
-  const status = resolveMatchStatusBadge(match, locale)
+  const status = resolveMatchListStatusBadge(match, locale)
   const spineColor = resolveOutcomeSpineColor(status.kind)
   const phaseLabel = resolveCurrentPhaseLabel(match, locale)
-  const scriptDisplayName = localizeScriptName(match.script, locale)
-  const scriptVersion = resolveScriptVersion(match.script)
+  const scriptDisplayName = resolveMatchListScriptName(match, locale)
+  const scriptVersion = isMatchSummary(match)
+    ? match.scriptVersion
+    : resolveScriptVersion(match.script)
+  const isSample = isMatchSummary(match) ? match.isSample : isSampleMatch(match)
+  const playerCount = isMatchSummary(match)
+    ? match.playerCount
+    : match.players.length
+  const eventCount = isMatchSummary(match)
+    ? match.eventCount
+    : match.events.length
+  const hasEvents = isMatchSummary(match)
+    ? match.hasEvents
+    : match.events.length > 0
+  const matchPath = `/matches/${match.id}`
+  const preloadEditor = () => preloadRoute(matchPath)
+  const cappedDelay = staggerDelay(Math.min(index, 10))
 
   return (
     <motion.li
-      layout="position"
       data-testid="home-compact-match"
       initial={motionOn ? { opacity: 0, y: 8 } : false}
       animate={{ opacity: 1, y: 0 }}
@@ -457,9 +533,8 @@ export function CompactMatchCard({
           : { opacity: 0 }
       }
       transition={{
-        layout: motionSpring(motionOn, MOTION_SPRINGS.smooth),
-        opacity: motionTransition(motionOn, MOTION_DURATION.enter, staggerDelay(index)),
-        y: motionTransition(motionOn, MOTION_DURATION.enter, staggerDelay(index)),
+        opacity: motionTransition(motionOn, MOTION_DURATION.enter, cappedDelay),
+        y: motionTransition(motionOn, MOTION_DURATION.enter, cappedDelay),
       }}
       className="folio-dossier-card group overflow-hidden py-4 pr-4 pl-5"
     >
@@ -470,19 +545,18 @@ export function CompactMatchCard({
       />
       <div className="relative z-10 flex h-full flex-col justify-between gap-3.5">
         <Link
-          to={`/matches/${match.id}`}
-          onClick={(e) => pageTransition(e, `/matches/${match.id}`)}
+          to={matchPath}
+          onPointerEnter={preloadEditor}
+          onFocus={preloadEditor}
+          onClick={(e) => pageTransition(e, matchPath)}
           className="flex flex-1 flex-col gap-2 touch-manipulation"
         >
           <div className="flex items-start justify-between gap-2">
-            <motion.h3
-              layout="position"
-              className="heading-card min-w-0 flex-1 truncate text-balance transition-colors group-hover:text-[var(--accent)]"
-            >
+            <h3 className="heading-card min-w-0 flex-1 truncate text-balance transition-colors group-hover:text-[var(--accent)]">
               {match.title || scriptDisplayName}
-            </motion.h3>
+            </h3>
             <div className="flex shrink-0 items-center gap-1">
-              {isSampleMatch(match) ? (
+              {isSample ? (
                 <span
                   data-testid="sample-match-badge"
                   className="rounded-[2px] border border-[var(--brass)]/65 bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brass)]"
@@ -514,11 +588,11 @@ export function CompactMatchCard({
               </span>
             ) : null}
             <span>·</span>
-            <span>{t('home:card.playersShort', { count: match.players.length })}</span>
+            <span>{t('home:card.playersShort', { count: playerCount })}</span>
             <span>·</span>
             <span>{phaseLabel}</span>
             <span>·</span>
-            <span>{t('home:card.eventsShort', { count: match.events.length })}</span>
+            <span>{t('home:card.eventsShort', { count: eventCount })}</span>
           </p>
 
           <MatchRoleRow match={match} maxIcons={7} iconSize={24} />
@@ -531,7 +605,7 @@ export function CompactMatchCard({
 
         <MatchQuickActions
           matchId={match.id}
-          hasEvents={match.events.length > 0}
+          hasEvents={hasEvents}
           pageTransition={pageTransition}
           onDelete={onDelete}
           isPublic={isPublic}
@@ -542,4 +616,4 @@ export function CompactMatchCard({
       </div>
     </motion.li>
   )
-}
+})

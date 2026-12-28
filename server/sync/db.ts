@@ -5,6 +5,7 @@ import {
   AUTO_SNAPSHOT_EVENT_DELTA,
   AUTO_SNAPSHOT_MIN_GAP_MS,
   hydrateMatch,
+  hydrateMatchBodyOnly,
   hydratePreferencesPayload,
   hydrateScript,
   MAX_MATCH_SNAPSHOTS,
@@ -32,6 +33,7 @@ export interface SyncMatchEnvelope {
   serverUpdatedAt: string
   deletedAt: string | null
   match: Record<string, unknown> | null
+  scriptHash?: string
 }
 
 export interface SyncScriptEnvelope {
@@ -48,6 +50,10 @@ export interface SyncPreferencesEnvelope {
   preferences: Record<string, unknown>
 }
 
+export interface SyncBootstrapOptions {
+  dedupeScripts?: boolean
+}
+
 export interface SyncBootstrapPayload {
   incremental: boolean
   hasCloudData: boolean
@@ -58,6 +64,7 @@ export interface SyncBootstrapPayload {
   matches: SyncMatchEnvelope[]
   scripts: SyncScriptEnvelope[]
   preferences: SyncPreferencesEnvelope | null
+  scriptSnapshots?: Record<string, Record<string, unknown>>
 }
 
 export interface SyncSnapshotMeta {
@@ -248,7 +255,12 @@ interface SnapshotRow {
 
 export interface CloudSyncStore {
   getUsage: (user: Pick<AuthUser, 'id' | 'quotaMatches' | 'quotaScripts'>) => SyncUsageSummary
-  getBootstrap: (user: AuthUser, since?: string | null, nowIso?: string) => SyncBootstrapPayload
+  getBootstrap: (
+    user: AuthUser,
+    since?: string | null,
+    nowIso?: string,
+    options?: SyncBootstrapOptions,
+  ) => SyncBootstrapPayload
   upsertMatch: (
     user: AuthUser,
     input: ValidMatchUpsertInput,
@@ -343,6 +355,7 @@ function runInImmediateTx<T>(db: DatabaseSync, fn: () => T): T {
 
 export interface CloudSyncStoreHooks {
   onMatchFactsChanged?: (matchRowId: string, nowIso: string) => void
+  onPublicDataChanged?: () => void
 }
 
 /** SQLite repository for Phase 2 cloud sync, snapshot history, and 30-day soft-delete trash. */
@@ -356,17 +369,25 @@ export function createCloudSyncStore(
     ) VALUES (?, ?, ?, ?, ?, ?)
   `)
 
+  const countMatchesUsageStmt = db.prepare(`
+    SELECT
+      SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END) AS active_cnt,
+      SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trash_cnt
+    FROM user_matches
+    WHERE user_id = ?
+  `)
+  const countScriptsUsageStmt = db.prepare(`
+    SELECT
+      SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END) AS active_cnt,
+      SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trash_cnt
+    FROM user_scripts
+    WHERE user_id = ?
+  `)
   const countActiveMatchesStmt = db.prepare(
     'SELECT COUNT(*) AS cnt FROM user_matches WHERE user_id = ? AND deleted_at IS NULL',
   )
-  const countTrashMatchesStmt = db.prepare(
-    'SELECT COUNT(*) AS cnt FROM user_matches WHERE user_id = ? AND deleted_at IS NOT NULL',
-  )
   const countActiveScriptsStmt = db.prepare(
     'SELECT COUNT(*) AS cnt FROM user_scripts WHERE user_id = ? AND deleted_at IS NULL',
-  )
-  const countTrashScriptsStmt = db.prepare(
-    'SELECT COUNT(*) AS cnt FROM user_scripts WHERE user_id = ? AND deleted_at IS NOT NULL',
   )
 
   const findMatchStmt = db.prepare(`
@@ -441,17 +462,19 @@ export function createCloudSyncStore(
   }
 
   function getUsage(user: Pick<AuthUser, 'id' | 'quotaMatches' | 'quotaScripts'>): SyncUsageSummary {
-    const usedMatches = Number((countActiveMatchesStmt.get(user.id) as { cnt: number }).cnt) || 0
-    const trashMatches = Number((countTrashMatchesStmt.get(user.id) as { cnt: number }).cnt) || 0
-    const usedScripts = Number((countActiveScriptsStmt.get(user.id) as { cnt: number }).cnt) || 0
-    const trashScripts = Number((countTrashScriptsStmt.get(user.id) as { cnt: number }).cnt) || 0
+    const matchUsage = countMatchesUsageStmt.get(user.id) as
+      | { active_cnt: number | null; trash_cnt: number | null }
+      | undefined
+    const scriptUsage = countScriptsUsageStmt.get(user.id) as
+      | { active_cnt: number | null; trash_cnt: number | null }
+      | undefined
     return {
-      usedMatches,
+      usedMatches: Number(matchUsage?.active_cnt) || 0,
       quotaMatches: user.quotaMatches,
-      usedScripts,
+      usedScripts: Number(scriptUsage?.active_cnt) || 0,
       quotaScripts: user.quotaScripts,
-      trashMatches,
-      trashScripts,
+      trashMatches: Number(matchUsage?.trash_cnt) || 0,
+      trashScripts: Number(scriptUsage?.trash_cnt) || 0,
     }
   }
 
@@ -511,9 +534,10 @@ export function createCloudSyncStore(
   return {
     getUsage,
 
-    getBootstrap(user, since, nowIso = new Date().toISOString()) {
+    getBootstrap(user, since, nowIso = new Date().toISOString(), options) {
       const incremental = Boolean(since && since.trim().length > 0)
       const cleanSince = incremental ? since!.trim() : ''
+      const dedupeScripts = Boolean(options?.dedupeScripts)
 
       const matchRows = (
         incremental
@@ -584,6 +608,43 @@ export function createCloudSyncStore(
         usage.usedScripts > 0 ||
         Boolean(prefsRow)
 
+      const scriptSnapshots: Record<string, Record<string, unknown>> | undefined =
+        dedupeScripts ? {} : undefined
+
+      const matches: SyncMatchEnvelope[] = matchRows.map((row) => {
+        if (row.deleted_at !== null || !row.snapshot_json) {
+          return {
+            clientId: row.client_id,
+            version: Number(row.version),
+            serverUpdatedAt: row.server_updated_at,
+            deletedAt: row.deleted_at,
+            match: null,
+          }
+        }
+        if (dedupeScripts && scriptSnapshots) {
+          if (!Object.prototype.hasOwnProperty.call(scriptSnapshots, row.script_hash)) {
+            scriptSnapshots[row.script_hash] = JSON.parse(
+              row.snapshot_json,
+            ) as Record<string, unknown>
+          }
+          return {
+            clientId: row.client_id,
+            version: Number(row.version),
+            serverUpdatedAt: row.server_updated_at,
+            deletedAt: row.deleted_at,
+            scriptHash: row.script_hash,
+            match: hydrateMatchBodyOnly(row.body_json),
+          }
+        }
+        return {
+          clientId: row.client_id,
+          version: Number(row.version),
+          serverUpdatedAt: row.server_updated_at,
+          deletedAt: row.deleted_at,
+          match: hydrateMatch(row.body_json, row.snapshot_json),
+        }
+      })
+
       return {
         incremental,
         hasCloudData,
@@ -591,16 +652,7 @@ export function createCloudSyncStore(
         serverTime: nowIso,
         trashCount: usage.trashMatches + usage.trashScripts,
         usage,
-        matches: matchRows.map((row) => ({
-          clientId: row.client_id,
-          version: Number(row.version),
-          serverUpdatedAt: row.server_updated_at,
-          deletedAt: row.deleted_at,
-          match:
-            row.deleted_at === null && row.snapshot_json
-              ? hydrateMatch(row.body_json, row.snapshot_json)
-              : null,
-        })),
+        matches,
         scripts: scriptRows.map((row) => ({
           clientId: row.client_id,
           version: Number(row.version),
@@ -619,11 +671,12 @@ export function createCloudSyncStore(
                 preferences: hydratePreferencesPayload(prefsRow),
               }
             : null,
+        ...(scriptSnapshots ? { scriptSnapshots } : {}),
       }
     },
 
     upsertMatch(user, input, nowIso = new Date().toISOString()) {
-      return runInImmediateTx(db, () => {
+      const result = runInImmediateTx(db, (): SyncUpsertMatchResult => {
         ensureSnapshot(input.snapshot, nowIso)
         const existing = findMatchStmt.get(user.id, input.clientId) as MatchRow | undefined
 
@@ -771,10 +824,22 @@ export function createCloudSyncStore(
           usage: getUsage(user),
         }
       })
+      if (result.ok && !result.deduped) {
+        hooks?.onPublicDataChanged?.()
+      }
+      return result
     },
 
     softDeleteMatch(user, clientId, nowIso = new Date().toISOString()) {
-      return runInImmediateTx(db, () => {
+      const result = runInImmediateTx(
+        db,
+        (): {
+          ok: true
+          version: number
+          serverUpdatedAt: string
+          deleted: boolean
+          usage: SyncUsageSummary
+        } => {
         const existing = findMatchStmt.get(user.id, clientId) as MatchRow | undefined
         if (!existing) {
           return {
@@ -808,10 +873,14 @@ export function createCloudSyncStore(
           usage: getUsage(user),
         }
       })
+      if (result.deleted) {
+        hooks?.onPublicDataChanged?.()
+      }
+      return result
     },
 
     upsertScript(user, input, nowIso = new Date().toISOString()) {
-      return runInImmediateTx(db, () => {
+      const result = runInImmediateTx(db, (): SyncUpsertScriptResult => {
         ensureSnapshot(input.snapshot, nowIso)
         const existing = findScriptStmt.get(user.id, input.clientId) as ScriptRow | undefined
 
@@ -944,10 +1013,22 @@ export function createCloudSyncStore(
           usage: getUsage(user),
         }
       })
+      if (result.ok && !result.deduped) {
+        hooks?.onPublicDataChanged?.()
+      }
+      return result
     },
 
     softDeleteScript(user, clientId, nowIso = new Date().toISOString()) {
-      return runInImmediateTx(db, () => {
+      const result = runInImmediateTx(
+        db,
+        (): {
+          ok: true
+          version: number
+          serverUpdatedAt: string
+          deleted: boolean
+          usage: SyncUsageSummary
+        } => {
         const existing = findScriptStmt.get(user.id, clientId) as ScriptRow | undefined
         if (!existing) {
           return {
@@ -981,6 +1062,10 @@ export function createCloudSyncStore(
           usage: getUsage(user),
         }
       })
+      if (result.deleted) {
+        hooks?.onPublicDataChanged?.()
+      }
+      return result
     },
 
     upsertPreferences(userId, input, nowIso = new Date().toISOString()) {
@@ -1113,7 +1198,7 @@ export function createCloudSyncStore(
     },
 
     restoreTrashItem(user, kind, clientId, nowIso = new Date().toISOString()) {
-      return runInImmediateTx(db, () => {
+      const result = runInImmediateTx(db, (): SyncRestoreTrashResult => {
         if (kind === 'matches') {
           const existing = findMatchStmt.get(user.id, clientId) as MatchRow | undefined
           if (!existing || existing.deleted_at === null) {
@@ -1179,6 +1264,10 @@ export function createCloudSyncStore(
           usage: getUsage(user),
         }
       })
+      if (result.ok) {
+        hooks?.onPublicDataChanged?.()
+      }
+      return result
     },
 
     purgeTrashItem(userId, kind, clientId) {
@@ -1252,7 +1341,7 @@ export function createCloudSyncStore(
     },
 
     restoreMatchSnapshot(userId, clientId, snapshotId, nowIso = new Date().toISOString()) {
-      return runInImmediateTx(db, () => {
+      const result = runInImmediateTx(db, (): SyncRestoreSnapshotResult => {
         const existing = findMatchStmt.get(userId, clientId) as MatchRow | undefined
         if (!existing || existing.deleted_at !== null) {
           return { ok: false, status: 404, error: '云端尚无此对局记录' }
@@ -1319,11 +1408,15 @@ export function createCloudSyncStore(
           snapshots: rows.map(mapSnapshotMeta),
         }
       })
+      if (result.ok) {
+        hooks?.onPublicDataChanged?.()
+      }
+      return result
     },
 
     purgeExpiredTrashAndOrphans(nowIso = new Date().toISOString()) {
       const cutoffIso = new Date(Date.parse(nowIso) - TRASH_RETENTION_MS).toISOString()
-      return runInImmediateTx(db, () => {
+      const result = runInImmediateTx(db, () => {
         const deletedMatches = Number(
           db
             .prepare(
@@ -1341,6 +1434,10 @@ export function createCloudSyncStore(
         const deletedSnapshots = Number(gcOrphanScriptSnapshotsStmt.run().changes)
         return { deletedMatches, deletedScripts, deletedSnapshots }
       })
+      if (result.deletedMatches > 0 || result.deletedScripts > 0) {
+        hooks?.onPublicDataChanged?.()
+      }
+      return result
     },
   }
 }
