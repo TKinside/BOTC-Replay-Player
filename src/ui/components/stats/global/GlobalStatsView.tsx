@@ -409,17 +409,16 @@ export function GlobalStatsView() {
                         playerBucket: filters.playerBucket,
                         minMatches: filters.minMatches,
                       }}
-                    />
-                  )}
-                  {tab === 'roles' && (
-                    <GlobalRoleSection
-                      roles={stats.roles}
-                      faction={filters.faction}
-                      onFactionChange={(faction) =>
-                        setFilters((prev) => ({ ...prev, faction }))
+                      activeGlobalScriptKey={filters.scriptKey}
+                      onToggleGlobalScriptFilter={(scriptKey) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          scriptKey: prev.scriptKey === scriptKey ? '' : scriptKey,
+                        }))
                       }
                     />
                   )}
+                  {tab === 'roles' && <GlobalRoleSection roles={stats.roles} />}
                   {tab === 'contributors' && (
                     <GlobalContributorsSection contributors={stats.contributors} />
                   )}

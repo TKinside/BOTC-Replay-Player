@@ -366,4 +366,70 @@ describe('globalStats store & router', () => {
     expect(teaser2.scriptCount).toBe(2)
     expect(teaser2.topScripts).toHaveLength(2)
   })
+
+  it('decouples script scope=custom from role origin so official roles inside custom scripts remain listed', async () => {
+    const MIXED_CUSTOM_SCRIPT = {
+      origin: { kind: 'townsquare-json' },
+      id: 'mixed-custom',
+      name: '混编原创本',
+      roles: [
+        { id: 'washerwoman', name: '洗衣妇', faction: 'townsfolk', source: 'official' },
+        { id: 'imp', name: '小恶魔', faction: 'demon', source: 'official' },
+        { id: 'mx_a', name: '混编甲', faction: 'townsfolk', source: 'script-json', ability: '甲能力' },
+        { id: 'mx_b', name: '混编乙', faction: 'outsider', source: 'script-json', ability: '乙能力' },
+        { id: 'mx_c', name: '混编丙', faction: 'minion', source: 'script-json', ability: '丙能力' },
+      ],
+    }
+
+    const { user: u1, cookie: c1 } = createUserAndSession('mix_st1', 'public')
+    const { user: u2 } = createUserAndSession('mix_st2', 'public')
+    statsStore.setUserStatsOptIn(u1.id, true)
+    statsStore.setUserStatsOptIn(u2.id, true)
+
+    // Official TB match contains librarian (NOT in mixed custom script)
+    pushMatch(u1, makeMatch('mx-tb-1', TB_SCRIPT, 'good'))
+    // Mixed custom script matches across 2 storytellers
+    pushMatch(u1, makeMatch('mx-c-1', MIXED_CUSTOM_SCRIPT, 'good'))
+    pushMatch(u2, makeMatch('mx-c-2', MIXED_CUSTOM_SCRIPT, 'evil'))
+    statsStore.invalidateCache()
+
+    const res = await fetch(`${baseUrl}/api/stats/global?scope=custom&minMatches=1`, {
+      headers: { Cookie: c1 },
+    })
+    expect(res.status).toBe(200)
+    const data = (await res.json()) as {
+      overview: { eligibleMatches: number }
+      scripts: Array<{ scriptKey: string; isOfficial: boolean }>
+      roles: Array<{ roleKey: string; isOfficial: boolean }>
+    }
+    expect(data.overview.eligibleMatches).toBe(2)
+    expect(data.scripts).toHaveLength(1)
+    expect(data.scripts[0]?.isOfficial).toBe(false)
+
+    const roleKeys = data.roles.map((r) => r.roleKey)
+    expect(roleKeys).toContain('official:washerwoman')
+    expect(roleKeys).toContain('official:imp')
+    expect(roleKeys.some((k) => k.startsWith('custom:'))).toBe(true)
+    expect(roleKeys).not.toContain('official:librarian')
+    expect(roleKeys).not.toContain('official:empath')
+    expect(roleKeys).not.toContain('official:poisoner')
+  })
+
+  it('returns more than 20 public contributors up to the expanded limit of 200', async () => {
+    let lastCookie = ''
+    for (let i = 1; i <= 22; i += 1) {
+      const { user, cookie } = createUserAndSession(`contrib_u${i}`, 'public')
+      statsStore.setUserStatsOptIn(user.id, true)
+      pushMatch(user, makeMatch(`cb-${i}`, TB_SCRIPT, i % 2 === 0 ? 'good' : 'evil'))
+      lastCookie = cookie
+    }
+    statsStore.invalidateCache()
+
+    const res = await fetch(`${baseUrl}/api/stats/global?minMatches=1`, {
+      headers: { Cookie: lastCookie },
+    })
+    expect(res.status).toBe(200)
+    const data = (await res.json()) as { contributors: Array<{ handle: string }> }
+    expect(data.contributors).toHaveLength(22)
+  })
 })

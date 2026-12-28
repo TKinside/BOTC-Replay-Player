@@ -480,7 +480,6 @@ export function createGlobalStatsStore(
     scopeEligibleMatches: number,
     minMatches: number,
     factionFilter: GlobalStatsQuery['faction'],
-    scopeFilter: GlobalStatsQuery['scope'],
   ): GlobalStatsRoleItem[] {
     const extraParts: string[] = []
     const extraParams: SQLInputValue[] = []
@@ -488,8 +487,6 @@ export function createGlobalStatsStore(
       extraParts.push('r.role_faction = ?')
       extraParams.push(factionFilter)
     }
-    if (scopeFilter === 'official') extraParts.push('r.is_official_role = 1')
-    else if (scopeFilter === 'custom') extraParts.push('r.is_official_role = 0')
     const fullWhere = extraParts.length > 0 ? `${whereSql} AND ${extraParts.join(' AND ')}` : whereSql
 
     const rows = db
@@ -574,7 +571,7 @@ export function createGlobalStatsStore(
           AND u.profile_visibility IN ('public', 'logged_in')
         GROUP BY u.id
         ORDER BY eligible_matches DESC, u.created_at ASC
-        LIMIT 20
+        LIMIT 200
       `)
       .all(...params) as unknown as Array<{
       handle: string
@@ -770,7 +767,6 @@ export function createGlobalStatsStore(
         eligibleMatches,
         query.minMatches,
         query.faction,
-        query.scope,
       )
       const payload: GlobalStatsPayload = {
         cachedAt: new Date(nowMs).toISOString(),
@@ -826,7 +822,6 @@ export function createGlobalStatsStore(
           scriptFilter.params,
           script.matches,
           1,
-          'all',
           'all',
         ),
       }
