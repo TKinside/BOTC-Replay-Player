@@ -151,6 +151,7 @@ function extractCookie(res: Response, name: string): string {
 async function createHarness(options?: {
   heartbeatIntervalMs?: number
   userscriptPath?: string
+  extensionZipPath?: string
 }): Promise<TestHarness> {
   const db = openAnnouncementDb(':memory:')
   runServerMigrations(db)
@@ -195,6 +196,7 @@ async function createHarness(options?: {
       userStore,
       heartbeatIntervalMs: options?.heartbeatIntervalMs ?? 25_000,
       userscriptPath: options?.userscriptPath,
+      extensionZipPath: options?.extensionZipPath,
     }),
   )
 
@@ -261,12 +263,16 @@ afterEach(async () => {
 
 describe('migration v9, group experimentalFeatures CRUD, gated assets, and capabilities', () => {
   it('defaults experimental_features to [] for all groups, gates /api/capabilities & bridge assets, and validates feature keys', async () => {
-    const h = await createHarness()
-    const adminHeaders = {
-      Origin: h.baseUrl,
-      Cookie: h.adminCookie,
-      'Content-Type': 'application/json',
-    }
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'botc-bridge-exp-'))
+    const userscriptPath = path.join(tmpDir, 'botc-grimoire-bridge.user.js')
+    const extensionZipPath = path.join(tmpDir, 'botc-grimoire-bridge-extension.zip')
+    try {
+      const h = await createHarness({ userscriptPath, extensionZipPath })
+      const adminHeaders = {
+        Origin: h.baseUrl,
+        Cookie: h.adminCookie,
+        'Content-Type': 'application/json',
+      }
 
     // Anonymous sees liveBridge: false
     const anonCapsRes = await fetch(`${h.baseUrl}/api/capabilities`)
@@ -386,6 +392,23 @@ describe('migration v9, group experimentalFeatures CRUD, gated assets, and capab
     ).json()) as { liveBridge: boolean }
     expect(okCaps.liveBridge).toBe(true)
 
+    // Missing ZIP returns 404 for authorized user when artifacts are not yet built
+    expect(
+      (
+        await fetch(`${h.baseUrl}/bridge/botc-grimoire-bridge-extension.zip`, {
+          headers: { Cookie: user.cookie },
+        })
+      ).status,
+    ).toBe(404)
+
+    // Write isolated temp fixtures so tests pass on fresh CI checkouts without browser-bridge/dist
+    fs.writeFileSync(
+      extensionZipPath,
+      Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]),
+    )
+    const sampleScript = '// ==UserScript==\n// @name Test\n// ==/UserScript==\n'
+    fs.writeFileSync(userscriptPath, sampleScript, 'utf8')
+
     const zipRes = await fetch(`${h.baseUrl}/bridge/botc-grimoire-bridge-extension.zip`, {
       headers: { Cookie: user.cookie },
     })
@@ -401,7 +424,10 @@ describe('migration v9, group experimentalFeatures CRUD, gated assets, and capab
       headers: { Cookie: user.cookie },
     })
     expect(usRes.status).toBe(200)
-    expect(await usRes.text()).toContain('==UserScript==')
+    expect(await usRes.text()).toBe(sampleScript)
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 })
 
