@@ -130,6 +130,7 @@ function buildCatalog(): void {
     }
   }
 
+  // Pass 1: Register canonical IDs and canonical Chinese/English names.
   for (const r of wikiZh.roles) {
     const key = cleanRoleKey(r.id)
     if (!key) continue
@@ -154,6 +155,14 @@ function buildCatalog(): void {
     }
     registerRoleName(r.name, roleEntry)
     registerRoleName(enRole?.name, roleEntry)
+  }
+
+  // Pass 2: Register non-colliding aliases as fallbacks.
+  for (const r of wikiZh.roles) {
+    const key = cleanRoleKey(r.id)
+    if (!key) continue
+    const roleEntry = officialRolesById.get(key)
+    if (!roleEntry) continue
     for (const alias of r.aliases ?? []) {
       registerRoleName(alias, roleEntry)
     }

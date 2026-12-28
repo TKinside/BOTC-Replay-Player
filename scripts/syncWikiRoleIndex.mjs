@@ -39,7 +39,6 @@ const KNOWN_ALIASES = {
   理发师: ['剃头匠'],
   女裁缝: ['裁缝'],
   钟表匠: ['修表匠'],
-  食人族: ['食人魔'],
   集骨者: ['骨头收集者'],
   流莺: ['妓女'],
   失忆者: ['健忘者'],
@@ -511,7 +510,10 @@ async function main() {
     const categories = Array.from(roleCategories.get(r.name) ?? []).sort()
     const infoSubtypes = Array.from(roleInfoSubtypes.get(r.name) ?? [])
     const infoNote = roleInfoNotes.get(r.name)
-    const aliases = KNOWN_ALIASES[r.name]
+    const rawAliases = KNOWN_ALIASES[r.name]
+    const aliases = rawAliases?.filter(
+      (alias) => alias !== r.name && !roleMap.has(alias),
+    )
     const howToRun = extractHowToRunSummary(wt)
     const reminders = extractReminders(wt)
     const rulesHighlights = extractRulesHighlights(wt)
@@ -526,7 +528,7 @@ async function main() {
     const item = {
       id: r.id,
       name: r.name,
-      ...(aliases ? { aliases } : {}),
+      ...(aliases && aliases.length > 0 ? { aliases } : {}),
       faction: r.faction,
       edition: r.edition,
       ability,

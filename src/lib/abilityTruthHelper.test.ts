@@ -313,6 +313,57 @@ describe('computeRoleTruthHint — core numeric & info roles', () => {
     expect(can?.summary).toContain('食人族中毒')
   })
 
+  it('does not show Cannibal execution truth hint for custom-ID Ogre (食人魔)', () => {
+    const customOgreRole: RoleDef = {
+      id: 'shirenmo',
+      name: '食人魔',
+      faction: 'outsider',
+      source: 'script-json',
+      ability:
+        '在你的首个夜晚，你要选择除你以外的一名玩家：你转变为他的阵营，即使你已醉酒或中毒，但你不知道你转变后的阵营。',
+    }
+    const customCannibalRole: RoleDef = {
+      id: 'shirenzu',
+      name: '食人族',
+      faction: 'townsfolk',
+      source: 'script-json',
+      ability:
+        '你拥有上个死于处决的玩家的能力。如果该玩家属于邪恶阵营，你中毒直到下个善良玩家死于处决。',
+    }
+    const match = makeMatch([
+      { id: 'p1', name: '一号', roleId: 'ogre' },
+      { id: 'p2', name: '二号', roleId: 'cannibal' },
+    ])
+    match.script.roles = [
+      ...match.script.roles.filter((r) => r.id !== 'ogre' && r.id !== 'cannibal'),
+      customOgreRole,
+      customCannibalRole,
+    ]
+    match.players = [
+      { id: 'p1', seatIndex: 0, name: '一号', roleId: 'shirenmo' },
+      { id: 'p2', seatIndex: 1, name: '二号', roleId: 'shirenzu' },
+    ]
+    const timeline = derivePlayerTimeline(match)
+
+    const ogreHint = computeRoleTruthHint({
+      match,
+      phase: match.phases[0]!,
+      actorPlayer: timeline.latestPlayers[0]!,
+      actorRole: customOgreRole,
+      allPlayers: timeline.latestPlayers,
+    })
+    expect(ogreHint).toBeNull()
+
+    const cannibalHint = computeRoleTruthHint({
+      match,
+      phase: match.phases[0]!,
+      actorPlayer: timeline.latestPlayers[1]!,
+      actorRole: customCannibalRole,
+      allPlayers: timeline.latestPlayers,
+    })
+    expect(cannibalHint?.summary).toBe('当前阶段前暂无死于处决的玩家记录')
+  })
+
   it('computes dynamic selected-target hints for Fortune Teller, Seamstress, Chambermaid, Dreamer, Ravenkeeper, Village Idiot, plus roster roles', () => {
     const match = makeMatch([
       { id: 'p1', name: '占卜', roleId: 'fortuneteller' },

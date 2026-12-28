@@ -885,9 +885,6 @@
     {
       "id": "cannibal",
       "name": "食人族",
-      "aliases": [
-        "食人魔"
-      ],
       "faction": "townsfolk",
       "edition": "实验性角色",
       "ability": "你拥有上个死于处决的玩家的能力。如果该玩家属于邪恶阵营，你中毒直到下个善良玩家死于处决。",

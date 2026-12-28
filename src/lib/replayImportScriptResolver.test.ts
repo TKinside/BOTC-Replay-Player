@@ -39,6 +39,14 @@ describe('replayImportScriptResolver', () => {
     const jianning = findCatalogRoleByName('奸佞', 'zh-CN')
     expect(jianning?.faction).toBe('demon')
 
+    const ogre = findCatalogRoleByName('食人魔', 'zh-CN')
+    expect(ogre?.id).toBe('ogre')
+    expect(ogre?.faction).toBe('outsider')
+
+    const cannibal = findCatalogRoleByName('食人族', 'zh-CN')
+    expect(cannibal?.id).toBe('cannibal')
+    expect(cannibal?.faction).toBe('townsfolk')
+
     expect(findCatalogRoleByName('完全不存在的自制怪', 'zh-CN')).toBeUndefined()
   })
 

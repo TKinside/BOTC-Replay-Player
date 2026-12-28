@@ -9,6 +9,7 @@ import { createUserAccountStore, buildUserSessionCookie } from '../accounts/db'
 import { createCloudSyncStore } from '../sync/db'
 import { computeSnapshotHash, splitMatchForStorage } from '../sync/schema'
 import { createGlobalStatsStore } from './db'
+import { resolveOfficialRole } from './officialCatalog'
 import { createGlobalStatsRouter } from './router'
 
 const TB_SCRIPT = {
@@ -431,5 +432,27 @@ describe('globalStats store & router', () => {
     expect(res.status).toBe(200)
     const data = (await res.json()) as { contributors: Array<{ handle: string }> }
     expect(data.contributors).toHaveLength(22)
+  })
+
+  it('resolves custom-ID 食人魔 to ogre (outsider) and 食人族 to cannibal (townsfolk)', () => {
+    const ogre = resolveOfficialRole({
+      id: 'shirenmo',
+      name: '食人魔',
+      source: 'script-json',
+      ability:
+        '在你的首个夜晚，你要选择除你以外的一名玩家：你转变为他的阵营，即使你已醉酒或中毒，但你不知道你转变后的阵营。',
+    })
+    expect(ogre?.canonicalId).toBe('ogre')
+    expect(ogre?.faction).toBe('outsider')
+
+    const cannibal = resolveOfficialRole({
+      id: 'shirenzu',
+      name: '食人族',
+      source: 'script-json',
+      ability:
+        '你拥有上个死于处决的玩家的能力。如果该玩家属于邪恶阵营，你中毒直到下个善良玩家死于处决。',
+    })
+    expect(cannibal?.canonicalId).toBe('cannibal')
+    expect(cannibal?.faction).toBe('townsfolk')
   })
 })

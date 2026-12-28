@@ -134,6 +134,8 @@ function cleanPairKey(a: string, b: string): string {
 const byId = new Map<string, WikiRoleEntry>()
 const byName = new Map<string, WikiRoleEntry>()
 
+// Pass 1: Register globally unique IDs and canonical Chinese/English names
+// so aliases can never shadow another role's canonical name.
 for (const entry of WIKI_ROLE_INDEX.roles) {
   const idKey = normalizeRoleKey(entry.id)
   if (idKey && !byId.has(idKey)) {
@@ -143,19 +145,22 @@ for (const entry of WIKI_ROLE_INDEX.roles) {
   if (nameKey && !byName.has(nameKey)) {
     byName.set(nameKey, entry)
   }
-  if (entry.aliases) {
-    for (const alias of entry.aliases) {
-      const aliasKey = normalizeRoleKey(alias)
-      if (aliasKey && !byName.has(aliasKey)) {
-        byName.set(aliasKey, entry)
-      }
-    }
-  }
   const enOverlay = WIKI_INDEX_EN.roles[idKey] ?? OFFICIAL_ROLES_EN[idKey]
   if (enOverlay?.name) {
     const enKey = normalizeRoleKey(enOverlay.name)
     if (enKey && !byName.has(enKey)) {
       byName.set(enKey, entry)
+    }
+  }
+}
+
+// Pass 2: Register non-colliding aliases as fallbacks.
+for (const entry of WIKI_ROLE_INDEX.roles) {
+  if (!entry.aliases) continue
+  for (const alias of entry.aliases) {
+    const aliasKey = normalizeRoleKey(alias)
+    if (aliasKey && !byName.has(aliasKey)) {
+      byName.set(aliasKey, entry)
     }
   }
 }

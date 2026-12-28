@@ -74,6 +74,86 @@ describe('WIKI_ROLE_INDEX — official Clocktower Wiki database', () => {
       '麻脸巫婆',
     )
   })
+
+  it('disambiguates Ogre (食人魔) from Cannibal (食人族) and prevents alias collisions across dataset', () => {
+    const customOgre = lookupWikiRole({ id: 'custom_ogre_1', name: '食人魔' })
+    expect(customOgre?.id).toBe('ogre')
+    expect(customOgre?.faction).toBe('outsider')
+
+    const customCannibal = lookupWikiRole({ id: 'custom_cannibal_1', name: '食人族' })
+    expect(customCannibal?.id).toBe('cannibal')
+    expect(customCannibal?.faction).toBe('townsfolk')
+
+    // Legacy ID-first compatibility remains intact
+    expect(lookupWikiRole({ id: 'cannibal', name: '食人魔' })?.id).toBe('cannibal')
+
+    const norm = (s: string) =>
+      s.trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g, '')
+    const canonicalNames = new Map<string, string>()
+    for (const entry of WIKI_ROLE_INDEX.roles) {
+      canonicalNames.set(norm(entry.name), entry.id)
+    }
+    for (const entry of WIKI_ROLE_INDEX.roles) {
+      for (const alias of entry.aliases ?? []) {
+        const owner = canonicalNames.get(norm(alias))
+        expect(owner, `alias "${alias}" on ${entry.id} collides with ${owner}`).toBeUndefined()
+      }
+    }
+  })
+
+  it('recommends Ogre actions and Ogre-only jinxes for custom-ID 食人魔 without confusing it with 食人族', () => {
+    const ogreRole: RoleDef = {
+      id: 'shirenmo',
+      name: '食人魔',
+      faction: 'outsider',
+      source: 'script-json',
+      ability:
+        '在你的首个夜晚，你要选择除你以外的一名玩家：你转变为他的阵营，即使你已醉酒或中毒，但你不知道你转变后的阵营。',
+    }
+    const cannibalRole: RoleDef = {
+      id: 'shirenzu',
+      name: '食人族',
+      faction: 'townsfolk',
+      source: 'script-json',
+      ability:
+        '你拥有上个死于处决的玩家的能力。如果该玩家属于邪恶阵营，你中毒直到下个善良玩家死于处决。',
+    }
+    const scriptRoles: RoleDef[] = [
+      ogreRole,
+      cannibalRole,
+      { id: 'recluse', name: '陌客', faction: 'outsider', source: 'official' },
+      { id: 'spy', name: '间谍', faction: 'minion', source: 'official' },
+      { id: 'butler', name: '管家', faction: 'outsider', source: 'official' },
+      { id: 'juggler', name: '杂耍艺人', faction: 'townsfolk', source: 'official' },
+    ]
+
+    const ogreReport = inferAbilitySuggestionReport(ogreRole, {
+      phaseKind: 'night',
+      phaseIndex: 1,
+      scriptRoles,
+    })
+    expect(ogreReport.primarySuggestions.map((s) => s.id)).toEqual([
+      'curated-ogre-choose',
+    ])
+    const ogrePartnerIds = (ogreReport.jinxes ?? []).map((j) =>
+      j.roleAId === 'ogre' ? j.roleBId : j.roleAId,
+    )
+    expect(ogrePartnerIds.sort()).toEqual(['recluse', 'spy'])
+
+    const cannibalReport = inferAbilitySuggestionReport(cannibalRole, {
+      phaseKind: 'day',
+      phaseIndex: 1,
+      scriptRoles,
+    })
+    expect(cannibalReport.primarySuggestions.map((s) => s.id)).toEqual([
+      'gain-ability',
+      'curated-cannibal-poisoned',
+    ])
+    const cannibalPartnerIds = (cannibalReport.jinxes ?? []).map((j) =>
+      j.roleAId === 'cannibal' ? j.roleBId : j.roleAId,
+    )
+    expect(cannibalPartnerIds.sort()).toEqual(['butler', 'juggler'])
+  })
 })
 
 describe('inferAbilitySuggestions — Trouble Brewing coverage', () => {
