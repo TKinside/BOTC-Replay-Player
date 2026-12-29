@@ -146,6 +146,9 @@ export function AppShell() {
   const { t } = useLocale()
   const location = useLocation()
   const isMatchRoute = location.pathname.startsWith('/matches/')
+  const isMakerStudioRoute = /(?:^|\/)maker\/?$/.test(location.pathname)
+  const [makerFocusMode, setMakerFocusMode] = useState(false)
+  const hideChromeForMaker = isMakerStudioRoute && makerFocusMode
   const motionOn = useMotionEnabled()
   const pageTransition = usePageTransition()
   usePageTransitionSettle(location.pathname)
@@ -302,9 +305,13 @@ export function AppShell() {
   }
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-x-clip">
-      <WideMarginConstellations dimmed={isMatchRoute} />
-      <AmbientAtmosphere />
+    <div
+      className={`relative flex flex-col overflow-x-clip ${
+        isMakerStudioRoute ? 'h-dvh overflow-hidden' : 'min-h-dvh'
+      }`}
+    >
+      {isMakerStudioRoute ? null : <WideMarginConstellations dimmed={isMatchRoute} />}
+      {isMakerStudioRoute ? null : <AmbientAtmosphere />}
       <div
         aria-hidden="true"
         data-testid="grimoire-paper-grain"
@@ -312,12 +319,16 @@ export function AppShell() {
       />
 
       <div
-        className={`grimoire-frieze relative z-10 h-2.5 w-full shrink-0 ${isMatchRoute ? 'hidden lg:block' : ''}`}
+        className={`grimoire-frieze relative z-10 h-2.5 w-full shrink-0 ${
+          hideChromeForMaker ? 'hidden' : isMatchRoute ? 'hidden lg:block' : ''
+        }`}
         aria-hidden="true"
       />
 
       <header
-        className={`relative z-10 border-b border-[var(--line)] bg-[var(--bg-elevated)]/94 shadow-[inset_0_-1px_0_rgb(207_196_174_/_0.42)] backdrop-blur-xs ${isMatchRoute ? 'hidden lg:block' : ''}`}
+        className={`relative z-10 shrink-0 border-b border-[var(--line)] bg-[var(--bg-elevated)]/94 shadow-[inset_0_-1px_0_rgb(207_196_174_/_0.42)] backdrop-blur-xs ${
+          hideChromeForMaker ? 'hidden' : isMatchRoute ? 'hidden lg:block' : ''
+        }`}
       >
         {/* Mobile (< sm) 2-row drafting masthead: Brand + Tools on Row 1, 3-col Nav Ruler on Row 2 */}
         <div className="flex flex-col sm:hidden">
@@ -684,27 +695,39 @@ export function AppShell() {
 
       <main
         data-page-content
-        className={`relative z-20 mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-1 flex-col xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35 ${
-          isMatchRoute
-            ? 'px-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4 lg:px-6 lg:pb-[max(2rem,env(safe-area-inset-bottom))] lg:pt-5'
-            : 'px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pb-[max(2rem,env(safe-area-inset-bottom))] sm:pt-5'
-        }`}
+        className={
+          isMakerStudioRoute
+            ? 'relative z-20 flex min-h-0 w-full flex-1 flex-col overflow-hidden'
+            : `relative z-20 mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-1 flex-col xl:border-x xl:border-[var(--line)]/45 xl:bg-[var(--bg-panel)]/35 ${
+                isMatchRoute
+                  ? 'px-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4 lg:px-6 lg:pb-[max(2rem,env(safe-area-inset-bottom))] lg:pt-5'
+                  : 'px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pb-[max(2rem,env(safe-area-inset-bottom))] sm:pt-5'
+              }`
+        }
       >
         {/* Opacity-only fallback fade when ViewTransition is inactive; shared key keeps /stats mounted. */}
         <motion.div
           key={pageRouteKey}
           data-page-fade
-          className="flex flex-1 flex-col"
+          className={`flex flex-1 flex-col ${isMakerStudioRoute ? 'min-h-0 overflow-hidden' : ''}`}
           initial={skipFallbackFade ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={motionTransition(!skipFallbackFade, 0.2)}
         >
-          <Outlet context={{ feedbackAvailable: announcementsAvailable }} />
+          <Outlet
+            context={{
+              feedbackAvailable: announcementsAvailable,
+              makerFocusMode,
+              setMakerFocusMode,
+            }}
+          />
         </motion.div>
       </main>
 
       <footer
-        className={`relative z-[1] border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70 ${isMatchRoute ? 'hidden lg:block' : ''}`}
+        className={`relative z-[1] border-t border-[var(--line)]/80 bg-[var(--bg-rail)]/70 ${
+          isMakerStudioRoute ? 'hidden' : isMatchRoute ? 'hidden lg:block' : ''
+        }`}
       >
         <div className="mx-auto flex w-full max-w-7xl 2xl:max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-3 text-xs text-[var(--ink-muted)] sm:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

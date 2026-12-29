@@ -10,6 +10,7 @@ import {
   type MakerDifficulty,
   type MakerRoleSet,
 } from '@/ui/lib/makerApi'
+import { IconClose } from '../MakerIcons'
 
 export interface PublishScriptModalProps {
   open: boolean
@@ -127,7 +128,14 @@ export function PublishScriptModal({
               ? (locale === 'en' ? 'Update Published Script' : '更新已发布剧本')
               : (locale === 'en' ? 'Publish to Community' : '发布至社区剧本库')}
           </h3>
-          <button type="button" onClick={onClose} className="text-sm text-[var(--ink-muted)]">×</button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={locale === 'en' ? 'Close' : '关闭'}
+            className="rounded p-1 text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-desk)]/60 hover:text-[var(--ink)]"
+          >
+            <IconClose size={16} />
+          </button>
         </header>
 
         <div className="space-y-3 overflow-y-auto p-4 text-xs">

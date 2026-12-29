@@ -8,6 +8,7 @@ import {
 import { createEmptyMakerDraft, parseTownsquareToMakerDraftFields } from '@/lib/maker/jsonCodec'
 import type { MakerDraft } from '@/lib/maker/types'
 import { fetchCommunityScripts, fetchPublicCommunityScriptBySlug, type MakerCommunityScriptItem } from '@/ui/lib/makerApi'
+import { IconClose } from '../MakerIcons'
 
 type ImportTab = 'presets' | 'my-library' | 'community' | 'json'
 
@@ -66,8 +67,13 @@ export function ImportScriptModal({
           <h3 className="font-manuscript text-base font-semibold text-[var(--ink)]">
             {locale === 'en' ? 'Import Script' : '导入剧本'}
           </h3>
-          <button type="button" onClick={onClose} className="text-sm text-[var(--ink-muted)] hover:text-[var(--ink)]">
-            ×
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={locale === 'en' ? 'Close' : '关闭'}
+            className="rounded p-1 text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-desk)]/60 hover:text-[var(--ink)]"
+          >
+            <IconClose size={16} />
           </button>
         </header>
 

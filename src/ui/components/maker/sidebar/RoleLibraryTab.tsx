@@ -7,6 +7,7 @@ import {
 } from '@/lib/maker/catalog'
 import { parseRolePackJson } from '@/lib/maker/jsonCodec'
 import type { MakerRoleItem, MakerRolePack, MakerRoleTeam } from '@/lib/maker/types'
+import { IconCheck, IconClose, IconPlus, IconSearch, IconUpload } from '../MakerIcons'
 
 export interface RoleLibraryTabProps {
   selectedRoleIds: ReadonlySet<string>
@@ -22,23 +23,23 @@ export interface RoleLibraryTabProps {
 
 const TEAM_FILTERS: readonly { id: 'all' | MakerRoleTeam; zh: string; en: string }[] = [
   { id: 'all', zh: '全', en: 'All' },
-  { id: 'townsfolk', zh: '镇民', en: 'Town' },
-  { id: 'outsider', zh: '外来', en: 'Out' },
-  { id: 'minion', zh: '爪牙', en: 'Min' },
-  { id: 'demon', zh: '恶魔', en: 'Dem' },
-  { id: 'traveler', zh: '旅行', en: 'Trav' },
-  { id: 'fabled', zh: '传奇', en: 'Fab' },
-  { id: 'loric', zh: '奇遇', en: 'Lor' },
+  { id: 'townsfolk', zh: '镇', en: 'T' },
+  { id: 'outsider', zh: '外', en: 'O' },
+  { id: 'minion', zh: '爪', en: 'M' },
+  { id: 'demon', zh: '恶', en: 'D' },
+  { id: 'traveler', zh: '旅', en: 'Tr' },
+  { id: 'fabled', zh: '传', en: 'F' },
+  { id: 'loric', zh: '奇', en: 'L' },
 ]
 
-const TEAM_BADGE_COLOR: Readonly<Record<MakerRoleTeam, string>> = {
-  townsfolk: '#26547C',
-  outsider: '#2D6B66',
-  minion: '#9B4828',
-  demon: '#8E2A2A',
-  traveler: '#6B4C7A',
-  fabled: '#8F6A1E',
-  loric: '#3B6E4C',
+const TEAM_DOT_COLOR: Readonly<Record<MakerRoleTeam, string>> = {
+  townsfolk: '#2E5E84',
+  outsider: '#367570',
+  minion: '#9B4B2E',
+  demon: '#8E3B36',
+  traveler: '#6E557A',
+  fabled: '#8F6F28',
+  loric: '#447052',
 }
 
 export function RoleLibraryTab({
@@ -65,9 +66,7 @@ export function RoleLibraryTab({
   const filteredRoles = useMemo(() => {
     const baseList = sourceId === 'official'
       ? MAKER_OFFICIAL_CATALOG
-      : sourceId === 'personal-all'
-        ? personalPacks.flatMap((p) => p.roles)
-        : (activePack?.roles ?? [])
+      : (activePack?.roles ?? [])
     const q = query.trim().toLowerCase()
     return baseList.filter((role) => {
       if (sourceId === 'official' && !matchesEditionFilter(role, editionFilter)) return false
@@ -80,7 +79,7 @@ export function RoleLibraryTab({
         role.id.toLowerCase().includes(q)
       )
     })
-  }, [activePack, editionFilter, personalPacks, query, sourceId, teamFilter])
+  }, [activePack, editionFilter, query, sourceId, teamFilter])
 
   const handleImportPackFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -98,7 +97,7 @@ export function RoleLibraryTab({
       }
       await onAddPersonalPack(pack)
       setSourceId(pack.id)
-      onNotify(locale === 'en' ? `Imported ${pack.roles.length} roles` : `已导入个人角色包「${pack.name}」（${pack.roles.length} 个角色）`)
+      onNotify(locale === 'en' ? `Imported ${pack.roles.length} roles` : `已导入角色包「${pack.name}」（${pack.roles.length} 个角色）`)
     } catch (err) {
       onNotify(err instanceof Error ? err.message : String(err))
     } finally {
@@ -107,162 +106,204 @@ export function RoleLibraryTab({
   }
 
   return (
-    <div className="flex h-full flex-col gap-2.5 overflow-hidden p-3">
-      <div className="flex items-center gap-1.5">
-        <input
-          data-testid="maker-role-search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={locale === 'en' ? 'Search roles / ability…' : '搜索角色名或能力…'}
-          className="input-field min-w-0 flex-1 py-1 text-xs"
-        />
-        <button
-          type="button"
-          data-testid="maker-new-custom-role-btn"
-          onClick={onOpenNewCustomRole}
-          className="btn-primary shrink-0 px-2 py-1 text-[11px]"
-        >
-          {locale === 'en' ? '+ Custom' : '+ 自制'}
-        </button>
-      </div>
-
-      {/* Source Tabs: Official + Admin Packs + Personal Packs */}
-      <div className="flex flex-wrap gap-1">
-        <button
-          type="button"
-          onClick={() => setSourceId('official')}
-          className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
-            sourceId === 'official'
-              ? 'border-[var(--accent)] bg-[var(--accent)] text-[#FBF8F0]'
-              : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
-          }`}
-        >
-          {locale === 'en' ? 'Official' : '官方'}
-        </button>
-        {adminPacks.map((pack) => (
+    <div className="flex h-full flex-col overflow-hidden">
+      {/* Compact Search & Filter Header */}
+      <div className="shrink-0 space-y-2.5 border-b border-[var(--line)] p-3">
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <IconSearch
+              size={14}
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)]"
+            />
+            <input
+              data-testid="maker-role-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={locale === 'en' ? 'Search roles' : '搜索角色'}
+              className="input-field h-8 w-full rounded-lg pl-8 pr-2.5 text-[12px]"
+            />
+          </div>
           <button
-            key={pack.id}
             type="button"
-            data-testid={`maker-pack-tab-${pack.slug}`}
-            onClick={() => setSourceId(pack.id)}
-            className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
-              sourceId === pack.id
-                ? 'border-[var(--accent)] bg-[var(--accent)] text-[#FBF8F0]'
-                : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            data-testid="maker-new-custom-role-btn"
+            onClick={onOpenNewCustomRole}
+            className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-desk)]/60"
+          >
+            <IconPlus size={14} className="text-[var(--accent)]" />
+            <span>{locale === 'en' ? 'Custom' : '自制'}</span>
+          </button>
+        </div>
+
+        {/* Source chips (Official + expansion packs + import) */}
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+          <button
+            type="button"
+            onClick={() => setSourceId('official')}
+            className={`shrink-0 rounded-md px-2 py-1 text-[12px] transition-colors ${
+              sourceId === 'official'
+                ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-2xs ring-1 ring-[var(--line)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
             }`}
           >
-            {pack.name}
+            {locale === 'en' ? 'Official' : '官方'}
           </button>
-        ))}
-        {personalPacks.map((pack) => (
-          <div key={pack.id} className="inline-flex items-center">
+          {adminPacks.map((pack) => (
             <button
+              key={pack.id}
               type="button"
+              data-testid={`maker-pack-tab-${pack.slug}`}
               onClick={() => setSourceId(pack.id)}
-              className={`rounded-l border px-2 py-0.5 text-[11px] transition-colors ${
+              className={`shrink-0 rounded-md px-2 py-1 text-[12px] transition-colors ${
                 sourceId === pack.id
-                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[#FBF8F0]'
-                  : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
+                  ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-2xs ring-1 ring-[var(--line)]'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
               }`}
             >
               {pack.name}
             </button>
-            <button
-              type="button"
-              title="删除个人包"
-              onClick={() => {
-                void onRemovePersonalPack(pack.id)
-                if (sourceId === pack.id) setSourceId('official')
-              }}
-              className="rounded-r border border-l-0 border-[var(--line)] bg-[var(--bg-elevated)] px-1 py-0.5 text-[11px] text-[var(--ink-muted)] hover:text-[#8E3B36]"
-            >
-              ×
-            </button>
-          </div>
-        ))}
-        <label className="cursor-pointer rounded border border-dashed border-[var(--brass)] px-2 py-0.5 text-[11px] text-[var(--brass)] hover:bg-[var(--brass)]/10">
-          {locale === 'en' ? '+ Pack JSON' : '+ 导入包'}
-          <input type="file" accept=".json,application/json" className="hidden" onChange={handleImportPackFile} />
-        </label>
-      </div>
-
-      {/* Edition Sub-Filters (for official source) */}
-      {sourceId === 'official' ? (
-        <div className="flex flex-wrap gap-1">
-          {MAKER_CORE_EDITION_FILTERS.map((ef) => (
-            <button
-              key={ef.id}
-              type="button"
-              onClick={() => setEditionFilter(ef.id)}
-              className={`rounded px-1.5 py-0.5 text-[10px] ${
-                editionFilter === ef.id
-                  ? 'bg-[#35536B] text-[#FBF8F0]'
-                  : 'bg-[var(--bg-desk)]/70 text-[var(--ink-muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {locale === 'en' ? ef.labelEn : ef.labelZh}
-            </button>
           ))}
-        </div>
-      ) : null}
-
-      {/* Team Filter Pills */}
-      <div className="flex flex-wrap gap-1 border-b border-[var(--line)] pb-2">
-        {TEAM_FILTERS.map((tf) => (
-          <button
-            key={tf.id}
-            type="button"
-            onClick={() => setTeamFilter(tf.id)}
-            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-              teamFilter === tf.id
-                ? 'bg-[var(--ink)] text-[#FBF8F0]'
-                : 'text-[var(--ink-muted)] hover:bg-[var(--bg-desk)]/60'
-            }`}
+          {personalPacks.map((pack) => (
+            <div key={pack.id} className="inline-flex shrink-0 items-center">
+              <button
+                type="button"
+                onClick={() => setSourceId(pack.id)}
+                className={`rounded-l-md px-2 py-1 text-[12px] transition-colors ${
+                  sourceId === pack.id
+                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] ring-1 ring-[var(--line)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {pack.name}
+              </button>
+              <button
+                type="button"
+                aria-label="删除个人包"
+                onClick={() => {
+                  void onRemovePersonalPack(pack.id)
+                  if (sourceId === pack.id) setSourceId('official')
+                }}
+                className="rounded-r-md px-1 py-1 text-[var(--ink-muted)] hover:text-[var(--accent)]"
+              >
+                <IconClose size={12} />
+              </button>
+            </div>
+          ))}
+          <label
+            title={locale === 'en' ? 'Import Role Pack JSON' : '导入个人角色包 JSON'}
+            className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--ink)]"
           >
-            {locale === 'en' ? tf.en : tf.zh}
-          </button>
-        ))}
+            <IconUpload size={13} />
+            <span>{locale === 'en' ? 'Pack' : '导入包'}</span>
+            <input type="file" accept=".json,application/json" className="hidden" onChange={handleImportPackFile} />
+          </label>
+        </div>
+
+        {/* Edition dropdown + single monochrome team strip */}
+        <div className="space-y-2">
+          {sourceId === 'official' ? (
+            <select
+              aria-label="版本筛选"
+              value={editionFilter}
+              onChange={(e) => setEditionFilter(e.target.value as MakerEditionFilterId)}
+              className="input-field h-7 w-full rounded-md px-2 text-[11px]"
+            >
+              {MAKER_CORE_EDITION_FILTERS.map((ef) => (
+                <option key={ef.id} value={ef.id}>
+                  {locale === 'en' ? ef.labelEn : ef.labelZh}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
+          <div className="grid w-full grid-cols-8 rounded-md border border-[var(--line)] bg-[var(--bg-desk)]/45 p-0.5">
+            {TEAM_FILTERS.map((tf) => {
+              const active = teamFilter === tf.id
+              return (
+                <button
+                  key={tf.id}
+                  type="button"
+                  onClick={() => setTeamFilter(tf.id)}
+                  className={`h-6 rounded text-[11px] transition-colors ${
+                    active
+                      ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-2xs'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {locale === 'en' ? tf.en : tf.zh}
+                </button>
+              )
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Role List */}
-      <div className="flex-1 space-y-1 overflow-y-auto pr-1">
+      <div className="flex-1 space-y-1 overflow-y-auto p-2">
         {filteredRoles.length === 0 ? (
-          <p className="py-8 text-center text-xs text-[var(--ink-muted)]">
+          <p className="py-10 text-center text-[12px] text-[var(--ink-muted)]">
             {locale === 'en' ? 'No matching roles' : '未找到匹配角色'}
           </p>
         ) : (
           filteredRoles.map((role) => {
             const added = selectedRoleIds.has(role.id.toLowerCase())
-            const dotColor = TEAM_BADGE_COLOR[role.team] || '#52483F'
+            const dotColor = TEAM_DOT_COLOR[role.team]
+            const thumb = role.imageDataUrl || role.imageUrl
             return (
               <button
                 key={`${role.sourcePack ?? 'off'}-${role.id}`}
                 type="button"
                 data-testid={`maker-lib-role-${role.id}`}
                 onClick={() => onToggleRole(role)}
-                className={`flex w-full items-start gap-2 rounded border px-2 py-1.5 text-left transition-colors ${
+                className={`flex w-full items-center gap-2.5 rounded-lg border px-2 py-2 text-left transition-colors ${
                   added
-                    ? 'border-[var(--accent)]/60 bg-[var(--accent)]/8'
-                    : 'border-transparent bg-[var(--bg-elevated)] hover:border-[var(--line)]'
+                    ? 'border-[var(--accent)]/35 bg-[var(--bg-elevated)]'
+                    : 'border-transparent hover:border-[var(--line)] hover:bg-[var(--bg-elevated)]/80'
                 }`}
               >
-                <span
-                  className="mt-1 size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: dotColor }}
-                />
+                {/* 28px Role Thumbnail */}
+                <div className="flex size-7 shrink-0 items-center justify-center">
+                  {thumb ? (
+                    <img
+                      src={thumb}
+                      alt=""
+                      loading="lazy"
+                      className="size-7 object-contain"
+                    />
+                  ) : (
+                    <span
+                      className="flex size-6 items-center justify-center rounded-full text-[11px] font-medium"
+                      style={{
+                        backgroundColor: `${dotColor}18`,
+                        color: dotColor,
+                      }}
+                    >
+                      {role.name.slice(0, 1)}
+                    </span>
+                  )}
+                </div>
+
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="truncate text-xs font-semibold text-[var(--ink)]">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-[13px] font-medium text-[var(--ink)]">
                       {role.name}
                     </span>
-                    <span className="shrink-0 text-[10px] text-[var(--ink-muted)]">
-                      {added ? (locale === 'en' ? 'Added ✓' : '已加入 ✓') : '+'}
-                    </span>
+                    <span
+                      className="size-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: dotColor }}
+                    />
                   </div>
-                  <p className="line-clamp-2 text-[10px] leading-snug text-[var(--ink-muted)]">
+                  <p className="truncate text-[11px] text-[var(--ink-muted)]">
                     {role.ability}
                   </p>
                 </div>
+
+                <span
+                  className={`flex size-6 shrink-0 items-center justify-center rounded-md ${
+                    added ? 'text-[var(--accent)]' : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  {added ? <IconCheck size={14} /> : <IconPlus size={14} />}
+                </span>
               </button>
             )
           })

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { MakerRoleItem, MakerRoleTeam } from '@/lib/maker/types'
+import { IconClose } from '../MakerIcons'
 
 export interface CustomRoleModalProps {
   open: boolean
@@ -105,8 +106,13 @@ export function CustomRoleModal({
               ? (locale === 'en' ? 'Edit Role' : '编辑角色')
               : (locale === 'en' ? 'New Custom Role' : '新建自制角色')}
           </h3>
-          <button type="button" onClick={onClose} className="text-sm text-[var(--ink-muted)] hover:text-[var(--ink)]">
-            ×
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={locale === 'en' ? 'Close' : '关闭'}
+            className="rounded p-1 text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-desk)]/60 hover:text-[var(--ink)]"
+          >
+            <IconClose size={16} />
           </button>
         </header>
 

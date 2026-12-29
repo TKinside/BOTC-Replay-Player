@@ -3,42 +3,13 @@ import {
   type MakerComponentsConfig,
   type PlayerTablePreset,
 } from '@/lib/maker/types'
+import { MakerSwitch } from '../MakerPrimitives'
 
 export interface ComponentsTabProps {
   components: MakerComponentsConfig
   publishedSlug?: string
   locale: 'zh-CN' | 'en'
   onChange: (patch: Partial<MakerComponentsConfig>) => void
-}
-
-function ToggleRow({
-  label,
-  desc,
-  checked,
-  onToggle,
-  testId,
-}: {
-  label: string
-  desc?: string
-  checked: boolean
-  onToggle: (next: boolean) => void
-  testId?: string
-}) {
-  return (
-    <label className="flex cursor-pointer items-start justify-between gap-2 rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2">
-      <div className="min-w-0">
-        <div className="text-xs font-semibold text-[var(--ink)]">{label}</div>
-        {desc ? <div className="mt-0.5 text-[10px] text-[var(--ink-muted)]">{desc}</div> : null}
-      </div>
-      <input
-        type="checkbox"
-        data-testid={testId}
-        checked={checked}
-        onChange={(e) => onToggle(e.target.checked)}
-        className="mt-0.5 accent-[var(--accent)]"
-      />
-    </label>
-  )
 }
 
 export function ComponentsTab({
@@ -70,152 +41,168 @@ export function ComponentsTab({
   }
 
   return (
-    <div className="space-y-2.5 overflow-y-auto p-3">
-      <ToggleRow
-        label={locale === 'en' ? 'Night-Order Side Strips' : '左右夜晚顺序竖条'}
-        desc={locale === 'en' ? 'First & Other nights icons on front page' : '在正面两侧展示首夜/其他夜行动序'}
-        checked={components.showNightStrips}
-        onToggle={(v) => onChange({ showNightStrips: v })}
-      />
-      <ToggleRow
-        label={locale === 'en' ? 'Author & Player Badge' : '右上角作者与人数徽章'}
-        checked={components.showAuthorBadge}
-        onToggle={(v) => onChange({ showAuthorBadge: v })}
-      />
-      <ToggleRow
-        label={locale === 'en' ? 'Top Notice Banner' : '顶部说明牌'}
-        desc={locale === 'en' ? 'Show custom rules or promoted Fabled role' : '展示特殊规则或置顶的传奇/私货规则'}
-        checked={components.showTopNotice}
-        onToggle={(v) => onChange({ showTopNotice: v })}
-      />
-      {components.showTopNotice ? (
-        <div className="space-y-1.5 rounded border border-[var(--line)] bg-[var(--bg-panel)] p-2">
-          <input
-            value={components.topNoticeTitle}
-            onChange={(e) => onChange({ topNoticeTitle: e.target.value })}
-            placeholder={locale === 'en' ? 'Title' : '标题'}
-            className="input-field w-full py-1 text-xs"
-          />
-          <textarea
-            rows={2}
-            value={components.topNoticeText}
-            onChange={(e) => onChange({ topNoticeText: e.target.value })}
-            placeholder={locale === 'en' ? 'Notice details…' : '输入特别规则说明…'}
-            className="input-field w-full text-xs"
-          />
+    <div className="h-full space-y-5 overflow-y-auto p-3">
+      {/* Group 1: Front sheet blocks */}
+      <section className="space-y-1">
+        <div className="mb-1 px-2 text-[11px] font-medium text-[var(--ink-muted)]">
+          {locale === 'en' ? 'Front Sheet' : '正面版块'}
         </div>
-      ) : null}
-
-      <ToggleRow
-        label={locale === 'en' ? 'Bottom Rule Hints' : '底部规则提示框'}
-        checked={components.showBottomHints}
-        onToggle={(v) => onChange({ showBottomHints: v })}
-      />
-      {components.showBottomHints ? (
-        <div className="space-y-1.5 rounded border border-[var(--line)] bg-[var(--bg-panel)] p-2">
-          <div className="flex flex-wrap gap-1">
-            {hintChoices.map((tag) => {
-              const active = components.bottomHintTags.includes(tag)
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => toggleHintTag(tag)}
-                  className={`rounded border px-2 py-0.5 text-[10px] ${
-                    active
-                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[#FBF8F0]'
-                      : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
-                  }`}
-                >
-                  {tag}
-                </button>
-              )
-            })}
-          </div>
-          <input
-            value={components.bottomHintCustomText}
-            onChange={(e) => onChange({ bottomHintCustomText: e.target.value })}
-            placeholder={locale === 'en' ? 'Custom footer hint…' : '自定义提示文案…'}
-            className="input-field w-full py-1 text-xs"
-          />
-        </div>
-      ) : null}
-
-      <ToggleRow
-        testId="maker-toggle-night-order-page"
-        label={locale === 'en' ? '3rd Page: Night-Order Sheet' : '第 3 页：说书人完整夜序表'}
-        desc={locale === 'en' ? 'Dedicated printable storyteller night guide' : '为说书人单独生成一页可打印夜序提示'}
-        checked={components.showNightOrderPage}
-        onToggle={(v) => onChange({ showNightOrderPage: v })}
-      />
-
-      {/* Back Player Table Preset */}
-      <div className="space-y-1.5 rounded border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5">
-        <div className="text-xs font-semibold text-[var(--ink)]">
-          {locale === 'en' ? 'Back Player Count Table' : '背面人数配置表'}
-        </div>
-        <select
-          value={components.backPlayerTablePreset}
-          onChange={(e) => handleTablePreset(e.target.value as PlayerTablePreset)}
-          className="input-field w-full py-1 text-xs"
-        >
-          <option value="standard">{locale === 'en' ? 'Standard 7–15+' : '标准 7–15+'}</option>
-          <option value="teensyville">{locale === 'en' ? 'Teensyville 5–6' : '汀希维尔 5–6'}</option>
-          <option value="full">{locale === 'en' ? 'Full 5–15+' : '完整 5–15+'}</option>
-          <option value="large">{locale === 'en' ? 'Large 15–20+' : '超大型 15–20+'}</option>
-          <option value="custom">{locale === 'en' ? 'Custom' : '自定义'}</option>
-        </select>
-      </div>
-
-      {/* Back QR Code */}
-      <ToggleRow
-        testId="maker-toggle-back-qr"
-        label={locale === 'en' ? 'Back Cover QR Code' : '背面剧本二维码'}
-        desc={publishedSlug ? `/maker/s/${publishedSlug}` : (locale === 'en' ? 'Links to published page or custom URL' : '发布后自动绑定扫码页，或填自定义网址')}
-        checked={components.showBackQrCode}
-        onToggle={(v) => onChange({ showBackQrCode: v })}
-      />
-      {components.showBackQrCode ? (
-        <div className="space-y-1.5 rounded border border-[var(--line)] bg-[var(--bg-panel)] p-2">
-          <select
-            value={components.backQrMode}
-            onChange={(e) => onChange({ backQrMode: e.target.value as 'published' | 'custom' })}
-            className="input-field w-full py-1 text-xs"
-          >
-            <option value="published">{locale === 'en' ? 'Published share link' : '已发布扫码链接'}</option>
-            <option value="custom">{locale === 'en' ? 'Custom URL' : '自定义网址'}</option>
-          </select>
-          {components.backQrMode === 'custom' ? (
-            <input
-              value={components.backQrCustomUrl}
-              onChange={(e) => onChange({ backQrCustomUrl: e.target.value })}
-              placeholder="https://..."
-              className="input-field w-full py-1 text-xs"
-            />
-          ) : null}
-          <input
-            value={components.backQrLabel}
-            onChange={(e) => onChange({ backQrLabel: e.target.value })}
-            placeholder={locale === 'en' ? 'Caption under QR' : '二维码下方说明'}
-            className="input-field w-full py-1 text-xs"
-          />
-        </div>
-      ) : null}
-
-      {/* Footer Credit */}
-      <ToggleRow
-        label={locale === 'en' ? 'Footer Site Credit' : '页脚站点署名'}
-        desc={locale === 'en' ? 'Toggleable or customizable' : '默认开启，可自由关闭或改写'}
-        checked={components.showFooterCredit}
-        onToggle={(v) => onChange({ showFooterCredit: v })}
-      />
-      {components.showFooterCredit ? (
-        <input
-          value={components.footerCreditText}
-          onChange={(e) => onChange({ footerCreditText: e.target.value })}
-          className="input-field w-full py-1 text-xs"
+        <MakerSwitch
+          label={locale === 'en' ? 'Night-Order Side Strips' : '夜晚顺序竖条'}
+          description={locale === 'en' ? 'Icons along left & right edges' : '两侧显示首夜与其他夜行动序'}
+          checked={components.showNightStrips}
+          onChange={(v) => onChange({ showNightStrips: v })}
         />
-      ) : null}
+        <MakerSwitch
+          label={locale === 'en' ? 'Author & Player Badge' : '作者与人数徽章'}
+          checked={components.showAuthorBadge}
+          onChange={(v) => onChange({ showAuthorBadge: v })}
+        />
+        <MakerSwitch
+          label={locale === 'en' ? 'Top Notice Banner' : '顶部说明牌'}
+          description={locale === 'en' ? 'Custom rules or Fabled banner' : '展示特殊规则或置顶传奇角色'}
+          checked={components.showTopNotice}
+          onChange={(v) => onChange({ showTopNotice: v })}
+        />
+        {components.showTopNotice ? (
+          <div className="mx-2 mt-1 space-y-2 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5">
+            <input
+              value={components.topNoticeTitle}
+              onChange={(e) => onChange({ topNoticeTitle: e.target.value })}
+              placeholder={locale === 'en' ? 'Title' : '标题'}
+              className="input-field h-8 w-full rounded-md text-[12px]"
+            />
+            <textarea
+              rows={2}
+              value={components.topNoticeText}
+              onChange={(e) => onChange({ topNoticeText: e.target.value })}
+              placeholder={locale === 'en' ? 'Notice details' : '输入特别规则说明'}
+              className="input-field w-full rounded-md text-[12px]"
+            />
+          </div>
+        ) : null}
+
+        <MakerSwitch
+          label={locale === 'en' ? 'Bottom Rule Hints' : '底部规则提示'}
+          checked={components.showBottomHints}
+          onChange={(v) => onChange({ showBottomHints: v })}
+        />
+        {components.showBottomHints ? (
+          <div className="mx-2 mt-1 space-y-2 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5">
+            <div className="flex flex-wrap gap-1.5">
+              {hintChoices.map((tag) => {
+                const active = components.bottomHintTags.includes(tag)
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => toggleHintTag(tag)}
+                    className={`rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                      active
+                        ? 'border-[var(--accent)]/50 bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                        : 'border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                )
+              })}
+            </div>
+            <input
+              value={components.bottomHintCustomText}
+              onChange={(e) => onChange({ bottomHintCustomText: e.target.value })}
+              placeholder={locale === 'en' ? 'Custom hint text' : '补充提示文案'}
+              className="input-field h-8 w-full rounded-md text-[12px]"
+            />
+          </div>
+        ) : null}
+      </section>
+
+      {/* Group 2: Back cover & QR */}
+      <section className="space-y-2 border-t border-[var(--line)] pt-4">
+        <div className="px-2 text-[11px] font-medium text-[var(--ink-muted)]">
+          {locale === 'en' ? 'Back Cover' : '背面与二维码'}
+        </div>
+        <div className="px-2">
+          <label className="block space-y-1">
+            <span className="text-[12px] text-[var(--ink)]">
+              {locale === 'en' ? 'Player Count Table' : '人数阵营配置表'}
+            </span>
+            <select
+              value={components.backPlayerTablePreset}
+              onChange={(e) => handleTablePreset(e.target.value as PlayerTablePreset)}
+              className="input-field h-8 w-full rounded-md text-[12px]"
+            >
+              <option value="standard">{locale === 'en' ? 'Standard 7–15+' : '标准 7–15+'}</option>
+              <option value="teensyville">{locale === 'en' ? 'Teensyville 5–6' : '汀希维尔 5–6'}</option>
+              <option value="full">{locale === 'en' ? 'Full 5–15+' : '完整 5–15+'}</option>
+              <option value="large">{locale === 'en' ? 'Large 15–20+' : '超大型 15–20+'}</option>
+              <option value="custom">{locale === 'en' ? 'Custom' : '自定义'}</option>
+            </select>
+          </label>
+        </div>
+        <MakerSwitch
+          testId="maker-toggle-back-qr"
+          label={locale === 'en' ? 'Back Cover QR Code' : '背面剧本二维码'}
+          description={publishedSlug ? `/maker/s/${publishedSlug}` : (locale === 'en' ? 'Published link or custom URL' : '发布后自动绑定扫码页')}
+          checked={components.showBackQrCode}
+          onChange={(v) => onChange({ showBackQrCode: v })}
+        />
+        {components.showBackQrCode ? (
+          <div className="mx-2 space-y-2 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5">
+            <select
+              value={components.backQrMode}
+              onChange={(e) => onChange({ backQrMode: e.target.value as 'published' | 'custom' })}
+              className="input-field h-8 w-full rounded-md text-[12px]"
+            >
+              <option value="published">{locale === 'en' ? 'Published share link' : '已发布扫码链接'}</option>
+              <option value="custom">{locale === 'en' ? 'Custom URL' : '自定义网址'}</option>
+            </select>
+            {components.backQrMode === 'custom' ? (
+              <input
+                value={components.backQrCustomUrl}
+                onChange={(e) => onChange({ backQrCustomUrl: e.target.value })}
+                placeholder="https://"
+                className="input-field h-8 w-full rounded-md text-[12px]"
+              />
+            ) : null}
+            <input
+              value={components.backQrLabel}
+              onChange={(e) => onChange({ backQrLabel: e.target.value })}
+              placeholder={locale === 'en' ? 'Caption under QR' : '二维码下方文字'}
+              className="input-field h-8 w-full rounded-md text-[12px]"
+            />
+          </div>
+        ) : null}
+      </section>
+
+      {/* Group 3: Extra page & credit */}
+      <section className="space-y-1 border-t border-[var(--line)] pt-4">
+        <div className="mb-1 px-2 text-[11px] font-medium text-[var(--ink-muted)]">
+          {locale === 'en' ? 'Extras & Credit' : '附加页与署名'}
+        </div>
+        <MakerSwitch
+          testId="maker-toggle-night-order-page"
+          label={locale === 'en' ? 'Storyteller Night-Order Page' : '第 3 页 · 完整夜序表'}
+          description={locale === 'en' ? 'Printable night guide' : '为说书人单独生成可打印页'}
+          checked={components.showNightOrderPage}
+          onChange={(v) => onChange({ showNightOrderPage: v })}
+        />
+        <MakerSwitch
+          label={locale === 'en' ? 'Footer Credit' : '页脚站点署名'}
+          checked={components.showFooterCredit}
+          onChange={(v) => onChange({ showFooterCredit: v })}
+        />
+        {components.showFooterCredit ? (
+          <div className="px-2 pt-1">
+            <input
+              value={components.footerCreditText}
+              onChange={(e) => onChange({ footerCreditText: e.target.value })}
+              className="input-field h-8 w-full rounded-md text-[12px]"
+            />
+          </div>
+        ) : null}
+      </section>
     </div>
   )
 }

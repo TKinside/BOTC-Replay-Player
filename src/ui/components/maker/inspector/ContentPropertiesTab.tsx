@@ -6,6 +6,8 @@ import {
   type MakerSelection,
   type PlayerTablePreset,
 } from '@/lib/maker/types'
+import { IconClose, IconPlus, IconUpload } from '../MakerIcons'
+import { MakerSwitch } from '../MakerPrimitives'
 
 export interface ContentPropertiesTabProps {
   draft: MakerDraft
@@ -49,98 +51,96 @@ export function ContentPropertiesTab({
     }
 
     return (
-      <div className="space-y-3 overflow-y-auto p-3 text-xs">
+      <div className="h-full space-y-4 overflow-y-auto p-3 text-[12px]">
         <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-[var(--ink)]">
-            {locale === 'en' ? 'Selected Role' : '当前角色属性'}
+          <h3 className="text-[13px] font-medium text-[var(--ink)]">
+            {locale === 'en' ? 'Selected Role' : '当前角色'}
           </h3>
           <button
             type="button"
             onClick={() => onOpenRoleEditor(selectedRole)}
-            className="text-[11px] text-[var(--accent)] hover:underline"
+            className="text-[12px] text-[var(--accent)] hover:underline"
           >
             {locale === 'en' ? 'Full Editor' : '完整编辑'}
           </button>
         </div>
 
         <label className="block space-y-1">
-          <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Name' : '角色名称'}</span>
+          <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Name' : '角色名称'}</span>
           <input
             value={selectedRole.name}
             onChange={(e) => patchRole({ name: e.target.value })}
-            className="input-field w-full py-1 text-xs"
+            className="input-field h-9 w-full rounded-lg text-[12px]"
           />
         </label>
 
         <label className="block space-y-1">
-          <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Ability' : '能力描述'}</span>
+          <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Ability' : '能力描述'}</span>
           <textarea
             rows={4}
             value={selectedRole.ability}
             onChange={(e) => patchRole({ ability: e.target.value })}
-            className="input-field w-full text-xs"
+            className="input-field w-full rounded-lg text-[12px] leading-relaxed"
           />
         </label>
 
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={Boolean(selectedRole.setup)}
-            onChange={(e) => patchRole({ setup: e.target.checked })}
-            className="accent-[var(--accent)]"
-          />
-          <span>{locale === 'en' ? 'Modifies Setup (❦)' : '改变初始配置 (❦)'}</span>
-        </label>
+        <MakerSwitch
+          label={locale === 'en' ? 'Modifies Setup (❦)' : '改变初始配置 (❦)'}
+          checked={Boolean(selectedRole.setup)}
+          onChange={(v) => patchRole({ setup: v })}
+        />
 
         <div className="grid grid-cols-2 gap-2">
           <label className="block space-y-1">
-            <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'First Night #' : '首夜权重'}</span>
+            <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'First Night' : '首夜权重'}</span>
             <input
               type="number"
               value={selectedRole.firstNight ?? 0}
               onChange={(e) => patchRole({ firstNight: Number(e.target.value) || 0 })}
-              className="input-field w-full py-1 text-xs"
+              className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Other Night #' : '其他夜权重'}</span>
+            <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Other Night' : '其他夜权重'}</span>
             <input
               type="number"
               value={selectedRole.otherNight ?? 0}
               onChange={(e) => patchRole({ otherNight: Number(e.target.value) || 0 })}
-              className="input-field w-full py-1 text-xs"
+              className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
             />
           </label>
         </div>
 
-        <div className="space-y-1">
-          <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Icon URL or Upload' : '图标链接或上传'}</span>
-          <input
-            value={selectedRole.imageUrl ?? ''}
-            onChange={(e) => patchRole({ imageUrl: e.target.value, imageDataUrl: undefined })}
-            placeholder="https://..."
-            className="input-field w-full py-1 text-xs"
-          />
-          <label className="btn-secondary mt-1 inline-block cursor-pointer px-2.5 py-1 text-[11px]">
-            {locale === 'en' ? 'Upload Icon' : '上传本地图标'}
+        <div className="space-y-1.5">
+          <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Icon URL' : '角色图标'}</span>
+          <div className="flex items-center gap-1.5">
             <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={async (e) => {
-                const file = e.target.files?.[0]
-                if (!file) return
-                const dataUrl = await readImageFileAsDataUrl(file)
-                patchRole({ imageDataUrl: dataUrl })
-                e.target.value = ''
-              }}
+              value={selectedRole.imageUrl ?? ''}
+              onChange={(e) => patchRole({ imageUrl: e.target.value, imageDataUrl: undefined })}
+              placeholder="https://"
+              className="input-field h-8 min-w-0 flex-1 rounded-md text-[11px]"
             />
-          </label>
+            <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--ink)] hover:bg-[var(--bg-desk)]/60">
+              <IconUpload size={12} />
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0]
+                  if (!file) return
+                  const dataUrl = await readImageFileAsDataUrl(file)
+                  patchRole({ imageDataUrl: dataUrl })
+                  e.target.value = ''
+                }}
+              />
+            </label>
+          </div>
         </div>
 
-        <div className="space-y-1.5 border-t border-[var(--line)] pt-2">
+        <div className="space-y-2 border-t border-[var(--line)] pt-3">
           <div className="flex items-center justify-between">
-            <span className="font-semibold text-[var(--ink)]">{locale === 'en' ? 'Jinxes' : '相克规则'}</span>
+            <span className="text-[12px] font-medium text-[var(--ink)]">{locale === 'en' ? 'Jinxes' : '相克规则'}</span>
             <button
               type="button"
               onClick={() =>
@@ -151,14 +151,15 @@ export function ContentPropertiesTab({
                   ],
                 })
               }
-              className="text-[11px] text-[var(--accent)] hover:underline"
+              className="inline-flex items-center gap-0.5 text-[11px] text-[var(--accent)] hover:underline"
             >
-              + {locale === 'en' ? 'Add' : '新增'}
+              <IconPlus size={12} />
+              <span>{locale === 'en' ? 'Add' : '新增'}</span>
             </button>
           </div>
           {(selectedRole.jinxes ?? []).map((j, idx) => (
-            <div key={idx} className="space-y-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] p-2">
-              <div className="flex items-center gap-1">
+            <div key={idx} className="space-y-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5">
+              <div className="flex items-center gap-1.5">
                 <input
                   value={j.targetName}
                   onChange={(e) => {
@@ -167,16 +168,17 @@ export function ContentPropertiesTab({
                     patchRole({ jinxes: next })
                   }}
                   placeholder="相克角色名"
-                  className="input-field min-w-0 flex-1 py-0.5 text-[11px]"
+                  className="input-field h-7 min-w-0 flex-1 rounded-md text-[11px]"
                 />
                 <button
                   type="button"
+                  aria-label="删除相克"
                   onClick={() =>
                     patchRole({ jinxes: (selectedRole.jinxes ?? []).filter((_, i) => i !== idx) })
                   }
-                  className="px-1 text-[#8E3B36]"
+                  className="rounded p-1 text-[var(--ink-muted)] hover:text-[var(--accent)]"
                 >
-                  ×
+                  <IconClose size={13} />
                 </button>
               </div>
               <textarea
@@ -187,7 +189,7 @@ export function ContentPropertiesTab({
                   next[idx] = { ...j, reason: e.target.value }
                   patchRole({ jinxes: next })
                 }}
-                className="input-field w-full text-[11px]"
+                className="input-field w-full rounded-md text-[11px]"
               />
             </div>
           ))}
@@ -198,14 +200,14 @@ export function ContentPropertiesTab({
 
   if (selection?.kind === 'night-strips') {
     return (
-      <div className="space-y-3 overflow-y-auto p-3 text-xs">
-        <h3 className="font-semibold text-[var(--ink)]">
-          {locale === 'en' ? 'Night-Order Strips' : '夜晚顺序竖条设置'}
+      <div className="h-full space-y-4 overflow-y-auto p-3 text-[12px]">
+        <h3 className="text-[13px] font-medium text-[var(--ink)]">
+          {locale === 'en' ? 'Night-Order Strips' : '夜晚顺序竖条'}
         </h3>
 
         <div className="grid grid-cols-2 gap-2">
           <label className="block space-y-1">
-            <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Minion Info Slot' : '爪牙信息位置'}</span>
+            <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Minion Info' : '爪牙信息位置'}</span>
             <input
               type="number"
               min={1}
@@ -220,11 +222,11 @@ export function ContentPropertiesTab({
                   },
                 }))
               }
-              className="input-field w-full py-1 text-xs"
+              className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Demon Info Slot' : '恶魔信息位置'}</span>
+            <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Demon Info' : '恶魔信息位置'}</span>
             <input
               type="number"
               min={1}
@@ -239,22 +241,22 @@ export function ContentPropertiesTab({
                   },
                 }))
               }
-              className="input-field w-full py-1 text-xs"
+              className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
             />
           </label>
         </div>
 
-        <div className="rounded border border-[var(--line)] bg-[var(--bg-panel)] p-2.5">
+        <div className="rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
           {mismatches.length === 0 ? (
-            <p className="text-[#35536B]">
-              {locale === 'en' ? 'Aligned with official night order.' : '已与官方标准夜序完全一致。'}
+            <p className="text-[12px] text-[var(--ink-muted)]">
+              {locale === 'en' ? 'Aligned with official night order.' : '已与官方标准夜序一致。'}
             </p>
           ) : (
-            <div className="space-y-2">
-              <p className="text-[#8E3B36]">
+            <div className="space-y-2.5">
+              <p className="text-[12px] text-[var(--accent)] tabular-nums">
                 {locale === 'en'
                   ? `${mismatches.length} mismatch(es) vs official order`
-                  : `检测到 ${mismatches.length} 处与官方夜序不一致`}
+                  : `有 ${mismatches.length} 处与官方夜序不一致`}
               </p>
               <button
                 type="button"
@@ -267,7 +269,7 @@ export function ContentPropertiesTab({
                       : `已对齐 ${res.updatedCount} 个官方角色的夜序`,
                   )
                 }}
-                className="btn-primary w-full py-1.5 text-xs"
+                className="btn-primary h-8 w-full rounded-lg text-[12px]"
               >
                 {locale === 'en' ? 'Align to Official Order' : '一键对齐官方标准夜序'}
               </button>
@@ -295,9 +297,9 @@ export function ContentPropertiesTab({
       }))
     }
     return (
-      <div className="space-y-3 overflow-y-auto p-3 text-xs">
-        <h3 className="font-semibold text-[var(--ink)]">
-          {locale === 'en' ? 'Back Cover & Table' : '背面封底与人数表'}
+      <div className="h-full space-y-4 overflow-y-auto p-3 text-[12px]">
+        <h3 className="text-[13px] font-medium text-[var(--ink)]">
+          {locale === 'en' ? 'Back Cover Table' : '背面人数表'}
         </h3>
         <select
           value={draft.design.components.backPlayerTablePreset}
@@ -316,7 +318,7 @@ export function ContentPropertiesTab({
               },
             }))
           }}
-          className="input-field w-full py-1 text-xs"
+          className="input-field h-9 w-full rounded-lg text-[12px]"
         >
           <option value="standard">标准 7–15+</option>
           <option value="teensyville">汀希维尔 5–6</option>
@@ -326,6 +328,9 @@ export function ContentPropertiesTab({
         </select>
 
         <div className="space-y-1.5">
+          <div className="grid grid-cols-5 gap-1 text-center text-[10px] text-[var(--ink-muted)]">
+            <span>人数</span><span>镇民</span><span>外来</span><span>爪牙</span><span>恶魔</span>
+          </div>
           {rows.map((row, idx) => (
             <div key={idx} className="grid grid-cols-5 gap-1">
               {(['players', 'townsfolk', 'outsiders', 'minions', 'demons'] as const).map((field) => (
@@ -333,7 +338,7 @@ export function ContentPropertiesTab({
                   key={field}
                   value={row[field]}
                   onChange={(e) => updateCell(idx, field, e.target.value)}
-                  className="input-field px-1 py-0.5 text-center text-[11px]"
+                  className="input-field h-7 rounded-md px-1 text-center text-[11px] tabular-nums"
                 />
               ))}
             </div>
@@ -345,83 +350,85 @@ export function ContentPropertiesTab({
 
   // Default: Script Metadata Editor
   return (
-    <div className="space-y-3 overflow-y-auto p-3 text-xs">
-      <h3 className="font-semibold text-[var(--ink)]">
-        {locale === 'en' ? 'Script Metadata' : '剧本基本信息'}
+    <div className="h-full space-y-4 overflow-y-auto p-3 text-[12px]">
+      <h3 className="text-[13px] font-medium text-[var(--ink)]">
+        {locale === 'en' ? 'Script Info' : '剧本信息'}
       </h3>
 
       <label className="block space-y-1">
-        <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Title' : '剧本名称'}</span>
+        <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Title' : '剧本名称'}</span>
         <input
           data-testid="maker-title-input"
           value={draft.title}
           onChange={(e) => onUpdateDraft((prev) => ({ ...prev, title: e.target.value }))}
-          className="input-field w-full py-1 text-xs"
+          className="input-field h-9 w-full rounded-lg text-[13px]"
         />
       </label>
 
       <label className="block space-y-1">
-        <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Subtitle' : '副标题 / 英文名'}</span>
+        <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Subtitle' : '副标题 / 英文名'}</span>
         <input
           value={draft.subtitle}
           onChange={(e) => onUpdateDraft((prev) => ({ ...prev, subtitle: e.target.value }))}
-          className="input-field w-full py-1 text-xs"
+          className="input-field h-9 w-full rounded-lg text-[12px]"
         />
       </label>
 
       <div className="grid grid-cols-2 gap-2">
         <label className="block space-y-1">
-          <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Author' : '作者署名'}</span>
+          <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Author' : '作者署名'}</span>
           <input
             value={draft.author}
             onChange={(e) => onUpdateDraft((prev) => ({ ...prev, author: e.target.value }))}
-            placeholder="TKinside"
-            className="input-field w-full py-1 text-xs"
+            placeholder="署名"
+            className="input-field h-8 w-full rounded-md text-[12px]"
           />
         </label>
         <label className="block space-y-1">
-          <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Players' : '推荐人数'}</span>
+          <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Players' : '推荐人数'}</span>
           <input
             value={draft.playerCountLabel}
             onChange={(e) => onUpdateDraft((prev) => ({ ...prev, playerCountLabel: e.target.value }))}
             placeholder="7-15人"
-            className="input-field w-full py-1 text-xs"
+            className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
           />
         </label>
       </div>
 
-      <div className="space-y-1">
-        <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Script Logo' : '剧本 Logo'}</span>
-        <input
-          value={draft.logoUrl}
-          onChange={(e) => onUpdateDraft((prev) => ({ ...prev, logoUrl: e.target.value }))}
-          placeholder="https://..."
-          className="input-field w-full py-1 text-xs"
-        />
-        <label className="btn-secondary mt-1 inline-block cursor-pointer px-2.5 py-1 text-[11px]">
-          {locale === 'en' ? 'Upload Logo' : '上传 Logo'}
+      <div className="space-y-1.5">
+        <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Script Logo' : '剧本 Logo'}</span>
+        <div className="flex items-center gap-1.5">
           <input
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={async (e) => {
-              const file = e.target.files?.[0]
-              if (!file) return
-              const dataUrl = await readImageFileAsDataUrl(file)
-              onUpdateDraft((prev) => ({ ...prev, logoUrl: dataUrl }))
-              e.target.value = ''
-            }}
+            value={draft.logoUrl}
+            onChange={(e) => onUpdateDraft((prev) => ({ ...prev, logoUrl: e.target.value }))}
+            placeholder="https://"
+            className="input-field h-8 min-w-0 flex-1 rounded-md text-[11px]"
           />
-        </label>
+          <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--ink)] hover:bg-[var(--bg-desk)]/60">
+            <IconUpload size={12} />
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0]
+                if (!file) return
+                const dataUrl = await readImageFileAsDataUrl(file)
+                onUpdateDraft((prev) => ({ ...prev, logoUrl: dataUrl }))
+                e.target.value = ''
+              }}
+            />
+          </label>
+        </div>
       </div>
 
       <label className="block space-y-1">
-        <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Almanac URL' : '百科/指南链接'}</span>
+        <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Almanac URL' : '百科 / 指南链接'}</span>
         <input
           value={draft.almanacUrl}
           onChange={(e) => onUpdateDraft((prev) => ({ ...prev, almanacUrl: e.target.value }))}
-          placeholder="https://..."
-          className="input-field w-full py-1 text-xs"
+          placeholder="https://"
+          className="input-field h-8 w-full rounded-md text-[12px]"
         />
       </label>
     </div>

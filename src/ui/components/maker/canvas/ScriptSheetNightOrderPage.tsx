@@ -1,6 +1,8 @@
 import { computeNightOrderStrips, type NightOrderEntry } from '@/lib/maker/nightOrder'
 import { buildProceduralPatternCss, getMakerTheme } from '@/lib/maker/themes'
 import { resolveCanvasDimensions, type MakerDraft } from '@/lib/maker/types'
+import { IconDemonSeal, IconMinionSeal, IconMoonDusk, IconSunDawn } from '../MakerIcons'
+import { SheetFrameOverlay } from './SheetFrameOverlay'
 
 export interface ScriptSheetNightOrderPageProps {
   draft: MakerDraft
@@ -33,16 +35,16 @@ function NightSection({
           alignItems: 'center',
           gap: '8px',
           marginBottom: '8px',
-          borderBottom: `2px solid ${accent}`,
-          paddingBottom: '4px',
+          borderBottom: `1.5px solid ${accent}`,
+          paddingBottom: '5px',
         }}
       >
-        <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: accent, letterSpacing: '0.1em' }}>
+        <h2 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: accent, letterSpacing: '0.14em' }}>
           {title}
         </h2>
-        <span style={{ fontSize: '10px', color: muted }}>{entries.length}</span>
+        <span style={{ fontSize: '10px', color: muted, fontVariantNumeric: 'tabular-nums' }}>{entries.length}</span>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
         {entries.map((entry, idx) => {
           const isDivider = entry.kind !== 'role'
           const src = entry.imageDataUrl || entry.imageUrl
@@ -54,11 +56,11 @@ function NightSection({
                 alignItems: 'flex-start',
                 gap: '8px',
                 padding: '4px 6px',
-                borderRadius: '4px',
+                borderRadius: '2px',
                 backgroundColor: isDivider
-                  ? (isDark ? 'rgba(255,255,255,0.08)' : `${accent}12`)
+                  ? (isDark ? 'rgba(255,255,255,0.06)' : `${accent}0E`)
                   : 'transparent',
-                borderBottom: `1px dashed ${muted}33`,
+                borderBottom: `1px solid ${muted}24`,
               }}
             >
               <div
@@ -70,8 +72,8 @@ function NightSection({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  border: `1px solid ${isDivider ? accent : muted}55`,
-                  backgroundColor: isDivider ? `${accent}22` : '#FFFFFF',
+                  border: isDivider ? `1px solid ${accent}66` : 'none',
+                  backgroundColor: isDivider ? `${accent}16` : (src ? 'transparent' : '#F5EFE2'),
                   overflow: 'hidden',
                   fontSize: '10px',
                   fontWeight: 700,
@@ -82,18 +84,23 @@ function NightSection({
                   <img
                     src={src}
                     alt={entry.label}
-                    style={{ width: '92%', height: '92%', objectFit: 'contain' }}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      mixBlendMode: isDark ? 'normal' : 'multiply',
+                    }}
                   />
+                ) : entry.kind === 'dusk' ? (
+                  <IconMoonDusk size={13} color={accent} />
+                ) : entry.kind === 'dawn' ? (
+                  <IconSunDawn size={13} color={accent} />
+                ) : entry.kind === 'minion-info' ? (
+                  <IconMinionSeal size={13} color={accent} />
+                ) : entry.kind === 'demon-info' ? (
+                  <IconDemonSeal size={13} color={accent} />
                 ) : (
-                  entry.kind === 'dusk'
-                    ? '暮'
-                    : entry.kind === 'dawn'
-                      ? '黎'
-                      : entry.kind === 'minion-info'
-                        ? '爪'
-                        : entry.kind === 'demon-info'
-                          ? '魔'
-                          : entry.label.slice(0, 1)
+                  entry.label.slice(0, 1)
                 )}
               </div>
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -101,7 +108,15 @@ function NightSection({
                   {entry.label}
                 </div>
                 {entry.reminder ? (
-                  <div style={{ fontSize: `${fontSize - 0.3}px`, color: muted, lineHeight: 1.32, marginTop: '1px' }}>
+                  <div
+                    style={{
+                      fontSize: `${fontSize - 0.3}px`,
+                      color: muted,
+                      lineHeight: 1.32,
+                      marginTop: '1px',
+                      lineBreak: 'strict',
+                    }}
+                  >
                     {entry.reminder}
                   </div>
                 ) : null}
@@ -157,6 +172,13 @@ export function ScriptSheetNightOrderPage({
           }}
         />
       ) : null}
+
+      <SheetFrameOverlay
+        frame={theme.frame}
+        color={theme.borderColor}
+        isDark={Boolean(theme.isDark)}
+        inset={12}
+      />
 
       <header
         style={{

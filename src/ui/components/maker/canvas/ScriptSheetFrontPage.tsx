@@ -9,6 +9,17 @@ import {
   type MakerRoleTeam,
   type MakerSelection,
 } from '@/lib/maker/types'
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconClose,
+  IconDemonSeal,
+  IconMinionSeal,
+  IconMoonDusk,
+  IconPinTop,
+  IconSunDawn,
+} from '../MakerIcons'
+import { SheetFrameOverlay } from './SheetFrameOverlay'
 import { TitleWordArtSvg } from './TitleWordArtSvg'
 
 const TEAM_LABELS_ZH: Readonly<Record<MakerRoleTeam, string>> = {
@@ -59,31 +70,28 @@ function RoleMiniAvatar({
   const src = role.imageDataUrl || role.imageUrl
   if (src) {
     return (
-      <div
-        style={{
-          width: `${size}px`,
-          height: `${size}px`,
-          flexShrink: 0,
-          borderRadius: '9999px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-          backgroundColor: blendWhite ? 'transparent' : 'rgba(255,255,255,0.65)',
-          border: `1px solid ${color}33`,
-        }}
-      >
-        <img
-          src={src}
-          alt={role.name}
+        <div
           style={{
-            width: '100%',
-            height: '100%',
-            objectFit: 'contain',
-            mixBlendMode: blendWhite ? 'multiply' : 'normal',
+            width: `${size}px`,
+            height: `${size}px`,
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
           }}
-        />
-      </div>
+        >
+          <img
+            src={src}
+            alt={role.name}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+              mixBlendMode: blendWhite ? 'multiply' : 'normal',
+            }}
+          />
+        </div>
     )
   }
   return (
@@ -96,10 +104,10 @@ function RoleMiniAvatar({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: `${color}18`,
-        border: `1.5px solid ${color}66`,
+        backgroundColor: `${color}14`,
+        border: `1px solid ${color}55`,
         color,
-        fontSize: `${Math.max(10, Math.round(size * 0.42))}px`,
+        fontSize: `${Math.max(10, Math.round(size * 0.4))}px`,
         fontWeight: 700,
       }}
     >
@@ -113,6 +121,7 @@ function NightStripColumn({
   entries,
   bgColor,
   textColor,
+  isDarkStrip,
   selected,
   onSelect,
 }: {
@@ -120,41 +129,52 @@ function NightStripColumn({
   entries: NightOrderEntry[]
   bgColor: string
   textColor: string
+  isDarkStrip: boolean
   selected: boolean
   onSelect?: () => void
 }) {
+  const sealBg = isDarkStrip ? 'rgba(246,241,229,0.92)' : '#F5EFE2'
+  const dividerBg = isDarkStrip ? 'rgba(246,241,229,0.14)' : 'rgba(40,32,24,0.08)'
   return (
     <button
       type="button"
       onClick={onSelect}
       style={{
-        width: '52px',
+        width: '50px',
         flexShrink: 0,
         backgroundColor: bgColor,
         color: textColor,
         border: 'none',
-        padding: '14px 4px',
+        padding: '16px 4px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: '6px',
+        gap: '8px',
         cursor: onSelect ? 'pointer' : 'default',
-        outline: selected ? '2px solid #D4A94B' : 'none',
+        outline: selected ? '1.5px solid #C9A24E' : 'none',
         outlineOffset: '-2px',
       }}
     >
       <div
         style={{
           writingMode: 'vertical-rl',
-          fontSize: '10px',
-          letterSpacing: '0.26em',
-          fontWeight: 700,
-          opacity: 0.9,
-          marginBottom: '6px',
+          fontSize: '9.5px',
+          letterSpacing: '0.28em',
+          fontWeight: 600,
+          opacity: 0.88,
+          marginBottom: '4px',
         }}
       >
         {title}
       </div>
+      <div
+        style={{
+          width: '20px',
+          height: '1px',
+          backgroundColor: `${textColor}44`,
+          marginBottom: '2px',
+        }}
+      />
       <div
         style={{
           display: 'flex',
@@ -170,14 +190,21 @@ function NightStripColumn({
             return (
               <div
                 key={entry.id}
+                title={entry.label}
                 style={{
-                  fontSize: '9px',
-                  opacity: 0.72,
-                  padding: '2px 0',
-                  letterSpacing: '0.06em',
+                  width: '24px',
+                  height: '20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: 0.78,
                 }}
               >
-                {entry.kind === 'dusk' ? '暮' : '黎'}
+                {entry.kind === 'dusk' ? (
+                  <IconMoonDusk size={13} color={textColor} />
+                ) : (
+                  <IconSunDawn size={13} color={textColor} />
+                )}
               </div>
             )
           }
@@ -190,16 +217,18 @@ function NightStripColumn({
                   width: '26px',
                   height: '26px',
                   borderRadius: '9999px',
-                  border: `1px solid ${textColor}88`,
+                  border: `1px solid ${textColor}66`,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  backgroundColor: entry.kind === 'demon-info' ? 'rgba(180,50,45,0.45)' : 'rgba(200,150,60,0.3)',
+                  backgroundColor: entry.kind === 'demon-info' ? 'rgba(142,59,54,0.42)' : dividerBg,
                 }}
               >
-                {entry.kind === 'minion-info' ? '爪' : '魔'}
+                {entry.kind === 'minion-info' ? (
+                  <IconMinionSeal size={13} color={textColor} />
+                ) : (
+                  <IconDemonSeal size={13} color={textColor} />
+                )}
               </div>
             )
           }
@@ -209,22 +238,22 @@ function NightStripColumn({
               key={entry.id}
               title={entry.label}
               style={{
-                width: '30px',
-                height: '30px',
+                width: '28px',
+                height: '28px',
                 borderRadius: '9999px',
-                backgroundColor: 'rgba(255,255,255,0.9)',
+                backgroundColor: sealBg,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 overflow: 'hidden',
-                border: `1px solid ${textColor}55`,
+                border: `1px solid ${isDarkStrip ? 'rgba(255,255,255,0.28)' : 'rgba(60,48,36,0.2)'}`,
               }}
             >
               {src ? (
                 <img
                   src={src}
                   alt={entry.label}
-                  style={{ width: '92%', height: '92%', objectFit: 'contain' }}
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
                 />
               ) : (
                 <span style={{ fontSize: '10px', color: '#282018', fontWeight: 700 }}>
@@ -345,6 +374,7 @@ export function ScriptSheetFrontPage({
               lineHeight: metrics.lineHeight,
               color: theme.inkColor,
               wordBreak: 'break-word',
+              lineBreak: 'strict',
             }}
           >
             {renderAbilityText(role.ability, theme.accentColor)}
@@ -359,7 +389,8 @@ export function ScriptSheetFrontPage({
                     lineHeight: 1.28,
                     color: theme.mutedColor,
                     paddingLeft: '6px',
-                    borderLeft: `2px solid ${theme.accentColor}88`,
+                    borderLeft: `1.5px solid ${theme.accentColor}77`,
+                    lineBreak: 'strict',
                   }}
                 >
                   <strong style={{ color: theme.accentColor }}>
@@ -376,39 +407,39 @@ export function ScriptSheetFrontPage({
         {interactive ? (
           <div
             data-maker-export-ignore="true"
-            className="pointer-events-auto absolute top-0.5 right-0.5 hidden items-center gap-0.5 rounded border border-[#9C7A3C]/40 bg-[#FBF8F0]/95 px-1 py-0.5 text-[10px] text-[#282018] shadow-sm group-hover:flex"
+            className="pointer-events-auto absolute top-0.5 right-0.5 hidden items-center gap-0.5 rounded border border-[#9C7A3C]/40 bg-[#FBF8F0]/95 p-0.5 text-[#282018] shadow-sm group-hover:flex"
           >
             <button
               type="button"
               title="上移"
               onClick={(e) => { e.stopPropagation(); onMoveRole?.(role.id, -1) }}
-              className="px-1 hover:text-[#8E3B36]"
+              className="rounded p-1 hover:bg-[#EDE5D5] hover:text-[#8E3B36]"
             >
-              ↑
+              <IconArrowUp size={12} />
             </button>
             <button
               type="button"
               title="下移"
               onClick={(e) => { e.stopPropagation(); onMoveRole?.(role.id, 1) }}
-              className="px-1 hover:text-[#8E3B36]"
+              className="rounded p-1 hover:bg-[#EDE5D5] hover:text-[#8E3B36]"
             >
-              ↓
+              <IconArrowDown size={12} />
             </button>
             <button
               type="button"
               title="放到顶部说明牌"
               onClick={(e) => { e.stopPropagation(); onPromoteToNotice?.(role.id) }}
-              className="px-1 hover:text-[#35536B]"
+              className="rounded p-1 hover:bg-[#EDE5D5] hover:text-[#35536B]"
             >
-              顶
+              <IconPinTop size={12} />
             </button>
             <button
               type="button"
               title="移出剧本"
               onClick={(e) => { e.stopPropagation(); onRemoveRole?.(role.id) }}
-              className="px-1 hover:text-[#8E3B36]"
+              className="rounded p-1 hover:bg-[#EDE5D5] hover:text-[#8E3B36]"
             >
-              ×
+              <IconClose size={12} />
             </button>
           </div>
         ) : null}
@@ -513,6 +544,7 @@ export function ScriptSheetFrontPage({
             entries={strips.firstNight}
             bgColor={stripBg}
             textColor={stripText}
+            isDarkStrip={Boolean(theme.isDark) || stripBg.toLowerCase().startsWith('#1') || stripBg.toLowerCase().startsWith('#2') || stripBg.toLowerCase().startsWith('#3') || stripBg.toLowerCase().startsWith('#4') || stripBg.toLowerCase().startsWith('#5') || stripBg.toLowerCase().startsWith('#0')}
             selected={interactive && selection?.kind === 'night-strips'}
             onSelect={interactive ? () => onSelect?.({ kind: 'night-strips' }) : undefined}
           />
@@ -528,23 +560,22 @@ export function ScriptSheetFrontPage({
           minWidth: 0,
           display: 'flex',
           flexDirection: 'column',
-          padding: `${metrics.headerPadTop}px 22px 14px`,
-          border:
-            theme.frame === 'double'
-              ? `3px double ${theme.borderColor}66`
-              : theme.frame === 'single'
-                ? `1px solid ${theme.borderColor}55`
-                : 'none',
-          margin: theme.frame === 'none' ? 0 : '8px',
+          padding: `${metrics.headerPadTop}px 28px 18px`,
         }}
       >
+        <SheetFrameOverlay
+          frame={theme.frame}
+          color={theme.borderColor}
+          isDark={Boolean(theme.isDark)}
+          inset={10}
+        />
         {/* Top-right circular author badge & player count */}
         {design.components.showAuthorBadge && (draft.author || draft.playerCountLabel) ? (
           <div
             style={{
               position: 'absolute',
-              top: '14px',
-              right: '16px',
+              top: '20px',
+              right: '26px',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'flex-end',
@@ -664,22 +695,32 @@ export function ScriptSheetFrontPage({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '8px',
-                    marginBottom: '4px',
+                    gap: '7px',
+                    marginBottom: '5px',
                   }}
                 >
+                  <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" style={{ flexShrink: 0 }}>
+                    <polygon points="4,0.5 7.5,4 4,7.5 0.5,4" fill={teamColor} fillOpacity="0.82" />
+                  </svg>
                   <span
                     style={{
                       fontSize: `${Math.max(10, metrics.fontSize)}px`,
                       fontWeight: 700,
-                      letterSpacing: '0.12em',
+                      letterSpacing: '0.14em',
                       color: teamColor,
                     }}
                   >
                     {teamLabels[team]}
                   </span>
-                  <div style={{ flex: 1, height: '1px', backgroundColor: `${teamColor}44` }} />
-                  <span style={{ fontSize: '9px', color: teamColor, opacity: 0.75 }}>
+                  <div style={{ flex: 1, height: '1px', backgroundColor: `${teamColor}38` }} />
+                  <span
+                    style={{
+                      fontSize: '9px',
+                      color: teamColor,
+                      opacity: 0.72,
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
                     {groupRoles.length}
                   </span>
                 </div>
@@ -769,6 +810,7 @@ export function ScriptSheetFrontPage({
             entries={strips.otherNight}
             bgColor={stripBg}
             textColor={stripText}
+            isDarkStrip={Boolean(theme.isDark) || stripBg.toLowerCase().startsWith('#1') || stripBg.toLowerCase().startsWith('#2') || stripBg.toLowerCase().startsWith('#3') || stripBg.toLowerCase().startsWith('#4') || stripBg.toLowerCase().startsWith('#5') || stripBg.toLowerCase().startsWith('#0')}
             selected={interactive && selection?.kind === 'night-strips'}
             onSelect={interactive ? () => onSelect?.({ kind: 'night-strips' }) : undefined}
           />

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import '@/ui/styles/makerPrint.css'
 import { applyOfficialJinxes } from '@/lib/maker/jinxes'
 import { sortRolesBySao } from '@/lib/maker/saoSort'
@@ -33,10 +34,39 @@ import { ImportScriptModal } from '../components/maker/modals/ImportScriptModal'
 import { PublishScriptModal } from '../components/maker/modals/PublishScriptModal'
 import { CommunityScriptsView } from '../components/maker/community/CommunityScriptsView'
 import { GrimoireSkeleton } from '../components/GrimoireSkeleton'
+import {
+  IconBlocks,
+  IconCheck,
+  IconChevronDown,
+  IconCode,
+  IconCompress,
+  IconCopy,
+  IconExpand,
+  IconExport,
+  IconFileJson,
+  IconFilePdf,
+  IconFolder,
+  IconImage,
+  IconImport,
+  IconOutline,
+  IconPlus,
+  IconPrint,
+  IconRedo,
+  IconRoles,
+  IconSidebarRight,
+  IconTrash,
+  IconUndo,
+} from '../components/maker/MakerIcons'
+import { MakerDropdown } from '../components/maker/MakerPrimitives'
 
 type LeftTab = 'roles' | 'outline' | 'components' | 'source'
 type RightTab = 'content' | 'style'
 type WorkspaceMode = 'studio' | 'community'
+
+interface MakerOutletContext {
+  makerFocusMode?: boolean
+  setMakerFocusMode?: (next: boolean) => void
+}
 
 export function ScriptMakerPage() {
   const { locale, t } = useLocale()
@@ -44,6 +74,9 @@ export function ScriptMakerPage() {
   const allowed = useScriptMakerGate()
   const customScripts = useCustomScripts()
   const workspace = useMakerWorkspace(allowed)
+  const outletCtx = useOutletContext<MakerOutletContext | null>()
+  const focusMode = Boolean(outletCtx?.makerFocusMode)
+  const setFocusMode = outletCtx?.setMakerFocusMode
 
   const [mode, setMode] = useState<WorkspaceMode>('studio')
   const [leftTab, setLeftTab] = useState<LeftTab>('roles')
@@ -259,6 +292,7 @@ export function ScriptMakerPage() {
       setActivePage('front')
     }
     setRightTab('content')
+    setRightOpen(true)
   }
 
   const handleLoadCommunityDraft = (next: MakerDraft) => {
@@ -267,22 +301,194 @@ export function ScriptMakerPage() {
     setActivePage('front')
   }
 
+  const handleRailClick = (tab: LeftTab) => {
+    if (leftOpen && leftTab === tab) {
+      setLeftOpen(false)
+    } else {
+      setLeftTab(tab)
+      setLeftOpen(true)
+    }
+  }
+
+  const pageTabs: Array<{ id: MakerPageTab; label: string }> = [
+    { id: 'front', label: locale === 'en' ? 'Front' : '正面' },
+    { id: 'back', label: locale === 'en' ? 'Back' : '背面' },
+  ]
+  if (draft.design.components.showNightOrderPage) {
+    pageTabs.push({ id: 'night-order', label: locale === 'en' ? 'Night' : '夜序表' })
+  }
+
+  const railItems: Array<{ id: LeftTab; label: string; icon: React.ReactNode }> = [
+    { id: 'roles', label: locale === 'en' ? 'Roles' : '角色', icon: <IconRoles size={17} /> },
+    { id: 'outline', label: locale === 'en' ? 'Order' : '大纲', icon: <IconOutline size={17} /> },
+    { id: 'components', label: locale === 'en' ? 'Parts' : '组件', icon: <IconBlocks size={17} /> },
+    { id: 'source', label: locale === 'en' ? 'JSON' : '源码', icon: <IconCode size={17} /> },
+  ]
+
   return (
     <div
       data-testid="script-maker-page"
-      className="flex h-[calc(100vh-76px)] min-h-[640px] flex-col overflow-hidden bg-[var(--bg-desk)]"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#D5CBB9]"
     >
-      {/* Top Studio Toolbar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Studio / Community switcher */}
-          <div className="inline-flex rounded border border-[var(--line)] bg-[var(--bg-panel)] p-0.5">
+      {/* Single 48px Studio Toolbar */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg-elevated)] px-3">
+        {/* Left cluster: Draft menu + Undo/Redo + quiet save text */}
+        <div className="flex min-w-0 items-center gap-1.5">
+          {mode === 'studio' ? (
+            <>
+              <MakerDropdown
+                align="left"
+                panelClassName="w-64"
+                trigger={({ open, toggle }) => (
+                  <button
+                    type="button"
+                    data-testid="maker-draft-menu-btn"
+                    onClick={toggle}
+                    className={`flex h-8 max-w-[196px] items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium text-[var(--ink)] transition-colors ${
+                      open
+                        ? 'border-[var(--brass)]/70 bg-[var(--bg-panel)]'
+                        : 'border-transparent hover:bg-[var(--bg-panel)]'
+                    }`}
+                  >
+                    <span className="truncate">{draft.title || '未命名剧本'}</span>
+                    <IconChevronDown size={14} className="shrink-0 text-[var(--ink-muted)]" />
+                  </button>
+                )}
+              >
+                {({ close }) => (
+                  <div className="space-y-1 text-[12px]">
+                    <div className="px-2 py-1 text-[11px] font-medium text-[var(--ink-muted)]">
+                      {locale === 'en' ? 'Draft Name' : '当前剧本名称'}
+                    </div>
+                    <input
+                      value={draft.title}
+                      onChange={(e) => workspace.updateDraft((prev) => ({ ...prev, title: e.target.value }))}
+                      className="input-field h-8 w-full px-2 text-[12px]"
+                    />
+                    <div className="my-1 border-t border-[var(--line)]" />
+                    <div className="max-h-48 space-y-0.5 overflow-y-auto">
+                      {workspace.drafts.map((d) => {
+                        const active = d.id === draft.id
+                        return (
+                          <div
+                            key={d.id}
+                            className={`flex items-center justify-between gap-1 rounded-md px-2 py-1.5 ${
+                              active ? 'bg-[var(--bg-panel)] font-medium text-[var(--ink)]' : 'text-[var(--ink-muted)] hover:bg-[var(--bg-panel)]/60 hover:text-[var(--ink)]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => { workspace.selectDraft(d.id); close() }}
+                              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                            >
+                              <span className="truncate">{d.title || '未命名剧本'}</span>
+                              {active ? <IconCheck size={13} className="shrink-0 text-[var(--accent)]" /> : null}
+                            </button>
+                            {workspace.drafts.length > 1 ? (
+                              <button
+                                type="button"
+                                aria-label="删除草稿"
+                                onClick={() => void workspace.deleteDraftById(d.id)}
+                                className="rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--accent)]"
+                              >
+                                <IconTrash size={13} />
+                              </button>
+                            ) : null}
+                          </div>
+                        )
+                      })}
+                    </div>
+                    <div className="my-1 border-t border-[var(--line)]" />
+                    <button
+                      type="button"
+                      onClick={() => { workspace.createNewDraft(); close() }}
+                      className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[var(--ink)] transition-colors hover:bg-[var(--bg-panel)]"
+                    >
+                      <IconPlus size={14} className="text-[var(--ink-muted)]" />
+                      {locale === 'en' ? 'New Blank Script' : '新建空白剧本'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { workspace.duplicateActiveDraft(); close() }}
+                      className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[var(--ink)] transition-colors hover:bg-[var(--bg-panel)]"
+                    >
+                      <IconCopy size={14} className="text-[var(--ink-muted)]" />
+                      {locale === 'en' ? 'Duplicate Draft' : '另存为副本'}
+                    </button>
+                  </div>
+                )}
+              </MakerDropdown>
+
+              <div className="h-4 w-px bg-[var(--line)]" />
+
+              <button
+                type="button"
+                disabled={!workspace.canUndo}
+                onClick={workspace.undo}
+                title="撤销 (Ctrl+Z)"
+                aria-label="撤销"
+                className="flex size-8 items-center justify-center rounded-lg text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-panel)] hover:text-[var(--ink)] disabled:opacity-35"
+              >
+                <IconUndo size={15} />
+              </button>
+              <button
+                type="button"
+                disabled={!workspace.canRedo}
+                onClick={workspace.redo}
+                title="重做 (Ctrl+Shift+Z)"
+                aria-label="重做"
+                className="flex size-8 items-center justify-center rounded-lg text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-panel)] hover:text-[var(--ink)] disabled:opacity-35"
+              >
+                <IconRedo size={15} />
+              </button>
+
+              <span className="ml-1 hidden text-[12px] text-[var(--ink-muted)] lg:inline">
+                {workspace.saveState === 'saving'
+                  ? (locale === 'en' ? 'Saving…' : '保存中…')
+                  : workspace.saveState === 'saved'
+                    ? (locale === 'en' ? 'Saved' : '已保存')
+                    : ''}
+              </span>
+            </>
+          ) : (
+            <span className="px-2 font-manuscript text-sm font-semibold text-[var(--ink)]">
+              {t('maker:modeCommunity')}
+            </span>
+          )}
+        </div>
+
+        {/* Center cluster: Front / Back / Night-Order segmented tabs */}
+        {mode === 'studio' ? (
+          <div className="flex items-center rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] p-0.5">
+            {pageTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`maker-page-tab-${tab.id}`}
+                onClick={() => setActivePage(tab.id)}
+                className={`h-7 rounded-md px-3 text-[12px] font-medium transition-colors ${
+                  activePage === tab.id
+                    ? 'bg-[var(--bg-elevated)] text-[var(--ink)] shadow-2xs'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {/* Right cluster: Mode switcher + Import + Export Menu + Publish + Focus toggle */}
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border border-[var(--line)] bg-[var(--bg-panel)] p-0.5">
             <button
               type="button"
               data-testid="maker-mode-studio"
               onClick={() => setMode('studio')}
-              className={`rounded px-2.5 py-1 text-xs font-medium ${
-                mode === 'studio' ? 'bg-[var(--accent)] text-[#FBF8F0]' : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+              className={`h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors ${
+                mode === 'studio'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--ink)] shadow-2xs'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
               }`}
             >
               {t('maker:modeStudio')}
@@ -291,150 +497,149 @@ export function ScriptMakerPage() {
               type="button"
               data-testid="maker-mode-community"
               onClick={() => setMode('community')}
-              className={`rounded px-2.5 py-1 text-xs font-medium ${
-                mode === 'community' ? 'bg-[var(--accent)] text-[#FBF8F0]' : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+              className={`h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors ${
+                mode === 'community'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--ink)] shadow-2xs'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
               }`}
             >
               {t('maker:modeCommunity')}
             </button>
           </div>
 
-          <span className="rounded border border-[#9C7A3C]/40 bg-[#9C7A3C]/12 px-1.5 py-0.5 text-[10px] font-medium text-[#7D5E24]">
-            {t('maker:experimentalBadge')}
-          </span>
-
           {mode === 'studio' ? (
             <>
-              <select
-                value={draft.id}
-                onChange={(e) => workspace.selectDraft(e.target.value)}
-                className="input-field max-w-[160px] py-1 text-xs"
-              >
-                {workspace.drafts.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.title || '未命名剧本'}
-                  </option>
-                ))}
-              </select>
               <button
                 type="button"
-                onClick={() => workspace.createNewDraft()}
-                className="btn-secondary px-2 py-1 text-[11px]"
+                onClick={() => setImportModalOpen(true)}
+                className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-panel)]"
               >
-                {locale === 'en' ? 'New' : '新建'}
+                <IconImport size={14} className="text-[var(--ink-muted)]" />
+                <span className="hidden sm:inline">{locale === 'en' ? 'Import' : '导入'}</span>
               </button>
+
+              <MakerDropdown
+                align="right"
+                panelClassName="w-60"
+                trigger={({ open, toggle }) => (
+                  <button
+                    type="button"
+                    data-testid="maker-export-menu-btn"
+                    disabled={exportBusy}
+                    onClick={toggle}
+                    className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium text-[var(--ink)] transition-colors disabled:opacity-50 ${
+                      open
+                        ? 'border-[var(--brass)]/70 bg-[var(--bg-panel)]'
+                        : 'border-[var(--line)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-panel)]'
+                    }`}
+                  >
+                    <IconExport size={14} className="text-[var(--ink-muted)]" />
+                    <span>{exportBusy ? '导出中…' : (locale === 'en' ? 'Export' : '导出')}</span>
+                    <IconChevronDown size={13} className="text-[var(--ink-muted)]" />
+                  </button>
+                )}
+              >
+                {({ close }) => (
+                  <div className="space-y-1 text-[12px]">
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <span className="text-[11px] text-[var(--ink-muted)]">
+                        {locale === 'en' ? 'PNG Scale' : 'PNG 倍率'}
+                      </span>
+                      <div className="inline-flex rounded-md border border-[var(--line)] bg-[var(--bg-panel)] p-0.5">
+                        {[1, 2, 3, 4].map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => setExportScale(s)}
+                            className={`rounded px-1.5 py-0.5 text-[11px] tabular-nums transition-colors ${
+                              exportScale === s
+                                ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-2xs'
+                                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                            }`}
+                          >
+                            {s}×
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="maker-export-png-btn"
+                      onClick={() => { close(); void handleExportPng() }}
+                      className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[var(--ink)] transition-colors hover:bg-[var(--bg-panel)]"
+                    >
+                      <IconImage size={15} className="text-[var(--ink-muted)]" />
+                      <span>{locale === 'en' ? `Export PNG (${exportScale}×)` : `导出当前页 PNG (${exportScale}×)`}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="maker-export-pdf-btn"
+                      onClick={() => { close(); void handleExportPdf() }}
+                      className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[var(--ink)] transition-colors hover:bg-[var(--bg-panel)]"
+                    >
+                      <IconFilePdf size={15} className="text-[var(--ink-muted)]" />
+                      <span>{locale === 'en' ? 'Export Multi-page PDF' : '导出多页 PDF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="maker-export-json-btn"
+                      onClick={() => { close(); handleExportJson() }}
+                      className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[var(--ink)] transition-colors hover:bg-[var(--bg-panel)]"
+                    >
+                      <IconFileJson size={15} className="text-[var(--ink-muted)]" />
+                      <span>{locale === 'en' ? 'Export Script JSON' : '导出标准 JSON'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { close(); handlePrint() }}
+                      className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[var(--ink)] transition-colors hover:bg-[var(--bg-panel)]"
+                    >
+                      <IconPrint size={15} className="text-[var(--ink-muted)]" />
+                      <span>{locale === 'en' ? 'Print Sheet' : '系统打印'}</span>
+                    </button>
+                    <div className="my-1 border-t border-[var(--line)]" />
+                    <button
+                      type="button"
+                      data-testid="maker-save-library-btn"
+                      onClick={() => { close(); void handleSaveToMyLibrary() }}
+                      className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[var(--ink)] transition-colors hover:bg-[var(--bg-panel)]"
+                    >
+                      <IconFolder size={15} className="text-[var(--ink-muted)]" />
+                      <span>{locale === 'en' ? 'Save to My Scripts' : '存入我的剧本库'}</span>
+                    </button>
+                  </div>
+                )}
+              </MakerDropdown>
+
               <button
                 type="button"
-                onClick={() => workspace.duplicateActiveDraft()}
-                className="btn-secondary px-2 py-1 text-[11px]"
+                data-testid="maker-publish-btn"
+                onClick={() => setPublishModalOpen(true)}
+                className="btn-primary h-8 rounded-lg px-3.5 text-[12px] font-medium"
               >
-                {locale === 'en' ? 'Copy' : '副本'}
+                {locale === 'en' ? 'Publish' : '发布剧本'}
               </button>
-              <button
-                type="button"
-                disabled={!workspace.canUndo}
-                onClick={workspace.undo}
-                title="Ctrl+Z"
-                className="btn-secondary px-2 py-1 text-[11px] disabled:opacity-40"
-              >
-                ↶
-              </button>
-              <button
-                type="button"
-                disabled={!workspace.canRedo}
-                onClick={workspace.redo}
-                title="Ctrl+Shift+Z"
-                className="btn-secondary px-2 py-1 text-[11px] disabled:opacity-40"
-              >
-                ↷
-              </button>
+
+              {setFocusMode ? (
+                <button
+                  type="button"
+                  data-testid="maker-focus-mode-btn"
+                  title={focusMode ? '退出专注全屏' : '专注全屏'}
+                  aria-label={focusMode ? '退出专注全屏' : '专注全屏'}
+                  onClick={() => setFocusMode(!focusMode)}
+                  className="flex size-8 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-panel)] hover:text-[var(--ink)]"
+                >
+                  {focusMode ? <IconCompress size={15} /> : <IconExpand size={15} />}
+                </button>
+              ) : null}
             </>
           ) : null}
         </div>
-
-        {mode === 'studio' ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={() => setLeftOpen((v) => !v)} className="btn-secondary px-2 py-1 text-[11px]">
-              {leftOpen ? '◧' : '◻'}
-            </button>
-            <button type="button" onClick={() => setRightOpen((v) => !v)} className="btn-secondary px-2 py-1 text-[11px]">
-              {rightOpen ? '◨' : '◻'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setImportModalOpen(true)}
-              className="btn-secondary px-2.5 py-1 text-xs"
-            >
-              {locale === 'en' ? 'Import' : '导入剧本'}
-            </button>
-            <button
-              type="button"
-              data-testid="maker-save-library-btn"
-              onClick={() => void handleSaveToMyLibrary()}
-              className="btn-secondary px-2.5 py-1 text-xs"
-            >
-              {locale === 'en' ? 'Save to Library' : '存剧本库'}
-            </button>
-            <button
-              type="button"
-              data-testid="maker-export-json-btn"
-              onClick={handleExportJson}
-              className="btn-secondary px-2.5 py-1 text-xs"
-            >
-              JSON
-            </button>
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="btn-secondary px-2.5 py-1 text-xs"
-            >
-              {locale === 'en' ? 'Print' : '打印'}
-            </button>
-            <button
-              type="button"
-              disabled={exportBusy}
-              data-testid="maker-export-pdf-btn"
-              onClick={() => void handleExportPdf()}
-              className="btn-secondary px-2.5 py-1 text-xs disabled:opacity-50"
-            >
-              PDF
-            </button>
-            <div className="inline-flex items-center overflow-hidden rounded border border-[var(--line)]">
-              <select
-                value={exportScale}
-                onChange={(e) => setExportScale(Number(e.target.value))}
-                className="bg-[var(--bg-panel)] px-1.5 py-1 text-[11px] text-[var(--ink)] outline-none"
-              >
-                <option value={1}>1×</option>
-                <option value={2}>2×</option>
-                <option value={3}>3×</option>
-                <option value={4}>4×</option>
-              </select>
-              <button
-                type="button"
-                disabled={exportBusy}
-                data-testid="maker-export-png-btn"
-                onClick={() => void handleExportPng()}
-                className="bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:bg-[var(--accent)]/10 disabled:opacity-50"
-              >
-                {exportBusy ? '导出中…' : (locale === 'en' ? 'PNG' : '导出 PNG')}
-              </button>
-            </div>
-            <button
-              type="button"
-              data-testid="maker-publish-btn"
-              onClick={() => setPublishModalOpen(true)}
-              className="btn-primary px-3 py-1 text-xs"
-            >
-              {locale === 'en' ? 'Publish' : '发布剧本'}
-            </button>
-          </div>
-        ) : null}
       </header>
 
       {/* Main Content */}
       {mode === 'community' ? (
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto bg-[var(--bg-desk)]">
           <CommunityScriptsView
             currentUserId={auth.user?.id ?? null}
             locale={locale}
@@ -445,31 +650,58 @@ export function ScriptMakerPage() {
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          {/* Left Sidebar: 4 Tabs */}
-          {leftOpen ? (
-            <aside className="flex w-[272px] shrink-0 flex-col border-r border-[var(--line)] bg-[var(--bg-panel)]">
-              <div className="grid grid-cols-4 border-b border-[var(--line)] bg-[var(--bg-elevated)]">
-                {([
-                  ['roles', locale === 'en' ? 'Roles' : '角色库'],
-                  ['outline', locale === 'en' ? 'Outline' : '大纲'],
-                  ['components', locale === 'en' ? 'Blocks' : '组件'],
-                  ['source', locale === 'en' ? 'JSON' : '源码'],
-                ] as const).map(([id, label]) => (
+          {/* Far-Left 48px Icon Rail */}
+          <nav
+            aria-label="工坊工具栏"
+            className="flex w-12 shrink-0 flex-col items-center justify-between border-r border-[var(--line)] bg-[var(--bg-elevated)] py-2"
+          >
+            <div className="flex flex-col items-center gap-1">
+              {railItems.map((item) => {
+                const active = leftOpen && leftTab === item.id
+                return (
                   <button
-                    key={id}
+                    key={item.id}
                     type="button"
-                    data-testid={`maker-left-tab-${id}`}
-                    onClick={() => setLeftTab(id)}
-                    className={`border-b-2 py-2 text-[11px] font-medium transition-colors ${
-                      leftTab === id
-                        ? 'border-[var(--accent)] text-[var(--accent)]'
-                        : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    data-testid={`maker-left-tab-${item.id}`}
+                    onClick={() => handleRailClick(item.id)}
+                    title={item.label}
+                    className={`relative flex h-12 w-10 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] transition-colors ${
+                      active
+                        ? 'bg-[var(--bg-panel)] font-medium text-[var(--accent)]'
+                        : 'text-[var(--ink-muted)] hover:bg-[var(--bg-panel)]/70 hover:text-[var(--ink)]'
                     }`}
                   >
-                    {label}
+                    {active ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-2.5 left-0 w-[2px] rounded-full bg-[var(--accent)]"
+                      />
+                    ) : null}
+                    {item.icon}
+                    <span className="leading-none">{item.label}</span>
                   </button>
-                ))}
-              </div>
+                )
+              })}
+            </div>
+
+            <button
+              type="button"
+              title={rightOpen ? '收起右侧属性' : '展开右侧属性'}
+              aria-label={rightOpen ? '收起右侧属性' : '展开右侧属性'}
+              onClick={() => setRightOpen((v) => !v)}
+              className={`flex size-9 items-center justify-center rounded-lg transition-colors ${
+                rightOpen
+                  ? 'text-[var(--ink-muted)] hover:bg-[var(--bg-panel)] hover:text-[var(--ink)]'
+                  : 'bg-[var(--bg-panel)] text-[var(--accent)]'
+              }`}
+            >
+              <IconSidebarRight size={16} />
+            </button>
+          </nav>
+
+          {/* Left Collapsible Drawer (304px) */}
+          {leftOpen ? (
+            <aside className="flex w-[304px] shrink-0 flex-col border-r border-[var(--line)] bg-[var(--bg-panel)]">
               <div className="min-h-0 flex-1 overflow-hidden">
                 {leftTab === 'roles' ? (
                   <RoleLibraryTab
@@ -538,12 +770,11 @@ export function ScriptMakerPage() {
             </aside>
           ) : null}
 
-          {/* Center WYSIWYG Canvas */}
+          {/* Center WYSIWYG Canvas (Maximum Breathing Room) */}
           <MakerCanvasStage
             draft={draft}
             customFonts={workspace.customFonts}
             activePage={activePage}
-            onPageChange={setActivePage}
             selection={selection}
             onSelect={handleSelectBlock}
             onMoveRole={handleMoveRole}
@@ -554,41 +785,42 @@ export function ScriptMakerPage() {
                 roles: prev.roles.filter((r) => r.id !== id),
               }))
             }
-            saveState={workspace.saveState}
             locale={locale}
             frontRef={frontRef}
             backRef={backRef}
             nightOrderRef={nightOrderRef}
           />
 
-          {/* Right Inspector: 2 Tabs */}
+          {/* Right Collapsible Inspector (304px) */}
           {rightOpen ? (
-            <aside className="flex w-[288px] shrink-0 flex-col border-l border-[var(--line)] bg-[var(--bg-panel)]">
-              <div className="grid grid-cols-2 border-b border-[var(--line)] bg-[var(--bg-elevated)]">
-                <button
-                  type="button"
-                  data-testid="maker-right-tab-content"
-                  onClick={() => setRightTab('content')}
-                  className={`border-b-2 py-2 text-xs font-medium ${
-                    rightTab === 'content'
-                      ? 'border-[var(--accent)] text-[var(--accent)]'
-                      : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {locale === 'en' ? 'Properties' : '内容属性'}
-                </button>
-                <button
-                  type="button"
-                  data-testid="maker-right-tab-style"
-                  onClick={() => setRightTab('style')}
-                  className={`border-b-2 py-2 text-xs font-medium ${
-                    rightTab === 'style'
-                      ? 'border-[var(--accent)] text-[var(--accent)]'
-                      : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {locale === 'en' ? 'Theme & Style' : '主题与版式'}
-                </button>
+            <aside className="flex w-[304px] shrink-0 flex-col border-l border-[var(--line)] bg-[var(--bg-panel)]">
+              <div className="shrink-0 px-3 pb-2 pt-3">
+                <div className="grid grid-cols-2 rounded-lg border border-[var(--line)] bg-[var(--bg-desk)]/50 p-0.5">
+                  <button
+                    type="button"
+                    data-testid="maker-right-tab-content"
+                    onClick={() => setRightTab('content')}
+                    className={`h-7 rounded-md text-[12px] font-medium transition-colors ${
+                      rightTab === 'content'
+                        ? 'bg-[var(--bg-elevated)] text-[var(--ink)] shadow-2xs'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {locale === 'en' ? 'Content' : '内容属性'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="maker-right-tab-style"
+                    onClick={() => setRightTab('style')}
+                    className={`h-7 rounded-md text-[12px] font-medium transition-colors ${
+                      rightTab === 'style'
+                        ? 'bg-[var(--bg-elevated)] text-[var(--ink)] shadow-2xs'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {locale === 'en' ? 'Design' : '主题版式'}
+                  </button>
+                </div>
               </div>
               <div className="min-h-0 flex-1 overflow-hidden">
                 {rightTab === 'content' ? (
@@ -621,11 +853,11 @@ export function ScriptMakerPage() {
         </div>
       )}
 
-      {/* Toast Feedback */}
+      {/* Calm Toast Notification */}
       {toast ? (
         <div
           data-testid="maker-toast"
-          className="fixed bottom-12 left-1/2 z-50 -translate-x-1/2 rounded border border-[#9C7A3C]/50 bg-[#282018] px-4 py-2 text-xs text-[#FBF8F0] shadow-lg"
+          className="fixed bottom-14 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-[var(--line)] bg-[#282018] px-4 py-2 text-[12px] text-[#FBF8F0] shadow-[0_8px_24px_rgba(40,30,18,0.2)]"
         >
           {toast}
         </div>

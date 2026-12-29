@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { MAKER_FONTS } from '@/lib/maker/fontRegistry'
-import { MAKER_THEME_CATEGORIES, MAKER_THEMES } from '@/lib/maker/themes'
+import {
+  MAKER_THEME_CATEGORIES,
+  MAKER_THEMES,
+  resolveThemeImageUrl,
+  type MakerThemeSpec,
+} from '@/lib/maker/themes'
 import {
   MAKER_FORMATS,
   type ColumnBalanceMode,
@@ -13,6 +18,8 @@ import {
   type TitleTextureId,
 } from '@/lib/maker/types'
 import { TITLE_WORD_ART_PRESETS } from '../canvas/TitleWordArtSvg'
+import { IconPalette, IconSliders, IconType, IconUpload } from '../MakerIcons'
+import { MakerAccordion, MakerSwitch } from '../MakerPrimitives'
 
 type ThemeSubTab = 'themes' | 'title' | 'layout'
 
@@ -29,7 +36,7 @@ const PAPER_SWATCHES = ['#FFFFFF', '#FCFAF5', '#F6F1E5', '#F2E7D0', '#EDF3F0', '
 const STRIP_SWATCHES = ['#3E3328', '#262020', '#5B1A16', '#1E2A38', '#254743', '#3D2B1A', '#283052', '#070B14']
 
 const TEXTURES: readonly { id: TitleTextureId; label: string }[] = [
-  { id: 'none', label: '无纹理' },
+  { id: 'none', label: '无' },
   { id: 'gold-foil', label: '烫金' },
   { id: 'ink-wash', label: '水墨' },
   { id: 'parchment', label: '羊皮' },
@@ -50,8 +57,8 @@ const BANNERS: readonly { id: TitleBannerId; label: string }[] = [
 
 const EFFECTS: readonly { id: TitleEffectId; label: string }[] = [
   { id: 'none', label: '无' },
-  { id: 'drop-shadow', label: '投影' },
-  { id: '3d-extrude', label: '3D 立体' },
+  { id: 'drop-shadow', label: '轻投影' },
+  { id: '3d-extrude', label: '立体' },
   { id: 'emboss', label: '浮雕' },
   { id: 'gold-outline', label: '金边' },
   { id: 'double-stroke', label: '双描边' },
@@ -68,6 +75,44 @@ function fileToDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error)
     reader.readAsDataURL(file)
   })
+}
+
+/** Miniature A4 schematic preview for procedural themes (or real WebP artwork thumbnail). */
+function ThemeThumbnail({ theme }: { theme: MakerThemeSpec }) {
+  const imgUrl = resolveThemeImageUrl(theme)
+  if (imgUrl) {
+    return (
+      <div className="relative h-24 w-full overflow-hidden bg-[var(--bg-desk)]">
+        <img
+          src={imgUrl}
+          alt=""
+          loading="lazy"
+          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+        />
+      </div>
+    )
+  }
+  return (
+    <div
+      className="relative flex h-24 w-full overflow-hidden"
+      style={{ backgroundColor: theme.paperBgColor }}
+    >
+      <div className="h-full w-2.5 shrink-0" style={{ backgroundColor: theme.nightStripBgColor }} />
+      <div
+        className="flex flex-1 flex-col items-center justify-center gap-1.5 px-2"
+        style={{ borderTop: `1px solid ${theme.borderColor}44`, borderBottom: `1px solid ${theme.borderColor}44` }}
+      >
+        <div className="h-1 w-10 rounded-full" style={{ backgroundColor: theme.accentColor }} />
+        <div className="w-full space-y-1 opacity-45">
+          <div className="h-0.5 w-3/4 rounded" style={{ backgroundColor: theme.inkColor }} />
+          <div className="h-0.5 w-full rounded" style={{ backgroundColor: theme.inkColor }} />
+          <div className="h-0.5 w-2/3 rounded" style={{ backgroundColor: theme.inkColor }} />
+          <div className="h-0.5 w-5/6 rounded" style={{ backgroundColor: theme.inkColor }} />
+        </div>
+      </div>
+      <div className="h-full w-2.5 shrink-0" style={{ backgroundColor: theme.nightStripBgColor }} />
+    </div>
+  )
 }
 
 export function ThemeLayoutTab({
@@ -106,7 +151,7 @@ export function ThemeLayoutTab({
         ...prev,
         titleArt: { ...prev.titleArt, fontId: `custom:${asset.id}`, customFontName: asset.name },
       }))
-      onNotify(locale === 'en' ? `Loaded font ${asset.name}` : `已加载自定义字体「${asset.name}」`)
+      onNotify(locale === 'en' ? `Loaded font ${asset.name}` : `已加载字体「${asset.name}」`)
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '加载字体失败')
     } finally {
@@ -116,38 +161,43 @@ export function ThemeLayoutTab({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="grid grid-cols-3 gap-1 border-b border-[var(--line)] p-2">
+      {/* Quiet Sub-Tab Strip */}
+      <div className="flex shrink-0 items-center gap-1 border-b border-[var(--line)] px-3 pb-2">
         {([
-          ['themes', locale === 'en' ? 'Themes' : '主题背景'],
-          ['title', locale === 'en' ? 'Title Art' : '标题艺术'],
-          ['layout', locale === 'en' ? 'Layout' : '排版间距'],
-        ] as const).map(([id, label]) => (
+          ['themes', locale === 'en' ? 'Themes' : '主题', <IconPalette key="p" size={14} />],
+          ['title', locale === 'en' ? 'Title' : '标题', <IconType key="t" size={14} />],
+          ['layout', locale === 'en' ? 'Layout' : '版式', <IconSliders key="l" size={14} />],
+        ] as const).map(([id, label, icon]) => (
           <button
             key={id}
             type="button"
             data-testid={`maker-style-subtab-${id}`}
             onClick={() => setSubTab(id)}
-            className={`rounded py-1 text-[11px] font-medium transition-colors ${
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-[12px] font-medium transition-colors ${
               subTab === id
-                ? 'bg-[var(--accent)] text-[#FBF8F0]'
-                : 'bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                ? 'bg-[var(--bg-elevated)] text-[var(--accent)] ring-1 ring-[var(--line)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
             }`}
           >
-            {label}
+            {icon}
+            <span>{label}</span>
           </button>
         ))}
       </div>
 
+      {/* Themes Gallery */}
       {subTab === 'themes' ? (
-        <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
+        <div className="flex-1 space-y-4 overflow-y-auto p-3 text-[12px]">
           <div className="flex flex-wrap gap-1">
             {MAKER_THEME_CATEGORIES.map((c) => (
               <button
                 key={c.id}
                 type="button"
                 onClick={() => setCat(c.id)}
-                className={`rounded px-1.5 py-0.5 text-[10px] ${
-                  cat === c.id ? 'bg-[var(--ink)] text-[#FBF8F0]' : 'bg-[var(--bg-desk)]/70 text-[var(--ink-muted)]'
+                className={`rounded-md px-2 py-1 text-[11px] transition-colors ${
+                  cat === c.id
+                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] ring-1 ring-[var(--line)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                 }`}
               >
                 {locale === 'en' ? c.labelEn : c.labelZh}
@@ -155,7 +205,7 @@ export function ThemeLayoutTab({
             ))}
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-2.5">
             {filteredThemes.map((theme) => {
               const active = design.themeId === theme.id
               return (
@@ -172,141 +222,144 @@ export function ThemeLayoutTab({
                       nightStripTextColor: theme.nightStripTextColor,
                     }))
                   }
-                  className={`flex flex-col overflow-hidden rounded border text-left transition-colors ${
-                    active ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--line)] hover:border-[var(--brass)]'
+                  className={`group overflow-hidden rounded-lg border text-left transition-colors ${
+                    active
+                      ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
+                      : 'border-[var(--line)] hover:border-[var(--brass)]'
                   }`}
                 >
-                  <div
-                    className="h-10 w-full"
-                    style={{
-                      background: theme.previewGradient,
-                    }}
-                  />
-                  <div className="truncate bg-[var(--bg-elevated)] px-1.5 py-1 text-[10px] text-[var(--ink)]">
-                    {theme.imageFile ? '✦ ' : ''}{locale === 'en' ? theme.nameEn : theme.nameZh}
+                  <ThemeThumbnail theme={theme} />
+                  <div className="truncate border-t border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-1.5 text-[11px] text-[var(--ink)]">
+                    {locale === 'en' ? theme.nameEn : theme.nameZh}
                   </div>
                 </button>
               )
             })}
           </div>
 
-          <div className="space-y-1.5 border-t border-[var(--line)] pt-2">
-            <div className="text-[var(--ink-muted)]">{locale === 'en' ? 'Paper Color' : '纸底配色'}</div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {PAPER_SWATCHES.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  onClick={() => onUpdateDesign((prev) => ({ ...prev, paperBgColor: hex }))}
-                  className={`size-5 rounded-full border ${
-                    design.paperBgColor === hex ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--line)]'
-                  }`}
-                  style={{ backgroundColor: hex }}
-                />
-              ))}
-              <input
-                type="color"
-                value={design.paperBgColor}
-                onChange={(e) => onUpdateDesign((prev) => ({ ...prev, paperBgColor: e.target.value }))}
-                className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="text-[var(--ink-muted)]">{locale === 'en' ? 'Night Strip Color' : '夜序条配色'}</div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {STRIP_SWATCHES.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  onClick={() => onUpdateDesign((prev) => ({ ...prev, nightStripBgColor: hex }))}
-                  className={`size-5 rounded-full border ${
-                    design.nightStripBgColor === hex ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--line)]'
-                  }`}
-                  style={{ backgroundColor: hex }}
-                />
-              ))}
-              <input
-                type="color"
-                value={design.nightStripBgColor}
-                onChange={(e) => onUpdateDesign((prev) => ({ ...prev, nightStripBgColor: e.target.value }))}
-                className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
-              />
-            </div>
-          </div>
-
-          <label className="block space-y-1">
-            <div className="flex justify-between text-[var(--ink-muted)]">
-              <span>{locale === 'en' ? 'Backdrop Opacity' : '氛围插画透明度'}</span>
-              <span>{design.illustrationOpacity}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={design.illustrationOpacity}
-              onChange={(e) => onUpdateDesign((prev) => ({ ...prev, illustrationOpacity: Number(e.target.value) }))}
-              className="w-full accent-[var(--accent)]"
-            />
-          </label>
-
-          <div className="space-y-2 border-t border-[var(--line)] pt-2">
-            <div className="font-semibold text-[var(--ink)]">{locale === 'en' ? 'Custom Images' : '自定义上传图片'}</div>
-            {([
-              ['headerUrl', locale === 'en' ? 'Header Banner' : '页眉横幅'],
-              ['footerUrl', locale === 'en' ? 'Footer Banner' : '页脚氛围'],
-              ['frontBgUrl', locale === 'en' ? 'Front Background' : '正面底图'],
-              ['backBgUrl', locale === 'en' ? 'Back Background' : '背面底图'],
-            ] as const).map(([key, label]) => (
-              <div key={key} className="flex items-center gap-1.5">
+          <MakerAccordion title={locale === 'en' ? 'Colors & Custom Images' : '配色与自定义底图'}>
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Paper' : '纸底色'}</div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {PAPER_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => onUpdateDesign((prev) => ({ ...prev, paperBgColor: hex }))}
+                    className={`size-5 rounded-full border ${
+                      design.paperBgColor === hex ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/35' : 'border-[var(--line)]'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
                 <input
-                  value={design.customImages[key]}
-                  onChange={(e) =>
-                    onUpdateDesign((prev) => ({
-                      ...prev,
-                      customImages: { ...prev.customImages, [key]: e.target.value },
-                    }))
-                  }
-                  placeholder={`${label} URL`}
-                  className="input-field min-w-0 flex-1 py-0.5 text-[11px]"
+                  type="color"
+                  value={design.paperBgColor}
+                  onChange={(e) => onUpdateDesign((prev) => ({ ...prev, paperBgColor: e.target.value }))}
+                  className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
                 />
-                <label className="btn-secondary shrink-0 cursor-pointer px-2 py-0.5 text-[10px]">
-                  {locale === 'en' ? 'Up' : '上传'}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Night Strips' : '夜序条色'}</div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {STRIP_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => onUpdateDesign((prev) => ({ ...prev, nightStripBgColor: hex }))}
+                    className={`size-5 rounded-full border ${
+                      design.nightStripBgColor === hex ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/35' : 'border-[var(--line)]'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+                <input
+                  type="color"
+                  value={design.nightStripBgColor}
+                  onChange={(e) => onUpdateDesign((prev) => ({ ...prev, nightStripBgColor: e.target.value }))}
+                  className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
+                />
+              </div>
+            </div>
+
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Backdrop Opacity' : '插画透明度'}</span>
+                <span>{design.illustrationOpacity}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={design.illustrationOpacity}
+                onChange={(e) => onUpdateDesign((prev) => ({ ...prev, illustrationOpacity: Number(e.target.value) }))}
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+
+            <div className="space-y-2 pt-1">
+              {([
+                ['headerUrl', locale === 'en' ? 'Header Banner' : '页眉横幅'],
+                ['footerUrl', locale === 'en' ? 'Footer Banner' : '页脚氛围'],
+                ['frontBgUrl', locale === 'en' ? 'Front Background' : '正面底图'],
+                ['backBgUrl', locale === 'en' ? 'Back Background' : '背面底图'],
+              ] as const).map(([key, label]) => (
+                <div key={key} className="flex items-center gap-1.5">
                   <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0]
-                      if (!file) return
-                      const dataUrl = await fileToDataUrl(file)
+                    value={design.customImages[key]}
+                    onChange={(e) =>
                       onUpdateDesign((prev) => ({
                         ...prev,
-                        customImages: { ...prev.customImages, [key]: dataUrl },
+                        customImages: { ...prev.customImages, [key]: e.target.value },
                       }))
-                      e.target.value = ''
-                    }}
+                    }
+                    placeholder={`${label} URL`}
+                    className="input-field h-8 min-w-0 flex-1 rounded-md text-[11px]"
                   />
-                </label>
-              </div>
-            ))}
-          </div>
+                  <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--ink)] hover:bg-[var(--bg-desk)]/60">
+                    <IconUpload size={12} />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        const dataUrl = await fileToDataUrl(file)
+                        onUpdateDesign((prev) => ({
+                          ...prev,
+                          customImages: { ...prev.customImages, [key]: dataUrl },
+                        }))
+                        e.target.value = ''
+                      }}
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
+          </MakerAccordion>
         </div>
       ) : null}
 
+      {/* Title Art */}
       {subTab === 'title' ? (
-        <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
-          <div className="flex gap-1.5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-3 text-[12px]">
+          <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg-desk)]/45 p-0.5">
             <button
               type="button"
               onClick={() => onUpdateDesign((prev) => ({ ...prev, titleArt: { ...prev.titleArt, mode: 'text' } }))}
-              className={`btn-secondary flex-1 py-1 text-[11px] ${design.titleArt.mode === 'text' ? 'border-[var(--accent)] text-[var(--accent)]' : ''}`}
+              className={`h-7 rounded-md text-[12px] font-medium transition-colors ${
+                design.titleArt.mode === 'text' ? 'bg-[var(--bg-elevated)] text-[var(--ink)] shadow-2xs' : 'text-[var(--ink-muted)]'
+              }`}
             >
-              {locale === 'en' ? 'Word Art' : '花字标题'}
+              {locale === 'en' ? 'Lettering' : '文字标题'}
             </button>
-            <label className="btn-secondary flex-1 cursor-pointer py-1 text-center text-[11px]">
-              {locale === 'en' ? 'PNG Title' : '上传 PNG 标题'}
+            <label className={`flex h-7 cursor-pointer items-center justify-center rounded-md text-[12px] font-medium transition-colors ${
+              design.titleArt.mode === 'image' ? 'bg-[var(--bg-elevated)] text-[var(--ink)] shadow-2xs' : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}>
+              {locale === 'en' ? 'PNG Image' : 'PNG 艺术字'}
               <input
                 type="file"
                 accept="image/png,image/webp"
@@ -325,33 +378,40 @@ export function ThemeLayoutTab({
             </label>
           </div>
 
-          <div className="grid grid-cols-3 gap-1">
-            {TITLE_WORD_ART_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() =>
-                  onUpdateDesign((prev) => ({
-                    ...prev,
-                    titleArt: { ...prev.titleArt, presetId: p.id, ...p.patch },
-                  }))
-                }
-                className={`rounded border px-1.5 py-1 text-[10px] ${
-                  design.titleArt.presetId === p.id
-                    ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-semibold text-[var(--accent)]'
-                    : 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
-                }`}
-              >
-                {locale === 'en' ? p.labelEn : p.labelZh}
-              </button>
-            ))}
+          <div className="space-y-1.5">
+            <div className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Style Presets' : '风格预设'}</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {TITLE_WORD_ART_PRESETS.map((p) => {
+                const active = design.titleArt.presetId === p.id
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        titleArt: { ...prev.titleArt, presetId: p.id, ...p.patch },
+                      }))
+                    }
+                    className={`rounded-lg border px-2.5 py-2 text-left text-[12px] transition-colors ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--bg-elevated)] font-medium text-[var(--accent)]'
+                        : 'border-[var(--line)] bg-[var(--bg-elevated)]/70 text-[var(--ink)] hover:border-[var(--brass)]'
+                    }`}
+                  >
+                    {locale === 'en' ? p.labelEn : p.labelZh}
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Font' : '标题字体'}</span>
-              <label className="cursor-pointer text-[10px] text-[var(--accent)] hover:underline">
-                {locale === 'en' ? '+ Upload font' : '+ 上传字体'}
+              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Font' : '标题字体'}</span>
+              <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[var(--accent)] hover:underline">
+                <IconUpload size={12} />
+                <span>{locale === 'en' ? 'Upload' : '上传字体'}</span>
                 <input
                   type="file"
                   accept=".ttf,.otf,.woff2"
@@ -369,9 +429,9 @@ export function ThemeLayoutTab({
                   titleArt: { ...prev.titleArt, fontId: e.target.value },
                 }))
               }
-              className="input-field w-full py-1 text-xs"
+              className="input-field h-9 w-full rounded-lg text-[12px]"
             >
-              <optgroup label={locale === 'en' ? 'Self-hosted OFL Fonts' : '内置开源艺术字体'}>
+              <optgroup label={locale === 'en' ? 'Self-hosted Fonts' : '内置开源字体'}>
                 {MAKER_FONTS.filter((f) => f.kind === 'self-hosted').map((f) => (
                   <option key={f.id} value={f.id}>
                     {locale === 'en' ? f.labelEn : f.labelZh}
@@ -397,164 +457,168 @@ export function ThemeLayoutTab({
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-3">
             <label className="block space-y-1">
-              <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Apply To' : '应用范围'}</span>
-              <select
-                value={design.titleArt.target}
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Font Size' : '字号'}</span>
+                <span>{design.titleArt.fontSize}px</span>
+              </div>
+              <input
+                type="range"
+                min={26}
+                max={82}
+                value={design.titleArt.fontSize}
                 onChange={(e) =>
                   onUpdateDesign((prev) => ({
                     ...prev,
-                    titleArt: { ...prev.titleArt, target: e.target.value as 'front' | 'back' | 'both' },
+                    titleArt: { ...prev.titleArt, fontSize: Number(e.target.value) },
                   }))
                 }
-                className="input-field w-full py-1 text-xs"
-              >
-                <option value="both">{locale === 'en' ? 'Front & Back' : '正反面'}</option>
-                <option value="front">{locale === 'en' ? 'Front Only' : '仅正面'}</option>
-                <option value="back">{locale === 'en' ? 'Back Only' : '仅背面'}</option>
-              </select>
+                className="w-full accent-[var(--accent)]"
+              />
             </label>
             <label className="block space-y-1">
-              <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Align' : '对齐'}</span>
-              <select
-                value={design.titleArt.align}
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Letter Spacing' : '字间距'}</span>
+                <span>{design.titleArt.letterSpacing}px</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={20}
+                value={design.titleArt.letterSpacing}
                 onChange={(e) =>
                   onUpdateDesign((prev) => ({
                     ...prev,
-                    titleArt: { ...prev.titleArt, align: e.target.value as 'left' | 'center' | 'right' },
+                    titleArt: { ...prev.titleArt, letterSpacing: Number(e.target.value) },
                   }))
                 }
-                className="input-field w-full py-1 text-xs"
-              >
-                <option value="center">居中</option>
-                <option value="left">左对齐</option>
-                <option value="right">右对齐</option>
-              </select>
+                className="w-full accent-[var(--accent)]"
+              />
             </label>
           </div>
 
-          <div className="space-y-1">
-            <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Fill Texture' : '填充纹理'}</span>
-            <div className="flex flex-wrap gap-1">
-              {TEXTURES.map((tx) => (
-                <button
-                  key={tx.id}
-                  type="button"
-                  onClick={() =>
+          <MakerAccordion title={locale === 'en' ? 'Frames, Textures & Effects' : '进阶装饰与特效'}>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-1">
+                <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Apply To' : '应用范围'}</span>
+                <select
+                  value={design.titleArt.target}
+                  onChange={(e) =>
                     onUpdateDesign((prev) => ({
                       ...prev,
-                      titleArt: { ...prev.titleArt, textureId: tx.id },
+                      titleArt: { ...prev.titleArt, target: e.target.value as 'front' | 'back' | 'both' },
                     }))
                   }
-                  className={`rounded px-1.5 py-0.5 text-[10px] ${
-                    design.titleArt.textureId === tx.id
-                      ? 'bg-[var(--accent)] text-[#FBF8F0]'
-                      : 'bg-[var(--bg-desk)]/70 text-[var(--ink-muted)]'
-                  }`}
+                  className="input-field h-8 w-full rounded-md text-[12px]"
                 >
-                  {tx.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Banner Frame' : '横幅装饰框'}</span>
-            <div className="flex flex-wrap gap-1">
-              {BANNERS.map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() =>
+                  <option value="both">{locale === 'en' ? 'Front & Back' : '正反面'}</option>
+                  <option value="front">{locale === 'en' ? 'Front Only' : '仅正面'}</option>
+                  <option value="back">{locale === 'en' ? 'Back Only' : '仅背面'}</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Align' : '对齐'}</span>
+                <select
+                  value={design.titleArt.align}
+                  onChange={(e) =>
                     onUpdateDesign((prev) => ({
                       ...prev,
-                      titleArt: { ...prev.titleArt, bannerId: b.id },
+                      titleArt: { ...prev.titleArt, align: e.target.value as 'left' | 'center' | 'right' },
                     }))
                   }
-                  className={`rounded px-1.5 py-0.5 text-[10px] ${
-                    design.titleArt.bannerId === b.id
-                      ? 'bg-[#35536B] text-[#FBF8F0]'
-                      : 'bg-[var(--bg-desk)]/70 text-[var(--ink-muted)]'
-                  }`}
+                  className="input-field h-8 w-full rounded-md text-[12px]"
                 >
-                  {b.label}
-                </button>
-              ))}
+                  <option value="center">居中</option>
+                  <option value="left">左对齐</option>
+                  <option value="right">右对齐</option>
+                </select>
+              </label>
             </div>
-          </div>
 
-          <div className="space-y-1">
-            <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Text Effect' : '文字特效'}</span>
-            <div className="flex flex-wrap gap-1">
-              {EFFECTS.map((ef) => (
-                <button
-                  key={ef.id}
-                  type="button"
-                  onClick={() =>
-                    onUpdateDesign((prev) => ({
-                      ...prev,
-                      titleArt: { ...prev.titleArt, effectId: ef.id },
-                    }))
-                  }
-                  className={`rounded px-1.5 py-0.5 text-[10px] ${
-                    design.titleArt.effectId === ef.id
-                      ? 'bg-[var(--ink)] text-[#FBF8F0]'
-                      : 'bg-[var(--bg-desk)]/70 text-[var(--ink-muted)]'
-                  }`}
-                >
-                  {ef.label}
-                </button>
-              ))}
+            <div className="space-y-1.5">
+              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Texture' : '填充纹理'}</span>
+              <div className="flex flex-wrap gap-1">
+                {TEXTURES.map((tx) => (
+                  <button
+                    key={tx.id}
+                    type="button"
+                    onClick={() =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        titleArt: { ...prev.titleArt, textureId: tx.id },
+                      }))
+                    }
+                    className={`rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                      design.titleArt.textureId === tx.id
+                        ? 'border-[var(--accent)]/50 bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                        : 'border-[var(--line)] bg-[var(--bg-elevated)]/60 text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {tx.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <label className="block space-y-1">
-            <div className="flex justify-between text-[var(--ink-muted)]">
-              <span>{locale === 'en' ? 'Font Size' : '标题字号'}</span>
-              <span>{design.titleArt.fontSize}px</span>
+            <div className="space-y-1.5">
+              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Banner Frame' : '标题框饰'}</span>
+              <div className="flex flex-wrap gap-1">
+                {BANNERS.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        titleArt: { ...prev.titleArt, bannerId: b.id },
+                      }))
+                    }
+                    className={`rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                      design.titleArt.bannerId === b.id
+                        ? 'border-[var(--accent)]/50 bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                        : 'border-[var(--line)] bg-[var(--bg-elevated)]/60 text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <input
-              type="range"
-              min={26}
-              max={82}
-              value={design.titleArt.fontSize}
-              onChange={(e) =>
-                onUpdateDesign((prev) => ({
-                  ...prev,
-                  titleArt: { ...prev.titleArt, fontSize: Number(e.target.value) },
-                }))
-              }
-              className="w-full accent-[var(--accent)]"
-            />
-          </label>
 
-          <label className="block space-y-1">
-            <div className="flex justify-between text-[var(--ink-muted)]">
-              <span>{locale === 'en' ? 'Letter Spacing' : '字间距'}</span>
-              <span>{design.titleArt.letterSpacing}px</span>
+            <div className="space-y-1.5">
+              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Effect' : '文字质感'}</span>
+              <div className="flex flex-wrap gap-1">
+                {EFFECTS.map((ef) => (
+                  <button
+                    key={ef.id}
+                    type="button"
+                    onClick={() =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        titleArt: { ...prev.titleArt, effectId: ef.id },
+                      }))
+                    }
+                    className={`rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                      design.titleArt.effectId === ef.id
+                        ? 'border-[var(--accent)]/50 bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                        : 'border-[var(--line)] bg-[var(--bg-elevated)]/60 text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {ef.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <input
-              type="range"
-              min={0}
-              max={20}
-              value={design.titleArt.letterSpacing}
-              onChange={(e) =>
-                onUpdateDesign((prev) => ({
-                  ...prev,
-                  titleArt: { ...prev.titleArt, letterSpacing: Number(e.target.value) },
-                }))
-              }
-              className="w-full accent-[var(--accent)]"
-            />
-          </label>
+          </MakerAccordion>
         </div>
       ) : null}
 
+      {/* Layout & Spacing */}
       {subTab === 'layout' ? (
-        <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
-          <label className="block space-y-1">
-            <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Canvas Format' : '画幅尺寸'}</span>
+        <div className="flex-1 space-y-4 overflow-y-auto p-3 text-[12px]">
+          <label className="block space-y-1.5">
+            <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Canvas Format' : '画幅尺寸'}</span>
             <select
               data-testid="maker-format-select"
               value={design.layout.format}
@@ -564,7 +628,7 @@ export function ThemeLayoutTab({
                   layout: { ...prev.layout, format: e.target.value as MakerCanvasFormatId },
                 }))
               }
-              className="input-field w-full py-1 text-xs"
+              className="input-field h-9 w-full rounded-lg text-[12px]"
             >
               {MAKER_FORMATS.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -577,7 +641,7 @@ export function ThemeLayoutTab({
           {design.layout.format === 'custom' ? (
             <div className="grid grid-cols-2 gap-2">
               <label className="block space-y-1">
-                <span className="text-[var(--ink-muted)]">宽 (px)</span>
+                <span className="text-[11px] text-[var(--ink-muted)]">宽 (px)</span>
                 <input
                   type="number"
                   value={design.layout.customWidth}
@@ -587,11 +651,11 @@ export function ThemeLayoutTab({
                       layout: { ...prev.layout, customWidth: Number(e.target.value) || 794 },
                     }))
                   }
-                  className="input-field w-full py-1 text-xs"
+                  className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[var(--ink-muted)]">高 (px)</span>
+                <span className="text-[11px] text-[var(--ink-muted)]">高 (px)</span>
                 <input
                   type="number"
                   value={design.layout.customHeight}
@@ -601,74 +665,32 @@ export function ThemeLayoutTab({
                       layout: { ...prev.layout, customHeight: Number(e.target.value) || 1123 },
                     }))
                   }
-                  className="input-field w-full py-1 text-xs"
+                  className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
                 />
               </label>
             </div>
           ) : null}
 
-          <label className="flex items-center justify-between rounded border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-2">
-            <span>{locale === 'en' ? 'Auto-fit Typography' : '自动适配字号与间距'}</span>
-            <input
-              type="checkbox"
-              checked={design.layout.autoFit}
+          <label className="block space-y-1">
+            <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Column Balance' : '双栏分布方式'}</span>
+            <select
+              value={design.layout.columnBalance}
               onChange={(e) =>
                 onUpdateDesign((prev) => ({
                   ...prev,
-                  layout: { ...prev.layout, autoFit: e.target.checked },
+                  layout: { ...prev.layout, columnBalance: e.target.value as ColumnBalanceMode },
                 }))
               }
-              className="accent-[var(--accent)]"
-            />
+              className="input-field h-9 w-full rounded-lg text-[12px]"
+            >
+              <option value="left_first">{locale === 'en' ? 'Smart Left-First' : '智能左优先'}</option>
+              <option value="strict_left">{locale === 'en' ? 'Strict Left Heavy' : '严格左多右少'}</option>
+              <option value="height_balanced">{locale === 'en' ? 'Height Balanced' : '按高度自动均衡'}</option>
+            </select>
           </label>
 
-          {!design.layout.autoFit ? (
-            <div className="space-y-2 rounded border border-[var(--line)] bg-[var(--bg-panel)] p-2">
-              <label className="block space-y-0.5">
-                <div className="flex justify-between text-[11px] text-[var(--ink-muted)]">
-                  <span>{locale === 'en' ? 'Font Size' : '字号'}</span>
-                  <span>{design.layout.fontSize}px</span>
-                </div>
-                <input
-                  type="range"
-                  min={8}
-                  max={16}
-                  step={0.2}
-                  value={design.layout.fontSize}
-                  onChange={(e) =>
-                    onUpdateDesign((prev) => ({
-                      ...prev,
-                      layout: { ...prev.layout, fontSize: Number(e.target.value) },
-                    }))
-                  }
-                  className="w-full accent-[var(--accent)]"
-                />
-              </label>
-              <label className="block space-y-0.5">
-                <div className="flex justify-between text-[11px] text-[var(--ink-muted)]">
-                  <span>{locale === 'en' ? 'Line Height' : '行高'}</span>
-                  <span>{design.layout.lineHeight.toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={1.15}
-                  max={1.7}
-                  step={0.02}
-                  value={design.layout.lineHeight}
-                  onChange={(e) =>
-                    onUpdateDesign((prev) => ({
-                      ...prev,
-                      layout: { ...prev.layout, lineHeight: Number(e.target.value) },
-                    }))
-                  }
-                  className="w-full accent-[var(--accent)]"
-                />
-              </label>
-            </div>
-          ) : null}
-
-          <label className="block space-y-0.5">
-            <div className="flex justify-between text-[11px] text-[var(--ink-muted)]">
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
               <span>{locale === 'en' ? 'Icon Scale' : '图标缩放'}</span>
               <span>{design.layout.iconScale.toFixed(2)}×</span>
             </div>
@@ -688,68 +710,93 @@ export function ThemeLayoutTab({
             />
           </label>
 
-          <label className="block space-y-1">
-            <span className="text-[var(--ink-muted)]">{locale === 'en' ? 'Column Balance' : '双栏分布方式'}</span>
-            <select
-              value={design.layout.columnBalance}
-              onChange={(e) =>
+          <div className="space-y-1 border-t border-[var(--line)] pt-3">
+            <MakerSwitch
+              label={locale === 'en' ? 'Auto-fit Typography' : '自动适配字号与间距'}
+              checked={design.layout.autoFit}
+              onChange={(v) =>
                 onUpdateDesign((prev) => ({
                   ...prev,
-                  layout: { ...prev.layout, columnBalance: e.target.value as ColumnBalanceMode },
+                  layout: { ...prev.layout, autoFit: v },
                 }))
               }
-              className="input-field w-full py-1 text-xs"
-            >
-              <option value="left_first">{locale === 'en' ? 'Smart Left-First' : '智能左优先'}</option>
-              <option value="strict_left">{locale === 'en' ? 'Strict Left Heavy' : '严格左多右少'}</option>
-              <option value="height_balanced">{locale === 'en' ? 'Height Balanced' : '按高度自动均衡'}</option>
-            </select>
-          </label>
+            />
+            {!design.layout.autoFit ? (
+              <div className="mx-2 space-y-2.5 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                    <span>{locale === 'en' ? 'Font Size' : '正文字号'}</span>
+                    <span>{design.layout.fontSize}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={8}
+                    max={16}
+                    step={0.2}
+                    value={design.layout.fontSize}
+                    onChange={(e) =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        layout: { ...prev.layout, fontSize: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                    <span>{locale === 'en' ? 'Line Height' : '正文行高'}</span>
+                    <span>{design.layout.lineHeight.toFixed(2)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1.15}
+                    max={1.7}
+                    step={0.02}
+                    value={design.layout.lineHeight}
+                    onChange={(e) =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        layout: { ...prev.layout, lineHeight: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+              </div>
+            ) : null}
 
-          <label className="flex items-center justify-between">
-            <span>{locale === 'en' ? 'Show Travellers on Front' : '正面显示旅行者'}</span>
-            <input
-              type="checkbox"
+            <MakerSwitch
+              label={locale === 'en' ? 'Travellers on Front' : '正面显示旅行者'}
               checked={design.layout.showTravelersOnFront}
-              onChange={(e) =>
+              onChange={(v) =>
                 onUpdateDesign((prev) => ({
                   ...prev,
-                  layout: { ...prev.layout, showTravelersOnFront: e.target.checked },
+                  layout: { ...prev.layout, showTravelersOnFront: v },
                 }))
               }
-              className="accent-[var(--accent)]"
             />
-          </label>
-
-          <label className="flex items-center justify-between">
-            <span>{locale === 'en' ? 'Center Single Special Role' : '单个传奇/奇遇居中显示'}</span>
-            <input
-              type="checkbox"
+            <MakerSwitch
+              label={locale === 'en' ? 'Center Single Special' : '单个传奇/奇遇居中'}
               checked={design.layout.centerSingleSpecial}
-              onChange={(e) =>
+              onChange={(v) =>
                 onUpdateDesign((prev) => ({
                   ...prev,
-                  layout: { ...prev.layout, centerSingleSpecial: e.target.checked },
+                  layout: { ...prev.layout, centerSingleSpecial: v },
                 }))
               }
-              className="accent-[var(--accent)]"
             />
-          </label>
-
-          <label className="flex items-center justify-between">
-            <span>{locale === 'en' ? 'Blend White Icon Backgrounds' : '图标白底融合'}</span>
-            <input
-              type="checkbox"
+            <MakerSwitch
+              label={locale === 'en' ? 'Blend White Icon BG' : '图标白底融合'}
               checked={design.layout.iconWhiteBlend}
-              onChange={(e) =>
+              onChange={(v) =>
                 onUpdateDesign((prev) => ({
                   ...prev,
-                  layout: { ...prev.layout, iconWhiteBlend: e.target.checked },
+                  layout: { ...prev.layout, iconWhiteBlend: v },
                 }))
               }
-              className="accent-[var(--accent)]"
             />
-          </label>
+          </div>
         </div>
       ) : null}
     </div>

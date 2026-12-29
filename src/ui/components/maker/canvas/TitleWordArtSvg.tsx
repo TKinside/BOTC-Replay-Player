@@ -20,17 +20,18 @@ export const TITLE_WORD_ART_PRESETS: readonly {
 }[] = [
   {
     id: 'brass-engraved',
-    labelZh: '古铜烫金',
-    labelEn: 'Brass Engraved',
+    labelZh: '古铜雕版',
+    labelEn: 'Bronze Press',
     patch: {
       mode: 'text',
       colorMode: 'gradient',
-      gradientStart: '#B98D3E',
-      gradientEnd: '#593A12',
+      gradientStart: '#3B2618',
+      gradientEnd: '#1F1610',
       gradientAngle: 180,
-      textureId: 'gold-foil',
+      textureId: 'none',
       bannerId: 'double-rule',
-      effectId: 'emboss',
+      effectId: 'drop-shadow',
+      italic: false,
       letterSpacing: 6,
     },
   },
@@ -41,18 +42,19 @@ export const TITLE_WORD_ART_PRESETS: readonly {
     patch: {
       mode: 'text',
       colorMode: 'gradient',
-      gradientStart: '#A62D2A',
-      gradientEnd: '#4E1412',
-      gradientAngle: 165,
+      gradientStart: '#8E2B26',
+      gradientEnd: '#4A1815',
+      gradientAngle: 180,
       textureId: 'crimson-lacquer',
       bannerId: 'scroll-ribbon',
-      effectId: '3d-extrude',
-      letterSpacing: 8,
+      effectId: 'engraved',
+      italic: false,
+      letterSpacing: 7,
     },
   },
   {
     id: 'ink-calligraphy',
-    labelZh: '水墨浓淡',
+    labelZh: '松烟水墨',
     labelEn: 'Ink Wash',
     patch: {
       mode: 'text',
@@ -60,8 +62,9 @@ export const TITLE_WORD_ART_PRESETS: readonly {
       color: '#1E1A16',
       textureId: 'ink-wash',
       bannerId: 'cloud-frame',
-      effectId: 'drop-shadow',
-      letterSpacing: 10,
+      effectId: 'none',
+      italic: false,
+      letterSpacing: 8,
     },
   },
   {
@@ -71,42 +74,45 @@ export const TITLE_WORD_ART_PRESETS: readonly {
     patch: {
       mode: 'text',
       colorMode: 'gradient',
-      gradientStart: '#2D665F',
-      gradientEnd: '#193B36',
+      gradientStart: '#2C5C56',
+      gradientEnd: '#193532',
       gradientAngle: 180,
       textureId: 'celadon',
       bannerId: 'compass-seal',
-      effectId: 'double-stroke',
+      effectId: 'drop-shadow',
+      italic: false,
       letterSpacing: 6,
     },
   },
   {
     id: 'gothic-night',
-    labelZh: '暗夜金辉',
+    labelZh: '暗夜鎏金',
     labelEn: 'Gothic Gold',
     patch: {
       mode: 'text',
       colorMode: 'gradient',
-      gradientStart: '#F2D58C',
-      gradientEnd: '#9E742B',
+      gradientStart: '#E2C478',
+      gradientEnd: '#987131',
       gradientAngle: 180,
-      textureId: 'starlight',
+      textureId: 'gold-foil',
       bannerId: 'gothic-arch',
-      effectId: 'glow',
+      effectId: 'drop-shadow',
+      italic: false,
       letterSpacing: 7,
     },
   },
   {
     id: 'clean-press',
-    labelZh: '活字极简',
+    labelZh: '活字素刻',
     labelEn: 'Clean Press',
     patch: {
       mode: 'text',
       colorMode: 'solid',
       color: '#2B241E',
       textureId: 'none',
-      bannerId: 'wax-crest',
-      effectId: 'vintage-stamp',
+      bannerId: 'double-rule',
+      effectId: 'none',
+      italic: false,
       letterSpacing: 5,
     },
   },
@@ -276,7 +282,7 @@ export function TitleWordArtSvg({
             <stop offset="100%" stopColor="#92754F" />
           </linearGradient>
           <filter id={`${uid}-shadow`} x="-15%" y="-20%" width="130%" height="140%">
-            <feDropShadow dx="1.5" dy="2.5" stdDeviation="2" floodColor="#1A120A" floodOpacity="0.28" />
+            <feDropShadow dx="0.8" dy="1.4" stdDeviation="1.2" floodColor="#1A120A" floodOpacity="0.16" />
           </filter>
           <filter id={`${uid}-glow`} x="-25%" y="-25%" width="150%" height="150%">
             <feGaussianBlur stdDeviation="3.2" result="blur" />

@@ -6,6 +6,8 @@ import {
   type MakerCustomFontAsset,
   type MakerDraft,
 } from '@/lib/maker/types'
+import { IconClocktowerEmblem } from '../MakerIcons'
+import { SheetFrameOverlay } from './SheetFrameOverlay'
 import { TitleWordArtSvg } from './TitleWordArtSvg'
 
 export interface ScriptSheetBackPageProps {
@@ -124,6 +126,13 @@ export function ScriptSheetBackPage({
         />
       ) : null}
 
+      <SheetFrameOverlay
+        frame={theme.frame}
+        color={theme.borderColor}
+        isDark={Boolean(theme.isDark)}
+        inset={16}
+      />
+
       {/* Center cover title block */}
       <div
         style={{
@@ -147,19 +156,12 @@ export function ScriptSheetBackPage({
         ) : (
           <div
             style={{
-              width: '88px',
-              height: '88px',
+              padding: '6px',
               borderRadius: '9999px',
-              border: `2px solid ${theme.accentColor}88`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '34px',
-              color: theme.accentColor,
-              backgroundColor: theme.isDark ? 'rgba(0,0,0,0.22)' : 'rgba(255,252,244,0.6)',
+              backgroundColor: theme.isDark ? 'rgba(0,0,0,0.2)' : 'rgba(255,252,244,0.52)',
             }}
           >
-            ⧖
+            <IconClocktowerEmblem size={96} color={theme.accentColor} />
           </div>
         )}
 
@@ -225,53 +227,55 @@ export function ScriptSheetBackPage({
                 borderCollapse: 'collapse',
                 fontSize: '12px',
                 textAlign: 'center',
-                backgroundColor: theme.isDark ? 'rgba(15,15,20,0.68)' : 'rgba(255,252,244,0.88)',
-                border: `1px solid ${theme.borderColor}66`,
+                fontVariantNumeric: 'tabular-nums',
+                backgroundColor: theme.isDark ? 'rgba(15,15,20,0.56)' : 'rgba(255,252,244,0.72)',
+                borderTop: `1.5px solid ${theme.borderColor}88`,
+                borderBottom: `1.5px solid ${theme.borderColor}88`,
               }}
             >
               <thead>
-                <tr style={{ backgroundColor: `${theme.accentColor}1E`, color: theme.inkColor }}>
-                  <th style={{ padding: '6px 4px', border: `1px solid ${theme.borderColor}44` }}>
+                <tr style={{ color: theme.inkColor, borderBottom: `1px solid ${theme.borderColor}66` }}>
+                  <th style={{ padding: '7px 6px', textAlign: 'left', fontWeight: 600, fontSize: '11px', letterSpacing: '0.08em', color: theme.mutedColor }}>
                     {locale === 'en' ? 'Players' : '人数'}
                   </th>
                   {rows.map((r, i) => (
-                    <th key={i} style={{ padding: '6px 4px', border: `1px solid ${theme.borderColor}44` }}>
+                    <th key={i} style={{ padding: '7px 4px', fontWeight: 700 }}>
                       {r.players}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td style={{ padding: '5px 4px', fontWeight: 700, color: theme.factionColors.townsfolk, border: `1px solid ${theme.borderColor}33` }}>
+                <tr style={{ borderBottom: `1px solid ${theme.borderColor}24` }}>
+                  <td style={{ padding: '6px 6px', textAlign: 'left', fontWeight: 600, color: theme.factionColors.townsfolk }}>
                     {locale === 'en' ? 'Town' : '镇民'}
                   </td>
                   {rows.map((r, i) => (
-                    <td key={i} style={{ padding: '5px 4px', border: `1px solid ${theme.borderColor}33` }}>{r.townsfolk}</td>
+                    <td key={i} style={{ padding: '6px 4px' }}>{r.townsfolk}</td>
                   ))}
                 </tr>
-                <tr>
-                  <td style={{ padding: '5px 4px', fontWeight: 700, color: theme.factionColors.outsider, border: `1px solid ${theme.borderColor}33` }}>
+                <tr style={{ borderBottom: `1px solid ${theme.borderColor}24` }}>
+                  <td style={{ padding: '6px 6px', textAlign: 'left', fontWeight: 600, color: theme.factionColors.outsider }}>
                     {locale === 'en' ? 'Out' : '外来'}
                   </td>
                   {rows.map((r, i) => (
-                    <td key={i} style={{ padding: '5px 4px', border: `1px solid ${theme.borderColor}33` }}>{r.outsiders}</td>
+                    <td key={i} style={{ padding: '6px 4px' }}>{r.outsiders}</td>
                   ))}
                 </tr>
-                <tr>
-                  <td style={{ padding: '5px 4px', fontWeight: 700, color: theme.factionColors.minion, border: `1px solid ${theme.borderColor}33` }}>
+                <tr style={{ borderBottom: `1px solid ${theme.borderColor}24` }}>
+                  <td style={{ padding: '6px 6px', textAlign: 'left', fontWeight: 600, color: theme.factionColors.minion }}>
                     {locale === 'en' ? 'Min' : '爪牙'}
                   </td>
                   {rows.map((r, i) => (
-                    <td key={i} style={{ padding: '5px 4px', border: `1px solid ${theme.borderColor}33` }}>{r.minions}</td>
+                    <td key={i} style={{ padding: '6px 4px' }}>{r.minions}</td>
                   ))}
                 </tr>
                 <tr>
-                  <td style={{ padding: '5px 4px', fontWeight: 700, color: theme.factionColors.demon, border: `1px solid ${theme.borderColor}33` }}>
+                  <td style={{ padding: '6px 6px', textAlign: 'left', fontWeight: 600, color: theme.factionColors.demon }}>
                     {locale === 'en' ? 'Dem' : '恶魔'}
                   </td>
                   {rows.map((r, i) => (
-                    <td key={i} style={{ padding: '5px 4px', border: `1px solid ${theme.borderColor}33` }}>{r.demons}</td>
+                    <td key={i} style={{ padding: '6px 4px' }}>{r.demons}</td>
                   ))}
                 </tr>
               </tbody>
@@ -280,18 +284,30 @@ export function ScriptSheetBackPage({
         ) : null}
 
         {design.components.showBackQrCode && qrSvg ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '10px 12px 9px',
+              borderRadius: '4px',
+              backgroundColor: theme.isDark ? 'rgba(15,15,20,0.48)' : 'rgba(255,252,244,0.82)',
+              border: `1px solid ${theme.borderColor}55`,
+              outline: `1px solid ${theme.borderColor}26`,
+              outlineOffset: '-4px',
+            }}
+          >
             <div
               style={{
-                padding: '6px',
-                borderRadius: '4px',
+                padding: '4px',
+                borderRadius: '2px',
                 backgroundColor: '#FBF8F0',
-                border: `1px solid ${theme.borderColor}66`,
                 lineHeight: 0,
               }}
               dangerouslySetInnerHTML={{ __html: qrSvg }}
             />
-            <span style={{ fontSize: '10px', color: theme.mutedColor }}>
+            <span style={{ fontSize: '9.5px', letterSpacing: '0.1em', color: theme.mutedColor }}>
               {design.components.backQrLabel || (locale === 'en' ? 'Scan for script details' : '扫码查看剧本详情')}
             </span>
           </div>
