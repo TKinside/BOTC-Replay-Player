@@ -1,6 +1,12 @@
 import { computeAutoFitMetrics, splitRolesIntoColumns } from '@/lib/maker/autoFit'
 import { computeNightOrderStrips, type NightOrderEntry } from '@/lib/maker/nightOrder'
-import { buildProceduralPatternCss, getMakerTheme, resolveThemeImageUrl } from '@/lib/maker/themes'
+import {
+  buildProceduralPatternCss,
+  getMakerTheme,
+  hexToRgba,
+  resolveThemeImageUrl,
+  scaleInsetForDimensions,
+} from '@/lib/maker/themes'
 import {
   resolveCanvasDimensions,
   type MakerCustomFontAsset,
@@ -305,6 +311,15 @@ export function ScriptSheetFrontPage({
   const paperBg = design.paperBgColor || theme.paperBgColor
   const stripBg = design.nightStripBgColor || theme.nightStripBgColor
   const stripText = design.nightStripTextColor || theme.nightStripTextColor
+  const inset = metrics.contentInset
+  const isCustomFrontBg = Boolean(design.customImages.frontBgUrl)
+  const veil = frontBgSrc && !isCustomFrontBg ? theme.frontVeil : null
+  const scaledVeilInset = veil ? scaleInsetForDimensions(veil.inset, dims.widthPx, dims.heightPx) : null
+  const veilColor = veil ? hexToRgba(paperBg, veil.opacity) : ''
+  const titleMaxWidth = Math.max(
+    260,
+    dims.widthPx - (design.components.showNightStrips ? 100 : 0) - inset.left - inset.right - (draft.logoUrl ? 72 : 12),
+  )
 
   const teamLabels = locale === 'en' ? TEAM_LABELS_EN : TEAM_LABELS_ZH
   const promotedRoles = draft.roles.filter((r) => r.movedToTopNotice)
@@ -470,36 +485,6 @@ export function ScriptSheetFrontPage({
         boxShadow: interactive ? '0 16px 42px rgba(40,30,18,0.18)' : 'none',
       }}
     >
-      {/* Background illustration or procedural pattern */}
-      {frontBgSrc ? (
-        <img
-          src={frontBgSrc}
-          alt=""
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            opacity: Math.max(0, Math.min(1, design.illustrationOpacity / 100)),
-            pointerEvents: 'none',
-          }}
-        />
-      ) : null}
-      {patternCss !== 'none' ? (
-        <div
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            backgroundImage: patternCss,
-            opacity: Math.max(0, Math.min(1, design.illustrationOpacity / 100)),
-            pointerEvents: 'none',
-          }}
-        />
-      ) : null}
-
       {/* Custom Header / Footer banner images */}
       {design.customImages.headerUrl ? (
         <img
@@ -551,31 +536,98 @@ export function ScriptSheetFrontPage({
         </div>
       ) : null}
 
-      {/* Main Sheet Body */}
+      {/* Main Sheet Body — artwork lives inside so side night strips never clip framed borders */}
       <div
         style={{
           position: 'relative',
           zIndex: 2,
           flex: 1,
           minWidth: 0,
+          overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
-          padding: `${metrics.headerPadTop}px 28px 18px`,
+          backgroundColor: paperBg,
         }}
       >
-        <SheetFrameOverlay
-          frame={theme.frame}
-          color={theme.borderColor}
-          isDark={Boolean(theme.isDark)}
-          inset={10}
-        />
+        {frontBgSrc ? (
+          <img
+            src={frontBgSrc}
+            alt=""
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: isCustomFrontBg ? 'cover' : theme.imageFit,
+              opacity: Math.max(0, Math.min(1, design.illustrationOpacity / 100)),
+              pointerEvents: 'none',
+              zIndex: 0,
+            }}
+          />
+        ) : null}
+        {patternCss !== 'none' ? (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backgroundImage: patternCss,
+              opacity: Math.max(0, Math.min(1, design.illustrationOpacity / 100)),
+              pointerEvents: 'none',
+              zIndex: 0,
+            }}
+          />
+        ) : null}
+
+        {/* Feathered paper reading veil between illustration and role text */}
+        {veil && scaledVeilInset ? (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              top: `${scaledVeilInset.top}px`,
+              right: `${scaledVeilInset.right}px`,
+              bottom: `${scaledVeilInset.bottom}px`,
+              left: `${scaledVeilInset.left}px`,
+              borderRadius: `${veil.radius}px`,
+              backgroundColor: veilColor,
+              boxShadow: `0 0 ${veil.feather}px ${Math.round(veil.feather * 0.55)}px ${veilColor}`,
+              pointerEvents: 'none',
+              zIndex: 1,
+            }}
+          />
+        ) : null}
+
+        {/* Inline SVG frame only for procedural themes (avoids double borders over illustrated artwork) */}
+        {!frontBgSrc ? (
+          <SheetFrameOverlay
+            frame={theme.frame}
+            color={theme.borderColor}
+            isDark={Boolean(theme.isDark)}
+            inset={10}
+          />
+        ) : null}
+
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 2,
+            flex: 1,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            padding: `${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px`,
+          }}
+        >
         {/* Top-right circular author badge & player count */}
         {design.components.showAuthorBadge && (draft.author || draft.playerCountLabel) ? (
           <div
             style={{
               position: 'absolute',
-              top: '20px',
-              right: '26px',
+              top: `${Math.max(16, inset.top - 18)}px`,
+              right: `${Math.max(20, inset.right)}px`,
+              zIndex: 3,
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'flex-end',
@@ -626,7 +678,7 @@ export function ScriptSheetFrontPage({
               subtitle={draft.subtitle}
               config={design.titleArt}
               customFonts={customFonts}
-              maxWidth={dims.widthPx - (design.components.showNightStrips ? 180 : 90)}
+              maxWidth={titleMaxWidth}
               inkFallback={theme.inkColor}
               accentFallback={theme.accentColor}
             />
@@ -800,6 +852,7 @@ export function ScriptSheetFrontPage({
             {design.components.footerCreditText}
           </div>
         ) : null}
+        </div>
       </div>
 
       {/* Right Other-Night Strip */}

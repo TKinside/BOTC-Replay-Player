@@ -94,6 +94,40 @@ describe('src/lib/maker engines', () => {
     expect(expFit.fontSize).toBeLessThanOrEqual(tbFit.fontSize)
   })
 
+  it('adapts all 50 themes with safe insets, valid opacities, high-contrast title colors, and overflow-free TB fit', () => {
+    const luminance = (hex: string): number => {
+      const clean = hex.replace('#', '')
+      const r = Number.parseInt(clean.slice(0, 2), 16) / 255
+      const g = Number.parseInt(clean.slice(2, 4), 16) / 255
+      const b = Number.parseInt(clean.slice(4, 6), 16) / 255
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const tb = buildDraftFromPreset('tb')
+
+    for (const theme of MAKER_THEMES) {
+      expect(theme.frontIllustrationOpacity).toBeGreaterThanOrEqual(30)
+      expect(theme.frontIllustrationOpacity).toBeLessThanOrEqual(95)
+      expect(theme.backIllustrationOpacity).toBeGreaterThanOrEqual(theme.frontIllustrationOpacity)
+      expect(theme.frontContentInset.top).toBeGreaterThanOrEqual(24)
+      expect(theme.frontContentInset.bottom).toBeGreaterThanOrEqual(20)
+      expect(theme.frontContentInset.left).toBeGreaterThanOrEqual(24)
+      expect(theme.frontContentInset.right).toBeGreaterThanOrEqual(24)
+      if (theme.isDark) {
+        expect(luminance(theme.titleColors.start)).toBeGreaterThan(0.55)
+      } else {
+        expect(luminance(theme.titleColors.start)).toBeLessThan(0.45)
+      }
+      const fit = computeAutoFitMetrics(tb.roles, {
+        ...DEFAULT_MAKER_DESIGN,
+        themeId: theme.id,
+        paperBgColor: theme.paperBgColor,
+        illustrationOpacity: theme.frontIllustrationOpacity,
+      })
+      expect(fit.estimatedOverflow).toBe(false)
+      expect(fit.fontSize).toBeGreaterThanOrEqual(9.1)
+    }
+  })
+
   it('round-trips Townsquare JSON and parses expansion role packs', () => {
     const draft = buildDraftFromPreset('tb')
     draft.author = 'TKinside'

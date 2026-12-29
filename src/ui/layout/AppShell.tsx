@@ -675,7 +675,7 @@ export function AppShell() {
             />
           </motion.div>
         ) : null}
-        {activeBanner ? (
+        {activeBanner && !hideChromeForMaker ? (
           <motion.div
             key={activeBanner.id}
             className="relative z-10"

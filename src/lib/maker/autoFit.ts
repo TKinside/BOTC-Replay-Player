@@ -1,3 +1,4 @@
+import { getMakerTheme, scaleInsetForDimensions, type MakerThemeInset } from './themes'
 import {
   resolveCanvasDimensions,
   type ColumnBalanceMode,
@@ -12,6 +13,7 @@ export interface AutoFitMetrics {
   rowGap: number
   colGap: number
   headerPadTop: number
+  contentInset: MakerThemeInset
   sectionGap: number
   singleColumn: boolean
   estimatedOverflow: boolean
@@ -78,6 +80,8 @@ export function computeAutoFitMetrics(
   design: MakerDesignConfig,
 ): AutoFitMetrics {
   const dims = resolveCanvasDimensions(design.layout)
+  const theme = getMakerTheme(design.themeId)
+  const contentInset = scaleInsetForDimensions(theme.frontContentInset, dims.widthPx, dims.heightPx)
   const singleColumn = dims.singleColumn
   const visibleRoles = roles.filter((r) => {
     if (r.movedToTopNotice) return false
@@ -93,20 +97,21 @@ export function computeAutoFitMetrics(
       lineHeight: design.layout.lineHeight,
       rowGap: design.layout.rowGap,
       colGap: design.layout.colGap,
-      headerPadTop: 22,
+      headerPadTop: contentInset.top,
+      contentInset,
       sectionGap: 10,
       singleColumn,
       estimatedOverflow: false,
     }
   }
 
-  const sideStripWidth = design.components.showNightStrips ? 58 * 2 : 24
-  const contentWidth = Math.max(280, dims.widthPx - sideStripWidth - 40)
+  const sideStripWidth = design.components.showNightStrips ? 50 * 2 : 0
+  const contentWidth = Math.max(260, dims.widthPx - sideStripWidth - contentInset.left - contentInset.right)
   const colGap = singleColumn ? 0 : Math.max(12, Math.min(26, design.layout.colGap))
   const colWidth = singleColumn ? contentWidth : (contentWidth - colGap) / 2
 
-  const headerReserve = 128 + (design.components.showTopNotice ? 68 : 0)
-  const footerReserve = (design.components.showBottomHints ? 44 : 0) + (design.components.showFooterCredit ? 28 : 0) + 26
+  const headerReserve = contentInset.top + 96 + (design.components.showTopNotice ? 64 : 0)
+  const footerReserve = contentInset.bottom + (design.components.showBottomHints ? 40 : 0) + (design.components.showFooterCredit ? 24 : 0) + 12
   const availHeight = Math.max(260, dims.heightPx - headerReserve - footerReserve)
 
   // Group count adds small faction header spacing
@@ -137,7 +142,8 @@ export function computeAutoFitMetrics(
         lineHeight,
         rowGap,
         colGap,
-        headerPadTop: 22,
+        headerPadTop: contentInset.top,
+        contentInset,
         sectionGap: fs >= 11 ? 9 : 6,
         singleColumn,
         estimatedOverflow: false,
@@ -151,7 +157,8 @@ export function computeAutoFitMetrics(
     lineHeight: 1.22,
     rowGap: 2,
     colGap,
-    headerPadTop: 14,
+    headerPadTop: contentInset.top,
+    contentInset,
     sectionGap: 5,
     singleColumn,
     estimatedOverflow: true,

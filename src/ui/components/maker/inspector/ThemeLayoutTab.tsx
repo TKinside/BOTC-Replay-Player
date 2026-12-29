@@ -220,6 +220,15 @@ export function ThemeLayoutTab({
                       paperBgColor: theme.paperBgColor,
                       nightStripBgColor: theme.nightStripBgColor,
                       nightStripTextColor: theme.nightStripTextColor,
+                      illustrationOpacity: theme.frontIllustrationOpacity,
+                      titleArt: {
+                        ...prev.titleArt,
+                        colorMode: 'gradient',
+                        color: theme.titleColors.start,
+                        gradientStart: theme.titleColors.start,
+                        gradientEnd: theme.titleColors.end,
+                        textureId: 'none',
+                      },
                     }))
                   }
                   className={`group overflow-hidden rounded-lg border text-left transition-colors ${
@@ -286,7 +295,7 @@ export function ThemeLayoutTab({
 
             <label className="block space-y-1">
               <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
-                <span>{locale === 'en' ? 'Backdrop Opacity' : '插画透明度'}</span>
+                <span>{locale === 'en' ? 'Front Backdrop Opacity' : '正面插画浓度'}</span>
                 <span>{design.illustrationOpacity}%</span>
               </div>
               <input

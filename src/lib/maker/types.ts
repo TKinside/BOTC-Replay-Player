@@ -302,7 +302,7 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
   paperBgColor: '#F6F1E5',
   nightStripBgColor: '#3E3328',
   nightStripTextColor: '#FBF8F0',
-  illustrationOpacity: 92,
+  illustrationOpacity: 68,
   customImages: {
     headerUrl: '',
     footerUrl: '',

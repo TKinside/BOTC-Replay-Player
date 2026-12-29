@@ -205,7 +205,7 @@ export function RoleLibraryTab({
               aria-label="版本筛选"
               value={editionFilter}
               onChange={(e) => setEditionFilter(e.target.value as MakerEditionFilterId)}
-              className="input-field h-7 w-full rounded-md px-2 text-[11px]"
+              className="input-field h-7 w-full rounded-md px-2 py-0 text-[11px]"
             >
               {MAKER_CORE_EDITION_FILTERS.map((ef) => (
                 <option key={ef.id} value={ef.id}>

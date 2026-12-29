@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
-import { buildProceduralPatternCss, getMakerTheme, resolveThemeImageUrl } from '@/lib/maker/themes'
+import {
+  buildProceduralPatternCss,
+  getMakerTheme,
+  hexToRgba,
+  resolveBackIllustrationOpacity,
+  resolveThemeImageUrl,
+  scaleInsetForDimensions,
+} from '@/lib/maker/themes'
 import {
   resolveCanvasDimensions,
   type MakerCustomFontAsset,
@@ -31,6 +38,10 @@ export function ScriptSheetBackPage({
   const theme = getMakerTheme(design.themeId)
   const dims = resolveCanvasDimensions(design.layout)
   const backBgSrc = design.customImages.backBgUrl || resolveThemeImageUrl(theme)
+  const isCustomBackBg = Boolean(design.customImages.backBgUrl)
+  const paperBg = design.paperBgColor || theme.paperBgColor
+  const backInset = scaleInsetForDimensions(theme.frontContentInset, dims.widthPx, dims.heightPx)
+  const backBgOpacity = resolveBackIllustrationOpacity(theme, design.illustrationOpacity, isCustomBackBg)
   const patternCss = backBgSrc
     ? 'none'
     : buildProceduralPatternCss(theme.pattern, theme.accentColor, Boolean(theme.isDark))
@@ -85,14 +96,14 @@ export function ScriptSheetBackPage({
         position: 'relative',
         width: `${dims.widthPx}px`,
         height: `${dims.heightPx}px`,
-        backgroundColor: design.paperBgColor || theme.paperBgColor,
+        backgroundColor: paperBg,
         color: theme.inkColor,
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '64px 52px 46px',
+        padding: `${Math.max(56, backInset.top + 12)}px ${Math.max(48, backInset.right + 12)}px ${Math.max(52, backInset.bottom + 14)}px ${Math.max(48, backInset.left + 12)}px`,
         fontFamily: '"Songti SC", "Microsoft YaHei", serif',
         boxShadow: interactive ? '0 16px 42px rgba(40,30,18,0.18)' : 'none',
       }}
@@ -107,8 +118,8 @@ export function ScriptSheetBackPage({
             inset: 0,
             width: '100%',
             height: '100%',
-            objectFit: 'cover',
-            opacity: Math.max(0, Math.min(1, design.illustrationOpacity / 100)),
+            objectFit: isCustomBackBg ? 'cover' : theme.imageFit,
+            opacity: backBgOpacity,
             pointerEvents: 'none',
           }}
         />
@@ -126,12 +137,14 @@ export function ScriptSheetBackPage({
         />
       ) : null}
 
-      <SheetFrameOverlay
-        frame={theme.frame}
-        color={theme.borderColor}
-        isDark={Boolean(theme.isDark)}
-        inset={16}
-      />
+      {!backBgSrc ? (
+        <SheetFrameOverlay
+          frame={theme.frame}
+          color={theme.borderColor}
+          isDark={Boolean(theme.isDark)}
+          inset={16}
+        />
+      ) : null}
 
       {/* Center cover title block */}
       <div
@@ -228,7 +241,7 @@ export function ScriptSheetBackPage({
                 fontSize: '12px',
                 textAlign: 'center',
                 fontVariantNumeric: 'tabular-nums',
-                backgroundColor: theme.isDark ? 'rgba(15,15,20,0.56)' : 'rgba(255,252,244,0.72)',
+                backgroundColor: hexToRgba(paperBg, theme.isDark ? 0.80 : 0.90),
                 borderTop: `1.5px solid ${theme.borderColor}88`,
                 borderBottom: `1.5px solid ${theme.borderColor}88`,
               }}
