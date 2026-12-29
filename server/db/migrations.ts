@@ -541,6 +541,53 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       `)
     },
   },
+  {
+    version: 11,
+    name: 'phase11_mobile_app_releases',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS app_releases (
+          id TEXT PRIMARY KEY,
+          platform TEXT NOT NULL CHECK (platform IN ('android', 'ios')),
+          channel TEXT NOT NULL DEFAULT 'stable',
+          version_name TEXT NOT NULL,
+          version_code INTEGER NOT NULL CHECK (version_code >= 1),
+          min_supported_code INTEGER NOT NULL DEFAULT 1 CHECK (min_supported_code >= 1),
+          force_update INTEGER NOT NULL DEFAULT 0 CHECK (force_update IN (0, 1)),
+          release_notes TEXT NOT NULL DEFAULT '',
+          cos_key TEXT NOT NULL,
+          sha256 TEXT NOT NULL,
+          file_size INTEGER NOT NULL DEFAULT 0 CHECK (file_size >= 0),
+          status TEXT NOT NULL DEFAULT 'draft'
+            CHECK (status IN ('draft', 'published', 'archived')),
+          published_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_app_releases_lookup
+          ON app_releases (platform, channel, status, version_code DESC);
+
+        CREATE TABLE IF NOT EXISTS app_ota_bundles (
+          id TEXT PRIMARY KEY,
+          platform TEXT NOT NULL CHECK (platform IN ('android', 'ios')),
+          channel TEXT NOT NULL DEFAULT 'stable',
+          runtime_version TEXT NOT NULL,
+          bundle_version TEXT NOT NULL,
+          release_notes TEXT NOT NULL DEFAULT '',
+          manifest_json TEXT NOT NULL,
+          cos_prefix TEXT NOT NULL,
+          sha256 TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'draft'
+            CHECK (status IN ('draft', 'published', 'archived')),
+          published_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_app_ota_bundles_lookup
+          ON app_ota_bundles (platform, channel, runtime_version, status, published_at DESC);
+      `)
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

@@ -331,6 +331,7 @@
       "overview": "Overview",
       "maintenance": "Maintenance",
       "backups": "Backups & Disk",
+      "mobile-app": "Mobile App",
       "announcements": "Notices",
       "feedback": "Feedback",
       "accounts": "Accounts",
@@ -349,6 +350,10 @@
     "backups": {
       "title": "Backups & Disk",
       "subtitle": "Tencent COS hot backup history, manual triggers, and disk breakdown."
+    },
+    "mobile-app": {
+      "title": "Mobile App",
+      "subtitle": "Manage Android/iOS releases, JS OTA bundles, and App Links fingerprints."
     },
     "announcements": {
       "title": "Notices",
@@ -429,5 +434,111 @@
     "groups": "Groups",
     "invites": "Signup & Invites",
     "shares": "Share Moderation"
+  },
+  "mobileApp": {
+    "tabsAria": "Mobile app release sections",
+    "tabs": {
+      "releases": "APK Releases",
+      "ota": "JS OTA Bundles",
+      "applinks": "App Links"
+    },
+    "refreshBtn": "Refresh",
+    "loading": "Loading…",
+    "submitting": "Submitting…",
+    "cosConfigured": "Release COS storage is configured. Local APK files can be uploaded directly via presigned URLs.",
+    "cosUnconfigured": "Release COS storage is not configured. You can still register releases manually with cosKey, SHA-256, and fileSize.",
+    "uploadSuccess": "Uploaded to COS: {{cosKey}}",
+    "releaseCreated": "Created release v{{version}} (#{{code}}).",
+    "otaCreated": "Created OTA bundle {{bundleVersion}} (runtime {{runtimeVersion}}).",
+    "status": {
+      "draft": "Draft",
+      "published": "Published",
+      "archived": "Archived"
+    },
+    "actions": {
+      "publish": "Publish",
+      "archive": "Archive",
+      "copyDownload": "Copy Download Link",
+      "copied": "Copied",
+      "delete": "Delete"
+    },
+    "fields": {
+      "platform": "Platform",
+      "channel": "Channel",
+      "versionName": "Version Name",
+      "versionCode": "Version Code",
+      "minSupportedCode": "Min Supported Code",
+      "status": "Status",
+      "fileSize": "File Size (bytes)",
+      "cosKey": "COS Object Key (cosKey)",
+      "cosPrefix": "COS Asset Prefix (cosPrefix)",
+      "sha256": "SHA-256 Checksum (64 hex chars)",
+      "forceUpdate": "Force update (require upgrade below this version)",
+      "releaseNotes": "Release Notes",
+      "releaseNotesPlaceholder": "Enter summary notes for this release or OTA bundle…",
+      "runtimeVersion": "Runtime Version",
+      "bundleVersion": "Bundle Version",
+      "manifestJson": "Expo Updates Manifest JSON"
+    },
+    "releases": {
+      "listTitle": "Existing Releases",
+      "empty": "No native app releases recorded yet.",
+      "forceBadge": "Force Update",
+      "minCodeMeta": "Min #{{code}}",
+      "formTitle": "New App Release",
+      "formHint": "Select a local .apk file to compute SHA-256 and size automatically (with direct COS upload when configured), or enter cosKey, SHA-256, and size manually.",
+      "apkFileLabel": "Select local APK file (optional)",
+      "hashing": "Computing SHA-256…",
+      "uploading": "Uploading…",
+      "uploadedTag": "Uploaded to COS",
+      "uploadCosBtn": "Upload to COS",
+      "submitBtn": "Create Release",
+      "deleteTitle": "Delete App Release",
+      "deleteDesc": "Delete release v{{version}} (#{{code}})? This cannot be undone."
+    },
+    "ota": {
+      "listTitle": "Existing JS OTA Bundles",
+      "listHint": "Serves self-hosted Expo Updates manifests matched by platform, channel, and runtimeVersion.",
+      "empty": "No JS OTA bundles recorded yet.",
+      "formTitle": "New OTA Bundle",
+      "formHint": "Provide the COS asset prefix and manifest JSON (or load a local .json file).",
+      "loadManifestFile": "Load .json File",
+      "submitBtn": "Create OTA Bundle",
+      "deleteTitle": "Delete OTA Bundle",
+      "deleteDesc": "Delete OTA bundle {{bundleVersion}} (runtime {{runtimeVersion}})? This cannot be undone."
+    },
+    "applinks": {
+      "title": "Android Digital Asset Links",
+      "endpointLabel": "Live endpoint:",
+      "packageLabel": "Target package:",
+      "statusConfigured": "{{count}} fingerprint(s) active",
+      "statusEmpty": "Not configured",
+      "fingerprintsTitle": "Active SHA-256 Certificate Fingerprints",
+      "rawJsonTitle": "Live Response",
+      "guideTitle": "Environment Configuration Guide",
+      "guideDesc": "Android App Links verifies domain ownership using the signing certificate SHA-256 fingerprints served at this endpoint.",
+      "envFormatHint": "Provide comma-separated uppercase colon-delimited SHA-256 fingerprints (32 bytes / 95 characters each).",
+      "restartHint": "Set ANDROID_APP_SHA256_FINGERPRINTS in the server environment and restart the server, then refresh the panel on the left to verify."
+    },
+    "errLoadReleases": "Failed to load app releases",
+    "errSaveRelease": "Failed to save app release",
+    "errDeleteRelease": "Failed to delete app release",
+    "errLoadOta": "Failed to load OTA bundles",
+    "errSaveOta": "Failed to save OTA bundle",
+    "errDeleteOta": "Failed to delete OTA bundle",
+    "errLoadAppLinks": "Failed to fetch assetlinks.json",
+    "errHashFile": "Failed to compute file SHA-256",
+    "errUploadCos": "Failed to upload file via presigned COS URL",
+    "errCopyLink": "Failed to copy download link",
+    "errReadManifestFile": "Failed to read manifest JSON file",
+    "errMissingVersion": "Version name is required",
+    "errInvalidVersionCode": "versionCode must be a positive integer",
+    "errInvalidMinCode": "minSupportedCode must be a positive integer",
+    "errMissingCosKey": "A valid cosKey is required",
+    "errInvalidSha256": "SHA-256 must be a 64-character hexadecimal string",
+    "errInvalidFileSize": "File size must be a non-negative integer",
+    "errMissingOtaVersion": "runtimeVersion and bundleVersion are required",
+    "errMissingCosPrefix": "A valid cosPrefix is required",
+    "errInvalidManifestJson": "manifestJson must be a valid JSON object"
   }
 }

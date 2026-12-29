@@ -761,6 +761,13 @@ export function AppShell() {
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <Link
+              to="/download"
+              data-testid="footer-download-link"
+              className="underline decoration-[var(--line)] underline-offset-2 transition-colors hover:text-[var(--ink)] touch-manipulation"
+            >
+              {t('common:nav.download')}
+            </Link>
+            <Link
               to="/legal"
               data-testid="footer-legal-link"
               className="underline decoration-[var(--line)] underline-offset-2 transition-colors hover:text-[var(--ink)] touch-manipulation"

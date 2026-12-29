@@ -7,12 +7,12 @@ describe('server SQLite migrations', () => {
     const db = openAnnouncementDb(':memory:')
     try {
       const first = runServerMigrations(db, '2026-12-21T00:00:00.000Z')
-      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
-      expect(first.currentVersion).toBe(10)
+      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+      expect(first.currentVersion).toBe(11)
 
       const second = runServerMigrations(db, '2026-12-21T01:00:00.000Z')
       expect(second.appliedVersions).toEqual([])
-      expect(second.currentVersion).toBe(10)
+      expect(second.currentVersion).toBe(11)
 
       const userCols = (
         db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
@@ -49,6 +49,8 @@ describe('server SQLite migrations', () => {
       expect(tables).toContain('maker_community_scripts')
       expect(tables).toContain('maker_script_interactions')
       expect(tables).toContain('maker_role_packs')
+      expect(tables).toContain('app_releases')
+      expect(tables).toContain('app_ota_bundles')
 
       const indexes = (
         db
@@ -58,6 +60,8 @@ describe('server SQLite migrations', () => {
       expect(indexes).toContain('idx_user_matches_public_feed')
       expect(indexes).toContain('idx_user_matches_user_server_updated')
       expect(indexes).toContain('idx_user_scripts_user_server_updated')
+      expect(indexes).toContain('idx_app_releases_lookup')
+      expect(indexes).toContain('idx_app_ota_bundles_lookup')
 
       const groups = db
         .prepare('SELECT id, is_default, quota_matches, quota_shares, experimental_features FROM user_groups ORDER BY sort_order')
@@ -133,8 +137,8 @@ describe('server SQLite migrations', () => {
       db.prepare("INSERT INTO users (id, handle, display_name, password_hash, created_at, updated_at) VALUES ('legacy1', 'legacy_user', 'Legacy', 'h', ?, ?)").run(now, now)
 
       const res = runServerMigrations(db, now)
-      expect(res.appliedVersions).toEqual([4, 5, 6, 7, 8, 9, 10])
-      expect(res.currentVersion).toBe(10)
+      expect(res.appliedVersions).toEqual([4, 5, 6, 7, 8, 9, 10, 11])
+      expect(res.currentVersion).toBe(11)
 
       const legacy = db
         .prepare("SELECT group_id, profile_visibility, show_stats_on_profile, folio_title FROM users WHERE id = 'legacy1'")
@@ -296,6 +300,36 @@ describe('server SQLite migrations', () => {
       expect(Number(remainingShares.cnt)).toBe(0)
       expect(Number(remainingBookmarks.cnt)).toBe(0)
       expect(Number(remainingMedia.cnt)).toBe(0)
+
+      // v11 app_releases and app_ota_bundles constraints
+      db.prepare(`
+        INSERT INTO app_releases (
+          id, platform, channel, version_name, version_code, min_supported_code,
+          force_update, release_notes, cos_key, sha256, file_size, status, created_at, updated_at
+        ) VALUES ('rel-1', 'android', 'stable', '1.0.0', 1, 1, 0, 'init', 'releases/v1.apk', 'sha', 1024, 'published', ?, ?)
+      `).run(now, now)
+      db.prepare(`
+        INSERT INTO app_ota_bundles (
+          id, platform, channel, runtime_version, bundle_version, release_notes,
+          manifest_json, cos_prefix, sha256, status, created_at, updated_at
+        ) VALUES ('ota-1', 'android', 'stable', '1.0.0', '1.0.0+1', 'fix', '{}', 'ota/b1', 'sha', 'draft', ?, ?)
+      `).run(now, now)
+
+      expect(() =>
+        db.prepare(`
+          INSERT INTO app_releases (
+            id, platform, version_name, version_code, cos_key, sha256, created_at, updated_at
+          ) VALUES ('rel-bad', 'windows', '1.0.0', 1, 'k', 's', ?, ?)
+        `).run(now, now),
+      ).toThrow()
+
+      expect(() =>
+        db.prepare(`
+          INSERT INTO app_ota_bundles (
+            id, platform, runtime_version, bundle_version, manifest_json, cos_prefix, sha256, status, created_at, updated_at
+          ) VALUES ('ota-bad', 'android', '1.0.0', '1', '{}', 'p', 's', 'invalid', ?, ?)
+        `).run(now, now),
+      ).toThrow()
     } finally {
       db.close()
     }

@@ -661,4 +661,124 @@ describe('accounts, invites, recovery codes & capabilities router', () => {
     expect(deleteObject).toHaveBeenCalledWith(mediaBucket, 'events/media-del-1.webp')
     expect(deleteObject).toHaveBeenCalledWith(mediaBucket, 'avatars/media-del-user.webp')
   })
+
+  it('supports mobile-app sessionToken issuance, Bearer auth across user routes, and keeps web/admin CSRF strict', async () => {
+    const h = await createHarness()
+    await fetch(`${h.baseUrl}/api/admin/settings/registration`, {
+      method: 'PATCH',
+      headers: { Origin: h.baseUrl, Cookie: h.adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ registrationMode: 'open' }),
+    })
+
+    // Browser registration does NOT receive sessionToken
+    const webReg = await fetch(`${h.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle: 'web_only', displayName: '网页用户', password: 'password123' }),
+    })
+    expect(webReg.status).toBe(201)
+    const webRegBody = (await webReg.json()) as Record<string, unknown>
+    expect('sessionToken' in webRegBody).toBe(false)
+
+    // Cross-origin request spoofing X-Botc-Client is blocked with 403
+    const evilMobile = await fetch(`${h.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        Origin: 'https://evil.example',
+        'X-Botc-Client': 'mobile-app',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ identifier: 'web_only', password: 'password123' }),
+    })
+    expect(evilMobile.status).toBe(403)
+
+    // Native mobile register without Origin returns sessionToken
+    const mobReg = await fetch(`${h.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'X-Botc-Client': 'mobile-app', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle: 'mob_user', displayName: '移动端用户', password: 'password123' }),
+    })
+    expect(mobReg.status).toBe(201)
+    const mobRegBody = (await mobReg.json()) as {
+      sessionToken?: string
+      recoveryCodes: string[]
+      user: { handle: string }
+    }
+    expect(typeof mobRegBody.sessionToken).toBe('string')
+    expect(mobRegBody.sessionToken!.length).toBeGreaterThan(20)
+    const token1 = mobRegBody.sessionToken!
+
+    // Bearer auth works on GET /api/auth/me and PATCH /api/auth/me without Origin
+    const meRes = await fetch(`${h.baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token1}` },
+    })
+    expect(meRes.status).toBe(200)
+    expect(((await meRes.json()) as { authenticated: boolean; user: { handle: string } }).user.handle).toBe('mob_user')
+
+    const patchRes = await fetch(`${h.baseUrl}/api/auth/me`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token1}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bio: '通过 Bearer 更新' }),
+    })
+    expect(patchRes.status).toBe(200)
+    expect(((await patchRes.json()) as { user: { bio: string } }).user.bio).toBe('通过 Bearer 更新')
+
+    // Admin write routes still strictly reject Bearer + missing Origin
+    const adminRejected = await fetch(`${h.baseUrl}/api/admin/settings/registration`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token1}`,
+        Cookie: h.adminCookie,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ registrationMode: 'closed' }),
+    })
+    expect(adminRejected.status).toBe(403)
+
+    // Logout revokes Bearer token
+    const logoutRes = await fetch(`${h.baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token1}` },
+    })
+    expect(logoutRes.status).toBe(200)
+
+    const meAfterLogout = (await (
+      await fetch(`${h.baseUrl}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${token1}` },
+      })
+    ).json()) as { authenticated: boolean }
+    expect(meAfterLogout.authenticated).toBe(false)
+
+    // Mobile login returns fresh sessionToken; web login does not
+    const mobLogin = await fetch(`${h.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'X-Botc-Client': 'mobile-app', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'mob_user', password: 'password123' }),
+    })
+    expect(mobLogin.status).toBe(200)
+    const mobLoginBody = (await mobLogin.json()) as { sessionToken?: string }
+    expect(typeof mobLoginBody.sessionToken).toBe('string')
+
+    const webLogin = await fetch(`${h.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { Origin: h.baseUrl, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'mob_user', password: 'password123' }),
+    })
+    expect(webLogin.status).toBe(200)
+    expect('sessionToken' in ((await webLogin.json()) as Record<string, unknown>)).toBe(false)
+
+    // Mobile recover returns sessionToken
+    const mobRecover = await fetch(`${h.baseUrl}/api/auth/recover`, {
+      method: 'POST',
+      headers: { 'X-Botc-Client': 'mobile-app', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        handle: 'mob_user',
+        recoveryCode: mobRegBody.recoveryCodes[0]!,
+        newPassword: 'newpassword789',
+      }),
+    })
+    expect(mobRecover.status).toBe(200)
+    const mobRecoverBody = (await mobRecover.json()) as { sessionToken?: string }
+    expect(typeof mobRecoverBody.sessionToken).toBe('string')
+  })
 })

@@ -67,6 +67,13 @@ function NavIcon({
           <path d="M3.2 9v4.6c0 1.2 2.6 2.2 5.8 2.2s5.8-1 5.8-2.2V9" />
         </svg>
       )
+    case 'mobile-app':
+      return (
+        <svg aria-hidden="true" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.45} className={className}>
+          <rect x="4.5" y="2.2" width="9" height="13.6" rx="1.4" />
+          <path d="M7.6 4.5h2.8M8.3 13.4h1.4" strokeLinecap="round" />
+        </svg>
+      )
     case 'announcements':
       return (
         <svg aria-hidden="true" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.45} className={className}>

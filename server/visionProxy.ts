@@ -4,13 +4,12 @@ import {
   parseAndValidateVisionUrl,
   VisionProxyError,
 } from '../api/_lib/visionProxy.ts'
+import { createLoginRateLimiter } from './announcements/auth.ts'
+import type { UserAccountStore } from './accounts/db.ts'
 import {
-  createLoginRateLimiter,
-  hashSessionToken,
-  isAllowedWriteOrigin,
-  parseCookies,
-} from './announcements/auth.ts'
-import { USER_SESSION_COOKIE_NAME, type UserAccountStore } from './accounts/db.ts'
+  createWriteOriginGuard,
+  resolveAuthenticatedUser,
+} from './auth/requestAuth.ts'
 
 export {
   forwardVisionChatCompletion,
@@ -37,6 +36,10 @@ export function createVisionProxyRouter(options?: VisionProxyRouterOptions) {
     windowMs: 15 * 60 * 1000,
     maxAttempts: options?.rateLimitMax ?? 60,
   })
+  const requireWriteOrigin = createWriteOriginGuard({
+    allowedOrigins: options?.allowedOrigins,
+    errorMessage: 'Cross-origin requests are not allowed',
+  })
 
   router.get('/api/vision-proxy', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store')
@@ -46,25 +49,15 @@ export function createVisionProxyRouter(options?: VisionProxyRouterOptions) {
 
   router.post(
     '/api/vision-proxy',
+    requireWriteOrigin,
     express.json({ limit: '14mb' }),
     async (req, res) => {
       res.setHeader('Cache-Control', 'no-store')
       res.setHeader('X-Content-Type-Options', 'nosniff')
 
-      const origin = req.get('origin')
-      const host = req.get('x-forwarded-host') || req.get('host')
-      if (!isAllowedWriteOrigin(origin, host, options?.allowedOrigins)) {
-        res.status(403).json({ error: 'Cross-origin requests are not allowed' })
-        return
-      }
-
       if (options?.userStore) {
-        const cookies = parseCookies(req.headers.cookie)
-        const token = cookies[USER_SESSION_COOKIE_NAME]
-        const user = token
-          ? options.userStore.findValidUserSession(hashSessionToken(token))
-          : null
-        if (!user) {
+        const current = resolveAuthenticatedUser(req, options.userStore)
+        if (!current) {
           res.status(401).json({ error: '请先登录云端账号后使用复盘搬家视觉中转' })
           return
         }

@@ -90,6 +90,7 @@ jobs:
               --exclude='/node_modules' \
               --exclude='/dist' \
               --exclude='/data' \
+              --exclude='/mobile-app' \
               --exclude='/.env' \
               --exclude='/public/assets/aistudio' \
               -e "$SSH_CMD" \

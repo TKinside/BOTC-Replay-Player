@@ -20,6 +20,7 @@ import {
 import { AdminOverviewSection } from '../components/admin/AdminOverviewSection'
 import { AdminMaintenancePanel } from '../components/admin/AdminMaintenancePanel'
 import { AdminBackupsSection } from '../components/admin/AdminBackupsSection'
+import { AdminMobileAppSection } from '../components/admin/AdminMobileAppSection'
 import { AdminAnnouncementsSection } from '../components/admin/AdminAnnouncementsSection'
 import { AdminFeedbackPanel } from '../components/feedback/AdminFeedbackPanel'
 import { AdminAccountsAndModerationSection } from '../components/admin/AdminAccountsAndModerationSection'
@@ -313,6 +314,8 @@ export function AdminPage() {
           onUnauthorized={handleUnauthorized}
           onTelemetryUpdate={handleTelemetryUpdate}
         />
+      ) : activeSection === 'mobile-app' ? (
+        <AdminMobileAppSection onUnauthorized={handleUnauthorized} />
       ) : activeSection === 'announcements' ? (
         <AdminAnnouncementsSection
           onUnauthorized={handleUnauthorized}

@@ -1,11 +1,10 @@
 import express from 'express'
-import {
-  hashSessionToken,
-  isAllowedWriteOrigin,
-  parseCookies,
-} from '../announcements/auth.ts'
-import { USER_SESSION_COOKIE_NAME, type UserAccountStore } from '../accounts/db.ts'
+import type { UserAccountStore } from '../accounts/db.ts'
 import type { AuthUser } from '../accounts/schema.ts'
+import {
+  createWriteOriginGuard,
+  resolveAuthenticatedUser,
+} from '../auth/requestAuth.ts'
 import type { CloudSyncStore } from './db.ts'
 import {
   validateClientId,
@@ -29,25 +28,12 @@ function parseTrashKind(raw: unknown): SyncTrashKind | null {
 export function createSyncRouter(options: SyncRouterOptions): express.Router {
   const router = express.Router()
 
-  const requireWriteOrigin: express.RequestHandler = (req, res, next) => {
-    const hostHeader =
-      typeof req.headers['x-forwarded-host'] === 'string' &&
-      req.app.get('trust proxy')
-        ? req.headers['x-forwarded-host']
-        : req.headers.host
-    if (!isAllowedWriteOrigin(req.headers.origin, hostHeader, options.allowedOrigins)) {
-      res.status(403).json({ error: '非法请求来源（Origin 校验失败）' })
-      return
-    }
-    next()
-  }
+  const requireWriteOrigin = createWriteOriginGuard({
+    allowedOrigins: options.allowedOrigins,
+  })
 
-  const getUser = (req: express.Request): AuthUser | null => {
-    const cookies = parseCookies(req.headers.cookie)
-    const token = cookies[USER_SESSION_COOKIE_NAME]
-    if (!token) return null
-    return options.userStore.findValidUserSession(hashSessionToken(token))
-  }
+  const getUser = (req: express.Request): AuthUser | null =>
+    resolveAuthenticatedUser(req, options.userStore)?.user ?? null
 
   const requireUser: express.RequestHandler = (req, res, next) => {
     const user = getUser(req)

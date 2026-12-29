@@ -53,6 +53,8 @@ import { createLiveBridgeStore } from './server/liveBridge/store.ts'
 import { createLiveBridgeRouter } from './server/liveBridge/router.ts'
 import { createMakerStore } from './server/maker/db.ts'
 import { createMakerRouter } from './server/maker/router.ts'
+import { createMobileAppStore } from './server/mobileApp/db.ts'
+import { createMobileAppRouter } from './server/mobileApp/router.ts'
 import { createMaintenanceStore } from './server/maintenance/store.ts'
 import {
   createFullSiteShutdownMiddleware,
@@ -210,6 +212,7 @@ async function startServer() {
     },
   })
   const mediaStore = createMediaStore(db)
+  const mobileAppStore = createMobileAppStore(db)
   const liveBridgeStore = createLiveBridgeStore()
   const makerStore = createMakerStore(db)
   const backupScheduler = createBackupScheduler({
@@ -443,6 +446,15 @@ async function startServer() {
     }),
   )
   app.use(createVisionProxyRouter({ allowedOrigins, userStore }))
+  app.use(
+    createMobileAppRouter({
+      mobileAppStore,
+      adminSessionStore: store,
+      cosClient,
+      allowedOrigins,
+      androidSha256Fingerprints: process.env.ANDROID_APP_SHA256_FINGERPRINTS,
+    }),
+  )
 
   app.use(
     createFullSiteShutdownMiddleware({

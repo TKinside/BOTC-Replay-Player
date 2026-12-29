@@ -37,6 +37,7 @@ const SharePage = lazy(
   () => import('./pages/SharePage'),
 )
 const LegalPage = lazy(() => import('./pages/LegalPage'))
+const MobileDownloadPage = lazy(() => import('./pages/MobileDownloadPage'))
 
 /** Support GitHub Pages project sites via Vite `base`. */
 const basename = (import.meta.env.BASE_URL || '/').replace(/\/$/, '') || undefined
@@ -176,6 +177,18 @@ function AppRoutes() {
               }
             >
               <LegalPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="download"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="panel" label={t('loading.download')} />
+              }
+            >
+              <MobileDownloadPage />
             </Suspense>
           }
         />

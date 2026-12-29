@@ -12,6 +12,10 @@ import {
 } from '../announcements/auth.ts'
 import type { AnnouncementStore } from '../announcements/db.ts'
 import {
+  createWriteOriginGuard,
+  resolveRequestHostHeader,
+} from '../auth/requestAuth.ts'
+import {
   isSafeUploadFilename,
   resolveUploadMimeFromFilename,
   validateAndDetectUpload,
@@ -98,17 +102,18 @@ function persistVerifiedImages(
 }
 
 interface RouterGuards {
-  requireWriteOrigin: express.RequestHandler
+  requirePublicWriteOrigin: express.RequestHandler
+  requireAdminWriteOrigin: express.RequestHandler
   requireAdminAuth: express.RequestHandler
 }
 
 function buildRouterGuards(options: FeedbackRouterOptions): RouterGuards {
-  const requireWriteOrigin: express.RequestHandler = (req, res, next) => {
-    const hostHeader =
-      typeof req.headers['x-forwarded-host'] === 'string' &&
-      req.app.get('trust proxy')
-        ? req.headers['x-forwarded-host']
-        : req.headers.host
+  const requirePublicWriteOrigin = createWriteOriginGuard({
+    allowedOrigins: options.allowedOrigins,
+    allowUnauthenticatedMobileClient: true,
+  })
+  const requireAdminWriteOrigin: express.RequestHandler = (req, res, next) => {
+    const hostHeader = resolveRequestHostHeader(req)
     if (!isAllowedWriteOrigin(req.headers.origin, hostHeader, options.allowedOrigins)) {
       res.status(403).json({ error: '非法请求来源（Origin 校验失败）' })
       return
@@ -126,7 +131,7 @@ function buildRouterGuards(options: FeedbackRouterOptions): RouterGuards {
     next()
   }
 
-  return { requireWriteOrigin, requireAdminAuth }
+  return { requirePublicWriteOrigin, requireAdminWriteOrigin, requireAdminAuth }
 }
 
 function mountPublicSubmitRoute(
@@ -137,7 +142,7 @@ function mountPublicSubmitRoute(
 ): void {
   router.post(
     '/api/feedback',
-    guards.requireWriteOrigin,
+    guards.requirePublicWriteOrigin,
     express.json({ limit: '9mb' }),
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store')
@@ -220,7 +225,7 @@ function mountAdminFeedbackRoutes(
 
   router.patch(
     '/api/admin/feedback/:id',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     express.json({ limit: '32kb' }),
     (req, res) => {
@@ -242,7 +247,7 @@ function mountAdminFeedbackRoutes(
 
   router.delete(
     '/api/admin/feedback/:id',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store')

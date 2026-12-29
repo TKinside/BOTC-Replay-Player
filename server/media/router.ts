@@ -1,11 +1,10 @@
 import express from 'express'
-import {
-  hashSessionToken,
-  isAllowedWriteOrigin,
-  parseCookies,
-} from '../announcements/auth.ts'
-import { USER_SESSION_COOKIE_NAME, type UserAccountStore } from '../accounts/db.ts'
+import type { UserAccountStore } from '../accounts/db.ts'
 import type { AuthUser } from '../accounts/schema.ts'
+import {
+  createWriteOriginGuard,
+  resolveAuthenticatedUser,
+} from '../auth/requestAuth.ts'
 import type { CosClient } from '../cos/client.ts'
 import type { MediaStore } from './db.ts'
 import {
@@ -26,32 +25,17 @@ export interface MediaRouterOptions {
 export function createMediaRouter(options: MediaRouterOptions): express.Router {
   const router = express.Router()
 
-  const requireWriteOrigin: express.RequestHandler = (req, res, next) => {
-    const hostHeader =
-      typeof req.headers['x-forwarded-host'] === 'string' &&
-      req.app.get('trust proxy')
-        ? req.headers['x-forwarded-host']
-        : req.headers.host
-    if (!isAllowedWriteOrigin(req.headers.origin, hostHeader, options.allowedOrigins)) {
-      res.status(403).json({ error: '非法请求来源（Origin 校验失败）' })
-      return
-    }
-    next()
-  }
+  const requireWriteOrigin = createWriteOriginGuard({
+    allowedOrigins: options.allowedOrigins,
+  })
 
   const requireUser: express.RequestHandler = (req, res, next) => {
-    const cookies = parseCookies(req.headers.cookie)
-    const token = cookies[USER_SESSION_COOKIE_NAME]
-    if (!token) {
+    const current = resolveAuthenticatedUser(req, options.userStore)
+    if (!current) {
       res.status(401).json({ error: '请先登录云端账号' })
       return
     }
-    const user = options.userStore.findValidUserSession(hashSessionToken(token))
-    if (!user) {
-      res.status(401).json({ error: '请先登录云端账号' })
-      return
-    }
-    res.locals.authUser = user
+    res.locals.authUser = current.user
     next()
   }
 

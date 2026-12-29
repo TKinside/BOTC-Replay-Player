@@ -4,11 +4,30 @@ export interface CosConfig {
   region: string
   mediaBucket: string
   backupBucket: string
+  releasesBucket?: string
   secretId: string
   secretKey: string
   backupConfigured: boolean
   mediaConfigured: boolean
+  releasesConfigured?: boolean
 }
+
+export interface ResolvedCosConfig extends CosConfig {
+  releasesBucket: string
+  releasesConfigured: boolean
+}
+
+export type CosGetObjectRangeResult =
+  | {
+      ok: true
+      stream: ReadableStream<Uint8Array>
+      status: number
+      contentLength: number | null
+      contentRange: string | null
+      contentType: string | null
+      etag: string | null
+    }
+  | { ok: false; status: number; error: string }
 
 export interface CosObjectSummary {
   key: string
@@ -33,6 +52,11 @@ export interface CosClient {
     | { ok: true; buffer: Buffer; contentType: string | null }
     | { ok: false; status: number; error: string }
   >
+  getObjectRange?: (
+    bucket: string,
+    key: string,
+    options?: { range?: string; maxBytes?: number },
+  ) => Promise<CosGetObjectRangeResult>
   headObject: (
     bucket: string,
     key: string,
@@ -56,16 +80,35 @@ export interface CosClient {
 }
 
 const COS_REQUEST_TIMEOUT_MS = 30_000
+const COS_STREAM_IDLE_TIMEOUT_MS = 60_000
+const DEFAULT_STREAM_MAX_BYTES = 256 * 1024 * 1024
 
 function readTrimmed(env: NodeJS.ProcessEnv, key: string): string {
   return (env[key] ?? '').trim()
 }
 
+/** Resolve the effective releases bucket and availability from a CosConfig. */
+export function resolveReleasesCosConfig(config: CosConfig): {
+  bucket: string
+  configured: boolean
+} {
+  const bucket = (config.releasesBucket ?? '').trim() || config.mediaBucket
+  const hasCreds = Boolean(config.region && config.secretId && config.secretKey)
+  const configured =
+    typeof config.releasesConfigured === 'boolean'
+      ? config.releasesConfigured
+      : hasCreds && Boolean(bucket)
+  return { bucket, configured }
+}
+
 /** Read Tencent COS settings from environment variables without crashing when absent. */
-export function readCosConfigFromEnv(env: NodeJS.ProcessEnv = process.env): CosConfig {
+export function readCosConfigFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedCosConfig {
   const region = readTrimmed(env, 'COS_REGION') || 'ap-guangzhou'
   const mediaBucket = readTrimmed(env, 'COS_MEDIA_BUCKET')
   const backupBucket = readTrimmed(env, 'COS_BACKUP_BUCKET')
+  const releasesBucket = readTrimmed(env, 'COS_RELEASES_BUCKET') || mediaBucket
   const secretId = readTrimmed(env, 'COS_SECRET_ID')
   const secretKey = readTrimmed(env, 'COS_SECRET_KEY')
   const hasCreds = Boolean(region && secretId && secretKey)
@@ -73,10 +116,12 @@ export function readCosConfigFromEnv(env: NodeJS.ProcessEnv = process.env): CosC
     region,
     mediaBucket,
     backupBucket,
+    releasesBucket,
     secretId,
     secretKey,
     backupConfigured: hasCreds && Boolean(backupBucket),
     mediaConfigured: hasCreds && Boolean(mediaBucket),
+    releasesConfigured: hasCreds && Boolean(releasesBucket),
   }
 }
 
@@ -266,6 +311,7 @@ export function createCosClient(
     options?: {
       body?: Uint8Array | Buffer
       contentType?: string
+      range?: string
       query?: Record<string, string>
     },
   ): Promise<Response> {
@@ -277,6 +323,10 @@ export function createCosClient(
     if (options?.contentType) {
       signHeaders['content-type'] = options.contentType
       reqHeaders['Content-Type'] = options.contentType
+    }
+    if (options?.range) {
+      signHeaders['range'] = options.range
+      reqHeaders['Range'] = options.range
     }
     if (options?.body !== undefined) {
       const len = String(options.body.byteLength)
@@ -404,6 +454,126 @@ export function createCosClient(
           return { ok: false, status: 413, error: 'COS object exceeds maximum allowed size' }
         }
         return { ok: true, buffer: Buffer.from(arrayBuf), contentType }
+      } catch (err) {
+        return {
+          ok: false,
+          status: 502,
+          error: err instanceof Error ? err.message : 'COS download failed',
+        }
+      }
+    },
+
+    async getObjectRange(bucket, key, options) {
+      try {
+        const limit =
+          options?.maxBytes !== undefined &&
+          Number.isFinite(options.maxBytes) &&
+          options.maxBytes > 0
+            ? Math.floor(options.maxBytes)
+            : DEFAULT_STREAM_MAX_BYTES
+        const rangeHeader = options?.range?.trim() || undefined
+        const res = await executeSigned(bucket, 'GET', key, { range: rangeHeader })
+        if (!res.ok) {
+          const text = await res.text().catch(() => '')
+          return {
+            ok: false,
+            status: res.status,
+            error: extractCosErrorMessage(res.status, text),
+          }
+        }
+
+        const contentType = res.headers.get('content-type')
+        const contentRange = res.headers.get('content-range')
+        const etag = res.headers.get('etag')?.trim() || null
+        const lenHeader = res.headers.get('content-length')
+        const parsedLen = lenHeader ? Number.parseInt(lenHeader, 10) : NaN
+        const contentLength =
+          Number.isFinite(parsedLen) && parsedLen >= 0 ? parsedLen : null
+
+        if (contentLength !== null && contentLength > limit) {
+          await res.body?.cancel().catch(() => undefined)
+          return {
+            ok: false,
+            status: 413,
+            error: 'COS object exceeds maximum allowed size',
+          }
+        }
+
+        if (res.body && typeof res.body.getReader === 'function') {
+          const upstreamReader = res.body.getReader()
+          let totalBytes = 0
+          const guardedStream = new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              let timer: ReturnType<typeof setTimeout> | null = null
+              try {
+                const readResult = await Promise.race([
+                  upstreamReader.read(),
+                  new Promise<never>((_, reject) => {
+                    timer = setTimeout(
+                      () => reject(new Error('COS_STREAM_TIMEOUT')),
+                      COS_STREAM_IDLE_TIMEOUT_MS,
+                    )
+                  }),
+                ])
+                if (readResult.done) {
+                  controller.close()
+                  return
+                }
+                if (!readResult.value) return
+                totalBytes += readResult.value.byteLength
+                if (totalBytes > limit) {
+                  await upstreamReader.cancel().catch(() => undefined)
+                  controller.error(new Error('COS object exceeds maximum allowed size'))
+                  return
+                }
+                controller.enqueue(readResult.value)
+              } catch (err) {
+                await upstreamReader.cancel().catch(() => undefined)
+                controller.error(err)
+              } finally {
+                if (timer !== null) clearTimeout(timer)
+              }
+            },
+            async cancel() {
+              await upstreamReader.cancel().catch(() => undefined)
+            },
+          })
+
+          return {
+            ok: true,
+            stream: guardedStream,
+            status: res.status,
+            contentLength,
+            contentRange,
+            contentType,
+            etag,
+          }
+        }
+
+        const arrayBuf = await res.arrayBuffer()
+        if (arrayBuf.byteLength > limit) {
+          return {
+            ok: false,
+            status: 413,
+            error: 'COS object exceeds maximum allowed size',
+          }
+        }
+        const bytes = new Uint8Array(arrayBuf)
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            if (bytes.byteLength > 0) controller.enqueue(bytes)
+            controller.close()
+          },
+        })
+        return {
+          ok: true,
+          stream,
+          status: res.status,
+          contentLength: bytes.byteLength,
+          contentRange,
+          contentType,
+          etag,
+        }
       } catch (err) {
         return {
           ok: false,

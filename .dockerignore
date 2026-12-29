@@ -17,6 +17,7 @@ aoci.meta.txt
 aoci.code.txt
 .gitattributes
 docs
+mobile-app
 public/assets/aistudio
 *.log
 .DS_Store

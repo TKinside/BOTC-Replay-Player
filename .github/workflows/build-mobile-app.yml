@@ -1,0 +1,549 @@
+name: Build Mobile App Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'App versionName (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+        type: string
+      version_code:
+        description: 'App versionCode (positive integer, increment on upgrade)'
+        required: false
+        default: '1'
+        type: string
+      channel:
+        description: 'Release channel'
+        required: false
+        default: 'stable'
+        type: choice
+        options:
+          - stable
+          - beta
+      build_ota:
+        description: 'Also export Expo OTA bundle and upload-plan zip'
+        required: false
+        default: false
+        type: boolean
+  push:
+    tags:
+      - 'mobile-v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-app-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Determine build metadata and signing mode
+        id: meta
+        env:
+          KEYSTORE_B64: ${{ secrets.MOBILE_APP_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.MOBILE_APP_KEYSTORE_PASSWORD }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_BUILD_OTA: ${{ inputs.build_ota }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF_NAME" == mobile-v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#mobile-v}"
+            VERSION_CODE="${GITHUB_RUN_NUMBER}"
+            if [[ "$VERSION_NAME" == *"-beta"* || "$VERSION_NAME" == *"-rc"* || "$VERSION_NAME" == *"-alpha"* ]]; then
+              CHANNEL="beta"
+            else
+              CHANNEL="stable"
+            fi
+            BUILD_OTA="false"
+          else
+            VERSION_NAME="${INPUT_VERSION_NAME:-1.0.0}"
+            VERSION_CODE="${INPUT_VERSION_CODE:-1}"
+            CHANNEL="${INPUT_CHANNEL:-stable}"
+            BUILD_OTA="${INPUT_BUILD_OTA:-false}"
+          fi
+
+          if ! [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::version_code must be a positive integer (got: ${VERSION_CODE})"
+            exit 1
+          fi
+
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
+          echo "build_ota=${BUILD_OTA}" >> "$GITHUB_OUTPUT"
+
+          CLEAN_B64=$(printf '%s' "$KEYSTORE_B64" | tr -d ' \t\r\n')
+          CLEAN_STORE_PASS=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
+          if [[ -n "$CLEAN_B64" && -n "$CLEAN_STORE_PASS" ]]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "variant=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "variant=trial" >> "$GITHUB_OUTPUT"
+            echo "::notice::MOBILE_APP_KEYSTORE_* secrets are not configured; building standalone trial Release APK signed with Gradle debug keystore."
+          fi
+
+      - name: Install root and mobile-app dependencies
+        run: |
+          set -euo pipefail
+          if [[ -f package-lock.json ]]; then
+            npm ci
+          else
+            npm install --no-package-lock
+          fi
+          cd mobile-app
+          if [[ -f package-lock.json ]]; then
+            npm ci
+          else
+            npm install --no-package-lock
+          fi
+
+      - name: Decode independent mobile-app release keystore
+        if: steps.meta.outputs.signed == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.MOBILE_APP_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          CLEAN_B64=$(printf '%s' "$KEYSTORE_B64" | tr -d ' \t\r\n')
+          if [[ "$CLEAN_B64" != "$KEYSTORE_B64" ]]; then
+            echo "b64_whitespace_stripped=true"
+          else
+            echo "b64_whitespace_stripped=false"
+          fi
+          printf '%s' "$CLEAN_B64" | base64 --decode > "$RUNNER_TEMP/mobile-app-release.keystore"
+          chmod 600 "$RUNNER_TEMP/mobile-app-release.keystore"
+
+      - name: Verify independent mobile-app release keystore
+        if: steps.meta.outputs.signed == 'true'
+        env:
+          KS_PATH: ${{ format('{0}/mobile-app-release.keystore', runner.temp) }}
+          KS_PASS: ${{ secrets.MOBILE_APP_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.MOBILE_APP_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.MOBILE_APP_KEY_PASSWORD }}
+          RESOLVED_ALIAS_PATH: ${{ format('{0}/mobile_resolved_alias.txt', runner.temp) }}
+          CERT_FP_PATH: ${{ format('{0}/mobile_cert_sha256.txt', runner.temp) }}
+        run: |
+          set -euo pipefail
+          echo "keystore_bytes=$(wc -c < "$KS_PATH" | tr -d ' ')"
+          echo "keystore_sha256_prefix=$(sha256sum "$KS_PATH" | cut -c1-8)"
+          cat <<'EOF' > "$RUNNER_TEMP/VerifyMobileKeystore.java"
+          import java.io.FileInputStream;
+          import java.nio.charset.StandardCharsets;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.security.Key;
+          import java.security.KeyStore;
+          import java.security.MessageDigest;
+          import java.security.cert.Certificate;
+          import java.util.ArrayList;
+          import java.util.Enumeration;
+          import java.util.List;
+
+          public class VerifyMobileKeystore {
+              public static void main(String[] args) throws Exception {
+                  String ksPath = System.getenv("KS_PATH");
+                  String rawStorePass = nonNull(System.getenv("KS_PASS"));
+                  String rawAlias = nonNull(System.getenv("KS_ALIAS"));
+                  String rawKeyPass = nonNull(System.getenv("KEY_PASS"));
+                  String resolvedAliasPath = System.getenv("RESOLVED_ALIAS_PATH");
+                  String certFpPath = System.getenv("CERT_FP_PATH");
+
+                  String storePass = stripNewlines(rawStorePass);
+                  String alias = rawAlias.trim();
+                  String cleanKeyPass = stripNewlines(rawKeyPass);
+
+                  boolean storePassHadNewline = hasNewline(rawStorePass);
+                  boolean keyPassHadNewline = hasNewline(rawKeyPass);
+                  boolean aliasHadEdgeWhitespace = !rawAlias.equals(alias);
+                  boolean storePassHasEdgeSpace = !storePass.equals(storePass.trim());
+                  boolean keyPassHasEdgeSpace = !cleanKeyPass.equals(cleanKeyPass.trim());
+                  boolean keyPassFallbackToStore = cleanKeyPass.isEmpty();
+
+                  String effectiveKeyPass = keyPassFallbackToStore ? storePass : cleanKeyPass;
+                  boolean storeAndKeyPassEqual = storePass.equals(effectiveKeyPass);
+
+                  System.out.println("store_pass_had_newline=" + storePassHadNewline);
+                  System.out.println("key_pass_had_newline=" + keyPassHadNewline);
+                  System.out.println("alias_had_edge_whitespace=" + aliasHadEdgeWhitespace);
+                  System.out.println("store_pass_has_edge_space=" + storePassHasEdgeSpace);
+                  System.out.println("key_pass_has_edge_space=" + keyPassHasEdgeSpace);
+                  System.out.println("key_pass_fallback_to_store=" + keyPassFallbackToStore);
+                  System.out.println("store_and_key_pass_equal=" + storeAndKeyPassEqual);
+
+                  KeyStore ks;
+                  try {
+                      ks = KeyStore.getInstance(KeyStore.getDefaultType());
+                      try (FileInputStream fis = new FileInputStream(ksPath)) {
+                          ks.load(fis, storePass.toCharArray());
+                      }
+                      System.out.println("store_load=OK (type=" + ks.getType() + ", entries=" + ks.size() + ")");
+                  } catch (Exception e) {
+                      System.out.println("store_load=FAILED (" + e.getClass().getName() + ": " + e.getMessage() + ")");
+                      System.exit(1);
+                      return;
+                  }
+
+                  String resolvedAlias;
+                  try {
+                      if (!alias.isEmpty() && ks.containsAlias(alias) && ks.isKeyEntry(alias)) {
+                          resolvedAlias = alias;
+                          System.out.println("alias_found=true");
+                          System.out.println("alias_auto_resolved=false");
+                      } else {
+                          System.out.println("alias_found=" + (!alias.isEmpty() && ks.containsAlias(alias)));
+                          List<String> keyAliases = new ArrayList<>();
+                          Enumeration<String> allAliases = ks.aliases();
+                          while (allAliases.hasMoreElements()) {
+                              String candidate = allAliases.nextElement();
+                              if (ks.isKeyEntry(candidate)) {
+                                  keyAliases.add(candidate);
+                              }
+                          }
+                          System.out.println("key_entry_count=" + keyAliases.size());
+                          if (keyAliases.size() == 1) {
+                              resolvedAlias = keyAliases.get(0);
+                              System.out.println("alias_auto_resolved=true");
+                          } else {
+                              System.out.println("alias_auto_resolved=false");
+                              System.exit(1);
+                              return;
+                          }
+                      }
+                  } catch (Exception e) {
+                      System.out.println("alias_check=FAILED (" + e.getClass().getName() + ": " + e.getMessage() + ")");
+                      System.exit(1);
+                      return;
+                  }
+
+                  Files.writeString(Path.of(resolvedAliasPath), resolvedAlias, StandardCharsets.UTF_8);
+
+                  try {
+                      Key key = ks.getKey(resolvedAlias, effectiveKeyPass.toCharArray());
+                      if (key == null) {
+                          System.out.println("key_decrypt=FAILED (null key)");
+                          System.exit(1);
+                          return;
+                      }
+                      System.out.println("key_decrypt=OK (algorithm=" + key.getAlgorithm() + ")");
+                  } catch (Exception e) {
+                      System.out.println("key_decrypt=FAILED (" + e.getClass().getName() + ": " + e.getMessage() + ")");
+                      System.exit(1);
+                      return;
+                  }
+
+                  Certificate cert = ks.getCertificate(resolvedAlias);
+                  if (cert != null) {
+                      byte[] digest = MessageDigest.getInstance("SHA-256").digest(cert.getEncoded());
+                      StringBuilder sb = new StringBuilder();
+                      for (int i = 0; i < digest.length; i++) {
+                          if (i > 0) sb.append(':');
+                          sb.append(String.format("%02X", digest[i]));
+                      }
+                      Files.writeString(Path.of(certFpPath), sb.toString(), StandardCharsets.UTF_8);
+                  }
+              }
+
+              private static String nonNull(String value) {
+                  return value == null ? "" : value;
+              }
+
+              private static boolean hasNewline(String value) {
+                  return value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0;
+              }
+
+              private static String stripNewlines(String value) {
+                  return value.replace("\r", "").replace("\n", "");
+              }
+          }
+          EOF
+          trap 'rm -f "$RUNNER_TEMP/VerifyMobileKeystore.java"' EXIT
+          java "$RUNNER_TEMP/VerifyMobileKeystore.java"
+
+      - name: Run Expo prebuild for Android
+        working-directory: mobile-app
+        env:
+          CI: '1'
+          MOBILE_APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          MOBILE_APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          npx expo prebuild --platform android --clean
+
+      - name: Inject independent Release signing config into Gradle
+        if: steps.meta.outputs.signed == 'true'
+        working-directory: mobile-app
+        run: |
+          set -euo pipefail
+          cat <<'EOF' >> android/app/build.gradle
+
+          // Injected by GitHub Actions for independent top.botcreplayer.app Release signing
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("MOBILE_APP_KEYSTORE_PATH"))
+                      storePassword System.getenv("MOBILE_APP_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("MOBILE_APP_KEY_ALIAS")
+                      keyPassword System.getenv("MOBILE_APP_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          EOF
+
+      - name: Ensure trial debug signing on release buildType
+        if: steps.meta.outputs.signed != 'true'
+        working-directory: mobile-app
+        run: |
+          set -euo pipefail
+          if ! grep -q "signingConfig signingConfigs.debug" android/app/build.gradle; then
+            cat <<'EOF' >> android/app/build.gradle
+
+          // Fallback for standalone trial APK when permanent release secrets are absent
+          android {
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.debug
+                  }
+              }
+          }
+          EOF
+          fi
+
+      - name: Build Android APK
+        working-directory: mobile-app/android
+        env:
+          MOBILE_APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          MOBILE_APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          MOBILE_APP_KEYSTORE_PATH: ${{ steps.meta.outputs.signed == 'true' && format('{0}/mobile-app-release.keystore', runner.temp) || '' }}
+          MOBILE_APP_KEYSTORE_PASSWORD: ${{ secrets.MOBILE_APP_KEYSTORE_PASSWORD }}
+          MOBILE_APP_KEY_PASSWORD: ${{ secrets.MOBILE_APP_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          if [[ "${{ steps.meta.outputs.signed }}" == "true" ]]; then
+            RESOLVED_KEY_ALIAS=$(cat "$RUNNER_TEMP/mobile_resolved_alias.txt")
+            CLEAN_STORE_PASS=$(printf '%s' "$MOBILE_APP_KEYSTORE_PASSWORD" | tr -d '\r\n')
+            CLEAN_KEY_PASS=$(printf '%s' "$MOBILE_APP_KEY_PASSWORD" | tr -d '\r\n')
+            EFFECTIVE_KEY_PASS="${CLEAN_KEY_PASS:-$CLEAN_STORE_PASS}"
+            MOBILE_APP_KEYSTORE_PASSWORD="$CLEAN_STORE_PASS" \
+              MOBILE_APP_KEY_ALIAS="$RESOLVED_KEY_ALIAS" \
+              MOBILE_APP_KEY_PASSWORD="$EFFECTIVE_KEY_PASS" \
+              ./gradlew --no-daemon assembleRelease
+          else
+            ./gradlew --no-daemon assembleRelease
+          fi
+
+      - name: Prepare APK artifact and checksums
+        id: apk
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/mobile-app-artifacts"
+          mkdir -p "$OUT_DIR"
+
+          VERSION_NAME="${{ steps.meta.outputs.version_name }}"
+          VERSION_CODE="${{ steps.meta.outputs.version_code }}"
+          CHANNEL="${{ steps.meta.outputs.channel }}"
+          VARIANT="${{ steps.meta.outputs.variant }}"
+
+          SRC="mobile-app/android/app/build/outputs/apk/release/app-release.apk"
+
+          APK_FILENAME="storytellers-folio-v${VERSION_NAME}-c${VERSION_CODE}-${CHANNEL}-${VARIANT}.apk"
+          DST="${OUT_DIR}/${APK_FILENAME}"
+          cp "$SRC" "$DST"
+
+          if ! unzip -l "$DST" | grep -q 'assets/index.android.bundle'; then
+            echo "::error::Built APK is missing assets/index.android.bundle (would fail to launch standalone on phone)"
+            exit 1
+          fi
+
+          SHA256=$(sha256sum "$DST" | awk '{print $1}')
+          FILE_SIZE=$(stat -c%s "$DST")
+          HUMAN_SIZE=$(du -h "$DST" | cut -f1)
+          SUGGESTED_COS_KEY="app-releases/android/${CHANNEL}/${APK_FILENAME}"
+
+          (cd "$OUT_DIR" && sha256sum "$APK_FILENAME" > "${APK_FILENAME}.sha256")
+
+          echo "apk_filename=${APK_FILENAME}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+          echo "file_size=${FILE_SIZE}" >> "$GITHUB_OUTPUT"
+          echo "human_size=${HUMAN_SIZE}" >> "$GITHUB_OUTPUT"
+          echo "suggested_cos_key=${SUGGESTED_COS_KEY}" >> "$GITHUB_OUTPUT"
+
+      - name: Build optional Expo OTA bundle and zip
+        id: ota
+        if: steps.meta.outputs.build_ota == 'true'
+        env:
+          MOBILE_APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          MOBILE_APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          VERSION_NAME="${{ steps.meta.outputs.version_name }}"
+          CHANNEL="${{ steps.meta.outputs.channel }}"
+          OTA_BUNDLE_VERSION="${VERSION_NAME}+ota.${{ github.run_number }}"
+          SAFE_BUNDLE_DIR=$(printf '%s' "$OTA_BUNDLE_VERSION" | tr -c 'A-Za-z0-9._-' '_')
+          OTA_COS_PREFIX="app-ota/android/${CHANNEL}/${VERSION_NAME}/${SAFE_BUNDLE_DIR}"
+
+          EXPORT_DIR="$RUNNER_TEMP/ota-export"
+          OTA_OUT_DIR="$RUNNER_TEMP/ota-out"
+          ARTIFACT_OTA_DIR="$RUNNER_TEMP/mobile-app-artifacts/ota"
+          mkdir -p "$EXPORT_DIR" "$OTA_OUT_DIR" "$ARTIFACT_OTA_DIR"
+
+          node mobile-app/scripts/build-ota-bundle.mjs \
+            --run-export \
+            --export-dir "$EXPORT_DIR" \
+            --out-dir "$OTA_OUT_DIR" \
+            --platform android \
+            --runtime-version "$VERSION_NAME" \
+            --bundle-version "$OTA_BUNDLE_VERSION" \
+            --channel "$CHANNEL" \
+            --cos-prefix "$OTA_COS_PREFIX"
+
+          cp "$OTA_OUT_DIR/manifest.json" "$ARTIFACT_OTA_DIR/manifest.json"
+          cp "$OTA_OUT_DIR/upload-plan.json" "$ARTIFACT_OTA_DIR/upload-plan.json"
+          cp "$OTA_OUT_DIR/summary.json" "$ARTIFACT_OTA_DIR/summary.json"
+
+          STAGE_DIR="$RUNNER_TEMP/ota-zip-stage"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR/export"
+          cp "$OTA_OUT_DIR/manifest.json" "$OTA_OUT_DIR/upload-plan.json" "$OTA_OUT_DIR/summary.json" "$STAGE_DIR/"
+          cp -r "$EXPORT_DIR"/. "$STAGE_DIR/export/"
+
+          OTA_ZIP_NAME="storytellers-folio-ota-${SAFE_BUNDLE_DIR}-${CHANNEL}.zip"
+          (cd "$STAGE_DIR" && zip -qr "$RUNNER_TEMP/mobile-app-artifacts/${OTA_ZIP_NAME}" .)
+
+          OTA_SHA256=$(node -e "const s = JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8')); console.log(s.sha256);" "$OTA_OUT_DIR/summary.json")
+          OTA_UPDATE_ID=$(node -e "const s = JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8')); console.log(s.updateId);" "$OTA_OUT_DIR/summary.json")
+
+          echo "bundle_version=${OTA_BUNDLE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "cos_prefix=${OTA_COS_PREFIX}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${OTA_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "update_id=${OTA_UPDATE_ID}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=${OTA_ZIP_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Write /admin/mobile-app release summary
+        run: |
+          set -euo pipefail
+          {
+            echo "### 移动端说书人手札 Android 构建汇总（可直接复制到 \`/admin/mobile-app\`）"
+            echo ""
+            echo "| 字段 | 值 |"
+            echo "| :--- | :--- |"
+            echo "| \`versionName\` | \`${{ steps.meta.outputs.version_name }}\` |"
+            echo "| \`versionCode\` | \`${{ steps.meta.outputs.version_code }}\` |"
+            echo "| \`channel\` | \`${{ steps.meta.outputs.channel }}\` |"
+            echo "| 构建类型 | \`${{ steps.meta.outputs.variant }}\` |"
+            echo "| \`sha256\` | \`${{ steps.apk.outputs.sha256 }}\` |"
+            echo "| \`fileSize\` | \`${{ steps.apk.outputs.file_size }}\` (${{ steps.apk.outputs.human_size }}) |"
+            echo "| 建议 \`cosKey\` | \`${{ steps.apk.outputs.suggested_cos_key }}\` |"
+            echo "| 产物文件名 | \`${{ steps.apk.outputs.apk_filename }}\` |"
+            echo ""
+            if [[ "${{ steps.meta.outputs.signed }}" != "true" ]]; then
+              echo "> **注意**：当前仓库尚未配置独立正式签名 Secrets（\`MOBILE_APP_KEYSTORE_B64\` / \`MOBILE_APP_KEYSTORE_PASSWORD\`），本次已构建内置 JS/Hermes 包的 **独立试装版 Release APK（Gradle 临时签名）**，可直接安装在手机上离线运行与连接云端自动同步。后续切换长期正式签名时需先卸载试装版一次（云端已同步记录不受影响）。"
+              echo ""
+            elif [[ -f "$RUNNER_TEMP/mobile_cert_sha256.txt" ]]; then
+              CERT_FP=$(cat "$RUNNER_TEMP/mobile_cert_sha256.txt")
+              echo "- 独立签名证书 SHA-256 指纹（用于 \`ANDROID_APP_SHA256_FINGERPRINTS\` / App Links）：\`${CERT_FP}\`"
+              echo ""
+            fi
+            if [[ "${{ steps.meta.outputs.build_ota }}" == "true" ]]; then
+              echo "### OTA 热更新包汇总"
+              echo ""
+              echo "| 字段 | 值 |"
+              echo "| :--- | :--- |"
+              echo "| \`runtimeVersion\` | \`${{ steps.meta.outputs.version_name }}\` |"
+              echo "| \`bundleVersion\` | \`${{ steps.ota.outputs.bundle_version }}\` |"
+              echo "| \`channel\` | \`${{ steps.meta.outputs.channel }}\` |"
+              echo "| \`cosPrefix\` | \`${{ steps.ota.outputs.cos_prefix }}\` |"
+              echo "| \`sha256\` | \`${{ steps.ota.outputs.sha256 }}\` |"
+              echo "| \`updateId\` | \`${{ steps.ota.outputs.update_id }}\` |"
+              echo "| 打包文件 | \`${{ steps.ota.outputs.zip_name }}\` |"
+              echo ""
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release for mobile-v* tags
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/mobile-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          VARIANT: ${{ steps.meta.outputs.variant }}
+          SIGNED: ${{ steps.meta.outputs.signed }}
+          APK_FILENAME: ${{ steps.apk.outputs.apk_filename }}
+          APK_SHA256: ${{ steps.apk.outputs.sha256 }}
+          APK_HUMAN_SIZE: ${{ steps.apk.outputs.human_size }}
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/mobile-app-artifacts"
+          NOTES_FILE="$RUNNER_TEMP/mobile-release-notes.md"
+          {
+            echo "说书人手札移动端 Android 试装包 \`v${VERSION_NAME}\`（build \`${VERSION_CODE}\`，通道 \`${CHANNEL}\`）。"
+            echo ""
+            echo "- 安装包：\`${APK_FILENAME}\`（${APK_HUMAN_SIZE}）"
+            echo "- SHA-256：\`${APK_SHA256}\`"
+            echo "- 登录账号后自动与网页端 \`https://botc-replayer.top\` 双向同步对局与自制剧本。"
+            if [[ "$SIGNED" != "true" ]]; then
+              echo "- 说明：本次为临时签名试装版，后续切换正式签名包时请先卸载本试装版再安装正式版（云端记录不受影响）。"
+            fi
+          } > "$NOTES_FILE"
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" \
+              "${OUT_DIR}/${APK_FILENAME}" \
+              "${OUT_DIR}/${APK_FILENAME}.sha256" \
+              --clobber
+          else
+            EXTRA_ARGS=()
+            if [[ "$CHANNEL" == "beta" ]]; then
+              EXTRA_ARGS+=(--prerelease)
+            fi
+            gh release create "$TAG_NAME" \
+              "${OUT_DIR}/${APK_FILENAME}" \
+              "${OUT_DIR}/${APK_FILENAME}.sha256" \
+              --title "说书人手札移动端 v${VERSION_NAME}" \
+              --notes-file "$NOTES_FILE" \
+              "${EXTRA_ARGS[@]}"
+          fi
+          rm -f "$NOTES_FILE"
+
+      - name: Cleanup temporary keystore files
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/mobile-app-release.keystore" \
+                "$RUNNER_TEMP/mobile_resolved_alias.txt" \
+                "$RUNNER_TEMP/mobile_cert_sha256.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storytellers-folio-android-v${{ steps.meta.outputs.version_name }}-${{ steps.meta.outputs.channel }}-${{ steps.meta.outputs.variant }}
+          path: ${{ format('{0}/mobile-app-artifacts', runner.temp) }}
+          retention-days: 30

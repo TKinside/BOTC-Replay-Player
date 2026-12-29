@@ -12,17 +12,31 @@ describe('Tencent COS client', () => {
     const empty = readCosConfigFromEnv({})
     expect(empty.backupConfigured).toBe(false)
     expect(empty.mediaConfigured).toBe(false)
+    expect(empty.releasesConfigured).toBe(false)
+    expect(empty.releasesBucket).toBe('')
     expect(empty.region).toBe('ap-guangzhou')
 
-    const full = readCosConfigFromEnv({
+    const fallbackReleases = readCosConfigFromEnv({
       COS_REGION: 'ap-guangzhou',
       COS_BACKUP_BUCKET: 'botc-backup-1328798470',
       COS_MEDIA_BUCKET: 'botc-media-1328798470',
       COS_SECRET_ID: 'sid',
       COS_SECRET_KEY: 'skey',
     })
-    expect(full.backupConfigured).toBe(true)
-    expect(full.mediaConfigured).toBe(true)
+    expect(fallbackReleases.backupConfigured).toBe(true)
+    expect(fallbackReleases.mediaConfigured).toBe(true)
+    expect(fallbackReleases.releasesConfigured).toBe(true)
+    expect(fallbackReleases.releasesBucket).toBe('botc-media-1328798470')
+
+    const dedicatedReleases = readCosConfigFromEnv({
+      COS_REGION: 'ap-guangzhou',
+      COS_MEDIA_BUCKET: 'botc-media-1328798470',
+      COS_RELEASES_BUCKET: 'botc-releases-1328798470',
+      COS_SECRET_ID: 'sid',
+      COS_SECRET_KEY: 'skey',
+    })
+    expect(dedicatedReleases.releasesConfigured).toBe(true)
+    expect(dedicatedReleases.releasesBucket).toBe('botc-releases-1328798470')
   })
 
   it('encodes RFC 3986 characters per COS signing spec', () => {
@@ -196,6 +210,109 @@ describe('Tencent COS client', () => {
       ok: false,
       status: 403,
       error: 'AccessDenied: Access Denied',
+    })
+  })
+
+  it('streams objects with Range support (206 Partial Content) and enforces maxBytes in getObjectRange', async () => {
+    const calls: Array<{ url: string; headers: Record<string, string> }> = []
+    const payload = Buffer.from('0123456789abcdef')
+    let mode: 'full' | 'range' | 'too-big' | 'range-error' = 'full'
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      calls.push({
+        url: typeof input === 'string' ? input : input.toString(),
+        headers: (init?.headers ?? {}) as Record<string, string>,
+      })
+      if (mode === 'full') {
+        return new Response(new Uint8Array(payload), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/vnd.android.package-archive',
+            'Content-Length': String(payload.byteLength),
+            ETag: '"etag-full"',
+          },
+        })
+      }
+      if (mode === 'range') {
+        const part = payload.subarray(4, 10)
+        return new Response(new Uint8Array(part), {
+          status: 206,
+          headers: {
+            'Content-Type': 'application/vnd.android.package-archive',
+            'Content-Length': String(part.byteLength),
+            'Content-Range': `bytes 4-9/${payload.byteLength}`,
+            ETag: '"etag-full"',
+          },
+        })
+      }
+      if (mode === 'too-big') {
+        return new Response(new Uint8Array(payload), {
+          status: 200,
+          headers: { 'Content-Length': '99999' },
+        })
+      }
+      return new Response('<Error><Code>InvalidRange</Code><Message>Bad Range</Message></Error>', {
+        status: 416,
+      })
+    }
+
+    const client = createCosClient(
+      {
+        region: 'ap-guangzhou',
+        mediaBucket: 'botc-media-1',
+        backupBucket: '',
+        releasesBucket: 'botc-releases-1',
+        secretId: 'id1',
+        secretKey: 'key1',
+        backupConfigured: false,
+        mediaConfigured: true,
+        releasesConfigured: true,
+      },
+      mockFetch,
+    )
+
+    const fullRes = await client.getObjectRange!('botc-releases-1', 'releases/app.apk')
+    expect(fullRes.ok).toBe(true)
+    if (fullRes.ok) {
+      expect(fullRes.status).toBe(200)
+      expect(fullRes.contentLength).toBe(payload.byteLength)
+      expect(fullRes.etag).toBe('"etag-full"')
+      const buf = Buffer.from(await new Response(fullRes.stream).arrayBuffer())
+      expect(buf.equals(payload)).toBe(true)
+    }
+
+    mode = 'range'
+    const rangeRes = await client.getObjectRange!('botc-releases-1', 'releases/app.apk', {
+      range: 'bytes=4-9',
+    })
+    expect(rangeRes.ok).toBe(true)
+    expect(calls[1]?.headers.Range).toBe('bytes=4-9')
+    expect(calls[1]?.headers.Authorization).toContain('q-header-list=host;range')
+    if (rangeRes.ok) {
+      expect(rangeRes.status).toBe(206)
+      expect(rangeRes.contentRange).toBe('bytes 4-9/16')
+      const buf = Buffer.from(await new Response(rangeRes.stream).arrayBuffer())
+      expect(buf.toString('utf8')).toBe('456789')
+    }
+
+    mode = 'too-big'
+    const bigRes = await client.getObjectRange!('botc-releases-1', 'releases/app.apk', {
+      maxBytes: 10,
+    })
+    expect(bigRes).toEqual({
+      ok: false,
+      status: 413,
+      error: 'COS object exceeds maximum allowed size',
+    })
+
+    mode = 'range-error'
+    const badRange = await client.getObjectRange!('botc-releases-1', 'releases/app.apk', {
+      range: 'bytes=999-1000',
+    })
+    expect(badRange).toEqual({
+      ok: false,
+      status: 416,
+      error: 'InvalidRange: Bad Range',
     })
   })
 })

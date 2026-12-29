@@ -16,6 +16,7 @@
     "maker": "制作剧本",
     "stats": "对局统计",
     "settings": "设置",
+    "download": "移动版",
     "back": "← 返回",
     "backToList": "返回对局列表"
   },
@@ -27,7 +28,8 @@
     "public": "正在加载公开复盘…",
     "profile": "正在加载说书人主页…",
     "share": "正在加载分享内容…",
-    "legal": "正在加载使用说明与隐私政策…"
+    "legal": "正在加载使用说明与隐私政策…",
+    "download": "正在加载移动客户端下载页…"
   },
   "actions": {
     "confirm": "确认",
@@ -618,5 +620,49 @@
     "descWithAuthor": "想收藏 {{name}} 的更多复盘，或记录并同步你自己的对局？免费注册即可解锁全部功能。",
     "registerBtn": "免费注册",
     "loginBtn": "登录账号"
+  },
+  "mobileDownload": {
+    "eyebrow": "MOBILE EDITION · ANDROID",
+    "pageLead": "原生客户端直连下载与安装说明",
+    "platformBadge": "Android 正式通道",
+    "title": "说书人手札 · Android 移动客户端",
+    "subtitle": "面向线下圆桌与线上说书的原生客户端，支持离线记局、快速回放与云端账号同步。",
+    "featuresHeading": "核心能力",
+    "features": {
+      "offlineRecording": "离线圆桌记局",
+      "officialRoles": "205 官方角色快捷录入",
+      "replayExport": "圆桌回放与 1080px 长图导出",
+      "cloudSync": "云端账号双向同步"
+    },
+    "checkingRelease": "正在查询最新发行版本…",
+    "buildLabel": "版本码 {{code}}",
+    "publishedAtLabel": "发布日期：",
+    "fileSizeLabel": "体积：",
+    "downloadApkBtn": "下载 Android 安装包（v{{version}}）",
+    "releaseNotesLabel": "更新说明",
+    "noReleaseNotes": "暂无更新说明。",
+    "sha256Label": "SHA-256 校验值",
+    "copySha256Btn": "复制校验值",
+    "sha256Copied": "已复制校验值",
+    "emptyTitle": "暂未发布正式安装包，敬请期待",
+    "emptyDesc": "正式版 Android 安装包上架后，将在此处提供直连下载与校验信息。",
+    "unavailableTitle": "请前往自托管主站 botc-replayer.top 下载",
+    "unavailableDesc": "当前站点为静态镜像，未挂载安装包分发服务；请访问自托管主站获取最新 Android 安装包。",
+    "visitSelfHostedBtn": "前往 botc-replayer.top/download",
+    "guideEyebrow": "INSTALL & DEEP LINKS",
+    "guideTitle": "安装与深链说明",
+    "guide": {
+      "packageTitle": "独立包名并存安装",
+      "packageBody": "客户端采用独立包名 top.botcreplayer.app，可与司书控制台等其他时钟塔工具并存安装，互不覆盖数据。",
+      "directDownloadTitle": "自托管直连与断点续传",
+      "directDownloadBody": "安装包由自托管主站直连分发，支持 HTTP 断点续传，并附带 SHA-256 校验值便于核对文件完整性。",
+      "deepLinkTitle": "浏览器一键唤起深链",
+      "deepLinkBody": "安装后在手机浏览器中打开 /s/ 复盘分享页或 /u/ 说书人主页时，支持一键唤起客户端查看。",
+      "installHintTitle": "安装与后续更新",
+      "installHintBody": "下载 .apk 文件后按系统提示允许浏览器安装应用即可完成；后续版本支持在客户端内检查更新。"
+    },
+    "copyPageLinkBtn": "复制下载页链接",
+    "copiedPageLink": "已复制下载页链接",
+    "copyPageLinkHint": "复制链接后可发送至手机浏览器直接打开下载"
   }
 }

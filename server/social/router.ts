@@ -1,13 +1,14 @@
 import express from 'express'
 import {
   createLoginRateLimiter,
-  hashSessionToken,
-  isAllowedWriteOrigin,
-  parseCookies,
   type LoginRateLimiter,
 } from '../announcements/auth.ts'
-import { USER_SESSION_COOKIE_NAME, type UserAccountStore } from '../accounts/db.ts'
+import type { UserAccountStore } from '../accounts/db.ts'
 import type { AuthUser } from '../accounts/schema.ts'
+import {
+  createWriteOriginGuard,
+  resolveAuthenticatedUser,
+} from '../auth/requestAuth.ts'
 import { validateClientId } from '../sync/schema.ts'
 import type { SocialStore } from './db.ts'
 import {
@@ -42,25 +43,16 @@ export function createSocialRouter(options: SocialRouterOptions): express.Router
     options.shareVerifyLimiter ??
     createLoginRateLimiter({ windowMs: 15 * 60 * 1000, maxAttempts: 15 })
 
-  const requireWriteOrigin: express.RequestHandler = (req, res, next) => {
-    const hostHeader =
-      typeof req.headers['x-forwarded-host'] === 'string' &&
-      req.app.get('trust proxy')
-        ? req.headers['x-forwarded-host']
-        : req.headers.host
-    if (!isAllowedWriteOrigin(req.headers.origin, hostHeader, options.allowedOrigins)) {
-      res.status(403).json({ error: '非法请求来源（Origin 校验失败）' })
-      return
-    }
-    next()
-  }
+  const requireWriteOrigin = createWriteOriginGuard({
+    allowedOrigins: options.allowedOrigins,
+  })
+  const requirePublicMobileWriteOrigin = createWriteOriginGuard({
+    allowedOrigins: options.allowedOrigins,
+    allowUnauthenticatedMobileClient: true,
+  })
 
-  const getUser = (req: express.Request): AuthUser | null => {
-    const cookies = parseCookies(req.headers.cookie)
-    const token = cookies[USER_SESSION_COOKIE_NAME]
-    if (!token) return null
-    return options.userStore.findValidUserSession(hashSessionToken(token))
-  }
+  const getUser = (req: express.Request): AuthUser | null =>
+    resolveAuthenticatedUser(req, options.userStore)?.user ?? null
 
   const requireUser: express.RequestHandler = (req, res, next) => {
     const user = getUser(req)
@@ -426,7 +418,7 @@ export function createSocialRouter(options: SocialRouterOptions): express.Router
 
   router.post(
     '/api/s/:slug/verify',
-    requireWriteOrigin,
+    requirePublicMobileWriteOrigin,
     express.json({ limit: '16kb' }),
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store')

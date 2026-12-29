@@ -1,13 +1,14 @@
 import express from 'express'
 import {
   createLoginRateLimiter,
-  hashSessionToken,
-  isAllowedWriteOrigin,
-  parseCookies,
   type LoginRateLimiter,
 } from '../announcements/auth.ts'
-import { USER_SESSION_COOKIE_NAME, type UserAccountStore } from '../accounts/db.ts'
+import type { UserAccountStore } from '../accounts/db.ts'
 import type { AuthUser } from '../accounts/schema.ts'
+import {
+  createWriteOriginGuard,
+  resolveAuthenticatedUser,
+} from '../auth/requestAuth.ts'
 import { validateClientId } from '../sync/schema.ts'
 import type { GlobalStatsStore } from './db.ts'
 import {
@@ -31,27 +32,17 @@ export function createGlobalStatsRouter(options: GlobalStatsRouterOptions): expr
     options.readLimiter ??
     createLoginRateLimiter({ windowMs: 60 * 1000, maxAttempts: 30 })
 
-  const requireWriteOrigin: express.RequestHandler = (req, res, next) => {
-    const hostHeader =
-      typeof req.headers['x-forwarded-host'] === 'string' && req.app.get('trust proxy')
-        ? req.headers['x-forwarded-host']
-        : req.headers.host
-    if (!isAllowedWriteOrigin(req.headers.origin, hostHeader, options.allowedOrigins)) {
-      res.status(403).json({ error: '非法请求来源（Origin 校验失败）' })
-      return
-    }
-    next()
-  }
+  const requireWriteOrigin = createWriteOriginGuard({
+    allowedOrigins: options.allowedOrigins,
+  })
 
   const requireUser: express.RequestHandler = (req, res, next) => {
-    const cookies = parseCookies(req.headers.cookie)
-    const token = cookies[USER_SESSION_COOKIE_NAME]
-    const user = token ? options.userStore.findValidUserSession(hashSessionToken(token)) : null
-    if (!user) {
+    const current = resolveAuthenticatedUser(req, options.userStore)
+    if (!current) {
       res.status(401).json({ error: '请先登录云端账号查看全站统计' })
       return
     }
-    res.locals.authUser = user
+    res.locals.authUser = current.user
     next()
   }
 

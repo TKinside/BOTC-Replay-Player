@@ -2,6 +2,7 @@ export type AdminSectionId =
   | 'overview'
   | 'maintenance'
   | 'backups'
+  | 'mobile-app'
   | 'announcements'
   | 'feedback'
   | 'accounts'
@@ -23,6 +24,7 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   { id: 'overview', group: 'ops', path: '/admin/overview' },
   { id: 'maintenance', group: 'ops', path: '/admin/maintenance' },
   { id: 'backups', group: 'ops', path: '/admin/backups' },
+  { id: 'mobile-app', group: 'ops', path: '/admin/mobile-app' },
   { id: 'announcements', group: 'content', path: '/admin/announcements' },
   { id: 'feedback', group: 'content', path: '/admin/feedback' },
   { id: 'accounts', group: 'content', path: '/admin/accounts' },
@@ -44,6 +46,7 @@ export const ADMIN_MOBILE_PRIMARY_SECTIONS: readonly AdminSectionId[] = [
 
 const MOBILE_MORE_SECTION_SET: ReadonlySet<AdminSectionId> = new Set([
   'backups',
+  'mobile-app',
   'announcements',
   'accounts',
   'maker',

@@ -8,12 +8,18 @@ import {
   type LoginRateLimiter,
 } from '../announcements/auth.ts'
 import type { AnnouncementStore } from '../announcements/db.ts'
+import {
+  createWriteOriginGuard,
+  extractUserSessionToken,
+  resolveAuthenticatedUser,
+  resolveRequestHostHeader,
+  shouldReturnMobileSessionToken,
+} from '../auth/requestAuth.ts'
 import type { BackupScheduler } from '../cos/backupScheduler.ts'
 import type { CosClient } from '../cos/client.ts'
 import {
   buildClearUserSessionCookie,
   buildUserSessionCookie,
-  USER_SESSION_COOKIE_NAME,
   type UserAccountStore,
 } from './db.ts'
 import {
@@ -63,17 +69,22 @@ function isMaintenanceBlocking(state: unknown): boolean {
 
 interface RouterGuards {
   requireWriteOrigin: express.RequestHandler
+  requirePublicMobileWriteOrigin: express.RequestHandler
+  requireAdminWriteOrigin: express.RequestHandler
   requireAdminAuth: express.RequestHandler
   getCurrentUser: (req: express.Request) => { user: AuthUser; tokenHash: string } | null
 }
 
 function createGuards(options: AccountRouterOptions): RouterGuards {
-  const requireWriteOrigin: express.RequestHandler = (req, res, next) => {
-    const hostHeader =
-      typeof req.headers['x-forwarded-host'] === 'string' &&
-      req.app.get('trust proxy')
-        ? req.headers['x-forwarded-host']
-        : req.headers.host
+  const requireWriteOrigin = createWriteOriginGuard({
+    allowedOrigins: options.allowedOrigins,
+  })
+  const requirePublicMobileWriteOrigin = createWriteOriginGuard({
+    allowedOrigins: options.allowedOrigins,
+    allowUnauthenticatedMobileClient: true,
+  })
+  const requireAdminWriteOrigin: express.RequestHandler = (req, res, next) => {
+    const hostHeader = resolveRequestHostHeader(req)
     if (!isAllowedWriteOrigin(req.headers.origin, hostHeader, options.allowedOrigins)) {
       res.status(403).json({ error: '非法请求来源（Origin 校验失败）' })
       return
@@ -92,15 +103,17 @@ function createGuards(options: AccountRouterOptions): RouterGuards {
   }
 
   const getCurrentUser = (req: express.Request) => {
-    const cookies = parseCookies(req.headers.cookie)
-    const token = cookies[USER_SESSION_COOKIE_NAME]
-    if (!token) return null
-    const tokenHash = hashSessionToken(token)
-    const user = options.userStore.findValidUserSession(tokenHash)
-    return user ? { user, tokenHash } : null
+    const current = resolveAuthenticatedUser(req, options.userStore)
+    return current ? { user: current.user, tokenHash: current.tokenHash } : null
   }
 
-  return { requireWriteOrigin, requireAdminAuth, getCurrentUser }
+  return {
+    requireWriteOrigin,
+    requirePublicMobileWriteOrigin,
+    requireAdminWriteOrigin,
+    requireAdminAuth,
+    getCurrentUser,
+  }
 }
 
 function mountPublicAndAuthRoutes(
@@ -156,7 +169,7 @@ function mountPublicAndAuthRoutes(
 
   router.post(
     '/api/auth/register',
-    guards.requireWriteOrigin,
+    guards.requirePublicMobileWriteOrigin,
     express.json({ limit: '16kb' }),
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store')
@@ -197,13 +210,18 @@ function mountPublicAndAuthRoutes(
       const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null
       const token = options.userStore.createUserSession(reg.user.id, ua)
       res.setHeader('Set-Cookie', buildUserSessionCookie(token, options.cookieSecure))
-      res.status(201).json({ user: reg.user, recoveryCodes: reg.recoveryCodes })
+      const includeSessionToken = shouldReturnMobileSessionToken(req, options.allowedOrigins)
+      res.status(201).json({
+        user: reg.user,
+        recoveryCodes: reg.recoveryCodes,
+        ...(includeSessionToken ? { sessionToken: token } : {}),
+      })
     },
   )
 
   router.post(
     '/api/auth/login',
-    guards.requireWriteOrigin,
+    guards.requirePublicMobileWriteOrigin,
     express.json({ limit: '16kb' }),
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store')
@@ -236,16 +254,19 @@ function mountPublicAndAuthRoutes(
       const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null
       const token = options.userStore.createUserSession(auth.user.id, ua)
       res.setHeader('Set-Cookie', buildUserSessionCookie(token, options.cookieSecure))
-      res.status(200).json({ user: auth.user })
+      const includeSessionToken = shouldReturnMobileSessionToken(req, options.allowedOrigins)
+      res.status(200).json({
+        user: auth.user,
+        ...(includeSessionToken ? { sessionToken: token } : {}),
+      })
     },
   )
 
   router.post('/api/auth/logout', guards.requireWriteOrigin, (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
-    const cookies = parseCookies(req.headers.cookie)
-    const token = cookies[USER_SESSION_COOKIE_NAME]
-    if (token) {
-      options.userStore.deleteUserSession(hashSessionToken(token))
+    const extracted = extractUserSessionToken(req)
+    if (extracted) {
+      options.userStore.deleteUserSession(hashSessionToken(extracted.token))
     }
     res.setHeader('Set-Cookie', buildClearUserSessionCookie(options.cookieSecure))
     res.status(200).json({ authenticated: false })
@@ -253,7 +274,7 @@ function mountPublicAndAuthRoutes(
 
   router.post(
     '/api/auth/recover',
-    guards.requireWriteOrigin,
+    guards.requirePublicMobileWriteOrigin,
     express.json({ limit: '16kb' }),
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store')
@@ -286,9 +307,11 @@ function mountPublicAndAuthRoutes(
       const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null
       const token = options.userStore.createUserSession(result.user.id, ua)
       res.setHeader('Set-Cookie', buildUserSessionCookie(token, options.cookieSecure))
+      const includeSessionToken = shouldReturnMobileSessionToken(req, options.allowedOrigins)
       res.status(200).json({
         user: result.user,
         recoveryCodesRemaining: result.recoveryCodesRemaining,
+        ...(includeSessionToken ? { sessionToken: token } : {}),
       })
     },
   )
@@ -443,7 +466,7 @@ function mountAdminAccountRoutes(
 
   router.patch(
     '/api/admin/settings/registration',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     express.json({ limit: '8kb' }),
     (req, res) => {
@@ -465,7 +488,7 @@ function mountAdminAccountRoutes(
 
   router.post(
     '/api/admin/groups',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     express.json({ limit: '16kb' }),
     (req, res) => {
@@ -486,7 +509,7 @@ function mountAdminAccountRoutes(
 
   router.patch(
     '/api/admin/groups/:id',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     express.json({ limit: '16kb' }),
     (req, res) => {
@@ -508,7 +531,7 @@ function mountAdminAccountRoutes(
 
   router.delete(
     '/api/admin/groups/:id',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store')
@@ -529,7 +552,7 @@ function mountAdminAccountRoutes(
 
   router.post(
     '/api/admin/invites',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     express.json({ limit: '16kb' }),
     (req, res) => {
@@ -550,7 +573,7 @@ function mountAdminAccountRoutes(
 
   router.delete(
     '/api/admin/invites/:id',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store')
@@ -579,7 +602,7 @@ function mountAdminAccountRoutes(
 
   router.patch(
     '/api/admin/users/:id',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     express.json({ limit: '16kb' }),
     (req, res) => {
@@ -604,7 +627,7 @@ function mountAdminAccountRoutes(
 
   router.post(
     '/api/admin/users/:id/reset-password',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store')
@@ -628,7 +651,7 @@ function mountAdminAccountRoutes(
 
   router.post(
     '/api/admin/backups/run',
-    guards.requireWriteOrigin,
+    guards.requireAdminWriteOrigin,
     guards.requireAdminAuth,
     async (_req, res) => {
       res.setHeader('Cache-Control', 'no-store')

@@ -1,0 +1,981 @@
+import React, { useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BookOpen, Minus, Plus, X } from 'lucide-react-native';
+import {
+  createEmptyMatch,
+  officialRoleLibrary,
+  type Match,
+  type MatchInitialPhaseMode,
+  type OfficialEditionId,
+  type SavedCustomScript,
+  type ScriptSnapshot,
+} from '../core/sharedEngine';
+import {
+  mobileMatchStore,
+  useMobileMatches,
+  type MobileMatchStore,
+} from '../storage/matchStore';
+import {
+  ClocktowerCrestIcon,
+  GothicBadge,
+  WaxSealButton,
+} from './TarotPrimitives';
+import {
+  COLORS,
+  FONTS,
+  RADII,
+  SPACING,
+  TYPOGRAPHY,
+} from '../theme/gothicTarot';
+
+const MIN_PLAYER_COUNT = 5;
+const MAX_PLAYER_COUNT = 20;
+const QUICK_PLAYER_COUNTS = [8, 10, 12, 15] as const;
+
+interface ScriptChoiceItem {
+  id: string;
+  name: string;
+  subtitle: string;
+  roleCount: number;
+  kind: 'official' | 'collection' | 'custom';
+  pinned?: boolean;
+  editionId?: OfficialEditionId;
+  customScript?: SavedCustomScript;
+  snapshotOverride?: ScriptSnapshot;
+}
+
+export interface InitialSelectedScript {
+  id?: string;
+  snapshot: ScriptSnapshot;
+  customScript?: SavedCustomScript;
+}
+
+export interface NewMatchModalProps {
+  visible: boolean;
+  onClose: () => void;
+  onCreated: (match: Match) => void;
+  customScripts?: readonly SavedCustomScript[];
+  initialScriptId?: string;
+  initialSelectedScript?: InitialSelectedScript | null;
+  initialPlayerCount?: number;
+  onOpenScriptLibrary?: () => void;
+  store?: MobileMatchStore;
+}
+
+function clampPlayerCount(count: number): number {
+  return Math.max(
+    MIN_PLAYER_COUNT,
+    Math.min(MAX_PLAYER_COUNT, Math.round(count)),
+  );
+}
+
+function getStandardSetupHint(count: number): string {
+  const table: Record<number, [number, number, number, number]> = {
+    5: [3, 0, 1, 1],
+    6: [3, 1, 1, 1],
+    7: [5, 0, 1, 1],
+    8: [5, 1, 1, 1],
+    9: [5, 2, 1, 1],
+    10: [7, 0, 2, 1],
+    11: [7, 1, 2, 1],
+    12: [7, 2, 2, 1],
+    13: [9, 0, 3, 1],
+    14: [9, 1, 3, 1],
+    15: [9, 2, 3, 1],
+  };
+  const baseCount = Math.min(15, Math.max(5, count));
+  const [townsfolk, outsider, minion, demon] = table[baseCount] ?? [7, 2, 2, 1];
+  const travelers = Math.max(0, count - 15);
+  return travelers > 0
+    ? `${townsfolk} 镇民 · ${outsider} 外来者 · ${minion} 爪牙 · ${demon} 恶魔 · ${travelers} 旅行者`
+    : `${townsfolk} 镇民 · ${outsider} 外来者 · ${minion} 爪牙 · ${demon} 恶魔`;
+}
+
+function resizeSeatNames(prev: readonly string[], nextCount: number): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < nextCount; i += 1) {
+    out.push(prev[i] ?? `玩家${i + 1}`);
+  }
+  return out;
+}
+
+function NewMatchModalContent({
+  onClose,
+  onCreated,
+  customScripts: customScriptsProp,
+  initialScriptId = 'tb',
+  initialSelectedScript = null,
+  initialPlayerCount = 12,
+  onOpenScriptLibrary,
+  store = mobileMatchStore,
+}: Omit<NewMatchModalProps, 'visible'>) {
+  const insets = useSafeAreaInsets();
+  const { customScripts: storeCustomScripts } = useMobileMatches(store);
+  const customScripts = customScriptsProp ?? storeCustomScripts;
+
+  const { scriptChoices, resolvedInitialId } = useMemo<{
+    scriptChoices: ScriptChoiceItem[];
+    resolvedInitialId: string;
+  }>(() => {
+    const customItems: ScriptChoiceItem[] = customScripts.map((script) => ({
+      id: script.id,
+      name: script.name,
+      subtitle: script.version
+        ? `自定义剧本 · ${script.version}`
+        : '本地自定义剧本',
+      roleCount: script.snapshot.roles.length,
+      kind: 'custom',
+      pinned: Boolean(script.pinned),
+      customScript: script,
+    }));
+
+    const officialItems: ScriptChoiceItem[] = officialRoleLibrary
+      .listEditions('zh-CN')
+      .map((ed) => ({
+        id: ed.id,
+        name: ed.name,
+        subtitle:
+          ed.id === 'all-roles'
+            ? '收录全部官方角色，自由检索指派'
+            : ed.summary,
+        roleCount: ed.roleIds.length,
+        kind: ed.id === 'all-roles' ? 'collection' : 'official',
+        editionId: ed.id,
+      }));
+
+    const combined: ScriptChoiceItem[] = [...customItems, ...officialItems];
+
+    let initialId = combined.some((item) => item.id === initialScriptId)
+      ? initialScriptId
+      : (combined[0]?.id ?? 'tb');
+
+    if (initialSelectedScript) {
+      const candidateIds = [
+        initialSelectedScript.id,
+        initialSelectedScript.customScript?.id,
+        initialSelectedScript.snapshot.origin.kind === 'official-library'
+          ? initialSelectedScript.snapshot.origin.editionId
+          : undefined,
+        initialSelectedScript.snapshot.id,
+      ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+
+      const matched = candidateIds
+        .map((cid) => combined.find((item) => item.id === cid))
+        .find((item): item is ScriptChoiceItem => Boolean(item));
+
+      if (matched) {
+        initialId = matched.id;
+      } else {
+        const syntheticId =
+          candidateIds[0] ?? 'selected-custom-script';
+        combined.unshift({
+          id: syntheticId,
+          name:
+            initialSelectedScript.customScript?.name ??
+            initialSelectedScript.snapshot.name,
+          subtitle: initialSelectedScript.snapshot.version
+            ? `已选剧本 · ${initialSelectedScript.snapshot.version}`
+            : '来自剧本库',
+          roleCount: initialSelectedScript.snapshot.roles.length,
+          kind: 'custom',
+          pinned: Boolean(initialSelectedScript.customScript?.pinned),
+          customScript: initialSelectedScript.customScript,
+          snapshotOverride: initialSelectedScript.snapshot,
+        });
+        initialId = syntheticId;
+      }
+    }
+
+    return { scriptChoices: combined, resolvedInitialId: initialId };
+  }, [customScripts, initialScriptId, initialSelectedScript]);
+
+  const [manualSelection, setManualSelection] = useState<{
+    forInitial: InitialSelectedScript | null;
+    scriptId: string;
+  } | null>(null);
+
+  const selectedScriptId =
+    manualSelection && manualSelection.forInitial === initialSelectedScript
+      ? manualSelection.scriptId
+      : resolvedInitialId;
+  const [playerCount, setPlayerCount] = useState<number>(() =>
+    clampPlayerCount(initialPlayerCount),
+  );
+  const [title, setTitle] = useState<string>('');
+  const [seatNames, setSeatNames] = useState<string[]>(() =>
+    resizeSeatNames([], clampPlayerCount(initialPlayerCount)),
+  );
+  const [phaseMode, setPhaseMode] = useState<MatchInitialPhaseMode>('setup-only');
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
+
+  const selectedScript =
+    scriptChoices.find((item) => item.id === selectedScriptId) ??
+    scriptChoices[0]!;
+
+  const updatePlayerCount = (next: number) => {
+    const clamped = clampPlayerCount(next);
+    setPlayerCount(clamped);
+    setSeatNames((prev) => resizeSeatNames(prev, clamped));
+  };
+
+  const handleSeatNameChange = (index: number, value: string) => {
+    setSeatNames((prev) => {
+      const next = prev.slice();
+      next[index] = value;
+      return next;
+    });
+  };
+
+  const handleSubmit = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setErrorText(null);
+    try {
+      let snapshot: ScriptSnapshot;
+      if (selectedScript.snapshotOverride) {
+        snapshot = selectedScript.snapshotOverride;
+      } else if (selectedScript.customScript) {
+        snapshot = selectedScript.customScript.snapshot;
+      } else {
+        snapshot = officialRoleLibrary.buildEditionSnapshot(
+          selectedScript.editionId ?? 'tb',
+          'zh-CN',
+        );
+      }
+
+      const finalNames = seatNames.slice(0, playerCount).map((raw, idx) => {
+        const cleaned = raw.trim();
+        return cleaned.length > 0 ? cleaned : `玩家${idx + 1}`;
+      });
+      const resolvedTitle =
+        title.trim() || `${selectedScript.name} ${playerCount} 人局`;
+
+      const match = createEmptyMatch({
+        title: resolvedTitle,
+        script: snapshot,
+        initialSeatNames: finalNames,
+        initialPhaseMode: phaseMode,
+      });
+
+      await store.saveMatch(match);
+      await store.setActiveMatchId(match.id);
+      onCreated(match);
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : '建桌保存失败，请重试');
+      setSubmitting(false);
+    }
+  };
+
+  const bottomPad = Math.max(insets.bottom, SPACING.lg);
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={styles.backdrop}
+    >
+      <View
+        testID="new-match-modal"
+        style={[
+          styles.sheet,
+          { paddingTop: Math.max(insets.top, SPACING.sm) },
+        ]}
+      >
+        {/* Quiet Top Header (no verbose subtitle) */}
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <ClocktowerCrestIcon size={20} color={COLORS.ink} />
+            <Text style={styles.headerTitle}>开局建桌</Text>
+          </View>
+          <Pressable
+            testID="new-match-close"
+            accessibilityRole="button"
+            accessibilityLabel="关闭建桌弹窗"
+            onPress={onClose}
+            style={({ pressed }) => [
+              styles.closeButton,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <X size={18} strokeWidth={1.6} color={COLORS.silver} />
+          </Pressable>
+        </View>
+
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Section 1: Open Script List (custom scripts surfaced on top with Klein wireframe badge) */}
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={TYPOGRAPHY.overline}>选择剧本</Text>
+              <View style={styles.sectionHeaderRight}>
+                <Text style={styles.sectionMeta}>{scriptChoices.length} 套</Text>
+                {onOpenScriptLibrary ? (
+                  <Pressable
+                    testID="new-match-open-script-library"
+                    accessibilityRole="button"
+                    accessibilityLabel="管理或导入剧本"
+                    onPress={onOpenScriptLibrary}
+                    style={({ pressed }) => [
+                      styles.manageScriptsBtn,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <BookOpen
+                      size={12}
+                      strokeWidth={1.7}
+                      color={COLORS.klein}
+                    />
+                    <Text style={styles.manageScriptsBtnText}>管理/导入</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.openList}>
+              {scriptChoices.map((item, idx) => {
+                const isSelected = item.id === selectedScript.id;
+                const isLast = idx === scriptChoices.length - 1;
+
+                return (
+                  <Pressable
+                    key={item.id}
+                    testID={`new-match-script-${item.id}`}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected }}
+                    accessibilityLabel={item.name}
+                    onPress={() =>
+                      setManualSelection({
+                        forInitial: initialSelectedScript,
+                        scriptId: item.id,
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.scriptOption,
+                      !isLast ? styles.rowBorder : null,
+                      isSelected ? styles.scriptOptionSelected : null,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.selectionRail,
+                        isSelected ? styles.selectionRailActive : null,
+                      ]}
+                    />
+                    <View style={styles.scriptOptionMain}>
+                      <View style={styles.scriptOptionTop}>
+                        <Text
+                          style={[
+                            styles.scriptOptionName,
+                            isSelected ? styles.scriptOptionNameSelected : null,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.name}
+                        </Text>
+                        {item.kind === 'custom' ? (
+                          <View style={styles.customWireBadge}>
+                            <Text style={styles.customWireBadgeText}>
+                              自定义
+                            </Text>
+                          </View>
+                        ) : item.kind === 'collection' ? (
+                          <GothicBadge label="205" tone="gold" compact />
+                        ) : null}
+                      </View>
+                      <Text style={styles.scriptOptionDesc} numberOfLines={1}>
+                        {item.subtitle}
+                      </Text>
+                    </View>
+                    <Text style={styles.scriptRoleCount}>
+                      {item.roleCount} 角
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.sectionDivider} />
+
+          {/* Section 2: Flat Player Count Stepper */}
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={TYPOGRAPHY.overline}>座次人数</Text>
+              <Text style={styles.sectionMeta}>5–20 人</Text>
+            </View>
+
+            <View style={styles.stepperRow}>
+              <Pressable
+                testID="new-match-count-dec"
+                accessibilityRole="button"
+                accessibilityLabel="减少一名玩家"
+                disabled={playerCount <= MIN_PLAYER_COUNT}
+                onPress={() => updatePlayerCount(playerCount - 1)}
+                style={({ pressed }) => [
+                  styles.stepperBtn,
+                  playerCount <= MIN_PLAYER_COUNT ? styles.disabledBtn : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Minus size={16} strokeWidth={1.6} color={COLORS.silverBright} />
+              </Pressable>
+
+              <View style={styles.stepperValueWrap}>
+                <Text style={styles.stepperValue}>{playerCount}</Text>
+                <Text style={styles.stepperUnit}>人局</Text>
+              </View>
+
+              <Pressable
+                testID="new-match-count-inc"
+                accessibilityRole="button"
+                accessibilityLabel="增加一名玩家"
+                disabled={playerCount >= MAX_PLAYER_COUNT}
+                onPress={() => updatePlayerCount(playerCount + 1)}
+                style={({ pressed }) => [
+                  styles.stepperBtn,
+                  playerCount >= MAX_PLAYER_COUNT ? styles.disabledBtn : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Plus size={16} strokeWidth={1.6} color={COLORS.silverBright} />
+              </Pressable>
+            </View>
+
+            <Text style={styles.setupDistributionText}>
+              {getStandardSetupHint(playerCount)}
+            </Text>
+
+            <View style={styles.quickCountRow}>
+              {QUICK_PLAYER_COUNTS.map((count) => {
+                const active = playerCount === count;
+                return (
+                  <Pressable
+                    key={count}
+                    testID={`new-match-count-${count}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={`${count} 人局`}
+                    onPress={() => updatePlayerCount(count)}
+                    style={({ pressed }) => [
+                      styles.quickCountPill,
+                      active ? styles.quickCountPillActive : null,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.quickCountText,
+                        active ? styles.quickCountTextActive : null,
+                      ]}
+                    >
+                      {count} 人
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.sectionDivider} />
+
+          {/* Section 3: Initial Phase Mode */}
+          <View style={styles.sectionBlock}>
+            <Text style={TYPOGRAPHY.overline}>起始阶段</Text>
+
+            <View style={styles.phaseModeRow}>
+              <Pressable
+                testID="new-match-phase-setup"
+                accessibilityRole="radio"
+                accessibilityState={{ selected: phaseMode === 'setup-only' }}
+                onPress={() => setPhaseMode('setup-only')}
+                style={({ pressed }) => [
+                  styles.phaseModeBtn,
+                  phaseMode === 'setup-only' ? styles.phaseModeBtnActive : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.phaseModeTitle,
+                    phaseMode === 'setup-only'
+                      ? styles.phaseModeTitleActive
+                      : null,
+                  ]}
+                >
+                  从准备阶段开始
+                </Text>
+                <Text style={styles.phaseModeHint}>
+                  先记录恶魔伪装与开局调整
+                </Text>
+              </Pressable>
+
+              <Pressable
+                testID="new-match-phase-night1"
+                accessibilityRole="radio"
+                accessibilityState={{ selected: phaseMode === 'night1-only' }}
+                onPress={() => setPhaseMode('night1-only')}
+                style={({ pressed }) => [
+                  styles.phaseModeBtn,
+                  phaseMode === 'night1-only' ? styles.phaseModeBtnActive : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.phaseModeTitle,
+                    phaseMode === 'night1-only'
+                      ? styles.phaseModeTitleActive
+                      : null,
+                  ]}
+                >
+                  直接第 1 夜
+                </Text>
+                <Text style={styles.phaseModeHint}>跳过准备直接进入首夜</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.sectionDivider} />
+
+          {/* Section 4: Match Title & Seat Nicknames */}
+          <View style={styles.sectionBlock}>
+            <Text style={TYPOGRAPHY.overline}>对局标题与座次名单</Text>
+
+            <TextInput
+              testID="new-match-title-input"
+              value={title}
+              onChangeText={setTitle}
+              placeholder={`${selectedScript.name} ${playerCount} 人局`}
+              placeholderTextColor={COLORS.inkMuted}
+              style={styles.titleInput}
+              maxLength={48}
+            />
+
+            <View style={styles.seatGrid}>
+              {seatNames.slice(0, playerCount).map((name, idx) => (
+                <View key={idx} style={styles.seatInputCell}>
+                  <Text style={styles.seatBadgeText}>{idx + 1}</Text>
+                  <TextInput
+                    testID={`new-match-seat-input-${idx + 1}`}
+                    value={name}
+                    onChangeText={(text) => handleSeatNameChange(idx, text)}
+                    placeholder={`玩家${idx + 1}`}
+                    placeholderTextColor={COLORS.inkMuted}
+                    style={styles.seatInput}
+                    maxLength={18}
+                  />
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {errorText ? (
+            <Text style={styles.errorText}>{errorText}</Text>
+          ) : null}
+        </ScrollView>
+
+        {/* Sticky Footer CTA */}
+        <View style={[styles.footer, { paddingBottom: bottomPad }]}>
+          <WaxSealButton
+            testID="new-match-submit"
+            label={submitting ? '正在建桌…' : '开局入座'}
+            variant="klein"
+            fullWidth
+            disabled={submitting}
+            onPress={() => {
+              void handleSubmit();
+            }}
+          />
+        </View>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+/**
+ * Full-height architectural marble modal for creating and persisting a new local match.
+ */
+export function NewMatchModal({
+  visible,
+  onClose,
+  onCreated,
+  customScripts,
+  initialScriptId,
+  initialSelectedScript,
+  initialPlayerCount,
+  onOpenScriptLibrary,
+  store,
+}: NewMatchModalProps) {
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      {visible ? (
+        <NewMatchModalContent
+          onClose={onClose}
+          onCreated={onCreated}
+          customScripts={customScripts}
+          initialScriptId={initialScriptId}
+          initialSelectedScript={initialSelectedScript}
+          initialPlayerCount={initialPlayerCount}
+          onOpenScriptLibrary={onOpenScriptLibrary}
+          store={store}
+        />
+      ) : null}
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: COLORS.scrim,
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    flex: 1,
+    marginTop: 24,
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: RADII.sm,
+    borderTopRightRadius: RADII.sm,
+    borderWidth: 1.5,
+    borderBottomWidth: 0,
+    borderColor: COLORS.ink,
+    overflow: 'hidden',
+  },
+  header: {
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.ink,
+    backgroundColor: COLORS.surface,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  headerTitle: {
+    fontFamily: FONTS.display,
+    fontSize: 18,
+    fontWeight: '600',
+    color: COLORS.ink,
+    letterSpacing: 0.4,
+  },
+  closeButton: {
+    width: 38,
+    height: 38,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.xxl,
+    gap: SPACING.lg,
+  },
+  sectionBlock: {
+    gap: SPACING.sm,
+  },
+  sectionDivider: {
+    height: 1,
+    backgroundColor: COLORS.hairline,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  sectionHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  sectionMeta: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    color: COLORS.inkSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  manageScriptsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.klein,
+    backgroundColor: COLORS.surface,
+  },
+  manageScriptsBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.klein,
+  },
+  customWireBadge: {
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.klein,
+    backgroundColor: COLORS.surface,
+  },
+  customWireBadgeText: {
+    fontFamily: FONTS.body,
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORS.klein,
+    letterSpacing: 0.2,
+  },
+  openList: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
+  },
+  rowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.hairline,
+  },
+  scriptOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingVertical: 11,
+    paddingRight: SPACING.xs,
+    minHeight: 50,
+  },
+  scriptOptionSelected: {
+    backgroundColor: COLORS.kleinTint,
+  },
+  selectionRail: {
+    width: 2.5,
+    height: 28,
+    borderRadius: RADII.xs,
+    backgroundColor: 'transparent',
+  },
+  selectionRailActive: {
+    backgroundColor: COLORS.klein,
+  },
+  scriptOptionMain: {
+    flex: 1,
+    gap: 2,
+  },
+  scriptOptionTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  scriptOptionName: {
+    fontFamily: FONTS.display,
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.ink,
+    flexShrink: 1,
+  },
+  scriptOptionNameSelected: {
+    color: COLORS.klein,
+  },
+  scriptOptionDesc: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    color: COLORS.inkSecondary,
+  },
+  scriptRoleCount: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    color: COLORS.inkSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  stepperBtn: {
+    width: 44,
+    height: 40,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.lineStrong,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  disabledBtn: {
+    opacity: 0.42,
+  },
+  stepperValueWrap: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 5,
+  },
+  stepperValue: {
+    fontFamily: FONTS.mono,
+    fontSize: 28,
+    fontWeight: '600',
+    color: COLORS.silverBright,
+    fontVariant: ['tabular-nums'],
+  },
+  stepperUnit: {
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    color: COLORS.inkSecondary,
+  },
+  setupDistributionText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    color: COLORS.inkSecondary,
+    textAlign: 'center',
+  },
+  quickCountRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+    marginTop: 2,
+  },
+  quickCountPill: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.lineStrong,
+    backgroundColor: COLORS.canvas,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickCountPillActive: {
+    borderColor: COLORS.klein,
+    backgroundColor: COLORS.kleinTint,
+  },
+  quickCountText: {
+    fontFamily: FONTS.mono,
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.inkSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  quickCountTextActive: {
+    color: COLORS.klein,
+    fontWeight: '600',
+  },
+  phaseModeRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  phaseModeBtn: {
+    flex: 1,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 11,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.lineStrong,
+    backgroundColor: COLORS.canvas,
+    gap: 4,
+  },
+  phaseModeBtnActive: {
+    borderColor: COLORS.klein,
+    backgroundColor: COLORS.kleinTint,
+  },
+  phaseModeTitle: {
+    fontFamily: FONTS.display,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  phaseModeTitleActive: {
+    color: COLORS.klein,
+  },
+  phaseModeHint: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    lineHeight: 16,
+    color: COLORS.inkSecondary,
+  },
+  titleInput: {
+    minHeight: 42,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.lineStrong,
+    backgroundColor: COLORS.canvas,
+    paddingHorizontal: SPACING.md,
+    fontFamily: FONTS.body,
+    fontSize: 14,
+    color: COLORS.ink,
+  },
+  seatGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  seatInputCell: {
+    width: '48%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.hairline,
+    paddingHorizontal: 4,
+    minHeight: 38,
+  },
+  seatBadgeText: {
+    width: 18,
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.inkSecondary,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'right',
+  },
+  seatInput: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    color: COLORS.ink,
+    paddingVertical: 6,
+  },
+  errorText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    color: COLORS.demon,
+    textAlign: 'center',
+  },
+  footer: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
+    backgroundColor: COLORS.surface,
+  },
+  pressed: {
+    opacity: 0.78,
+  },
+});

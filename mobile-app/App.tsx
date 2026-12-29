@@ -1,0 +1,1246 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { KeyRound, ShieldAlert, X } from 'lucide-react-native';
+import {
+  fetchSharedLink,
+  verifySharedLinkPasscode,
+} from './src/api/mobileApiClient';
+import {
+  parseMobileDeepLink,
+  type MobileDeepLinkTarget,
+} from './src/core/deepLinks';
+import type {
+  Match,
+  SavedCustomScript,
+  ScriptSnapshot,
+} from './src/core/sharedEngine';
+import {
+  CelestialBackdrop,
+  GhostActionButton,
+  GothicBottomBar,
+  WaxSealButton,
+  type GothicTabKey,
+} from './src/components/TarotPrimitives';
+import { HorologicalIntroCurtain } from './src/components/HorologicalIntroCurtain';
+import { NewMatchModal } from './src/components/NewMatchModal';
+import { LongImageExportModal } from './src/components/LongImageExportModal';
+import { ScriptLibraryModal } from './src/components/ScriptLibraryModal';
+import { AiImportModal } from './src/components/AiImportModal';
+import {
+  PREVIEW_ACTIVE_MATCH,
+  PREVIEW_ARCHIVE_MATCHES,
+  PREVIEW_FORTUNE_TELLER_SEAT_ID,
+} from './src/data/previewFixtures';
+import {
+  HorologyReveal,
+  resolveIntroMode,
+  useReducedMotionPref,
+  type HorologyIntroMode,
+} from './src/motion/horologyMotion';
+import { HomeGrimoireScreen } from './src/screens/HomeGrimoireScreen';
+import {
+  MatchGrimoireScreen,
+  type DrawerSnap,
+} from './src/screens/MatchGrimoireScreen';
+import { ReplayGrimoireScreen } from './src/screens/ReplayGrimoireScreen';
+import { PublicPlazaScreen } from './src/screens/PublicPlazaScreen';
+import { StatsLeaderboardScreen } from './src/screens/StatsLeaderboardScreen';
+import { ProfileSettingsScreen } from './src/screens/ProfileSettingsScreen';
+import { authSyncStore, useAuthSync } from './src/storage/authSyncStore';
+import { mobileMatchStore, useMobileMatches } from './src/storage/matchStore';
+import { COLORS, FONTS, RADII, SPACING } from './src/theme/gothicTarot';
+
+type AppRoute =
+  | 'home'
+  | 'editor'
+  | 'editor-card'
+  | 'replay'
+  | 'plaza'
+  | 'stats'
+  | 'profile';
+
+type ScriptLibraryInitialTab = 'custom' | 'official' | 'import';
+
+interface PendingNewMatchScript {
+  id?: string;
+  snapshot: ScriptSnapshot;
+  customScript?: SavedCustomScript;
+}
+
+interface InitialLocationState {
+  route: AppRoute;
+  openExportModal: boolean;
+  openNewMatchModal: boolean;
+  openScriptLibraryModal: boolean;
+  openAiImportModal: boolean;
+  forceIntroFull: boolean;
+  forcedIntroProgress: number | null;
+  skipIntro: boolean;
+  initialDeepLink: MobileDeepLinkTarget | null;
+}
+
+interface DeepLinkBannerState {
+  kind: 'loading' | 'error';
+  message: string;
+}
+
+interface SharePasscodeModalState {
+  slug: string;
+  title: string;
+  scriptName: string;
+  authorName: string;
+  passcode: string;
+  submitting: boolean;
+  error: string | null;
+}
+
+function readInitialStateFromLocation(): InitialLocationState {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return {
+      route: 'home',
+      openExportModal: false,
+      openNewMatchModal: false,
+      openScriptLibraryModal: false,
+      openAiImportModal: false,
+      forceIntroFull: false,
+      forcedIntroProgress: null,
+      skipIntro: false,
+      initialDeepLink: null,
+    };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const screen = params.get('screen')?.trim().toLowerCase() ?? '';
+  const introFlag = params.get('intro')?.trim().toLowerCase();
+  const forceIntroFull = introFlag === '1' || introFlag === 'true';
+  const initialDeepLink =
+    parseMobileDeepLink(window.location.href) ??
+    parseMobileDeepLink(window.location.search);
+
+  const rawProgress = params.get('introProgress');
+  let forcedIntroProgress: number | null = null;
+  if (rawProgress !== null && rawProgress.trim().length > 0) {
+    const parsed = Number(rawProgress);
+    if (Number.isFinite(parsed)) {
+      forcedIntroProgress = Math.max(0, Math.min(1, parsed));
+    }
+  }
+
+  let route: AppRoute = 'home';
+  let openExportModal = false;
+  let openNewMatchModal = false;
+  let openScriptLibraryModal = false;
+  let openAiImportModal = false;
+  let isNonHomeDirectScreen = false;
+
+  switch (screen) {
+    case 'home':
+      route = 'home';
+      break;
+    case 'editor':
+      route = 'editor';
+      isNonHomeDirectScreen = true;
+      break;
+    case 'editor-card':
+      route = 'editor-card';
+      isNonHomeDirectScreen = true;
+      break;
+    case 'replay':
+      route = 'replay';
+      isNonHomeDirectScreen = true;
+      break;
+    case 'export':
+      route = 'editor';
+      openExportModal = true;
+      isNonHomeDirectScreen = true;
+      break;
+    case 'new-match':
+      route = 'home';
+      openNewMatchModal = true;
+      isNonHomeDirectScreen = true;
+      break;
+    case 'scripts':
+      route = 'home';
+      openScriptLibraryModal = true;
+      isNonHomeDirectScreen = true;
+      break;
+    case 'ai-import':
+      route = 'home';
+      openAiImportModal = true;
+      isNonHomeDirectScreen = true;
+      break;
+    case 'plaza':
+      route = 'plaza';
+      isNonHomeDirectScreen = true;
+      break;
+    case 'stats':
+      route = 'stats';
+      isNonHomeDirectScreen = true;
+      break;
+    case 'profile':
+      route = 'profile';
+      isNonHomeDirectScreen = true;
+      break;
+    default:
+      route = 'home';
+      break;
+  }
+
+  if (initialDeepLink) {
+    isNonHomeDirectScreen = true;
+    if (initialDeepLink.kind === 'profile') {
+      route = 'plaza';
+    }
+  }
+
+  const skipIntro =
+    isNonHomeDirectScreen && !forceIntroFull && forcedIntroProgress === null;
+
+  return {
+    route,
+    openExportModal,
+    openNewMatchModal,
+    openScriptLibraryModal,
+    openAiImportModal,
+    forceIntroFull,
+    forcedIntroProgress,
+    skipIntro,
+    initialDeepLink,
+  };
+}
+
+function deriveHomeSyncStatusLabel(authSync: ReturnType<typeof useAuthSync>): string {
+  if (authSync.authenticated && authSync.user) {
+    if (authSync.syncState === 'syncing') return '同步中';
+    if (authSync.pendingChangesCount > 0) {
+      return authSync.syncState === 'offline' ? '离线待同步' : '待同步';
+    }
+    if (authSync.syncState === 'synced') return '云端已同步';
+    if (authSync.syncState === 'offline') return '离线';
+    return '云端已登录';
+  }
+  return authSync.syncState === 'offline' ? '离线手札' : '本地手札';
+}
+
+function MobileAppShell() {
+  const { width, height } = useWindowDimensions();
+  const initialLocation = useMemo(() => readInitialStateFromLocation(), []);
+  const reducedMotion = useReducedMotionPref();
+  const { summaries, customScripts, activeMatchId, getMatch } =
+    useMobileMatches(mobileMatchStore);
+  const authSync = useAuthSync(authSyncStore);
+  const authInitPromiseRef = useRef<Promise<unknown> | null>(null);
+  const deepLinkSeqRef = useRef<number>(0);
+
+  const ensureAuthReady = useCallback(async () => {
+    if (authSyncStore.getSnapshot().initialized) {
+      return;
+    }
+    if (!authInitPromiseRef.current) {
+      authInitPromiseRef.current = authSyncStore.initialize();
+    }
+    await authInitPromiseRef.current;
+  }, []);
+
+  useEffect(() => {
+    void ensureAuthReady();
+  }, [ensureAuthReady]);
+
+  useEffect(() => {
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void authSyncStore.syncOnForeground();
+      }
+    });
+
+    const hasWebLifecycle =
+      Platform.OS === 'web' &&
+      typeof document !== 'undefined' &&
+      typeof window !== 'undefined';
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void authSyncStore.syncOnForeground();
+      }
+    };
+    const handleOnline = () => {
+      void authSyncStore.syncOnReconnect();
+    };
+
+    if (hasWebLifecycle) {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      window.addEventListener('online', handleOnline);
+    }
+
+    return () => {
+      appStateSub.remove();
+      if (hasWebLifecycle) {
+        document.removeEventListener(
+          'visibilitychange',
+          handleVisibilityChange,
+        );
+        window.removeEventListener('online', handleOnline);
+      }
+    };
+  }, []);
+
+  const [introMode] = useState<HorologyIntroMode>(() => {
+    if (initialLocation.forcedIntroProgress !== null) {
+      return 'full';
+    }
+    return resolveIntroMode({
+      forceFull: initialLocation.forceIntroFull,
+      skip: initialLocation.skipIntro,
+      reducedMotion,
+    });
+  });
+  const [introVisible, setIntroVisible] = useState<boolean>(
+    () =>
+      initialLocation.forcedIntroProgress !== null || introMode !== 'instant',
+  );
+
+  const [route, setRoute] = useState<AppRoute>(initialLocation.route);
+  const [returnRoute, setReturnRoute] = useState<'home' | 'plaza' | 'editor'>(
+    'home',
+  );
+  const [activeMatch, setActiveMatch] = useState<Match>(PREVIEW_ACTIVE_MATCH);
+  const [editorMatch, setEditorMatch] = useState<Match>(PREVIEW_ACTIVE_MATCH);
+  const [replayMatch, setReplayMatch] = useState<Match>(PREVIEW_ACTIVE_MATCH);
+  const [exportMatch, setExportMatch] = useState<Match>(PREVIEW_ACTIVE_MATCH);
+  const [editorInstanceKey, setEditorInstanceKey] = useState<number>(1);
+  const [editorInitialSnap, setEditorInitialSnap] =
+    useState<DrawerSnap>('half');
+  const [editorInitialSeatId, setEditorInitialSeatId] = useState<string | null>(
+    initialLocation.route === 'editor-card'
+      ? PREVIEW_FORTUNE_TELLER_SEAT_ID
+      : null,
+  );
+  const [newMatchModalOpen, setNewMatchModalOpen] = useState<boolean>(
+    initialLocation.openNewMatchModal,
+  );
+  const [pendingNewMatchScript, setPendingNewMatchScript] =
+    useState<PendingNewMatchScript | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState<boolean>(
+    initialLocation.openExportModal,
+  );
+  const [scriptLibraryOpen, setScriptLibraryOpen] = useState<boolean>(
+    initialLocation.openScriptLibraryModal,
+  );
+  const [scriptLibraryInitialTab, setScriptLibraryInitialTab] =
+    useState<ScriptLibraryInitialTab>('custom');
+  const [aiImportOpen, setAiImportOpen] = useState<boolean>(
+    initialLocation.openAiImportModal,
+  );
+  const [plazaInitialQuery, setPlazaInitialQuery] = useState<string>(
+    initialLocation.initialDeepLink?.kind === 'profile'
+      ? initialLocation.initialDeepLink.handle
+      : '',
+  );
+  const [deepLinkBanner, setDeepLinkBanner] =
+    useState<DeepLinkBannerState | null>(null);
+  const [passcodeModal, setPasscodeModal] =
+    useState<SharePasscodeModalState | null>(null);
+
+  // Hydrate persisted active match from local storage on first ready load
+  useEffect(() => {
+    let cancelled = false;
+    const targetId = activeMatchId ?? summaries[0]?.id;
+    if (!targetId) return;
+    void getMatch(targetId).then((loaded) => {
+      if (cancelled || !loaded) return;
+      setActiveMatch(loaded);
+      setEditorMatch((prev) =>
+        prev.id === loaded.id && prev.updatedAt < loaded.updatedAt
+          ? loaded
+          : prev,
+      );
+      setReplayMatch((prev) =>
+        prev.id === loaded.id && prev.updatedAt < loaded.updatedAt
+          ? loaded
+          : prev,
+      );
+      setExportMatch((prev) =>
+        prev.id === loaded.id && prev.updatedAt < loaded.updatedAt
+          ? loaded
+          : prev,
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMatchId, summaries, getMatch]);
+
+  const isDesktopPreview = Platform.OS === 'web' && width > 480;
+  const isEditorRoute = route === 'editor' || route === 'editor-card';
+  const isFullScreenRoute = isEditorRoute || route === 'replay';
+
+  const activeTab: GothicTabKey =
+    route === 'plaza'
+      ? 'plaza'
+      : route === 'stats'
+        ? 'leaderboard'
+        : route === 'profile'
+          ? 'profile'
+          : newMatchModalOpen
+            ? 'new'
+            : 'folio';
+
+  const homeSyncStatusLabel = deriveHomeSyncStatusLabel(authSync);
+
+  const openMatchInEditor = (
+    match: Match,
+    options?: {
+      from?: 'home' | 'plaza';
+      snap?: DrawerSnap;
+      seatId?: string | null;
+    },
+  ) => {
+    setReturnRoute(options?.from ?? 'home');
+    setActiveMatch(match);
+    setEditorMatch(match);
+    setExportMatch(match);
+    setEditorInitialSnap(options?.snap ?? 'half');
+    setEditorInitialSeatId(options?.seatId ?? null);
+    setEditorInstanceKey((k) => k + 1);
+    setRoute(options?.seatId ? 'editor-card' : 'editor');
+    void mobileMatchStore.setActiveMatchId(match.id);
+  };
+
+  const openMatchInReplay = useCallback(
+    (match: Match, from: 'home' | 'plaza' | 'editor' = 'home') => {
+      setReturnRoute(from);
+      setReplayMatch(match);
+      setExportMatch(match);
+      setRoute('replay');
+    },
+    [],
+  );
+
+  const handleDeepLinkTarget = useCallback(
+    async (target: MobileDeepLinkTarget) => {
+      if (target.kind === 'profile') {
+        deepLinkSeqRef.current += 1;
+        setDeepLinkBanner(null);
+        setPasscodeModal(null);
+        setPlazaInitialQuery(target.handle);
+        setRoute('plaza');
+        if (initialLocation.forcedIntroProgress === null) {
+          setIntroVisible(false);
+        }
+        return;
+      }
+
+      const seq = deepLinkSeqRef.current + 1;
+      deepLinkSeqRef.current = seq;
+      setPasscodeModal(null);
+      setDeepLinkBanner({
+        kind: 'loading',
+        message: '正在读取分享复盘…',
+      });
+
+      try {
+        await ensureAuthReady();
+        if (deepLinkSeqRef.current !== seq) return;
+        const { serverBaseUrl, sessionToken } = authSyncStore.getSnapshot();
+        const res = await fetchSharedLink(
+          serverBaseUrl,
+          target.slug,
+          sessionToken,
+        );
+        if (deepLinkSeqRef.current !== seq) return;
+
+        if (res.locked) {
+          setDeepLinkBanner(null);
+          if (initialLocation.forcedIntroProgress === null) {
+            setIntroVisible(false);
+          }
+          setPasscodeModal({
+            slug: res.share.slug || target.slug,
+            title:
+              res.share.title?.trim() || res.share.scriptName || '加密复盘手札',
+            scriptName: res.share.scriptName,
+            authorName:
+              res.share.author.displayName?.trim() ||
+              `@${res.share.author.handle}`,
+            passcode: '',
+            submitting: false,
+            error: null,
+          });
+          return;
+        }
+
+        if (res.match) {
+          setDeepLinkBanner(null);
+          setPasscodeModal(null);
+          if (initialLocation.forcedIntroProgress === null) {
+            setIntroVisible(false);
+          }
+          openMatchInReplay(res.match, 'home');
+          return;
+        }
+
+        if (res.script) {
+          setDeepLinkBanner({
+            kind: 'error',
+            message: `该分享链接为剧本档案（${res.share.scriptName}），当前仅支持直接打开复盘对局。`,
+          });
+          return;
+        }
+
+        setDeepLinkBanner({
+          kind: 'error',
+          message: '分享内容缺少可打开的复盘数据。',
+        });
+      } catch (err) {
+        if (deepLinkSeqRef.current !== seq) return;
+        setDeepLinkBanner({
+          kind: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : '读取分享链接失败，请检查网络或链接有效性。',
+        });
+      }
+    },
+    [
+      ensureAuthReady,
+      initialLocation.forcedIntroProgress,
+      openMatchInReplay,
+    ],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (initialLocation.initialDeepLink) {
+      if (initialLocation.initialDeepLink.kind === 'share') {
+        void handleDeepLinkTarget(initialLocation.initialDeepLink);
+      }
+    } else {
+      void Linking.getInitialURL()
+        .then((initialUrl) => {
+          if (cancelled || !initialUrl) return;
+          const target = parseMobileDeepLink(initialUrl);
+          if (target) {
+            void handleDeepLinkTarget(target);
+          }
+        })
+        .catch(() => {
+          // Ignore environments where Linking.getInitialURL is unavailable.
+        });
+    }
+
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      const target = parseMobileDeepLink(url);
+      if (target) {
+        void handleDeepLinkTarget(target);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
+  }, [handleDeepLinkTarget, initialLocation.initialDeepLink]);
+
+  const handleVerifySharePasscode = async () => {
+    if (!passcodeModal || passcodeModal.submitting) return;
+    const trimmedPasscode = passcodeModal.passcode.trim();
+    if (!trimmedPasscode) {
+      setPasscodeModal((prev) =>
+        prev ? { ...prev, error: '请输入访问口令' } : null,
+      );
+      return;
+    }
+
+    const targetSlug = passcodeModal.slug;
+    setPasscodeModal((prev) =>
+      prev ? { ...prev, submitting: true, error: null } : null,
+    );
+
+    try {
+      await ensureAuthReady();
+      const { serverBaseUrl } = authSyncStore.getSnapshot();
+      const res = await verifySharedLinkPasscode(
+        serverBaseUrl,
+        targetSlug,
+        trimmedPasscode,
+      );
+
+      if (!res.locked && res.match) {
+        setPasscodeModal(null);
+        setDeepLinkBanner(null);
+        if (initialLocation.forcedIntroProgress === null) {
+          setIntroVisible(false);
+        }
+        openMatchInReplay(res.match, 'home');
+        return;
+      }
+
+      if (res.locked) {
+        setPasscodeModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                submitting: false,
+                error: '口令校验未通过，请重新输入。',
+              }
+            : null,
+        );
+        return;
+      }
+
+      setPasscodeModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              submitting: false,
+              error: '该分享链接不包含可打开的复盘对局。',
+            }
+          : null,
+      );
+    } catch (err) {
+      setPasscodeModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              submitting: false,
+              error:
+                err instanceof Error
+                  ? err.message
+                  : '口令验证失败，请核对后重试。',
+            }
+          : null,
+      );
+    }
+  };
+
+  const openExportForMatch = (match: Match) => {
+    setExportMatch(match);
+    setExportModalOpen(true);
+  };
+
+  const openScriptLibrary = (tab: ScriptLibraryInitialTab = 'custom') => {
+    setScriptLibraryInitialTab(tab);
+    setScriptLibraryOpen(true);
+  };
+
+  const handleEditorMatchChange = (next: Match) => {
+    setEditorMatch(next);
+    setExportMatch(next);
+    if (next.id === activeMatch.id) {
+      setActiveMatch(next);
+    }
+    if (next.id === replayMatch.id) {
+      setReplayMatch(next);
+    }
+    void mobileMatchStore.saveMatch(next);
+  };
+
+  const handleSelectTab = (tab: GothicTabKey) => {
+    switch (tab) {
+      case 'folio':
+        setRoute('home');
+        break;
+      case 'plaza':
+        setRoute('plaza');
+        break;
+      case 'leaderboard':
+        setRoute('stats');
+        break;
+      case 'profile':
+        setRoute('profile');
+        break;
+      case 'new':
+        setPendingNewMatchScript(null);
+        setNewMatchModalOpen(true);
+        break;
+    }
+  };
+
+  const handleOpenPlazaMatch = async (matchId: string) => {
+    const stored = await mobileMatchStore.getMatch(matchId);
+    const matchedArchive =
+      stored ?? PREVIEW_ARCHIVE_MATCHES.find((m) => m.id === matchId);
+    openMatchInReplay(matchedArchive ?? activeMatch, 'plaza');
+  };
+
+  const screenContent = (
+    <View style={styles.phoneCanvas}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.canvas} />
+      <CelestialBackdrop tone="light" />
+
+      <HorologyReveal keyTrigger={route} distance={10} style={styles.screenFlex}>
+        {route === 'plaza' ? (
+          <View style={styles.screenFlex}>
+            <PublicPlazaScreen
+              initialSearchQuery={plazaInitialQuery}
+              onOpenMatch={(id) => void handleOpenPlazaMatch(id)}
+              onOpenLiveMatch={(liveMatch) =>
+                openMatchInReplay(liveMatch, 'plaza')
+              }
+              onRequireLogin={() => setRoute('profile')}
+              testID="public-plaza-screen"
+            />
+          </View>
+        ) : route === 'stats' ? (
+          <View style={styles.screenFlex}>
+            <StatsLeaderboardScreen
+              onRequireLogin={() => setRoute('profile')}
+              testID="stats-leaderboard-screen"
+            />
+          </View>
+        ) : route === 'replay' ? (
+          <SafeAreaView
+            style={[styles.screenFlex, styles.dialSafeArea]}
+            edges={['top']}
+          >
+            <ReplayGrimoireScreen
+              match={replayMatch}
+              onBack={() =>
+                setRoute(returnRoute === 'editor' ? 'editor' : returnRoute)
+              }
+              onOpenExport={() => openExportForMatch(replayMatch)}
+              testID="replay-grimoire-screen"
+            />
+          </SafeAreaView>
+        ) : (
+          <SafeAreaView
+            style={[
+              styles.screenFlex,
+              isEditorRoute ? styles.dialSafeArea : null,
+            ]}
+            edges={['top']}
+          >
+            {route === 'home' ? (
+              <HomeGrimoireScreen
+                activeMatch={activeMatch}
+                customScriptCount={customScripts.length}
+                syncStatusLabel={homeSyncStatusLabel}
+                onContinueMatch={(m) =>
+                  openMatchInEditor(m, {
+                    from: 'home',
+                    snap: 'half',
+                    seatId: null,
+                  })
+                }
+                onOpenReplay={(m) => openMatchInReplay(m, 'home')}
+                onSelectArchiveMatch={(m) =>
+                  openMatchInEditor(m, {
+                    from: 'home',
+                    snap: 'half',
+                    seatId: null,
+                  })
+                }
+                onCreateMatch={() => {
+                  setPendingNewMatchScript(null);
+                  setNewMatchModalOpen(true);
+                }}
+                onOpenAiImport={() => setAiImportOpen(true)}
+                onOpenScriptLibrary={() => openScriptLibrary('custom')}
+              />
+            ) : isEditorRoute ? (
+              <MatchGrimoireScreen
+                key={editorInstanceKey}
+                match={editorMatch}
+                onChangeMatch={handleEditorMatchChange}
+                onBack={() =>
+                  setRoute(returnRoute === 'plaza' ? 'plaza' : 'home')
+                }
+                onOpenReplay={() => openMatchInReplay(editorMatch, 'editor')}
+                onOpenExport={() => openExportForMatch(editorMatch)}
+                initialDrawerSnap={editorInitialSnap}
+                initialSelectedSeatId={editorInitialSeatId}
+              />
+            ) : (
+              <ProfileSettingsScreen
+                totalStoredMatches={summaries.length}
+                customScriptCount={customScripts.length}
+                onOpenEditor={() =>
+                  openMatchInEditor(activeMatch, {
+                    from: 'home',
+                    snap: 'half',
+                    seatId: null,
+                  })
+                }
+                onOpenScriptLibrary={() => openScriptLibrary('custom')}
+                onOpenAiImport={() => setAiImportOpen(true)}
+                onBackupRestored={() => {
+                  void mobileMatchStore.refresh();
+                }}
+              />
+            )}
+          </SafeAreaView>
+        )}
+      </HorologyReveal>
+
+      {!isFullScreenRoute ? (
+        <GothicBottomBar
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+          onPressNewMatch={() => {
+            setPendingNewMatchScript(null);
+            setNewMatchModalOpen(true);
+          }}
+        />
+      ) : null}
+
+      {/* New Match Modal */}
+      <NewMatchModal
+        visible={newMatchModalOpen}
+        customScripts={customScripts}
+        store={mobileMatchStore}
+        initialSelectedScript={pendingNewMatchScript}
+        onOpenScriptLibrary={() => {
+          setNewMatchModalOpen(false);
+          openScriptLibrary('custom');
+        }}
+        onClose={() => {
+          setNewMatchModalOpen(false);
+          setPendingNewMatchScript(null);
+        }}
+        onCreated={(created) => {
+          setNewMatchModalOpen(false);
+          setPendingNewMatchScript(null);
+          openMatchInEditor(created, {
+            from: 'home',
+            snap: 'half',
+            seatId: null,
+          });
+        }}
+      />
+
+      {/* Script Library Modal */}
+      <ScriptLibraryModal
+        visible={scriptLibraryOpen}
+        customScripts={customScripts}
+        store={mobileMatchStore}
+        initialTab={scriptLibraryInitialTab}
+        onClose={() => setScriptLibraryOpen(false)}
+        onUseScript={(script, saved) => {
+          setPendingNewMatchScript({
+            id: saved?.id ?? script.id,
+            snapshot: script,
+            customScript: saved,
+          });
+          setScriptLibraryOpen(false);
+          setNewMatchModalOpen(true);
+        }}
+        onScriptsChanged={() => {
+          void mobileMatchStore.listCustomScripts();
+        }}
+      />
+
+      {/* Album AI Import & JSON Paste Modal */}
+      <AiImportModal
+        visible={aiImportOpen}
+        customScripts={customScripts}
+        store={mobileMatchStore}
+        serverBaseUrl={authSync.serverBaseUrl}
+        authToken={authSync.sessionToken}
+        onClose={() => setAiImportOpen(false)}
+        onImported={(imported) => {
+          setAiImportOpen(false);
+          openMatchInEditor(imported, {
+            from: 'home',
+            snap: 'half',
+            seatId: null,
+          });
+        }}
+      />
+
+      {/* Dual-Theme Long Image Export Modal */}
+      <LongImageExportModal
+        visible={exportModalOpen}
+        match={exportMatch}
+        onClose={() => setExportModalOpen(false)}
+      />
+
+      {/* Deep Link Loading / Error Banner */}
+      {deepLinkBanner ? (
+        <View
+          testID="deeplink-status-banner"
+          style={[
+            styles.deepLinkBanner,
+            deepLinkBanner.kind === 'error'
+              ? styles.deepLinkBannerError
+              : styles.deepLinkBannerLoading,
+          ]}
+        >
+          {deepLinkBanner.kind === 'loading' ? (
+            <ActivityIndicator size="small" color={COLORS.klein} />
+          ) : (
+            <ShieldAlert size={14} strokeWidth={1.7} color={COLORS.crimson} />
+          )}
+          <Text
+            style={[
+              styles.deepLinkBannerText,
+              deepLinkBanner.kind === 'error'
+                ? styles.deepLinkBannerTextError
+                : null,
+            ]}
+            numberOfLines={2}
+          >
+            {deepLinkBanner.message}
+          </Text>
+          {deepLinkBanner.kind === 'error' ? (
+            <Pressable
+              testID="deeplink-banner-dismiss-btn"
+              accessibilityRole="button"
+              accessibilityLabel="关闭提示"
+              onPress={() => setDeepLinkBanner(null)}
+              hitSlop={8}
+            >
+              <X size={14} strokeWidth={1.8} color={COLORS.inkSecondary} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* Deep Link Passcode Unlock Modal */}
+      <Modal
+        visible={passcodeModal !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!passcodeModal?.submitting) {
+            setPasscodeModal(null);
+          }
+        }}
+      >
+        <View style={styles.passcodeBackdrop}>
+          <View
+            testID="deeplink-passcode-modal"
+            style={styles.passcodeCard}
+          >
+            <View pointerEvents="none" style={styles.passcodeDatumBar} />
+            <View style={styles.passcodeInner}>
+              <View style={styles.passcodeHeader}>
+                <View style={styles.passcodeTitleRow}>
+                  <KeyRound size={15} strokeWidth={1.8} color={COLORS.klein} />
+                  <Text style={styles.passcodeTitle}>口令解锁复盘</Text>
+                </View>
+                <Pressable
+                  testID="deeplink-passcode-close-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel="关闭口令弹窗"
+                  disabled={passcodeModal?.submitting}
+                  onPress={() => setPasscodeModal(null)}
+                  hitSlop={8}
+                >
+                  <X size={16} strokeWidth={1.8} color={COLORS.inkSecondary} />
+                </Pressable>
+              </View>
+
+              {passcodeModal ? (
+                <View style={styles.passcodeMetaBox}>
+                  <Text style={styles.passcodeMetaTitle} numberOfLines={1}>
+                    {passcodeModal.title}
+                  </Text>
+                  <Text style={styles.passcodeMetaSub} numberOfLines={1}>
+                    {passcodeModal.scriptName} · {passcodeModal.authorName}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.passcodeFieldGroup}>
+                <Text style={styles.passcodeFieldLabel}>访问口令</Text>
+                <TextInput
+                  testID="deeplink-passcode-input"
+                  value={passcodeModal?.passcode ?? ''}
+                  onChangeText={(text) =>
+                    setPasscodeModal((prev) =>
+                      prev ? { ...prev, passcode: text, error: null } : null,
+                    )
+                  }
+                  placeholder="请输入 4–32 位分享口令"
+                  placeholderTextColor={COLORS.inkMuted}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!passcodeModal?.submitting}
+                  onSubmitEditing={() => void handleVerifySharePasscode()}
+                  style={styles.passcodeInput}
+                />
+              </View>
+
+              {passcodeModal?.error ? (
+                <View
+                  testID="deeplink-passcode-error"
+                  style={styles.passcodeErrorBox}
+                >
+                  <ShieldAlert
+                    size={14}
+                    strokeWidth={1.7}
+                    color={COLORS.crimson}
+                  />
+                  <Text style={styles.passcodeErrorText}>
+                    {passcodeModal.error}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.passcodeActions}>
+                <GhostActionButton
+                  label="取消"
+                  tone="ink"
+                  size="sm"
+                  disabled={passcodeModal?.submitting}
+                  onPress={() => setPasscodeModal(null)}
+                />
+                <WaxSealButton
+                  testID="deeplink-passcode-submit-btn"
+                  label={passcodeModal?.submitting ? '验证中…' : '解锁查看'}
+                  variant="klein"
+                  size="sm"
+                  disabled={passcodeModal?.submitting}
+                  onPress={() => void handleVerifySharePasscode()}
+                  style={styles.passcodeSubmitBtn}
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Horological Calibration Intro Curtain */}
+      <HorologicalIntroCurtain
+        visible={introVisible}
+        mode={introMode}
+        forcedProgress={initialLocation.forcedIntroProgress}
+        onDone={() => {
+          if (initialLocation.forcedIntroProgress === null) {
+            setIntroVisible(false);
+          }
+        }}
+      />
+    </View>
+  );
+
+  if (isDesktopPreview) {
+    const frameHeight = Math.min(844, Math.max(680, height - 28));
+    return (
+      <View style={styles.desktopStage}>
+        <View
+          style={[
+            styles.desktopPhoneFrame,
+            {
+              width: 390,
+              height: frameHeight,
+            },
+          ]}
+        >
+          {screenContent}
+        </View>
+      </View>
+    );
+  }
+
+  return <View style={styles.mobileFullBleed}>{screenContent}</View>;
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <MobileAppShell />
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  desktopStage: {
+    flex: 1,
+    backgroundColor: COLORS.elevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+  },
+  desktopPhoneFrame: {
+    backgroundColor: COLORS.canvas,
+    borderRadius: RADII.md,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    overflow: 'hidden',
+  },
+  mobileFullBleed: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    backgroundColor: COLORS.canvas,
+  },
+  phoneCanvas: {
+    flex: 1,
+    backgroundColor: COLORS.canvas,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  screenFlex: {
+    flex: 1,
+  },
+  dialSafeArea: {
+    backgroundColor: COLORS.canvas,
+  },
+  deepLinkBanner: {
+    position: 'absolute',
+    top: SPACING.md,
+    left: SPACING.md,
+    right: SPACING.md,
+    zIndex: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    borderLeftWidth: 3,
+    borderRadius: RADII.sm,
+  },
+  deepLinkBannerLoading: {
+    borderLeftColor: COLORS.klein,
+  },
+  deepLinkBannerError: {
+    borderLeftColor: COLORS.crimson,
+    borderColor: COLORS.crimson,
+  },
+  deepLinkBannerText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+    color: COLORS.ink,
+  },
+  deepLinkBannerTextError: {
+    color: COLORS.crimson,
+  },
+  passcodeBackdrop: {
+    flex: 1,
+    backgroundColor: COLORS.scrim,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.lg,
+  },
+  passcodeCard: {
+    position: 'relative',
+    width: '100%',
+    maxWidth: 344,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    borderRadius: RADII.sm,
+    overflow: 'hidden',
+  },
+  passcodeDatumBar: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3,
+    backgroundColor: COLORS.klein,
+  },
+  passcodeInner: {
+    paddingLeft: SPACING.lg + 3,
+    paddingRight: SPACING.lg,
+    paddingVertical: SPACING.lg,
+    gap: SPACING.md,
+  },
+  passcodeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  passcodeTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  passcodeTitle: {
+    fontFamily: FONTS.display,
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  passcodeMetaBox: {
+    borderLeftWidth: 2,
+    borderLeftColor: COLORS.klein,
+    backgroundColor: COLORS.canvas,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 7,
+    gap: 2,
+  },
+  passcodeMetaTitle: {
+    fontFamily: FONTS.display,
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  passcodeMetaSub: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.inkSecondary,
+  },
+  passcodeFieldGroup: {
+    gap: 6,
+  },
+  passcodeFieldLabel: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.inkSecondary,
+  },
+  passcodeInput: {
+    minHeight: 42,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.lineStrong,
+    backgroundColor: COLORS.canvas,
+    paddingHorizontal: SPACING.md,
+    fontFamily: FONTS.body,
+    fontSize: 14,
+    color: COLORS.ink,
+  },
+  passcodeErrorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(200, 29, 43, 0.36)',
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
+    backgroundColor: COLORS.crimsonTint,
+    borderRadius: RADII.xs,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 8,
+  },
+  passcodeErrorText: {
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.crimson,
+  },
+  passcodeActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  passcodeSubmitBtn: {
+    flex: 1,
+  },
+});

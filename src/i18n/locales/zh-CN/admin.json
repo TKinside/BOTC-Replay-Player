@@ -331,6 +331,7 @@
       "overview": "运行总览",
       "maintenance": "维护控制",
       "backups": "备份与存储",
+      "mobile-app": "移动端发布",
       "announcements": "公告管理",
       "feedback": "意见反馈",
       "accounts": "账号与风控",
@@ -349,6 +350,10 @@
     "backups": {
       "title": "备份与存储",
       "subtitle": "广州 COS 自动热备记录、手动触发与磁盘明细分布。"
+    },
+    "mobile-app": {
+      "title": "移动端发布",
+      "subtitle": "管理 Android / iOS 安装包、JS 热更新包与 App Links 指纹状态。"
     },
     "announcements": {
       "title": "公告管理",
@@ -429,5 +434,111 @@
     "groups": "分组策略",
     "invites": "注册与邀请码",
     "shares": "分享风控"
+  },
+  "mobileApp": {
+    "tabsAria": "移动端发布分区",
+    "tabs": {
+      "releases": "APK 发行包",
+      "ota": "JS 热更新 (OTA)",
+      "applinks": "App Links"
+    },
+    "refreshBtn": "刷新",
+    "loading": "正在加载…",
+    "submitting": "提交中…",
+    "cosConfigured": "发行包 COS 对象存储已配置，支持本地选择 APK 后预签名直传。",
+    "cosUnconfigured": "发行包 COS 对象存储未配置，仍可手动填写 cosKey、SHA-256 与文件大小登记版本。",
+    "uploadSuccess": "已直传至 COS：{{cosKey}}",
+    "releaseCreated": "已创建发行版本 v{{version}} (#{{code}})。",
+    "otaCreated": "已创建热更新包 {{bundleVersion}}（runtime {{runtimeVersion}}）。",
+    "status": {
+      "draft": "草稿",
+      "published": "已发布",
+      "archived": "已归档"
+    },
+    "actions": {
+      "publish": "发布",
+      "archive": "归档",
+      "copyDownload": "复制下载链接",
+      "copied": "已复制",
+      "delete": "删除"
+    },
+    "fields": {
+      "platform": "平台",
+      "channel": "渠道",
+      "versionName": "版本号",
+      "versionCode": "版本构建号 (versionCode)",
+      "minSupportedCode": "最低兼容构建号",
+      "status": "发布状态",
+      "fileSize": "文件体积（字节）",
+      "cosKey": "COS 对象键 (cosKey)",
+      "cosPrefix": "COS 资源前缀 (cosPrefix)",
+      "sha256": "SHA-256 校验值（64 位十六进制）",
+      "forceUpdate": "强制更新（低于当前版本时要求升级）",
+      "releaseNotes": "更新说明",
+      "releaseNotesPlaceholder": "填写本次发版或热更新的简要说明…",
+      "runtimeVersion": "运行时版本 (runtimeVersion)",
+      "bundleVersion": "热更新版本号 (bundleVersion)",
+      "manifestJson": "Expo Updates 清单 JSON (manifestJson)"
+    },
+    "releases": {
+      "listTitle": "已有发行版本",
+      "empty": "暂无客户端发行版本记录。",
+      "forceBadge": "强制更新",
+      "minCodeMeta": "最低兼容 #{{code}}",
+      "formTitle": "新建发行版本",
+      "formHint": "可选择本地 .apk 文件自动计算 SHA-256 与体积（已配置 COS 时支持预签名直传），或直接手动填写对象路径与校验值。",
+      "apkFileLabel": "选择本地 APK 文件（可选）",
+      "hashing": "正在计算 SHA-256…",
+      "uploading": "上传中…",
+      "uploadedTag": "已上传 COS",
+      "uploadCosBtn": "预签名直传 COS",
+      "submitBtn": "创建发行版本",
+      "deleteTitle": "删除发行版本",
+      "deleteDesc": "确认删除发行版本 v{{version}} (#{{code}})？此操作不可撤销。"
+    },
+    "ota": {
+      "listTitle": "已有 JS 热更新包",
+      "listHint": "按平台、渠道与 runtimeVersion 向移动端下发自托管 Expo Updates 清单。",
+      "empty": "暂无 JS 热更新包记录。",
+      "formTitle": "新建热更新包",
+      "formHint": "填写 COS 资源前缀与清单 JSON（可直接读取本地 .json 文件填入）。",
+      "loadManifestFile": "读取 .json 文件",
+      "submitBtn": "创建热更新包",
+      "deleteTitle": "删除热更新包",
+      "deleteDesc": "确认删除热更新包 {{bundleVersion}}（runtime {{runtimeVersion}}）？此操作不可撤销。"
+    },
+    "applinks": {
+      "title": "Android Digital Asset Links",
+      "endpointLabel": "实时验证端点：",
+      "packageLabel": "目标包名：",
+      "statusConfigured": "已配置 {{count}} 个指纹",
+      "statusEmpty": "未配置指纹",
+      "fingerprintsTitle": "当前生效 SHA-256 证书指纹",
+      "rawJsonTitle": "实时返回内容",
+      "guideTitle": "环境变量配置说明",
+      "guideDesc": "Android App Links 依赖服务器返回正确的签名证书 SHA-256 指纹，系统将自动校验应用链接归属。",
+      "envFormatHint": "多个指纹用英文逗号分隔，格式为大写十六进制字节并以冒号分隔（32 字节，共 95 字符）。",
+      "restartHint": "将 ANDROID_APP_SHA256_FINGERPRINTS 写入服务端环境变量并重启服务后，刷新左侧内容即可验证生效。"
+    },
+    "errLoadReleases": "加载发行版本列表失败",
+    "errSaveRelease": "保存发行版本失败",
+    "errDeleteRelease": "删除发行版本失败",
+    "errLoadOta": "加载热更新包列表失败",
+    "errSaveOta": "保存热更新包失败",
+    "errDeleteOta": "删除热更新包失败",
+    "errLoadAppLinks": "拉取 assetlinks.json 失败",
+    "errHashFile": "计算文件 SHA-256 失败",
+    "errUploadCos": "预签名直传 COS 失败",
+    "errCopyLink": "复制下载链接失败",
+    "errReadManifestFile": "读取清单 JSON 文件失败",
+    "errMissingVersion": "请填写版本号",
+    "errInvalidVersionCode": "versionCode 必须为正整数",
+    "errInvalidMinCode": "最低兼容构建号必须为正整数",
+    "errMissingCosKey": "请填写合法的 cosKey",
+    "errInvalidSha256": "SHA-256 必须为 64 位十六进制字符",
+    "errInvalidFileSize": "文件体积必须为非负整数",
+    "errMissingOtaVersion": "请填写 runtimeVersion 与 bundleVersion",
+    "errMissingCosPrefix": "请填写合法的 cosPrefix",
+    "errInvalidManifestJson": "manifestJson 必须为合法的 JSON 对象"
   }
 }

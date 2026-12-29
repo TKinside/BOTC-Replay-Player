@@ -1,0 +1,68 @@
+import type { ExpoConfig } from 'expo/config';
+
+const version = process.env.MOBILE_APP_VERSION_NAME?.trim() || '1.0.0';
+const parsedVersionCode = Number.parseInt(
+  process.env.MOBILE_APP_VERSION_CODE ?? '1',
+  10,
+);
+const versionCode =
+  Number.isInteger(parsedVersionCode) && parsedVersionCode > 0
+    ? parsedVersionCode
+    : 1;
+
+const config: ExpoConfig = {
+  name: '说书人手札',
+  slug: 'storytellers-folio',
+  scheme: 'botcfolio',
+  version,
+  orientation: 'portrait',
+  icon: './assets/icon.png',
+  userInterfaceStyle: 'light',
+  backgroundColor: '#F6F6F3',
+  runtimeVersion: {
+    policy: 'appVersion',
+  },
+  updates: {
+    enabled: true,
+    url: 'https://botc-replayer.top/api/app/ota/manifest',
+    fallbackToCacheTimeout: 0,
+  },
+  ios: {
+    supportsTablet: false,
+    bundleIdentifier: 'top.botcreplayer.app',
+  },
+  android: {
+    package: 'top.botcreplayer.app',
+    versionCode,
+    adaptiveIcon: {
+      foregroundImage: './assets/adaptive-icon.png',
+      backgroundColor: '#F6F6F3',
+    },
+    intentFilters: [
+      {
+        action: 'VIEW',
+        autoVerify: true,
+        data: [
+          {
+            scheme: 'https',
+            host: 'botc-replayer.top',
+            pathPrefix: '/s/',
+          },
+          {
+            scheme: 'https',
+            host: 'botc-replayer.top',
+            pathPrefix: '/u/',
+          },
+        ],
+        category: ['BROWSABLE', 'DEFAULT'],
+      },
+    ],
+  },
+  web: {
+    bundler: 'metro',
+    output: 'single',
+  },
+  plugins: ['expo-secure-store', 'expo-sqlite'],
+};
+
+export default config;

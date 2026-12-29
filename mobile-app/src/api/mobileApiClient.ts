@@ -1,0 +1,1094 @@
+import type {
+  AuthUser,
+  RegistrationMode,
+  SiteMaintenanceState,
+  UserGroupBadge,
+} from '@/lib/accountContent';
+import type {
+  PublicAuthorSummary,
+  PublicMatchWinnerFilter,
+  PublicMatchesFeedResponse,
+  PublicPlazaTeaserResponse,
+  PublicShareMeta,
+  PublicStorytellersFeedResponse,
+  ShareViewResponse,
+} from '@/lib/socialContent';
+import type {
+  CloudMatchEnvelope,
+  CloudScriptEnvelope,
+  CloudUsageSummary,
+  SyncBootstrapResponse,
+} from '@/lib/syncContent';
+import type { Match, SavedCustomScript } from '../core/sharedEngine';
+
+export const DEFAULT_PRODUCTION_SERVER_BASE_URL = 'https://botc-replayer.top';
+export const MOBILE_CLIENT_HEADER_NAME = 'X-Botc-Client';
+export const MOBILE_CLIENT_HEADER_VALUE = 'mobile-app';
+
+const SAME_ORIGIN_WEB_HOSTS = new Set<string>([
+  'botc-replayer.top',
+  'botc-replay-player.vercel.app',
+]);
+
+export interface MobileApiRequestOptions {
+  fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+}
+
+export interface MobileCapabilitiesResponse {
+  available: boolean;
+  auth: boolean;
+  sync: boolean;
+  social: boolean;
+  liveBridge: boolean;
+  media: boolean;
+  registrationMode: RegistrationMode;
+  cosBackupConfigured: boolean;
+  cosMediaConfigured: boolean;
+  maintenance: SiteMaintenanceState | null;
+  authenticated?: boolean;
+  user?: AuthUser | null;
+}
+
+export interface MobileAuthMeResponse {
+  authenticated: boolean;
+  user: AuthUser | null;
+}
+
+export interface LoginAccountInput {
+  identifier: string;
+  password: string;
+}
+
+export interface LoginAccountResponse {
+  user: AuthUser;
+  sessionToken?: string;
+}
+
+export interface RegisterAccountInput {
+  handle: string;
+  password: string;
+  displayName?: string;
+  inviteCode?: string;
+  email?: string;
+}
+
+export interface RegisterAccountResponse {
+  user: AuthUser;
+  recoveryCodes: string[];
+  sessionToken?: string;
+}
+
+export interface LogoutAccountResponse {
+  authenticated: false;
+}
+
+export interface UpsertCloudMatchResponse {
+  ok: true;
+  clientId: string;
+  version: number;
+  serverUpdatedAt: string;
+  created: boolean;
+  deduped: boolean;
+  usage: CloudUsageSummary;
+}
+
+export interface DeleteCloudEntityResponse {
+  ok: true;
+  version: number;
+  serverUpdatedAt: string;
+  deleted: boolean;
+  usage: CloudUsageSummary;
+}
+
+export interface UpsertCloudScriptResponse {
+  ok: true;
+  clientId: string;
+  version: number;
+  serverUpdatedAt: string;
+  created: boolean;
+  deduped: boolean;
+  usage: CloudUsageSummary;
+}
+
+export interface PublicStorytellersQueryParams {
+  q?: string;
+  scriptName?: string;
+  winner?: PublicMatchWinnerFilter;
+  bookmarkedOnly?: boolean;
+}
+
+export interface PublicMatchesQueryParams {
+  q?: string;
+  scriptName?: string;
+  winner?: PublicMatchWinnerFilter;
+  handle?: string;
+  date?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface PublicProfileMatchResponse {
+  author: PublicAuthorSummary;
+  match: Match;
+}
+
+export type MobileGlobalStatsTimeRange = 'all' | '30d' | '90d' | 'year';
+export type MobileGlobalStatsPlayerBucket = 'all' | '5-6' | '7-9' | '10-12' | '13+';
+export type MobileGlobalStatsScope = 'all' | 'official' | 'custom';
+export type MobileGlobalStatsFaction =
+  | 'all'
+  | 'townsfolk'
+  | 'outsider'
+  | 'minion'
+  | 'demon'
+  | 'traveler';
+
+export interface MobileGlobalStatsQuery {
+  timeRange?: MobileGlobalStatsTimeRange;
+  playerBucket?: MobileGlobalStatsPlayerBucket;
+  scope?: MobileGlobalStatsScope;
+  minMatches?: number;
+  scriptKey?: string | null;
+  faction?: MobileGlobalStatsFaction;
+}
+
+export interface GlobalStatsTeaserScriptItem {
+  scriptKey: string;
+  nameZh: string;
+  nameEn: string;
+  isOfficial: boolean;
+  matches: number;
+  goodRate: number | null;
+  evilRate: number | null;
+}
+
+export interface GlobalStatsTeaserResponse {
+  totalMatches: number;
+  decidedMatches: number;
+  storytellerCount: number;
+  scriptCount: number;
+  goodWins: number;
+  evilWins: number;
+  goodRate: number | null;
+  evilRate: number | null;
+  topScripts: GlobalStatsTeaserScriptItem[];
+  generatedAt: string;
+}
+
+export interface GlobalStatsBucketItem {
+  bucket: '5-6' | '7-9' | '10-12' | '13+';
+  matches: number;
+  goodWins: number;
+  evilWins: number;
+  goodRate: number | null;
+}
+
+export interface GlobalStatsTrendItem {
+  month: string;
+  matches: number;
+  goodWins: number;
+  evilWins: number;
+  goodRate: number | null;
+}
+
+export interface GlobalStatsScriptItem {
+  scriptKey: string;
+  nameZh: string;
+  nameEn: string;
+  isOfficial: boolean;
+  matches: number;
+  storytellerCount: number;
+  goodWins: number;
+  evilWins: number;
+  goodRate: number | null;
+  avgPlayers: number;
+  lowDiversity: boolean;
+}
+
+export interface GlobalStatsRoleItem {
+  roleKey: string;
+  nameZh: string;
+  nameEn: string;
+  faction: string;
+  isOfficial: boolean;
+  appearances: number;
+  pickRate: number | null;
+  storytellerCount: number;
+  decidedGames: number;
+  wins: number;
+  winRate: number | null;
+  survivedCount: number;
+  survivalRate: number | null;
+  lowDiversity: boolean;
+}
+
+export interface GlobalStatsContributorItem {
+  handle: string;
+  displayName: string;
+  avatarUrl: string | null;
+  groupBadge: UserGroupBadge | null;
+  eligibleMatches: number;
+  goodRate: number | null;
+}
+
+export interface GlobalStatsResponse {
+  cachedAt: string;
+  cacheTtlSeconds: number;
+  overview: {
+    eligibleMatches: number;
+    storytellerCount: number;
+    goodWins: number;
+    evilWins: number;
+    goodRate: number | null;
+    evilRate: number | null;
+    avgPlayers: number;
+    qualifiedScriptsCount: number;
+    playerBuckets: GlobalStatsBucketItem[];
+    monthlyTrend: GlobalStatsTrendItem[];
+  };
+  scripts: GlobalStatsScriptItem[];
+  roles: GlobalStatsRoleItem[];
+  contributors: GlobalStatsContributorItem[];
+  availableScripts: Array<{
+    scriptKey: string;
+    nameZh: string;
+    nameEn: string;
+    isOfficial: boolean;
+  }>;
+}
+
+export interface MyContributionMatchItem {
+  clientId: string;
+  title: string | null;
+  scriptName: string;
+  playedAt: string;
+  playerCount: number;
+  effectiveWinner: string;
+  isEligible: boolean;
+  includeInGlobalStats: boolean;
+  visibility: string;
+}
+
+export interface MyStatsContributionResponse {
+  statsOptIn: boolean;
+  statsExcluded: boolean;
+  totalCloudMatches: number;
+  includedMatches: number;
+  eligibleIncludedMatches: number;
+  unincludedEligibleMatches: number;
+  matches: MyContributionMatchItem[];
+}
+
+export type MobileAppPlatform = 'android' | 'ios';
+
+export interface MobileAppReleaseInfo {
+  id: string;
+  platform: MobileAppPlatform;
+  channel: string;
+  versionName: string;
+  versionCode: number;
+  minSupportedCode: number;
+  forceUpdate: boolean;
+  releaseNotes: string;
+  sha256: string;
+  fileSize: number;
+  downloadUrl: string;
+  publishedAt: string | null;
+}
+
+export interface MobileAppLatestResponse {
+  hasUpdate: boolean;
+  forceUpdate: boolean;
+  downloadUrl?: string;
+  sha256?: string;
+  fileSize?: number;
+  releaseNotes?: string;
+  latest: MobileAppReleaseInfo | null;
+}
+
+export class MobileApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = 'MobileApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export interface MobileSyncConflictParams {
+  message?: string;
+  serverVersion: number;
+  serverUpdatedAt: string;
+  deletedAt: string | null;
+  serverMatch?: Match;
+  serverScript?: SavedCustomScript;
+}
+
+export class MobileSyncConflictError extends MobileApiError {
+  serverVersion: number;
+  serverUpdatedAt: string;
+  deletedAt: string | null;
+  serverMatch?: Match;
+  serverScript?: SavedCustomScript;
+
+  constructor(params: MobileSyncConflictParams) {
+    super(409, params.message || '云端版本冲突', 'VERSION_CONFLICT');
+    this.name = 'MobileSyncConflictError';
+    this.serverVersion = params.serverVersion;
+    this.serverUpdatedAt = params.serverUpdatedAt;
+    this.deletedAt = params.deletedAt;
+    this.serverMatch = params.serverMatch;
+    this.serverScript = params.serverScript;
+  }
+}
+
+/** Trim whitespace and strip trailing slashes from any server base URL. */
+export function normalizeServerBaseUrl(baseUrl: string): string {
+  return baseUrl.trim().replace(/\/+$/, '');
+}
+
+/**
+ * Resolve the default API server base URL:
+ * - Web: prefers `?apiBase=` URL query parameter when provided;
+ *   returns `''` (same-origin) on `botc-replayer.top` or `botc-replay-player.vercel.app`;
+ *   otherwise defaults to `https://botc-replayer.top`.
+ * - Native / non-web: defaults to `https://botc-replayer.top`.
+ */
+export function resolveDefaultServerBaseUrl(
+  locationOverride?: { hostname?: string; search?: string } | null,
+): string {
+  const loc =
+    locationOverride !== undefined
+      ? locationOverride
+      : typeof window !== 'undefined' && window.location
+        ? { hostname: window.location.hostname, search: window.location.search }
+        : null;
+
+  if (loc) {
+    if (typeof loc.search === 'string' && loc.search.length > 0) {
+      try {
+        const params = new URLSearchParams(loc.search);
+        const rawApiBase = params.get('apiBase');
+        if (rawApiBase !== null && rawApiBase.trim().length > 0) {
+          return normalizeServerBaseUrl(rawApiBase);
+        }
+      } catch {
+        // Ignore malformed search query strings.
+      }
+    }
+
+    const host = (loc.hostname ?? '').trim().toLowerCase();
+    if (SAME_ORIGIN_WEB_HOSTS.has(host)) {
+      return '';
+    }
+  }
+
+  const envApiBase =
+    typeof process !== 'undefined' && process.env
+      ? process.env.EXPO_PUBLIC_API_BASE_URL
+      : undefined;
+  if (typeof envApiBase === 'string' && envApiBase.trim().length > 0) {
+    return normalizeServerBaseUrl(envApiBase);
+  }
+
+  return DEFAULT_PRODUCTION_SERVER_BASE_URL;
+}
+
+function buildApiUrl(baseUrl: string, path: string): string {
+  const normalizedBase = normalizeServerBaseUrl(baseUrl);
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${normalizedBase}${normalizedPath}`;
+}
+
+async function readJsonSafe(res: Response): Promise<unknown> {
+  const ct = res.headers.get('content-type') ?? '';
+  if (!ct.toLowerCase().includes('application/json')) return null;
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+function extractErrorDetails(
+  data: unknown,
+  fallback: string,
+): { message: string; code?: string } {
+  if (typeof data === 'object' && data !== null) {
+    const obj = data as { error?: unknown; code?: unknown };
+    return {
+      message:
+        typeof obj.error === 'string' && obj.error.trim().length > 0
+          ? obj.error
+          : fallback,
+      code:
+        typeof obj.code === 'string' && obj.code.trim().length > 0
+          ? obj.code
+          : undefined,
+    };
+  }
+  return { message: fallback };
+}
+
+interface InternalRequestParams {
+  baseUrl: string;
+  path: string;
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  token?: string | null;
+  body?: unknown;
+  options?: MobileApiRequestOptions;
+}
+
+async function mobileRequest<T>(params: InternalRequestParams): Promise<T> {
+  const {
+    baseUrl,
+    path,
+    method = 'GET',
+    token,
+    body,
+    options,
+  } = params;
+  const fetchFn = options?.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchFn !== 'function') {
+    throw new Error('当前运行环境缺少 fetch 实现');
+  }
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    [MOBILE_CLIENT_HEADER_NAME]: MOBILE_CLIENT_HEADER_VALUE,
+  };
+  if (token && token.trim().length > 0) {
+    headers.Authorization = `Bearer ${token.trim()}`;
+  }
+  const serializedBody = body !== undefined ? JSON.stringify(body) : undefined;
+  if (serializedBody !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const url = buildApiUrl(baseUrl, path);
+  const res = await fetchFn(url, {
+    method,
+    headers,
+    ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+    ...(options?.signal ? { signal: options.signal } : {}),
+  });
+
+  const data = await readJsonSafe(res);
+
+  if (res.status === 409 && typeof data === 'object' && data !== null) {
+    const obj = data as {
+      error?: string;
+      serverVersion?: number;
+      serverUpdatedAt?: string;
+      deletedAt?: string | null;
+      serverMatch?: Match;
+      serverScript?: SavedCustomScript;
+    };
+    throw new MobileSyncConflictError({
+      message: obj.error || '云端版本冲突',
+      serverVersion: Number(obj.serverVersion) || 1,
+      serverUpdatedAt: obj.serverUpdatedAt || new Date().toISOString(),
+      deletedAt: obj.deletedAt ?? null,
+      serverMatch: obj.serverMatch,
+      serverScript: obj.serverScript,
+    });
+  }
+
+  if (!res.ok) {
+    const { message, code } = extractErrorDetails(data, `HTTP ${res.status}`);
+    throw new MobileApiError(res.status, message, code);
+  }
+
+  return data as T;
+}
+
+type RawCloudMatchEnvelope = Omit<CloudMatchEnvelope, 'match'> & {
+  scriptHash?: string | null;
+  match: (Omit<Match, 'script'> & { script?: Match['script']; scriptHash?: string }) | null;
+};
+
+type RawCloudScriptEnvelope = Omit<CloudScriptEnvelope, 'script'> & {
+  snapshotHash?: string | null;
+  scriptHash?: string | null;
+  script:
+    | (Omit<SavedCustomScript, 'snapshot'> & {
+        snapshot?: SavedCustomScript['snapshot'];
+        snapshotHash?: string;
+      })
+    | null;
+};
+
+type RawSyncBootstrapResponse = Omit<SyncBootstrapResponse, 'matches' | 'scripts'> & {
+  scriptSnapshots?: Record<string, Match['script']>;
+  matches: RawCloudMatchEnvelope[];
+  scripts: RawCloudScriptEnvelope[];
+};
+
+/**
+ * Reconstruct inline `match.script` and `script.snapshot` from the deduplicated
+ * `scriptSnapshots` map returned when `?dedupeScripts=1` is requested.
+ */
+export function hydrateDedupedBootstrap(
+  raw: RawSyncBootstrapResponse,
+): SyncBootstrapResponse {
+  const snapshots =
+    raw.scriptSnapshots && typeof raw.scriptSnapshots === 'object'
+      ? raw.scriptSnapshots
+      : null;
+
+  const matches: CloudMatchEnvelope[] = (raw.matches ?? []).map((env) => {
+    const rawMatch = env.match;
+    if (!rawMatch) {
+      return {
+        clientId: env.clientId,
+        version: env.version,
+        serverUpdatedAt: env.serverUpdatedAt,
+        deletedAt: env.deletedAt,
+        match: null,
+      };
+    }
+
+    let resolvedScript = rawMatch.script;
+    if (!resolvedScript && snapshots) {
+      const hash = env.scriptHash ?? rawMatch.scriptHash;
+      if (hash && Object.prototype.hasOwnProperty.call(snapshots, hash)) {
+        resolvedScript = snapshots[hash];
+      }
+    }
+
+    if (!resolvedScript) {
+      return {
+        clientId: env.clientId,
+        version: env.version,
+        serverUpdatedAt: env.serverUpdatedAt,
+        deletedAt: env.deletedAt,
+        match: null,
+      };
+    }
+
+    let hydratedMatch: Match;
+    if ('scriptHash' in rawMatch) {
+      const rest = { ...rawMatch };
+      delete rest.scriptHash;
+      hydratedMatch = { ...rest, script: resolvedScript } as Match;
+    } else if (rawMatch.script === resolvedScript) {
+      hydratedMatch = rawMatch as Match;
+    } else {
+      hydratedMatch = { ...rawMatch, script: resolvedScript } as Match;
+    }
+
+    return {
+      clientId: env.clientId,
+      version: env.version,
+      serverUpdatedAt: env.serverUpdatedAt,
+      deletedAt: env.deletedAt,
+      match: hydratedMatch,
+    };
+  });
+
+  const scripts: CloudScriptEnvelope[] = (raw.scripts ?? []).map((env) => {
+    const rawScript = env.script;
+    if (!rawScript) {
+      return {
+        clientId: env.clientId,
+        version: env.version,
+        serverUpdatedAt: env.serverUpdatedAt,
+        deletedAt: env.deletedAt,
+        script: null,
+      };
+    }
+
+    let resolvedSnapshot = rawScript.snapshot;
+    if (!resolvedSnapshot && snapshots) {
+      const hash = env.snapshotHash ?? env.scriptHash ?? rawScript.snapshotHash;
+      if (hash && Object.prototype.hasOwnProperty.call(snapshots, hash)) {
+        resolvedSnapshot = snapshots[hash];
+      }
+    }
+
+    if (!resolvedSnapshot) {
+      return {
+        clientId: env.clientId,
+        version: env.version,
+        serverUpdatedAt: env.serverUpdatedAt,
+        deletedAt: env.deletedAt,
+        script: null,
+      };
+    }
+
+    let hydratedScript: SavedCustomScript;
+    if ('snapshotHash' in rawScript) {
+      const rest = { ...rawScript };
+      delete rest.snapshotHash;
+      hydratedScript = { ...rest, snapshot: resolvedSnapshot } as SavedCustomScript;
+    } else if (rawScript.snapshot === resolvedSnapshot) {
+      hydratedScript = rawScript as SavedCustomScript;
+    } else {
+      hydratedScript = { ...rawScript, snapshot: resolvedSnapshot } as SavedCustomScript;
+    }
+
+    return {
+      clientId: env.clientId,
+      version: env.version,
+      serverUpdatedAt: env.serverUpdatedAt,
+      deletedAt: env.deletedAt,
+      script: hydratedScript,
+    };
+  });
+
+  return {
+    incremental: raw.incremental,
+    hasCloudData: raw.hasCloudData,
+    cursor: raw.cursor,
+    serverTime: raw.serverTime,
+    trashCount: raw.trashCount,
+    usage: raw.usage,
+    matches,
+    scripts,
+    preferences: raw.preferences,
+  };
+}
+
+// ---------- Auth & Capabilities ----------
+
+export function fetchCapabilities(
+  baseUrl: string,
+  token?: string | null,
+  options?: MobileApiRequestOptions,
+): Promise<MobileCapabilitiesResponse> {
+  return mobileRequest<MobileCapabilitiesResponse>({
+    baseUrl,
+    path: '/api/capabilities',
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+export function fetchAuthMe(
+  baseUrl: string,
+  token: string,
+  options?: MobileApiRequestOptions,
+): Promise<MobileAuthMeResponse> {
+  return mobileRequest<MobileAuthMeResponse>({
+    baseUrl,
+    path: '/api/auth/me',
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+export function loginAccount(
+  baseUrl: string,
+  input: LoginAccountInput,
+  options?: MobileApiRequestOptions,
+): Promise<LoginAccountResponse> {
+  return mobileRequest<LoginAccountResponse>({
+    baseUrl,
+    path: '/api/auth/login',
+    method: 'POST',
+    body: {
+      identifier: input.identifier,
+      password: input.password,
+    },
+    options,
+  });
+}
+
+export function registerAccount(
+  baseUrl: string,
+  input: RegisterAccountInput,
+  options?: MobileApiRequestOptions,
+): Promise<RegisterAccountResponse> {
+  const payload: Record<string, string> = {
+    handle: input.handle,
+    password: input.password,
+  };
+  if (input.displayName !== undefined && input.displayName.trim().length > 0) {
+    payload.displayName = input.displayName.trim();
+  }
+  if (input.inviteCode !== undefined && input.inviteCode.trim().length > 0) {
+    payload.inviteCode = input.inviteCode.trim();
+  }
+  if (input.email !== undefined && input.email.trim().length > 0) {
+    payload.email = input.email.trim();
+  }
+
+  return mobileRequest<RegisterAccountResponse>({
+    baseUrl,
+    path: '/api/auth/register',
+    method: 'POST',
+    body: payload,
+    options,
+  });
+}
+
+export function logoutAccount(
+  baseUrl: string,
+  token: string,
+  options?: MobileApiRequestOptions,
+): Promise<LogoutAccountResponse> {
+  return mobileRequest<LogoutAccountResponse>({
+    baseUrl,
+    path: '/api/auth/logout',
+    method: 'POST',
+    token,
+    options,
+  });
+}
+
+// ---------- Cloud Sync ----------
+
+export async function fetchSyncBootstrap(
+  baseUrl: string,
+  token: string,
+  since?: string | null,
+  options?: MobileApiRequestOptions,
+): Promise<SyncBootstrapResponse> {
+  const params = new URLSearchParams();
+  if (since && since.trim().length > 0) {
+    params.set('since', since.trim());
+  }
+  params.set('dedupeScripts', '1');
+  const raw = await mobileRequest<RawSyncBootstrapResponse>({
+    baseUrl,
+    path: `/api/sync/bootstrap?${params.toString()}`,
+    method: 'GET',
+    token,
+    options,
+  });
+  return hydrateDedupedBootstrap(raw);
+}
+
+export function upsertCloudMatch(
+  baseUrl: string,
+  token: string,
+  match: Match,
+  baseVersion: number | null,
+  force = false,
+  options?: MobileApiRequestOptions,
+): Promise<UpsertCloudMatchResponse> {
+  return mobileRequest<UpsertCloudMatchResponse>({
+    baseUrl,
+    path: `/api/sync/matches/${encodeURIComponent(match.id)}`,
+    method: 'PUT',
+    token,
+    body: {
+      match,
+      baseVersion,
+      force,
+      snapshotReason: 'auto',
+    },
+    options,
+  });
+}
+
+export function deleteCloudMatch(
+  baseUrl: string,
+  token: string,
+  clientId: string,
+  options?: MobileApiRequestOptions,
+): Promise<DeleteCloudEntityResponse> {
+  return mobileRequest<DeleteCloudEntityResponse>({
+    baseUrl,
+    path: `/api/sync/matches/${encodeURIComponent(clientId)}`,
+    method: 'DELETE',
+    token,
+    options,
+  });
+}
+
+export function upsertCloudScript(
+  baseUrl: string,
+  token: string,
+  script: SavedCustomScript,
+  baseVersion: number | null,
+  force = false,
+  options?: MobileApiRequestOptions,
+): Promise<UpsertCloudScriptResponse> {
+  return mobileRequest<UpsertCloudScriptResponse>({
+    baseUrl,
+    path: `/api/sync/scripts/${encodeURIComponent(script.id)}`,
+    method: 'PUT',
+    token,
+    body: {
+      script,
+      baseVersion,
+      force,
+    },
+    options,
+  });
+}
+
+export function deleteCloudScript(
+  baseUrl: string,
+  token: string,
+  clientId: string,
+  options?: MobileApiRequestOptions,
+): Promise<DeleteCloudEntityResponse> {
+  return mobileRequest<DeleteCloudEntityResponse>({
+    baseUrl,
+    path: `/api/sync/scripts/${encodeURIComponent(clientId)}`,
+    method: 'DELETE',
+    token,
+    options,
+  });
+}
+
+// ---------- Public Plaza & Profiles ----------
+
+export function fetchPublicTeaser(
+  baseUrl: string,
+  options?: MobileApiRequestOptions,
+): Promise<PublicPlazaTeaserResponse> {
+  return mobileRequest<PublicPlazaTeaserResponse>({
+    baseUrl,
+    path: '/api/social/public-teaser',
+    method: 'GET',
+    options,
+  });
+}
+
+export function fetchPublicStorytellers(
+  baseUrl: string,
+  token: string,
+  qOrParams?: string | PublicStorytellersQueryParams,
+  options?: MobileApiRequestOptions,
+): Promise<PublicStorytellersFeedResponse> {
+  const qs = new URLSearchParams();
+  if (typeof qOrParams === 'string') {
+    if (qOrParams.trim()) qs.set('q', qOrParams.trim());
+  } else if (qOrParams) {
+    if (qOrParams.q?.trim()) qs.set('q', qOrParams.q.trim());
+    if (qOrParams.scriptName) qs.set('scriptName', qOrParams.scriptName);
+    if (qOrParams.winner && qOrParams.winner !== 'all') {
+      qs.set('winner', qOrParams.winner);
+    }
+    if (qOrParams.bookmarkedOnly) qs.set('bookmarkedOnly', '1');
+  }
+  const query = qs.toString();
+  return mobileRequest<PublicStorytellersFeedResponse>({
+    baseUrl,
+    path: `/api/social/public-storytellers${query ? `?${query}` : ''}`,
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+export function fetchPublicMatches(
+  baseUrl: string,
+  token: string,
+  params?: PublicMatchesQueryParams,
+  options?: MobileApiRequestOptions,
+): Promise<PublicMatchesFeedResponse> {
+  const qs = new URLSearchParams();
+  if (params) {
+    if (params.q?.trim()) qs.set('q', params.q.trim());
+    if (params.scriptName) qs.set('scriptName', params.scriptName);
+    if (params.winner && params.winner !== 'all') {
+      qs.set('winner', params.winner);
+    }
+    const cleanHandle = params.handle
+      ?.trim()
+      .replace(/^@+/, '')
+      .trim()
+      .toLowerCase();
+    if (cleanHandle) qs.set('handle', cleanHandle);
+    const cleanDate = params.date?.trim();
+    if (cleanDate && /^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      qs.set('date', cleanDate);
+    }
+    if (params.page && params.page > 1) qs.set('page', String(params.page));
+    if (params.pageSize) qs.set('pageSize', String(params.pageSize));
+  }
+  const query = qs.toString();
+  return mobileRequest<PublicMatchesFeedResponse>({
+    baseUrl,
+    path: `/api/social/public-matches${query ? `?${query}` : ''}`,
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+export function fetchPublicProfileMatch(
+  baseUrl: string,
+  handle: string,
+  clientId: string,
+  token?: string | null,
+  options?: MobileApiRequestOptions,
+): Promise<PublicProfileMatchResponse> {
+  const normalizedHandle = handle.trim().replace(/^@+/, '').toLowerCase();
+  return mobileRequest<PublicProfileMatchResponse>({
+    baseUrl,
+    path: `/api/profiles/${encodeURIComponent(normalizedHandle)}/matches/${encodeURIComponent(clientId)}`,
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+// ---------- Shared Links ----------
+
+export function fetchSharedLink(
+  baseUrl: string,
+  slug: string,
+  token?: string | null,
+  options?: MobileApiRequestOptions,
+): Promise<ShareViewResponse> {
+  const cleanSlug = slug.trim();
+  return mobileRequest<ShareViewResponse>({
+    baseUrl,
+    path: `/api/s/${encodeURIComponent(cleanSlug)}`,
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+export function verifySharedLinkPasscode(
+  baseUrl: string,
+  slug: string,
+  passcode: string,
+  options?: MobileApiRequestOptions,
+): Promise<ShareViewResponse> {
+  const cleanSlug = slug.trim();
+  return mobileRequest<ShareViewResponse>({
+    baseUrl,
+    path: `/api/s/${encodeURIComponent(cleanSlug)}/verify`,
+    method: 'POST',
+    body: { passcode },
+    options,
+  });
+}
+
+// ---------- Global Statistics ----------
+
+export function fetchGlobalStatsTeaser(
+  baseUrl: string,
+  options?: MobileApiRequestOptions,
+): Promise<GlobalStatsTeaserResponse> {
+  return mobileRequest<GlobalStatsTeaserResponse>({
+    baseUrl,
+    path: '/api/stats/global/teaser',
+    method: 'GET',
+    options,
+  });
+}
+
+export function fetchGlobalStats(
+  baseUrl: string,
+  token: string,
+  query?: MobileGlobalStatsQuery,
+  options?: MobileApiRequestOptions,
+): Promise<GlobalStatsResponse> {
+  const qs = new URLSearchParams();
+  if (query) {
+    if (query.timeRange && query.timeRange !== 'all') {
+      qs.set('timeRange', query.timeRange);
+    }
+    if (query.playerBucket && query.playerBucket !== 'all') {
+      qs.set('playerBucket', query.playerBucket);
+    }
+    if (query.scope && query.scope !== 'all') {
+      qs.set('scope', query.scope);
+    }
+    if (query.minMatches !== undefined) {
+      qs.set('minMatches', String(query.minMatches));
+    }
+    if (query.scriptKey) {
+      qs.set('scriptKey', query.scriptKey);
+    }
+    if (query.faction && query.faction !== 'all') {
+      qs.set('faction', query.faction);
+    }
+  }
+  const search = qs.toString();
+  return mobileRequest<GlobalStatsResponse>({
+    baseUrl,
+    path: `/api/stats/global${search ? `?${search}` : ''}`,
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+export function fetchMyStatsContribution(
+  baseUrl: string,
+  token: string,
+  options?: MobileApiRequestOptions,
+): Promise<MyStatsContributionResponse> {
+  return mobileRequest<MyStatsContributionResponse>({
+    baseUrl,
+    path: '/api/stats/global/me',
+    method: 'GET',
+    token,
+    options,
+  });
+}
+
+// ---------- Native App Updates ----------
+
+export interface FetchLatestAppReleaseOptions extends MobileApiRequestOptions {
+  currentVersionCode?: number;
+}
+
+export function fetchLatestAppRelease(
+  baseUrl: string,
+  platform: MobileAppPlatform = 'android',
+  channel = 'stable',
+  currentVersionCodeOrOptions?: number | FetchLatestAppReleaseOptions,
+  options?: MobileApiRequestOptions,
+): Promise<MobileAppLatestResponse> {
+  let currentVersionCode: number | undefined;
+  let reqOptions: MobileApiRequestOptions | undefined = options;
+
+  if (typeof currentVersionCodeOrOptions === 'number') {
+    currentVersionCode = currentVersionCodeOrOptions;
+  } else if (currentVersionCodeOrOptions && typeof currentVersionCodeOrOptions === 'object') {
+    currentVersionCode = currentVersionCodeOrOptions.currentVersionCode;
+    reqOptions = {
+      fetchImpl: currentVersionCodeOrOptions.fetchImpl ?? options?.fetchImpl,
+      signal: currentVersionCodeOrOptions.signal ?? options?.signal,
+    };
+  }
+
+  const qs = new URLSearchParams();
+  qs.set('platform', platform);
+  qs.set('channel', channel);
+  if (
+    currentVersionCode !== undefined &&
+    Number.isInteger(currentVersionCode) &&
+    currentVersionCode >= 0
+  ) {
+    qs.set('currentVersionCode', String(currentVersionCode));
+  }
+
+  return mobileRequest<MobileAppLatestResponse>({
+    baseUrl,
+    path: `/api/app/latest?${qs.toString()}`,
+    method: 'GET',
+    options: reqOptions,
+  });
+}
+
+export type {
+  AuthUser,
+  CloudMatchEnvelope,
+  CloudScriptEnvelope,
+  CloudUsageSummary,
+  PublicAuthorSummary,
+  PublicMatchWinnerFilter,
+  PublicMatchesFeedResponse,
+  PublicPlazaTeaserResponse,
+  PublicShareMeta,
+  PublicStorytellersFeedResponse,
+  ShareViewResponse,
+  SyncBootstrapResponse,
+};
