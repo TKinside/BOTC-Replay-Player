@@ -40,7 +40,7 @@ concurrency:
 jobs:
   build-android:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -307,6 +307,21 @@ jobs:
           set -euo pipefail
           npx expo prebuild --platform android --clean
 
+      - name: Tune Gradle and Kotlin JVM memory limits
+        working-directory: mobile-app
+        run: |
+          set -euo pipefail
+          PROPS="android/gradle.properties"
+          grep -v -E '^(org\.gradle\.jvmargs|kotlin\.daemon\.jvmargs|kotlin\.incremental|reactNativeArchitectures)=' "$PROPS" > "${PROPS}.tmp" || true
+          cat <<'EOF' >> "${PROPS}.tmp"
+          org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=2048m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8
+          kotlin.daemon.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=1024m
+          kotlin.incremental=false
+          reactNativeArchitectures=arm64-v8a,armeabi-v7a
+          EOF
+          mv "${PROPS}.tmp" "$PROPS"
+          grep -E '^(org\.gradle\.jvmargs|kotlin\.daemon\.jvmargs|kotlin\.incremental|reactNativeArchitectures)=' "$PROPS"
+
       - name: Inject independent Release signing config into Gradle
         if: steps.meta.outputs.signed == 'true'
         working-directory: mobile-app
@@ -354,13 +369,13 @@ jobs:
       - name: Build Android APK
         working-directory: mobile-app/android
         env:
+          CI: '1'
           MOBILE_APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           MOBILE_APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           MOBILE_APP_KEYSTORE_PATH: ${{ steps.meta.outputs.signed == 'true' && format('{0}/mobile-app-release.keystore', runner.temp) || '' }}
           MOBILE_APP_KEYSTORE_PASSWORD: ${{ secrets.MOBILE_APP_KEYSTORE_PASSWORD }}
           MOBILE_APP_KEY_PASSWORD: ${{ secrets.MOBILE_APP_KEY_PASSWORD }}
           ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a,armeabi-v7a
-          GRADLE_OPTS: -Xmx4096m -XX:MaxMetaspaceSize=1024m
         run: |
           set -euo pipefail
           chmod +x ./gradlew
@@ -372,9 +387,9 @@ jobs:
             MOBILE_APP_KEYSTORE_PASSWORD="$CLEAN_STORE_PASS" \
               MOBILE_APP_KEY_ALIAS="$RESOLVED_KEY_ALIAS" \
               MOBILE_APP_KEY_PASSWORD="$EFFECTIVE_KEY_PASS" \
-              ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+              ./gradlew --no-daemon --console=plain assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
           else
-            ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+            ./gradlew --no-daemon --console=plain assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
           fi
 
       - name: Prepare APK artifact and checksums
