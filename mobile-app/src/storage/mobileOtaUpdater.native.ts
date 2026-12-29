@@ -1,5 +1,15 @@
-import * as Updates from 'expo-updates';
 import type { OtaUpdateCheckResult } from './mobileOtaUpdater';
+
+type ExpoUpdatesModule = typeof import('expo-updates');
+
+function getUpdatesModule(): ExpoUpdatesModule | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('expo-updates') as ExpoUpdatesModule;
+  } catch {
+    return null;
+  }
+}
 
 function extractManifestId(manifest: unknown): string | undefined {
   if (typeof manifest !== 'object' || manifest === null) {
@@ -12,28 +22,29 @@ function extractManifestId(manifest: unknown): string | undefined {
 }
 
 export async function checkAndFetchOtaUpdate(): Promise<OtaUpdateCheckResult> {
-  try {
-    if (!Updates.isEnabled) {
-      return {
-        supported: false,
-        available: false,
-        downloaded: false,
-        message: '当前构建未启用原生热更新通道，请使用正式发布客户端检查。',
-      };
-    }
+  const updates = getUpdatesModule();
+  if (!updates || !updates.isEnabled) {
+    return {
+      supported: false,
+      available: false,
+      downloaded: false,
+      message: '当前构建未启用原生热更新通道，请使用正式发布客户端检查。',
+    };
+  }
 
-    const checkResult = await Updates.checkForUpdateAsync();
+  try {
+    const checkResult = await updates.checkForUpdateAsync();
     if (!checkResult.isAvailable) {
       return {
         supported: true,
         available: false,
         downloaded: false,
-        ...(Updates.updateId ? { updateId: Updates.updateId } : {}),
+        ...(updates.updateId ? { updateId: updates.updateId } : {}),
         message: '当前热更新资源已是最新版本。',
       };
     }
 
-    const fetchResult = await Updates.fetchUpdateAsync();
+    const fetchResult = await updates.fetchUpdateAsync();
     const updateId =
       extractManifestId(fetchResult.manifest) ??
       extractManifestId(checkResult.manifest);
@@ -61,7 +72,7 @@ export async function checkAndFetchOtaUpdate(): Promise<OtaUpdateCheckResult> {
         ? err.message.trim()
         : '更新服务暂不可用';
     return {
-      supported: Updates.isEnabled,
+      supported: Boolean(updates.isEnabled),
       available: false,
       downloaded: false,
       message: `检查热更新失败：${detail}`,
@@ -71,10 +82,11 @@ export async function checkAndFetchOtaUpdate(): Promise<OtaUpdateCheckResult> {
 
 export async function reloadOtaUpdate(): Promise<void> {
   try {
-    if (!Updates.isEnabled) {
+    const updates = getUpdatesModule();
+    if (!updates || !updates.isEnabled) {
       return;
     }
-    await Updates.reloadAsync();
+    await updates.reloadAsync();
   } catch {
     // Prevent native reload errors from crashing the settings screen.
   }

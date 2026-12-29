@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   AppState,
+  Dimensions,
   Linking,
   Modal,
   Platform,
@@ -13,8 +14,14 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  initialWindowMetrics,
+  type Metrics,
+} from 'react-native-safe-area-context';
 import { KeyRound, ShieldAlert, X } from 'lucide-react-native';
+import { AppErrorBoundary } from './src/components/AppErrorBoundary';
 import {
   fetchSharedLink,
   verifySharedLinkPasscode,
@@ -235,7 +242,32 @@ function deriveHomeSyncStatusLabel(authSync: ReturnType<typeof useAuthSync>): st
   return authSync.syncState === 'offline' ? '离线手札' : '本地手札';
 }
 
-function MobileAppShell() {
+function getSafeInitialMetrics(): Metrics {
+  if (initialWindowMetrics) {
+    return initialWindowMetrics;
+  }
+  const win = Dimensions.get('window');
+  return {
+    frame: {
+      x: 0,
+      y: 0,
+      width: win.width > 0 ? win.width : 390,
+      height: win.height > 0 ? win.height : 844,
+    },
+    insets: {
+      top: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+    },
+  };
+}
+
+function MobileAppShell({
+  forceSkipIntro = false,
+}: {
+  forceSkipIntro?: boolean;
+}) {
   const { width, height } = useWindowDimensions();
   const initialLocation = useMemo(() => readInitialStateFromLocation(), []);
   const reducedMotion = useReducedMotionPref();
@@ -298,6 +330,9 @@ function MobileAppShell() {
   }, []);
 
   const [introMode] = useState<HorologyIntroMode>(() => {
+    if (forceSkipIntro) {
+      return 'instant';
+    }
     if (initialLocation.forcedIntroProgress !== null) {
       return 'full';
     }
@@ -309,7 +344,8 @@ function MobileAppShell() {
   });
   const [introVisible, setIntroVisible] = useState<boolean>(
     () =>
-      initialLocation.forcedIntroProgress !== null || introMode !== 'instant',
+      !forceSkipIntro &&
+      (initialLocation.forcedIntroProgress !== null || introMode !== 'instant'),
   );
 
   const [route, setRoute] = useState<AppRoute>(initialLocation.route);
@@ -1053,14 +1089,34 @@ function MobileAppShell() {
 }
 
 export default function App() {
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [forceSkipIntro, setForceSkipIntro] = useState(false);
+  const initialMetrics = useMemo(() => getSafeInitialMetrics(), []);
+
   return (
-    <SafeAreaProvider>
-      <MobileAppShell />
-    </SafeAreaProvider>
+    <AppErrorBoundary
+      onRetry={() => setRetryNonce((n) => n + 1)}
+      onRetrySkipIntro={() => {
+        setForceSkipIntro(true);
+        setRetryNonce((n) => n + 1);
+      }}
+    >
+      <SafeAreaProvider
+        key={retryNonce}
+        initialMetrics={initialMetrics}
+        style={styles.safeAreaRoot}
+      >
+        <MobileAppShell forceSkipIntro={forceSkipIntro} />
+      </SafeAreaProvider>
+    </AppErrorBoundary>
   );
 }
 
 const styles = StyleSheet.create({
+  safeAreaRoot: {
+    flex: 1,
+    backgroundColor: COLORS.canvas,
+  },
   desktopStage: {
     flex: 1,
     backgroundColor: COLORS.elevated,

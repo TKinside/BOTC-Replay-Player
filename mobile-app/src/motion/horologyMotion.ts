@@ -173,14 +173,20 @@ export function HorologyReveal({
   keyTrigger,
 }: HorologyRevealProps) {
   const reducedMotion = useReducedMotionPref();
-  const [opacity] = useState(() => new Animated.Value(reducedMotion ? 1 : 0));
-  const [translateY] = useState(
-    () => new Animated.Value(reducedMotion ? 0 : distance),
-  );
+  const [opacity] = useState(() => new Animated.Value(1));
+  const [translateY] = useState(() => new Animated.Value(0));
   const animRef = useRef<Animated.CompositeAnimation | null>(null);
+  const hasMountedRef = useRef(false);
 
   useEffect(() => {
     animRef.current?.stop();
+
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      opacity.setValue(1);
+      translateY.setValue(0);
+      return undefined;
+    }
 
     if (reducedMotion) {
       opacity.setValue(1);
@@ -190,6 +196,14 @@ export function HorologyReveal({
 
     opacity.setValue(0);
     translateY.setValue(distance);
+
+    const failsafeTimer = setTimeout(
+      () => {
+        opacity.setValue(1);
+        translateY.setValue(0);
+      },
+      HOROLOGY_DURATION.page + delay + 250,
+    );
 
     const anim = Animated.parallel([
       Animated.timing(opacity, {
@@ -209,9 +223,14 @@ export function HorologyReveal({
     ]);
 
     animRef.current = anim;
-    anim.start();
+    anim.start(() => {
+      clearTimeout(failsafeTimer);
+      opacity.setValue(1);
+      translateY.setValue(0);
+    });
 
     return () => {
+      clearTimeout(failsafeTimer);
       anim.stop();
     };
   }, [delay, distance, keyTrigger, opacity, reducedMotion, translateY]);

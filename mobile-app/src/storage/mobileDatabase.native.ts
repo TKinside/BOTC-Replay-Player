@@ -27,8 +27,12 @@ function initializeDatabase(db: SQLiteDatabase): void {
   const currentVersion = versionRow?.user_version ?? 0;
 
   if (currentVersion < MOBILE_DB_SCHEMA_VERSION) {
+    try {
+      db.execSync('PRAGMA journal_mode = WAL;');
+    } catch {
+      // Some Android builds disallow WAL pragma inside certain modes; continue safely.
+    }
     db.execSync(`
-      PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS matches (
         id TEXT PRIMARY KEY NOT NULL,
         updated_at TEXT NOT NULL,
@@ -55,6 +59,58 @@ function initializeDatabase(db: SQLiteDatabase): void {
   }
 }
 
+function createMemoryFallbackDatabase(): MobileDatabaseAdapter {
+  const matches = new Map<string, Match>();
+  const summaries = new Map<string, MatchSummary>();
+  const scripts = new Map<string, SavedCustomScript>();
+  const prefs = new Map<string, unknown>();
+
+  return {
+    async listMatchSummaries(): Promise<MatchSummary[]> {
+      return Array.from(summaries.values()).sort(
+        (a, b) =>
+          b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id),
+      );
+    },
+    async getMatch(id: string): Promise<Match | null> {
+      return matches.get(id) ?? null;
+    },
+    async saveMatch(match: Match): Promise<MatchSummary> {
+      const summary = buildMatchSummary(match);
+      matches.set(match.id, match);
+      summaries.set(summary.id, summary);
+      return summary;
+    },
+    async deleteMatch(id: string): Promise<void> {
+      matches.delete(id);
+      summaries.delete(id);
+    },
+    async listCustomScripts(): Promise<SavedCustomScript[]> {
+      return Array.from(scripts.values()).sort((a, b) => {
+        const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+        if (pinDiff !== 0) return pinDiff;
+        return b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id);
+      });
+    },
+    async saveCustomScript(script: SavedCustomScript): Promise<void> {
+      scripts.set(script.id, script);
+    },
+    async deleteCustomScript(id: string): Promise<void> {
+      scripts.delete(id);
+    },
+    async getPreference<T = unknown>(key: string): Promise<T | null> {
+      return prefs.has(key) ? (prefs.get(key) as T) : null;
+    },
+    async setPreference<T = unknown>(key: string, value: T | null): Promise<void> {
+      if (value === null || value === undefined) {
+        prefs.delete(key);
+        return;
+      }
+      prefs.set(key, value);
+    },
+  };
+}
+
 function parseRows<T>(rows: readonly PayloadRow[]): T[] {
   const out: T[] = [];
   for (const row of rows) {
@@ -70,16 +126,25 @@ function parseRows<T>(rows: readonly PayloadRow[]): T[] {
 /**
  * Create a native SQLite `MobileDatabaseAdapter` backed by `expo-sqlite`
  * (`botc-folio-mobile.db`, `PRAGMA user_version = 1`).
+ * Degrades gracefully to an in-memory fallback if native SQLite initialization throws.
  */
 export function createNativeMobileDatabase(
   dbName: string = MOBILE_DB_NAME,
 ): MobileDatabaseAdapter {
   let dbInstance: SQLiteDatabase | null = null;
+  let fallback: MobileDatabaseAdapter | null = null;
 
-  const getDb = (): SQLiteDatabase => {
+  const getDb = (): SQLiteDatabase | null => {
+    if (fallback) return null;
     if (!dbInstance) {
-      dbInstance = openDatabaseSync(dbName);
-      initializeDatabase(dbInstance);
+      try {
+        dbInstance = openDatabaseSync(dbName);
+        initializeDatabase(dbInstance);
+      } catch {
+        dbInstance = null;
+        fallback = createMemoryFallbackDatabase();
+        return null;
+      }
     }
     return dbInstance;
   };
@@ -87,6 +152,7 @@ export function createNativeMobileDatabase(
   return {
     async listMatchSummaries(): Promise<MatchSummary[]> {
       const db = getDb();
+      if (!db) return fallback!.listMatchSummaries();
       const rows = db.getAllSync<PayloadRow>(
         'SELECT payload FROM match_summaries ORDER BY updated_at DESC, id DESC',
       );
@@ -95,6 +161,7 @@ export function createNativeMobileDatabase(
 
     async getMatch(id: string): Promise<Match | null> {
       const db = getDb();
+      if (!db) return fallback!.getMatch(id);
       const row = db.getFirstSync<PayloadRow>(
         'SELECT payload FROM matches WHERE id = ?',
         [id],
@@ -109,6 +176,7 @@ export function createNativeMobileDatabase(
 
     async saveMatch(match: Match): Promise<MatchSummary> {
       const db = getDb();
+      if (!db) return fallback!.saveMatch(match);
       const summary = buildMatchSummary(match);
       const matchPayload = JSON.stringify(match);
       const summaryPayload = JSON.stringify(summary);
@@ -129,6 +197,7 @@ export function createNativeMobileDatabase(
 
     async deleteMatch(id: string): Promise<void> {
       const db = getDb();
+      if (!db) return fallback!.deleteMatch(id);
       db.withTransactionSync(() => {
         db.runSync('DELETE FROM matches WHERE id = ?', [id]);
         db.runSync('DELETE FROM match_summaries WHERE id = ?', [id]);
@@ -137,6 +206,7 @@ export function createNativeMobileDatabase(
 
     async listCustomScripts(): Promise<SavedCustomScript[]> {
       const db = getDb();
+      if (!db) return fallback!.listCustomScripts();
       const rows = db.getAllSync<PayloadRow>(
         'SELECT payload FROM custom_scripts ORDER BY updated_at DESC, id DESC',
       );
@@ -150,6 +220,7 @@ export function createNativeMobileDatabase(
 
     async saveCustomScript(script: SavedCustomScript): Promise<void> {
       const db = getDb();
+      if (!db) return fallback!.saveCustomScript(script);
       db.runSync(
         'INSERT OR REPLACE INTO custom_scripts (id, updated_at, payload) VALUES (?, ?, ?)',
         [script.id, script.updatedAt, JSON.stringify(script)],
@@ -158,11 +229,13 @@ export function createNativeMobileDatabase(
 
     async deleteCustomScript(id: string): Promise<void> {
       const db = getDb();
+      if (!db) return fallback!.deleteCustomScript(id);
       db.runSync('DELETE FROM custom_scripts WHERE id = ?', [id]);
     },
 
     async getPreference<T = unknown>(key: string): Promise<T | null> {
       const db = getDb();
+      if (!db) return fallback!.getPreference<T>(key);
       const row = db.getFirstSync<PrefRow>(
         'SELECT value FROM preferences WHERE key = ?',
         [key],
@@ -180,6 +253,7 @@ export function createNativeMobileDatabase(
       value: T | null,
     ): Promise<void> {
       const db = getDb();
+      if (!db) return fallback!.setPreference<T>(key, value);
       if (value === null || value === undefined) {
         db.runSync('DELETE FROM preferences WHERE key = ?', [key]);
         return;

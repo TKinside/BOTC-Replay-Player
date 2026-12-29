@@ -1,22 +1,31 @@
 import { Image as RNImage } from 'react-native';
-import {
-  ClipOp,
-  FilterMode,
-  FontWeight,
-  ImageFormat,
-  MipmapMode,
-  PaintStyle,
-  Skia,
-  StrokeCap,
-  StrokeJoin,
-  TextAlign,
-  type SkCanvas,
-  type SkImage,
-} from '@shopify/react-native-skia';
-import { File, Paths } from 'expo-file-system';
-import * as MediaLibrary from 'expo-media-library';
-import * as Sharing from 'expo-sharing';
+import type { SkCanvas, SkImage } from '@shopify/react-native-skia';
 import type { Match } from '../core/sharedEngine';
+
+type SkiaModule = typeof import('@shopify/react-native-skia');
+type ExpoFileSystemModule = typeof import('expo-file-system');
+type MediaLibraryModule = typeof import('expo-media-library');
+type SharingModule = typeof import('expo-sharing');
+
+function getSkiaModule(): SkiaModule {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('@shopify/react-native-skia') as SkiaModule;
+}
+
+function getFileSystemModule(): ExpoFileSystemModule {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-file-system') as ExpoFileSystemModule;
+}
+
+function getMediaLibraryModule(): MediaLibraryModule {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-media-library') as MediaLibraryModule;
+}
+
+function getSharingModule(): SharingModule {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-sharing') as SharingModule;
+}
 import {
   buildMobileLongImagePlan,
   type LongImageDrawCommand,
@@ -39,11 +48,12 @@ interface RoleDiscSkiaAssets {
 }
 
 function toSkiaFontWeight(
+  skia: SkiaModule,
   weight?: 'normal' | 'semibold' | 'bold',
-): FontWeight {
-  if (weight === 'bold') return FontWeight.Bold;
-  if (weight === 'semibold') return FontWeight.SemiBold;
-  return FontWeight.Normal;
+) {
+  if (weight === 'bold') return skia.FontWeight.Bold;
+  if (weight === 'semibold') return skia.FontWeight.SemiBold;
+  return skia.FontWeight.Normal;
 }
 
 function toSkiaFontFamilies(
@@ -58,24 +68,30 @@ function toSkiaFontFamilies(
   return ['PingFang SC', 'Noto Sans CJK SC', 'Roboto', 'sans-serif'];
 }
 
-function toSkiaTextAlign(align?: 'left' | 'center' | 'right'): TextAlign {
-  if (align === 'center') return TextAlign.Center;
-  if (align === 'right') return TextAlign.Right;
-  return TextAlign.Left;
+function toSkiaTextAlign(
+  skia: SkiaModule,
+  align?: 'left' | 'center' | 'right',
+) {
+  if (align === 'center') return skia.TextAlign.Center;
+  if (align === 'right') return skia.TextAlign.Right;
+  return skia.TextAlign.Left;
 }
 
-async function loadSkiaImageWithTimeout(uri: string): Promise<SkImage | null> {
+async function loadSkiaImageWithTimeout(
+  skia: SkiaModule,
+  uri: string,
+): Promise<SkImage | null> {
   if (!uri) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const data = await Promise.race([
-      Skia.Data.fromURI(uri),
+      skia.Skia.Data.fromURI(uri),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), IMAGE_LOAD_TIMEOUT_MS);
       }),
     ]);
     if (!data) return null;
-    return Skia.Image.MakeImageFromEncoded(data);
+    return skia.Skia.Image.MakeImageFromEncoded(data);
   } catch {
     return null;
   } finally {
@@ -84,6 +100,7 @@ async function loadSkiaImageWithTimeout(uri: string): Promise<SkImage | null> {
 }
 
 async function preloadSkiaImages(
+  skia: SkiaModule,
   commands: readonly LongImageDrawCommand[],
 ): Promise<Map<string, SkImage>> {
   const uniqueUris = new Set<string>();
@@ -97,7 +114,7 @@ async function preloadSkiaImages(
 
   const entries = await Promise.all(
     Array.from(uniqueUris).map(async (uri) => {
-      const img = await loadSkiaImageWithTimeout(uri);
+      const img = await loadSkiaImageWithTimeout(skia, uri);
       return [uri, img] as const;
     }),
   );
@@ -108,6 +125,7 @@ async function preloadSkiaImages(
 }
 
 function paintParagraphText(
+  skia: SkiaModule,
   canvas: SkCanvas,
   text: string,
   x: number,
@@ -123,24 +141,24 @@ function paintParagraphText(
   },
 ): void {
   const align = options.align ?? 'left';
-  const builder = Skia.ParagraphBuilder.Make({
-    textAlign: toSkiaTextAlign(align),
+  const builder = skia.Skia.ParagraphBuilder.Make({
+    textAlign: toSkiaTextAlign(skia, align),
   });
   builder.pushStyle({
-    color: Skia.Color(color),
+    color: skia.Skia.Color(color),
     fontSize,
-    fontStyle: { weight: toSkiaFontWeight(options.fontWeight) },
+    fontStyle: { weight: toSkiaFontWeight(skia, options.fontWeight) },
     fontFamilies: toSkiaFontFamilies(options.fontFamily),
     ...(options.haloColor
       ? {
           shadows: [
             {
-              color: Skia.Color(options.haloColor),
+              color: skia.Skia.Color(options.haloColor),
               offset: { x: 0, y: 0 },
               blurRadius: 4,
             },
             {
-              color: Skia.Color(options.haloColor),
+              color: skia.Skia.Color(options.haloColor),
               offset: { x: 0, y: 0 },
               blurRadius: 2,
             },
@@ -163,11 +181,14 @@ function paintParagraphText(
 }
 
 function drawPlanToSkiaCanvas(
+  skia: SkiaModule,
   canvas: SkCanvas,
   plan: MobileLongImagePlan,
   images: ReadonlyMap<string, SkImage>,
   roleDiscAssets: RoleDiscSkiaAssets,
 ): void {
+  const { ClipOp, FilterMode, MipmapMode, PaintStyle, Skia, StrokeCap, StrokeJoin, TextAlign } =
+    skia;
   for (const cmd of plan.commands) {
     switch (cmd.kind) {
       case 'rect': {
@@ -378,6 +399,7 @@ function drawPlanToSkiaCanvas(
             ? roleDiscAssets.marble
             : roleDiscAssets.vellum;
           paintParagraphText(
+            skia,
             canvas,
             cmd.fallbackText,
             cmd.x + cmd.width / 2,
@@ -402,6 +424,7 @@ function drawPlanToSkiaCanvas(
       case 'text': {
         const layoutWidth = cmd.maxWidth ?? plan.width - 80;
         paintParagraphText(
+          skia,
           canvas,
           cmd.text,
           cmd.x,
@@ -426,7 +449,7 @@ function drawPlanToSkiaCanvas(
           builder.pushStyle({
             color: Skia.Color(run.color),
             fontSize: cmd.fontSize,
-            fontStyle: { weight: toSkiaFontWeight(run.fontWeight) },
+            fontStyle: { weight: toSkiaFontWeight(skia, run.fontWeight) },
             fontFamilies: toSkiaFontFamilies(cmd.fontFamily),
           });
           builder.addText(run.text);
@@ -448,10 +471,12 @@ export async function renderMobileLongImage(
   match: Match,
   options: MobileLongImageOptions,
 ): Promise<RenderedLongImage> {
+  const skia = getSkiaModule();
+  const { File, Paths } = getFileSystemModule();
   const plan = buildMobileLongImagePlan(match, options);
   const surface =
-    Skia.Surface.MakeOffscreen(plan.width, plan.height) ??
-    Skia.Surface.Make(plan.width, plan.height);
+    skia.Skia.Surface.MakeOffscreen(plan.width, plan.height) ??
+    skia.Skia.Surface.Make(plan.width, plan.height);
   if (!surface) {
     throw new Error('无法创建 Skia 离屏画布，请稍后重试。');
   }
@@ -461,22 +486,22 @@ export async function renderMobileLongImage(
   const marbleDiscUri =
     RNImage.resolveAssetSource(ROLE_DISC_MARBLE_ASSET)?.uri ?? '';
   const [images, roleDiscVellumSkImg, roleDiscMarbleSkImg] = await Promise.all([
-    preloadSkiaImages(plan.commands),
+    preloadSkiaImages(skia, plan.commands),
     vellumDiscUri
-      ? loadSkiaImageWithTimeout(vellumDiscUri)
+      ? loadSkiaImageWithTimeout(skia, vellumDiscUri)
       : Promise.resolve(null),
     marbleDiscUri
-      ? loadSkiaImageWithTimeout(marbleDiscUri)
+      ? loadSkiaImageWithTimeout(skia, marbleDiscUri)
       : Promise.resolve(null),
   ]);
-  drawPlanToSkiaCanvas(canvas, plan, images, {
+  drawPlanToSkiaCanvas(skia, canvas, plan, images, {
     vellum: roleDiscVellumSkImg,
     marble: roleDiscMarbleSkImg,
   });
 
   surface.flush();
   const snapshot = surface.makeImageSnapshot();
-  const pngBytes = snapshot.encodeToBytes(ImageFormat.PNG, 100);
+  const pngBytes = snapshot.encodeToBytes(skia.ImageFormat.PNG, 100);
   if (!pngBytes || pngBytes.byteLength === 0) {
     throw new Error('长图 PNG 编码失败。');
   }
@@ -501,6 +526,7 @@ export async function saveLongImageToLibrary(
   img: RenderedLongImage,
   _filename?: string,
 ): Promise<SaveLongImageResult> {
+  const MediaLibrary = getMediaLibraryModule();
   const permission = await MediaLibrary.requestPermissionsAsync(true);
   if (!permission.granted) {
     return {
@@ -522,6 +548,7 @@ export async function shareLongImage(
   img: RenderedLongImage,
   title?: string,
 ): Promise<ShareLongImageResult> {
+  const Sharing = getSharingModule();
   const available = await Sharing.isAvailableAsync();
   if (!available) {
     return {

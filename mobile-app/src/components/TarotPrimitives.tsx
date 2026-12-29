@@ -28,7 +28,6 @@ import {
   getFactionColor,
 } from '../theme/gothicTarot';
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const ROLE_DISC_MARBLE = require('../../assets/role-disc-marble.webp');
 const OVERRIDE_DISC_KLEIN = require('../../assets/override-disc-klein.webp');
 
@@ -645,41 +644,47 @@ export function WaxSealButton({
       : COLORS.ink;
 
   return (
-    <AnimatedPressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={handlePress}
-      onPressIn={() => {
-        if (!disabled) animateScale(0.97);
-      }}
-      onPressOut={() => {
-        animateScale(1);
-      }}
+    <Animated.View
       style={[
-        styles.waxBase,
-        size === 'sm' ? styles.waxSm : styles.waxMd,
-        containerVariant,
         fullWidth ? styles.waxFullWidth : null,
-        disabled ? styles.waxDisabled : null,
         style,
         { transform: [{ scale: pressScale }] },
       ]}
     >
-      {icon ? <View style={styles.waxIconWrap}>{icon}</View> : null}
-      <Text
-        numberOfLines={1}
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={handlePress}
+        onPressIn={() => {
+          if (!disabled) animateScale(0.97);
+        }}
+        onPressOut={() => {
+          animateScale(1);
+        }}
         style={[
-          styles.waxLabel,
-          size === 'sm' ? styles.waxLabelSm : null,
-          { color: textColor },
+          styles.waxBase,
+          size === 'sm' ? styles.waxSm : styles.waxMd,
+          containerVariant,
+          fullWidth ? styles.waxFullWidth : null,
+          disabled ? styles.waxDisabled : null,
         ]}
       >
-        {label}
-      </Text>
-    </AnimatedPressable>
+        {icon ? <View style={styles.waxIconWrap}>{icon}</View> : null}
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.waxLabel,
+            size === 'sm' ? styles.waxLabelSm : null,
+            { color: textColor },
+          ]}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 

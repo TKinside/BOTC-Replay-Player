@@ -1,0 +1,96 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  fetchGlobalStats,
+  fetchLatestAppRelease,
+  fetchPublicMatches,
+  fetchPublicStorytellers,
+  fetchSyncBootstrap,
+  resolveDefaultServerBaseUrl,
+} from './mobileApiClient';
+
+function createJsonResponse(payload: unknown): Response {
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+describe('mobileApiClient Hermes query string safety', () => {
+  it('builds encoded query strings without calling URLSearchParams.set', async () => {
+    const seenUrls: string[] = [];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      seenUrls.push(String(input));
+      if (String(input).includes('/api/sync/bootstrap')) {
+        return createJsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: 'c1',
+          serverTime: '2026-12-29T00:00:00.000Z',
+          trashCount: 0,
+          usage: {
+            matchCount: 0,
+            scriptCount: 0,
+            storageBytes: 0,
+            quotaBytes: 1024,
+          },
+          matches: [],
+          scripts: [],
+          preferences: {},
+        });
+      }
+      return createJsonResponse({});
+    }) as unknown as typeof fetch;
+
+    const OriginalURLSearchParams = globalThis.URLSearchParams;
+    class BrokenURLSearchParams {
+      constructor(_init?: string) {
+        throw new Error('URLSearchParams is not implemented');
+      }
+    }
+    vi.stubGlobal('URLSearchParams', BrokenURLSearchParams);
+
+    try {
+      expect(
+        resolveDefaultServerBaseUrl({
+          hostname: 'localhost',
+          search: '?apiBase=https%3A%2F%2Fexample.com%2F',
+        }),
+      ).toBe('https://example.com');
+
+      await fetchSyncBootstrap('https://botc-replayer.top', 'tok', '2026-12-28T00:00:00Z', {
+        fetchImpl: mockFetch,
+      });
+      await fetchPublicStorytellers(
+        'https://botc-replayer.top',
+        'tok',
+        { q: '老林', scriptName: '暗流涌动', winner: 'good', bookmarkedOnly: true },
+        { fetchImpl: mockFetch },
+      );
+      await fetchPublicMatches(
+        'https://botc-replayer.top',
+        'tok',
+        { q: '酒鬼', handle: '@User_1', date: '2026-12-28', page: 2, pageSize: 20 },
+        { fetchImpl: mockFetch },
+      );
+      await fetchGlobalStats(
+        'https://botc-replayer.top',
+        'tok',
+        { timeRange: '30d', playerBucket: '10-12', scope: 'official', minMatches: 3 },
+        { fetchImpl: mockFetch },
+      );
+      await fetchLatestAppRelease('https://botc-replayer.top', 'android', 'beta', 4, {
+        fetchImpl: mockFetch,
+      });
+
+      expect(seenUrls).toEqual([
+        'https://botc-replayer.top/api/sync/bootstrap?since=2026-12-28T00%3A00%3A00Z&dedupeScripts=1',
+        'https://botc-replayer.top/api/social/public-storytellers?q=%E8%80%81%E6%9E%97&scriptName=%E6%9A%97%E6%B5%81%E6%B6%8C%E5%8A%A8&winner=good&bookmarkedOnly=1',
+        'https://botc-replayer.top/api/social/public-matches?q=%E9%85%92%E9%AC%BC&handle=user_1&date=2026-12-28&page=2&pageSize=20',
+        'https://botc-replayer.top/api/stats/global?timeRange=30d&playerBucket=10-12&scope=official&minMatches=3',
+        'https://botc-replayer.top/api/app/latest?platform=android&channel=beta&currentVersionCode=4',
+      ]);
+    } finally {
+      vi.stubGlobal('URLSearchParams', OriginalURLSearchParams);
+    }
+  });
+});

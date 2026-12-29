@@ -351,6 +351,33 @@ export function normalizeServerBaseUrl(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, '');
 }
 
+function buildQueryString(
+  entries: ReadonlyArray<readonly [string, string]>,
+): string {
+  return entries
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
+}
+
+function extractQueryParamFallback(search: string, targetKey: string): string | null {
+  const raw = search.startsWith('?') ? search.slice(1) : search;
+  if (!raw) return null;
+  for (const part of raw.split('&')) {
+    if (!part) continue;
+    const eqIdx = part.indexOf('=');
+    const k = eqIdx >= 0 ? part.slice(0, eqIdx) : part;
+    const v = eqIdx >= 0 ? part.slice(eqIdx + 1) : '';
+    try {
+      if (decodeURIComponent(k) === targetKey) {
+        return decodeURIComponent(v.replace(/\+/g, ' '));
+      }
+    } catch {
+      if (k === targetKey) return v;
+    }
+  }
+  return null;
+}
+
 /**
  * Resolve the default API server base URL:
  * - Web: prefers `?apiBase=` URL query parameter when provided;
@@ -370,14 +397,15 @@ export function resolveDefaultServerBaseUrl(
 
   if (loc) {
     if (typeof loc.search === 'string' && loc.search.length > 0) {
+      let rawApiBase: string | null = null;
       try {
         const params = new URLSearchParams(loc.search);
-        const rawApiBase = params.get('apiBase');
-        if (rawApiBase !== null && rawApiBase.trim().length > 0) {
-          return normalizeServerBaseUrl(rawApiBase);
-        }
+        rawApiBase = params.get('apiBase');
       } catch {
-        // Ignore malformed search query strings.
+        rawApiBase = extractQueryParamFallback(loc.search, 'apiBase');
+      }
+      if (rawApiBase !== null && rawApiBase.trim().length > 0) {
+        return normalizeServerBaseUrl(rawApiBase);
       }
     }
 
@@ -750,14 +778,14 @@ export async function fetchSyncBootstrap(
   since?: string | null,
   options?: MobileApiRequestOptions,
 ): Promise<SyncBootstrapResponse> {
-  const params = new URLSearchParams();
+  const entries: Array<readonly [string, string]> = [];
   if (since && since.trim().length > 0) {
-    params.set('since', since.trim());
+    entries.push(['since', since.trim()]);
   }
-  params.set('dedupeScripts', '1');
+  entries.push(['dedupeScripts', '1']);
   const raw = await mobileRequest<RawSyncBootstrapResponse>({
     baseUrl,
-    path: `/api/sync/bootstrap?${params.toString()}`,
+    path: `/api/sync/bootstrap?${buildQueryString(entries)}`,
     method: 'GET',
     token,
     options,
@@ -860,18 +888,18 @@ export function fetchPublicStorytellers(
   qOrParams?: string | PublicStorytellersQueryParams,
   options?: MobileApiRequestOptions,
 ): Promise<PublicStorytellersFeedResponse> {
-  const qs = new URLSearchParams();
+  const entries: Array<readonly [string, string]> = [];
   if (typeof qOrParams === 'string') {
-    if (qOrParams.trim()) qs.set('q', qOrParams.trim());
+    if (qOrParams.trim()) entries.push(['q', qOrParams.trim()]);
   } else if (qOrParams) {
-    if (qOrParams.q?.trim()) qs.set('q', qOrParams.q.trim());
-    if (qOrParams.scriptName) qs.set('scriptName', qOrParams.scriptName);
+    if (qOrParams.q?.trim()) entries.push(['q', qOrParams.q.trim()]);
+    if (qOrParams.scriptName) entries.push(['scriptName', qOrParams.scriptName]);
     if (qOrParams.winner && qOrParams.winner !== 'all') {
-      qs.set('winner', qOrParams.winner);
+      entries.push(['winner', qOrParams.winner]);
     }
-    if (qOrParams.bookmarkedOnly) qs.set('bookmarkedOnly', '1');
+    if (qOrParams.bookmarkedOnly) entries.push(['bookmarkedOnly', '1']);
   }
-  const query = qs.toString();
+  const query = buildQueryString(entries);
   return mobileRequest<PublicStorytellersFeedResponse>({
     baseUrl,
     path: `/api/social/public-storytellers${query ? `?${query}` : ''}`,
@@ -887,27 +915,27 @@ export function fetchPublicMatches(
   params?: PublicMatchesQueryParams,
   options?: MobileApiRequestOptions,
 ): Promise<PublicMatchesFeedResponse> {
-  const qs = new URLSearchParams();
+  const entries: Array<readonly [string, string]> = [];
   if (params) {
-    if (params.q?.trim()) qs.set('q', params.q.trim());
-    if (params.scriptName) qs.set('scriptName', params.scriptName);
+    if (params.q?.trim()) entries.push(['q', params.q.trim()]);
+    if (params.scriptName) entries.push(['scriptName', params.scriptName]);
     if (params.winner && params.winner !== 'all') {
-      qs.set('winner', params.winner);
+      entries.push(['winner', params.winner]);
     }
     const cleanHandle = params.handle
       ?.trim()
       .replace(/^@+/, '')
       .trim()
       .toLowerCase();
-    if (cleanHandle) qs.set('handle', cleanHandle);
+    if (cleanHandle) entries.push(['handle', cleanHandle]);
     const cleanDate = params.date?.trim();
     if (cleanDate && /^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
-      qs.set('date', cleanDate);
+      entries.push(['date', cleanDate]);
     }
-    if (params.page && params.page > 1) qs.set('page', String(params.page));
-    if (params.pageSize) qs.set('pageSize', String(params.pageSize));
+    if (params.page && params.page > 1) entries.push(['page', String(params.page)]);
+    if (params.pageSize) entries.push(['pageSize', String(params.pageSize)]);
   }
-  const query = qs.toString();
+  const query = buildQueryString(entries);
   return mobileRequest<PublicMatchesFeedResponse>({
     baseUrl,
     path: `/api/social/public-matches${query ? `?${query}` : ''}`,
@@ -988,28 +1016,28 @@ export function fetchGlobalStats(
   query?: MobileGlobalStatsQuery,
   options?: MobileApiRequestOptions,
 ): Promise<GlobalStatsResponse> {
-  const qs = new URLSearchParams();
+  const entries: Array<readonly [string, string]> = [];
   if (query) {
     if (query.timeRange && query.timeRange !== 'all') {
-      qs.set('timeRange', query.timeRange);
+      entries.push(['timeRange', query.timeRange]);
     }
     if (query.playerBucket && query.playerBucket !== 'all') {
-      qs.set('playerBucket', query.playerBucket);
+      entries.push(['playerBucket', query.playerBucket]);
     }
     if (query.scope && query.scope !== 'all') {
-      qs.set('scope', query.scope);
+      entries.push(['scope', query.scope]);
     }
     if (query.minMatches !== undefined) {
-      qs.set('minMatches', String(query.minMatches));
+      entries.push(['minMatches', String(query.minMatches)]);
     }
     if (query.scriptKey) {
-      qs.set('scriptKey', query.scriptKey);
+      entries.push(['scriptKey', query.scriptKey]);
     }
     if (query.faction && query.faction !== 'all') {
-      qs.set('faction', query.faction);
+      entries.push(['faction', query.faction]);
     }
   }
-  const search = qs.toString();
+  const search = buildQueryString(entries);
   return mobileRequest<GlobalStatsResponse>({
     baseUrl,
     path: `/api/stats/global${search ? `?${search}` : ''}`,
@@ -1059,20 +1087,21 @@ export function fetchLatestAppRelease(
     };
   }
 
-  const qs = new URLSearchParams();
-  qs.set('platform', platform);
-  qs.set('channel', channel);
+  const entries: Array<readonly [string, string]> = [
+    ['platform', platform],
+    ['channel', channel],
+  ];
   if (
     currentVersionCode !== undefined &&
     Number.isInteger(currentVersionCode) &&
     currentVersionCode >= 0
   ) {
-    qs.set('currentVersionCode', String(currentVersionCode));
+    entries.push(['currentVersionCode', String(currentVersionCode)]);
   }
 
   return mobileRequest<MobileAppLatestResponse>({
     baseUrl,
-    path: `/api/app/latest?${qs.toString()}`,
+    path: `/api/app/latest?${buildQueryString(entries)}`,
     method: 'GET',
     options: reqOptions,
   });

@@ -527,6 +527,15 @@ export function HorologicalIntroCurtain({
     dismissingRef.current = false;
     curtainOpacity.setValue(1);
 
+    let cancelled = false;
+    const failsafeMs =
+      mode === 'quick'
+        ? HOROLOGY_DURATION.introQuick + 350
+        : HOROLOGY_DURATION.introFull + 450;
+    const failsafeTimer = setTimeout(() => {
+      if (!cancelled) finishOnce();
+    }, failsafeMs);
+
     if (mode === 'quick') {
       progress.setValue(1);
       const quickAnim = Animated.timing(curtainOpacity, {
@@ -536,10 +545,13 @@ export function HorologicalIntroCurtain({
         useNativeDriver: USE_NATIVE_DRIVER,
       });
       animRef.current = quickAnim;
-      quickAnim.start(({ finished }) => {
-        if (finished) finishOnce();
+      quickAnim.start(() => {
+        clearTimeout(failsafeTimer);
+        if (!cancelled) finishOnce();
       });
       return () => {
+        cancelled = true;
+        clearTimeout(failsafeTimer);
         quickAnim.stop();
       };
     }
@@ -567,11 +579,14 @@ export function HorologicalIntroCurtain({
     ]);
 
     animRef.current = sequence;
-    sequence.start(({ finished }) => {
-      if (finished) finishOnce();
+    sequence.start(() => {
+      clearTimeout(failsafeTimer);
+      if (!cancelled) finishOnce();
     });
 
     return () => {
+      cancelled = true;
+      clearTimeout(failsafeTimer);
       sequence.stop();
     };
   }, [

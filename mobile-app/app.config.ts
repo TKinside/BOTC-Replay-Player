@@ -9,6 +9,7 @@ const versionCode =
   Number.isInteger(parsedVersionCode) && parsedVersionCode > 0
     ? parsedVersionCode
     : 1;
+const enableOtaUpdates = process.env.MOBILE_APP_ENABLE_OTA === 'true';
 
 const config: ExpoConfig = {
   name: '说书人手札',
@@ -23,8 +24,11 @@ const config: ExpoConfig = {
     policy: 'appVersion',
   },
   updates: {
-    enabled: true,
-    url: 'https://botc-replayer.top/api/app/ota/manifest',
+    enabled: enableOtaUpdates,
+    ...(enableOtaUpdates
+      ? { url: 'https://botc-replayer.top/api/app/ota/manifest' }
+      : {}),
+    checkAutomatically: 'NEVER',
     fallbackToCacheTimeout: 0,
   },
   ios: {
