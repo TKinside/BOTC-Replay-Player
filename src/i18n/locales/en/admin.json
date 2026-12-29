@@ -144,6 +144,11 @@
         "label": "Grimoire Live Bridge",
         "description": "Connects to the online Grimoire to sync phases, reminders, private chats, and extension downloads.",
         "badge": "Live Bridge"
+      },
+      "script_maker": {
+        "label": "Script Maker Studio",
+        "description": "Standalone multi-format script sheet designer, custom role editor, community library, and PNG/PDF export.",
+        "badge": "Maker"
       }
     },
     "groupShowBadge": "Show group badge publicly",
@@ -328,7 +333,8 @@
       "backups": "Backups & Disk",
       "announcements": "Notices",
       "feedback": "Feedback",
-      "accounts": "Accounts"
+      "accounts": "Accounts",
+      "maker": "Script Maker"
     }
   },
   "sections": {
@@ -355,7 +361,48 @@
     "accounts": {
       "title": "Accounts",
       "subtitle": "Manage user accounts, group quotas, invite codes, and share moderation."
+    },
+    "maker": {
+      "title": "Script Maker",
+      "subtitle": "Manage expansion role packs and moderate published community scripts."
     }
+  },
+  "maker": {
+    "title": "Script Maker Console",
+    "subtitle": "Upload or toggle expansion role packs, and pin, hide, or remove community scripts.",
+    "tabRolePacks": "Role Packs",
+    "tabCommunity": "Community Scripts",
+    "uploadPackTitle": "Upload Expansion Role Pack",
+    "chooseJsonFile": "Choose JSON",
+    "packSlugLabel": "Slug (unique)",
+    "packNameLabel": "Display Name",
+    "packSortLabel": "Sort Order",
+    "packDescLabel": "Description",
+    "packDescPlaceholder": "e.g. Odyssey fan expansion pack",
+    "packJsonLabel": "Role Pack JSON (array or { roles: [...] })",
+    "packJsonRequired": "Please provide role pack JSON",
+    "packCreated": "Role pack imported and enabled",
+    "createPackBtn": "Import Pack",
+    "emptyPacks": "No expansion packs yet.",
+    "roleUnit": "roles",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "enableBtn": "Enable",
+    "disableBtn": "Disable",
+    "searchPlaceholder": "Search title, author, tag…",
+    "statusAll": "All Status",
+    "statusPublished": "Published",
+    "statusHidden": "Hidden",
+    "refresh": "Refresh",
+    "emptyCommunity": "No community scripts yet.",
+    "pinned": "Pinned",
+    "pinBtn": "Pin",
+    "unpinBtn": "Unpin",
+    "hideBtn": "Hide",
+    "restoreBtn": "Restore",
+    "deleted": "Deleted",
+    "deleteConfirmTitle": "Confirm Delete",
+    "deleteConfirmDesc": "Permanently delete \"{{name}}\"? This cannot be undone."
   },
   "storageBreakdown": {
     "title": "Data Directory & Host Disk Breakdown",

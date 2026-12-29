@@ -4,10 +4,11 @@ export type RegistrationMode = 'invite_only' | 'open' | 'closed'
 export type ProfileVisibility = 'private' | 'logged_in' | 'public'
 export type UserAccountStatus = 'active' | 'suspended'
 export type GroupBadgeTone = 'neutral' | 'crystal' | 'brass' | 'crimson' | 'sage'
-export type ExperimentalFeatureKey = 'grimoire_live_bridge'
+export type ExperimentalFeatureKey = 'grimoire_live_bridge' | 'script_maker'
 
 export const EXPERIMENTAL_FEATURE_KEYS: readonly ExperimentalFeatureKey[] = [
   'grimoire_live_bridge',
+  'script_maker',
 ]
 
 export function parseExperimentalFeaturesJson(raw: unknown): ExperimentalFeatureKey[] {
@@ -781,7 +782,6 @@ export function validateUpdateUserGroupInput(
       return { ok: false, status: 400, error: '魔典实时联动开关无效' }
     }
     patch.allowLiveBridge = obj.allowLiveBridge
-    patch.experimentalFeatures = obj.allowLiveBridge ? ['grimoire_live_bridge'] : []
   }
   if ('showBadge' in obj) {
     if (typeof obj.showBadge !== 'boolean') {

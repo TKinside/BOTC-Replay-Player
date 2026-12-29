@@ -144,6 +144,11 @@
         "label": "魔典实时联动",
         "description": "连接在线魔典自动同步昼夜、标记与双向私聊记录，并提供扩展包下载。",
         "badge": "魔典联动"
+      },
+      "script_maker": {
+        "label": "制作剧本工坊",
+        "description": "独立多画幅剧本制图工坊、自制角色编辑、社区剧本库与 PDF/PNG 导出。",
+        "badge": "剧本工坊"
       }
     },
     "groupShowBadge": "前台展示分组徽章",
@@ -328,7 +333,8 @@
       "backups": "备份与存储",
       "announcements": "公告管理",
       "feedback": "意见反馈",
-      "accounts": "账号与风控"
+      "accounts": "账号与风控",
+      "maker": "剧本工坊"
     }
   },
   "sections": {
@@ -355,7 +361,48 @@
     "accounts": {
       "title": "账号与风控",
       "subtitle": "统一管理用户账号、分组配额、邀请码与分享风控。"
+    },
+    "maker": {
+      "title": "剧本工坊管理",
+      "subtitle": "管理拓展角色包 JSON（如奥德赛、群星、神踪侠影）与社区剧本内容。"
     }
+  },
+  "maker": {
+    "title": "剧本工坊管理",
+    "subtitle": "上传/启停拓展角色包 JSON，以及对社区发布剧本执行置顶、下架或删除。",
+    "tabRolePacks": "拓展角色包",
+    "tabCommunity": "社区剧本治理",
+    "uploadPackTitle": "导入拓展角色包",
+    "chooseJsonFile": "选择 JSON 文件",
+    "packSlugLabel": "英文标识（唯一）",
+    "packNameLabel": "展示名称",
+    "packSortLabel": "排序权重",
+    "packDescLabel": "说明备注",
+    "packDescPlaceholder": "例如：奥德赛民间拓展角色集",
+    "packJsonLabel": "角色包 JSON（数组或含 roles 数组的对象）",
+    "packJsonRequired": "请先选择或粘贴角色包 JSON",
+    "packCreated": "拓展角色包已导入并启用",
+    "createPackBtn": "导入角色包",
+    "emptyPacks": "暂无拓展角色包，可通过上方表单导入 JSON。",
+    "roleUnit": "个角色",
+    "enabled": "已启用",
+    "disabled": "已停用",
+    "enableBtn": "启用",
+    "disableBtn": "停用",
+    "searchPlaceholder": "搜索标题、作者或标签…",
+    "statusAll": "全部状态",
+    "statusPublished": "已公开",
+    "statusHidden": "已下架",
+    "refresh": "刷新",
+    "emptyCommunity": "暂无社区剧本。",
+    "pinned": "置顶",
+    "pinBtn": "置顶",
+    "unpinBtn": "取消置顶",
+    "hideBtn": "下架",
+    "restoreBtn": "恢复公开",
+    "deleted": "已删除",
+    "deleteConfirmTitle": "确认删除",
+    "deleteConfirmDesc": "确认永久删除「{{name}}」？此操作不可撤销。"
   },
   "storageBreakdown": {
     "title": "数据目录与宿主机占用明细",

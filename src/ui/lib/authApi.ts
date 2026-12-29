@@ -52,6 +52,7 @@ export const EMPTY_CAPABILITIES: SiteCapabilities = {
   social: false,
   media: false,
   liveBridge: false,
+  scriptMaker: false,
   registrationMode: 'closed',
   cosBackupConfigured: false,
   cosMediaConfigured: false,
@@ -74,6 +75,7 @@ export function toSiteCapabilities(res: SiteCapabilitiesResponse): SiteCapabilit
     social: res.social,
     media: res.media,
     liveBridge: res.liveBridge === true,
+    scriptMaker: res.scriptMaker === true,
     registrationMode: res.registrationMode,
     cosBackupConfigured: res.cosBackupConfigured,
     cosMediaConfigured: res.cosMediaConfigured,
@@ -93,6 +95,7 @@ export function areSiteCapabilitiesEqual(
     a.social !== b.social ||
     a.media !== b.media ||
     a.liveBridge !== b.liveBridge ||
+    a.scriptMaker !== b.scriptMaker ||
     a.registrationMode !== b.registrationMode ||
     a.cosBackupConfigured !== b.cosBackupConfigured ||
     a.cosMediaConfigured !== b.cosMediaConfigured
@@ -208,6 +211,7 @@ export async function fetchSiteCapabilities(
       social: Boolean(obj.social),
       media: Boolean(obj.media),
       liveBridge: obj.liveBridge === true,
+      scriptMaker: obj.scriptMaker === true,
       registrationMode: obj.registrationMode ?? 'invite_only',
       cosBackupConfigured: Boolean(obj.cosBackupConfigured),
       cosMediaConfigured: Boolean(obj.cosMediaConfigured),

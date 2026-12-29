@@ -1,0 +1,15 @@
+{
+  "loading": "Preparing Script Maker…",
+  "modeStudio": "Studio",
+  "modeCommunity": "Community",
+  "experimentalBadge": "Experimental",
+  "gate": {
+    "experimentalEyebrow": "CLOSED EXPERIMENTAL FEATURE",
+    "experimentalTitle": "Script Maker is in closed testing",
+    "experimentalDesc": "This feature is currently enabled only for authorized experimental groups while we refine layout, themes, and exports.",
+    "authEyebrow": "SCRIPT MAKER STUDIO",
+    "authTitle": "Sign in to open Script Maker",
+    "authDesc": "Arrange official and custom roles, apply original themes and word-art titles, and export crisp PNG, multi-page PDF, and JSON.",
+    "authCta": "Sign In / Register"
+  }
+}

@@ -13,7 +13,9 @@ import { MatchListPage } from './pages/MatchListPage'
 import {
   loadMatchEditorPage,
   loadPublicMatchesPage,
+  loadPublicScriptSharePage,
   loadReplayImportPage,
+  loadScriptMakerPage,
   loadSettingsPage,
   loadStatsPage,
 } from './lib/routePreload'
@@ -29,7 +31,11 @@ const AdminPage = lazy(() => import('./pages/AdminPage'))
 const ReplayImportPage = lazy(loadReplayImportPage)
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 const PublicMatchesPage = lazy(loadPublicMatchesPage)
-const SharePage = lazy(() => import('./pages/SharePage'))
+const ScriptMakerPage = lazy(loadScriptMakerPage)
+const PublicScriptSharePage = lazy(loadPublicScriptSharePage)
+const SharePage = lazy(
+  () => import('./pages/SharePage'),
+)
 const LegalPage = lazy(() => import('./pages/LegalPage'))
 
 /** Support GitHub Pages project sites via Vite `base`. */
@@ -74,6 +80,30 @@ function AppRoutes() {
               }
             >
               <PublicMatchesPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="maker"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="panel" label={t('loading.generic')} />
+              }
+            >
+              <ScriptMakerPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="maker/s/:slug"
+          element={
+            <Suspense
+              fallback={
+                <GrimoireSkeleton variant="panel" label={t('loading.share')} />
+              }
+            >
+              <PublicScriptSharePage />
             </Suspense>
           }
         />

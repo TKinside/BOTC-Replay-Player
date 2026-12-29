@@ -3,7 +3,7 @@ export type MaintenanceMode = 'off' | 'cloud' | 'full'
 export type ProfileVisibility = 'private' | 'logged_in' | 'public'
 export type UserAccountStatus = 'active' | 'suspended'
 export type GroupBadgeTone = 'neutral' | 'crystal' | 'brass' | 'crimson' | 'sage'
-export type ExperimentalFeatureKey = 'grimoire_live_bridge'
+export type ExperimentalFeatureKey = 'grimoire_live_bridge' | 'script_maker'
 
 export interface ExperimentalFeatureMeta {
   key: ExperimentalFeatureKey
@@ -14,6 +14,10 @@ export const EXPERIMENTAL_FEATURES_CATALOG: readonly ExperimentalFeatureMeta[] =
   {
     key: 'grimoire_live_bridge',
     desktopOnly: true,
+  },
+  {
+    key: 'script_maker',
+    desktopOnly: false,
   },
 ]
 
@@ -167,6 +171,7 @@ export interface SiteCapabilities {
   social: boolean
   media: boolean
   liveBridge: boolean
+  scriptMaker: boolean
   registrationMode: RegistrationMode
   cosBackupConfigured: boolean
   cosMediaConfigured: boolean

@@ -7,6 +7,7 @@ import type zhEditor from './locales/zh-CN/editor.json'
 import type zhComposer from './locales/zh-CN/composer.json'
 import type zhExport from './locales/zh-CN/export.json'
 import type zhImport from './locales/zh-CN/import.json'
+import type zhMaker from './locales/zh-CN/maker.json'
 
 import type enCommon from './locales/en/common.json'
 import type enHome from './locales/en/home.json'
@@ -17,6 +18,7 @@ import type enEditor from './locales/en/editor.json'
 import type enComposer from './locales/en/composer.json'
 import type enExport from './locales/en/export.json'
 import type enImport from './locales/en/import.json'
+import type enMaker from './locales/en/maker.json'
 
 export interface AppI18nResources {
   common: typeof zhCommon
@@ -28,6 +30,7 @@ export interface AppI18nResources {
   composer: typeof zhComposer
   export: typeof zhExport
   import: typeof zhImport
+  maker: typeof zhMaker
 }
 
 type KeyShape<T> = T extends string
@@ -56,6 +59,7 @@ export type VerifyEnMatchesZh = AssertAllTrue<
     AssertBidirectionalMatch<typeof enComposer, typeof zhComposer>,
     AssertBidirectionalMatch<typeof enExport, typeof zhExport>,
     AssertBidirectionalMatch<typeof enImport, typeof zhImport>,
+    AssertBidirectionalMatch<typeof enMaker, typeof zhMaker>,
   ]
 >
 

@@ -26,6 +26,12 @@ export const loadPublicMatchesPage = memoizeLoader(() =>
 export const loadReplayImportPage = memoizeLoader(() =>
   import('../pages/ReplayImportPage'),
 )
+export const loadScriptMakerPage = memoizeLoader(() =>
+  import('../pages/ScriptMakerPage'),
+)
+export const loadPublicScriptSharePage = memoizeLoader(() =>
+  import('../pages/PublicScriptSharePage'),
+)
 
 /**
  * Opportunistically preload a secondary route chunk (e.g. on link hover/focus).
@@ -46,6 +52,10 @@ export function preloadRoute(path: string): void {
     promise = loadPublicMatchesPage()
   } else if (clean === 'import' || clean.startsWith('import/')) {
     promise = loadReplayImportPage()
+  } else if (clean === 'maker') {
+    promise = loadScriptMakerPage()
+  } else if (clean.startsWith('maker/s/')) {
+    promise = loadPublicScriptSharePage()
   }
 
   if (promise) {

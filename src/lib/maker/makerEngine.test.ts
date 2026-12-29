@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import { getSaoBucketRank, sortRolesBySao } from './saoSort'
+import { applyOfficialJinxes } from './jinxes'
+import { alignNightOrderToOfficial, computeNightOrderStrips, diagnoseNightOrderMismatches } from './nightOrder'
+import { computeAutoFitMetrics, splitRolesIntoColumns } from './autoFit'
+import { exportMakerDraftToTownsquareJson, parseRolePackJson, parseTownsquareToMakerDraftFields } from './jsonCodec'
+import { MAKER_THEMES } from './themes'
+import { MAKER_FONTS } from './fontRegistry'
+import { MAKER_OFFICIAL_CATALOG, buildDraftFromPreset, lookupMakerCatalogRole } from './catalog'
+import { DEFAULT_MAKER_DESIGN, type MakerRoleItem } from './types'
+
+describe('src/lib/maker engines', () => {
+  it('ships 50 zero-external-link themes and 8 self-hosted fonts plus special roles catalog', () => {
+    expect(MAKER_THEMES).toHaveLength(50)
+    expect(new Set(MAKER_THEMES.map((t) => t.id)).size).toBe(50)
+    const illustrationCount = MAKER_THEMES.filter((t) => Boolean(t.imageFile)).length
+    expect(illustrationCount).toBe(15)
+    expect(MAKER_FONTS.filter((f) => f.kind === 'self-hosted')).toHaveLength(8)
+    // Special roles loaded cleanly without altering wikiRoleIndex.json
+    expect(MAKER_OFFICIAL_CATALOG.some((r) => r.id === 'djinn' && r.team === 'fabled')).toBe(true)
+    expect(MAKER_OFFICIAL_CATALOG.some((r) => r.id === 'bootlegger' && r.team === 'loric')).toBe(true)
+    expect(MAKER_OFFICIAL_CATALOG.some((r) => r.id === 'sentinel' && r.team === 'fabled')).toBe(true)
+    expect(MAKER_OFFICIAL_CATALOG.some((r) => r.id === 'fabled')).toBe(false)
+  })
+
+  it('sorts roles by faction and Standard Amy Order (SAO)', () => {
+    expect(getSaoBucketRank('在你的首个夜晚，你会得知两名玩家。')).toBe(0)
+    expect(getSaoBucketRank('每个夜晚，你要选择一名玩家。')).toBe(1)
+    expect(getSaoBucketRank('每个夜晚*，你要选择一名玩家：他死亡。')).toBe(2)
+    expect(getSaoBucketRank('每个白天，你可以私下拜访说书人。')).toBe(3)
+    expect(getSaoBucketRank('每局游戏限一次，在白天时你可以公开选择一名玩家。')).toBe(4)
+    expect(getSaoBucketRank('如果你在夜晚死亡，你会得知一名玩家的角色。')).toBe(5)
+    expect(getSaoBucketRank('你不知道你是酒鬼。')).toBe(6)
+
+    const sample: MakerRoleItem[] = [
+      { id: 'd1', name: '小恶魔', team: 'demon', ability: '每个夜晚*，选择一名玩家：他死亡。' },
+      { id: 't_passive', name: '士兵', team: 'townsfolk', ability: '恶魔的负面能力对你无效。' },
+      { id: 't_first', name: '洗衣妇', team: 'townsfolk', ability: '在你的首个夜晚，你会得知两名玩家和一个镇民角色。' },
+      { id: 't_each', name: '共情者', team: 'townsfolk', ability: '每个夜晚，你会得知邻座有几名邪恶玩家。' },
+      { id: 't_once', name: '猎手', team: 'townsfolk', ability: '每局游戏限一次，选择一名玩家：如果他是恶魔，他死亡。' },
+    ]
+    const sorted = sortRolesBySao(sample)
+    expect(sorted.map((r) => r.id)).toEqual(['t_first', 't_each', 't_once', 't_passive', 'd1'])
+  })
+
+  it('detects official jinxes while preserving custom jinxes', () => {
+    const spy: MakerRoleItem = {
+      id: 'spy',
+      name: '间谍',
+      team: 'minion',
+      ability: '每个夜晚，你可以查看魔典。',
+      jinxes: [{ targetName: '自定义角色', reason: '自制规则保留测试', official: false }],
+    }
+    const poppy: MakerRoleItem = {
+      id: 'poppygrower',
+      name: '罂粟种植者',
+      team: 'townsfolk',
+      ability: '爪牙和恶魔互相不认识。',
+    }
+    const res = applyOfficialJinxes([spy, poppy])
+    expect(res.pairCount).toBeGreaterThanOrEqual(1)
+    const totalJinxes = res.roles.reduce((sum, r) => sum + (r.jinxes?.length ?? 0), 0)
+    expect(totalJinxes).toBeGreaterThanOrEqual(2)
+    expect(res.roles.find((r) => r.id === 'spy')?.jinxes?.some((j) => j.targetName === '自定义角色')).toBe(true)
+  })
+
+  it('computes night order strips, diagnoses mismatches, and aligns to official order', () => {
+    const washer = lookupMakerCatalogRole('washerwoman')!
+    const customWasher: MakerRoleItem = { ...washer, firstNight: 999 }
+    const mismatches = diagnoseNightOrderMismatches([customWasher])
+    expect(mismatches.length).toBeGreaterThanOrEqual(1)
+    const aligned = alignNightOrderToOfficial([customWasher])
+    expect(aligned.updatedCount).toBe(1)
+    expect(aligned.roles[0]?.firstNight).toBe(washer.firstNight)
+
+    const strips = computeNightOrderStrips(aligned.roles)
+    expect(strips.firstNight[0]?.kind).toBe('dusk')
+    expect(strips.firstNight.some((e) => e.kind === 'minion-info')).toBe(true)
+    expect(strips.firstNight.some((e) => e.kind === 'demon-info')).toBe(true)
+    expect(strips.firstNight[strips.firstNight.length - 1]?.kind).toBe('dawn')
+  })
+
+  it('computes auto-fit metrics cleanly for TB (22 roles) and experimental (66 roles)', () => {
+    const tb = buildDraftFromPreset('tb')
+    const tbFit = computeAutoFitMetrics(tb.roles, DEFAULT_MAKER_DESIGN)
+    expect(tbFit.fontSize).toBeGreaterThanOrEqual(9)
+    expect(tbFit.estimatedOverflow).toBe(false)
+
+    const [left, right] = splitRolesIntoColumns(tb.roles, 'left_first', false)
+    expect(left.length).toBeGreaterThanOrEqual(right.length)
+
+    const exp = buildDraftFromPreset('experimental')
+    const expFit = computeAutoFitMetrics(exp.roles, DEFAULT_MAKER_DESIGN)
+    expect(expFit.fontSize).toBeLessThanOrEqual(tbFit.fontSize)
+  })
+
+  it('round-trips Townsquare JSON and parses expansion role packs', () => {
+    const draft = buildDraftFromPreset('tb')
+    draft.author = 'TKinside'
+    const json = exportMakerDraftToTownsquareJson(draft)
+    const imported = parseTownsquareToMakerDraftFields(json, lookupMakerCatalogRole)
+    expect(imported.title).toBe(draft.title)
+    expect(imported.author).toBe('TKinside')
+    expect(imported.roles.length).toBe(draft.roles.length)
+
+    const pack = parseRolePackJson(
+      JSON.stringify({
+        name: '奥德赛测试包',
+        roles: [{ id: 'ody_1', name: '航海家', team: 'townsfolk', ability: '每个夜晚得知方向。' }],
+      }),
+    )
+    expect(pack.name).toBe('奥德赛测试包')
+    expect(pack.roles).toHaveLength(1)
+    expect(pack.roles[0]?.isCustom).toBe(true)
+  })
+})

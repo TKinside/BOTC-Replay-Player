@@ -61,3 +61,10 @@ export function useExperimentalFeature(feature: ExperimentalFeatureKey): boolean
 export function useLiveBridgeGate(): boolean {
   return useExperimentalFeature('grimoire_live_bridge')
 }
+
+/**
+ * Experimental visibility and access gate for Script Maker studio (`/maker`).
+ */
+export function useScriptMakerGate(): boolean {
+  return useExperimentalFeature('script_maker')
+}

@@ -5,6 +5,7 @@ export type AdminSectionId =
   | 'announcements'
   | 'feedback'
   | 'accounts'
+  | 'maker'
 
 export type AdminNavGroupId = 'ops' | 'content'
 
@@ -25,6 +26,7 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   { id: 'announcements', group: 'content', path: '/admin/announcements' },
   { id: 'feedback', group: 'content', path: '/admin/feedback' },
   { id: 'accounts', group: 'content', path: '/admin/accounts' },
+  { id: 'maker', group: 'content', path: '/admin/maker' },
 ]
 
 export const ADMIN_ACCOUNTS_SUB_TABS: readonly AdminAccountsSubTab[] = [
@@ -44,6 +46,7 @@ const MOBILE_MORE_SECTION_SET: ReadonlySet<AdminSectionId> = new Set([
   'backups',
   'announcements',
   'accounts',
+  'maker',
 ])
 
 /** Return true when the active section lives under the mobile "More" drawer tab. */

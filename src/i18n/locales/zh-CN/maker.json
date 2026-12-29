@@ -1,0 +1,15 @@
+{
+  "loading": "正在准备剧本工坊…",
+  "modeStudio": "剧本工坊",
+  "modeCommunity": "社区剧本库",
+  "experimentalBadge": "实验性",
+  "gate": {
+    "experimentalEyebrow": "CLOSED EXPERIMENTAL FEATURE",
+    "experimentalTitle": "制作剧本正在内测调试中",
+    "experimentalDesc": "该功能目前仅向已授权的实验分组开放，用于调试排版引擎、主题素材与导出效果。正式开放后将第一时间在公告中通知。",
+    "authEyebrow": "SCRIPT MAKER STUDIO",
+    "authTitle": "登录后开启剧本制图工坊",
+    "authDesc": "编排官方与自制角色、应用多套原创主题与花字标题，并一键导出高清 PNG、多页 PDF 与标准 JSON。",
+    "authCta": "登录 / 注册"
+  }
+}

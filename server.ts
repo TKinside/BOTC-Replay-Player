@@ -51,6 +51,8 @@ import { OFFICIAL_CATALOG_VERSION } from './server/stats/officialCatalog.ts'
 import { createGlobalStatsRouter } from './server/stats/router.ts'
 import { createLiveBridgeStore } from './server/liveBridge/store.ts'
 import { createLiveBridgeRouter } from './server/liveBridge/router.ts'
+import { createMakerStore } from './server/maker/db.ts'
+import { createMakerRouter } from './server/maker/router.ts'
 import { createMaintenanceStore } from './server/maintenance/store.ts'
 import {
   createFullSiteShutdownMiddleware,
@@ -171,6 +173,7 @@ async function startServer() {
   const dbPath = path.join(dataDir, 'botc.sqlite')
   const uploadsDir = path.join(dataDir, 'uploads')
   const feedbackUploadsDir = path.join(dataDir, 'feedback-uploads')
+  const makerCoversDir = path.join(dataDir, 'maker-covers')
   const db = openAnnouncementDb(dbPath)
   initFeedbackSchema(db)
   runServerMigrations(db)
@@ -208,6 +211,7 @@ async function startServer() {
   })
   const mediaStore = createMediaStore(db)
   const liveBridgeStore = createLiveBridgeStore()
+  const makerStore = createMakerStore(db)
   const backupScheduler = createBackupScheduler({
     db,
     dbPath,
@@ -429,6 +433,15 @@ async function startServer() {
       allowedOrigins,
     }),
   )
+  app.use(
+    createMakerRouter({
+      store: makerStore,
+      userStore,
+      adminSessionStore: store,
+      coversDir: makerCoversDir,
+      allowedOrigins,
+    }),
+  )
   app.use(createVisionProxyRouter({ allowedOrigins, userStore }))
 
   app.use(
@@ -473,6 +486,30 @@ async function startServer() {
           : req.headers.host ?? ''
       return host ? `${proto}://${host}` : ''
     }
+
+    app.get('/maker/s/:slug', (req, res) => {
+      res.setHeader('Cache-Control', 'no-cache')
+      const slug = typeof req.params.slug === 'string' ? req.params.slug.trim().toLowerCase() : ''
+      const script =
+        slug && !maintenanceStore.get().enabled
+          ? makerStore.getCommunityScriptBySlug(slug)
+          : null
+      if (!script) {
+        res.type('html').send(cachedIndexHtml)
+        return
+      }
+      const html = injectOgMetaIntoHtml(
+        cachedIndexHtml,
+        {
+          title: `${script.title} — 血染钟楼剧本`,
+          description: script.summary || `${script.authorName || script.authorDisplayName} · ${script.roleCount} 个角色 · ${script.playerCountLabel}`,
+          urlPath: `/maker/s/${script.slug}`,
+          type: 'article',
+        },
+        resolveRequestOrigin(req),
+      )
+      res.type('html').send(html)
+    })
 
     app.get('/s/:slug', (req, res) => {
       res.setHeader('Cache-Control', 'no-cache')

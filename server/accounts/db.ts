@@ -626,9 +626,17 @@ export function createUserAccountStore(
           sets.push('experimental_features = ?')
           params.push(JSON.stringify(patch.experimentalFeatures))
         } else if (patch.allowLiveBridge !== undefined) {
-          const features = patch.allowLiveBridge ? ['grimoire_live_bridge'] : []
+          const currentFeatures = new Set(
+            parseExperimentalFeaturesJson(existing.experimental_features),
+          )
+          if (patch.allowLiveBridge) {
+            currentFeatures.add('grimoire_live_bridge')
+          } else {
+            currentFeatures.delete('grimoire_live_bridge')
+          }
+          const merged = parseExperimentalFeaturesJson([...currentFeatures])
           sets.push('experimental_features = ?')
-          params.push(JSON.stringify(features))
+          params.push(JSON.stringify(merged))
         }
         if (patch.showBadge !== undefined) {
           sets.push('show_badge = ?')

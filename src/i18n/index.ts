@@ -18,6 +18,7 @@ import zhEditor from './locales/zh-CN/editor.json'
 import zhComposer from './locales/zh-CN/composer.json'
 import zhExport from './locales/zh-CN/export.json'
 import zhImport from './locales/zh-CN/import.json'
+import zhMaker from './locales/zh-CN/maker.json'
 
 export * from './locale'
 export type { AppI18nResources } from './types'
@@ -32,6 +33,7 @@ export const I18N_NAMESPACES = [
   'composer',
   'export',
   'import',
+  'maker',
 ] as const
 
 export type I18nNamespace = (typeof I18N_NAMESPACES)[number]
@@ -46,6 +48,7 @@ export const zhResources = {
   composer: zhComposer,
   export: zhExport,
   import: zhImport,
+  maker: zhMaker,
 } as const
 
 export const resources = {

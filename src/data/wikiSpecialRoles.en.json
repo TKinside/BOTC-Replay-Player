@@ -1,0 +1,157 @@
+{
+  "source": "https://wiki.bloodontheclocktower.com/api.php",
+  "generatedAt": "2026-12-29T01:47:35.824Z",
+  "roleCount": 25,
+  "roles": {
+    "doomsayer": {
+      "name": "Doomsayer",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "If 4 or more players live, each living player may publicly choose (once per game) that a player of their own alignment dies."
+    },
+    "toymaker": {
+      "name": "Toymaker",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "The Demon may choose not to attack & must do this at least once per game. Evil players get normal starting info."
+    },
+    "angel": {
+      "name": "Angel",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "Something bad might happen to whoever is most responsible for the death of a new player."
+    },
+    "buddhist": {
+      "name": "Buddhist",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "For the first 2 minutes of each day, veteran players may not talk."
+    },
+    "revolutionary": {
+      "name": "Revolutionary",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "2 neighbors are known to be the same alignment. Once per game, one of them registers falsely."
+    },
+    "hellslibrarian": {
+      "name": "Hell's Librarian",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "Something bad might happen to whoever talks when the Storyteller has asked for silence."
+    },
+    "fiddler": {
+      "name": "Fiddler",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "Once per game, the Demon secretly chooses an opposing player: all players choose which of these 2 players win."
+    },
+    "fibbin": {
+      "name": "Fibbin",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "Once per game, 1 good player might get incorrect information."
+    },
+    "duchess": {
+      "name": "Duchess",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "Each day, 3 players may choose to visit you. At night*, each visitor learns how many visitors are evil, but 1 gets false info."
+    },
+    "sentinel": {
+      "name": "Sentinel",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "There might be 1 extra or 1 fewer Outsider in play."
+    },
+    "spiritofivory": {
+      "name": "Spirit Of Ivory",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "There cannot be more than 1 extra evil player."
+    },
+    "djinn": {
+      "name": "Djinn",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "Use the Djinn’s special rule. All players know what it is."
+    },
+    "deusexfiasco": {
+      "name": "Deus Ex Fiasco",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "每局游戏至少一次，说书人将会出现失误，但会纠正并公开承认自己曾处理有误。"
+    },
+    "ferryman": {
+      "name": "Ferryman",
+      "team": "fabled",
+      "edition": "Fabled",
+      "ability": "On the final day, all dead players regain their vote token."
+    },
+    "stormcatcher": {
+      "name": "Storm Catcher",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "Name a good character. If in play, they can only die by execution, but evil players learn which player it is."
+    },
+    "ventriloquist": {
+      "name": "Ventriloquist",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "If a player is mad as a new character during nominations, they might be executed."
+    },
+    "knaves": {
+      "name": "Knaves",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "There is an extra Outsider that might be in play. Each night, a player might change alignment."
+    },
+    "pope": {
+      "name": "Pope",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "There are duplicate good characters in play. They might also be bluffs."
+    },
+    "godofug": {
+      "name": "God of Ug",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "One player, each night, might become the God of Ug."
+    },
+    "bigwig": {
+      "name": "Big Wig",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "Each nominee chooses a player: until voting, only they may speak & they are mad the nominee is good, or they might die."
+    },
+    "bootlegger": {
+      "name": "Bootlegger",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "This script has homebrew characters or rules."
+    },
+    "hindu": {
+      "name": "Hindu",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "The first 4 players to die are immediately reincarnated as Travellers of the same alignment."
+    },
+    "zenomancer": {
+      "name": "Zenomancer",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "One or more players each have a goal. When achieved, that player learns a piece of true info."
+    },
+    "tor": {
+      "name": "Tor",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "Players don’t know their character or alignment. They learn them when they die."
+    },
+    "gardener": {
+      "name": "Gardener",
+      "team": "loric",
+      "edition": "Loric",
+      "ability": "The Storyteller assigns 1 or more players’ characters."
+    }
+  }
+}

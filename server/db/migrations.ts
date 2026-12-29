@@ -478,6 +478,69 @@ export const SERVER_MIGRATIONS: readonly MigrationDefinition[] = [
       }
     },
   },
+  {
+    version: 10,
+    name: 'phase10_script_maker_community_and_packs',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS maker_community_scripts (
+          id TEXT PRIMARY KEY,
+          slug TEXT NOT NULL UNIQUE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          subtitle TEXT NOT NULL DEFAULT '',
+          author_name TEXT NOT NULL DEFAULT '',
+          summary TEXT NOT NULL DEFAULT '',
+          role_set TEXT NOT NULL DEFAULT 'official' CHECK (
+            role_set IN ('official', 'huadeng', 'shanyu', 'experimental', 'homebrew', 'mixed')
+          ),
+          player_count_label TEXT NOT NULL DEFAULT '7-15人',
+          difficulty TEXT NOT NULL DEFAULT 'normal' CHECK (
+            difficulty IN ('beginner', 'normal', 'advanced')
+          ),
+          tags_json TEXT NOT NULL DEFAULT '[]',
+          role_count INTEGER NOT NULL DEFAULT 0,
+          script_json TEXT NOT NULL,
+          design_json TEXT NOT NULL DEFAULT '{}',
+          cover_filename TEXT,
+          view_count INTEGER NOT NULL DEFAULT 0,
+          like_count INTEGER NOT NULL DEFAULT 0,
+          bookmark_count INTEGER NOT NULL DEFAULT 0,
+          is_pinned INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1)),
+          status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'hidden')),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_maker_community_feed
+          ON maker_community_scripts (status, is_pinned DESC, updated_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_maker_community_user
+          ON maker_community_scripts (user_id, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS maker_script_interactions (
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          script_id TEXT NOT NULL REFERENCES maker_community_scripts(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('like', 'bookmark')),
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (user_id, script_id, kind)
+        );
+
+        CREATE TABLE IF NOT EXISTS maker_role_packs (
+          id TEXT PRIMARY KEY,
+          slug TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          roles_json TEXT NOT NULL,
+          role_count INTEGER NOT NULL DEFAULT 0,
+          enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+          sort_order INTEGER NOT NULL DEFAULT 100,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `)
+    },
+  },
 ]
 
 /** Apply pending SQLite schema migrations sequentially inside atomic transactions. */

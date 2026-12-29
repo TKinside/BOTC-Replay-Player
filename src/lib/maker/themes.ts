@@ -1,0 +1,488 @@
+import type { MakerThemeCategoryId } from './types'
+
+export type MakerPatternId =
+  | 'none'
+  | 'parchment'
+  | 'linen'
+  | 'diamond-grid'
+  | 'starfield'
+  | 'ink-clouds'
+  | 'botanical-dots'
+  | 'gothic-arch'
+  | 'art-deco'
+  | 'waves'
+  | 'hex-grid'
+  | 'ledger-lines'
+
+export type MakerFrameId =
+  | 'none'
+  | 'single'
+  | 'double'
+  | 'filigree'
+  | 'corner-ticks'
+  | 'scroll-edge'
+  | 'ornate-brass'
+
+export interface MakerThemeSpec {
+  id: string
+  nameZh: string
+  nameEn: string
+  category: Exclude<MakerThemeCategoryId, 'all'>
+  /** Optional local WebP backdrop relative to `public/maker-themes/` */
+  imageFile?: string
+  /** Optional dedicated CSS/SVG background pattern for procedural themes */
+  pattern: MakerPatternId
+  frame: MakerFrameId
+  isDark?: boolean
+  paperBgColor: string
+  inkColor: string
+  mutedColor: string
+  accentColor: string
+  nightStripBgColor: string
+  nightStripTextColor: string
+  borderColor: string
+  factionColors: {
+    townsfolk: string
+    outsider: string
+    minion: string
+    demon: string
+    traveler: string
+    fabled: string
+    loric: string
+  }
+  previewGradient: string
+}
+
+const BASE = typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+  ? import.meta.env.BASE_URL
+  : '/'
+
+export function resolveThemeImageUrl(theme: MakerThemeSpec): string | null {
+  if (!theme.imageFile) return null
+  const cleanBase = BASE.endsWith('/') ? BASE : `${BASE}/`
+  return `${cleanBase}maker-themes/${theme.imageFile}`
+}
+
+const DEFAULT_LIGHT_FACTIONS = {
+  townsfolk: '#26547C',
+  outsider: '#2D6B66',
+  minion: '#9B4828',
+  demon: '#8E2A2A',
+  traveler: '#6B4C7A',
+  fabled: '#8F6A1E',
+  loric: '#3B6E4C',
+}
+
+const DEFAULT_DARK_FACTIONS = {
+  townsfolk: '#7FB7E8',
+  outsider: '#72CFC6',
+  minion: '#E99B6B',
+  demon: '#EE7B7B',
+  traveler: '#C4A0DF',
+  fabled: '#E6C16E',
+  loric: '#8FD4A4',
+}
+
+function makeLight(
+  id: string,
+  nameZh: string,
+  nameEn: string,
+  category: Exclude<MakerThemeCategoryId, 'all'>,
+  opts: {
+    imageFile?: string
+    pattern?: MakerPatternId
+    frame?: MakerFrameId
+    paperBgColor: string
+    inkColor?: string
+    mutedColor?: string
+    accentColor: string
+    nightStripBgColor: string
+    nightStripTextColor?: string
+    borderColor?: string
+    previewGradient: string
+  },
+): MakerThemeSpec {
+  return {
+    id,
+    nameZh,
+    nameEn,
+    category,
+    imageFile: opts.imageFile,
+    pattern: opts.pattern ?? 'parchment',
+    frame: opts.frame ?? 'double',
+    isDark: false,
+    paperBgColor: opts.paperBgColor,
+    inkColor: opts.inkColor ?? '#282018',
+    mutedColor: opts.mutedColor ?? '#625648',
+    accentColor: opts.accentColor,
+    nightStripBgColor: opts.nightStripBgColor,
+    nightStripTextColor: opts.nightStripTextColor ?? '#FBF8F0',
+    borderColor: opts.borderColor ?? opts.accentColor,
+    factionColors: DEFAULT_LIGHT_FACTIONS,
+    previewGradient: opts.previewGradient,
+  }
+}
+
+function makeDark(
+  id: string,
+  nameZh: string,
+  nameEn: string,
+  category: Exclude<MakerThemeCategoryId, 'all'>,
+  opts: {
+    imageFile?: string
+    pattern?: MakerPatternId
+    frame?: MakerFrameId
+    paperBgColor: string
+    inkColor?: string
+    mutedColor?: string
+    accentColor: string
+    nightStripBgColor: string
+    nightStripTextColor?: string
+    borderColor?: string
+    previewGradient: string
+    factionColors?: MakerThemeSpec['factionColors']
+  },
+): MakerThemeSpec {
+  return {
+    id,
+    nameZh,
+    nameEn,
+    category,
+    imageFile: opts.imageFile,
+    pattern: opts.pattern ?? 'starfield',
+    frame: opts.frame ?? 'filigree',
+    isDark: true,
+    paperBgColor: opts.paperBgColor,
+    inkColor: opts.inkColor ?? '#F2ECE0',
+    mutedColor: opts.mutedColor ?? '#B8AFA0',
+    accentColor: opts.accentColor,
+    nightStripBgColor: opts.nightStripBgColor,
+    nightStripTextColor: opts.nightStripTextColor ?? '#F7F2E8',
+    borderColor: opts.borderColor ?? opts.accentColor,
+    factionColors: opts.factionColors ?? DEFAULT_DARK_FACTIONS,
+    previewGradient: opts.previewGradient,
+  }
+}
+
+/** 50 curated zero-external-link themes across 7 categories (15 original WebP backdrops + 35 procedural SVG themes). */
+export const MAKER_THEMES: readonly MakerThemeSpec[] = [
+  // === 1. classic 钟楼·经典羊皮 (8) ===
+  makeLight('vellum-grimoire', '古卷羊皮手札', 'Vellum Grimoire', 'classic', {
+    imageFile: 'vellum-grimoire.webp', pattern: 'none', frame: 'ornate-brass',
+    paperBgColor: '#F6F1E5', accentColor: '#8E3B36', nightStripBgColor: '#3E3328',
+    previewGradient: 'linear-gradient(135deg,#EDE3CD,#FBF7EE)',
+  }),
+  makeLight('vellum-botanical', '炼金草药典籍', 'Apothecary Botanical', 'classic', {
+    imageFile: 'vellum-botanical.webp', pattern: 'none', frame: 'filigree',
+    paperBgColor: '#F4F1E4', accentColor: '#4E6B47', nightStripBgColor: '#344632',
+    previewGradient: 'linear-gradient(135deg,#E2E6D5,#FAF7ED)',
+  }),
+  makeLight('classic-folio', '说书人经典米纸', 'Classic Folio', 'classic', {
+    pattern: 'parchment', frame: 'double',
+    paperBgColor: '#F5EFE0', accentColor: '#8E3B36', nightStripBgColor: '#44352A',
+    previewGradient: 'linear-gradient(135deg,#EAE0C9,#FAF5E9)',
+  }),
+  makeLight('classic-oak-ledger', '橡木古账本', 'Oak Ledger', 'classic', {
+    pattern: 'ledger-lines', frame: 'single',
+    paperBgColor: '#F1E8D5', accentColor: '#7A5428', nightStripBgColor: '#4B3726',
+    previewGradient: 'linear-gradient(135deg,#DFCFAF,#F6EFE1)',
+  }),
+  makeLight('classic-rose-wax', '封蜡玫瑰手稿', 'Rose Wax Seal', 'classic', {
+    pattern: 'linen', frame: 'filigree',
+    paperBgColor: '#F6ECE9', accentColor: '#8A3138', nightStripBgColor: '#4C2529',
+    previewGradient: 'linear-gradient(135deg,#EAD5D1,#FCF5F3)',
+  }),
+  makeLight('classic-slate-ink', '烟青石板档案', 'Slate Archive', 'classic', {
+    pattern: 'linen', frame: 'corner-ticks',
+    paperBgColor: '#ECEFF1', accentColor: '#35536B', nightStripBgColor: '#263848',
+    previewGradient: 'linear-gradient(135deg,#D6DFE5,#F5F8FA)',
+  }),
+  makeLight('classic-brass-compass', '黄铜罗盘手记', 'Brass Compass', 'classic', {
+    pattern: 'diamond-grid', frame: 'ornate-brass',
+    paperBgColor: '#F4ECDA', accentColor: '#9C7A3C', nightStripBgColor: '#3C3325',
+    previewGradient: 'linear-gradient(135deg,#E7D7B5,#FAF4E7)',
+  }),
+  makeLight('classic-ivory-press', '象牙活字印刷', 'Ivory Letterpress', 'classic', {
+    pattern: 'parchment', frame: 'double',
+    paperBgColor: '#FAF7F0', accentColor: '#2E2A26', nightStripBgColor: '#2B2520',
+    previewGradient: 'linear-gradient(135deg,#ECE7DB,#FFFFFF)',
+  }),
+
+  // === 2. gothic 哥特·暗夜教堂 (8) ===
+  makeLight('gothic-cathedral', '哥特暗影教堂', 'Gothic Cathedral', 'gothic', {
+    imageFile: 'gothic-cathedral.webp', pattern: 'none', frame: 'filigree',
+    paperBgColor: '#EFECE6', accentColor: '#4B3C36', nightStripBgColor: '#262020',
+    previewGradient: 'linear-gradient(135deg,#C8BFB5,#F3EFE9)',
+  }),
+  makeLight('gothic-clocktower', '午夜维多利亚钟楼', 'Midnight Clocktower', 'gothic', {
+    imageFile: 'gothic-clocktower.webp', pattern: 'none', frame: 'ornate-brass',
+    paperBgColor: '#EDF0F4', accentColor: '#2F4358', nightStripBgColor: '#1E2A38',
+    previewGradient: 'linear-gradient(135deg,#B8C5D4,#F2F5F8)',
+  }),
+  makeLight('gothic-crimson-velvet', '绯红暗夜丝绒', 'Crimson Velvet', 'gothic', {
+    imageFile: 'gothic-crimson-velvet.webp', pattern: 'none', frame: 'filigree',
+    paperBgColor: '#F5ECEA', accentColor: '#7A1F28', nightStripBgColor: '#3D1419',
+    previewGradient: 'linear-gradient(135deg,#6A2029,#F2E6E4)',
+  }),
+  makeDark('gothic-obsidian', '黑曜石墓园', 'Obsidian Crypt', 'gothic', {
+    pattern: 'gothic-arch', frame: 'filigree',
+    paperBgColor: '#1B1A1E', accentColor: '#B89B63', nightStripBgColor: '#0F0E12',
+    previewGradient: 'linear-gradient(135deg,#121116,#2C2930)',
+  }),
+  makeDark('gothic-blood-moon', '猩红血月夜', 'Blood Moon', 'gothic', {
+    pattern: 'starfield', frame: 'double',
+    paperBgColor: '#201316', accentColor: '#C95A5E', nightStripBgColor: '#130A0C',
+    previewGradient: 'linear-gradient(135deg,#2B0E14,#4E1F25)',
+  }),
+  makeDark('gothic-crypt-fog', '幽雾古堡', 'Castle Fog', 'gothic', {
+    pattern: 'diamond-grid', frame: 'corner-ticks',
+    paperBgColor: '#1F2429', accentColor: '#98A8B8', nightStripBgColor: '#13181C',
+    previewGradient: 'linear-gradient(135deg,#171B1F,#363F48)',
+  }),
+  makeLight('gothic-silver-candle', '银烛修道院', 'Silver Abbey', 'gothic', {
+    pattern: 'gothic-arch', frame: 'single',
+    paperBgColor: '#F0EFF0', accentColor: '#4E4A56', nightStripBgColor: '#2A2730',
+    previewGradient: 'linear-gradient(135deg,#D4D1D8,#F7F6F8)',
+  }),
+  makeDark('gothic-violet-mass', '紫曜午夜弥撒', 'Violet Mass', 'gothic', {
+    pattern: 'gothic-arch', frame: 'ornate-brass',
+    paperBgColor: '#1F1826', accentColor: '#B494CC', nightStripBgColor: '#120D18',
+    previewGradient: 'linear-gradient(135deg,#1A1224,#3E2D4C)',
+  }),
+
+  // === 3. guofeng 国风·水墨青瓷 (8) ===
+  makeLight('guofeng-ink-mountain', '水墨烟岚远山', 'Ink Mountains', 'guofeng', {
+    imageFile: 'guofeng-ink-mountain.webp', pattern: 'none', frame: 'scroll-edge',
+    paperBgColor: '#F5F3EC', accentColor: '#3A3A3A', nightStripBgColor: '#2B2B2B',
+    previewGradient: 'linear-gradient(135deg,#C8C6BE,#F8F6F0)',
+  }),
+  makeLight('guofeng-celadon', '青瓷烟雨江南', 'Celadon Rain', 'guofeng', {
+    imageFile: 'guofeng-celadon.webp', pattern: 'none', frame: 'scroll-edge',
+    paperBgColor: '#EFF5F2', accentColor: '#3B6E68', nightStripBgColor: '#254743',
+    previewGradient: 'linear-gradient(135deg,#BFD8D2,#F4F8F6)',
+  }),
+  makeLight('guofeng-huadeng', '华灯初上古街', 'Lantern Street', 'guofeng', {
+    imageFile: 'guofeng-huadeng.webp', pattern: 'none', frame: 'scroll-edge',
+    paperBgColor: '#F8EFE0', accentColor: '#A8422D', nightStripBgColor: '#4A241A',
+    previewGradient: 'linear-gradient(135deg,#E6BF8D,#FAF2E4)',
+  }),
+  makeLight('guofeng-crimson-scroll', '朱砂宫廷古卷', 'Cinnabar Scroll', 'guofeng', {
+    imageFile: 'guofeng-crimson-scroll.webp', pattern: 'none', frame: 'ornate-brass',
+    paperBgColor: '#F7EFE5', accentColor: '#9E2B25', nightStripBgColor: '#5B1A16',
+    previewGradient: 'linear-gradient(135deg,#B84639,#F7EFE4)',
+  }),
+  makeLight('guofeng-xuan-jade', '宣纸玉竹', 'Xuan Jade', 'guofeng', {
+    pattern: 'ink-clouds', frame: 'scroll-edge',
+    paperBgColor: '#F4F3EB', accentColor: '#4F6B54', nightStripBgColor: '#2D3F31',
+    previewGradient: 'linear-gradient(135deg,#DCE3D6,#F7F6EF)',
+  }),
+  makeLight('guofeng-blue-porcelain', '青花瓷韵', 'Blue Porcelain', 'guofeng', {
+    pattern: 'waves', frame: 'double',
+    paperBgColor: '#F3F6FA', accentColor: '#244A7C', nightStripBgColor: '#1B365A',
+    previewGradient: 'linear-gradient(135deg,#C4D5EA,#F7FAFD)',
+  }),
+  makeLight('guofeng-amber-tea', '秋茗松烟', 'Amber Tea', 'guofeng', {
+    pattern: 'linen', frame: 'scroll-edge',
+    paperBgColor: '#F5ECE0', accentColor: '#8A5226', nightStripBgColor: '#4A2D18',
+    previewGradient: 'linear-gradient(135deg,#E2C6A5,#FAF3EA)',
+  }),
+  makeDark('guofeng-midnight-silk', '玄青织金', 'Midnight Silk', 'guofeng', {
+    pattern: 'ink-clouds', frame: 'ornate-brass',
+    paperBgColor: '#141B24', accentColor: '#D2B16E', nightStripBgColor: '#0B1016',
+    previewGradient: 'linear-gradient(135deg,#101722,#25364A)',
+  }),
+
+  // === 4. astral 星象·炼金秘典 (7) ===
+  makeLight('astral-orrery', '浑天星象仪', 'Celestial Orrery', 'astral', {
+    imageFile: 'astral-orrery.webp', pattern: 'none', frame: 'ornate-brass',
+    paperBgColor: '#F2F1EC', accentColor: '#2E4362', nightStripBgColor: '#1D2B40',
+    previewGradient: 'linear-gradient(135deg,#CFD7E2,#F6F5F0)',
+  }),
+  makeLight('astral-tarot', '秘术金色星盘', 'Golden Tarot', 'astral', {
+    imageFile: 'astral-tarot.webp', pattern: 'none', frame: 'filigree',
+    paperBgColor: '#EEF0F4', accentColor: '#8F6B28', nightStripBgColor: '#202640',
+    previewGradient: 'linear-gradient(135deg,#2E3659,#E9EBF0)',
+  }),
+  makeDark('astral-deep-cosmos', '深空星图', 'Deep Cosmos', 'astral', {
+    pattern: 'starfield', frame: 'ornate-brass',
+    paperBgColor: '#121829', accentColor: '#D7B971', nightStripBgColor: '#0A0E1A',
+    previewGradient: 'linear-gradient(135deg,#0B1120,#212F54)',
+  }),
+  makeDark('astral-eclipse', '日蚀曜金', 'Solar Eclipse', 'astral', {
+    pattern: 'art-deco', frame: 'double',
+    paperBgColor: '#181619', accentColor: '#E0AE4B', nightStripBgColor: '#0E0D0F',
+    previewGradient: 'linear-gradient(135deg,#1A1614,#42331E)',
+  }),
+  makeLight('astral-moon-pearl', '月华银霜', 'Moon Pearl', 'astral', {
+    pattern: 'starfield', frame: 'filigree',
+    paperBgColor: '#F2F3F8', accentColor: '#4A5580', nightStripBgColor: '#283052',
+    previewGradient: 'linear-gradient(135deg,#D5DAEE,#F7F8FC)',
+  }),
+  makeLight('astral-alchemy', '炼金阵典籍', 'Alchemy Codex', 'astral', {
+    pattern: 'art-deco', frame: 'ornate-brass',
+    paperBgColor: '#F6F0E4', accentColor: '#946224', nightStripBgColor: '#3B2814',
+    previewGradient: 'linear-gradient(135deg,#E7D2B1,#FBF6EC)',
+  }),
+  makeDark('astral-nebula', '紫晶星云', 'Amethyst Nebula', 'astral', {
+    pattern: 'starfield', frame: 'corner-ticks',
+    paperBgColor: '#1A152C', accentColor: '#BFA1EC', nightStripBgColor: '#100C1C',
+    previewGradient: 'linear-gradient(135deg,#1C1536,#3E2A5C)',
+  }),
+
+  // === 5. fantasy 奇幻·绘本蒸汽 (7) ===
+  makeLight('fantasy-enchanted-forest', '迷雾精灵古林', 'Enchanted Forest', 'fantasy', {
+    imageFile: 'fantasy-enchanted-forest.webp', pattern: 'none', frame: 'filigree',
+    paperBgColor: '#F0F4EE', accentColor: '#3E6B4B', nightStripBgColor: '#24402C',
+    previewGradient: 'linear-gradient(135deg,#C4DAC6,#F4F8F2)',
+  }),
+  makeLight('fantasy-steampunk', '蒸汽黄铜齿轮', 'Steampunk Brass', 'fantasy', {
+    imageFile: 'fantasy-steampunk.webp', pattern: 'none', frame: 'ornate-brass',
+    paperBgColor: '#F3ECE0', accentColor: '#8B5A2B', nightStripBgColor: '#3D2B1A',
+    previewGradient: 'linear-gradient(135deg,#D7B98E,#F7F1E6)',
+  }),
+  makeLight('storybook-fairytale', '暮光童话小镇', 'Twilight Fairytale', 'fantasy', {
+    imageFile: 'storybook-fairytale.webp', pattern: 'none', frame: 'double',
+    paperBgColor: '#F6F0E8', accentColor: '#6D4C6E', nightStripBgColor: '#362B45',
+    previewGradient: 'linear-gradient(135deg,#D5C5DC,#FAF4EC)',
+  }),
+  makeLight('fantasy-ocean-chart', '深海航海图', 'Ocean Chart', 'fantasy', {
+    pattern: 'waves', frame: 'corner-ticks',
+    paperBgColor: '#ECF4F6', accentColor: '#1F5C70', nightStripBgColor: '#143A47',
+    previewGradient: 'linear-gradient(135deg,#B8D8E0,#F2F8FA)',
+  }),
+  makeLight('fantasy-amber-desert', '沙海遗迹', 'Desert Ruins', 'fantasy', {
+    pattern: 'diamond-grid', frame: 'double',
+    paperBgColor: '#F8EFE0', accentColor: '#A66424', nightStripBgColor: '#523114',
+    previewGradient: 'linear-gradient(135deg,#E7C89C,#FCF6EC)',
+  }),
+  makeLight('fantasy-frost-pine', '凛冬霜松', 'Frost Pine', 'fantasy', {
+    pattern: 'botanical-dots', frame: 'single',
+    paperBgColor: '#F1F6FA', accentColor: '#3B6487', nightStripBgColor: '#213B52',
+    previewGradient: 'linear-gradient(135deg,#CBE0F0,#F7FAFD)',
+  }),
+  makeDark('fantasy-emerald-wood', '翡翠幽林', 'Emerald Glade', 'fantasy', {
+    pattern: 'botanical-dots', frame: 'filigree',
+    paperBgColor: '#13221C', accentColor: '#8FC8A4', nightStripBgColor: '#0A1410',
+    previewGradient: 'linear-gradient(135deg,#0E1E18,#264438)',
+  }),
+
+  // === 6. cyber 现代·赛博霓虹 (6) ===
+  makeDark('modern-cyber-neon', '赛博霓虹夜城', 'Cyber Neon', 'cyber', {
+    imageFile: 'modern-cyber-neon.webp', pattern: 'none', frame: 'corner-ticks',
+    paperBgColor: '#0E1525', accentColor: '#3DD9EB', nightStripBgColor: '#070B14',
+    previewGradient: 'linear-gradient(135deg,#0F1A38,#2B1842)',
+    factionColors: {
+      townsfolk: '#54D2FF', outsider: '#6EE7B7', minion: '#F9A8D4',
+      demon: '#FB7185', traveler: '#C084FC', fabled: '#FDE047', loric: '#86EFAC',
+    },
+  }),
+  makeDark('cyber-matrix', '暗绿终端', 'Matrix Terminal', 'cyber', {
+    pattern: 'hex-grid', frame: 'corner-ticks',
+    paperBgColor: '#0C1612', accentColor: '#4ADE80', nightStripBgColor: '#060B09',
+    previewGradient: 'linear-gradient(135deg,#091811,#163828)',
+  }),
+  makeDark('cyber-amber-noir', '银翼琥珀', 'Amber Noir', 'cyber', {
+    pattern: 'hex-grid', frame: 'double',
+    paperBgColor: '#161412', accentColor: '#F59E0B', nightStripBgColor: '#0B0A09',
+    previewGradient: 'linear-gradient(135deg,#1C1814,#47341B)',
+  }),
+  makeLight('cyber-blueprint', '工程蓝图', 'Blueprint', 'cyber', {
+    pattern: 'diamond-grid', frame: 'corner-ticks',
+    paperBgColor: '#EAF2FB', accentColor: '#1D4ED8', nightStripBgColor: '#1E3A8A',
+    previewGradient: 'linear-gradient(135deg,#BFDBFE,#EFF6FF)',
+  }),
+  makeLight('cyber-swiss-poster', '瑞士海报红黑', 'Swiss Poster', 'cyber', {
+    pattern: 'ledger-lines', frame: 'single',
+    paperBgColor: '#FAFAFA', accentColor: '#DC2626', nightStripBgColor: '#18181B',
+    previewGradient: 'linear-gradient(135deg,#E4E4E7,#FFFFFF)',
+  }),
+  makeDark('cyber-synthwave', '合成波落日', 'Synthwave', 'cyber', {
+    pattern: 'art-deco', frame: 'single',
+    paperBgColor: '#1D1230', accentColor: '#F472B6', nightStripBgColor: '#10091B',
+    previewGradient: 'linear-gradient(135deg,#2A154A,#64265D)',
+  }),
+
+  // === 7. minimal 极简·省墨打印 (6) ===
+  makeLight('minimal-ink-saver', '省墨纯白', 'Ink-Saver White', 'minimal', {
+    pattern: 'none', frame: 'single',
+    paperBgColor: '#FFFFFF', accentColor: '#2C2C2C', nightStripBgColor: '#2C2C2C',
+    previewGradient: 'linear-gradient(135deg,#F3F4F6,#FFFFFF)',
+  }),
+  makeLight('minimal-warm-print', '护眼暖白打印', 'Warm Print', 'minimal', {
+    pattern: 'none', frame: 'single',
+    paperBgColor: '#FCFAF5', accentColor: '#52483F', nightStripBgColor: '#3D352E',
+    previewGradient: 'linear-gradient(135deg,#F2EDE3,#FFFFFF)',
+  }),
+  makeLight('minimal-newsprint', '复古报纸灰', 'Newsprint', 'minimal', {
+    pattern: 'linen', frame: 'double',
+    paperBgColor: '#F2F1EE', accentColor: '#3B3B3B', nightStripBgColor: '#222222',
+    previewGradient: 'linear-gradient(135deg,#DEDCD7,#F6F5F3)',
+  }),
+  makeLight('minimal-sage-line', '极简苔绿', 'Sage Line', 'minimal', {
+    pattern: 'none', frame: 'corner-ticks',
+    paperBgColor: '#F8FAF8', accentColor: '#3F6249', nightStripBgColor: '#2C4433',
+    previewGradient: 'linear-gradient(135deg,#DCE6DE,#FFFFFF)',
+  }),
+  makeLight('minimal-crimson-rule', '朱线极简', 'Crimson Rule', 'minimal', {
+    pattern: 'none', frame: 'double',
+    paperBgColor: '#FFFFFF', accentColor: '#8E3B36', nightStripBgColor: '#6B2A26',
+    previewGradient: 'linear-gradient(135deg,#F2DDD9,#FFFFFF)',
+  }),
+  makeLight('minimal-navy-rule', '藏青线框', 'Navy Frame', 'minimal', {
+    pattern: 'none', frame: 'corner-ticks',
+    paperBgColor: '#F9FBFD', accentColor: '#234066', nightStripBgColor: '#1B314F',
+    previewGradient: 'linear-gradient(135deg,#D6E1EE,#FFFFFF)',
+  }),
+]
+
+export const MAKER_THEME_CATEGORIES: readonly {
+  id: MakerThemeCategoryId
+  labelZh: string
+  labelEn: string
+}[] = [
+  { id: 'all', labelZh: '全部', labelEn: 'All' },
+  { id: 'classic', labelZh: '钟楼·经典', labelEn: 'Classic' },
+  { id: 'gothic', labelZh: '哥特·暗夜', labelEn: 'Gothic' },
+  { id: 'guofeng', labelZh: '国风·水墨', labelEn: 'Guofeng' },
+  { id: 'astral', labelZh: '星象·秘典', labelEn: 'Astral' },
+  { id: 'fantasy', labelZh: '奇幻·蒸汽', labelEn: 'Fantasy' },
+  { id: 'cyber', labelZh: '现代·赛博', labelEn: 'Cyber' },
+  { id: 'minimal', labelZh: '极简·省墨', labelEn: 'Minimal' },
+]
+
+export function getMakerTheme(themeId: string): MakerThemeSpec {
+  const fixedId = themeId === 'gothic-cathedral' ? 'gothic-cathedral' : themeId
+  return MAKER_THEMES.find((t) => t.id === fixedId) ?? MAKER_THEMES[0]!
+}
+
+/** Generate CSS backgroundImage data URI for procedural themes (zero external requests). */
+export function buildProceduralPatternCss(pattern: MakerPatternId, color: string, isDark: boolean): string {
+  const op = isDark ? '0.14' : '0.09'
+  const enc = encodeURIComponent(color)
+  switch (pattern) {
+    case 'none':
+      return 'none'
+    case 'parchment':
+      return `radial-gradient(ellipse at 18% 12%, rgba(156,122,60,0.08), transparent 46%), radial-gradient(ellipse at 85% 90%, rgba(110,80,45,0.07), transparent 48%)`
+    case 'linen':
+      return `repeating-linear-gradient(0deg, rgba(120,100,70,0.03) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, rgba(120,100,70,0.03) 0 1px, transparent 1px 4px)`
+    case 'diamond-grid':
+      return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M16 0L32 16L16 32L0 16Z' fill='none' stroke='${enc}' stroke-opacity='${op}' stroke-width='0.7'/%3E%3C/svg%3E")`
+    case 'starfield':
+      return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Ccircle cx='12' cy='18' r='1' fill='${enc}' fill-opacity='${isDark ? '0.35' : '0.16'}'/%3E%3Ccircle cx='54' cy='28' r='0.8' fill='${enc}' fill-opacity='${isDark ? '0.3' : '0.12'}'/%3E%3Ccircle cx='35' cy='62' r='1.1' fill='${enc}' fill-opacity='${isDark ? '0.28' : '0.14'}'/%3E%3Cpath d='M66 56l1.5 3.5L71 61l-3.5 1.5L66 66l-1.5-3.5L61 61l3.5-1.5Z' fill='${enc}' fill-opacity='${isDark ? '0.28' : '0.13'}'/%3E%3C/svg%3E")`
+    case 'ink-clouds':
+      return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='48' viewBox='0 0 96 48'%3E%3Cpath d='M0 32c16-14 32-14 48 0s32 14 48 0' fill='none' stroke='${enc}' stroke-opacity='${op}' stroke-width='0.9'/%3E%3Cpath d='M0 16c16-10 32-10 48 0s32 10 48 0' fill='none' stroke='${enc}' stroke-opacity='0.06' stroke-width='0.7'/%3E%3C/svg%3E")`
+    case 'botanical-dots':
+      return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36'%3E%3Ccircle cx='18' cy='18' r='1.2' fill='${enc}' fill-opacity='${op}'/%3E%3Ccircle cx='4' cy='4' r='0.7' fill='${enc}' fill-opacity='${op}'/%3E%3C/svg%3E")`
+    case 'gothic-arch':
+      return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='64' viewBox='0 0 48 64'%3E%3Cpath d='M0 64V30C0 14 14 4 24 0c10 4 24 14 24 30v34' fill='none' stroke='${enc}' stroke-opacity='${op}' stroke-width='0.7'/%3E%3C/svg%3E")`
+    case 'art-deco':
+      return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cpath d='M24 0L48 24M0 24L24 0M0 48L48 0M24 48L48 24' stroke='${enc}' stroke-opacity='${op}' stroke-width='0.6'/%3E%3C/svg%3E")`
+    case 'waves':
+      return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='30' viewBox='0 0 60 30'%3E%3Cpath d='M0 15Q15 3 30 15T60 15' fill='none' stroke='${enc}' stroke-opacity='${op}' stroke-width='0.8'/%3E%3C/svg%3E")`
+    case 'hex-grid':
+      return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='35' viewBox='0 0 40 35'%3E%3Cpath d='M10 0h20l10 17.5L30 35H10L0 17.5Z' fill='none' stroke='${enc}' stroke-opacity='${op}' stroke-width='0.7'/%3E%3C/svg%3E")`
+    case 'ledger-lines':
+      return `repeating-linear-gradient(180deg, transparent 0 27px, rgba(120,100,80,0.08) 27px 28px)`
+  }
+}

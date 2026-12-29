@@ -7,12 +7,12 @@ describe('server SQLite migrations', () => {
     const db = openAnnouncementDb(':memory:')
     try {
       const first = runServerMigrations(db, '2026-12-21T00:00:00.000Z')
-      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
-      expect(first.currentVersion).toBe(9)
+      expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+      expect(first.currentVersion).toBe(10)
 
       const second = runServerMigrations(db, '2026-12-21T01:00:00.000Z')
       expect(second.appliedVersions).toEqual([])
-      expect(second.currentVersion).toBe(9)
+      expect(second.currentVersion).toBe(10)
 
       const userCols = (
         db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
@@ -46,6 +46,9 @@ describe('server SQLite migrations', () => {
       expect(tables).toContain('user_groups')
       expect(tables).toContain('match_stats_facts')
       expect(tables).toContain('match_role_facts')
+      expect(tables).toContain('maker_community_scripts')
+      expect(tables).toContain('maker_script_interactions')
+      expect(tables).toContain('maker_role_packs')
 
       const indexes = (
         db
@@ -130,8 +133,8 @@ describe('server SQLite migrations', () => {
       db.prepare("INSERT INTO users (id, handle, display_name, password_hash, created_at, updated_at) VALUES ('legacy1', 'legacy_user', 'Legacy', 'h', ?, ?)").run(now, now)
 
       const res = runServerMigrations(db, now)
-      expect(res.appliedVersions).toEqual([4, 5, 6, 7, 8, 9])
-      expect(res.currentVersion).toBe(9)
+      expect(res.appliedVersions).toEqual([4, 5, 6, 7, 8, 9, 10])
+      expect(res.currentVersion).toBe(10)
 
       const legacy = db
         .prepare("SELECT group_id, profile_visibility, show_stats_on_profile, folio_title FROM users WHERE id = 'legacy1'")

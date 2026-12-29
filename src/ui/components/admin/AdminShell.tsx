@@ -90,6 +90,14 @@ function NavIcon({
           <path d="M12.3 10.7c1.9.3 3.2 1.8 3.2 4.1" strokeLinecap="round" />
         </svg>
       )
+    case 'maker':
+      return (
+        <svg aria-hidden="true" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.45} className={className}>
+          <rect x="2.5" y="2.2" width="13" height="13.6" rx="1.2" />
+          <path d="M5.5 6h7M5.5 9h7M5.5 12h4.2" strokeLinecap="round" />
+          <circle cx="12.4" cy="12" r="1.2" />
+        </svg>
+      )
   }
 }
 

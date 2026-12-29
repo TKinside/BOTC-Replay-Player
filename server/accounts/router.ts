@@ -133,6 +133,8 @@ function mountPublicAndAuthRoutes(
       social: true,
       liveBridge:
         current?.user.experimentalFeatures.includes('grimoire_live_bridge') === true,
+      scriptMaker:
+        current?.user.experimentalFeatures.includes('script_maker') === true,
       media: options.cosMediaConfigured,
       registrationMode: options.userStore.getRegistrationMode(),
       cosBackupConfigured: options.cosBackupConfigured,

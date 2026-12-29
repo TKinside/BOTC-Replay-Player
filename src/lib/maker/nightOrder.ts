@@ -1,0 +1,190 @@
+import { officialRoleLibrary } from '@/adapters/script/officialRoleLibrary'
+import { WIKI_ROLE_INDEX } from '@/lib/wikiRoleIndex'
+import type { MakerNightOrderConfig, MakerRoleItem } from './types'
+
+export interface NightOrderEntry {
+  kind: 'dusk' | 'minion-info' | 'demon-info' | 'dawn' | 'role'
+  id: string
+  label: string
+  reminder?: string
+  imageUrl?: string
+  imageDataUrl?: string
+  orderNum: number
+  team?: MakerRoleItem['team']
+  role?: MakerRoleItem
+}
+
+export interface NightOrderMismatch {
+  roleId: string
+  roleName: string
+  phase: 'first' | 'other'
+  current: number
+  official: number
+}
+
+const OFFICIAL_NIGHT_BY_ID = new Map<string, { firstNight: number; otherNight: number }>()
+for (const entry of officialRoleLibrary.listSync()) {
+  if ((entry.firstNight ?? 0) > 0 || (entry.otherNight ?? 0) > 0) {
+    OFFICIAL_NIGHT_BY_ID.set(entry.id.toLowerCase(), {
+      firstNight: entry.firstNight ?? 0,
+      otherNight: entry.otherNight ?? 0,
+    })
+  }
+}
+for (const entry of WIKI_ROLE_INDEX.roles) {
+  const key = entry.id.toLowerCase()
+  const existing = OFFICIAL_NIGHT_BY_ID.get(key)
+  if (!existing) {
+    OFFICIAL_NIGHT_BY_ID.set(key, {
+      firstNight: entry.firstNight ?? 0,
+      otherNight: entry.otherNight ?? 0,
+    })
+  }
+}
+
+export function getOfficialNightOrder(roleId: string): { firstNight: number; otherNight: number } | null {
+  return OFFICIAL_NIGHT_BY_ID.get(roleId.toLowerCase()) ?? null
+}
+
+function applyCustomOrder(
+  entries: NightOrderEntry[],
+  customIds: readonly string[],
+): NightOrderEntry[] {
+  if (!customIds || customIds.length === 0) return entries
+  const rank = new Map(customIds.map((id, idx) => [id, idx]))
+  return [...entries].sort((a, b) => {
+    const ra = rank.has(a.id) ? rank.get(a.id)! : 10000
+    const rb = rank.has(b.id) ? rank.get(b.id)! : 10000
+    if (ra !== rb) return ra - rb
+    return a.orderNum - b.orderNum
+  })
+}
+
+export function computeNightOrderStrips(
+  roles: readonly MakerRoleItem[],
+  config?: Partial<MakerNightOrderConfig>,
+): { firstNight: NightOrderEntry[]; otherNight: NightOrderEntry[] } {
+  const minionPos = Math.max(0, config?.minionInfoPos ?? 1)
+  const demonPos = Math.max(0, config?.demonInfoPos ?? 2)
+
+  const firstRoles: NightOrderEntry[] = roles
+    .filter((r) => (r.firstNight ?? 0) > 0)
+    .map((r) => ({
+      kind: 'role' as const,
+      id: r.id,
+      label: r.name,
+      reminder: r.firstNightReminder || r.ability,
+      imageUrl: r.imageUrl,
+      imageDataUrl: r.imageDataUrl,
+      orderNum: r.firstNight ?? 0,
+      team: r.team,
+      role: r,
+    }))
+    .sort((a, b) => a.orderNum - b.orderNum || a.label.localeCompare(b.label, 'zh-Hans-CN'))
+
+  const firstCustom = applyCustomOrder(firstRoles, config?.customFirstNightOrder ?? [])
+
+  const firstNight: NightOrderEntry[] = [
+    { kind: 'dusk', id: '__dusk_first', label: '黄昏', orderNum: 0 },
+    ...firstCustom,
+  ]
+
+  // Insert Minion Info and Demon Info at configured slots (clamped cleanly inside strip)
+  const clampedMinion = Math.min(firstNight.length, Math.max(1, minionPos))
+  firstNight.splice(clampedMinion, 0, {
+    kind: 'minion-info',
+    id: '__minion_info',
+    label: '爪牙信息',
+    reminder: '唤醒所有爪牙并告知恶魔是谁；如有魔鬼代言人/其他规则按角色结算。',
+    orderNum: clampedMinion,
+  })
+  const clampedDemon = Math.min(firstNight.length, Math.max(1, demonPos + (demonPos >= clampedMinion ? 1 : 0)))
+  firstNight.splice(clampedDemon, 0, {
+    kind: 'demon-info',
+    id: '__demon_info',
+    label: '恶魔信息',
+    reminder: '唤醒恶魔并告知爪牙是谁，展示 3 个不在场的善良角色作为伪装。',
+    orderNum: clampedDemon,
+  })
+  firstNight.push({ kind: 'dawn', id: '__dawn_first', label: '黎明', orderNum: 9999 })
+
+  const otherRoles: NightOrderEntry[] = roles
+    .filter((r) => (r.otherNight ?? 0) > 0)
+    .map((r) => ({
+      kind: 'role' as const,
+      id: r.id,
+      label: r.name,
+      reminder: r.otherNightReminder || r.ability,
+      imageUrl: r.imageUrl,
+      imageDataUrl: r.imageDataUrl,
+      orderNum: r.otherNight ?? 0,
+      team: r.team,
+      role: r,
+    }))
+    .sort((a, b) => a.orderNum - b.orderNum || a.label.localeCompare(b.label, 'zh-Hans-CN'))
+
+  const otherCustom = applyCustomOrder(otherRoles, config?.customOtherNightOrder ?? [])
+
+  const otherNight: NightOrderEntry[] = [
+    { kind: 'dusk', id: '__dusk_other', label: '黄昏', orderNum: 0 },
+    ...otherCustom,
+    { kind: 'dawn', id: '__dawn_other', label: '黎明', orderNum: 9999 },
+  ]
+
+  return { firstNight, otherNight }
+}
+
+export function diagnoseNightOrderMismatches(
+  roles: readonly MakerRoleItem[],
+): NightOrderMismatch[] {
+  const mismatches: NightOrderMismatch[] = []
+  for (const role of roles) {
+    if (role.isCustom) continue
+    const official = getOfficialNightOrder(role.id)
+    if (!official) continue
+    const curFirst = role.firstNight ?? 0
+    const curOther = role.otherNight ?? 0
+    if (official.firstNight > 0 && curFirst !== official.firstNight) {
+      mismatches.push({
+        roleId: role.id,
+        roleName: role.name,
+        phase: 'first',
+        current: curFirst,
+        official: official.firstNight,
+      })
+    }
+    if (official.otherNight > 0 && curOther !== official.otherNight) {
+      mismatches.push({
+        roleId: role.id,
+        roleName: role.name,
+        phase: 'other',
+        current: curOther,
+        official: official.otherNight,
+      })
+    }
+  }
+  return mismatches
+}
+
+export function alignNightOrderToOfficial(
+  roles: readonly MakerRoleItem[],
+): { roles: MakerRoleItem[]; updatedCount: number } {
+  let updatedCount = 0
+  const next = roles.map((role) => {
+    if (role.isCustom) return role
+    const official = getOfficialNightOrder(role.id)
+    if (!official) return role
+    const curFirst = role.firstNight ?? 0
+    const curOther = role.otherNight ?? 0
+    if (curFirst === official.firstNight && curOther === official.otherNight) {
+      return role
+    }
+    updatedCount += 1
+    return {
+      ...role,
+      firstNight: official.firstNight,
+      otherNight: official.otherNight,
+    }
+  })
+  return { roles: next, updatedCount }
+}

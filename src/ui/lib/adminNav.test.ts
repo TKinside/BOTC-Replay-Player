@@ -10,7 +10,7 @@ import {
 } from './adminNav'
 
 describe('src/ui/lib/adminNav', () => {
-  it('exposes all six primary admin modules across two groups', () => {
+  it('exposes all seven primary admin modules across two groups', () => {
     expect(ADMIN_NAV_ITEMS.map((i) => i.id)).toEqual([
       'overview',
       'maintenance',
@@ -18,9 +18,10 @@ describe('src/ui/lib/adminNav', () => {
       'announcements',
       'feedback',
       'accounts',
+      'maker',
     ])
     expect(ADMIN_NAV_ITEMS.filter((i) => i.group === 'ops')).toHaveLength(3)
-    expect(ADMIN_NAV_ITEMS.filter((i) => i.group === 'content')).toHaveLength(3)
+    expect(ADMIN_NAV_ITEMS.filter((i) => i.group === 'content')).toHaveLength(4)
     expect(ADMIN_ACCOUNTS_SUB_TABS).toEqual(['users', 'groups', 'invites', 'shares'])
     expect(ADMIN_MOBILE_PRIMARY_SECTIONS).toEqual([
       'overview',
@@ -36,6 +37,7 @@ describe('src/ui/lib/adminNav', () => {
     expect(isMobileMoreSection('backups')).toBe(true)
     expect(isMobileMoreSection('announcements')).toBe(true)
     expect(isMobileMoreSection('accounts')).toBe(true)
+    expect(isMobileMoreSection('maker')).toBe(true)
   })
 
   it('resolves section IDs from router pathnames safely', () => {

@@ -173,7 +173,22 @@ export function AppShell() {
     auth.capabilities.auth ||
     (auth.loading &&
       Boolean(auth.capabilitiesHint?.social || auth.capabilitiesHint?.auth))
-  const topNavItems = directoryAvailable ? SOCIAL_TOP_NAV_ITEMS : BASE_TOP_NAV_ITEMS
+  const makerAvailable =
+    auth.capabilities.available &&
+    auth.user?.experimentalFeatures.includes('script_maker') === true
+  const baseItems = directoryAvailable ? SOCIAL_TOP_NAV_ITEMS : BASE_TOP_NAV_ITEMS
+  const topNavItems = makerAvailable
+    ? [
+        ...baseItems,
+        { to: '/maker', labelKey: 'nav.maker' as const, end: false },
+      ]
+    : baseItems
+  const mobileGridClass =
+    topNavItems.length >= 5
+      ? 'grid-cols-5'
+      : directoryAvailable
+        ? 'grid-cols-4'
+        : 'grid-cols-3'
   const canRegister = auth.capabilities.registrationMode !== 'closed'
   const showNavLocks = !auth.loading && auth.authAvailable && !auth.user
   const openAuthModal = (tab: AuthModalInitialTab = 'login') => {
@@ -437,7 +452,7 @@ export function AppShell() {
           <LayoutGroup id="grimoire-top-nav-mobile">
             <nav
               aria-label={t('nav.ariaLabel')}
-              className={`grid ${directoryAvailable ? 'grid-cols-4' : 'grid-cols-3'} items-center border-t border-[var(--line)]/75 px-1.5`}
+              className={`grid ${mobileGridClass} items-center border-t border-[var(--line)]/75 px-1.5`}
             >
               {topNavItems.map((item) => (
                 <NavLink

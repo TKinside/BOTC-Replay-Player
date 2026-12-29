@@ -6,6 +6,7 @@ export async function GET(): Promise<Response> {
       sync: false,
       social: false,
       media: false,
+      scriptMaker: false,
       registrationMode: 'closed',
       cosBackupConfigured: false,
       cosMediaConfigured: false,

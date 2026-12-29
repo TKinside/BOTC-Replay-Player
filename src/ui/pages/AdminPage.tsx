@@ -23,6 +23,7 @@ import { AdminBackupsSection } from '../components/admin/AdminBackupsSection'
 import { AdminAnnouncementsSection } from '../components/admin/AdminAnnouncementsSection'
 import { AdminFeedbackPanel } from '../components/feedback/AdminFeedbackPanel'
 import { AdminAccountsAndModerationSection } from '../components/admin/AdminAccountsAndModerationSection'
+import { AdminMakerSection } from '../components/admin/AdminMakerSection'
 
 /** Standalone `司书控制台` admin console mounted at `/admin/*`. */
 export function AdminPage() {
@@ -323,6 +324,8 @@ export function AdminPage() {
           onUnauthorized={handleUnauthorized}
           onCountsChange={handleFeedbackCountsChange}
         />
+      ) : activeSection === 'maker' ? (
+        <AdminMakerSection onUnauthorized={handleUnauthorized} />
       ) : (
         <AdminAccountsAndModerationSection onUnauthorized={handleUnauthorized} />
       )}

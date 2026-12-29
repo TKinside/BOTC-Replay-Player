@@ -7,6 +7,7 @@ import enEditor from './locales/en/editor.json'
 import enComposer from './locales/en/composer.json'
 import enExport from './locales/en/export.json'
 import enImport from './locales/en/import.json'
+import enMaker from './locales/en/maker.json'
 
 export const enResources = {
   common: enCommon,
@@ -18,4 +19,5 @@ export const enResources = {
   composer: enComposer,
   export: enExport,
   import: enImport,
+  maker: enMaker,
 } as const
