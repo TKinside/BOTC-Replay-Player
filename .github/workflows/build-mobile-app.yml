@@ -53,7 +53,22 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - name: Configure preinstalled Android SDK
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "$SDK_DIR" ]]; then
+            echo "::error::Preinstalled Android SDK not found at ${SDK_DIR}"
+            exit 1
+          fi
+          echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "${SDK_DIR}/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "${SDK_DIR}/platform-tools" >> "$GITHUB_PATH"
+          if [[ -x "${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            yes | "${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+          ls -la "$SDK_DIR/platforms" || true
 
       - name: Determine build metadata and signing mode
         id: meta
@@ -344,6 +359,8 @@ jobs:
           MOBILE_APP_KEYSTORE_PATH: ${{ steps.meta.outputs.signed == 'true' && format('{0}/mobile-app-release.keystore', runner.temp) || '' }}
           MOBILE_APP_KEYSTORE_PASSWORD: ${{ secrets.MOBILE_APP_KEYSTORE_PASSWORD }}
           MOBILE_APP_KEY_PASSWORD: ${{ secrets.MOBILE_APP_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a,armeabi-v7a
+          GRADLE_OPTS: -Xmx4096m -XX:MaxMetaspaceSize=1024m
         run: |
           set -euo pipefail
           chmod +x ./gradlew
@@ -355,9 +372,9 @@ jobs:
             MOBILE_APP_KEYSTORE_PASSWORD="$CLEAN_STORE_PASS" \
               MOBILE_APP_KEY_ALIAS="$RESOLVED_KEY_ALIAS" \
               MOBILE_APP_KEY_PASSWORD="$EFFECTIVE_KEY_PASS" \
-              ./gradlew --no-daemon assembleRelease
+              ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
           else
-            ./gradlew --no-daemon assembleRelease
+            ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
           fi
 
       - name: Prepare APK artifact and checksums
