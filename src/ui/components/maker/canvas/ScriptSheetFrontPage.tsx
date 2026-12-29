@@ -7,6 +7,7 @@ import {
   buildProceduralPatternCss,
   getMakerTheme,
   hexToRgba,
+  isIllustratedCornerOrnament,
   resolveEffectiveFrontVeilOpacity,
   resolveThemeDefaultOrnament,
   resolveThemeImageUrl,
@@ -322,6 +323,8 @@ function NightStripColumn({
   iconShape,
   showOrderNumbers,
   isDarkStrip,
+  topClearancePx = 16,
+  bottomClearancePx = 16,
   selected,
   onSelect,
 }: {
@@ -339,12 +342,15 @@ function NightStripColumn({
   iconShape: MakerNightIconShape
   showOrderNumbers: boolean
   isDarkStrip: boolean
+  topClearancePx?: number
+  bottomClearancePx?: number
   selected: boolean
   onSelect?: () => void
 }) {
   const safeW = Math.max(36, Math.min(72, stripWidth))
   const safeIcon = Math.max(20, Math.min(40, iconSize))
-  const safeGap = Math.max(2, Math.min(12, iconGap))
+  const baseGap = Math.max(2, Math.min(12, iconGap))
+  const safeGap = entries.length > 12 ? Math.max(2, Math.min(baseGap, 3)) : baseGap
   const alpha = Math.max(0, Math.min(1, stripOpacity / 100))
   const sealBg = isDarkStrip ? 'rgba(246,241,229,0.92)' : '#F5EFE2'
   const dividerBg = isDarkStrip ? 'rgba(246,241,229,0.14)' : 'rgba(40,32,24,0.08)'
@@ -394,13 +400,16 @@ function NightStripColumn({
         flexShrink: 0,
         color: textColor,
         border: 'none',
-        padding: stripStyle === 'floating' ? '12px 3px' : '16px 3px',
+        paddingTop: `${topClearancePx}px`,
+        paddingBottom: `${bottomClearancePx}px`,
+        paddingLeft: '3px',
+        paddingRight: '3px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         gap: '6px',
         cursor: onSelect ? 'pointer' : 'default',
-        height: stripStyle === 'floating' ? 'calc(100% - 28px)' : '100%',
+        height: '100%',
         ...surfaceStyle,
       }}
     >
@@ -946,8 +955,12 @@ export function ScriptSheetFrontPage({
 
   const { elements, roleStyle } = design
   const frontBgSrc = design.customImages.frontBgUrl || resolveThemeImageUrl(theme)
+  const effectivePattern =
+    design.patternId && design.patternId !== 'auto' ? design.patternId : theme.pattern
   const patternCss =
-    frontBgSrc ? 'none' : buildProceduralPatternCss(theme.pattern, theme.accentColor, Boolean(theme.isDark))
+    effectivePattern === 'none'
+      ? 'none'
+      : buildProceduralPatternCss(effectivePattern, theme.accentColor, Boolean(theme.isDark))
   const paperBg = design.paperBgColor || theme.paperBgColor
   const stripBg = design.nightStripBgColor || theme.nightStripBgColor
   const stripText = design.nightStripTextColor || theme.nightStripTextColor
@@ -1051,9 +1064,39 @@ export function ScriptSheetFrontPage({
   const resolvedBorderLine =
     design.ornament.borderLine === 'auto' ? defaultOrnament.borderLine : design.ornament.borderLine
   const resolvedOrnOpacity =
-    design.ornament.cornerId === 'auto' && design.ornament.borderLine === 'auto' && design.ornament.opacity === 72
+    design.ornament.cornerId === 'auto' &&
+    design.ornament.borderLine === 'auto' &&
+    (design.ornament.opacity === 72 || design.ornament.opacity === 96)
       ? defaultOrnament.defaultOpacity / 100
       : design.ornament.opacity / 100
+
+  const hasCustomOverlay = Boolean(design.ornament.customOverlayUrl?.trim())
+  const hasCustomCorner = Boolean(design.ornament.customCornerUrl?.trim())
+  const isIllustratedArt =
+    hasCustomOverlay || hasCustomCorner || isIllustratedCornerOrnament(resolvedCornerId)
+  const bleedActive = design.ornament.bleedOverNightStrips !== false
+  const artScaleFactor = Math.max(0.7, Math.min(1.3, dims.widthPx / 794))
+  const scaledArtPx = Math.round(Math.max(100, Math.min(280, design.ornament.artSize || 188)) * artScaleFactor)
+  const hasBleedArt = isIllustratedArt && bleedActive
+
+  const computeStripClearance = (entryCount: number) => {
+    if (!hasBleedArt) {
+      return {
+        top: nightCfg.stripStyle === 'floating' ? 12 : 16,
+        bottom: nightCfg.stripStyle === 'floating' ? 12 : 16,
+      }
+    }
+    const baseTop = Math.max(48, Math.min(165, Math.round(scaledArtPx * 0.64)))
+    const baseBottom = Math.max(36, Math.min(110, Math.round(scaledArtPx * 0.44)))
+    if (entryCount <= 10) return { top: baseTop, bottom: baseBottom }
+    const compress = Math.max(0.42, 1 - (entryCount - 10) * 0.08)
+    return {
+      top: Math.max(40, Math.round(baseTop * compress)),
+      bottom: Math.max(28, Math.round(baseBottom * compress)),
+    }
+  }
+  const leftClearance = computeStripClearance(strips.firstNight.length)
+  const rightClearance = computeStripClearance(strips.otherNight.length)
 
   const logoReserve =
     draft.logoUrl && (elements.logo.position === 'left' || elements.logo.position === 'right')
@@ -1440,51 +1483,82 @@ export function ScriptSheetFrontPage({
         backgroundColor: paperBg,
         color: theme.inkColor,
         overflow: 'hidden',
-        display: 'flex',
-        flexDirection: 'row',
         fontFamily: '"Songti SC", "Microsoft YaHei", "PingFang SC", serif',
         boxShadow: interactive ? '0 16px 42px rgba(40,30,18,0.18)' : 'none',
       }}
     >
-      {/* Custom Header / Footer banner images */}
-      {design.customImages.headerUrl ? (
-        <img
-          src={design.customImages.headerUrl}
-          alt=""
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '130px',
-            objectFit: 'cover',
-            opacity: 0.45,
-            pointerEvents: 'none',
-          }}
-        />
-      ) : null}
-      {design.customImages.footerUrl ? (
-        <img
-          src={design.customImages.footerUrl}
-          alt=""
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            width: '100%',
-            height: '110px',
-            objectFit: 'cover',
-            opacity: 0.45,
-            pointerEvents: 'none',
-          }}
-        />
-      ) : null}
+      {/* Layer z:0 — Backdrop illustration, independent pattern & feathered reading veil */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          left: isSolidStrip && showLeftStrip ? `${stripW}px` : 0,
+          right: isSolidStrip && showRightStrip ? `${stripW}px` : 0,
+          zIndex: 0,
+          overflow: 'hidden',
+          pointerEvents: 'none',
+        }}
+      >
+        {frontBgSrc ? (
+          <img
+            src={frontBgSrc}
+            alt=""
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: isCustomFrontBg ? 'cover' : theme.imageFit,
+              opacity: Math.max(0, Math.min(1, design.illustrationOpacity / 100)),
+              pointerEvents: 'none',
+              zIndex: 0,
+            }}
+          />
+        ) : null}
+        {patternCss !== 'none' ? (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backgroundImage: patternCss,
+              opacity: frontBgSrc ? 0.65 : Math.max(0, Math.min(1, design.illustrationOpacity / 100)),
+              pointerEvents: 'none',
+              zIndex: 0,
+            }}
+          />
+        ) : null}
+        {effectiveVeilOpacity > 0 ? (
+          <div
+            style={{
+              position: 'absolute',
+              top: `${scaledVeilInset.top}px`,
+              right: `${scaledVeilInset.right}px`,
+              bottom: `${scaledVeilInset.bottom}px`,
+              left: `${scaledVeilInset.left}px`,
+              borderRadius: `${veilTemplate.radius}px`,
+              backgroundColor: veilColor,
+              boxShadow: `0 0 ${veilTemplate.feather}px ${Math.round(veilTemplate.feather * 0.55)}px ${veilColor}`,
+              pointerEvents: 'none',
+              zIndex: 1,
+            }}
+          />
+        ) : null}
+      </div>
 
-      {/* Left First-Night Strip (Solid outer column) */}
-      {showLeftStrip && isSolidStrip ? (
-        <div style={{ position: 'relative', zIndex: 2, display: 'flex' }}>
+      {/* Layer z:5 — Left & Right Night-Order Strips (with automatic top/bottom art clearance) */}
+      {showLeftStrip ? (
+        <div
+          style={{
+            position: 'absolute',
+            top: nightCfg.stripStyle === 'floating' ? '14px' : 0,
+            bottom: nightCfg.stripStyle === 'floating' ? '14px' : 0,
+            left: nightCfg.stripStyle === 'floating' ? '8px' : 0,
+            zIndex: 5,
+            display: 'flex',
+          }}
+        >
           <NightStripColumn
             side="left"
             title={nightCfg.firstNightTitle || (locale === 'en' ? 'FIRST NIGHT' : '首个 · 夜晚')}
@@ -1500,166 +1574,136 @@ export function ScriptSheetFrontPage({
             iconShape={nightCfg.iconShape}
             showOrderNumbers={nightCfg.showOrderNumbers}
             isDarkStrip={isDarkStripComputed}
+            topClearancePx={leftClearance.top}
+            bottomClearancePx={leftClearance.bottom}
+            selected={interactive && selection?.kind === 'night-strips'}
+            onSelect={interactive ? ( ) => onSelect?.({ kind: 'night-strips' }) : undefined}
+          />
+        </div>
+      ) : null}
+
+      {showRightStrip ? (
+        <div
+          style={{
+            position: 'absolute',
+            top: nightCfg.stripStyle === 'floating' ? '14px' : 0,
+            bottom: nightCfg.stripStyle === 'floating' ? '14px' : 0,
+            right: nightCfg.stripStyle === 'floating' ? '8px' : 0,
+            zIndex: 5,
+            display: 'flex',
+          }}
+        >
+          <NightStripColumn
+            side="right"
+            title={nightCfg.otherNightTitle || (locale === 'en' ? 'OTHER NIGHTS' : '其他 · 夜晚')}
+            showHeader={nightCfg.showHeader !== false}
+            entries={strips.otherNight}
+            bgColor={stripBg}
+            textColor={stripText}
+            stripStyle={nightCfg.stripStyle}
+            stripWidth={stripW}
+            stripOpacity={nightCfg.stripOpacity}
+            iconSize={nightCfg.iconSize}
+            iconGap={nightCfg.iconGap}
+            iconShape={nightCfg.iconShape}
+            showOrderNumbers={nightCfg.showOrderNumbers}
+            isDarkStrip={isDarkStripComputed}
+            topClearancePx={rightClearance.top}
+            bottomClearancePx={rightClearance.bottom}
             selected={interactive && selection?.kind === 'night-strips'}
             onSelect={interactive ? () => onSelect?.({ kind: 'night-strips' }) : undefined}
           />
         </div>
       ) : null}
 
-      {/* Main Sheet Body — artwork lives inside so side night strips never clip framed borders */}
+      {/* Layer z:6 — Soft-masked custom Header/Footer banners & Bleeding Corner Ornaments */}
+      {design.customImages.headerUrl ? (
+        <img
+          src={design.customImages.headerUrl}
+          alt=""
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: bleedActive || !showLeftStrip || !isSolidStrip ? 0 : `${stripW}px`,
+            right: bleedActive || !showRightStrip || !isSolidStrip ? 0 : `${stripW}px`,
+            width: bleedActive
+              ? '100%'
+              : `calc(100% - ${(showLeftStrip && isSolidStrip ? stripW : 0) + (showRightStrip && isSolidStrip ? stripW : 0)}px)`,
+            height: '156px',
+            objectFit: 'cover',
+            opacity: 0.85,
+            maskImage: 'linear-gradient(#000 0 68%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(#000 0 68%, transparent 100%)',
+            pointerEvents: 'none',
+            zIndex: 6,
+          }}
+        />
+      ) : null}
+      {design.customImages.footerUrl ? (
+        <img
+          src={design.customImages.footerUrl}
+          alt=""
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            bottom: 0,
+            left: bleedActive || !showLeftStrip || !isSolidStrip ? 0 : `${stripW}px`,
+            right: bleedActive || !showRightStrip || !isSolidStrip ? 0 : `${stripW}px`,
+            width: bleedActive
+              ? '100%'
+              : `calc(100% - ${(showLeftStrip && isSolidStrip ? stripW : 0) + (showRightStrip && isSolidStrip ? stripW : 0)}px)`,
+            height: '132px',
+            objectFit: 'cover',
+            opacity: 0.85,
+            maskImage: 'linear-gradient(0deg, #000 0 66%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(0deg, #000 0 66%, transparent 100%)',
+            pointerEvents: 'none',
+            zIndex: 6,
+          }}
+        />
+      ) : null}
+
+      <SheetFrameOverlay
+        cornerId={resolvedCornerId}
+        borderLine={resolvedBorderLine}
+        cornerSize={design.ornament.size}
+        artSize={design.ornament.artSize}
+        sheetWidthPx={dims.widthPx}
+        customCornerUrl={design.ornament.customCornerUrl}
+        customOverlayUrl={design.ornament.customOverlayUrl}
+        opacity={resolvedOrnOpacity}
+        color={design.ornament.color || theme.borderColor}
+        isDark={Boolean(theme.isDark)}
+        inset={design.ornament.inset}
+        selected={interactive && selection?.kind === 'ornament'}
+        zIndex={6}
+        boundsStyle={
+          bleedActive
+            ? undefined
+            : {
+                left: showLeftStrip && isSolidStrip ? stripW : 0,
+                right: showRightStrip && isSolidStrip ? stripW : 0,
+              }
+        }
+      />
+
+      {/* Layer z:7 — Unobstructed Main Content Column */}
       <div
         style={{
           position: 'relative',
-          zIndex: 2,
-          flex: 1,
-          minWidth: 0,
-          overflow: 'hidden',
+          zIndex: 7,
+          width: '100%',
+          height: '100%',
+          boxSizing: 'border-box',
           display: 'flex',
           flexDirection: 'column',
-          backgroundColor: paperBg,
+          paddingTop: `${inset.top}px`,
+          paddingRight: `${inset.right + (showRightStrip ? stripW : 0)}px`,
+          paddingBottom: `${inset.bottom}px`,
+          paddingLeft: `${inset.left + (showLeftStrip ? stripW : 0)}px`,
         }}
       >
-        {frontBgSrc ? (
-          <img
-            src={frontBgSrc}
-            alt=""
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              objectFit: isCustomFrontBg ? 'cover' : theme.imageFit,
-              opacity: Math.max(0, Math.min(1, design.illustrationOpacity / 100)),
-              pointerEvents: 'none',
-              zIndex: 0,
-            }}
-          />
-        ) : null}
-        {patternCss !== 'none' ? (
-          <div
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              inset: 0,
-              backgroundImage: patternCss,
-              opacity: Math.max(0, Math.min(1, design.illustrationOpacity / 100)),
-              pointerEvents: 'none',
-              zIndex: 0,
-            }}
-          />
-        ) : null}
-
-        {/* Feathered paper reading veil between illustration and role text */}
-        {effectiveVeilOpacity > 0 ? (
-          <div
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              top: `${scaledVeilInset.top}px`,
-              right: `${scaledVeilInset.right}px`,
-              bottom: `${scaledVeilInset.bottom}px`,
-              left: `${scaledVeilInset.left}px`,
-              borderRadius: `${veilTemplate.radius}px`,
-              backgroundColor: veilColor,
-              boxShadow: `0 0 ${veilTemplate.feather}px ${Math.round(veilTemplate.feather * 0.55)}px ${veilColor}`,
-              pointerEvents: 'none',
-              zIndex: 1,
-            }}
-          />
-        ) : null}
-
-        <SheetFrameOverlay
-          cornerId={resolvedCornerId}
-          borderLine={resolvedBorderLine}
-          cornerSize={design.ornament.size}
-          opacity={resolvedOrnOpacity}
-          color={design.ornament.color || theme.borderColor}
-          isDark={Boolean(theme.isDark)}
-          inset={design.ornament.inset}
-          selected={interactive && selection?.kind === 'ornament'}
-          zIndex={3}
-        />
-
-        {/* Overlaid Night-Order Strips when translucent / floating / minimal */}
-        {showLeftStrip && !isSolidStrip ? (
-          <div
-            style={{
-              position: 'absolute',
-              top: nightCfg.stripStyle === 'floating' ? '14px' : 0,
-              bottom: nightCfg.stripStyle === 'floating' ? '14px' : 0,
-              left: nightCfg.stripStyle === 'floating' ? '8px' : 0,
-              zIndex: 4,
-              display: 'flex',
-            }}
-          >
-            <NightStripColumn
-              side="left"
-              title={nightCfg.firstNightTitle || (locale === 'en' ? 'FIRST NIGHT' : '首个 · 夜晚')}
-              showHeader={nightCfg.showHeader !== false}
-              entries={strips.firstNight}
-              bgColor={stripBg}
-              textColor={stripText}
-              stripStyle={nightCfg.stripStyle}
-              stripWidth={stripW}
-              stripOpacity={nightCfg.stripOpacity}
-              iconSize={nightCfg.iconSize}
-              iconGap={nightCfg.iconGap}
-              iconShape={nightCfg.iconShape}
-              showOrderNumbers={nightCfg.showOrderNumbers}
-              isDarkStrip={isDarkStripComputed}
-              selected={interactive && selection?.kind === 'night-strips'}
-              onSelect={interactive ? ( ) => onSelect?.({ kind: 'night-strips' }) : undefined}
-            />
-          </div>
-        ) : null}
-
-        {showRightStrip && !isSolidStrip ? (
-          <div
-            style={{
-              position: 'absolute',
-              top: nightCfg.stripStyle === 'floating' ? '14px' : 0,
-              bottom: nightCfg.stripStyle === 'floating' ? '14px' : 0,
-              right: nightCfg.stripStyle === 'floating' ? '8px' : 0,
-              zIndex: 4,
-              display: 'flex',
-            }}
-          >
-            <NightStripColumn
-              side="right"
-              title={nightCfg.otherNightTitle || (locale === 'en' ? 'OTHER NIGHTS' : '其他 · 夜晚')}
-              showHeader={nightCfg.showHeader !== false}
-              entries={strips.otherNight}
-              bgColor={stripBg}
-              textColor={stripText}
-              stripStyle={nightCfg.stripStyle}
-              stripWidth={stripW}
-              stripOpacity={nightCfg.stripOpacity}
-              iconSize={nightCfg.iconSize}
-              iconGap={nightCfg.iconGap}
-              iconShape={nightCfg.iconShape}
-              showOrderNumbers={nightCfg.showOrderNumbers}
-              isDarkStrip={isDarkStripComputed}
-              selected={interactive && selection?.kind === 'night-strips'}
-              onSelect={interactive ? () => onSelect?.({ kind: 'night-strips' }) : undefined}
-            />
-          </div>
-        ) : null}
-
-        <div
-          style={{
-            position: 'relative',
-            zIndex: 2,
-            flex: 1,
-            minHeight: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            paddingTop: `${inset.top}px`,
-            paddingRight: `${inset.right + (showRightStrip && !isSolidStrip ? stripW : 0)}px`,
-            paddingBottom: `${inset.bottom}px`,
-            paddingLeft: `${inset.left + (showLeftStrip && !isSolidStrip ? stripW : 0)}px`,
-          }}
-        >
           {/* Floating Corner Elements */}
           {elements.metaBadge.position === 'top-right' || elements.metaBadge.position === 'top-left'
             ? renderMetaBadge(false)
@@ -1889,31 +1933,6 @@ export function ScriptSheetFrontPage({
             </div>
           ) : null}
         </div>
-      </div>
-
-      {/* Right Other-Night Strip (Solid outer column) */}
-      {showRightStrip && isSolidStrip ? (
-        <div style={{ position: 'relative', zIndex: 2, display: 'flex' }}>
-          <NightStripColumn
-            side="right"
-            title={nightCfg.otherNightTitle || (locale === 'en' ? 'OTHER NIGHTS' : '其他 · 夜晚')}
-            showHeader={nightCfg.showHeader !== false}
-            entries={strips.otherNight}
-            bgColor={stripBg}
-            textColor={stripText}
-            stripStyle={nightCfg.stripStyle}
-            stripWidth={stripW}
-            stripOpacity={nightCfg.stripOpacity}
-            iconSize={nightCfg.iconSize}
-            iconGap={nightCfg.iconGap}
-            iconShape={nightCfg.iconShape}
-            showOrderNumbers={nightCfg.showOrderNumbers}
-            isDarkStrip={isDarkStripComputed}
-            selected={interactive && selection?.kind === 'night-strips'}
-            onSelect={interactive ? () => onSelect?.({ kind: 'night-strips' }) : undefined}
-          />
-        </div>
-      ) : null}
     </div>
   )
 }

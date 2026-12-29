@@ -1,6 +1,8 @@
 import type {
   MakerBorderLineStyle,
   MakerCornerOrnamentId,
+  MakerDesignPatternChoice,
+  MakerIllustratedCornerId,
   MakerThemeCategoryId,
 } from './types'
 
@@ -282,18 +284,18 @@ export const MAKER_THEMES: readonly MakerThemeSpec[] = [
   // === 1. classic 钟楼·经典羊皮 (8) ===
   makeLight('vellum-grimoire', '古卷羊皮手札', 'Vellum Grimoire', 'classic', {
     imageFile: 'vellum-grimoire.webp', pattern: 'none', frame: 'ornate-brass',
-    imageFit: 'fill', frontIllustrationOpacity: 76, backIllustrationOpacity: 92,
-    frontContentInset: { top: 46, right: 44, bottom: 42, left: 44 },
-    frontVeil: { inset: { top: 38, right: 36, bottom: 36, left: 36 }, opacity: 0.42, feather: 20, radius: 10 },
+    imageFit: 'fill', frontIllustrationOpacity: 34, backIllustrationOpacity: 92,
+    frontContentInset: { top: 44, right: 36, bottom: 40, left: 36 },
+    frontVeil: { inset: { top: 34, right: 28, bottom: 32, left: 28 }, opacity: 0.84, feather: 30, radius: 12 },
     titleColors: { start: '#3B2618', end: '#1F1610' },
     paperBgColor: '#F6F1E5', accentColor: '#8E3B36', nightStripBgColor: '#3E3328',
     previewGradient: 'linear-gradient(135deg,#EDE3CD,#FBF7EE)',
   }),
   makeLight('vellum-botanical', '炼金草药典籍', 'Apothecary Botanical', 'classic', {
     imageFile: 'vellum-botanical.webp', pattern: 'none', frame: 'filigree',
-    imageFit: 'fill', frontIllustrationOpacity: 72, backIllustrationOpacity: 90,
-    frontContentInset: { top: 50, right: 48, bottom: 46, left: 48 },
-    frontVeil: { inset: { top: 42, right: 40, bottom: 40, left: 40 }, opacity: 0.48, feather: 24, radius: 12 },
+    imageFit: 'fill', frontIllustrationOpacity: 32, backIllustrationOpacity: 90,
+    frontContentInset: { top: 44, right: 38, bottom: 42, left: 38 },
+    frontVeil: { inset: { top: 34, right: 30, bottom: 32, left: 30 }, opacity: 0.84, feather: 30, radius: 12 },
     titleColors: { start: '#2D4529', end: '#1B2C19' },
     paperBgColor: '#F4F1E4', accentColor: '#4E6B47', nightStripBgColor: '#344632',
     previewGradient: 'linear-gradient(135deg,#E2E6D5,#FAF7ED)',
@@ -332,27 +334,27 @@ export const MAKER_THEMES: readonly MakerThemeSpec[] = [
   // === 2. gothic 哥特·暗夜教堂 (8) ===
   makeLight('gothic-cathedral', '哥特暗影教堂', 'Gothic Cathedral', 'gothic', {
     imageFile: 'gothic-cathedral.webp', pattern: 'none', frame: 'filigree',
-    imageFit: 'cover', frontIllustrationOpacity: 50, backIllustrationOpacity: 88,
-    frontContentInset: { top: 56, right: 44, bottom: 52, left: 44 },
-    frontVeil: { inset: { top: 48, right: 36, bottom: 44, left: 36 }, opacity: 0.78, feather: 34, radius: 14 },
+    imageFit: 'cover', frontIllustrationOpacity: 28, backIllustrationOpacity: 88,
+    frontContentInset: { top: 46, right: 36, bottom: 44, left: 36 },
+    frontVeil: { inset: { top: 36, right: 28, bottom: 34, left: 28 }, opacity: 0.86, feather: 34, radius: 14 },
     titleColors: { start: '#332925', end: '#191412' },
     paperBgColor: '#EFECE6', accentColor: '#4B3C36', nightStripBgColor: '#262020',
     previewGradient: 'linear-gradient(135deg,#C8BFB5,#F3EFE9)',
   }),
   makeLight('gothic-clocktower', '午夜维多利亚钟楼', 'Midnight Clocktower', 'gothic', {
     imageFile: 'gothic-clocktower.webp', pattern: 'none', frame: 'ornate-brass',
-    imageFit: 'cover', frontIllustrationOpacity: 48, backIllustrationOpacity: 88,
-    frontContentInset: { top: 52, right: 36, bottom: 54, left: 36 },
-    frontVeil: { inset: { top: 44, right: 28, bottom: 46, left: 28 }, opacity: 0.78, feather: 36, radius: 14 },
+    imageFit: 'cover', frontIllustrationOpacity: 28, backIllustrationOpacity: 88,
+    frontContentInset: { top: 46, right: 34, bottom: 44, left: 34 },
+    frontVeil: { inset: { top: 36, right: 26, bottom: 36, left: 26 }, opacity: 0.86, feather: 34, radius: 14 },
     titleColors: { start: '#1E2E40', end: '#101A26' },
     paperBgColor: '#EDF0F4', accentColor: '#2F4358', nightStripBgColor: '#1E2A38',
     previewGradient: 'linear-gradient(135deg,#B8C5D4,#F2F5F8)',
   }),
   makeLight('gothic-crimson-velvet', '绯红暗夜丝绒', 'Crimson Velvet', 'gothic', {
     imageFile: 'gothic-crimson-velvet.webp', pattern: 'none', frame: 'filigree',
-    imageFit: 'fill', frontIllustrationOpacity: 60, backIllustrationOpacity: 90,
-    frontContentInset: { top: 62, right: 48, bottom: 50, left: 48 },
-    frontVeil: { inset: { top: 52, right: 40, bottom: 42, left: 40 }, opacity: 0.70, feather: 32, radius: 14 },
+    imageFit: 'fill', frontIllustrationOpacity: 30, backIllustrationOpacity: 90,
+    frontContentInset: { top: 48, right: 38, bottom: 44, left: 38 },
+    frontVeil: { inset: { top: 38, right: 30, bottom: 34, left: 30 }, opacity: 0.86, feather: 32, radius: 14 },
     titleColors: { start: '#6E1B22', end: '#360D11' },
     paperBgColor: '#F5ECEA', accentColor: '#7A1F28', nightStripBgColor: '#3D1419',
     previewGradient: 'linear-gradient(135deg,#6A2029,#F2E6E4)',
@@ -390,36 +392,36 @@ export const MAKER_THEMES: readonly MakerThemeSpec[] = [
   // === 3. guofeng 国风·水墨青瓷 (8) ===
   makeLight('guofeng-ink-mountain', '水墨烟岚远山', 'Ink Mountains', 'guofeng', {
     imageFile: 'guofeng-ink-mountain.webp', pattern: 'none', frame: 'scroll-edge',
-    imageFit: 'cover', frontIllustrationOpacity: 58, backIllustrationOpacity: 88,
-    frontContentInset: { top: 44, right: 34, bottom: 50, left: 34 },
-    frontVeil: { inset: { top: 36, right: 26, bottom: 42, left: 26 }, opacity: 0.62, feather: 36, radius: 14 },
+    imageFit: 'cover', frontIllustrationOpacity: 32, backIllustrationOpacity: 88,
+    frontContentInset: { top: 42, right: 34, bottom: 44, left: 34 },
+    frontVeil: { inset: { top: 32, right: 24, bottom: 34, left: 24 }, opacity: 0.84, feather: 34, radius: 14 },
     titleColors: { start: '#242220', end: '#0F0E0D' },
     paperBgColor: '#F5F3EC', accentColor: '#3A3A3A', nightStripBgColor: '#2B2B2B',
     previewGradient: 'linear-gradient(135deg,#C8C6BE,#F8F6F0)',
   }),
   makeLight('guofeng-celadon', '青瓷烟雨江南', 'Celadon Rain', 'guofeng', {
     imageFile: 'guofeng-celadon.webp', pattern: 'none', frame: 'scroll-edge',
-    imageFit: 'cover', frontIllustrationOpacity: 62, backIllustrationOpacity: 88,
-    frontContentInset: { top: 46, right: 36, bottom: 48, left: 36 },
-    frontVeil: { inset: { top: 38, right: 28, bottom: 40, left: 28 }, opacity: 0.58, feather: 34, radius: 14 },
+    imageFit: 'cover', frontIllustrationOpacity: 34, backIllustrationOpacity: 88,
+    frontContentInset: { top: 42, right: 34, bottom: 44, left: 34 },
+    frontVeil: { inset: { top: 32, right: 24, bottom: 34, left: 24 }, opacity: 0.82, feather: 32, radius: 14 },
     titleColors: { start: '#244C47', end: '#142D2A' },
     paperBgColor: '#EFF5F2', accentColor: '#3B6E68', nightStripBgColor: '#254743',
     previewGradient: 'linear-gradient(135deg,#BFD8D2,#F4F8F6)',
   }),
   makeLight('guofeng-huadeng', '华灯初上古街', 'Lantern Street', 'guofeng', {
     imageFile: 'guofeng-huadeng.webp', pattern: 'none', frame: 'scroll-edge',
-    imageFit: 'cover', frontIllustrationOpacity: 54, backIllustrationOpacity: 88,
-    frontContentInset: { top: 44, right: 34, bottom: 54, left: 34 },
-    frontVeil: { inset: { top: 36, right: 26, bottom: 46, left: 26 }, opacity: 0.72, feather: 36, radius: 14 },
+    imageFit: 'cover', frontIllustrationOpacity: 30, backIllustrationOpacity: 88,
+    frontContentInset: { top: 42, right: 34, bottom: 44, left: 34 },
+    frontVeil: { inset: { top: 32, right: 24, bottom: 34, left: 24 }, opacity: 0.86, feather: 34, radius: 14 },
     titleColors: { start: '#7E2C1B', end: '#42170E' },
     paperBgColor: '#F8EFE0', accentColor: '#A8422D', nightStripBgColor: '#4A241A',
     previewGradient: 'linear-gradient(135deg,#E6BF8D,#FAF2E4)',
   }),
   makeLight('guofeng-crimson-scroll', '朱砂宫廷古卷', 'Cinnabar Scroll', 'guofeng', {
     imageFile: 'guofeng-crimson-scroll.webp', pattern: 'none', frame: 'ornate-brass',
-    imageFit: 'fill', frontIllustrationOpacity: 84, backIllustrationOpacity: 94,
-    frontContentInset: { top: 82, right: 64, bottom: 76, left: 64 },
-    frontVeil: { inset: { top: 76, right: 60, bottom: 72, left: 60 }, opacity: 0.30, feather: 12, radius: 4 },
+    imageFit: 'fill', frontIllustrationOpacity: 36, backIllustrationOpacity: 94,
+    frontContentInset: { top: 52, right: 44, bottom: 48, left: 44 },
+    frontVeil: { inset: { top: 42, right: 36, bottom: 38, left: 36 }, opacity: 0.84, feather: 28, radius: 10 },
     titleColors: { start: '#7D1E1A', end: '#420F0D' },
     paperBgColor: '#F7EFE5', accentColor: '#9E2B25', nightStripBgColor: '#5B1A16',
     previewGradient: 'linear-gradient(135deg,#B84639,#F7EFE4)',
@@ -449,18 +451,18 @@ export const MAKER_THEMES: readonly MakerThemeSpec[] = [
   // === 4. astral 星象·炼金秘典 (7) ===
   makeLight('astral-orrery', '浑天星象仪', 'Celestial Orrery', 'astral', {
     imageFile: 'astral-orrery.webp', pattern: 'none', frame: 'ornate-brass',
-    imageFit: 'fill', frontIllustrationOpacity: 74, backIllustrationOpacity: 92,
-    frontContentInset: { top: 48, right: 44, bottom: 44, left: 44 },
-    frontVeil: { inset: { top: 40, right: 36, bottom: 38, left: 36 }, opacity: 0.45, feather: 22, radius: 10 },
+    imageFit: 'fill', frontIllustrationOpacity: 32, backIllustrationOpacity: 92,
+    frontContentInset: { top: 44, right: 36, bottom: 42, left: 36 },
+    frontVeil: { inset: { top: 34, right: 28, bottom: 32, left: 28 }, opacity: 0.84, feather: 30, radius: 12 },
     titleColors: { start: '#223652', end: '#131F30' },
     paperBgColor: '#F2F1EC', accentColor: '#2E4362', nightStripBgColor: '#1D2B40',
     previewGradient: 'linear-gradient(135deg,#CFD7E2,#F6F5F0)',
   }),
   makeLight('astral-tarot', '秘术金色星盘', 'Golden Tarot', 'astral', {
     imageFile: 'astral-tarot.webp', pattern: 'none', frame: 'filigree',
-    imageFit: 'fill', frontIllustrationOpacity: 84, backIllustrationOpacity: 94,
-    frontContentInset: { top: 72, right: 58, bottom: 68, left: 58 },
-    frontVeil: { inset: { top: 66, right: 54, bottom: 64, left: 54 }, opacity: 0.30, feather: 12, radius: 4 },
+    imageFit: 'fill', frontIllustrationOpacity: 34, backIllustrationOpacity: 94,
+    frontContentInset: { top: 46, right: 40, bottom: 44, left: 40 },
+    frontVeil: { inset: { top: 36, right: 32, bottom: 34, left: 32 }, opacity: 0.84, feather: 30, radius: 10 },
     titleColors: { start: '#252C48', end: '#14192B' },
     paperBgColor: '#EEF0F4', accentColor: '#8F6B28', nightStripBgColor: '#202640',
     previewGradient: 'linear-gradient(135deg,#2E3659,#E9EBF0)',
@@ -497,27 +499,27 @@ export const MAKER_THEMES: readonly MakerThemeSpec[] = [
   // === 5. fantasy 奇幻·绘本蒸汽 (7) ===
   makeLight('fantasy-enchanted-forest', '迷雾精灵古林', 'Enchanted Forest', 'fantasy', {
     imageFile: 'fantasy-enchanted-forest.webp', pattern: 'none', frame: 'filigree',
-    imageFit: 'cover', frontIllustrationOpacity: 56, backIllustrationOpacity: 88,
-    frontContentInset: { top: 50, right: 42, bottom: 52, left: 42 },
-    frontVeil: { inset: { top: 42, right: 34, bottom: 44, left: 34 }, opacity: 0.68, feather: 34, radius: 14 },
+    imageFit: 'cover', frontIllustrationOpacity: 32, backIllustrationOpacity: 88,
+    frontContentInset: { top: 44, right: 34, bottom: 44, left: 34 },
+    frontVeil: { inset: { top: 34, right: 24, bottom: 34, left: 24 }, opacity: 0.84, feather: 34, radius: 14 },
     titleColors: { start: '#264830', end: '#15291B' },
     paperBgColor: '#F0F4EE', accentColor: '#3E6B4B', nightStripBgColor: '#24402C',
     previewGradient: 'linear-gradient(135deg,#C4DAC6,#F4F8F2)',
   }),
   makeLight('fantasy-steampunk', '蒸汽黄铜齿轮', 'Steampunk Brass', 'fantasy', {
     imageFile: 'fantasy-steampunk.webp', pattern: 'none', frame: 'ornate-brass',
-    imageFit: 'fill', frontIllustrationOpacity: 72, backIllustrationOpacity: 90,
-    frontContentInset: { top: 52, right: 44, bottom: 48, left: 44 },
-    frontVeil: { inset: { top: 44, right: 36, bottom: 40, left: 36 }, opacity: 0.48, feather: 26, radius: 10 },
+    imageFit: 'fill', frontIllustrationOpacity: 32, backIllustrationOpacity: 90,
+    frontContentInset: { top: 44, right: 36, bottom: 42, left: 36 },
+    frontVeil: { inset: { top: 34, right: 28, bottom: 32, left: 28 }, opacity: 0.86, feather: 32, radius: 12 },
     titleColors: { start: '#5E3A19', end: '#2E1C0B' },
     paperBgColor: '#F3ECE0', accentColor: '#8B5A2B', nightStripBgColor: '#3D2B1A',
     previewGradient: 'linear-gradient(135deg,#D7B98E,#F7F1E6)',
   }),
   makeLight('storybook-fairytale', '暮光童话小镇', 'Twilight Fairytale', 'fantasy', {
     imageFile: 'storybook-fairytale.webp', pattern: 'none', frame: 'double',
-    imageFit: 'cover', frontIllustrationOpacity: 56, backIllustrationOpacity: 88,
-    frontContentInset: { top: 44, right: 34, bottom: 54, left: 34 },
-    frontVeil: { inset: { top: 36, right: 26, bottom: 46, left: 26 }, opacity: 0.70, feather: 36, radius: 14 },
+    imageFit: 'cover', frontIllustrationOpacity: 30, backIllustrationOpacity: 88,
+    frontContentInset: { top: 44, right: 34, bottom: 44, left: 34 },
+    frontVeil: { inset: { top: 34, right: 24, bottom: 34, left: 24 }, opacity: 0.85, feather: 34, radius: 14 },
     titleColors: { start: '#4E3452', end: '#2A1B2C' },
     paperBgColor: '#F6F0E8', accentColor: '#6D4C6E', nightStripBgColor: '#362B45',
     previewGradient: 'linear-gradient(135deg,#D5C5DC,#FAF4EC)',
@@ -547,9 +549,9 @@ export const MAKER_THEMES: readonly MakerThemeSpec[] = [
   // === 6. cyber 现代·赛博霓虹 (6) ===
   makeDark('modern-cyber-neon', '赛博霓虹夜城', 'Cyber Neon', 'cyber', {
     imageFile: 'modern-cyber-neon.webp', pattern: 'none', frame: 'corner-ticks',
-    imageFit: 'fill', frontIllustrationOpacity: 80, backIllustrationOpacity: 92,
-    frontContentInset: { top: 54, right: 48, bottom: 50, left: 48 },
-    frontVeil: { inset: { top: 46, right: 40, bottom: 42, left: 40 }, opacity: 0.55, feather: 20, radius: 8 },
+    imageFit: 'fill', frontIllustrationOpacity: 36, backIllustrationOpacity: 92,
+    frontContentInset: { top: 46, right: 38, bottom: 44, left: 38 },
+    frontVeil: { inset: { top: 36, right: 30, bottom: 34, left: 30 }, opacity: 0.80, feather: 28, radius: 10 },
     titleColors: { start: '#6CE8F7', end: '#38A9CC' },
     paperBgColor: '#0E1525', accentColor: '#3DD9EB', nightStripBgColor: '#070B14',
     previewGradient: 'linear-gradient(135deg,#0F1A38,#2B1842)',
@@ -640,10 +642,98 @@ export function getMakerTheme(themeId: string): MakerThemeSpec {
   return MAKER_THEMES.find((t) => t.id === fixedId) ?? MAKER_THEMES[0]!
 }
 
+export interface MakerIllustratedOrnamentSpec {
+  id: MakerIllustratedCornerId
+  nameZh: string
+  nameEn: string
+  file: string
+  categoryHint: string
+}
+
+/** 12 full-color transparent RGBA WebP corner ornament sets under `public/maker-ornaments/`. */
+export const MAKER_ILLUSTRATED_ORNAMENTS: readonly MakerIllustratedOrnamentSpec[] = [
+  { id: 'art-rust-clockwork', nameZh: '锈钟齿轮', nameEn: 'Clockwork', file: 'rust-clockwork.webp', categoryHint: '蒸汽' },
+  { id: 'art-crimson-rose', nameZh: '绯月玫瑰', nameEn: 'Crimson Rose', file: 'crimson-rose.webp', categoryHint: '哥特' },
+  { id: 'art-astral-compass', nameZh: '群星罗盘', nameEn: 'Astrolabe', file: 'astral-compass.webp', categoryHint: '星象' },
+  { id: 'art-winter-plum', nameZh: '寒梅红梅', nameEn: 'Winter Plum', file: 'winter-plum.webp', categoryHint: '国风' },
+  { id: 'art-merlin-laurel', nameZh: '梅林月桂', nameEn: 'Laurel', file: 'merlin-laurel.webp', categoryHint: '经典' },
+  { id: 'art-pine-cloud', nameZh: '青松云纹', nameEn: 'Pine Cloud', file: 'pine-cloud.webp', categoryHint: '国风' },
+  { id: 'art-baroque-gold', nameZh: '巴洛克金叶', nameEn: 'Baroque Gold', file: 'baroque-gold.webp', categoryHint: '典籍' },
+  { id: 'art-gothic-spire', nameZh: '哥特尖塔', nameEn: 'Gothic Spire', file: 'gothic-spire.webp', categoryHint: '哥特' },
+  { id: 'art-cyber-neon', nameZh: '赛博霓虹', nameEn: 'Cyber Neon', file: 'cyber-neon.webp', categoryHint: '赛博' },
+  { id: 'art-fairytale-vine', nameZh: '童话花藤', nameEn: 'Fairytale Vine', file: 'fairytale-vine.webp', categoryHint: '奇幻' },
+  { id: 'art-abyss-tentacle', nameZh: '深海触手', nameEn: 'Abyss Kraken', file: 'abyss-tentacle.webp', categoryHint: '航海' },
+  { id: 'art-plague-herb', nameZh: '瘟疫草药', nameEn: 'Apothecary', file: 'plague-herb.webp', categoryHint: '炼金' },
+]
+
+export function isIllustratedCornerOrnament(id: string): id is MakerIllustratedCornerId {
+  return id.startsWith('art-') && MAKER_ILLUSTRATED_ORNAMENTS.some((o) => o.id === id)
+}
+
+export function resolveOrnamentImageUrl(id: string): string | null {
+  const spec = MAKER_ILLUSTRATED_ORNAMENTS.find((o) => o.id === id)
+  if (!spec) return null
+  const cleanBase = BASE.endsWith('/') ? BASE : `${BASE}/`
+  return `${cleanBase}maker-ornaments/${spec.file}`
+}
+
+export interface MakerPaperPreset {
+  id: string
+  labelZh: string
+  labelEn: string
+  hex: string | null
+}
+
+/** 9 quick paper base color presets (matching Dogyupi & Merlin ink-saving / tinted paper options). */
+export const MAKER_PAPER_PRESETS: readonly MakerPaperPreset[] = [
+  { id: 'auto', labelZh: '跟随主题', labelEn: 'Follow Theme', hex: null },
+  { id: 'white', labelZh: '纯白 · 极简省墨', labelEn: 'Pure White', hex: '#FFFFFF' },
+  { id: 'ivory', labelZh: '象牙白 · 柔和护眼', labelEn: 'Soft Ivory', hex: '#FCFAF5' },
+  { id: 'xuan', labelZh: '宣纸米白 · 国风温润', labelEn: 'Xuan Paper', hex: '#F7F2E7' },
+  { id: 'parchment', labelZh: '羊皮暖米 · 复古纸感', labelEn: 'Warm Parchment', hex: '#F2E7D0' },
+  { id: 'tea', labelZh: '古卷茶黄 · 手稿质感', labelEn: 'Aged Tea', hex: '#EAE0C8' },
+  { id: 'celadon-grey', labelZh: '月白青灰 · 清冷素雅', labelEn: 'Mist Slate', hex: '#EEF2F5' },
+  { id: 'sage', labelZh: '雾霭浅绿 · 清新自然', labelEn: 'Pale Sage', hex: '#EDF3EE' },
+  { id: 'obsidian', labelZh: '暗夜炭墨 · 深色秘典', labelEn: 'Night Ink', hex: '#1B1A1E' },
+]
+
+export const MAKER_PATTERN_OPTIONS: readonly {
+  id: MakerDesignPatternChoice
+  labelZh: string
+  labelEn: string
+}[] = [
+  { id: 'auto', labelZh: '跟随主题底纹', labelEn: 'Follow Theme' },
+  { id: 'none', labelZh: '无底纹（纯净省墨）', labelEn: 'None' },
+  { id: 'parchment', labelZh: '羊皮肌理', labelEn: 'Parchment' },
+  { id: 'linen', labelZh: '亚麻织纹', labelEn: 'Linen' },
+  { id: 'diamond-grid', labelZh: '西式菱格', labelEn: 'Diamond Grid' },
+  { id: 'starfield', labelZh: '秘典星点', labelEn: 'Starfield' },
+  { id: 'ink-clouds', labelZh: '中式云波', labelEn: 'Ink Clouds' },
+  { id: 'botanical-dots', labelZh: '草木点纹', labelEn: 'Botanical Dots' },
+  { id: 'gothic-arch', labelZh: '哥特拱廊', labelEn: 'Gothic Arch' },
+  { id: 'art-deco', labelZh: '放射几何', labelEn: 'Art Deco' },
+  { id: 'waves', labelZh: '青海波浪', labelEn: 'Waves' },
+  { id: 'hex-grid', labelZh: '赛博蜂巢', labelEn: 'Hex Grid' },
+  { id: 'ledger-lines', labelZh: '古账横线', labelEn: 'Ledger Lines' },
+]
+
+export const MAKER_NIGHT_STRIP_SWATCHES: readonly { hex: string; labelZh: string }[] = [
+  { hex: '#EFE8DA', labelZh: '米白省墨' },
+  { hex: '#E4EDF5', labelZh: '冰雾浅蓝' },
+  { hex: '#9C1C1E', labelZh: '宫灯御红' },
+  { hex: '#781F2B', labelZh: '血月酒红' },
+  { hex: '#6B4423', labelZh: '古铜胡桃' },
+  { hex: '#2E5C42', labelZh: '森野苔绿' },
+  { hex: '#1E6668', labelZh: '仙侠玉青' },
+  { hex: '#254678', labelZh: '江户靛蓝' },
+  { hex: '#4A2D82', labelZh: '奥术星紫' },
+  { hex: '#38343C', labelZh: '经典炭灰' },
+]
+
 /**
  * Resolve each theme's default corner ornament & border line style.
- * Illustrated WebP themes get subtle-opacity matching corner ornaments without double-stroking
- * their painted edges; procedural themes keep crisp line borders alongside matching corners.
+ * Non-minimal themes default to vivid full-color RGBA illustrated corners (`art-*`, opacity 96)
+ * that break over the side night-order strips; minimal ink-saver themes keep crisp vector frames.
  */
 export function resolveThemeDefaultOrnament(
   theme: MakerThemeSpec,
@@ -655,30 +745,43 @@ export function resolveThemeDefaultOrnament(
 } {
   let cornerId: Exclude<MakerCornerOrnamentId, 'auto'>
   if (theme.id === 'fantasy-steampunk') {
-    cornerId = 'brass-gear'
-  } else if (
-    theme.id === 'fantasy-enchanted-forest' ||
-    theme.id === 'storybook-fairytale' ||
-    theme.id === 'vellum-botanical'
-  ) {
-    cornerId = 'botanical'
-  } else if (theme.category === 'guofeng') {
-    cornerId = 'chinese-cloud'
+    cornerId = 'art-rust-clockwork'
+  } else if (theme.id === 'gothic-crimson-velvet' || theme.id === 'gothic-blood-moon') {
+    cornerId = 'art-crimson-rose'
   } else if (theme.category === 'gothic') {
-    cornerId = 'gothic-arch'
+    cornerId = 'art-gothic-spire'
   } else if (theme.category === 'astral') {
-    cornerId = 'astral-compass'
-  } else if (theme.category === 'cyber') {
-    cornerId = 'art-deco'
+    cornerId = 'art-astral-compass'
+  } else if (
+    theme.id === 'guofeng-crimson-scroll' ||
+    theme.id === 'guofeng-huadeng' ||
+    theme.id === 'guofeng-amber-tea'
+  ) {
+    cornerId = 'art-winter-plum'
+  } else if (theme.category === 'guofeng') {
+    cornerId = 'art-pine-cloud'
+  } else if (theme.id === 'vellum-botanical') {
+    cornerId = 'art-merlin-laurel'
+  } else if (theme.id === 'classic-slate-ink' || theme.id === 'classic-ivory-press') {
+    cornerId = 'art-merlin-laurel'
   } else if (theme.category === 'classic') {
-    cornerId = 'filigree'
+    cornerId = 'art-baroque-gold'
+  } else if (theme.id === 'storybook-fairytale' || theme.id === 'fantasy-enchanted-forest') {
+    cornerId = 'art-fairytale-vine'
+  } else if (theme.id === 'fantasy-ocean-chart' || theme.id === 'fantasy-frost-pine') {
+    cornerId = 'art-abyss-tentacle'
+  } else if (theme.id === 'fantasy-emerald-wood' || theme.id === 'fantasy-amber-desert') {
+    cornerId = 'art-plague-herb'
+  } else if (theme.category === 'cyber') {
+    cornerId = 'art-cyber-neon'
   } else if (theme.category === 'minimal') {
     cornerId = theme.frame === 'none' ? 'none' : 'art-deco'
   } else {
-    cornerId = 'filigree'
+    cornerId = 'art-baroque-gold'
   }
 
-  const borderLine: Exclude<MakerBorderLineStyle, 'auto'> = hasBgImage
+  const isMinimal = theme.category === 'minimal'
+  const borderLine: Exclude<MakerBorderLineStyle, 'auto'> = !isMinimal
     ? 'none'
     : theme.frame === 'none'
       ? 'none'
@@ -689,7 +792,7 @@ export function resolveThemeDefaultOrnament(
   return {
     cornerId,
     borderLine,
-    defaultOpacity: hasBgImage ? 48 : 74,
+    defaultOpacity: isMinimal ? (hasBgImage ? 52 : 74) : 96,
   }
 }
 

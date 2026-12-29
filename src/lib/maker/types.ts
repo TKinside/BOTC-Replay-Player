@@ -131,9 +131,21 @@ export type MakerDividerStyle =
   | 'bracket'
   | 'minimal'
 
-export type MakerCornerOrnamentId =
-  | 'auto'
-  | 'none'
+export type MakerIllustratedCornerId =
+  | 'art-rust-clockwork'
+  | 'art-crimson-rose'
+  | 'art-astral-compass'
+  | 'art-winter-plum'
+  | 'art-merlin-laurel'
+  | 'art-pine-cloud'
+  | 'art-baroque-gold'
+  | 'art-gothic-spire'
+  | 'art-cyber-neon'
+  | 'art-fairytale-vine'
+  | 'art-abyss-tentacle'
+  | 'art-plague-herb'
+
+export type MakerVectorCornerId =
   | 'filigree'
   | 'brass-gear'
   | 'gothic-arch'
@@ -142,16 +154,46 @@ export type MakerCornerOrnamentId =
   | 'astral-compass'
   | 'art-deco'
 
+export type MakerCornerOrnamentId =
+  | 'auto'
+  | 'none'
+  | MakerIllustratedCornerId
+  | MakerVectorCornerId
+
 export type MakerBorderLineStyle = 'auto' | 'none' | 'single' | 'double'
+
+export type MakerDesignPatternChoice =
+  | 'auto'
+  | 'none'
+  | 'parchment'
+  | 'linen'
+  | 'diamond-grid'
+  | 'starfield'
+  | 'ink-clouds'
+  | 'botanical-dots'
+  | 'gothic-arch'
+  | 'art-deco'
+  | 'waves'
+  | 'hex-grid'
+  | 'ledger-lines'
 
 export interface MakerCornerOrnamentConfig {
   cornerId: MakerCornerOrnamentId
   borderLine: MakerBorderLineStyle
+  /** Vector SVG corner size in px (A4 baseline, 24–80). */
   size: number
+  /** Illustrated RGBA WebP / custom corner image size in px (A4 baseline, 100–280). */
+  artSize: number
   inset: number
   opacity: number
   color: string
   applyToBack: boolean
+  /** When true, illustrated corners and custom header/footer bleed OVER left & right night-order strips. */
+  bleedOverNightStrips: boolean
+  /** Optional custom single top-left transparent PNG/WebP corner data URL or URL (auto-mirrored to 4 corners). */
+  customCornerUrl: string
+  /** Optional custom full-sheet transparent PNG/WebP overlay frame data URL or URL. */
+  customOverlayUrl: string
 }
 
 export type MakerRoleIconFrame = 'none' | 'circle-disc' | 'ring' | 'diamond' | 'square'
@@ -392,6 +434,7 @@ export interface MakerNightOrderConfig {
 export interface MakerDesignConfig {
   themeId: string
   paperBgColor: string
+  patternId: MakerDesignPatternChoice
   nightStripBgColor: string
   nightStripTextColor: string
   illustrationOpacity: number
@@ -515,19 +558,24 @@ export const MAKER_TEAM_ORDER: readonly MakerRoleTeam[] = [
 export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
   themeId: 'vellum-grimoire',
   paperBgColor: '#F6F1E5',
+  patternId: 'auto',
   nightStripBgColor: '#3E3328',
   nightStripTextColor: '#FBF8F0',
-  illustrationOpacity: 76,
+  illustrationOpacity: 34,
   veilOpacity: null,
   veilMarginScale: 1,
   ornament: {
     cornerId: 'auto',
     borderLine: 'auto',
     size: 42,
-    inset: 10,
-    opacity: 72,
+    artSize: 188,
+    inset: 0,
+    opacity: 96,
     color: '',
     applyToBack: true,
+    bleedOverNightStrips: true,
+    customCornerUrl: '',
+    customOverlayUrl: '',
   },
   customImages: {
     headerUrl: '',
@@ -711,7 +759,24 @@ export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): Mak
       typeof raw.veilMarginScale === 'number' && Number.isFinite(raw.veilMarginScale)
         ? Math.max(0.6, Math.min(1.3, raw.veilMarginScale))
         : base.veilMarginScale,
-    ornament: { ...base.ornament, ...(raw.ornament ?? {}) },
+    patternId:
+      typeof raw.patternId === 'string' ? raw.patternId : base.patternId,
+    ornament: {
+      ...base.ornament,
+      ...(raw.ornament ?? {}),
+      artSize:
+        typeof raw.ornament?.artSize === 'number' && Number.isFinite(raw.ornament.artSize)
+          ? Math.max(100, Math.min(280, Math.round(raw.ornament.artSize)))
+          : base.ornament.artSize,
+      bleedOverNightStrips:
+        typeof raw.ornament?.bleedOverNightStrips === 'boolean'
+          ? raw.ornament.bleedOverNightStrips
+          : base.ornament.bleedOverNightStrips,
+      customCornerUrl:
+        typeof raw.ornament?.customCornerUrl === 'string' ? raw.ornament.customCornerUrl : '',
+      customOverlayUrl:
+        typeof raw.ornament?.customOverlayUrl === 'string' ? raw.ornament.customOverlayUrl : '',
+    },
     customImages: { ...base.customImages, ...(raw.customImages ?? {}) },
     titleArt: { ...base.titleArt, ...(raw.titleArt ?? {}) },
     layout: { ...base.layout, ...(raw.layout ?? {}) },

@@ -4,7 +4,13 @@ import {
   computeAllNightOrderCandidates,
   diagnoseNightOrderMismatches,
 } from '@/lib/maker/nightOrder'
-import { getMakerTheme } from '@/lib/maker/themes'
+import {
+  MAKER_ILLUSTRATED_ORNAMENTS,
+  getMakerTheme,
+  isIllustratedCornerOrnament,
+  resolveOrnamentImageUrl,
+  resolveThemeDefaultOrnament,
+} from '@/lib/maker/themes'
 import {
   MAKER_TEAM_ORDER,
   hydrateMakerDesign,
@@ -35,9 +41,7 @@ import {
 import { IconArrowDown, IconArrowUp, IconUpload } from '../MakerIcons'
 import { MakerAccordion, MakerSwitch } from '../MakerPrimitives'
 
-const ORNAMENT_OPTIONS: readonly { id: MakerCornerOrnamentId; zh: string; en: string }[] = [
-  { id: 'auto', zh: '随主题', en: 'Auto' },
-  { id: 'none', zh: '无', en: 'None' },
+const ORNAMENT_VECTOR_OPTIONS: readonly { id: MakerCornerOrnamentId; zh: string; en: string }[] = [
   { id: 'filigree', zh: '卷草雕花', en: 'Filigree' },
   { id: 'brass-gear', zh: '黄铜齿轮', en: 'Brass Gear' },
   { id: 'gothic-arch', zh: '哥特尖拱', en: 'Gothic' },
@@ -239,6 +243,13 @@ export function ElementInspectorPanel({
   }
 
   if (selection.kind === 'ornament') {
+    const defOrn = resolveThemeDefaultOrnament(theme, false)
+    const effectiveCorner = ornament.cornerId === 'auto' ? defOrn.cornerId : ornament.cornerId
+    const usingArt =
+      Boolean(ornament.customCornerUrl) ||
+      Boolean(ornament.customOverlayUrl) ||
+      isIllustratedCornerOrnament(effectiveCorner)
+
     return (
       <div className="space-y-4 text-[12px]" data-testid="maker-inspector-ornament">
         <div className="flex items-center justify-between">
@@ -252,10 +263,14 @@ export function ElementInspectorPanel({
                 cornerId: 'auto',
                 borderLine: 'auto',
                 size: 42,
-                inset: 10,
-                opacity: 72,
+                artSize: 188,
+                inset: 0,
+                opacity: 96,
                 color: '',
                 applyToBack: true,
+                bleedOverNightStrips: true,
+                customCornerUrl: '',
+                customOverlayUrl: '',
               })
             }
             className="text-[11px] text-[var(--accent)] hover:underline"
@@ -264,20 +279,88 @@ export function ElementInspectorPanel({
           </button>
         </div>
 
+        <div className="grid grid-cols-2 gap-1.5">
+          {([
+            ['auto', locale === 'en' ? 'Follow Theme' : '随主题'],
+            ['none', locale === 'en' ? 'None' : '无角饰'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              data-testid={`maker-ornament-${id}`}
+              onClick={() => updateOrnament({ cornerId: id, customCornerUrl: '', customOverlayUrl: '' })}
+              className={`h-8 rounded-md border px-2 text-[11px] transition-colors ${
+                ornament.cornerId === id && !ornament.customCornerUrl && !ornament.customOverlayUrl
+                  ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                  : 'border-[var(--line)] bg-[var(--bg-elevated)]/70 text-[var(--ink)] hover:border-[var(--brass)]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
         <div className="space-y-1.5">
           <span className="text-[11px] text-[var(--ink-muted)]">
-            {locale === 'en' ? 'Corner Style' : '角饰样式'}
+            {locale === 'en' ? 'Illustrated Corners (12 Sets)' : '全彩手绘透明角饰（12 套）'}
           </span>
           <div className="grid grid-cols-3 gap-1.5">
-            {ORNAMENT_OPTIONS.map((opt) => {
-              const active = ornament.cornerId === opt.id
+            {MAKER_ILLUSTRATED_ORNAMENTS.map((item) => {
+              const active = ornament.cornerId === item.id && !ornament.customCornerUrl && !ornament.customOverlayUrl
+              const url = resolveOrnamentImageUrl(item.id)
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={`maker-ornament-${item.id}`}
+                  onClick={() =>
+                    updateOrnament({
+                      cornerId: item.id,
+                      borderLine: ornament.borderLine === 'auto' ? 'none' : ornament.borderLine,
+                      opacity: ornament.opacity < 40 ? 96 : ornament.opacity,
+                      customCornerUrl: '',
+                      customOverlayUrl: '',
+                    })
+                  }
+                  className={`group overflow-hidden rounded-md border text-left transition-colors ${
+                    active
+                      ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
+                      : 'border-[var(--line)] hover:border-[var(--brass)]'
+                  }`}
+                >
+                  <div
+                    className="relative h-14 w-full overflow-hidden"
+                    style={{ background: 'linear-gradient(90deg, #2E221B 0 28%, #F8F3E6 28% 100%)' }}
+                  >
+                    {url ? (
+                      <img
+                        src={url}
+                        alt=""
+                        loading="lazy"
+                        className="absolute top-0 left-0 h-14 w-14 object-contain object-top-left"
+                      />
+                    ) : null}
+                  </div>
+                  <div className="truncate bg-[var(--bg-elevated)] px-1.5 py-1 text-center text-[10px] text-[var(--ink)]">
+                    {locale === 'en' ? item.nameEn : item.nameZh}
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <MakerAccordion title={locale === 'en' ? 'Vector Ink-Saver Corners' : '极简矢量线框（省墨）'}>
+          <div className="grid grid-cols-3 gap-1.5">
+            {ORNAMENT_VECTOR_OPTIONS.map((opt) => {
+              const active = ornament.cornerId === opt.id && !ornament.customCornerUrl && !ornament.customOverlayUrl
               return (
                 <button
                   key={opt.id}
                   type="button"
                   data-testid={`maker-ornament-${opt.id}`}
-                  onClick={() => updateOrnament({ cornerId: opt.id })}
-                  className={`h-8 rounded-md border px-1.5 text-[11px] transition-colors ${
+                  onClick={() => updateOrnament({ cornerId: opt.id, customCornerUrl: '', customOverlayUrl: '' })}
+                  className={`h-7 rounded-md border px-1 text-[11px] transition-colors ${
                     active
                       ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
                       : 'border-[var(--line)] bg-[var(--bg-elevated)]/70 text-[var(--ink)] hover:border-[var(--brass)]'
@@ -288,7 +371,15 @@ export function ElementInspectorPanel({
               )
             })}
           </div>
-        </div>
+        </MakerAccordion>
+
+        <MakerSwitch
+          testId="maker-ornament-bleed-switch"
+          label={locale === 'en' ? 'Bleed Over Night Strips' : '破界跨越夜序条'}
+          description={locale === 'en' ? 'Corner art overlaps left & right strips' : '角饰压过两侧夜序条并自动避让图标'}
+          checked={ornament.bleedOverNightStrips}
+          onChange={(bleedOverNightStrips) => updateOrnament({ bleedOverNightStrips })}
+        />
 
         <SegmentedRow<MakerBorderLineStyle>
           label={locale === 'en' ? 'Border Line' : '外框细线'}
@@ -302,22 +393,41 @@ export function ElementInspectorPanel({
           onChange={(borderLine) => updateOrnament({ borderLine })}
         />
 
-        <label className="block space-y-1">
-          <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
-            <span>{locale === 'en' ? 'Ornament Size' : '角饰大小'}</span>
-            <span>{ornament.size}px</span>
-          </div>
-          <input
-            data-testid="maker-ornament-size-slider"
-            type="range"
-            min={24}
-            max={84}
-            step={2}
-            value={ornament.size}
-            onChange={(e) => updateOrnament({ size: Number(e.target.value) })}
-            className="w-full accent-[var(--accent)]"
-          />
-        </label>
+        {usingArt ? (
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Corner Art Size' : '彩绘角饰尺寸'}</span>
+              <span>{ornament.artSize}px</span>
+            </div>
+            <input
+              data-testid="maker-ornament-size-slider"
+              type="range"
+              min={100}
+              max={280}
+              step={4}
+              value={ornament.artSize}
+              onChange={(e) => updateOrnament({ artSize: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        ) : (
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>{locale === 'en' ? 'Vector Size' : '线框角饰大小'}</span>
+              <span>{ornament.size}px</span>
+            </div>
+            <input
+              data-testid="maker-ornament-size-slider"
+              type="range"
+              min={24}
+              max={84}
+              step={2}
+              value={ornament.size}
+              onChange={(e) => updateOrnament({ size: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
+        )}
 
         <label className="block space-y-1">
           <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
@@ -326,8 +436,8 @@ export function ElementInspectorPanel({
           </div>
           <input
             type="range"
-            min={4}
-            max={36}
+            min={-12}
+            max={24}
             step={1}
             value={ornament.inset}
             onChange={(e) => updateOrnament({ inset: Number(e.target.value) })}
@@ -342,7 +452,7 @@ export function ElementInspectorPanel({
           </div>
           <input
             type="range"
-            min={20}
+            min={0}
             max={100}
             step={2}
             value={ornament.opacity}
@@ -354,7 +464,7 @@ export function ElementInspectorPanel({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] text-[var(--ink-muted)]">
-              {locale === 'en' ? 'Ornament Color' : '角饰配色'}
+              {locale === 'en' ? 'Vector / Line Color' : '矢量与细线配色'}
             </span>
             {ornament.color ? (
               <button
@@ -386,6 +496,46 @@ export function ElementInspectorPanel({
             />
           </div>
         </div>
+
+        <MakerAccordion title={locale === 'en' ? 'Custom Transparent PNG' : '自定义透明角饰 / 边框图'}>
+          <div className="space-y-2">
+            {([
+              ['customCornerUrl', locale === 'en' ? 'Single Corner PNG (auto-mirrored)' : '单角透明 PNG（自动镜像四角）'],
+              ['customOverlayUrl', locale === 'en' ? 'Full-Sheet Overlay PNG' : '整页透明边框 PNG'],
+            ] as const).map(([field, label]) => (
+              <div key={field} className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
+                  <span>{label}</span>
+                  {ornament[field] ? (
+                    <button
+                      type="button"
+                      onClick={() => updateOrnament({ [field]: '' })}
+                      className="text-[10px] text-[var(--accent)] hover:underline"
+                    >
+                      {locale === 'en' ? 'Clear' : '清除'}
+                    </button>
+                  ) : null}
+                </div>
+                <label className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--ink)] hover:bg-[var(--bg-desk)]/60">
+                  <IconUpload size={12} />
+                  <span>{ornament[field] ? (locale === 'en' ? 'Replace Image' : '替换图片') : (locale === 'en' ? 'Upload PNG/WebP' : '上传 PNG / WebP')}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/webp,image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0]
+                      if (!file) return
+                      const dataUrl = await readImageFileAsDataUrl(file)
+                      updateOrnament({ [field]: dataUrl, opacity: Math.max(ornament.opacity, 92) })
+                      e.target.value = ''
+                    }}
+                  />
+                </label>
+              </div>
+            ))}
+          </div>
+        </MakerAccordion>
 
         <MakerSwitch
           label={locale === 'en' ? 'Apply to Back Cover' : '同步应用于背面'}

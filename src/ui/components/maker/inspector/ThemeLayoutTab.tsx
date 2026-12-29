@@ -6,10 +6,15 @@ import {
   type MakerFontCategory,
 } from '@/lib/maker/fontRegistry'
 import {
+  MAKER_ILLUSTRATED_ORNAMENTS,
+  MAKER_NIGHT_STRIP_SWATCHES,
+  MAKER_PAPER_PRESETS,
+  MAKER_PATTERN_OPTIONS,
   MAKER_THEME_CATEGORIES,
   MAKER_THEMES,
   getMakerTheme,
   resolveEffectiveFrontVeilOpacity,
+  resolveOrnamentImageUrl,
   resolveThemeImageUrl,
   type MakerThemeSpec,
 } from '@/lib/maker/themes'
@@ -21,6 +26,7 @@ import {
   type MakerCornerOrnamentId,
   type MakerCustomFontAsset,
   type MakerDesignConfig,
+  type MakerDesignPatternChoice,
   type MakerDividerStyle,
   type MakerRoleCardStyle,
   type MakerThemeCategoryId,
@@ -45,8 +51,7 @@ export interface ThemeLayoutTabProps {
   onNotify: (msg: string) => void
 }
 
-const PAPER_SWATCHES = ['#FFFFFF', '#FCFAF5', '#F6F1E5', '#F2E7D0', '#EDF3F0', '#EEF1F6', '#1B1A1E', '#0E1525']
-const STRIP_SWATCHES = ['#3E3328', '#262020', '#5B1A16', '#1E2A38', '#254743', '#3D2B1A', '#283052', '#070B14']
+const STRIP_SWATCHES = MAKER_NIGHT_STRIP_SWATCHES.map((s) => s.hex)
 
 const TEXTURES: readonly { id: TitleTextureId; label: string }[] = [
   { id: 'none', label: '无' },
@@ -219,9 +224,397 @@ export function ThemeLayoutTab({
         ))}
       </div>
 
-      {/* Themes Gallery */}
+      {/* Themes Gallery + Merlin-style Independent Layer Mixer */}
       {subTab === 'themes' ? (
         <div className="flex-1 space-y-4 overflow-y-auto p-3 text-[12px]">
+          {/* Independent Layer Mixer */}
+          <div className="space-y-3 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-[var(--ink)]">
+                {locale === 'en' ? 'Layer Mixer (Paper · Pattern · Strips · Corners)' : '独立图层拼接'}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateDesign((prev) => ({
+                    ...prev,
+                    paperBgColor: activeTheme.paperBgColor,
+                    patternId: 'auto',
+                    nightStripBgColor: activeTheme.nightStripBgColor,
+                    nightStripTextColor: activeTheme.nightStripTextColor,
+                    illustrationOpacity: activeTheme.frontIllustrationOpacity,
+                    veilOpacity: null,
+                    ornament: {
+                      ...prev.ornament,
+                      cornerId: 'auto',
+                      borderLine: 'auto',
+                      artSize: 188,
+                      inset: 0,
+                      opacity: 96,
+                      color: '',
+                      bleedOverNightStrips: true,
+                      customCornerUrl: '',
+                      customOverlayUrl: '',
+                    },
+                  }))
+                }
+                className="text-[10px] text-[var(--accent)] hover:underline"
+              >
+                {locale === 'en' ? 'Follow Theme' : '全部随主题'}
+              </button>
+            </div>
+
+            {/* 9 Paper Base Presets */}
+            <div className="space-y-1">
+              <span className="text-[11px] text-[var(--ink-muted)]">
+                {locale === 'en' ? 'Paper Base Color' : '纸面底色（9 款快捷纸底）'}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <select
+                  data-testid="maker-paper-preset-select"
+                  value={
+                    MAKER_PAPER_PRESETS.find((p) => p.hex?.toLowerCase() === design.paperBgColor.toLowerCase())?.id ??
+                    (design.paperBgColor.toLowerCase() === activeTheme.paperBgColor.toLowerCase() ? 'auto' : 'custom')
+                  }
+                  onChange={(e) => {
+                    const found = MAKER_PAPER_PRESETS.find((p) => p.id === e.target.value)
+                    if (!found) return
+                    const nextPaper = found.hex ?? activeTheme.paperBgColor
+                    onUpdateDesign((prev) => ({ ...prev, paperBgColor: nextPaper }))
+                  }}
+                  className="input-field h-8 min-w-0 flex-1 rounded-md text-[11px]"
+                >
+                  {MAKER_PAPER_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {locale === 'en' ? p.labelEn : p.labelZh}
+                    </option>
+                  ))}
+                  <option value="custom">{locale === 'en' ? 'Custom Color' : '自定义颜色'}</option>
+                </select>
+                <input
+                  type="color"
+                  aria-label="自定义纸底色"
+                  value={design.paperBgColor}
+                  onChange={(e) => onUpdateDesign((prev) => ({ ...prev, paperBgColor: e.target.value }))}
+                  className="h-7 w-8 shrink-0 cursor-pointer rounded border border-[var(--line)] bg-transparent p-0.5"
+                />
+              </div>
+            </div>
+
+            {/* 13 Independent Pattern Options */}
+            <div className="space-y-1">
+              <span className="text-[11px] text-[var(--ink-muted)]">
+                {locale === 'en' ? 'Paper Pattern' : '纸面底纹（独立混搭）'}
+              </span>
+              <select
+                data-testid="maker-pattern-select"
+                value={design.patternId}
+                onChange={(e) =>
+                  onUpdateDesign((prev) => ({
+                    ...prev,
+                    patternId: e.target.value as MakerDesignPatternChoice,
+                  }))
+                }
+                className="input-field h-8 w-full rounded-md text-[11px]"
+              >
+                {MAKER_PATTERN_OPTIONS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {locale === 'en' ? p.labelEn : p.labelZh}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Night Strip Color Swatches */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] text-[var(--ink-muted)]">
+                  {locale === 'en' ? 'Night Strips Color' : '左右夜序条配色'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateDesign((prev) => ({
+                      ...prev,
+                      nightStripBgColor: activeTheme.nightStripBgColor,
+                      nightStripTextColor: activeTheme.nightStripTextColor,
+                    }))
+                  }
+                  className="text-[10px] text-[var(--accent)] hover:underline"
+                >
+                  {locale === 'en' ? 'Theme' : '随主题'}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {MAKER_NIGHT_STRIP_SWATCHES.map((sw) => {
+                  const isLight = sw.hex.toLowerCase().startsWith('#e') || sw.hex.toLowerCase().startsWith('#f')
+                  return (
+                    <button
+                      key={sw.hex}
+                      type="button"
+                      title={sw.labelZh}
+                      onClick={() =>
+                        onUpdateDesign((prev) => ({
+                          ...prev,
+                          nightStripBgColor: sw.hex,
+                          nightStripTextColor: isLight ? '#282018' : '#FBF8F0',
+                        }))
+                      }
+                      className={`size-5 rounded-full border ${
+                        design.nightStripBgColor.toLowerCase() === sw.hex.toLowerCase()
+                          ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/35'
+                          : 'border-[var(--line)]'
+                      }`}
+                      style={{ backgroundColor: sw.hex }}
+                    />
+                  )
+                })}
+                <input
+                  type="color"
+                  aria-label="自定义夜序条色"
+                  value={design.nightStripBgColor}
+                  onChange={(e) => onUpdateDesign((prev) => ({ ...prev, nightStripBgColor: e.target.value }))}
+                  className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
+                />
+              </div>
+            </div>
+
+            {/* 12 Illustrated Transparent Corner Ornaments */}
+            <div className="space-y-2 border-t border-[var(--line)] pt-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium text-[var(--ink)]">
+                  {locale === 'en' ? 'Corner Ornaments (12 Art Sets)' : '全彩四角装饰（12 套彩绘）'}
+                </span>
+                <div className="flex items-center gap-1">
+                  {([
+                    ['auto', '随主题'],
+                    ['none', '无'],
+                  ] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateDesign((prev) => ({
+                          ...prev,
+                          ornament: {
+                            ...prev.ornament,
+                            cornerId: id,
+                            customCornerUrl: '',
+                            customOverlayUrl: '',
+                          },
+                        }))
+                      }
+                      className={`rounded border px-1.5 py-0.5 text-[10px] transition-colors ${
+                        design.ornament.cornerId === id &&
+                        !design.ornament.customCornerUrl &&
+                        !design.ornament.customOverlayUrl
+                          ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                          : 'border-[var(--line)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {MAKER_ILLUSTRATED_ORNAMENTS.map((item) => {
+                  const active =
+                    design.ornament.cornerId === item.id &&
+                    !design.ornament.customCornerUrl &&
+                    !design.ornament.customOverlayUrl
+                  const url = resolveOrnamentImageUrl(item.id)
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={`maker-ornament-art-${item.id}`}
+                      onClick={() =>
+                        onUpdateDesign((prev) => ({
+                          ...prev,
+                          ornament: {
+                            ...prev.ornament,
+                            cornerId: item.id,
+                            borderLine: prev.ornament.borderLine === 'auto' ? 'none' : prev.ornament.borderLine,
+                            opacity: prev.ornament.opacity < 40 ? 96 : prev.ornament.opacity,
+                            customCornerUrl: '',
+                            customOverlayUrl: '',
+                          },
+                        }))
+                      }
+                      className={`overflow-hidden rounded-md border text-left transition-colors ${
+                        active
+                          ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
+                          : 'border-[var(--line)] hover:border-[var(--brass)]'
+                      }`}
+                    >
+                      <div
+                        className="relative h-14 w-full overflow-hidden"
+                        style={{ background: 'linear-gradient(90deg, #2E221B 0 28%, #F8F3E6 28% 100%)' }}
+                      >
+                        {url ? (
+                          <img
+                            src={url}
+                            alt=""
+                            loading="lazy"
+                            className="absolute top-0 left-0 h-14 w-14 object-contain object-top-left"
+                          />
+                        ) : null}
+                      </div>
+                      <div className="truncate bg-[var(--bg-panel)] px-1 py-0.5 text-center text-[10px] text-[var(--ink)]">
+                        {locale === 'en' ? item.nameEn : item.nameZh}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <MakerSwitch
+                testId="maker-ornament-bleed-switch"
+                label={locale === 'en' ? 'Bleed Over Night Strips' : '破界花饰跨越夜序条'}
+                description={locale === 'en' ? 'Corner art overlaps left & right night strips' : '角饰压过两侧夜序条，图标自动留白避让'}
+                checked={design.ornament.bleedOverNightStrips}
+                onChange={(bleedOverNightStrips) =>
+                  onUpdateDesign((prev) => ({
+                    ...prev,
+                    ornament: { ...prev.ornament, bleedOverNightStrips },
+                  }))
+                }
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    <span>{locale === 'en' ? 'Corner Size' : '角饰尺寸'}</span>
+                    <span>{design.ornament.artSize}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={100}
+                    max={280}
+                    step={4}
+                    value={design.ornament.artSize}
+                    onChange={(e) =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        ornament: { ...prev.ornament, artSize: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    <span>{locale === 'en' ? 'Opacity' : '角饰浓度'}</span>
+                    <span>{design.ornament.opacity}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={2}
+                    value={design.ornament.opacity}
+                    onChange={(e) =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        ornament: { ...prev.ornament, opacity: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+              </div>
+
+              <MakerAccordion title={locale === 'en' ? 'Vector Ink-Saver & Custom Corner PNG' : '极简矢量线框（省墨）与自定义角饰图'}>
+                <div className="grid grid-cols-4 gap-1">
+                  {([
+                    ['filigree', '卷草'],
+                    ['brass-gear', '齿轮'],
+                    ['gothic-arch', '哥特'],
+                    ['chinese-cloud', '祥云'],
+                    ['botanical', '枝叶'],
+                    ['astral-compass', '星盘'],
+                    ['art-deco', '折角'],
+                  ] as readonly [MakerCornerOrnamentId, string][]).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateDesign((prev) => ({
+                          ...prev,
+                          ornament: {
+                            ...prev.ornament,
+                            cornerId: id,
+                            customCornerUrl: '',
+                            customOverlayUrl: '',
+                          },
+                        }))
+                      }
+                      className={`h-7 rounded border text-[10px] transition-colors ${
+                        design.ornament.cornerId === id &&
+                        !design.ornament.customCornerUrl &&
+                        !design.ornament.customOverlayUrl
+                          ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+                          : 'border-[var(--line)] bg-[var(--bg-panel)]/70 text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1.5 pt-1">
+                  {([
+                    ['customCornerUrl', locale === 'en' ? 'Single Corner PNG' : '自定义单角透明 PNG'],
+                    ['customOverlayUrl', locale === 'en' ? 'Full-Sheet Frame PNG' : '自定义整页透明边框 PNG'],
+                  ] as const).map(([field, label]) => (
+                    <div key={field} className="flex items-center gap-1.5">
+                      <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--ink-muted)]">{label}</span>
+                      {design.ornament[field] ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateDesign((prev) => ({
+                              ...prev,
+                              ornament: { ...prev.ornament, [field]: '' },
+                            }))
+                          }
+                          className="text-[10px] text-[var(--accent)] hover:underline"
+                        >
+                          清除
+                        </button>
+                      ) : null}
+                      <label className="flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-panel)] px-2 text-[10px] text-[var(--ink)] hover:bg-[var(--bg-desk)]/60">
+                        <IconUpload size={11} />
+                        <span>上传</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/webp,image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0]
+                            if (!file) return
+                            const dataUrl = await fileToDataUrl(file)
+                            onUpdateDesign((prev) => ({
+                              ...prev,
+                              ornament: {
+                                ...prev.ornament,
+                                [field]: dataUrl,
+                                opacity: Math.max(prev.ornament.opacity, 92),
+                              },
+                            }))
+                            e.target.value = ''
+                          }}
+                        />
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              </MakerAccordion>
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-1">
             {MAKER_THEME_CATEGORIES.map((c) => (
               <button
@@ -252,6 +645,7 @@ export function ThemeLayoutTab({
                       ...prev,
                       themeId: theme.id,
                       paperBgColor: theme.paperBgColor,
+                      patternId: 'auto',
                       nightStripBgColor: theme.nightStripBgColor,
                       nightStripTextColor: theme.nightStripTextColor,
                       illustrationOpacity: theme.frontIllustrationOpacity,
@@ -261,6 +655,8 @@ export function ThemeLayoutTab({
                         cornerId: 'auto',
                         borderLine: 'auto',
                         color: '',
+                        customCornerUrl: '',
+                        customOverlayUrl: '',
                       },
                       titleArt: {
                         ...prev.titleArt,
@@ -355,72 +751,7 @@ export function ThemeLayoutTab({
             </label>
           </div>
 
-          <div className="space-y-2 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-[var(--ink)]">
-                {locale === 'en' ? 'Corner Ornaments' : '四角装饰预设'}
-              </span>
-              <span className="text-[10px] text-[var(--ink-muted)]">
-                {design.ornament.cornerId === 'auto' ? '随主题' : design.ornament.cornerId}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {([
-                ['auto', '随主题'],
-                ['none', '无'],
-                ['filigree', '卷草'],
-                ['brass-gear', '齿轮'],
-                ['gothic-arch', '哥特'],
-                ['chinese-cloud', '祥云'],
-                ['botanical', '枝叶'],
-                ['astral-compass', '星盘'],
-                ['art-deco', '折角'],
-              ] as readonly [MakerCornerOrnamentId, string][]).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() =>
-                    onUpdateDesign((prev) => ({
-                      ...prev,
-                      ornament: { ...prev.ornament, cornerId: id },
-                    }))
-                  }
-                  className={`h-7 rounded border text-[11px] transition-colors ${
-                    design.ornament.cornerId === id
-                      ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
-                      : 'border-[var(--line)] bg-[var(--bg-panel)]/70 text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <MakerAccordion title={locale === 'en' ? 'Colors & Custom Images' : '配色与自定义底图'}>
-            <div className="space-y-1.5">
-              <div className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Paper' : '纸底色'}</div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {PAPER_SWATCHES.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => onUpdateDesign((prev) => ({ ...prev, paperBgColor: hex }))}
-                    className={`size-5 rounded-full border ${
-                      design.paperBgColor === hex ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/35' : 'border-[var(--line)]'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-                <input
-                  type="color"
-                  value={design.paperBgColor}
-                  onChange={(e) => onUpdateDesign((prev) => ({ ...prev, paperBgColor: e.target.value }))}
-                  className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
-                />
-              </div>
-            </div>
-
+          <MakerAccordion title={locale === 'en' ? 'Custom Banners & Front/Back Images' : '自定义顶/底氛围图与正反面底图'}>
             <div className="space-y-1.5">
               <div className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Night Strips' : '夜序条色'}</div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -435,36 +766,15 @@ export function ThemeLayoutTab({
                     style={{ backgroundColor: hex }}
                   />
                 ))}
-                <input
-                  type="color"
-                  value={design.nightStripBgColor}
-                  onChange={(e) => onUpdateDesign((prev) => ({ ...prev, nightStripBgColor: e.target.value }))}
-                  className="h-5 w-7 cursor-pointer border-0 bg-transparent p-0"
-                />
               </div>
             </div>
 
-            <label className="block space-y-1">
-              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
-                <span>{locale === 'en' ? 'Front Backdrop Opacity' : '正面插画浓度'}</span>
-                <span>{design.illustrationOpacity}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={design.illustrationOpacity}
-                onChange={(e) => onUpdateDesign((prev) => ({ ...prev, illustrationOpacity: Number(e.target.value) }))}
-                className="w-full accent-[var(--accent)]"
-              />
-            </label>
-
             <div className="space-y-2 pt-1">
               {([
-                ['headerUrl', locale === 'en' ? 'Header Banner' : '页眉横幅'],
-                ['footerUrl', locale === 'en' ? 'Footer Banner' : '页脚氛围'],
-                ['frontBgUrl', locale === 'en' ? 'Front Background' : '正面底图'],
-                ['backBgUrl', locale === 'en' ? 'Back Background' : '背面底图'],
+                ['headerUrl', locale === 'en' ? 'Header Banner' : '页眉横幅（软羽化破界）'],
+                ['footerUrl', locale === 'en' ? 'Footer Banner' : '页脚氛围（软羽化破界）'],
+                ['frontBgUrl', locale === 'en' ? 'Front Background' : '正面整页底图'],
+                ['backBgUrl', locale === 'en' ? 'Back Background' : '背面封底底图'],
               ] as const).map(([key, label]) => (
                 <div key={key} className="flex items-center gap-1.5">
                   <input
@@ -478,6 +788,20 @@ export function ThemeLayoutTab({
                     placeholder={`${label} URL`}
                     className="input-field h-8 min-w-0 flex-1 rounded-md text-[11px]"
                   />
+                  {design.customImages[key] ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateDesign((prev) => ({
+                          ...prev,
+                          customImages: { ...prev.customImages, [key]: '' },
+                        }))
+                      }
+                      className="shrink-0 text-[10px] text-[var(--accent)] hover:underline"
+                    >
+                      清除
+                    </button>
+                  ) : null}
                   <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--ink)] hover:bg-[var(--bg-desk)]/60">
                     <IconUpload size={12} />
                     <input

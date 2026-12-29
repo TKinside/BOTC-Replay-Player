@@ -51,9 +51,11 @@ export function ScriptSheetBackPage({
     left: Math.round(baseBackInset.left * mScale),
   }
   const backBgOpacity = resolveBackIllustrationOpacity(theme, design.illustrationOpacity, isCustomBackBg)
-  const patternCss = backBgSrc
-    ? 'none'
-    : buildProceduralPatternCss(theme.pattern, theme.accentColor, Boolean(theme.isDark))
+  const effectivePattern = design.patternId && design.patternId !== 'auto' ? design.patternId : theme.pattern
+  const patternCss =
+    effectivePattern === 'none'
+      ? 'none'
+      : buildProceduralPatternCss(effectivePattern, theme.accentColor, Boolean(theme.isDark))
 
   const qrTargetUrl = (() => {
     if (!design.components.showBackQrCode) return ''
@@ -152,7 +154,9 @@ export function ScriptSheetBackPage({
             const cornerId = design.ornament.cornerId === 'auto' ? defOrn.cornerId : design.ornament.cornerId
             const borderLine = design.ornament.borderLine === 'auto' ? defOrn.borderLine : design.ornament.borderLine
             const ornOpacity =
-              design.ornament.cornerId === 'auto' && design.ornament.borderLine === 'auto' && design.ornament.opacity === 72
+              design.ornament.cornerId === 'auto' &&
+              design.ornament.borderLine === 'auto' &&
+              (design.ornament.opacity === 72 || design.ornament.opacity === 96)
                 ? defOrn.defaultOpacity / 100
                 : design.ornament.opacity / 100
             return (
@@ -160,10 +164,15 @@ export function ScriptSheetBackPage({
                 cornerId={cornerId}
                 borderLine={borderLine}
                 cornerSize={design.ornament.size}
+                artSize={design.ornament.artSize}
+                sheetWidthPx={dims.widthPx}
+                customCornerUrl={design.ornament.customCornerUrl}
+                customOverlayUrl={design.ornament.customOverlayUrl}
                 opacity={ornOpacity}
                 color={design.ornament.color || theme.borderColor}
                 isDark={Boolean(theme.isDark)}
-                inset={Math.max(6, design.ornament.inset + 4)}
+                inset={design.ornament.inset}
+                zIndex={6}
               />
             )
           })()
@@ -173,7 +182,7 @@ export function ScriptSheetBackPage({
       <div
         style={{
           position: 'relative',
-          zIndex: 2,
+          zIndex: 7,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -238,7 +247,7 @@ export function ScriptSheetBackPage({
       <div
         style={{
           position: 'relative',
-          zIndex: 2,
+          zIndex: 7,
           width: '100%',
           display: 'flex',
           flexDirection: 'column',

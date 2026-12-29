@@ -12,7 +12,12 @@ import {
 import { tokenizeAbilityText } from './abilityMarkup'
 import { computeAutoFitMetrics, splitRolesIntoColumns } from './autoFit'
 import { exportMakerDraftToTownsquareJson, parseRolePackJson, parseTownsquareToMakerDraftFields } from './jsonCodec'
-import { MAKER_THEMES, resolveThemeDefaultOrnament } from './themes'
+import {
+  MAKER_ILLUSTRATED_ORNAMENTS,
+  MAKER_THEMES,
+  isIllustratedCornerOrnament,
+  resolveThemeDefaultOrnament,
+} from './themes'
 import { MAKER_FONTS } from './fontRegistry'
 import { MAKER_OFFICIAL_CATALOG, buildDraftFromPreset, lookupMakerCatalogRole } from './catalog'
 import {
@@ -125,7 +130,7 @@ describe('src/lib/maker engines', () => {
     const tb = buildDraftFromPreset('tb')
 
     for (const theme of MAKER_THEMES) {
-      expect(theme.frontIllustrationOpacity).toBeGreaterThanOrEqual(30)
+      expect(theme.frontIllustrationOpacity).toBeGreaterThanOrEqual(26)
       expect(theme.frontIllustrationOpacity).toBeLessThanOrEqual(95)
       expect(theme.backIllustrationOpacity).toBeGreaterThanOrEqual(theme.frontIllustrationOpacity)
       expect(theme.frontContentInset.top).toBeGreaterThanOrEqual(24)
@@ -207,9 +212,14 @@ describe('src/lib/maker engines', () => {
 
   it('hydrates new ornament, role icon, divider, stroke, and night strip configs and resolves defaults across all 50 themes', () => {
     const partial = hydrateMakerDesign({ themeId: 'fantasy-steampunk' } as Partial<MakerDesignConfig>)
+    expect(partial.patternId).toBe('auto')
     expect(partial.ornament.cornerId).toBe('auto')
     expect(partial.ornament.borderLine).toBe('auto')
     expect(partial.ornament.applyToBack).toBe(true)
+    expect(partial.ornament.bleedOverNightStrips).toBe(true)
+    expect(partial.ornament.artSize).toBe(188)
+    expect(partial.ornament.customCornerUrl).toBe('')
+    expect(partial.ornament.customOverlayUrl).toBe('')
     expect(partial.roleStyle.showIcons).toBe(true)
     expect(partial.roleStyle.iconFrame).toBe('none')
     expect(partial.roleStyle.dividerAlign).toBe('left')
@@ -221,29 +231,30 @@ describe('src/lib/maker engines', () => {
     expect(partial.nightOrder.showOtherNightStrip).toBe(true)
     expect(partial.nightOrder.hiddenFirstNightIds).toEqual([])
 
+    expect(MAKER_ILLUSTRATED_ORNAMENTS).toHaveLength(12)
+    for (const item of MAKER_ILLUSTRATED_ORNAMENTS) {
+      const fullPath = path.resolve(process.cwd(), 'public', 'maker-ornaments', item.file)
+      expect(fs.existsSync(fullPath), `Missing corner ornament WebP: ${fullPath}`).toBe(true)
+      const buf = fs.readFileSync(fullPath)
+      expect(buf.subarray(0, 4).toString('ascii')).toBe('RIFF')
+      expect(buf.subarray(8, 12).toString('ascii')).toBe('WEBP')
+    }
+
     for (const theme of MAKER_THEMES) {
       const hasBg = Boolean(theme.imageFile)
       const def = resolveThemeDefaultOrnament(theme, hasBg)
-      if (hasBg) {
-        expect(def.borderLine).toBe('none')
-        expect(def.defaultOpacity).toBeLessThanOrEqual(55)
-      } else {
+      if (theme.category === 'minimal') {
         expect(['none', 'single', 'double']).toContain(def.borderLine)
+        expect(['none', 'art-deco']).toContain(def.cornerId)
+      } else {
+        expect(isIllustratedCornerOrnament(def.cornerId)).toBe(true)
+        expect(def.borderLine).toBe('none')
+        expect(def.defaultOpacity).toBe(96)
       }
-      expect([
-        'none',
-        'filigree',
-        'brass-gear',
-        'gothic-arch',
-        'chinese-cloud',
-        'botanical',
-        'astral-compass',
-        'art-deco',
-      ]).toContain(def.cornerId)
     }
 
     const steampunk = MAKER_THEMES.find((t) => t.id === 'fantasy-steampunk')!
-    expect(resolveThemeDefaultOrnament(steampunk, true).cornerId).toBe('brass-gear')
+    expect(resolveThemeDefaultOrnament(steampunk, true).cornerId).toBe('art-rust-clockwork')
   })
 
   it('filters hidden entries, toggles system markers, and adjusts autoFit for single/wide night strips', () => {
