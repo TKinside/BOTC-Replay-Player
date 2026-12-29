@@ -49,7 +49,6 @@ import { ScriptLibraryModal } from './src/components/ScriptLibraryModal';
 import { AiImportModal } from './src/components/AiImportModal';
 import {
   PREVIEW_ACTIVE_MATCH,
-  PREVIEW_ARCHIVE_MATCHES,
   PREVIEW_FORTUNE_TELLER_SEAT_ID,
 } from './src/data/previewFixtures';
 import {
@@ -348,14 +347,32 @@ function MobileAppShell({
       (initialLocation.forcedIntroProgress !== null || introMode !== 'instant'),
   );
 
+  const isDirectWebPreviewMatchRoute =
+    Platform.OS === 'web' &&
+    (initialLocation.route === 'editor' ||
+      initialLocation.route === 'editor-card' ||
+      initialLocation.route === 'replay' ||
+      initialLocation.openExportModal);
+  const initialPreviewFallback = isDirectWebPreviewMatchRoute
+    ? PREVIEW_ACTIVE_MATCH
+    : null;
+
   const [route, setRoute] = useState<AppRoute>(initialLocation.route);
   const [returnRoute, setReturnRoute] = useState<'home' | 'plaza' | 'editor'>(
     'home',
   );
-  const [activeMatch, setActiveMatch] = useState<Match>(PREVIEW_ACTIVE_MATCH);
-  const [editorMatch, setEditorMatch] = useState<Match>(PREVIEW_ACTIVE_MATCH);
-  const [replayMatch, setReplayMatch] = useState<Match>(PREVIEW_ACTIVE_MATCH);
-  const [exportMatch, setExportMatch] = useState<Match>(PREVIEW_ACTIVE_MATCH);
+  const [activeMatch, setActiveMatch] = useState<Match | null>(
+    initialPreviewFallback,
+  );
+  const [editorMatch, setEditorMatch] = useState<Match | null>(
+    initialPreviewFallback,
+  );
+  const [replayMatch, setReplayMatch] = useState<Match | null>(
+    initialPreviewFallback,
+  );
+  const [exportMatch, setExportMatch] = useState<Match | null>(
+    initialPreviewFallback,
+  );
   const [editorInstanceKey, setEditorInstanceKey] = useState<number>(1);
   const [editorInitialSnap, setEditorInitialSnap] =
     useState<DrawerSnap>('half');
@@ -390,26 +407,44 @@ function MobileAppShell({
   const [passcodeModal, setPasscodeModal] =
     useState<SharePasscodeModalState | null>(null);
 
-  // Hydrate persisted active match from local storage on first ready load
+  // Hydrate persisted active match from local storage; explicitly clear when empty.
+  const targetMatchId = activeMatchId ?? summaries[0]?.id ?? null;
+  const targetMatchUpdatedAt = useMemo(
+    () =>
+      targetMatchId
+        ? (summaries.find((s) => s.id === targetMatchId)?.updatedAt ?? null)
+        : null,
+    [summaries, targetMatchId],
+  );
+
   useEffect(() => {
     let cancelled = false;
-    const targetId = activeMatchId ?? summaries[0]?.id;
-    if (!targetId) return;
-    void getMatch(targetId).then((loaded) => {
+    if (!targetMatchId) {
+      if (!isDirectWebPreviewMatchRoute) {
+        setActiveMatch(null);
+        if (!exportModalOpen) {
+          setExportMatch(null);
+        }
+      }
+      return () => {
+        cancelled = true;
+      };
+    }
+    void getMatch(targetMatchId).then((loaded) => {
       if (cancelled || !loaded) return;
       setActiveMatch(loaded);
       setEditorMatch((prev) =>
-        prev.id === loaded.id && prev.updatedAt < loaded.updatedAt
+        prev && prev.id === loaded.id && prev.updatedAt < loaded.updatedAt
           ? loaded
           : prev,
       );
       setReplayMatch((prev) =>
-        prev.id === loaded.id && prev.updatedAt < loaded.updatedAt
+        prev && prev.id === loaded.id && prev.updatedAt < loaded.updatedAt
           ? loaded
           : prev,
       );
       setExportMatch((prev) =>
-        prev.id === loaded.id && prev.updatedAt < loaded.updatedAt
+        prev && prev.id === loaded.id && prev.updatedAt < loaded.updatedAt
           ? loaded
           : prev,
       );
@@ -417,7 +452,13 @@ function MobileAppShell({
     return () => {
       cancelled = true;
     };
-  }, [activeMatchId, summaries, getMatch]);
+  }, [
+    targetMatchId,
+    targetMatchUpdatedAt,
+    getMatch,
+    exportModalOpen,
+    isDirectWebPreviewMatchRoute,
+  ]);
 
   const isDesktopPreview = Platform.OS === 'web' && width > 480;
   const isEditorRoute = route === 'editor' || route === 'editor-card';
@@ -677,10 +718,10 @@ function MobileAppShell({
   const handleEditorMatchChange = (next: Match) => {
     setEditorMatch(next);
     setExportMatch(next);
-    if (next.id === activeMatch.id) {
+    if (activeMatch && next.id === activeMatch.id) {
       setActiveMatch(next);
     }
-    if (next.id === replayMatch.id) {
+    if (replayMatch && next.id === replayMatch.id) {
       setReplayMatch(next);
     }
     void mobileMatchStore.saveMatch(next);
@@ -709,9 +750,9 @@ function MobileAppShell({
 
   const handleOpenPlazaMatch = async (matchId: string) => {
     const stored = await mobileMatchStore.getMatch(matchId);
-    const matchedArchive =
-      stored ?? PREVIEW_ARCHIVE_MATCHES.find((m) => m.id === matchId);
-    openMatchInReplay(matchedArchive ?? activeMatch, 'plaza');
+    if (stored) {
+      openMatchInReplay(stored, 'plaza');
+    }
   };
 
   const screenContent = (
@@ -719,109 +760,117 @@ function MobileAppShell({
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.canvas} />
       <CelestialBackdrop tone="light" />
 
-      <HorologyReveal keyTrigger={route} distance={10} style={styles.screenFlex}>
-        {route === 'plaza' ? (
-          <View style={styles.screenFlex}>
-            <PublicPlazaScreen
-              initialSearchQuery={plazaInitialQuery}
-              onOpenMatch={(id) => void handleOpenPlazaMatch(id)}
-              onOpenLiveMatch={(liveMatch) =>
-                openMatchInReplay(liveMatch, 'plaza')
-              }
-              onRequireLogin={() => setRoute('profile')}
-              testID="public-plaza-screen"
-            />
-          </View>
-        ) : route === 'stats' ? (
-          <View style={styles.screenFlex}>
-            <StatsLeaderboardScreen
-              onRequireLogin={() => setRoute('profile')}
-              testID="stats-leaderboard-screen"
-            />
-          </View>
-        ) : route === 'replay' ? (
-          <SafeAreaView
-            style={[styles.screenFlex, styles.dialSafeArea]}
-            edges={['top']}
-          >
-            <ReplayGrimoireScreen
-              match={replayMatch}
-              onBack={() =>
-                setRoute(returnRoute === 'editor' ? 'editor' : returnRoute)
-              }
-              onOpenExport={() => openExportForMatch(replayMatch)}
-              testID="replay-grimoire-screen"
-            />
-          </SafeAreaView>
-        ) : (
-          <SafeAreaView
-            style={[
-              styles.screenFlex,
-              isEditorRoute ? styles.dialSafeArea : null,
-            ]}
-            edges={['top']}
-          >
-            {route === 'home' ? (
-              <HomeGrimoireScreen
-                activeMatch={activeMatch}
-                customScriptCount={customScripts.length}
-                syncStatusLabel={homeSyncStatusLabel}
-                onContinueMatch={(m) =>
-                  openMatchInEditor(m, {
-                    from: 'home',
-                    snap: 'half',
-                    seatId: null,
-                  })
+      <View style={styles.screenViewport}>
+        <HorologyReveal keyTrigger={route} distance={10} style={styles.screenFlex}>
+          {route === 'plaza' ? (
+            <View style={styles.screenFlex}>
+              <PublicPlazaScreen
+                initialSearchQuery={plazaInitialQuery}
+                onOpenMatch={(id) => void handleOpenPlazaMatch(id)}
+                onOpenLiveMatch={(liveMatch) =>
+                  openMatchInReplay(liveMatch, 'plaza')
                 }
-                onOpenReplay={(m) => openMatchInReplay(m, 'home')}
-                onSelectArchiveMatch={(m) =>
-                  openMatchInEditor(m, {
-                    from: 'home',
-                    snap: 'half',
-                    seatId: null,
-                  })
-                }
-                onCreateMatch={() => {
-                  setPendingNewMatchScript(null);
-                  setNewMatchModalOpen(true);
-                }}
-                onOpenAiImport={() => setAiImportOpen(true)}
-                onOpenScriptLibrary={() => openScriptLibrary('custom')}
+                onRequireLogin={() => setRoute('profile')}
+                testID="public-plaza-screen"
               />
-            ) : isEditorRoute ? (
-              <MatchGrimoireScreen
-                key={editorInstanceKey}
-                match={editorMatch}
-                onChangeMatch={handleEditorMatchChange}
+            </View>
+          ) : route === 'stats' ? (
+            <View style={styles.screenFlex}>
+              <StatsLeaderboardScreen
+                onRequireLogin={() => setRoute('profile')}
+                testID="stats-leaderboard-screen"
+              />
+            </View>
+          ) : route === 'replay' && replayMatch ? (
+            <SafeAreaView
+              style={[styles.screenFlex, styles.dialSafeArea]}
+              edges={['top']}
+            >
+              <ReplayGrimoireScreen
+                match={replayMatch}
                 onBack={() =>
-                  setRoute(returnRoute === 'plaza' ? 'plaza' : 'home')
+                  setRoute(returnRoute === 'editor' ? 'editor' : returnRoute)
                 }
-                onOpenReplay={() => openMatchInReplay(editorMatch, 'editor')}
-                onOpenExport={() => openExportForMatch(editorMatch)}
-                initialDrawerSnap={editorInitialSnap}
-                initialSelectedSeatId={editorInitialSeatId}
+                onOpenExport={() => openExportForMatch(replayMatch)}
+                testID="replay-grimoire-screen"
               />
-            ) : (
-              <ProfileSettingsScreen
-                totalStoredMatches={summaries.length}
-                customScriptCount={customScripts.length}
-                onOpenEditor={() =>
-                  openMatchInEditor(activeMatch, {
-                    from: 'home',
-                    snap: 'half',
-                    seatId: null,
-                  })
-                }
-                onOpenScriptLibrary={() => openScriptLibrary('custom')}
-                onOpenAiImport={() => setAiImportOpen(true)}
-                onBackupRestored={() => {
-                  void mobileMatchStore.refresh();
-                }}
-              />
-            )}
-          </SafeAreaView>
-        )}
-      </HorologyReveal>
+            </SafeAreaView>
+          ) : (
+            <SafeAreaView
+              style={[
+                styles.screenFlex,
+                isEditorRoute && editorMatch ? styles.dialSafeArea : null,
+              ]}
+              edges={['top']}
+            >
+              {isEditorRoute && editorMatch ? (
+                <MatchGrimoireScreen
+                  key={editorInstanceKey}
+                  match={editorMatch}
+                  onChangeMatch={handleEditorMatchChange}
+                  onBack={() =>
+                    setRoute(returnRoute === 'plaza' ? 'plaza' : 'home')
+                  }
+                  onOpenReplay={() => openMatchInReplay(editorMatch, 'editor')}
+                  onOpenExport={() => openExportForMatch(editorMatch)}
+                  initialDrawerSnap={editorInitialSnap}
+                  initialSelectedSeatId={editorInitialSeatId}
+                />
+              ) : route === 'profile' ? (
+                <ProfileSettingsScreen
+                  totalStoredMatches={summaries.length}
+                  customScriptCount={customScripts.length}
+                  hasActiveMatch={activeMatch !== null}
+                  onOpenEditor={() => {
+                    if (activeMatch) {
+                      openMatchInEditor(activeMatch, {
+                        from: 'home',
+                        snap: 'half',
+                        seatId: null,
+                      });
+                    } else {
+                      setPendingNewMatchScript(null);
+                      setNewMatchModalOpen(true);
+                    }
+                  }}
+                  onOpenScriptLibrary={() => openScriptLibrary('custom')}
+                  onOpenAiImport={() => setAiImportOpen(true)}
+                  onBackupRestored={() => {
+                    void mobileMatchStore.refresh();
+                  }}
+                />
+              ) : (
+                <HomeGrimoireScreen
+                  activeMatch={activeMatch}
+                  customScriptCount={customScripts.length}
+                  syncStatusLabel={homeSyncStatusLabel}
+                  onContinueMatch={(m) =>
+                    openMatchInEditor(m, {
+                      from: 'home',
+                      snap: 'half',
+                      seatId: null,
+                    })
+                  }
+                  onOpenReplay={(m) => openMatchInReplay(m, 'home')}
+                  onSelectArchiveMatch={(m) =>
+                    openMatchInEditor(m, {
+                      from: 'home',
+                      snap: 'half',
+                      seatId: null,
+                    })
+                  }
+                  onCreateMatch={() => {
+                    setPendingNewMatchScript(null);
+                    setNewMatchModalOpen(true);
+                  }}
+                  onOpenAiImport={() => setAiImportOpen(true)}
+                  onOpenScriptLibrary={() => openScriptLibrary('custom')}
+                />
+              )}
+            </SafeAreaView>
+          )}
+        </HorologyReveal>
+      </View>
 
       {!isFullScreenRoute ? (
         <GothicBottomBar
@@ -899,11 +948,13 @@ function MobileAppShell({
       />
 
       {/* Dual-Theme Long Image Export Modal */}
-      <LongImageExportModal
-        visible={exportModalOpen}
-        match={exportMatch}
-        onClose={() => setExportModalOpen(false)}
-      />
+      {exportMatch ? (
+        <LongImageExportModal
+          visible={exportModalOpen}
+          match={exportMatch}
+          onClose={() => setExportModalOpen(false)}
+        />
+      ) : null}
 
       {/* Deep Link Loading / Error Banner */}
       {deepLinkBanner ? (
@@ -1142,6 +1193,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.canvas,
     overflow: 'hidden',
     position: 'relative',
+  },
+  screenViewport: {
+    flex: 1,
+    overflow: 'hidden',
   },
   screenFlex: {
     flex: 1,

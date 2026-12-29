@@ -47,6 +47,13 @@ const PENDING_SYNC_PREF_KEY = 'authSync.pendingQueue.v1';
 
 const DEFAULT_AUTO_SYNC_DEBOUNCE_MS = 2500;
 const DEFAULT_FOREGROUND_PULL_THROTTLE_MS = 30_000;
+const SYNC_READ_CHUNK_SIZE = 16;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
 
 export type AuthSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
@@ -831,14 +838,19 @@ export class AuthSyncStore {
           undefined,
           reqOpts,
         );
+        await yieldToEventLoop();
 
-        // Load current local matches and custom scripts.
+        // Load current local matches in chunks so JS thread stays responsive.
         const localSummaries = matchStore.getSnapshot().summaries;
         const localMatchesById = new Map<string, Match>();
-        for (const summary of localSummaries) {
+        for (let i = 0; i < localSummaries.length; i += 1) {
+          const summary = localSummaries[i]!;
           const full = await matchStore.getMatch(summary.id);
           if (full) {
             localMatchesById.set(full.id, full);
+          }
+          if ((i + 1) % SYNC_READ_CHUNK_SIZE === 0 && i + 1 < localSummaries.length) {
+            await yieldToEventLoop();
           }
         }
 
@@ -870,7 +882,8 @@ export class AuthSyncStore {
           activeCloudScripts.set(env.clientId, env);
         }
 
-        // Step 1: Pull cloud matches & scripts that are missing locally or newer on cloud.
+        // Step 1: Collect cloud pulls & untouched preview seed deletions and apply in ONE batch.
+        const matchesToSave: Match[] = [];
         for (const [clientId, env] of activeCloudMatches) {
           const cloudMatch = env.match!;
           const localMatch = localMatchesById.get(clientId);
@@ -878,7 +891,7 @@ export class AuthSyncStore {
             !localMatch ||
             toTimestampMs(cloudMatch.updatedAt) > toTimestampMs(localMatch.updatedAt)
           ) {
-            await matchStore.saveMatch(cloudMatch, { origin: 'remote' });
+            matchesToSave.push(cloudMatch);
             localMatchesById.set(clientId, cloudMatch);
             nextVersionMap.matches[clientId] = env.version;
             pulledMatches += 1;
@@ -889,21 +902,21 @@ export class AuthSyncStore {
           }
         }
 
-        // Remove untouched built-in preview fixtures locally once real cloud matches exist.
-        if (activeCloudMatches.size > 0) {
-          for (const localMatch of Array.from(localMatchesById.values())) {
-            if (
-              PREVIEW_SEED_MATCH_UPDATED_AT.get(localMatch.id) ===
-                localMatch.updatedAt &&
-              isSampleMatch(localMatch) &&
-              !activeCloudMatches.has(localMatch.id)
-            ) {
-              await matchStore.deleteMatch(localMatch.id, { origin: 'remote' });
-              localMatchesById.delete(localMatch.id);
-            }
+        // Always prune untouched built-in preview fixtures locally (even if cloud has 0 matches).
+        const seedIdsToDelete: string[] = [];
+        for (const localMatch of Array.from(localMatchesById.values())) {
+          if (
+            PREVIEW_SEED_MATCH_UPDATED_AT.get(localMatch.id) ===
+              localMatch.updatedAt &&
+            isSampleMatch(localMatch) &&
+            !activeCloudMatches.has(localMatch.id)
+          ) {
+            seedIdsToDelete.push(localMatch.id);
+            localMatchesById.delete(localMatch.id);
           }
         }
 
+        const scriptsToSave: SavedCustomScript[] = [];
         for (const [clientId, env] of activeCloudScripts) {
           const cloudScript = env.script!;
           const localScript = localScriptsById.get(clientId);
@@ -911,7 +924,7 @@ export class AuthSyncStore {
             !localScript ||
             toTimestampMs(cloudScript.updatedAt) > toTimestampMs(localScript.updatedAt)
           ) {
-            await matchStore.saveCustomScript(cloudScript, { origin: 'remote' });
+            scriptsToSave.push(cloudScript);
             localScriptsById.set(clientId, cloudScript);
             nextVersionMap.scripts[clientId] = env.version;
             pulledScripts += 1;
@@ -920,6 +933,19 @@ export class AuthSyncStore {
           ) {
             nextVersionMap.scripts[clientId] = env.version;
           }
+        }
+
+        if (
+          matchesToSave.length > 0 ||
+          seedIdsToDelete.length > 0 ||
+          scriptsToSave.length > 0
+        ) {
+          await matchStore.applyRemoteSyncBatch({
+            saveMatches: matchesToSave,
+            deleteMatchIds: seedIdsToDelete,
+            saveScripts: scriptsToSave,
+          });
+          await yieldToEventLoop();
         }
 
         // Step 2: Push non-sample local matches & custom scripts missing or newer locally.
@@ -997,6 +1023,7 @@ export class AuthSyncStore {
               throw err;
             }
           }
+          await yieldToEventLoop();
         }
 
         for (const localScript of localScriptsById.values()) {
@@ -1068,6 +1095,7 @@ export class AuthSyncStore {
               throw err;
             }
           }
+          await yieldToEventLoop();
         }
 
         // Step 3: Persist updated version map, pending queue, and sync summary.

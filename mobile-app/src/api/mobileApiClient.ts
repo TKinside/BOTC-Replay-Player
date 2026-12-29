@@ -33,7 +33,11 @@ const SAME_ORIGIN_WEB_HOSTS = new Set<string>([
 export interface MobileApiRequestOptions {
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
+  timeoutMs?: number;
 }
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+const SYNC_REQUEST_TIMEOUT_MS = 30_000;
 
 export interface MobileCapabilitiesResponse {
   available: boolean;
@@ -498,12 +502,66 @@ async function mobileRequest<T>(params: InternalRequestParams): Promise<T> {
   }
 
   const url = buildApiUrl(baseUrl, path);
-  const res = await fetchFn(url, {
-    method,
-    headers,
-    ...(serializedBody !== undefined ? { body: serializedBody } : {}),
-    ...(options?.signal ? { signal: options.signal } : {}),
-  });
+  const timeoutMs =
+    options?.timeoutMs !== undefined && options.timeoutMs > 0
+      ? options.timeoutMs
+      : DEFAULT_REQUEST_TIMEOUT_MS;
+  const controller = new AbortController();
+  let timedOut = false;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  const externalSignal = options?.signal;
+  const handleExternalAbort = () => {
+    try {
+      controller.abort();
+    } catch {
+      // Ignore abort errors on already-settled controllers.
+    }
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      handleExternalAbort();
+    } else {
+      externalSignal.addEventListener('abort', handleExternalAbort, {
+        once: true,
+      });
+    }
+  }
+
+  timerId = setTimeout(() => {
+    timedOut = true;
+    try {
+      controller.abort();
+    } catch {
+      // Ignore abort errors on already-settled controllers.
+    }
+  }, timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetchFn(url, {
+      method,
+      headers,
+      ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (timedOut && !externalSignal?.aborted) {
+      throw new MobileApiError(
+        408,
+        '云端请求超时，请检查网络后重试',
+        'REQUEST_TIMEOUT',
+      );
+    }
+    throw err;
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', handleExternalAbort);
+    }
+  }
 
   const data = await readJsonSafe(res);
 
@@ -788,7 +846,10 @@ export async function fetchSyncBootstrap(
     path: `/api/sync/bootstrap?${buildQueryString(entries)}`,
     method: 'GET',
     token,
-    options,
+    options: {
+      ...options,
+      timeoutMs: options?.timeoutMs ?? SYNC_REQUEST_TIMEOUT_MS,
+    },
   });
   return hydrateDedupedBootstrap(raw);
 }
@@ -812,7 +873,10 @@ export function upsertCloudMatch(
       force,
       snapshotReason: 'auto',
     },
-    options,
+    options: {
+      ...options,
+      timeoutMs: options?.timeoutMs ?? SYNC_REQUEST_TIMEOUT_MS,
+    },
   });
 }
 
@@ -849,7 +913,10 @@ export function upsertCloudScript(
       baseVersion,
       force,
     },
-    options,
+    options: {
+      ...options,
+      timeoutMs: options?.timeoutMs ?? SYNC_REQUEST_TIMEOUT_MS,
+    },
   });
 }
 

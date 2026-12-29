@@ -75,6 +75,7 @@ type AuthFormMode = 'login' | 'register';
 export interface ProfileSettingsScreenProps {
   totalStoredMatches: number;
   customScriptCount: number;
+  hasActiveMatch?: boolean;
   onOpenEditor: () => void;
   onOpenScriptLibrary: () => void;
   onOpenAiImport: () => void;
@@ -204,12 +205,14 @@ function pickJsonFileOnWeb(): Promise<string | null> {
 export function ProfileSettingsScreen({
   totalStoredMatches,
   customScriptCount,
+  hasActiveMatch,
   onOpenEditor,
   onOpenScriptLibrary,
   onOpenAiImport,
   onBackupRestored,
   testID = 'profile-screen',
 }: ProfileSettingsScreenProps) {
+  const canResumeEditor = hasActiveMatch ?? totalStoredMatches > 0;
   const authSync = useAuthSync(authSyncStore);
 
   // Auth form state
@@ -899,7 +902,9 @@ export function ProfileSettingsScreen({
             <Pressable
               testID="profile-open-editor-btn"
               accessibilityRole="button"
-              accessibilityLabel="回到进行中魔典"
+              accessibilityLabel={
+                canResumeEditor ? '回到进行中魔典' : '新建魔典对局'
+              }
               onPress={onOpenEditor}
               style={({ pressed }) => [
                 styles.actionRow,
@@ -909,9 +914,13 @@ export function ProfileSettingsScreen({
             >
               <ScrollText size={16} strokeWidth={1.65} color={COLORS.ink} />
               <View style={styles.actionRowMain}>
-                <Text style={styles.actionRowTitle}>回到进行中魔典</Text>
+                <Text style={styles.actionRowTitle}>
+                  {canResumeEditor ? '回到进行中魔典' : '新建魔典对局'}
+                </Text>
                 <Text style={styles.actionRowMeta}>
-                  继续编辑当前圆桌手札与时间线
+                  {canResumeEditor
+                    ? '继续编辑当前圆桌手札与时间线'
+                    : '创建第一局圆桌手札与时间线'}
                 </Text>
               </View>
               <ChevronRight

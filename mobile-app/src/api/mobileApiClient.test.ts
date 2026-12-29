@@ -93,4 +93,29 @@ describe('mobileApiClient Hermes query string safety', () => {
       vi.stubGlobal('URLSearchParams', OriginalURLSearchParams);
     }
   });
+
+  it('aborts hung requests after timeoutMs and throws MobileApiError 408 REQUEST_TIMEOUT', async () => {
+    const mockFetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        signal?.addEventListener('abort', () => {
+          const abortErr = new Error('Aborted');
+          abortErr.name = 'AbortError';
+          reject(abortErr);
+        });
+      });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      fetchGlobalStats(
+        'https://botc-replayer.top',
+        'tok',
+        undefined,
+        { fetchImpl: mockFetch, timeoutMs: 40 },
+      ),
+    ).rejects.toMatchObject({
+      status: 408,
+      code: 'REQUEST_TIMEOUT',
+    });
+  });
 });

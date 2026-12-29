@@ -312,31 +312,44 @@ export function HomeGrimoireScreen({
   syncStatusLabel,
   testID = 'home-grimoire-screen',
 }: HomeGrimoireScreenProps) {
-  const { summaries, customScripts, getMatch, deleteMatch } = useMobileMatches();
+  const {
+    summaries,
+    customScripts,
+    initialized,
+    loading,
+    getMatch,
+    deleteMatch,
+  } = useMobileMatches();
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState<number>(2);
   const [utilityNote, setUtilityNote] = useState<string | null>(null);
-  const [featuredMatch, setFeaturedMatch] = useState<Match | null>(
-    activeMatch ?? null,
-  );
+  const [featuredMatch, setFeaturedMatch] = useState<Match | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MatchSummary | null>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
 
-  // Most recently updated match is always summaries[0]
-  const featuredSummary = summaries[0] ?? null;
-  const archiveSummaries = useMemo(
-    () => (summaries.length > 1 ? summaries.slice(1) : []),
+  // Prefer the most recently updated ongoing match; otherwise fall back to the latest record.
+  const featuredSummary = useMemo(
+    () => summaries.find((s) => !s.isFinished) ?? summaries[0] ?? null,
     [summaries],
   );
+  const archiveSummaries = useMemo(
+    () =>
+      featuredSummary
+        ? summaries.filter((s) => s.id !== featuredSummary.id)
+        : [],
+    [summaries, featuredSummary],
+  );
 
-  // Sync full featured Match object whenever latest summary changes
+  // Sync full featured Match object whenever target summary changes; clear when empty.
   const featuredSummaryId = featuredSummary?.id ?? null;
   const featuredSummaryUpdatedAt = featuredSummary?.updatedAt ?? null;
   useEffect(() => {
-    if (!featuredSummaryId) return;
+    if (!featuredSummaryId) {
+      return undefined;
+    }
     let cancelled = false;
     void getMatch(featuredSummaryId).then((loaded) => {
-      if (!cancelled && loaded) {
+      if (!cancelled) {
         setFeaturedMatch(loaded);
       }
     });
@@ -357,7 +370,7 @@ export function HomeGrimoireScreen({
     if (featuredMatch && featuredMatch.id === featuredSummary.id) {
       return featuredMatch;
     }
-    return activeMatch ?? null;
+    return null;
   }, [featuredSummary, activeMatch, featuredMatch]);
 
   const activeStats = useMemo(() => {
@@ -503,7 +516,14 @@ export function HomeGrimoireScreen({
         ) : null}
 
         {/* Single Architectural Hero Facade Block (sharp 0-2px, 1px charcoal frame, 3px Klein Blue datum bar) */}
-        {resolvedFeaturedMatch && activeStats ? (
+        {!initialized && loading ? (
+          <View testID="home-loading-card" style={styles.heroFacadeCard}>
+            <View pointerEvents="none" style={styles.heroDatumBar} />
+            <View style={styles.emptyHero}>
+              <Text style={styles.emptyHeroSub}>正在读取本地手札…</Text>
+            </View>
+          </View>
+        ) : featuredSummary && resolvedFeaturedMatch && activeStats ? (
           <View testID="home-featured-match" style={styles.heroFacadeCard}>
             <View pointerEvents="none" style={styles.heroDatumBar} />
             <View style={styles.heroCardContent}>
@@ -534,7 +554,7 @@ export function HomeGrimoireScreen({
               <View style={styles.heroActions}>
                 <WaxSealButton
                   testID="home-continue-match"
-                  label="继续记局"
+                  label={featuredSummary.isFinished ? '查看魔典' : '继续记局'}
                   variant="klein"
                   size="sm"
                   icon={<Moon size={14} strokeWidth={1.7} color="#FFFFFF" />}
@@ -554,7 +574,40 @@ export function HomeGrimoireScreen({
                   }
                   style={styles.heroSecondaryBtn}
                 />
+                <Pressable
+                  testID="delete-featured-match"
+                  accessibilityRole="button"
+                  accessibilityLabel={`删除 ${featuredSummary.title || activeStats.scriptName}`}
+                  onPress={() => setPendingDelete(featuredSummary)}
+                  style={({ pressed }) => [
+                    styles.heroDeleteBtn,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Trash2
+                    size={15}
+                    strokeWidth={1.6}
+                    color={COLORS.inkMuted}
+                  />
+                </Pressable>
               </View>
+            </View>
+          </View>
+        ) : featuredSummary ? (
+          <View testID="home-featured-loading" style={styles.heroFacadeCard}>
+            <View pointerEvents="none" style={styles.heroDatumBar} />
+            <View style={styles.heroCardContent}>
+              <Text style={styles.heroScriptName} numberOfLines={1}>
+                {featuredSummary.scriptNameZh || featuredSummary.scriptName}
+              </Text>
+              {featuredSummary.title ? (
+                <Text style={styles.heroMatchTitle} numberOfLines={1}>
+                  {featuredSummary.title}
+                </Text>
+              ) : null}
+              <Text style={styles.heroMetaLine} numberOfLines={1}>
+                {featuredSummary.playerCount} 人 · {featuredSummary.eventCount} 条 · 正在载入…
+              </Text>
             </View>
           </View>
         ) : (
@@ -563,7 +616,7 @@ export function HomeGrimoireScreen({
             <View style={styles.emptyHero}>
               <Text style={TYPOGRAPHY.h2}>尚无本地手札</Text>
               <Text style={styles.emptyHeroSub}>
-                快速开一局暗流涌动、梦殒春宵或 205 全角色自由局。
+                点击下方按钮新建对局，或在「我的」登录账号自动同步网页端记录。
               </Text>
               <WaxSealButton
                 testID="home-empty-new-match"
@@ -1006,6 +1059,16 @@ const styles = StyleSheet.create({
   },
   heroSecondaryBtn: {
     flex: 0.85,
+  },
+  heroDeleteBtn: {
+    width: 40,
+    height: 44,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyHero: {
     alignItems: 'center',

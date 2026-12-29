@@ -145,11 +145,41 @@ export function createWebMobileDatabase(
       return cloneSerialized(summary);
     },
 
+    async saveMatchesBatch(matches: readonly Match[]): Promise<MatchSummary[]> {
+      if (matches.length === 0) return [];
+      const summaryMap = readSummaryMap();
+      const saved: MatchSummary[] = [];
+      for (const match of matches) {
+        const summary = buildMatchSummary(match);
+        summaryMap[match.id] = summary;
+        storage.setItem(`${MATCH_KEY_PREFIX}${match.id}`, JSON.stringify(match));
+        saved.push(cloneSerialized(summary));
+      }
+      writeSummaryMap(summaryMap);
+      return saved;
+    },
+
     async deleteMatch(id: string): Promise<void> {
       storage.removeItem(`${MATCH_KEY_PREFIX}${id}`);
       const summaryMap = readSummaryMap();
       if (id in summaryMap) {
         delete summaryMap[id];
+        writeSummaryMap(summaryMap);
+      }
+    },
+
+    async deleteMatchesBatch(ids: readonly string[]): Promise<void> {
+      if (ids.length === 0) return;
+      const summaryMap = readSummaryMap();
+      let changed = false;
+      for (const id of ids) {
+        storage.removeItem(`${MATCH_KEY_PREFIX}${id}`);
+        if (id in summaryMap) {
+          delete summaryMap[id];
+          changed = true;
+        }
+      }
+      if (changed) {
         writeSummaryMap(summaryMap);
       }
     },
@@ -162,6 +192,17 @@ export function createWebMobileDatabase(
     async saveCustomScript(script: SavedCustomScript): Promise<void> {
       const map = readScriptsMap();
       map[script.id] = cloneSerialized(script);
+      writeScriptsMap(map);
+    },
+
+    async saveCustomScriptsBatch(
+      scripts: readonly SavedCustomScript[],
+    ): Promise<void> {
+      if (scripts.length === 0) return;
+      const map = readScriptsMap();
+      for (const script of scripts) {
+        map[script.id] = cloneSerialized(script);
+      }
       writeScriptsMap(map);
     },
 

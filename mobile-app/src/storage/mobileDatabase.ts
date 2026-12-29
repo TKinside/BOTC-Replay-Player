@@ -24,9 +24,12 @@ export interface MobileDatabaseAdapter {
   listMatchSummaries(): Promise<MatchSummary[]>;
   getMatch(id: string): Promise<Match | null>;
   saveMatch(match: Match): Promise<MatchSummary>;
+  saveMatchesBatch?(matches: readonly Match[]): Promise<MatchSummary[]>;
   deleteMatch(id: string): Promise<void>;
+  deleteMatchesBatch?(ids: readonly string[]): Promise<void>;
   listCustomScripts(): Promise<SavedCustomScript[]>;
   saveCustomScript(script: SavedCustomScript): Promise<void>;
+  saveCustomScriptsBatch?(scripts: readonly SavedCustomScript[]): Promise<void>;
   deleteCustomScript(id: string): Promise<void>;
   getPreference<T = unknown>(key: string): Promise<T | null>;
   setPreference<T = unknown>(key: string, value: T | null): Promise<void>;

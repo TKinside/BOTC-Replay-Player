@@ -31,10 +31,6 @@ import {
   type MatchStatsSummary,
 } from '../core/sharedEngine';
 import {
-  PREVIEW_STATS_SUMMARY,
-  PREVIEW_STORYTELLERS,
-} from '../data/previewFixtures';
-import {
   HOROLOGY_SPRINGS,
   USE_NATIVE_DRIVER,
   useReducedMotionPref,
@@ -118,16 +114,32 @@ const INITIAL_GLOBAL_FETCH_STATE: GlobalStatsFetchState = {
   error: null,
 };
 
-const EMPTY_LOCAL_MATCHES: readonly Match[] = [];
+const GLOBAL_STATS_CACHE_TTL_MS = 60_000;
+const STATS_PAGE_SIZE = 30;
+const LOCAL_STATS_READ_CHUNK_SIZE = 12;
 
-const OFFICIAL_SCRIPT_NAMES = new Set<string>([
-  '暗流涌动',
-  '梦殒春宵',
-  '黯月初升',
-  'Trouble Brewing',
-  'Sects & Violets',
-  'Bad Moon Rising',
-]);
+let globalStatsCache: {
+  key: string;
+  data: GlobalStatsResponse;
+  fetchedAt: number;
+} | null = null;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+const EMPTY_LOCAL_MATCHES: readonly Match[] = [];
+const EMPTY_GLOBAL_ROWS: {
+  scripts: LeaderboardScriptRow[];
+  roles: LeaderboardRoleRow[];
+  contributors: LeaderboardContributorRow[];
+} = {
+  scripts: [],
+  roles: [],
+  contributors: [],
+};
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -185,22 +197,6 @@ function buildRecentStreakLabel(computed: MatchStatsSummary): string {
   return '暂无已完结局';
 }
 
-function buildPreviewMyStatsModel(): MyStatsDisplayModel {
-  const demo = PREVIEW_STATS_SUMMARY.myStats;
-  return {
-    computed: demo.computed,
-    isRealLocal: false,
-    sourceLabel: '示例统计',
-    totalMatches: demo.totalMatches,
-    goodWins: demo.goodWins,
-    evilWins: demo.evilWins,
-    goodWinRatePct: demo.goodWinRatePct,
-    evilWinRatePct: Math.round((100 - demo.goodWinRatePct) * 10) / 10,
-    favoriteScript: demo.favoriteScript,
-    recentStreakLabel: demo.recentStreakLabel,
-  };
-}
-
 function buildRealMyStatsModel(
   computed: MatchStatsSummary,
 ): MyStatsDisplayModel {
@@ -234,52 +230,6 @@ function buildRealMyStatsModel(
     evilWinRatePct,
     favoriteScript: computed.scripts[0]?.scriptName ?? '待开局',
     recentStreakLabel: buildRecentStreakLabel(computed),
-  };
-}
-
-function mapPreviewGlobalRows(): {
-  scripts: LeaderboardScriptRow[];
-  roles: LeaderboardRoleRow[];
-  contributors: LeaderboardContributorRow[];
-} {
-  const storytellerGoodRateMap = new Map<string, number>();
-  for (const st of PREVIEW_STORYTELLERS) {
-    storytellerGoodRateMap.set(st.id, st.goodWinRatePct);
-  }
-  const gb = PREVIEW_STATS_SUMMARY.globalLeaderboard;
-
-  return {
-    scripts: gb.scripts.map((item) => ({
-      scriptId: item.scriptId,
-      scriptName: item.scriptName,
-      editionType: item.editionType,
-      matches: item.matches,
-      goodWinRatePct: item.goodWinRatePct,
-      evilWinRatePct: item.evilWinRatePct,
-      avgPlayers: item.avgPlayers,
-    })),
-    roles: gb.roles.map((item) => ({
-      roleId: item.roleId,
-      roleName: item.roleName,
-      faction: item.faction,
-      isOfficial: Boolean(officialRoleLibrary.getRoleSync(item.roleId)),
-      appearances: item.appearances,
-      winRatePct: item.winRatePct,
-      survivalRatePct: item.survivalRatePct,
-    })),
-    contributors: gb.contributors.map((item) => ({
-      storytellerId: item.storytellerId,
-      displayName: item.displayName,
-      handle: item.handle,
-      publicMatches: item.publicMatches,
-      goodWinRatePct: storytellerGoodRateMap.get(item.storytellerId) ?? 50,
-      badgeLabel: item.titleBadge,
-      subtitleText: `公开手札 · ${item.favoriteScript}`,
-      trailingMetricText: `${formatNumber(item.totalLikes)} 获赞`,
-      editionHint: OFFICIAL_SCRIPT_NAMES.has(item.favoriteScript)
-        ? 'official'
-        : 'custom',
-    })),
   };
 }
 
@@ -816,9 +766,14 @@ export function StatsLeaderboardScreen({
   const [searchQuery, setSearchQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('matches');
+  const [visibleLimit, setVisibleLimit] = useState<number>(STATS_PAGE_SIZE);
 
-  // Local matches loaded from mobileMatchStore for "我的统计"
-  const [loadedLocalMatches, setLoadedLocalMatches] = useState<Match[]>([]);
+  // Local matches loaded lazily when viewing "我的统计"
+  const [localLoadState, setLocalLoadState] = useState<{
+    fingerprint: string;
+    matches: Match[];
+    loading: boolean;
+  }>({ fingerprint: '', matches: [], loading: false });
 
   // Cloud global stats & teaser state for "全站大榜"
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -828,45 +783,102 @@ export function StatsLeaderboardScreen({
     useState<GlobalStatsTeaserResponse | null>(null);
 
   const isLoggedIn = Boolean(auth.user && auth.sessionToken);
+  const cacheKey =
+    isLoggedIn && auth.user
+      ? `${auth.serverBaseUrl}::${auth.user.id}`
+      : null;
   const activeGlobalRequestKey =
     isLoggedIn && auth.sessionToken
-      ? `${auth.serverBaseUrl}::${auth.sessionToken}::${refreshNonce}`
+      ? `${cacheKey}::${refreshNonce}`
       : null;
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  // Load full Match documents from local store whenever summaries change
+  const localSummaryFingerprint = useMemo(
+    () => localSummaries.map((s) => `${s.id}:${s.updatedAt}`).join('|'),
+    [localSummaries],
+  );
+
+  // Clear module-level cache on logout.
   useEffect(() => {
-    if (localSummaries.length === 0) {
+    if (!isLoggedIn) {
+      globalStatsCache = null;
+    }
+  }, [isLoggedIn]);
+
+  // Load full Match documents lazily in chunks ONLY when user opens "我的统计".
+  useEffect(() => {
+    if (scopeTab !== 'mine' || localSummaries.length === 0) {
+      return undefined;
+    }
+    if (localLoadState.fingerprint === localSummaryFingerprint) {
       return undefined;
     }
 
     let cancelled = false;
     const summaryIds = localSummaries.map((s) => s.id);
+    const targetFingerprint = localSummaryFingerprint;
 
-    void Promise.all(summaryIds.map((id) => loadLocalMatch(id)))
-      .then((results) => {
+    void (async () => {
+      try {
+        const loaded: Match[] = [];
+        for (let i = 0; i < summaryIds.length; i += 1) {
+          if (cancelled) return;
+          const m = await loadLocalMatch(summaryIds[i]!);
+          if (m) loaded.push(m);
+          if (
+            (i + 1) % LOCAL_STATS_READ_CHUNK_SIZE === 0 &&
+            i + 1 < summaryIds.length
+          ) {
+            await yieldToEventLoop();
+          }
+        }
         if (cancelled) return;
-        const valid = results.filter((m): m is Match => m !== null);
-        setLoadedLocalMatches(valid);
-      })
-      .catch(() => {
+        setLocalLoadState({
+          fingerprint: targetFingerprint,
+          matches: loaded,
+          loading: false,
+        });
+      } catch {
         if (cancelled) return;
-        setLoadedLocalMatches([]);
-      });
+        setLocalLoadState({
+          fingerprint: targetFingerprint,
+          matches: [],
+          loading: false,
+        });
+      }
+    })();
 
     return () => {
       cancelled = true;
     };
-  }, [loadLocalMatch, localSummaries]);
+  }, [
+    loadLocalMatch,
+    localLoadState.fingerprint,
+    localSummaries,
+    localSummaryFingerprint,
+    scopeTab,
+  ]);
 
-  // Fetch live global stats when signed in, or silent teaser when guest/offline
+  // Fetch live global stats when signed in (using 60s module cache), or real teaser when guest.
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
 
-    if (activeGlobalRequestKey && auth.sessionToken) {
+    if (activeGlobalRequestKey && auth.sessionToken && cacheKey) {
       const token = auth.sessionToken;
       const reqKey = activeGlobalRequestKey;
+      const forceRefresh = refreshNonce > 0;
+
+      if (
+        !forceRefresh &&
+        globalStatsCache &&
+        globalStatsCache.key === cacheKey &&
+        Date.now() - globalStatsCache.fetchedAt < GLOBAL_STATS_CACHE_TTL_MS
+      ) {
+        return () => {
+          active = false;
+        };
+      }
 
       void fetchGlobalStats(
         auth.serverBaseUrl,
@@ -876,6 +888,11 @@ export function StatsLeaderboardScreen({
       )
         .then((res) => {
           if (!active) return;
+          globalStatsCache = {
+            key: cacheKey,
+            data: res,
+            fetchedAt: Date.now(),
+          };
           setGlobalFetchState({
             requestKey: reqKey,
             data: res,
@@ -917,49 +934,92 @@ export function StatsLeaderboardScreen({
 
     return () => {
       active = false;
-      controller.abort();
+      try {
+        controller.abort();
+      } catch {
+        // Ignore abort errors on Hermes/RN.
+      }
     };
-  }, [activeGlobalRequestKey, auth.serverBaseUrl, auth.sessionToken]);
+  }, [
+    activeGlobalRequestKey,
+    auth.serverBaseUrl,
+    auth.sessionToken,
+    cacheKey,
+    refreshNonce,
+  ]);
 
   const handleRefreshGlobal = useCallback(() => {
+    globalStatsCache = null;
     setRefreshNonce((n) => n + 1);
   }, []);
 
-  const globalLoading =
-    activeGlobalRequestKey !== null &&
-    globalFetchState.requestKey !== activeGlobalRequestKey;
+  const handleChangeSubTab = useCallback((next: LeaderboardSubTab) => {
+    setSubTab(next);
+    setVisibleLimit(STATS_PAGE_SIZE);
+  }, []);
+
+  const handleChangeSearch = useCallback((text: string) => {
+    setSearchQuery(text);
+    setVisibleLimit(STATS_PAGE_SIZE);
+  }, []);
+
+  const handleChangeSource = useCallback((next: SourceFilter) => {
+    setSourceFilter(next);
+    setVisibleLimit(STATS_PAGE_SIZE);
+  }, []);
+
+  const handleChangeSort = useCallback((next: SortMode) => {
+    setSortMode(next);
+    setVisibleLimit(STATS_PAGE_SIZE);
+  }, []);
+
+  const cachedDataForUser =
+    cacheKey && globalStatsCache && globalStatsCache.key === cacheKey
+      ? globalStatsCache.data
+      : null;
   const globalReadyForCurrent =
     activeGlobalRequestKey !== null &&
     globalFetchState.requestKey === activeGlobalRequestKey;
-  const liveGlobalStats = globalReadyForCurrent ? globalFetchState.data : null;
+  const liveGlobalStats = globalReadyForCurrent
+    ? globalFetchState.data
+    : cachedDataForUser;
+  const globalLoading =
+    activeGlobalRequestKey !== null &&
+    globalFetchState.requestKey !== activeGlobalRequestKey &&
+    !cachedDataForUser;
   const globalError = globalReadyForCurrent ? globalFetchState.error : null;
 
   const effectiveLocalMatches =
-    localSummaries.length === 0 ? EMPTY_LOCAL_MATCHES : loadedLocalMatches;
+    localSummaries.length === 0 ? EMPTY_LOCAL_MATCHES : localLoadState.matches;
+  const localStatsLoading =
+    scopeTab === 'mine' &&
+    localSummaries.length > 0 &&
+    (localLoadState.loading ||
+      localLoadState.fingerprint !== localSummaryFingerprint);
 
-  // Compute "我的统计" from real local matches; fallback cleanly to preview stats if 0 eligible
-  const myStatsModel = useMemo<MyStatsDisplayModel>(() => {
-    if (effectiveLocalMatches.length > 0) {
-      const computed = computeMatchStats(effectiveLocalMatches, {
-        timeRange: 'all',
-        minGames: 1,
-      });
-      if (computed.totalMatches > 0) {
-        return buildRealMyStatsModel(computed);
-      }
+  // Compute "我的统计" strictly from real local matches (never inject fake sample stats).
+  const myStatsModel = useMemo<MyStatsDisplayModel | null>(() => {
+    if (effectiveLocalMatches.length === 0) {
+      return null;
     }
-    return buildPreviewMyStatsModel();
+    const computed = computeMatchStats(effectiveLocalMatches, {
+      timeRange: 'all',
+      minGames: 1,
+    });
+    if (computed.totalMatches <= 0) {
+      return null;
+    }
+    return buildRealMyStatsModel(computed);
   }, [effectiveLocalMatches]);
 
   const isGlobalLive = isLoggedIn && liveGlobalStats !== null;
 
-  const previewGlobalRows = useMemo(() => mapPreviewGlobalRows(), []);
   const activeGlobalRows = useMemo(() => {
     if (isGlobalLive && liveGlobalStats) {
       return mapLiveGlobalRows(liveGlobalStats);
     }
-    return previewGlobalRows;
-  }, [isGlobalLive, liveGlobalStats, previewGlobalRows]);
+    return EMPTY_GLOBAL_ROWS;
+  }, [isGlobalLive, liveGlobalStats]);
 
   const filteredScripts = useMemo<LeaderboardScriptRow[]>(() => {
     const list = activeGlobalRows.scripts.filter((item) => {
@@ -1039,11 +1099,19 @@ export function StatsLeaderboardScreen({
 
   const scaleMetrics = useMemo(() => {
     if (scopeTab === 'mine') {
+      if (!myStatsModel) {
+        return {
+          goodPct: 50,
+          evilPct: 50,
+          totalMatches: 0,
+          contextLabel: '本地总场次',
+        };
+      }
       return {
         goodPct: myStatsModel.goodWinRatePct,
         evilPct: myStatsModel.evilWinRatePct,
         totalMatches: myStatsModel.totalMatches,
-        contextLabel: myStatsModel.isRealLocal ? '本地总场次' : '示例总场次',
+        contextLabel: '本地总场次',
       };
     }
 
@@ -1067,6 +1135,23 @@ export function StatsLeaderboardScreen({
       };
     }
 
+    if (!isGlobalLive && globalTeaser) {
+      const goodPct = normalizeServerPct(globalTeaser.goodRate, 50);
+      const evilPct =
+        globalTeaser.evilRate !== null
+          ? normalizeServerPct(
+              globalTeaser.evilRate,
+              Math.round((100 - goodPct) * 10) / 10,
+            )
+          : Math.round((100 - goodPct) * 10) / 10;
+      return {
+        goodPct,
+        evilPct,
+        totalMatches: globalTeaser.totalMatches,
+        contextLabel: '全站累计局',
+      };
+    }
+
     const sourcePool =
       filteredScripts.length > 0 ? filteredScripts : activeGlobalRows.scripts;
     const total = sourcePool.reduce((sum, s) => sum + s.matches, 0);
@@ -1077,7 +1162,7 @@ export function StatsLeaderboardScreen({
         totalMatches:
           isGlobalLive && liveGlobalStats
             ? liveGlobalStats.overview.eligibleMatches
-            : PREVIEW_STATS_SUMMARY.globalLeaderboard.totalPublicMatches,
+            : 0,
         contextLabel: '全站有效局',
       };
     }
@@ -1099,12 +1184,10 @@ export function StatsLeaderboardScreen({
   }, [
     activeGlobalRows.scripts,
     filteredScripts,
+    globalTeaser,
     isGlobalLive,
     liveGlobalStats,
-    myStatsModel.evilWinRatePct,
-    myStatsModel.goodWinRatePct,
-    myStatsModel.isRealLocal,
-    myStatsModel.totalMatches,
+    myStatsModel,
     normalizedQuery,
     scopeTab,
     sourceFilter,
@@ -1120,13 +1203,13 @@ export function StatsLeaderboardScreen({
         return `全站实时统计 · ${formatNumber(ov.eligibleMatches)} 局有效样本 · ${formatNumber(ov.storytellerCount)} 位说书人`;
       }
       if (globalError) {
-        return '演示大榜 · 全站实时统计暂不可用，已切换本地演示';
+        return `全站统计暂不可用：${globalError}`;
       }
     }
     if (globalTeaser && globalTeaser.totalMatches > 0) {
-      return `演示大榜 · 全站已累计 ${formatNumber(globalTeaser.totalMatches)} 局 / ${formatNumber(globalTeaser.storytellerCount)} 位说书人 · 登录查看完整榜单`;
+      return `全站已累计 ${formatNumber(globalTeaser.totalMatches)} 局 / ${formatNumber(globalTeaser.storytellerCount)} 位说书人 · 登录查看完整榜单`;
     }
-    return '演示大榜 · 登录查看全站实时统计';
+    return '登录账号后查看全站实时统计大榜';
   }, [
     globalError,
     globalLoading,
@@ -1143,6 +1226,27 @@ export function StatsLeaderboardScreen({
         ? '检索角色名或阵营'
         : '检索说书人或代表剧本';
 
+  const renderLoadMoreButton = (totalCount: number) => {
+    const remaining = totalCount - visibleLimit;
+    if (remaining <= 0) return null;
+    return (
+      <Pressable
+        testID="stats-load-more-btn"
+        accessibilityRole="button"
+        accessibilityLabel={`展开更多，剩余 ${remaining} 项`}
+        onPress={() => setVisibleLimit((prev) => prev + STATS_PAGE_SIZE)}
+        style={({ pressed }) => [
+          styles.loadMoreBtn,
+          pressed ? styles.rowPressed : null,
+        ]}
+      >
+        <Text style={styles.loadMoreBtnText}>
+          展开更多（剩余 {remaining} 项）
+        </Text>
+      </Pressable>
+    );
+  };
+
   const renderScriptLeaderboard = () => {
     if (filteredScripts.length === 0) {
       return (
@@ -1152,9 +1256,11 @@ export function StatsLeaderboardScreen({
       );
     }
 
+    const visibleScripts = filteredScripts.slice(0, visibleLimit);
+
     return (
       <View style={styles.rankList} testID="stats-list-scripts">
-        {filteredScripts.map((item, idx) => (
+        {visibleScripts.map((item, idx) => (
           <View
             key={item.scriptId}
             testID={`stats-script-row-${item.scriptId}`}
@@ -1202,6 +1308,7 @@ export function StatsLeaderboardScreen({
             </View>
           </View>
         ))}
+        {renderLoadMoreButton(filteredScripts.length)}
       </View>
     );
   };
@@ -1215,9 +1322,11 @@ export function StatsLeaderboardScreen({
       );
     }
 
+    const visibleRoles = filteredRoles.slice(0, visibleLimit);
+
     return (
       <View style={styles.rankList} testID="stats-list-roles">
-        {filteredRoles.map((item, idx) => {
+        {visibleRoles.map((item, idx) => {
           const officialDef = officialRoleLibrary.getRoleSync(
             item.roleId,
             'zh-CN',
@@ -1287,6 +1396,7 @@ export function StatsLeaderboardScreen({
             </View>
           );
         })}
+        {renderLoadMoreButton(filteredRoles.length)}
       </View>
     );
   };
@@ -1300,9 +1410,11 @@ export function StatsLeaderboardScreen({
       );
     }
 
+    const visibleContributors = filteredContributors.slice(0, visibleLimit);
+
     return (
       <View style={styles.rankList} testID="stats-list-contributors">
-        {filteredContributors.map((item, idx) => (
+        {visibleContributors.map((item, idx) => (
           <View
             key={item.storytellerId}
             testID={`stats-contributor-row-${item.storytellerId}`}
@@ -1333,50 +1445,173 @@ export function StatsLeaderboardScreen({
             </View>
           </View>
         ))}
+        {renderLoadMoreButton(filteredContributors.length)}
       </View>
     );
   };
 
+  const renderGlobalGateOrState = () => {
+    if (!isLoggedIn) {
+      return (
+        <View testID="stats-login-required-card" style={styles.gateCard}>
+          <Text style={styles.gateTitle}>登录账号查看完整全站大榜</Text>
+          <Text style={styles.gateSub}>
+            全站剧本胜率、角色登场率与贡献榜仅对已登录说书人开放，登录后自动与网页端同步。
+          </Text>
+          {onRequireLogin ? (
+            <Pressable
+              testID="stats-gate-login-btn"
+              accessibilityRole="button"
+              accessibilityLabel="前往登录"
+              onPress={onRequireLogin}
+              style={({ pressed }) => [
+                styles.gatePrimaryBtn,
+                pressed ? styles.rowPressed : null,
+              ]}
+            >
+              <LogIn size={13} color="#FFFFFF" strokeWidth={1.8} />
+              <Text style={styles.gatePrimaryBtnText}>前往登录</Text>
+            </Pressable>
+          ) : null}
+          {globalTeaser && globalTeaser.topScripts.length > 0 ? (
+            <View style={styles.teaserSection}>
+              <Text style={styles.teaserHeading}>热门剧本概览</Text>
+              {globalTeaser.topScripts.slice(0, 5).map((item, idx) => {
+                const gPct = normalizeServerPct(item.goodRate, 50);
+                const ePct = Math.round((100 - gPct) * 10) / 10;
+                return (
+                  <View
+                    key={item.scriptKey}
+                    style={[
+                      styles.rankRow,
+                      idx > 0 ? styles.rankRowDivider : null,
+                    ]}
+                  >
+                    <RankIndexCell rank={idx + 1} />
+                    <View style={styles.rankMain}>
+                      <View style={styles.rankTitleLine}>
+                        <Text style={styles.rankPrimaryName} numberOfLines={1}>
+                          {item.nameZh || item.nameEn || item.scriptKey}
+                        </Text>
+                        <Text style={styles.rankCountNumeric}>
+                          {formatNumber(item.matches)} 局
+                        </Text>
+                      </View>
+                      <View style={styles.dualBarRow}>
+                        <Text style={styles.goodPctMicro}>善 {gPct}%</Text>
+                        <View style={styles.dualBarTrack}>
+                          <View
+                            style={[styles.dualBarGood, { width: `${gPct}%` }]}
+                          />
+                          <View style={styles.dualBarMidTick} />
+                          <View
+                            style={[styles.dualBarEvil, { width: `${ePct}%` }]}
+                          />
+                        </View>
+                        <Text style={styles.evilPctMicro}>恶 {ePct}%</Text>
+                      </View>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+      );
+    }
+
+    if (globalLoading && !liveGlobalStats) {
+      return (
+        <View testID="stats-global-loading" style={styles.emptyState}>
+          <ActivityIndicator size="small" color={COLORS.klein} />
+          <Text style={styles.emptyTitle}>正在同步全站实时统计大榜…</Text>
+        </View>
+      );
+    }
+
+    if (globalError && !liveGlobalStats) {
+      return (
+        <View testID="stats-global-error" style={styles.gateCard}>
+          <Text style={styles.gateTitle}>无法获取全站实时统计</Text>
+          <Text style={styles.gateSub}>{globalError}</Text>
+          <Pressable
+            testID="stats-retry-btn"
+            accessibilityRole="button"
+            accessibilityLabel="重试加载"
+            onPress={handleRefreshGlobal}
+            style={({ pressed }) => [
+              styles.gatePrimaryBtn,
+              pressed ? styles.rowPressed : null,
+            ]}
+          >
+            <RefreshCw size={13} color="#FFFFFF" strokeWidth={1.8} />
+            <Text style={styles.gatePrimaryBtnText}>重试</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    return null;
+  };
+
   const renderMyStatsSection = () => {
+    if (localStatsLoading) {
+      return (
+        <View style={styles.emptyState} testID="stats-mine-loading">
+          <ActivityIndicator size="small" color={COLORS.klein} />
+          <Text style={styles.emptyTitle}>正在汇总本地对局统计…</Text>
+        </View>
+      );
+    }
+
+    if (!myStatsModel) {
+      return (
+        <View style={styles.myStatsStack} testID="stats-mine-empty">
+          <View style={styles.kpiRow}>
+            <View style={styles.kpiCell}>
+              <Text style={styles.kpiValueSilver}>0</Text>
+              <Text style={styles.kpiLabel}>总局数</Text>
+            </View>
+            <View style={styles.kpiDivider} />
+            <View style={styles.kpiCell}>
+              <Text style={styles.kpiValueGood}>0</Text>
+              <Text style={styles.kpiLabel}>善良胜</Text>
+            </View>
+            <View style={styles.kpiDivider} />
+            <View style={styles.kpiCell}>
+              <Text style={styles.kpiValueEvil}>0</Text>
+              <Text style={styles.kpiLabel}>邪恶胜</Text>
+            </View>
+          </View>
+          <View style={styles.gateCard}>
+            <Text style={styles.gateTitle}>暂无本地对局统计</Text>
+            <Text style={styles.gateSub}>
+              新建对局或登录同步云端记录后，这里会自动统计个人剧本与角色胜率。
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
     const computed = myStatsModel.computed;
     const topPersonalRoles = computed.roles.slice(0, 6);
 
     return (
       <View style={styles.myStatsStack} testID="stats-mine-content">
-        {/* Data provenance strip (Local N real matches vs Demo sample) */}
+        {/* Data provenance strip (strictly real local matches) */}
         <View
           testID="stats-mine-source-badge"
-          style={[
-            styles.statusBanner,
-            myStatsModel.isRealLocal
-              ? styles.statusBannerLive
-              : styles.statusBannerDemo,
-          ]}
+          style={[styles.statusBanner, styles.statusBannerLive]}
         >
-          <Text style={styles.statusBannerText}>
-            {myStatsModel.isRealLocal
-              ? '本地对局实时统计'
-              : '示例统计（录入本地对局后自动切换）'}
-          </Text>
-          <View
-            style={[
-              styles.sourceTagStamp,
-              myStatsModel.isRealLocal
-                ? styles.sourceTagStampLive
-                : styles.sourceTagStampDemo,
-            ]}
-          >
+          <Text style={styles.statusBannerText}>本地对局实时统计</Text>
+          <View style={[styles.sourceTagStamp, styles.sourceTagStampLive]}>
             <Text
               style={[
                 styles.sourceTagStampText,
-                myStatsModel.isRealLocal
-                  ? styles.sourceTagStampTextLive
-                  : null,
+                styles.sourceTagStampTextLive,
               ]}
             >
-              {myStatsModel.isRealLocal
-                ? `${myStatsModel.totalMatches} 局有效记录`
-                : '示例数据'}
+              {myStatsModel.totalMatches} 局有效记录
             </Text>
           </View>
         </View>
@@ -1685,156 +1920,160 @@ export function StatsLeaderboardScreen({
         />
 
         {scopeTab === 'global' ? (
-          <>
-            {/* Underline sub-leaderboard tabs */}
-            <View style={styles.subTabBar}>
-              {(
-                [
-                  { key: 'scripts', label: '剧本榜' },
-                  { key: 'roles', label: '角色榜' },
-                  { key: 'contributors', label: '贡献榜' },
-                ] as const
-              ).map((tab) => {
-                const active = subTab === tab.key;
-                return (
-                  <Pressable
-                    key={tab.key}
-                    testID={`stats-subtab-${tab.key}`}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => setSubTab(tab.key)}
-                    style={[
-                      styles.subTabBtn,
-                      active ? styles.subTabBtnActive : null,
-                    ]}
-                  >
-                    <Text
+          isGlobalLive ? (
+            <>
+              {/* Underline sub-leaderboard tabs */}
+              <View style={styles.subTabBar}>
+                {(
+                  [
+                    { key: 'scripts', label: '剧本榜' },
+                    { key: 'roles', label: '角色榜' },
+                    { key: 'contributors', label: '贡献榜' },
+                  ] as const
+                ).map((tab) => {
+                  const active = subTab === tab.key;
+                  return (
+                    <Pressable
+                      key={tab.key}
+                      testID={`stats-subtab-${tab.key}`}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => handleChangeSubTab(tab.key)}
                       style={[
-                        styles.subTabText,
-                        active ? styles.subTabTextActive : null,
+                        styles.subTabBtn,
+                        active ? styles.subTabBtnActive : null,
                       ]}
                     >
-                      {tab.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {/* Concise search row + frameless source/sort text selectors */}
-            <View style={styles.filterBlock}>
-              <View style={styles.searchBar}>
-                <Search
-                  size={14}
-                  color={COLORS.silverMuted}
-                  strokeWidth={1.6}
-                />
-                <TextInput
-                  testID="stats-search-input"
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  placeholder={searchPlaceholder}
-                  placeholderTextColor={COLORS.inkMuted}
-                  style={styles.searchInput}
-                  autoCorrect={false}
-                  autoCapitalize="none"
-                />
-                {searchQuery.length > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="清空搜索"
-                    onPress={() => setSearchQuery('')}
-                    hitSlop={8}
-                  >
-                    <X
-                      size={14}
-                      color={COLORS.inkSecondary}
-                      strokeWidth={1.8}
-                    />
-                  </Pressable>
-                ) : null}
-              </View>
-
-              <View style={styles.inlineControlRow}>
-                <View style={styles.inlineGroup}>
-                  {(
-                    [
-                      { key: 'all', label: '全部' },
-                      { key: 'official', label: '官方' },
-                      { key: 'custom', label: '自制' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = sourceFilter === opt.key;
-                    return (
-                      <Pressable
-                        key={opt.key}
-                        testID={`stats-source-${opt.key}`}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                        onPress={() => setSourceFilter(opt.key)}
+                      <Text
                         style={[
-                          styles.quietFilterBtn,
-                          active ? styles.quietFilterBtnActive : null,
+                          styles.subTabText,
+                          active ? styles.subTabTextActive : null,
                         ]}
                       >
-                        <Text
-                          style={[
-                            styles.quietFilterText,
-                            active ? styles.quietFilterTextActive : null,
-                          ]}
-                        >
-                          {opt.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                        {tab.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* Concise search row + frameless source/sort text selectors */}
+              <View style={styles.filterBlock}>
+                <View style={styles.searchBar}>
+                  <Search
+                    size={14}
+                    color={COLORS.silverMuted}
+                    strokeWidth={1.6}
+                  />
+                  <TextInput
+                    testID="stats-search-input"
+                    value={searchQuery}
+                    onChangeText={handleChangeSearch}
+                    placeholder={searchPlaceholder}
+                    placeholderTextColor={COLORS.inkMuted}
+                    style={styles.searchInput}
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                  />
+                  {searchQuery.length > 0 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="清空搜索"
+                      onPress={() => handleChangeSearch('')}
+                      hitSlop={8}
+                    >
+                      <X
+                        size={14}
+                        color={COLORS.inkSecondary}
+                        strokeWidth={1.8}
+                      />
+                    </Pressable>
+                  ) : null}
                 </View>
 
-                <View style={styles.inlineGroup}>
-                  {(
-                    [
-                      { key: 'matches', label: '场次' },
-                      { key: 'goodRate', label: '善良胜率' },
-                      { key: 'balance', label: '平衡度' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = sortMode === opt.key;
-                    return (
-                      <Pressable
-                        key={opt.key}
-                        testID={`stats-sort-${opt.key}`}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                        onPress={() => setSortMode(opt.key)}
-                        style={[
-                          styles.quietFilterBtn,
-                          active ? styles.quietSortBtnActive : null,
-                        ]}
-                      >
-                        <Text
+                <View style={styles.inlineControlRow}>
+                  <View style={styles.inlineGroup}>
+                    {(
+                      [
+                        { key: 'all', label: '全部' },
+                        { key: 'official', label: '官方' },
+                        { key: 'custom', label: '自制' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = sourceFilter === opt.key;
+                      return (
+                        <Pressable
+                          key={opt.key}
+                          testID={`stats-source-${opt.key}`}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          onPress={() => handleChangeSource(opt.key)}
                           style={[
-                            styles.quietFilterText,
-                            active ? styles.quietSortTextActive : null,
+                            styles.quietFilterBtn,
+                            active ? styles.quietFilterBtnActive : null,
                           ]}
                         >
-                          {opt.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                          <Text
+                            style={[
+                              styles.quietFilterText,
+                              active ? styles.quietFilterTextActive : null,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={styles.inlineGroup}>
+                    {(
+                      [
+                        { key: 'matches', label: '场次' },
+                        { key: 'goodRate', label: '善良胜率' },
+                        { key: 'balance', label: '平衡度' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = sortMode === opt.key;
+                      return (
+                        <Pressable
+                          key={opt.key}
+                          testID={`stats-sort-${opt.key}`}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          onPress={() => handleChangeSort(opt.key)}
+                          style={[
+                            styles.quietFilterBtn,
+                            active ? styles.quietSortBtnActive : null,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.quietFilterText,
+                              active ? styles.quietSortTextActive : null,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
                 </View>
               </View>
-            </View>
 
-            {/* Open hairline leaderboard (zero outer framing box) */}
-            <View style={styles.openBoardWrap}>
-              {subTab === 'scripts'
-                ? renderScriptLeaderboard()
-                : subTab === 'roles'
-                  ? renderRoleLeaderboard()
-                  : renderContributorLeaderboard()}
-            </View>
-          </>
+              {/* Open hairline leaderboard (zero outer framing box) */}
+              <View style={styles.openBoardWrap}>
+                {subTab === 'scripts'
+                  ? renderScriptLeaderboard()
+                  : subTab === 'roles'
+                    ? renderRoleLeaderboard()
+                    : renderContributorLeaderboard()}
+              </View>
+            </>
+          ) : (
+            renderGlobalGateOrState()
+          )
         ) : (
           renderMyStatsSection()
         )}
@@ -2496,16 +2735,82 @@ const styles = StyleSheet.create({
     gap: 6,
   },
 
-  // Empty state
+  // Empty state & gate cards
   emptyState: {
     paddingVertical: 32,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
   emptyTitle: {
     fontFamily: FONTS.display,
     fontSize: 14,
     fontWeight: '500',
     color: COLORS.inkMuted,
+  },
+  gateCard: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.klein,
+    borderRadius: RADII.sm,
+    padding: SPACING.lg,
+    gap: 10,
+  },
+  gateTitle: {
+    fontFamily: FONTS.display,
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  gateSub: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.inkSecondary,
+  },
+  gatePrimaryBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    height: 34,
+    backgroundColor: COLORS.klein,
+    borderRadius: RADII.sm,
+  },
+  gatePrimaryBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  teaserSection: {
+    marginTop: 8,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.hairline,
+  },
+  teaserHeading: {
+    ...TYPOGRAPHY.overline,
+    color: COLORS.inkSecondary,
+    marginBottom: 4,
+  },
+  loadMoreBtn: {
+    marginTop: 12,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    borderRadius: RADII.sm,
+  },
+  loadMoreBtnText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.ink,
   },
 });

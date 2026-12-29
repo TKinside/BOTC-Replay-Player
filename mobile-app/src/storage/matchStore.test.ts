@@ -30,7 +30,7 @@ function createPersistentMockStorage(): StorageLike {
 }
 
 describe('mobile-app offline storage & matchStore', () => {
-  it('seeds an empty store once with PREVIEW_ACTIVE_MATCH + 3 representative archive matches', async () => {
+  it('starts completely empty by default with no built-in seed matches', async () => {
     const storage = createPersistentMockStorage();
     const adapter = createWebMobileDatabase(storage);
     const store = createMobileMatchStore({ adapter });
@@ -39,31 +39,99 @@ describe('mobile-app offline storage & matchStore', () => {
     const unsubscribe = store.subscribe(listener);
 
     const summaries = await store.ensureSeeded();
-    expect(summaries).toHaveLength(4);
-    expect(summaries.map((s) => s.id)).toContain(PREVIEW_ACTIVE_MATCH.id);
-    for (const archive of PREVIEW_ARCHIVE_MATCHES.slice(0, 3)) {
-      expect(summaries.map((s) => s.id)).toContain(archive.id);
-    }
+    expect(summaries).toHaveLength(0);
 
     const snap = store.getSnapshot();
     expect(snap.status).toBe('ready');
     expect(snap.initialized).toBe(true);
     expect(snap.loading).toBe(false);
-    expect(snap.activeMatchId).toBe(PREVIEW_ACTIVE_MATCH.id);
+    expect(snap.activeMatchId).toBeNull();
     expect(listener).toHaveBeenCalled();
 
-    const loadedActive = await store.getMatch(PREVIEW_ACTIVE_MATCH.id);
-    expect(loadedActive?.id).toBe(PREVIEW_ACTIVE_MATCH.id);
-    expect(loadedActive?.events.length).toBe(PREVIEW_ACTIVE_MATCH.events.length);
-    expect(loadedActive ? isSampleMatch(loadedActive) : false).toBe(true);
-    for (const archive of PREVIEW_ARCHIVE_MATCHES.slice(0, 3)) {
-      const loadedArchive = await store.getMatch(archive.id);
-      expect(loadedArchive ? isSampleMatch(loadedArchive) : false).toBe(true);
-    }
-
-    // Second ensureSeeded call must be idempotent.
+    // Second ensureSeeded call must remain empty & idempotent.
     const secondCall = await store.ensureSeeded();
-    expect(secondCall).toHaveLength(4);
+    expect(secondCall).toHaveLength(0);
+
+    unsubscribe();
+  });
+
+  it('cleans up untouched legacy beta.4 preview seeds once while preserving real and edited matches', async () => {
+    const sharedStorage = createPersistentMockStorage();
+    const adapter = createWebMobileDatabase(sharedStorage);
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN');
+
+    // Simulate an existing beta.4 install with mobile.seeded.v1 = true and 4 preview seeds.
+    await adapter.setPreference('mobile.seeded.v1', true);
+    await adapter.setPreference('mobile.activeMatchId.v1', PREVIEW_ACTIVE_MATCH.id);
+    await adapter.saveMatch(PREVIEW_ACTIVE_MATCH);
+    await adapter.saveMatch(PREVIEW_ARCHIVE_MATCHES[1]!);
+    await adapter.saveMatch(PREVIEW_ARCHIVE_MATCHES[2]!);
+
+    // One preview seed edited by the user must be preserved.
+    const editedSeed = {
+      ...PREVIEW_ARCHIVE_MATCHES[0]!,
+      title: '用户改过的示例局',
+      updatedAt: '2026-04-08T10:00:00.000Z',
+    };
+    await adapter.saveMatch(editedSeed);
+
+    // One real user match must be preserved.
+    const realMatch = createEmptyMatch({
+      title: '真实本地对局',
+      script: tb,
+      initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+      initialPhaseMode: 'setup-only',
+    });
+    await adapter.saveMatch(realMatch);
+
+    const store = createMobileMatchStore({ adapter });
+    const summaries = await store.ensureSeeded();
+
+    expect(summaries.map((s) => s.id).sort()).toEqual(
+      [editedSeed.id, realMatch.id].sort(),
+    );
+    expect(await store.getMatch(PREVIEW_ACTIVE_MATCH.id)).toBeNull();
+    expect(await store.getMatch(PREVIEW_ARCHIVE_MATCHES[1]!.id)).toBeNull();
+    expect(await store.getMatch(PREVIEW_ARCHIVE_MATCHES[2]!.id)).toBeNull();
+    expect((await store.getMatch(editedSeed.id))?.title).toBe('用户改过的示例局');
+    expect(await store.getMatch(realMatch.id)).not.toBeNull();
+    expect(store.getSnapshot().activeMatchId).not.toBe(PREVIEW_ACTIVE_MATCH.id);
+    expect(await adapter.getPreference<boolean>('mobile.cleanedPreviewSeeds.v1')).toBe(true);
+    expect(isSampleMatch(PREVIEW_ACTIVE_MATCH)).toBe(true);
+
+    // Reloading again stays consistent.
+    const reloaded = createMobileMatchStore({
+      adapter: createWebMobileDatabase(sharedStorage),
+    });
+    const reloadedSummaries = await reloaded.ensureSeeded();
+    expect(reloadedSummaries.map((s) => s.id).sort()).toEqual(
+      [editedSeed.id, realMatch.id].sort(),
+    );
+  });
+
+  it('applies remote sync batch with exactly one store notification', async () => {
+    const adapter = createWebMobileDatabase(createPersistentMockStorage());
+    const store = createMobileMatchStore({ adapter });
+    await store.ensureSeeded();
+
+    const listener = vi.fn();
+    const unsubscribe = store.subscribe(listener);
+
+    const tb = officialRoleLibrary.buildEditionSnapshot('tb', 'zh-CN');
+    const batchMatches = Array.from({ length: 12 }, (_, idx) =>
+      createEmptyMatch({
+        title: `批量同步局 ${idx + 1}`,
+        script: tb,
+        initialSeatNames: ['甲', '乙', '丙', '丁', '戊'],
+        initialPhaseMode: 'setup-only',
+      }),
+    );
+
+    await store.applyRemoteSyncBatch({ saveMatches: batchMatches });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().summaries).toHaveLength(12);
+    expect(store.getSnapshot().activeMatchId).not.toBeNull();
 
     unsubscribe();
   });
@@ -121,9 +189,10 @@ describe('mobile-app offline storage & matchStore', () => {
   it('persists matches, custom scripts, preferences, and deletion across simulated app reload', async () => {
     const sharedStorage = createPersistentMockStorage();
 
-    // Session 1: seed, create a match, delete one seeded archive match, save custom script.
+    // Session 1: seed explicitly, create a match, delete one seeded archive match, save custom script.
     const store1 = createMobileMatchStore({
       adapter: createWebMobileDatabase(sharedStorage),
+      seedMatches: [PREVIEW_ACTIVE_MATCH, ...PREVIEW_ARCHIVE_MATCHES.slice(0, 3)],
     });
     await store1.ensureSeeded();
 

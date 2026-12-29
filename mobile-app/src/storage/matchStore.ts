@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import type {
-  Match,
-  MatchSummary,
-  SavedCustomScript,
-} from '../core/sharedEngine';
 import {
-  PREVIEW_ACTIVE_MATCH,
-  PREVIEW_ARCHIVE_MATCHES,
-} from '../data/previewFixtures';
+  isSampleMatch,
+  type Match,
+  type MatchSummary,
+  type SavedCustomScript,
+} from '../core/sharedEngine';
+import { PREVIEW_SEED_MATCH_UPDATED_AT } from '../data/previewFixtures';
 import {
   mobileDatabase,
   type MobileDatabaseAdapter,
 } from './mobileDatabase';
 
 const SEEDED_PREF_KEY = 'mobile.seeded.v1';
+const CLEANED_PREVIEW_SEEDS_PREF_KEY = 'mobile.cleanedPreviewSeeds.v1';
 const ACTIVE_MATCH_PREF_KEY = 'mobile.activeMatchId.v1';
-const SEED_ARCHIVE_COUNT = 3;
 
 export type MobileMatchStoreStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -59,16 +57,20 @@ export interface MobileMatchStoreSnapshot {
   activeMatchId: string | null;
 }
 
+export interface MobileRemoteSyncBatch {
+  saveMatches?: readonly Match[];
+  deleteMatchIds?: readonly string[];
+  saveScripts?: readonly SavedCustomScript[];
+  deleteScriptIds?: readonly string[];
+}
+
 export interface MobileMatchStoreOptions {
   adapter?: MobileDatabaseAdapter;
   seedMatches?: readonly Match[];
 }
 
 function getDefaultSeedMatches(): Match[] {
-  return [
-    PREVIEW_ACTIVE_MATCH,
-    ...PREVIEW_ARCHIVE_MATCHES.slice(0, SEED_ARCHIVE_COUNT),
-  ];
+  return [];
 }
 
 function sortSummariesDesc(summaries: readonly MatchSummary[]): MatchSummary[] {
@@ -103,11 +105,13 @@ function resolveDefaultActiveMatchId(
 
 /**
  * Offline-first reactive match & custom-script store backed by `MobileDatabaseAdapter`.
- * Seeds an empty first-run database once with `PREVIEW_ACTIVE_MATCH` + 3 representative archive matches.
+ * Starts completely empty by default and performs a one-time cleanup of untouched
+ * legacy preview seed matches left behind by earlier beta builds.
  */
 export class MobileMatchStore {
   private readonly adapter: MobileDatabaseAdapter;
   private readonly seedMatches: readonly Match[];
+  private readonly autoCleanPreviewSeeds: boolean;
   private readonly listeners = new Set<() => void>();
   private readonly mutationListeners = new Set<
     (event: MobileMatchStoreMutation) => void
@@ -127,6 +131,7 @@ export class MobileMatchStore {
 
   constructor(options: MobileMatchStoreOptions = {}) {
     this.adapter = options.adapter ?? mobileDatabase;
+    this.autoCleanPreviewSeeds = options.seedMatches === undefined;
     this.seedMatches = options.seedMatches ?? getDefaultSeedMatches();
   }
 
@@ -164,7 +169,8 @@ export class MobileMatchStore {
   }
 
   /**
-   * Ensure the local database has been initialized and seeded once if completely empty.
+   * Ensure the local database has been initialized, run the one-time cleanup
+   * for untouched legacy preview seeds, and optionally seed custom test fixtures.
    * Safe to call concurrently or repeatedly.
    */
   ensureSeeded = async (): Promise<MatchSummary[]> => {
@@ -179,26 +185,86 @@ export class MobileMatchStore {
 
     this.seedPromise = (async () => {
       try {
-        const [seededFlag, existingSummaries] = await Promise.all([
-          this.adapter.getPreference<boolean>(SEEDED_PREF_KEY),
-          this.adapter.listMatchSummaries(),
-        ]);
+        const [seededFlag, cleanedSeedsFlag, existingSummaries] =
+          await Promise.all([
+            this.adapter.getPreference<boolean>(SEEDED_PREF_KEY),
+            this.adapter.getPreference<boolean>(CLEANED_PREVIEW_SEEDS_PREF_KEY),
+            this.adapter.listMatchSummaries(),
+          ]);
 
         let summaries = existingSummaries;
-        if (!seededFlag && existingSummaries.length === 0) {
-          const seededSummaries: MatchSummary[] = [];
+
+        if (
+          this.autoCleanPreviewSeeds &&
+          !cleanedSeedsFlag &&
+          summaries.length > 0
+        ) {
+          const candidateSummaries = summaries.filter((item) =>
+            PREVIEW_SEED_MATCH_UPDATED_AT.has(item.id),
+          );
+          const staleSeedIds: string[] = [];
+          for (const candidate of candidateSummaries) {
+            const full = await this.adapter.getMatch(candidate.id);
+            if (
+              full &&
+              isSampleMatch(full) &&
+              PREVIEW_SEED_MATCH_UPDATED_AT.get(full.id) === full.updatedAt
+            ) {
+              staleSeedIds.push(full.id);
+            }
+          }
+          if (staleSeedIds.length > 0) {
+            if (this.adapter.deleteMatchesBatch) {
+              await this.adapter.deleteMatchesBatch(staleSeedIds);
+            } else {
+              for (const id of staleSeedIds) {
+                await this.adapter.deleteMatch(id);
+              }
+            }
+            const deletedSet = new Set(staleSeedIds);
+            for (const id of staleSeedIds) {
+              this.matchCache.delete(id);
+            }
+            summaries = summaries.filter((item) => !deletedSet.has(item.id));
+          }
+          await this.adapter.setPreference(
+            CLEANED_PREVIEW_SEEDS_PREF_KEY,
+            true,
+          );
+        } else if (!cleanedSeedsFlag) {
+          await this.adapter.setPreference(
+            CLEANED_PREVIEW_SEEDS_PREF_KEY,
+            true,
+          );
+        }
+
+        if (
+          !seededFlag &&
+          summaries.length === 0 &&
+          this.seedMatches.length > 0
+        ) {
+          const seededSummaries = this.adapter.saveMatchesBatch
+            ? await this.adapter.saveMatchesBatch(this.seedMatches)
+            : await (async () => {
+                const list: MatchSummary[] = [];
+                for (const match of this.seedMatches) {
+                  list.push(await this.adapter.saveMatch(match));
+                }
+                return list;
+              })();
           for (const match of this.seedMatches) {
-            const summary = await this.adapter.saveMatch(match);
             this.matchCache.set(match.id, match);
-            seededSummaries.push(summary);
           }
           await this.adapter.setPreference(SEEDED_PREF_KEY, true);
           const defaultActive = this.seedMatches[0]?.id ?? null;
           if (defaultActive) {
-            await this.adapter.setPreference(ACTIVE_MATCH_PREF_KEY, defaultActive);
+            await this.adapter.setPreference(
+              ACTIVE_MATCH_PREF_KEY,
+              defaultActive,
+            );
           }
           summaries = sortSummariesDesc(seededSummaries);
-        } else if (!seededFlag && existingSummaries.length > 0) {
+        } else if (!seededFlag) {
           await this.adapter.setPreference(SEEDED_PREF_KEY, true);
         }
 
@@ -212,6 +278,12 @@ export class MobileMatchStore {
           sortedSummaries,
           preferredActiveId,
         );
+        if (activeMatchId !== preferredActiveId) {
+          await this.adapter.setPreference(
+            ACTIVE_MATCH_PREF_KEY,
+            activeMatchId,
+          );
+        }
 
         this.emit({
           status: 'ready',
@@ -352,6 +424,138 @@ export class MobileMatchStore {
       id,
       origin,
     });
+  };
+
+  /**
+   * Apply a remote sync batch in a single batched adapter transaction and emit
+   * exactly one React store snapshot notification to avoid UI re-render storms.
+   */
+  applyRemoteSyncBatch = async (
+    batch: MobileRemoteSyncBatch,
+  ): Promise<void> => {
+    const saveMatches = batch.saveMatches ?? [];
+    const deleteMatchIds = batch.deleteMatchIds ?? [];
+    const saveScripts = batch.saveScripts ?? [];
+    const deleteScriptIds = batch.deleteScriptIds ?? [];
+
+    if (
+      saveMatches.length === 0 &&
+      deleteMatchIds.length === 0 &&
+      saveScripts.length === 0 &&
+      deleteScriptIds.length === 0
+    ) {
+      return;
+    }
+
+    let savedSummaries: MatchSummary[] = [];
+    if (saveMatches.length > 0) {
+      if (this.adapter.saveMatchesBatch) {
+        savedSummaries = await this.adapter.saveMatchesBatch(saveMatches);
+      } else {
+        savedSummaries = [];
+        for (const match of saveMatches) {
+          savedSummaries.push(await this.adapter.saveMatch(match));
+        }
+      }
+      for (const match of saveMatches) {
+        this.matchCache.set(match.id, match);
+      }
+    }
+
+    if (deleteMatchIds.length > 0) {
+      if (this.adapter.deleteMatchesBatch) {
+        await this.adapter.deleteMatchesBatch(deleteMatchIds);
+      } else {
+        for (const id of deleteMatchIds) {
+          await this.adapter.deleteMatch(id);
+        }
+      }
+      for (const id of deleteMatchIds) {
+        this.matchCache.delete(id);
+      }
+    }
+
+    if (saveScripts.length > 0) {
+      if (this.adapter.saveCustomScriptsBatch) {
+        await this.adapter.saveCustomScriptsBatch(saveScripts);
+      } else {
+        for (const script of saveScripts) {
+          await this.adapter.saveCustomScript(script);
+        }
+      }
+    }
+
+    for (const id of deleteScriptIds) {
+      await this.adapter.deleteCustomScript(id);
+    }
+
+    const deletedMatchSet = new Set(deleteMatchIds);
+    const savedMatchIdSet = new Set(savedSummaries.map((s) => s.id));
+    const nextSummaries = sortSummariesDesc([
+      ...savedSummaries,
+      ...this.snapshot.summaries.filter(
+        (item) => !deletedMatchSet.has(item.id) && !savedMatchIdSet.has(item.id),
+      ),
+    ]);
+
+    const deletedScriptSet = new Set(deleteScriptIds);
+    const savedScriptIdSet = new Set(saveScripts.map((s) => s.id));
+    const nextScripts = sortCustomScripts([
+      ...saveScripts,
+      ...this.snapshot.customScripts.filter(
+        (item) =>
+          !deletedScriptSet.has(item.id) && !savedScriptIdSet.has(item.id),
+      ),
+    ]);
+
+    const nextActiveId = resolveDefaultActiveMatchId(
+      nextSummaries,
+      this.snapshot.activeMatchId,
+    );
+    if (nextActiveId !== this.snapshot.activeMatchId) {
+      await this.adapter.setPreference(ACTIVE_MATCH_PREF_KEY, nextActiveId);
+    }
+
+    this.emit({
+      status: 'ready',
+      loading: false,
+      initialized: true,
+      error: null,
+      summaries: nextSummaries,
+      customScripts: nextScripts,
+      activeMatchId: nextActiveId,
+    });
+
+    for (const match of saveMatches) {
+      this.emitMutation({
+        kind: 'match-saved',
+        id: match.id,
+        match,
+        origin: 'remote',
+      });
+    }
+    for (const id of deleteMatchIds) {
+      this.emitMutation({
+        kind: 'match-deleted',
+        id,
+        origin: 'remote',
+      });
+    }
+    for (const script of saveScripts) {
+      this.emitMutation({
+        kind: 'script-saved',
+        id: script.id,
+        script,
+        origin: 'remote',
+      });
+    }
+    for (const id of deleteScriptIds) {
+      this.emitMutation({
+        kind: 'script-deleted',
+        id,
+        origin: 'remote',
+      });
+    }
   };
 
   setActiveMatchId = async (id: string | null): Promise<void> => {

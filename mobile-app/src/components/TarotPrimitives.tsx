@@ -1850,6 +1850,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderTopWidth: 1.5,
     borderTopColor: COLORS.ink,
+    zIndex: 20,
+    elevation: 8,
   },
   bottomBarRow: {
     position: 'relative',

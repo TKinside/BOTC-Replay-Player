@@ -59,6 +59,14 @@ function initializeDatabase(db: SQLiteDatabase): void {
   }
 }
 
+const SERIALIZE_CHUNK_SIZE = 20;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
 function createMemoryFallbackDatabase(): MobileDatabaseAdapter {
   const matches = new Map<string, Match>();
   const summaries = new Map<string, MatchSummary>();
@@ -81,9 +89,27 @@ function createMemoryFallbackDatabase(): MobileDatabaseAdapter {
       summaries.set(summary.id, summary);
       return summary;
     },
+    async saveMatchesBatch(
+      batch: readonly Match[],
+    ): Promise<MatchSummary[]> {
+      const saved: MatchSummary[] = [];
+      for (const match of batch) {
+        const summary = buildMatchSummary(match);
+        matches.set(match.id, match);
+        summaries.set(summary.id, summary);
+        saved.push(summary);
+      }
+      return saved;
+    },
     async deleteMatch(id: string): Promise<void> {
       matches.delete(id);
       summaries.delete(id);
+    },
+    async deleteMatchesBatch(ids: readonly string[]): Promise<void> {
+      for (const id of ids) {
+        matches.delete(id);
+        summaries.delete(id);
+      }
     },
     async listCustomScripts(): Promise<SavedCustomScript[]> {
       return Array.from(scripts.values()).sort((a, b) => {
@@ -94,6 +120,13 @@ function createMemoryFallbackDatabase(): MobileDatabaseAdapter {
     },
     async saveCustomScript(script: SavedCustomScript): Promise<void> {
       scripts.set(script.id, script);
+    },
+    async saveCustomScriptsBatch(
+      batch: readonly SavedCustomScript[],
+    ): Promise<void> {
+      for (const script of batch) {
+        scripts.set(script.id, script);
+      }
     },
     async deleteCustomScript(id: string): Promise<void> {
       scripts.delete(id);
@@ -126,13 +159,25 @@ function parseRows<T>(rows: readonly PayloadRow[]): T[] {
 /**
  * Create a native SQLite `MobileDatabaseAdapter` backed by `expo-sqlite`
  * (`botc-folio-mobile.db`, `PRAGMA user_version = 1`).
- * Degrades gracefully to an in-memory fallback if native SQLite initialization throws.
+ * Uses async SQLite operations plus serialized write transactions so background
+ * sync never blocks UI touch handling. Degrades gracefully to an in-memory
+ * fallback if native SQLite initialization throws.
  */
 export function createNativeMobileDatabase(
   dbName: string = MOBILE_DB_NAME,
 ): MobileDatabaseAdapter {
   let dbInstance: SQLiteDatabase | null = null;
   let fallback: MobileDatabaseAdapter | null = null;
+  let writeChain: Promise<unknown> = Promise.resolve();
+
+  const enqueueWrite = <T>(task: () => Promise<T>): Promise<T> => {
+    const next = writeChain.then(task, task);
+    writeChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
 
   const getDb = (): SQLiteDatabase | null => {
     if (fallback) return null;
@@ -153,7 +198,7 @@ export function createNativeMobileDatabase(
     async listMatchSummaries(): Promise<MatchSummary[]> {
       const db = getDb();
       if (!db) return fallback!.listMatchSummaries();
-      const rows = db.getAllSync<PayloadRow>(
+      const rows = await db.getAllAsync<PayloadRow>(
         'SELECT payload FROM match_summaries ORDER BY updated_at DESC, id DESC',
       );
       return parseRows<MatchSummary>(rows);
@@ -162,7 +207,7 @@ export function createNativeMobileDatabase(
     async getMatch(id: string): Promise<Match | null> {
       const db = getDb();
       if (!db) return fallback!.getMatch(id);
-      const row = db.getFirstSync<PayloadRow>(
+      const row = await db.getFirstAsync<PayloadRow>(
         'SELECT payload FROM matches WHERE id = ?',
         [id],
       );
@@ -181,33 +226,97 @@ export function createNativeMobileDatabase(
       const matchPayload = JSON.stringify(match);
       const summaryPayload = JSON.stringify(summary);
 
-      db.withTransactionSync(() => {
-        db.runSync(
-          'INSERT OR REPLACE INTO matches (id, updated_at, payload) VALUES (?, ?, ?)',
-          [match.id, match.updatedAt, matchPayload],
-        );
-        db.runSync(
-          'INSERT OR REPLACE INTO match_summaries (id, updated_at, payload) VALUES (?, ?, ?)',
-          [summary.id, summary.updatedAt, summaryPayload],
-        );
-      });
+      await enqueueWrite(() =>
+        db.withTransactionAsync(async () => {
+          await db.runAsync(
+            'INSERT OR REPLACE INTO matches (id, updated_at, payload) VALUES (?, ?, ?)',
+            [match.id, match.updatedAt, matchPayload],
+          );
+          await db.runAsync(
+            'INSERT OR REPLACE INTO match_summaries (id, updated_at, payload) VALUES (?, ?, ?)',
+            [summary.id, summary.updatedAt, summaryPayload],
+          );
+        }),
+      );
 
       return summary;
+    },
+
+    async saveMatchesBatch(matches: readonly Match[]): Promise<MatchSummary[]> {
+      if (matches.length === 0) return [];
+      const db = getDb();
+      if (!db) return fallback!.saveMatchesBatch!(matches);
+
+      const prepared: Array<{
+        id: string;
+        updatedAt: string;
+        matchPayload: string;
+        summary: MatchSummary;
+        summaryPayload: string;
+      }> = [];
+
+      for (let i = 0; i < matches.length; i += 1) {
+        const match = matches[i]!;
+        const summary = buildMatchSummary(match);
+        prepared.push({
+          id: match.id,
+          updatedAt: match.updatedAt,
+          matchPayload: JSON.stringify(match),
+          summary,
+          summaryPayload: JSON.stringify(summary),
+        });
+        if ((i + 1) % SERIALIZE_CHUNK_SIZE === 0 && i + 1 < matches.length) {
+          await yieldToEventLoop();
+        }
+      }
+
+      await enqueueWrite(() =>
+        db.withTransactionAsync(async () => {
+          for (const item of prepared) {
+            await db.runAsync(
+              'INSERT OR REPLACE INTO matches (id, updated_at, payload) VALUES (?, ?, ?)',
+              [item.id, item.updatedAt, item.matchPayload],
+            );
+            await db.runAsync(
+              'INSERT OR REPLACE INTO match_summaries (id, updated_at, payload) VALUES (?, ?, ?)',
+              [item.summary.id, item.summary.updatedAt, item.summaryPayload],
+            );
+          }
+        }),
+      );
+
+      return prepared.map((item) => item.summary);
     },
 
     async deleteMatch(id: string): Promise<void> {
       const db = getDb();
       if (!db) return fallback!.deleteMatch(id);
-      db.withTransactionSync(() => {
-        db.runSync('DELETE FROM matches WHERE id = ?', [id]);
-        db.runSync('DELETE FROM match_summaries WHERE id = ?', [id]);
-      });
+      await enqueueWrite(() =>
+        db.withTransactionAsync(async () => {
+          await db.runAsync('DELETE FROM matches WHERE id = ?', [id]);
+          await db.runAsync('DELETE FROM match_summaries WHERE id = ?', [id]);
+        }),
+      );
+    },
+
+    async deleteMatchesBatch(ids: readonly string[]): Promise<void> {
+      if (ids.length === 0) return;
+      const db = getDb();
+      if (!db) return fallback!.deleteMatchesBatch!(ids);
+      await enqueueWrite(() =>
+        db.withTransactionAsync(async () => {
+          for (const id of ids) {
+            await db.runAsync('DELETE FROM matches WHERE id = ?', [id]);
+            await db.runAsync('DELETE FROM match_summaries WHERE id = ?', [id]);
+          }
+        }),
+      );
     },
 
     async listCustomScripts(): Promise<SavedCustomScript[]> {
       const db = getDb();
       if (!db) return fallback!.listCustomScripts();
-      const rows = db.getAllSync<PayloadRow>(
+      const rows = await db.getAllAsync<PayloadRow>(
         'SELECT payload FROM custom_scripts ORDER BY updated_at DESC, id DESC',
       );
       const scripts = parseRows<SavedCustomScript>(rows);
@@ -221,22 +330,63 @@ export function createNativeMobileDatabase(
     async saveCustomScript(script: SavedCustomScript): Promise<void> {
       const db = getDb();
       if (!db) return fallback!.saveCustomScript(script);
-      db.runSync(
-        'INSERT OR REPLACE INTO custom_scripts (id, updated_at, payload) VALUES (?, ?, ?)',
-        [script.id, script.updatedAt, JSON.stringify(script)],
+      const payload = JSON.stringify(script);
+      await enqueueWrite(async () => {
+        await db.runAsync(
+          'INSERT OR REPLACE INTO custom_scripts (id, updated_at, payload) VALUES (?, ?, ?)',
+          [script.id, script.updatedAt, payload],
+        );
+      });
+    },
+
+    async saveCustomScriptsBatch(
+      scripts: readonly SavedCustomScript[],
+    ): Promise<void> {
+      if (scripts.length === 0) return;
+      const db = getDb();
+      if (!db) return fallback!.saveCustomScriptsBatch!(scripts);
+
+      const prepared: Array<{
+        id: string;
+        updatedAt: string;
+        payload: string;
+      }> = [];
+      for (let i = 0; i < scripts.length; i += 1) {
+        const script = scripts[i]!;
+        prepared.push({
+          id: script.id,
+          updatedAt: script.updatedAt,
+          payload: JSON.stringify(script),
+        });
+        if ((i + 1) % SERIALIZE_CHUNK_SIZE === 0 && i + 1 < scripts.length) {
+          await yieldToEventLoop();
+        }
+      }
+
+      await enqueueWrite(() =>
+        db.withTransactionAsync(async () => {
+          for (const item of prepared) {
+            await db.runAsync(
+              'INSERT OR REPLACE INTO custom_scripts (id, updated_at, payload) VALUES (?, ?, ?)',
+              [item.id, item.updatedAt, item.payload],
+            );
+          }
+        }),
       );
     },
 
     async deleteCustomScript(id: string): Promise<void> {
       const db = getDb();
       if (!db) return fallback!.deleteCustomScript(id);
-      db.runSync('DELETE FROM custom_scripts WHERE id = ?', [id]);
+      await enqueueWrite(async () => {
+        await db.runAsync('DELETE FROM custom_scripts WHERE id = ?', [id]);
+      });
     },
 
     async getPreference<T = unknown>(key: string): Promise<T | null> {
       const db = getDb();
       if (!db) return fallback!.getPreference<T>(key);
-      const row = db.getFirstSync<PrefRow>(
+      const row = await db.getFirstAsync<PrefRow>(
         'SELECT value FROM preferences WHERE key = ?',
         [key],
       );
@@ -255,13 +405,18 @@ export function createNativeMobileDatabase(
       const db = getDb();
       if (!db) return fallback!.setPreference<T>(key, value);
       if (value === null || value === undefined) {
-        db.runSync('DELETE FROM preferences WHERE key = ?', [key]);
+        await enqueueWrite(async () => {
+          await db.runAsync('DELETE FROM preferences WHERE key = ?', [key]);
+        });
         return;
       }
-      db.runSync(
-        'INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)',
-        [key, JSON.stringify(value)],
-      );
+      const serialized = JSON.stringify(value);
+      await enqueueWrite(async () => {
+        await db.runAsync(
+          'INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)',
+          [key, serialized],
+        );
+      });
     },
   };
 }

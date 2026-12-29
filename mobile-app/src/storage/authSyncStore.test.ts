@@ -697,7 +697,10 @@ describe('authSyncStore', () => {
   it('auto-syncs on login, skips sample fixtures, removes untouched preview seeds when cloud has real matches, and preserves edited fixtures', async () => {
     const db = createWebMobileDatabase(createMemoryStorage());
     const secureStore = createMemorySecureStore();
-    const matchStore = createMobileMatchStore({ adapter: db });
+    const matchStore = createMobileMatchStore({
+      adapter: db,
+      seedMatches: [PREVIEW_ACTIVE_MATCH, ...PREVIEW_ARCHIVE_MATCHES.slice(0, 3)],
+    });
     await matchStore.ensureSeeded();
 
     // Edit one seeded archive match locally so it should be preserved and pushed.
@@ -788,6 +791,147 @@ describe('authSyncStore', () => {
     // Untouched sample fixtures must never be pushed; edited seed also carries isSampleMatch so skipped.
     expect(pushedIds).toEqual([]);
     store.dispose();
+  });
+
+  it('prunes untouched preview seeds even when cloud has 0 matches and batches large pulls into <=2 store notifications', async () => {
+    const db = createWebMobileDatabase(createMemoryStorage());
+    const secureStore = createMemorySecureStore();
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_batch_pull');
+    const matchStore = createMobileMatchStore({
+      adapter: db,
+      seedMatches: [PREVIEW_ACTIVE_MATCH, ...PREVIEW_ARCHIVE_MATCHES.slice(0, 3)],
+    });
+    await matchStore.ensureSeeded();
+
+    // Case A: Cloud has 0 matches -> untouched preview seeds must still be pruned.
+    const emptyFetch: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: false,
+          cursor: '2026-04-08T00:00:00.000Z',
+          serverTime: '2026-04-08T00:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: [],
+          scripts: [],
+          preferences: null,
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const storeA = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: emptyFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await storeA.initialize();
+    // Force token back for manual syncNow call (initialize mock returned 404 on capabilities)
+    await secureStore.setSecret(SESSION_TOKEN_SECRET_KEY, 'tok_batch_pull');
+    const storeA2 = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: vi.fn(async (input) => {
+        const url = String(input);
+        if (url.includes('/api/capabilities')) {
+          return jsonResponse({
+            available: true,
+            auth: true,
+            sync: true,
+            social: true,
+            liveBridge: false,
+            media: false,
+            registrationMode: 'open',
+            cosBackupConfigured: false,
+            cosMediaConfigured: false,
+            maintenance: null,
+            authenticated: true,
+            user: makeAuthUser(),
+          });
+        }
+        return emptyFetch(input);
+      }) as typeof fetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await storeA2.initialize();
+    await storeA2.syncNow(matchStore);
+    expect(matchStore.getSnapshot().summaries).toHaveLength(0);
+    expect(await matchStore.getMatch(PREVIEW_ACTIVE_MATCH.id)).toBeNull();
+    storeA.dispose();
+    storeA2.dispose();
+
+    // Case B: Pulling 25 cloud matches emits <= 2 notifications on matchStore.
+    const cloudMatches = Array.from({ length: 25 }, (_, idx) =>
+      makeTestMatch({
+        id: `cloud-batch-${idx + 1}`,
+        title: `云端批量对局 ${idx + 1}`,
+        updatedAt: `2026-04-08T12:${String(idx).padStart(2, '0')}:00.000Z`,
+      }),
+    );
+    const batchFetch: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return jsonResponse({
+          available: true,
+          auth: true,
+          sync: true,
+          social: true,
+          liveBridge: false,
+          media: false,
+          registrationMode: 'open',
+          cosBackupConfigured: false,
+          cosMediaConfigured: false,
+          maintenance: null,
+          authenticated: true,
+          user: makeAuthUser(),
+        });
+      }
+      if (url.includes('/api/sync/bootstrap')) {
+        return jsonResponse({
+          incremental: false,
+          hasCloudData: true,
+          cursor: '2026-04-08T13:00:00.000Z',
+          serverTime: '2026-04-08T13:00:00.000Z',
+          trashCount: 0,
+          usage: EMPTY_USAGE,
+          matches: cloudMatches.map((match) => ({
+            clientId: match.id,
+            version: 1,
+            serverUpdatedAt: match.updatedAt,
+            deletedAt: null,
+            match,
+          })),
+          scripts: [],
+          preferences: null,
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const listener = vi.fn();
+    const unsubscribe = matchStore.subscribe(listener);
+    const storeB = createAuthSyncStore({
+      database: db,
+      secureStore,
+      matchStore,
+      fetchImpl: batchFetch,
+      defaultServerBaseUrl: 'https://botc-replayer.top',
+      autoSync: false,
+    });
+    await storeB.initialize();
+    await storeB.syncNow(matchStore);
+
+    expect(matchStore.getSnapshot().summaries).toHaveLength(25);
+    expect(listener.mock.calls.length).toBeLessThanOrEqual(2);
+    unsubscribe();
+    storeB.dispose();
   });
 
   it('auto-syncs on cold-start initialize() when Bearer token is stored', async () => {

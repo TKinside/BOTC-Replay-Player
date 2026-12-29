@@ -39,12 +39,6 @@ import {
 } from '../components/TarotPrimitives';
 import type { Match } from '../core/sharedEngine';
 import {
-  PREVIEW_ARCHIVE_MATCHES,
-  PREVIEW_STORYTELLERS,
-  PREVIEW_TIMELINE_ENTRIES,
-  type PreviewTimelineEntry,
-} from '../data/previewFixtures';
-import {
   HOROLOGY_SPRINGS,
   USE_NATIVE_DRIVER,
   useReducedMotionPref,
@@ -132,6 +126,20 @@ const INITIAL_LIVE_FETCH_STATE: PlazaLiveFetchState = {
   error: null,
 };
 
+const PLAZA_CACHE_TTL_MS = 60_000;
+const PLAZA_PAGE_SIZE = 25;
+
+let plazaCache: {
+  key: string;
+  storytellers: PlazaStorytellerView[];
+  timeline: PlazaTimelineEntryView[];
+  totals: { storytellers: number; matches: number };
+  fetchedAt: number;
+} | null = null;
+
+const EMPTY_STORYTELLERS: PlazaStorytellerView[] = [];
+const EMPTY_TIMELINE: PlazaTimelineEntryView[] = [];
+
 interface TimelineGroup {
   dateKey: string;
   dateHeading: string;
@@ -161,13 +169,6 @@ const OFFICIAL_SCRIPT_NAMES = new Set<string>([
   'Sects & Violets',
   'Bad Moon Rising',
 ]);
-
-const STORYTELLER_ARCHIVE_PAIRING: Record<string, string[]> = {
-  'st-laolin': ['archive-tb-01'],
-  'st-qingdeng': ['archive-snv-02'],
-  'st-ahuai': ['archive-bmr-03'],
-  'st-hechuan': ['archive-tb-04', 'archive-snv-05'],
-};
 
 function inferEditionType(scriptName: string): 'official' | 'custom' {
   return OFFICIAL_SCRIPT_NAMES.has(scriptName.trim()) ? 'official' : 'custom';
@@ -215,25 +216,6 @@ function mapWinnerToOutcome(
   return { outcome: 'ongoing', outcomeLabel: '进行中' };
 }
 
-function derivePreviewTimelineDateBucket(entry: PreviewTimelineEntry): {
-  dateKey: string;
-  dateHeading: string;
-} {
-  const slugDate = /(\d{2})(\d{2})$/.exec(entry.shareSlug);
-  if (slugDate) {
-    const month = Number(slugDate[1]);
-    const day = Number(slugDate[2]);
-    return {
-      dateKey: `${month}-${day}`,
-      dateHeading: `${month} 月 ${day} 日 · ${entry.publishedAtLabel}`,
-    };
-  }
-  return {
-    dateKey: entry.publishedAtLabel,
-    dateHeading: entry.publishedAtLabel,
-  };
-}
-
 function deriveLiveDateBucket(iso: string): {
   dateKey: string;
   dateHeading: string;
@@ -253,87 +235,6 @@ function deriveLiveDateBucket(iso: string): {
     dateKey: relative,
     dateHeading: relative,
   };
-}
-
-function buildPreviewStorytellerReplays(storytellerId: string): FolioReplayRow[] {
-  const fromTimeline: FolioReplayRow[] = PREVIEW_TIMELINE_ENTRIES.filter(
-    (entry) => entry.storytellerId === storytellerId,
-  ).map((entry) => ({
-    id: entry.id,
-    title: entry.title,
-    scriptName: entry.scriptName,
-    editionType: entry.editionType,
-    playerCount: entry.playerCount,
-    outcome:
-      entry.outcome === 'evil'
-        ? 'evil'
-        : entry.outcome === 'good'
-          ? 'good'
-          : 'ongoing',
-    outcomeLabel: entry.outcomeLabel,
-    dateLabel: entry.publishedAtLabel,
-  }));
-
-  const pairedIds = STORYTELLER_ARCHIVE_PAIRING[storytellerId] ?? [];
-  const fromArchive: FolioReplayRow[] = pairedIds
-    .map((id) => PREVIEW_ARCHIVE_MATCHES.find((m) => m.id === id))
-    .filter((m): m is NonNullable<typeof m> => Boolean(m))
-    .map((m) => {
-      const winner = m.outcome?.winner === 'evil' ? 'evil' : 'good';
-      return {
-        id: m.id,
-        title: m.title ?? m.script.name,
-        scriptName: m.script.name,
-        editionType: 'official',
-        playerCount: m.players.length,
-        outcome: winner,
-        outcomeLabel: winner === 'good' ? '善良胜' : '邪恶胜',
-        dateLabel: formatArchiveDateLabel(m.createdAt),
-      };
-    });
-
-  return [...fromTimeline, ...fromArchive].slice(0, 3);
-}
-
-function buildPreviewStorytellers(): PlazaStorytellerView[] {
-  return PREVIEW_STORYTELLERS.map((st) => ({
-    id: st.id,
-    handle: st.handle,
-    displayName: st.displayName,
-    guildName: st.guildName,
-    publicMatchCount: st.publicMatchCount,
-    goodWinRatePct: st.goodWinRatePct,
-    latestUpdatedLabel: st.latestUpdatedLabel,
-    favoriteScripts: st.favoriteScripts,
-    replays: buildPreviewStorytellerReplays(st.id),
-  }));
-}
-
-function buildPreviewTimelineEntries(): PlazaTimelineEntryView[] {
-  return PREVIEW_TIMELINE_ENTRIES.map((entry) => {
-    const { dateKey, dateHeading } = derivePreviewTimelineDateBucket(entry);
-    return {
-      id: entry.id,
-      title: entry.title,
-      scriptName: entry.scriptName,
-      editionType: entry.editionType,
-      playerCount: entry.playerCount,
-      secondaryMetricLabel: `${entry.nightCount}夜`,
-      outcome:
-        entry.outcome === 'evil'
-          ? 'evil'
-          : entry.outcome === 'good'
-            ? 'good'
-            : 'ongoing',
-      outcomeLabel: entry.outcomeLabel,
-      storytellerName: entry.storytellerName,
-      storytellerHandle: entry.storytellerHandle,
-      dateKey,
-      dateHeading,
-      likeCount: entry.likeCount,
-      viewCount: entry.viewCount,
-    };
-  });
 }
 
 function mapLiveStorytellers(
@@ -453,16 +354,14 @@ export function PublicPlazaScreen({
     setLastInitialQuery(normalizedInitialQuery);
     setSearchQuery(normalizedInitialQuery);
   }
-  const [expandedId, setExpandedId] = useState<string | null>(
-    PREVIEW_STORYTELLERS[0]?.id ?? null,
-  );
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState<number>(PLAZA_PAGE_SIZE);
   const [segmentWidth, setSegmentWidth] = useState(0);
   const [indicatorX] = useState(() => new Animated.Value(0));
   const indicatorInitializedRef = useRef(false);
   const indicatorAnimRef = useRef<Animated.CompositeAnimation | null>(null);
 
   const [refreshNonce, setRefreshNonce] = useState(0);
-  const [forceDemoPreview, setForceDemoPreview] = useState(false);
   const [liveState, setLiveState] = useState<PlazaLiveFetchState>(
     INITIAL_LIVE_FETCH_STATE,
   );
@@ -473,18 +372,29 @@ export function PublicPlazaScreen({
   const openMatchAbortRef = useRef<AbortController | null>(null);
 
   const isLoggedIn = Boolean(auth.user && auth.sessionToken);
+  const cacheKey =
+    isLoggedIn && auth.user
+      ? `${auth.serverBaseUrl}::${auth.user.id}`
+      : null;
   const activeRequestKey =
     isLoggedIn && auth.sessionToken
-      ? `${auth.serverBaseUrl}::${auth.sessionToken}::${refreshNonce}`
+      ? `${cacheKey}::${refreshNonce}`
       : null;
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  const previewStorytellers = useMemo(() => buildPreviewStorytellers(), []);
-  const previewTimeline = useMemo(() => buildPreviewTimelineEntries(), []);
+  useEffect(() => {
+    if (!isLoggedIn) {
+      plazaCache = null;
+    }
+  }, [isLoggedIn]);
 
   useEffect(() => {
     return () => {
-      openMatchAbortRef.current?.abort();
+      try {
+        openMatchAbortRef.current?.abort();
+      } catch {
+        // Ignore abort errors on Hermes/RN.
+      }
     };
   }, []);
 
@@ -492,9 +402,21 @@ export function PublicPlazaScreen({
     const controller = new AbortController();
     let active = true;
 
-    if (activeRequestKey && auth.sessionToken) {
+    if (activeRequestKey && auth.sessionToken && cacheKey) {
       const token = auth.sessionToken;
       const reqKey = activeRequestKey;
+      const forceRefresh = refreshNonce > 0;
+
+      if (
+        !forceRefresh &&
+        plazaCache &&
+        plazaCache.key === cacheKey &&
+        Date.now() - plazaCache.fetchedAt < PLAZA_CACHE_TTL_MS
+      ) {
+        return () => {
+          active = false;
+        };
+      }
 
       void Promise.all([
         fetchPublicStorytellers(auth.serverBaseUrl, token, undefined, {
@@ -513,15 +435,23 @@ export function PublicPlazaScreen({
             storytellersRes.items ?? [],
           );
           const mappedTimeline = mapLiveTimelineEntries(matchesRes.items ?? []);
+          const totals = {
+            storytellers:
+              storytellersRes.totalStorytellers ?? mappedStorytellers.length,
+            matches: matchesRes.total ?? mappedTimeline.length,
+          };
+          plazaCache = {
+            key: cacheKey,
+            storytellers: mappedStorytellers,
+            timeline: mappedTimeline,
+            totals,
+            fetchedAt: Date.now(),
+          };
           setLiveState({
             requestKey: reqKey,
             storytellers: mappedStorytellers,
             timeline: mappedTimeline,
-            totals: {
-              storytellers:
-                storytellersRes.totalStorytellers ?? mappedStorytellers.length,
-              matches: matchesRes.total ?? mappedTimeline.length,
-            },
+            totals,
             error: null,
           });
         })
@@ -560,27 +490,44 @@ export function PublicPlazaScreen({
 
     return () => {
       active = false;
-      controller.abort();
+      try {
+        controller.abort();
+      } catch {
+        // Ignore abort errors on Hermes/RN.
+      }
     };
-  }, [activeRequestKey, auth.serverBaseUrl, auth.sessionToken]);
+  }, [
+    activeRequestKey,
+    auth.serverBaseUrl,
+    auth.sessionToken,
+    cacheKey,
+    refreshNonce,
+  ]);
 
-  const liveLoading =
-    activeRequestKey !== null && liveState.requestKey !== activeRequestKey;
+  const cachedPlaza =
+    cacheKey && plazaCache && plazaCache.key === cacheKey ? plazaCache : null;
   const liveReadyForCurrent =
     activeRequestKey !== null && liveState.requestKey === activeRequestKey;
-  const liveStorytellers = liveReadyForCurrent ? liveState.storytellers : null;
-  const liveTimeline = liveReadyForCurrent ? liveState.timeline : null;
-  const liveTotals = liveReadyForCurrent ? liveState.totals : null;
+  const liveStorytellers = liveReadyForCurrent
+    ? liveState.storytellers
+    : (cachedPlaza?.storytellers ?? null);
+  const liveTimeline = liveReadyForCurrent
+    ? liveState.timeline
+    : (cachedPlaza?.timeline ?? null);
+  const liveTotals = liveReadyForCurrent
+    ? liveState.totals
+    : (cachedPlaza?.totals ?? null);
   const liveError = liveReadyForCurrent ? liveState.error : null;
+  const liveLoading =
+    activeRequestKey !== null &&
+    liveState.requestKey !== activeRequestKey &&
+    !cachedPlaza;
 
   const isLiveMode =
-    isLoggedIn &&
-    !forceDemoPreview &&
-    liveStorytellers !== null &&
-    liveTimeline !== null;
+    isLoggedIn && liveStorytellers !== null && liveTimeline !== null;
 
-  const activeStorytellers = isLiveMode ? liveStorytellers : previewStorytellers;
-  const activeTimeline = isLiveMode ? liveTimeline : previewTimeline;
+  const activeStorytellers = isLiveMode ? liveStorytellers : EMPTY_STORYTELLERS;
+  const activeTimeline = isLiveMode ? liveTimeline : EMPTY_TIMELINE;
 
   const handleSegmentLayout = (event: LayoutChangeEvent) => {
     const nextWidth = event.nativeEvent.layout.width;
@@ -643,20 +590,22 @@ export function PublicPlazaScreen({
     return filteredStorytellers[0]?.id ?? null;
   }, [expandedId, filteredStorytellers]);
 
-  const filteredTimelineGroups = useMemo<TimelineGroup[]>(() => {
-    const matched = normalizedQuery
-      ? activeTimeline.filter(
-          (entry) =>
-            entry.title.toLowerCase().includes(normalizedQuery) ||
-            entry.scriptName.toLowerCase().includes(normalizedQuery) ||
-            entry.storytellerName.toLowerCase().includes(normalizedQuery) ||
-            entry.storytellerHandle.toLowerCase().includes(normalizedQuery),
-        )
-      : activeTimeline;
+  const filteredTimelineEntries = useMemo<PlazaTimelineEntryView[]>(() => {
+    if (!normalizedQuery) return activeTimeline;
+    return activeTimeline.filter(
+      (entry) =>
+        entry.title.toLowerCase().includes(normalizedQuery) ||
+        entry.scriptName.toLowerCase().includes(normalizedQuery) ||
+        entry.storytellerName.toLowerCase().includes(normalizedQuery) ||
+        entry.storytellerHandle.toLowerCase().includes(normalizedQuery),
+    );
+  }, [activeTimeline, normalizedQuery]);
 
+  const filteredTimelineGroups = useMemo<TimelineGroup[]>(() => {
+    const sliced = filteredTimelineEntries.slice(0, visibleLimit);
     const groups: TimelineGroup[] = [];
     const byKey = new Map<string, TimelineGroup>();
-    for (const entry of matched) {
+    for (const entry of sliced) {
       let group = byKey.get(entry.dateKey);
       if (!group) {
         group = {
@@ -670,17 +619,24 @@ export function PublicPlazaScreen({
       group.entries.push(entry);
     }
     return groups;
-  }, [activeTimeline, normalizedQuery]);
+  }, [filteredTimelineEntries, visibleLimit]);
 
-  const filteredTimelineCount = useMemo(
-    () => filteredTimelineGroups.reduce((sum, g) => sum + g.entries.length, 0),
-    [filteredTimelineGroups],
-  );
+  const filteredTimelineCount = filteredTimelineEntries.length;
 
   const handleRefresh = useCallback(() => {
     setOpenMatchError(null);
-    setForceDemoPreview(false);
+    plazaCache = null;
     setRefreshNonce((n) => n + 1);
+  }, []);
+
+  const handleChangeViewMode = useCallback((next: PlazaViewMode) => {
+    setViewMode(next);
+    setVisibleLimit(PLAZA_PAGE_SIZE);
+  }, []);
+
+  const handleChangeSearch = useCallback((text: string) => {
+    setSearchQuery(text);
+    setVisibleLimit(PLAZA_PAGE_SIZE);
   }, []);
 
   const handleToggleStoryteller = (id: string) => {
@@ -737,22 +693,18 @@ export function PublicPlazaScreen({
       if (liveLoading) {
         return '正在同步全站实时公开复盘…';
       }
-      if (forceDemoPreview) {
-        return '演示档案 · 当前为精选离线样本';
-      }
       if (isLiveMode && liveTotals) {
         return `实时广场 · 全站 ${liveTotals.storytellers} 位说书人 · ${liveTotals.matches} 局公开复盘`;
       }
       if (liveError) {
-        return '演示档案 · 实时广场暂不可用，已切换本地演示';
+        return `公开广场暂不可用：${liveError}`;
       }
     }
     if (teaser && teaser.totalPublicMatches > 0) {
-      return `演示档案 · 全站已公开 ${teaser.totalStorytellers} 位说书人 / ${teaser.totalPublicMatches} 局 · 登录同步实时数据`;
+      return `全站已公开 ${teaser.totalStorytellers} 位说书人 / ${teaser.totalPublicMatches} 局 · 登录后浏览`;
     }
-    return '演示档案 · 登录同步全站实时公开复盘';
+    return '登录后浏览全站公开复盘广场';
   }, [
-    forceDemoPreview,
     isLiveMode,
     isLoggedIn,
     liveError,
@@ -953,6 +905,59 @@ export function PublicPlazaScreen({
   };
 
   const renderEmptyOnlineState = (kind: 'storytellers' | 'timeline') => {
+    if (!isLoggedIn) {
+      return (
+        <View style={styles.emptyState} testID="plaza-login-required-card">
+          <Text style={styles.emptyTitle}>登录后浏览全站公开复盘广场</Text>
+          <Text style={styles.emptyHint}>
+            登录后可按说书人卷宗或时间编年浏览其他说书人公开的复盘记录。
+          </Text>
+          {onRequireLogin ? (
+            <View style={styles.emptyActionRow}>
+              <Pressable
+                testID="plaza-gate-login-btn"
+                accessibilityRole="button"
+                accessibilityLabel="去登录"
+                onPress={onRequireLogin}
+                style={[styles.emptyActionBtn, styles.emptyActionBtnAccent]}
+              >
+                <Text style={styles.emptyActionTextAccent}>去登录</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      );
+    }
+
+    if (liveLoading && !isLiveMode) {
+      return (
+        <View style={styles.emptyState} testID="plaza-live-loading">
+          <ActivityIndicator size="small" color={COLORS.klein} />
+          <Text style={styles.emptyHint}>正在同步全站实时公开复盘…</Text>
+        </View>
+      );
+    }
+
+    if (liveError && !isLiveMode) {
+      return (
+        <View style={styles.emptyState} testID="plaza-live-error">
+          <Text style={styles.emptyTitle}>无法连接全站公开广场</Text>
+          <Text style={styles.emptyHint}>{liveError}</Text>
+          <View style={styles.emptyActionRow}>
+            <Pressable
+              testID="plaza-retry-btn"
+              accessibilityRole="button"
+              accessibilityLabel="重试"
+              onPress={handleRefresh}
+              style={[styles.emptyActionBtn, styles.emptyActionBtnAccent]}
+            >
+              <Text style={styles.emptyActionTextAccent}>重试</Text>
+            </Pressable>
+          </View>
+        </View>
+      );
+    }
+
     const isOnlineEmpty = isLiveMode && !normalizedQuery;
     if (isOnlineEmpty) {
       return (
@@ -962,9 +967,7 @@ export function PublicPlazaScreen({
               ? '全站暂无公开说书人档案'
               : '全站暂无公开复盘记录'}
           </Text>
-          <Text style={styles.emptyHint}>
-            可稍后刷新同步，或切换查看本地精选演示档案
-          </Text>
+          <Text style={styles.emptyHint}>可稍后刷新同步最新公开内容</Text>
           <View style={styles.emptyActionRow}>
             <Pressable
               accessibilityRole="button"
@@ -973,14 +976,6 @@ export function PublicPlazaScreen({
               style={styles.emptyActionBtn}
             >
               <Text style={styles.emptyActionText}>刷新</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="查看演示档案"
-              onPress={() => setForceDemoPreview(true)}
-              style={[styles.emptyActionBtn, styles.emptyActionBtnAccent]}
-            >
-              <Text style={styles.emptyActionTextAccent}>查看演示档案</Text>
             </Pressable>
           </View>
         </View>
@@ -999,6 +994,29 @@ export function PublicPlazaScreen({
             ? '请调整关键词或切换至时间编年视图'
             : '请更换说书人、剧本名或清空搜索词'}
         </Text>
+      </View>
+    );
+  };
+
+  const renderLoadMoreButton = (totalCount: number) => {
+    const remaining = totalCount - visibleLimit;
+    if (remaining <= 0) return null;
+    return (
+      <View style={styles.loadMoreWrap}>
+        <Pressable
+          testID="plaza-load-more-btn"
+          accessibilityRole="button"
+          accessibilityLabel={`展开更多，剩余 ${remaining} 项`}
+          onPress={() => setVisibleLimit((prev) => prev + PLAZA_PAGE_SIZE)}
+          style={({ pressed }) => [
+            styles.emptyActionBtn,
+            pressed ? styles.rowPressed : null,
+          ]}
+        >
+          <Text style={styles.emptyActionText}>
+            展开更多（剩余 {remaining} 项）
+          </Text>
+        </Pressable>
       </View>
     );
   };
@@ -1182,19 +1200,6 @@ export function PublicPlazaScreen({
                 <Text style={styles.bannerPrimaryBtnText}>登录</Text>
               </Pressable>
             ) : null}
-            {isLoggedIn && forceDemoPreview ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="返回实时广场"
-                onPress={() => setForceDemoPreview(false)}
-                style={({ pressed }) => [
-                  styles.bannerSecondaryBtn,
-                  pressed ? styles.rowPressed : null,
-                ]}
-              >
-                <Text style={styles.bannerSecondaryBtnText}>实时</Text>
-              </Pressable>
-            ) : null}
             <Pressable
               testID="plaza-refresh-btn"
               accessibilityRole="button"
@@ -1246,7 +1251,7 @@ export function PublicPlazaScreen({
           <TextInput
             testID="plaza-search-input"
             value={searchQuery}
-            onChangeText={setSearchQuery}
+            onChangeText={handleChangeSearch}
             placeholder="检索说书人、剧本或对局标题"
             placeholderTextColor={COLORS.inkMuted}
             style={styles.searchInput}
@@ -1258,7 +1263,7 @@ export function PublicPlazaScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="清空检索词"
-              onPress={() => setSearchQuery('')}
+              onPress={() => handleChangeSearch('')}
               hitSlop={8}
               style={styles.clearBtn}
             >
@@ -1288,7 +1293,7 @@ export function PublicPlazaScreen({
             testID="plaza-mode-storytellers"
             accessibilityRole="tab"
             accessibilityState={{ selected: viewMode === 'storytellers' }}
-            onPress={() => setViewMode('storytellers')}
+            onPress={() => handleChangeViewMode('storytellers')}
             style={[
               styles.segmentBtn,
               segmentWidth === 0 && viewMode === 'storytellers'
@@ -1309,7 +1314,7 @@ export function PublicPlazaScreen({
             testID="plaza-mode-timeline"
             accessibilityRole="tab"
             accessibilityState={{ selected: viewMode === 'timeline' }}
-            onPress={() => setViewMode('timeline')}
+            onPress={() => handleChangeViewMode('timeline')}
             style={[
               styles.segmentBtn,
               styles.segmentBtnRightDivider,
@@ -1333,7 +1338,7 @@ export function PublicPlazaScreen({
         {viewMode === 'storytellers' ? (
           filteredStorytellers.length > 0 ? (
             <View style={styles.storytellerList} testID="plaza-storyteller-list">
-              {filteredStorytellers.map((storyteller, idx) => {
+              {filteredStorytellers.slice(0, visibleLimit).map((storyteller, idx) => {
                 if (storyteller.id === effectiveExpandedId) {
                   return renderExpandedStoryteller(storyteller, idx);
                 }
@@ -1346,12 +1351,16 @@ export function PublicPlazaScreen({
                   idx > 0 && !prevWasExpanded,
                 );
               })}
+              {renderLoadMoreButton(filteredStorytellers.length)}
             </View>
           ) : (
             renderEmptyOnlineState('storytellers')
           )
         ) : (
-          renderTimelineMode()
+          <>
+            {renderTimelineMode()}
+            {renderLoadMoreButton(filteredTimelineEntries.length)}
+          </>
         )}
       </ScrollView>
     </View>
@@ -2009,5 +2018,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#FFFFFF',
+  },
+  loadMoreWrap: {
+    marginTop: 12,
+    alignItems: 'center',
   },
 });
