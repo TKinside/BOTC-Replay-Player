@@ -8,6 +8,7 @@ import {
 } from '@/lib/maker/types'
 import { IconClose, IconPlus, IconUpload } from '../MakerIcons'
 import { MakerSwitch } from '../MakerPrimitives'
+import { ElementInspectorPanel } from './ElementInspectorPanels'
 
 export interface ContentPropertiesTabProps {
   draft: MakerDraft
@@ -15,8 +16,22 @@ export interface ContentPropertiesTabProps {
   locale: 'zh-CN' | 'en'
   onUpdateDraft: (updater: (prev: MakerDraft) => MakerDraft) => void
   onOpenRoleEditor: (role: MakerRoleItem) => void
+  onSelect?: (sel: MakerSelection) => void
+  onJumpToTitleArt?: () => void
+  onJumpToLayoutStyle?: () => void
   onNotify: (msg: string) => void
 }
+
+const MODULE_CHIPS: readonly { kind: MakerSelection['kind']; zh: string; en: string }[] = [
+  { kind: 'script', zh: '剧本', en: 'Script' },
+  { kind: 'logo', zh: 'Logo', en: 'Logo' },
+  { kind: 'title', zh: '标题', en: 'Title' },
+  { kind: 'author-badge', zh: '作者', en: 'Meta' },
+  { kind: 'role-list', zh: '角色样式', en: 'Cards' },
+  { kind: 'top-notice', zh: '规则牌', en: 'Rule' },
+  { kind: 'bottom-hints', zh: '机制', en: 'Terms' },
+  { kind: 'front-qr', zh: '二维码', en: 'QR' },
+]
 
 function readImageFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -33,8 +48,60 @@ export function ContentPropertiesTab({
   locale,
   onUpdateDraft,
   onOpenRoleEditor,
+  onSelect,
+  onJumpToTitleArt,
+  onJumpToLayoutStyle,
   onNotify,
 }: ContentPropertiesTabProps) {
+  const activeKind = selection?.kind ?? 'script'
+  const moduleStrip = onSelect ? (
+    <div className="mb-3 flex flex-wrap gap-1 border-b border-[var(--line)] pb-2.5">
+      {MODULE_CHIPS.map((chip) => {
+        const active = activeKind === chip.kind
+        return (
+          <button
+            key={chip.kind}
+            type="button"
+            data-testid={`maker-chip-${chip.kind}`}
+            onClick={() => onSelect({ kind: chip.kind } as MakerSelection)}
+            className={`rounded-md px-2 py-1 text-[11px] transition-colors ${
+              active
+                ? 'bg-[var(--accent)]/12 font-medium text-[var(--accent)] ring-1 ring-[var(--accent)]/40'
+                : 'bg-[var(--bg-elevated)] text-[var(--ink-muted)] ring-1 ring-[var(--line)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {locale === 'en' ? chip.en : chip.zh}
+          </button>
+        )
+      })}
+    </div>
+  ) : null
+
+  if (
+    selection &&
+    (selection.kind === 'logo' ||
+      selection.kind === 'title' ||
+      selection.kind === 'author-badge' ||
+      selection.kind === 'role-list' ||
+      selection.kind === 'top-notice' ||
+      selection.kind === 'bottom-hints' ||
+      selection.kind === 'front-qr' ||
+      selection.kind === 'footer-credit')
+  ) {
+    return (
+      <div className="h-full overflow-y-auto p-3 text-[12px]">
+        {moduleStrip}
+        <ElementInspectorPanel
+          draft={draft}
+          selection={selection}
+          locale={locale}
+          onUpdateDraft={onUpdateDraft}
+          onJumpToTitleArt={onJumpToTitleArt}
+          onJumpToLayoutStyle={onJumpToLayoutStyle}
+        />
+      </div>
+    )
+  }
   const selectedRole =
     selection?.kind === 'role'
       ? draft.roles.find((r) => r.id === selection.roleId) ?? null
@@ -351,6 +418,7 @@ export function ContentPropertiesTab({
   // Default: Script Metadata Editor
   return (
     <div className="h-full space-y-4 overflow-y-auto p-3 text-[12px]">
+      {moduleStrip}
       <h3 className="text-[13px] font-medium text-[var(--ink)]">
         {locale === 'en' ? 'Script Info' : '剧本信息'}
       </h3>
@@ -374,14 +442,23 @@ export function ContentPropertiesTab({
         />
       </label>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         <label className="block space-y-1">
           <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Author' : '作者署名'}</span>
           <input
             value={draft.author}
             onChange={(e) => onUpdateDraft((prev) => ({ ...prev, author: e.target.value }))}
             placeholder="署名"
-            className="input-field h-8 w-full rounded-md text-[12px]"
+            className="input-field h-8 w-full rounded-md px-2 text-[12px]"
+          />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Version' : '版本号'}</span>
+          <input
+            value={draft.version ?? ''}
+            onChange={(e) => onUpdateDraft((prev) => ({ ...prev, version: e.target.value }))}
+            placeholder="v1.0"
+            className="input-field h-8 w-full rounded-md px-2 text-[12px] tabular-nums"
           />
         </label>
         <label className="block space-y-1">
@@ -390,7 +467,7 @@ export function ContentPropertiesTab({
             value={draft.playerCountLabel}
             onChange={(e) => onUpdateDraft((prev) => ({ ...prev, playerCountLabel: e.target.value }))}
             placeholder="7-15人"
-            className="input-field h-8 w-full rounded-md text-[12px] tabular-nums"
+            className="input-field h-8 w-full rounded-md px-2 text-[12px] tabular-nums"
           />
         </label>
       </div>

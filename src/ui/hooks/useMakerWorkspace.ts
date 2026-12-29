@@ -5,6 +5,7 @@ import { createEmptyMakerDraft } from '@/lib/maker/jsonCodec'
 import { ensureMakerFontLoaded } from '@/lib/maker/fontRegistry'
 import {
   cloneMakerDraft,
+  hydrateMakerDraft,
   type MakerCustomFontAsset,
   type MakerDraft,
   type MakerRolePack,
@@ -67,8 +68,9 @@ export function useMakerWorkspace(enabled: boolean): MakerWorkspaceState {
         ])
         if (cancelled) return
         if (savedDrafts.length > 0) {
-          setDrafts(savedDrafts)
-          setActiveId(savedDrafts[0]!.id)
+          const hydrated = savedDrafts.map((d) => hydrateMakerDraft(d))
+          setDrafts(hydrated)
+          setActiveId(hydrated[0]!.id)
         } else {
           const initial = buildDraftFromPreset('tb')
           setDrafts([initial])

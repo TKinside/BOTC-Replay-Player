@@ -28,7 +28,7 @@ import { ComponentsTab } from '../components/maker/sidebar/ComponentsTab'
 import { SourceJsonTab } from '../components/maker/sidebar/SourceJsonTab'
 import { MakerCanvasStage } from '../components/maker/canvas/MakerCanvasStage'
 import { ContentPropertiesTab } from '../components/maker/inspector/ContentPropertiesTab'
-import { ThemeLayoutTab } from '../components/maker/inspector/ThemeLayoutTab'
+import { ThemeLayoutTab, type ThemeSubTab } from '../components/maker/inspector/ThemeLayoutTab'
 import { CustomRoleModal } from '../components/maker/modals/CustomRoleModal'
 import { ImportScriptModal } from '../components/maker/modals/ImportScriptModal'
 import { PublishScriptModal } from '../components/maker/modals/PublishScriptModal'
@@ -81,6 +81,7 @@ export function ScriptMakerPage() {
   const [mode, setMode] = useState<WorkspaceMode>('studio')
   const [leftTab, setLeftTab] = useState<LeftTab>('roles')
   const [rightTab, setRightTab] = useState<RightTab>('style')
+  const [styleSubTab, setStyleSubTab] = useState<ThemeSubTab>('themes')
   const [activePage, setActivePage] = useState<MakerPageTab>('front')
   const [selection, setSelection] = useState<MakerSelection | null>({ kind: 'script' })
   const [leftOpen, setLeftOpen] = useState(true)
@@ -511,6 +512,42 @@ export function ScriptMakerPage() {
             <>
               <button
                 type="button"
+                data-testid="maker-pure-toggle-btn"
+                onClick={() => {
+                  const isRich =
+                    draft.design.roleStyle?.cardStyle !== 'none' ||
+                    draft.design.roleStyle?.semanticHighlight !== false
+                  workspace.updateDraft((prev) => ({
+                    ...prev,
+                    design: {
+                      ...prev.design,
+                      roleStyle: {
+                        ...prev.design.roleStyle,
+                        cardStyle: isRich ? 'none' : 'soft-tint',
+                        semanticHighlight: !isRich,
+                      },
+                    },
+                  }))
+                  notify(
+                    isRich
+                      ? (locale === 'en' ? 'Switched to Pure mode' : '已切换为纯净模式（无底纹无染色）')
+                      : (locale === 'en' ? 'Switched to Rich mode' : '已恢复轻雕版质感'),
+                  )
+                }}
+                title={locale === 'en' ? 'Toggle rich / pure role cards' : '一键切换角色底纹与关键词着色'}
+                className={`flex h-8 items-center rounded-lg border px-2.5 text-[12px] font-medium transition-colors ${
+                  draft.design.roleStyle?.cardStyle === 'none'
+                    ? 'border-[var(--line)] bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    : 'border-[var(--brass)]/60 bg-[var(--bg-panel)] text-[var(--accent)]'
+                }`}
+              >
+                {draft.design.roleStyle?.cardStyle === 'none'
+                  ? (locale === 'en' ? 'Pure' : '纯净')
+                  : (locale === 'en' ? 'Rich' : '质感')}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setImportModalOpen(true)}
                 className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-panel)]"
               >
@@ -737,6 +774,8 @@ export function ScriptMakerPage() {
                   <ComponentsTab
                     components={draft.design.components}
                     publishedSlug={draft.publishedSlug}
+                    mechanicsMode={draft.design.elements?.mechanics.mode}
+                    frontQrEnabled={draft.design.elements?.frontQr.enabled}
                     locale={locale}
                     onChange={(patch) =>
                       workspace.updateDraft((prev) => ({
@@ -744,6 +783,30 @@ export function ScriptMakerPage() {
                         design: {
                           ...prev.design,
                           components: { ...prev.design.components, ...patch },
+                        },
+                      }))
+                    }
+                    onChangeMechanicsMode={(m) =>
+                      workspace.updateDraft((prev) => ({
+                        ...prev,
+                        design: {
+                          ...prev.design,
+                          elements: {
+                            ...prev.design.elements,
+                            mechanics: { ...prev.design.elements.mechanics, mode: m },
+                          },
+                        },
+                      }))
+                    }
+                    onToggleFrontQr={(enabled) =>
+                      workspace.updateDraft((prev) => ({
+                        ...prev,
+                        design: {
+                          ...prev.design,
+                          elements: {
+                            ...prev.design.elements,
+                            frontQr: { ...prev.design.elements.frontQr, enabled },
+                          },
                         },
                       }))
                     }
@@ -830,6 +893,9 @@ export function ScriptMakerPage() {
                     locale={locale}
                     onUpdateDraft={workspace.updateDraft}
                     onOpenRoleEditor={(r) => { setEditingRole(r); setCustomRoleModalOpen(true) }}
+                    onSelect={handleSelectBlock}
+                    onJumpToTitleArt={() => { setStyleSubTab('title'); setRightTab('style') }}
+                    onJumpToLayoutStyle={() => { setStyleSubTab('layout'); setRightTab('style') }}
                     onNotify={notify}
                   />
                 ) : (
@@ -837,6 +903,8 @@ export function ScriptMakerPage() {
                     design={draft.design}
                     customFonts={workspace.customFonts}
                     locale={locale}
+                    activeSubTab={styleSubTab}
+                    onSubTabChange={setStyleSubTab}
                     onUpdateDesign={(updater) =>
                       workspace.updateDraft((prev) => ({
                         ...prev,

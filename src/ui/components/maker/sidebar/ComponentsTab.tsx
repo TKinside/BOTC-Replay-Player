@@ -1,6 +1,7 @@
 import {
   PLAYER_TABLE_PRESETS,
   type MakerComponentsConfig,
+  type MakerMechanicsMode,
   type PlayerTablePreset,
 } from '@/lib/maker/types'
 import { MakerSwitch } from '../MakerPrimitives'
@@ -8,17 +9,25 @@ import { MakerSwitch } from '../MakerPrimitives'
 export interface ComponentsTabProps {
   components: MakerComponentsConfig
   publishedSlug?: string
+  mechanicsMode?: MakerMechanicsMode
+  frontQrEnabled?: boolean
   locale: 'zh-CN' | 'en'
   onChange: (patch: Partial<MakerComponentsConfig>) => void
+  onChangeMechanicsMode?: (mode: MakerMechanicsMode) => void
+  onToggleFrontQr?: (enabled: boolean) => void
 }
 
 export function ComponentsTab({
   components,
   publishedSlug,
+  mechanicsMode = 'tags',
+  frontQrEnabled = false,
   locale,
   onChange,
+  onChangeMechanicsMode,
+  onToggleFrontQr,
 }: ComponentsTabProps) {
-  const hintChoices = ['可能', '中毒·醉酒', '疯狂', '处决']
+  const hintChoices = ['可能', '中毒·醉酒', '疯狂', '处决', '* 首个夜晚']
 
   const toggleHintTag = (tag: string) => {
     const exists = components.bottomHintTags.includes(tag)
@@ -83,12 +92,34 @@ export function ComponentsTab({
         ) : null}
 
         <MakerSwitch
-          label={locale === 'en' ? 'Bottom Rule Hints' : '底部规则提示'}
+          label={locale === 'en' ? 'Bottom Rule Hints' : '底部机制说明'}
           checked={components.showBottomHints}
           onChange={(v) => onChange({ showBottomHints: v })}
         />
         {components.showBottomHints ? (
           <div className="mx-2 mt-1 space-y-2 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5">
+            {onChangeMechanicsMode ? (
+              <div className="grid grid-cols-2 gap-1 rounded-md border border-[var(--line)] bg-[var(--bg-desk)]/45 p-0.5">
+                {([
+                  ['tags', locale === 'en' ? 'Tags' : '精简标签'],
+                  ['card', locale === 'en' ? 'Glossary' : '解释卡片'],
+                ] as const).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    data-testid={`maker-mechanics-mode-${m}`}
+                    onClick={() => onChangeMechanicsMode(m)}
+                    className={`h-7 whitespace-nowrap rounded text-[11px] transition-colors ${
+                      mechanicsMode === m
+                        ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-2xs'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-1.5">
               {hintChoices.map((tag) => {
                 const active = components.bottomHintTags.includes(tag)
@@ -115,6 +146,15 @@ export function ComponentsTab({
               className="input-field h-8 w-full rounded-md text-[12px]"
             />
           </div>
+        ) : null}
+        {onToggleFrontQr ? (
+          <MakerSwitch
+            testId="maker-toggle-front-qr"
+            label={locale === 'en' ? 'Front QR Stamp' : '正面二维码徽章'}
+            description={locale === 'en' ? 'Corner QR linking almanac or share page' : '角落显示扫码徽章（可在画布点击调整）'}
+            checked={frontQrEnabled}
+            onChange={onToggleFrontQr}
+          />
         ) : null}
       </section>
 

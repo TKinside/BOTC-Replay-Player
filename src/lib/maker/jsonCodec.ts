@@ -61,12 +61,13 @@ function parseJinxesField(raw: unknown): MakerJinxEntry[] | undefined {
  * Convert a `MakerDraft` into a Townsquare / 集石 compatible JSON array `[_meta, ...roles]`.
  * Preserves custom role fields (`ability`, `reminders`, `firstNight`, `otherNight`, `setup`, `jinxes`, `image`).
  */
-export function exportMakerDraftToTownsquareJson(draft: Pick<MakerDraft, 'title' | 'author' | 'logoUrl' | 'almanacUrl' | 'subtitle' | 'roles'>): string {
+export function exportMakerDraftToTownsquareJson(draft: Pick<MakerDraft, 'title' | 'author' | 'version' | 'logoUrl' | 'almanacUrl' | 'subtitle' | 'roles'>): string {
   const meta: Record<string, unknown> = {
     id: '_meta',
     name: draft.title || '未命名剧本',
   }
   if (draft.author.trim()) meta.author = draft.author.trim()
+  if (draft.version?.trim()) meta.version = draft.version.trim()
   if (draft.logoUrl.trim()) meta.logo = draft.logoUrl.trim()
   if (draft.almanacUrl.trim()) meta.almanac = draft.almanacUrl.trim()
   if (draft.subtitle.trim()) meta.subtitle = draft.subtitle.trim()
@@ -137,6 +138,7 @@ export function parseTownsquareToMakerDraftFields(
   title: string
   subtitle: string
   author: string
+  version: string
   logoUrl: string
   almanacUrl: string
   roles: MakerRoleItem[]
@@ -198,6 +200,7 @@ export function parseTownsquareToMakerDraftFields(
     title: snapshot.name || (typeof metaRaw.name === 'string' ? metaRaw.name : '未命名剧本'),
     subtitle: typeof metaRaw.subtitle === 'string' ? metaRaw.subtitle : '',
     author: snapshot.author || (typeof metaRaw.author === 'string' ? metaRaw.author : ''),
+    version: typeof metaRaw.version === 'string' ? metaRaw.version : '',
     logoUrl: snapshot.logoUrl || (typeof metaRaw.logo === 'string' ? metaRaw.logo : ''),
     almanacUrl: typeof metaRaw.almanac === 'string' ? metaRaw.almanac : '',
     roles,
@@ -277,6 +280,7 @@ export function createEmptyMakerDraft(title = '未命名剧本', id?: string): M
     title,
     subtitle: '',
     author: '',
+    version: '',
     logoUrl: '',
     almanacUrl: '',
     playerCountLabel: '7-15人',

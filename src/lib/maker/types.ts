@@ -109,6 +109,119 @@ export type ColumnBalanceMode = 'left_first' | 'strict_left' | 'height_balanced'
 export type PlayerTablePreset = 'standard' | 'teensyville' | 'full' | 'large' | 'custom'
 export type MakerPageTab = 'front' | 'back' | 'night-order'
 
+export type MakerLogoPosition = 'left' | 'top' | 'right' | 'logo-only'
+export type MakerLogoFrame = 'none' | 'circle' | 'crest'
+export type MakerMetaBadgePosition = 'top-right' | 'under-title' | 'top-left' | 'footer'
+export type MakerMetaBadgeStyle = 'plain' | 'pill' | 'seal'
+export type MakerNoticePosition = 'top' | 'top-right' | 'bottom'
+export type MakerNoticeStyle = 'engraved' | 'parchment' | 'banner'
+export type MakerMechanicsMode = 'tags' | 'card'
+export type MakerMechanicsCardStyle = 'engraved' | 'tinted' | 'minimal'
+export type MakerFrontQrPosition = 'top-right' | 'top-left' | 'bottom-right'
+export type MakerRoleCardStyle = 'none' | 'soft-tint' | 'framed-card' | 'ribbon'
+export type MakerDividerStyle = 'diamond' | 'double-rule' | 'pill' | 'crest'
+
+export interface MakerElementOffset {
+  offsetX: number
+  offsetY: number
+}
+
+export interface MakerLogoElementConfig extends MakerElementOffset {
+  position: MakerLogoPosition
+  size: number
+  frame: MakerLogoFrame
+}
+
+export interface MakerMetaBadgeElementConfig extends MakerElementOffset {
+  position: MakerMetaBadgePosition
+  style: MakerMetaBadgeStyle
+  fontSize: number
+  showVersion: boolean
+}
+
+export interface MakerNoticeElementConfig extends MakerElementOffset {
+  position: MakerNoticePosition
+  style: MakerNoticeStyle
+  fontSize: number
+}
+
+export interface MakerMechanicsElementConfig extends MakerElementOffset {
+  mode: MakerMechanicsMode
+  fontSize: number
+  cardStyle: MakerMechanicsCardStyle
+}
+
+export interface MakerFrontQrElementConfig extends MakerElementOffset {
+  enabled: boolean
+  position: MakerFrontQrPosition
+  size: number
+  label: string
+}
+
+export interface MakerElementsConfig {
+  logo: MakerLogoElementConfig
+  titleOffset: MakerElementOffset
+  metaBadge: MakerMetaBadgeElementConfig
+  topNotice: MakerNoticeElementConfig
+  mechanics: MakerMechanicsElementConfig
+  frontQr: MakerFrontQrElementConfig
+}
+
+export interface MakerRoleStyleConfig {
+  cardStyle: MakerRoleCardStyle
+  dividerStyle: MakerDividerStyle
+  semanticHighlight: boolean
+  nameSizeDelta: number
+  abilitySizeDelta: number
+  cardPadY: number
+}
+
+export interface MechanicsGlossaryEntry {
+  tag: string
+  titleZh: string
+  titleEn: string
+  bodyZh: string
+  bodyEn: string
+}
+
+export const MECHANICS_GLOSSARY_ENTRIES: readonly MechanicsGlossaryEntry[] = [
+  {
+    tag: '可能',
+    titleZh: '可能',
+    titleEn: 'Might',
+    bodyZh: '由说书人决定是否发生，并非必然触发。',
+    bodyEn: 'The Storyteller chooses whether this happens.',
+  },
+  {
+    tag: '中毒·醉酒',
+    titleZh: '中毒与醉酒',
+    titleEn: 'Poison & Drunk',
+    bodyZh: '玩家不知情，但自身能力失效，且可能获得错误信息。',
+    bodyEn: 'The player has no ability and may get false info without knowing.',
+  },
+  {
+    tag: '疯狂',
+    titleZh: '疯狂',
+    titleEn: 'Madness',
+    bodyZh: '须努力表现得像某件事是真的，否则可能受到惩罚。',
+    bodyEn: 'Try earnestly to convince others something is true, or face penalty.',
+  },
+  {
+    tag: '处决',
+    titleZh: '处决',
+    titleEn: 'Execution',
+    bodyZh: '通常每个白天至多处决一名被提名票数最高的存活玩家。',
+    bodyEn: 'Normally at most one player dies by execution each day.',
+  },
+  {
+    tag: '* 首个夜晚',
+    titleZh: '* 除首夜外',
+    titleEn: '* Not First Night',
+    bodyZh: '能力说明带 * 的角色在首个夜晚不会行动。',
+    bodyEn: 'Abilities marked with * do not act on the first night.',
+  },
+]
+
 export interface PlayerCountRow {
   players: string
   townsfolk: string
@@ -196,11 +309,17 @@ export interface MakerDesignConfig {
   nightStripBgColor: string
   nightStripTextColor: string
   illustrationOpacity: number
+  /** Overrides theme default front reading veil opacity (0–100). `null` follows active theme preset. */
+  veilOpacity: number | null
+  /** Scales the front reading veil margin & safe content inset (0.6–1.3). */
+  veilMarginScale: number
   customImages: MakerCustomImagesConfig
   titleArt: MakerTitleArtConfig
   layout: MakerLayoutConfig
   components: MakerComponentsConfig
   nightOrder: MakerNightOrderConfig
+  elements: MakerElementsConfig
+  roleStyle: MakerRoleStyleConfig
 }
 
 export interface MakerDraft {
@@ -208,6 +327,7 @@ export interface MakerDraft {
   title: string
   subtitle: string
   author: string
+  version?: string
   logoUrl: string
   almanacUrl: string
   playerCountLabel: string
@@ -241,10 +361,15 @@ export interface MakerCustomFontAsset {
 
 export type MakerSelection =
   | { kind: 'script' }
+  | { kind: 'logo' }
+  | { kind: 'title' }
+  | { kind: 'author-badge' }
+  | { kind: 'role-list' }
   | { kind: 'role'; roleId: string }
   | { kind: 'night-strips' }
   | { kind: 'top-notice' }
   | { kind: 'bottom-hints' }
+  | { kind: 'front-qr' }
   | { kind: 'back-cover' }
   | { kind: 'footer-credit' }
 
@@ -302,7 +427,9 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
   paperBgColor: '#F6F1E5',
   nightStripBgColor: '#3E3328',
   nightStripTextColor: '#FBF8F0',
-  illustrationOpacity: 68,
+  illustrationOpacity: 76,
+  veilOpacity: null,
+  veilMarginScale: 1,
   customImages: {
     headerUrl: '',
     footerUrl: '',
@@ -371,6 +498,118 @@ export const DEFAULT_MAKER_DESIGN: MakerDesignConfig = {
     customFirstNightOrder: [],
     customOtherNightOrder: [],
   },
+  elements: {
+    logo: {
+      position: 'left',
+      size: 62,
+      frame: 'none',
+      offsetX: 0,
+      offsetY: 0,
+    },
+    titleOffset: {
+      offsetX: 0,
+      offsetY: 0,
+    },
+    metaBadge: {
+      position: 'top-right',
+      style: 'pill',
+      fontSize: 10,
+      offsetX: 0,
+      offsetY: 0,
+      showVersion: true,
+    },
+    topNotice: {
+      position: 'top',
+      style: 'engraved',
+      fontSize: 10,
+      offsetX: 0,
+      offsetY: 0,
+    },
+    mechanics: {
+      mode: 'tags',
+      fontSize: 9.5,
+      cardStyle: 'engraved',
+      offsetX: 0,
+      offsetY: 0,
+    },
+    frontQr: {
+      enabled: false,
+      position: 'top-right',
+      size: 54,
+      label: '扫码查看',
+      offsetX: 0,
+      offsetY: 0,
+    },
+  },
+  roleStyle: {
+    cardStyle: 'soft-tint',
+    dividerStyle: 'diamond',
+    semanticHighlight: true,
+    nameSizeDelta: 1.4,
+    abilitySizeDelta: 0,
+    cardPadY: 3,
+  },
+}
+
+/** Deep-merge legacy/partial design objects so saved IndexedDB drafts never miss newer fields. */
+export function hydrateMakerDesign(raw?: Partial<MakerDesignConfig> | null): MakerDesignConfig {
+  const base = DEFAULT_MAKER_DESIGN
+  if (!raw || typeof raw !== 'object') {
+    return JSON.parse(JSON.stringify(base)) as MakerDesignConfig
+  }
+  const el = raw.elements
+  return {
+    ...base,
+    ...raw,
+    veilOpacity:
+      typeof raw.veilOpacity === 'number' && Number.isFinite(raw.veilOpacity)
+        ? Math.max(0, Math.min(100, raw.veilOpacity))
+        : null,
+    veilMarginScale:
+      typeof raw.veilMarginScale === 'number' && Number.isFinite(raw.veilMarginScale)
+        ? Math.max(0.6, Math.min(1.3, raw.veilMarginScale))
+        : base.veilMarginScale,
+    customImages: { ...base.customImages, ...(raw.customImages ?? {}) },
+    titleArt: { ...base.titleArt, ...(raw.titleArt ?? {}) },
+    layout: { ...base.layout, ...(raw.layout ?? {}) },
+    components: {
+      ...base.components,
+      ...(raw.components ?? {}),
+      bottomHintTags: Array.isArray(raw.components?.bottomHintTags)
+        ? [...raw.components.bottomHintTags]
+        : [...base.components.bottomHintTags],
+      backPlayerTableRows: Array.isArray(raw.components?.backPlayerTableRows)
+        ? raw.components.backPlayerTableRows.map((r) => ({ ...r }))
+        : base.components.backPlayerTableRows.map((r) => ({ ...r })),
+    },
+    nightOrder: {
+      ...base.nightOrder,
+      ...(raw.nightOrder ?? {}),
+      customFirstNightOrder: Array.isArray(raw.nightOrder?.customFirstNightOrder)
+        ? [...raw.nightOrder.customFirstNightOrder]
+        : [],
+      customOtherNightOrder: Array.isArray(raw.nightOrder?.customOtherNightOrder)
+        ? [...raw.nightOrder.customOtherNightOrder]
+        : [],
+    },
+    elements: {
+      logo: { ...base.elements.logo, ...(el?.logo ?? {}) },
+      titleOffset: { ...base.elements.titleOffset, ...(el?.titleOffset ?? {}) },
+      metaBadge: { ...base.elements.metaBadge, ...(el?.metaBadge ?? {}) },
+      topNotice: { ...base.elements.topNotice, ...(el?.topNotice ?? {}) },
+      mechanics: { ...base.elements.mechanics, ...(el?.mechanics ?? {}) },
+      frontQr: { ...base.elements.frontQr, ...(el?.frontQr ?? {}) },
+    },
+    roleStyle: { ...base.roleStyle, ...(raw.roleStyle ?? {}) },
+  }
+}
+
+export function hydrateMakerDraft(raw: MakerDraft): MakerDraft {
+  return {
+    ...raw,
+    version: typeof raw.version === 'string' ? raw.version : '',
+    design: hydrateMakerDesign(raw.design),
+  }
 }
 
 export function resolveCanvasDimensions(layout: MakerLayoutConfig): {

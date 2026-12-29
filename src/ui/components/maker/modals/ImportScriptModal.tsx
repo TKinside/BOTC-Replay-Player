@@ -6,7 +6,7 @@ import {
   lookupMakerCatalogRole,
 } from '@/lib/maker/catalog'
 import { createEmptyMakerDraft, parseTownsquareToMakerDraftFields } from '@/lib/maker/jsonCodec'
-import type { MakerDraft } from '@/lib/maker/types'
+import { hydrateMakerDesign, type MakerDraft } from '@/lib/maker/types'
 import { fetchCommunityScripts, fetchPublicCommunityScriptBySlug, type MakerCommunityScriptItem } from '@/ui/lib/makerApi'
 import { IconClose } from '../MakerIcons'
 
@@ -202,9 +202,10 @@ export function ImportScriptModal({
                       const d = createEmptyMakerDraft(detail.title)
                       d.subtitle = detail.subtitle
                       d.author = detail.authorName
+                      d.version = fields.version
                       d.roles = fields.roles
                       try {
-                        d.design = { ...d.design, ...JSON.parse(detail.designJson) }
+                        d.design = hydrateMakerDesign(JSON.parse(detail.designJson))
                       } catch {
                         // Keep default design
                       }

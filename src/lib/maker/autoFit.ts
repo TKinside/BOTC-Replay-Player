@@ -1,5 +1,7 @@
 import { getMakerTheme, scaleInsetForDimensions, type MakerThemeInset } from './themes'
 import {
+  DEFAULT_MAKER_DESIGN,
+  hydrateMakerDesign,
   resolveCanvasDimensions,
   type ColumnBalanceMode,
   type MakerDesignConfig,
@@ -7,6 +9,7 @@ import {
 } from './types'
 
 export interface AutoFitMetrics {
+  nameFontSize: number
   fontSize: number
   iconSize: number
   lineHeight: number
@@ -21,22 +24,24 @@ export interface AutoFitMetrics {
 
 function estimateRoleHeight(
   role: MakerRoleItem,
+  nameFontSize: number,
   fontSize: number,
   lineHeight: number,
   iconSize: number,
   colWidth: number,
   rowGap: number,
+  cardPadY: number,
 ): number {
-  const textWidth = Math.max(120, colWidth - iconSize - 10)
+  const textWidth = Math.max(120, colWidth - iconSize - 14)
   const charsPerLine = Math.max(10, Math.floor(textWidth / (fontSize * 0.96)))
   const abilityLines = Math.max(1, Math.ceil((role.ability?.length || 12) / charsPerLine))
   const jinxLines = (role.jinxes ?? []).reduce(
     (sum, j) => sum + Math.max(1, Math.ceil((j.reason.length + j.targetName.length + 5) / charsPerLine)),
     0,
   )
-  const nameLine = fontSize * 1.32
+  const nameLine = nameFontSize * 1.24
   const bodyHeight = abilityLines * fontSize * lineHeight + jinxLines * fontSize * 1.2
-  return Math.max(iconSize + 4, nameLine + bodyHeight + 4) + rowGap
+  return Math.max(iconSize + cardPadY * 2, nameLine + bodyHeight + cardPadY * 2 + 2) + rowGap
 }
 
 export function splitRolesIntoColumns(
@@ -77,11 +82,19 @@ export function splitRolesIntoColumns(
  */
 export function computeAutoFitMetrics(
   roles: readonly MakerRoleItem[],
-  design: MakerDesignConfig,
+  rawDesign: MakerDesignConfig,
 ): AutoFitMetrics {
+  const design = rawDesign.roleStyle && rawDesign.elements ? rawDesign : hydrateMakerDesign(rawDesign)
   const dims = resolveCanvasDimensions(design.layout)
   const theme = getMakerTheme(design.themeId)
-  const contentInset = scaleInsetForDimensions(theme.frontContentInset, dims.widthPx, dims.heightPx)
+  const baseInset = scaleInsetForDimensions(theme.frontContentInset, dims.widthPx, dims.heightPx)
+  const marginScale = Math.max(0.6, Math.min(1.3, design.veilMarginScale ?? 1))
+  const contentInset: MakerThemeInset = {
+    top: Math.max(18, Math.round(baseInset.top * marginScale)),
+    right: Math.max(20, Math.round(baseInset.right * marginScale)),
+    bottom: Math.max(16, Math.round(baseInset.bottom * marginScale)),
+    left: Math.max(20, Math.round(baseInset.left * marginScale)),
+  }
   const singleColumn = dims.singleColumn
   const visibleRoles = roles.filter((r) => {
     if (r.movedToTopNotice) return false
@@ -89,78 +102,118 @@ export function computeAutoFitMetrics(
     return true
   })
 
-  if (!design.layout.autoFit) {
-    const fs = Math.max(8, Math.min(18, design.layout.fontSize))
-    return {
-      fontSize: fs,
-      iconSize: Math.round(fs * 2.9 * Math.max(0.6, Math.min(1.5, design.layout.iconScale))),
-      lineHeight: design.layout.lineHeight,
-      rowGap: design.layout.rowGap,
-      colGap: design.layout.colGap,
-      headerPadTop: contentInset.top,
-      contentInset,
-      sectionGap: 10,
-      singleColumn,
-      estimatedOverflow: false,
-    }
-  }
+  const roleStyle = design.roleStyle ?? DEFAULT_MAKER_DESIGN.roleStyle
+  const elements = design.elements ?? DEFAULT_MAKER_DESIGN.elements
+  const cardPadY = Math.max(1, Math.min(8, roleStyle.cardPadY))
+  const nameDelta = Math.max(-1, Math.min(5, roleStyle.nameSizeDelta))
+  const abilityDelta = Math.max(-2.5, Math.min(4.5, roleStyle.abilitySizeDelta))
 
   const sideStripWidth = design.components.showNightStrips ? 50 * 2 : 0
   const contentWidth = Math.max(260, dims.widthPx - sideStripWidth - contentInset.left - contentInset.right)
-  const colGap = singleColumn ? 0 : Math.max(12, Math.min(26, design.layout.colGap))
+  const colGap = singleColumn ? 0 : Math.max(10, Math.min(32, design.layout.colGap))
   const colWidth = singleColumn ? contentWidth : (contentWidth - colGap) / 2
 
-  const headerReserve = contentInset.top + 96 + (design.components.showTopNotice ? 64 : 0)
-  const footerReserve = contentInset.bottom + (design.components.showBottomHints ? 40 : 0) + (design.components.showFooterCredit ? 24 : 0) + 12
-  const availHeight = Math.max(260, dims.heightPx - headerReserve - footerReserve)
+  const logoTopExtra = elements.logo.position === 'top' ? Math.min(64, Math.round(elements.logo.size * 0.65)) : 0
+  const noticeReserve =
+    design.components.showTopNotice && elements.topNotice.position !== 'top-right' ? 66 : 0
+  const mechanicsReserve = design.components.showBottomHints
+    ? elements.mechanics.mode === 'card'
+      ? Math.max(84, Math.ceil(Math.max(1, design.components.bottomHintTags.length) / 2) * 32 + 30)
+      : 42
+    : 0
+  const headerReserve = contentInset.top + 106 + logoTopExtra + noticeReserve
+  const footerReserve = contentInset.bottom + mechanicsReserve + (design.components.showFooterCredit ? 24 : 0) + 18
+  const availHeight = Math.max(240, dims.heightPx - headerReserve - footerReserve)
 
-  // Group count adds small faction header spacing
   const teamSet = new Set(visibleRoles.map((r) => r.team))
-  const sectionOverhead = Math.max(1, teamSet.size) * (singleColumn ? 28 : 24)
+  const sectionOverhead = Math.max(1, teamSet.size) * (singleColumn ? 30 : 28)
+  const cardExtraPad = roleStyle.cardStyle === 'framed-card' || roleStyle.cardStyle === 'ribbon' ? cardPadY + 2 : cardPadY
 
-  const candidates = [14.5, 13.8, 13.2, 12.6, 12.0, 11.4, 10.8, 10.2, 9.6, 9.1, 8.6, 8.2]
-  for (const fs of candidates) {
-    const lineHeight = fs >= 12 ? 1.38 : fs >= 10.5 ? 1.32 : 1.26
-    const rowGap = fs >= 12 ? 6 : fs >= 10 ? 4 : 2.5
-    const iconSize = Math.round(fs * 2.85 * Math.max(0.7, Math.min(1.4, design.layout.iconScale)))
-
-    let totalHeight = 0
+  const measureTotalHeight = (
+    nameFs: number,
+    bodyFs: number,
+    lh: number,
+    icSize: number,
+    rGap: number,
+  ): number => {
+    let total = 0
     for (const team of ['townsfolk', 'outsider', 'minion', 'demon', 'traveler', 'fabled', 'loric'] as const) {
       const group = visibleRoles.filter((r) => r.team === team)
       if (group.length === 0) continue
       const [left, right] = splitRolesIntoColumns(group, design.layout.columnBalance, singleColumn)
-      const leftH = left.reduce((s, r) => s + estimateRoleHeight(r, fs, lineHeight, iconSize, colWidth, rowGap), 0)
-      const rightH = right.reduce((s, r) => s + estimateRoleHeight(r, fs, lineHeight, iconSize, colWidth, rowGap), 0)
-      totalHeight += Math.max(leftH, rightH)
+      const leftH = left.reduce((s, r) => s + estimateRoleHeight(r, nameFs, bodyFs, lh, icSize, colWidth, rGap, cardExtraPad), 0)
+      const rightH = right.reduce((s, r) => s + estimateRoleHeight(r, nameFs, bodyFs, lh, icSize, colWidth, rGap, cardExtraPad), 0)
+      total += Math.max(leftH, rightH)
     }
+    return total + sectionOverhead
+  }
 
-    const withHeaders = totalHeight + sectionOverhead
-    if (withHeaders <= availHeight) {
-      return {
-        fontSize: fs,
-        iconSize,
-        lineHeight,
-        rowGap,
-        colGap,
-        headerPadTop: contentInset.top,
-        contentInset,
-        sectionGap: fs >= 11 ? 9 : 6,
-        singleColumn,
-        estimatedOverflow: false,
-      }
+  if (!design.layout.autoFit) {
+    const fs = Math.max(7.5, Math.min(18, design.layout.fontSize))
+    const nameFs = Math.max(8.5, Math.min(22, Math.round((fs + nameDelta) * 10) / 10))
+    const icSize = Math.round(fs * 2.85 * Math.max(0.6, Math.min(1.5, design.layout.iconScale)))
+    const lh = design.layout.lineHeight
+    const rGap = design.layout.rowGap
+    const estH = measureTotalHeight(nameFs, fs, lh, icSize, rGap)
+    return {
+      nameFontSize: nameFs,
+      fontSize: fs,
+      iconSize: icSize,
+      lineHeight: lh,
+      rowGap: rGap,
+      colGap,
+      headerPadTop: contentInset.top,
+      contentInset,
+      sectionGap: 10,
+      singleColumn,
+      estimatedOverflow: estH > availHeight,
     }
   }
 
+  const candidates = [14.5, 13.8, 13.2, 12.6, 12.0, 11.4, 10.8, 10.2, 9.6, 9.1, 8.6, 8.2]
+  let chosenBase = 8.2
+  let chosenLh = 1.22
+  let chosenGap = 2
+  let foundFit = false
+
+  for (const fs of candidates) {
+    const lineHeight = fs >= 12 ? 1.38 : fs >= 10.5 ? 1.32 : 1.26
+    const rowGap = fs >= 12 ? 6 : fs >= 10 ? 4 : 2.5
+    const iconSize = Math.round(fs * 2.8 * Math.max(0.7, Math.min(1.4, design.layout.iconScale)))
+    const nameFs = Math.max(8.5, Math.min(22, Math.round((fs + nameDelta) * 10) / 10))
+    if (measureTotalHeight(nameFs, fs, lineHeight, iconSize, rowGap) <= availHeight) {
+      chosenBase = fs
+      chosenLh = lineHeight
+      chosenGap = rowGap
+      foundFit = true
+      break
+    }
+  }
+
+  const effectiveFs = Math.max(7.5, Math.min(18, Math.round((chosenBase + abilityDelta) * 10) / 10))
+  const effectiveNameFs = Math.max(8.5, Math.min(22, Math.round((effectiveFs + nameDelta) * 10) / 10))
+  const effectiveIconSize = Math.round(
+    effectiveFs * 2.8 * Math.max(0.65, Math.min(1.45, design.layout.iconScale)),
+  )
+  const finalEstimatedHeight = measureTotalHeight(
+    effectiveNameFs,
+    effectiveFs,
+    chosenLh,
+    effectiveIconSize,
+    chosenGap,
+  )
+
   return {
-    fontSize: 8.2,
-    iconSize: Math.round(23 * Math.max(0.7, Math.min(1.3, design.layout.iconScale))),
-    lineHeight: 1.22,
-    rowGap: 2,
+    nameFontSize: effectiveNameFs,
+    fontSize: effectiveFs,
+    iconSize: effectiveIconSize,
+    lineHeight: chosenLh,
+    rowGap: chosenGap,
     colGap,
     headerPadTop: contentInset.top,
     contentInset,
-    sectionGap: 5,
+    sectionGap: foundFit && effectiveFs >= 11 ? 9 : 6,
     singleColumn,
-    estimatedOverflow: true,
+    estimatedOverflow: finalEstimatedHeight > availHeight,
   }
 }

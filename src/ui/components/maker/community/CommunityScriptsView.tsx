@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { lookupMakerCatalogRole } from '@/lib/maker/catalog'
 import { createEmptyMakerDraft, parseTownsquareToMakerDraftFields } from '@/lib/maker/jsonCodec'
 import { triggerBlobDownload, sanitizeMakerFilename } from '@/lib/maker/exportCapture'
-import type { MakerDraft } from '@/lib/maker/types'
+import { hydrateMakerDesign, type MakerDraft } from '@/lib/maker/types'
 import {
   deleteCommunityScript,
   fetchCommunityScripts,
@@ -106,10 +106,11 @@ export function CommunityScriptsView({
     const draft = createEmptyMakerDraft(detail.title)
     draft.subtitle = detail.subtitle
     draft.author = detail.authorName
+    draft.version = fields.version
     draft.playerCountLabel = detail.playerCountLabel
     draft.roles = fields.roles
     try {
-      draft.design = { ...draft.design, ...JSON.parse(detail.designJson) }
+      draft.design = hydrateMakerDesign(JSON.parse(detail.designJson))
     } catch {
       // Keep default design
     }

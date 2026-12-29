@@ -1,16 +1,28 @@
+import { useEffect, useState } from 'react'
+import QRCode from 'qrcode'
+import { tokenizeAbilityText, type AbilityTextTone } from '@/lib/maker/abilityMarkup'
 import { computeAutoFitMetrics, splitRolesIntoColumns } from '@/lib/maker/autoFit'
 import { computeNightOrderStrips, type NightOrderEntry } from '@/lib/maker/nightOrder'
 import {
   buildProceduralPatternCss,
   getMakerTheme,
   hexToRgba,
+  resolveEffectiveFrontVeilOpacity,
   resolveThemeImageUrl,
   scaleInsetForDimensions,
+  type MakerThemeSpec,
 } from '@/lib/maker/themes'
 import {
+  MECHANICS_GLOSSARY_ENTRIES,
+  hydrateMakerDesign,
   resolveCanvasDimensions,
   type MakerCustomFontAsset,
+  type MakerDividerStyle,
   type MakerDraft,
+  type MakerLogoFrame,
+  type MakerMetaBadgeStyle,
+  type MakerNoticeStyle,
+  type MakerRoleCardStyle,
   type MakerRoleItem,
   type MakerRoleTeam,
   type MakerSelection,
@@ -48,17 +60,70 @@ const TEAM_LABELS_EN: Readonly<Record<MakerRoleTeam, string>> = {
   loric: 'LORIC',
 }
 
-function renderAbilityText(text: string, accentColor: string) {
+function getToneColor(tone: AbilityTextTone, theme: MakerThemeSpec): string | null {
+  switch (tone) {
+    case 'setup':
+      return theme.accentColor
+    case 'good':
+      return theme.factionColors.townsfolk
+    case 'evil':
+      return theme.factionColors.demon
+    case 'night':
+      return theme.isDark ? '#D9C287' : '#735325'
+    case 'status':
+      return theme.isDark ? '#E3A47B' : '#8A4824'
+    default:
+      return null
+  }
+}
+
+function renderAbilityText(text: string, theme: MakerThemeSpec, semanticHighlight: boolean) {
   if (!text) return null
-  const parts = text.split(/(\[[^\]]+\])/g)
-  return parts.map((part, idx) =>
-    part.startsWith('[') && part.endsWith(']') ? (
-      <span key={idx} style={{ color: accentColor, fontWeight: 600 }}>
-        {part}
+  if (!semanticHighlight) {
+    const parts = text.split(/(\[[^\]]+\])/g)
+    return parts.map((part, idx) =>
+      part.startsWith('[') && part.endsWith(']') ? (
+        <span key={idx} style={{ color: theme.accentColor, fontWeight: 600 }}>
+          {part}
+        </span>
+      ) : (
+        <span key={idx}>{part}</span>
+      ),
+    )
+  }
+  return tokenizeAbilityText(text).map((tok, idx) => {
+    const toneColor = getToneColor(tok.tone, theme)
+    if (!toneColor) return <span key={idx}>{tok.text}</span>
+    return (
+      <span
+        key={idx}
+        style={{
+          color: toneColor,
+          fontWeight: tok.tone === 'setup' ? 700 : 600,
+        }}
+      >
+        {tok.text}
       </span>
-    ) : (
-      <span key={idx}>{part}</span>
-    ),
+    )
+  })
+}
+
+function SelectionHalo({ active, radius = 4 }: { active: boolean; radius?: number }) {
+  if (!active) return null
+  return (
+    <div
+      data-maker-export-ignore="true"
+      aria-hidden="true"
+      style={{
+        position: 'absolute',
+        inset: '-2px',
+        borderRadius: `${radius}px`,
+        border: '1.5px solid #C9A24E',
+        boxShadow: '0 0 0 1px rgba(251,248,240,0.65)',
+        pointerEvents: 'none',
+        zIndex: 6,
+      }}
+    />
   )
 }
 
@@ -76,28 +141,28 @@ function RoleMiniAvatar({
   const src = role.imageDataUrl || role.imageUrl
   if (src) {
     return (
-        <div
+      <div
+        style={{
+          width: `${size}px`,
+          height: `${size}px`,
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+        }}
+      >
+        <img
+          src={src}
+          alt={role.name}
           style={{
-            width: `${size}px`,
-            height: `${size}px`,
-            flexShrink: 0,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            overflow: 'hidden',
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            mixBlendMode: blendWhite ? 'multiply' : 'normal',
           }}
-        >
-          <img
-            src={src}
-            alt={role.name}
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'contain',
-              mixBlendMode: blendWhite ? 'multiply' : 'normal',
-            }}
-          />
-        </div>
+        />
+      </div>
     )
   }
   return (
@@ -146,6 +211,7 @@ function NightStripColumn({
       type="button"
       onClick={onSelect}
       style={{
+        position: 'relative',
         width: '50px',
         flexShrink: 0,
         backgroundColor: bgColor,
@@ -157,10 +223,9 @@ function NightStripColumn({
         alignItems: 'center',
         gap: '8px',
         cursor: onSelect ? 'pointer' : 'default',
-        outline: selected ? '1.5px solid #C9A24E' : 'none',
-        outlineOffset: '-2px',
       }}
     >
+      <SelectionHalo active={selected} radius={2} />
       <div
         style={{
           writingMode: 'vertical-rl',
@@ -274,6 +339,248 @@ function NightStripColumn({
   )
 }
 
+function getLogoFrameStyle(frame: MakerLogoFrame, theme: MakerThemeSpec): React.CSSProperties {
+  if (frame === 'circle') {
+    return {
+      borderRadius: '9999px',
+      padding: '6px',
+      border: `1.5px solid ${hexToRgba(theme.borderColor, 0.7)}`,
+      boxShadow: `inset 0 0 0 1px ${hexToRgba(theme.borderColor, 0.28)}`,
+      backgroundColor: hexToRgba(theme.paperBgColor, theme.isDark ? 0.52 : 0.74),
+    }
+  }
+  if (frame === 'crest') {
+    return {
+      borderRadius: '6px',
+      padding: '6px',
+      border: `2px double ${hexToRgba(theme.accentColor, 0.75)}`,
+      backgroundColor: hexToRgba(theme.paperBgColor, theme.isDark ? 0.62 : 0.8),
+      boxShadow: `0 2px 10px ${hexToRgba(theme.inkColor, 0.12)}`,
+    }
+  }
+  return {}
+}
+
+function getMetaBadgeStyle(style: MakerMetaBadgeStyle, theme: MakerThemeSpec): React.CSSProperties {
+  if (style === 'pill') {
+    return {
+      border: `1px solid ${hexToRgba(theme.borderColor, 0.58)}`,
+      borderRadius: '9999px',
+      padding: '2px 9px',
+      backgroundColor: hexToRgba(theme.paperBgColor, theme.isDark ? 0.58 : 0.82),
+    }
+  }
+  if (style === 'seal') {
+    return {
+      border: `1.5px double ${hexToRgba(theme.accentColor, 0.78)}`,
+      borderRadius: '3px',
+      padding: '3px 9px',
+      backgroundColor: hexToRgba(theme.paperBgColor, theme.isDark ? 0.76 : 0.9),
+      color: theme.isDark ? theme.inkColor : theme.accentColor,
+      boxShadow: `0 1px 4px ${hexToRgba(theme.inkColor, 0.1)}`,
+    }
+  }
+  return {}
+}
+
+function getRoleCardSurface(
+  cardStyle: MakerRoleCardStyle,
+  teamColor: string,
+  paperBg: string,
+  isDark: boolean,
+  padY: number,
+): React.CSSProperties {
+  switch (cardStyle) {
+    case 'soft-tint':
+      return {
+        padding: `${padY}px 7px ${padY}px 8px`,
+        borderRadius: '3px',
+        borderLeft: `2px solid ${hexToRgba(teamColor, isDark ? 0.72 : 0.56)}`,
+        backgroundImage: `linear-gradient(90deg, ${hexToRgba(teamColor, isDark ? 0.16 : 0.085)} 0%, ${hexToRgba(paperBg, isDark ? 0.28 : 0.28)} 82%, transparent 100%)`,
+      }
+    case 'framed-card':
+      return {
+        padding: `${padY + 1}px 7px`,
+        borderRadius: '4px',
+        border: `1px solid ${hexToRgba(teamColor, isDark ? 0.34 : 0.26)}`,
+        backgroundColor: hexToRgba(paperBg, isDark ? 0.56 : 0.78),
+        boxShadow: `inset 2px 0 0 ${hexToRgba(teamColor, isDark ? 0.65 : 0.5)}`,
+      }
+    case 'ribbon':
+      return {
+        padding: `${padY + 1}px 6px`,
+        borderTop: `1px solid ${hexToRgba(teamColor, isDark ? 0.22 : 0.14)}`,
+        borderBottom: `1px solid ${hexToRgba(teamColor, isDark ? 0.22 : 0.14)}`,
+        backgroundColor: isDark ? 'rgba(255,255,255,0.045)' : 'rgba(156,122,60,0.055)',
+      }
+    case 'none':
+    default:
+      return {
+        padding: `${Math.max(1, padY - 1)}px 4px`,
+      }
+  }
+}
+
+function getNoticeSurface(
+  style: MakerNoticeStyle,
+  theme: MakerThemeSpec,
+  paperBg: string,
+): React.CSSProperties {
+  if (style === 'parchment') {
+    return {
+      border: `1px solid ${hexToRgba(theme.borderColor, 0.7)}`,
+      borderRadius: '4px',
+      backgroundColor: hexToRgba(paperBg, theme.isDark ? 0.76 : 0.88),
+      boxShadow: `0 2px 8px ${hexToRgba(theme.inkColor, 0.08)}`,
+    }
+  }
+  if (style === 'banner') {
+    return {
+      borderTop: `1.5px solid ${hexToRgba(theme.accentColor, 0.75)}`,
+      borderBottom: `1.5px solid ${hexToRgba(theme.accentColor, 0.75)}`,
+      backgroundColor: hexToRgba(theme.accentColor, theme.isDark ? 0.2 : 0.09),
+    }
+  }
+  return {
+    border: `1px solid ${hexToRgba(theme.accentColor, 0.55)}`,
+    outline: `1px solid ${hexToRgba(theme.accentColor, 0.22)}`,
+    outlineOffset: '-3px',
+    borderRadius: '3px',
+    backgroundColor: hexToRgba(paperBg, theme.isDark ? 0.65 : 0.78),
+  }
+}
+
+function FactionHeader({
+  label,
+  count,
+  teamColor,
+  fontSize,
+  dividerStyle,
+  selected,
+  interactive,
+  onSelect,
+}: {
+  label: string
+  count: number
+  teamColor: string
+  fontSize: number
+  dividerStyle: MakerDividerStyle
+  selected: boolean
+  interactive: boolean
+  onSelect?: () => void
+}) {
+  const fs = Math.max(10, fontSize)
+  return (
+    <div
+      onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.() } : undefined}
+      style={{
+        position: 'relative',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: dividerStyle === 'crest' ? 'center' : 'flex-start',
+        gap: '7px',
+        marginBottom: '5px',
+        cursor: interactive ? 'pointer' : 'default',
+      }}
+    >
+      <SelectionHalo active={selected} radius={3} />
+      {dividerStyle === 'pill' ? (
+        <>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '1.5px 10px',
+              borderRadius: '9999px',
+              backgroundColor: hexToRgba(teamColor, 0.14),
+              border: `1px solid ${hexToRgba(teamColor, 0.4)}`,
+              fontSize: `${fs - 0.3}px`,
+              fontWeight: 700,
+              letterSpacing: '0.12em',
+              color: teamColor,
+            }}
+          >
+            {label}
+          </span>
+          <div style={{ flex: 1, height: '1px', backgroundColor: hexToRgba(teamColor, 0.3) }} />
+          <span style={{ fontSize: '9px', color: teamColor, opacity: 0.75, fontVariantNumeric: 'tabular-nums' }}>
+            {count}
+          </span>
+        </>
+      ) : dividerStyle === 'double-rule' ? (
+        <>
+          <div style={{ flex: 1, borderTop: `1px solid ${hexToRgba(teamColor, 0.52)}`, borderBottom: `1px solid ${hexToRgba(teamColor, 0.24)}`, height: '3px' }} />
+          <span
+            style={{
+              fontSize: `${fs}px`,
+              fontWeight: 700,
+              letterSpacing: '0.16em',
+              color: teamColor,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {label}
+          </span>
+          <span style={{ fontSize: '9px', color: teamColor, opacity: 0.72, fontVariantNumeric: 'tabular-nums' }}>
+            {count}
+          </span>
+          <div style={{ flex: 1, borderTop: `1px solid ${hexToRgba(teamColor, 0.52)}`, borderBottom: `1px solid ${hexToRgba(teamColor, 0.24)}`, height: '3px' }} />
+        </>
+      ) : dividerStyle === 'crest' ? (
+        <>
+          <div style={{ flex: 1, height: '1px', background: `linear-gradient(90deg, transparent, ${hexToRgba(teamColor, 0.55)})` }} />
+          <svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true" style={{ flexShrink: 0 }}>
+            <polygon points="4,0.5 7.5,4 4,7.5 0.5,4" fill="none" stroke={teamColor} strokeWidth="1" />
+          </svg>
+          <span
+            style={{
+              fontSize: `${fs}px`,
+              fontWeight: 700,
+              letterSpacing: '0.18em',
+              color: teamColor,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {label}
+          </span>
+          <svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true" style={{ flexShrink: 0 }}>
+            <polygon points="4,0.5 7.5,4 4,7.5 0.5,4" fill="none" stroke={teamColor} strokeWidth="1" />
+          </svg>
+          <div style={{ flex: 1, height: '1px', background: `linear-gradient(270deg, transparent, ${hexToRgba(teamColor, 0.55)})` }} />
+        </>
+      ) : (
+        <>
+          <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" style={{ flexShrink: 0 }}>
+            <polygon points="4,0.5 7.5,4 4,7.5 0.5,4" fill={teamColor} fillOpacity="0.82" />
+          </svg>
+          <span
+            style={{
+              fontSize: `${fs}px`,
+              fontWeight: 700,
+              letterSpacing: '0.14em',
+              color: teamColor,
+            }}
+          >
+            {label}
+          </span>
+          <div style={{ flex: 1, height: '1px', backgroundColor: hexToRgba(teamColor, 0.34) }} />
+          <span
+            style={{
+              fontSize: '9px',
+              color: teamColor,
+              opacity: 0.72,
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {count}
+          </span>
+        </>
+      )}
+    </div>
+  )
+}
+
 export interface ScriptSheetFrontPageProps {
   draft: MakerDraft
   customFonts?: readonly MakerCustomFontAsset[]
@@ -299,12 +606,13 @@ export function ScriptSheetFrontPage({
   onRemoveRole,
   sheetRef,
 }: ScriptSheetFrontPageProps) {
-  const { design } = draft
+  const design = hydrateMakerDesign(draft.design)
   const theme = getMakerTheme(design.themeId)
   const dims = resolveCanvasDimensions(design.layout)
   const metrics = computeAutoFitMetrics(draft.roles, design)
   const strips = computeNightOrderStrips(draft.roles, design.nightOrder)
 
+  const { elements, roleStyle } = design
   const frontBgSrc = design.customImages.frontBgUrl || resolveThemeImageUrl(theme)
   const patternCss =
     frontBgSrc ? 'none' : buildProceduralPatternCss(theme.pattern, theme.accentColor, Boolean(theme.isDark))
@@ -313,16 +621,217 @@ export function ScriptSheetFrontPage({
   const stripText = design.nightStripTextColor || theme.nightStripTextColor
   const inset = metrics.contentInset
   const isCustomFrontBg = Boolean(design.customImages.frontBgUrl)
-  const veil = frontBgSrc && !isCustomFrontBg ? theme.frontVeil : null
-  const scaledVeilInset = veil ? scaleInsetForDimensions(veil.inset, dims.widthPx, dims.heightPx) : null
-  const veilColor = veil ? hexToRgba(paperBg, veil.opacity) : ''
-  const titleMaxWidth = Math.max(
-    260,
-    dims.widthPx - (design.components.showNightStrips ? 100 : 0) - inset.left - inset.right - (draft.logoUrl ? 72 : 12),
-  )
+
+  const effectiveVeilOpacity =
+    frontBgSrc && !isCustomFrontBg ? resolveEffectiveFrontVeilOpacity(theme, design.veilOpacity) : 0
+  const veilTemplate = theme.frontVeil ?? {
+    inset: theme.frontContentInset,
+    opacity: effectiveVeilOpacity,
+    feather: 26,
+    radius: 12,
+  }
+  const baseVeilInset = scaleInsetForDimensions(veilTemplate.inset, dims.widthPx, dims.heightPx)
+  const marginScale = Math.max(0.6, Math.min(1.3, design.veilMarginScale ?? 1))
+  const scaledVeilInset = {
+    top: Math.max(12, Math.round(baseVeilInset.top * marginScale)),
+    right: Math.max(12, Math.round(baseVeilInset.right * marginScale)),
+    bottom: Math.max(12, Math.round(baseVeilInset.bottom * marginScale)),
+    left: Math.max(12, Math.round(baseVeilInset.left * marginScale)),
+  }
+  const veilColor = hexToRgba(paperBg, effectiveVeilOpacity)
+
+  const qrTargetUrl = (() => {
+    if (!elements.frontQr.enabled) return ''
+    if (design.components.backQrMode === 'custom') {
+      return design.components.backQrCustomUrl.trim()
+    }
+    if (draft.publishedSlug && typeof window !== 'undefined') {
+      return `${window.location.origin}/maker/s/${draft.publishedSlug}`
+    }
+    return draft.almanacUrl.trim()
+  })()
+
+  const [frontQrSvg, setFrontQrSvg] = useState('')
+  useEffect(() => {
+    let cancelled = false
+    if (!qrTargetUrl) {
+      setFrontQrSvg('')
+      return
+    }
+    void QRCode.toString(qrTargetUrl, {
+      type: 'svg',
+      margin: 1,
+      width: Math.max(36, Math.min(120, elements.frontQr.size)),
+      color: { dark: '#282018', light: '#FBF8F0' },
+    })
+      .then((svg) => {
+        if (!cancelled) setFrontQrSvg(svg)
+      })
+      .catch(() => {
+        if (!cancelled) setFrontQrSvg('')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [elements.frontQr.size, qrTargetUrl])
 
   const teamLabels = locale === 'en' ? TEAM_LABELS_EN : TEAM_LABELS_ZH
   const promotedRoles = draft.roles.filter((r) => r.movedToTopNotice)
+
+  const logoReserve =
+    draft.logoUrl && (elements.logo.position === 'left' || elements.logo.position === 'right')
+      ? elements.logo.size + 18
+      : 12
+  const titleMaxWidth = Math.max(
+    240,
+    dims.widthPx - (design.components.showNightStrips ? 100 : 0) - inset.left - inset.right - logoReserve,
+  )
+
+  const hasMetaBadge =
+    design.components.showAuthorBadge &&
+    Boolean(
+      draft.author ||
+      draft.playerCountLabel ||
+      (elements.metaBadge.showVersion && draft.version?.trim()),
+    )
+
+  const renderMetaBadge = (inlineMode = false) => {
+    if (!hasMetaBadge) return null
+    const mb = elements.metaBadge
+    const badgeSelected = interactive && selection?.kind === 'author-badge'
+    const basePosStyle: React.CSSProperties = inlineMode
+      ? {
+          position: 'relative',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '6px',
+        }
+      : {
+          position: 'absolute',
+          top: mb.position === 'top-left' || mb.position === 'top-right' ? `${Math.max(14, inset.top - 16)}px` : undefined,
+          left: mb.position === 'top-left' ? `${Math.max(18, inset.left)}px` : undefined,
+          right: mb.position === 'top-right' ? `${Math.max(18, inset.right)}px` : undefined,
+          zIndex: 4,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: mb.position === 'top-left' ? 'flex-start' : 'flex-end',
+          gap: '3px',
+        }
+    return (
+      <div
+        onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.({ kind: 'author-badge' }) } : undefined}
+        style={{
+          ...basePosStyle,
+          fontSize: `${mb.fontSize}px`,
+          color: theme.mutedColor,
+          transform: `translate(${mb.offsetX}px, ${mb.offsetY}px)`,
+          cursor: interactive ? 'pointer' : 'default',
+        }}
+      >
+        <SelectionHalo active={badgeSelected} radius={6} />
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            flexWrap: 'wrap',
+            fontVariantNumeric: 'tabular-nums',
+            ...getMetaBadgeStyle(mb.style, theme),
+          }}
+        >
+          {draft.playerCountLabel ? <span>{draft.playerCountLabel}</span> : null}
+          {mb.showVersion && draft.version?.trim() ? (
+            <span style={{ color: theme.accentColor, fontWeight: 700 }}>{draft.version.trim()}</span>
+          ) : null}
+        </div>
+        {draft.author ? (
+          <span style={{ fontWeight: 600, fontSize: `${Math.max(9, mb.fontSize - 0.5)}px` }}>
+            @{draft.author}
+          </span>
+        ) : null}
+      </div>
+    )
+  }
+
+  const renderNoticeBlock = (floatingRight = false) => {
+    if (!design.components.showTopNotice) return null
+    if (!design.components.topNoticeText && promotedRoles.length === 0) return null
+    const nt = elements.topNotice
+    const selected = interactive && selection?.kind === 'top-notice'
+    return (
+      <div
+        onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.({ kind: 'top-notice' }) } : undefined}
+        style={{
+          position: floatingRight ? 'absolute' : 'relative',
+          top: floatingRight ? `${Math.max(20, inset.top + 8)}px` : undefined,
+          right: floatingRight ? `${Math.max(18, inset.right)}px` : undefined,
+          maxWidth: floatingRight ? '186px' : undefined,
+          zIndex: floatingRight ? 4 : 2,
+          marginBottom: floatingRight ? 0 : `${metrics.sectionGap}px`,
+          marginTop: !floatingRight && nt.position === 'bottom' ? '8px' : undefined,
+          padding: '7px 12px',
+          textAlign: floatingRight ? 'left' : design.layout.topNoticeAlign,
+          fontSize: `${nt.fontSize}px`,
+          lineHeight: 1.38,
+          cursor: interactive ? 'pointer' : 'default',
+          transform: `translate(${nt.offsetX}px, ${nt.offsetY}px)`,
+          ...getNoticeSurface(nt.style, theme, paperBg),
+        }}
+      >
+        <SelectionHalo active={selected} radius={4} />
+        <strong style={{ color: theme.accentColor, marginRight: '6px' }}>
+          {design.components.topNoticeTitle || '特别规则'}
+        </strong>
+        {design.components.topNoticeText ? <span>{design.components.topNoticeText}</span> : null}
+        {promotedRoles.map((r) => (
+          <span key={r.id} style={{ marginLeft: '8px' }}>
+            <strong>{r.name}</strong>：{r.ability}
+          </span>
+        ))}
+      </div>
+    )
+  }
+
+  const renderFrontQr = () => {
+    if (!elements.frontQr.enabled || !frontQrSvg) return null
+    const qr = elements.frontQr
+    const selected = interactive && selection?.kind === 'front-qr'
+    return (
+      <div
+        onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.({ kind: 'front-qr' }) } : undefined}
+        style={{
+          position: 'absolute',
+          top: qr.position === 'top-left' || qr.position === 'top-right' ? `${Math.max(18, inset.top)}px` : undefined,
+          bottom: qr.position === 'bottom-right' ? `${Math.max(18, inset.bottom)}px` : undefined,
+          left: qr.position === 'top-left' ? `${Math.max(18, inset.left)}px` : undefined,
+          right: qr.position === 'top-right' || qr.position === 'bottom-right' ? `${Math.max(18, inset.right)}px` : undefined,
+          zIndex: 5,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '3px',
+          padding: '5px',
+          borderRadius: '4px',
+          backgroundColor: '#FBF8F0',
+          border: `1px solid ${hexToRgba(theme.borderColor, 0.72)}`,
+          boxShadow: '0 2px 8px rgba(40,30,18,0.12)',
+          transform: `translate(${qr.offsetX}px, ${qr.offsetY}px)`,
+          cursor: interactive ? 'pointer' : 'default',
+        }}
+      >
+        <SelectionHalo active={selected} radius={4} />
+        <div
+          style={{ width: `${qr.size}px`, height: `${qr.size}px`, lineHeight: 0 }}
+          dangerouslySetInnerHTML={{ __html: frontQrSvg }}
+        />
+        {qr.label ? (
+          <span style={{ fontSize: '8.5px', color: '#4B4034', letterSpacing: '0.06em' }}>
+            {qr.label}
+          </span>
+        ) : null}
+      </div>
+    )
+  }
 
   const renderRoleCard = (role: MakerRoleItem, centered = false) => {
     const color = theme.factionColors[role.team] || theme.inkColor
@@ -336,17 +845,15 @@ export function ScriptSheetFrontPage({
           position: 'relative',
           display: 'flex',
           alignItems: 'flex-start',
-          gap: '8px',
-          padding: '2px 4px',
-          borderRadius: '4px',
+          gap: '7px',
           cursor: interactive ? 'pointer' : 'default',
-          outline: isSelected ? `1.5px solid ${theme.accentColor}` : 'none',
-          backgroundColor: isSelected ? `${theme.accentColor}12` : 'transparent',
           maxWidth: centered ? '440px' : '100%',
           margin: centered ? '0 auto' : undefined,
+          ...getRoleCardSurface(roleStyle.cardStyle, color, paperBg, Boolean(theme.isDark), roleStyle.cardPadY),
         }}
         className={interactive ? 'group' : undefined}
       >
+        <SelectionHalo active={isSelected} radius={4} />
         <RoleMiniAvatar
           role={role}
           size={metrics.iconSize}
@@ -364,7 +871,7 @@ export function ScriptSheetFrontPage({
           >
             <span
               style={{
-                fontSize: `${metrics.fontSize + 1}px`,
+                fontSize: `${metrics.nameFontSize}px`,
                 fontWeight: 700,
                 color,
               }}
@@ -377,7 +884,7 @@ export function ScriptSheetFrontPage({
               </span>
             ) : null}
             {locale === 'en' && role.enName ? (
-              <span style={{ fontSize: `${metrics.fontSize - 1.5}px`, color: theme.mutedColor }}>
+              <span style={{ fontSize: `${Math.max(8, metrics.fontSize - 1.4)}px`, color: theme.mutedColor }}>
                 {role.enName}
               </span>
             ) : null}
@@ -392,7 +899,7 @@ export function ScriptSheetFrontPage({
               lineBreak: 'strict',
             }}
           >
-            {renderAbilityText(role.ability, theme.accentColor)}
+            {renderAbilityText(role.ability, theme, roleStyle.semanticHighlight)}
           </div>
           {role.jinxes && role.jinxes.length > 0 ? (
             <div style={{ marginTop: '3px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -418,7 +925,6 @@ export function ScriptSheetFrontPage({
           ) : null}
         </div>
 
-        {/* Hover quick actions — strictly excluded from PNG/PDF exports */}
         {interactive ? (
           <div
             data-maker-export-ignore="true"
@@ -465,6 +971,76 @@ export function ScriptSheetFrontPage({
   const teamGroups: MakerRoleTeam[] = ['townsfolk', 'outsider', 'minion', 'demon']
   if (design.layout.showTravelersOnFront) teamGroups.push('traveler')
   teamGroups.push('fabled', 'loric')
+
+  const logoNode = draft.logoUrl ? (
+    <div
+      onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.({ kind: 'logo' }) } : undefined}
+      style={{
+        position: 'relative',
+        flexShrink: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        transform: `translate(${elements.logo.offsetX}px, ${elements.logo.offsetY}px)`,
+        cursor: interactive ? 'pointer' : 'default',
+        ...getLogoFrameStyle(elements.logo.frame, theme),
+      }}
+    >
+      <SelectionHalo active={interactive && selection?.kind === 'logo'} radius={elements.logo.frame === 'circle' ? 999 : 6} />
+      <img
+        src={draft.logoUrl}
+        alt=""
+        style={{
+          width: `${elements.logo.size}px`,
+          height: `${elements.logo.size}px`,
+          objectFit: 'contain',
+          borderRadius: elements.logo.frame === 'circle' ? '9999px' : undefined,
+        }}
+      />
+    </div>
+  ) : null
+
+  const titleNode =
+    elements.logo.position !== 'logo-only' || !draft.logoUrl ? (
+      <div
+        onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.({ kind: 'title' }) } : undefined}
+        style={{
+          position: 'relative',
+          transform: `translate(${elements.titleOffset.offsetX}px, ${elements.titleOffset.offsetY}px)`,
+          cursor: interactive ? 'pointer' : 'default',
+          maxWidth: `${titleMaxWidth}px`,
+        }}
+      >
+        <SelectionHalo active={interactive && selection?.kind === 'title'} radius={4} />
+        {design.titleArt.target === 'front' || design.titleArt.target === 'both' ? (
+          <TitleWordArtSvg
+            title={draft.title}
+            subtitle={draft.subtitle}
+            config={design.titleArt}
+            customFonts={customFonts}
+            maxWidth={titleMaxWidth}
+            inkFallback={theme.inkColor}
+            accentFallback={theme.accentColor}
+          />
+        ) : (
+          <div style={{ textAlign: 'center' }}>
+            <h1 style={{ fontSize: '34px', fontWeight: 700, color: theme.inkColor, margin: 0 }}>
+              {draft.title || '未命名剧本'}
+            </h1>
+            {draft.subtitle ? (
+              <div style={{ fontSize: '11px', color: theme.mutedColor, marginTop: '2px' }}>
+                {draft.subtitle}
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+    ) : null
+
+  const mechanicsConfig = elements.mechanics
+  const selectedGlossary = MECHANICS_GLOSSARY_ENTRIES.filter((entry) =>
+    design.components.bottomHintTags.includes(entry.tag),
+  )
 
   return (
     <div
@@ -581,7 +1157,7 @@ export function ScriptSheetFrontPage({
         ) : null}
 
         {/* Feathered paper reading veil between illustration and role text */}
-        {veil && scaledVeilInset ? (
+        {effectiveVeilOpacity > 0 ? (
           <div
             aria-hidden="true"
             style={{
@@ -590,16 +1166,15 @@ export function ScriptSheetFrontPage({
               right: `${scaledVeilInset.right}px`,
               bottom: `${scaledVeilInset.bottom}px`,
               left: `${scaledVeilInset.left}px`,
-              borderRadius: `${veil.radius}px`,
+              borderRadius: `${veilTemplate.radius}px`,
               backgroundColor: veilColor,
-              boxShadow: `0 0 ${veil.feather}px ${Math.round(veil.feather * 0.55)}px ${veilColor}`,
+              boxShadow: `0 0 ${veilTemplate.feather}px ${Math.round(veilTemplate.feather * 0.55)}px ${veilColor}`,
               pointerEvents: 'none',
               zIndex: 1,
             }}
           />
         ) : null}
 
-        {/* Inline SVG frame only for procedural themes (avoids double borders over illustrated artwork) */}
         {!frontBgSrc ? (
           <SheetFrameOverlay
             frame={theme.frame}
@@ -620,238 +1195,228 @@ export function ScriptSheetFrontPage({
             padding: `${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px`,
           }}
         >
-        {/* Top-right circular author badge & player count */}
-        {design.components.showAuthorBadge && (draft.author || draft.playerCountLabel) ? (
+          {/* Floating Corner Elements */}
+          {elements.metaBadge.position === 'top-right' || elements.metaBadge.position === 'top-left'
+            ? renderMetaBadge(false)
+            : null}
+          {elements.topNotice.position === 'top-right' ? renderNoticeBlock(true) : null}
+          {renderFrontQr()}
+
+          {/* Title Header */}
           <div
             style={{
-              position: 'absolute',
-              top: `${Math.max(16, inset.top - 18)}px`,
-              right: `${Math.max(20, inset.right)}px`,
-              zIndex: 3,
               display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'flex-end',
-              gap: '3px',
-              fontSize: '10px',
-              color: theme.mutedColor,
-            }}
-          >
-            {draft.playerCountLabel ? (
-              <span
-                style={{
-                  border: `1px solid ${theme.borderColor}66`,
-                  borderRadius: '9999px',
-                  padding: '1px 8px',
-                  backgroundColor: theme.isDark ? 'rgba(0,0,0,0.28)' : 'rgba(255,252,244,0.75)',
-                }}
-              >
-                {draft.playerCountLabel}
-              </span>
-            ) : null}
-            {draft.author ? (
-              <span style={{ fontWeight: 600 }}>@{draft.author}</span>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* Title Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '12px',
-            marginBottom: `${metrics.sectionGap}px`,
-            minHeight: '76px',
-          }}
-        >
-          {draft.logoUrl ? (
-            <img
-              src={draft.logoUrl}
-              alt=""
-              style={{ width: '58px', height: '58px', objectFit: 'contain', flexShrink: 0 }}
-            />
-          ) : null}
-          {design.titleArt.target === 'front' || design.titleArt.target === 'both' ? (
-            <TitleWordArtSvg
-              title={draft.title}
-              subtitle={draft.subtitle}
-              config={design.titleArt}
-              customFonts={customFonts}
-              maxWidth={titleMaxWidth}
-              inkFallback={theme.inkColor}
-              accentFallback={theme.accentColor}
-            />
-          ) : (
-            <div style={{ textAlign: 'center' }}>
-              <h1 style={{ fontSize: '34px', fontWeight: 700, color: theme.inkColor, margin: 0 }}>
-                {draft.title || '未命名剧本'}
-              </h1>
-              {draft.subtitle ? (
-                <div style={{ fontSize: '11px', color: theme.mutedColor, marginTop: '2px' }}>
-                  {draft.subtitle}
-                </div>
-              ) : null}
-            </div>
-          )}
-        </div>
-
-        {/* Optional Top Notice Banner */}
-        {design.components.showTopNotice && (design.components.topNoticeText || promotedRoles.length > 0) ? (
-          <div
-            onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.({ kind: 'top-notice' }) } : undefined}
-            style={{
+              flexDirection: elements.logo.position === 'top' || elements.logo.position === 'logo-only' ? 'column' : 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: elements.logo.position === 'top' ? '6px' : '12px',
               marginBottom: `${metrics.sectionGap}px`,
-              padding: '7px 12px',
-              borderRadius: '4px',
-              border: `1px solid ${theme.accentColor}55`,
-              backgroundColor: theme.isDark ? 'rgba(255,255,255,0.06)' : `${theme.accentColor}0D`,
-              textAlign: design.layout.topNoticeAlign,
-              fontSize: `${Math.max(9, metrics.fontSize - 0.5)}px`,
-              lineHeight: 1.35,
-              cursor: interactive ? 'pointer' : 'default',
-              outline: interactive && selection?.kind === 'top-notice' ? `1.5px solid ${theme.accentColor}` : 'none',
+              minHeight: '72px',
             }}
           >
-            <strong style={{ color: theme.accentColor, marginRight: '6px' }}>
-              {design.components.topNoticeTitle || '特别规则'}
-            </strong>
-            {design.components.topNoticeText ? <span>{design.components.topNoticeText}</span> : null}
-            {promotedRoles.map((r) => (
-              <span key={r.id} style={{ marginLeft: '8px' }}>
-                <strong>{r.name}</strong>：{r.ability}
-              </span>
-            ))}
+            {elements.logo.position === 'right' ? (
+              <>
+                {titleNode}
+                {logoNode}
+              </>
+            ) : (
+              <>
+                {logoNode}
+                {titleNode}
+              </>
+            )}
           </div>
-        ) : null}
 
-        {/* Role List Sections */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: `${metrics.sectionGap}px`, overflow: 'hidden' }}>
-          {teamGroups.map((team) => {
-            const groupRoles = draft.roles.filter((r) => r.team === team && !r.movedToTopNotice)
-            if (groupRoles.length === 0) return null
-            const teamColor = theme.factionColors[team] || theme.inkColor
-            const centerSingle =
-              design.layout.centerSingleSpecial &&
-              (team === 'fabled' || team === 'loric') &&
-              groupRoles.length === 1
-            const [left, right] = splitRolesIntoColumns(
-              groupRoles,
-              design.layout.columnBalance,
-              metrics.singleColumn || centerSingle,
-            )
+          {elements.metaBadge.position === 'under-title' ? (
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: `${metrics.sectionGap}px` }}>
+              {renderMetaBadge(true)}
+            </div>
+          ) : null}
 
-            return (
-              <section key={team}>
+          {elements.topNotice.position === 'top' ? renderNoticeBlock(false) : null}
+
+          {/* Role List Sections */}
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: `${metrics.sectionGap}px`, overflow: 'hidden' }}>
+            {teamGroups.map((team) => {
+              const groupRoles = draft.roles.filter((r) => r.team === team && !r.movedToTopNotice)
+              if (groupRoles.length === 0) return null
+              const teamColor = theme.factionColors[team] || theme.inkColor
+              const centerSingle =
+                design.layout.centerSingleSpecial &&
+                (team === 'fabled' || team === 'loric') &&
+                groupRoles.length === 1
+              const [left, right] = splitRolesIntoColumns(
+                groupRoles,
+                design.layout.columnBalance,
+                metrics.singleColumn || centerSingle,
+              )
+
+              return (
+                <section key={team}>
+                  <FactionHeader
+                    label={teamLabels[team]}
+                    count={groupRoles.length}
+                    teamColor={teamColor}
+                    fontSize={metrics.fontSize}
+                    dividerStyle={roleStyle.dividerStyle}
+                    selected={interactive && selection?.kind === 'role-list'}
+                    interactive={interactive}
+                    onSelect={() => onSelect?.({ kind: 'role-list' })}
+                  />
+
+                  {centerSingle ? (
+                    <div>{renderRoleCard(groupRoles[0]!, true)}</div>
+                  ) : metrics.singleColumn ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: `${metrics.rowGap}px` }}>
+                      {groupRoles.map((r) => renderRoleCard(r))}
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 1fr',
+                        columnGap: `${metrics.colGap}px`,
+                        alignItems: 'start',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: `${metrics.rowGap}px` }}>
+                        {left.map((r) => renderRoleCard(r))}
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: `${metrics.rowGap}px` }}>
+                        {right.map((r) => renderRoleCard(r))}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )
+            })}
+          </div>
+
+          {elements.topNotice.position === 'bottom' ? renderNoticeBlock(false) : null}
+
+          {/* Bottom Rule Hints or Mechanics Glossary Card */}
+          {design.components.showBottomHints ? (
+            <div
+              onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.({ kind: 'bottom-hints' }) } : undefined}
+              style={{
+                position: 'relative',
+                marginTop: '8px',
+                transform: `translate(${mechanicsConfig.offsetX}px, ${mechanicsConfig.offsetY}px)`,
+                cursor: interactive ? 'pointer' : 'default',
+              }}
+            >
+              <SelectionHalo active={interactive && selection?.kind === 'bottom-hints'} radius={4} />
+              {mechanicsConfig.mode === 'card' ? (
                 <div
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    marginBottom: '5px',
+                    padding: '7px 10px',
+                    borderRadius: '4px',
+                    border:
+                      mechanicsConfig.cardStyle === 'minimal'
+                        ? `1px solid ${hexToRgba(theme.borderColor, 0.28)}`
+                        : `1px solid ${hexToRgba(theme.borderColor, 0.58)}`,
+                    outline:
+                      mechanicsConfig.cardStyle === 'engraved'
+                        ? `1px solid ${hexToRgba(theme.borderColor, 0.22)}`
+                        : undefined,
+                    outlineOffset: '-3px',
+                    backgroundColor:
+                      mechanicsConfig.cardStyle === 'minimal'
+                        ? 'transparent'
+                        : hexToRgba(
+                            mechanicsConfig.cardStyle === 'tinted' ? theme.accentColor : paperBg,
+                            mechanicsConfig.cardStyle === 'tinted' ? (theme.isDark ? 0.14 : 0.06) : (theme.isDark ? 0.65 : 0.8),
+                          ),
+                    fontSize: `${mechanicsConfig.fontSize}px`,
+                    color: theme.inkColor,
                   }}
                 >
-                  <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" style={{ flexShrink: 0 }}>
-                    <polygon points="4,0.5 7.5,4 4,7.5 0.5,4" fill={teamColor} fillOpacity="0.82" />
-                  </svg>
-                  <span
-                    style={{
-                      fontSize: `${Math.max(10, metrics.fontSize)}px`,
-                      fontWeight: 700,
-                      letterSpacing: '0.14em',
-                      color: teamColor,
-                    }}
-                  >
-                    {teamLabels[team]}
-                  </span>
-                  <div style={{ flex: 1, height: '1px', backgroundColor: `${teamColor}38` }} />
-                  <span
-                    style={{
-                      fontSize: '9px',
-                      color: teamColor,
-                      opacity: 0.72,
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
-                  >
-                    {groupRoles.length}
-                  </span>
-                </div>
-
-                {centerSingle ? (
-                  <div>{renderRoleCard(groupRoles[0]!, true)}</div>
-                ) : metrics.singleColumn ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: `${metrics.rowGap}px` }}>
-                    {groupRoles.map((r) => renderRoleCard(r))}
-                  </div>
-                ) : (
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: '1fr 1fr',
-                      columnGap: `${metrics.colGap}px`,
-                      alignItems: 'start',
+                      gridTemplateColumns: selectedGlossary.length > 2 ? 'repeat(2, minmax(0, 1fr))' : '1fr',
+                      gap: '4px 12px',
+                      lineHeight: 1.32,
                     }}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: `${metrics.rowGap}px` }}>
-                      {left.map((r) => renderRoleCard(r))}
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: `${metrics.rowGap}px` }}>
-                      {right.map((r) => renderRoleCard(r))}
-                    </div>
+                    {selectedGlossary.map((entry) => (
+                      <div key={entry.tag} style={{ lineBreak: 'strict' }}>
+                        <strong style={{ color: theme.accentColor, marginRight: '4px' }}>
+                          {locale === 'en' ? entry.titleEn : entry.titleZh}：
+                        </strong>
+                        <span style={{ color: theme.mutedColor }}>
+                          {locale === 'en' ? entry.bodyEn : entry.bodyZh}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                )}
-              </section>
-            )
-          })}
-        </div>
+                  {design.components.bottomHintCustomText ? (
+                    <div
+                      style={{
+                        marginTop: '4px',
+                        paddingTop: '4px',
+                        borderTop: `1px solid ${hexToRgba(theme.borderColor, 0.24)}`,
+                        color: theme.mutedColor,
+                        textAlign: 'center',
+                      }}
+                    >
+                      {design.components.bottomHintCustomText}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: '5px 10px',
+                    borderTop: `1px solid ${hexToRgba(theme.borderColor, 0.34)}`,
+                    borderBottom: `1px solid ${hexToRgba(theme.borderColor, 0.34)}`,
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '10px',
+                    fontSize: `${mechanicsConfig.fontSize}px`,
+                    color: theme.mutedColor,
+                  }}
+                >
+                  {design.components.bottomHintTags.map((tag) => (
+                    <span key={tag}>
+                      <strong style={{ color: theme.accentColor }}>·</strong> {tag}
+                    </span>
+                  ))}
+                  {design.components.bottomHintCustomText ? (
+                    <span>{design.components.bottomHintCustomText}</span>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          ) : null}
 
-        {/* Bottom Rule Hint Box */}
-        {design.components.showBottomHints ? (
-          <div
-            onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.({ kind: 'bottom-hints' }) } : undefined}
-            style={{
-              marginTop: '8px',
-              padding: '5px 10px',
-              borderTop: `1px solid ${theme.borderColor}44`,
-              borderBottom: `1px solid ${theme.borderColor}44`,
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '10px',
-              fontSize: '9.5px',
-              color: theme.mutedColor,
-              cursor: interactive ? 'pointer' : 'default',
-            }}
-          >
-            {design.components.bottomHintTags.map((tag) => (
-              <span key={tag}>
-                <strong style={{ color: theme.accentColor }}>·</strong> {tag}
-              </span>
-            ))}
-            {design.components.bottomHintCustomText ? (
-              <span>{design.components.bottomHintCustomText}</span>
-            ) : null}
-          </div>
-        ) : null}
+          {elements.metaBadge.position === 'footer' ? (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '6px' }}>
+              {renderMetaBadge(true)}
+            </div>
+          ) : null}
 
-        {/* Optional Footer Credit */}
-        {design.components.showFooterCredit && design.components.footerCreditText ? (
-          <div
-            onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.({ kind: 'footer-credit' }) } : undefined}
-            style={{
-              marginTop: '6px',
-              textAlign: 'center',
-              fontSize: '9px',
-              letterSpacing: '0.08em',
-              color: theme.mutedColor,
-              opacity: 0.72,
-              cursor: interactive ? 'pointer' : 'default',
-            }}
-          >
-            {design.components.footerCreditText}
-          </div>
-        ) : null}
+          {/* Optional Footer Credit */}
+          {design.components.showFooterCredit && design.components.footerCreditText ? (
+            <div
+              onClick={interactive ? (e) => { e.stopPropagation(); onSelect?.({ kind: 'footer-credit' }) } : undefined}
+              style={{
+                position: 'relative',
+                marginTop: '6px',
+                textAlign: 'center',
+                fontSize: '9px',
+                letterSpacing: '0.08em',
+                color: theme.mutedColor,
+                opacity: 0.72,
+                cursor: interactive ? 'pointer' : 'default',
+              }}
+            >
+              <SelectionHalo active={interactive && selection?.kind === 'footer-credit'} radius={3} />
+              {design.components.footerCreditText}
+            </div>
+          ) : null}
         </div>
       </div>
 

@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { getSaoBucketRank, sortRolesBySao } from './saoSort'
 import { applyOfficialJinxes } from './jinxes'
 import { alignNightOrderToOfficial, computeNightOrderStrips, diagnoseNightOrderMismatches } from './nightOrder'
+import { tokenizeAbilityText } from './abilityMarkup'
 import { computeAutoFitMetrics, splitRolesIntoColumns } from './autoFit'
 import { exportMakerDraftToTownsquareJson, parseRolePackJson, parseTownsquareToMakerDraftFields } from './jsonCodec'
 import { MAKER_THEMES } from './themes'
 import { MAKER_FONTS } from './fontRegistry'
 import { MAKER_OFFICIAL_CATALOG, buildDraftFromPreset, lookupMakerCatalogRole } from './catalog'
-import { DEFAULT_MAKER_DESIGN, type MakerRoleItem } from './types'
+import {
+  DEFAULT_MAKER_DESIGN,
+  hydrateMakerDesign,
+  hydrateMakerDraft,
+  type MakerDesignConfig,
+  type MakerRoleItem,
+} from './types'
 
 describe('src/lib/maker engines', () => {
   it('ships 50 zero-external-link themes and 8 self-hosted fonts plus special roles catalog', () => {
@@ -131,10 +138,12 @@ describe('src/lib/maker engines', () => {
   it('round-trips Townsquare JSON and parses expansion role packs', () => {
     const draft = buildDraftFromPreset('tb')
     draft.author = 'TKinside'
+    draft.version = 'v1.4'
     const json = exportMakerDraftToTownsquareJson(draft)
     const imported = parseTownsquareToMakerDraftFields(json, lookupMakerCatalogRole)
     expect(imported.title).toBe(draft.title)
     expect(imported.author).toBe('TKinside')
+    expect(imported.version).toBe('v1.4')
     expect(imported.roles.length).toBe(draft.roles.length)
 
     const pack = parseRolePackJson(
@@ -146,5 +155,40 @@ describe('src/lib/maker engines', () => {
     expect(pack.name).toBe('奥德赛测试包')
     expect(pack.roles).toHaveLength(1)
     expect(pack.roles[0]?.isCustom).toBe(true)
+  })
+
+  it('hydrates legacy partial drafts, tokenizes semantic keywords, and flags overflow deltas', () => {
+    const legacy = buildDraftFromPreset('tb')
+    const partialDesign = {
+      themeId: 'fantasy-steampunk',
+      paperBgColor: '#F3ECE0',
+    } as Partial<MakerDesignConfig>
+    const hydratedDesign = hydrateMakerDesign(partialDesign)
+    expect(hydratedDesign.elements.logo.position).toBe('left')
+    expect(hydratedDesign.roleStyle.cardStyle).toBe('soft-tint')
+    expect(hydratedDesign.veilOpacity).toBeNull()
+    expect(hydratedDesign.veilMarginScale).toBe(1)
+
+    const hydratedDraft = hydrateMakerDraft({
+      ...legacy,
+      version: undefined,
+      design: partialDesign as MakerDesignConfig,
+    })
+    expect(hydratedDraft.version).toBe('')
+    expect(hydratedDraft.design.roleStyle.semanticHighlight).toBe(true)
+
+    const tokens = tokenizeAbilityText('在你的首个夜晚，你会得知一名善良的镇民是否中毒。[+2 外来者]')
+    expect(tokens.some((t) => t.tone === 'night' && t.text === '首个夜晚')).toBe(true)
+    expect(tokens.some((t) => t.tone === 'good' && t.text === '善良')).toBe(true)
+    expect(tokens.some((t) => t.tone === 'good' && t.text === '镇民')).toBe(true)
+    expect(tokens.some((t) => t.tone === 'status' && t.text === '中毒')).toBe(true)
+    expect(tokens.some((t) => t.tone === 'setup' && t.text === '[+2 外来者]')).toBe(true)
+
+    const boosted = computeAutoFitMetrics(legacy.roles, {
+      ...DEFAULT_MAKER_DESIGN,
+      roleStyle: { ...DEFAULT_MAKER_DESIGN.roleStyle, abilitySizeDelta: 4.5, nameSizeDelta: 4 },
+    })
+    expect(boosted.nameFontSize).toBeGreaterThan(boosted.fontSize)
+    expect(boosted.estimatedOverflow).toBe(true)
   })
 })

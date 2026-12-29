@@ -159,12 +159,16 @@ export function MakerCanvasStage({
       <div className="pointer-events-none absolute bottom-4 left-4 z-20 flex items-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)]/90 px-3 py-1.5 text-[12px] text-[var(--ink-muted)] shadow-[0_4px_14px_rgba(40,30,18,0.08)] backdrop-blur-xs tabular-nums">
         <span>{draft.roles.length} {locale === 'en' ? 'roles' : '角色'}</span>
         <span className="opacity-40">·</span>
-        <span>{locale === 'en' ? 'Font' : '字号'} {metrics.fontSize.toFixed(1)}px</span>
+        <span>
+          {locale === 'en'
+            ? `N ${metrics.nameFontSize.toFixed(1)} / B ${metrics.fontSize.toFixed(1)}px`
+            : `名 ${metrics.nameFontSize.toFixed(1)} / 文 ${metrics.fontSize.toFixed(1)}px`}
+        </span>
         <span className="opacity-40">·</span>
         <span className="uppercase">{draft.design.layout.format}</span>
         {metrics.estimatedOverflow ? (
-          <span className="text-[var(--accent)]">
-            · {locale === 'en' ? 'Dense' : '较满'}
+          <span className="font-medium text-[#A35E1D]">
+            · {locale === 'en' ? 'May overflow' : '可能溢出'}
           </span>
         ) : null}
       </div>

@@ -3,15 +3,20 @@ import { MAKER_FONTS } from '@/lib/maker/fontRegistry'
 import {
   MAKER_THEME_CATEGORIES,
   MAKER_THEMES,
+  getMakerTheme,
+  resolveEffectiveFrontVeilOpacity,
   resolveThemeImageUrl,
   type MakerThemeSpec,
 } from '@/lib/maker/themes'
 import {
   MAKER_FORMATS,
+  hydrateMakerDesign,
   type ColumnBalanceMode,
   type MakerCanvasFormatId,
   type MakerCustomFontAsset,
   type MakerDesignConfig,
+  type MakerDividerStyle,
+  type MakerRoleCardStyle,
   type MakerThemeCategoryId,
   type TitleBannerId,
   type TitleEffectId,
@@ -21,12 +26,14 @@ import { TITLE_WORD_ART_PRESETS } from '../canvas/TitleWordArtSvg'
 import { IconPalette, IconSliders, IconType, IconUpload } from '../MakerIcons'
 import { MakerAccordion, MakerSwitch } from '../MakerPrimitives'
 
-type ThemeSubTab = 'themes' | 'title' | 'layout'
+export type ThemeSubTab = 'themes' | 'title' | 'layout'
 
 export interface ThemeLayoutTabProps {
   design: MakerDesignConfig
   customFonts: readonly MakerCustomFontAsset[]
   locale: 'zh-CN' | 'en'
+  activeSubTab?: ThemeSubTab
+  onSubTabChange?: (next: ThemeSubTab) => void
   onUpdateDesign: (updater: (prev: MakerDesignConfig) => MakerDesignConfig) => void
   onAddCustomFont: (asset: MakerCustomFontAsset) => Promise<void>
   onNotify: (msg: string) => void
@@ -116,14 +123,26 @@ function ThemeThumbnail({ theme }: { theme: MakerThemeSpec }) {
 }
 
 export function ThemeLayoutTab({
-  design,
+  design: rawDesign,
   customFonts,
   locale,
+  activeSubTab,
+  onSubTabChange,
   onUpdateDesign,
   onAddCustomFont,
   onNotify,
 }: ThemeLayoutTabProps) {
-  const [subTab, setSubTab] = useState<ThemeSubTab>('themes')
+  const design = hydrateMakerDesign(rawDesign)
+  const activeTheme = getMakerTheme(design.themeId)
+  const effectiveVeilPct = Math.round(
+    resolveEffectiveFrontVeilOpacity(activeTheme, design.veilOpacity) * 100,
+  )
+  const [localSubTab, setLocalSubTab] = useState<ThemeSubTab>('themes')
+  const subTab = activeSubTab ?? localSubTab
+  const setSubTab = (next: ThemeSubTab) => {
+    setLocalSubTab(next)
+    onSubTabChange?.(next)
+  }
   const [cat, setCat] = useState<MakerThemeCategoryId>('all')
 
   const filteredThemes = MAKER_THEMES.filter((t) => cat === 'all' || t.category === cat)
@@ -221,6 +240,7 @@ export function ThemeLayoutTab({
                       nightStripBgColor: theme.nightStripBgColor,
                       nightStripTextColor: theme.nightStripTextColor,
                       illustrationOpacity: theme.frontIllustrationOpacity,
+                      veilOpacity: null,
                       titleArt: {
                         ...prev.titleArt,
                         colorMode: 'gradient',
@@ -244,6 +264,74 @@ export function ThemeLayoutTab({
                 </button>
               )
             })}
+          </div>
+
+          {/* Always-visible backdrop & reading veil balance controls */}
+          <div className="space-y-2.5 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-[var(--ink)]">
+                {locale === 'en' ? 'Backdrop & Veil' : '底图浓度与阅读护底'}
+              </span>
+              {design.veilOpacity !== null ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateDesign((prev) => ({
+                      ...prev,
+                      veilOpacity: null,
+                      veilMarginScale: 1,
+                    }))
+                  }
+                  className="text-[11px] text-[var(--accent)] hover:underline"
+                >
+                  {locale === 'en' ? 'Reset' : '恢复预设'}
+                </button>
+              ) : null}
+            </div>
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Front Backdrop' : '正面插画浓度'}</span>
+                <span>{design.illustrationOpacity}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={design.illustrationOpacity}
+                onChange={(e) => onUpdateDesign((prev) => ({ ...prev, illustrationOpacity: Number(e.target.value) }))}
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Reading Veil' : '阅读护底浓淡'}</span>
+                <span>{effectiveVeilPct}%</span>
+              </div>
+              <input
+                data-testid="maker-veil-opacity-slider"
+                type="range"
+                min={0}
+                max={100}
+                value={effectiveVeilPct}
+                onChange={(e) => onUpdateDesign((prev) => ({ ...prev, veilOpacity: Number(e.target.value) }))}
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Margin Scale' : '护底留边缩放'}</span>
+                <span>{design.veilMarginScale.toFixed(2)}×</span>
+              </div>
+              <input
+                type="range"
+                min={0.6}
+                max={1.3}
+                step={0.05}
+                value={design.veilMarginScale}
+                onChange={(e) => onUpdateDesign((prev) => ({ ...prev, veilMarginScale: Number(e.target.value) }))}
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
           </div>
 
           <MakerAccordion title={locale === 'en' ? 'Colors & Custom Images' : '配色与自定义底图'}>
@@ -698,30 +786,235 @@ export function ThemeLayoutTab({
             </select>
           </label>
 
-          <label className="block space-y-1">
-            <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
-              <span>{locale === 'en' ? 'Icon Scale' : '图标缩放'}</span>
-              <span>{design.layout.iconScale.toFixed(2)}×</span>
+          {/* Role Card & Divider Styles */}
+          <div className="space-y-2.5 border-t border-[var(--line)] pt-3">
+            <div className="space-y-1">
+              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Role Card Style' : '角色卡片底纹'}</span>
+              <div className="grid grid-cols-4 gap-1 rounded-lg border border-[var(--line)] bg-[var(--bg-desk)]/45 p-0.5">
+                {([
+                  ['none', '无底纹'],
+                  ['soft-tint', '柔底条'],
+                  ['framed-card', '细边卡'],
+                  ['ribbon', '纸带'],
+                ] as readonly [MakerRoleCardStyle, string][]).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`maker-card-style-${id}`}
+                    onClick={() =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        roleStyle: { ...prev.roleStyle, cardStyle: id },
+                      }))
+                    }
+                    className={`h-7 rounded-md text-[11px] transition-colors ${
+                      design.roleStyle.cardStyle === id
+                        ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-2xs'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <input
-              type="range"
-              min={0.7}
-              max={1.4}
-              step={0.05}
-              value={design.layout.iconScale}
-              onChange={(e) =>
+
+            <div className="space-y-1">
+              <span className="text-[11px] text-[var(--ink-muted)]">{locale === 'en' ? 'Faction Divider' : '阵营分割样式'}</span>
+              <div className="grid grid-cols-4 gap-1 rounded-lg border border-[var(--line)] bg-[var(--bg-desk)]/45 p-0.5">
+                {([
+                  ['diamond', '菱形'],
+                  ['double-rule', '双线'],
+                  ['pill', '色带'],
+                  ['crest', '花饰'],
+                ] as readonly [MakerDividerStyle, string][]).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`maker-divider-style-${id}`}
+                    onClick={() =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        roleStyle: { ...prev.roleStyle, dividerStyle: id },
+                      }))
+                    }
+                    className={`h-7 rounded-md text-[11px] transition-colors ${
+                      design.roleStyle.dividerStyle === id
+                        ? 'bg-[var(--bg-elevated)] font-medium text-[var(--ink)] shadow-2xs'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <MakerSwitch
+              label={locale === 'en' ? 'Semantic Keyword Coloring' : '能力关键词着色'}
+              checked={design.roleStyle.semanticHighlight}
+              onChange={(v) =>
                 onUpdateDesign((prev) => ({
                   ...prev,
-                  layout: { ...prev.layout, iconScale: Number(e.target.value) },
+                  roleStyle: { ...prev.roleStyle, semanticHighlight: v },
                 }))
               }
-              className="w-full accent-[var(--accent)]"
             />
-          </label>
+          </div>
 
-          <div className="space-y-1 border-t border-[var(--line)] pt-3">
+          {/* Always-visible Role Typography & Spacing controls */}
+          <div className="space-y-2.5 border-t border-[var(--line)] pt-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-[var(--ink)]">
+                {locale === 'en' ? 'Typography & Spacing' : '字号与间距微调'}
+              </span>
+              <button
+                type="button"
+                data-testid="maker-reset-autofit-btn"
+                onClick={() =>
+                  onUpdateDesign((prev) => ({
+                    ...prev,
+                    layout: { ...prev.layout, autoFit: true, iconScale: 1, colGap: 22 },
+                    roleStyle: { ...prev.roleStyle, nameSizeDelta: 1.4, abilitySizeDelta: 0, cardPadY: 3 },
+                  }))
+                }
+                className="text-[11px] text-[var(--accent)] hover:underline"
+              >
+                {locale === 'en' ? 'Reset Auto-fit' : '恢复自动适配'}
+              </button>
+            </div>
+
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Role Name Delta' : '角色名字号增量'}</span>
+                <span>+{design.roleStyle.nameSizeDelta.toFixed(1)}px</span>
+              </div>
+              <input
+                type="range"
+                min={-1}
+                max={5}
+                step={0.2}
+                value={design.roleStyle.nameSizeDelta}
+                onChange={(e) =>
+                  onUpdateDesign((prev) => ({
+                    ...prev,
+                    roleStyle: { ...prev.roleStyle, nameSizeDelta: Number(e.target.value) },
+                  }))
+                }
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+
+            {design.layout.autoFit ? (
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                  <span>{locale === 'en' ? 'Ability Size Adjust' : '能力正文字号微调'}</span>
+                  <span>{design.roleStyle.abilitySizeDelta >= 0 ? '+' : ''}{design.roleStyle.abilitySizeDelta.toFixed(1)}px</span>
+                </div>
+                <input
+                  data-testid="maker-ability-size-delta-slider"
+                  type="range"
+                  min={-2.5}
+                  max={4.5}
+                  step={0.2}
+                  value={design.roleStyle.abilitySizeDelta}
+                  onChange={(e) =>
+                    onUpdateDesign((prev) => ({
+                      ...prev,
+                      roleStyle: { ...prev.roleStyle, abilitySizeDelta: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full accent-[var(--accent)]"
+                />
+              </label>
+            ) : (
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                  <span>{locale === 'en' ? 'Ability Font Size' : '能力正文字号'}</span>
+                  <span>{design.layout.fontSize.toFixed(1)}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={7.5}
+                  max={16}
+                  step={0.2}
+                  value={design.layout.fontSize}
+                  onChange={(e) =>
+                    onUpdateDesign((prev) => ({
+                      ...prev,
+                      layout: { ...prev.layout, fontSize: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full accent-[var(--accent)]"
+                />
+              </label>
+            )}
+
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Icon Scale' : '图标缩放'}</span>
+                <span>{design.layout.iconScale.toFixed(2)}×</span>
+              </div>
+              <input
+                type="range"
+                min={0.7}
+                max={1.4}
+                step={0.05}
+                value={design.layout.iconScale}
+                onChange={(e) =>
+                  onUpdateDesign((prev) => ({
+                    ...prev,
+                    layout: { ...prev.layout, iconScale: Number(e.target.value) },
+                  }))
+                }
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Card Padding' : '卡片内边距'}</span>
+                <span>{design.roleStyle.cardPadY}px</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={8}
+                step={0.5}
+                value={design.roleStyle.cardPadY}
+                onChange={(e) =>
+                  onUpdateDesign((prev) => ({
+                    ...prev,
+                    roleStyle: { ...prev.roleStyle, cardPadY: Number(e.target.value) },
+                  }))
+                }
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span>{locale === 'en' ? 'Column Gap' : '列间距'}</span>
+                <span>{design.layout.colGap}px</span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={32}
+                step={2}
+                value={design.layout.colGap}
+                onChange={(e) =>
+                  onUpdateDesign((prev) => ({
+                    ...prev,
+                    layout: { ...prev.layout, colGap: Number(e.target.value) },
+                  }))
+                }
+                className="w-full accent-[var(--accent)]"
+              />
+            </label>
+
             <MakerSwitch
-              label={locale === 'en' ? 'Auto-fit Typography' : '自动适配字号与间距'}
+              label={locale === 'en' ? 'Auto-fit Base Size' : '自动适配基准字号'}
               checked={design.layout.autoFit}
               onChange={(v) =>
                 onUpdateDesign((prev) => ({
@@ -731,30 +1024,10 @@ export function ThemeLayoutTab({
               }
             />
             {!design.layout.autoFit ? (
-              <div className="mx-2 space-y-2.5 rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] p-3">
+              <div className="grid grid-cols-2 gap-2">
                 <label className="block space-y-1">
-                  <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
-                    <span>{locale === 'en' ? 'Font Size' : '正文字号'}</span>
-                    <span>{design.layout.fontSize}px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={8}
-                    max={16}
-                    step={0.2}
-                    value={design.layout.fontSize}
-                    onChange={(e) =>
-                      onUpdateDesign((prev) => ({
-                        ...prev,
-                        layout: { ...prev.layout, fontSize: Number(e.target.value) },
-                      }))
-                    }
-                    className="w-full accent-[var(--accent)]"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
-                    <span>{locale === 'en' ? 'Line Height' : '正文行高'}</span>
+                  <div className="flex justify-between text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    <span>{locale === 'en' ? 'Line Height' : '行距'}</span>
                     <span>{design.layout.lineHeight.toFixed(2)}</span>
                   </div>
                   <input
@@ -767,6 +1040,26 @@ export function ThemeLayoutTab({
                       onUpdateDesign((prev) => ({
                         ...prev,
                         layout: { ...prev.layout, lineHeight: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    <span>{locale === 'en' ? 'Row Gap' : '行间距'}</span>
+                    <span>{design.layout.rowGap}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={14}
+                    step={0.5}
+                    value={design.layout.rowGap}
+                    onChange={(e) =>
+                      onUpdateDesign((prev) => ({
+                        ...prev,
+                        layout: { ...prev.layout, rowGap: Number(e.target.value) },
                       }))
                     }
                     className="w-full accent-[var(--accent)]"

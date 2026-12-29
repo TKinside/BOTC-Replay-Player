@@ -9,6 +9,7 @@ import {
   scaleInsetForDimensions,
 } from '@/lib/maker/themes'
 import {
+  hydrateMakerDesign,
   resolveCanvasDimensions,
   type MakerCustomFontAsset,
   type MakerDraft,
@@ -34,13 +35,20 @@ export function ScriptSheetBackPage({
   onSelect,
   sheetRef,
 }: ScriptSheetBackPageProps) {
-  const { design } = draft
+  const design = hydrateMakerDesign(draft.design)
   const theme = getMakerTheme(design.themeId)
   const dims = resolveCanvasDimensions(design.layout)
   const backBgSrc = design.customImages.backBgUrl || resolveThemeImageUrl(theme)
   const isCustomBackBg = Boolean(design.customImages.backBgUrl)
   const paperBg = design.paperBgColor || theme.paperBgColor
-  const backInset = scaleInsetForDimensions(theme.frontContentInset, dims.widthPx, dims.heightPx)
+  const baseBackInset = scaleInsetForDimensions(theme.frontContentInset, dims.widthPx, dims.heightPx)
+  const mScale = Math.max(0.6, Math.min(1.3, design.veilMarginScale ?? 1))
+  const backInset = {
+    top: Math.round(baseBackInset.top * mScale),
+    right: Math.round(baseBackInset.right * mScale),
+    bottom: Math.round(baseBackInset.bottom * mScale),
+    left: Math.round(baseBackInset.left * mScale),
+  }
   const backBgOpacity = resolveBackIllustrationOpacity(theme, design.illustrationOpacity, isCustomBackBg)
   const patternCss = backBgSrc
     ? 'none'
@@ -202,9 +210,11 @@ export function ScriptSheetBackPage({
             fontSize: '13px',
             letterSpacing: '0.14em',
             color: theme.mutedColor,
+            fontVariantNumeric: 'tabular-nums',
           }}
         >
           {draft.playerCountLabel ? <span>{draft.playerCountLabel}</span> : null}
+          {draft.version?.trim() ? <span style={{ color: theme.accentColor, fontWeight: 700 }}>· {draft.version.trim()}</span> : null}
           {draft.author ? <span>· {locale === 'en' ? 'By' : '作者'} {draft.author}</span> : null}
         </div>
       </div>
